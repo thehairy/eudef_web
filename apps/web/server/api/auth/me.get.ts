@@ -43,7 +43,7 @@ export default defineEventHandler(async (event) => {
     state: auth.state,
     discord,
     member,
-    pending: pending && { callsign: pending.callsign, rank: pending.rank, career: pending.career, posts: pending.posts },
+    pending: pending && { callsign: pending.callsign, rank: pending.rank, rankInsignia: pending.rankInsignia, career: pending.career, posts: pending.posts },
     claim: auth.claim && { callsign: auth.claim.callsign, createdAt: auth.claim.createdAt },
     discharge: auth.state === 'discharged' && member
       ? await loadMemberCard(db, member.id).then(c => ({ on: c?.dischargedOn ?? null, reason: c?.dischargeReason ?? null }))

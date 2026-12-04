@@ -29,7 +29,7 @@ export async function actAs(context: BrowserContext, discordIdOrDeny: string) {
 export async function login(page: Page, key: PersonKey, info: TestInfo, opts: { remember?: boolean } = {}) {
   await actAs(page.context(), who(key, info).discordId)
   await page.goto('/login')
-  const remember = page.getByRole('switch', { name: 'Angemeldet bleiben' })
+  const remember = page.getByRole('checkbox', { name: 'Angemeldet bleiben' })
   if (opts.remember === false) await remember.click()
   await page.getByRole('link', { name: 'Mit Discord anmelden' }).click()
   await page.waitForURL(url => !url.pathname.startsWith('/auth/'))

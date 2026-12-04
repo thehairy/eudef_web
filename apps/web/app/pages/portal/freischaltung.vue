@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * Profil „nicht freigeschaltet“ (Board „Profil – nicht freigeschaltet“, DS „LockedProfile“).
+ * Profil „nicht freigeschaltet“, Markup aus EUDEF-Paket/1-Demo/Boards/Gast.dc.html.
  * Nie Inhalte von Mitgliedern andeuten: Der Bereich bleibt leer, bis er offen ist.
  */
 definePageMeta({ layout: 'portal' })
@@ -65,6 +65,7 @@ async function requestClaim() {
   }
 }
 
+const stepRow = 'display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: 12px 20px'
 const steps = computed(() => [
   { title: 'Discord-Konto verbunden', text: 'Erledigt.', done: true },
   {
@@ -79,156 +80,240 @@ const steps = computed(() => [
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <header>
-      <p class="type-label text-ink-dim">
-        EUDEF / MEIN PROFIL
-      </p>
-      <h1 class="type-heading-l mt-1 uppercase">
-        Dossier
-      </h1>
-    </header>
-
-    <section class="flex flex-wrap items-center gap-4 rounded-md border border-line bg-surface-200 p-5">
-      <div
-        class="flex size-16 items-center justify-center rounded-md border border-line-strong bg-surface-300 font-display text-2xl font-bold text-ink-muted"
-        aria-hidden="true"
-      >
-        {{ (discord?.name ?? '?').slice(0, 1).toUpperCase() }}
-      </div>
-      <div class="flex min-w-0 flex-col gap-1">
-        <p class="type-label text-ink-dim">
-          DISCORD-KONTO VERBUNDEN
-        </p>
-        <p class="font-mono text-lg">
-          {{ discord?.name }}
-        </p>
-      </div>
-      <span class="ml-auto rounded-xs border border-warn px-2 py-1 type-tag text-warn-text">NICHT FREIGESCHALTET</span>
-    </section>
-
-    <div class="flex flex-wrap gap-6">
+  <PortalPage
+    title="Dossier"
+    crumb="MEIN PROFIL"
+    :max-width="1200"
+    no-countdown
+  >
+    <div class="pt-col g-20">
+      <!-- Kopf -->
       <section
-        class="flex min-w-0 flex-[2_1_360px] flex-col items-start gap-4 rounded-md border border-line bg-surface-200 p-6"
-        data-testid="locked-profile"
+        class="eu-card pt-wrap pt-center g-20"
+        style="padding: 24px"
       >
-        <UIcon
-          name="i-lucide-lock"
-          class="size-10 text-ink-muted"
-        />
-        <h2 class="type-heading-m uppercase">
-          Dein Profil ist noch nicht freigeschaltet
-        </h2>
-        <p class="type-body text-ink-soft">
-          <template v-if="linked">
-            Deine Personalakte ist mit diesem Discord-Konto verbunden. Missionen, Slots, die OrBat und deine Dienstakte siehst du,
-            sobald du auf unserem Discord die Mitglieder-Rolle hast. Das Portal schaltet sich dann von selbst frei.
-          </template>
-          <template v-else>
-            Du bist angemeldet und dein Profil ist angelegt. Missionen, Slots, die OrBat und deine Dienstakte siehst du, sobald du auf
-            unserem Discord die Mitglieder-Rolle hast und die Verwaltung deine Personalakte mit diesem Konto verbunden hat.
-          </template>
-        </p>
-        <UButton
-          variant="outline"
-          color="neutral"
-          :loading="checking"
-          label="Freischaltung erneut prüfen"
-          @click="recheck"
-        />
-        <p
-          v-if="discord?.roleCheck"
-          class="type-caption text-ink-muted"
+        <div
+          aria-hidden="true"
+          class="eu-mono c-dim t-10 pt-flex pt-center"
+          style="width: 72px; height: 72px; flex: none; border-radius: 50%; border: 1px dashed var(--line-strong); background: var(--bg); justify-content: center"
         >
-          {{ checkedLabel }}
-        </p>
+          AVATAR
+        </div>
+        <div
+          class="pt-col g-6"
+          style="min-width: 0"
+        >
+          <p class="pt-label c-dim m-0">
+            DISCORD-KONTO VERBUNDEN
+          </p>
+          <h2
+            class="c-muted m-0"
+            style="font-family: var(--font-display); font-weight: 700; font-size: 40px; line-height: 1"
+          >
+            {{ discord?.name }}
+          </h2>
+          <span
+            class="eu-mono c-warn t-11"
+            style="align-self: flex-start; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--warn)"
+          >NICHT FREIGESCHALTET</span>
+        </div>
       </section>
 
-      <section class="flex min-w-0 flex-[1_1_280px] flex-col gap-4 rounded-md border border-line bg-surface-200 p-6">
-        <p class="type-label text-ink-dim">
-          SO GEHT ES WEITER
-        </p>
-        <ol class="flex flex-col gap-4">
-          <li
-            v-for="(s, i) in steps"
-            :key="s.title"
-            class="flex gap-3"
-            :data-done="s.done ? 'true' : 'false'"
+      <div
+        class="pt-wrap g-20"
+        style="align-items: flex-start"
+      >
+        <!-- Platzhalter -->
+        <section
+          class="pt-flex g-16"
+          style="flex: 2 1 420px; min-width: 0; padding: 40px 32px; border: 1px dashed var(--line-strong); border-radius: 4px; background: var(--surface-100); flex-direction: column; align-items: flex-start"
+          data-testid="locked-profile"
+        >
+          <svg
+            width="40"
+            height="40"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#9AA3B2"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><rect
+            x="4"
+            y="11"
+            width="16"
+            height="10"
+            rx="1"
+          /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          <h2
+            class="pt-display m-0"
+            style="font-size: 32px; line-height: 1.05"
+          >
+            Dein Profil ist noch nicht freigeschaltet
+          </h2>
+          <p
+            class="c-soft m-0"
+            style="max-width: 560px"
+          >
+            <template v-if="linked">
+              Deine Personalakte ist mit diesem Discord-Konto verbunden. Missionen, Slots, die OrBat und deine Dienstakte siehst du,
+              sobald du auf unserem Discord die Mitglieder-Rolle hast. Das Portal schaltet sich dann von selbst frei.
+            </template>
+            <template v-else>
+              Du bist angemeldet und dein Profil ist angelegt. Missionen, Slots, die OrBat und deine Dienstakte siehst du, sobald du auf
+              unserem Discord die Mitglieder-Rolle hast und die Verwaltung deine Personalakte mit diesem Konto verbunden hat.
+            </template>
+          </p>
+          <div
+            class="pt-wrap pt-center"
+            style="gap: 10px 16px"
+          >
+            <button
+              type="button"
+              class="pt-control t-14 fw-600"
+              :disabled="checking"
+              style="min-height: 44px; padding: 0 18px; background: var(--bg); cursor: pointer"
+              @click="recheck"
+            >
+              Freischaltung erneut prüfen
+            </button>
+            <span
+              v-if="discord?.roleCheck"
+              role="status"
+              class="c-muted t-13"
+            >{{ checkedLabel }}</span>
+          </div>
+        </section>
+
+        <!-- So geht es weiter -->
+        <section
+          class="eu-card"
+          style="flex: 1 1 320px; min-width: 0"
+        >
+          <div class="pt-card-head">
+            <span class="pt-label c-dim">SO GEHT ES WEITER</span>
+          </div>
+          <ol
+            class="m-0"
+            style="list-style: none; padding: 6px 0"
+          >
+            <li
+              v-for="(st, i) in steps"
+              :key="st.title"
+              class="g-12"
+              :style="`${stepRow}${i ? '; border-top: 1px solid var(--surface-300)' : ''}`"
+              :data-done="st.done ? 'true' : 'false'"
+            >
+              <span
+                v-if="st.done"
+                style="width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); display: flex; align-items: center; justify-content: center"
+              ><svg
+                width="14"
+                height="14"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.5"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M20 6L9 17l-5-5" /></svg></span>
+              <span
+                v-else
+                class="eu-mono t-12 pt-flex pt-center"
+                :class="st.join ? 'c-warn' : 'c-muted'"
+                :style="`width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 1px solid ${st.join ? 'var(--warn)' : 'var(--line-strong)'}; justify-content: center`"
+              >{{ i + 1 }}</span>
+              <span
+                class="pt-col g-8"
+                style="align-items: flex-start"
+              >
+                <span><strong class="fw-600">{{ st.title }}</strong><br><span class="c-muted t-13">{{ st.text }}</span></span>
+                <a
+                  v-if="st.join && config.public.discordInvite"
+                  :href="config.public.discordInvite"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 3px; background: var(--discord); color: #FFFFFF; font-size: 12px; font-weight: 600; text-decoration: none"
+                ><img
+                  src="/img/discord/discord-symbol-white.svg"
+                  alt=""
+                  width="18"
+                  height="14"
+                  style="display: block; width: 18px; height: 14px"
+                >Server beitreten</a>
+              </span>
+            </li>
+          </ol>
+        </section>
+      </div>
+
+      <!-- Schon Mitglied -->
+      <section
+        v-if="!linked"
+        class="eu-card"
+        data-testid="claim-box"
+      >
+        <div class="pt-card-head">
+          <span class="pt-label c-dim">SCHON BEI DER EUDEF?</span>
+        </div>
+        <div
+          class="pt-col"
+          style="padding: 18px 20px; gap: 14px"
+        >
+          <p
+            v-if="claim"
+            role="status"
+            class="c-soft t-14 m-0"
           >
             <span
-              class="flex size-7 shrink-0 items-center justify-center rounded-full border type-data"
-              :class="s.done ? 'border-ok-text text-ok-text' : 'border-line-strong text-ink-muted'"
+              class="eu-mono c-warn t-11"
+              style="letter-spacing: 0.06em; padding: 2px 7px; margin-right: 8px; border-radius: 2px; border: 1px solid var(--warn)"
+            >ZUR BESTÄTIGUNG</span>Zuordnung zu „<strong class="c-ink">{{ claim.callsign }}</strong>“ angefragt. Die Verwaltung prüft sie; danach öffnet sich das Portal.
+          </p>
+          <p
+            v-else
+            class="c-soft t-14 m-0"
+          >
+            Du hast schon eine Personalakte, aber sie wurde nicht gefunden? Dann ordnet die Verwaltung dein Discord-Konto zu.
+          </p>
+          <form
+            class="pt-wrap g-10"
+            style="align-items: flex-end"
+            novalidate
+            @submit.prevent="requestClaim"
+          >
+            <label
+              class="c-muted t-13 pt-flex g-6"
+              style="flex: 0 1 320px; flex-direction: column"
+            >{{ claim ? 'Anderes Callsign' : 'Dein Callsign' }} *
+              <input
+                v-model="callsign"
+                type="text"
+                maxlength="64"
+                placeholder="so wie es in der OrBat steht"
+                class="pt-control t-14"
+                style="box-sizing: border-box; min-height: 44px; padding: 0 12px; background: var(--bg); font-family: var(--font-sans)"
+              >
+            </label>
+            <button
+              type="submit"
+              :disabled="sending"
+              style="min-height: 44px; padding: 0 18px; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); font-size: 14px; font-weight: 600; cursor: pointer"
             >
-              <UIcon
-                v-if="s.done"
-                name="i-lucide-check"
-                class="size-4"
-              />
-              <template v-else>{{ i + 1 }}</template>
-            </span>
-            <div class="flex flex-col gap-1">
-              <p class="type-body font-semibold">
-                {{ s.title }}
-              </p>
-              <p class="type-body-s text-ink-soft">
-                {{ s.text }}
-              </p>
-              <DiscordButton
-                v-if="s.join && config.public.discordInvite"
-                :href="config.public.discordInvite"
-                label="Server beitreten"
-                size="s"
-                external
-                class="mt-1 self-start"
-              />
-            </div>
-          </li>
-        </ol>
+              Zuordnung anfragen
+            </button>
+          </form>
+          <p
+            v-if="callsignError"
+            role="alert"
+            class="c-warn t-13 m-0"
+          >
+            {{ callsignError }}
+          </p>
+        </div>
       </section>
     </div>
-
-    <section
-      v-if="!linked"
-      class="flex flex-col gap-4 rounded-md border border-line bg-surface-200 p-6"
-      data-testid="claim-box"
-    >
-      <p class="type-label text-ink-dim">
-        SCHON BEI DER EUDEF?
-      </p>
-      <p class="type-body text-ink-soft">
-        Du hast schon eine Personalakte, aber sie wurde nicht gefunden? Dann ordnet die Verwaltung dein Discord-Konto zu.
-      </p>
-      <div
-        v-if="claim"
-        class="flex flex-wrap items-center gap-3"
-      >
-        <span class="rounded-xs border border-warn px-2 py-1 type-tag text-warn-text">ZUR BESTÄTIGUNG</span>
-        <p class="type-body-s text-ink-soft">
-          Zuordnung zu „{{ claim.callsign }}“ angefragt. Die Verwaltung prüft sie; danach öffnet sich das Portal.
-        </p>
-      </div>
-      <form
-        class="flex flex-wrap items-end gap-3"
-        @submit.prevent="requestClaim"
-      >
-        <UFormField
-          :label="claim ? 'Anderes Callsign' : 'Dein Callsign'"
-          required
-          :error="callsignError || undefined"
-          class="min-w-0 flex-[1_1_240px]"
-        >
-          <UInput
-            v-model="callsign"
-            maxlength="64"
-            class="w-full"
-          />
-        </UFormField>
-        <UButton
-          type="submit"
-          :loading="sending"
-          label="Zuordnung anfragen"
-        />
-      </form>
-    </section>
-  </div>
+  </PortalPage>
 </template>

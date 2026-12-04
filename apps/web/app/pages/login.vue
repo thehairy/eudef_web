@@ -2,7 +2,7 @@
 import { accessHome, safeRedirectPath } from '@eudef/domain'
 
 /*
- * Member-Login mit Discord (Board „Member-Login“). Schritte: Start, Weiterleitung, Akte gefunden,
+ * Member-Login mit Discord, Markup und Stile aus EUDEF-Paket/1-Demo/Boards/Login.dc.html. Schritte: Start, Weiterleitung, Akte gefunden,
  * Keine Akte, Konto zuordnen, Anfrage gesendet, Abgebrochen. Den Zustand kennt der Server (/api/auth/me).
  */
 definePageMeta({ layout: 'default' })
@@ -88,338 +88,478 @@ async function retry() {
   step.value = 'start'
 }
 
-const eyebrow: Record<Step, { text: string, tone: string }> = {
-  start: { text: 'ANMELDEN', tone: 'text-ink-muted' },
-  redirect: { text: 'VERBINDE MIT DISCORD …', tone: 'text-ok-text' },
-  found: { text: 'ERSTE ANMELDUNG', tone: 'text-ok-text' },
-  none: { text: 'ERSTE ANMELDUNG', tone: 'text-ok-text' },
-  claim: { text: 'KONTO ZUORDNEN', tone: 'text-ink-muted' },
-  sent: { text: 'ANFRAGE GESENDET', tone: 'text-warn-text' },
-  aborted: { text: 'ANMELDUNG ABGEBROCHEN', tone: 'text-danger-text' },
-  unconfigured: { text: 'NICHT EINGERICHTET', tone: 'text-danger-text' },
-}
+const card = 'padding: 32px'
+const h2 = 'font-size: 32px; line-height: 1.05'
+const eyebrowAccent = 'margin: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; color: var(--accent-text)'
+const btn = 'display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 4px; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer'
+const btnDiscord = 'background: var(--discord); color: #FFFFFF; border: 1px solid var(--discord)'
+const btnOutline = 'border: 1px solid var(--line-control); background: transparent; color: var(--ink)'
+const btnQuiet = 'border: 1px solid transparent; background: transparent'
 </script>
 
 <template>
-  <div class="flex min-h-dvh flex-col">
-    <header class="border-b border-line">
-      <div class="mx-auto flex min-h-16 max-w-(--content-max) items-center gap-4 px-4 py-3 sm:px-8">
-        <NuxtLink
-          to="/"
-          class="flex items-center gap-3"
-        >
-          <img
-            src="/img/logo/eudef-emblem-hd.webp"
-            alt=""
-            width="40"
-            height="40"
-          >
-          <span class="flex flex-col">
-            <span class="font-display text-[20px] font-bold leading-none tracking-[0.08em]">EUDEF</span>
-            <span class="type-tag text-ink-dim">EUROPEAN DEFENCE FORCE</span>
-          </span>
-        </NuxtLink>
-        <NuxtLink
-          to="/"
-          class="ml-auto type-body-s text-ink-soft hover:text-ink"
-        >
-          Zur Startseite
-        </NuxtLink>
-      </div>
-    </header>
+  <div
+    class="login-bg"
+    style="min-height: 100vh; display: flex; flex-direction: column; color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55"
+  >
+    <SiteHeader />
 
-    <main class="mx-auto flex w-full max-w-(--content-max) flex-1 flex-wrap items-center gap-12 px-4 py-12 sm:px-8">
-      <section class="flex min-w-0 flex-[1_1_320px] flex-col gap-4">
-        <p class="type-label tracking-[0.14em] text-accent-text">
+    <main
+      class="pt-flex pt-center"
+      style="flex: 1 0 auto; width: 100%; max-width: 1440px; margin: 0 auto; padding: 72px 32px 96px; box-sizing: border-box; flex-wrap: wrap; justify-content: space-between; gap: 48px 64px"
+    >
+      <!-- Einleitung -->
+      <section
+        aria-labelledby="login-title"
+        class="pt-flex g-20"
+        style="flex: 1 1 min(420px, 100%); min-width: 0; max-width: 620px; flex-direction: column"
+      >
+        <p style="margin: 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--accent-text)">
           MEMBER-BEREICH
         </p>
-        <h1 class="type-display-l uppercase">
+        <h1
+          id="login-title"
+          class="pt-display m-0"
+          style="font-size: clamp(48px, 6vw, 80px); line-height: 0.95; letter-spacing: 0.02em"
+        >
           Einsatzportal
         </h1>
-        <p class="type-body-l text-ink-soft">
+        <p
+          class="c-soft m-0"
+          style="max-width: 520px; font-size: 18px"
+        >
           Missionen, Slots, AAR und deine Dienstakte – für Mitglieder der EUDEF.
         </p>
-        <ol class="mt-4 flex flex-col gap-3">
+        <ul style="list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; max-width: 560px">
           <li
             v-for="(item, i) in ['Slotten & Briefing', 'AAR & Feedback', 'Dossier & Beförderungen']"
             :key="item"
-            class="flex items-center gap-4"
+            style="padding: 14px 16px; background: var(--surface-200)"
           >
-            <span class="type-data text-accent-text">0{{ i + 1 }}</span>
-            <span class="type-heading-s uppercase">{{ item }}</span>
+            <span
+              class="pt-label c-dim"
+              style="display: block"
+            >0{{ i + 1 }}</span><span class="fw-600">{{ item }}</span>
           </li>
-        </ol>
+        </ul>
       </section>
 
+      <!-- Login-Karte -->
       <section
-        class="w-full max-w-[460px] flex-[1_1_360px] rounded-md border border-line bg-surface-200"
         aria-live="polite"
+        class="eu-card"
+        style="flex: 0 1 460px; min-width: 0"
         data-testid="login-card"
       >
-        <div class="flex flex-col gap-5 p-6 sm:p-8">
-          <p
-            class="type-label"
-            :class="eyebrow[step].tone"
-            :role="step === 'aborted' ? 'alert' : undefined"
-          >
-            {{ eyebrow[step].text }}
-          </p>
-
-          <!-- Start -->
-          <template v-if="step === 'start'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Mit Discord anmelden
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Dein Discord-Konto ist dein Login. Ein eigenes Passwort für das Portal gibt es nicht.
-              </p>
-            </div>
-            <DiscordButton
-              :href="loginHref"
-              label="Mit Discord anmelden"
-              size="l"
-              block
-              @click="startLogin"
-            />
-            <USwitch
-              v-model="remember"
-              label="Angemeldet bleiben"
-              description="30 Tage auf diesem Gerät, sonst bis zum Schließen des Browsers."
-            />
-            <div class="rounded-md border border-line bg-bg p-4">
-              <p class="type-label text-ink-dim">
-                DAS FRAGEN WIR BEI DISCORD AB
-              </p>
-              <ul class="mt-2 flex list-disc flex-col gap-1 pl-5 type-body-s text-ink-soft">
-                <li>Discord-Name und ID</li>
-                <li>ob du auf dem EUDEF-Server bist und welche Rollen du dort hast</li>
-              </ul>
-              <p class="mt-2 type-body-s text-ink-muted">
-                Keine Nachrichten, keine Kontakte, kein Passwort.
-              </p>
-            </div>
-            <p class="type-body-s text-ink-muted">
-              Noch kein Mitglied? Melde dich trotzdem an – dein Profil wird angelegt und freigeschaltet, sobald du die Mitglieder-Rolle hast.
-              <NuxtLink
-                to="/#ueber-uns"
-                class="text-accent-text underline"
-              >So kommst du dazu</NuxtLink>
+        <!-- START -->
+        <div
+          v-if="step === 'start'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div class="pt-col g-8">
+            <p class="pt-label c-muted m-0">
+              ANMELDEN
             </p>
-          </template>
-
-          <!-- Weiterleitung -->
-          <template v-else-if="step === 'redirect'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Weiterleitung zu Discord
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Bestätige dort die Anmeldung. Danach kommst du automatisch zurück ins Portal.
-              </p>
-            </div>
-            <UProgress
-              animation="carousel"
-              aria-label="Weiterleitung läuft"
-            />
-            <div class="flex flex-wrap gap-3">
-              <UButton
-                :to="loginHref"
-                external
-                variant="outline"
-                color="neutral"
-                label="Discord manuell öffnen"
-              />
-              <UButton
-                variant="ghost"
-                color="neutral"
-                label="Abbrechen"
-                @click="step = 'start'"
-              />
-            </div>
-          </template>
-
-          <!-- Akte gefunden -->
-          <template v-else-if="step === 'found' && pending">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Bist du das?
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Willkommen, <span class="font-mono">{{ discordName }}</span>. Wir haben eine passende Personalakte gefunden:
-              </p>
-            </div>
-            <div
-              class="rounded-md border border-line-strong bg-bg p-4"
-              data-testid="found-member"
+            <h2
+              class="pt-display m-0"
+              :style="h2"
             >
-              <p class="font-display text-2xl font-bold text-accent-text">
-                {{ pending.callsign }}
-              </p>
-              <p class="type-body-s text-ink-soft">
-                {{ [pending.rank, pending.career && `Laufbahn ${pending.career}`, ...pending.posts].filter(Boolean).join(' · ') }}
-              </p>
-            </div>
-            <div class="flex flex-col gap-3">
-              <UButton
-                size="lg"
-                block
-                :loading="busy"
-                label="Ja, weiter zum Portal"
-                @click="answer('yes')"
-              />
-              <UButton
-                size="lg"
-                block
-                variant="outline"
-                color="neutral"
-                :disabled="busy"
-                label="Nein, das bin ich nicht"
-                @click="answer('no')"
-              />
-            </div>
-            <p class="type-caption text-ink-muted">
-              Das fragen wir nur einmal. Danach ist dein Discord-Konto fest mit dieser Akte verbunden.
+              Mit Discord anmelden
+            </h2>
+            <p class="c-soft m-0">
+              Dein Discord-Konto ist dein Login. Ein eigenes Passwort für das Portal gibt es nicht.
             </p>
-          </template>
+          </div>
+          <a
+            :href="loginHref"
+            :style="`display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px; border-radius: 4px; text-decoration: none; font-size: 16px; font-weight: 600; ${btnDiscord}`"
+            @click="startLogin"
+          >
+            <img
+              src="/img/discord/discord-symbol-white.svg"
+              alt=""
+              width="24"
+              height="18"
+              style="display: block; width: 24px; height: 18px"
+            >
+            Mit Discord anmelden
+          </a>
+          <label
+            class="c-soft t-14 pt-flex pt-center g-10"
+            style="min-height: 44px; cursor: pointer"
+          >
+            <input
+              v-model="remember"
+              type="checkbox"
+              style="width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer"
+            >
+            Angemeldet bleiben
+          </label>
+          <div
+            class="pt-col g-10"
+            style="padding-top: 18px; border-top: 1px solid var(--line)"
+          >
+            <p class="pt-label c-dim m-0">
+              DAS FRAGEN WIR BEI DISCORD AB
+            </p>
+            <ul class="pt-list t-14 pt-col g-6">
+              <li
+                v-for="t in ['Discord-Name und Avatar', 'ob du auf dem EUDEF-Server bist und welche Rollen du dort hast']"
+                :key="t"
+                class="pt-flex g-10"
+              >
+                <svg
+                  width="16"
+                  height="16"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="var(--accent-text)"
+                  stroke-width="2"
+                  stroke-linecap="round"
+                  stroke-linejoin="round"
+                  aria-hidden="true"
+                  style="flex: none; margin-top: 3px"
+                ><path d="M20 6L9 17l-5-5" /></svg>{{ t }}
+              </li>
+            </ul>
+            <p class="c-muted t-13 m-0">
+              Keine Nachrichten, keine Kontakte, kein Passwort. „Angemeldet bleiben“: 30 Tage auf diesem Gerät, sonst bis zum Schließen des Browsers.
+            </p>
+          </div>
+          <p class="c-muted t-14 m-0">
+            Noch kein Mitglied? Melde dich trotzdem an – dein Profil wird angelegt und freigeschaltet, sobald du die Mitglieder-Rolle hast. <NuxtLink
+              to="/#ueber"
+              style="color: var(--accent-text)"
+            >So kommst du dazu</NuxtLink>
+          </p>
+        </div>
 
-          <!-- Keine Akte -->
-          <template v-else-if="step === 'none'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Willkommen bei der EUDEF
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Zu <span class="font-mono">{{ discordName }}</span> gibt es noch keine Personalakte. Bist du neu, oder schon dabei?
-              </p>
-            </div>
+        <!-- WEITERLEITUNG -->
+        <div
+          v-else-if="step === 'redirect'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div
+            role="status"
+            class="pt-col g-8"
+          >
+            <p :style="eyebrowAccent">
+              VERBINDE MIT DISCORD …
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Weiterleitung zu Discord
+            </h2>
+            <p class="c-soft m-0">
+              Bestätige dort die Anmeldung. Danach kommst du automatisch zurück ins Portal.
+            </p>
+          </div>
+          <div style="height: 6px; background: var(--line); border-radius: 3px">
+            <div style="width: 60%; height: 6px; border-radius: 3px; background: var(--accent)" />
+          </div>
+          <div class="pt-wrap g-10">
+            <a
+              :href="loginHref"
+              :style="`${btn}; ${btnOutline}`"
+            >Discord manuell öffnen</a>
             <button
               type="button"
-              class="flex flex-col gap-1 rounded-md border border-accent bg-accent-soft p-4 text-left hover:bg-surface-300"
+              class="c-soft"
+              :style="`${btn}; ${btnQuiet}`"
+              @click="step = 'start'"
+            >
+              Abbrechen
+            </button>
+          </div>
+        </div>
+
+        <!-- ERSTE ANMELDUNG: AKTE GEFUNDEN -->
+        <div
+          v-else-if="step === 'found' && pending"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div class="pt-col g-8">
+            <p :style="eyebrowAccent">
+              ERSTE ANMELDUNG
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Bist du das?
+            </h2>
+            <p class="c-soft m-0">
+              Willkommen, <span class="c-dim">{{ discordName }}</span>. Wir haben eine passende Personalakte gefunden:
+            </p>
+          </div>
+          <div
+            class="pt-flex pt-center g-16"
+            style="padding: 16px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg)"
+            data-testid="found-member"
+          >
+            <img
+              v-if="pending.rankInsignia"
+              :src="pending.rankInsignia"
+              :alt="`Rangabzeichen ${pending.rank}`"
+              :title="pending.rank ?? undefined"
+              width="80"
+              height="33"
+              style="display: block; flex: none; width: 80px; height: 33px; object-fit: contain"
+            >
+            <span
+              class="pt-col"
+              style="min-width: 0"
+            >
+              <span
+                class="pt-display"
+                style="font-size: 24px; line-height: 1.1"
+              >{{ pending.callsign }}</span>
+              <span class="c-muted t-13">{{ [pending.rank, pending.career && `Laufbahn ${pending.career}`, ...pending.posts].filter(Boolean).join(' · ') }}</span>
+            </span>
+          </div>
+          <div class="pt-wrap g-10">
+            <button
+              type="button"
               :disabled="busy"
+              :style="`${btn}; border: none; background: var(--accent); color: var(--bg)`"
+              @click="answer('yes')"
+            >
+              Ja, weiter zum Portal
+            </button>
+            <button
+              type="button"
+              class="pt-control t-14 fw-600"
+              :disabled="busy"
+              style="min-height: 44px; padding: 0 18px; background: var(--bg); cursor: pointer"
+              @click="answer('no')"
+            >
+              Nein, das bin ich nicht
+            </button>
+          </div>
+          <p class="c-muted t-13 m-0">
+            Das fragen wir nur einmal. Danach ist dein Discord-Konto fest mit dieser Akte verbunden.
+          </p>
+        </div>
+
+        <!-- KEINE AKTE GEFUNDEN -->
+        <div
+          v-else-if="step === 'none'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div class="pt-col g-8">
+            <p :style="eyebrowAccent">
+              ERSTE ANMELDUNG
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Willkommen bei der EUDEF
+            </h2>
+            <p class="c-soft m-0">
+              Zu <span class="c-dim">{{ discordName }}</span> gibt es noch keine Personalakte. Bist du neu, oder schon dabei?
+            </p>
+          </div>
+          <div class="pt-col g-10">
+            <button
+              type="button"
+              :disabled="busy"
+              style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px; border-radius: 4px; border: 1px solid var(--accent); background: var(--bg); color: var(--ink); text-align: left; cursor: pointer"
               @click="createProfile"
             >
-              <span class="type-heading-s uppercase">Ich bin neu – Profil anlegen</span>
-              <span class="type-body-s text-ink-soft">Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast.</span>
+              <span class="t-15 fw-600">Ich bin neu – Profil anlegen</span><span class="c-muted t-13">Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast.</span>
             </button>
             <button
               type="button"
-              class="flex flex-col gap-1 rounded-md border border-line-strong bg-bg p-4 text-left hover:bg-surface-300"
+              class="pt-control pt-col"
               :disabled="busy"
+              style="align-items: flex-start; gap: 2px; padding: 14px 16px; background: var(--bg); text-align: left; cursor: pointer"
               @click="step = 'claim'"
             >
-              <span class="type-heading-s uppercase">Ich bin schon Mitglied</span>
-              <span class="type-body-s text-ink-soft">Die Verwaltung ordnet dein Discord-Konto deiner Akte zu.</span>
+              <span class="t-15 fw-600">Ich bin schon Mitglied</span><span class="c-muted t-13">Die Verwaltung ordnet dein Discord-Konto deiner Akte zu.</span>
             </button>
-          </template>
+          </div>
+        </div>
 
-          <!-- Konto zuordnen -->
-          <template v-else-if="step === 'claim'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Wie heißt du im Clan?
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Die Verwaltung verbindet dein Discord-Konto dann mit deiner Personalakte.
-              </p>
-            </div>
-            <form
-              class="flex flex-col gap-4"
-              @submit.prevent="requestClaim"
-            >
-              <UFormField
-                label="Callsign"
-                required
-                :error="callsignError || undefined"
-              >
-                <UInput
-                  v-model="callsign"
-                  maxlength="64"
-                  autocomplete="nickname"
-                  class="w-full"
-                />
-              </UFormField>
-              <div class="flex flex-wrap gap-3">
-                <UButton
-                  type="submit"
-                  :loading="busy"
-                  label="Zuordnung anfragen"
-                />
-                <UButton
-                  variant="ghost"
-                  color="neutral"
-                  label="Zurück"
-                  @click="step = 'none'"
-                />
-              </div>
-            </form>
-          </template>
-
-          <!-- Anfrage gesendet -->
-          <template v-else-if="step === 'sent'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Zuordnung wird geprüft
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Die Verwaltung prüft, ob <span class="font-mono">{{ discordName }}</span> zu „{{ sentCallsign }}“ gehört. Sobald das bestätigt ist, öffnet sich das Portal.
-              </p>
-            </div>
-            <div>
-              <UButton
-                to="/portal/freischaltung"
-                label="Zu deinem Profil"
-              />
-            </div>
-            <p class="type-caption text-ink-muted">
-              Bis dahin ist dein Profil angelegt, aber noch nicht freigeschaltet.
+        <!-- KONTO ZUORDNEN -->
+        <form
+          v-else-if="step === 'claim'"
+          class="pt-col g-20"
+          :style="card"
+          novalidate
+          @submit.prevent="requestClaim"
+        >
+          <div class="pt-col g-8">
+            <p class="pt-label c-muted m-0">
+              KONTO ZUORDNEN
             </p>
-          </template>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Wie heißt du im Clan?
+            </h2>
+            <p class="c-soft m-0">
+              Die Verwaltung verbindet dein Discord-Konto dann mit deiner Personalakte.
+            </p>
+          </div>
+          <label class="eu-field">Callsign *
+            <input
+              v-model="callsign"
+              type="text"
+              maxlength="64"
+              autocomplete="nickname"
+              aria-label="Callsign"
+              placeholder="so wie es in der OrBat steht"
+              class="pt-control t-15"
+              style="box-sizing: border-box; min-height: 44px; padding: 0 12px; background: var(--bg); font-family: var(--font-sans)"
+            >
+          </label>
+          <p
+            v-if="callsignError"
+            role="alert"
+            class="c-warn t-13"
+            style="margin: -8px 0 0"
+          >
+            {{ callsignError }}
+          </p>
+          <div class="pt-wrap g-10">
+            <button
+              type="submit"
+              :disabled="busy"
+              :style="`${btn}; border: 1px solid var(--accent); background: var(--accent); color: var(--bg)`"
+            >
+              Zuordnung anfragen
+            </button>
+            <button
+              type="button"
+              class="c-soft"
+              :style="`${btn}; ${btnQuiet}`"
+              @click="step = 'none'"
+            >
+              Zurück
+            </button>
+          </div>
+        </form>
 
-          <!-- Abgebrochen -->
-          <template v-else-if="step === 'aborted'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Das hat nicht geklappt
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Discord hat keine Freigabe zurückgegeben. Entweder hast du die Anmeldung dort abgebrochen, oder Discord war gerade nicht erreichbar.
-              </p>
-            </div>
-            <div class="flex flex-wrap items-center gap-3">
-              <DiscordButton
-                :href="loginHref"
-                label="Erneut versuchen"
-                @click="startLogin"
-              />
-              <UButton
-                to="/"
-                variant="ghost"
-                color="neutral"
-                label="Zur Startseite"
-              />
-            </div>
-          </template>
+        <!-- ANFRAGE GESENDET -->
+        <div
+          v-else-if="step === 'sent'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div
+            role="status"
+            class="pt-col g-8"
+          >
+            <p class="pt-label c-warn m-0">
+              ANFRAGE GESENDET
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Zuordnung wird geprüft
+            </h2>
+            <p class="c-soft m-0">
+              Die Verwaltung prüft, ob <span class="c-dim">{{ discordName }}</span> zu „<strong class="c-ink">{{ sentCallsign }}</strong>“ gehört. Sobald das bestätigt ist, öffnet sich das Portal.
+            </p>
+          </div>
+          <div class="pt-wrap g-10">
+            <NuxtLink
+              to="/portal/freischaltung"
+              :style="`${btn}; ${btnOutline}`"
+            >
+              Zu deinem Profil
+            </NuxtLink>
+          </div>
+          <p class="c-muted t-13 m-0">
+            Bis dahin ist dein Profil angelegt, aber noch nicht freigeschaltet.
+          </p>
+        </div>
 
-          <!-- Nicht eingerichtet -->
-          <template v-else-if="step === 'unconfigured'">
-            <div>
-              <h2 class="type-heading-l uppercase">
-                Login nicht eingerichtet
-              </h2>
-              <p class="mt-2 type-body text-ink-soft">
-                Für den Discord-Login fehlen auf dem Server Client-ID und Secret (NUXT_DISCORD_CLIENT_ID, NUXT_DISCORD_CLIENT_SECRET).
-              </p>
-            </div>
-            <div>
-              <UButton
-                variant="outline"
-                color="neutral"
-                label="Zurück"
-                @click="retry"
-              />
-            </div>
-          </template>
+        <!-- FEHLER / ABGEBROCHEN -->
+        <div
+          v-else-if="step === 'aborted'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div
+            role="alert"
+            class="pt-col g-8"
+          >
+            <p class="pt-label c-danger m-0">
+              ANMELDUNG ABGEBROCHEN
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Das hat nicht geklappt
+            </h2>
+            <p class="c-soft m-0">
+              Discord hat keine Freigabe zurückgegeben. Entweder hast du die Anmeldung dort abgebrochen, oder Discord war gerade nicht erreichbar.
+            </p>
+          </div>
+          <div class="pt-wrap g-10">
+            <a
+              :href="loginHref"
+              :style="`${btn}; gap: 8px; ${btnDiscord}`"
+              @click="startLogin"
+            ><img
+              src="/img/discord/discord-symbol-white.svg"
+              alt=""
+              width="20"
+              height="15"
+              style="display: block; width: 20px; height: 15px"
+            >Erneut versuchen</a>
+            <NuxtLink
+              to="/"
+              :style="`${btn}; ${btnOutline}`"
+            >
+              Zur Startseite
+            </NuxtLink>
+          </div>
+        </div>
+
+        <!-- NICHT EINGERICHTET (gibt es in der Demo nicht) -->
+        <div
+          v-else-if="step === 'unconfigured'"
+          class="pt-col g-20"
+          :style="card"
+        >
+          <div
+            role="alert"
+            class="pt-col g-8"
+          >
+            <p class="pt-label c-danger m-0">
+              NICHT EINGERICHTET
+            </p>
+            <h2
+              class="pt-display m-0"
+              :style="h2"
+            >
+              Login nicht eingerichtet
+            </h2>
+            <p class="c-soft m-0">
+              Für den Discord-Login fehlen auf dem Server Client-ID und Secret (NUXT_DISCORD_CLIENT_ID, NUXT_DISCORD_CLIENT_SECRET).
+            </p>
+          </div>
+          <div class="pt-wrap g-10">
+            <button
+              type="button"
+              :style="`${btn}; ${btnOutline}`"
+              @click="retry"
+            >
+              Zurück
+            </button>
+          </div>
         </div>
       </section>
     </main>

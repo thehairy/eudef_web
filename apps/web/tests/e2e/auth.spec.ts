@@ -12,7 +12,7 @@ test.describe('Zugang & Konto', () => {
     await expect(page.getByRole('heading', { name: 'Mit Discord anmelden' })).toBeVisible()
     // Nur Discord, kein Feld für E-Mail oder Passwort
     await expect(page.locator('input[type=email], input[type=password]')).toHaveCount(0)
-    const remember = page.getByRole('switch', { name: 'Angemeldet bleiben' })
+    const remember = page.getByRole('checkbox', { name: 'Angemeldet bleiben' })
     await expect(remember).toBeChecked()
     await remember.click()
     await expect(remember).not.toBeChecked()
@@ -30,7 +30,7 @@ test.describe('Zugang & Konto', () => {
     await expect(card).toContainText('E2E-Gefreiter · Laufbahn E2E-Mannschaft · E2E-V-Soldat')
     await page.getByRole('button', { name: 'Ja, weiter zum Portal' }).click()
     await expect(page).toHaveURL(/\/portal$/)
-    await expect(page.getByTestId('welcome-callsign')).toHaveText(callsign)
+    await expect(page.getByTestId('logged-in-as')).toContainText(callsign)
 
     // Beim nächsten Login fragt das Portal nicht mehr
     await page.getByRole('button', { name: 'Abmelden' }).click()
@@ -109,7 +109,7 @@ test.describe('Zugang & Konto', () => {
     await expect(page).toHaveURL(/\/portal\/gesperrt$/)
     const card = page.getByTestId('discharged')
     await expect(card).toContainText('ENTLASSEN · 30.11.2026')
-    await expect(card).toContainText('Vermerkter Grund: Längere Inaktivität ohne Abmeldung')
+    await expect(page.getByTestId('discharged-text')).toContainText('Vermerkter Grund: Längere Inaktivität ohne Abmeldung')
     await expect(page.getByText('Wende dich auf unserem Discord an die Kompanieführung.')).toBeVisible()
     await page.goto('/portal')
     await expect(page).toHaveURL(/\/portal\/gesperrt$/)
@@ -140,13 +140,13 @@ test.describe('Zugang & Konto', () => {
     await expect(page.getByTestId('discord-link')).toContainText(discordId)
     await expect(page.getByTestId('sessions')).toContainText('DIESES GERÄT')
     const log = page.getByTestId('login-log')
-    await expect(log.getByRole('row')).toHaveCount(2)
+    await expect(log.getByRole('listitem')).toHaveCount(1)
     await expect(log).toContainText('127.0.0.1')
 
-    const notify = page.getByRole('switch', { name: 'Mein Slot' })
-    await expect(notify).toBeChecked()
+    const notify = page.getByRole('button', { name: 'Mein Slot' })
+    await expect(notify).toHaveAttribute('aria-pressed', 'true')
     await notify.click()
-    await expect(notify).not.toBeChecked()
+    await expect(notify).toHaveAttribute('aria-pressed', 'false')
 
     await page.getByRole('button', { name: 'Oliv' }).click()
     await expect(page.locator('html')).toHaveAttribute('data-accent', 'olive')
@@ -154,7 +154,7 @@ test.describe('Zugang & Konto', () => {
     await expect(page.getByRole('button', { name: 'Liste' })).toHaveAttribute('aria-pressed', 'true')
 
     await page.reload()
-    await expect(page.getByRole('switch', { name: 'Mein Slot' })).not.toBeChecked()
+    await expect(page.getByRole('button', { name: 'Mein Slot' })).toHaveAttribute('aria-pressed', 'false')
     await expect(page.locator('html')).toHaveAttribute('data-accent', 'olive')
     await expect(page.getByRole('button', { name: 'Liste' })).toHaveAttribute('aria-pressed', 'true')
   })
