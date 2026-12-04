@@ -1,0 +1,16 @@
+{
+  "name": "@eudef/ui-tokens",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Design-Tokens „EUDEF Tactical UI“ als Tailwind-v4-Theme.",
+  "exports": {
+    "./theme.css": "./src/theme.css",
+    "./tokens.json": "./src/tokens.json"
+  },
+  "scripts": {
+    "build": "node scripts/build.ts",
+    "check": "node scripts/build.ts --check",
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

@@ -1,0 +1,19 @@
+node_modules
+.nuxt
+.output
+.data
+dist
+coverage
+*.log
+.env
+.env.*
+!.env.example
+playwright-report
+test-results
+.DS_Store
+.idea
+.vscode/*
+!.vscode/extensions.json
+
+# Import-Rohdaten (xlsx/JSON mit Mitgliederdaten) – nie committen
+import-data/

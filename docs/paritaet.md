@@ -1,0 +1,420 @@
+# Paritätsliste
+
+Abnahmekriterium für den Go-live: **Jede Funktion der Demo existiert auch im Neubau.** Quelle ist die
+Funktionsdokumentation der Demo vom 04.12.2026 (28 Seiten). Ein Eintrag je beschriebener Funktion, je Regel
+und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
+
+**So wird die Liste gepflegt**
+
+- Jede Phase hakt ihre Einträge ab (`[x]`), sobald die Funktion gebaut **und** geprüft ist.
+- Spalte *Prüfung*: `V` = automatischer Test mit Vitest (Regeln, Domain), `P` = automatischer Test mit Playwright
+  (Ablauf im Browser), `H` = dokumentierte Handprüfung. Wo `V` oder `P` steht, nennt der Haken den Test.
+- Spalte *Phase* nach dem Migrationsplan: 3 Landingpage & Login · 4 Mitglieder & Organisation · 5 Missionen ·
+  6 AAR, Zeiten, Feedback, Fehlen · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live.
+- Go-live erst, wenn kein Eintrag mehr offen ist.
+
+Stand: 1 von 312 erledigt (Phase 1).
+
+## Zugang & Konto
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | ZK-01 | Login nur über Discord, keine E-Mail-Adresse | 3 | P |
+| [ ] | ZK-02 | Ergebnis „Akte gefunden“: „Bist du das?“ mit Callsign, Rang, Laufbahn, Posten; „Ja“ verbindet das Discord-Konto einmalig fest | 3 | P |
+| [ ] | ZK-03 | Akte wird nur über die Discord-ID gefunden, nie über den Namen | 3 | V |
+| [ ] | ZK-04 | Ergebnis „Keine Akte“: „Ich bin neu – Profil anlegen“ oder „Ich bin schon Mitglied“ | 3 | P |
+| [ ] | ZK-05 | „Konto zuordnen“: Callsign eingeben, Zuordnung anfragen | 3 | P |
+| [ ] | ZK-06 | „Anfrage gesendet“: Bestätigung, dass die Zuordnung geprüft wird | 3 | P |
+| [ ] | ZK-07 | „Abgebrochen“: Discord gab keine Freigabe; „Erneut versuchen“ oder zurück zur Startseite | 3 | P |
+| [ ] | ZK-08 | „Angemeldet bleiben“ vor dem Anmelden ein- und ausschaltbar | 3 | P |
+| [ ] | ZK-09 | Nicht freigeschaltet: nur Profil mit vier Schritten (Discord verbunden, Discord beitreten, Kennenlernen & Techcheck, Mitglieder-Rolle) | 3 | P |
+| [ ] | ZK-10 | „Freischaltung erneut prüfen“ fragt den Stand neu ab | 3 | H |
+| [ ] | ZK-11 | Nicht freigeschaltet mit vorhandener Akte: Zuordnung anfragen möglich | 3 | P |
+| [ ] | ZK-12 | Entlassen: Seite „Zugang gesperrt“ mit Datum, Grund und Hinweis auf die Kompanieführung | 3 | P |
+| [ ] | ZK-13 | Von „Zugang gesperrt“ aus erreichbar: „Meine Daten & Löschung“ | 3 | P |
+| [ ] | ZK-14 | Alle Links ins Portal führen ohne Anmeldung zum Login | 3 | P |
+| [ ] | ZK-15 | Kontoseite über „Eingeloggt als“ in der Seitenleiste | 3 | P |
+| [ ] | ZK-16 | Discord-Verknüpfung anzeigen; „Auf allen anderen Geräten abmelden“ widerruft alle anderen Sitzungen | 3 | V |
+| [ ] | ZK-17 | Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse | 3 | P |
+| [ ] | ZK-18 | Benachrichtigungen per Discord-DM einstellbar: Missionen, mein Slot, Feedback, Beförderung & Akte | 3 | P |
+| [ ] | ZK-19 | Darstellung: Akzentfarbe Blau, Oliv, Amber | 3 | P |
+| [ ] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P |
+
+## Navigation
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | NV-01 | Seitenleiste zeigt nur Punkte, für die man Rechte hat (ausgeblendet, nicht deaktiviert) | 4 | P |
+| [ ] | NV-02 | 01 Dashboard, 02 Missionen, 03 Mitglieder, 03.1 Organigramm, 03.2 OEs, 04 Mein Profil, 05 Lexikon, 05.1 Modset, 07 Changelog für alle | 4 | P |
+| [ ] | NV-03 | 02.1 Meine Vorlagen nur mit „Eigene Team-Vorlagen“ | 5 | P |
+| [ ] | NV-04 | 06 Adminpanel, wenn mindestens ein Bereich darin bearbeitet werden darf; führt zum ersten erlaubten Unterpunkt | 4 | P |
+| [ ] | NV-05 | 06 Rechte nur für Superuser | 4 | P |
+
+## 01 Dashboard
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P |
+| [ ] | DB-02 | Eigene Anmeldungen | 8 | P |
+| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P |
+| [ ] | DB-04 | Letzter AAR | 8 | P |
+| [ ] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P |
+| [ ] | DB-06 | Karte „AAR fällig“ mit Restzeit für den Hauptzeus nach Missionsende | 8 | P |
+| [ ] | DB-07 | Karte „Meine Missionen warten auf Genehmigung / wurden zurückgegeben“ für Ersteller | 8 | P |
+| [ ] | DB-08 | Karte „Offene Genehmigungen“ | 8 | P |
+| [ ] | DB-09 | Karte „Manöver-Abmeldungen bestätigen“ | 8 | P |
+| [ ] | DB-10 | Karte „Wiederholtes Fehlen · Sanktionen prüfen“ für alle, die Sanktionen verhängen dürfen | 8 | P |
+| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P |
+| [ ] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P |
+| [ ] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P |
+| [ ] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P |
+
+## 02 Missionen
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | MI-01 | Kommende Missionen und Verlauf vergangener Einsätze | 5 | P |
+| [ ] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V |
+| [ ] | MI-03 | Arten farbig: Hauptevent, Offduty, Manöver, Ausbildung | 5 | H |
+| [ ] | MI-04 | Kacheln mit Kartenbild (nach Biom), Datum, Zeit, Zeus und Belegung | 5 | P |
+| [ ] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 5 | P |
+| [ ] | MI-06 | „Mission erstellen“ nur mit Recht; gesperrt, solange ein eigener AAR überfällig ist | 6 | V |
+| [ ] | MI-07 | Einsatzseite mit Reitern: Slots & Anmeldung, Briefing / OPORD, AAR (vergangen: erster Reiter heißt „Besetzung“) | 5 | P |
+| [ ] | MI-08 | Kopf: Karte, Zeiten, Zeus, Missionsbauer, Loadout, DLCs; bei Ausbildungen Bereich, Ausbilder, Inhalte | 5 | P |
+| [ ] | MI-09 | „Event-Details bearbeiten“ mit Recht | 5 | P |
+| [ ] | MI-10 | Anmelden mit Ja, Später, Nein und Kommentar | 5 | P |
+| [ ] | MI-11 | „Reserve“ setzen nur mit „Mitglieder auf Reserve setzen“ | 5 | V |
+| [ ] | MI-12 | Wer im Urlaub ist, erscheint automatisch als Urlaub | 5 | V |
+| [ ] | MI-13 | Teilnahmeübersicht mit Filtern: Rückmeldungen, ohne Rückmeldung, alle | 5 | P |
+| [ ] | MI-14 | Slotten per Klick auf die Kachel ab Öffnung der Anmeldung | 5 | P |
+| [ ] | MI-15 | Übernehmen mit höherer Freigabe nach Rückfrage („Von … übernehmen?“); der Verdrängte wird benachrichtigt | 5 | P |
+| [ ] | MI-16 | Austragen mit zwei Klicks („Austragen?“), Abbruch nach 4 Sekunden ohne Klick | 5 | P |
+| [ ] | MI-17 | Ansicht Kacheln oder Liste; Details und Kommentare beim Überfahren | 5 | P |
+| [ ] | MI-18 | Erwartete Stunden für den eigenen Slot | 5 | V |
+| [ ] | MI-19 | Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat | 5 | P |
+| [ ] | MI-20 | Gleichzeitiges Slotten: nie zwei Personen im selben Slot, niemand in zwei Slots | 1 | V |
+
+## Slotregeln
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | SR-01 | Je Mitglied und Rolle genau eine Stufe; steht am Slot („DU: 1st UP“) und im Profil | 5 | V |
+| [ ] | SR-02 | Freigeschaltet: sofort fest, nicht überschreibbar | 5 | V |
+| [ ] | SR-03 | Fest ab 1st UP: vorläufig bis zum 1st UP, danach fest | 5 | V |
+| [ ] | SR-04 | Fest ab 2nd UP: vorläufig bis zum 2nd UP, danach fest | 5 | V |
+| [ ] | SR-05 | Keine Freigabe: nehmbar, bleibt übernehmbar; fest nur durch Einteilung des Zeus; rot gestreift | 5 | V |
+| [ ] | SR-06 | Verboten: Rolle nicht nehmbar | 5 | V |
+| [ ] | SR-07 | NE (Skilltree „nicht existent“) wird wie verboten behandelt, Herkunft bleibt markiert | 2 | V |
+| [ ] | SR-08 | Vorläufiger Slot kann von jemandem übernommen werden, der zu diesem Zeitpunkt schon fest wäre | 5 | V |
+| [ ] | SR-09 | Grundfreigabe: Einsteigerslots darf jedes Mitglied ohne eigene Freigabe fest besetzen | 5 | V |
+| [ ] | SR-10 | Bedingte Freigaben „Wenn Rolle A mindestens X, dann Rollen B, C mindestens Y“; lila markiert | 5 | V |
+| [ ] | SR-11 | Hinweis „Freischalt-Bedingung nicht mehr erfüllt“, wenn die Bedingung wegfällt | 5 | V |
+| [ ] | SR-12 | Bedingung „bei Bedarf“: öffnet, wenn der Zeus freigibt | 5 | V |
+| [ ] | SR-13 | Bedingung „Einsteigerslots belegt“ | 5 | V |
+| [ ] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V |
+| [ ] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V |
+| [ ] | SR-16 | Bedingung „Team(s) voll“ | 5 | V |
+| [ ] | SR-17 | Bedingung „Slots besetzt“ | 5 | V |
+| [ ] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V |
+| [ ] | SR-19 | Gesperrter Slot zeigt den Grund | 5 | P |
+| [ ] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V |
+| [ ] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V |
+| [ ] | SR-22 | DLCs der Mission beim Zusagen bestätigen, DLCs des Slots beim Slotten | 5 | P |
+| [ ] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V |
+| [ ] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P |
+| [ ] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V |
+| [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
+| [ ] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V |
+| [ ] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P |
+
+## Mission erstellen, Zeus-Modus, Genehmigung & Briefing
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | ME-01 | Schritt 1 Eckdaten: Titel, Art, Karte, Datum, Beginn, Ende, 1st/2nd UP, Anmeldung öffnet, Hauptzeus, Zeus, Missionsbauer, Loadout, DLCs | 5 | P |
+| [ ] | ME-02 | Pflichtfelder Titel, Karte, Datum, Ende | 5 | V |
+| [ ] | ME-03 | Schritt 2 Ausbildung (nur Art Ausbildung): Bereich, Ausbilder, Inhalte | 5 | P |
+| [ ] | ME-04 | Schritt 3 Slotliste aus Team-Vorlage (06.1 oder eigene); Teams ein- und ausschalten | 5 | P |
+| [ ] | ME-05 | Schritt 4 Briefing / OPORD, ergänzbar bis zu den UPs | 5 | P |
+| [ ] | ME-06 | Schritt 5 Zusammenfassung und „Veröffentlichen“; danach Anmeldung offen, Hauptzeus automatisch geslottet | 5 | P |
+| [ ] | ME-07 | Hinweis bei Hauptevent mit Pflicht-DLC („Keine DLCs nötig“ auf der Startseite) | 5 | V |
+| [ ] | ME-08 | Slot-Editor: Rolle, Bereich, Freigabe, Bedingung, Buddyteam, DLCs, feste Besetzung, Kommentar | 5 | P |
+| [ ] | ME-09 | Slot-Editor: Trupps sowie Gruppen- und Trupp-Presets | 5 | P |
+| [ ] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V |
+| [ ] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V |
+| [ ] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V |
+| [ ] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V |
+| [ ] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V |
+| [ ] | ME-15 | Genehmigen/Ablehnen mit „Abweichende Slotlisten genehmigen“; Ablehnen nur mit Begründung | 5 | P |
+| [ ] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V |
+| [ ] | ME-17 | Abgelehnte Missionen gehen mit Begründung an den Ersteller zurück | 5 | P |
+| [ ] | ME-18 | Ohne Abweichung automatisch genehmigt | 5 | V |
+| [ ] | ME-19 | Zeus-Modus für Hauptzeus, Zeus, Missionsbauer und „Alle Missionen verwalten“ | 5 | V |
+| [ ] | ME-20 | Zeus-Modus: Änderungen gesammelt, erst mit „Prüfen & speichern“ übernommen | 5 | P |
+| [ ] | ME-21 | Prüfung warnt, wenn eingetragene Spieler betroffen sind | 5 | V |
+| [ ] | ME-22 | Ankündigung für Discord (Vorschau; ab Phase 9 echt über den Bot) | 5 | P |
+| [ ] | ME-23 | „SLOTLIMITS AUS“ in der Slotliste nur für „Alle Missionen verwalten“ | 5 | P |
+| [ ] | ME-24 | Briefing nach 5-Punkte-Befehl: Lage, Auftrag, Durchführung, Einsatzunterstützung, Führung & Fernmeldewesen (Funknetze) | 5 | P |
+| [ ] | ME-25 | Platzhalter [Karte], [Hauptzeus], [Beginn], [Gruppe] werden ersetzt | 5 | V |
+| [ ] | ME-26 | Unbekannte Platzhalter bleiben stehen und zählen im Entwurf als offen | 5 | V |
+
+## AAR, Fehlen & Nachbearbeitung
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | AA-01 | AAR durch den Hauptzeus; erst der AAR erzeugt Stunden, Fehlzeiten, Beförderungsvorschläge | 6 | V |
+| [ ] | AA-02 | Frist 24 h nach Missionsende bei Hauptevents und Manövern; Restzeit im Dashboard | 6 | V |
+| [ ] | AA-03 | Frist überschritten: Hauptzeus kann keine neue Mission anlegen | 6 | V |
+| [ ] | AA-04 | 1 Ergebnis & Zusammenfassung | 6 | P |
+| [ ] | AA-05 | 2 Anwesenheit & Slots: Kommen/Gehen je Person, volle oder anteilige Zeit | 6 | V |
+| [ ] | AA-06 | „Nachslotten“ in freien Slot, Slot eines Nicht-Erschienenen oder neuen Slot; Bereich aus dem Slot, änderbar | 6 | P |
+| [ ] | AA-07 | 3 Verlauf: Zeitleiste mit Uhrzeit und Ereignis | 6 | P |
+| [ ] | AA-08 | 4 Einsatzzeit-Gutschrift: Beginn, Ende, Faktor (über 0 bis 5, ungültig = 1) | 6 | V |
+| [ ] | AA-09 | Volle Zeit im Bereich der Rolle (z. B. Sanitäter → Medizin) | 6 | V |
+| [ ] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 1 | V |
+| [ ] | AA-11 | Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich | 6 | V |
+| [ ] | AA-12 | 5 Beförderungen vorschlagen (nur Hauptevents und Manöver, mit Recht) | 7 | P |
+| [ ] | AA-13 | 6 Vorgemerkte Beförderungen aussprechen und abhaken | 7 | P |
+| [ ] | AA-14 | Gutschrift nach Art: Hauptevent/Manöver Einsatzzeit; Ausbildung Ausbildungszeit, Ausbilder × Faktor; Offduty keine | 6 | V |
+| [ ] | AA-15 | Offduty-Zeiten mit Recht in der Nachbearbeitung werten | 6 | V |
+| [ ] | AA-16 | Stunden zurückgehalten bis zum Pflicht-Feedback | 6 | V |
+| [ ] | AA-17 | Unentschuldigt: geslottet und nicht erschienen; bei Manövern jedes Mitglied außer Anwärtern und Reservisten | 6 | V |
+| [ ] | AA-18 | Entschuldigt: abgemeldet mit Grund oder im Urlaub; unbestätigte Abmeldung „Abmeldung offen“ | 6 | V |
+| [ ] | AA-19 | Zeus kann jeden Fehlen-Eintrag umstellen und einen Vermerk hinzufügen | 6 | P |
+| [ ] | AA-20 | Unentschuldigtes Fehlen kommt in die Dienstakte und löst die Staffel aus | 7 | V |
+| [ ] | AA-21 | Warnung wiederholtes Fehlen: 3× in Folge oder 5× in 6 Monaten (Hauptevent, Offduty); Schwellen einstellbar | 7 | V |
+| [ ] | AA-22 | Hinweis „zur Kenntnis genommen“ | 7 | P |
+| [ ] | AA-23 | Besetzung vergangener Events wie die Slotliste, mit Status, zurückgehaltenen Stunden, Tooltip | 6 | P |
+| [ ] | AA-24 | Event nachbearbeiten: Details, Briefing, Missionszeit, Teilnahme, Stunden, Fehlen, Ausbildungszeit, Vorschläge | 6 | P |
+| [ ] | AA-25 | Jede Nachbearbeitung im Änderungsprotokoll des Events | 6 | V |
+
+## Feedback
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | FB-01 | Banner „Feedback ausstehend“ auf Einsatzseite und Dashboard nach AAR-Abschluss | 6 | P |
+| [ ] | FB-02 | Pflicht: 4 Bewertungen 1–5 (Mission, Zeus, Team, Teamleitung) | 6 | V |
+| [ ] | FB-03 | Optional: bester Spieler, schlechtester Spieler, Kommentar (gut / ändern / Sonstiges) | 6 | P |
+| [ ] | FB-04 | Einsatzzeit bis zur Abgabe zurückgehalten, danach automatisch gutgeschrieben | 6 | V |
+| [ ] | FB-05 | Eigenes Feedback 7 Tage bis 23:59 Uhr bearbeitbar | 6 | V |
+| [ ] | FB-06 | Auswertung anonym: Durchschnitte, Anzahl, Stimmen bester Spieler | 6 | V |
+| [ ] | FB-07 | Mit „Feedback mit Namen einsehen“: wer was schrieb und wer aussteht | 6 | V |
+| [ ] | FB-08 | Mit „‚Schlechtester Spieler‘ einsehen“: Stimmen und Begründungen | 6 | V |
+| [ ] | FB-09 | Feedback an Personen (Lob, Kritik/Hinweis) aus AAR, Besetzung oder Dossier | 6 | P |
+| [ ] | FB-10 | Feedback an Personen sehen nur die Person und „Feedback mit Namen einsehen“, mit Absender | 6 | V |
+
+## 03 Mitglieder, Organigramm & OEs
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | MG-01 | Mitgliederliste mit Rang, Laufbahn, Dienstposten, OE, Status, zuletzt aktiv; nach Ranggruppen sortiert; Suche | 4 | P |
+| [ ] | MG-02 | Filter Alle, Aktiv, Anwärter, Urlaub, Inaktiv (>45 Tage), Entlassen | 4 | V |
+| [ ] | MG-03 | Status Aktiv = Einsatz in den letzten 45 Tagen; Inaktiv = länger; Urlaub = bestätigter Urlaub läuft | 4 | V |
+| [ ] | MG-04 | Neue Mitglieder: Callsign (Pflicht), Discord, Eintritt (leer = heute), geworben von, OE; Anwärter mit Rang Schütze; Eintritt in die Akte | 4 | P |
+| [ ] | MG-05 | Urlaubsanträge bestätigen oder ablehnen | 4 | P |
+| [ ] | MG-06 | Urlaub im eigenen Profil beantragen (von, bis, Anmerkung); ohne Ende „bis auf Weiteres“ | 4 | P |
+| [ ] | MG-07 | Discord-Zuordnungen bestätigen oder ablehnen; landet in der Dienstakte | 4 | P |
+| [ ] | MG-08 | Aufnahme-Checkliste im Dossier eines Anwärters | 4 | P |
+| [ ] | MG-09 | „In die Mannschaft übernehmen“, wenn alle Punkte erledigt sind (Rang Schütze, Laufbahn Mannschaft) | 4 | V |
+| [ ] | MG-10 | Entlassung als Akteneintrag; markiert entlassen, trägt aus allen kommenden Missionen aus, sperrt den Zugang | 7 | V |
+| [ ] | MG-11 | „Wieder aufnehmen“ hebt die Entlassung auf | 7 | P |
+| [ ] | MG-12 | Organigramm im NATO-Format, automatisch aus den Dienstposten | 4 | P |
+| [ ] | MG-13 | Führung, Stab B1–B3 (= S1–S3), Züge/OEs; Klick auf OE öffnet 03.2 | 4 | P |
+| [ ] | MG-14 | Soll-Stärke je Posten; vakante Posten gestrichelt | 4 | P |
+| [ ] | MG-15 | OE-Kacheln mit Leitung, Stärke, Aktiven und Band „Anteil Aktiver“ | 4 | P |
+| [ ] | MG-16 | Klick auf OE-Kachel filtert die Mitgliederliste | 4 | P |
+| [ ] | MG-17 | Leitung einer OE = Inhaber „Leiter … OE“ bzw. „Leiter Reserve“, mit Standardrechten | 4 | V |
+| [ ] | MG-18 | „Ohne Zuordnung“ ohne Leitung und nicht im Organigramm | 4 | P |
+
+## 04 Profil / Dossier
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | DO-01 | „Mein Profil“ öffnet das eigene, Klick auf Namen öffnet fremde Dossiers | 4 | P |
+| [ ] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P |
+| [ ] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P |
+| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 4 | P |
+| [ ] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P |
+| [ ] | DO-06 | Reiter Feedback | 6 | P |
+| [ ] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V |
+| [ ] | DO-08 | Reiter Qualifikationen & Slots: Stunden je Bereich aufklappbar bis Rolle und Mission, Ausbildungszeit, Ausbildungen, Slotfreigaben nach Bereich, Regel-Stufen markiert | 6 | P |
+| [ ] | DO-09 | Reiter Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person | 4 | V |
+| [ ] | DO-10 | Reiter Verwaltung, wenn mindestens ein Personal-Recht oder Sanktionsrecht | 4 | V |
+| [ ] | DO-11 | Dienstakte: Eintritt, Beförderungen, Laufbahn, Dienstposten, Discord, Fehlen, Sanktionen, Entlassung, Wiederaufnahme, Sonstiges | 7 | P |
+| [ ] | DO-12 | „Dienstakte korrigieren“: Datum, Art, Text bearbeiten oder löschen; Korrekturprotokoll | 7 | P |
+| [ ] | DO-13 | Korrektur ändert keine Ränge, Laufbahnen oder Stunden | 7 | V |
+| [ ] | DO-14 | Eigene Akte nur lesend; Korrigieren, Sanktionieren, Zurücknehmen, Zähler zurücksetzen bei sich selbst gesperrt, mit Hinweis | 7 | V |
+| [ ] | DO-15 | Verwaltung: Rang, Beförderung sofort oder vorgemerkt, Degradierung | 7 | P |
+| [ ] | DO-16 | Verwaltung: Laufbahn & Dienstposten (mit Voraussetzungen), OE | 4 | P |
+| [ ] | DO-17 | Verwaltung: Slotfreigaben als Schalter je Rolle | 4 | P |
+| [ ] | DO-18 | Verwaltung: besondere Gutschrift oder Abzug mit Grund, Stichtag | 6 | P |
+| [ ] | DO-19 | Verwaltung: Sanktion nach Matrix (Ebene oder Zeus der Mission) | 7 | P |
+| [ ] | DO-20 | Verwaltung: Sanktion, Entlassung, Sonstiges als Akteneintrag | 7 | P |
+| [ ] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P |
+| [ ] | DO-22 | Verwaltung: Discord-Konto verbinden oder trennen | 4 | P |
+| [ ] | DO-23 | Voraussetzungen eines Dienstpostens (Mindestrang, Laufbahn): Dossier zeigt, ob erfüllt | 4 | V |
+
+## Zeiten, Ränge & Beförderung
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | ZR-01 | Einsatzzeit aus Hauptevents, Manövern, gewerteten Offduties, im Bereich des Slots; zählt für Beförderung | 6 | V |
+| [ ] | ZR-02 | Ausbildungszeit aus Ausbildungen (Ausbilder mit Faktor) und Zusatzstunden aus Manövern; zählt nicht | 6 | V |
+| [ ] | ZR-03 | Besondere Zeiten (manuell oder aus Sanktionen) auf Einsatz- bzw. Ausbildungszeit | 6 | V |
+| [ ] | ZR-04 | Stundenweitergabe zwischen Bereichen per Faktor (Beispiel 3 h Fhr → 3 h Fhr, 3 h KI, 0,75 h ZgF) | 6 | V |
+| [ ] | ZR-05 | Ranggruppen bestimmen die Sortierung in Liste und Organigramm | 4 | V |
+| [ ] | ZR-06 | Wechselregeln schlagen Laufbahnwechsel vor („wechselbereit“) | 7 | V |
+| [ ] | ZR-07 | Voraussetzungen je Rang: +KI, ΣKI, Führung, Zugführung, Missionsunterstützung, Mindesttage, Zusatzanforderung | 7 | V |
+| [ ] | ZR-08 | Reguläre Zeit = +KI ÷ Ø Missionsdauer × 7 Tage; Mindestzeit = regulär × Faktor; gerundet | 7 | V |
+| [ ] | ZR-09 | Ø Missionsdauer nur aus Hauptevents und gewerteten Offduties | 7 | V |
+| [ ] | ZR-10 | Feste Mindest-/Regulärtage ersetzen die Formel; ohne Faktor = Ernennung | 7 | V |
+| [ ] | ZR-11 | Stand im Dossier: fällig, bald, in Arbeit, Ernennung, zu prüfen; frühestes und reguläres Datum | 7 | V |
+| [ ] | ZR-12 | „Stichtag letzte Beförderung“ mit Recht korrigierbar | 6 | P |
+| [ ] | ZR-13 | Beförderung im AAR vorschlagen → Freigabe (mit optionaler Begründung) | 7 | P |
+| [ ] | ZR-14 | Sofort befördern im Dossier, wirksam ab Datum (auch rückwirkend), Akteneintrag | 7 | P |
+| [ ] | ZR-15 | Vormerken; der Zeus spricht bei der nächsten Mission aus und hakt im AAR ab; zurückziehbar | 7 | P |
+| [ ] | ZR-16 | Arten regulär, außerordentlich (Begründung Pflicht), Degradierung; außerordentlich und Degradierung setzen den Stichtag neu | 7 | V |
+| [ ] | ZR-17 | Rangsperre blockiert Beförderungen bis zu ihrem Ende | 7 | V |
+
+## Sanktionen
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | SA-01 | Wartezeit-Staffel nach unentschuldigtem Fehlen (1: 2 h, 2: 12 h, 3: 24 h, je 30 Tage); höchste Stufe gilt | 7 | V |
+| [ ] | SA-02 | Zu- und Absagen geht trotz Wartezeit immer | 7 | V |
+| [ ] | SA-03 | Zähler sinkt nie von selbst; Zurücksetzen nur mit Recht | 7 | V |
+| [ ] | SA-04 | Wiederholt in derselben Rolle (ab 2.): Rollensperre und/oder Herabstufung für 30 Tage | 7 | V |
+| [ ] | SA-05 | Herabstufung um eine Stufe oder ganz; nur diese Rolle oder alle Rollen des Bereichs | 7 | V |
+| [ ] | SA-06 | Rolle kommt aus dem Slot; Fehlen ohne Slot beim Manöver zählt nur für die Wartezeit | 7 | V |
+| [ ] | SA-07 | Jedes weitere Fehlen in der Rolle startet die Frist neu | 7 | V |
+| [ ] | SA-08 | Hauptevents/Offduties: keine automatische Matrix-Strafe, nur Prüfhinweis | 7 | V |
+| [ ] | SA-09 | Matrix: Vergehen mit bis zu drei Stufen, je Stufe Ebene, Min/Max-Text, erlaubte und automatische Strafen | 7 | V |
+| [ ] | SA-10 | „Unentschuldigt bei Ausbildung/Manöver gefehlt“ automatisch aus dem AAR | 7 | V |
+| [ ] | SA-11 | Ebenen: höhere Ebene darf alles, was niedrigere dürfen | 7 | V |
+| [ ] | SA-12 | Zeus einer Mission haben für Vergehen in dieser Mission Ebene Zeus/Admin | 7 | V |
+| [ ] | SA-13 | Strafenkatalog mit Wirkung: VW, E1, E2, E4, E5, E6, E7, E8, E9, Z1–Z3 | 7 | V |
+| [ ] | SA-14 | Punkte 1/2/3 je Stufe; ab 5 Punkten Warnung im Dossier | 7 | V |
+| [ ] | SA-15 | Punkteabbau: alle 365 Tage 1 Punkt ab dem ältesten offenen Eintrag | 7 | V |
+| [ ] | SA-16 | Eskalation: 2× gleiche Stufe → nächste Stufe; nach 365 Tagen ohne gleiches Vergehen eine Stufe zurück | 7 | V |
+| [ ] | SA-17 | Portal schlägt die Stufe vor und erzeugt eine Mitteilung zum Kopieren | 7 | P |
+| [ ] | SA-18 | Rücknahme macht alle Wirkungen rückgängig (Stunden, Sperren, Rangsperre, Entlassung, Degradierung) | 7 | V |
+| [ ] | SA-19 | Rücknahme der Degradierung: alter Rang und alter Stichtag; bei zwischenzeitlicher Änderung nur Prüfhinweis | 7 | V |
+| [ ] | SA-20 | Eigene Sanktion kann niemand selbst zurücknehmen | 7 | V |
+
+## 05 Lexikon & Technik, 05.1 Modset
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | LX-01 | Technik: TeamSpeak-Adresse mit Sprechzeiten, Gameserver mit Port, Kurzinfo Modset, „Modpack-Sync in 5 Schritten“ | 8 | P |
+| [ ] | LX-02 | Guides: ACE Medizin & Interaktionsmenü, ACRE Funk, Performance, Ränge & Beförderungen | 8 | P |
+| [ ] | LX-03 | Bereiche & Stundenkonten mit Weitergaben | 8 | P |
+| [ ] | LX-04 | Zeitarten | 8 | P |
+| [ ] | LX-05 | Rangordnung je Laufbahn mit +KI, ΣKI, Führung, Tagen aus aktueller Ø Missionsdauer, Ranggruppen-Farben | 8 | V |
+| [ ] | LX-06 | Modset: Creator DLCs als gekauft/nicht gekauft; Compat-Daten nicht gekaufter ganz oben, gekaufte am Ende | 8 | V |
+| [ ] | LX-07 | Optionale Mods in Gruppen (mehrere oder genau eine mit „Ohne“); Abhängigkeiten automatisch | 8 | V |
+| [ ] | LX-08 | Mit optionalen Mods heißt das Preset „Additional“ | 8 | V |
+| [ ] | LX-09 | Preset-Download (.html), zeichengleich zum Launcher-Export; doppelte Workshop-IDs nur einmal | 8 | V |
+| [ ] | LX-10 | Modset bearbeiten: Kern-Mods (Workshop-ID, Reihenfolge), DLCs (App-ID, Compat-ID), optionale Mods, Version, Preset-Namen | 8 | P |
+| [ ] | LX-11 | Kern-Mods aus Launcher-Preset übernehmen; Compat-Daten und optionale Mods werden erkannt und ausgelassen | 8 | V |
+| [ ] | LX-12 | Optionale Mods ohne Workshop-ID für Spieler gesperrt | 8 | V |
+| [ ] | LX-13 | SemVer automatisch: entfernt → Major, neu → Minor, umbenannt/umsortiert → Hotfix; Hand-Version hat Vorrang | 8 | V |
+
+## 06 Adminpanel
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | AD-01 | Rechte (Superuser): Reiter Laufbahnen, Dienstposten, Mitglieder (direkt, „effektiv“, „über“), Superuser, Übersicht mit Änderungsprotokoll | 4 | P |
+| [ ] | AD-02 | Superuser kann sich nicht selbst entfernen; mindestens einer bleibt | 4 | V |
+| [ ] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P |
+| [ ] | AD-04 | 06.1 Team-Vorlagen (auch ohne feste Besetzung); Teams aktiv, bei Bedarf oder aus | 5 | P |
+| [ ] | AD-05 | 06.1 Presets für Gruppen und Trupps | 5 | P |
+| [ ] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V |
+| [ ] | AD-07 | 02.1 Meine Vorlagen: persönliche Kopien und Presets, nur selbst sichtbar | 5 | V |
+| [ ] | AD-08 | 06.2 Rollenkatalog: Standardbereich, Hinweis, Grundfreigabe, Deaktivieren | 5 | P |
+| [ ] | AD-09 | 06.2 Rolle in Vorlage weder löschbar noch deaktivierbar; nie genutzte löschbar; genutzte nur deaktivierbar | 5 | V |
+| [ ] | AD-10 | 06.2 Bedingte Freigaben pflegen | 5 | P |
+| [ ] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P |
+| [ ] | AD-12 | 06.3 Karten mit Biom, Loadouts, DLCs, Funkgeräte mit Standardgerät | 5 | P |
+| [ ] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V |
+| [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
+| [ ] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V |
+| [ ] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P |
+| [ ] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | P |
+| [ ] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V |
+| [ ] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V |
+| [ ] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V |
+| [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
+| [ ] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | P |
+| [ ] | AD-23 | Alle Änderungen wirken sofort | 4 | H |
+
+## Datenschutz
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V |
+| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist (Vorschlag 90 Tage) per Worker-Job | 8 | V |
+| [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
+| [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |
+| [ ] | DS-05 | Superuser sieht Aufträge, kann vorher den Bericht laden und sieht alle Fundstellen in Freitexten | 8 | P |
+| [ ] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V |
+| [ ] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V |
+| [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
+| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 4 | V |
+| [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
+
+## Changelog
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | CL-01 | 07 Changelog mit Datum, Titel, Tags und Punkten | 8 | P |
+
+## Grundrechte ohne besondere Funktion
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V |
+| [ ] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V |
+| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 4 | V |
+| [ ] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V |
+| [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
+
+## Rechte (34 Funktionen)
+
+Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die Oberfläche blendet aus, was ohne sie nicht geht. Die Standard-Vergabe an Laufbahnen und Dienstposten kommt per Import aus der Demo (Phase 2) und wird in Phase 4 gegen die Demo verglichen.
+
+| | ID | Schlüssel | Funktion | Bereich | Phase | Prüfung |
+|---|---|---|---|---|---|---|
+| [ ] | RE-01 | `mission.approve` | Abweichende Slotlisten genehmigen | Missionen | 5 | V |
+| [ ] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V |
+| [ ] | RE-03 | `slots.own` | Eigene Team-Vorlagen | Missionen | 5 | V |
+| [ ] | RE-04 | `mission.manage` | Alle Missionen verwalten | Missionen | 5 | V |
+| [ ] | RE-05 | `event.edit` | Events nachbearbeiten | Missionen | 6 | V |
+| [ ] | RE-06 | `event.offduty` | Offduty-Zeiten werten | Missionen | 6 | V |
+| [ ] | RE-07 | `feedback.worst` | „Schlechtester Spieler“ einsehen | Missionen | 6 | V |
+| [ ] | RE-08 | `feedback.view` | Feedback mit Namen einsehen | Missionen | 6 | V |
+| [ ] | RE-09 | `promo.direct` | Ränge ändern & Beförderungen vormerken | Beförderungen | 7 | V |
+| [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
+| [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
+| [ ] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V |
+| [ ] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V |
+| [ ] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V |
+| [ ] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V |
+| [ ] | RE-16 | `catalog.edit` | Karten, Loadouts & Funkgeräte pflegen | Adminpanel | 5 | V |
+| [ ] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | V |
+| [ ] | RE-18 | `ranks.edit` | Ränge & Beförderungsordnung bearbeiten | Adminpanel | 7 | V |
+| [ ] | RE-19 | `person.career` | Laufbahn, Dienstposten & OE ändern | Personal | 4 | V |
+| [ ] | RE-20 | `member.onboard` | Anwärter aufnehmen | Personal | 4 | V |
+| [ ] | RE-21 | `person.discord` | Discord-Konten zuordnen | Personal | 4 | V |
+| [ ] | RE-22 | `person.unlock` | Slotfreigaben vergeben | Personal | 4 | V |
+| [ ] | RE-23 | `person.hours` | Stunden korrigieren & Stichtag setzen | Personal | 6 | V |
+| [ ] | RE-24 | `person.notes` | Interne Notizen lesen & schreiben | Personal | 4 | V |
+| [ ] | RE-25 | `person.leave` | Urlaubsanträge bestätigen | Personal | 4 | V |
+| [ ] | RE-26 | `person.records` | Sanktionen, Entlassungen & Sonstiges eintragen | Personal | 7 | V |
+| [ ] | RE-27 | `person.recordsEdit` | Dienstakte korrigieren | Personal | 7 | V |
+| [ ] | RE-28 | `person.sanction` | Sanktionen verhängen & Zähler zurücksetzen | Personal | 7 | V |
+| [ ] | RE-29 | `sanctions.rules` | Sanktionsstaffel bearbeiten | Adminpanel | 7 | V |
+| [ ] | RE-30 | `sanc.kpf` | Sanktionen: Ebene Kompanieführung | Sanktionsmatrix | 7 | V |
+| [ ] | RE-31 | `sanc.stv` | Sanktionen: Ebene Stv. Kompanieführung | Sanktionsmatrix | 7 | V |
+| [ ] | RE-32 | `sanc.zeus` | Sanktionen: Ebene Zeus/Admin | Sanktionsmatrix | 7 | V |
+| [ ] | RE-33 | `sanc.zgf` | Sanktionen: Ebene Zugführung | Sanktionsmatrix | 7 | V |
+| [ ] | RE-34 | `person.sanctions` | Sanktionen in Dienstakten einsehen | Personal | 7 | V |

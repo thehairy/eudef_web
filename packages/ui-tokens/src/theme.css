@@ -1,0 +1,243 @@
+/* EUDEF Tactical UI — erzeugt aus tokens.json durch scripts/build.ts. Nicht von Hand ändern. */
+
+:root {
+  color-scheme: dark;
+  --bg-deep: #0b0d10; /* Tiefster Grund: Hero-Hintergrund, Footer. Darauf ink, ink-muted, ink-dim. */
+  --bg: #0f1115; /* Seitenhintergrund (Deep Slate). Auch Feld-Hintergrund von Inputs und inneren Kacheln in Karten. */
+  --surface-100: #12151b; /* Sidebar des Portals. */
+  --surface-200: #161920; /* Karten, Panels, Tabellen-Container – die Standard-Fläche über bg. */
+  --surface-300: #1e222b; /* Aktiver Navigationspunkt, gewählter Filter. Achtung: ink-dim darauf nur 4,3:1 – dort ink-muted verwenden. */
+  --line: #262b36; /* Haarlinien: Kartenrahmen, Trenner zwischen Zeilen, Fortschrittsbalken-Spur. Nur dekorativ (1,2:1). */
+  --line-strong: #3a4150; /* Rahmen sekundärer Buttons und Badges in den Prototypen. Erreicht nur 1,7–1,9:1 – für Bedienelemente line-control nehmen. */
+  --line-control: #5f6879; /* Rahmen von Inputs, Outline-Buttons und Steppern: 3,1:1 auf surface-200, 3,4:1 auf bg (WCAG Non-Text). */
+  --ink: #e8eaed; /* Primärer Text und Callsigns. 14,6:1 auf surface-200. */
+  --ink-soft: #c9ced6; /* Sekundärer Text mit Gewicht: Linktext, Werte in Kartenköpfen, Datum in Karten. */
+  --ink-muted: #9aa3b2; /* Fließtext-Beschreibungen, Meta-Zeilen, Tabellen-Nebenspalten. 6,9:1 auf surface-200. */
+  --ink-dim: #7c8595; /* Mono-Labels, Platzhaltertext in [Klammern], Legenden. Mind. 4,7:1 auf bg und surface-200 – nicht auf surface-300. */
+  --accent: #4a86c5; /* Taktik-Blau: Primär-Buttons, aktive Reiter-Unterstreichung, Fortschritt, Ordensband-Mitte. Text darauf: on-accent. Als Textfarbe nur ab 24px – sonst accent-text. */
+  --accent-text: #8db8e8; /* Akzent als Text/Icon: Eyebrows, Callsign des eingeloggten Nutzers, Chips ‚FEST‘, Kennziffern. 8,5:1 auf surface-200. */
+  --accent-soft: rgba(74, 134, 197, 0.18); /* Fläche hinter accent-text: Chips ‚JA/AKTIV/FEST‘, Markierung der eigenen Slot-Zeile. */
+  --on-accent: #0f1115; /* Text und Icons auf accent (4,96:1). Nie Weiß auf accent (3,4:1). */
+  --discord: #5865f2; /* Discord-Blurple aus dem Discord-Brand-Kit. Nur für Discord-Knöpfe (Anmelden, Server beitreten) und die Kachel hinter dem Discord-Symbol. Nie als Akzent für eigene Elemente. */
+  --on-discord: #ffffff; /* Text und Symbol auf `discord`, 4,6:1. */
+  --accent-olive: #6b8e23; /* Alternativer Akzent (Olivgrün) aus dem ersten Entwurf – nur als Theme-Variante, nie neben accent. */
+  --accent-olive-text: #9cbf4a; /* Text-Variante zu accent-olive. */
+  --warn: #d97706; /* Amber für Rahmen von Warn-Badges (DLC benötigt). 5,5:1 auf surface-200. */
+  --warn-text: #f59e0b; /* Warn-Text: ‚FEST AB 1st UP‘, Reserve, Anwärter, ‚ZUR FREIGABE‘, ‚FEEDBACK AUSSTEHEND‘, fehlende Minima in der Warnliste, ‚Bei Bedarf‘-Hinweise. */
+  --warn-soft: rgba(217, 119, 6, 0.16); /* Fläche hinter warn-text (Reserve-Chip, Verdrängt-Hinweis). */
+  --danger-text: #f2a0a0; /* Gedämpftes Rot für ‚OHNE FREIGABE‘, ‚VERBOTEN‘, ‚ABGELEHNT‘, ‚NICHT ERSCHIENEN‘, überschrittene Maxima, Degradierung, Entfernen/Zurückziehen. Immer mit Text, nie nur Farbe. */
+  --danger-soft: rgba(242, 160, 160, 0.10); /* Fläche hinter danger-text. */
+  --gold-text: #f0c36a; /* Gold für Slotfreigaben „fest ab 1st/2nd UP“, offene Regel-Grenzen (Minima) und Hinweise „entfernt“; 10,7:1 auf surface-200. Fläche dahinter rgba(224,164,58,0.14). */
+  --gold-line: #8a6a1f; /* Rahmen zu gold-text (Hinweiskästen „Bitte prüfen“, offene Freigaben). Nur dekorativ neben Text. */
+  --ok-text: #7fd1ae; /* Grün für „Freigegeben“, „Ausbilder“, Aktiv-Punkte und erledigte Schritte; 9,7:1 auf surface-200. Fläche dahinter rgba(127,209,174,0.14). */
+  --rule-text: #b4a5f8; /* Lila für Werte, die eine Regel ableitet (bedingte Slotfreigaben, Regel-Hinweise in Kacheln); 8,1:1 auf surface-200. Fläche rgba(180,165,248,0.14). */
+  --danger: #b91c1c; /* Kräftiges Rot nur als Rahmen bzw. Fläche (mit 0.1 Alpha) für Sperren: „Zugang gesperrt“, „Entlassen“, verbotene Slots. Als Text danger-text verwenden. */
+  --danger-line: #7f2d2d; /* Gedämpfter roter Rahmen für Ablehnen-Buttons und abgelehnte Einträge, immer mit danger-text. */
+  --space-1: 4px; /* Abstand zwischen Chips und Tags. */
+  --space-2: 8px; /* Lücke zwischen Buttons, Tabs, kleinen Chips. */
+  --space-3: 12px; /* Abstand Label → Wert, Tabellen-Zellen horizontal. */
+  --space-4: 16px; /* Lücke zwischen Karten in Grids, Slot-Zeilen-Padding. */
+  --space-5: 20px; /* Kartenkopf/-inhalt Padding, Lücke zwischen Panels. */
+  --space-6: 24px; /* Großes Karten-Padding (Missionskopf), Grid-Lücke. */
+  --space-8: 32px; /* Seitenrand (Content-Padding) im Portal und der Landingpage. */
+  --space-12: 48px; /* Lücke zwischen Spalten der Technik-Sektion. */
+  --space-16: 64px; /* Seiten-Unterkante im Portal, Hero-Raster-Teilung. */
+  --space-24: 96px; /* Sektionsabstand der Landingpage (96–128px). */
+  --space-32: 128px; /* Hero-Oberkante, Abstand vor dem Footer. */
+  --control-s: 36px; /* Kompakte Buttons in Slot-Zeilen und Tabellen. */
+  --control-m: 44px; /* Standard-Buttons, Navigation, Reiter – Mindest-Touchfläche. */
+  --control-l: 52px; /* Hero-CTAs. */
+  --sidebar: 248px; /* Basisbreite der Portal-Sidebar (flex: 1 1 248px); ab 900px fest 248px und sticky. */
+  --content-max: 1440px; /* Max. Inhaltsbreite Landingpage, zentriert. */
+  --panel-max: 1680px; /* Max. Inhaltsbreite Portal, zentriert (margin: 0 auto). */
+}
+
+/* Schriften und Radien tragen schon Tailwind-Namen (--font-*, --radius-*) und stehen deshalb nur hier. */
+@theme {
+  --font-display: Rajdhani, "Arial Narrow", sans-serif;
+  --font-sans: Inter, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --radius-xs: 2px; /* Badges, Chips, Ordensbänder. */
+  --radius-sm: 3px; /* Kleine Buttons in Slot-Zeilen. */
+  --radius-md: 4px; /* Karten, Buttons, Inputs, Panels – der Standard. */
+  --radius-round: 50%; /* Statuspunkte in Zeitleisten. */
+}
+
+/* Farben zeigen auf die Variablen oben, damit --accent je Person zur Laufzeit überschrieben werden kann. */
+@theme inline {
+  --color-bg-deep: var(--bg-deep);
+  --color-bg: var(--bg);
+  --color-surface-100: var(--surface-100);
+  --color-surface-200: var(--surface-200);
+  --color-surface-300: var(--surface-300);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-line-control: var(--line-control);
+  --color-ink: var(--ink);
+  --color-ink-soft: var(--ink-soft);
+  --color-ink-muted: var(--ink-muted);
+  --color-ink-dim: var(--ink-dim);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-on-accent: var(--on-accent);
+  --color-discord: var(--discord);
+  --color-on-discord: var(--on-discord);
+  --color-accent-olive: var(--accent-olive);
+  --color-accent-olive-text: var(--accent-olive-text);
+  --color-warn: var(--warn);
+  --color-warn-text: var(--warn-text);
+  --color-warn-soft: var(--warn-soft);
+  --color-danger-text: var(--danger-text);
+  --color-danger-soft: var(--danger-soft);
+  --color-gold-text: var(--gold-text);
+  --color-gold-line: var(--gold-line);
+  --color-ok-text: var(--ok-text);
+  --color-rule-text: var(--rule-text);
+  --color-danger: var(--danger);
+  --color-danger-line: var(--danger-line);
+}
+
+/* Hero-Headline der Landingpage, immer VERSALIEN. Responsiv: clamp(48px, 7vw, 92px). */
+@utility type-display-hero {
+  font-family: var(--font-display);
+  font-size: 92px;
+  line-height: 0.95;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+/* Callsign im Dossier-Kopf. */
+@utility type-display-l {
+  font-family: var(--font-display);
+  font-size: 48px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Sektions-Überschriften der Landingpage, Missions-Titel (40px). VERSALIEN. */
+@utility type-heading-xl {
+  font-family: var(--font-display);
+  font-size: 44px;
+  line-height: 1;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Hero-Unterzeile, ink-soft. Responsiv: clamp(24px, 3vw, 36px). */
+@utility type-subline {
+  font-family: var(--font-display);
+  font-size: 36px;
+  line-height: 1.15;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Seitentitel im Portal, KPI-Werte. */
+@utility type-heading-l {
+  font-family: var(--font-display);
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Kartentitel (Missionskarten), Abschnitte wie ‚Slotliste‘. VERSALIEN. */
+@utility type-heading-m {
+  font-family: var(--font-display);
+  font-size: 28px;
+  line-height: 1.05;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Team-/Gruppennamen in Slot-Karten, OPORD-Punkte (22px). VERSALIEN. */
+@utility type-heading-s {
+  font-family: var(--font-display);
+  font-size: 20px;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
+/* Hero-Text, Intro-Absätze. */
+@utility type-body-l {
+  font-family: var(--font-sans);
+  font-size: 18px;
+  line-height: 1.55;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Standard-Fließtext im Portal und in Karten. */
+@utility type-body {
+  font-family: var(--font-sans);
+  font-size: 15px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Tabellen, Slot-Zeilen, Navigation. */
+@utility type-body-s {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Meta-Zeilen, Hinweise unter Listen. */
+@utility type-caption {
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Button- und Reiterbeschriftung (12–16px je nach Größe). */
+@utility type-button {
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.2;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+
+/* Kartenkopf-Labels und Eyebrows, VERSALIEN, ink-dim (Eyebrow: accent-text, 12px, 0.14em). */
+@utility type-label {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.4;
+  font-weight: 500;
+  letter-spacing: 0.12em;
+}
+
+/* Chips und Badges in dichten Listen (Slot-Status, eigene Slotfreigabe ‚DU: …‘). */
+@utility type-tag {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.3;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+}
+
+/* Datum, Uhrzeit, Slot-Zähler, IP-Adressen. */
+@utility type-data {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  line-height: 1.4;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Countdown-Ziffern. */
+@utility type-numeral-l {
+  font-family: var(--font-mono);
+  font-size: 34px;
+  line-height: 1;
+  font-weight: 500;
+  letter-spacing: 0;
+}

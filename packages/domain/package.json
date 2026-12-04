@@ -1,0 +1,13 @@
+{
+  "name": "@eudef/domain",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Reine Fachregeln ohne Datenbankzugriff: Rechte, Zeiten, später Slotregeln, Stunden, Sanktionen.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json"
+  }
+}

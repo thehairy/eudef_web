@@ -1,0 +1,97 @@
+import { json, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, day, flag, fk, name, pk, sortOrder, updatedAt } from './_columns.ts'
+import { member } from './member.ts'
+
+/* Kataloge, Modset, Changelog, Einstellungen. */
+
+export const catalogMap = mysqlTable('catalog_map', {
+  id: pk(),
+  name: name(64).notNull().unique(),
+  /** Biom bestimmt das Kartenmotiv: insel, tropen, wald, winter, steppe, wueste … */
+  biome: varchar({ length: 16 }).notNull(),
+  sort: sortOrder(),
+})
+
+export const catalogDlc = mysqlTable('catalog_dlc', {
+  id: pk(),
+  name: name(64).notNull().unique(),
+  sort: sortOrder(),
+})
+
+export const catalogLoadout = mysqlTable('catalog_loadout', {
+  id: pk(),
+  name: name(128).notNull().unique(),
+  sort: sortOrder(),
+})
+
+export const catalogRadio = mysqlTable('catalog_radio', {
+  id: pk(),
+  name: name(64).notNull().unique(),
+  /** Standardgerät für neue Funknetze (Demo `radioDefault`) */
+  isDefault: flag(),
+  sort: sortOrder(),
+})
+
+/** Modset (Demo `modset`), genau eine Zeile */
+export const modset = mysqlTable('modset', {
+  id: pk(),
+  version: varchar({ length: 32 }).notNull(),
+  coreName: name(128).notNull(),
+  additionalName: name(128).notNull(),
+  updatedOn: day(),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+})
+
+/** Kern-Mod oder Creator-DLC des Modsets, Reihenfolge = Ladereihenfolge */
+export const modsetItem = mysqlTable('modset_item', {
+  id: pk(),
+  kind: mysqlEnum(['core', 'dlc']).notNull(),
+  name: name(255).notNull(),
+  workshopId: varchar({ length: 32 }),
+  /** Nur DLC: Steam-App-ID; workshopId ist dann die Compat-Workshop-ID */
+  steamAppId: varchar({ length: 32 }),
+  compatName: varchar({ length: 255 }),
+  sort: sortOrder(),
+})
+
+/** Gruppe optionaler Mods; one = genau eine Auswahl (mit „Ohne“) */
+export const modsetGroup = mysqlTable('modset_group', {
+  id: pk(),
+  name: name(128).notNull(),
+  exactlyOne: flag(),
+  sort: sortOrder(),
+})
+
+export const modsetOption = mysqlTable('modset_option', {
+  id: pk(),
+  groupId: fk().notNull().references(() => modsetGroup.id, { onDelete: 'cascade' }),
+  name: name(255).notNull(),
+  /** Ohne Workshop-ID für Spieler gesperrt */
+  workshopId: varchar({ length: 32 }),
+  description: text(),
+  /** Abhängigkeiten und Compats, die automatisch mitkommen: [{ n, id }] */
+  dependencies: json().$type<{ name: string, workshopId: string }[]>(),
+  sort: sortOrder(),
+})
+
+/** Changelog (Menü 07) */
+export const changelogEntry = mysqlTable('changelog_entry', {
+  id: pk(),
+  date: day().notNull(),
+  title: varchar({ length: 255 }).notNull(),
+  tags: json().$type<string[]>().notNull(),
+  items: json().$type<string[]>().notNull(),
+  createdAt: createdAt(),
+})
+
+/**
+ * Einzelwerte und Regel-Konfiguration als JSON: trainerFactor, fbEditDays, absAlert,
+ * sancRules, mxCfg, delSeq … Werte, nach denen gefiltert wird, gehören nicht hierher.
+ */
+export const setting = mysqlTable('setting', {
+  key: varchar({ length: 64 }).primaryKey(),
+  value: json().notNull(),
+  updatedAt: updatedAt(),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+})

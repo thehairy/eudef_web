@@ -1,0 +1,65 @@
+import { boolean, index, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, fk, instant, pk } from './_columns.ts'
+import { member } from './member.ts'
+
+/* Konto, Sitzungen, Datenschutz. */
+
+/** Einstellungen je Mitglied (Demo `acct`) */
+export const accountSetting = mysqlTable('account_setting', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  notifyMissions: boolean().notNull().default(true),
+  notifySlot: boolean().notNull().default(true),
+  notifyFeedback: boolean().notNull().default(true),
+  notifyPromotion: boolean().notNull().default(true),
+  accent: mysqlEnum(['blue', 'olive', 'amber']).notNull().default('blue'),
+  slotView: mysqlEnum(['tiles', 'list']).notNull().default('tiles'),
+})
+
+/**
+ * Login-Sitzung, serverseitig und widerrufbar („Auf allen anderen Geräten abmelden“, Sperre bei Entlassung).
+ * Das Cookie trägt nur die Sitzungs-ID; gespeichert wird ihr SHA-256-Hash.
+ */
+export const session = mysqlTable('session', {
+  idHash: varchar({ length: 64 }).primaryKey(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  device: varchar({ length: 255 }).notNull().default(''),
+  ip: varchar({ length: 45 }).notNull().default(''),
+  /** „Angemeldet bleiben“ */
+  persistent: boolean().notNull().default(false),
+  createdAt: createdAt(),
+  lastSeenAt: createdAt(),
+  expiresAt: instant().notNull(),
+  revokedAt: instant(),
+}, t => [index('session_member_idx').on(t.memberId)])
+
+/** Anmelde-Protokoll (Demo `logins`); IP-Adressen werden nach Frist gelöscht (Worker-Job) */
+export const loginLog = mysqlTable('login_log', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  at: createdAt(),
+  device: varchar({ length: 255 }).notNull().default(''),
+  ip: varchar({ length: 45 }),
+}, t => [index('login_log_member_at_idx').on(t.memberId, t.at)])
+
+/** DSGVO-Löschauftrag (Demo `delReq`); Frist 1 Monat */
+export const deletionRequest = mysqlTable('deletion_request', {
+  id: pk(),
+  /** NULL nach Durchführung; der Name steht dann nur noch als Platzhalter im Protokoll */
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  requestedAt: createdAt(),
+  status: mysqlEnum(['open', 'withdrawn', 'done']).notNull().default('open'),
+  doneAt: instant(),
+  doneById: fk().references(() => member.id, { onDelete: 'set null' }),
+})
+
+/** Durchgeführte Löschung (Demo `delLog`): nur der Platzhalter, nie der Name */
+export const deletionLog = mysqlTable('deletion_log', {
+  id: pk(),
+  at: createdAt(),
+  byId: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** „Gelöschtes Mitglied #n“ */
+  alias: varchar({ length: 64 }).notNull(),
+  requestId: fk().references(() => deletionRequest.id, { onDelete: 'set null' }),
+  /** Anzahl ersetzter Freitext-Stellen */
+  replacedTexts: smallint({ unsigned: true }).notNull().default(0),
+})

@@ -1,0 +1,68 @@
+export interface PermissionDefinition {
+  key: string
+  name: string
+  area: string
+  description?: string
+}
+
+/**
+ * Die 34 Funktionen (Berechtigungen) des Portals, Stand Demo vom 04.12.2026.
+ * Quelle: Demo-Datenbestand `perms`. Reihenfolge = Anzeige in 06 Rechte.
+ * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
+ */
+export const PERMISSIONS = [
+  { key: 'mission.approve', name: 'Abweichende Slotlisten genehmigen', area: 'Missionen', description: 'Missionen genehmigen oder mit Begründung ablehnen, deren Slotliste Begrenzungen missachtet („Slotlimits überschreiben“ mit echtem Verstoß) oder den Bereich eines Slots gegenüber der Team-Vorlage ändert. Das gilt auch für eigene Missionen.' },
+  { key: 'mission.create', name: 'Missionen erstellen', area: 'Missionen' },
+  { key: 'slots.own', name: 'Eigene Team-Vorlagen', area: 'Missionen', description: 'Eigene Gruppen- und Trupp-Vorlagen anlegen und beim Missionsbau nutzen – nur für einen selbst sichtbar.' },
+  { key: 'mission.manage', name: 'Alle Missionen verwalten', area: 'Missionen', description: 'Briefing, Slots, Zeus-Modus und AAR jeder Mission. Eigene Missionen (Hauptzeus, Zeus, Missionsbauer) gehen immer.' },
+  { key: 'event.edit', name: 'Events nachbearbeiten', area: 'Missionen', description: 'Event-Details, Briefing, Missionszeit, Teilnehmer, Rollen und Beförderungen – auch nach dem AAR.' },
+  { key: 'event.offduty', name: 'Offduty-Zeiten werten', area: 'Missionen', description: 'Offduties geben standardmäßig keine Zeiten. Mit dieser Funktion lässt sich das in der Nachbearbeitung freigeben – die Zeiten werden dann gutgeschrieben und zählen für den Mittelwert der Missionsdauer.' },
+  { key: 'feedback.worst', name: '„Schlechtester Spieler“ einsehen', area: 'Missionen', description: 'Stimmen und Begründungen für den schlechtesten Spieler in der Feedback-Auswertung. Ohne die Funktion sieht man nur den besten Spieler.' },
+  { key: 'feedback.view', name: 'Feedback mit Namen einsehen', area: 'Missionen', description: 'Wer welches Missionsfeedback geschrieben hat und wer noch aussteht, und das Feedback, das Mitglieder einzelnen Personen gegeben haben. Ohne die Funktion ist die Auswertung anonym.' },
+  { key: 'promo.direct', name: 'Ränge ändern & Beförderungen vormerken', area: 'Beförderungen', description: 'Befördern, außerordentlich befördern, degradieren – sofort oder vorgemerkt. Vorgemerkte spricht der Zeus bei einer Mission aus, oder man spricht sie im Reiter Beförderungen aus.' },
+  { key: 'promo.propose', name: 'Beförderungen im AAR vorschlagen', area: 'Beförderungen', description: 'Nur bei Hauptevents und Manövern: fällige Beförderungen im AAR vorschlagen. Die Freigabe läuft weiter über „Beförderungen aus AARs freigeben“.' },
+  { key: 'promo.approve', name: 'Beförderungen aus AARs freigeben', area: 'Beförderungen', description: 'Vorgemerkte Beförderungen freigeben oder ablehnen.' },
+  { key: 'modset.edit', name: 'Modset & optionale Mods bearbeiten', area: 'Technik', description: 'Kern-Mods, Creator DLCs, optionale Mods und Version des Modset-Presets.' },
+  { key: 'signup.offConfirm', name: 'Manöver-Abmeldungen einsehen & bestätigen', area: 'Missionen', description: 'Gründe von Abmeldungen vom Manöver sehen und die Abmeldungen bestätigen oder mit Begründung ablehnen. Wer die Funktion hat, meldet sich selbst und andere direkt bestätigt ab.' },
+  { key: 'signup.reserve', name: 'Mitglieder auf Reserve setzen', area: 'Missionen', description: 'In der Teilnahmeübersicht einer Mission. Mitglieder selbst wählen nur Ja, Nein oder Später.' },
+  { key: 'slots.templates', name: 'Slotvorlagen, Rollen & Bereiche bearbeiten', area: 'Adminpanel', description: 'Team-Vorlagen für neue Missionen, Begrenzungen (z. B. 1 Sanitäter pro Gruppe), Rollenkatalog und Bereiche.' },
+  { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
+  { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
+  { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },
+  { key: 'person.career', name: 'Laufbahn, Dienstposten & OE ändern', area: 'Personal' },
+  { key: 'member.onboard', name: 'Anwärter aufnehmen', area: 'Personal', description: 'Anwärter anlegen, die Aufnahme-Checkliste abhaken und in die Mannschaft übernehmen.' },
+  { key: 'person.discord', name: 'Discord-Konten zuordnen', area: 'Personal', description: 'Anfragen bestätigen oder ablehnen, mit denen ein Discord-Konto einer Personalakte zugeordnet wird.' },
+  { key: 'person.unlock', name: 'Slotfreigaben vergeben', area: 'Personal' },
+  { key: 'person.hours', name: 'Stunden korrigieren & Stichtag setzen', area: 'Personal' },
+  { key: 'person.notes', name: 'Interne Notizen lesen & schreiben', area: 'Personal', description: 'Notizen in der Akte sieht nur, wer diese Funktion hat – das Mitglied selbst nur mit dieser Funktion.' },
+  { key: 'person.leave', name: 'Urlaubsanträge bestätigen', area: 'Personal', description: 'Offene Anträge erscheinen in der Mitgliederliste.' },
+  { key: 'person.records', name: 'Sanktionen, Entlassungen & Sonstiges eintragen', area: 'Personal' },
+  { key: 'person.recordsEdit', name: 'Dienstakte korrigieren', area: 'Personal', description: 'Einträge der Dienstakte bearbeiten (Datum, Art, Text) oder löschen, z. B. bei Tippfehlern. Ändert keine Ränge, Laufbahnen oder Stunden. Jede Korrektur landet im Korrekturprotokoll der Akte.' },
+  { key: 'person.sanction', name: 'Sanktionen verhängen & Zähler zurücksetzen', area: 'Personal', description: 'Sanktionen mit Wirkung verhängen (Wartezeit beim Slotten, Rollensperre, Herabstufung) und den Zähler für unentschuldigtes Fehlen zurücksetzen – wahlweise mit Aufheben laufender Sanktionen.' },
+  { key: 'sanctions.rules', name: 'Sanktionsstaffel bearbeiten', area: 'Adminpanel', description: 'Stufen der Wartezeit nach unentschuldigtem Fehlen und die Regel für wiederholtes Fehlen in derselben Rolle.' },
+  { key: 'sanc.kpf', name: 'Sanktionen: Ebene Kompanieführung', area: 'Sanktionsmatrix', description: 'Darf Vergehen aller Stufen sanktionieren, für die die Matrix die Kompanieführung oder eine niedrigere Ebene vorsieht.' },
+  { key: 'sanc.stv', name: 'Sanktionen: Ebene Stv. Kompanieführung', area: 'Sanktionsmatrix', description: 'Darf sanktionieren, wo die Matrix Stv. Kompanieführung, Zeus/Admin oder Zugführung vorsieht.' },
+  { key: 'sanc.zeus', name: 'Sanktionen: Ebene Zeus/Admin', area: 'Sanktionsmatrix', description: 'Darf sanktionieren, wo die Matrix Zeus/Admin oder Zugführung vorsieht. Die Zeus einer Mission (Zeus-Slot) haben diese Ebene für Vergehen in ihrer Mission automatisch.' },
+  { key: 'sanc.zgf', name: 'Sanktionen: Ebene Zugführung', area: 'Sanktionsmatrix', description: 'Darf sanktionieren, wo die Matrix die Zugführung vorsieht.' },
+  { key: 'person.sanctions', name: 'Sanktionen in Dienstakten einsehen', area: 'Personal' },
+] as const satisfies readonly PermissionDefinition[]
+
+export type PermissionKey = (typeof PERMISSIONS)[number]['key']
+
+export const PERMISSION_KEYS: readonly PermissionKey[] = PERMISSIONS.map(p => p.key)
+
+const keySet: ReadonlySet<string> = new Set(PERMISSION_KEYS)
+
+export function isPermissionKey(value: string): value is PermissionKey {
+  return keySet.has(value)
+}
+
+/** Sanktionsebenen der Matrix, höchste zuerst. Eine höhere Ebene darf alles, was die niedrigeren dürfen. */
+export const SANCTION_LEVELS = [
+  { key: 'kpf', name: 'Kompanieführung', level: 4, permission: 'sanc.kpf' },
+  { key: 'stv', name: 'Stv. Kompanieführung', level: 3, permission: 'sanc.stv' },
+  { key: 'zeus', name: 'Zeus/Admin', level: 2, permission: 'sanc.zeus' },
+  { key: 'zgf', name: 'Zugführung', level: 1, permission: 'sanc.zgf' },
+] as const satisfies readonly { key: string, name: string, level: number, permission: PermissionKey }[]
+
+export type SanctionLevelKey = (typeof SANCTION_LEVELS)[number]['key']

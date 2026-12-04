@@ -1,0 +1,161 @@
+import { type AnyMySqlColumn, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, eventType, flag, fk, instant, name, pk, updatedAt } from './_columns.ts'
+import { catalogDlc, catalogLoadout, catalogMap } from './catalog.ts'
+import { member } from './member.ts'
+import { area } from './role.ts'
+import { slot, teamSet } from './slotlist.ts'
+
+/* Kommende Missionen: Eckdaten, Zeus, Uptiering, Briefing, Genehmigung, Anmeldung, Belegung. */
+
+export const MISSION_STATUS = ['draft', 'pending_approval', 'rejected', 'published', 'ended', 'cancelled'] as const
+
+/** Mission (Demo `missions`). Wird nach dem AAR zum Einsatz (operation). */
+export const mission = mysqlTable('mission', {
+  id: pk(),
+  /** Durchgehende Event-Nummer (#1, #2 …) über alle Arten, geteilt mit operation */
+  eventNo: int().unique(),
+  type: eventType().notNull(),
+  status: mysqlEnum(MISSION_STATUS).notNull().default('draft'),
+  title: name(255).notNull(),
+  startsAt: instant().notNull(),
+  endsAt: instant().notNull(),
+  mapId: fk().references(() => catalogMap.id, { onDelete: 'set null' }),
+  /** Karte als Freitext, wenn sie nicht im Katalog steht */
+  mapName: varchar({ length: 128 }).notNull().default(''),
+  loadoutId: fk().references(() => catalogLoadout.id, { onDelete: 'set null' }),
+  builderId: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Anmeldung (Slots) öffnet */
+  signupOpensAt: instant(),
+  publishedAt: instant(),
+  /** „Slotlimits überschreiben“ */
+  limitsOverridden: flag(),
+  /** Team-Vorlage, aus der die Slotliste stammt (Vergleich für die Genehmigung) */
+  sourceTeamSetId: fk().references((): AnyMySqlColumn => teamSet.id, { onDelete: 'set null' }),
+  changedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('mission_starts_at_idx').on(t.startsAt), index('mission_status_idx').on(t.status)])
+
+/** Zeus einer Mission, Position 1 = Hauptzeus */
+export const missionZeus = mysqlTable('mission_zeus', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  position: tinyint({ unsigned: true }).notNull(),
+}, t => [primaryKey({ columns: [t.missionId, t.memberId] }), uniqueIndex('mission_zeus_position_uq').on(t.missionId, t.position)])
+
+/** Benötigte DLCs der Mission */
+export const missionDlc = mysqlTable('mission_dlc', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  dlcId: fk().notNull().references(() => catalogDlc.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.missionId, t.dlcId] })])
+
+/** Uptiering-Zeitpunkte: Stufe 1 = 1st UP, 2 = 2nd UP */
+export const missionUptier = mysqlTable('mission_uptier', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  stage: tinyint({ unsigned: true }).notNull(),
+  at: instant().notNull(),
+}, t => [primaryKey({ columns: [t.missionId, t.stage] })])
+
+/** Nur Art Ausbildung: Bereich, Ausbilder, Inhalte */
+export const missionTraining = mysqlTable('mission_training', {
+  missionId: fk().primaryKey().references(() => mission.id, { onDelete: 'cascade' }),
+  areaId: fk().notNull().references(() => area.id),
+  trainerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  contents: json().$type<string[]>().notNull(),
+})
+
+/** Briefing / OPORD nach dem 5-Punkte-Befehl; Freitexte mit Platzhaltern wie [Karte] */
+export const briefing = mysqlTable('briefing', {
+  missionId: fk().primaryKey().references(() => mission.id, { onDelete: 'cascade' }),
+  data: json().$type<Record<string, unknown>>().notNull(),
+  updatedAt: updatedAt(),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+})
+
+/** Genehmigter Stand der Slotliste als Vergleichsbasis für erneute Genehmigung (Demo `appr`) */
+export const missionApproval = mysqlTable('mission_approval', {
+  missionId: fk().primaryKey().references(() => mission.id, { onDelete: 'cascade' }),
+  snapshot: json().$type<unknown>().notNull(),
+  /** Bereits genehmigte Abweichungen */
+  approvedKeys: json().$type<string[]>().notNull(),
+  approvedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  approvedAt: instant(),
+})
+
+/** Ablehnung einer Mission mit Begründung, geht an den Ersteller zurück (Demo `returned`) */
+export const missionRejection = mysqlTable('mission_rejection', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  reason: text().notNull(),
+  rejectedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  rejectedAt: createdAt(),
+  /** Hinweis auf dem Dashboard des Erstellers gesehen */
+  seenAt: instant(),
+})
+
+export const SIGNUP_STATUS = ['yes', 'later', 'no', 'reserve', 'leave'] as const
+
+/** Rückmeldung zu einer Mission (Demo `signup`, `signupComment`) */
+export const signup = mysqlTable('signup', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  status: mysqlEnum(SIGNUP_STATUS).notNull(),
+  comment: varchar({ length: 512 }).notNull().default(''),
+  updatedAt: updatedAt(),
+}, t => [primaryKey({ columns: [t.missionId, t.memberId] }), index('signup_member_idx').on(t.memberId)])
+
+/**
+ * Belegung (Demo `slotAssign`). UNIQUE(slot) und UNIQUE(mission, member): Zwei gleichzeitige Klicks
+ * können nie denselben Slot bekommen, und niemand hat zwei Slots.
+ */
+export const slotAssignment = mysqlTable('slot_assignment', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  slotId: fk().notNull().references(() => slot.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  assignedAt: createdAt(),
+  assignedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Vom Zeus eingeteilt bzw. bestätigt → fest unabhängig von der Freigabe */
+  zeusConfirmedAt: instant(),
+  zeusConfirmedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Automatisch durch die Zufallsverteilung gesetzt */
+  random: flag(),
+}, t => [
+  uniqueIndex('slot_assignment_slot_uq').on(t.slotId),
+  uniqueIndex('slot_assignment_mission_member_uq').on(t.missionId, t.memberId),
+])
+
+/** Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat */
+export const slotLog = mysqlTable('slot_log', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  slotId: fk().references(() => slot.id, { onDelete: 'set null' }),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  action: mysqlEnum(['take', 'leave', 'displaced', 'take_over', 'zeus_assign', 'zeus_remove', 'random', 'slot_changed']).notNull(),
+  actorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Beschreibung zum Zeitpunkt der Aktion (Slot kann später gelöscht werden) */
+  label: varchar({ length: 255 }).notNull().default(''),
+  at: createdAt(),
+}, t => [index('slot_log_mission_at_idx').on(t.missionId, t.at)])
+
+/** Bestätigte DLCs je Mission und Mitglied (Demo `dlcOk`) */
+export const dlcConfirmation = mysqlTable('dlc_confirmation', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  dlcId: fk().notNull().references(() => catalogDlc.id, { onDelete: 'cascade' }),
+  confirmedAt: createdAt(),
+}, t => [primaryKey({ columns: [t.missionId, t.memberId, t.dlcId] })])
+
+/** Manöver-Abmeldung mit Grund (Demo `offReq`) */
+export const drillAbsenceRequest = mysqlTable('drill_absence_request', {
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  reason: varchar({ length: 512 }).notNull().default(''),
+  status: mysqlEnum(['pending', 'approved', 'rejected']).notNull().default('pending'),
+  requestedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  requestedAt: createdAt(),
+  decidedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  decidedAt: instant(),
+  decisionReason: varchar({ length: 512 }).notNull().default(''),
+}, t => [primaryKey({ columns: [t.missionId, t.memberId] })])
