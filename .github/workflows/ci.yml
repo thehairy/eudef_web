@@ -1,0 +1,99 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
+  NUXT_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
+
+jobs:
+  check:
+    name: Typen, Lint, Tests, Build
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: eudef
+          MYSQL_USER: eudef
+          MYSQL_PASSWORD: eudef
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: Design-Tokens aktuell
+        run: pnpm --filter @eudef/ui-tokens check
+
+      - name: Lint
+        run: pnpm lint
+
+      - name: Typprüfung
+        run: pnpm typecheck
+
+      - name: Migrationen einspielen (MySQL 8.4)
+        run: pnpm db:migrate
+
+      - name: Schema und Migrationen stimmen überein
+        run: |
+          pnpm --filter @eudef/db exec drizzle-kit generate
+          git diff --exit-code -- packages/db/migrations
+          test -z "$(git status --porcelain -- packages/db/migrations)"
+
+      - name: Unit- und Schema-Tests
+        run: pnpm test
+
+      - name: Build
+        run: pnpm build
+
+      - name: Playwright-Browser
+        run: pnpm --filter @eudef/web exec playwright install --with-deps chromium
+
+      - name: Browser-Tests
+        run: pnpm test:e2e
+
+      - name: Playwright-Bericht
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report
+          path: apps/web/playwright-report
+          retention-days: 7
+
+  docker:
+    name: Docker-Image baut
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Image bauen
+        run: docker build -f apps/web/Dockerfile -t eudef-web:ci .

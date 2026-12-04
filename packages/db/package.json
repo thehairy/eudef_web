@@ -1,0 +1,26 @@
+{
+  "name": "@eudef/db",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Datenbankschema (Drizzle, MySQL 8.4), Migrationen und Datenbank-Client.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/index.ts"
+  },
+  "scripts": {
+    "generate": "drizzle-kit generate",
+    "push": "drizzle-kit push",
+    "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "check": "drizzle-kit check",
+    "studio": "drizzle-kit studio",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "drizzle-orm": "~0.45.4",
+    "mysql2": "^3.26.1"
+  },
+  "devDependencies": {
+    "drizzle-kit": "~0.31.11"
+  }
+}

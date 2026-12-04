@@ -1,0 +1,9 @@
+**/node_modules
+**/.nuxt
+**/.output
+**/.data
+**/playwright-report
+**/test-results
+.git
+.env
+.env.*

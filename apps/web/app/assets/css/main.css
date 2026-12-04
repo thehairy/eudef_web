@@ -1,0 +1,78 @@
+@import "tailwindcss";
+@import "@nuxt/ui";
+@import "@eudef/ui-tokens/theme.css";
+
+/* Schriften des Design Systems, lokal ausgeliefert (latin + latin-ext) */
+@import "@fontsource/rajdhani/latin-600.css";
+@import "@fontsource/rajdhani/latin-700.css";
+@import "@fontsource/rajdhani/latin-ext-600.css";
+@import "@fontsource/rajdhani/latin-ext-700.css";
+@import "@fontsource/inter/latin-400.css";
+@import "@fontsource/inter/latin-500.css";
+@import "@fontsource/inter/latin-600.css";
+@import "@fontsource/inter/latin-ext-400.css";
+@import "@fontsource/inter/latin-ext-500.css";
+@import "@fontsource/inter/latin-ext-600.css";
+@import "@fontsource/jetbrains-mono/latin-400.css";
+@import "@fontsource/jetbrains-mono/latin-500.css";
+@import "@fontsource/jetbrains-mono/latin-ext-400.css";
+@import "@fontsource/jetbrains-mono/latin-ext-500.css";
+
+/*
+ * Nuxt UI auf die Tokens von „EUDEF Tactical UI“ abbilden.
+ * Nur Dunkel; Haarlinien statt Schatten; Radius 4px.
+ */
+:root,
+.dark {
+  --ui-bg: var(--bg);
+  --ui-bg-muted: var(--surface-100);
+  --ui-bg-elevated: var(--surface-200);
+  --ui-bg-accented: var(--surface-300);
+  --ui-bg-inverted: var(--ink);
+
+  --ui-text-dimmed: var(--ink-dim);
+  --ui-text-muted: var(--ink-muted);
+  --ui-text-toned: var(--ink-soft);
+  --ui-text: var(--ink);
+  --ui-text-highlighted: var(--ink);
+  --ui-text-inverted: var(--bg);
+
+  --ui-border: var(--line);
+  --ui-border-muted: var(--line);
+  --ui-border-accented: var(--line-control);
+  --ui-border-inverted: var(--ink);
+
+  --ui-primary: var(--accent);
+  --ui-warning: var(--warn-text);
+  --ui-error: var(--danger-text);
+  --ui-success: var(--ok-text);
+
+  --ui-radius: var(--radius-md);
+}
+
+/* Persönliche Akzentfarbe (account_setting.accent), Werte wie in der Demo; Blau ist der Standard aus tokens.json. */
+:root[data-accent="olive"] {
+  --accent: var(--accent-olive);
+  --accent-text: var(--accent-olive-text);
+  --accent-soft: rgb(107 142 35 / 0.18);
+}
+
+:root[data-accent="amber"] {
+  --accent: var(--warn);
+  --accent-text: var(--warn-text);
+  --accent-soft: rgb(217 119 6 / 0.18);
+}
+
+@layer base {
+  html {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    scrollbar-color: var(--line-strong) var(--bg);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-text);
+    outline-offset: 2px;
+  }
+}
