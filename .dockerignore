@@ -7,3 +7,5 @@
 .git
 .env
 .env.*
+# Echte Mitgliederdaten nie in den Build-Kontext
+import-data

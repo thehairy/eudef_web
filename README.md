@@ -21,6 +21,7 @@ apps/web            Nuxt-App: Landingpage (SSR) und Portal (/portal, im Browser 
 packages/db         Drizzle-Schema (100 Tabellen), Migrationen, Datenbank-Client
 packages/domain     Fachregeln ohne Datenbank: Rechte, Zeiten; später Slotregeln, Stunden, Sanktionen
 packages/ui-tokens  Design-Tokens „EUDEF Tactical UI“ → Tailwind-Theme (erzeugt, nicht von Hand ändern)
+tools/import        Datenimport aus Demo und Google-Sheets-Exporten (Phase 2)
 docs/paritaet.md    Abnahmeliste: jede Funktion der Demo
 ```
 
@@ -56,6 +57,8 @@ pnpm dev            # http://localhost:3000, Portal unter /portal
 | `pnpm db:generate` | Nach Schema-Änderung eine Migration erzeugen und committen |
 | `pnpm db:migrate` | Migrationen einspielen |
 | `pnpm db:studio` | Drizzle Studio |
+| `pnpm data:import --dry-run` | Probelauf des Datenimports, schreibt nur den Bericht nach `import-data/` |
+| `pnpm data:import` | Datenimport in die Datenbank (nur wenn der Probelauf sauber ist) |
 
 **Schema ändern:** `packages/db/src/schema/*.ts` anpassen → `pnpm db:generate` → Migration prüfen und committen. Die CI bricht ab,
 wenn Schema und Migrationen nicht zusammenpassen.
@@ -72,7 +75,26 @@ Probe-Build des Docker-Images.
 Migrationen ein und lauscht auf Port 3000 (nur `127.0.0.1`, davor gehört ein Reverse Proxy mit TLS, z. B. Caddy).
 `/api/health` meldet Website und Datenbank.
 
+## Datenimport
+
+Der Import liest aus dem Ordner `import-data/` (von Git ignoriert):
+
+| Datei | Inhalt |
+|---|---|
+| `Mitgliederliste*.xlsx` | Export der **Original**-Mitgliederliste (nicht die „Kopie von …“) |
+| `*.html` | Die Demo; daraus kommen Bereiche, Laufbahnen, Ränge, Rollenkatalog und OEs (Demo gewinnt bei Stammdaten) |
+| `aliases.json` | Von Hand gepflegt: Schreibweisen → Callsign, Ausgeschiedene, Testeinträge, Rollennamen (Vorlage: `tools/import/aliases.example.json`) |
+
+Ablauf: `pnpm data:import --dry-run` erzeugt `import-data/importbericht-….md` mit Umfang, unbekannten Namen und Hinweisen.
+Unbekannte Namen in `aliases.json` eintragen, bis der Bericht „Sauber“ meldet; dann `pnpm data:import`.
+
+Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. Ausgeschiedene werden nicht importiert, ihre
+Teilnahmen stehen als „Ehemaliges Mitglied“ (erkannt über die Namen in „Ausg. Spieler“). In der Rollen-Matrix wird „NE“
+wie „V“ als verboten importiert, mit `source = 'NE'`. Der Import ist bis zum Go-live beliebig oft wiederholbar: Stammdaten
+und Mitglieder werden aktualisiert (IDs bleiben), Einsätze, Ausbildungen, Altstunden und Slotfreigaben ersetzt. Gibt es
+Einsätze aus dem Portal, bricht er ab.
+
 ## Wichtig: Das Repository ist öffentlich
 
-Echte Mitgliederdaten (Demo-Datenbestand, Google-Sheets-Exporte, Dumps) kommen **nie** ins Repository. Der Import
-(Phase 2) liest sie aus einem Ordner außerhalb des Repos. Tests arbeiten nur mit erfundenen Daten.
+Echte Mitgliederdaten (Demo, Google-Sheets-Exporte, Importberichte, Dumps) kommen **nie** ins Repository. Der Import
+liest sie aus `import-data/`, das Git ignoriert. Tests arbeiten nur mit erfundenen Daten.

@@ -1,0 +1,16 @@
+{
+  "aliases": {
+    "Alpha 1": "Alpha1",
+    "alpha11": "Alpha1"
+  },
+  "former": [
+    "Zulu"
+  ],
+  "ignore": [
+    "Testkonto",
+    "Präsentation"
+  ],
+  "roles": {
+    "Schütze-AT": "Schütze-LAT"
+  }
+}

@@ -15,6 +15,8 @@ permissions:
 env:
   DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
   NUXT_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
+  # Nur für den Import-Test: der Import ersetzt die Historie dieser Datenbank
+  IMPORT_TEST_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
 
 jobs:
   check:

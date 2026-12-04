@@ -1,0 +1,153 @@
+import { describe, expect, it } from 'vitest'
+import { literalAfter, parseJsLiteral } from '../src/js-literal.ts'
+import { renderReport, isBlocking } from '../src/report.ts'
+import { buildPlan, FORMER_MEMBER } from '../src/resolve.ts'
+import { readDemo } from '../src/sources/demo.ts'
+import { readMemberList } from '../src/sources/member-list.ts'
+import { ALIASES, buildMemberList, DEMO_HTML, roundTrip } from './fixture.ts'
+
+describe('JS-Literale der Demo', () => {
+  it('liest Objekte, Arrays, Strings mit beiden Anführungszeichen, Kommentare und Verkettung', () => {
+    const src = `{ a: 'x', "b": [1, -2.5, true, null,], c: { 'd e': "f\\"g" }, // Kommentar
+      h: ('j' + 'k' /* Block */ + 'l') }`
+    expect(parseJsLiteral(src).value).toEqual({ a: 'x', b: [1, -2.5, true, null], c: { 'd e': 'f"g' }, h: 'jkl' })
+  })
+
+  it('findet Literale hinter einer Fundstelle', () => {
+    expect(literalAfter('var X = [1, 2]; var Y = 3;', 'var X = ')).toEqual([1, 2])
+    expect(literalAfter('area: {}, area: [\'#1\']', /\barea: (?=\['#)/)).toEqual(['#1'])
+    expect(() => literalAfter('nichts', 'var X = ')).toThrow()
+  })
+})
+
+describe('Stammdaten aus der Demo', () => {
+  const master = readDemo(DEMO_HTML)
+
+  it('liest Bereiche mit Farben und Weitergabe', () => {
+    expect(master.areas.map(a => a.code)).toEqual(['KI', 'San', 'MSupp'])
+    expect(master.areas[1]).toEqual({ code: 'San', name: 'Medizin', color: '#222222', sort: 1 })
+    expect(master.areaTransfers).toEqual([{ from: 'San', to: 'KI', factor: 1 }])
+  })
+
+  it('liest Laufbahnen, Ranggruppen und Rangtabellen', () => {
+    expect(master.careers.find(c => c.name === 'Anwärter')?.exemptFromDrills).toBe(true)
+    expect(master.careers.find(c => c.name === 'Mannschaft')?.exemptFromDrills).toBe(false)
+    expect(master.rankTracks).toEqual([
+      { code: 'M', name: 'Mannschaften', career: 'Mannschaft', sort: 0 },
+      { code: 'T', name: 'Truppführer', career: 'Truppführung', sort: 1 },
+    ])
+    const uffzT = master.ranks.find(r => r.track === 'T' && r.name === 'Unteroffizier')
+    expect(uffzT).toMatchObject({ group: 'trf', kiHours: 52, appointment: true, fixedMinDays: 30, fixedRegularDays: 60, func: 'Truppführer V' })
+    expect(master.ranks.filter(r => r.name === 'Unteroffizier')).toHaveLength(2)
+  })
+
+  it('nimmt den Bereich der Stundengutschrift und ergänzt Rollen aus den Slotbezeichnungen', () => {
+    expect(master.roles.map(r => [r.name, r.area])).toEqual([['Zeus', 'MSupp'], ['Sanitäter', 'San'], ['Schütze', 'KI'], ['Kompanieführung', 'KI']])
+    expect(master.roles[0]).toMatchObject({ slug: 'zeus', hint: 'Max 1/Mission' })
+  })
+
+  it('liest OEs mit Farbe und Mitgliedern', () => {
+    expect(master.orgUnits).toEqual([
+      { name: '1. OE', kind: 'oe', color: '#444444', sort: 0, members: ['Alpha', 'Bravo'] },
+      { name: 'Reserve', kind: 'reserve', color: '#555555', sort: 1, members: ['Charlie'] },
+    ])
+    expect(master.careerByAffiliation.Soldat).toBe('Mannschaft')
+  })
+})
+
+describe('Mitgliederliste und Importplan', async () => {
+  const wb = await roundTrip(buildMemberList())
+  const list = readMemberList(wb)
+  const plan = buildPlan(readDemo(DEMO_HTML), list, ALIASES)
+
+  it('importiert aktive Mitglieder, keine Testeinträge', () => {
+    expect(plan.members.map(m => m.callsign)).toEqual(['Alpha', 'Bravo', 'Charlie'])
+  })
+
+  it('löst Laufbahn, Rang je Rangtabelle und OE auf', () => {
+    const [alpha, bravo, charlie] = plan.members
+    expect(alpha).toMatchObject({ career: 'Mannschaft', rank: { track: 'M', name: 'Unteroffizier' }, orgUnit: '1. OE', lastActiveOn: '2025-01-10', lastPromotionOn: null })
+    expect(bravo).toMatchObject({ career: 'Truppführung', rank: { track: 'T', name: 'Unteroffizier' }, remark: 'Erfundene Bemerkung', lastPromotionOn: '2024-06-01' })
+    expect(charlie).toMatchObject({ career: 'Anwärter', rank: { track: 'M', name: 'Schütze' }, orgUnit: 'Reserve' })
+    expect(plan.issues.warnings.some(w => w.includes('Alpha') && w.includes('„2022“'))).toBe(true)
+  })
+
+  it('liest Prüfwerte der Zeiten, ohne sie zu importieren', () => {
+    expect(list.members[0]!.checkHours['Kern-Infanterie']).toEqual({ total: 12.5, training: null })
+  })
+
+  it('übernimmt nur eingegebene Altstunden, konstante Formeln zählen als Eingabe', () => {
+    expect(plan.legacyHours).toEqual([
+      { callsign: 'Alpha', area: 'KI', hours: 100 },
+      { callsign: 'Alpha', area: 'San', hours: 2.5 },
+    ])
+    expect(plan.notes.some(n => n.startsWith('STTool: 1 '))).toBe(true)
+  })
+
+  it('liest Einsätze alt → neu, ohne Ausfälle, mit abgeleitetem Jahr und zusammengeführten Dubletten', () => {
+    expect(plan.operations.map(o => [o.eventNo, o.date, o.title, o.type])).toEqual([
+      [1, '2024-12-28', 'Operation Alt', 'main_event'],
+      [2, '2025-01-10', 'Operation Neu', 'main_event'],
+    ])
+    expect(plan.notes.some(n => n.includes('Ausgefallen wegen Server'))).toBe(true)
+    expect(plan.notes.some(n => n.includes('1 doppelte Einsatzspalten'))).toBe(true)
+  })
+
+  it('führt Ausgeschiedene als „Ehemaliges Mitglied“ und verwirft Testeinträge', () => {
+    const alt = plan.operations[0]!
+    expect(alt.participations).toEqual([
+      { callsign: 'Alpha', displayName: '', roleSlug: 'zeus', roleName: 'Zeus', area: 'MSupp' },
+      { callsign: null, displayName: FORMER_MEMBER, roleSlug: 'schutze', roleName: 'Schütze', area: 'KI' },
+    ])
+    expect(alt.zeus).toEqual([{ callsign: 'Alpha', displayName: '' }]) // „Ali“ per Alias, „Präsentation“ verworfen
+    expect(alt.mapName).toBe('Stratis')
+    expect(alt.creditHours).toBe(3.5)
+    const neu = plan.operations[1]!
+    expect(neu.participations.map(p => [p.callsign, p.area])).toEqual([['Alpha', 'KI'], ['Bravo', 'San']])
+    expect(neu.zeus.map(z => z.callsign)).toEqual(['Alpha', 'Bravo'])
+  })
+
+  it('bucht Ausbildungen nur für aktive Mitglieder', () => {
+    expect(plan.trainings).toEqual([{
+      title: 'Grundausbildung',
+      area: 'KI',
+      hours: 2,
+      trainer: { callsign: 'Alpha', displayName: '' },
+      extraTrainers: 1,
+      participants: ['Alpha', 'Bravo'],
+    }])
+  })
+
+  it('importiert nur handgesetzte Freigaben, NE als verboten mit Herkunft', () => {
+    expect(plan.unlocks).toEqual([
+      { callsign: 'Alpha', roleSlug: 'zeus', level: 'X', source: 'X' },
+      { callsign: 'Alpha', roleSlug: 'sanitater', level: '1', source: '1-UP' },
+      { callsign: 'Alpha', roleSlug: 'schutze', level: 'N', source: 'NE' },
+      { callsign: 'Alpha', roleSlug: 'kompaniefuhrung', level: 'N', source: 'V' },
+      { callsign: 'Bravo', roleSlug: 'sanitater', level: '2', source: '2-UP' },
+    ])
+  })
+
+  it('übernimmt das Freigabe-Protokoll', () => {
+    expect(plan.unlockLog).toEqual([{ callsign: 'Bravo', at: '2025-01-05', data: { source: 'Rollen CL', how: 'Hinzugefügt', what: '2.UP', area: 'San', role: null, discord: true } }])
+  })
+
+  it('speichert Aliase aktiver Mitglieder und verworfene Einträge, keine Ehemaligen', () => {
+    expect(plan.aliases).toEqual([
+      { alias: 'Ali', callsign: 'Alpha', note: 'aliases.json' },
+      { alias: 'Testkonto', callsign: null, note: 'verworfen (Sperrliste)' },
+      { alias: 'Präsentation', callsign: null, note: 'verworfen (Sperrliste)' },
+    ])
+    expect(JSON.stringify(plan.aliases)).not.toContain('Delta')
+  })
+
+  it('ist sauber; ohne Alias meldet der Bericht den unbekannten Namen und blockiert', () => {
+    expect(isBlocking(plan)).toBe(false)
+    const without = buildPlan(readDemo(DEMO_HTML), list, { ...ALIASES, aliases: {} })
+    expect(isBlocking(without)).toBe(true)
+    expect([...without.issues.unknownNames.keys()]).toEqual(['Ali'])
+    const report = renderReport(without, { memberList: 'a.xlsx', demo: 'b.html' })
+    expect(report).toContain('Nicht sauber')
+    expect(report).toContain('„Ali“ – OPs 24!Z2')
+  })
+})

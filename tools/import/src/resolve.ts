@@ -1,0 +1,321 @@
+import { nameKey, slug } from './parse.ts'
+import type { Day, EventType, UnlockLevel } from './parse.ts'
+import type { AliasFile, MasterData, MemberListData, Origin } from './staging.ts'
+
+/**
+ * Namensauflösung und Abgleich: macht aus der Zwischenform einen Importplan mit Callsigns, Rollen-Slugs
+ * und Bereichscodes. Unbekannte Namen, Rollen, Ränge und Bereiche werden gesammelt; der echte Import
+ * läuft erst, wenn keine unbekannten Namen mehr übrig sind.
+ */
+
+export const FORMER_MEMBER = 'Ehemaliges Mitglied'
+
+/** Bekannte Tippfehler in Rollennamen der Sheets (keine Personendaten) */
+const BUILTIN_ROLE_ALIASES: Record<string, string> = {
+  Kompanieührung: 'Kompanieführung',
+}
+
+export type NameMatch
+  = | { kind: 'member', callsign: string, via: 'name' | 'alias' }
+    | { kind: 'former' }
+    | { kind: 'ignore' }
+    | { kind: 'unknown' }
+
+export class NameResolver {
+  private members = new Map<string, string>()
+  private aliases = new Map<string, string>()
+  private former = new Set<string>()
+  private ignored = new Set<string>()
+
+  constructor(activeCallsigns: string[], formerNames: string[], file: AliasFile) {
+    for (const c of activeCallsigns) this.members.set(nameKey(c), c)
+    for (const [alias, target] of Object.entries(file.aliases ?? {})) this.aliases.set(nameKey(alias), target)
+    for (const n of [...formerNames, ...(file.former ?? [])]) this.former.add(nameKey(n))
+    for (const n of file.ignore ?? []) this.ignored.add(nameKey(n))
+  }
+
+  resolve(name: string): NameMatch {
+    const key = nameKey(name)
+    if (!key || this.ignored.has(key)) return { kind: 'ignore' }
+    const direct = this.members.get(key)
+    if (direct) return { kind: 'member', callsign: direct, via: 'name' }
+    const alias = this.aliases.get(key)
+    if (alias) {
+      const target = this.members.get(nameKey(alias))
+      if (target) return { kind: 'member', callsign: target, via: 'alias' }
+    }
+    if (this.former.has(key)) return { kind: 'former' }
+    return { kind: 'unknown' }
+  }
+
+  /** Aliase, deren Ziel kein aktives Mitglied ist */
+  brokenAliases(): string[] {
+    return [...this.aliases.entries()].filter(([, t]) => !this.members.has(nameKey(t))).map(([a, t]) => `${a} → ${t}`)
+  }
+}
+
+/* ---------- Importplan ---------- */
+
+export interface PlannedMember {
+  callsign: string
+  career: string | null
+  rank: { track: string, name: string } | null
+  orgUnit: string | null
+  lastActiveOn: Day | null
+  lastPromotionOn: Day | null
+  remark: string
+}
+
+export interface PlannedPerson { callsign: string | null, displayName: string }
+
+export interface PlannedOperation {
+  eventNo: number
+  title: string
+  date: Day
+  type: EventType
+  mapName: string
+  durationHours: number | null
+  creditHours: number
+  zeus: PlannedPerson[]
+  participations: (PlannedPerson & { roleSlug: string | null, roleName: string, area: string })[]
+}
+
+export interface PlannedTraining {
+  title: string
+  area: string
+  hours: number
+  trainer: PlannedPerson | null
+  extraTrainers: number
+  participants: string[]
+}
+
+export interface Issues {
+  unknownNames: Map<string, Origin[]>
+  unknownRoles: Map<string, Origin[]>
+  unknownAreas: Map<string, Origin[]>
+  unknownRanks: string[]
+  unknownCareers: string[]
+  /** Als ausgeschieden erkannte Namen mit Fundstellen (nur für den Bericht) */
+  formerNames: Map<string, Origin[]>
+  warnings: string[]
+}
+
+export interface ImportPlan {
+  master: MasterData
+  members: PlannedMember[]
+  legacyHours: { callsign: string, area: string, hours: number }[]
+  operations: PlannedOperation[]
+  trainings: PlannedTraining[]
+  unlocks: { callsign: string, roleSlug: string, level: UnlockLevel, source: string }[]
+  unlockLog: { callsign: string, at: Day | null, data: Record<string, unknown> }[]
+  aliases: { alias: string, callsign: string | null, note: string }[]
+  /** Bemerkungen, Hinweise der Leser und Zählwerte für den Bericht */
+  notes: string[]
+  counts: Record<string, number>
+  issues: Issues
+}
+
+const push = (map: Map<string, Origin[]>, key: string, origin: Origin) => {
+  const list = map.get(key) ?? []
+  if (list.length < 5) list.push(origin)
+  map.set(key, list)
+}
+
+export function buildPlan(master: MasterData, list: MemberListData, file: AliasFile): ImportPlan {
+  const issues: Issues = { unknownNames: new Map(), unknownRoles: new Map(), unknownAreas: new Map(), unknownRanks: [], unknownCareers: [], formerNames: new Map(), warnings: [] }
+  const notes = [...list.notes]
+  const counts: Record<string, number> = {}
+  const count = (k: string, n = 1) => {
+    counts[k] = (counts[k] ?? 0) + n
+  }
+
+  // Testeinträge zuerst aussortieren, damit sie nicht als Mitglied angelegt werden
+  const ignored = new Set((file.ignore ?? []).map(nameKey))
+  const activeRows = list.members.filter((m) => {
+    if (ignored.has(nameKey(m.name))) {
+      count('Mitglieder verworfen (Sperrliste)')
+      return false
+    }
+    return true
+  })
+  const resolver = new NameResolver(activeRows.map(m => m.name), list.formerNames, file)
+  for (const a of resolver.brokenAliases()) issues.warnings.push(`Alias zeigt auf kein aktives Mitglied: ${a}`)
+
+  const person = (name: string, origin: Origin): PlannedPerson | null => {
+    const m = resolver.resolve(name)
+    switch (m.kind) {
+      case 'member':
+        if (m.via === 'alias') count('Namen über Alias aufgelöst')
+        return { callsign: m.callsign, displayName: '' }
+      case 'former':
+        push(issues.formerNames, name, origin)
+        count('Einträge als „Ehemaliges Mitglied“')
+        return { callsign: null, displayName: FORMER_MEMBER }
+      case 'ignore':
+        count('Einträge verworfen (Sperrliste)')
+        return null
+      default:
+        push(issues.unknownNames, name, origin)
+        return null
+    }
+  }
+
+  // Bereiche: Code, Name oder Namensanfang („Missionsunterstützung“ → „Missionsunterstützung (Zeus)“)
+  const areaByKey = new Map<string, string>()
+  for (const a of master.areas) {
+    areaByKey.set(slug(a.code), a.code)
+    areaByKey.set(slug(a.name), a.code)
+  }
+  const areaCode = (name: string, origin: Origin): string | null => {
+    const s = slug(name)
+    if (!s) return null
+    const hit = areaByKey.get(s) ?? master.areas.find(a => slug(a.name).startsWith(s))?.code
+    if (!hit) push(issues.unknownAreas, name, origin)
+    return hit ?? null
+  }
+
+  const roleAliases = new Map<string, string>()
+  for (const [k, v] of Object.entries({ ...BUILTIN_ROLE_ALIASES, ...file.roles })) roleAliases.set(slug(k), v)
+  const roleBySlug = new Map(master.roles.map(r => [r.slug, r]))
+  const role = (name: string, origin: Origin) => {
+    const s = slug(roleAliases.get(slug(name)) ?? name)
+    const hit = roleBySlug.get(s)
+    if (!hit) push(issues.unknownRoles, name, origin)
+    return hit ?? null
+  }
+
+  /* Mitglieder */
+  const careerNames = new Set(master.careers.map(c => c.name))
+  const orgByMember = new Map<string, string>()
+  for (const oe of master.orgUnits) for (const n of oe.members) orgByMember.set(nameKey(n), oe.name)
+
+  const members: PlannedMember[] = activeRows.map((m) => {
+    const careerName = master.careerByAffiliation[m.affiliation] ?? m.affiliation
+    const career = careerNames.has(careerName) ? careerName : null
+    if (!career && m.affiliation) issues.unknownCareers.push(`${m.name}: „${m.affiliation}“ (${m.origin})`)
+    let rank: PlannedMember['rank'] = null
+    if (m.rank) {
+      const tracks = master.rankTracks.filter(t => t.career === career).map(t => t.code)
+      const inCareer = master.ranks.filter(r => r.name === m.rank && tracks.includes(r.track))
+      const anywhere = master.ranks.filter(r => r.name === m.rank)
+      const hit = inCareer[0] ?? (anywhere.length === 1 ? anywhere[0] : undefined) ?? anywhere[0]
+      if (hit) rank = { track: hit.track, name: hit.name }
+      else issues.unknownRanks.push(`${m.name}: „${m.rank}“ (${m.origin})`)
+      if (!inCareer.length && anywhere.length > 1) issues.warnings.push(`${m.name}: Rang „${m.rank}“ gehört zu keiner Rangtabelle der Laufbahn, genommen: ${hit?.track}`)
+    }
+    if (m.lastPromotionRaw) issues.warnings.push(`${m.name}: letzte Beförderung „${m.lastPromotionRaw}“ ist kein vollständiges Datum, bleibt leer (${m.origin})`)
+    return {
+      callsign: m.name,
+      career,
+      rank,
+      orgUnit: orgByMember.get(nameKey(m.name)) ?? null,
+      lastActiveOn: m.lastActiveOn,
+      lastPromotionOn: m.lastPromotionOn,
+      remark: m.remark,
+    }
+  })
+  const noOrg = members.filter(m => !m.orgUnit).map(m => m.callsign)
+  if (noOrg.length) issues.warnings.push(`Ohne OE laut Demo: ${noOrg.join(', ')}`)
+
+  /* Altstunden */
+  const legacyHours = list.legacyHours.flatMap((h) => {
+    const p = person(h.name, h.origin)
+    const area = areaCode(h.area, h.origin)
+    if (!p?.callsign || !area) return []
+    return [{ callsign: p.callsign, area, hours: h.hours }]
+  })
+
+  /* Einsätze */
+  let sheetAreaDiffs = 0
+  const operations: PlannedOperation[] = list.operations.map((op, i) => {
+    const zeus = op.zeus.flatMap(z => person(z, op.origins[0]!) ?? [])
+    const participations = op.participations.flatMap((p) => {
+      const who = person(p.name, p.origin)
+      if (!who) return []
+      const r = role(p.role, p.origin)
+      const area = r?.area ?? (p.sheetArea ? areaCode(p.sheetArea, p.origin) : null)
+      if (!area) {
+        push(issues.unknownAreas, `Rolle „${p.role}“ ohne Bereich`, p.origin)
+        return []
+      }
+      if (r && p.sheetArea) {
+        const sheet = areaCode(p.sheetArea, p.origin)
+        if (sheet && sheet !== r.area) sheetAreaDiffs++
+      }
+      return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area }]
+    })
+    // Ein Mitglied darf pro Einsatz nur einmal teilnehmen
+    const seen = new Set<string>()
+    const unique = participations.filter((p) => {
+      if (!p.callsign) return true
+      if (seen.has(p.callsign)) {
+        issues.warnings.push(`${op.date} „${op.title}“: ${p.callsign} doppelt, zweiter Eintrag verworfen`)
+        return false
+      }
+      seen.add(p.callsign)
+      return true
+    })
+    if (op.durationHours == null) issues.warnings.push(`${op.date} „${op.title}“: keine Dauer (${op.origins[0]})`)
+    return {
+      eventNo: i + 1,
+      title: op.title,
+      date: op.date,
+      type: op.type,
+      mapName: op.mapName,
+      durationHours: op.durationHours,
+      creditHours: op.durationHours ?? 0,
+      zeus,
+      participations: unique,
+    }
+  })
+  if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Rollenkatalog.`)
+
+  /* Ausbildungen */
+  const trainings: PlannedTraining[] = list.trainings.flatMap((t) => {
+    const area = areaCode(t.area, t.origin)
+    if (!area) return []
+    const trainers = t.trainers.flatMap(n => person(n, t.origin) ?? [])
+    const trainer = trainers.find(x => x.callsign) ?? trainers[0] ?? null
+    const participants: string[] = []
+    for (const p of t.participants) {
+      const who = person(p.name, p.origin)
+      if (who?.callsign) participants.push(who.callsign)
+      else if (who) count('Ausbildungs-Teilnahmen Ehemaliger (ohne Gutschrift verworfen)')
+    }
+    return [{ title: t.title, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
+  })
+  const extra = trainings.reduce((s, t) => s + t.extraTrainers, 0)
+  if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
+
+  /* Slotfreigaben */
+  const unlocks = list.unlocks.flatMap((u) => {
+    const who = person(u.name, u.origin)
+    const r = role(u.role, u.origin)
+    if (!who?.callsign || !r) return []
+    return [{ callsign: who.callsign, roleSlug: r.slug, level: u.level, source: u.source }]
+  })
+  count('Freigaben NE (als verboten importiert)', unlocks.filter(u => u.source === 'NE').length)
+
+  /* Protokoll der Freigaben */
+  const unlockLog = list.unlockLog.flatMap((l) => {
+    const who = person(l.name, l.origin)
+    if (!who?.callsign) return []
+    const r = l.role ? role(l.role, l.origin) : null
+    return [{
+      callsign: who.callsign,
+      at: l.date,
+      data: { source: 'Rollen CL', how: l.how, what: l.what, area: l.area ? areaCode(l.area, l.origin) : null, role: r?.slug ?? (l.role || null), discord: l.discord },
+    }]
+  })
+
+  /* Alias-Tabelle für die Datenbank: nur Schreibweisen aktiver Mitglieder und verworfene Einträge, keine Ehemaligen */
+  const aliases = [
+    ...Object.entries(file.aliases ?? {}).flatMap(([alias, target]) => {
+      const m = resolver.resolve(target)
+      return m.kind === 'member' ? [{ alias, callsign: m.callsign, note: 'aliases.json' }] : []
+    }),
+    ...(file.ignore ?? []).map(alias => ({ alias, callsign: null, note: 'verworfen (Sperrliste)' })),
+  ]
+
+  return { master, members, legacyHours, operations, trainings, unlocks, unlockLog, aliases, notes, counts, issues }
+}

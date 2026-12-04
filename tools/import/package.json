@@ -1,0 +1,17 @@
+{
+  "name": "@eudef/import",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Datenimport aus den Google-Sheets-Exporten (xlsx) in das Portal-Schema.",
+  "scripts": {
+    "import": "node --env-file-if-exists=../../.env src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@eudef/db": "workspace:*",
+    "@eudef/domain": "workspace:*",
+    "drizzle-orm": "~0.45.4",
+    "exceljs": "^4.4.0"
+  }
+}
