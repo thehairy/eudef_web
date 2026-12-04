@@ -261,6 +261,15 @@ importers:
 
   packages/ui-tokens: {}
 
+  tools/accounts:
+    dependencies:
+      '@eudef/db':
+        specifier: workspace:*
+        version: link:../../packages/db
+      '@eudef/domain':
+        specifier: workspace:*
+        version: link:../../packages/domain
+
   tools/import:
     dependencies:
       '@eudef/db':

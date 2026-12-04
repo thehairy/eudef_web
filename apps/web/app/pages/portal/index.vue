@@ -1,6 +1,9 @@
 <script setup lang="ts">
 definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 
+const { me } = useAuth()
+const member = computed(() => (me.value && me.value.state === 'member' ? me.value.member : null))
 const { data: health } = await useFetch('/api/health')
 </script>
 
@@ -17,10 +20,16 @@ const { data: health } = await useFetch('/api/health')
 
     <UCard>
       <p class="type-label text-ink-dim">
-        STAND
+        WILLKOMMEN
+      </p>
+      <p
+        class="mt-2 font-display text-2xl font-bold text-accent-text"
+        data-testid="welcome-callsign"
+      >
+        {{ member?.callsign }}
       </p>
       <p class="type-body mt-2 text-ink-muted">
-        Phase 1: Fundament. Dashboard, Login und Module folgen in den nächsten Phasen.
+        Login und Konto stehen. Missionen, Mitglieder und die Dashboard-Karten folgen in den nächsten Ausbaustufen.
       </p>
       <p
         class="type-data mt-4"

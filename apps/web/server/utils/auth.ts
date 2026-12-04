@@ -1,0 +1,103 @@
+import type { H3Event } from 'h3'
+import type { AccessState, PermissionKey } from '@eudef/domain'
+import { type AccessContext, findSession, loadAccess, loadMemberCard, loadPermissions, type MemberCard, type SessionRow, touchSession } from '../lib/accounts'
+import { type DiscordConfig, parseRoleIds, roleCheckEnabled } from '../lib/discord'
+
+export const SESSION_COOKIE = 'eudef_session'
+
+export interface Auth extends AccessContext {
+  session: SessionRow
+}
+
+export function useDiscordConfig(): DiscordConfig {
+  const { discord } = useRuntimeConfig()
+  return {
+    clientId: String(discord.clientId ?? ''),
+    clientSecret: String(discord.clientSecret ?? ''),
+    guildId: String(discord.guildId ?? ''),
+    memberRoleIds: parseRoleIds(discord.memberRoleIds as string | string[]),
+    botToken: String(discord.botToken ?? ''),
+    apiBase: String(discord.apiBase).replace(/\/+$/, ''),
+    authorizeUrl: String(discord.authorizeUrl),
+  }
+}
+
+function cookieSecure(): boolean {
+  const { session } = useRuntimeConfig()
+  return session.cookieSecure !== false && String(session.cookieSecure) !== 'false'
+}
+
+/** Cookie trägt nur die Sitzungs-ID. Ohne „Angemeldet bleiben“ endet es mit dem Browser. */
+export function setSessionCookie(event: H3Event, token: string, persistentUntil: Date | null) {
+  setCookie(event, SESSION_COOKIE, token, {
+    httpOnly: true,
+    secure: cookieSecure(),
+    sameSite: 'lax',
+    path: '/',
+    ...(persistentUntil ? { expires: persistentUntil } : {}),
+  })
+}
+
+export function clearSessionCookie(event: H3Event) {
+  deleteCookie(event, SESSION_COOKIE, { path: '/', httpOnly: true, secure: cookieSecure(), sameSite: 'lax' })
+}
+
+export function requestIp(event: H3Event): string {
+  // Hinter dem Reverse Proxy (Caddy) steht die echte Adresse in X-Forwarded-For.
+  return getRequestIP(event, { xForwardedFor: true }) ?? ''
+}
+
+/**
+ * Sitzung und Zugang der aktuellen Anfrage, einmal je Request berechnet.
+ * Prüft bei jeder Anfrage Sitzung und Akte (Entlassung sperrt sofort).
+ */
+export async function getAuth(event: H3Event): Promise<Auth | null> {
+  if (event.context.auth !== undefined) return event.context.auth as Auth | null
+  let auth: Auth | null = null
+  const token = getCookie(event, SESSION_COOKIE)
+  if (token) {
+    const db = useDb()
+    const session = await findSession(db, token)
+    if (session) {
+      const access = await loadAccess(db, session.discordId, { roleCheck: roleCheckEnabled(useDiscordConfig()) })
+      auth = { ...access, session }
+      const extended = await touchSession(db, session)
+      if (extended && session.persistent) setSessionCookie(event, token, extended)
+    }
+  }
+  event.context.auth = auth
+  return auth
+}
+
+export async function requireAuth(event: H3Event, states?: readonly AccessState[]): Promise<Auth> {
+  const auth = await getAuth(event)
+  if (!auth) throw createError({ statusCode: 401, statusMessage: 'Nicht angemeldet' })
+  if (states && !states.includes(auth.state)) throw createError({ statusCode: 403, statusMessage: 'Kein Zugang' })
+  return auth
+}
+
+export interface MemberAuth extends Auth {
+  memberId: number
+  card: MemberCard
+  permissions: PermissionKey[]
+}
+
+/** Freigeschaltetes Mitglied mit wirksamen Rechten; `states` erweitert z. B. um Entlassene (Kontoseite) */
+export async function requireMember(event: H3Event, states: readonly AccessState[] = ['member']): Promise<MemberAuth> {
+  const auth = await requireAuth(event, states)
+  if (auth.memberId === null) throw createError({ statusCode: 403, statusMessage: 'Kein Zugang' })
+  if (event.context.memberAuth) return event.context.memberAuth as MemberAuth
+  const db = useDb()
+  const card = await loadMemberCard(db, auth.memberId)
+  if (!card) throw createError({ statusCode: 403, statusMessage: 'Kein Zugang' })
+  const permissions = auth.state === 'member' ? await loadPermissions(db, card) : []
+  const memberAuth: MemberAuth = { ...auth, memberId: auth.memberId, card, permissions }
+  event.context.memberAuth = memberAuth
+  return memberAuth
+}
+
+export async function requirePermission(event: H3Event, key: PermissionKey): Promise<MemberAuth> {
+  const auth = await requireMember(event)
+  if (!auth.permissions.includes(key)) throw createError({ statusCode: 403, statusMessage: 'Fehlende Berechtigung' })
+  return auth
+}

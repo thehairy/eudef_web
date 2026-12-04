@@ -21,7 +21,8 @@
     "db:migrate": "pnpm --filter @eudef/db migrate",
     "db:check": "pnpm --filter @eudef/db check",
     "db:studio": "pnpm --filter @eudef/db studio",
-    "data:import": "pnpm --filter @eudef/import run import"
+    "data:import": "pnpm --filter @eudef/import run import",
+    "accounts": "pnpm --filter @eudef/accounts run accounts"
   },
   "devDependencies": {
     "@nuxt/eslint-config": "^1.17.0",

@@ -50,6 +50,11 @@ export const externalIdentity = mysqlTable('external_identity', {
   /** Wie die Verknüpfung entstand, z. B. „erste Anmeldung“, „Zuordnung durch Verwaltung“ */
   via: varchar({ length: 64 }).notNull().default(''),
   linkedAt: createdAt(),
+  /**
+   * Von der Person bestätigt („Bist du das?“ → „Ja“). NULL = von der Verwaltung eingetragen,
+   * aber noch nicht bestätigt; der Login zeigt dann „Akte gefunden“.
+   */
+  confirmedAt: instant(),
 }, t => [
   uniqueIndex('external_identity_provider_external_uq').on(t.provider, t.externalId),
   uniqueIndex('external_identity_member_provider_uq').on(t.memberId, t.provider),
