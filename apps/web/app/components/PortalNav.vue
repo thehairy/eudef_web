@@ -2,9 +2,9 @@
 import type { Me } from '~/composables/useAuth'
 import { PORTAL_NAV, visibleNav } from '~/utils/navigation'
 
+/* Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite. */
 const props = defineProps<{ me: Exclude<Me, { state: 'anonymous' }> }>()
 const { logout } = useAuth()
-const NuxtLink = resolveComponent('NuxtLink')
 
 const route = useRoute()
 const member = computed(() => props.me.member)
@@ -22,108 +22,157 @@ const items = computed(() => {
 })
 
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
-const subline = computed(() => {
-  if (props.me.state === 'discharged') return 'Zugang gesperrt'
-  if (!isMember.value) return 'Nicht freigeschaltet'
-  const m = member.value
-  return [m?.rank, m?.posts[0]].filter(Boolean).join(' · ')
-})
+const locked = computed(() => props.me.state === 'discharged')
 
 function isActive(to: string) {
   if (to === '/portal') return route.path === '/portal'
-  // „Adminpanel“ ist nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
+  // „Adminpanel“ ist wie in der Demo nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
   if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
   return route.path.startsWith(to)
 }
+
+function itemStyle(item: { to: string, sub?: boolean }) {
+  const on = isActive(item.to)
+  return (on
+    ? 'background: var(--surface-300); color: var(--ink); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent)'
+    : 'background: transparent; color: var(--ink-muted)')
+  + (item.sub ? '; margin-left: 22px; min-height: 40px; font-size: 13px' : '')
+}
+
+const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer'
 </script>
 
 <template>
-  <nav
-    aria-label="Portal"
-    class="flex h-full flex-col gap-1 p-4"
+  <NuxtLink
+    :to="isMember ? '/portal' : '/'"
+    style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink)"
   >
-    <NuxtLink
-      :to="isMember ? '/portal' : '/'"
-      class="mb-6 flex items-center gap-3"
+    <img
+      src="/img/logo/eudef-emblem-hd.webp"
+      alt=""
+      width="44"
+      height="44"
+      style="display: block; width: 44px; height: 44px"
     >
-      <img
-        src="/img/logo/eudef-emblem-hd.webp"
-        alt=""
-        width="44"
-        height="44"
-      >
-      <span class="flex flex-col">
-        <span class="font-display text-[22px] font-bold leading-none tracking-[0.08em]">EUDEF</span>
-        <span class="type-tag text-ink-dim">EINSATZPORTAL</span>
-      </span>
-    </NuxtLink>
+    <span
+      class="pt-col"
+      style="line-height: 1.1"
+    >
+      <span style="font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: 0.08em">EUDEF</span>
+      <span
+        class="eu-mono c-muted t-11"
+        style="letter-spacing: 0.08em"
+      >EINSATZPORTAL</span>
+    </span>
+  </NuxtLink>
 
+  <nav
+    v-if="items.length"
+    aria-label="Portal-Navigation"
+    class="pt-col g-4"
+  >
     <NuxtLink
       v-for="item in items"
       :key="item.to"
       :to="item.to"
       :aria-current="isActive(item.to) ? 'page' : undefined"
-      class="relative flex items-center gap-3 rounded-md border border-transparent px-3 text-ink-soft hover:bg-surface-200"
-      :class="[
-        'sub' in item && item.sub ? 'ml-[22px] h-10 text-[13px]' : 'h-11 type-body-s',
-        isActive(item.to) && 'border-line-strong bg-surface-300 text-ink before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:bg-accent',
-      ]"
+      :style="`display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 4px; border: 1px solid transparent; text-align: left; font-size: 14px; font-weight: 500; text-decoration: none; ${itemStyle(item)}`"
     >
-      <span
-        class="type-data w-9 shrink-0"
-        :class="isActive(item.to) ? 'text-ink-muted' : 'text-ink-dim'"
-      >{{ item.no }}</span>
+      <span class="eu-mono c-dim t-11">{{ item.no }}</span>
       <span>{{ item.label }}</span>
     </NuxtLink>
+  </nav>
 
-    <div class="mt-auto flex flex-col gap-2 border-t border-line pt-4">
-      <component
-        :is="hasAccount ? NuxtLink : 'div'"
-        :to="hasAccount ? '/portal/konto' : undefined"
-        :aria-current="hasAccount && route.path === '/portal/konto' ? 'page' : undefined"
-        :title="hasAccount ? 'Konto & Datenschutz' : undefined"
-        class="block rounded-md border border-transparent p-2 -m-2"
-        :class="hasAccount && 'hover:border-line hover:bg-surface-200'"
-        data-testid="logged-in-as"
+  <div
+    class="pt-col g-12"
+    style="margin-top: auto"
+  >
+    <div
+      class="eu-card"
+      style="padding: 14px"
+      data-testid="logged-in-as"
+    >
+      <p
+        class="eu-mono c-dim t-11 m-0"
+        style="letter-spacing: 0.1em"
       >
-        <p class="type-label text-ink-dim">
-          EINGELOGGT ALS
-        </p>
-        <p class="mt-1 font-display text-xl font-bold text-accent-text">
-          {{ name }}
-        </p>
-        <p class="type-caption text-ink-muted">
-          {{ subline }}
+        EINGELOGGT ALS
+      </p>
+      <p style="margin: 6px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1.1">
+        {{ name }}
+      </p>
+      <template v-if="isMember && member">
+        <p
+          class="c-muted t-13"
+          style="margin: 2px 0 0"
+        >
+          {{ [member.rank, member.posts[0]].filter(Boolean).join(' · ') }}
         </p>
         <p
-          v-if="member?.orgUnit && isMember"
-          class="type-caption text-ink-dim"
+          class="c-muted t-13"
+          style="margin: 2px 0 0"
         >
-          {{ member.orgUnit }}
+          {{ member.orgUnit ?? 'Ohne Zuordnung' }}
         </p>
-      </component>
-      <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
+      </template>
+      <p
+        v-else-if="!locked"
+        class="c-muted t-13"
+        style="margin: 2px 0 0"
+      >
+        Nicht freigeschaltet
+      </p>
+      <span
+        v-if="locked"
+        class="eu-mono c-danger t-11"
+        style="display: inline-block; margin-top: 8px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--danger)"
+      >ZUGANG GESPERRT</span>
+      <div>
         <NuxtLink
           v-if="hasAccount"
           to="/portal/konto"
-          class="type-body-s text-ink-soft hover:text-ink"
+          :style="`${btn}; margin-right: 6px`"
         >
-          Konto &amp; Datenschutz
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><circle
+            cx="12"
+            cy="8"
+            r="4"
+          /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>Konto &amp; Datenschutz
         </NuxtLink>
         <button
           type="button"
-          class="type-body-s text-ink-soft hover:text-ink"
+          :style="btn"
           @click="logout"
         >
-          Abmelden
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>Abmelden
         </button>
       </div>
-      <NuxtLink
-        to="/"
-        class="type-body-s text-ink-dim hover:text-ink"
-      >
-        ← Zur öffentlichen Seite
-      </NuxtLink>
     </div>
-  </nav>
+    <NuxtLink
+      to="/"
+      style="font-size: 13px; text-decoration: none; padding: 8px 2px"
+    >
+      ← Zur öffentlichen Seite
+    </NuxtLink>
+  </div>
 </template>

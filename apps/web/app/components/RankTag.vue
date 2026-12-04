@@ -1,31 +1,24 @@
 <script setup lang="ts">
-/** Rang mit Abzeichen; die Farbe der Ranggruppe ist ein Datenwert */
-defineProps<{ rank: { name: string, abbr: string, insignia: string | null, group: string, groupColor: string } | null, size?: number }>()
+/* Rang mit Abzeichen wie in der Mitgliederliste der Demo (48×20) */
+defineProps<{ rank: { name: string, abbr: string, insignia: string | null, group: string, groupColor: string } | null }>()
 </script>
 
 <template>
   <span
     v-if="rank"
-    class="inline-flex items-center gap-2"
+    class="pt-center g-8"
+    style="display: inline-flex"
   >
     <img
       v-if="rank.insignia"
       :src="rank.insignia"
-      alt=""
-      :width="size ?? 22"
-      :height="size ?? 22"
-      class="shrink-0 object-contain"
+      :alt="`Rangabzeichen ${rank.name}`"
+      :title="`Rangabzeichen ${rank.name}`"
+      width="48"
+      height="20"
+      style="width: 48px; height: 20px; object-fit: contain; flex: none"
     >
-    <span
-      v-else
-      class="inline-block size-2 shrink-0 rounded-full"
-      :style="{ background: rank.groupColor }"
-      aria-hidden="true"
-    />
     <span>{{ rank.name }}</span>
   </span>
-  <span
-    v-else
-    class="text-ink-dim"
-  >–</span>
+  <span v-else>—</span>
 </template>

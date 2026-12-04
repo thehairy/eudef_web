@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /*
- * 06.6 Organisation (Recht „Organisation bearbeiten“, AD-17 bis AD-22). Alle Änderungen wirken sofort.
- * Reiter: Organigramm, OEs, Dienstposten, Laufbahnen (mit Wechselregeln ab der Ausbaustufe „Beförderung“), Aufnahme-Checkliste.
+ * 06.6 Organisation (Recht „Organisation bearbeiten“, AD-17 bis AD-22), aufgebaut wie die Demo („06.6 ORGANISATION“).
+ * Jede Änderung wird beim Verlassen des Feldes gespeichert und wirkt sofort im Organigramm, in der Liste und in den Dossiers.
+ * Reiter: Organigramm, OEs, Dienstposten, Laufbahnen (Wechselregeln ab der Ausbaustufe „Beförderung“), Aufnahme-Checkliste.
  */
 import { apiError } from '~/utils/format'
 
@@ -35,727 +36,732 @@ async function send(action: Record<string, unknown>, done?: string) {
     const err = apiError(e)
     if (err.status === 409 && err.confirm) pending.value = { action, issues: err.confirm }
     else toast.add({ title: err.message, color: 'error' })
+    await refresh()
     return null
   }
   finally {
     busy.value = false
   }
 }
+const val = (e: Event) => (e.target as HTMLInputElement).value
 
-/* Organigramm */
-const newDept = reactive({ name: '', code: '', staffCode: '' })
-const newSection = reactive<Record<number, string>>({})
-const postName = (id: number) => data.value?.posts.find(p => p.id === id)?.name ?? ''
-function toggleLead(dep: { id: number, leadPostIds: number[] }, postId: number) {
-  const next = dep.leadPostIds.includes(postId) ? dep.leadPostIds.filter(x => x !== postId) : [...dep.leadPostIds, postId]
-  return send({ type: 'department.lead', id: dep.id, postIds: next })
+type Data = NonNullable<typeof data.value>
+type Dept = Data['departments'][number]
+type Post = Data['posts'][number]
+
+/* ---------- Organigramm ---------- */
+const command = computed(() => data.value?.departments.find(d => d.kind === 'command') ?? null)
+const staff = computed(() => data.value?.departments.filter(d => d.kind !== 'command') ?? [])
+const postsAt = (pred: (p: Post) => boolean) => (data.value?.posts ?? []).filter(pred)
+const chipText = (p: Post) => `${p.title || p.name}${p.target ? ` · Soll ${p.target}` : ''}`
+function updateDept(d: Dept, patch: Partial<Pick<Dept, 'name' | 'code' | 'staffCode' | 'echelon'>>) {
+  return send({ type: 'department.update', id: d.id, name: d.name, code: d.code, staffCode: d.staffCode, echelon: d.echelon, ...patch })
+}
+function setDeptCode(d: Dept, v: string) {
+  return updateDept(d, d.staffCode ? { staffCode: v } : { code: v })
+}
+function addDepartment() {
+  return send({ type: 'department.create', name: 'Neue Abteilung', code: '', staffCode: `S${staff.value.length}` }, 'Abteilung angelegt.')
 }
 
-/* OEs */
-const newUnit = reactive({ name: '', color: '#4A86C5', reserve: false })
-const unitLead = reactive<Record<number, string>>({})
+/* ---------- OEs ---------- */
+const newUnit = ref('')
+async function addUnit() {
+  if (await send({ type: 'unit.create', name: newUnit.value, color: '#4A86C5' }, 'OE angelegt.')) newUnit.value = ''
+}
+const peopleByName = computed(() => [...(data.value?.people ?? [])].sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')))
 
-/* Dienstposten */
-const postId = ref<number | null>(null)
-const post = computed(() => data.value?.posts.find(p => p.id === postId.value) ?? null)
-const postForm = reactive({ name: '', place: '', title: '', target: 1, minRankId: '', careerIds: [] as number[], holderIds: [] as number[] })
-watch(post, (p) => {
-  if (!p) return
-  Object.assign(postForm, {
-    name: p.name,
-    place: p.sectionId ? `s${p.sectionId}` : p.departmentId ? `d${p.departmentId}` : '',
-    title: p.title,
-    target: p.target,
-    minRankId: p.minRankId ? String(p.minRankId) : '',
-    careerIds: [...p.careerIds],
-    holderIds: [...p.holderIds],
-  })
-}, { immediate: true })
+/* ---------- Dienstposten ---------- */
 const places = computed(() => (data.value?.departments ?? []).filter(d => d.kind !== 'oe').flatMap(d => [
-  { value: `d${d.id}`, label: `${d.name} · Leitung` },
-  ...d.sections.map(s => ({ value: `s${s.id}`, label: `${d.name} · ${s.name || '(ohne Namen)'}` })),
+  { value: `d${d.id}`, label: d.kind === 'command' ? `${d.name} · Kommandantur` : `${d.staffCode || d.code} · Leitung` },
+  ...d.sections.map(s => ({ value: `s${s.id}`, label: `${d.staffCode || d.code} · ${s.name || '(ohne Namen)'}` })),
 ]))
-function savePost() {
-  if (!post.value) return
-  const place = postForm.place
+const placeOf = (p: Post) => (p.sectionId ? `s${p.sectionId}` : p.departmentId ? `d${p.departmentId}` : '')
+function updatePost(p: Post, patch: Partial<{ name: string, place: string, title: string, target: number, minRankId: number | null, careerIds: number[] }>) {
+  const place = patch.place ?? placeOf(p)
   return send({
     type: 'post.update',
-    id: post.value.id,
-    name: postForm.name,
+    id: p.id,
+    name: patch.name ?? p.name,
     departmentId: place.startsWith('d') ? Number(place.slice(1)) : null,
     sectionId: place.startsWith('s') ? Number(place.slice(1)) : null,
-    title: postForm.title,
-    target: Number(postForm.target) || 0,
-    minRankId: postForm.minRankId ? Number(postForm.minRankId) : null,
-    careerIds: postForm.careerIds,
-  }, 'Dienstposten gespeichert.')
+    title: patch.title ?? p.title,
+    target: patch.target ?? p.target,
+    minRankId: patch.minRankId !== undefined ? patch.minRankId : p.minRankId,
+    careerIds: patch.careerIds ?? p.careerIds,
+  })
 }
-const toggleIn = (list: number[], id: number) => (list.includes(id) ? list.filter(x => x !== id) : [...list, id])
+const holderNames = (p: Post) => p.holderIds.map(id => data.value?.people.find(x => x.id === id)?.callsign).filter(Boolean).join(', ') || 'niemand'
+const careerName = (id: number) => data.value?.careers.find(c => c.id === id)?.name ?? ''
+const rankOpts = computed(() => data.value?.ranks ?? [])
 const newPost = ref('')
-async function createPost() {
-  const res = await send({ type: 'post.create', name: newPost.value }, 'Dienstposten angelegt.')
-  if (res?.id) {
-    newPost.value = ''
-    postId.value = res.id
-  }
+async function addPost() {
+  if (await send({ type: 'post.create', name: newPost.value }, 'Dienstposten angelegt.')) newPost.value = ''
 }
 
-/* Aufnahme-Checkliste */
+/* ---------- Aufnahme-Checkliste ---------- */
 const newStep = ref('')
-const stepText = reactive<Record<number, string>>({})
+async function addStep() {
+  if (await send({ type: 'step.create', text: newStep.value }, 'Punkt angelegt.')) newStep.value = ''
+}
+
+const ctl = 'min-height: 36px; padding: 0 8px; background: var(--bg)'
+const sq = 'min-width: 32px; min-height: 32px; border-radius: 3px'
+const addBtn = 'min-height: 38px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--accent); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer'
+const chip = 'display: inline-flex; padding: 2px 8px; border-radius: 4px; background: var(--surface-300); border: 1px solid var(--line-strong)'
+const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; background: transparent; cursor: pointer'
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <PageHeader
-      no="06.6 · ADMINPANEL"
-      title="Organisation"
-      lead="Alle Änderungen wirken sofort."
-    />
+  <PortalPage title="Organisation">
     <p
       v-if="error"
-      class="eu-card p-5 type-body-s text-ink-muted"
+      class="eu-card c-muted t-14 m-0"
+      style="padding: 20px"
     >
-      Dafür brauchst du das Recht „Organisation bearbeiten“.
+      Die Organisation bearbeitet, wer „Organisation bearbeiten“ hat.
     </p>
-    <template v-else-if="data">
-      <nav
-        class="flex flex-wrap gap-1 border-b border-line"
-        aria-label="Reiter"
+    <div
+      v-else-if="data"
+      class="pt-col g-16"
+    >
+      <p
+        class="c-soft t-14 m-0"
+        style="max-width: 1100px"
+      >
+        Aufbau der Einheit: Organigramm, Organisationseinheiten, Dienstposten mit Voraussetzungen, Laufbahnen mit Wechselregeln und die Checkliste für neue Mitglieder. Änderungen wirken sofort im Organigramm, in der Mitgliederliste und in den Dossiers.
+      </p>
+      <div
+        role="tablist"
+        aria-label="Organisation"
+        class="pt-divider pt-wrap"
       >
         <button
           v-for="t in TABS"
           :key="t.key"
           type="button"
-          class="-mb-px border-b-2 px-3 py-2 type-body-s"
-          :class="tab === t.key ? 'border-accent text-ink' : 'border-transparent text-ink-soft hover:text-ink'"
+          role="tab"
+          :aria-selected="tab === t.key"
           :data-testid="`org-tab-${t.key}`"
+          :style="`min-height: 44px; padding: 0 16px; background: transparent; border: none; border-bottom: 2px solid transparent; font-size: 14px; font-weight: 600; cursor: pointer; ${tab === t.key ? 'color: var(--ink); border-bottom-color: var(--accent)' : 'color: var(--ink-muted)'}`"
           @click="tab = t.key"
         >
           {{ t.label }}
         </button>
-      </nav>
+      </div>
 
-      <!-- Bestätigung bei fehlenden Voraussetzungen (AD-20) -->
       <div
         v-if="pending"
-        class="flex flex-wrap items-center gap-3 rounded-md border border-warn bg-warn-soft px-4 py-3 type-body-s text-warn-text"
         role="alert"
+        class="pt-col g-10"
+        style="padding: 12px 14px; border: 1px solid var(--warn); border-radius: 4px; background: rgba(217,119,6,0.16)"
       >
-        <span>Voraussetzungen nicht erfüllt: {{ pending.issues.join('; ') }}</span>
-        <UButton
-          size="sm"
-          color="warning"
-          label="Trotzdem vergeben"
-          :loading="busy"
-          @click="send({ ...pending.action, confirm: true }, 'Vergeben.')"
-        />
-        <UButton
-          size="sm"
-          variant="ghost"
-          color="neutral"
-          label="Abbrechen"
-          @click="pending = null; refresh()"
-        />
+        <span class="c-ink t-13">Voraussetzungen nicht erfüllt: {{ pending.issues.join('; ') }}</span>
+        <span class="pt-flex g-8"><button
+          type="button"
+          style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: none; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer"
+          :disabled="busy"
+          @click="send({ ...pending.action, confirm: true }, 'Leitung vergeben.')"
+        >Trotzdem vergeben</button><button
+          type="button"
+          class="pt-btn t-12"
+          style="min-height: 36px; padding: 0 12px; border-radius: 3px"
+          @click="pending = null"
+        >Abbrechen</button></span>
       </div>
 
-      <!-- Organigramm (AD-17) -->
-      <div
+      <!-- Organigramm -->
+      <section
         v-if="tab === 'chart'"
-        class="flex flex-col gap-4"
+        aria-label="Organigramm bearbeiten"
+        class="eu-card"
       >
-        <section
-          v-for="(d, i) in data.departments"
-          :key="d.id"
-          class="eu-card flex flex-col gap-3 p-5"
-          data-testid="admin-department"
+        <div class="pt-card-head pt-col g-4">
+          <span class="pt-label c-muted">ORGANIGRAMM · EINHEITEN</span><span class="c-muted t-12">Abteilungen und Einheiten anlegen, umbenennen und sortieren. Welche Dienstposten (mit Soll-Stärke) zu einer Einheit gehören, stellst du im Reiter „Dienstposten“ ein. Entfernte Einheiten nehmen ihre Dienstposten nicht mit – die Dienstposten bleiben, nur ohne Einheit.</span>
+        </div>
+        <div
+          v-if="command"
+          class="pt-divider pt-wrap pt-center g-8"
+          style="padding: 12px 20px"
         >
-          <form
-            class="flex flex-wrap items-end gap-2"
-            @submit.prevent="send({ type: 'department.update', id: d.id, name: d.name, code: d.code, staffCode: d.staffCode, echelon: d.echelon }, 'Gespeichert.')"
+          <span
+            class="c-muted t-13"
+            style="min-width: 120px"
+          >Kommandantur</span>
+          <input
+            type="text"
+            :value="command.name"
+            aria-label="Name der Kommandantur"
+            class="pt-control t-13"
+            :style="`${ctl}; flex: 0 1 220px`"
+            @change="updateDept(command, { name: val($event) })"
           >
-            <label class="flex flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Name</span>
-              <input
-                v-model="d.name"
-                class="eu-control"
-                required
-              >
-            </label>
-            <label class="flex w-20 flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Kürzel</span>
-              <input
-                v-model="d.code"
-                class="eu-control"
-                maxlength="8"
-              >
-            </label>
-            <label class="flex w-20 flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Stab</span>
-              <input
-                v-model="d.staffCode"
-                class="eu-control"
-                maxlength="8"
-              >
-            </label>
-            <UButton
-              type="submit"
-              size="sm"
-              variant="outline"
-              color="neutral"
-              label="Speichern"
-            />
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-up"
-              aria-label="Nach oben"
+          <template
+            v-for="(p, i) in postsAt(x => x.departmentId === command!.id && !x.sectionId)"
+            :key="p.id"
+          >
+            <span
+              class="c-soft t-12 pt-center g-4"
+              :style="chip"
+            ><button
+              type="button"
               :disabled="i === 0"
-              @click="send({ type: 'department.move', id: d.id, dir: -1 })"
-            />
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-down"
-              aria-label="Nach unten"
-              :disabled="i === data.departments.length - 1"
-              @click="send({ type: 'department.move', id: d.id, dir: 1 })"
-            />
-            <UButton
-              v-if="d.kind === 'staff'"
-              size="sm"
-              variant="ghost"
-              color="error"
-              label="Entfernen"
-              @click="send({ type: 'department.delete', id: d.id }, 'Abteilung entfernt.')"
-            />
-          </form>
-          <details v-if="d.kind !== 'oe'">
-            <summary class="cursor-pointer type-body-s text-ink-soft">
-              Leitung: {{ d.leadPostIds.map(postName).join(', ') || '–' }}
-            </summary>
-            <div class="mt-2 grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-1">
-              <label
-                v-for="p in data.posts.filter(x => !x.isOeLead)"
-                :key="p.id"
-                class="flex items-center gap-2 type-body-s"
+              :aria-label="`${p.name} nach links`"
+              class="c-muted t-12"
+              :style="arrow"
+              @click="send({ type: 'post.move', id: p.id, dir: -1 })"
+            >◀</button>{{ chipText(p) }}<button
+              type="button"
+              :aria-label="`${p.name} nach rechts`"
+              class="c-muted t-12"
+              :style="arrow"
+              @click="send({ type: 'post.move', id: p.id, dir: 1 })"
+            >▶</button></span>
+          </template>
+        </div>
+        <div class="row-grid">
+          <div
+            v-for="d in staff"
+            :key="d.id"
+            class="pt-divider pt-col g-8"
+            style="padding: 12px 20px"
+            data-testid="admin-department"
+          >
+            <div class="pt-wrap pt-center g-8">
+              <span
+                class="c-muted t-13"
+                style="min-width: 120px"
+              >Abteilung</span>
+              <input
+                type="text"
+                :value="d.staffCode || d.code"
+                aria-label="Kürzel der Abteilung"
+                class="pt-control t-13"
+                :style="`${ctl}; width: 70px`"
+                @change="setDeptCode(d, val($event))"
               >
-                <input
-                  type="checkbox"
-                  class="accent-(--accent)"
-                  :checked="d.leadPostIds.includes(p.id)"
-                  @change="toggleLead(d, p.id)"
-                >{{ p.name }}
-              </label>
+              <input
+                type="text"
+                :value="d.name"
+                aria-label="Name der Abteilung"
+                class="pt-control t-13"
+                :style="`${ctl}; flex: 0 1 280px`"
+                @change="updateDept(d, { name: val($event) })"
+              >
+              <button
+                type="button"
+                aria-label="Abteilung nach oben"
+                class="pt-btn-quiet c-soft"
+                :style="sq"
+                @click="send({ type: 'department.move', id: d.id, dir: -1 })"
+              >
+                ▲
+              </button>
+              <button
+                type="button"
+                aria-label="Abteilung nach unten"
+                class="pt-btn-quiet c-soft"
+                :style="sq"
+                @click="send({ type: 'department.move', id: d.id, dir: 1 })"
+              >
+                ▼
+              </button>
+              <button
+                type="button"
+                :aria-label="`Abteilung ${d.name} entfernen`"
+                class="pt-btn-quiet c-danger"
+                :style="sq"
+                @click="send({ type: 'department.delete', id: d.id }, 'Abteilung entfernt.')"
+              >
+                ×
+              </button>
+              <span
+                v-for="p in postsAt(x => x.departmentId === d.id && !x.sectionId)"
+                :key="p.id"
+                class="c-soft t-12 pt-center g-4"
+                :style="chip"
+              >Leitung: {{ chipText(p) }}</span>
             </div>
-          </details>
-          <p
-            v-else
-            class="type-caption text-ink-dim"
-          >
-            Die Einheiten dieser Abteilung sind die OEs (Reiter „OEs“).
-          </p>
-          <ul
-            v-if="d.kind !== 'oe'"
-            class="flex flex-col gap-2 border-t border-line pt-3"
-          >
-            <li
-              v-for="(s, j) in d.sections"
-              :key="s.id"
-              class="flex flex-wrap items-center gap-2"
+            <p
+              v-if="d.kind === 'oe'"
+              class="m-0 c-dim t-12"
+              style="padding-left: 128px"
             >
-              <input
-                v-model="s.name"
-                class="eu-control flex-1"
-                :aria-label="`Einheit ${s.name}`"
-                @change="send({ type: 'section.update', id: s.id, name: s.name })"
+              Die Einheiten sind die Organisationseinheiten – anlegen, umbenennen und Leitung im Reiter „OEs“.
+            </p>
+            <template v-else>
+              <div
+                v-for="sec in d.sections"
+                :key="sec.id"
+                class="pt-wrap pt-center g-8"
+                style="padding-left: 128px"
               >
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-arrow-up"
-                aria-label="Nach oben"
-                :disabled="j === 0"
-                @click="send({ type: 'section.move', id: s.id, dir: -1 })"
-              />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="neutral"
-                icon="i-lucide-arrow-down"
-                aria-label="Nach unten"
-                :disabled="j === d.sections.length - 1"
-                @click="send({ type: 'section.move', id: s.id, dir: 1 })"
-              />
-              <UButton
-                size="xs"
-                variant="ghost"
-                color="error"
-                label="Entfernen"
-                @click="send({ type: 'section.delete', id: s.id }, 'Einheit entfernt; ihre Dienstposten sind jetzt ohne Einheit.')"
-              />
-            </li>
-            <li>
-              <form
-                class="flex gap-2"
-                @submit.prevent="send({ type: 'section.create', departmentId: d.id, name: newSection[d.id] ?? '' }, 'Einheit angelegt.').then(() => (newSection[d.id] = ''))"
-              >
+                <span class="c-dim t-12">Einheit</span>
                 <input
-                  v-model="newSection[d.id]"
-                  class="eu-control flex-1"
-                  placeholder="Neue Einheit …"
-                  :aria-label="`Neue Einheit in ${d.name}`"
+                  type="text"
+                  :value="sec.name"
+                  aria-label="Name der Einheit"
+                  class="pt-control t-13"
+                  :style="`${ctl}; flex: 0 1 240px`"
+                  @change="send({ type: 'section.update', id: sec.id, name: val($event) })"
                 >
-                <UButton
-                  type="submit"
-                  size="sm"
-                  variant="outline"
-                  color="neutral"
-                  label="+ Einheit"
-                />
-              </form>
-            </li>
-          </ul>
-        </section>
-        <form
-          class="eu-card flex flex-wrap items-end gap-2 border-dashed p-5"
-          @submit.prevent="send({ type: 'department.create', ...newDept }, 'Abteilung angelegt.').then(r => r && Object.assign(newDept, { name: '', code: '', staffCode: '' }))"
-        >
-          <label class="flex flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Neue Abteilung</span>
-            <input
-              v-model="newDept.name"
-              class="eu-control"
-              required
-              name="deptName"
-            >
-          </label>
-          <label class="flex w-20 flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Kürzel</span>
-            <input
-              v-model="newDept.code"
-              class="eu-control"
-              maxlength="8"
-            >
-          </label>
-          <label class="flex w-20 flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Stab</span>
-            <input
-              v-model="newDept.staffCode"
-              class="eu-control"
-              maxlength="8"
-            >
-          </label>
-          <UButton
-            type="submit"
-            label="Anlegen"
-          />
-        </form>
-      </div>
-
-      <!-- OEs (AD-18, AD-19) -->
-      <div
-        v-else-if="tab === 'units'"
-        class="flex flex-col gap-4"
-      >
-        <section
-          v-for="(u, i) in data.orgUnits"
-          :key="u.id"
-          class="eu-card flex flex-wrap items-end gap-3 p-5"
-          data-testid="admin-unit"
-        >
-          <label class="flex flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Name</span>
-            <input
-              v-model="u.name"
-              class="eu-control"
-              :disabled="u.kind === 'unassigned'"
-              name="unitName"
-            >
-          </label>
-          <label class="flex flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Farbe</span>
-            <input
-              :value="u.color ?? '#7C8595'"
-              type="color"
-              class="eu-control h-9 w-14 p-1"
-              @input="u.color = ($event.target as HTMLInputElement).value.toUpperCase()"
-            >
-          </label>
-          <UButton
-            size="sm"
-            variant="outline"
-            color="neutral"
-            label="Speichern"
-            @click="send({ type: 'unit.update', id: u.id, name: u.name, color: u.color }, 'OE gespeichert.')"
-          />
-          <label
-            v-if="u.leadPostId"
-            class="flex flex-col gap-1 type-body-s"
-          >
-            <span class="text-ink-muted">Leitung ({{ postName(u.leadPostId) }})</span>
-            <select
-              :value="unitLead[u.id] ?? String(u.leadIds[0] ?? '')"
-              class="eu-control"
-              name="unitLead"
-              @change="send({ type: 'unit.lead', id: u.id, memberIds: ($event.target as HTMLSelectElement).value ? [Number(($event.target as HTMLSelectElement).value)] : [] }, 'Leitung vergeben.')"
-            >
-              <option value="">
-                vakant
-              </option>
-              <option
-                v-for="p in data.people"
-                :key="p.id"
-                :value="String(p.id)"
-              >
-                {{ p.callsign }}
-              </option>
-            </select>
-          </label>
-          <span class="type-caption text-ink-dim">{{ u.memberCount }} Mitglieder</span>
-          <span class="ml-auto flex gap-1">
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-up"
-              aria-label="Nach oben"
-              :disabled="i === 0"
-              @click="send({ type: 'unit.move', id: u.id, dir: -1 })"
-            />
-            <UButton
-              size="sm"
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-down"
-              aria-label="Nach unten"
-              :disabled="i === data.orgUnits.length - 1"
-              @click="send({ type: 'unit.move', id: u.id, dir: 1 })"
-            />
-            <UButton
-              v-if="u.kind !== 'unassigned'"
-              size="sm"
-              variant="ghost"
-              color="error"
-              label="Löschen"
-              @click="send({ type: 'unit.delete', id: u.id }, 'OE gelöscht.')"
-            />
-          </span>
-        </section>
-        <form
-          class="eu-card flex flex-wrap items-end gap-3 border-dashed p-5"
-          @submit.prevent="send({ type: 'unit.create', ...newUnit }, 'OE angelegt, mit Leiter-Posten und Standardrechten.').then(r => r && Object.assign(newUnit, { name: '', reserve: false }))"
-        >
-          <label class="flex flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Neue OE</span>
-            <input
-              v-model="newUnit.name"
-              class="eu-control"
-              required
-              placeholder="5. Organisationseinheit"
-              name="newUnit"
-            >
-          </label>
-          <label class="flex flex-col gap-1 type-body-s">
-            <span class="text-ink-muted">Farbe</span>
-            <input
-              v-model="newUnit.color"
-              type="color"
-              class="eu-control h-9 w-14 p-1"
-            >
-          </label>
-          <label class="flex items-center gap-2 type-body-s">
-            <input
-              v-model="newUnit.reserve"
-              type="checkbox"
-              class="accent-(--accent)"
-            >Reserve
-          </label>
-          <UButton
-            type="submit"
-            label="Anlegen"
-          />
-          <p class="w-full type-caption text-ink-dim">
-            Eine neue OE bringt ihren Leiter-Posten mit den Rechten „Urlaubsanträge bestätigen“, „Anwärter aufnehmen“ und „Interne Notizen lesen &amp; schreiben“ mit.
-          </p>
-        </form>
-      </div>
-
-      <!-- Dienstposten (AD-20) -->
-      <div
-        v-else-if="tab === 'posts'"
-        class="flex flex-wrap gap-6"
-      >
-        <div class="eu-card flex max-h-[75vh] min-w-[240px] flex-[1_1_240px] flex-col overflow-y-auto py-2">
+                <button
+                  type="button"
+                  aria-label="Einheit nach oben"
+                  class="pt-btn-quiet c-soft"
+                  :style="sq"
+                  @click="send({ type: 'section.move', id: sec.id, dir: -1 })"
+                >
+                  ▲
+                </button>
+                <button
+                  type="button"
+                  aria-label="Einheit nach unten"
+                  class="pt-btn-quiet c-soft"
+                  :style="sq"
+                  @click="send({ type: 'section.move', id: sec.id, dir: 1 })"
+                >
+                  ▼
+                </button>
+                <button
+                  type="button"
+                  :aria-label="`Einheit ${sec.name} entfernen`"
+                  class="pt-btn-quiet c-danger"
+                  :style="sq"
+                  @click="send({ type: 'section.delete', id: sec.id }, 'Einheit entfernt.')"
+                >
+                  ×
+                </button>
+                <span
+                  v-for="(p, i) in postsAt(x => x.sectionId === sec.id)"
+                  :key="p.id"
+                  class="c-soft t-12 pt-center g-4"
+                  :style="chip"
+                ><button
+                  type="button"
+                  :disabled="i === 0"
+                  :aria-label="`${p.name} nach links`"
+                  class="c-muted t-12"
+                  :style="arrow"
+                  @click="send({ type: 'post.move', id: p.id, dir: -1 })"
+                >◀</button>{{ chipText(p) }}<button
+                  type="button"
+                  :aria-label="`${p.name} nach rechts`"
+                  class="c-muted t-12"
+                  :style="arrow"
+                  @click="send({ type: 'post.move', id: p.id, dir: 1 })"
+                >▶</button></span>
+                <span
+                  v-if="!postsAt(x => x.sectionId === sec.id).length"
+                  class="c-dim t-12"
+                >noch keine Dienstposten</span>
+              </div>
+              <div style="padding-left: 128px">
+                <button
+                  type="button"
+                  class="pt-btn-add t-12"
+                  style="min-height: 32px; padding: 0 10px; border-radius: 3px"
+                  @click="send({ type: 'section.create', departmentId: d.id, name: 'Neue Einheit' })"
+                >
+                  + Einheit
+                </button>
+              </div>
+            </template>
+          </div>
+        </div>
+        <div style="padding: 12px 20px 16px">
           <button
+            type="button"
+            :style="addBtn"
+            @click="addDepartment"
+          >
+            + Abteilung
+          </button>
+        </div>
+      </section>
+
+      <!-- OEs -->
+      <section
+        v-else-if="tab === 'units'"
+        aria-label="Organisationseinheiten bearbeiten"
+        class="eu-card"
+      >
+        <div class="pt-card-head pt-col g-4">
+          <span class="pt-label c-muted">ORGANISATIONSEINHEITEN</span><span class="c-muted t-12">Name, Farbe und Leitung. Jede OE ist eine Einheit der Abteilung „Züge / OEs“ im Organigramm; ihre Leitung ist der Dienstposten „Leiter …“ (Rechte standardmäßig: Urlaub bestätigen, Anwärter aufnehmen, Interne Notizen – änderbar in 06). Mitglieder ordnest du im Dossier zu (Verwaltung → Laufbahn, Dienstposten &amp; OE). Löschen geht nur bei leeren OEs; „Ohne Zuordnung“ bleibt immer.</span>
+        </div>
+        <div class="row-grid">
+          <div
+            v-for="u in data.orgUnits"
+            :key="u.id"
+            class="pt-divider pt-wrap pt-center g-8"
+            style="padding: 10px 20px"
+            data-testid="admin-unit"
+            :data-unit="u.name"
+          >
+            <input
+              type="color"
+              :value="u.color ?? '#7C8595'"
+              :aria-label="`Farbe ${u.name}`"
+              style="width: 40px; height: 36px; padding: 2px; border-radius: 4px; border: 1px solid var(--line-control); background: var(--bg); cursor: pointer"
+              @change="send({ type: 'unit.update', id: u.id, name: u.name, color: val($event) })"
+            >
+            <input
+              v-if="u.kind !== 'unassigned'"
+              type="text"
+              name="unitName"
+              :value="u.name"
+              aria-label="Name der OE"
+              class="pt-control t-13"
+              :style="`${ctl}; flex: 0 1 260px`"
+              @change="send({ type: 'unit.update', id: u.id, name: val($event), color: u.color })"
+            >
+            <span
+              v-else
+              class="c-soft t-14"
+              style="flex: 0 1 260px"
+            >{{ u.name }}</span>
+            <label
+              v-if="u.leadPostId"
+              class="c-muted t-12 pt-center g-6"
+              style="display: inline-flex"
+            >Leitung<select
+              name="unitLead"
+              :value="u.leadIds[0] ?? ''"
+              :aria-label="`Leitung ${u.name}`"
+              class="pt-control t-13"
+              :style="ctl"
+              @change="send({ type: 'unit.lead', id: u.id, memberIds: val($event) ? [Number(val($event))] : [] }, 'Leitung vergeben.')"
+            >
+              <option value="">— vakant —</option>
+              <option
+                v-for="p in peopleByName"
+                :key="p.id"
+                :value="p.id"
+              >{{ p.callsign }}</option>
+            </select></label>
+            <span
+              class="c-dim t-12"
+              style="min-width: 110px"
+            >{{ u.memberCount }} {{ u.memberCount === 1 ? 'Mitglied' : 'Mitglieder' }}</span>
+            <button
+              type="button"
+              aria-label="OE nach oben"
+              class="pt-btn-quiet c-soft"
+              :style="sq"
+              @click="send({ type: 'unit.move', id: u.id, dir: -1 })"
+            >
+              ▲
+            </button>
+            <button
+              type="button"
+              aria-label="OE nach unten"
+              class="pt-btn-quiet c-soft"
+              :style="sq"
+              @click="send({ type: 'unit.move', id: u.id, dir: 1 })"
+            >
+              ▼
+            </button>
+            <button
+              v-if="u.kind !== 'unassigned' && !u.memberCount"
+              type="button"
+              :aria-label="`OE ${u.name} löschen`"
+              class="pt-btn-quiet c-danger"
+              :style="sq"
+              @click="send({ type: 'unit.delete', id: u.id }, 'OE gelöscht.')"
+            >
+              ×
+            </button>
+          </div>
+        </div>
+        <form
+          class="pt-wrap pt-center g-8"
+          style="padding: 12px 20px 16px"
+          @submit.prevent="addUnit"
+        >
+          <input
+            v-model="newUnit"
+            type="text"
+            name="newUnit"
+            placeholder="Neue OE"
+            aria-label="Name der neuen OE"
+            class="pt-control t-13"
+            :style="`${ctl}; flex: 0 1 260px`"
+          >
+          <button
+            type="submit"
+            :style="addBtn"
+          >
+            + Hinzufügen
+          </button>
+        </form>
+      </section>
+
+      <!-- Dienstposten -->
+      <section
+        v-else-if="tab === 'posts'"
+        aria-label="Dienstposten bearbeiten"
+        class="eu-card"
+      >
+        <div class="pt-card-head pt-col g-4">
+          <span class="pt-label c-muted">DIENSTPOSTEN</span><span class="c-muted t-12">Umbenennen ändert den Dienstposten bei allen Inhabern, im Organigramm und in der Rechteverwaltung. Voraussetzungen: Bei Vergabe ohne erfüllte Voraussetzungen warnt das Dossier, vergeben werden kann trotzdem (mit Bestätigung). Löschen nur, wenn niemand den Dienstposten hat.</span>
+        </div>
+        <div class="row-grid">
+          <div
             v-for="p in data.posts"
             :key="p.id"
-            type="button"
-            class="flex justify-between gap-2 px-4 py-2 text-left type-body-s hover:bg-surface-300"
-            :class="postId === p.id && 'bg-surface-300'"
+            class="pt-divider pt-col g-6"
+            style="padding: 10px 20px"
             :data-testid="`post-${p.name}`"
-            @click="postId = p.id"
           >
-            <span>{{ p.name }}</span>
-            <span class="type-data text-ink-dim">{{ p.holderIds.length }}/{{ p.target }}</span>
-          </button>
-          <form
-            class="mt-2 flex gap-2 border-t border-line px-4 pt-3"
-            @submit.prevent="createPost"
-          >
-            <input
-              v-model="newPost"
-              class="eu-control min-w-0 flex-1"
-              placeholder="Neuer Dienstposten …"
-              aria-label="Neuer Dienstposten"
-              required
-            >
-            <UButton
-              type="submit"
-              size="sm"
-              label="+"
-              aria-label="Anlegen"
-            />
-          </form>
-        </div>
-        <section
-          v-if="post"
-          class="eu-card flex min-w-0 flex-[3_1_480px] flex-col gap-4 p-5"
-          data-testid="post-editor"
-        >
-          <div class="flex flex-wrap gap-3">
-            <label class="flex flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Name</span>
+            <div class="pt-wrap pt-center g-8">
               <input
-                v-model="postForm.name"
-                class="eu-control"
-                :disabled="post.isOeLead"
-                name="postName"
+                type="text"
+                :value="p.name"
+                aria-label="Name Dienstposten"
+                class="pt-control t-13 fw-600"
+                :style="`${ctl}; flex: 0 1 220px`"
+                :disabled="p.isOeLead"
+                @change="updatePost(p, { name: val($event) })"
               >
-            </label>
-            <label class="flex flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Einheit im Organigramm</span>
+              <label
+                v-if="!p.isOeLead"
+                class="c-muted t-12 pt-center g-6"
+                style="display: inline-flex"
+              >Einheit<select
+                :value="placeOf(p)"
+                :aria-label="`Einheit ${p.name}`"
+                class="pt-control t-13"
+                :style="`${ctl}; max-width: 300px`"
+                @change="updatePost(p, { place: val($event) })"
+              >
+                <option value="">— keine —</option>
+                <option
+                  v-for="o in places"
+                  :key="o.value"
+                  :value="o.value"
+                >{{ o.label }}</option>
+              </select></label>
+              <span
+                v-else
+                class="c-dim t-12"
+              >Leitung einer OE (Reiter „OEs“)</span>
+              <template v-if="placeOf(p)">
+                <label
+                  class="c-muted t-12 pt-center g-6"
+                  style="display: inline-flex"
+                >Titel im Organigramm<input
+                  type="text"
+                  :value="p.title"
+                  placeholder="wie Name"
+                  :aria-label="`Titel ${p.name}`"
+                  class="pt-control t-13"
+                  :style="`${ctl}; width: 160px`"
+                  @change="updatePost(p, { title: val($event) })"
+                ></label>
+                <label
+                  class="c-muted t-12 pt-center g-6"
+                  style="display: inline-flex"
+                >Soll<input
+                  type="number"
+                  min="0"
+                  :value="p.target"
+                  :aria-label="`Soll-Stärke ${p.name}`"
+                  class="pt-control t-13"
+                  :style="`${ctl}; width: 64px`"
+                  @change="updatePost(p, { target: Number(val($event)) || 0 })"
+                ></label>
+              </template>
+              <button
+                v-if="!p.holderIds.length && !p.isOeLead"
+                type="button"
+                :aria-label="`Dienstposten ${p.name} löschen`"
+                class="pt-btn-quiet c-danger"
+                :style="`${sq}; margin-left: auto`"
+                @click="send({ type: 'post.delete', id: p.id }, 'Dienstposten gelöscht.')"
+              >
+                ×
+              </button>
+            </div>
+            <div class="pt-wrap pt-center g-8">
+              <span class="c-muted t-12">Voraussetzungen: Mindestrang</span>
               <select
-                v-model="postForm.place"
-                class="eu-control"
-                name="postPlace"
+                :value="p.minRankId ?? ''"
+                :aria-label="`Mindestrang ${p.name}`"
+                class="pt-control t-13"
+                :style="ctl"
+                @change="updatePost(p, { minRankId: val($event) ? Number(val($event)) : null })"
               >
                 <option value="">
-                  ohne Einheit
+                  — keiner —
                 </option>
                 <option
-                  v-for="pl in places"
-                  :key="pl.value"
-                  :value="pl.value"
-                >
-                  {{ pl.label }}
-                </option>
-              </select>
-            </label>
-            <label class="flex flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Titel im Organigramm</span>
-              <input
-                v-model="postForm.title"
-                class="eu-control"
-                name="postTitle"
-              >
-            </label>
-            <label class="flex w-24 flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Soll</span>
-              <input
-                v-model.number="postForm.target"
-                type="number"
-                min="0"
-                max="99"
-                class="eu-control"
-                name="postTarget"
-              >
-            </label>
-            <label class="flex flex-col gap-1 type-body-s">
-              <span class="text-ink-muted">Mindestrang</span>
-              <select
-                v-model="postForm.minRankId"
-                class="eu-control"
-                name="postMinRank"
-              >
-                <option value="">
-                  keiner
-                </option>
-                <option
-                  v-for="r in data.ranks"
+                  v-for="r in rankOpts"
                   :key="r.id"
-                  :value="String(r.id)"
+                  :value="r.id"
                 >
-                  {{ r.name }} ({{ r.track }})
+                  {{ r.name }}{{ r.track ? ` (${r.track})` : '' }}
                 </option>
               </select>
-            </label>
-          </div>
-          <fieldset>
-            <legend class="type-body-s text-ink-muted">
-              Laufbahnen (keine = alle)
-            </legend>
-            <div class="mt-1 flex flex-wrap gap-3">
-              <label
-                v-for="c in data.careers"
-                :key="c.id"
-                class="flex items-center gap-1.5 type-body-s"
+              <span class="c-muted t-12">Laufbahn</span>
+              <span
+                v-for="cid in p.careerIds"
+                :key="cid"
+                class="c-soft t-12 pt-center g-4"
+                :style="chip"
+              >{{ careerName(cid) }}<button
+                type="button"
+                :aria-label="`${careerName(cid)} entfernen`"
+                class="c-danger"
+                style="min-width: 22px; min-height: 22px; border: none; background: transparent; cursor: pointer"
+                @click="updatePost(p, { careerIds: p.careerIds.filter(x => x !== cid) })"
+              >×</button></span>
+              <select
+                value=""
+                :aria-label="`Laufbahn-Voraussetzung ${p.name}`"
+                class="pt-control t-13"
+                :style="ctl"
+                @change="val($event) && updatePost(p, { careerIds: [...p.careerIds, Number(val($event))] })"
               >
-                <input
-                  type="checkbox"
-                  class="accent-(--accent)"
-                  :checked="postForm.careerIds.includes(c.id)"
-                  @change="postForm.careerIds = toggleIn(postForm.careerIds, c.id)"
-                >{{ c.name }}
-              </label>
+                <option value="">
+                  + Laufbahn
+                </option>
+                <option
+                  v-for="c in data.careers.filter(x => !p.careerIds.includes(x.id))"
+                  :key="c.id"
+                  :value="c.id"
+                >
+                  {{ c.name }}
+                </option>
+              </select>
+              <span class="c-dim t-12">(leer = jede)</span>
             </div>
-          </fieldset>
-          <div class="flex flex-wrap gap-2">
-            <UButton
-              label="Speichern"
-              :loading="busy"
-              @click="savePost"
-            />
-            <UButton
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-up"
-              aria-label="Nach oben"
-              @click="send({ type: 'post.move', id: post.id, dir: -1 })"
-            />
-            <UButton
-              variant="ghost"
-              color="neutral"
-              icon="i-lucide-arrow-down"
-              aria-label="Nach unten"
-              @click="send({ type: 'post.move', id: post.id, dir: 1 })"
-            />
-            <UButton
-              variant="outline"
-              color="error"
-              label="Löschen"
-              @click="send({ type: 'post.delete', id: post.id }, 'Dienstposten gelöscht.').then(r => r && (postId = null))"
-            />
+            <span class="c-dim t-12">Inhaber: {{ holderNames(p) }}</span>
           </div>
-          <fieldset class="border-t border-line pt-3">
-            <legend class="type-body-s text-ink-muted">
-              Inhaber
-            </legend>
-            <div class="mt-2 grid max-h-64 grid-cols-[repeat(auto-fill,minmax(170px,1fr))] gap-1 overflow-y-auto">
-              <label
-                v-for="p in data.people"
-                :key="p.id"
-                class="flex items-center gap-1.5 type-body-s"
-              >
-                <input
-                  type="checkbox"
-                  class="accent-(--accent)"
-                  :checked="postForm.holderIds.includes(p.id)"
-                  :name="`holder-${p.callsign}`"
-                  @change="postForm.holderIds = toggleIn(postForm.holderIds, p.id)"
-                >{{ p.callsign }}
-              </label>
-            </div>
-            <UButton
-              class="mt-3"
-              variant="outline"
-              color="neutral"
-              label="Inhaber speichern"
-              :loading="busy"
-              @click="send({ type: 'post.holders', id: post.id, memberIds: postForm.holderIds }, 'Inhaber gespeichert und in der Dienstakte eingetragen.')"
-            />
-          </fieldset>
-        </section>
-        <p
-          v-else
-          class="type-body-s text-ink-muted"
+        </div>
+        <form
+          class="pt-wrap pt-center g-8"
+          style="padding: 12px 20px 16px"
+          @submit.prevent="addPost"
         >
-          Dienstposten links auswählen.
-        </p>
-      </div>
+          <input
+            v-model="newPost"
+            type="text"
+            placeholder="Neuer Dienstposten"
+            aria-label="Name des neuen Dienstpostens"
+            class="pt-control t-13"
+            :style="`${ctl}; flex: 0 1 260px`"
+          >
+          <button
+            type="submit"
+            :style="addBtn"
+          >
+            + Hinzufügen
+          </button>
+        </form>
+      </section>
 
       <!-- Laufbahnen -->
       <section
         v-else-if="tab === 'careers'"
-        class="eu-card flex flex-col gap-2 p-5"
+        aria-label="Laufbahnen bearbeiten"
+        class="eu-card"
       >
-        <ol class="list-decimal pl-5 type-body-s">
-          <li
+        <div class="pt-card-head pt-col g-4">
+          <span class="pt-label c-muted">LAUFBAHNEN · WECHSELREGELN</span><span class="c-muted t-12">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
+        </div>
+        <div class="row-grid">
+          <div
             v-for="c in data.careers"
             :key="c.id"
+            class="pt-divider pt-wrap pt-center g-8"
+            style="padding: 10px 20px"
           >
-            {{ c.name }}
-          </li>
-        </ol>
-        <p class="type-caption text-ink-dim">
-          Reihenfolge, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung & Sanktionen“.
-        </p>
+            <span
+              class="c-soft t-14 fw-600"
+              style="flex: 0 1 220px"
+            >{{ c.name }}</span>
+            <span class="c-dim t-12">{{ data.people.filter(p => p.career === c.name).length }} Mitglieder</span>
+          </div>
+        </div>
       </section>
 
       <!-- Aufnahme-Checkliste (AD-22) -->
       <section
         v-else
-        class="eu-card flex max-w-[720px] flex-col gap-2 p-5"
-        data-testid="admin-steps"
+        aria-label="Aufnahme-Checkliste bearbeiten"
+        class="eu-card"
       >
+        <div class="pt-card-head pt-col g-4">
+          <span class="pt-label c-muted">AUFNAHME-CHECKLISTE</span><span class="c-muted t-12">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
+        </div>
         <div
           v-for="(st, i) in data.steps"
           :key="st.id"
-          class="flex items-center gap-2"
+          class="pt-divider pt-wrap pt-center g-8"
+          style="padding: 8px 20px"
+          data-testid="admin-step"
         >
+          <span
+            class="eu-mono c-dim t-11"
+            style="min-width: 22px"
+          >{{ i + 1 }}.</span>
           <input
-            :value="stepText[st.id] ?? st.text"
-            class="eu-control flex-1"
+            type="text"
+            :value="st.text"
             :aria-label="`Punkt ${i + 1}`"
-            @input="stepText[st.id] = ($event.target as HTMLInputElement).value"
-            @change="send({ type: 'step.update', id: st.id, text: stepText[st.id] ?? st.text })"
+            class="pt-control t-13"
+            :style="`${ctl}; flex: 0 1 380px`"
+            @change="send({ type: 'step.update', id: st.id, text: val($event) })"
           >
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-arrow-up"
-            aria-label="Nach oben"
-            :disabled="i === 0"
+          <button
+            type="button"
+            aria-label="Punkt nach oben"
+            class="pt-btn-quiet c-soft"
+            :style="sq"
             @click="send({ type: 'step.move', id: st.id, dir: -1 })"
-          />
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="neutral"
-            icon="i-lucide-arrow-down"
-            aria-label="Nach unten"
-            :disabled="i === data.steps.length - 1"
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            aria-label="Punkt nach unten"
+            class="pt-btn-quiet c-soft"
+            :style="sq"
             @click="send({ type: 'step.move', id: st.id, dir: 1 })"
-          />
-          <UButton
-            size="xs"
-            variant="ghost"
-            color="error"
-            label="Entfernen"
+          >
+            ▼
+          </button>
+          <button
+            type="button"
+            :aria-label="`Punkt ${i + 1} löschen`"
+            class="pt-btn-quiet c-danger"
+            :style="sq"
             @click="send({ type: 'step.delete', id: st.id })"
-          />
+          >
+            ×
+          </button>
         </div>
         <form
-          class="flex gap-2 border-t border-line pt-3"
-          @submit.prevent="send({ type: 'step.create', text: newStep }, 'Punkt ergänzt.').then(r => r && (newStep = ''))"
+          class="pt-wrap pt-center g-8"
+          style="padding: 12px 20px 16px"
+          @submit.prevent="addStep"
         >
           <input
             v-model="newStep"
-            class="eu-control flex-1"
-            placeholder="Neuer Punkt …"
-            aria-label="Neuer Punkt"
-            required
+            type="text"
+            placeholder="Neuer Punkt"
+            aria-label="Neuer Checklisten-Punkt"
+            class="pt-control t-13"
+            :style="`${ctl}; flex: 0 1 260px`"
           >
-          <UButton
+          <button
             type="submit"
-            label="Hinzufügen"
-          />
+            :style="addBtn"
+          >
+            + Hinzufügen
+          </button>
         </form>
       </section>
-    </template>
-  </div>
+    </div>
+  </PortalPage>
 </template>

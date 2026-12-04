@@ -134,7 +134,7 @@ test.describe('Zugang & Konto', () => {
     const { discordId } = await reset('active', info)
     await login(page, 'active', info)
     await expect(page).toHaveURL(/\/portal$/)
-    await page.getByTestId('logged-in-as').click()
+    await page.getByTestId('logged-in-as').getByRole('link', { name: 'Konto & Datenschutz' }).click()
     await expect(page).toHaveURL(/\/portal\/konto$/)
 
     await expect(page.getByTestId('discord-link')).toContainText(discordId)

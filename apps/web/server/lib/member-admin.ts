@@ -395,3 +395,32 @@ export async function setUnlock(db: Db, actor: Actor, memberId: number, roleId: 
   }
   await audit(db, actor, 'member.unlock', memberId, { roleId, role: role.name, level })
 }
+
+const UL_LABEL: Record<string, string> = { '-': 'Keine Freigabe', '2': 'Fest ab 2nd UP', '1': 'Fest ab 1st UP', 'X': 'Freigeschaltet', 'N': 'Verboten' }
+
+/**
+ * Mehrere Slotfreigaben auf einmal speichern (Demo „Freigaben speichern“): ein Akteneintrag „QUALIFIKATION“
+ * mit allen Änderungen und der Bemerkung. Gibt die Zahl der geänderten Rollen zurück.
+ */
+export async function setUnlocks(db: Db, actor: Actor, memberId: number, changes: { roleId: number, level: UnlockLevel | null }[], note = ''): Promise<number> {
+  await requirePerson(db, memberId)
+  if (!changes.length) return 0
+  return db.transaction(async (tx) => {
+    const roles = await tx.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, changes.map(c => c.roleId)))
+    const current = await tx.select({ roleId: s.unlock.roleId, level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, memberId))
+    const lines: string[] = []
+    for (const c of changes) {
+      const role = roles.find(r => r.id === c.roleId)
+      if (!role) throw new ServiceError('Diese Rolle gibt es nicht.', 404)
+      const before = current.find(u => u.roleId === c.roleId)?.level ?? '-'
+      const after = c.level ?? '-'
+      if (before === after) continue
+      await setUnlock(tx, actor, memberId, c.roleId, c.level)
+      lines.push(`${role.name}: ${UL_LABEL[before]} → ${UL_LABEL[after]}`)
+    }
+    if (lines.length) {
+      await addRecord(tx, actor, { memberId, kind: 'QUALIFIKATION', text: `Slotfreigaben: ${lines.join('; ')}${note.trim() ? ` – ${note.trim()}` : ''}` })
+    }
+    return lines.length
+  })
+}

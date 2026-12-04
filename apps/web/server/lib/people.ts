@@ -194,9 +194,42 @@ export function orgUnitView(u: OrgUnitRow | undefined | null) {
 
 /* ------------------------------------------------------------------ Liste (MG-01) */
 
+/** Farben der Stabs-Kennzeichen wie in der Demo (Component.COL.staff) */
+export const STAFF_COLORS: Record<string, string> = { KDT: '#E8C468', B1: '#3FB8A6', B2: '#B4A5F8', B3: '#E0A43A' }
+
+export interface StaffBadge { code: string, label: string, color: string }
+
+/**
+ * Kennzeichen „KDT“, „B1“ … je Person aus ihren Dienstposten (Demo `staffOf`):
+ * Posten der Führung → KDT; Leitung einer Stabsabteilung → Code · Leitung; Posten einer Einheit → Code · Einheit.
+ */
+export async function staffBadges(db: Db): Promise<(postIds: number[]) => StaffBadge[]> {
+  const [departments, sections, slots] = await Promise.all([
+    db.select().from(s.orgDepartment).orderBy(s.orgDepartment.sort, s.orgDepartment.id),
+    db.select().from(s.orgSection).orderBy(s.orgSection.sort, s.orgSection.id),
+    db.select({ postId: s.orgPostSlot.postId, departmentId: s.orgPostSlot.departmentId, sectionId: s.orgPostSlot.sectionId }).from(s.orgPostSlot),
+  ])
+  return (postIds) => {
+    const has = (pred: (sl: typeof slots[number]) => boolean) => slots.some(sl => pred(sl) && postIds.includes(sl.postId))
+    const out: StaffBadge[] = []
+    for (const d of departments.filter(x => x.kind === 'command')) {
+      if (has(sl => sl.departmentId === d.id && !sl.sectionId)) out.push({ code: 'KDT', label: 'Kommandantur', color: STAFF_COLORS.KDT! })
+    }
+    for (const d of departments.filter(x => x.kind === 'staff')) {
+      const sName = d.staffCode || d.code
+      const color = STAFF_COLORS[d.code] ?? NEUTRAL_COLOR
+      if (has(sl => sl.departmentId === d.id && !sl.sectionId)) out.push({ code: d.code, label: `${sName} · Leitung`, color })
+      for (const sec of sections.filter(x => x.departmentId === d.id)) {
+        if (has(sl => sl.sectionId === sec.id)) out.push({ code: d.code, label: `${sName} · ${sec.name.replace('Bereich ', '')}`, color })
+      }
+    }
+    return out
+  }
+}
+
 export async function memberList(db: Db, opts: { today?: string } = {}) {
   const ranks = await loadRanks(db)
-  const [people, units] = await Promise.all([loadPeople(db, { ...opts, ranks }), loadOrgUnits(db)])
+  const [people, units, staffOf] = await Promise.all([loadPeople(db, { ...opts, ranks }), loadOrgUnits(db), staffBadges(db)])
   const unitById = new Map(units.map(u => [u.id, u]))
   return people
     .sort(compareByRank)
@@ -208,6 +241,7 @@ export async function memberList(db: Db, opts: { today?: string } = {}) {
       career: p.career,
       posts: p.posts,
       orgUnit: orgUnitView(p.orgUnitId ? unitById.get(p.orgUnitId) : units.find(u => u.kind === 'unassigned')),
+      staff: staffOf(p.postIds),
       status: p.status,
       lastActiveOn: p.lastActiveOn,
     }))

@@ -45,7 +45,7 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toBeVisible()
     await nav(page).getByRole('link', { name: '06 Adminpanel' }).click()
     await expect(page).toHaveURL(/\/portal\/admin\/rechte$/)
-    await expect(page.getByRole('heading', { name: 'Rechte' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Adminpanel · Berechtigungen' })).toBeVisible()
   })
 
   test('Mitgliederliste mit Suche und Filtern; Mein Profil öffnet das eigene Dossier (MG-01, MG-02, DO-01, DO-02)', async ({ page }, info) => {
@@ -187,10 +187,9 @@ test.describe('Mitglieder & Organisation', () => {
     await login(page, 'chief', info)
     await page.goto('/portal/admin/rechte')
     await page.getByTestId('rights-tab-members').click()
-    await page.getByTestId(`rights-target-${callsign}`).click()
+    await page.getByTestId('rights-member').selectOption({ label: callsign })
     await page.getByTestId('perm-person.notes').check()
-    await expect(page.getByTestId('effective-person.notes')).toContainText('über direkt')
-    await page.getByTestId('rights-tab-overview').click()
+    await expect(page.getByTestId('effective-person.notes')).toContainText('✓ direkt')
     await expect(page.getByTestId('grant-log')).toContainText(`${callsign}: „Interne Notizen lesen & schreiben“ vergeben`)
     await page.getByTestId('rights-tab-super').click()
     await expect(page.getByTestId('superusers')).toContainText(who('chief', info).callsign)

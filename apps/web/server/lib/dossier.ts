@@ -5,7 +5,7 @@
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import { CANDIDATE_CAREER, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey } from '@eudef/domain'
 import {
-  type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, today,
+  type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, staffBadges, today,
 } from './people.ts'
 
 export interface Viewer {
@@ -19,7 +19,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   const person = await loadPerson(db, memberId, { ranks, today: day })
   if (!person) return null
   const access = dossierAccess(viewer.permissions, viewer.memberId === memberId)
-  const [units, ops] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId)])
+  const [units, ops, staffOf] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId), staffBadges(db)])
   const unit = person.orgUnitId ? units.find(u => u.id === person.orgUnitId) : units.find(u => u.kind === 'unassigned')
   const rank = person.rankId ? ranks.byId.get(person.rankId) : null
 
@@ -32,6 +32,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     career: person.career,
     posts: person.posts,
     orgUnit: orgUnitView(unit),
+    staff: staffOf(person.postIds),
     joinedOn: person.joinedOn,
     firstOperationOn: ops.at(-1)?.date ?? null,
     lastPromotionOn: person.lastPromotionOn,
@@ -43,6 +44,16 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
 
   /* Übersicht (DO-04) */
   const activity = monthlyActivity(ops.filter(o => o.type !== 'training').map(o => o.date), day)
+  const trainings = ops.filter(o => o.type === 'training')
+  const sumHours = (list: typeof ops) => list.reduce((a, o) => a + (o.hours ?? 0), 0)
+  const totals = {
+    operations: ops.length,
+    hours: sumHours(ops),
+    operationHours: sumHours(ops.filter(o => o.type !== 'training')),
+    trainingHours: sumHours(trainings),
+    trainings: trainings.length,
+    lastYear: activity.reduce((a, m) => a + m.count, 0),
+  }
   const leaves = access.see.leave
     ? await db.select({ id: s.leave.id, fromOn: s.leave.fromOn, toOn: s.leave.toOn, reason: s.leave.reason, status: s.leave.status, requestedAt: s.leave.requestedAt })
         .from(s.leave).where(eq(s.leave.memberId, memberId)).orderBy(desc(s.leave.requestedAt), desc(s.leave.id))
@@ -132,6 +143,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   return {
     access,
     header,
+    totals,
     overview: {
       activity,
       recentOps: ops.slice(0, 5),

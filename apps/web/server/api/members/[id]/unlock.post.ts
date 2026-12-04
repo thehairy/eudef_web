@@ -1,16 +1,19 @@
 import { z } from 'zod'
 import { schema } from '@eudef/db'
-import { setUnlock } from '../../../lib/member-admin'
+import { setUnlocks } from '../../../lib/member-admin'
 
 const Body = z.object({
-  roleId: z.number().int().positive(),
-  level: z.enum(schema.UNLOCK_LEVELS).nullable(),
+  changes: z.array(z.object({
+    roleId: z.number().int().positive(),
+    level: z.enum(schema.UNLOCK_LEVELS).nullable(),
+  })).max(500),
+  note: z.string().max(500).default(''),
 })
 
-/** Verwaltung: Slotfreigaben je Rolle (DO-17) */
+/** Verwaltung: Slotfreigaben speichern, ein Akteneintrag „QUALIFIKATION“ (DO-17) */
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'person.unlock')
   const body = await readValidatedBody(event, Body.parse)
-  await runService(() => setUnlock(useDb(), actorOf(auth), idParam(event), body.roleId, body.level))
-  return { ok: true }
+  const changed = await runService(() => setUnlocks(useDb(), actorOf(auth), idParam(event), body.changes, body.note))
+  return { changed }
 })

@@ -7,13 +7,5 @@ const id = computed(() => Number(route.params.id))
 </script>
 
 <template>
-  <div class="flex flex-col gap-4">
-    <NuxtLink
-      to="/portal/mitglieder"
-      class="type-body-s text-ink-soft hover:text-ink"
-    >
-      ← Mitglieder
-    </NuxtLink>
-    <MemberDossier :member-id="id" />
-  </div>
+  <MemberDossier :member-id="id" />
 </template>
