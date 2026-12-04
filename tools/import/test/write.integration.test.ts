@@ -9,6 +9,8 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { buildPlan } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
 import { readMemberList } from '../src/sources/member-list.ts'
+import { ORG_IMPORT_LOG, verifyPermissions, writeOrg } from '../src/org.ts'
+import type { DemoOrgData } from '../src/sources/demo-data.ts'
 import { REMARK_PREFIX, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
 import { ALIASES, buildMemberList, DEMO_HTML, roundTrip } from './fixture.ts'
 
@@ -24,7 +26,19 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.delete(s.trainingBooking)
     await db.delete(s.importAlias)
     await db.delete(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))
+    await db.delete(s.grantLog).where(eq(s.grantLog.text, ORG_IMPORT_LOG))
+    await db.delete(s.grantLog).where(eq(s.grantLog.text, 'ImportTest: Änderung im Portal'))
+    const ids = (await members()).map(m => m.id)
+    if (ids.length) await db.delete(s.permissionGrant).where(inArray(s.permissionGrant.memberId, ids))
     await db.delete(s.member).where(inArray(s.member.callsign, callsigns))
+    const posts = await db.select({ id: s.post.id }).from(s.post).where(like(s.post.name, '%ImportTest%'))
+    if (posts.length) {
+      await db.delete(s.permissionGrant).where(inArray(s.permissionGrant.postId, posts.map(p => p.id)))
+      await db.delete(s.post).where(inArray(s.post.id, posts.map(p => p.id)))
+    }
+    await db.delete(s.orgUnit).where(eq(s.orgUnit.name, 'ImportTest-OE'))
+    await db.delete(s.orgDepartment).where(like(s.orgDepartment.name, 'ImportTest%'))
+    await db.delete(s.onboardingStep).where(like(s.onboardingStep.text, 'ImportTest%'))
     await pool.end()
   })
 
@@ -63,5 +77,52 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     expect(await db.select().from(s.operation)).toHaveLength(2)
     expect(await db.select().from(s.note).where(like(s.note.text, `${REMARK_PREFIX}%`))).toHaveLength(1)
     expect(await db.select().from(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))).toHaveLength(1)
+  })
+
+  it('schreibt Organisation und Rechte aus dem Demo-Datenbestand; wirksame Rechte stimmen mit der Demo überein', async () => {
+    await db.insert(s.orgUnit).values({ kind: 'oe', name: 'ImportTest-OE' })
+    const careerOf = Object.fromEntries((await db.select({ callsign: s.member.callsign, career: s.career.name }).from(s.member)
+      .leftJoin(s.career, eq(s.career.id, s.member.careerId)).where(inArray(s.member.callsign, callsigns))).map(r => [r.callsign, r.career ?? '']))
+    const org: DemoOrgData = {
+      posts: [
+        { name: 'ImportTest Führer', sort: 0, minRank: 'Unteroffizier', careers: ['Truppführung'] },
+        { name: 'Leiter ImportTest-OE', sort: 1, minRank: null, careers: [] },
+      ],
+      departments: [
+        { kind: 'command', code: 'KDT', staffCode: '', name: 'ImportTest Führung', echelon: 'I', posts: [{ post: 'ImportTest Führer', title: 'Fhr', target: 2 }], sections: [] },
+        { kind: 'staff', code: 'B1', staffCode: 'S1', name: 'ImportTest Innendienst', echelon: null, posts: [], sections: [{ name: 'Bereich Test', posts: [{ post: 'Gibt es nicht', title: '', target: 1 }] }] },
+      ],
+      orgUnitLeads: [{ name: 'ImportTest-OE', leadPost: 'Leiter ImportTest-OE' }],
+      grants: {
+        careers: { [careerOf.Alpha!]: ['mission.create'] },
+        posts: { 'Leiter ImportTest-OE': ['person.leave', 'person.notes'] },
+        members: { Bravo: ['feedback.view'] },
+      },
+      superusers: ['Charlie'],
+      memberPosts: { Alpha: ['Leiter ImportTest-OE'], Bravo: ['ImportTest Führer'], Charlie: [] },
+      memberCareers: careerOf,
+      onboardingSteps: ['ImportTest Modset installiert', 'ImportTest Techcheck'],
+    }
+    const result = await writeOrg(db, org, { force: true })
+    expect(result.counts).toMatchObject({ 'Dienstposten': 2, 'Dienstposten-Zuordnungen': 2, 'Superuser': 1, 'Aufnahme-Punkte': 2 })
+    expect(result.warnings).toContain('Organigramm: Dienstposten „Gibt es nicht“ unbekannt.')
+
+    const [unit] = await db.select({ lead: s.post.name }).from(s.orgUnit).innerJoin(s.post, eq(s.post.id, s.orgUnit.leadPostId)).where(eq(s.orgUnit.name, 'ImportTest-OE'))
+    expect(unit!.lead).toBe('Leiter ImportTest-OE')
+    const [slot] = await db.select({ title: s.orgPostSlot.title, target: s.orgPostSlot.target }).from(s.orgPostSlot)
+      .innerJoin(s.post, eq(s.post.id, s.orgPostSlot.postId)).where(eq(s.post.name, 'ImportTest Führer'))
+    expect(slot).toEqual({ title: 'Fhr', target: 2 })
+    expect((await db.select().from(s.member).where(eq(s.member.isSuperuser, true))).map(m => m.callsign)).toEqual(['Charlie'])
+
+    const check = await verifyPermissions(db, org)
+    expect(check.compared).toBe(3)
+    expect(check.diffs).toEqual([])
+
+    // Wiederholbar; Änderungen im Portal schützen vor dem Überschreiben
+    await writeOrg(db, org)
+    const [charlie] = await members().then(r => r.filter(m => m.callsign === 'Charlie'))
+    await db.insert(s.grantLog).values({ actorId: charlie!.id, text: 'ImportTest: Änderung im Portal' })
+    await expect(writeOrg(db, org)).rejects.toThrow('--force-org')
+    await db.update(s.member).set({ isSuperuser: false }).where(eq(s.member.id, charlie!.id))
   })
 })

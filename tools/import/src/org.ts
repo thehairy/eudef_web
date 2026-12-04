@@ -6,7 +6,7 @@
  * Prüfen: Die wirksamen Rechte jedes Mitglieds in der Datenbank müssen denen der Demo entsprechen
  * (Abnahme von Phase 4 laut Migrationsplan).
  */
-import { and, eq, inArray, isNotNull, or, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import type { Database } from '@eudef/db'
 import { schema as s } from '@eudef/db'
 import { effectivePermissions, PERMISSIONS, type PermissionKey } from '@eudef/domain'
@@ -102,10 +102,14 @@ export async function syncPermissionCatalog(db: Db): Promise<Map<string, number>
   return new Map((await db.select({ id: s.permission.id, key: s.permission.key }).from(s.permission)).map(p => [p.key, p.id]))
 }
 
-/** Wurde im Portal schon an Rechten gearbeitet? Dann überschreibt der Import sie nicht mehr ungefragt. */
+/**
+ * Wurde im Portal schon an Rechten (06 Rechte) oder an der Organisation (06.6) gearbeitet?
+ * Dann überschreibt der Import sie nicht mehr ungefragt.
+ */
 export async function portalRightsEdits(db: Db): Promise<number> {
-  const [row] = await db.select({ n: sql<number>`count(*)` }).from(s.grantLog).where(isNotNull(s.grantLog.actorId))
-  return Number(row?.n ?? 0)
+  const [grants] = await db.select({ n: sql<number>`count(*)` }).from(s.grantLog).where(isNotNull(s.grantLog.actorId))
+  const [org] = await db.select({ n: sql<number>`count(*)` }).from(s.auditLog).where(like(s.auditLog.action, 'org.%'))
+  return Number(grants?.n ?? 0) + Number(org?.n ?? 0)
 }
 
 export interface OrgWriteResult {
@@ -120,7 +124,7 @@ export async function writeOrg(db: Database, org: DemoOrgData, opts: { aliases?:
 
     const edits = await portalRightsEdits(tx)
     if (edits > 0 && !opts.force) {
-      throw new Error(`Im Portal wurden schon ${edits} Rechte-Änderungen gespeichert. Der Import würde Organisation und Rechte überschreiben; mit --force-org trotzdem ausführen.`)
+      throw new Error(`Im Portal wurden schon ${edits} Änderungen an Rechten oder Organisation gespeichert. Der Import würde Organisation und Rechte überschreiben; mit --force-org trotzdem ausführen.`)
     }
 
     const careerId = new Map((await tx.select({ id: s.career.id, name: s.career.name }).from(s.career)).map(c => [c.name, c.id]))

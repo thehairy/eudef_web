@@ -2,7 +2,7 @@
  * Mitglieder lesen: Liste, Status, Rangfolge, Dienstposten (03 Mitglieder, 03.1, 03.2).
  * Ohne Nitro-Abhängigkeiten (Datenbank als Parameter), damit Vitest es gegen MySQL prüfen kann.
  */
-import { and, desc, eq, inArray, isNotNull, max, schema as s, sql, type Database } from '@eudef/db'
+import { and, desc, eq, inArray, max, schema as s, sql, type Database } from '@eudef/db'
 import {
   berlinDate, compareByRank, isOnLeave, type LeavePeriod, memberStatus, type MemberStatus, oeShortName, postRequirementIssues,
   rankOrderKeys, UNASSIGNED_OE,
@@ -325,4 +325,3 @@ export async function operationsOf(db: Db, memberId: number) {
 }
 
 export const UNASSIGNED_NAME = UNASSIGNED_OE
-

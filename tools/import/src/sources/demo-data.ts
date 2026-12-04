@@ -95,10 +95,12 @@ export function readDemoData(json: string): DemoOrgData {
       echelon: null,
       posts: slots(o.lead, `org.staff[${i}].lead`),
       // Die Einheiten der OE-Abteilung bildet das Portal aus den OEs selbst
-      sections: isOe ? [] : arr(o.units ?? [], `org.staff[${i}].units`).map((u, j) => {
-        const uo = obj(u, `org.staff[${i}].units[${j}]`)
-        return { name: str(uo.name), posts: slots(uo.posts, `org.staff[${i}].units[${j}].posts`) }
-      }),
+      sections: isOe
+        ? []
+        : arr(o.units ?? [], `org.staff[${i}].units`).map((u, j) => {
+            const uo = obj(u, `org.staff[${i}].units[${j}]`)
+            return { name: str(uo.name), posts: slots(uo.posts, `org.staff[${i}].units[${j}].posts`) }
+          }),
     })
   }
 

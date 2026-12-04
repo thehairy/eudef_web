@@ -1,0 +1,21 @@
+import { candidates, memberList, openClaims, openLeaveRequests, loadOrgUnits, orgUnitView } from '../../lib/people'
+
+/**
+ * 03 Mitglieder (MG-01): Liste für alle Mitglieder, dazu die Arbeitsbereiche je nach Recht:
+ * Anwärter aufnehmen, Urlaubsanträge, Discord-Zuordnungen (MG-04, MG-05, MG-07).
+ */
+export default defineEventHandler(async (event) => {
+  const auth = await requireMember(event)
+  const db = useDb()
+  const can = (k: Parameters<typeof auth.permissions.includes>[0]) => auth.permissions.includes(k)
+  const [rows, units] = await Promise.all([memberList(db), loadOrgUnits(db)])
+  return {
+    rows,
+    orgUnits: units.map(u => orgUnitView(u)!),
+    work: {
+      onboard: can('member.onboard') ? { candidates: await candidates(db) } : null,
+      leave: can('person.leave') ? await openLeaveRequests(db) : null,
+      claims: can('person.discord') ? await openClaims(db) : null,
+    },
+  }
+})

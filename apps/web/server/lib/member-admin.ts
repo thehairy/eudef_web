@@ -1,0 +1,397 @@
+/**
+ * Änderungen an Personen (03 Mitglieder, 04 Dossier › Verwaltung): Anwärter aufnehmen, Urlaub, Notizen,
+ * Aufnahme-Checkliste, Laufbahn/Dienstposten/OE, Slotfreigaben, Discord-Zuordnung.
+ * Die Rechte prüft die API-Route; hier stehen die fachlichen Regeln und die Akteneinträge.
+ */
+import { and, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
+import {
+  CANDIDATE_CAREER, ENTRY_RANK, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, takeOverBlocker,
+} from '@eudef/domain'
+import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
+
+/** Fachlicher Fehler mit HTTP-Status; `confirm` = Hinweise, die man mit einer Bestätigung übergehen darf */
+export class ServiceError extends Error {
+  constructor(message: string, public status = 400, public confirm?: string[]) {
+    super(message)
+  }
+}
+
+export interface Actor {
+  id: number
+  callsign: string
+}
+
+type RecordKind = (typeof s.RECORD_KINDS)[number]
+
+const DISCORD_ID = /^\d{17,20}$/
+const MAIN_CAREER = 'Mannschaft'
+
+function fmtDay(day: string): string {
+  const [y, m, d] = day.split('-')
+  return `${d}.${m}.${y}`
+}
+
+async function addRecord(db: Db, actor: Actor, entry: { memberId: number, kind: RecordKind, text: string, date?: string, comment?: string | null }) {
+  await db.insert(s.recordEntry).values({
+    memberId: entry.memberId,
+    date: entry.date ?? today(),
+    kind: entry.kind,
+    text: entry.text,
+    byId: actor.id,
+    byName: actor.callsign,
+    comment: entry.comment || null,
+  })
+}
+
+async function audit(db: Db, actor: Actor, action: string, memberId: number, data: Record<string, unknown> = {}) {
+  await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'member', entityId: String(memberId), data })
+}
+
+async function requirePerson(db: Db, memberId: number) {
+  const [m] = await db.select({ id: s.member.id, callsign: s.member.callsign, dischargedOn: s.member.dischargedOn })
+    .from(s.member).where(and(eq(s.member.id, memberId), eq(s.member.kind, 'person'))).limit(1)
+  if (!m) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  return m
+}
+
+async function careerIdByName(db: Db, name: string): Promise<number> {
+  const [c] = await db.select({ id: s.career.id }).from(s.career).where(eq(s.career.name, name)).limit(1)
+  if (!c) throw new ServiceError(`Die Laufbahn „${name}“ fehlt in den Stammdaten.`, 500)
+  return c.id
+}
+
+/** Rang „Schütze“: in der Rangtabelle der Laufbahn, sonst in der ersten Tabelle, die ihn führt (Mannschaften) */
+async function entryRankId(db: Db, careerId: number): Promise<number> {
+  const rows = await db.select({ id: s.rank.id, careerId: s.rankTrack.careerId }).from(s.rank)
+    .innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId))
+    .where(eq(s.rank.name, ENTRY_RANK))
+    .orderBy(s.rankTrack.sort)
+  const pick = rows.find(r => r.careerId === careerId) ?? rows[0]
+  if (!pick) throw new ServiceError(`Der Rang „${ENTRY_RANK}“ fehlt in den Stammdaten.`, 500)
+  return pick.id
+}
+
+/* ------------------------------------------------------------------ Discord */
+
+async function assertDiscordFree(db: Db, discordId: string, memberId: number | null) {
+  const [taken] = await db.select({ memberId: s.externalIdentity.memberId, callsign: s.member.callsign })
+    .from(s.externalIdentity)
+    .innerJoin(s.member, eq(s.member.id, s.externalIdentity.memberId))
+    .where(and(eq(s.externalIdentity.provider, 'discord'), eq(s.externalIdentity.externalId, discordId)))
+    .limit(1)
+  if (taken && taken.memberId !== memberId) {
+    throw new ServiceError(`Die Discord-ID gehört schon zu „${taken.callsign}“. Dort zuerst die Verbindung trennen.`, 409)
+  }
+}
+
+function checkDiscordId(value: string): string {
+  const id = value.trim()
+  if (!DISCORD_ID.test(id)) throw new ServiceError('Die Discord-ID hat 17 bis 20 Ziffern (Entwicklermodus › Rechtsklick › „Benutzer-ID kopieren“).')
+  return id
+}
+
+/**
+ * Discord-ID eintragen (DO-22). Die Person bestätigt bei der nächsten Anmeldung („Bist du das?“).
+ * Eine vorhandene Verbindung wird ersetzt, ihre Sitzungen enden.
+ */
+export async function linkDiscord(db: Db, actor: Actor, memberId: number, rawId: string, now = new Date()) {
+  const discordId = checkDiscordId(rawId)
+  await requirePerson(db, memberId)
+  await assertDiscordFree(db, discordId, memberId)
+  await db.transaction(async (tx) => {
+    const [old] = await tx.select({ externalId: s.externalIdentity.externalId }).from(s.externalIdentity)
+      .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'))).limit(1)
+    if (old?.externalId === discordId) throw new ServiceError('Diese Discord-ID ist bereits verbunden.', 409)
+    await tx.delete(s.externalIdentity).where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord')))
+    if (old) await tx.update(s.session).set({ revokedAt: now, memberId: null }).where(and(eq(s.session.discordId, old.externalId), isNull(s.session.revokedAt)))
+    await tx.insert(s.externalIdentity).values({ memberId, provider: 'discord', externalId: discordId, via: 'Zuordnung durch Verwaltung', linkedAt: now })
+    await addRecord(tx, actor, { memberId, kind: 'DISCORD', text: `Discord-ID ${discordId} verbunden; Bestätigung bei der nächsten Anmeldung.` })
+    await audit(tx, actor, 'member.discord.link', memberId, { discordId })
+  })
+}
+
+/** Verbindung trennen (DO-22); alle Sitzungen dieses Discord-Kontos enden sofort */
+export async function unlinkDiscord(db: Db, actor: Actor, memberId: number, now = new Date()) {
+  await requirePerson(db, memberId)
+  const [link] = await db.select().from(s.externalIdentity)
+    .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'))).limit(1)
+  if (!link) throw new ServiceError('Es ist kein Discord-Konto verbunden.', 409)
+  await db.transaction(async (tx) => {
+    await tx.delete(s.externalIdentity).where(eq(s.externalIdentity.id, link.id))
+    await tx.update(s.session).set({ revokedAt: now, memberId: null }).where(and(eq(s.session.discordId, link.externalId), isNull(s.session.revokedAt)))
+    await addRecord(tx, actor, { memberId, kind: 'DISCORD', text: `Discord-Verbindung getrennt (${link.displayName || link.externalId}).` })
+    await audit(tx, actor, 'member.discord.unlink', memberId, { discordId: link.externalId })
+  })
+}
+
+/**
+ * Anfrage „Konto zuordnen“ entscheiden (MG-07). Annehmen verbindet sofort und bestätigt,
+ * weil die Person selbst angefragt hat; `memberId` wählt die Akte, wenn das Callsign der Anfrage nicht passt.
+ */
+export async function decideClaim(db: Db, actor: Actor, claimId: number, input: { accept: boolean, memberId?: number | null }, now = new Date()) {
+  const [claim] = await db.select().from(s.discordClaim).where(eq(s.discordClaim.id, claimId)).limit(1)
+  if (!claim || claim.status !== 'open') throw new ServiceError('Diese Anfrage ist nicht mehr offen.', 409)
+  if (!input.accept) {
+    await db.update(s.discordClaim).set({ status: 'rejected', decidedAt: now, decidedById: actor.id }).where(eq(s.discordClaim.id, claimId))
+    await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.discord.claim.reject', entity: 'discord_claim', entityId: String(claimId), data: { discordId: claim.discordId } })
+    return null
+  }
+  let memberId = input.memberId ?? null
+  if (!memberId) {
+    const [m] = await db.select({ id: s.member.id }).from(s.member)
+      .where(and(eq(s.member.callsign, claim.requestedCallsign), eq(s.member.kind, 'person'))).limit(1)
+    if (!m) throw new ServiceError(`Keine Akte mit dem Callsign „${claim.requestedCallsign}“. Bitte die Akte auswählen.`)
+    memberId = m.id
+  }
+  const person = await requirePerson(db, memberId)
+  await assertDiscordFree(db, claim.discordId, memberId)
+  await db.transaction(async (tx) => {
+    const [old] = await tx.select({ externalId: s.externalIdentity.externalId }).from(s.externalIdentity)
+      .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'))).limit(1)
+    await tx.delete(s.externalIdentity).where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord')))
+    if (old && old.externalId !== claim.discordId) {
+      await tx.update(s.session).set({ revokedAt: now, memberId: null }).where(and(eq(s.session.discordId, old.externalId), isNull(s.session.revokedAt)))
+    }
+    await tx.insert(s.externalIdentity).values({
+      memberId, provider: 'discord', externalId: claim.discordId, displayName: claim.discordName,
+      via: 'Anfrage bestätigt', linkedAt: now, confirmedAt: now,
+    })
+    await tx.update(s.discordClaim).set({ status: 'accepted', memberId, decidedAt: now, decidedById: actor.id }).where(eq(s.discordClaim.id, claimId))
+    await tx.update(s.session).set({ memberId }).where(eq(s.session.discordId, claim.discordId))
+    await addRecord(tx, actor, {
+      memberId, kind: 'DISCORD',
+      text: `Discord-Konto „${claim.discordName}“ zugeordnet (Anfrage vom ${fmtDay(today(claim.createdAt))}).`,
+    })
+    await audit(tx, actor, 'member.discord.claim.accept', memberId, { discordId: claim.discordId, claimId })
+  })
+  return { memberId, callsign: person.callsign }
+}
+
+/* ------------------------------------------------------------------ Anwärter aufnehmen (MG-04) */
+
+export interface NewCandidate {
+  callsign: string
+  /** Discord-ID (17–20 Ziffern) oder Discord-Name */
+  discord?: string
+  joinedOn?: string | null
+  recruitedBy?: string
+  orgUnitId?: number | null
+}
+
+export async function createCandidate(db: Db, actor: Actor, input: NewCandidate, now = new Date()): Promise<number> {
+  const callsign = input.callsign.trim()
+  if (!callsign) throw new ServiceError('Bitte Name / Callsign angeben.')
+  const [dupe] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsign)).limit(1)
+  if (dupe) throw new ServiceError(`Das Callsign „${callsign}“ ist schon vergeben.`, 409)
+  const discord = (input.discord ?? '').trim()
+  const discordId = DISCORD_ID.test(discord) ? discord : null
+  if (discordId) await assertDiscordFree(db, discordId, null)
+
+  const careerId = await careerIdByName(db, CANDIDATE_CAREER)
+  const rankId = await entryRankId(db, careerId)
+  let orgUnitId = input.orgUnitId ?? null
+  if (orgUnitId) {
+    const [u] = await db.select({ id: s.orgUnit.id }).from(s.orgUnit).where(eq(s.orgUnit.id, orgUnitId)).limit(1)
+    if (!u) throw new ServiceError('Diese OE gibt es nicht.')
+  }
+  else {
+    const [u] = await db.select({ id: s.orgUnit.id }).from(s.orgUnit).where(eq(s.orgUnit.kind, 'unassigned')).limit(1)
+    orgUnitId = u?.id ?? null
+  }
+  const joinedOn = input.joinedOn || today(now)
+  const recruitedBy = (input.recruitedBy ?? '').trim()
+
+  return db.transaction(async (tx) => {
+    const [res] = await tx.insert(s.member).values({ callsign, kind: 'person', careerId, rankId, orgUnitId, joinedOn, lastPromotionOn: joinedOn })
+    const memberId = res.insertId
+    await tx.insert(s.onboarding).values({ memberId, startedOn: joinedOn, startedById: actor.id, discordName: discordId ? '' : discord, recruitedBy })
+    if (discordId) {
+      await tx.insert(s.externalIdentity).values({ memberId, provider: 'discord', externalId: discordId, via: 'Aufnahme', linkedAt: now })
+    }
+    await addRecord(tx, actor, {
+      memberId, kind: 'EINTRITT', date: joinedOn,
+      text: `Als ${CANDIDATE_CAREER} aufgenommen (Rang ${ENTRY_RANK})${recruitedBy ? `, geworben von ${recruitedBy}` : ''}.`,
+    })
+    await audit(tx, actor, 'member.create', memberId, { callsign, discordId, orgUnitId })
+    return memberId
+  })
+}
+
+/* ------------------------------------------------------------------ Aufnahme-Checkliste (MG-08, MG-09) */
+
+async function candidateProgress(db: Db, memberId: number) {
+  const [steps, done] = await Promise.all([
+    db.select({ id: s.onboardingStep.id }).from(s.onboardingStep),
+    db.select({ stepId: s.onboardingProgress.stepId }).from(s.onboardingProgress).where(eq(s.onboardingProgress.memberId, memberId)),
+  ])
+  return onboardingProgress(steps.map(x => x.id), done.map(x => x.stepId))
+}
+
+export async function setOnboardingStep(db: Db, actor: Actor, memberId: number, stepId: number, done: boolean) {
+  const person = await loadPerson(db, memberId)
+  if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  if (person.career !== CANDIDATE_CAREER) throw new ServiceError('Die Aufnahme-Checkliste gilt nur für Anwärter.', 409)
+  const [step] = await db.select({ id: s.onboardingStep.id }).from(s.onboardingStep).where(eq(s.onboardingStep.id, stepId)).limit(1)
+  if (!step) throw new ServiceError('Diesen Punkt gibt es nicht.', 404)
+  if (done) {
+    await db.insert(s.onboardingProgress).values({ memberId, stepId, doneOn: today(), doneById: actor.id })
+      .onDuplicateKeyUpdate({ set: { doneOn: sql`${s.onboardingProgress.doneOn}` } })
+  }
+  else {
+    await db.delete(s.onboardingProgress).where(and(eq(s.onboardingProgress.memberId, memberId), eq(s.onboardingProgress.stepId, stepId)))
+  }
+}
+
+/** „In die Mannschaft übernehmen“: Laufbahn Mannschaft, Rang Schütze, Akteneintrag Laufbahn (MG-09) */
+export async function takeOver(db: Db, actor: Actor, memberId: number, now = new Date()) {
+  const person = await loadPerson(db, memberId)
+  if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  const blocker = takeOverBlocker(person, await candidateProgress(db, memberId))
+  if (blocker) throw new ServiceError(blocker, 409)
+  const careerId = await careerIdByName(db, MAIN_CAREER)
+  const rankId = await entryRankId(db, careerId)
+  const day = today(now)
+  await db.transaction(async (tx) => {
+    await tx.update(s.member).set({ careerId, rankId, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+    await tx.update(s.onboarding).set({ completedAt: now }).where(eq(s.onboarding.memberId, memberId))
+    await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${ENTRY_RANK}.` })
+    await audit(tx, actor, 'member.takeover', memberId)
+  })
+}
+
+/* ------------------------------------------------------------------ Urlaub (MG-05, MG-06) */
+
+export async function requestLeave(db: Db, memberId: number, input: { fromOn: string | null, toOn: string | null, reason: string }, now = new Date()) {
+  const error = leaveRequestError(input)
+  if (error) throw new ServiceError(error)
+  const [res] = await db.insert(s.leave).values({
+    memberId, fromOn: input.fromOn, toOn: input.toOn || null, reason: input.reason.trim().slice(0, 255), status: 'pending', requestedAt: now,
+  })
+  return res.insertId
+}
+
+/** Eigenen, noch offenen Antrag zurückziehen */
+export async function withdrawLeave(db: Db, memberId: number, leaveId: number) {
+  const [res] = await db.delete(s.leave).where(and(eq(s.leave.id, leaveId), eq(s.leave.memberId, memberId), eq(s.leave.status, 'pending')))
+  if (res.affectedRows === 0) throw new ServiceError('Nur offene eigene Anträge lassen sich zurückziehen.', 409)
+}
+
+export async function decideLeave(db: Db, actor: Actor, leaveId: number, approve: boolean, now = new Date()) {
+  const [l] = await db.select().from(s.leave).where(eq(s.leave.id, leaveId)).limit(1)
+  if (!l || l.status !== 'pending') throw new ServiceError('Dieser Antrag ist nicht mehr offen.', 409)
+  await db.transaction(async (tx) => {
+    await tx.update(s.leave).set({ status: approve ? 'approved' : 'rejected', decidedById: actor.id, decidedAt: now }).where(eq(s.leave.id, leaveId))
+    const range = leaveRangeText(l, fmtDay)
+    await addRecord(tx, actor, {
+      memberId: l.memberId, kind: 'SONSTIGES', date: today(now),
+      text: `Urlaub ${range} ${approve ? 'bestätigt' : 'abgelehnt'}${l.reason ? ` (${l.reason})` : ''}.`,
+    })
+    await audit(tx, actor, approve ? 'member.leave.approve' : 'member.leave.reject', l.memberId, { leaveId })
+  })
+  return l.memberId
+}
+
+/* ------------------------------------------------------------------ Interne Notizen (DO-09) */
+
+export async function addNote(db: Db, actor: Actor, memberId: number, text: string) {
+  const body = text.trim()
+  if (!body) throw new ServiceError('Die Notiz ist leer.')
+  await requirePerson(db, memberId)
+  await db.insert(s.note).values({ memberId, byId: actor.id, text: body })
+}
+
+export async function deleteNote(db: Db, memberId: number, noteId: number) {
+  const [res] = await db.delete(s.note).where(and(eq(s.note.id, noteId), eq(s.note.memberId, memberId)))
+  if (res.affectedRows === 0) throw new ServiceError('Diese Notiz gibt es nicht.', 404)
+}
+
+/* ------------------------------------------------------------------ Laufbahn, Dienstposten, OE (DO-16, DO-23) */
+
+export interface AssignmentInput {
+  careerId: number
+  postIds: number[]
+  orgUnitId: number | null
+  /** Datum der Änderung (leer = heute) */
+  date?: string | null
+  note?: string
+  /** Vergabe trotz fehlender Voraussetzung bestätigt */
+  confirm?: boolean
+}
+
+/**
+ * Speichert Laufbahn, Dienstposten und OE in einem Schritt und schreibt die Akteneinträge
+ * LAUFBAHN, DIENSTPOSTEN und SONSTIGES (Versetzung). Neue Posten mit fehlender Voraussetzung
+ * brauchen `confirm` (ServiceError 409 mit den Hinweisen).
+ */
+export async function updateAssignment(db: Db, actor: Actor, memberId: number, input: AssignmentInput) {
+  const ranks = await loadRanks(db)
+  const person = await loadPerson(db, memberId, { ranks })
+  if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  const [careers, posts, units] = await Promise.all([
+    db.select({ id: s.career.id, name: s.career.name }).from(s.career),
+    loadPosts(db),
+    db.select({ id: s.orgUnit.id, name: s.orgUnit.name }).from(s.orgUnit),
+  ])
+  const career = careers.find(c => c.id === input.careerId)
+  if (!career) throw new ServiceError('Diese Laufbahn gibt es nicht.')
+  const postIds = [...new Set(input.postIds)]
+  const unknown = postIds.filter(id => !posts.some(p => p.id === id))
+  if (unknown.length) throw new ServiceError('Unbekannter Dienstposten.')
+  if (input.orgUnitId !== null && !units.some(u => u.id === input.orgUnitId)) throw new ServiceError('Diese OE gibt es nicht.')
+
+  const added = posts.filter(p => postIds.includes(p.id) && !person.postIds.includes(p.id))
+  const removed = posts.filter(p => person.postIds.includes(p.id) && !postIds.includes(p.id))
+  const issues = added.flatMap(p => requirementIssues(p, { rankId: person.rankId, career: career.name }, ranks).map(i => `${p.name}: ${i} fehlt`))
+  if (issues.length && !input.confirm) throw new ServiceError('Voraussetzungen nicht erfüllt. Trotzdem vergeben?', 409, issues)
+
+  const day = input.date || today()
+  const comment = input.note?.trim() || null
+  const careerChanged = career.id !== person.careerId
+  const unitChanged = (input.orgUnitId ?? null) !== (person.orgUnitId ?? null)
+  if (!careerChanged && !unitChanged && !added.length && !removed.length) return { changed: false }
+
+  await db.transaction(async (tx) => {
+    if (careerChanged || unitChanged) await tx.update(s.member).set({ careerId: career.id, orgUnitId: input.orgUnitId }).where(eq(s.member.id, memberId))
+    if (careerChanged) {
+      await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, comment, text: `Laufbahnwechsel: ${person.career ?? '–'} → ${career.name}.` })
+    }
+    if (removed.length) {
+      await tx.delete(s.memberPost).where(and(eq(s.memberPost.memberId, memberId), inArray(s.memberPost.postId, removed.map(p => p.id))))
+      await addRecord(tx, actor, { memberId, kind: 'DIENSTPOSTEN', date: day, comment, text: `Dienstposten abgegeben: ${removed.map(p => p.name).join(', ')}.` })
+    }
+    if (added.length) {
+      await tx.insert(s.memberPost).values(added.map(p => ({ memberId, postId: p.id, since: day })))
+      await addRecord(tx, actor, {
+        memberId, kind: 'DIENSTPOSTEN', date: day, comment,
+        text: `Dienstposten übernommen: ${added.map(p => p.name).join(', ')}${issues.length ? ` (trotz fehlender Voraussetzung: ${issues.join('; ')})` : ''}.`,
+      })
+    }
+    if (unitChanged) {
+      const name = (id: number | null) => (id ? oeShortName(units.find(u => u.id === id)?.name ?? '–') : '–')
+      await addRecord(tx, actor, { memberId, kind: 'SONSTIGES', date: day, comment, text: `Versetzung: ${name(person.orgUnitId)} → ${name(input.orgUnitId)}.` })
+    }
+    await audit(tx, actor, 'member.assignment', memberId, {
+      careerId: career.id, added: added.map(p => p.id), removed: removed.map(p => p.id), orgUnitId: input.orgUnitId, confirmed: issues,
+    })
+  })
+  return { changed: true }
+}
+
+/* ------------------------------------------------------------------ Slotfreigaben (DO-17) */
+
+export type UnlockLevel = (typeof s.UNLOCK_LEVELS)[number]
+
+/** Stufe je Rolle setzen; `null` = keine Freigabe („–“, nur durch den Zeus slotbar) */
+export async function setUnlock(db: Db, actor: Actor, memberId: number, roleId: number, level: UnlockLevel | null) {
+  await requirePerson(db, memberId)
+  const [role] = await db.select({ id: s.role.id, name: s.role.name }).from(s.role).where(eq(s.role.id, roleId)).limit(1)
+  if (!role) throw new ServiceError('Diese Rolle gibt es nicht.', 404)
+  if (level === null) {
+    await db.delete(s.unlock).where(and(eq(s.unlock.memberId, memberId), eq(s.unlock.roleId, roleId)))
+  }
+  else {
+    await db.insert(s.unlock).values({ memberId, roleId, level, source: null })
+      .onDuplicateKeyUpdate({ set: { level, source: null } })
+  }
+  await audit(db, actor, 'member.unlock', memberId, { roleId, role: role.name, level })
+}

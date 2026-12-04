@@ -1,0 +1,150 @@
+/**
+ * Dossier einer Person (04 Profil / Dossier). Der Server liefert nur, was der Betrachter sehen darf
+ * (Regeln in @eudef/domain `dossierAccess`).
+ */
+import { and, asc, desc, eq, schema as s } from '@eudef/db'
+import { CANDIDATE_CAREER, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey } from '@eudef/domain'
+import {
+  type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, today,
+} from './people.ts'
+
+export interface Viewer {
+  memberId: number
+  permissions: PermissionKey[]
+}
+
+export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now = new Date()) {
+  const day = today(now)
+  const ranks = await loadRanks(db)
+  const person = await loadPerson(db, memberId, { ranks, today: day })
+  if (!person) return null
+  const access = dossierAccess(viewer.permissions, viewer.memberId === memberId)
+  const [units, ops] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId)])
+  const unit = person.orgUnitId ? units.find(u => u.id === person.orgUnitId) : units.find(u => u.kind === 'unassigned')
+  const rank = person.rankId ? ranks.byId.get(person.rankId) : null
+
+  const header = {
+    id: person.id,
+    callsign: person.callsign,
+    rank: rankView(rank),
+    nextRank: rankView(ranks.next(person.rankId)),
+    status: person.status,
+    career: person.career,
+    posts: person.posts,
+    orgUnit: orgUnitView(unit),
+    joinedOn: person.joinedOn,
+    firstOperationOn: ops.at(-1)?.date ?? null,
+    lastPromotionOn: person.lastPromotionOn,
+    lastActiveOn: person.lastActiveOn,
+    dischargedOn: person.dischargedOn,
+    dischargeReason: access.see.sanctions || access.self ? person.dischargeReason : null,
+    isSuperuser: person.isSuperuser,
+  }
+
+  /* Übersicht (DO-04) */
+  const activity = monthlyActivity(ops.filter(o => o.type !== 'training').map(o => o.date), day)
+  const leaves = access.see.leave
+    ? await db.select({ id: s.leave.id, fromOn: s.leave.fromOn, toOn: s.leave.toOn, reason: s.leave.reason, status: s.leave.status, requestedAt: s.leave.requestedAt })
+        .from(s.leave).where(eq(s.leave.memberId, memberId)).orderBy(desc(s.leave.requestedAt), desc(s.leave.id))
+    : []
+
+  let onboarding = null
+  if (person.career === CANDIDATE_CAREER) {
+    const [steps, done, start] = await Promise.all([
+      db.select({ id: s.onboardingStep.id, text: s.onboardingStep.text }).from(s.onboardingStep).orderBy(asc(s.onboardingStep.sort), asc(s.onboardingStep.id)),
+      db.select({ stepId: s.onboardingProgress.stepId, doneOn: s.onboardingProgress.doneOn, by: s.member.callsign }).from(s.onboardingProgress)
+        .leftJoin(s.member, eq(s.member.id, s.onboardingProgress.doneById))
+        .where(eq(s.onboardingProgress.memberId, memberId)),
+      db.select({ startedOn: s.onboarding.startedOn, recruitedBy: s.onboarding.recruitedBy, discordName: s.onboarding.discordName })
+        .from(s.onboarding).where(eq(s.onboarding.memberId, memberId)).limit(1),
+    ])
+    const progress = onboardingProgress(steps.map(x => x.id), done.map(x => x.stepId))
+    onboarding = {
+      startedOn: start[0]?.startedOn ?? person.joinedOn,
+      recruitedBy: start[0]?.recruitedBy ?? '',
+      steps: steps.map((st) => {
+        const d = done.find(x => x.stepId === st.id)
+        return { id: st.id, text: st.text, doneOn: d?.doneOn ?? null, by: d?.by ?? null }
+      }),
+      ...progress,
+      canEdit: access.can.onboard,
+    }
+  }
+
+  /* Dienstakte (DO-07): nur mit „Sanktionen in Dienstakten einsehen“, bei sich selbst nur lesend */
+  const records = access.see.sanctions
+    ? await db.select({ id: s.recordEntry.id, date: s.recordEntry.date, kind: s.recordEntry.kind, text: s.recordEntry.text, by: s.recordEntry.byName, comment: s.recordEntry.comment })
+        .from(s.recordEntry).where(eq(s.recordEntry.memberId, memberId)).orderBy(desc(s.recordEntry.date), desc(s.recordEntry.id))
+    : null
+
+  /* Qualifikationen & Slots: Slotfreigaben je Rolle, gruppiert nach Bereich (Stundennachweis ab Phase 6) */
+  const [roles, unlocks] = await Promise.all([
+    db.select({ id: s.role.id, name: s.role.name, hint: s.role.hint, baseUnlock: s.role.baseUnlock, disabled: s.role.disabled, areaId: s.area.id, area: s.area.name, areaColor: s.area.color })
+      .from(s.role).innerJoin(s.area, eq(s.area.id, s.role.areaId)).orderBy(asc(s.area.sort), asc(s.role.sort), asc(s.role.id)),
+    db.select({ roleId: s.unlock.roleId, level: s.unlock.level, source: s.unlock.source }).from(s.unlock).where(eq(s.unlock.memberId, memberId)),
+  ])
+  const unlockOf = new Map(unlocks.map(u => [u.roleId, u]))
+  const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, level: string | null, source: string | null }[] }[] = []
+  for (const r of roles) {
+    if (r.disabled && !unlockOf.has(r.id)) continue
+    let a = areas.find(x => x.id === r.areaId)
+    if (!a) areas.push(a = { id: r.areaId, name: r.area, color: r.areaColor, roles: [] })
+    const u = unlockOf.get(r.id)
+    a.roles.push({ id: r.id, name: r.name, hint: r.hint, baseUnlock: r.baseUnlock, level: u?.level ?? null, source: u?.source ?? null })
+  }
+
+  /* Interne Notizen (DO-09) */
+  const notes = access.see.notes
+    ? await db.select({ id: s.note.id, at: s.note.at, text: s.note.text, by: s.member.callsign }).from(s.note)
+        .leftJoin(s.member, eq(s.member.id, s.note.byId))
+        .where(eq(s.note.memberId, memberId)).orderBy(desc(s.note.at), desc(s.note.id))
+    : null
+
+  /* Discord-Verbindung */
+  let discord = null
+  if (access.see.discord) {
+    const [link] = await db.select({ externalId: s.externalIdentity.externalId, displayName: s.externalIdentity.displayName, confirmedAt: s.externalIdentity.confirmedAt, linkedAt: s.externalIdentity.linkedAt, via: s.externalIdentity.via })
+      .from(s.externalIdentity).where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'))).limit(1)
+    discord = { linked: !!link, externalId: link?.externalId ?? null, displayName: link?.displayName ?? '', confirmed: !!link?.confirmedAt, linkedAt: link?.linkedAt ?? null, via: link?.via ?? '' }
+  }
+
+  /* Verwaltung (DO-10, DO-16, DO-23) */
+  let admin = null
+  if (access.admin) {
+    const [careers, posts] = await Promise.all([
+      db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort)),
+      loadPosts(db),
+    ])
+    admin = {
+      careerId: person.careerId,
+      postIds: person.postIds,
+      orgUnitId: person.orgUnitId,
+      rankKey: person.rankKey,
+      careers,
+      posts: posts.map((p) => {
+        const min = p.minRankId ? ranks.byId.get(p.minRankId) : null
+        return { id: p.id, name: p.name, minRank: min ? { key: min.key, name: min.name } : null, careers: p.careers }
+      }),
+      orgUnits: units.map(u => ({ id: u.id, name: u.name, kind: u.kind })),
+    }
+  }
+
+  return {
+    access,
+    header,
+    overview: {
+      activity,
+      recentOps: ops.slice(0, 5),
+      leaves,
+      onboarding,
+    },
+    ops,
+    records,
+    areas,
+    notes,
+    discord,
+    admin,
+  }
+}
+
+export type Dossier = NonNullable<Awaited<ReturnType<typeof loadDossier>>>
