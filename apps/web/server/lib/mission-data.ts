@@ -1,0 +1,224 @@
+/**
+ * Missionen lesen (02 Missionen): Stammdaten für das Slotting (Rollen, Bereiche, bedingte Freigaben, Begrenzungen)
+ * und der vollständige Zustand einer Mission (Slotliste, Belegung, Rückmeldungen, Genehmigung).
+ * Ohne Nitro-Abhängigkeiten, damit Vitest es gegen MySQL prüfen kann.
+ */
+import { asc, desc, eq, inArray, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
+import {
+  type ApprovalContext, approvalIssues, type AreaInfo, type Assignment, berlinDate, deriveUnlock, type GroupDef, isOnLeave,
+  pendingState, type PendingState, type SignupStatus, type SlotLimit, slotKey, Slotting, type UnlockCode, type UnlockContext,
+  type UnlockRule, upsPassed,
+} from '@eudef/domain'
+import type { Db } from './people.ts'
+
+/* ------------------------------------------------------------------ Stammdaten */
+
+export interface RoleInfo {
+  id: number
+  name: string
+  areaId: number
+  hint: string
+  baseUnlock: boolean
+  disabled: boolean
+  sort: number
+}
+
+export interface AreaRow extends AreaInfo {
+  name: string
+  color: string
+}
+
+export interface MissionMaster {
+  roles: Map<number, RoleInfo>
+  roleList: RoleInfo[]
+  areas: AreaRow[]
+  rules: UnlockRule[]
+  limits: SlotLimit[]
+  dlcs: Map<number, string>
+  baseRoleIds: Set<number>
+  roleName: (id: number) => string
+  areaName: (id: number) => string
+}
+
+export async function loadMaster(db: Db): Promise<MissionMaster> {
+  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs] = await Promise.all([
+    db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
+    db.select().from(s.area).orderBy(asc(s.area.sort)),
+    db.select().from(s.areaTransfer),
+    db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort)),
+    db.select().from(s.unlockRuleTarget),
+    db.select().from(s.slotLimit).orderBy(asc(s.slotLimit.sort)),
+    db.select().from(s.slotLimitRole),
+    db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
+  ])
+  const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, disabled: r.disabled, sort: r.sort }))
+  const roleMap = new Map(roleList.map(r => [r.id, r]))
+  const areaRows: AreaRow[] = areas.map(a => ({
+    id: a.id,
+    code: a.code,
+    name: a.name,
+    color: a.color,
+    transfers: transfers.filter(t => t.fromAreaId === a.id).map(t => ({ toAreaId: t.toAreaId, factor: Number(t.factor) })),
+  }))
+  const areaMap = new Map(areaRows.map(a => [a.id, a]))
+  return {
+    roles: roleMap,
+    roleList,
+    areas: areaRows,
+    rules: rules.map(r => ({ id: r.id, ifRoleId: r.ifRoleId, minLevel: r.minLevel as UnlockCode, thenLevel: r.thenLevel as UnlockCode, thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId) })),
+    limits: limits.map(l => ({ id: l.id, scope: l.scope, perRole: l.perRole, min: l.min, max: l.max, note: l.note, roleIds: limitRoles.filter(x => x.limitId === l.id).map(x => x.roleId) })),
+    dlcs: new Map(dlcs.map(d => [d.id, d.name])),
+    baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.disabled).map(r => r.id)),
+    roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
+    areaName: id => areaMap.get(id)?.code ?? '–',
+  }
+}
+
+/** Wirksame Freigaben mehrerer Mitglieder (inkl. Grundfreigabe und bedingter Freigaben) */
+export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: number[]): Promise<(memberId: number, roleId: number) => UnlockCode> {
+  const ids = [...new Set(memberIds)]
+  const rows = ids.length ? await db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)) : []
+  const own = new Map<number, Map<number, UnlockCode>>()
+  for (const r of rows) {
+    if (!own.has(r.memberId)) own.set(r.memberId, new Map())
+    own.get(r.memberId)!.set(r.roleId, r.level as UnlockCode)
+  }
+  const cache = new Map<string, UnlockCode>()
+  return (memberId, roleId) => {
+    const k = `${memberId}:${roleId}`
+    let c = cache.get(k)
+    if (!c) {
+      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, rules: master.rules }
+      c = deriveUnlock(ctx, roleId).code
+      cache.set(k, c)
+    }
+    return c
+  }
+}
+
+export function approvalContext(master: MissionMaster): ApprovalContext {
+  return { limits: master.limits, roleName: master.roleName, areaName: master.areaName, stdArea: id => master.roles.get(id)?.areaId ?? 0 }
+}
+
+/* ------------------------------------------------------------------ Mission */
+
+export type MissionRow = typeof s.mission.$inferSelect
+
+export interface AssignmentRow {
+  key: string
+  slotId: number
+  memberId: number
+  zeusConfirmed: boolean
+  random: boolean
+}
+
+export interface MissionState {
+  m: MissionRow
+  groups: (GroupDef & StoredGroup)[]
+  assignment: Assignment
+  assignments: AssignmentRow[]
+  slotIdOf: Map<string, number>
+  keyOfSlot: Map<number, string>
+  zeusIds: number[]
+  ups: Date[]
+  dlcIds: number[]
+  signups: Map<number, { status: SignupStatus, comment: string }>
+  /** Mitglieder im bestätigten Urlaub am Missionstag (MI-12) */
+  onLeave: Set<number>
+  approval: typeof s.missionApproval.$inferSelect | null
+  /** Vergleichsgruppen der Team-Vorlage, aus der die Mission stammt */
+  ref: GroupDef[] | null
+}
+
+export async function loadMissionState(db: Db, missionId: number): Promise<MissionState | null> {
+  const [m] = await db.select().from(s.mission).where(eq(s.mission.id, missionId))
+  if (!m) return null
+  const [groups, assignments, zeus, ups, dlcs, signups, approval] = await Promise.all([
+    loadSlotList(db, { missionId }),
+    db.select().from(s.slotAssignment).where(eq(s.slotAssignment.missionId, missionId)),
+    db.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position)),
+    db.select().from(s.missionUptier).where(eq(s.missionUptier.missionId, missionId)).orderBy(asc(s.missionUptier.stage)),
+    db.select().from(s.missionDlc).where(eq(s.missionDlc.missionId, missionId)),
+    db.select().from(s.signup).where(eq(s.signup.missionId, missionId)),
+    db.select().from(s.missionApproval).where(eq(s.missionApproval.missionId, missionId)),
+  ])
+  const ref = m.sourceTeamSetId ? await loadSlotList(db, { teamSetId: m.sourceTeamSetId }) : null
+  const slotIdOf = new Map<string, number>()
+  const keyOfSlot = new Map<number, string>()
+  for (const g of groups) {
+    g.slots.forEach((x, i) => {
+      slotIdOf.set(slotKey(g.key, i), x.id!)
+      keyOfSlot.set(x.id!, slotKey(g.key, i))
+    })
+  }
+  const rows: AssignmentRow[] = []
+  const assignment: Assignment = {}
+  for (const a of assignments) {
+    const key = keyOfSlot.get(a.slotId)
+    if (!key) continue
+    assignment[key] = a.memberId
+    rows.push({ key, slotId: a.slotId, memberId: a.memberId, zeusConfirmed: !!a.zeusConfirmedAt, random: a.random })
+  }
+  const day = berlinDate(m.startsAt)
+  const leaves = await db.select({ memberId: s.leave.memberId, fromOn: s.leave.fromOn, toOn: s.leave.toOn, status: s.leave.status })
+    .from(s.leave).where(eq(s.leave.status, 'approved'))
+  const onLeave = new Set(leaves.filter(l => isOnLeave([l], day)).map(l => l.memberId))
+  return {
+    m,
+    groups,
+    assignment,
+    assignments: rows,
+    slotIdOf,
+    keyOfSlot,
+    zeusIds: zeus.map(z => z.memberId),
+    ups: ups.map(u => u.at),
+    dlcIds: dlcs.map(d => d.dlcId),
+    signups: new Map(signups.map(x => [x.memberId, { status: x.status, comment: x.comment }])),
+    onLeave,
+    approval: approval[0] ?? null,
+    ref,
+  }
+}
+
+/** Rückmeldung inkl. Urlaub: bestätigter Urlaub am Missionstag zählt als „Urlaub“, solange keine eigene Rückmeldung da ist */
+export function signupOf(st: MissionState, memberId: number): SignupStatus | null {
+  return st.signups.get(memberId)?.status ?? (st.onLeave.has(memberId) ? 'leave' : null)
+}
+
+export function missionPending(st: MissionState, master: MissionMaster): PendingState {
+  const issues = approvalIssues(st.groups, st.m.limitsOverridden, st.ref, approvalContext(master))
+  return pendingState(issues, st.approval?.approvedKeys ?? null)
+}
+
+export async function buildSlotting(db: Db, st: MissionState, master: MissionMaster, extraMembers: number[] = [], now = new Date()) {
+  const members = [...Object.values(st.assignment), ...extraMembers, ...st.groups.flatMap(g => g.slots.map(x => x.fixedMemberId).filter((x): x is number => !!x))]
+  const codeOf = await loadUnlockCodes(db, master, members)
+  return new Slotting({
+    groups: st.groups,
+    assignment: st.assignment,
+    zeusConfirmed: new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key)),
+    upsPassed: upsPassed(st.ups, now),
+    codeOf,
+    signupOf: id => signupOf(st, id),
+    isBaseRole: id => master.baseRoleIds.has(id),
+  })
+}
+
+/** Wer die Mission leiten darf (GR-04): Zeus, Missionsbauer oder „Alle Missionen verwalten“ */
+export function canManageMission(st: Pick<MissionState, 'm' | 'zeusIds'>, viewer: { memberId: number, permissions: readonly string[] }): boolean {
+  return viewer.permissions.includes('mission.manage') || st.zeusIds.includes(viewer.memberId) || st.m.builderId === viewer.memberId
+}
+
+export async function lastRejection(db: Db, missionId: number) {
+  const [r] = await db.select({ reason: s.missionRejection.reason, at: s.missionRejection.rejectedAt, by: s.member.callsign })
+    .from(s.missionRejection).leftJoin(s.member, eq(s.member.id, s.missionRejection.rejectedById))
+    .where(eq(s.missionRejection.missionId, missionId)).orderBy(desc(s.missionRejection.id)).limit(1)
+  return r ?? null
+}
+
+export async function memberNames(db: Db, ids: number[]): Promise<Map<number, string>> {
+  const uniq = [...new Set(ids)]
+  if (!uniq.length) return new Map()
+  const rows = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, uniq))
+  return new Map(rows.map(r => [r.id, r.callsign]))
+}

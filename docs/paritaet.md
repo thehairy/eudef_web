@@ -13,7 +13,13 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   6 AAR, Zeiten, Feedback, Fehlen · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live.
 - Go-live erst, wenn kein Eintrag mehr offen ist.
 
-Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
+Stand: 121 von 312 erledigt (Phase 1, 3, 4 und Teile von 5).
+
+Phase 5, noch offen: gebaut, aber noch ohne den verlangten Playwright-Test (nur Vitest bzw. Handprüfung mit
+Screenshot-Vergleich): NV-03, MI-03, MI-04, MI-05, MI-07, MI-08, MI-09, MI-13, MI-15, MI-17, SR-19, SR-22, SR-24,
+SR-28, ME-03, ME-05, ME-08, ME-09, ME-15, ME-17, ME-22, ME-23, ME-24, AD-04, AD-05, AD-07, AD-12, RE-03, RE-04,
+RE-15, RE-16. MI-12 (Urlaub automatisch) ist gebaut, aber ungetestet. Nicht gebaut: 06.2 Rollen & Bereiche
+(AD-08 bis AD-10); der Migrationsplan sieht 06.2 nicht in Phase 5 vor, die Liste schon – offen zu klären.
 
 ## Zugang & Konto
 
@@ -38,7 +44,7 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [x] | ZK-17 | Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
 | [x] | ZK-18 | Benachrichtigungen per Discord-DM einstellbar: Missionen, mein Slot, Feedback, Beförderung & Akte | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite); Versand der DMs: Phase 9 |
 | [x] | ZK-19 | Darstellung: Akzentfarbe Blau, Oliv, Amber | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
-| [ ] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P |
+| [x] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Ansicht Liste bleibt gespeichert) |
 
 ## Navigation
 
@@ -73,8 +79,8 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | MI-01 | Kommende Missionen und Verlauf vergangener Einsätze | 5 | P |
-| [ ] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V |
+| [x] | MI-01 | Kommende Missionen und Verlauf vergangener Einsätze | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
+| [x] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V (`packages/domain/test/missions.test.ts`: Event-Nummer läuft über alle Arten durch) |
 | [ ] | MI-03 | Arten farbig: Hauptevent, Offduty, Manöver, Ausbildung | 5 | H |
 | [ ] | MI-04 | Kacheln mit Kartenbild (nach Biom), Datum, Zeit, Zeus und Belegung | 5 | P |
 | [ ] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 5 | P |
@@ -82,81 +88,81 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | MI-07 | Einsatzseite mit Reitern: Slots & Anmeldung, Briefing / OPORD, AAR (vergangen: erster Reiter heißt „Besetzung“) | 5 | P |
 | [ ] | MI-08 | Kopf: Karte, Zeiten, Zeus, Missionsbauer, Loadout, DLCs; bei Ausbildungen Bereich, Ausbilder, Inhalte | 5 | P |
 | [ ] | MI-09 | „Event-Details bearbeiten“ mit Recht | 5 | P |
-| [ ] | MI-10 | Anmelden mit Ja, Später, Nein und Kommentar | 5 | P |
-| [ ] | MI-11 | „Reserve“ setzen nur mit „Mitglieder auf Reserve setzen“ | 5 | V |
+| [x] | MI-10 | Anmelden mit Ja, Später, Nein und Kommentar | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
+| [x] | MI-11 | „Reserve“ setzen nur mit „Mitglieder auf Reserve setzen“ | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [ ] | MI-12 | Wer im Urlaub ist, erscheint automatisch als Urlaub | 5 | V |
 | [ ] | MI-13 | Teilnahmeübersicht mit Filtern: Rückmeldungen, ohne Rückmeldung, alle | 5 | P |
-| [ ] | MI-14 | Slotten per Klick auf die Kachel ab Öffnung der Anmeldung | 5 | P |
+| [x] | MI-14 | Slotten per Klick auf die Kachel ab Öffnung der Anmeldung | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [ ] | MI-15 | Übernehmen mit höherer Freigabe nach Rückfrage („Von … übernehmen?“); der Verdrängte wird benachrichtigt | 5 | P |
-| [ ] | MI-16 | Austragen mit zwei Klicks („Austragen?“), Abbruch nach 4 Sekunden ohne Klick | 5 | P |
+| [x] | MI-16 | Austragen mit zwei Klicks („Austragen?“), Abbruch nach 4 Sekunden ohne Klick | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: mit zwei Klicks austragen) |
 | [ ] | MI-17 | Ansicht Kacheln oder Liste; Details und Kommentare beim Überfahren | 5 | P |
-| [ ] | MI-18 | Erwartete Stunden für den eigenen Slot | 5 | V |
-| [ ] | MI-19 | Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat | 5 | P |
+| [x] | MI-18 | Erwartete Stunden für den eigenen Slot | 5 | V (`packages/domain/test/missions.test.ts`: erwartete Stunden) |
+| [x] | MI-19 | Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Slot-Protokoll) |
 | [ ] | MI-20 | Gleichzeitiges Slotten: nie zwei Personen im selben Slot, niemand in zwei Slots | 1 | V |
 
 ## Slotregeln
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | SR-01 | Je Mitglied und Rolle genau eine Stufe; steht am Slot („DU: 1st UP“) und im Profil | 5 | V |
-| [ ] | SR-02 | Freigeschaltet: sofort fest, nicht überschreibbar | 5 | V |
-| [ ] | SR-03 | Fest ab 1st UP: vorläufig bis zum 1st UP, danach fest | 5 | V |
-| [ ] | SR-04 | Fest ab 2nd UP: vorläufig bis zum 2nd UP, danach fest | 5 | V |
-| [ ] | SR-05 | Keine Freigabe: nehmbar, bleibt übernehmbar; fest nur durch Einteilung des Zeus; rot gestreift | 5 | V |
-| [ ] | SR-06 | Verboten: Rolle nicht nehmbar | 5 | V |
+| [x] | SR-01 | Je Mitglied und Rolle genau eine Stufe; steht am Slot („DU: 1st UP“) und im Profil | 5 | V (`packages/domain/test/missions.test.ts`: je Rolle genau eine Stufe) |
+| [x] | SR-02 | Freigeschaltet: sofort fest, nicht überschreibbar | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest) |
+| [x] | SR-03 | Fest ab 1st UP: vorläufig bis zum 1st UP, danach fest | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest; 1st/2nd UP vorläufig) |
+| [x] | SR-04 | Fest ab 2nd UP: vorläufig bis zum 2nd UP, danach fest | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest; 1st/2nd UP vorläufig) |
+| [x] | SR-05 | Keine Freigabe: nehmbar, bleibt übernehmbar; fest nur durch Einteilung des Zeus; rot gestreift | 5 | V (`packages/domain/test/missions.test.ts`: ohne Freigabe bleibt übernehmbar) |
+| [x] | SR-06 | Verboten: Rolle nicht nehmbar | 5 | V (`packages/domain/test/missions.test.ts`: verboten sperrt die Rolle) |
 | [ ] | SR-07 | NE (Skilltree „nicht existent“) wird wie verboten behandelt, Herkunft bleibt markiert | 2 | V |
-| [ ] | SR-08 | Vorläufiger Slot kann von jemandem übernommen werden, der zu diesem Zeitpunkt schon fest wäre | 5 | V |
-| [ ] | SR-09 | Grundfreigabe: Einsteigerslots darf jedes Mitglied ohne eigene Freigabe fest besetzen | 5 | V |
-| [ ] | SR-10 | Bedingte Freigaben „Wenn Rolle A mindestens X, dann Rollen B, C mindestens Y“; lila markiert | 5 | V |
-| [ ] | SR-11 | Hinweis „Freischalt-Bedingung nicht mehr erfüllt“, wenn die Bedingung wegfällt | 5 | V |
-| [ ] | SR-12 | Bedingung „bei Bedarf“: öffnet, wenn der Zeus freigibt | 5 | V |
-| [ ] | SR-13 | Bedingung „Einsteigerslots belegt“ | 5 | V |
-| [ ] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V |
-| [ ] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V |
-| [ ] | SR-16 | Bedingung „Team(s) voll“ | 5 | V |
-| [ ] | SR-17 | Bedingung „Slots besetzt“ | 5 | V |
-| [ ] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V |
+| [x] | SR-08 | Vorläufiger Slot kann von jemandem übernommen werden, der zu diesem Zeitpunkt schon fest wäre | 5 | V (`packages/domain/test/missions.test.ts`: vorläufiger Slot: übernehmen) |
+| [x] | SR-09 | Grundfreigabe: Einsteigerslots darf jedes Mitglied ohne eigene Freigabe fest besetzen | 5 | V (`packages/domain/test/missions.test.ts`: Grundfreigabe) |
+| [x] | SR-10 | Bedingte Freigaben „Wenn Rolle A mindestens X, dann Rollen B, C mindestens Y“; lila markiert | 5 | V (`packages/domain/test/missions.test.ts`: bedingte Freigabe) |
+| [x] | SR-11 | Hinweis „Freischalt-Bedingung nicht mehr erfüllt“, wenn die Bedingung wegfällt | 5 | V (`packages/domain/test/missions.test.ts`: weggefallener Bedingung) |
+| [x] | SR-12 | Bedingung „bei Bedarf“: öffnet, wenn der Zeus freigibt | 5 | V (`packages/domain/test/missions.test.ts`: bei Bedarf öffnet erst) |
+| [x] | SR-13 | Bedingung „Einsteigerslots belegt“ | 5 | V (`packages/domain/test/missions.test.ts`: Einsteigerslots belegt) |
+| [x] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-16 | Bedingung „Team(s) voll“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-17 | Bedingung „Slots besetzt“ | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
+| [x] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
 | [ ] | SR-19 | Gesperrter Slot zeigt den Grund | 5 | P |
-| [ ] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V |
+| [x] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V (`packages/domain/test/missions.test.ts`: Slotten erst ab „Anmeldung öffnet“) |
 | [ ] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V |
 | [ ] | SR-22 | DLCs der Mission beim Zusagen bestätigen, DLCs des Slots beim Slotten | 5 | P |
-| [ ] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V |
+| [x] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Zufallsverteilung bevorzugt Slots) |
 | [ ] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P |
-| [ ] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V |
+| [x] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V (`packages/domain/test/missions.test.ts`: Zufallsverteilung) |
 | [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
-| [ ] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V |
+| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund nicht möglich) |
 | [ ] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P |
 
 ## Mission erstellen, Zeus-Modus, Genehmigung & Briefing
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | ME-01 | Schritt 1 Eckdaten: Titel, Art, Karte, Datum, Beginn, Ende, 1st/2nd UP, Anmeldung öffnet, Hauptzeus, Zeus, Missionsbauer, Loadout, DLCs | 5 | P |
-| [ ] | ME-02 | Pflichtfelder Titel, Karte, Datum, Ende | 5 | V |
+| [x] | ME-01 | Schritt 1 Eckdaten: Titel, Art, Karte, Datum, Beginn, Ende, 1st/2nd UP, Anmeldung öffnet, Hauptzeus, Zeus, Missionsbauer, Loadout, DLCs | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
+| [x] | ME-02 | Pflichtfelder Titel, Karte, Datum, Ende | 5 | V (`packages/domain/test/missions.test.ts`: Pflichtfelder Titel, Karte, Datum, Ende) |
 | [ ] | ME-03 | Schritt 2 Ausbildung (nur Art Ausbildung): Bereich, Ausbilder, Inhalte | 5 | P |
-| [ ] | ME-04 | Schritt 3 Slotliste aus Team-Vorlage (06.1 oder eigene); Teams ein- und ausschalten | 5 | P |
+| [x] | ME-04 | Schritt 3 Slotliste aus Team-Vorlage (06.1 oder eigene); Teams ein- und ausschalten | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Team-Vorlage) |
 | [ ] | ME-05 | Schritt 4 Briefing / OPORD, ergänzbar bis zu den UPs | 5 | P |
-| [ ] | ME-06 | Schritt 5 Zusammenfassung und „Veröffentlichen“; danach Anmeldung offen, Hauptzeus automatisch geslottet | 5 | P |
-| [ ] | ME-07 | Hinweis bei Hauptevent mit Pflicht-DLC („Keine DLCs nötig“ auf der Startseite) | 5 | V |
+| [x] | ME-06 | Schritt 5 Zusammenfassung und „Veröffentlichen“; danach Anmeldung offen, Hauptzeus automatisch geslottet | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Veröffentlichen, Hauptzeus geslottet) |
+| [x] | ME-07 | Hinweis bei Hauptevent mit Pflicht-DLC („Keine DLCs nötig“ auf der Startseite) | 5 | V (`packages/domain/test/missions.test.ts`: DLC-Hinweis bei Hauptevents) |
 | [ ] | ME-08 | Slot-Editor: Rolle, Bereich, Freigabe, Bedingung, Buddyteam, DLCs, feste Besetzung, Kommentar | 5 | P |
 | [ ] | ME-09 | Slot-Editor: Trupps sowie Gruppen- und Trupp-Presets | 5 | P |
-| [ ] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V |
-| [ ] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V |
-| [ ] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V |
-| [ ] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V |
-| [ ] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V |
+| [x] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V (`packages/domain/test/missions.test.ts`: Begrenzungen und Genehmigung) |
+| [x] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V (`packages/domain/test/missions.test.ts`: Maximum sperrt die Rolle im Editor) |
+| [x] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V (`packages/domain/test/missions.test.ts`: fehlende Mindestzahl als Warnung) |
+| [x] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Begrenzung: neuer Slot über dem Maximum) |
+| [x] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V (`packages/domain/test/missions.test.ts`: abweichender Bereich gegenüber Vorlage) |
 | [ ] | ME-15 | Genehmigen/Ablehnen mit „Abweichende Slotlisten genehmigen“; Ablehnen nur mit Begründung | 5 | P |
-| [ ] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V |
+| [x] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V (`packages/domain/test/missions.test.ts`: genehmigte Abweichung bleibt genehmigt) |
 | [ ] | ME-17 | Abgelehnte Missionen gehen mit Begründung an den Ersteller zurück | 5 | P |
-| [ ] | ME-18 | Ohne Abweichung automatisch genehmigt | 5 | V |
-| [ ] | ME-19 | Zeus-Modus für Hauptzeus, Zeus, Missionsbauer und „Alle Missionen verwalten“ | 5 | V |
-| [ ] | ME-20 | Zeus-Modus: Änderungen gesammelt, erst mit „Prüfen & speichern“ übernommen | 5 | P |
-| [ ] | ME-21 | Prüfung warnt, wenn eingetragene Spieler betroffen sind | 5 | V |
+| [x] | ME-18 | Ohne Abweichung automatisch genehmigt | 5 | V (`packages/domain/test/missions.test.ts`: ohne Abweichung automatisch genehmigt) |
+| [x] | ME-19 | Zeus-Modus für Hauptzeus, Zeus, Missionsbauer und „Alle Missionen verwalten“ | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
+| [x] | ME-20 | Zeus-Modus: Änderungen gesammelt, erst mit „Prüfen & speichern“ übernommen | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Prüfen & speichern) |
+| [x] | ME-21 | Prüfung warnt, wenn eingetragene Spieler betroffen sind | 5 | V (`packages/domain/test/missions.test.ts`: warnt bei betroffenen Spielern) |
 | [ ] | ME-22 | Ankündigung für Discord (Vorschau; ab Phase 9 echt über den Bot) | 5 | P |
 | [ ] | ME-23 | „SLOTLIMITS AUS“ in der Slotliste nur für „Alle Missionen verwalten“ | 5 | P |
 | [ ] | ME-24 | Briefing nach 5-Punkte-Befehl: Lage, Auftrag, Durchführung, Einsatzunterstützung, Führung & Fernmeldewesen (Funknetze) | 5 | P |
-| [ ] | ME-25 | Platzhalter [Karte], [Hauptzeus], [Beginn], [Gruppe] werden ersetzt | 5 | V |
-| [ ] | ME-26 | Unbekannte Platzhalter bleiben stehen und zählen im Entwurf als offen | 5 | V |
+| [x] | ME-25 | Platzhalter [Karte], [Hauptzeus], [Beginn], [Gruppe] werden ersetzt | 5 | V (`packages/domain/test/missions.test.ts`: ersetzt bekannte Platzhalter) |
+| [x] | ME-26 | Unbekannte Platzhalter bleiben stehen und zählen im Entwurf als offen | 5 | V (`packages/domain/test/missions.test.ts`: zählt offene Platzhalter im Entwurf) |
 
 ## AAR, Fehlen & Nachbearbeitung
 
@@ -328,14 +334,14 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P |
 | [ ] | AD-04 | 06.1 Team-Vorlagen (auch ohne feste Besetzung); Teams aktiv, bei Bedarf oder aus | 5 | P |
 | [ ] | AD-05 | 06.1 Presets für Gruppen und Trupps | 5 | P |
-| [ ] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V |
+| [x] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V (`packages/domain/test/missions.test.ts`: je Rolle zählt jede Rolle einzeln) |
 | [ ] | AD-07 | 02.1 Meine Vorlagen: persönliche Kopien und Presets, nur selbst sichtbar | 5 | V |
 | [ ] | AD-08 | 06.2 Rollenkatalog: Standardbereich, Hinweis, Grundfreigabe, Deaktivieren | 5 | P |
 | [ ] | AD-09 | 06.2 Rolle in Vorlage weder löschbar noch deaktivierbar; nie genutzte löschbar; genutzte nur deaktivierbar | 5 | V |
 | [ ] | AD-10 | 06.2 Bedingte Freigaben pflegen | 5 | P |
 | [ ] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P |
 | [ ] | AD-12 | 06.3 Karten mit Biom, Loadouts, DLCs, Funkgeräte mit Standardgerät | 5 | P |
-| [ ] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V |
+| [x] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Katalog: genutzte Karte) |
 | [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
 | [ ] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V |
 | [ ] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P |
@@ -372,10 +378,10 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V |
+| [x] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
 | [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 4 | V – teilweise: Urlaub beantragen (P); Modset mit Phase 8 |
-| [ ] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V |
+| [x] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
 | [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
 
 ## Rechte (34 Funktionen)
@@ -384,8 +390,8 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 
 | | ID | Schlüssel | Funktion | Bereich | Phase | Prüfung |
 |---|---|---|---|---|---|---|
-| [ ] | RE-01 | `mission.approve` | Abweichende Slotlisten genehmigen | Missionen | 5 | V |
-| [ ] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V |
+| [x] | RE-01 | `mission.approve` | Abweichende Slotlisten genehmigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abweichender Bereich braucht Genehmigung) |
+| [x] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
 | [ ] | RE-03 | `slots.own` | Eigene Team-Vorlagen | Missionen | 5 | V |
 | [ ] | RE-04 | `mission.manage` | Alle Missionen verwalten | Missionen | 5 | V |
 | [ ] | RE-05 | `event.edit` | Events nachbearbeiten | Missionen | 6 | V |
@@ -396,8 +402,8 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
 | [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
 | [ ] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V |
-| [ ] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V |
-| [ ] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V |
+| [x] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abmeldung wird bestätigt) |
+| [x] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [ ] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V |
 | [ ] | RE-16 | `catalog.edit` | Karten, Loadouts & Funkgeräte pflegen | Adminpanel | 5 | V |
 | [x] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |

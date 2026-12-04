@@ -1,0 +1,172 @@
+<script setup lang="ts">
+/*
+ * 02 Missionen (MI-01 bis MI-04): anstehende Einsätze als Karten mit Kartenmotiv, wartende bzw. abgelehnte
+ * eigene Missionen, darunter vergangene Einsätze. AAR folgt mit Phase 6.
+ */
+import { fmtDay } from '~/utils/format'
+
+definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Missionen · EUDEF', robots: 'noindex' })
+
+const { data } = await useFetch('/api/missions')
+const dateFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
+const day = (d: string | Date) => dateFmt.format(new Date(d)).replace(',', '')
+const weekday = (d: string) => new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(new Date(`${d}T12:00:00Z`))
+const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.upcoming ?? [])].sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt)))
+</script>
+
+<template>
+  <PortalPage title="Missionen">
+    <SectionTitle title="Anstehende Einsätze">
+      <EuButton
+        v-if="data?.canCreate"
+        to="/portal/missionen/neu"
+        variant="primary"
+        data-testid="mission-create"
+      >
+        + Mission erstellen
+      </EuButton>
+    </SectionTitle>
+    <p
+      v-if="!cards.length"
+      class="m-0 mb-8 rounded-md border border-dashed border-line-strong p-5 text-[14px] text-ink-muted"
+    >
+      Gerade ist keine Mission angesetzt.
+    </p>
+    <ul class="m-0 mb-10 grid list-none grid-cols-[repeat(auto-fill,minmax(320px,1fr))] gap-4 p-0">
+      <li
+        v-for="m in cards"
+        :key="m.id"
+      >
+        <NuxtLink
+          :to="`/portal/missionen/${m.id}`"
+          class="flex h-full flex-col overflow-hidden rounded-md border border-t-[3px] border-line bg-surface-200 text-ink no-underline hover:border-line-control"
+          :style="{ borderTopColor: m.typeColor }"
+          :data-testid="`mission-card-${m.id}`"
+        >
+          <EuMapArt
+            :name="m.map"
+            :biome="m.biome"
+            :width="640"
+            :height="170"
+            class="h-[86px]"
+          />
+          <div class="flex flex-1 flex-col gap-3 p-5">
+            <div class="flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2">
+                <span
+                  v-if="m.eventNo"
+                  class="font-mono text-[12px] font-semibold text-ink-soft"
+                >#{{ m.eventNo }}</span>
+                <EuTypeChip :type="m.type" />
+                <EuChip
+                  v-if="m.running"
+                  variant="ok"
+                >Läuft</EuChip>
+              </span>
+              <span class="font-mono text-[12px] text-ink-muted">{{ day(m.startsAt) }}</span>
+            </div>
+            <h3 class="m-0 font-display text-[24px] font-bold uppercase leading-tight">
+              {{ m.title }}
+            </h3>
+            <EuChip
+              v-if="m.status === 'rejected'"
+              variant="danger"
+              class="self-start whitespace-normal"
+            >
+              Abgelehnt{{ m.rejection ? ` von ${m.rejection.by}: „${m.rejection.reason}“` : '' }}
+            </EuChip>
+            <EuChip
+              v-else-if="m.pending"
+              variant="gold"
+              class="self-start whitespace-normal"
+            >
+              Genehmigung ausstehend · Anmeldung gesperrt
+            </EuChip>
+            <p class="m-0 text-[13px] text-ink-muted">
+              {{ m.map }}<template v-if="m.zeus">
+                · Hauptzeus {{ m.zeus }}
+              </template>
+            </p>
+            <div class="mt-auto flex items-center justify-between">
+              <span class="font-mono text-[13px]">{{ m.slots.filled }} / {{ m.slots.total }} Slots belegt</span>
+              <EuChip
+                v-if="m.mine"
+                variant="ok"
+              >Geslottet</EuChip>
+              <EuStatusChip
+                v-else
+                :status="m.signup === 'yes' ? 'Ja' : m.signup === 'later' ? 'Später' : m.signup === 'no' ? 'Nein' : m.signup === 'reserve' ? 'Reserve' : m.signup === 'leave' ? 'Urlaub' : 'Offen'"
+              />
+            </div>
+          </div>
+        </NuxtLink>
+      </li>
+    </ul>
+
+    <SectionTitle title="Vergangene Einsätze & AAR" />
+    <EuCard>
+      <table class="w-full border-collapse text-[14px]">
+        <thead>
+          <tr class="text-left">
+            <th
+              v-for="h in ['Datum', 'Einsatz', 'Karte', 'Zeus', 'Teiln.']"
+              :key="h"
+              class="border-b border-line px-5 py-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
+            >
+              {{ h }}
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr
+            v-for="p in data?.past ?? []"
+            :key="p.id"
+            class="border-b border-line last:border-b-0"
+          >
+            <td class="whitespace-nowrap px-5 py-3 font-mono text-[12px] text-ink-soft">
+              {{ weekday(p.date) }} {{ fmtDay(p.date) }}
+            </td>
+            <td class="px-5 py-3">
+              <span
+                v-if="p.eventNo"
+                class="mr-2 font-mono text-[12px] text-ink-soft"
+              >#{{ p.eventNo }}</span>
+              <span class="mr-2 font-semibold">{{ p.title }}</span>
+              <EuTypeChip
+                :type="p.type"
+                size="s"
+              />
+            </td>
+            <td class="px-5 py-3">
+              <span class="flex items-center gap-2.5">
+                <EuMapArt
+                  :name="p.map"
+                  :biome="p.biome"
+                  :width="96"
+                  :height="36"
+                  class="h-4.5 w-12 rounded-xs"
+                />
+                {{ p.map || '–' }}
+              </span>
+            </td>
+            <td class="px-5 py-3 text-ink-soft">
+              {{ p.zeus || '–' }}
+            </td>
+            <td class="px-5 py-3 font-mono">
+              {{ p.participants }}
+            </td>
+          </tr>
+          <tr v-if="!data?.past.length">
+            <td
+              colspan="5"
+              class="px-5 py-4 text-ink-muted"
+            >
+              Noch keine vergangenen Einsätze.
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </EuCard>
+  </PortalPage>
+</template>
