@@ -24,19 +24,6 @@ export function chip(hex: string): string {
   return `background: ${rgba(hex, 0.14)}; color: ${hex}; border: 1px solid ${rgba(hex, 0.45)}`
 }
 
-export const S = {
-  ok: 'background: var(--accent-soft); color: var(--accent-text); border: 1px solid transparent',
-  warn: 'background: transparent; color: var(--warn-text); border: 1px solid rgba(245,158,11,0.55)',
-  res: 'background: rgba(217,119,6,0.16); color: var(--warn-text); border: 1px solid transparent',
-  mute: 'background: transparent; color: var(--ink-muted); border: 1px solid var(--line-strong)',
-  dim: 'background: transparent; color: var(--ink-dim); border: 1px dashed var(--line-strong)',
-  no: 'background: rgba(242,160,160,0.10); color: var(--danger-text); border: 1px solid rgba(242,160,160,0.45)',
-} as const
-
-export const STATUS_STYLE: Record<string, string> = {
-  Ja: S.ok, Aktiv: S.ok, Später: S.warn, Anwärter: S.warn, Reserve: S.res, Nein: S.mute, Urlaub: S.mute, Inaktiv: S.dim, Offen: S.dim, Entlassen: S.no,
-}
-
 /** Punktfarbe je Status in den OE-Karten */
 export function statusDot(status: string): string {
   return status === 'Aktiv' ? '#7FD1AE' : status === 'Urlaub' ? '#9AA3B2' : status === 'Anwärter' ? '#E0A43A' : '#3A4150'

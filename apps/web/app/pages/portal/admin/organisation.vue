@@ -104,19 +104,13 @@ const newStep = ref('')
 async function addStep() {
   if (await send({ type: 'step.create', text: newStep.value }, 'Punkt angelegt.')) newStep.value = ''
 }
-
-const ctl = 'min-height: 36px; padding: 0 8px; background: var(--bg)'
-const sq = 'min-width: 32px; min-height: 32px; border-radius: 3px'
-const addBtn = 'min-height: 38px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--accent); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer'
-const chip = 'display: inline-flex; padding: 2px 8px; border-radius: 4px; background: var(--surface-300); border: 1px solid var(--line-strong)'
-const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; background: transparent; cursor: pointer'
 </script>
 
 <template>
   <PortalPage title="Organisation">
     <p
       v-if="error"
-      class="eu-card text-ink-muted text-[14px] m-0 p-5"
+      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
     >
       Die Organisation bearbeitet, wer „Organisation bearbeiten“ hat.
     </p>
@@ -129,24 +123,12 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
       >
         Aufbau der Einheit: Organigramm, Organisationseinheiten, Dienstposten mit Voraussetzungen, Laufbahnen mit Wechselregeln und die Checkliste für neue Mitglieder. Änderungen wirken sofort im Organigramm, in der Mitgliederliste und in den Dossiers.
       </p>
-      <div
-        role="tablist"
-        aria-label="Organisation"
-        class="border-b border-line flex flex-wrap"
-      >
-        <button
-          v-for="t in TABS"
-          :key="t.key"
-          type="button"
-          role="tab"
-          :aria-selected="tab === t.key"
-          :data-testid="`org-tab-${t.key}`"
-          :style="`min-height: 44px; padding: 0 16px; background: transparent; border: none; border-bottom: 2px solid transparent; font-size: 14px; font-weight: 600; cursor: pointer; ${tab === t.key ? 'color: var(--ink); border-bottom-color: var(--accent)' : 'color: var(--ink-muted)'}`"
-          @click="tab = t.key"
-        >
-          {{ t.label }}
-        </button>
-      </div>
+      <EuTabs
+        v-model="tab"
+        :items="TABS"
+        label="Organisation"
+        testid-prefix="org-tab-"
+      />
 
       <div
         v-if="pending"
@@ -154,29 +136,29 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         class="flex flex-col gap-2.5 py-3 px-3.5 border border-warn rounded-md bg-[rgba(217,119,6,0.16)]"
       >
         <span class="text-ink text-[13px]">Voraussetzungen nicht erfüllt: {{ pending.issues.join('; ') }}</span>
-        <span class="flex gap-2"><button
-          class="min-h-9 py-0 px-3 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
-          type="button"
+        <span class="flex gap-2"><EuButton
+          size="s"
+          variant="primary"
 
           :disabled="busy"
           @click="send({ ...pending.action, confirm: true }, 'Leitung vergeben.')"
-        >Trotzdem vergeben</button><button
-          type="button"
-          class="pt-btn text-[12px] min-h-9 py-0 px-3 rounded-sm"
+        >Trotzdem vergeben</EuButton><EuButton
+          size="s"
 
           @click="pending = null"
-        >Abbrechen</button></span>
+        >Abbrechen</EuButton></span>
       </div>
 
       <!-- Organigramm -->
-      <section
+      <EuCard
         v-if="tab === 'chart'"
         aria-label="Organigramm bearbeiten"
-        class="eu-card"
       >
-        <div class="pt-card-head flex flex-col gap-1">
-          <span class="pt-label text-ink-muted">ORGANIGRAMM · EINHEITEN</span><span class="text-ink-muted text-[12px]">Abteilungen und Einheiten anlegen, umbenennen und sortieren. Welche Dienstposten (mit Soll-Stärke) zu einer Einheit gehören, stellst du im Reiter „Dienstposten“ ein. Entfernte Einheiten nehmen ihre Dienstposten nicht mit – die Dienstposten bleiben, nur ohne Einheit.</span>
-        </div>
+        <EuCardHead class="flex-col items-start gap-1">
+          <EuLabel class="text-ink-muted">
+            ORGANIGRAMM · EINHEITEN
+          </EuLabel><span class="text-ink-muted text-[12px]">Abteilungen und Einheiten anlegen, umbenennen und sortieren. Welche Dienstposten (mit Soll-Stärke) zu einer Einheit gehören, stellst du im Reiter „Dienstposten“ ein. Entfernte Einheiten nehmen ihre Dienstposten nicht mit – die Dienstposten bleiben, nur ohne Einheit.</span>
+        </EuCardHead>
         <div
           v-if="command"
           class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5"
@@ -184,33 +166,33 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           <span
             class="text-ink-muted text-[13px] min-w-30"
           >Kommandantur</span>
-          <input
+          <EuInput
+            size="s"
             type="text"
             :value="command.name"
             aria-label="Name der Kommandantur"
-            class="pt-control text-[13px]"
-            :style="`${ctl}; flex: 0 1 220px`"
+            class="flex-[0_1_220px]"
+
             @change="updateDept(command, { name: val($event) })"
-          >
+          />
           <template
             v-for="(p, i) in postsAt(x => x.departmentId === command!.id && !x.sectionId)"
             :key="p.id"
           >
             <span
-              class="text-ink-soft text-[12px] items-center gap-1"
-              :style="chip"
+              class="inline-flex rounded-md border border-line-strong bg-surface-300 px-2 py-0.5 text-ink-soft text-[12px] items-center gap-1"
             ><button
               type="button"
               :disabled="i === 0"
               :aria-label="`${p.name} nach links`"
-              class="text-ink-muted text-[12px]"
-              :style="arrow"
+              class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
+
               @click="send({ type: 'post.move', id: p.id, dir: -1 })"
             >◀</button>{{ chipText(p) }}<button
               type="button"
               :aria-label="`${p.name} nach rechts`"
-              class="text-ink-muted text-[12px]"
-              :style="arrow"
+              class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
+
               @click="send({ type: 'post.move', id: p.id, dir: 1 })"
             >▶</button></span>
           </template>
@@ -227,54 +209,56 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <span
                 class="text-ink-muted text-[13px] min-w-30"
               >Abteilung</span>
-              <input
+              <EuInput
+                size="s"
                 type="text"
                 :value="d.staffCode || d.code"
                 aria-label="Kürzel der Abteilung"
-                class="pt-control text-[13px]"
-                :style="`${ctl}; width: 70px`"
+                class="w-[70px]"
+
                 @change="setDeptCode(d, val($event))"
-              >
-              <input
+              />
+              <EuInput
+                size="s"
                 type="text"
                 :value="d.name"
                 aria-label="Name der Abteilung"
-                class="pt-control text-[13px]"
-                :style="`${ctl}; flex: 0 1 280px`"
+                class="flex-[0_1_280px]"
+
                 @change="updateDept(d, { name: val($event) })"
-              >
-              <button
-                type="button"
+              />
+              <EuButton
+                size="icon"
+
                 aria-label="Abteilung nach oben"
-                class="pt-btn-quiet text-ink-soft"
-                :style="sq"
+
                 @click="send({ type: 'department.move', id: d.id, dir: -1 })"
               >
                 ▲
-              </button>
-              <button
-                type="button"
+              </EuButton>
+              <EuButton
+                size="icon"
+
                 aria-label="Abteilung nach unten"
-                class="pt-btn-quiet text-ink-soft"
-                :style="sq"
+
                 @click="send({ type: 'department.move', id: d.id, dir: 1 })"
               >
                 ▼
-              </button>
-              <button
-                type="button"
+              </EuButton>
+              <EuButton
+                size="icon"
+                variant="danger"
+
                 :aria-label="`Abteilung ${d.name} entfernen`"
-                class="pt-btn-quiet text-danger-text"
-                :style="sq"
+
                 @click="send({ type: 'department.delete', id: d.id }, 'Abteilung entfernt.')"
               >
                 ×
-              </button>
+              </EuButton>
               <span
                 v-for="p in postsAt(x => x.departmentId === d.id && !x.sectionId)"
                 :key="p.id"
-                class="text-ink-soft text-[12px] items-center gap-1"
-                :style="chip"
+                class="inline-flex rounded-md border border-line-strong bg-surface-300 px-2 py-0.5 text-ink-soft text-[12px] items-center gap-1"
               >Leitung: {{ chipText(p) }}</span>
             </div>
             <p
@@ -290,58 +274,59 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 class="flex flex-wrap items-center gap-2 pl-32"
               >
                 <span class="text-ink-dim text-[12px]">Einheit</span>
-                <input
+                <EuInput
+                  size="s"
                   type="text"
                   :value="sec.name"
                   aria-label="Name der Einheit"
-                  class="pt-control text-[13px]"
-                  :style="`${ctl}; flex: 0 1 240px`"
+                  class="flex-[0_1_240px]"
+
                   @change="send({ type: 'section.update', id: sec.id, name: val($event) })"
-                >
-                <button
-                  type="button"
+                />
+                <EuButton
+                  size="icon"
+
                   aria-label="Einheit nach oben"
-                  class="pt-btn-quiet text-ink-soft"
-                  :style="sq"
+
                   @click="send({ type: 'section.move', id: sec.id, dir: -1 })"
                 >
                   ▲
-                </button>
-                <button
-                  type="button"
+                </EuButton>
+                <EuButton
+                  size="icon"
+
                   aria-label="Einheit nach unten"
-                  class="pt-btn-quiet text-ink-soft"
-                  :style="sq"
+
                   @click="send({ type: 'section.move', id: sec.id, dir: 1 })"
                 >
                   ▼
-                </button>
-                <button
-                  type="button"
+                </EuButton>
+                <EuButton
+                  size="icon"
+                  variant="danger"
+
                   :aria-label="`Einheit ${sec.name} entfernen`"
-                  class="pt-btn-quiet text-danger-text"
-                  :style="sq"
+
                   @click="send({ type: 'section.delete', id: sec.id }, 'Einheit entfernt.')"
                 >
                   ×
-                </button>
+                </EuButton>
                 <span
                   v-for="(p, i) in postsAt(x => x.sectionId === sec.id)"
                   :key="p.id"
-                  class="text-ink-soft text-[12px] items-center gap-1"
-                  :style="chip"
+                  class="inline-flex rounded-md border border-line-strong bg-surface-300 px-2 py-0.5 text-ink-soft text-[12px] items-center gap-1"
                 ><button
                   type="button"
                   :disabled="i === 0"
                   :aria-label="`${p.name} nach links`"
-                  class="text-ink-muted text-[12px]"
-                  :style="arrow"
+                  class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
+
                   @click="send({ type: 'post.move', id: p.id, dir: -1 })"
                 >◀</button>{{ chipText(p) }}<button
                   type="button"
                   :aria-label="`${p.name} nach rechts`"
-                  class="text-ink-muted text-[12px]"
-                  :style="arrow"
+                  class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
+
                   @click="send({ type: 'post.move', id: p.id, dir: 1 })"
                 >▶</button></span>
                 <span
@@ -352,7 +337,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <div class="pl-32">
                 <button
                   type="button"
-                  class="pt-btn-add text-[12px] min-h-8 py-0 px-2.5 rounded-sm"
+                  class="min-h-8 cursor-pointer rounded-sm border border-dashed border-line-control bg-transparent px-2.5 text-[12px] text-ink-soft"
 
                   @click="send({ type: 'section.create', departmentId: d.id, name: 'Neue Einheit' })"
                 >
@@ -363,25 +348,27 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           </div>
         </div>
         <div class="px-5 pt-3 pb-4">
-          <button
-            type="button"
-            :style="addBtn"
+          <EuButton
+            variant="accent"
+            size="s"
+
             @click="addDepartment"
           >
             + Abteilung
-          </button>
+          </EuButton>
         </div>
-      </section>
+      </EuCard>
 
       <!-- OEs -->
-      <section
+      <EuCard
         v-else-if="tab === 'units'"
         aria-label="Organisationseinheiten bearbeiten"
-        class="eu-card"
       >
-        <div class="pt-card-head flex flex-col gap-1">
-          <span class="pt-label text-ink-muted">ORGANISATIONSEINHEITEN</span><span class="text-ink-muted text-[12px]">Name, Farbe und Leitung. Jede OE ist eine Einheit der Abteilung „Züge / OEs“ im Organigramm; ihre Leitung ist der Dienstposten „Leiter …“ (Rechte standardmäßig: Urlaub bestätigen, Anwärter aufnehmen, Interne Notizen – änderbar in 06). Mitglieder ordnest du im Dossier zu (Verwaltung → Laufbahn, Dienstposten &amp; OE). Löschen geht nur bei leeren OEs; „Ohne Zuordnung“ bleibt immer.</span>
-        </div>
+        <EuCardHead class="flex-col items-start gap-1">
+          <EuLabel class="text-ink-muted">
+            ORGANISATIONSEINHEITEN
+          </EuLabel><span class="text-ink-muted text-[12px]">Name, Farbe und Leitung. Jede OE ist eine Einheit der Abteilung „Züge / OEs“ im Organigramm; ihre Leitung ist der Dienstposten „Leiter …“ (Rechte standardmäßig: Urlaub bestätigen, Anwärter aufnehmen, Interne Notizen – änderbar in 06). Mitglieder ordnest du im Dossier zu (Verwaltung → Laufbahn, Dienstposten &amp; OE). Löschen geht nur bei leeren OEs; „Ohne Zuordnung“ bleibt immer.</span>
+        </EuCardHead>
         <div class="row-grid">
           <div
             v-for="u in data.orgUnits"
@@ -399,16 +386,17 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
 
               @change="send({ type: 'unit.update', id: u.id, name: u.name, color: val($event) })"
             >
-            <input
+            <EuInput
               v-if="u.kind !== 'unassigned'"
+              size="s"
               type="text"
               name="unitName"
               :value="u.name"
               aria-label="Name der OE"
-              class="pt-control text-[13px]"
-              :style="`${ctl}; flex: 0 1 260px`"
+              class="flex-[0_1_260px]"
+
               @change="send({ type: 'unit.update', id: u.id, name: val($event), color: u.color })"
-            >
+            />
             <span
               v-else
               class="text-ink-soft text-[14px] flex-[0_1_260px]"
@@ -416,12 +404,12 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             <label
               v-if="u.leadPostId"
               class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
-            >Leitung<select
+            >Leitung<EuInput
+              size="s"
+              as="select"
               name="unitLead"
               :value="u.leadIds[0] ?? ''"
               :aria-label="`Leitung ${u.name}`"
-              class="pt-control text-[13px]"
-              :style="ctl"
               @change="send({ type: 'unit.lead', id: u.id, memberIds: val($event) ? [Number(val($event))] : [] }, 'Leitung vergeben.')"
             >
               <option value="">— vakant —</option>
@@ -430,38 +418,39 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 :key="p.id"
                 :value="p.id"
               >{{ p.callsign }}</option>
-            </select></label>
+            </EuInput></label>
             <span
               class="text-ink-dim text-[12px] min-w-27.5"
             >{{ u.memberCount }} {{ u.memberCount === 1 ? 'Mitglied' : 'Mitglieder' }}</span>
-            <button
-              type="button"
+            <EuButton
+              size="icon"
+
               aria-label="OE nach oben"
-              class="pt-btn-quiet text-ink-soft"
-              :style="sq"
+
               @click="send({ type: 'unit.move', id: u.id, dir: -1 })"
             >
               ▲
-            </button>
-            <button
-              type="button"
+            </EuButton>
+            <EuButton
+              size="icon"
+
               aria-label="OE nach unten"
-              class="pt-btn-quiet text-ink-soft"
-              :style="sq"
+
               @click="send({ type: 'unit.move', id: u.id, dir: 1 })"
             >
               ▼
-            </button>
-            <button
+            </EuButton>
+            <EuButton
               v-if="u.kind !== 'unassigned' && !u.memberCount"
-              type="button"
+              size="icon"
+              variant="danger"
+
               :aria-label="`OE ${u.name} löschen`"
-              class="pt-btn-quiet text-danger-text"
-              :style="sq"
+
               @click="send({ type: 'unit.delete', id: u.id }, 'OE gelöscht.')"
             >
               ×
-            </button>
+            </EuButton>
           </div>
         </div>
         <form
@@ -469,33 +458,35 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
 
           @submit.prevent="addUnit"
         >
-          <input
+          <EuInput
             v-model="newUnit"
+            size="s"
             type="text"
             name="newUnit"
             placeholder="Neue OE"
             aria-label="Name der neuen OE"
-            class="pt-control text-[13px]"
-            :style="`${ctl}; flex: 0 1 260px`"
-          >
-          <button
+            class="flex-[0_1_260px]"
+          />
+          <EuButton
+            variant="accent"
+            size="s"
             type="submit"
-            :style="addBtn"
           >
             + Hinzufügen
-          </button>
+          </EuButton>
         </form>
-      </section>
+      </EuCard>
 
       <!-- Dienstposten -->
-      <section
+      <EuCard
         v-else-if="tab === 'posts'"
         aria-label="Dienstposten bearbeiten"
-        class="eu-card"
       >
-        <div class="pt-card-head flex flex-col gap-1">
-          <span class="pt-label text-ink-muted">DIENSTPOSTEN</span><span class="text-ink-muted text-[12px]">Umbenennen ändert den Dienstposten bei allen Inhabern, im Organigramm und in der Rechteverwaltung. Voraussetzungen: Bei Vergabe ohne erfüllte Voraussetzungen warnt das Dossier, vergeben werden kann trotzdem (mit Bestätigung). Löschen nur, wenn niemand den Dienstposten hat.</span>
-        </div>
+        <EuCardHead class="flex-col items-start gap-1">
+          <EuLabel class="text-ink-muted">
+            DIENSTPOSTEN
+          </EuLabel><span class="text-ink-muted text-[12px]">Umbenennen ändert den Dienstposten bei allen Inhabern, im Organigramm und in der Rechteverwaltung. Voraussetzungen: Bei Vergabe ohne erfüllte Voraussetzungen warnt das Dossier, vergeben werden kann trotzdem (mit Bestätigung). Löschen nur, wenn niemand den Dienstposten hat.</span>
+        </EuCardHead>
         <div class="row-grid">
           <div
             v-for="p in data.posts"
@@ -505,23 +496,26 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             :data-testid="`post-${p.name}`"
           >
             <div class="flex flex-wrap items-center gap-2">
-              <input
+              <EuInput
+                size="s"
                 type="text"
                 :value="p.name"
                 aria-label="Name Dienstposten"
-                class="pt-control text-[13px] font-semibold"
-                :style="`${ctl}; flex: 0 1 220px`"
+                class="flex-[0_1_220px] font-semibold"
+
                 :disabled="p.isOeLead"
                 @change="updatePost(p, { name: val($event) })"
-              >
+              />
               <label
                 v-if="!p.isOeLead"
                 class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
-              >Einheit<select
+              >Einheit<EuInput
+                size="s"
+                as="select"
                 :value="placeOf(p)"
                 :aria-label="`Einheit ${p.name}`"
-                class="pt-control text-[13px]"
-                :style="`${ctl}; max-width: 300px`"
+                class="max-w-[300px]"
+
                 @change="updatePost(p, { place: val($event) })"
               >
                 <option value="">— keine —</option>
@@ -530,7 +524,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                   :key="o.value"
                   :value="o.value"
                 >{{ o.label }}</option>
-              </select></label>
+              </EuInput></label>
               <span
                 v-else
                 class="text-ink-dim text-[12px]"
@@ -538,45 +532,49 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <template v-if="placeOf(p)">
                 <label
                   class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
-                >Titel im Organigramm<input
+                >Titel im Organigramm<EuInput
+                  size="s"
                   type="text"
                   :value="p.title"
                   placeholder="wie Name"
                   :aria-label="`Titel ${p.name}`"
-                  class="pt-control text-[13px]"
-                  :style="`${ctl}; width: 160px`"
+                  class="w-[160px]"
+
                   @change="updatePost(p, { title: val($event) })"
-                ></label>
+                /></label>
                 <label
                   class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
-                >Soll<input
+                >Soll<EuInput
+                  size="s"
                   type="number"
                   min="0"
                   :value="p.target"
                   :aria-label="`Soll-Stärke ${p.name}`"
-                  class="pt-control text-[13px]"
-                  :style="`${ctl}; width: 64px`"
+                  class="w-[64px]"
+
                   @change="updatePost(p, { target: Number(val($event)) || 0 })"
-                ></label>
+                /></label>
               </template>
-              <button
+              <EuButton
                 v-if="!p.holderIds.length && !p.isOeLead"
-                type="button"
+                size="icon"
+                variant="danger"
+                class="ml-auto"
+
                 :aria-label="`Dienstposten ${p.name} löschen`"
-                class="pt-btn-quiet text-danger-text"
-                :style="`${sq}; margin-left: auto`"
+
                 @click="send({ type: 'post.delete', id: p.id }, 'Dienstposten gelöscht.')"
               >
                 ×
-              </button>
+              </EuButton>
             </div>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-ink-muted text-[12px]">Voraussetzungen: Mindestrang</span>
-              <select
+              <EuInput
+                size="s"
+                as="select"
                 :value="p.minRankId ?? ''"
                 :aria-label="`Mindestrang ${p.name}`"
-                class="pt-control text-[13px]"
-                :style="ctl"
                 @change="updatePost(p, { minRankId: val($event) ? Number(val($event)) : null })"
               >
                 <option value="">
@@ -589,25 +587,25 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 >
                   {{ r.name }}{{ r.track ? ` (${r.track})` : '' }}
                 </option>
-              </select>
+              </EuInput>
               <span class="text-ink-muted text-[12px]">Laufbahn</span>
               <span
                 v-for="cid in p.careerIds"
                 :key="cid"
-                class="text-ink-soft text-[12px] items-center gap-1"
-                :style="chip"
-              >{{ careerName(cid) }}<button
-                type="button"
+                class="inline-flex rounded-md border border-line-strong bg-surface-300 px-2 py-0.5 text-ink-soft text-[12px] items-center gap-1"
+              >{{ careerName(cid) }}<EuButton
+                size="s"
+                variant="danger"
                 :aria-label="`${careerName(cid)} entfernen`"
-                class="text-danger-text min-w-5.5 min-h-5.5 border-0 bg-transparent cursor-pointer"
+                class="min-w-5.5"
 
                 @click="updatePost(p, { careerIds: p.careerIds.filter(x => x !== cid) })"
-              >×</button></span>
-              <select
+              >×</EuButton></span>
+              <EuInput
+                size="s"
+                as="select"
                 value=""
                 :aria-label="`Laufbahn-Voraussetzung ${p.name}`"
-                class="pt-control text-[13px]"
-                :style="ctl"
                 @change="val($event) && updatePost(p, { careerIds: [...p.careerIds, Number(val($event))] })"
               >
                 <option value="">
@@ -620,7 +618,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 >
                   {{ c.name }}
                 </option>
-              </select>
+              </EuInput>
               <span class="text-ink-dim text-[12px]">(leer = jede)</span>
             </div>
             <span class="text-ink-dim text-[12px]">Inhaber: {{ holderNames(p) }}</span>
@@ -631,32 +629,34 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
 
           @submit.prevent="addPost"
         >
-          <input
+          <EuInput
             v-model="newPost"
+            size="s"
             type="text"
             placeholder="Neuer Dienstposten"
             aria-label="Name des neuen Dienstpostens"
-            class="pt-control text-[13px]"
-            :style="`${ctl}; flex: 0 1 260px`"
-          >
-          <button
+            class="flex-[0_1_260px]"
+          />
+          <EuButton
+            variant="accent"
+            size="s"
             type="submit"
-            :style="addBtn"
           >
             + Hinzufügen
-          </button>
+          </EuButton>
         </form>
-      </section>
+      </EuCard>
 
       <!-- Laufbahnen -->
-      <section
+      <EuCard
         v-else-if="tab === 'careers'"
         aria-label="Laufbahnen bearbeiten"
-        class="eu-card"
       >
-        <div class="pt-card-head flex flex-col gap-1">
-          <span class="pt-label text-ink-muted">LAUFBAHNEN · WECHSELREGELN</span><span class="text-ink-muted text-[12px]">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
-        </div>
+        <EuCardHead class="flex-col items-start gap-1">
+          <EuLabel class="text-ink-muted">
+            LAUFBAHNEN · WECHSELREGELN
+          </EuLabel><span class="text-ink-muted text-[12px]">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
+        </EuCardHead>
         <div class="row-grid">
           <div
             v-for="c in data.careers"
@@ -669,17 +669,18 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             <span class="text-ink-dim text-[12px]">{{ data.people.filter(p => p.career === c.name).length }} Mitglieder</span>
           </div>
         </div>
-      </section>
+      </EuCard>
 
       <!-- Aufnahme-Checkliste (AD-22) -->
-      <section
+      <EuCard
         v-else
         aria-label="Aufnahme-Checkliste bearbeiten"
-        class="eu-card"
       >
-        <div class="pt-card-head flex flex-col gap-1">
-          <span class="pt-label text-ink-muted">AUFNAHME-CHECKLISTE</span><span class="text-ink-muted text-[12px]">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
-        </div>
+        <EuCardHead class="flex-col items-start gap-1">
+          <EuLabel class="text-ink-muted">
+            AUFNAHME-CHECKLISTE
+          </EuLabel><span class="text-ink-muted text-[12px]">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
+        </EuCardHead>
         <div
           v-for="(st, i) in data.steps"
           :key="st.id"
@@ -690,63 +691,66 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           <span
             class="font-mono text-ink-dim text-[11px] min-w-5.5"
           >{{ i + 1 }}.</span>
-          <input
+          <EuInput
+            size="s"
             type="text"
             :value="st.text"
             :aria-label="`Punkt ${i + 1}`"
-            class="pt-control text-[13px]"
-            :style="`${ctl}; flex: 0 1 380px`"
+            class="flex-[0_1_380px]"
+
             @change="send({ type: 'step.update', id: st.id, text: val($event) })"
-          >
-          <button
-            type="button"
+          />
+          <EuButton
+            size="icon"
+
             aria-label="Punkt nach oben"
-            class="pt-btn-quiet text-ink-soft"
-            :style="sq"
+
             @click="send({ type: 'step.move', id: st.id, dir: -1 })"
           >
             ▲
-          </button>
-          <button
-            type="button"
+          </EuButton>
+          <EuButton
+            size="icon"
+
             aria-label="Punkt nach unten"
-            class="pt-btn-quiet text-ink-soft"
-            :style="sq"
+
             @click="send({ type: 'step.move', id: st.id, dir: 1 })"
           >
             ▼
-          </button>
-          <button
-            type="button"
+          </EuButton>
+          <EuButton
+            size="icon"
+            variant="danger"
+
             :aria-label="`Punkt ${i + 1} löschen`"
-            class="pt-btn-quiet text-danger-text"
-            :style="sq"
+
             @click="send({ type: 'step.delete', id: st.id })"
           >
             ×
-          </button>
+          </EuButton>
         </div>
         <form
           class="flex flex-wrap items-center gap-2 px-5 pt-3 pb-4"
 
           @submit.prevent="addStep"
         >
-          <input
+          <EuInput
             v-model="newStep"
+            size="s"
             type="text"
             placeholder="Neuer Punkt"
             aria-label="Neuer Checklisten-Punkt"
-            class="pt-control text-[13px]"
-            :style="`${ctl}; flex: 0 1 260px`"
-          >
-          <button
+            class="flex-[0_1_260px]"
+          />
+          <EuButton
+            variant="accent"
+            size="s"
             type="submit"
-            :style="addBtn"
           >
             + Hinzufügen
-          </button>
+          </EuButton>
         </form>
-      </section>
+      </EuCard>
     </div>
   </PortalPage>
 </template>

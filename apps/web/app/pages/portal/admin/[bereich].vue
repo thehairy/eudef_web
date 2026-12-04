@@ -26,7 +26,7 @@ useSeoMeta({ title: () => `${area.value?.label ?? 'Adminpanel'} · EUDEF`, robot
 <template>
   <PortalPage :title="area ? (TITLE[area.key] ?? area.label) : 'Nicht gefunden'">
     <p
-      class="eu-card text-ink-muted text-[14px] m-0 p-5"
+      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
     >
       <template v-if="area && LATER[area.key]">
         Dieser Bereich folgt mit der Ausbaustufe „{{ LATER[area.key] }}“.

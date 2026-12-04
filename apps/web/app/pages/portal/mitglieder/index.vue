@@ -88,9 +88,6 @@ const shown = computed(() => {
     && (!q || [r.callsign, r.rank?.name, r.orgUnit?.short].some(v => v?.toLowerCase().includes(q))))
 })
 const allCount = computed(() => rows.value.length)
-
-const fieldInput = 'min-height: 36px; padding: 0 8px; background: var(--bg)'
-const th = 'padding: 10px 12px'
 </script>
 
 <template>
@@ -103,171 +100,195 @@ const th = 'padding: 10px 12px'
       <section
         v-if="data.work.onboard"
         aria-label="Anwärter anlegen"
-        class="flex flex-col gap-2.5 bg-surface-200 border border-line rounded-[6px] py-3 px-5"
-
+        class="flex flex-col gap-2.5 rounded-[6px] border border-line bg-surface-200 px-5 py-3"
         data-testid="work-onboard"
       >
-        <div
-          class="flex flex-wrap items-center gap-2 justify-between"
-        >
-          <span class="pt-label text-ink-muted">NEUE MITGLIEDER</span>
-          <button
-            class="min-h-9.5 py-0 px-3.5 rounded-md border border-accent bg-transparent text-accent-text text-[13px] font-semibold cursor-pointer"
-            type="button"
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <EuLabel class="text-ink-muted">
+            NEUE MITGLIEDER
+          </EuLabel>
+          <EuButton
+            variant="accent"
+            size="s"
             :aria-expanded="onbOpen"
-
             @click="onbOpen = !onbOpen"
           >
             + Anwärter anlegen
-          </button>
+          </EuButton>
         </div>
         <form
           v-if="onbOpen"
-          class="flex flex-wrap gap-2.5 items-end"
-
+          class="flex flex-wrap items-end gap-2.5"
           @submit.prevent="createCandidate"
         >
-          <label class="pt-field-s">Name / Callsign (Pflicht)<input
-            v-model="form.callsign"
-            name="callsign"
-            maxlength="64"
-            class="pt-control text-[13px]"
-            :style="`${fieldInput}; min-width: 200px`"
-          ></label>
-          <label class="pt-field-s">Discord<input
-            v-model="form.discord"
-            name="discord"
-            maxlength="128"
-            placeholder="Discord-ID oder @name"
-            class="pt-control text-[13px]"
-            :style="`${fieldInput}; min-width: 180px`"
-          ></label>
-          <label class="pt-field-s">Eintritt<input
-            v-model="form.joinedOn"
-            type="date"
-            name="joinedOn"
-            class="text-[13px] min-h-9 py-0 px-2 rounded-md border border-line-control bg-bg text-ink [color-scheme:dark]"
-          ></label>
-          <label class="pt-field-s">Geworben von<select
-            v-model="form.recruitedBy"
-            name="recruitedBy"
-            class="pt-control text-[13px]"
-            :style="fieldInput"
+          <EuField
+            label="Name / Callsign (Pflicht)"
+            size="s"
           >
-            <option value="">—</option>
-            <option
-              v-for="p in byName"
-              :key="p.id"
-              :value="p.callsign"
-            >{{ p.callsign }}</option>
-          </select></label>
-          <label class="pt-field-s">OE<select
-            v-model="form.orgUnitId"
-            name="orgUnitId"
-            class="pt-control text-[13px]"
-            :style="fieldInput"
+            <EuInput
+              v-model="form.callsign"
+              size="s"
+              name="callsign"
+              maxlength="64"
+              class="min-w-[200px]"
+            />
+          </EuField>
+          <EuField
+            label="Discord"
+            size="s"
           >
-            <option value="">Ohne Zuordnung</option>
-            <option
-              v-for="u in data.orgUnits.filter(x => x.kind !== 'unassigned')"
-              :key="u.id"
-              :value="String(u.id)"
-            >{{ u.name }}</option>
-          </select></label>
-          <button
-            class="min-h-9 py-0 px-4 rounded-md border-0 bg-accent text-bg text-[13px] font-semibold cursor-pointer"
+            <EuInput
+              v-model="form.discord"
+              size="s"
+              name="discord"
+              maxlength="128"
+              placeholder="Discord-ID oder @name"
+              class="min-w-[180px]"
+            />
+          </EuField>
+          <EuField
+            label="Eintritt"
+            size="s"
+          >
+            <EuInput
+              v-model="form.joinedOn"
+              size="s"
+              type="date"
+              name="joinedOn"
+            />
+          </EuField>
+          <EuField
+            label="Geworben von"
+            size="s"
+          >
+            <EuInput
+              v-model="form.recruitedBy"
+              as="select"
+              size="s"
+              name="recruitedBy"
+            >
+              <option value="">
+                —
+              </option>
+              <option
+                v-for="p in byName"
+                :key="p.id"
+                :value="p.callsign"
+              >
+                {{ p.callsign }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="OE"
+            size="s"
+          >
+            <EuInput
+              v-model="form.orgUnitId"
+              as="select"
+              size="s"
+              name="orgUnitId"
+            >
+              <option value="">
+                Ohne Zuordnung
+              </option>
+              <option
+                v-for="u in data.orgUnits.filter(x => x.kind !== 'unassigned')"
+                :key="u.id"
+                :value="String(u.id)"
+              >
+                {{ u.name }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuButton
+            variant="primary"
+            size="s"
             type="submit"
             :disabled="creating"
           >
             Anlegen
-          </button>
-          <span
-            class="text-ink-dim text-[12px] flex-[1_1_100%]"
-          >Wird als Anwärter (Rang Schütze) angelegt; Eintritt landet in der Dienstakte. Danach öffnet sich das Dossier mit der Aufnahme-Checkliste. Leeres Eintrittsdatum = heute. Eine Discord-ID (17–20 Ziffern) verbindet das Konto, die Person bestätigt es bei der ersten Anmeldung.</span>
+          </EuButton>
+          <span class="flex-[1_1_100%] text-[12px] text-ink-dim">Wird als Anwärter (Rang Schütze) angelegt; Eintritt landet in der Dienstakte. Danach öffnet sich das Dossier mit der Aufnahme-Checkliste. Leeres Eintrittsdatum = heute. Eine Discord-ID (17–20 Ziffern) verbindet das Konto, die Person bestätigt es bei der ersten Anmeldung.</span>
           <span
             v-if="createError"
             role="alert"
-            class="text-warn-text text-[13px] flex-[1_1_100%]"
+            class="flex-[1_1_100%] text-[13px] text-warn-text"
           >{{ createError }}</span>
         </form>
       </section>
 
       <!-- Urlaubsanträge -->
-      <section
+      <EuCard
         v-if="data.work.leave?.length"
-        class="bg-surface-200 border rounded-[6px] border-[rgba(224,164,58,0.55)]"
+        class="rounded-[6px] border-[rgba(224,164,58,0.55)]"
         aria-label="Urlaubsanträge"
-
         data-testid="work-leave"
       >
-        <div
-          class="pt-card-head flex flex-wrap gap-2 justify-between"
-        >
-          <span
-            class="pt-label text-[#E0A43A]"
-          >URLAUBSANTRÄGE · ZUR BESTÄTIGUNG</span><span class="font-mono text-ink-muted text-[12px]">{{ data.work.leave.length }} offen</span>
-        </div>
-        <ul class="list-none m-0 p-0">
+        <template #head>
+          <EuLabel class="text-[#E0A43A]">
+            URLAUBSANTRÄGE · ZUR BESTÄTIGUNG
+          </EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ data.work.leave.length }} offen</span>
+        </template>
+        <ul class="m-0 list-none p-0">
           <li
             v-for="l in data.work.leave"
             :key="l.id"
-            class="flex flex-wrap items-center gap-y-2 gap-x-4 justify-between py-3 px-5 border-t border-t-surface-300"
-
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-t-surface-300 px-5 py-3"
             data-testid="leave-request"
           >
             <span class="text-[14px]"><NuxtLink
               :to="`/portal/mitglieder/${l.memberId}`"
-              class="text-ink text-[14px] font-bold no-underline"
-            >{{ l.callsign }}</NuxtLink> <span
-              class="font-mono text-[#E0A43A] ml-1.5"
-            >{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
+              class="text-[14px] font-bold text-ink no-underline"
+            >{{ l.callsign }}</NuxtLink> <span class="ml-1.5 font-mono text-[#E0A43A]">{{ leaveRange(l) }}</span><br><span class="text-[12px] text-ink-muted">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
             <span class="flex gap-2">
-              <button
-                class="min-h-9 py-0 px-3.5 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
-                type="button"
+              <EuButton
+                variant="primary"
+                size="s"
                 :disabled="busy === `leave-${l.id}`"
-
                 @click="decideLeave(l.id, true)"
-              >Bestätigen</button>
-              <button
-                type="button"
+              >Bestätigen</EuButton>
+              <EuButton
+                size="s"
                 :disabled="busy === `leave-${l.id}`"
-                class="text-ink-soft text-[12px] font-semibold min-h-9 py-0 px-3.5 rounded-sm border border-line-control bg-transparent cursor-pointer"
-
                 @click="decideLeave(l.id, false)"
-              >Ablehnen</button>
+              >Ablehnen</EuButton>
             </span>
           </li>
         </ul>
-      </section>
+      </EuCard>
 
       <!-- Discord-Zuordnungen -->
-      <section
+      <EuCard
         v-if="data.work.claims?.length"
         aria-label="Offene Discord-Zuordnungen"
-        class="eu-card"
         data-testid="work-claims"
       >
-        <div
-          class="pt-card-head flex flex-wrap gap-2 justify-between"
-        >
-          <span class="pt-label text-warn-text">DISCORD-ZUORDNUNGEN · ZUR BESTÄTIGUNG</span><span class="font-mono text-ink-muted text-[12px]">{{ data.work.claims.length }} offen</span>
-        </div>
-        <ul class="list-none m-0 p-0">
+        <template #head>
+          <EuLabel class="text-warn-text">
+            DISCORD-ZUORDNUNGEN · ZUR BESTÄTIGUNG
+          </EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ data.work.claims.length }} offen</span>
+        </template>
+        <ul class="m-0 list-none p-0">
           <li
             v-for="c in data.work.claims"
             :key="c.id"
-            class="flex flex-wrap items-center gap-y-2 gap-x-4 justify-between py-3 px-5 border-t border-t-surface-300"
-
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-t-surface-300 px-5 py-3"
             data-testid="claim-request"
           >
-            <span class="text-[14px]"><span class="font-mono text-ink-soft">{{ c.discordName }}</span> möchte zur Personalakte <strong>{{ c.callsign }}</strong><br><span class="text-ink-muted text-[12px]">{{ claimInfo(c.matchId) }} · angefragt am {{ fmtDay(String(c.createdAt)) }} · ID {{ c.discordId }}</span></span>
+            <span class="text-[14px]"><span class="font-mono text-ink-soft">{{ c.discordName }}</span> möchte zur Personalakte <strong>{{ c.callsign }}</strong><br><span class="text-[12px] text-ink-muted">{{ claimInfo(c.matchId) }} · angefragt am {{ fmtDay(String(c.createdAt)) }} · ID {{ c.discordId }}</span></span>
             <span class="flex items-center gap-2">
-              <select
+              <EuInput
                 v-if="!c.matchId"
                 v-model="claimTarget[c.id]"
-                class="pt-control text-[13px] min-h-9 py-0 px-2 bg-bg"
-
+                as="select"
+                size="s"
                 :aria-label="`Akte für ${c.discordName}`"
               >
                 <option value="">Akte wählen …</option>
@@ -276,129 +297,79 @@ const th = 'padding: 10px 12px'
                   :key="p.id"
                   :value="String(p.id)"
                 >{{ p.callsign }}</option>
-              </select>
-              <button
-                class="min-h-9 py-0 px-3 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
-                type="button"
+              </EuInput>
+              <EuButton
+                variant="primary"
+                size="s"
                 :disabled="busy === `claim-${c.id}`"
-
                 @click="decideClaim(c.id, true)"
-              >Zuordnen</button>
-              <button
-                type="button"
+              >Zuordnen</EuButton>
+              <EuButton
+                variant="danger"
+                size="s"
                 :disabled="busy === `claim-${c.id}`"
-                class="pt-btn-quiet text-danger-text text-[12px] min-h-9 py-0 px-3 rounded-sm"
-
                 @click="decideClaim(c.id, false)"
-              >Ablehnen</button>
+              >Ablehnen</EuButton>
             </span>
           </li>
         </ul>
-        <p
-          class="text-ink-muted text-[12px] m-0 px-5 pt-2.5 pb-3.5 border-t border-t-line"
-        >
+        <p class="m-0 border-t border-t-line px-5 pb-3.5 pt-2.5 text-[12px] text-ink-muted">
           Prüfe vorher auf Discord, ob das Konto wirklich zu dieser Person gehört. Eine Zuordnung landet in der Dienstakte.
         </p>
-      </section>
+      </EuCard>
 
       <!-- Filter und Suche -->
-      <div
-        class="flex flex-wrap items-center gap-2.5 justify-between"
-      >
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div
           class="flex flex-wrap gap-2"
           role="group"
           aria-label="Status-Filter"
         >
-          <button
+          <!-- Gewählter Filter: surface-300 mit accent-Rahmen (Token surface-300) -->
+          <EuButton
             v-for="f in MEMBER_FILTERS"
             :key="f.key"
-            type="button"
             :aria-pressed="filter === f.key"
             :data-testid="`filter-${f.key}`"
-            :style="`min-height: 40px; padding: 0 14px; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; ${filter === f.key ? 'background: var(--surface-300); color: var(--ink); border: 1px solid var(--accent)' : 'background: transparent; color: var(--ink-soft); border: 1px solid var(--line)'}`"
+            class="min-h-10 border-line bg-transparent px-3.5 text-[13px] text-ink-soft aria-pressed:border-accent aria-pressed:bg-surface-300 aria-pressed:text-ink"
             @click="filter = f.key"
           >
-            {{ f.label }}<span
-              class="font-mono text-ink-muted font-normal ml-2"
-            >{{ counts[f.key] }}</span>
-          </button>
+            {{ f.label }}<span class="ml-2 font-mono font-normal text-ink-muted">{{ counts[f.key] }}</span>
+          </EuButton>
         </div>
-        <label class="text-ink-muted text-[13px] flex items-center gap-2">Suchen<input
-          v-model="query"
-          type="search"
-          placeholder="Name, Rang oder OE"
-          class="pt-control text-[14px] min-h-10 w-[240px] py-0 px-3 bg-bg"
-
-          data-testid="member-search"
-        ></label>
+        <label class="flex items-center gap-2 text-[13px] text-ink-muted">Suchen
+          <EuInput
+            v-model="query"
+            type="search"
+            placeholder="Name, Rang oder OE"
+            class="w-[240px] px-3"
+            data-testid="member-search"
+          />
+        </label>
       </div>
 
       <!-- Liste -->
-      <section
-        class="bg-surface-200 border border-line rounded-[6px] overflow-x-auto"
+      <EuCard
+        class="overflow-x-auto rounded-[6px]"
         aria-label="Mitgliederliste"
-
         data-testid="member-table"
       >
-        <div
-          class="border-b border-line flex gap-2 py-3 px-5 justify-between"
-        >
-          <span class="pt-label text-ink-dim">MITGLIEDER</span><span class="font-mono text-ink-muted text-[12px]">{{ shown.length }} von {{ allCount }}</span>
-        </div>
-        <table
-          class="text-[14px] w-full border-collapse min-w-[900px]"
-        >
+        <template #head>
+          <EuLabel>MITGLIEDER</EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ shown.length }} von {{ allCount }}</span>
+        </template>
+        <table class="w-full min-w-[900px] border-collapse text-[14px]">
           <thead>
-            <tr
-              class="font-mono text-ink-dim text-[11px] text-left tracking-[0.08em]"
-            >
+            <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
               <th
+                v-for="h in ['NAME', 'RANG', 'LAUFBAHN', 'DIENSTPOSTEN', 'OE · BEREICH', 'STATUS', 'ZULETZT AKTIV']"
+                :key="h"
                 scope="col"
-                class="font-medium py-2.5 px-5"
+                class="px-3 py-2.5 font-medium first:pl-5 last:pr-5"
               >
-                NAME
-              </th>
-              <th
-                scope="col"
-                class="font-medium"
-                :style="th"
-              >
-                RANG
-              </th>
-              <th
-                scope="col"
-                class="font-medium"
-                :style="th"
-              >
-                LAUFBAHN
-              </th>
-              <th
-                scope="col"
-                class="font-medium"
-                :style="th"
-              >
-                DIENSTPOSTEN
-              </th>
-              <th
-                scope="col"
-                class="font-medium"
-                :style="th"
-              >
-                OE · BEREICH
-              </th>
-              <th
-                scope="col"
-                class="font-medium"
-                :style="th"
-              >
-                STATUS
-              </th>
-              <th
-                scope="col"
-                class="font-medium pr-5 pl-3 pt-2.5 pb-2.5"
-              >
-                ZULETZT AKTIV
+                {{ h }}
               </th>
             </tr>
           </thead>
@@ -406,49 +377,41 @@ const th = 'padding: 10px 12px'
             <tr
               v-for="p in shown"
               :key="p.id"
-              :style="`border-top: 1px solid var(--line); ${p.id === myId ? 'background: var(--accent-soft)' : ''}`"
+              class="border-t border-line"
+              :class="p.id === myId ? 'bg-accent-soft' : ''"
               data-testid="member-row"
             >
-              <td class="py-1.5 px-5">
+              <td class="px-5 py-1.5">
                 <NuxtLink
                   :to="`/portal/mitglieder/${p.id}`"
-                  class="text-ink text-[14px] font-semibold inline-flex items-center min-h-9 underline [text-decoration-color:var(--line-strong)] [text-underline-offset:4px]"
+                  class="inline-flex min-h-9 items-center text-[14px] font-semibold text-ink underline decoration-line-strong underline-offset-4"
                 >{{ p.callsign }}</NuxtLink>
               </td>
-              <td
-                class="text-ink-soft py-2 px-3"
-              >
-                <RankTag :rank="p.rank" />
+              <td class="px-3 py-2 text-ink-soft">
+                <EuRankBadge :rank="p.rank" />
               </td>
-              <td
-                class="text-ink-muted py-2 px-3"
-              >
+              <td class="px-3 py-2 text-ink-muted">
                 {{ p.career ?? '—' }}
               </td>
-              <td
-                class="text-ink-muted py-2 px-3"
-              >
+              <td class="px-3 py-2 text-ink-muted">
                 {{ p.posts.join(', ') || '—' }}
               </td>
-              <td class="py-2 px-3">
-                <span
-                  class="gap-1 inline-flex flex-wrap"
-                >
+              <td class="px-3 py-2">
+                <span class="inline-flex flex-wrap gap-1">
                   <OeTag :unit="p.orgUnit" />
                   <span
                     v-for="(sb, i) in p.staff"
                     :key="i"
                     :title="sb.label"
-                    :style="`font-family: var(--font-mono); font-size: 11px; padding: 2px 7px; border-radius: 3px; ${chip(sb.color)}`"
+                    class="rounded-sm px-1.75 py-0.5 font-mono text-[11px]"
+                    :style="chip(sb.color)"
                   >{{ sb.code }}</span>
                 </span>
               </td>
-              <td class="py-2 px-3">
-                <StatusTag :status="p.status" />
+              <td class="px-3 py-2">
+                <EuStatusChip :status="p.status" />
               </td>
-              <td
-                class="font-mono text-ink-muted text-[12px] pr-5 pl-3 pt-2 pb-2"
-              >
+              <td class="py-2 pl-3 pr-5 font-mono text-[12px] text-ink-muted">
                 {{ p.lastActiveOn ? fmtDay(p.lastActiveOn) : '—' }}
               </td>
             </tr>
@@ -456,12 +419,12 @@ const th = 'padding: 10px 12px'
         </table>
         <p
           v-if="!shown.length"
-          class="text-ink-dim m-0 py-4 px-5"
+          class="m-0 px-5 py-4 text-ink-dim"
         >
           Niemand passt zu Filter und Suche.
         </p>
-      </section>
-      <p class="text-ink-dim text-[13px] m-0">
+      </EuCard>
+      <p class="m-0 text-[13px] text-ink-dim">
         Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
       </p>
     </div>

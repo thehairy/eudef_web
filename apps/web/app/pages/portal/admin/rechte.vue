@@ -96,16 +96,14 @@ const overview = computed(() => (data.value?.overview ?? []).map((o) => {
   return { key: o.key, label: p?.name ?? o.key, group: p?.area ?? '', count: who.length, names: who.length ? who.join(', ') : 'nur Superuser', dim: !who.length }
 }))
 
-const thSticky = 'padding: 12px 16px; letter-spacing: 0.08em; position: sticky; left: 0; background: var(--surface-200); min-width: 260px'
-const groupHead = 'padding: 14px 16px 6px; text-align: left; font-family: var(--font-mono); font-size: 10px; font-weight: 500; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent-text); border-top: 1px solid var(--line)'
-const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer'
+const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-accent-text'
 </script>
 
 <template>
   <PortalPage title="Adminpanel · Berechtigungen">
     <p
       v-if="!isSuperuser || error"
-      class="eu-card text-ink-muted text-[14px] m-0 p-5"
+      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
     >
       Die Rechte verwalten nur Superuser.
     </p>
@@ -118,29 +116,17 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
       >
         Jede Berechtigung ist eine <strong>Funktion</strong>. Ein Mitglied hat eine Funktion, wenn sie seiner <strong>Laufbahn</strong>, einem seiner <strong>Dienstposten</strong> oder ihm <strong>direkt</strong> zugewiesen ist. <strong>Superuser</strong> haben alle Funktionen und verwalten dieses Panel. Eigene Missionen (Hauptzeus, Zeus, Missionsbauer) verwalten Zeus und Missionsbauer immer – inklusive Beförderungen im AAR vormerken.
       </p>
-      <div
-        role="tablist"
-        aria-label="Adminpanel"
-        class="border-b border-line flex flex-wrap gap-1"
-      >
-        <button
-          v-for="t in TABS"
-          :key="t.key"
-          type="button"
-          role="tab"
-          :aria-selected="tab === t.key"
-          :data-testid="`rights-tab-${t.key}`"
-          :style="`min-height: 44px; padding: 0 16px; border: none; border-bottom: 2px solid transparent; background: transparent; font-size: 14px; font-weight: 600; cursor: pointer; ${tab === t.key ? 'color: var(--ink); border-bottom-color: var(--accent)' : 'color: var(--ink-muted); border-bottom-color: transparent'}`"
-          @click="tab = t.key"
-        >
-          {{ t.label }}
-        </button>
-      </div>
+      <EuTabs
+        v-model="tab"
+        :items="TABS"
+        label="Adminpanel"
+        testid-prefix="rights-tab-"
+      />
 
       <!-- Laufbahnen / Dienstposten -->
-      <section
+      <EuCard
         v-if="matrix"
-        class="eu-card overflow-x-auto"
+        class="overflow-x-auto"
 
         data-testid="rights-matrix"
       >
@@ -151,8 +137,7 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             <tr class="text-left">
               <th
                 scope="col"
-                class="font-mono text-ink-muted text-[11px] font-medium"
-                :style="thSticky"
+                class="sticky left-0 min-w-[260px] bg-surface-200 px-4 py-3 font-mono text-[11px] font-medium tracking-[0.08em] text-ink-muted"
               >
                 FUNKTION
               </th>
@@ -178,7 +163,7 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
               <th
                 scope="rowgroup"
                 :colspan="matrix.cols.length + 1"
-                :style="groupHead"
+                :class="groupHead"
               >
                 {{ g.area }}
               </th>
@@ -202,44 +187,46 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
                 :key="c.id"
                 class="py-1.5 px-2 text-center"
               >
-                <input
-                  type="checkbox"
+                <EuCheck
                   :checked="c.keys.includes(p.key)"
                   :aria-label="`${p.name} für ${c.name}`"
                   :disabled="busy === `grant-${p.key}`"
-                  :style="checkbox"
                   @change="grant(matrix.kind === 'career' ? { career: c.id } : { post: c.id }, p.key, ($event.target as HTMLInputElement).checked)"
-                >
+                />
               </td>
             </tr>
           </tbody>
         </table>
-      </section>
+      </EuCard>
 
       <!-- Mitglieder -->
-      <section
+      <EuCard
         v-else-if="tab === 'members'"
-        class="eu-card"
       >
-        <div
-          class="pt-card-head flex flex-wrap gap-y-3 gap-x-5 items-end"
+        <EuCardHead
+          class="gap-y-3 gap-x-5 items-end"
         >
-          <label class="eu-field">Mitglied<select
-            v-model="memberId"
-            class="pt-control text-[14px] min-h-10 min-w-[220px] py-0 px-2.5 bg-bg"
+          <EuField>
+            Mitglied<EuInput
+              v-model="memberId"
+              as="select"
+              class="min-w-[220px]"
 
-            data-testid="rights-member"
-          >
-            <option
-              v-for="m in memberOpts"
-              :key="m.id"
-              :value="m.id"
-            >{{ m.callsign }}</option>
-          </select></label>
+              data-testid="rights-member"
+            >
+              <option
+                v-for="m in memberOpts"
+                :key="m.id"
+                :value="m.id"
+              >
+                {{ m.callsign }}
+              </option>
+            </EuInput>
+          </EuField>
           <span
             class="text-ink-soft text-[13px] pb-2.5"
           >{{ memberInfo }}</span>
-        </div>
+        </EuCardHead>
         <div
           v-if="member"
           class="px-5 pt-2 pb-4 overflow-x-auto"
@@ -279,7 +266,7 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
                 <th
                   scope="rowgroup"
                   colspan="3"
-                  :style="groupHead.replace('padding: 14px 16px 6px', 'padding: 14px 8px 6px')"
+                  :class="[groupHead, 'px-2']"
                 >
                   {{ g.area }}
                 </th>
@@ -296,19 +283,18 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
                   {{ p.name }}
                 </th>
                 <td class="py-1.5 px-2 text-center">
-                  <input
-                    type="checkbox"
+                  <EuCheck
                     :checked="member.direct.includes(p.key)"
                     :aria-label="`${p.name} direkt zuweisen`"
                     :data-testid="`perm-${p.key}`"
                     :disabled="busy === `grant-${p.key}`"
-                    :style="checkbox"
                     @change="grant({ member: member.id }, p.key, ($event.target as HTMLInputElement).checked)"
-                  >
+                  />
                 </td>
                 <td
                   :data-testid="`effective-${p.key}`"
-                  :style="`padding: 8px; font-size: 13px; ${member.effective[p.key] ? 'color: var(--accent-text)' : 'color: var(--ink-dim)'}`"
+                  class="p-2 text-[13px]"
+                  :class="member.effective[p.key] ? 'text-accent-text' : 'text-ink-dim'"
                 >
                   {{ member.effective[p.key] ? `✓ ${member.effective[p.key]!.join(' · ')}` : '—' }}
                 </td>
@@ -316,18 +302,20 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             </tbody>
           </table>
         </div>
-      </section>
+      </EuCard>
 
       <!-- Superuser -->
-      <section
+      <EuCard
         v-else-if="tab === 'super'"
-        class="eu-card max-w-[640px]"
+        class="max-w-[640px]"
 
         data-testid="superusers"
       >
-        <div class="pt-card-head">
-          <span class="pt-label text-ink-muted">SUPERUSER · ALLE FUNKTIONEN + ADMINPANEL</span>
-        </div>
+        <EuCardHead>
+          <EuLabel class="text-ink-muted">
+            SUPERUSER · ALLE FUNKTIONEN + ADMINPANEL
+          </EuLabel>
+        </EuCardHead>
         <ul class="list-none m-0 p-0">
           <li
             v-for="su in data.superusers"
@@ -339,44 +327,51 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
               v-if="su.id === myId"
               class="font-mono text-ink-muted text-[11px]"
             >DU</span>
-            <button
+            <EuButton
               v-else-if="data.superusers.length > 1"
-              type="button"
-              class="text-danger-text text-[12px] min-h-9 py-0 px-3 rounded-sm border border-[rgba(242,160,160,0.5)] bg-transparent cursor-pointer"
+              size="s"
+              variant="danger"
 
               :disabled="busy === `super-${su.id}`"
               @click="send(`super-${su.id}`, { type: 'superuser', memberId: su.id, on: false })"
             >
               Entfernen
-            </button>
+            </EuButton>
           </li>
         </ul>
         <div class="py-3.5 px-5 border-t border-t-line">
-          <label class="eu-field">Superuser hinzufügen<select
-            class="pt-control text-[14px] min-h-10 max-w-[300px] py-0 px-2.5 bg-bg"
+          <EuField>
+            Superuser hinzufügen<EuInput
+              as="select"
+              class="max-w-[300px]"
 
-            data-testid="super-add"
-            @change="addSuper"
-          >
-            <option value="">— Mitglied wählen —</option>
-            <option
-              v-for="m in nonSupers"
-              :key="m.id"
-              :value="m.id"
-            >{{ m.callsign }}</option>
-          </select></label>
+              data-testid="super-add"
+              @change="addSuper"
+            >
+              <option value="">
+                — Mitglied wählen —
+              </option>
+              <option
+                v-for="m in nonSupers"
+                :key="m.id"
+                :value="m.id"
+              >
+                {{ m.callsign }}
+              </option>
+            </EuInput>
+          </EuField>
           <p
             class="text-ink-dim text-[12px] mx-0 mt-2 mb-0"
           >
             Dich selbst kannst du nicht entfernen, und es bleibt immer mindestens ein Superuser.
           </p>
         </div>
-      </section>
+      </EuCard>
 
       <!-- Übersicht -->
-      <section
+      <EuCard
         v-else
-        class="eu-card overflow-x-auto"
+        class="overflow-x-auto"
       >
         <table
           class="text-[14px] w-full border-collapse min-w-[720px]"
@@ -433,22 +428,26 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
               >
                 {{ o.count }}
               </td>
-              <td :style="`padding: 10px 16px; font-size: 13px; ${o.dim ? 'color: var(--ink-dim)' : 'color: var(--ink-soft)'}`">
+              <td
+                class="px-4 py-2.5 text-[13px]"
+                :class="o.dim ? 'text-ink-dim' : 'text-ink-soft'"
+              >
                 {{ o.names }}
               </td>
             </tr>
           </tbody>
         </table>
-      </section>
+      </EuCard>
 
-      <section
-        class="eu-card"
+      <EuCard
         data-testid="grant-log"
       >
         <div
           class="border-b border-line py-3 px-5"
         >
-          <span class="pt-label text-ink-muted">ÄNDERUNGSPROTOKOLL</span>
+          <EuLabel class="text-ink-muted">
+            ÄNDERUNGSPROTOKOLL
+          </EuLabel>
         </div>
         <p
           v-if="!data.log.length"
@@ -465,7 +464,7 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             <span class="font-mono text-ink-muted">{{ fmtDay(String(l.at)) }}</span><span class="font-semibold">{{ l.actor ?? 'Import' }}</span><span class="text-ink-soft">{{ l.text }}</span>
           </li>
         </ul>
-      </section>
+      </EuCard>
     </div>
   </PortalPage>
 </template>

@@ -66,12 +66,6 @@ const accents = [
   { value: 'amber', label: 'Orange', swatch: '#D97706' },
 ] as const
 
-const onStyle = 'border: 1px solid var(--accent); background: var(--accent-soft)'
-const offStyle = 'border: 1px solid var(--line-strong); background: transparent'
-const toggleStyle = (on: boolean) => (on
-  ? 'background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent)'
-  : 'background: transparent; color: var(--ink-muted); border: 1px solid var(--line-control)')
-
 const slotViews = [
   { value: 'tiles', label: 'Kacheln' },
   { value: 'list', label: 'Liste' },
@@ -92,21 +86,18 @@ const discharged = computed(() => me.value?.state === 'discharged')
       <p
         v-if="revokeMsg"
         role="status"
-        class="eu-card text-ok-text text-[13px] m-0 py-2.5 px-3.5"
+        class="m-0 rounded-md border border-line bg-surface-200 px-3.5 py-2.5 text-[13px] text-ok-text"
       >
         {{ revokeMsg }}
       </p>
       <div class="acc-top">
-        <section
+        <EuCard
           aria-label="Discord-Verknüpfung"
-          class="eu-card"
           data-testid="discord-link"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">DISCORD-VERKNÜPFUNG</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>DISCORD-VERKNÜPFUNG</EuLabel>
+          </EuCardHead>
           <div
             class="text-[14px] flex flex-col gap-1.5 py-3.5 px-5"
           >
@@ -134,29 +125,27 @@ const discharged = computed(() => me.value?.state === 'discharged')
               > DIESES GERÄT</span><span class="font-mono text-ink-muted text-[11px]"> · zuletzt {{ when(se.lastSeenAt) }}</span></span>
             </div>
             <div>
-              <button
-                type="button"
-                class="pt-control text-[13px] font-semibold min-h-9.5 py-0 px-3.5 bg-transparent cursor-pointer mt-1.5"
+              <EuButton
+                size="s"
+                class="mt-1.5"
+
                 :disabled="revoking"
 
                 @click="revokeOthers"
               >
                 Auf allen anderen Geräten abmelden
-              </button>
+              </EuButton>
             </div>
           </div>
-        </section>
+        </EuCard>
 
-        <section
+        <EuCard
           aria-label="Anmelde-Protokoll"
-          class="eu-card"
           data-testid="login-log"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">ANMELDE-PROTOKOLL</span><span class="text-ink-muted text-[12px]">letzte Anmeldungen</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>ANMELDE-PROTOKOLL</EuLabel><span class="text-ink-muted text-[12px]">letzte Anmeldungen</span>
+          </EuCardHead>
           <ul
             class="m-0 list-none py-1.5 px-0"
           >
@@ -183,19 +172,16 @@ const discharged = computed(() => me.value?.state === 'discharged')
           >
             IP-Adressen werden nur zur Absicherung deines Kontos gespeichert.
           </p>
-        </section>
+        </EuCard>
 
-        <section
+        <EuCard
           v-if="!discharged"
           aria-label="Benachrichtigungen"
-          class="eu-card"
           data-testid="notifications"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">BENACHRICHTIGUNGEN · DISCORD-DM</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>BENACHRICHTIGUNGEN · DISCORD-DM</EuLabel>
+          </EuCardHead>
           <div class="px-5 pt-2 pb-3.5">
             <div
               v-for="n in notifications"
@@ -203,15 +189,15 @@ const discharged = computed(() => me.value?.state === 'discharged')
               class="flex items-center gap-3 justify-between py-2 px-0 border-b border-dashed border-b-surface-300"
             >
               <span class="flex flex-col"><span class="text-[14px]">{{ n.label }}</span><span class="text-ink-dim text-[12px]">{{ n.description }}</span></span>
-              <button
-                type="button"
+              <EuButton
+                size="s"
+                class="min-h-8 min-w-14.5 rounded-[16px] border-line-control px-0 text-ink-muted aria-pressed:border-accent"
                 :aria-pressed="data.settings[n.key]"
                 :aria-label="n.label"
-                :style="`min-width: 58px; min-height: 32px; border-radius: 16px; font-size: 12px; font-weight: 600; cursor: pointer; ${toggleStyle(data.settings[n.key])}`"
                 @click="save({ [n.key]: !data.settings[n.key] })"
               >
                 {{ data.settings[n.key] ? 'An' : 'Aus' }}
-              </button>
+              </EuButton>
             </div>
             <p
               class="text-ink-dim text-[12px] mx-0 mt-2 mb-0"
@@ -219,19 +205,16 @@ const discharged = computed(() => me.value?.state === 'discharged')
               Der Versand per Discord-DM kommt mit dem Discord-Bot; deine Auswahl gilt dann sofort.
             </p>
           </div>
-        </section>
+        </EuCard>
 
-        <section
+        <EuCard
           v-if="!discharged"
           aria-label="Darstellung"
-          class="eu-card"
           data-testid="appearance"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">DARSTELLUNG</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>DARSTELLUNG</EuLabel>
+          </EuCardHead>
           <div
             class="flex flex-col py-3.5 px-5 gap-3.5"
           >
@@ -242,19 +225,19 @@ const discharged = computed(() => me.value?.state === 'discharged')
                 Akzentfarbe
               </div>
               <div class="flex flex-wrap gap-2">
-                <button
+                <EuButton
                   v-for="a in accents"
                   :key="a.value"
-                  type="button"
+                  class="min-h-9 border-line-strong bg-transparent text-[13px] font-normal text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-ink rounded-md px-3"
                   :aria-pressed="data.settings.accent === a.value"
-                  :style="`display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 4px; color: var(--ink); font-size: 13px; cursor: pointer; ${data.settings.accent === a.value ? onStyle : offStyle}`"
                   @click="save({ accent: a.value })"
                 >
                   <span
                     aria-hidden="true"
-                    :style="`width: 12px; height: 12px; border-radius: 50%; background: ${a.swatch}`"
+                    class="size-3 rounded-[50%]"
+                    :style="{ background: a.swatch }"
                   />{{ a.label }}
-                </button>
+                </EuButton>
               </div>
             </div>
             <div>
@@ -264,41 +247,38 @@ const discharged = computed(() => me.value?.state === 'discharged')
                 Slotliste standardmäßig als
               </div>
               <div class="flex gap-2">
-                <button
+                <EuButton
                   v-for="v in slotViews"
                   :key="v.value"
-                  type="button"
+                  class="min-h-9 border-line-strong bg-transparent text-[13px] font-normal text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-ink rounded-md px-3.5"
                   :aria-pressed="data.settings.slotView === v.value"
-                  :style="`min-height: 36px; padding: 0 14px; border-radius: 4px; color: var(--ink); font-size: 13px; cursor: pointer; ${data.settings.slotView === v.value ? onStyle : offStyle}`"
                   @click="save({ slotView: v.value })"
                 >
                   {{ v.label }}
-                </button>
+                </EuButton>
               </div>
             </div>
           </div>
-        </section>
+        </EuCard>
       </div>
 
       <div class="acc-bot">
-        <section
+        <EuCard
           id="datenschutz"
           aria-label="Meine Daten (DSGVO-Auskunft)"
-          class="eu-card"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">MEINE DATEN · DSGVO-AUSKUNFT</span>
-            <button
-              class="min-h-9.5 py-0 px-3.5 rounded-md border-0 bg-accent text-bg text-[13px] font-semibold opacity-[0.5] cursor-not-allowed"
-              type="button"
+          <EuCardHead>
+            <EuLabel>MEINE DATEN · DSGVO-AUSKUNFT</EuLabel>
+            <EuButton
+              size="s"
+              variant="primary"
+              class="opacity-[0.5]"
               disabled
               title="Kommt mit dem nächsten Ausbau des Portals"
             >
               Bericht erstellen
-            </button>
-          </div>
+            </EuButton>
+          </EuCardHead>
           <div
             class="flex flex-col gap-3 py-3.5 px-5"
           >
@@ -312,18 +292,18 @@ const discharged = computed(() => me.value?.state === 'discharged')
               >Datenschutzerklärung</NuxtLink>
             </p>
           </div>
-        </section>
+        </EuCard>
         <section
           class="bg-surface-200 border border-[#3A2A2A] rounded-md"
           aria-label="Löschung meiner Daten"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span
-              class="pt-label text-danger-text"
-            >LÖSCHUNG MEINER DATEN</span>
-          </div>
+          <EuCardHead>
+            <EuLabel
+              class="text-danger-text"
+            >
+              LÖSCHUNG MEINER DATEN
+            </EuLabel>
+          </EuCardHead>
           <div
             class="flex flex-col gap-3 py-3.5 px-5"
           >
@@ -331,14 +311,14 @@ const discharged = computed(() => me.value?.state === 'discharged')
               Du kannst die Löschung deiner Daten beauftragen. Ein Superuser prüft und führt sie aus – spätestens innerhalb eines Monats. Gelöscht werden Konto, Discord-Verknüpfung, Anmelde-Protokoll, Dienstakte, Stunden, Freigaben, Sanktionen, Feedback an dich, Notizen und Einstellungen. In alten Besetzungen, AARs und abgegebenem Missionsfeedback steht danach nur noch „Gelöschtes Mitglied“, damit Statistiken der anderen stimmen. Danach ist das Portal für dich nicht mehr erreichbar.
             </p>
             <div>
-              <button
-                type="button"
+              <EuButton
+                variant="danger"
                 disabled
                 title="Kommt mit dem nächsten Ausbau des Portals"
-                class="text-danger-text text-[14px] font-semibold min-h-10 py-0 px-4 rounded-md border border-danger bg-transparent opacity-[0.5] cursor-not-allowed"
+                class="opacity-[0.5]"
               >
                 Löschung in Auftrag geben
-              </button>
+              </EuButton>
             </div>
           </div>
         </section>

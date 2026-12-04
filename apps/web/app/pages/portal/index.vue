@@ -4,7 +4,7 @@
  * mit Countdown, eigener Anmeldestatus und Mitgliederstatistik. Missionen, AAR und Ankündigungen
  * füllen sich mit den Phasen 5, 6 und 9; bis dahin zeigen die Karten ihren leeren Zustand.
  */
-import { fmtDay, S } from '~/utils/format'
+import { fmtDay } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
@@ -33,17 +33,19 @@ const stats = computed(() => {
 <template>
   <PortalPage title="Dashboard">
     <div class="flex flex-col gap-5">
-      <section
+      <EuCard
         v-if="candidates.length"
         aria-label="Anwärter in Aufnahme"
-        class="eu-card flex flex-col gap-2 px-5 pt-3 pb-3.5"
+        class="flex flex-col gap-2 px-5 pt-3 pb-3.5"
 
         data-testid="dash-candidates"
       >
         <div
           class="flex flex-wrap gap-2 justify-between"
         >
-          <span class="pt-label text-ink-muted">ANWÄRTER IN AUFNAHME</span><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter</span>
+          <EuLabel class="text-ink-muted">
+            ANWÄRTER IN AUFNAHME
+          </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter</span>
         </div>
         <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
           <li
@@ -56,42 +58,48 @@ const stats = computed(() => {
               class="text-ink text-[14px] font-bold no-underline"
             >
               {{ an.callsign }}
-            </NuxtLink><span class="text-ink-muted text-[12px]">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><span :style="`margin-left: auto; font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 2px; ${an.ready ? S.ok : S.warn}`">{{ an.ready ? 'bereit zur Übernahme' : 'in Aufnahme' }}</span>
+            </NuxtLink><span class="text-ink-muted text-[12px]">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><EuChip
+              size="s"
+              class="ml-auto px-1.75 py-0.5"
+              :variant="an.ready ? 'ok' : 'pending'"
+            >
+              {{ an.ready ? 'bereit zur Übernahme' : 'in Aufnahme' }}
+            </EuChip>
           </li>
         </ul>
-      </section>
+      </EuCard>
 
       <div
         class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))]"
       >
-        <section
+        <EuCard
           aria-label="Nächster Einsatz"
-          class="eu-card flex flex-col"
+          class="flex flex-col"
           data-testid="next-mission"
         >
-          <div
-            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-dim">NÄCHSTER EINSATZ</span>
+          <EuCardHead>
+            <EuLabel>NÄCHSTER EINSATZ</EuLabel>
             <span
               v-if="next"
               class="font-mono text-[11px] font-medium tracking-[0.1em] py-1 px-2 rounded-xs bg-accent text-bg"
             >{{ TYPE_LABEL[next.type] ?? next.type }}</span>
-          </div>
+          </EuCardHead>
           <div
             v-if="next"
             class="border-b border-line relative h-24 overflow-hidden [background:repeating-linear-gradient(135deg,var(--surface-300)_0_12px,var(--surface-200)_12px_24px)]"
           >
-            <span
-              class="pt-label text-ink absolute left-5 bottom-2.5 bg-[rgba(15,17,21,0.7)] py-0.75 px-2 rounded-xs"
-            >{{ next.map || '–' }}</span>
+            <EuLabel
+              class="text-ink absolute left-5 bottom-2.5 bg-[rgba(15,17,21,0.7)] py-0.75 px-2 rounded-xs"
+            >
+              {{ next.map || '–' }}
+            </EuLabel>
           </div>
           <div
             class="flex flex-col p-5 gap-4.5"
           >
             <div v-if="next">
               <h2
-                class="pt-display m-0 text-[34px] leading-[1]"
+                class="font-display font-bold uppercase m-0 text-[34px] leading-[1]"
               >
                 {{ next.title }}
               </h2>
@@ -107,86 +115,56 @@ const stats = computed(() => {
             >
               Gerade ist keine Mission veröffentlicht.
             </p>
-            <div
-              class="flex flex-wrap gap-2.5"
+            <EuCountdown
+              :tiles="tiles"
               role="timer"
               aria-label="Countdown bis Missionsbeginn"
-            >
-              <div
-                v-for="p in tiles"
-                :key="p.l"
-                class="min-w-19 py-2.5 px-3 border border-line rounded-md bg-bg text-center"
-              >
-                <div
-                  class="font-mono font-medium text-[34px] leading-[1]"
-                >
-                  {{ p.v }}
-                </div>
-                <div
-                  class="font-mono text-ink-dim text-[10px] mt-1.5 tracking-[0.14em]"
-                >
-                  {{ p.l }}
-                </div>
-              </div>
-            </div>
+            />
             <div
               v-if="next"
               class="flex flex-wrap gap-2.5"
             >
-              <NuxtLink
-                class="inline-flex items-center min-h-11 py-0 px-4.5 rounded-md bg-accent text-bg font-semibold text-[14px] no-underline"
+              <EuButton
+                variant="primary"
                 :to="`/portal/missionen/${next.id}`"
               >
                 Zum Briefing &amp; Slotten
-              </NuxtLink>
-              <NuxtLink
+              </EuButton>
+              <EuButton
                 to="/portal/modset"
-                class="pt-btn-quiet text-ink text-[14px] items-center font-semibold inline-flex min-h-11 py-0 px-4.5 rounded-md no-underline"
               >
                 Modset-Preset laden
-              </NuxtLink>
+              </EuButton>
             </div>
           </div>
-        </section>
+        </EuCard>
 
-        <section
+        <EuCard
           aria-label="Dein Anmeldestatus"
-          class="eu-card"
         >
-          <div class="pt-card-head">
-            <span class="pt-label text-ink-dim">DEIN ANMELDESTATUS</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>DEIN ANMELDESTATUS</EuLabel>
+          </EuCardHead>
           <p
             class="text-ink-dim text-[13px] m-0 py-3.5 px-5"
           >
             Deine Anmeldungen und Slots erscheinen hier, sobald das Slotten im Portal läuft.
           </p>
-        </section>
+        </EuCard>
       </div>
 
-      <div
-        class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-px bg-line border border-line rounded-md overflow-hidden"
-
+      <EuStats
+        min="200px"
         data-testid="dash-stats"
       >
-        <div
+        <EuStat
           v-for="st in stats"
           :key="st.label"
-          class="bg-surface-200 py-4.5 px-5"
-        >
-          <div class="pt-label text-ink-dim">
-            {{ st.label }}
-          </div>
-          <div class="mt-1.5 font-display font-bold text-[36px] leading-[1]">
-            {{ st.value }}
-          </div>
-          <div
-            class="text-ink-muted text-[13px] mt-1"
-          >
-            {{ st.sub }}
-          </div>
-        </div>
-      </div>
+          :label="st.label"
+          :value="st.value"
+          :sub="st.sub"
+        />
+      </EuStats>
     </div>
   </PortalPage>
 </template>

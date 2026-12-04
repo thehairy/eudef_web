@@ -18,8 +18,8 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
     no-countdown
   >
     <div class="flex flex-col gap-5">
-      <section
-        class="eu-card flex flex-wrap items-center gap-5 p-6"
+      <EuCard
+        class="flex flex-wrap items-center gap-5 p-6"
 
         data-testid="discharged"
       >
@@ -32,9 +32,12 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
         <div
           class="flex flex-col gap-1.5 min-w-0"
         >
-          <p class="pt-label text-ink-dim m-0">
+          <EuLabel
+            as="p"
+            class="m-0"
+          >
             DISCORD-KONTO VERBUNDEN
-          </p>
+          </EuLabel>
           <h2
             class="text-ink-muted m-0 font-display font-bold text-[40px] leading-[1]"
           >
@@ -44,7 +47,7 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
             class="font-mono text-danger-text text-[11px] self-start tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-danger"
           >ENTLASSEN<template v-if="date"> · {{ date }}</template></span>
         </div>
-      </section>
+      </EuCard>
       <div
         class="flex flex-wrap gap-5 items-start"
       >
@@ -71,7 +74,7 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
             rx="1"
           /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
           <h2
-            class="pt-display m-0 text-[32px] leading-[1.05]"
+            class="font-display font-bold uppercase m-0 text-[32px] leading-[1.05]"
           >
             Dein Zugang zum Portal ist gesperrt
           </h2>
@@ -90,28 +93,27 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
             Vermerkter Grund: <span class="text-ink">{{ discharge.reason }}</span>
           </p>
           <div class="flex flex-wrap gap-2.5">
-            <NuxtLink
-              class="min-h-11 inline-flex items-center py-0 px-4.5 rounded-md border border-line-control bg-bg text-ink text-[14px] font-semibold no-underline"
+            <EuButton
               to="/"
             >
               Zur öffentlichen Seite
-            </NuxtLink>
-            <NuxtLink
-              class="min-h-11 inline-flex items-center py-0 px-4.5 rounded-md bg-accent text-bg text-[14px] font-semibold no-underline"
+            </EuButton>
+            <EuButton
+              variant="primary"
               to="/portal/konto#datenschutz"
             >
               Meine Daten &amp; Löschung
-            </NuxtLink>
+            </EuButton>
           </div>
         </section>
-        <section
-          class="eu-card flex gap-2.5 flex-[1_1_280px] min-w-0 py-5 px-5.5 flex-col"
+        <EuCard
+          class="flex gap-2.5 flex-[1_1_280px] min-w-0 py-5 px-5.5 flex-col"
         >
-          <span class="pt-label text-ink-dim">FRAGEN ODER WIEDERAUFNAHME?</span>
+          <EuLabel>FRAGEN ODER WIEDERAUFNAHME?</EuLabel>
           <p class="text-ink-soft text-[14px] m-0">
             Wende dich auf unserem Discord an die Kompanieführung. Eine Wiederaufnahme ist nur über sie möglich – danach ist das Portal wieder offen.
           </p>
-        </section>
+        </EuCard>
       </div>
     </div>
   </PortalPage>

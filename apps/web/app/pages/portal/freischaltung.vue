@@ -65,7 +65,6 @@ async function requestClaim() {
   }
 }
 
-const stepRow = 'display: grid; grid-template-columns: 28px minmax(0, 1fr); padding: 12px 20px'
 const steps = computed(() => [
   { title: 'Discord-Konto verbunden', text: 'Erledigt.', done: true },
   {
@@ -88,8 +87,8 @@ const steps = computed(() => [
   >
     <div class="flex flex-col gap-5">
       <!-- Kopf -->
-      <section
-        class="eu-card flex flex-wrap items-center gap-5 p-6"
+      <EuCard
+        class="flex flex-wrap items-center gap-5 p-6"
       >
         <div
           aria-hidden="true"
@@ -100,9 +99,12 @@ const steps = computed(() => [
         <div
           class="flex flex-col gap-1.5 min-w-0"
         >
-          <p class="pt-label text-ink-dim m-0">
+          <EuLabel
+            as="p"
+            class="m-0"
+          >
             DISCORD-KONTO VERBUNDEN
-          </p>
+          </EuLabel>
           <h2
             class="text-ink-muted m-0 font-display font-bold text-[40px] leading-[1]"
           >
@@ -112,7 +114,7 @@ const steps = computed(() => [
             class="font-mono text-warn-text text-[11px] self-start tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-warn"
           >NICHT FREIGESCHALTET</span>
         </div>
-      </section>
+      </EuCard>
 
       <div
         class="flex flex-wrap gap-5 items-start"
@@ -141,7 +143,7 @@ const steps = computed(() => [
             rx="1"
           /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
           <h2
-            class="pt-display m-0 text-[32px] leading-[1.05]"
+            class="font-display font-bold uppercase m-0 text-[32px] leading-[1.05]"
           >
             Dein Profil ist noch nicht freigeschaltet
           </h2>
@@ -160,15 +162,14 @@ const steps = computed(() => [
           <div
             class="flex flex-wrap items-center gap-y-2.5 gap-x-4"
           >
-            <button
-              type="button"
-              class="pt-control text-[14px] font-semibold min-h-11 py-0 px-4.5 bg-bg cursor-pointer"
+            <EuButton
+
               :disabled="checking"
 
               @click="recheck"
             >
               Freischaltung erneut prüfen
-            </button>
+            </EuButton>
             <span
               v-if="discord?.roleCheck"
               role="status"
@@ -178,20 +179,20 @@ const steps = computed(() => [
         </section>
 
         <!-- So geht es weiter -->
-        <section
-          class="eu-card flex-[1_1_320px] min-w-0"
+        <EuCard
+          class="flex-[1_1_320px] min-w-0"
         >
-          <div class="pt-card-head">
-            <span class="pt-label text-ink-dim">SO GEHT ES WEITER</span>
-          </div>
+          <EuCardHead>
+            <EuLabel>SO GEHT ES WEITER</EuLabel>
+          </EuCardHead>
           <ol
             class="m-0 list-none py-1.5 px-0"
           >
             <li
               v-for="(st, i) in steps"
               :key="st.title"
-              class="gap-3"
-              :style="`${stepRow}${i ? '; border-top: 1px solid var(--surface-300)' : ''}`"
+              class="grid grid-cols-[28px_minmax(0,1fr)] gap-3 px-5 py-3"
+              :class="i ? 'border-t border-t-surface-300' : ''"
               :data-done="st.done ? 'true' : 'false'"
             >
               <span
@@ -210,17 +211,18 @@ const steps = computed(() => [
               ><path d="M20 6L9 17l-5-5" /></svg></span>
               <span
                 v-else
-                class="font-mono text-[12px] flex items-center"
-                :class="st.join ? 'text-warn-text' : 'text-ink-muted'"
-                :style="`width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 1px solid ${st.join ? 'var(--warn)' : 'var(--line-strong)'}; justify-content: center`"
+                class="box-border flex size-6 items-center justify-center rounded-[50%] border font-mono text-[12px]"
+                :class="st.join ? 'border-warn text-warn-text' : 'border-line-strong text-ink-muted'"
               >{{ i + 1 }}</span>
               <span
                 class="flex flex-col gap-2 items-start"
               >
                 <span><strong class="font-semibold">{{ st.title }}</strong><br><span class="text-ink-muted text-[13px]">{{ st.text }}</span></span>
-                <a
+                <EuButton
                   v-if="st.join && config.public.discordInvite"
-                  class="inline-flex items-center gap-2 min-h-9 py-0 px-3 rounded-sm bg-discord text-[#FFFFFF] text-[12px] font-semibold no-underline"
+                  size="s"
+                  variant="discord"
+                  class="text-[#FFFFFF]"
                   :href="config.public.discordInvite"
                   target="_blank"
                   rel="noopener noreferrer"
@@ -230,22 +232,21 @@ const steps = computed(() => [
                   alt=""
                   width="18"
                   height="14"
-                >Server beitreten</a>
+                >Server beitreten</EuButton>
               </span>
             </li>
           </ol>
-        </section>
+        </EuCard>
       </div>
 
       <!-- Schon Mitglied -->
-      <section
+      <EuCard
         v-if="!linked"
-        class="eu-card"
         data-testid="claim-box"
       >
-        <div class="pt-card-head">
-          <span class="pt-label text-ink-dim">SCHON BEI DER EUDEF?</span>
-        </div>
+        <EuCardHead>
+          <EuLabel>SCHON BEI DER EUDEF?</EuLabel>
+        </EuCardHead>
         <div
           class="flex flex-col py-4.5 px-5 gap-3.5"
         >
@@ -273,21 +274,21 @@ const steps = computed(() => [
             <label
               class="text-ink-muted text-[13px] flex gap-1.5 flex-[0_1_320px] flex-col"
             >{{ claim ? 'Anderes Callsign' : 'Dein Callsign' }} *
-              <input
+              <EuInput
                 v-model="callsign"
                 type="text"
                 maxlength="64"
                 placeholder="so wie es in der OrBat steht"
-                class="pt-control text-[14px] box-border min-h-11 py-0 px-3 bg-bg font-sans"
-              >
+                class="box-border font-sans"
+              />
             </label>
-            <button
-              class="min-h-11 py-0 px-4.5 rounded-md border border-accent bg-accent text-bg text-[14px] font-semibold cursor-pointer"
+            <EuButton
+              variant="primary"
               type="submit"
               :disabled="sending"
             >
               Zuordnung anfragen
-            </button>
+            </EuButton>
           </form>
           <p
             v-if="callsignError"
@@ -297,7 +298,7 @@ const steps = computed(() => [
             {{ callsignError }}
           </p>
         </div>
-      </section>
+      </EuCard>
     </div>
   </PortalPage>
 </template>

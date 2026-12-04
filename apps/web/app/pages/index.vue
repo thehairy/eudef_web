@@ -115,7 +115,7 @@ onMounted(() => {
             // ARMA 3 · MILSIM-CLAN · GEGRÜNDET 11/2023
           </p>
           <h1
-            class="pt-display m-0 text-[clamp(48px,7vw,92px)] leading-[0.95] tracking-[0.02em] max-w-[960px]"
+            class="font-display font-bold uppercase m-0 text-[clamp(48px,7vw,92px)] leading-[0.95] tracking-[0.02em] max-w-[960px]"
           >
             European Defence Force
           </h1>
@@ -132,13 +132,15 @@ onMounted(() => {
           <div
             class="flex flex-wrap gap-3 mt-9"
           >
-            <a
+            <EuButton
               v-if="config.public.discordInvite"
-              class="inline-flex items-center gap-2.5 min-h-13 py-0 px-6.5 rounded-md bg-accent text-bg font-semibold text-[16px] no-underline"
+              size="l"
+              variant="primary"
               :href="discordHref"
               target="_blank"
               rel="noopener noreferrer"
-            >Jetzt auf Discord melden
+            >
+              Jetzt auf Discord melden
               <svg
                 width="18"
                 height="18"
@@ -149,11 +151,14 @@ onMounted(() => {
                 stroke-linecap="round"
                 stroke-linejoin="round"
                 aria-hidden="true"
-              ><path d="M5 12h14M13 6l6 6-6 6" /></svg></a>
-            <a
-              class="inline-flex items-center min-h-13 py-0 px-6.5 rounded-md border border-line-strong bg-[rgba(22,25,32,0.7)] text-ink font-semibold text-[16px] no-underline"
+              ><path d="M5 12h14M13 6l6 6-6 6" /></svg>
+            </EuButton>
+            <EuButton
+              size="l"
               href="#einsaetze"
-            >Nächste Missionen ansehen</a>
+            >
+              Nächste Missionen ansehen
+            </EuButton>
           </div>
         </div>
         <!-- Info-Leiste -->
@@ -162,15 +167,16 @@ onMounted(() => {
             class="m-0 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] border border-line rounded-md bg-[rgba(22,25,32,0.88)]"
           >
             <div
-              v-for="(f, i) in facts"
+              v-for="f in facts"
               :key="f.label"
-              :style="`padding: 18px 22px; ${i < facts.length - 1 ? 'border-right: 1px solid var(--line)' : ''}`"
+              class="border-r border-line px-5.5 py-4.5 last:border-r-0"
             >
-              <dt
-                class="pt-label text-ink-dim uppercase"
+              <EuLabel
+                as="dt"
+                class="uppercase"
               >
                 {{ f.label }}
-              </dt>
+              </EuLabel>
               <dd
                 class="font-semibold mx-0 mt-1.5 mb-0"
               >
@@ -194,7 +200,7 @@ onMounted(() => {
               01 / NÄCHSTE EINSÄTZE
             </p>
             <h2
-              class="pt-display m-0 text-[44px] leading-[1]"
+              class="font-display font-bold uppercase m-0 text-[44px] leading-[1]"
             >
               Live aus dem Einsatzportal
             </h2>
@@ -212,10 +218,11 @@ onMounted(() => {
 
           data-testid="missions"
         >
-          <article
+          <EuCard
             v-for="m in missions"
             :key="m.id"
-            class="eu-card flex flex-col"
+            as="article"
+            class="flex flex-col"
           >
             <div
               class="border-b border-line flex items-center gap-2 justify-between py-4 px-5"
@@ -233,7 +240,7 @@ onMounted(() => {
               class="flex flex-col gap-4 p-5 grow"
             >
               <h3
-                class="pt-display m-0 text-[28px] leading-[1.05]"
+                class="font-display font-bold uppercase m-0 text-[28px] leading-[1.05]"
               >
                 {{ m.title }}
               </h3>
@@ -256,28 +263,25 @@ onMounted(() => {
                   {{ m.builder ?? '–' }}
                 </dd>
               </dl>
-              <div class="mt-auto">
-                <div
-                  class="text-[13px] flex justify-between mb-2"
-                >
-                  <span class="text-ink-muted">Freigegebene Slots</span><span class="font-mono">{{ m.slots.taken }} / {{ m.slots.total }} belegt</span>
-                </div>
-                <div class="h-1.5 bg-line rounded-sm">
-                  <div :style="`width: ${pct(m)}%; height: 6px; border-radius: 3px; background: var(--accent)`" />
-                </div>
-              </div>
-              <NuxtLink
-                class="flex items-center justify-center min-h-11 rounded-md border border-accent text-accent-text font-semibold text-[14px] no-underline"
+              <EuProgress
+                class="mt-auto"
+                label="Freigegebene Slots"
+                :value="`${m.slots.taken} / ${m.slots.total} belegt`"
+                :percent="pct(m)"
+              />
+              <EuButton
+                variant="accent"
+                class="flex"
                 :to="`/portal/missionen/${m.id}`"
               >
                 Zum Briefing &amp; Slotten
-              </NuxtLink>
+              </EuButton>
             </div>
-          </article>
+          </EuCard>
         </div>
         <p
           v-else
-          class="eu-card text-ink-soft m-0 p-6"
+          class="m-0 rounded-md border border-line bg-surface-200 p-6 text-ink-soft"
 
           data-testid="missions-empty"
         >
@@ -294,7 +298,7 @@ onMounted(() => {
           02 / ÜBER EUDEF
         </p>
         <h2
-          class="pt-display mx-0 mt-0 mb-8 text-[44px] leading-[1]"
+          class="font-display font-bold uppercase mx-0 mt-0 mb-8 text-[44px] leading-[1]"
         >
           Unser Konzept
         </h2>
@@ -346,7 +350,7 @@ onMounted(() => {
               <span class="font-mono text-ink-dim text-[12px]">0{{ i + 1 }}</span>
             </div>
             <h3
-              class="pt-display m-0 text-[24px]"
+              class="font-display font-bold uppercase m-0 text-[24px]"
             >
               {{ c.title }}
             </h3>
@@ -377,7 +381,7 @@ onMounted(() => {
               03 / MODSET &amp; TECHNIK
             </p>
             <h2
-              class="pt-display mx-0 mt-0 mb-5 text-[44px] leading-[1]"
+              class="font-display font-bold uppercase mx-0 mt-0 mb-5 text-[44px] leading-[1]"
             >
               Flüssige Events,<br>schlankes Modset
             </h2>
@@ -398,8 +402,9 @@ onMounted(() => {
               </li>
             </ul>
           </div>
-          <div
-            class="eu-card flex-[1_1_420px] min-w-0 p-7"
+          <EuCard
+            as="div"
+            class="flex-[1_1_420px] min-w-0 p-7"
           >
             <p
               class="font-mono text-ink-dim text-[12px] mx-0 mt-0 mb-4.5 tracking-[0.12em]"
@@ -419,7 +424,7 @@ onMounted(() => {
             >
               Vollständige Liste und Versionsstände im Member-Panel unter „Lexikon &amp; Technik“.
             </p>
-          </div>
+          </EuCard>
         </div>
       </section>
     </main>
@@ -449,11 +454,12 @@ onMounted(() => {
           </p>
         </div>
         <div>
-          <p
-            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
+          <EuLabel
+            as="p"
+            class="mx-0 mt-0 mb-3.5"
           >
             KONTAKT
-          </p>
+          </EuLabel>
           <dl class="text-[14px] flex flex-col m-0 gap-2.5">
             <div>
               <dt class="text-ink-dim">
@@ -482,21 +488,23 @@ onMounted(() => {
           </dl>
         </div>
         <div>
-          <p
-            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
+          <EuLabel
+            as="p"
+            class="mx-0 mt-0 mb-3.5"
           >
             SPRECHZEITEN
-          </p>
+          </EuLabel>
           <p class="text-[14px] m-0">
             Fr &amp; Sa · 16:30–18:00 Uhr<br><span class="text-ink-muted">Kennenlernen &amp; Techcheck auf dem TeamSpeak</span>
           </p>
         </div>
         <nav aria-label="Footer">
-          <p
-            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
+          <EuLabel
+            as="p"
+            class="mx-0 mt-0 mb-3.5"
           >
             LINKS
-          </p>
+          </EuLabel>
           <div class="text-[14px] flex flex-col gap-1">
             <a
               class="no-underline py-1 px-0"

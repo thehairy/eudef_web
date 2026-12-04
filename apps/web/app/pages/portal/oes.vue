@@ -49,12 +49,11 @@ const cards = computed(() => (units.value ?? []).map((u) => {
         <button
           type="button"
           :aria-pressed="picked === null"
-          class="text-ink text-left py-2.5 px-3 rounded-md border border-line bg-surface-200 cursor-pointer border-t-3 border-t-line-control"
-
+          class="flex cursor-pointer flex-col gap-1 rounded-md border border-line border-t-3 bg-surface-200 px-3 py-2.5 text-left text-ink border-t-line-control"
           @click="pick(null)"
         >
           <span
-            class="pt-display block text-[20px]"
+            class="font-display font-bold uppercase block text-[20px]"
           >Alle</span><span class="font-mono text-ink-muted text-[11px]">{{ current.length }} Mitglieder</span>
         </button>
         <button
@@ -63,15 +62,22 @@ const cards = computed(() => (units.value ?? []).map((u) => {
           type="button"
           :aria-pressed="picked === c.id"
           :data-testid="`oe-tile-${c.id}`"
-          :style="`text-align: left; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-200); color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 4px; border-top: 3px solid ${c.col}${picked === c.id ? `; background: var(--surface-300); box-shadow: 0 0 0 1px ${c.col}` : ''}`"
+          class="flex cursor-pointer flex-col gap-1 rounded-md border border-line border-t-3 bg-surface-200 px-3 py-2.5 text-left text-ink aria-pressed:bg-surface-300"
+          :style="{ borderTopColor: c.col, boxShadow: picked === c.id ? `0 0 0 1px ${c.col}` : undefined }"
           @click="pick(c.id)"
         >
-          <span :style="`font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1; text-transform: uppercase; color: ${c.col}`">{{ c.short }}</span>
+          <span
+            class="font-display text-[20px] font-bold uppercase leading-none"
+            :style="{ color: c.col }"
+          >{{ c.short }}</span>
           <span class="font-mono text-ink-muted text-[11px]">{{ c.list.length }} · {{ c.activeText }}</span>
           <span
             class="h-0.75 rounded-xs bg-line overflow-hidden"
             aria-hidden="true"
-          ><span :style="`display: block; height: 100%; width: ${c.bar}%; background: ${c.col}`" /></span>
+          ><span
+            class="block h-full"
+            :style="{ width: `${c.bar}%`, background: c.col }"
+          /></span>
         </button>
       </div>
 
@@ -82,20 +88,29 @@ const cards = computed(() => (units.value ?? []).map((u) => {
         <section
           v-if="picked === null || picked === c.id"
           :aria-label="c.name"
-          :style="`background: var(--surface-200); border: 1px solid var(--line); border-left: 4px solid ${c.col}; border-radius: 4px`"
+          class="rounded-md border border-l-4 border-line bg-surface-200"
+          :style="{ borderLeftColor: c.col }"
           data-testid="oe-card"
         >
           <div
             class="border-b border-line flex flex-wrap py-3 px-4.5 items-baseline gap-y-1 gap-x-4"
           >
-            <h2 :style="`margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1; text-transform: uppercase; color: ${c.col}`">
+            <h2
+              class="m-0 font-display text-[24px] font-bold uppercase leading-none"
+              :style="{ color: c.col }"
+            >
               {{ c.short }}
             </h2>
             <span
               class="font-mono text-ink-dim text-[11px] tracking-[0.06em]"
             >{{ c.name }}</span>
             <span class="text-ink-muted text-[13px]">{{ c.leadTitle }}: <strong class="text-ink">{{ c.leadName }}</strong> <span class="text-ink-dim">{{ c.leadRank }}</span></span>
-            <span :style="`margin-left: auto; font-family: var(--font-mono); font-size: 11px; padding: 2px 8px; border-radius: 3px; ${chip(c.col)}`">{{ c.countText }} · {{ c.activeText }}</span>
+            <EuChip
+              class="ml-auto rounded-sm px-2 normal-case tracking-normal"
+              :style="chip(c.col)"
+            >
+              {{ c.countText }} · {{ c.activeText }}
+            </EuChip>
           </div>
           <ul
             class="m-0 gap-1.5 list-none px-3.5 pt-2.5 pb-3.5 grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))]"
@@ -128,7 +143,8 @@ const cards = computed(() => (units.value ?? []).map((u) => {
               <span
                 :title="m.status"
                 :aria-label="`Status: ${m.status}`"
-                :style="`flex: none; width: 9px; height: 9px; border-radius: 50%; background: ${statusDot(m.status)}`"
+                class="size-2.25 flex-none rounded-[50%]"
+                :style="{ background: statusDot(m.status) }"
               />
             </li>
           </ul>

@@ -17,11 +17,14 @@ const crumb = computed(() => (props.crumb ?? props.title).toUpperCase())
       :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
     >
       <div>
-        <p class="pt-label text-ink-dim m-0">
+        <EuLabel
+          as="p"
+          class="m-0"
+        >
           EUDEF / {{ crumb }}
-        </p>
+        </EuLabel>
         <h1
-          class="pt-display mx-0 mt-0.5 mb-0 text-[32px] leading-[1.1]"
+          class="font-display font-bold uppercase mx-0 mt-0.5 mb-0 text-[32px] leading-[1.1]"
         >
           {{ title }}
         </h1>

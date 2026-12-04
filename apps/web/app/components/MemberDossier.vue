@@ -5,7 +5,7 @@
  * Karten späterer Ausbaustufen (Beförderungsstand, Sanktionen, Stunden, Feedback) zeigen bis dahin nur ihren Rahmen.
  */
 import { postRequirementIssues } from '@eudef/domain'
-import { apiError, chip, fmtDay, S, STATUS_STYLE } from '~/utils/format'
+import { apiError, chip, fmtDay } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
 const toast = useToast()
@@ -41,7 +41,7 @@ async function act(key: string, fn: () => Promise<unknown>, done?: string) {
 
 /* ---------- Kopf ---------- */
 const stripe = computed(() => (d.value?.header.orgUnit && d.value.header.orgUnit.kind !== 'unassigned' ? d.value.header.orgUnit.color : 'var(--accent)'))
-const oeStyle = computed(() => (d.value?.header.orgUnit && d.value.header.orgUnit.kind !== 'unassigned' ? chip(d.value.header.orgUnit.color) : S.dim))
+const oeStyle = computed(() => (d.value?.header.orgUnit && d.value.header.orgUnit.kind !== 'unassigned' ? chip(d.value.header.orgUnit.color) : undefined))
 const fmtH = (h: number) => `${Math.round(h)} h`
 const fmt1 = (h: number) => h.toLocaleString('de-DE', { maximumFractionDigits: 1 })
 const kpis = computed(() => {
@@ -85,10 +85,10 @@ const months = computed(() => {
 const leaveRange = (l: { fromOn: string | null, toOn: string | null }) =>
   l.toOn ? `${fmtDay(l.fromOn)} – ${fmtDay(l.toOn)}` : l.fromOn ? `ab ${fmtDay(l.fromOn)}` : 'laufend'
 function leaveStatus(l: { status: string, toOn: string | null }) {
-  if (l.status === 'approved' && !l.toOn) return { label: 'AKTIV', style: S.warn }
-  if (l.status === 'approved') return { label: 'BESTÄTIGT', style: S.ok }
-  if (l.status === 'rejected') return { label: 'ABGELEHNT', style: S.no }
-  return { label: 'OFFEN', style: S.warn }
+  if (l.status === 'approved' && !l.toOn) return { label: 'AKTIV', variant: 'pending' } as const
+  if (l.status === 'approved') return { label: 'BESTÄTIGT', variant: 'ok' } as const
+  if (l.status === 'rejected') return { label: 'ABGELEHNT', variant: 'danger' } as const
+  return { label: 'OFFEN', variant: 'pending' } as const
 }
 
 /* Urlaub beantragen (eigenes Profil, MG-06) */
@@ -115,10 +115,10 @@ async function requestLeave() {
 
 /* Slotfreigaben: Gruppen wie in der Demo (ulGroups) */
 const UL_GROUPS = [
-  { level: 'X', title: 'FREIGESCHALTET', style: S.ok },
-  { level: '1', title: 'FEST AB 1st UP', style: S.warn },
-  { level: '2', title: 'FEST AB 2nd UP', style: S.warn },
-  { level: 'N', title: 'VERBOTEN', style: S.no },
+  { level: 'X', title: 'FREIGESCHALTET', variant: 'ok' },
+  { level: '1', title: 'FEST AB 1st UP', variant: 'pending' },
+  { level: '2', title: 'FEST AB 2nd UP', variant: 'pending' },
+  { level: 'N', title: 'VERBOTEN', variant: 'danger' },
 ] as const
 const allRoles = computed(() => (d.value?.areas ?? []).flatMap(a => a.roles))
 const ulGroups = computed(() => UL_GROUPS.map((g) => {
@@ -130,30 +130,33 @@ const ulNone = computed(() => allRoles.value.filter(r => !r.level).length)
 /* ---------- Aufnahme (MG-08, MG-09) ---------- */
 const toggleStep = (stepId: number, done: boolean) => act(`step-${stepId}`, () => $fetch(`/api/members/${props.memberId}/onboarding`, { method: 'POST', body: { stepId, done } }))
 const takeOver = () => act('takeover', () => $fetch(`/api/members/${props.memberId}/takeover`, { method: 'POST' }), 'In die Mannschaft übernommen.')
-const STEP_DONE = 'border-color: rgba(127,209,174,0.55); background: rgba(127,209,174,0.10); color: var(--ok-text)'
-const STEP_OPEN = 'border-color: var(--line-control); background: transparent; color: var(--ink-dim)'
+const STEP = 'inline-flex size-6.5 flex-none items-center justify-center rounded-md border text-[14px] font-bold'
+const stepClass = (done: boolean) => done ? 'border-[rgba(127,209,174,0.55)] bg-[rgba(127,209,174,0.10)] text-ok-text' : 'border-line-control bg-transparent text-ink-dim'
 
 /* ---------- Dienstakte (DO-07) ---------- */
-const KIND_STYLE: Record<string, string> = {
-  EINTRITT: S.mute,
-  LAUFBAHN: 'background: transparent; color: var(--accent-text); border: 1px dashed var(--accent)',
-  SANKTION: S.no,
-  FEHLEN: S.no,
-  ENTLASSUNG: S.dim,
-  SONSTIGES: S.dim,
-  BEFÖRDERUNG: S.ok,
-  DEGRADIERUNG: S.no,
-  DIENSTPOSTEN: 'background: transparent; color: var(--accent-text); border: 1px solid var(--accent)',
-  QUALIFIKATION: 'background: transparent; color: var(--ink-soft); border: 1px solid var(--line-control)',
-  KORREKTUR: 'background: var(--line); color: var(--ink-soft); border: 1px solid transparent',
-  DISCORD: S.mute,
-  WIEDERAUFNAHME: S.ok,
+/* Eintragsart → Chip (Variante aus dem Design System, sonst eigene Klassen wie in der Demo) */
+type ChipVariant = 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger'
+const KIND_CHIP: Record<string, { variant: ChipVariant, class?: string }> = {
+  EINTRITT: { variant: 'muted' },
+  LAUFBAHN: { variant: 'muted', class: 'border-dashed border-accent text-accent-text' },
+  SANKTION: { variant: 'danger' },
+  FEHLEN: { variant: 'danger' },
+  ENTLASSUNG: { variant: 'dim' },
+  SONSTIGES: { variant: 'dim' },
+  BEFÖRDERUNG: { variant: 'ok' },
+  DEGRADIERUNG: { variant: 'danger' },
+  DIENSTPOSTEN: { variant: 'muted', class: 'border-accent text-accent-text' },
+  QUALIFIKATION: { variant: 'muted', class: 'border-line-control text-ink-soft' },
+  KORREKTUR: { variant: 'muted', class: 'border-transparent bg-line text-ink-soft' },
+  DISCORD: { variant: 'muted' },
+  WIEDERAUFNAHME: { variant: 'ok' },
 }
+const kindChip = (k: string) => KIND_CHIP[k] ?? { variant: 'dim' as const }
 const KIND_DOT: Record<string, string> = {
   EINTRITT: '#9AA3B2', LAUFBAHN: 'var(--accent-text)', SANKTION: '#F2A0A0', FEHLEN: '#F2A0A0', ENTLASSUNG: '#5F6879', SONSTIGES: '#3A4150',
   BEFÖRDERUNG: 'var(--accent)', DEGRADIERUNG: '#F2A0A0', DIENSTPOSTEN: 'var(--accent-text)', QUALIFIKATION: '#C9CED6', KORREKTUR: '#5F6879', DISCORD: '#9AA3B2', WIEDERAUFNAHME: 'var(--accent)',
 }
-const legend = computed(() => Object.keys(KIND_STYLE).filter(k => d.value?.records?.some(r => r.kind === k)))
+const legend = computed(() => Object.keys(KIND_CHIP).filter(k => d.value?.records?.some(r => r.kind === k)))
 
 /* ---------- Notizen (DO-09) ---------- */
 const noteText = ref('')
@@ -178,11 +181,6 @@ function postIssues(p: { minRank: { key: number, name: string } | null, careers:
 function togglePost(id: number) {
   assign.postIds = assign.postIds.includes(id) ? assign.postIds.filter(x => x !== id) : [...assign.postIds, id]
   confirmIssues.value = null
-}
-function postStyle(on: boolean) {
-  return on
-    ? 'background: var(--accent-soft); color: var(--accent-text); border: 1px solid var(--accent)'
-    : 'background: var(--surface-200); color: var(--ink-soft); border: 1px solid var(--line-control)'
 }
 async function saveAssignment(confirm = false) {
   busy.value = 'assign'
@@ -245,9 +243,6 @@ async function linkDiscord() {
 async function unlinkDiscord() {
   if (await act('discord', () => $fetch(`/api/members/${props.memberId}/discord`, { method: 'DELETE' }), 'Discord-Verbindung getrennt.')) askUnlink.value = false
 }
-
-const btnPrimary = 'min-height: 40px; padding: 0 16px; border-radius: 4px; border: none; background: var(--accent); color: var(--bg); font-size: 13px; font-weight: 600; cursor: pointer'
-const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
 </script>
 
 <template>
@@ -255,32 +250,33 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
     title="Dossier"
     :crumb="`MITGLIEDER / ${d?.header.callsign ?? ''}`"
   >
-    <div
+    <EuCard
       v-if="error"
-      class="eu-card text-ink-muted p-6"
+      as="div"
+      class="p-6 text-ink-muted"
     >
       Dieses Dossier gibt es nicht.
-    </div>
+    </EuCard>
     <div
       v-else-if="d"
       class="flex flex-col gap-5"
       data-testid="dossier"
     >
-      <button
+      <EuButton
         v-if="!d.access.self"
-        type="button"
-        class="text-ink-soft text-[14px] self-start min-h-10 py-0 px-1 bg-transparent border-0 cursor-pointer"
-
+        variant="ghost"
+        class="self-start"
         @click="goBack"
       >
         ← Zurück
-      </button>
+      </EuButton>
 
       <!-- Kopf (DO-02) -->
-      <section
-        class="eu-card overflow-hidden"
-      >
-        <div :style="`height: 6px; background: ${stripe}`" />
+      <EuCard class="overflow-hidden">
+        <div
+          class="h-1.5"
+          :style="{ background: stripe }"
+        />
         <div
           class="flex flex-wrap items-center p-6 gap-y-6 gap-x-10"
         >
@@ -321,9 +317,12 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               <span class="font-display font-bold text-[18px]">{{ d.header.rank?.abbr ?? '—' }}</span>
             </div>
             <div class="min-w-0">
-              <p class="pt-label text-ink-dim m-0">
+              <EuLabel
+                as="p"
+                class="m-0"
+              >
                 DOSSIER · #{{ String(d.header.id).padStart(3, '0') }}
-              </p>
+              </EuLabel>
               <h2
                 class="mx-0 mt-1 mb-0 font-display font-bold text-[48px] leading-[1] wrap-anywhere"
 
@@ -339,16 +338,28 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               <div
                 class="flex flex-wrap gap-1.5 mt-2"
               >
-                <span :style="`font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${oeStyle}`">{{ d.header.orgUnit?.name ?? 'Ohne Zuordnung' }}</span>
-                <span
+                <EuChip
+                  :variant="oeStyle ? undefined : 'dim'"
+                  class="normal-case"
+                  :style="oeStyle"
+                >
+                  {{ d.header.orgUnit?.name ?? 'Ohne Zuordnung' }}
+                </EuChip>
+                <EuChip
                   v-for="(sf, i) in d.header.staff"
                   :key="i"
-                  :style="`font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${chip(sf.color)}`"
-                >{{ sf.label }}</span>
-                <span
+                  class="normal-case"
+                  :style="chip(sf.color)"
+                >
+                  {{ sf.label }}
+                </EuChip>
+                <EuChip
                   v-if="d.header.isSuperuser"
-                  class="font-mono text-gold-text text-[11px] py-0.75 px-2 rounded-xs border border-gold-line"
-                >Superuser</span>
+                  variant="gold"
+                  class="normal-case"
+                >
+                  Superuser
+                </EuChip>
               </div>
               <p
                 v-if="d.discord"
@@ -373,10 +384,11 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   class="text-warn-text"
                 >Kein Discord-Konto verbunden</span>
               </p>
-              <span
+              <EuStatusChip
+                :status="d.header.status"
+                class="mt-2.5"
                 data-testid="dossier-status"
-                :style="`display: inline-block; margin-top: 10px; font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${STATUS_STYLE[d.header.status] ?? S.dim}`"
-              >{{ d.header.status.toUpperCase() }}</span>
+              />
               <div
                 v-if="d.header.dischargedOn"
                 role="status"
@@ -429,23 +441,18 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             </dd>
           </dl>
         </div>
-        <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] border-t border-t-line">
-          <div
+        <EuStats
+          min="160px"
+          class="rounded-none border-0 border-t"
+        >
+          <EuStat
             v-for="k in kpis"
             :key="k.label"
-            class="py-4 px-6 border-r border-r-line"
-          >
-            <div
-              class="font-mono text-ink-dim text-[11px] tracking-[0.1em]"
-            >
-              {{ k.label }}
-            </div>
-            <div class="font-display font-bold text-[32px] leading-[1.1]">
-              {{ k.value }}
-            </div>
-          </div>
-        </div>
-      </section>
+            :label="k.label"
+            :value="k.value"
+          />
+        </EuStats>
+      </EuCard>
 
       <!-- Aufnahme (MG-08, MG-09) -->
       <section
@@ -458,7 +465,9 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         <div
           class="flex flex-wrap gap-2 justify-between"
         >
-          <span class="pt-label text-gold-text">AUFNAHME · ANWÄRTER</span><span class="font-mono text-ink-muted text-[11px]">{{ d.overview.onboarding.done }} / {{ d.overview.onboarding.of }} erledigt</span>
+          <EuLabel class="text-gold-text">
+            AUFNAHME · ANWÄRTER
+          </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ d.overview.onboarding.done }} / {{ d.overview.onboarding.of }} erledigt</span>
         </div>
         <span class="text-ink-muted text-[12px]">{{ [d.overview.onboarding.startedOn ? `Angelegt ${fmtDay(d.overview.onboarding.startedOn)}` : '', d.overview.onboarding.recruitedBy ? `Geworben von ${d.overview.onboarding.recruitedBy}` : ''].filter(Boolean).join(' · ') }}</span>
         <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
@@ -473,7 +482,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               :aria-pressed="!!st.doneOn"
               :aria-label="`${st.text} abhaken`"
               :disabled="busy === `step-${st.id}`"
-              :style="`width: 26px; height: 26px; flex: none; border-radius: 4px; border: 1px solid; font-size: 14px; font-weight: 700; cursor: pointer; ${st.doneOn ? STEP_DONE : STEP_OPEN}`"
+              :class="[STEP, 'cursor-pointer', stepClass(!!st.doneOn)]"
               @click="toggleStep(st.id, !st.doneOn)"
             >
               {{ st.doneOn ? '✓' : '' }}
@@ -481,21 +490,21 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             <span
               v-else
               aria-hidden="true"
-              :style="`width: 26px; height: 26px; flex: none; border-radius: 4px; border: 1px solid; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; ${st.doneOn ? STEP_DONE : STEP_OPEN}`"
+              :class="[STEP, stepClass(!!st.doneOn)]"
             >{{ st.doneOn ? '✓' : '' }}</span>
             <span class="flex-[1_1_auto]">{{ st.text }}</span>
             <span class="font-mono text-ink-dim text-[11px]">{{ st.doneOn ? `${fmtDay(st.doneOn)}${st.by ? ` · ${st.by}` : ''}` : 'offen' }}</span>
           </li>
         </ul>
-        <button
+        <EuButton
           v-if="d.overview.onboarding.canEdit && d.overview.onboarding.all"
-          type="button"
+          variant="primary"
+          class="self-start"
           :disabled="busy === 'takeover'"
-          :style="`align-self: flex-start; ${btnPrimary}`"
           @click="takeOver"
         >
           In die Mannschaft übernehmen (Rang Schütze)
-        </button>
+        </EuButton>
         <span
           v-else-if="d.overview.onboarding.canEdit"
           class="text-ink-dim text-[12px]"
@@ -503,24 +512,12 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       </section>
 
       <!-- Reiter -->
-      <div
-        role="tablist"
-        aria-label="Dossier-Bereiche"
-        class="border-b border-line flex flex-wrap"
-      >
-        <button
-          v-for="t in tabs"
-          :key="t.key"
-          type="button"
-          role="tab"
-          :aria-selected="tab === t.key"
-          :data-testid="`tab-${t.key}`"
-          :style="`min-height: 48px; padding: 0 18px; background: transparent; border: none; border-bottom: 2px solid transparent; margin-bottom: -1px; font-size: 14px; font-weight: 600; cursor: pointer; ${tab === t.key ? 'color: var(--ink); border-bottom-color: var(--accent)' : 'color: var(--ink-muted)'}`"
-          @click="tab = t.key"
-        >
-          {{ t.label }}
-        </button>
-      </div>
+      <EuTabs
+        v-model="tab"
+        :items="tabs"
+        label="Dossier-Bereiche"
+        testid-prefix="tab-"
+      />
 
       <!-- Übersicht (DO-04) -->
       <div
@@ -530,13 +527,11 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         <div
           class="flex gap-5 flex-[2_1_460px] min-w-0 flex-col"
         >
-          <section class="eu-card">
-            <div
-              class="pt-card-head flex flex-wrap gap-3 justify-between"
-            >
-              <span class="pt-label text-ink-dim">AKTIVITÄT · EINSÄTZE PRO MONAT</span>
+          <EuCard>
+            <EuCardHead>
+              <EuLabel>AKTIVITÄT · EINSÄTZE PRO MONAT</EuLabel>
               <span class="font-mono text-ink-muted text-[11px]">{{ d.totals.lastYear }} in 12 Monaten</span>
-            </div>
+            </EuCardHead>
             <div
               class="gap-2 p-5 grid grid-cols-12 items-end h-37.5 box-border"
             >
@@ -548,15 +543,18 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 :title="mo.title"
               >
                 <span class="font-mono text-ink-muted text-[10px]">{{ mo.count }}</span>
-                <div :style="`width: 100%; max-width: 28px; border-radius: 2px 2px 0 0; background: var(--accent); height: ${mo.h}px`" />
+                <div
+                  class="w-full max-w-7 rounded-t-xs bg-accent"
+                  :style="{ height: `${mo.h}px` }"
+                />
                 <span class="font-mono text-ink-dim text-[10px]">{{ mo.label }}</span>
               </div>
             </div>
-          </section>
-          <section class="eu-card">
-            <div class="pt-card-head">
-              <span class="pt-label text-ink-dim">LETZTE EINSÄTZE</span>
-            </div>
+          </EuCard>
+          <EuCard>
+            <EuCardHead>
+              <EuLabel>LETZTE EINSÄTZE</EuLabel>
+            </EuCardHead>
             <ul class="list-none m-0 p-0">
               <li
                 v-for="o in d.overview.recentOps"
@@ -576,18 +574,16 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             >
               Noch keine Einsätze erfasst.
             </p>
-          </section>
+          </EuCard>
         </div>
 
         <div
           class="flex gap-5 flex-[1_1_300px] min-w-0 flex-col"
         >
-          <section class="eu-card">
-            <div
-              class="pt-card-head flex gap-2 justify-between"
-            >
-              <span class="pt-label text-ink-dim">BEFÖRDERUNG</span>
-            </div>
+          <EuCard>
+            <EuCardHead>
+              <EuLabel>BEFÖRDERUNG</EuLabel>
+            </EuCardHead>
             <div
               class="flex flex-col py-4 px-5 gap-3.5"
             >
@@ -598,17 +594,16 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 Spielzeit und Anforderungen bis zur nächsten Beförderung folgen mit der Ausbaustufe „Beförderung“.
               </p>
             </div>
-          </section>
+          </EuCard>
 
-          <section
+          <EuCard
             v-if="d.access.see.leave"
             aria-label="Urlaub"
-            class="eu-card"
             data-testid="leave"
           >
-            <div class="pt-card-head">
-              <span class="pt-label text-ink-dim">URLAUB</span>
-            </div>
+            <EuCardHead>
+              <EuLabel>URLAUB</EuLabel>
+            </EuCardHead>
             <div
               class="flex flex-col gap-3 px-5 pt-3.5 pb-4.5"
             >
@@ -619,15 +614,17 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               >
                 <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
                 <span class="flex items-center gap-2">
-                  <button
+                  <EuButton
                     v-if="d.access.self && l.status === 'pending'"
-                    type="button"
-                    class="pt-btn-quiet text-ink-soft text-[12px] min-h-7 py-0 px-2 rounded-sm"
+                    size="s"
 
                     :disabled="busy === `leave-${l.id}`"
                     @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
-                  >Zurückziehen</button>
-                  <span :style="`font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 2px; ${leaveStatus(l).style}`">{{ leaveStatus(l).label }}</span>
+                  >Zurückziehen</EuButton>
+                  <EuChip
+                    size="s"
+                    :variant="leaveStatus(l).variant"
+                  >{{ leaveStatus(l).label }}</EuChip>
                 </span>
               </div>
               <p
@@ -644,31 +641,31 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 <div
                   class="gap-2.5 grid grid-cols-[1fr_1fr] pt-2.5 border-t border-t-line"
                 >
-                  <label class="eu-field">Von<input
-                    v-model="leaveForm.fromOn"
-                    type="date"
-                    name="fromOn"
-                    class="pt-control text-[14px]"
-                    :style="ctl"
-                  ></label>
-                  <label class="eu-field">Bis<input
-                    v-model="leaveForm.toOn"
-                    type="date"
-                    name="toOn"
-                    class="pt-control text-[14px]"
-                    :style="ctl"
-                  ></label>
-                  <label
-                    class="eu-field col-span-full"
-                  >Anmerkung (optional)<input
-                    v-model="leaveForm.reason"
-                    type="text"
-                    name="reason"
-                    maxlength="255"
-                    placeholder="z. B. Prüfungsphase"
-                    class="pt-control text-[14px]"
-                    :style="ctl"
-                  ></label>
+                  <EuField>
+                    Von<EuInput
+                      v-model="leaveForm.fromOn"
+                      type="date"
+                      name="fromOn"
+                    />
+                  </EuField>
+                  <EuField>
+                    Bis<EuInput
+                      v-model="leaveForm.toOn"
+                      type="date"
+                      name="toOn"
+                    />
+                  </EuField>
+                  <EuField
+                    class="col-span-full"
+                  >
+                    Anmerkung (optional)<EuInput
+                      v-model="leaveForm.reason"
+                      type="text"
+                      name="reason"
+                      maxlength="255"
+                      placeholder="z. B. Prüfungsphase"
+                    />
+                  </EuField>
                 </div>
                 <p
                   v-if="leaveError"
@@ -685,31 +682,28 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   {{ leaveOk }}
                 </p>
                 <div>
-                  <button
-                    class="min-h-10 py-0 px-4 rounded-md border-0 bg-accent text-bg font-semibold text-[14px] cursor-pointer"
+                  <EuButton
+                    variant="primary"
                     type="submit"
                     :disabled="busy === 'leave'"
                   >
                     Urlaub beantragen
-                  </button>
+                  </EuButton>
                 </div>
               </form>
             </div>
-          </section>
+          </EuCard>
 
-          <section class="eu-card">
-            <div
-              class="pt-card-head flex gap-2 justify-between"
-            >
-              <span class="pt-label text-ink-dim">SLOTFREIGABEN</span><button
-                class="p-0 border-0 [background:none] text-accent-text text-[12px] cursor-pointer"
-                type="button"
+          <EuCard>
+            <EuCardHead>
+              <EuLabel>SLOTFREIGABEN</EuLabel><EuButton
+                variant="ghost"
 
                 @click="tab = 'qual'"
               >
                 Alle anzeigen
-              </button>
-            </div>
+              </EuButton>
+            </EuCardHead>
             <ul
               class="flex flex-col m-0 gap-2.5 list-none px-5 pt-2.5 pb-3.5"
             >
@@ -720,7 +714,10 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               >
                 <span
                   class="flex gap-2 justify-between"
-                ><span :style="`font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 1px 6px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="font-mono text-ink-muted text-[12px]">{{ g.count }}</span></span>
+                ><EuChip
+                  size="s"
+                  :variant="g.variant"
+                >{{ g.title }}</EuChip><span class="font-mono text-ink-muted text-[12px]">{{ g.count }}</span></span>
                 <span class="text-ink-soft text-[13px]">{{ g.roles.map(r => r.name + (r.source ? ' (Regel)' : '')).join(', ') }}</span>
               </li>
               <li
@@ -730,14 +727,14 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 Keine Freigaben eingetragen.
               </li>
             </ul>
-          </section>
+          </EuCard>
         </div>
       </div>
 
       <!-- Einsätze -->
-      <section
+      <EuCard
         v-else-if="tab === 'ops'"
-        class="eu-card overflow-x-auto"
+        class="overflow-x-auto"
       >
         <table
           class="text-[14px] w-full border-collapse min-w-[720px]"
@@ -814,44 +811,44 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         >
           Noch keine Einsätze erfasst.
         </p>
-      </section>
+      </EuCard>
 
       <!-- Feedback -->
-      <section
+      <EuCard
         v-else-if="tab === 'fb'"
         aria-label="Feedback von Mitgliedern"
-        class="eu-card"
       >
         <div
           class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5 justify-between"
         >
-          <span class="pt-label text-ink-muted">FEEDBACK VON MITGLIEDERN</span>
+          <EuLabel class="text-ink-muted">
+            FEEDBACK VON MITGLIEDERN
+          </EuLabel>
         </div>
         <p
           class="text-ink-dim m-0 py-4 px-5"
         >
           Noch kein Feedback. Feedback an Personen kommt mit der Ausbaustufe „AAR, Zeiten &amp; Feedback“.
         </p>
-      </section>
+      </EuCard>
 
       <!-- Dienstakte (DO-07) -->
-      <section
+      <EuCard
         v-else-if="tab === 'akte' && d.records"
-        class="eu-card"
         data-testid="records"
       >
-        <div
-          class="pt-card-head flex flex-wrap items-center gap-2.5 justify-between"
-        >
-          <span class="pt-label text-ink-dim">DIENSTAKTE</span>
+        <EuCardHead>
+          <EuLabel>DIENSTAKTE</EuLabel>
           <span class="flex flex-wrap gap-1.5">
-            <span
+            <EuChip
               v-for="k in legend"
               :key="k"
-              :style="`font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 2px; ${KIND_STYLE[k]}`"
-            >{{ k }}</span>
+              size="s"
+              :variant="kindChip(k).variant"
+              :class="kindChip(k).class"
+            >{{ k }}</EuChip>
           </span>
-        </div>
+        </EuCardHead>
         <ol
           class="m-0 list-none pr-5 pl-7 pt-4 pb-2 border-l-0"
         >
@@ -860,14 +857,21 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             :key="r.id"
             class="border-b border-line text-[14px] relative py-2.5 px-0"
           >
-            <span :style="`position: absolute; left: -16px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: ${KIND_DOT[r.kind] ?? '#3A4150'}`" />
+            <span
+              class="absolute -left-4 top-3.75 size-2 rounded-[50%]"
+              :style="{ background: KIND_DOT[r.kind] ?? '#3A4150' }"
+            />
             <div
               class="flex flex-wrap gap-y-1.5 gap-x-3 items-baseline"
             >
               <span
                 class="font-mono text-ink-muted text-[12px] flex-[0_0_88px]"
               >{{ fmtDay(r.date) }}</span>
-              <span class="flex-[0_0_128px]"><span :style="`font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 2px; ${KIND_STYLE[r.kind] ?? S.dim}`">{{ r.kind }}</span></span>
+              <span class="flex-[0_0_128px]"><EuChip
+                size="s"
+                :variant="kindChip(r.kind).variant"
+                :class="kindChip(r.kind).class"
+              >{{ r.kind }}</EuChip></span>
               <span class="flex-[1_1_260px] min-w-0">{{ r.text }}<template v-if="r.comment"> – {{ r.comment }}</template><span
                 v-if="r.by"
                 class="text-ink-muted"
@@ -899,39 +903,39 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         >
           Rang, Dienstposten, Slotfreigaben, Stunden und Akteneinträge änderst du im Tab „Verwaltung“.
         </p>
-      </section>
+      </EuCard>
 
       <!-- Qualifikationen & Slots -->
       <div
         v-else-if="tab === 'qual'"
         class="flex flex-col gap-5"
       >
-        <section
+        <EuCard
           aria-label="Überblick"
-          class="eu-card gap-3 py-4 px-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]"
+          class="gap-3 py-4 px-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]"
         >
           <div
             v-for="q in [{ l: 'Einsatzzeit', v: `${fmt1(d.totals.operationHours)} h` }, { l: 'Ausbildungszeit', v: `${fmt1(d.totals.trainingHours)} h` }, { l: 'Einsätze', v: String(d.totals.operations) }, { l: 'Besuchte Ausbildungen', v: String(d.totals.trainings) }]"
             :key="q.l"
             class="min-w-30"
           >
-            <div class="pt-label text-ink-dim">
+            <EuLabel as="div">
               {{ q.l }}
-            </div>
+            </EuLabel>
             <div class="font-display font-bold text-[26px]">
               {{ q.v }}
             </div>
           </div>
-        </section>
-        <section
+        </EuCard>
+        <EuCard
           aria-label="Slotfreigaben"
-          class="eu-card mb-0"
+          class="mb-0"
         >
-          <div
-            class="pt-card-head flex flex-wrap gap-2 justify-between"
-          >
-            <span class="pt-label text-ink-muted">SLOTFREIGABEN</span><span class="text-ink-muted text-[12px]">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span>
-          </div>
+          <EuCardHead>
+            <EuLabel class="text-ink-muted">
+              SLOTFREIGABEN
+            </EuLabel><span class="text-ink-muted text-[12px]">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span>
+          </EuCardHead>
           <div
             class="flex flex-col px-5 pt-3.5 pb-4.5 gap-3.5"
           >
@@ -942,7 +946,11 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             >
               <span
                 class="flex flex-col gap-0.5"
-              ><span :style="`align-self: flex-start; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="text-ink-muted text-[12px]">{{ g.count }} Rollen</span></span>
+              ><EuChip
+                size="s"
+                class="self-start"
+                :variant="g.variant"
+              >{{ g.title }}</EuChip><span class="text-ink-muted text-[12px]">{{ g.count }} Rollen</span></span>
               <span class="flex flex-wrap gap-1.5"><span
                 v-for="r in g.roles"
                 :key="r.id"
@@ -960,27 +968,27 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               Keine Freigaben eingetragen.
             </p>
           </div>
-        </section>
+        </EuCard>
         <p class="text-ink-muted text-[13px] m-0">
           Der Stundennachweis je Bereich folgt mit der Ausbaustufe „Zeiten“.
         </p>
       </div>
 
       <!-- Interne Notizen (DO-09) -->
-      <section
+      <EuCard
         v-else-if="tab === 'notes' && d.notes"
-        class="max-w-[900px] bg-surface-200 border rounded-md border-[#5C4A1E]"
+        class="max-w-[900px] border-[#5C4A1E]"
         aria-label="Interne Notizen"
 
         data-testid="notes"
       >
-        <div
-          class="pt-card-head flex gap-2 justify-between"
-        >
-          <span
-            class="pt-label text-[#E8C468]"
-          >INTERNE NOTIZEN</span><span class="text-ink-muted text-[12px]">nur mit Berechtigung sichtbar</span>
-        </div>
+        <EuCardHead>
+          <EuLabel
+            class="text-[#E8C468]"
+          >
+            INTERNE NOTIZEN
+          </EuLabel><span class="text-ink-muted text-[12px]">nur mit Berechtigung sichtbar</span>
+        </EuCardHead>
         <ul
           class="m-0 list-none py-1.5 px-0"
         >
@@ -990,16 +998,17 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             class="border-b border-line text-[14px] flex gap-2 py-2.5 px-5 justify-between items-start"
           >
             <span><span class="whitespace-pre-line">{{ n.text }}</span><br><span class="font-mono text-ink-muted text-[11px]">{{ fmtDay(String(n.at)) }} · {{ n.by ?? '—' }}</span></span>
-            <button
-              type="button"
-              class="pt-btn-x"
+            <EuButton
+              variant="danger"
+              size="icon"
+              class="border-0"
               :aria-label="`Notiz vom ${fmtDay(String(n.at))} löschen`"
               title="Löschen"
               :disabled="busy === `note-${n.id}`"
               @click="deleteNote(n.id)"
             >
               ×
-            </button>
+            </EuButton>
           </li>
         </ul>
         <p
@@ -1011,27 +1020,26 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         <div
           class="flex flex-col gap-2 px-5 pt-2.5 pb-4"
         >
-          <textarea
+          <EuInput
             v-model="noteText"
+            as="textarea"
             rows="2"
             aria-label="Neue Notiz"
             maxlength="5000"
             placeholder="Notiz hinzufügen …"
-            class="pt-control text-[14px] py-2 px-2.5 bg-bg [font-family:inherit] resize-y"
+            class="[font-family:inherit] resize-y"
           />
           <div>
-            <button
-              type="button"
-              class="pt-control text-[14px] min-h-9 py-0 px-3.5 bg-transparent cursor-pointer"
-
+            <EuButton
+              size="s"
               :disabled="busy === 'note' || !noteText.trim()"
               @click="addNote"
             >
               Notiz speichern
-            </button>
+            </EuButton>
           </div>
         </div>
-      </section>
+      </EuCard>
 
       <!-- Verwaltung (DO-10) -->
       <div
@@ -1042,16 +1050,18 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         <div
           class="flex flex-wrap gap-4 items-start"
         >
-          <section
+          <EuCard
             v-if="d.access.can.discord && d.discord"
-            class="eu-card flex-[1_1_380px] min-w-0"
+            class="flex-[1_1_380px] min-w-0"
 
             data-testid="admin-discord"
           >
             <div
               class="border-b border-line py-3 px-4.5"
             >
-              <span class="pt-label text-ink-muted">DISCORD-KONTO</span>
+              <EuLabel class="text-ink-muted">
+                DISCORD-KONTO
+              </EuLabel>
             </div>
             <div
               class="flex flex-col py-4 px-4.5 gap-3.5"
@@ -1079,14 +1089,14 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   >ID {{ d.discord.externalId }}</span><span class="text-ink-muted text-[12px]">{{ d.discord.confirmed ? 'bestätigt' : 'Bestätigung bei der nächsten Anmeldung' }}{{ d.discord.linkedAt ? ` · verbunden ${fmtDay(String(d.discord.linkedAt))}` : '' }}</span></span>
                 </div>
                 <div v-if="!askUnlink">
-                  <button
-                    type="button"
-                    class="pt-btn-quiet text-danger-text text-[12px] font-semibold min-h-9 py-0 px-3 rounded-sm"
+                  <EuButton
+                    size="s"
+                    variant="danger"
 
                     @click="askUnlink = true"
                   >
                     Verbindung lösen
-                  </button>
+                  </EuButton>
                 </div>
                 <div
                   v-else
@@ -1094,18 +1104,17 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   class="flex flex-col gap-2.5 py-3 px-3.5 border border-danger-text rounded-md bg-[rgba(242,160,160,0.10)]"
                 >
                   <span class="text-ink text-[13px]">Verbindung wirklich lösen? {{ d.header.callsign }} kann sich danach erst wieder anmelden, wenn ein Konto zugeordnet ist.</span>
-                  <span class="flex gap-2"><button
-                    type="button"
-                    class="text-danger-text text-[12px] font-semibold min-h-9 py-0 px-3 rounded-sm border border-danger-text bg-transparent cursor-pointer"
+                  <span class="flex gap-2"><EuButton
+                    size="s"
+                    variant="danger"
 
                     :disabled="busy === 'discord'"
                     @click="unlinkDiscord"
-                  >Ja, lösen</button><button
-                    type="button"
-                    class="text-ink text-[12px] min-h-9 py-0 px-3 rounded-sm border border-line-strong bg-bg cursor-pointer"
+                  >Ja, lösen</EuButton><EuButton
+                    size="s"
 
                     @click="askUnlink = false"
-                  >Abbrechen</button></span>
+                  >Abbrechen</EuButton></span>
                 </div>
               </template>
               <p
@@ -1125,42 +1134,43 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 >
                   <label
                     class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_200px]"
-                  >Discord-ID *<input
+                  >Discord-ID *<EuInput
                     v-model="discordId"
                     type="text"
                     inputmode="numeric"
                     name="discordId"
                     placeholder="17–20 Ziffern"
-                    class="pt-control font-mono text-[13px]"
-                    :style="ctl"
-                  ></label>
+                    class="font-mono"
+                  /></label>
                 </div>
                 <p class="text-ink-muted text-[12px] m-0">
                   Die Person bestätigt die Zuordnung bei ihrer nächsten Anmeldung.
                 </p>
                 <div>
-                  <button
+                  <EuButton
+                    variant="primary"
                     type="submit"
                     :disabled="busy === 'discord' || !discordId.trim()"
-                    :style="btnPrimary"
                   >
                     Zuordnen
-                  </button>
+                  </EuButton>
                 </div>
               </form>
             </div>
-          </section>
+          </EuCard>
 
-          <section
+          <EuCard
             v-if="d.access.can.career && d.admin"
-            class="eu-card flex-[1_1_380px] min-w-0"
+            class="flex-[1_1_380px] min-w-0"
 
             data-testid="admin-assignment"
           >
             <div
               class="border-b border-line py-3 px-4.5"
             >
-              <span class="pt-label text-ink-muted">LAUFBAHN &amp; DIENSTPOSTEN</span>
+              <EuLabel class="text-ink-muted">
+                LAUFBAHN &amp; DIENSTPOSTEN
+              </EuLabel>
             </div>
             <div
               class="flex flex-col gap-3 py-4 px-4.5"
@@ -1170,11 +1180,10 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               >
                 <label
                   class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_160px]"
-                >Laufbahn (eine)<select
+                >Laufbahn (eine)<EuInput
                   v-model="assign.careerId"
+                  as="select"
                   name="careerId"
-                  class="pt-control text-[14px]"
-                  :style="ctl"
                   @change="confirmIssues = null"
                 >
                   <option
@@ -1182,14 +1191,13 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                     :key="c.id"
                     :value="String(c.id)"
                   >{{ c.name }}</option>
-                </select></label>
+                </EuInput></label>
                 <label
                   class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_180px]"
-                >Organisationseinheit<select
+                >Organisationseinheit<EuInput
                   v-model="assign.orgUnitId"
+                  as="select"
                   name="orgUnitId"
-                  class="pt-control text-[14px]"
-                  :style="ctl"
                 >
                   <option value="">Ohne Zuordnung</option>
                   <option
@@ -1197,7 +1205,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                     :key="u.id"
                     :value="String(u.id)"
                   >{{ u.name }}</option>
-                </select></label>
+                </EuInput></label>
               </div>
               <fieldset
                 class="flex flex-col m-0 gap-1.5 p-0 border-0"
@@ -1214,7 +1222,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                     type="button"
                     :aria-pressed="assign.postIds.includes(p.id)"
                     :data-testid="`post-${p.name}`"
-                    :style="`min-height: 36px; padding: 0 12px; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; display: inline-flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 1px; ${postStyle(assign.postIds.includes(p.id))}`"
+                    class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
                     @click="togglePost(p.id)"
                   >
                     <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
@@ -1231,24 +1239,22 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               <div
                 class="flex flex-wrap gap-2.5 items-end"
               >
-                <label class="eu-field">Wirksam ab<input
-                  v-model="assign.date"
-                  type="date"
-                  name="date"
-                  class="pt-control text-[14px]"
-                  :style="ctl"
-                ></label>
+                <EuField>
+                  Wirksam ab<EuInput
+                    v-model="assign.date"
+                    type="date"
+                    name="date"
+                  />
+                </EuField>
                 <label
                   class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_200px]"
-                >Bemerkung<input
+                >Bemerkung<EuInput
                   v-model="assign.note"
                   type="text"
                   name="note"
                   maxlength="2000"
                   placeholder="z. B. Berufung zum Kompaniefeldwebel"
-                  class="pt-control text-[14px]"
-                  :style="ctl"
-                ></label>
+                /></label>
               </div>
               <p class="text-ink-muted text-[12px] m-0">
                 Welche Rechte Laufbahn und Dienstposten mitbringen, legen Superuser im Adminpanel fest.
@@ -1261,48 +1267,49 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 <span class="text-ink text-[13px]">Voraussetzungen nicht erfüllt: {{ confirmIssues.join('; ') }}</span>
               </div>
               <div class="flex gap-2">
-                <button
+                <EuButton
                   v-if="!confirmIssues"
-                  type="button"
+                  variant="primary"
+
                   :disabled="busy === 'assign'"
-                  :style="btnPrimary"
+
                   @click="saveAssignment(false)"
                 >
                   Änderungen eintragen
-                </button>
+                </EuButton>
                 <template v-else>
-                  <button
-                    type="button"
+                  <EuButton
+                    variant="primary"
+
                     :disabled="busy === 'assign'"
-                    :style="btnPrimary"
+
                     @click="saveAssignment(true)"
                   >
                     Trotzdem vergeben
-                  </button>
-                  <button
-                    type="button"
-                    class="pt-btn text-[13px] font-semibold min-h-10 py-0 px-3.5 rounded-md"
+                  </EuButton>
+                  <EuButton
 
                     @click="confirmIssues = null"
                   >
                     Abbrechen
-                  </button>
+                  </EuButton>
                 </template>
               </div>
             </div>
-          </section>
+          </EuCard>
         </div>
 
-        <section
+        <EuCard
           v-if="d.access.can.unlock"
           aria-label="Slotfreigaben bearbeiten"
-          class="eu-card"
           data-testid="admin-unlocks"
         >
           <div
             class="border-b border-line flex flex-wrap gap-2 py-3 px-4.5 justify-between"
           >
-            <span class="pt-label text-ink-muted">SLOTFREIGABEN</span><span class="text-ink-muted text-[12px]">{{ ulChanged.length }} geändert</span>
+            <EuLabel class="text-ink-muted">
+              SLOTFREIGABEN
+            </EuLabel><span class="text-ink-muted text-[12px]">{{ ulChanged.length }} geändert</span>
           </div>
           <div
             class="flex flex-col gap-3 py-4 px-4.5"
@@ -1329,7 +1336,8 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 <div
                   v-for="r in a.roles"
                   :key="r.id"
-                  :style="`display: flex; align-items: center; gap: 8px; padding: 5px 12px; border-top: 1px solid #1B1F27; ${(ulDraft[r.id] ?? null) !== (r.level ?? null) ? 'background: var(--accent-soft);' : ''}`"
+                  class="flex items-center gap-2 border-t border-t-[#1B1F27] px-3 py-1.25"
+                  :class="(ulDraft[r.id] ?? null) !== (r.level ?? null) ? 'bg-accent-soft' : ''"
                 >
                   <span
                     :title="r.name"
@@ -1346,7 +1354,8 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                     :aria-pressed="(ulDraft[r.id] ?? null) === sg.value"
                     :aria-label="`${r.name}: ${sg.title}`"
                     :title="sg.title"
-                    :style="`position: relative; min-width: 36px; min-height: 28px; padding: 0 6px; margin-left: -1px; border: 1px solid; font-family: var(--font-mono); font-size: 11px; cursor: pointer; ${segStyle(i, sg, (ulDraft[r.id] ?? null) === sg.value)}`"
+                    class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
+                    :style="segStyle(i, sg, (ulDraft[r.id] ?? null) === sg.value)"
                     @click="ulDraft[r.id] = sg.value"
                   >{{ sg.label }}</button></span>
                 </div>
@@ -1357,27 +1366,27 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             >
               <label
                 class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_260px]"
-              >Bemerkung<input
+              >Bemerkung<EuInput
                 v-model="ulNote"
                 type="text"
                 maxlength="500"
                 placeholder="z. B. Sanitäter-Ausbildung bestanden"
-                class="pt-control min-h-10 py-0 px-2.5 bg-bg text-[14px]"
-              ></label>
-              <button
-                type="button"
+              /></label>
+              <EuButton
+                variant="primary"
+
                 :disabled="busy === 'unlock'"
-                :style="btnPrimary"
+
                 @click="saveUnlocks"
               >
                 Freigaben speichern
-              </button>
+              </EuButton>
             </div>
             <p class="text-ink-muted text-[12px] m-0">
               Ohne Freigabe kann sich das Mitglied nicht selbst eintragen – der Zeus kann es trotzdem einteilen.
             </p>
           </div>
-        </section>
+        </EuCard>
 
         <p
           v-if="d.access.can.rank || d.access.can.hours || d.access.can.records || d.access.can.sanction"

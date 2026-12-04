@@ -30,16 +30,6 @@ function isActive(to: string) {
   if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
   return route.path.startsWith(to)
 }
-
-function itemStyle(item: { to: string, sub?: boolean }) {
-  const on = isActive(item.to)
-  return (on
-    ? 'background: var(--surface-300); color: var(--ink); border-color: var(--line-strong); box-shadow: inset 3px 0 0 var(--accent)'
-    : 'background: transparent; color: var(--ink-muted)')
-  + (item.sub ? '; margin-left: 22px; min-height: 40px; font-size: 13px' : '')
-}
-
-const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--bg); color: var(--ink); font-size: 12px; font-weight: 600; text-decoration: none; cursor: pointer'
 </script>
 
 <template>
@@ -69,31 +59,32 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
     aria-label="Portal-Navigation"
     class="flex flex-col gap-1"
   >
-    <NuxtLink
+    <EuNavItem
       v-for="item in items"
       :key="item.to"
       :to="item.to"
-      :aria-current="isActive(item.to) ? 'page' : undefined"
-      :style="`display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 4px; border: 1px solid transparent; text-align: left; font-size: 14px; font-weight: 500; text-decoration: none; ${itemStyle(item)}`"
-    >
-      <span class="font-mono text-ink-dim text-[11px]">{{ item.no }}</span>
-      <span>{{ item.label }}</span>
-    </NuxtLink>
+      :no="item.no"
+      :label="item.label"
+      :sub="item.sub"
+      :active="isActive(item.to)"
+    />
   </nav>
 
   <div
     class="flex flex-col gap-3 mt-auto"
   >
-    <div
-      class="eu-card p-3.5"
+    <EuCard
+      as="div"
+      class="p-3.5"
 
       data-testid="logged-in-as"
     >
-      <p
-        class="font-mono text-ink-dim text-[11px] m-0 tracking-[0.1em]"
+      <EuLabel
+        as="p"
+        class="m-0"
       >
         EINGELOGGT ALS
-      </p>
+      </EuLabel>
       <p class="mx-0 mt-1.5 mb-0 font-display font-bold text-[22px] leading-[1.1]">
         {{ name }}
       </p>
@@ -115,15 +106,19 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
       >
         Nicht freigeschaltet
       </p>
-      <span
+      <EuChip
         v-if="locked"
-        class="font-mono text-danger-text text-[11px] inline-block mt-2 tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-danger"
-      >ZUGANG GESPERRT</span>
+        variant="danger"
+        class="mt-2 border-danger bg-transparent"
+      >
+        ZUGANG GESPERRT
+      </EuChip>
       <div>
-        <NuxtLink
+        <EuButton
           v-if="hasAccount"
           to="/portal/konto"
-          :style="`${btn}; margin-right: 6px`"
+          size="s"
+          class="mr-1.5 mt-3 border-line-strong"
         >
           <svg
             width="16"
@@ -140,10 +135,10 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
             cy="8"
             r="4"
           /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>Konto &amp; Datenschutz
-        </NuxtLink>
-        <button
-          type="button"
-          :style="btn"
+        </EuButton>
+        <EuButton
+          size="s"
+          class="mt-3 border-line-strong"
           @click="logout"
         >
           <svg
@@ -157,9 +152,9 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
             stroke-linejoin="round"
             aria-hidden="true"
           ><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>Abmelden
-        </button>
+        </EuButton>
       </div>
-    </div>
+    </EuCard>
     <NuxtLink
       class="text-[13px] no-underline py-2 px-0.5"
       to="/"

@@ -12,7 +12,7 @@ if (home) await navigateTo(`/portal/admin/${home}`, { replace: true })
 <template>
   <PortalPage title="Adminpanel">
     <p
-      class="eu-card text-ink-muted text-[14px] m-0 p-5"
+      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
     >
       Du hast keine Rechte für einen Bereich des Adminpanels.
     </p>

@@ -87,14 +87,6 @@ async function retry() {
   await navigateTo({ path: '/login', query: route.query.redirect ? { redirect: route.query.redirect } : {} }, { replace: true })
   step.value = 'start'
 }
-
-const card = 'padding: 32px'
-const h2 = 'font-size: 32px; line-height: 1.05'
-const eyebrowAccent = 'margin: 0; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.12em; color: var(--accent-text)'
-const btn = 'display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 4px; font-size: 14px; font-weight: 600; text-decoration: none; cursor: pointer'
-const btnDiscord = 'background: var(--discord); color: #FFFFFF; border: 1px solid var(--discord)'
-const btnOutline = 'border: 1px solid var(--line-control); background: transparent; color: var(--ink)'
-const btnQuiet = 'border: 1px solid transparent; background: transparent'
 </script>
 
 <template>
@@ -116,7 +108,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         </p>
         <h1
           id="login-title"
-          class="pt-display m-0 text-[clamp(48px,6vw,80px)] leading-[0.95] tracking-[0.02em]"
+          class="font-display font-bold uppercase m-0 text-[clamp(48px,6vw,80px)] leading-[0.95] tracking-[0.02em]"
         >
           Einsatzportal
         </h1>
@@ -131,33 +123,36 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             :key="item"
             class="py-3.5 px-4 bg-surface-200"
           >
-            <span
-              class="pt-label text-ink-dim block"
-            >0{{ i + 1 }}</span><span class="font-semibold">{{ item }}</span>
+            <EuLabel
+              class="block"
+            >
+              0{{ i + 1 }}
+            </EuLabel><span class="font-semibold">{{ item }}</span>
           </li>
         </ul>
       </section>
 
       <!-- Login-Karte -->
-      <section
+      <EuCard
         aria-live="polite"
-        class="eu-card flex-[0_1_460px] min-w-0"
+        class="flex-[0_1_460px] min-w-0"
 
         data-testid="login-card"
       >
         <!-- START -->
         <div
           v-if="step === 'start'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div class="flex flex-col gap-2">
-            <p class="pt-label text-ink-muted m-0">
+            <EuLabel
+              as="p"
+              class="text-ink-muted m-0"
+            >
               ANMELDEN
-            </p>
+            </EuLabel>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Mit Discord anmelden
             </h2>
@@ -165,9 +160,11 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               Dein Discord-Konto ist dein Login. Ein eigenes Passwort für das Portal gibt es nicht.
             </p>
           </div>
-          <a
+          <EuButton
+            variant="discord"
+            size="l"
             :href="loginHref"
-            :style="`display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 24px; border-radius: 4px; text-decoration: none; font-size: 16px; font-weight: 600; ${btnDiscord}`"
+
             @click="startLogin"
           >
             <img
@@ -178,7 +175,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               height="18"
             >
             Mit Discord anmelden
-          </a>
+          </EuButton>
           <label
             class="text-ink-soft text-[14px] flex items-center gap-2.5 min-h-11 cursor-pointer"
           >
@@ -192,9 +189,12 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
           <div
             class="flex flex-col gap-2.5 pt-4.5 border-t border-t-line"
           >
-            <p class="pt-label text-ink-dim m-0">
+            <EuLabel
+              as="p"
+              class="m-0"
+            >
               DAS FRAGEN WIR BEI DISCORD AB
-            </p>
+            </EuLabel>
             <ul class="list-none m-0 p-0 text-[14px] flex flex-col gap-1.5">
               <li
                 v-for="t in ['Discord-Name und Avatar', 'ob du auf dem EUDEF-Server bist und welche Rollen du dort hast']"
@@ -230,19 +230,17 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- WEITERLEITUNG -->
         <div
           v-else-if="step === 'redirect'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div
             role="status"
             class="flex flex-col gap-2"
           >
-            <p :style="eyebrowAccent">
+            <p class="m-0 font-mono text-[11px] tracking-[0.12em] text-accent-text">
               VERBINDE MIT DISCORD …
             </p>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Weiterleitung zu Discord
             </h2>
@@ -250,38 +248,34 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               Bestätige dort die Anmeldung. Danach kommst du automatisch zurück ins Portal.
             </p>
           </div>
-          <div class="h-1.5 bg-line rounded-sm">
-            <div class="w-[60%] h-1.5 rounded-sm bg-accent" />
-          </div>
+          <EuProgress :percent="60" />
           <div class="flex flex-wrap gap-2.5">
-            <a
+            <EuButton
               :href="loginHref"
-              :style="`${btn}; ${btnOutline}`"
-            >Discord manuell öffnen</a>
-            <button
-              type="button"
-              class="text-ink-soft"
-              :style="`${btn}; ${btnQuiet}`"
+            >
+              Discord manuell öffnen
+            </EuButton>
+            <EuButton
+              variant="ghost"
+
               @click="step = 'start'"
             >
               Abbrechen
-            </button>
+            </EuButton>
           </div>
         </div>
 
         <!-- ERSTE ANMELDUNG: AKTE GEFUNDEN -->
         <div
           v-else-if="step === 'found' && pending"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div class="flex flex-col gap-2">
-            <p :style="eyebrowAccent">
+            <p class="m-0 font-mono text-[11px] tracking-[0.12em] text-accent-text">
               ERSTE ANMELDUNG
             </p>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Bist du das?
             </h2>
@@ -307,29 +301,29 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               class="flex flex-col min-w-0"
             >
               <span
-                class="pt-display text-[24px] leading-[1.1]"
+                class="font-display font-bold uppercase text-[24px] leading-[1.1]"
               >{{ pending.callsign }}</span>
               <span class="text-ink-muted text-[13px]">{{ [pending.rank, pending.career && `Laufbahn ${pending.career}`, ...pending.posts].filter(Boolean).join(' · ') }}</span>
             </span>
           </div>
           <div class="flex flex-wrap gap-2.5">
-            <button
-              type="button"
+            <EuButton
+              variant="primary"
+
               :disabled="busy"
-              :style="`${btn}; border: none; background: var(--accent); color: var(--bg)`"
+
               @click="answer('yes')"
             >
               Ja, weiter zum Portal
-            </button>
-            <button
-              type="button"
-              class="pt-control text-[14px] font-semibold min-h-11 py-0 px-4.5 bg-bg cursor-pointer"
+            </EuButton>
+            <EuButton
+
               :disabled="busy"
 
               @click="answer('no')"
             >
               Nein, das bin ich nicht
-            </button>
+            </EuButton>
           </div>
           <p class="text-ink-muted text-[13px] m-0">
             Das fragen wir nur einmal. Danach ist dein Discord-Konto fest mit dieser Akte verbunden.
@@ -339,16 +333,14 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- KEINE AKTE GEFUNDEN -->
         <div
           v-else-if="step === 'none'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div class="flex flex-col gap-2">
-            <p :style="eyebrowAccent">
+            <p class="m-0 font-mono text-[11px] tracking-[0.12em] text-accent-text">
               ERSTE ANMELDUNG
             </p>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Willkommen bei der EUDEF
             </h2>
@@ -357,42 +349,39 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </p>
           </div>
           <div class="flex flex-col gap-2.5">
-            <button
-              class="flex flex-col items-start gap-0.5 py-3.5 px-4 rounded-md border border-accent bg-bg text-ink text-left cursor-pointer"
-              type="button"
+            <EuChoice
+              primary
+              title="Ich bin neu – Profil anlegen"
+              sub="Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast."
               :disabled="busy"
-
               @click="createProfile"
-            >
-              <span class="text-[15px] font-semibold">Ich bin neu – Profil anlegen</span><span class="text-ink-muted text-[13px]">Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast.</span>
-            </button>
-            <button
-              type="button"
-              class="pt-control flex flex-col items-start gap-0.5 py-3.5 px-4 bg-bg text-left cursor-pointer"
+            />
+            <EuChoice
+              title="Ich bin schon Mitglied"
+              sub="Die Verwaltung ordnet dein Discord-Konto deiner Akte zu."
               :disabled="busy"
-
               @click="step = 'claim'"
-            >
-              <span class="text-[15px] font-semibold">Ich bin schon Mitglied</span><span class="text-ink-muted text-[13px]">Die Verwaltung ordnet dein Discord-Konto deiner Akte zu.</span>
-            </button>
+            />
           </div>
         </div>
 
         <!-- KONTO ZUORDNEN -->
         <form
           v-else-if="step === 'claim'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
+
           novalidate
           @submit.prevent="requestClaim"
         >
           <div class="flex flex-col gap-2">
-            <p class="pt-label text-ink-muted m-0">
+            <EuLabel
+              as="p"
+              class="text-ink-muted m-0"
+            >
               KONTO ZUORDNEN
-            </p>
+            </EuLabel>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Wie heißt du im Clan?
             </h2>
@@ -400,17 +389,18 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               Die Verwaltung verbindet dein Discord-Konto dann mit deiner Personalakte.
             </p>
           </div>
-          <label class="eu-field">Callsign *
-            <input
+          <EuField>
+            Callsign *
+            <EuInput
               v-model="callsign"
               type="text"
               maxlength="64"
               autocomplete="nickname"
               aria-label="Callsign"
               placeholder="so wie es in der OrBat steht"
-              class="pt-control text-[15px] box-border min-h-11 py-0 px-3 bg-bg font-sans"
-            >
-          </label>
+              class="box-border font-sans"
+            />
+          </EuField>
           <p
             v-if="callsignError"
             role="alert"
@@ -419,40 +409,40 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             {{ callsignError }}
           </p>
           <div class="flex flex-wrap gap-2.5">
-            <button
+            <EuButton
+              variant="primary"
               type="submit"
               :disabled="busy"
-              :style="`${btn}; border: 1px solid var(--accent); background: var(--accent); color: var(--bg)`"
             >
               Zuordnung anfragen
-            </button>
-            <button
-              type="button"
-              class="text-ink-soft"
-              :style="`${btn}; ${btnQuiet}`"
+            </EuButton>
+            <EuButton
+              variant="ghost"
+
               @click="step = 'none'"
             >
               Zurück
-            </button>
+            </EuButton>
           </div>
         </form>
 
         <!-- ANFRAGE GESENDET -->
         <div
           v-else-if="step === 'sent'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div
             role="status"
             class="flex flex-col gap-2"
           >
-            <p class="pt-label text-warn-text m-0">
+            <EuLabel
+              as="p"
+              class="text-warn-text m-0"
+            >
               ANFRAGE GESENDET
-            </p>
+            </EuLabel>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Zuordnung wird geprüft
             </h2>
@@ -461,12 +451,11 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </p>
           </div>
           <div class="flex flex-wrap gap-2.5">
-            <NuxtLink
+            <EuButton
               to="/portal/freischaltung"
-              :style="`${btn}; ${btnOutline}`"
             >
               Zu deinem Profil
-            </NuxtLink>
+            </EuButton>
           </div>
           <p class="text-ink-muted text-[13px] m-0">
             Bis dahin ist dein Profil angelegt, aber noch nicht freigeschaltet.
@@ -476,19 +465,20 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- FEHLER / ABGEBROCHEN -->
         <div
           v-else-if="step === 'aborted'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div
             role="alert"
             class="flex flex-col gap-2"
           >
-            <p class="pt-label text-danger-text m-0">
+            <EuLabel
+              as="p"
+              class="text-danger-text m-0"
+            >
               ANMELDUNG ABGEBROCHEN
-            </p>
+            </EuLabel>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Das hat nicht geklappt
             </h2>
@@ -497,42 +487,45 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </p>
           </div>
           <div class="flex flex-wrap gap-2.5">
-            <a
+            <EuButton
+              variant="discord"
               :href="loginHref"
-              :style="`${btn}; gap: 8px; ${btnDiscord}`"
+
               @click="startLogin"
-            ><img
-              class="block w-5 h-3.75"
-              src="/img/discord/discord-symbol-white.svg"
-              alt=""
-              width="20"
-              height="15"
-            >Erneut versuchen</a>
-            <NuxtLink
+            >
+              <img
+                class="block w-5 h-3.75"
+                src="/img/discord/discord-symbol-white.svg"
+                alt=""
+                width="20"
+                height="15"
+              >Erneut versuchen
+            </EuButton>
+            <EuButton
               to="/"
-              :style="`${btn}; ${btnOutline}`"
             >
               Zur Startseite
-            </NuxtLink>
+            </EuButton>
           </div>
         </div>
 
         <!-- NICHT EINGERICHTET (gibt es in der Demo nicht) -->
         <div
           v-else-if="step === 'unconfigured'"
-          class="flex flex-col gap-5"
-          :style="card"
+          class="p-8 flex flex-col gap-5"
         >
           <div
             role="alert"
             class="flex flex-col gap-2"
           >
-            <p class="pt-label text-danger-text m-0">
+            <EuLabel
+              as="p"
+              class="text-danger-text m-0"
+            >
               NICHT EINGERICHTET
-            </p>
+            </EuLabel>
             <h2
-              class="pt-display m-0"
-              :style="h2"
+              class="text-[32px] leading-[1.05] font-display font-bold uppercase m-0"
             >
               Login nicht eingerichtet
             </h2>
@@ -541,16 +534,15 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </p>
           </div>
           <div class="flex flex-wrap gap-2.5">
-            <button
-              type="button"
-              :style="`${btn}; ${btnOutline}`"
+            <EuButton
+
               @click="retry"
             >
               Zurück
-            </button>
+            </EuButton>
           </div>
         </div>
-      </section>
+      </EuCard>
     </main>
 
     <SiteFooter />

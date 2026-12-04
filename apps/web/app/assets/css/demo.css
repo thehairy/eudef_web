@@ -1,54 +1,6 @@
 @layer components {
-/* Stile der Demo (Panel.dc.html, Stand 04.12.2026), unverändert übernommen. Tokens kommen aus @eudef/ui-tokens. */
-/* Abweichung: .w-500/.w-600 heißen hier .fw-500/.fw-600, weil Tailwind w-500/w-600 als Breite erzeugt. */
-/* ===== Bausteine (Komponenten) ===== */
-.pt-btn-x{min-width:24px;min-height:24px;border:none;background:transparent;color:var(--danger-text);cursor:pointer}
-.eu-card{background:var(--surface-200);border:1px solid var(--line);border-radius:4px}
-.pt-card-head{padding:14px 20px;border-bottom:1px solid var(--line)}
-.pt-field{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--ink-muted)}
-.eu-field{display:flex;flex-direction:column;gap:6px;font-size:13px;color:var(--ink-muted)}
-.pt-field-s{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--ink-muted)}
-.pt-control{border-radius:4px;border:1px solid var(--line-control);color:var(--ink)}
-.pt-btn{border:1px solid var(--line-control);background:transparent;color:var(--ink);cursor:pointer}
-.pt-btn-quiet{border:1px solid var(--line-strong);background:transparent;cursor:pointer}
-.pt-btn-add{border:1px dashed var(--line-control);background:transparent;color:var(--ink-soft);cursor:pointer}
-.pt-h3{margin:0 0 12px;font-family:var(--font-display);font-weight:700;font-size:22px;text-transform:uppercase}
-.pt-display{font-family:var(--font-display);font-weight:700;text-transform:uppercase}
-.pt-label{font-family:var(--font-mono);font-size:11px;letter-spacing:0.12em}
-.pt-list{list-style:none;margin:0;padding:0}
-.pt-divider{border-bottom:1px solid var(--line)}
-.eu-mono{font-family:var(--font-mono)}
-/* ===== Hilfsklassen (Layout, Text) ===== */
-.c-ink{color:var(--ink)}
-.c-soft{color:var(--ink-soft)}
-.c-muted{color:var(--ink-muted)}
-.c-dim{color:var(--ink-dim)}
-.c-warn{color:var(--warn-text)}
-.c-danger{color:var(--danger-text)}
-.c-gold{color:var(--gold-text)}
-.c-ok{color:var(--ok-text)}
-.c-rule{color:var(--rule-text)}
-.t-10{font-size:10px}
-.t-11{font-size:11px}
-.t-12{font-size:12px}
-.t-13{font-size:13px}
-.t-14{font-size:14px}
-.t-15{font-size:15px}
-.pt-col{display:flex;flex-direction:column}
-.pt-wrap{display:flex;flex-wrap:wrap}
-.pt-flex{display:flex}
-.pt-center{align-items:center}
-.m-0{margin:0}
-.g-4{gap:4px}
-.g-6{gap:6px}
-.g-8{gap:8px}
-.g-10{gap:10px}
-.g-12{gap:12px}
-.g-16{gap:16px}
-.g-20{gap:20px}
-.fw-500{font-weight:500}
-.fw-600{font-weight:600}
-
+/* Übrige Stile der Demo (Panel.dc.html, Stand 04.12.2026): globale Regeln, Seitenraster, Slot-Kacheln für spätere Phasen. Tokens kommen aus @eudef/ui-tokens. */
+/* Bausteine und Hilfsklassen (pt-*, c-*, t-*, g-*) sind durch Tailwind und components/eu (Design System) ersetzt. */
 html,*{scrollbar-width:thin;scrollbar-color:var(--line-strong) var(--bg)}
 ::-webkit-scrollbar{width:10px;height:10px}
 ::-webkit-scrollbar-track{background:var(--bg)}

@@ -3,18 +3,16 @@
  * Kopf der öffentlichen Seiten wie in der Demo: Main.dc.html (Landingpage: Navigation, Discord, Member-Login)
  * bzw. Login.dc.html (nur „← Zur Startseite“). „Zum Portal“ statt „Member-Login“, wenn angemeldet.
  */
-const props = defineProps<{ links?: boolean, sticky?: boolean }>()
+defineProps<{ links?: boolean, sticky?: boolean }>()
 const { me } = useAuth()
 const config = useRuntimeConfig()
 const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
-const headerStyle = computed(() => `${props.sticky ? 'position: sticky; top: 0; z-index: 20; backdrop-filter: blur(8px); ' : ''}background: rgba(15,17,21,0.94)`)
-const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 18px; border-radius: 4px; font-weight: 600; font-size: 14px; text-decoration: none'
 </script>
 
 <template>
   <header
-    class="border-b border-line"
-    :style="headerStyle"
+    class="border-b border-line bg-[rgba(15,17,21,0.94)]"
+    :class="sticky ? 'sticky top-0 z-20 backdrop-blur-[8px]' : ''"
   >
     <div
       class="flex flex-wrap items-center max-w-[1440px] my-0 mx-auto py-3.5 px-8 box-border justify-between gap-y-3 gap-x-8"
@@ -62,12 +60,12 @@ const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44
           >Lexikon</a>
         </nav>
         <div class="flex flex-wrap gap-2.5">
-          <a
+          <EuButton
             v-if="config.public.discordInvite"
+            variant="primary"
             :href="config.public.discordInvite"
             target="_blank"
             rel="noopener noreferrer"
-            :style="`${btn}; background: var(--accent); color: var(--bg)`"
           >
             <svg
               width="18"
@@ -81,10 +79,10 @@ const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44
               aria-hidden="true"
             ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /></svg>
             Discord
-          </a>
-          <NuxtLink
+          </EuButton>
+          <EuButton
             to="/portal"
-            :style="`${btn}; border: 1px solid var(--line-strong); color: var(--ink)`"
+            class="border-line-strong bg-transparent"
           >
             <svg
               width="18"
@@ -104,7 +102,7 @@ const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44
               rx="1"
             /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
             {{ loggedIn ? 'Zum Portal' : 'Member-Login' }}
-          </NuxtLink>
+          </EuButton>
         </div>
       </template>
       <NuxtLink
