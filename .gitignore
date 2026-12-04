@@ -14,3 +14,6 @@ test-results
 .idea
 .vscode/*
 !.vscode/extensions.json
+
+# Import-Rohdaten (xlsx/JSON mit Mitgliederdaten) – nie committen
+import-data/
