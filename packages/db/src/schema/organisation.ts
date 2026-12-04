@@ -31,12 +31,16 @@ export const rankTrack = mysqlTable('rank_track', {
   sort: sortOrder(),
 })
 
-/** Rang (Demo `RT[].rows`) mit Beförderungsvoraussetzungen und Abzeichen (`rankImg`) */
+/**
+ * Rang (Demo `RT[].rows`) mit Beförderungsvoraussetzungen und Abzeichen (`rankImg`).
+ * Der Name ist nur je Rangtabelle eindeutig: „Unteroffizier“ steht bei Mannschaften und Truppführern,
+ * „Hauptmann“ bei Zugführung und Kompanieführung, jeweils mit eigenen Voraussetzungen.
+ */
 export const rank = mysqlTable('rank', {
   id: pk(),
   trackId: fk().notNull().references(() => rankTrack.id),
   groupId: fk().notNull().references(() => rankGroup.id),
-  name: name(64).notNull().unique(),
+  name: name(64).notNull(),
   abbr: varchar({ length: 16 }).notNull().default(''),
   /** +KI: Kern-Infanterie-Stunden seit der letzten Beförderung */
   kiHours: hours().notNull().default(0),
@@ -59,7 +63,7 @@ export const rank = mysqlTable('rank', {
   /** Pfad des Rangabzeichens (Upload) */
   insignia: varchar({ length: 255 }),
   sort: sortOrder(),
-}, t => [index('rank_track_sort_idx').on(t.trackId, t.sort)])
+}, t => [uniqueIndex('rank_track_name_uq').on(t.trackId, t.name), index('rank_track_sort_idx').on(t.trackId, t.sort)])
 
 /** Dienstposten (Demo `dienstposten` + `dpMeta`) */
 export const post = mysqlTable('post', {

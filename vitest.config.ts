@@ -6,6 +6,7 @@ export default defineConfig({
     projects: [
       { test: { name: 'domain', root: './packages/domain', include: ['test/**/*.test.ts'] } },
       { test: { name: 'db', root: './packages/db', include: ['test/**/*.test.ts'] } },
+      { test: { name: 'import', root: './tools/import', include: ['test/**/*.test.ts'] } },
     ],
   },
 })
