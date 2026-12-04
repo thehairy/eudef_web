@@ -3,17 +3,22 @@
  *
  *   pnpm data:import --dry-run     Probelauf: liest alles, schreibt nur den Bericht nach import-data/
  *   pnpm data:import               Import in die Datenbank (DATABASE_URL), nur wenn der Probelauf sauber ist
+ *   pnpm data:import --org-only    Nur Organisation und Rechte aus dem Demo-Datenbestand
+ *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
- * Optionen: --dir <Ordner> (Standard: import-data im Repository), --member-list <xlsx>, --demo <html>
+ * Optionen: --dir <Ordner> (Standard: import-data im Repository), --member-list <xlsx>, --demo <html>,
+ * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createDb } from '@eudef/db'
+import { checkOrgData, verifyPermissions, writeOrg } from './org.ts'
 import { isBlocking, renderReport } from './report.ts'
 import { buildPlan } from './resolve.ts'
 import { readDemo } from './sources/demo.ts'
+import { type DemoOrgData, readDemoData } from './sources/demo-data.ts'
 import { readMemberList } from './sources/member-list.ts'
 import type { AliasFile } from './staging.ts'
 import { writePlan } from './write.ts'
@@ -27,6 +32,10 @@ const { values: args } = parseArgs({
     'dir': { type: 'string', default: join(repoRoot, 'import-data') },
     'member-list': { type: 'string' },
     'demo': { type: 'string' },
+    'demo-data': { type: 'string' },
+    'org-only': { type: 'boolean', default: false },
+    'force-org': { type: 'boolean', default: false },
+    'verify': { type: 'boolean', default: false },
   },
 })
 
@@ -40,21 +49,91 @@ function newest(pattern: RegExp, what: string): string {
   return files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!
 }
 
+/** Demo-Datenbestand (optional): ohne ihn bleiben Organisation und Rechte unverändert */
+function loadOrgData(): { org: DemoOrgData, file: string } | null {
+  let path = args['demo-data'] ? resolve(args['demo-data']) : null
+  if (!path) {
+    try {
+      path = newest(/^Demo-Datenbestand.*\.json$/i, 'Demo-Datenbestand')
+    }
+    catch {
+      return null
+    }
+  }
+  return { org: readDemoData(readFileSync(path, 'utf8')), file: basename(path) }
+}
+
+function openDb() {
+  const url = process.env.DATABASE_URL
+  if (!url) throw new Error('DATABASE_URL fehlt (siehe .env.example).')
+  return createDb({ url, connectionLimit: 2 })
+}
+
+async function verify(aliases: AliasFile) {
+  const data = loadOrgData()
+  if (!data) throw new Error(`Demo-Datenbestand*.json fehlt in ${dir}.`)
+  const { db, pool } = openDb()
+  try {
+    const r = await verifyPermissions(db, data.org, aliases.aliases)
+    console.log(`Rechte-Abgleich mit ${data.file}: ${r.compared} Mitglieder verglichen.`)
+    if (r.unknown.length) console.log(`Ohne Akte in der Datenbank: ${r.unknown.join(', ')}`)
+    if (r.notInDemo.length) console.log(`Nicht in der Demo (nicht verglichen): ${r.notInDemo.join(', ')}`)
+    if (!r.diffs.length) {
+      console.log('Übereinstimmung: Die wirksamen Rechte aller verglichenen Mitglieder entsprechen der Demo.')
+      return
+    }
+    process.exitCode = 1
+    console.log(`Abweichungen bei ${r.diffs.length} Mitgliedern:`)
+    for (const d of r.diffs) {
+      const career = d.careerDb === d.careerDemo ? '' : ` (Laufbahn: Datenbank „${d.careerDb ?? '–'}“, Demo „${d.careerDemo}“)`
+      console.log(`- ${d.callsign}${career}`)
+      if (d.missing.length) console.log(`    fehlt: ${d.missing.join(', ')}`)
+      if (d.extra.length) console.log(`    zusätzlich: ${d.extra.join(', ')}`)
+    }
+  }
+  finally {
+    await pool.end()
+  }
+}
+
+async function importOrg(aliases: AliasFile) {
+  const data = loadOrgData()
+  if (!data) {
+    console.log('Kein Demo-Datenbestand*.json gefunden: Organisation und Rechte bleiben unverändert.')
+    return
+  }
+  console.log(`Lese ${data.file} …`)
+  const { db, pool } = openDb()
+  try {
+    const result = await writeOrg(db, data.org, { aliases: aliases.aliases, force: args['force-org'] })
+    console.log('Organisation und Rechte:', Object.entries(result.counts).map(([k, v]) => `${k} ${v}`).join(', '))
+    for (const w of result.warnings) console.log(`  Hinweis: ${w}`)
+  }
+  finally {
+    await pool.end()
+  }
+}
+
 async function main() {
+  const aliasFile = join(dir, 'aliases.json')
+  const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
+  if (args.verify) return verify(aliasData)
+  if (args['org-only']) return importOrg(aliasData)
+
   const memberListPath = args['member-list'] ? resolve(args['member-list']) : newest(/^Mitgliederliste.*\.xlsx$/i, 'Export der Mitgliederliste')
   const demoPath = args.demo ? resolve(args.demo) : newest(/\.html?$/i, 'Demo (HTML-Datei)')
-  const aliasPath = join(dir, 'aliases.json')
-  const aliases: AliasFile = existsSync(aliasPath) ? JSON.parse(readFileSync(aliasPath, 'utf8')) : {}
 
   console.log(`Lese ${basename(demoPath)} …`)
   const master = readDemo(readFileSync(demoPath, 'utf8'))
   console.log(`Lese ${basename(memberListPath)} …`)
   const list = readMemberList(await readWorkbook(memberListPath))
-  const plan = buildPlan(master, list, aliases)
+  const plan = buildPlan(master, list, aliasData)
+  const orgData = loadOrgData()
+  const orgNotes = orgData ? checkOrgData(orgData.org, master.careers.map(c => c.name)) : null
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
   const reportPath = join(dir, `importbericht-${stamp}.md`)
-  writeFileSync(reportPath, renderReport(plan, { memberList: basename(memberListPath), demo: basename(demoPath) }))
+  writeFileSync(reportPath, renderReport(plan, { memberList: basename(memberListPath), demo: basename(demoPath), demoData: orgData?.file ?? null }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null))
   const blocking = isBlocking(plan)
   console.log(`${plan.members.length} Mitglieder, ${plan.operations.length} Einsätze, ${plan.trainings.length} Ausbildungen, ${plan.unlocks.length} Slotfreigaben.`)
   console.log(`Unbekannte Namen: ${plan.issues.unknownNames.size}, Rollen: ${plan.issues.unknownRoles.size}, Hinweise: ${plan.issues.warnings.length}`)
@@ -69,9 +148,7 @@ async function main() {
     process.exitCode = 1
     return
   }
-  const url = process.env.DATABASE_URL
-  if (!url) throw new Error('DATABASE_URL fehlt (siehe .env.example).')
-  const { db, pool } = createDb({ url, connectionLimit: 2 })
+  const { db, pool } = openDb()
   try {
     const result = await writePlan(db, plan)
     console.log('Import abgeschlossen:', Object.entries(result).map(([k, v]) => `${k} ${v}`).join(', '))
@@ -79,6 +156,7 @@ async function main() {
   finally {
     await pool.end()
   }
+  await importOrg(aliasData)
 }
 
 main().catch((error) => {

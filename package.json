@@ -22,6 +22,7 @@
     "db:check": "pnpm --filter @eudef/db check",
     "db:studio": "pnpm --filter @eudef/db studio",
     "data:import": "pnpm --filter @eudef/import run import",
+    "data:verify": "pnpm --filter @eudef/import run import --verify",
     "accounts": "pnpm --filter @eudef/accounts run accounts"
   },
   "devDependencies": {
