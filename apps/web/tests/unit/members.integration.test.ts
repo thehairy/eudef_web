@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, or, schema as s } from '@eudef/db'
 import { loadDossier } from '../../server/lib/dossier.ts'
 import {
-  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, requestLeave, ServiceError, setOnboardingStep, setUnlock,
+  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, requestLeave, ServiceError, setOnboardingStep, setUnlock, setUnlocks,
   takeOver, unlinkDiscord, updateAssignment,
 } from '../../server/lib/member-admin.ts'
 import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
@@ -161,6 +161,18 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     await setUnlock(db, actor, ids.plain!, ids.role!, 'X')
     expect(await db.select({ level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([{ level: 'X' }])
     await setUnlock(db, actor, ids.plain!, ids.role!, null)
+    expect(await db.select().from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([])
+  })
+
+  it('Mehrere Slotfreigaben auf einmal: nur Änderungen zählen, ein Akteneintrag (DO-17)', async () => {
+    expect(await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: '2' }], 'Lehrgang')).toBe(1)
+    expect(await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: '2' }])).toBe(0)
+    const recs = await db.select({ text: s.recordEntry.text }).from(s.recordEntry)
+      .where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'QUALIFIKATION')))
+    expect(recs).toHaveLength(1)
+    expect(recs[0]!.text).toMatch(/^Slotfreigaben: .+ → .+ – Lehrgang$/)
+    await expectError(setUnlocks(db, actor, ids.plain!, [{ roleId: 999999999, level: 'X' }]), 404)
+    await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: null }])
     expect(await db.select().from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([])
   })
 

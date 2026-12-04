@@ -382,7 +382,10 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   class="c-warn"
                 >Kein Discord-Konto verbunden</span>
               </p>
-              <span :style="`display: inline-block; margin-top: 10px; font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${STATUS_STYLE[d.header.status] ?? S.dim}`">{{ d.header.status.toUpperCase() }}</span>
+              <span
+                data-testid="dossier-status"
+                :style="`display: inline-block; margin-top: 10px; font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${STATUS_STYLE[d.header.status] ?? S.dim}`"
+              >{{ d.header.status.toUpperCase() }}</span>
               <div
                 v-if="d.header.dischargedOn"
                 role="status"
