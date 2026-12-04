@@ -17,7 +17,7 @@ export async function runService<T>(fn: () => Promise<T>): Promise<T> {
   }
   catch (e) {
     if (e instanceof ServiceError) {
-      throw createError({ statusCode: e.status, statusMessage: e.message, data: { message: e.message, confirm: e.confirm ?? null } })
+      throw createError({ statusCode: e.status, message: e.message, data: { message: e.message, confirm: e.confirm ?? null } })
     }
     throw e
   }

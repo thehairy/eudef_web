@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier'
 
 export interface Person {
   key: PersonKey
@@ -16,6 +16,8 @@ export interface Person {
   onServer: boolean
   memberRole: boolean
   discharged?: boolean
+  /** Superuser: alle Funktionen (Verwaltung, 06 Rechte, 06.6) */
+  superuser?: boolean
 }
 
 export const PEOPLE: Record<PersonKey, Person> = {
@@ -25,6 +27,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   active: { key: 'active', name: 'Aktiver', record: 'confirmed', onServer: true, memberRole: true },
   discharged: { key: 'discharged', name: 'Entlassener', record: 'confirmed', onServer: true, memberRole: true, discharged: true },
   norole: { key: 'norole', name: 'Ohnerolle', record: 'confirmed', onServer: false, memberRole: false },
+  chief: { key: 'chief', name: 'Chef', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // Eigene Person für members.spec.ts, damit parallele Dateien sich nicht gegenseitig zurücksetzen
+  soldier: { key: 'soldier', name: 'Soldat', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

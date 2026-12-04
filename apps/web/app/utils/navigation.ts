@@ -31,6 +31,12 @@ export const PORTAL_NAV: PortalNavItem[] = [
     anyOf: ['slots.templates', 'catalog.edit', 'ranks.edit', 'sanctions.rules', 'org.edit'],
     superuser: true,
   },
+  { no: '06.1', label: 'Slotvorlagen', to: '/portal/admin/slotvorlagen', sub: true, anyOf: ['slots.templates'] },
+  { no: '06.2', label: 'Rollen & Bereiche', to: '/portal/admin/rollen', sub: true, anyOf: ['slots.templates'] },
+  { no: '06.3', label: 'Karten & Loadouts', to: '/portal/admin/katalog', sub: true, anyOf: ['catalog.edit'] },
+  { no: '06.4', label: 'Ränge & Beförderung', to: '/portal/admin/raenge', sub: true, anyOf: ['ranks.edit'] },
+  { no: '06.5', label: 'Sanktionen', to: '/portal/admin/sanktionen', sub: true, anyOf: ['sanctions.rules'] },
+  { no: '06.6', label: 'Organisation', to: '/portal/admin/organisation', sub: true, anyOf: ['org.edit'] },
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
 ]
 

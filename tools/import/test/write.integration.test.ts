@@ -102,9 +102,10 @@ describe.skipIf(!url)('Import in MySQL', async () => {
       memberPosts: { Alpha: ['Leiter ImportTest-OE'], Bravo: ['ImportTest Führer'], Charlie: [] },
       memberCareers: careerOf,
       onboardingSteps: ['ImportTest Modset installiert', 'ImportTest Techcheck'],
+      leaves: [{ name: 'Alpha', fromOn: null, toOn: null, reason: 'ImportTest Urlaub' }],
     }
     const result = await writeOrg(db, org, { force: true })
-    expect(result.counts).toMatchObject({ 'Dienstposten': 2, 'Dienstposten-Zuordnungen': 2, 'Superuser': 1, 'Aufnahme-Punkte': 2 })
+    expect(result.counts).toMatchObject({ 'Urlaub (neu)': 1, 'Dienstposten': 2, 'Dienstposten-Zuordnungen': 2, 'Superuser': 1, 'Aufnahme-Punkte': 2 })
     expect(result.warnings).toContain('Organigramm: Dienstposten „Gibt es nicht“ unbekannt.')
 
     const [unit] = await db.select({ lead: s.post.name }).from(s.orgUnit).innerJoin(s.post, eq(s.post.id, s.orgUnit.leadPostId)).where(eq(s.orgUnit.name, 'ImportTest-OE'))
@@ -118,8 +119,8 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     expect(check.compared).toBe(3)
     expect(check.diffs).toEqual([])
 
-    // Wiederholbar; Änderungen im Portal schützen vor dem Überschreiben
-    await writeOrg(db, org)
+    // Wiederholbar (kein doppelter Urlaub); Änderungen im Portal schützen vor dem Überschreiben
+    expect((await writeOrg(db, org, { force: true })).counts['Urlaub (neu)']).toBe(0)
     const [charlie] = await members().then(r => r.filter(m => m.callsign === 'Charlie'))
     await db.insert(s.grantLog).values({ actorId: charlie!.id, text: 'ImportTest: Änderung im Portal' })
     await expect(writeOrg(db, org)).rejects.toThrow('--force-org')

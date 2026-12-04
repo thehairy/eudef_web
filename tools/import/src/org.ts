@@ -250,8 +250,23 @@ export async function writeOrg(db: Database, org: DemoOrgData, opts: { aliases?:
       else await tx.insert(s.onboardingStep).values({ text, sort })
     }
 
+    /* Bestätigter Urlaub: nur ergänzen, wenn die Person noch keinen gleichen Eintrag hat */
+    let leaves = 0
+    for (const l of org.leaves ?? []) {
+      const memberId = memberIdOf(l.name)
+      if (!memberId) {
+        warnings.push(`Urlaub: Demo-Mitglied „${l.name}“ hat keine Akte in der Datenbank (übersprungen).`)
+        continue
+      }
+      const existing = await tx.select({ id: s.leave.id, fromOn: s.leave.fromOn, toOn: s.leave.toOn, reason: s.leave.reason }).from(s.leave).where(eq(s.leave.memberId, memberId))
+      if (existing.some(e => e.fromOn === l.fromOn && e.toOn === l.toOn && e.reason === l.reason)) continue
+      await tx.insert(s.leave).values({ memberId, fromOn: l.fromOn, toOn: l.toOn, reason: l.reason.slice(0, 255), status: 'approved' })
+      leaves++
+    }
+
     return {
       counts: {
+        'Urlaub (neu)': leaves,
         'Dienstposten': org.posts.length,
         'Abteilungen': org.departments.length,
         'Dienstposten-Zuordnungen': memberPosts.length,

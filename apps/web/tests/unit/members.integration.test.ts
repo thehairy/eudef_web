@@ -259,7 +259,7 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect((await loadPerson(db, ids.plain!))!.posts).not.toContain(`Leiter ${tag} 8. OE`)
   })
 
-  it('Organisation: Abteilungen, Einheiten, Dienstposten mit Soll; Organigramm füllt sich aus den Posten (AD-17, AD-20, MG-12, MG-14)', async () => {
+  it('Organisation: Abteilungen, Einheiten, Dienstposten mit Soll; Organigramm füllt sich aus den Posten (AD-17, AD-20, AD-22, MG-12, MG-14, MG-18)', async () => {
     const { id: dep } = await applyOrgAction(db, actor, { type: 'department.create', name: `${tag} Testabteilung`, code: 'B9', staffCode: 'S9' })
     const { id: sec } = await applyOrgAction(db, actor, { type: 'section.create', departmentId: dep!, name: 'Bereich Test' })
     const { id: post } = await applyOrgAction(db, actor, { type: 'post.create', name: `${tag} Tester` })
@@ -267,6 +267,9 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     await applyOrgAction(db, actor, { type: 'post.update', id: post!, name: `${tag} Tester`, departmentId: null, sectionId: sec!, title: 'Testposten', target: 2, minRankId: null, careerIds: [] })
 
     let chart = await orgChart(db)
+    // „Ohne Zuordnung“ erscheint nicht im Organigramm (MG-18), wohl aber als Kachel ohne Leitung
+    expect(chart.flatMap(d => d.units).some(u => u.kind === 'unassigned')).toBe(false)
+    expect((await orgUnitTiles(db)).find(u => u.kind === 'unassigned')).toMatchObject({ leadPost: null, lead: [] })
     let slot = chart.find(d => d.id === dep)!.sections[0]!.slots[0]!
     expect(slot).toMatchObject({ title: 'Testposten', target: 2, holders: [], vacant: true })
 

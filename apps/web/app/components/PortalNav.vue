@@ -30,7 +30,10 @@ const subline = computed(() => {
 })
 
 function isActive(to: string) {
-  return to === '/portal' ? route.path === '/portal' : route.path.startsWith(to)
+  if (to === '/portal') return route.path === '/portal'
+  // „Adminpanel“ ist nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
+  if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
+  return route.path.startsWith(to)
 }
 </script>
 

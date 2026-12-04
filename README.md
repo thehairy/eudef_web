@@ -22,7 +22,7 @@ packages/db         Drizzle-Schema (101 Tabellen), Migrationen, Datenbank-Client
 packages/domain     Fachregeln ohne Datenbank: Rechte, Zeiten; später Slotregeln, Stunden, Sanktionen
 packages/ui-tokens  Design-Tokens „EUDEF Tactical UI“ → Tailwind-Theme (erzeugt, nicht von Hand ändern)
 tools/import        Datenimport aus Demo und Google-Sheets-Exporten (Phase 2)
-tools/accounts      Discord-Zuordnungen per Kommandozeile, bis die Verwaltung im Portal sie übernimmt (Phase 4)
+tools/accounts      Discord-Zuordnungen per Kommandozeile (Notbehelf; im Alltag über 03 Mitglieder im Portal)
 docs/paritaet.md    Abnahmeliste: jede Funktion der Demo
 ```
 
@@ -70,7 +70,10 @@ zurückgegeben und nie gespeichert.
 ### Wer kommt ins Portal?
 
 Die Akte wird **nur über die Discord-ID** gefunden (`external_identity`), nie über Namen. Weil der Import keine Discord-IDs
-kennt, ordnet die Verwaltung sie zu. Bis die Verwaltung das im Portal kann (Phase 4), geht es per Kommandozeile:
+kennt, ordnet die Verwaltung sie zu. Seit Phase 4 geht das im Portal (Recht „Discord-Konten zuordnen“): Anfragen
+aus dem Login bestätigt man unter **03 Mitglieder › Discord-Zuordnungen**, eine Discord-ID trägt man im Dossier unter
+**Verwaltung › Discord-Konto** ein. Für den allerersten Superuser, solange noch niemand im Portal zuordnen kann, gibt es
+weiter die Kommandozeile:
 
 | Befehl | Zweck |
 |---|---|
@@ -98,6 +101,8 @@ Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüf
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm data:import --dry-run` | Probelauf des Datenimports, schreibt nur den Bericht nach `import-data/` |
 | `pnpm data:import` | Datenimport in die Datenbank (nur wenn der Probelauf sauber ist) |
+| `pnpm data:import --org-only` | Nur Organisation und Rechte aus `Demo-Datenbestand*.json` (ohne Mitgliederliste) |
+| `pnpm data:verify` | Wirksame Rechte aller Mitglieder mit der Demo vergleichen (Abnahme Phase 4) |
 
 **Schema ändern:** `packages/db/src/schema/*.ts` anpassen → `pnpm db:generate` → Migration prüfen und committen. Die CI bricht ab,
 wenn Schema und Migrationen nicht zusammenpassen.
@@ -122,6 +127,7 @@ Der Import liest aus dem Ordner `import-data/` (von Git ignoriert):
 |---|---|
 | `Mitgliederliste*.xlsx` | Export der **Original**-Mitgliederliste (nicht die „Kopie von …“) |
 | `*.html` | Die Demo; daraus kommen Bereiche, Laufbahnen, Ränge, Rollenkatalog und OEs (Demo gewinnt bei Stammdaten) |
+| `Demo-Datenbestand*.json` | Datenbestand der Demo (aus dem EUDEF-Paket, `2-Datenbank/`); daraus kommen Dienstposten mit Voraussetzungen, Organigramm, OE-Leitungen, Rechtevergabe, Superuser, Aufnahme-Checkliste und bestätigter Urlaub |
 | `aliases.json` | Von Hand gepflegt: Schreibweisen → Callsign, Ausgeschiedene, Testeinträge, Rollennamen (Vorlage: `tools/import/aliases.example.json`) |
 
 Ablauf: `pnpm data:import --dry-run` erzeugt `import-data/importbericht-….md` mit Umfang, unbekannten Namen und Hinweisen.
@@ -132,6 +138,12 @@ Teilnahmen stehen als „Ehemaliges Mitglied“ (erkannt über die Namen in „A
 wie „V“ als verboten importiert, mit `source = 'NE'`. Der Import ist bis zum Go-live beliebig oft wiederholbar: Stammdaten
 und Mitglieder werden aktualisiert (IDs bleiben), Einsätze, Ausbildungen, Altstunden und Slotfreigaben ersetzt. Gibt es
 Einsätze aus dem Portal, bricht er ab.
+
+Organisation und Rechte (Phase 4): Der Import baut Organigramm, Dienstposten-Zuordnungen und Rechtevergabe aus
+`Demo-Datenbestand*.json` neu auf. Sobald im Portal unter 06 Rechte oder 06.6 Organisation etwas geändert wurde, bricht
+er ab, damit nichts überschrieben wird (`--force-org` erzwingt es). Die Aufnahme-Checkliste wird nur ergänzt, Urlaub nur
+hinzugefügt. Hinweis: Die Demo-HTML aus dem Paket hat ein neueres Format, das der Phase-2-Leser nicht versteht; für
+Stammdaten weiter die bisherige Demo-HTML verwenden.
 
 ## Wichtig: Das Repository ist öffentlich
 

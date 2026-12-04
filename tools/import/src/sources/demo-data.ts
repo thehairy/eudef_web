@@ -55,6 +55,17 @@ export interface DemoOrgData {
   /** Callsign → Laufbahn laut Demo, nur für den Rechte-Abgleich */
   memberCareers: Record<string, string>
   onboardingSteps: string[]
+  /**
+   * Bestätigter Urlaub (`leave`, Status „bestätigt“), z. B. Status „Urlaub“ aus der Mitgliederliste.
+   * Offene Anträge der Demo sind Beispiele und werden nicht übernommen.
+   */
+  leaves: { name: string, fromOn: string | null, toOn: string | null, reason: string }[]
+}
+
+/** "08.12.2026" → "2026-12-08" */
+function isoDay(v: unknown): string | null {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(str(v))
+  return m ? `${m[3]}-${m[2]}-${m[1]}` : null
 }
 
 function slots(list: unknown, what: string): DemoPostSlot[] {
@@ -130,5 +141,7 @@ export function readDemoData(json: string): DemoOrgData {
     memberPosts,
     memberCareers,
     onboardingSteps: arr(D.joinList ?? [], 'joinList').map((x, i) => str(obj(x, `joinList[${i}]`).t)).filter(Boolean),
+    leaves: arr(D.leave ?? [], 'leave').map((x, i) => obj(x, `leave[${i}]`)).filter(o => str(o.status) === 'bestätigt')
+      .map(o => ({ name: str(o.name), fromOn: isoDay(o.from), toOn: isoDay(o.to), reason: str(o.reason) })),
   }
 }

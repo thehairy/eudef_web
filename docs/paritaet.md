@@ -13,7 +13,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   6 AAR, Zeiten, Feedback, Fehlen · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live.
 - Go-live erst, wenn kein Eintrag mehr offen ist.
 
-Stand: 21 von 312 erledigt (Phase 1 und 3).
+Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 
 ## Zugang & Konto
 
@@ -44,11 +44,11 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | NV-01 | Seitenleiste zeigt nur Punkte, für die man Rechte hat (ausgeblendet, nicht deaktiviert) | 4 | P |
-| [ ] | NV-02 | 01 Dashboard, 02 Missionen, 03 Mitglieder, 03.1 Organigramm, 03.2 OEs, 04 Mein Profil, 05 Lexikon, 05.1 Modset, 07 Changelog für alle | 4 | P |
+| [x] | NV-01 | Seitenleiste zeigt nur Punkte, für die man Rechte hat (ausgeblendet, nicht deaktiviert) | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Navigation nach Rechten; `auth.spec.ts`: Seitenleiste) |
+| [x] | NV-02 | 01 Dashboard, 02 Missionen, 03 Mitglieder, 03.1 Organigramm, 03.2 OEs, 04 Mein Profil, 05 Lexikon, 05.1 Modset, 07 Changelog für alle | 4 | P (`apps/web/tests/e2e/auth.spec.ts`: Seitenleiste; `apps/web/tests/e2e/members.spec.ts`: Navigation nach Rechten) |
 | [ ] | NV-03 | 02.1 Meine Vorlagen nur mit „Eigene Team-Vorlagen“ | 5 | P |
-| [ ] | NV-04 | 06 Adminpanel, wenn mindestens ein Bereich darin bearbeitet werden darf; führt zum ersten erlaubten Unterpunkt | 4 | P |
-| [ ] | NV-05 | 06 Rechte nur für Superuser | 4 | P |
+| [x] | NV-04 | 06 Adminpanel, wenn mindestens ein Bereich darin bearbeitet werden darf; führt zum ersten erlaubten Unterpunkt | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Navigation nach Rechten) + V (`packages/domain/test/organisation.test.ts`: Adminpanel) |
+| [x] | NV-05 | 06 Rechte nur für Superuser | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Navigation nach Rechten) + V (`packages/domain/test/organisation.test.ts`: Rechte nur für Superuser) |
 
 ## 01 Dashboard
 
@@ -207,52 +207,52 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | MG-01 | Mitgliederliste mit Rang, Laufbahn, Dienstposten, OE, Status, zuletzt aktiv; nach Ranggruppen sortiert; Suche | 4 | P |
-| [ ] | MG-02 | Filter Alle, Aktiv, Anwärter, Urlaub, Inaktiv (>45 Tage), Entlassen | 4 | V |
-| [ ] | MG-03 | Status Aktiv = Einsatz in den letzten 45 Tagen; Inaktiv = länger; Urlaub = bestätigter Urlaub läuft | 4 | V |
-| [ ] | MG-04 | Neue Mitglieder: Callsign (Pflicht), Discord, Eintritt (leer = heute), geworben von, OE; Anwärter mit Rang Schütze; Eintritt in die Akte | 4 | P |
-| [ ] | MG-05 | Urlaubsanträge bestätigen oder ablehnen | 4 | P |
-| [ ] | MG-06 | Urlaub im eigenen Profil beantragen (von, bis, Anmerkung); ohne Ende „bis auf Weiteres“ | 4 | P |
-| [ ] | MG-07 | Discord-Zuordnungen bestätigen oder ablehnen; landet in der Dienstakte | 4 | P |
-| [ ] | MG-08 | Aufnahme-Checkliste im Dossier eines Anwärters | 4 | P |
-| [ ] | MG-09 | „In die Mannschaft übernehmen“, wenn alle Punkte erledigt sind (Rang Schütze, Laufbahn Mannschaft) | 4 | V |
+| [x] | MG-01 | Mitgliederliste mit Rang, Laufbahn, Dienstposten, OE, Status, zuletzt aktiv; nach Ranggruppen sortiert; Suche | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mitgliederliste mit Suche und Filtern) |
+| [x] | MG-02 | Filter Alle, Aktiv, Anwärter, Urlaub, Inaktiv (>45 Tage), Entlassen | 4 | V (`packages/domain/test/members.test.ts`: „Alle“ zeigt alle außer Entlassenen) + P (`apps/web/tests/e2e/members.spec.ts`: Mitgliederliste) |
+| [x] | MG-03 | Status Aktiv = Einsatz in den letzten 45 Tagen; Inaktiv = länger; Urlaub = bestätigter Urlaub läuft | 4 | V (`packages/domain/test/members.test.ts`: Aktiv bei einem Einsatz …; nur bestätigter Urlaub zählt) + P (`apps/web/tests/e2e/members.spec.ts`: Urlaub) |
+| [x] | MG-04 | Neue Mitglieder: Callsign (Pflicht), Discord, Eintritt (leer = heute), geworben von, OE; Anwärter mit Rang Schütze; Eintritt in die Akte | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Anwärter aufnehmen) + V (`apps/web/tests/unit/members.integration.test.ts`: nimmt Anwärter … auf) |
+| [x] | MG-05 | Urlaubsanträge bestätigen oder ablehnen | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Urlaub … bestätigen) |
+| [x] | MG-06 | Urlaub im eigenen Profil beantragen (von, bis, Anmerkung); ohne Ende „bis auf Weiteres“ | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Urlaub im Profil beantragen) + V (`packages/domain/test/members.test.ts`: prüft den Antrag) |
+| [x] | MG-07 | Discord-Zuordnungen bestätigen oder ablehnen; landet in der Dienstakte | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Discord-Zuordnung aus dem Login bestätigen) |
+| [x] | MG-08 | Aufnahme-Checkliste im Dossier eines Anwärters | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Anwärter aufnehmen, Checkliste abhaken) |
+| [x] | MG-09 | „In die Mannschaft übernehmen“, wenn alle Punkte erledigt sind (Rang Schütze, Laufbahn Mannschaft) | 4 | V (`packages/domain/test/members.test.ts`: Übernahme nur für Anwärter …; `apps/web/tests/unit/members.integration.test.ts`: übernimmt erst nach der vollständigen Checkliste) + P (`apps/web/tests/e2e/members.spec.ts`) |
 | [ ] | MG-10 | Entlassung als Akteneintrag; markiert entlassen, trägt aus allen kommenden Missionen aus, sperrt den Zugang | 7 | V |
 | [ ] | MG-11 | „Wieder aufnehmen“ hebt die Entlassung auf | 7 | P |
-| [ ] | MG-12 | Organigramm im NATO-Format, automatisch aus den Dienstposten | 4 | P |
-| [ ] | MG-13 | Führung, Stab B1–B3 (= S1–S3), Züge/OEs; Klick auf OE öffnet 03.2 | 4 | P |
-| [ ] | MG-14 | Soll-Stärke je Posten; vakante Posten gestrichelt | 4 | P |
-| [ ] | MG-15 | OE-Kacheln mit Leitung, Stärke, Aktiven und Band „Anteil Aktiver“ | 4 | P |
-| [ ] | MG-16 | Klick auf OE-Kachel filtert die Mitgliederliste | 4 | P |
-| [ ] | MG-17 | Leitung einer OE = Inhaber „Leiter … OE“ bzw. „Leiter Reserve“, mit Standardrechten | 4 | V |
-| [ ] | MG-18 | „Ohne Zuordnung“ ohne Leitung und nicht im Organigramm | 4 | P |
+| [x] | MG-12 | Organigramm im NATO-Format, automatisch aus den Dienstposten | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Organisation … Organigramm) + V (`apps/web/tests/unit/members.integration.test.ts`: Organigramm füllt sich aus den Posten). NATO-Symbole vereinfacht (Infanterie-Rahmen, Führungsebene); Abgleich mit der Demo: H |
+| [x] | MG-13 | Führung, Stab B1–B3 (= S1–S3), Züge/OEs; Klick auf OE öffnet 03.2 | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Organigramm … Kachel filtert die Liste) |
+| [x] | MG-14 | Soll-Stärke je Posten; vakante Posten gestrichelt | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: … Dienstposten mit Soll) |
+| [x] | MG-15 | OE-Kacheln mit Leitung, Stärke, Aktiven und Band „Anteil Aktiver“ | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: neue OE …, Kacheln) + P (`apps/web/tests/e2e/members.spec.ts`: OE-Kachel) |
+| [x] | MG-16 | Klick auf OE-Kachel filtert die Mitgliederliste | 4 | P (`apps/web/tests/e2e/members.spec.ts`: OE-Kachel filtern die Liste) |
+| [x] | MG-17 | Leitung einer OE = Inhaber „Leiter … OE“ bzw. „Leiter Reserve“, mit Standardrechten | 4 | V (`packages/domain/test/organisation.test.ts`: neue OE-Leitung bekommt …; `apps/web/tests/unit/members.integration.test.ts`: neue OE bringt Leiter-Posten samt Rechten) |
+| [x] | MG-18 | „Ohne Zuordnung“ ohne Leitung und nicht im Organigramm | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: Abteilungen …, „Ohne Zuordnung“) |
 
 ## 04 Profil / Dossier
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | DO-01 | „Mein Profil“ öffnet das eigene, Klick auf Namen öffnet fremde Dossiers | 4 | P |
-| [ ] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P |
+| [x] | DO-01 | „Mein Profil“ öffnet das eigene, Klick auf Namen öffnet fremde Dossiers | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mitgliederliste …; Mein Profil öffnet das eigene Dossier) |
+| [x] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil öffnet das eigene Dossier) |
 | [ ] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P |
-| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 4 | P |
+| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 4 | P – teilweise: Aktivität, letzte Einsätze, Urlaub, Aufnahme-Checkliste stehen (P, members.spec.ts); Beförderungsstand, Sanktionen, besondere Zeiten folgen mit Phase 6/7 |
 | [ ] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P |
 | [ ] | DO-06 | Reiter Feedback | 6 | P |
 | [ ] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V |
 | [ ] | DO-08 | Reiter Qualifikationen & Slots: Stunden je Bereich aufklappbar bis Rolle und Mission, Ausbildungszeit, Ausbildungen, Slotfreigaben nach Bereich, Regel-Stufen markiert | 6 | P |
-| [ ] | DO-09 | Reiter Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person | 4 | V |
-| [ ] | DO-10 | Reiter Verwaltung, wenn mindestens ein Personal-Recht oder Sanktionsrecht | 4 | V |
+| [x] | DO-09 | Reiter Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person | 4 | V (`packages/domain/test/organisation.test.ts`: das eigene Dossier zeigt …, Notizen nur mit Recht; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) |
+| [x] | DO-10 | Reiter Verwaltung, wenn mindestens ein Personal-Recht oder Sanktionsrecht | 4 | V (`packages/domain/test/organisation.test.ts`: Verwaltung mit einem Personal-Recht oder einer Sanktionsebene) |
 | [ ] | DO-11 | Dienstakte: Eintritt, Beförderungen, Laufbahn, Dienstposten, Discord, Fehlen, Sanktionen, Entlassung, Wiederaufnahme, Sonstiges | 7 | P |
 | [ ] | DO-12 | „Dienstakte korrigieren“: Datum, Art, Text bearbeiten oder löschen; Korrekturprotokoll | 7 | P |
 | [ ] | DO-13 | Korrektur ändert keine Ränge, Laufbahnen oder Stunden | 7 | V |
 | [ ] | DO-14 | Eigene Akte nur lesend; Korrigieren, Sanktionieren, Zurücknehmen, Zähler zurücksetzen bei sich selbst gesperrt, mit Hinweis | 7 | V |
 | [ ] | DO-15 | Verwaltung: Rang, Beförderung sofort oder vorgemerkt, Degradierung | 7 | P |
-| [ ] | DO-16 | Verwaltung: Laufbahn & Dienstposten (mit Voraussetzungen), OE | 4 | P |
-| [ ] | DO-17 | Verwaltung: Slotfreigaben als Schalter je Rolle | 4 | P |
+| [x] | DO-16 | Verwaltung: Laufbahn & Dienstposten (mit Voraussetzungen), OE | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: Dienstposten mit Voraussetzung) + V (`apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt) |
+| [x] | DO-17 | Verwaltung: Slotfreigaben als Schalter je Rolle | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Slotfreigabe) + V (`apps/web/tests/unit/members.integration.test.ts`: Slotfreigaben je Rolle) |
 | [ ] | DO-18 | Verwaltung: besondere Gutschrift oder Abzug mit Grund, Stichtag | 6 | P |
 | [ ] | DO-19 | Verwaltung: Sanktion nach Matrix (Ebene oder Zeus der Mission) | 7 | P |
 | [ ] | DO-20 | Verwaltung: Sanktion, Entlassung, Sonstiges als Akteneintrag | 7 | P |
 | [ ] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P |
-| [ ] | DO-22 | Verwaltung: Discord-Konto verbinden oder trennen | 4 | P |
-| [ ] | DO-23 | Voraussetzungen eines Dienstpostens (Mindestrang, Laufbahn): Dossier zeigt, ob erfüllt | 4 | V |
+| [x] | DO-22 | Verwaltung: Discord-Konto verbinden oder trennen | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Discord) + V (`apps/web/tests/unit/members.integration.test.ts`: Discord verbinden, trennen) |
+| [x] | DO-23 | Voraussetzungen eines Dienstpostens (Mindestrang, Laufbahn): Dossier zeigt, ob erfüllt | 4 | V (`packages/domain/test/members.test.ts`: meldet fehlenden Mindestrang und falsche Laufbahn) + P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung) |
 
 ## Zeiten, Ränge & Beförderung
 
@@ -262,7 +262,7 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 | [ ] | ZR-02 | Ausbildungszeit aus Ausbildungen (Ausbilder mit Faktor) und Zusatzstunden aus Manövern; zählt nicht | 6 | V |
 | [ ] | ZR-03 | Besondere Zeiten (manuell oder aus Sanktionen) auf Einsatz- bzw. Ausbildungszeit | 6 | V |
 | [ ] | ZR-04 | Stundenweitergabe zwischen Bereichen per Faktor (Beispiel 3 h Fhr → 3 h Fhr, 3 h KI, 0,75 h ZgF) | 6 | V |
-| [ ] | ZR-05 | Ranggruppen bestimmen die Sortierung in Liste und Organigramm | 4 | V |
+| [x] | ZR-05 | Ranggruppen bestimmen die Sortierung in Liste und Organigramm | 4 | V (`packages/domain/test/members.test.ts`: höhere Ranggruppe steht über jeder niedrigeren; sortiert höchsten Rang zuerst) |
 | [ ] | ZR-06 | Wechselregeln schlagen Laufbahnwechsel vor („wechselbereit“) | 7 | V |
 | [ ] | ZR-07 | Voraussetzungen je Rang: +KI, ΣKI, Führung, Zugführung, Missionsunterstützung, Mindesttage, Zusatzanforderung | 7 | V |
 | [ ] | ZR-08 | Reguläre Zeit = +KI ÷ Ø Missionsdauer × 7 Tage; Mindestzeit = regulär × Faktor; gerundet | 7 | V |
@@ -323,8 +323,8 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | AD-01 | Rechte (Superuser): Reiter Laufbahnen, Dienstposten, Mitglieder (direkt, „effektiv“, „über“), Superuser, Übersicht mit Änderungsprotokoll | 4 | P |
-| [ ] | AD-02 | Superuser kann sich nicht selbst entfernen; mindestens einer bleibt | 4 | V |
+| [x] | AD-01 | Rechte (Superuser): Reiter Laufbahnen, Dienstposten, Mitglieder (direkt, „effektiv“, „über“), Superuser, Übersicht mit Änderungsprotokoll | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Rechte: direkte Funktion vergeben, „effektiv“ mit Herkunft) + V (`apps/web/tests/unit/members.integration.test.ts`: Rechte: Vergabe mit Protokoll); Abgleich aller Mitglieder mit der Demo: `pnpm data:verify` + `tools/import/test/write.integration.test.ts` |
+| [x] | AD-02 | Superuser kann sich nicht selbst entfernen; mindestens einer bleibt | 4 | V (`packages/domain/test/organisation.test.ts`: niemand entfernt sich selbst; `apps/web/tests/unit/members.integration.test.ts`: Superuser-Regeln) |
 | [ ] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P |
 | [ ] | AD-04 | 06.1 Team-Vorlagen (auch ohne feste Besetzung); Teams aktiv, bei Bedarf oder aus | 5 | P |
 | [ ] | AD-05 | 06.1 Presets für Gruppen und Trupps | 5 | P |
@@ -339,13 +339,13 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 | [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
 | [ ] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V |
 | [ ] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P |
-| [ ] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | P |
-| [ ] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V |
-| [ ] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V |
-| [ ] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V |
+| [x] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: Abteilungen, Einheiten …) |
+| [x] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: neue OE bringt Leiter-Posten …, Umbenennen benennt mit) + P (`apps/web/tests/e2e/members.spec.ts`: Organisation: neue OE) |
+| [x] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur leer; `apps/web/tests/unit/members.integration.test.ts`) + P (`apps/web/tests/e2e/members.spec.ts`: OE löschen) |
+| [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Posten mit Voraussetzung nur mit Bestätigung) |
 | [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
-| [ ] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | P |
-| [ ] | AD-23 | Alle Änderungen wirken sofort | 4 | H |
+| [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
+| [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
 
 ## Datenschutz
 
@@ -359,7 +359,7 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 | [ ] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V |
 | [ ] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V |
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
-| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 4 | V |
+| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 4 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Feedback und Abmeldegründe kommen mit Phase 5/6 |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
 
 ## Changelog
@@ -373,8 +373,8 @@ Stand: 21 von 312 erledigt (Phase 1 und 3).
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
 | [ ] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V |
-| [ ] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V |
-| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 4 | V |
+| [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
+| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 4 | V – teilweise: Urlaub beantragen (P); Modset mit Phase 8 |
 | [ ] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V |
 | [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
 
@@ -400,15 +400,15 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V |
 | [ ] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V |
 | [ ] | RE-16 | `catalog.edit` | Karten, Loadouts & Funkgeräte pflegen | Adminpanel | 5 | V |
-| [ ] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | V |
+| [x] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [ ] | RE-18 | `ranks.edit` | Ränge & Beförderungsordnung bearbeiten | Adminpanel | 7 | V |
-| [ ] | RE-19 | `person.career` | Laufbahn, Dienstposten & OE ändern | Personal | 4 | V |
-| [ ] | RE-20 | `member.onboard` | Anwärter aufnehmen | Personal | 4 | V |
-| [ ] | RE-21 | `person.discord` | Discord-Konten zuordnen | Personal | 4 | V |
-| [ ] | RE-22 | `person.unlock` | Slotfreigaben vergeben | Personal | 4 | V |
+| [x] | RE-19 | `person.career` | Laufbahn, Dienstposten & OE ändern | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
+| [x] | RE-20 | `member.onboard` | Anwärter aufnehmen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
+| [x] | RE-21 | `person.discord` | Discord-Konten zuordnen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
+| [x] | RE-22 | `person.unlock` | Slotfreigaben vergeben | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [ ] | RE-23 | `person.hours` | Stunden korrigieren & Stichtag setzen | Personal | 6 | V |
-| [ ] | RE-24 | `person.notes` | Interne Notizen lesen & schreiben | Personal | 4 | V |
-| [ ] | RE-25 | `person.leave` | Urlaubsanträge bestätigen | Personal | 4 | V |
+| [x] | RE-24 | `person.notes` | Interne Notizen lesen & schreiben | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
+| [x] | RE-25 | `person.leave` | Urlaubsanträge bestätigen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [ ] | RE-26 | `person.records` | Sanktionen, Entlassungen & Sonstiges eintragen | Personal | 7 | V |
 | [ ] | RE-27 | `person.recordsEdit` | Dienstakte korrigieren | Personal | 7 | V |
 | [ ] | RE-28 | `person.sanction` | Sanktionen verhängen & Zähler zurücksetzen | Personal | 7 | V |
