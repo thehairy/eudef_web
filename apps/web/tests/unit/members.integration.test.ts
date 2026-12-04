@@ -94,12 +94,12 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
   })
 
   it('nimmt Anwärter mit Rang Schütze auf, ohne OE in „Ohne Zuordnung“, Eintritt in der Akte (MG-04)', async () => {
-    ids.candidate = await createCandidate(db, actor, { callsign: `${tag}-Neu`, discord: did(1), recruitedBy: 'Gort', joinedOn: '2026-12-01' })
+    ids.candidate = await createCandidate(db, actor, { callsign: `${tag}-Neu`, discord: did(1), recruitedBy: 'Muster', joinedOn: '2026-12-01' })
     const p = await loadPerson(db, ids.candidate, { today: '2026-12-04' })
     expect(p).toMatchObject({ career: 'Anwärter', rankId: ids.schuetze, orgUnitId: ids.unassigned, joinedOn: '2026-12-01', status: 'Anwärter' })
     const records = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.candidate))
     expect(records.map(r => [r.kind, r.date, r.byName])).toEqual([['EINTRITT', '2026-12-01', `${tag}-Admin`]])
-    expect(records[0]!.text).toContain('geworben von Gort')
+    expect(records[0]!.text).toContain('geworben von Muster')
     const [link] = await db.select().from(s.externalIdentity).where(eq(s.externalIdentity.memberId, ids.candidate))
     expect(link).toMatchObject({ externalId: did(1), confirmedAt: null })
 

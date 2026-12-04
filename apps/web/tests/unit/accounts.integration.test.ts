@@ -26,8 +26,8 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
   beforeAll(async () => {
     ids.career = await insertId(db.insert(s.career).values({ name: `${tag} Mannschaft` }))
     ids.post = await insertId(db.insert(s.post).values({ name: `${tag} V-Soldat` }))
-    ids.member = await insertId(db.insert(s.member).values({ callsign: `${tag}-Gort`, careerId: ids.career }))
-    ids.other = await insertId(db.insert(s.member).values({ callsign: `${tag}-Nilia`, careerId: ids.career }))
+    ids.member = await insertId(db.insert(s.member).values({ callsign: `${tag}-Muster`, careerId: ids.career }))
+    ids.other = await insertId(db.insert(s.member).values({ callsign: `${tag}-Probe`, careerId: ids.career }))
     ids.discharged = await insertId(db.insert(s.member).values({ callsign: `${tag}-Ex`, careerId: ids.career, dischargedOn: '2026-11-30', dischargeReason: 'Inaktiv' }))
     await db.insert(s.memberPost).values({ memberId: ids.member, postId: ids.post })
     // Verwaltung hat die Discord-ID eingetragen, noch unbestätigt
@@ -58,7 +58,7 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
   it('findet die Akte nur über die Discord-ID, nie über Namen (ZK-03)', async () => {
     expect((await findIdentity(db, did(1)))?.memberId).toBe(ids.member)
     // Gleicher Name wie das Callsign, andere ID: keine Akte
-    await saveDiscordAccount(db, { discordId: did(4), name: `${tag}-Gort`, username: `${tag}-Gort`, onServer: true, hasMemberRole: true })
+    await saveDiscordAccount(db, { discordId: did(4), name: `${tag}-Muster`, username: `${tag}-Muster`, onServer: true, hasMemberRole: true })
     expect(await findIdentity(db, did(4))).toBeNull()
     expect((await loadAccess(db, did(4), { roleCheck: true })).state).toBe('new')
   })
@@ -74,10 +74,10 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
     const before = await loadAccess(db, did(1), { roleCheck: true })
     expect(before.state).toBe('confirm')
     const card = await loadMemberCard(db, ids.member!)
-    expect(card).toMatchObject({ callsign: `${tag}-Gort`, career: `${tag} Mannschaft`, posts: [`${tag} V-Soldat`] })
+    expect(card).toMatchObject({ callsign: `${tag}-Muster`, career: `${tag} Mannschaft`, posts: [`${tag} V-Soldat`] })
 
     const { idHash } = await createSession(db, { discordId: did(1), memberId: null, persistent: false, device: 'Firefox · Linux', ip: '127.0.0.1' })
-    await confirmIdentity(db, { discordId: did(1), discordName: 'Gort', identity: before.identity! })
+    await confirmIdentity(db, { discordId: did(1), discordName: 'Muster', identity: before.identity! })
     const after = await loadAccess(db, did(1), { roleCheck: true })
     expect(after.state).toBe('member')
     expect(after.memberId).toBe(ids.member)
@@ -88,10 +88,10 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
   })
 
   it('ohne Mitglieder-Rolle: bestätigte Akte bleibt gesperrt, ohne Rollenprüfung offen', async () => {
-    await saveDiscordAccount(db, { discordId: did(1), name: 'Gort', username: 'gort', onServer: true, hasMemberRole: false })
+    await saveDiscordAccount(db, { discordId: did(1), name: 'Muster', username: 'muster', onServer: true, hasMemberRole: false })
     expect((await loadAccess(db, did(1), { roleCheck: true })).state).toBe('locked')
     expect((await loadAccess(db, did(1), { roleCheck: false })).state).toBe('member')
-    await saveDiscordAccount(db, { discordId: did(1), name: 'Gort', username: 'gort', onServer: true, hasMemberRole: true })
+    await saveDiscordAccount(db, { discordId: did(1), name: 'Muster', username: 'muster', onServer: true, hasMemberRole: true })
   })
 
   it('wirksame Rechte aus dem Dienstposten', async () => {
@@ -115,11 +115,11 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
   it('Profil anlegen und Zuordnung anfragen; eine offene Anfrage je Konto (ZK-04, ZK-05)', async () => {
     await createProfile(db, did(2))
     expect((await loadAccess(db, did(2), { roleCheck: true })).state).toBe('guest')
-    await requestClaim(db, { discordId: did(2), discordName: 'Nilia', callsign: 'Nilia' })
-    await requestClaim(db, { discordId: did(2), discordName: 'Nilia', callsign: `${tag}-Nilia` })
+    await requestClaim(db, { discordId: did(2), discordName: 'Probe', callsign: 'Probe' })
+    await requestClaim(db, { discordId: did(2), discordName: 'Probe', callsign: `${tag}-Probe` })
     const access = await loadAccess(db, did(2), { roleCheck: true })
     expect(access.state).toBe('claim_pending')
-    expect(access.claim?.callsign).toBe(`${tag}-Nilia`)
+    expect(access.claim?.callsign).toBe(`${tag}-Probe`)
     const claims = await db.select().from(s.discordClaim).where(eq(s.discordClaim.discordId, did(2)))
     expect(claims).toHaveLength(1)
   })
@@ -181,7 +181,7 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
 
       const list = (await upcomingMissions(db, { now, limit: 10 })).filter(m => m.title.startsWith(tag))
       expect(list).toHaveLength(1)
-      expect(list[0]).toMatchObject({ title: `${tag} Op`, map: 'Tanoa', zeus: `${tag}-Nilia`, builder: `${tag}-Gort`, slots: { taken: 1, total: 2 } })
+      expect(list[0]).toMatchObject({ title: `${tag} Op`, map: 'Tanoa', zeus: `${tag}-Probe`, builder: `${tag}-Muster`, slots: { taken: 1, total: 2 } })
     }
     finally {
       await db.delete(s.mission).where(inArray(s.mission.id, [mission, draft]))
