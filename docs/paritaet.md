@@ -13,31 +13,31 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   6 AAR, Zeiten, Feedback, Fehlen · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live.
 - Go-live erst, wenn kein Eintrag mehr offen ist.
 
-Stand: 1 von 312 erledigt (Phase 1).
+Stand: 21 von 312 erledigt (Phase 1 und 3).
 
 ## Zugang & Konto
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | ZK-01 | Login nur über Discord, keine E-Mail-Adresse | 3 | P |
-| [ ] | ZK-02 | Ergebnis „Akte gefunden“: „Bist du das?“ mit Callsign, Rang, Laufbahn, Posten; „Ja“ verbindet das Discord-Konto einmalig fest | 3 | P |
-| [ ] | ZK-03 | Akte wird nur über die Discord-ID gefunden, nie über den Namen | 3 | V |
-| [ ] | ZK-04 | Ergebnis „Keine Akte“: „Ich bin neu – Profil anlegen“ oder „Ich bin schon Mitglied“ | 3 | P |
-| [ ] | ZK-05 | „Konto zuordnen“: Callsign eingeben, Zuordnung anfragen | 3 | P |
-| [ ] | ZK-06 | „Anfrage gesendet“: Bestätigung, dass die Zuordnung geprüft wird | 3 | P |
-| [ ] | ZK-07 | „Abgebrochen“: Discord gab keine Freigabe; „Erneut versuchen“ oder zurück zur Startseite | 3 | P |
-| [ ] | ZK-08 | „Angemeldet bleiben“ vor dem Anmelden ein- und ausschaltbar | 3 | P |
-| [ ] | ZK-09 | Nicht freigeschaltet: nur Profil mit vier Schritten (Discord verbunden, Discord beitreten, Kennenlernen & Techcheck, Mitglieder-Rolle) | 3 | P |
-| [ ] | ZK-10 | „Freischaltung erneut prüfen“ fragt den Stand neu ab | 3 | H |
-| [ ] | ZK-11 | Nicht freigeschaltet mit vorhandener Akte: Zuordnung anfragen möglich | 3 | P |
-| [ ] | ZK-12 | Entlassen: Seite „Zugang gesperrt“ mit Datum, Grund und Hinweis auf die Kompanieführung | 3 | P |
-| [ ] | ZK-13 | Von „Zugang gesperrt“ aus erreichbar: „Meine Daten & Löschung“ | 3 | P |
-| [ ] | ZK-14 | Alle Links ins Portal führen ohne Anmeldung zum Login | 3 | P |
-| [ ] | ZK-15 | Kontoseite über „Eingeloggt als“ in der Seitenleiste | 3 | P |
-| [ ] | ZK-16 | Discord-Verknüpfung anzeigen; „Auf allen anderen Geräten abmelden“ widerruft alle anderen Sitzungen | 3 | V |
-| [ ] | ZK-17 | Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse | 3 | P |
-| [ ] | ZK-18 | Benachrichtigungen per Discord-DM einstellbar: Missionen, mein Slot, Feedback, Beförderung & Akte | 3 | P |
-| [ ] | ZK-19 | Darstellung: Akzentfarbe Blau, Oliv, Amber | 3 | P |
+| [x] | ZK-01 | Login nur über Discord, keine E-Mail-Adresse | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: ohne Anmeldung … ZK-01) |
+| [x] | ZK-02 | Ergebnis „Akte gefunden“: „Bist du das?“ mit Callsign, Rang, Laufbahn, Posten; „Ja“ verbindet das Discord-Konto einmalig fest | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Akte gefunden) |
+| [x] | ZK-03 | Akte wird nur über die Discord-ID gefunden, nie über den Namen | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: nur über die Discord-ID) |
+| [x] | ZK-04 | Ergebnis „Keine Akte“: „Ich bin neu – Profil anlegen“ oder „Ich bin schon Mitglied“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Keine Akte) |
+| [x] | ZK-05 | „Konto zuordnen“: Callsign eingeben, Zuordnung anfragen | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Ich bin schon Mitglied) |
+| [x] | ZK-06 | „Anfrage gesendet“: Bestätigung, dass die Zuordnung geprüft wird | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Ich bin schon Mitglied) |
+| [x] | ZK-07 | „Abgebrochen“: Discord gab keine Freigabe; „Erneut versuchen“ oder zurück zur Startseite | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Abgebrochen) |
+| [x] | ZK-08 | „Angemeldet bleiben“ vor dem Anmelden ein- und ausschaltbar | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Angemeldet bleiben) |
+| [x] | ZK-09 | Nicht freigeschaltet: nur Profil mit vier Schritten (Discord verbunden, Discord beitreten, Kennenlernen & Techcheck, Mitglieder-Rolle) | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Keine Akte) |
+| [x] | ZK-10 | „Freischaltung erneut prüfen“ fragt den Stand neu ab | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: ohne Mitglieder-Rolle; Weg ohne Bot-Token). Mit Bot-Token: H, sobald der Bot steht |
+| [x] | ZK-11 | Nicht freigeschaltet mit vorhandener Akte: Zuordnung anfragen möglich | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Ich bin schon Mitglied, Anfrage aus dem Profil) |
+| [x] | ZK-12 | Entlassen: Seite „Zugang gesperrt“ mit Datum, Grund und Hinweis auf die Kompanieführung | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Entlassen) + V (`packages/domain/test/access.test.ts`) |
+| [x] | ZK-13 | Von „Zugang gesperrt“ aus erreichbar: „Meine Daten & Löschung“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Entlassen); Bericht und Löschauftrag selbst: DS-03/DS-04 |
+| [x] | ZK-14 | Alle Links ins Portal führen ohne Anmeldung zum Login | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: ohne Anmeldung) |
+| [x] | ZK-15 | Kontoseite über „Eingeloggt als“ in der Seitenleiste | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite über „Eingeloggt als“) |
+| [x] | ZK-16 | Discord-Verknüpfung anzeigen; „Auf allen anderen Geräten abmelden“ widerruft alle anderen Sitzungen | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: Auf allen anderen Geräten) + P (`apps/web/tests/e2e/auth.spec.ts`) |
+| [x] | ZK-17 | Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
+| [x] | ZK-18 | Benachrichtigungen per Discord-DM einstellbar: Missionen, mein Slot, Feedback, Beförderung & Akte | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite); Versand der DMs: Phase 9 |
+| [x] | ZK-19 | Darstellung: Akzentfarbe Blau, Oliv, Amber | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
 | [ ] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P |
 
 ## Navigation
@@ -351,7 +351,7 @@ Stand: 1 von 312 erledigt (Phase 1).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V |
+| [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: Scopes) |
 | [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist (Vorschlag 90 Tage) per Worker-Job | 8 | V |
 | [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
 | [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |

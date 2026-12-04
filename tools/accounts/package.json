@@ -1,0 +1,15 @@
+{
+  "name": "@eudef/accounts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Kommandozeile für Discord-Zuordnungen, bis die Verwaltung im Portal (Phase 4) sie übernimmt.",
+  "scripts": {
+    "accounts": "node --env-file-if-exists=../../.env src/cli.ts",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "@eudef/db": "workspace:*",
+    "@eudef/domain": "workspace:*"
+  }
+}

@@ -1,0 +1,51 @@
+/**
+ * Erfundene Personen für die Browser-Tests. Jede Playwright-Projekt-Variante (Desktop, Handy)
+ * bekommt eigene Discord-IDs, damit parallele Läufe sich nicht gegenseitig den Zustand ändern.
+ */
+export const MOCK_PORT = 3999
+export const GUILD_ID = '900000000000000900'
+export const MEMBER_ROLE_ID = '900000000000000950'
+
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole'
+
+export interface Person {
+  key: PersonKey
+  name: string
+  /** Akte: unbestätigt eingetragen, bestätigt oder keine */
+  record: 'pending' | 'confirmed' | null
+  onServer: boolean
+  memberRole: boolean
+  discharged?: boolean
+}
+
+export const PEOPLE: Record<PersonKey, Person> = {
+  found: { key: 'found', name: 'Testmann', record: 'pending', onServer: true, memberRole: true },
+  newbie: { key: 'newbie', name: 'Neuling', record: null, onServer: false, memberRole: false },
+  claimer: { key: 'claimer', name: 'Altgedienter', record: null, onServer: true, memberRole: false },
+  active: { key: 'active', name: 'Aktiver', record: 'confirmed', onServer: true, memberRole: true },
+  discharged: { key: 'discharged', name: 'Entlassener', record: 'confirmed', onServer: true, memberRole: true, discharged: true },
+  norole: { key: 'norole', name: 'Ohnerolle', record: 'confirmed', onServer: false, memberRole: false },
+}
+
+const KEYS = Object.keys(PEOPLE) as PersonKey[]
+
+/** Variante 1 = Desktop, 2 = Handy */
+export function variantOf(projectName: string): 1 | 2 {
+  return projectName === 'mobile' ? 2 : 1
+}
+
+export function discordIdOf(key: PersonKey, variant: 1 | 2): string {
+  return `9000000000000${variant}${String(KEYS.indexOf(key)).padStart(4, '0')}`
+}
+
+export function callsignOf(key: PersonKey, variant: 1 | 2): string {
+  return `E2E-${PEOPLE[key].name}-${variant}`
+}
+
+export function personOfDiscordId(id: string): { person: Person, variant: 1 | 2 } | null {
+  const m = /^9000000000000([12])(\d{4})$/.exec(id)
+  if (!m) return null
+  const key = KEYS[Number(m[2])]
+  if (!key) return null
+  return { person: PEOPLE[key], variant: Number(m[1]) as 1 | 2 }
+}

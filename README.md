@@ -18,10 +18,11 @@ Website und Einsatz-Portal der **European Defence Force** (Arma 3 MilSim). Neuba
 
 ```
 apps/web            Nuxt-App: Landingpage (SSR) und Portal (/portal, im Browser gerendert)
-packages/db         Drizzle-Schema (100 Tabellen), Migrationen, Datenbank-Client
+packages/db         Drizzle-Schema (101 Tabellen), Migrationen, Datenbank-Client
 packages/domain     Fachregeln ohne Datenbank: Rechte, Zeiten; später Slotregeln, Stunden, Sanktionen
 packages/ui-tokens  Design-Tokens „EUDEF Tactical UI“ → Tailwind-Theme (erzeugt, nicht von Hand ändern)
 tools/import        Datenimport aus Demo und Google-Sheets-Exporten (Phase 2)
+tools/accounts      Discord-Zuordnungen per Kommandozeile, bis die Verwaltung im Portal sie übernimmt (Phase 4)
 docs/paritaet.md    Abnahmeliste: jede Funktion der Demo
 ```
 
@@ -35,15 +36,53 @@ Regeln für den Code:
 
 ## Lokal starten
 
-Voraussetzungen: Node 26, pnpm 12 (`npm i -g pnpm@12`), Docker.
+Voraussetzungen: Node 26, pnpm 12 (`npm i -g pnpm@12`), MySQL 8.4 (per Docker oder lokal installiert).
 
 ```bash
 cp .env.example .env
 pnpm install
-pnpm db:up          # MySQL 8.4 in Docker
+pnpm db:up          # MySQL 8.4 in Docker (ohne Docker: siehe unten)
 pnpm db:migrate     # Schema einspielen
 pnpm dev            # http://localhost:3000, Portal unter /portal
 ```
+
+**MySQL ohne Docker** (z. B. MySQL Community Server unter Windows): Datenbank und Benutzer einmal anlegen, dann wie oben
+weiter ab `pnpm db:migrate`. Die Werte passen zu `DATABASE_URL` in `.env.example`.
+
+```sql
+CREATE DATABASE eudef CHARACTER SET utf8mb4 COLLATE utf8mb4_0900_ai_ci;
+CREATE USER 'eudef'@'localhost' IDENTIFIED BY 'eudef';
+GRANT ALL ON eudef.* TO 'eudef'@'localhost';
+```
+
+### Discord-Login einrichten
+
+1. Unter <https://discord.com/developers/applications> eine Anwendung anlegen.
+2. *OAuth2 › Redirects*: `http://localhost:3000/auth/discord/callback` (lokal) bzw. `https://<domain>/auth/discord/callback`.
+3. Client-ID und Client-Secret in `.env` eintragen (`NUXT_DISCORD_CLIENT_ID`, `NUXT_DISCORD_CLIENT_SECRET`).
+4. Server-ID des EUDEF-Discords und die Rollen, die das Portal freischalten, eintragen (`NUXT_DISCORD_GUILD_ID`,
+   `NUXT_DISCORD_MEMBER_ROLE_IDS`, kommagetrennt). Rechtsklick › „ID kopieren“ geht nach Einschalten des Entwicklermodus.
+   Ohne diese beiden Werte prüft das Portal keine Rollen – nur für die lokale Entwicklung gedacht.
+
+Abgefragt werden nur die Scopes `identify` und `guilds.members.read`. Das Discord-Token wird direkt nach dem Login
+zurückgegeben und nie gespeichert.
+
+### Wer kommt ins Portal?
+
+Die Akte wird **nur über die Discord-ID** gefunden (`external_identity`), nie über Namen. Weil der Import keine Discord-IDs
+kennt, ordnet die Verwaltung sie zu. Bis die Verwaltung das im Portal kann (Phase 4), geht es per Kommandozeile:
+
+| Befehl | Zweck |
+|---|---|
+| `pnpm accounts list` | Offene Anfragen „Konto zuordnen“ und eingetragene, unbestätigte Discord-IDs |
+| `pnpm accounts link <callsign> <discord-id>` | Discord-ID einer Akte eintragen; beim nächsten Login fragt das Portal „Bist du das?“ |
+| `pnpm accounts accept <nr> [callsign]` | Anfrage aus dem Login annehmen (optional mit korrigiertem Callsign) |
+| `pnpm accounts reject <nr>` | Anfrage ablehnen |
+| `pnpm accounts unlink <callsign>` | Verbindung lösen; alle Sitzungen enden sofort |
+
+Ins Portal kommt, wer eine bestätigte Akte hat, nicht entlassen ist und auf Discord eine der Freischalt-Rollen hat.
+Entlassene sehen „Zugang gesperrt“ und erreichen nur ihre Kontoseite; alle anderen sehen ihr Profil „nicht freigeschaltet“.
+Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüfen“ (ohne Bot-Token: kurzer Umweg über Discord).
 
 ## Befehle
 
@@ -52,7 +91,7 @@ pnpm dev            # http://localhost:3000, Portal unter /portal
 | `pnpm lint` / `pnpm lint:fix` | ESLint (Nuxt-Konfiguration, Stil inklusive) |
 | `pnpm typecheck` | TypeScript in allen Paketen, `nuxt typecheck` für die App |
 | `pnpm test` | Vitest; die Schema-Tests laufen nur mit `DATABASE_URL` |
-| `pnpm build` && `pnpm test:e2e` | Playwright gegen den gebauten Server |
+| `pnpm build` && `pnpm test:e2e` | Playwright gegen den gebauten Server und eine Discord-Attrappe; Login-Abläufe nur mit `DATABASE_URL` (legt erfundene `E2E-…`-Daten an) |
 | `pnpm tokens` | `theme.css` aus `tokens.json` neu erzeugen |
 | `pnpm db:generate` | Nach Schema-Änderung eine Migration erzeugen und committen |
 | `pnpm db:migrate` | Migrationen einspielen |

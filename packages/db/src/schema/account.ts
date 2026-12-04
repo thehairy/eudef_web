@@ -18,10 +18,12 @@ export const accountSetting = mysqlTable('account_setting', {
 /**
  * Login-Sitzung, serverseitig und widerrufbar („Auf allen anderen Geräten abmelden“, Sperre bei Entlassung).
  * Das Cookie trägt nur die Sitzungs-ID; gespeichert wird ihr SHA-256-Hash.
+ * Ohne `member_id` gehört die Sitzung einem Discord-Konto ohne bestätigte Akte (Erstanmeldung, nicht freigeschaltet).
  */
 export const session = mysqlTable('session', {
   idHash: varchar({ length: 64 }).primaryKey(),
-  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  discordId: varchar({ length: 32 }).notNull(),
+  memberId: fk().references(() => member.id, { onDelete: 'cascade' }),
   device: varchar({ length: 255 }).notNull().default(''),
   ip: varchar({ length: 45 }).notNull().default(''),
   /** „Angemeldet bleiben“ */
@@ -30,7 +32,24 @@ export const session = mysqlTable('session', {
   lastSeenAt: createdAt(),
   expiresAt: instant().notNull(),
   revokedAt: instant(),
-}, t => [index('session_member_idx').on(t.memberId)])
+}, t => [index('session_member_idx').on(t.memberId), index('session_discord_idx').on(t.discordId)])
+
+/**
+ * Stand eines Discord-Kontos beim letzten Login (Demo: Gast-Profil „nicht freigeschaltet“).
+ * Nur Name, ID und ob Server und Mitglieder-Rolle da sind (DSGVO: keine Nachrichten, kein Avatar).
+ * `profile_created_at` gesetzt = „Ich bin neu – Profil anlegen“ oder Zuordnung angefragt.
+ */
+export const discordAccount = mysqlTable('discord_account', {
+  discordId: varchar({ length: 32 }).primaryKey(),
+  /** Anzeigename (global_name, sonst username) */
+  name: varchar({ length: 128 }).notNull(),
+  username: varchar({ length: 64 }).notNull(),
+  onServer: boolean().notNull().default(false),
+  hasMemberRole: boolean().notNull().default(false),
+  checkedAt: instant().notNull(),
+  profileCreatedAt: instant(),
+  createdAt: createdAt(),
+})
 
 /** Anmelde-Protokoll (Demo `logins`); IP-Adressen werden nach Frist gelöscht (Worker-Job) */
 export const loginLog = mysqlTable('login_log', {

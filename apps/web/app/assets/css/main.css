@@ -51,6 +51,11 @@
 }
 
 /* Persönliche Akzentfarbe (account_setting.accent), Werte wie in der Demo; Blau ist der Standard aus tokens.json. */
+:root {
+  /* Fester Wert für die Farbauswahl auf der Kontoseite (= accent aus tokens.json) */
+  --accent-blue: #4a86c5;
+}
+
 :root[data-accent="olive"] {
   --accent: var(--accent-olive);
   --accent-text: var(--accent-olive-text);

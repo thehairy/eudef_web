@@ -29,11 +29,38 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** NUXT_DATABASE_URL */
     databaseUrl: 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true',
+    /** Discord-Login (NUXT_DISCORD_*), siehe .env.example */
+    discord: {
+      clientId: '',
+      clientSecret: '',
+      /** EUDEF-Server */
+      guildId: '',
+      /** Rollen, die das Portal freischalten, kommagetrennt */
+      memberRoleIds: '',
+      /** Optional, für „Freischaltung erneut prüfen“ ohne neuen Login */
+      botToken: '',
+      apiBase: 'https://discord.com/api/v10',
+      authorizeUrl: 'https://discord.com/oauth2/authorize',
+    },
+    session: {
+      /** NUXT_SESSION_COOKIE_SECURE: nur für Tests über http auf false setzen */
+      cookieSecure: true,
+    },
+    public: {
+      /** NUXT_PUBLIC_SITE_URL, z. B. https://eudef.de – Rücksprung-Adresse für Discord */
+      siteUrl: '',
+      /** NUXT_PUBLIC_DISCORD_INVITE */
+      discordInvite: '',
+      /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS */
+      teamspeakAddress: '',
+    },
   },
 
   /** SSR nur für die öffentliche Seite; das Portal hinter dem Login rendert im Browser. */
   routeRules: {
+    '/portal': { ssr: false },
     '/portal/**': { ssr: false },
+    '/login': { ssr: false },
   },
 
   compatibilityDate: '2026-12-01',

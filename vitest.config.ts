@@ -7,6 +7,8 @@ export default defineConfig({
       { test: { name: 'domain', root: './packages/domain', include: ['test/**/*.test.ts'] } },
       { test: { name: 'db', root: './packages/db', include: ['test/**/*.test.ts'] } },
       { test: { name: 'import', root: './tools/import', include: ['test/**/*.test.ts'] } },
+      { test: { name: 'web', root: './apps/web', include: ['tests/unit/**/*.test.ts'] } },
+      { test: { name: 'accounts', root: './tools/accounts', include: ['test/**/*.test.ts'] } },
     ],
   },
 })
