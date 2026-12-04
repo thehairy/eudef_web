@@ -73,8 +73,7 @@ onMounted(() => {
 <template>
   <div
     id="top"
-    class="c-ink"
-    style="min-height: 100vh; background: var(--bg); font-family: var(--font-sans); font-size: 16px; line-height: 1.55"
+    class="text-ink min-h-[100vh] bg-bg font-sans text-[16px] leading-[1.55]"
   >
     <SiteHeader
       links
@@ -84,8 +83,7 @@ onMounted(() => {
     <main>
       <!-- HERO -->
       <section
-        class="hero-bg"
-        style="position: relative; overflow: hidden; border-bottom: 1px solid var(--line)"
+        class="hero-bg relative overflow-hidden border-b border-b-line"
       >
         <!-- Wehende EUDEF-Flagge (Video-Schleife; bei reduzierter Bewegung Standbild) -->
         <video
@@ -112,38 +110,34 @@ onMounted(() => {
           class="hero-flag-fade"
           aria-hidden="true"
         />
-        <div style="position: relative; z-index: 1; max-width: 1440px; margin: 0 auto; padding: 128px 32px 72px; box-sizing: border-box">
-          <p style="margin: 0 0 20px; font-family: var(--font-mono); font-size: 13px; letter-spacing: 0.12em; color: var(--accent-text)">
+        <div class="relative z-1 max-w-[1440px] my-0 mx-auto px-8 pt-32 pb-18 box-border">
+          <p class="mx-0 mt-0 mb-5 font-mono text-[13px] tracking-[0.12em] text-accent-text">
             // ARMA 3 · MILSIM-CLAN · GEGRÜNDET 11/2023
           </p>
           <h1
-            class="pt-display m-0"
-            style="font-size: clamp(48px, 7vw, 92px); line-height: 0.95; letter-spacing: 0.02em; max-width: 960px"
+            class="pt-display m-0 text-[clamp(48px,7vw,92px)] leading-[0.95] tracking-[0.02em] max-w-[960px]"
           >
             European Defence Force
           </h1>
           <p
-            class="c-soft fw-600"
-            style="margin: 14px 0 0; font-family: var(--font-display); font-size: clamp(24px, 3vw, 36px); line-height: 1.15; max-width: 820px"
+            class="text-ink-soft font-semibold mx-0 mt-3.5 mb-0 font-display text-[clamp(24px,3vw,36px)] leading-[1.15] max-w-[820px]"
           >
             Taktisches MilSim mit Fokus auf Spielspaß.
           </p>
           <p
-            class="c-muted"
-            style="margin: 24px 0 0; font-size: 18px; max-width: 640px"
+            class="text-ink-muted mx-0 mt-6 mb-0 text-[18px] max-w-[640px]"
           >
             Fiktive Kampagnen weltweit. Dynamische Zeus-Missionen. Keine schriftliche Bewerbung – werde Teil einer eingespielten Gemeinschaft.
           </p>
           <div
-            class="pt-wrap g-12"
-            style="margin-top: 36px"
+            class="flex flex-wrap gap-3 mt-9"
           >
             <a
               v-if="config.public.discordInvite"
+              class="inline-flex items-center gap-2.5 min-h-13 py-0 px-6.5 rounded-md bg-accent text-bg font-semibold text-[16px] no-underline"
               :href="discordHref"
               target="_blank"
               rel="noopener noreferrer"
-              style="display: inline-flex; align-items: center; gap: 10px; min-height: 52px; padding: 0 26px; border-radius: 4px; background: var(--accent); color: var(--bg); font-weight: 600; font-size: 16px; text-decoration: none"
             >Jetzt auf Discord melden
               <svg
                 width="18"
@@ -157,16 +151,15 @@ onMounted(() => {
                 aria-hidden="true"
               ><path d="M5 12h14M13 6l6 6-6 6" /></svg></a>
             <a
+              class="inline-flex items-center min-h-13 py-0 px-6.5 rounded-md border border-line-strong bg-[rgba(22,25,32,0.7)] text-ink font-semibold text-[16px] no-underline"
               href="#einsaetze"
-              style="display: inline-flex; align-items: center; min-height: 52px; padding: 0 26px; border-radius: 4px; border: 1px solid var(--line-strong); background: rgba(22,25,32,0.7); color: var(--ink); font-weight: 600; font-size: 16px; text-decoration: none"
             >Nächste Missionen ansehen</a>
           </div>
         </div>
         <!-- Info-Leiste -->
-        <div style="position: relative; z-index: 1; max-width: 1440px; margin: 0 auto; padding: 0 32px 56px; box-sizing: border-box">
+        <div class="relative z-1 max-w-[1440px] my-0 mx-auto px-8 pt-0 pb-14 box-border">
           <dl
-            class="m-0"
-            style="display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); border: 1px solid var(--line); border-radius: 4px; background: rgba(22,25,32,0.88)"
+            class="m-0 grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] border border-line rounded-md bg-[rgba(22,25,32,0.88)]"
           >
             <div
               v-for="(f, i) in facts"
@@ -174,14 +167,12 @@ onMounted(() => {
               :style="`padding: 18px 22px; ${i < facts.length - 1 ? 'border-right: 1px solid var(--line)' : ''}`"
             >
               <dt
-                class="pt-label c-dim"
-                style="text-transform: uppercase"
+                class="pt-label text-ink-dim uppercase"
               >
                 {{ f.label }}
               </dt>
               <dd
-                class="fw-600"
-                style="margin: 6px 0 0"
+                class="font-semibold mx-0 mt-1.5 mb-0"
               >
                 {{ f.value }}
               </dd>
@@ -193,100 +184,91 @@ onMounted(() => {
       <!-- NÄCHSTE EINSÄTZE -->
       <section
         id="einsaetze"
-        style="max-width: 1440px; margin: 0 auto; padding: 96px 32px 0; box-sizing: border-box; scroll-margin-top: 80px"
+        class="max-w-[1440px] my-0 mx-auto px-8 pt-24 pb-0 box-border scroll-mt-20"
       >
         <div
-          class="pt-wrap g-16"
-          style="align-items: flex-end; justify-content: space-between; margin-bottom: 32px"
+          class="flex flex-wrap gap-4 items-end justify-between mb-8"
         >
           <div>
-            <p style="margin: 0 0 8px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--accent-text)">
+            <p class="mx-0 mt-0 mb-2 font-mono text-[12px] tracking-[0.14em] text-accent-text">
               01 / NÄCHSTE EINSÄTZE
             </p>
             <h2
-              class="pt-display m-0"
-              style="font-size: 44px; line-height: 1"
+              class="pt-display m-0 text-[44px] leading-[1]"
             >
               Live aus dem Einsatzportal
             </h2>
           </div>
           <NuxtLink
+            class="text-[14px] font-semibold no-underline py-2.5 px-0"
             to="/portal/missionen"
-            style="font-size: 14px; font-weight: 600; text-decoration: none; padding: 10px 0"
           >
             Alle Missionen im Panel →
           </NuxtLink>
         </div>
         <div
           v-if="missions.length"
-          class="g-20"
-          style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr))"
+          class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))]"
+
           data-testid="missions"
         >
           <article
             v-for="m in missions"
             :key="m.id"
-            class="eu-card pt-col"
+            class="eu-card flex flex-col"
           >
             <div
-              class="pt-divider pt-flex pt-center g-8"
-              style="justify-content: space-between; padding: 16px 20px"
+              class="border-b border-line flex items-center gap-2 justify-between py-4 px-5"
             >
-              <span class="pt-wrap g-6"><span style="font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; padding: 4px 8px; border-radius: 2px; background: var(--accent); color: var(--bg)">{{ (TYPE_LABEL[m.type] ?? m.type).toUpperCase() }}</span><span
+              <span class="flex flex-wrap gap-1.5"><span class="font-mono text-[11px] font-medium tracking-[0.1em] py-1 px-2 rounded-xs bg-accent text-bg">{{ (TYPE_LABEL[m.type] ?? m.type).toUpperCase() }}</span><span
                 v-for="d in m.dlcs"
                 :key="d"
-                class="eu-mono c-warn t-11 fw-500"
-                style="letter-spacing: 0.1em; padding: 3px 7px; border-radius: 2px; border: 1px solid var(--warn)"
+                class="font-mono text-warn-text text-[11px] font-medium tracking-[0.1em] py-0.75 px-1.75 rounded-xs border border-warn"
               >{{ d.toUpperCase() }} NÖTIG</span></span>
               <span
-                class="eu-mono c-soft t-13"
-                style="white-space: nowrap"
+                class="font-mono text-ink-soft text-[13px] whitespace-nowrap"
               >{{ when(m.startsAt) }}</span>
             </div>
             <div
-              class="pt-col g-16"
-              style="padding: 20px; flex-grow: 1"
+              class="flex flex-col gap-4 p-5 grow"
             >
               <h3
-                class="pt-display m-0"
-                style="font-size: 28px; line-height: 1.05"
+                class="pt-display m-0 text-[28px] leading-[1.05]"
               >
                 {{ m.title }}
               </h3>
               <dl
-                class="t-14 m-0"
-                style="display: grid; grid-template-columns: 120px 1fr; gap: 6px 12px"
+                class="text-[14px] m-0 grid grid-cols-[120px_1fr] gap-y-1.5 gap-x-3"
               >
-                <dt class="c-dim">
+                <dt class="text-ink-dim">
                   Karte
                 </dt><dd class="m-0">
                   {{ m.map || '–' }}
                 </dd>
-                <dt class="c-dim">
+                <dt class="text-ink-dim">
                   Hauptzeus
                 </dt><dd class="m-0">
                   {{ m.zeus ?? '–' }}
                 </dd>
-                <dt class="c-dim">
+                <dt class="text-ink-dim">
                   Missionsbauer
                 </dt><dd class="m-0">
                   {{ m.builder ?? '–' }}
                 </dd>
               </dl>
-              <div style="margin-top: auto">
+              <div class="mt-auto">
                 <div
-                  class="t-13 pt-flex"
-                  style="justify-content: space-between; margin-bottom: 8px"
+                  class="text-[13px] flex justify-between mb-2"
                 >
-                  <span class="c-muted">Freigegebene Slots</span><span class="eu-mono">{{ m.slots.taken }} / {{ m.slots.total }} belegt</span>
+                  <span class="text-ink-muted">Freigegebene Slots</span><span class="font-mono">{{ m.slots.taken }} / {{ m.slots.total }} belegt</span>
                 </div>
-                <div style="height: 6px; background: var(--line); border-radius: 3px">
+                <div class="h-1.5 bg-line rounded-sm">
                   <div :style="`width: ${pct(m)}%; height: 6px; border-radius: 3px; background: var(--accent)`" />
                 </div>
               </div>
               <NuxtLink
+                class="flex items-center justify-center min-h-11 rounded-md border border-accent text-accent-text font-semibold text-[14px] no-underline"
                 :to="`/portal/missionen/${m.id}`"
-                style="display: flex; align-items: center; justify-content: center; min-height: 44px; border-radius: 4px; border: 1px solid var(--accent); color: var(--accent-text); font-weight: 600; font-size: 14px; text-decoration: none"
               >
                 Zum Briefing &amp; Slotten
               </NuxtLink>
@@ -295,8 +277,8 @@ onMounted(() => {
         </div>
         <p
           v-else
-          class="eu-card c-soft m-0"
-          style="padding: 24px"
+          class="eu-card text-ink-soft m-0 p-6"
+
           data-testid="missions-empty"
         >
           Gerade ist keine Mission veröffentlicht. Gespielt wird freitags und samstags ab 19:00 Uhr – schau auf unserem Discord vorbei.
@@ -306,28 +288,25 @@ onMounted(() => {
       <!-- ÜBER UNS -->
       <section
         id="ueber"
-        style="max-width: 1440px; margin: 0 auto; padding: 112px 32px 0; box-sizing: border-box; scroll-margin-top: 80px"
+        class="max-w-[1440px] my-0 mx-auto px-8 pt-28 pb-0 box-border scroll-mt-20"
       >
-        <p style="margin: 0 0 8px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--accent-text)">
+        <p class="mx-0 mt-0 mb-2 font-mono text-[12px] tracking-[0.14em] text-accent-text">
           02 / ÜBER EUDEF
         </p>
         <h2
-          class="pt-display"
-          style="margin: 0 0 32px; font-size: 44px; line-height: 1"
+          class="pt-display mx-0 mt-0 mb-8 text-[44px] leading-[1]"
         >
           Unser Konzept
         </h2>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(280px,1fr))] gap-px bg-line border border-line rounded-md overflow-hidden">
           <div
             v-for="(c, i) in concept"
             :id="c.id"
             :key="c.title"
-            class="pt-col"
-            style="background: var(--surface-200); padding: 32px 28px; gap: 14px; scroll-margin-top: 80px"
+            class="flex flex-col bg-surface-200 py-8 px-7 gap-3.5 scroll-mt-20"
           >
             <div
-              class="pt-flex pt-center"
-              style="justify-content: space-between"
+              class="flex items-center justify-between"
             >
               <svg
                 width="28"
@@ -364,21 +343,20 @@ onMounted(() => {
                 />
                 <template v-else><path d="M4 4.5h6a2 2 0 0 1 2 2V20a1.5 1.5 0 0 0-1.5-1.5H4z" /><path d="M20 4.5h-6a2 2 0 0 0-2 2V20a1.5 1.5 0 0 1 1.5-1.5H20z" /></template>
               </svg>
-              <span class="eu-mono c-dim t-12">0{{ i + 1 }}</span>
+              <span class="font-mono text-ink-dim text-[12px]">0{{ i + 1 }}</span>
             </div>
             <h3
-              class="pt-display m-0"
-              style="font-size: 24px"
+              class="pt-display m-0 text-[24px]"
             >
               {{ c.title }}
             </h3>
-            <p class="c-muted t-15 m-0">
+            <p class="text-ink-muted text-[15px] m-0">
               {{ c.text }}
             </p>
             <NuxtLink
               v-if="c.link"
+              class="text-[14px] font-semibold no-underline py-1.5 px-0 text-accent-text"
               :to="c.link.to"
-              style="font-size: 14px; font-weight: 600; text-decoration: none; padding: 6px 0; color: var(--accent-text)"
             >
               {{ c.link.label }}
             </NuxtLink>
@@ -389,64 +367,55 @@ onMounted(() => {
       <!-- TECHNIK -->
       <section
         id="technik"
-        style="max-width: 1440px; margin: 0 auto; padding: 112px 32px 0; box-sizing: border-box; scroll-margin-top: 80px"
+        class="max-w-[1440px] my-0 mx-auto px-8 pt-28 pb-0 box-border scroll-mt-20"
       >
         <div
-          class="pt-wrap"
-          style="gap: 48px"
+          class="flex flex-wrap gap-12"
         >
-          <div style="flex: 1 1 380px; min-width: 0">
-            <p style="margin: 0 0 8px; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--accent-text)">
+          <div class="flex-[1_1_380px] min-w-0">
+            <p class="mx-0 mt-0 mb-2 font-mono text-[12px] tracking-[0.14em] text-accent-text">
               03 / MODSET &amp; TECHNIK
             </p>
             <h2
-              class="pt-display"
-              style="margin: 0 0 20px; font-size: 44px; line-height: 1"
+              class="pt-display mx-0 mt-0 mb-5 text-[44px] leading-[1]"
             >
               Flüssige Events,<br>schlankes Modset
             </h2>
             <p
-              class="c-muted m-0"
-              style="max-width: 520px"
+              class="text-ink-muted m-0 max-w-[520px]"
             >
               Unsere Einsätze laufen auf einem eigenen dedizierten Gameserver. Bei Hauptevents setzen wir keine DLCs voraus – das Modset bekommst du als Preset direkt aus dem Missions-Briefing.
             </p>
             <ul
-              class="pt-col"
-              style="list-style: none; margin: 28px 0 0; padding: 0; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden"
+              class="flex flex-col list-none mx-0 mt-7 mb-0 p-0 gap-px bg-line border border-line rounded-md overflow-hidden"
             >
               <li
                 v-for="t in tech"
                 :key="t.code"
-                class="pt-flex pt-center"
-                style="gap: 14px; padding: 16px 18px; background: var(--surface-200)"
+                class="flex items-center gap-3.5 py-4 px-4.5 bg-surface-200"
               >
-                <span style="font-family: var(--font-mono); font-size: 12px; color: var(--accent-text)">{{ t.code }}</span><span>{{ t.text }}</span>
+                <span class="font-mono text-[12px] text-accent-text">{{ t.code }}</span><span>{{ t.text }}</span>
               </li>
             </ul>
           </div>
           <div
-            class="eu-card"
-            style="flex: 1 1 420px; min-width: 0; padding: 28px"
+            class="eu-card flex-[1_1_420px] min-w-0 p-7"
           >
             <p
-              class="eu-mono c-dim t-12"
-              style="margin: 0 0 18px; letter-spacing: 0.12em"
+              class="font-mono text-ink-dim text-[12px] mx-0 mt-0 mb-4.5 tracking-[0.12em]"
             >
               KERN-MODS
             </p>
-            <div class="pt-wrap g-10">
+            <div class="flex flex-wrap gap-2.5">
               <span
                 v-for="mod in coreMods"
                 :key="mod"
-                class="eu-mono t-15 fw-500"
-                style="padding: 10px 16px; border: 1px solid var(--line-strong); border-radius: 3px; background: var(--bg)"
+                class="font-mono text-[15px] font-medium py-2.5 px-4 border border-line-strong rounded-sm bg-bg"
               >{{ mod }}</span>
-              <span style="font-family: var(--font-mono); font-size: 15px; font-weight: 500; padding: 9px 15px; border: 2px solid var(--accent); border-radius: 3px; color: var(--accent-text); background: var(--bg)">EUDEF-Mods</span>
+              <span class="font-mono text-[15px] font-medium py-2.25 px-3.75 border-2 border-accent rounded-sm text-accent-text bg-bg">EUDEF-Mods</span>
             </div>
             <p
-              class="c-dim t-14"
-              style="margin: 24px 0 0"
+              class="text-ink-dim text-[14px] mx-0 mt-6 mb-0"
             >
               Vollständige Liste und Versionsstände im Member-Panel unter „Lexikon &amp; Technik“.
             </p>
@@ -456,44 +425,41 @@ onMounted(() => {
     </main>
 
     <!-- FOOTER -->
-    <footer style="margin-top: 128px; border-top: 1px solid var(--line); background: var(--bg-deep)">
-      <div style="max-width: 1440px; margin: 0 auto; padding: 56px 32px 32px; box-sizing: border-box; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 40px">
+    <footer class="mt-32 border-t border-t-line bg-bg-deep">
+      <div class="max-w-[1440px] my-0 mx-auto px-8 pt-14 pb-8 box-border grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-10">
         <div>
-          <div class="pt-flex pt-center g-12">
+          <div class="flex items-center gap-3">
             <img
+              class="block w-14 h-14"
               src="/img/logo/eudef-emblem-hd.webp"
               alt=""
               width="56"
               height="56"
-              style="display: block; width: 56px; height: 56px"
             >
             <p
-              class="m-0"
-              style="font-family: var(--font-display); font-weight: 700; font-size: 26px; letter-spacing: 0.08em"
+              class="m-0 font-display font-bold text-[26px] tracking-[0.08em]"
             >
               EUDEF
             </p>
           </div>
           <p
-            class="c-muted t-14"
-            style="margin: 6px 0 0"
+            class="text-ink-muted text-[14px] mx-0 mt-1.5 mb-0"
           >
             European Defence Force – deutscher Arma 3 MilSim-Clan seit November 2023.
           </p>
         </div>
         <div>
           <p
-            class="pt-label c-dim"
-            style="margin: 0 0 14px"
+            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
           >
             KONTAKT
           </p>
-          <dl class="t-14 pt-col m-0 g-10">
+          <dl class="text-[14px] flex flex-col m-0 gap-2.5">
             <div>
-              <dt class="c-dim">
+              <dt class="text-ink-dim">
                 Discord
               </dt>
-              <dd style="margin: 2px 0 0">
+              <dd class="mx-0 mt-0.5 mb-0">
                 <a
                   v-if="config.public.discordInvite"
                   :href="discordHref"
@@ -504,12 +470,11 @@ onMounted(() => {
               </dd>
             </div>
             <div>
-              <dt class="c-dim">
+              <dt class="text-ink-dim">
                 TeamSpeak
               </dt>
               <dd
-                class="eu-mono t-13"
-                style="margin: 2px 0 0"
+                class="font-mono text-[13px] mx-0 mt-0.5 mb-0"
               >
                 {{ config.public.teamspeakAddress || '–' }}
               </dd>
@@ -518,45 +483,42 @@ onMounted(() => {
         </div>
         <div>
           <p
-            class="pt-label c-dim"
-            style="margin: 0 0 14px"
+            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
           >
             SPRECHZEITEN
           </p>
-          <p class="t-14 m-0">
-            Fr &amp; Sa · 16:30–18:00 Uhr<br><span class="c-muted">Kennenlernen &amp; Techcheck auf dem TeamSpeak</span>
+          <p class="text-[14px] m-0">
+            Fr &amp; Sa · 16:30–18:00 Uhr<br><span class="text-ink-muted">Kennenlernen &amp; Techcheck auf dem TeamSpeak</span>
           </p>
         </div>
         <nav aria-label="Footer">
           <p
-            class="pt-label c-dim"
-            style="margin: 0 0 14px"
+            class="pt-label text-ink-dim mx-0 mt-0 mb-3.5"
           >
             LINKS
           </p>
-          <div class="t-14 pt-col g-4">
+          <div class="text-[14px] flex flex-col gap-1">
             <a
+              class="no-underline py-1 px-0"
               href="#lexikon"
-              style="text-decoration: none; padding: 4px 0"
             >Lexikon</a>
             <NuxtLink
+              class="no-underline py-1 px-0"
               :to="portalHref"
-              style="text-decoration: none; padding: 4px 0"
             >{{ loginLabel }}</NuxtLink>
             <NuxtLink
+              class="no-underline py-1 px-0"
               to="/impressum"
-              style="text-decoration: none; padding: 4px 0"
             >Impressum</NuxtLink>
             <NuxtLink
+              class="no-underline py-1 px-0"
               to="/datenschutz"
-              style="text-decoration: none; padding: 4px 0"
             >Datenschutz</NuxtLink>
           </div>
         </nav>
       </div>
       <div
-        class="c-dim t-12 pt-wrap g-12"
-        style="max-width: 1440px; margin: 0 auto; padding: 20px 32px 32px; box-sizing: border-box; border-top: 1px solid var(--line); justify-content: space-between"
+        class="text-ink-dim text-[12px] flex flex-wrap gap-3 max-w-[1440px] my-0 mx-auto px-8 pt-5 pb-8 box-border border-t border-t-line justify-between"
       >
         <span>© {{ new Date().getFullYear() }} EUDEF – European Defence Force</span>
         <span>Community-Projekt. Arma 3 ist eine Marke von Bohemia Interactive.</span>

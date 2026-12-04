@@ -97,25 +97,25 @@ const th = 'padding: 10px 12px'
   <PortalPage title="Mitglieder">
     <div
       v-if="data"
-      class="pt-col g-20"
+      class="flex flex-col gap-5"
     >
       <!-- Neue Mitglieder -->
       <section
         v-if="data.work.onboard"
         aria-label="Anwärter anlegen"
-        class="pt-col g-10"
-        style="background: var(--surface-200); border: 1px solid var(--line); border-radius: 6px; padding: 12px 20px"
+        class="flex flex-col gap-2.5 bg-surface-200 border border-line rounded-[6px] py-3 px-5"
+
         data-testid="work-onboard"
       >
         <div
-          class="pt-wrap pt-center g-8"
-          style="justify-content: space-between"
+          class="flex flex-wrap items-center gap-2 justify-between"
         >
-          <span class="pt-label c-muted">NEUE MITGLIEDER</span>
+          <span class="pt-label text-ink-muted">NEUE MITGLIEDER</span>
           <button
+            class="min-h-9.5 py-0 px-3.5 rounded-md border border-accent bg-transparent text-accent-text text-[13px] font-semibold cursor-pointer"
             type="button"
             :aria-expanded="onbOpen"
-            style="min-height: 38px; padding: 0 14px; border-radius: 4px; border: 1px solid var(--accent); background: transparent; color: var(--accent-text); font-size: 13px; font-weight: 600; cursor: pointer"
+
             @click="onbOpen = !onbOpen"
           >
             + Anwärter anlegen
@@ -123,15 +123,15 @@ const th = 'padding: 10px 12px'
         </div>
         <form
           v-if="onbOpen"
-          class="pt-wrap g-10"
-          style="align-items: flex-end"
+          class="flex flex-wrap gap-2.5 items-end"
+
           @submit.prevent="createCandidate"
         >
           <label class="pt-field-s">Name / Callsign (Pflicht)<input
             v-model="form.callsign"
             name="callsign"
             maxlength="64"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${fieldInput}; min-width: 200px`"
           ></label>
           <label class="pt-field-s">Discord<input
@@ -139,20 +139,19 @@ const th = 'padding: 10px 12px'
             name="discord"
             maxlength="128"
             placeholder="Discord-ID oder @name"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${fieldInput}; min-width: 180px`"
           ></label>
           <label class="pt-field-s">Eintritt<input
             v-model="form.joinedOn"
             type="date"
             name="joinedOn"
-            class="t-13"
-            style="min-height: 36px; padding: 0 8px; border-radius: 4px; border: 1px solid var(--line-control); background: var(--bg); color: var(--ink); color-scheme: dark"
+            class="text-[13px] min-h-9 py-0 px-2 rounded-md border border-line-control bg-bg text-ink [color-scheme:dark]"
           ></label>
           <label class="pt-field-s">Geworben von<select
             v-model="form.recruitedBy"
             name="recruitedBy"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="fieldInput"
           >
             <option value="">—</option>
@@ -165,7 +164,7 @@ const th = 'padding: 10px 12px'
           <label class="pt-field-s">OE<select
             v-model="form.orgUnitId"
             name="orgUnitId"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="fieldInput"
           >
             <option value="">Ohne Zuordnung</option>
@@ -176,21 +175,19 @@ const th = 'padding: 10px 12px'
             >{{ u.name }}</option>
           </select></label>
           <button
+            class="min-h-9 py-0 px-4 rounded-md border-0 bg-accent text-bg text-[13px] font-semibold cursor-pointer"
             type="submit"
             :disabled="creating"
-            style="min-height: 36px; padding: 0 16px; border-radius: 4px; border: none; background: var(--accent); color: var(--bg); font-size: 13px; font-weight: 600; cursor: pointer"
           >
             Anlegen
           </button>
           <span
-            class="c-dim t-12"
-            style="flex: 1 1 100%"
+            class="text-ink-dim text-[12px] flex-[1_1_100%]"
           >Wird als Anwärter (Rang Schütze) angelegt; Eintritt landet in der Dienstakte. Danach öffnet sich das Dossier mit der Aufnahme-Checkliste. Leeres Eintrittsdatum = heute. Eine Discord-ID (17–20 Ziffern) verbindet das Konto, die Person bestätigt es bei der ersten Anmeldung.</span>
           <span
             v-if="createError"
             role="alert"
-            class="c-warn t-13"
-            style="flex: 1 1 100%"
+            class="text-warn-text text-[13px] flex-[1_1_100%]"
           >{{ createError }}</span>
         </form>
       </section>
@@ -198,47 +195,45 @@ const th = 'padding: 10px 12px'
       <!-- Urlaubsanträge -->
       <section
         v-if="data.work.leave?.length"
+        class="bg-surface-200 border rounded-[6px] border-[rgba(224,164,58,0.55)]"
         aria-label="Urlaubsanträge"
-        style="background: var(--surface-200); border: 1px solid var(--line); border-radius: 6px; border-color: rgba(224,164,58,0.55)"
+
         data-testid="work-leave"
       >
         <div
-          class="pt-card-head pt-wrap g-8"
-          style="justify-content: space-between"
+          class="pt-card-head flex flex-wrap gap-2 justify-between"
         >
           <span
-            class="pt-label"
-            style="color: #E0A43A"
-          >URLAUBSANTRÄGE · ZUR BESTÄTIGUNG</span><span class="eu-mono c-muted t-12">{{ data.work.leave.length }} offen</span>
+            class="pt-label text-[#E0A43A]"
+          >URLAUBSANTRÄGE · ZUR BESTÄTIGUNG</span><span class="font-mono text-ink-muted text-[12px]">{{ data.work.leave.length }} offen</span>
         </div>
-        <ul class="pt-list">
+        <ul class="list-none m-0 p-0">
           <li
             v-for="l in data.work.leave"
             :key="l.id"
-            class="pt-wrap pt-center"
-            style="gap: 8px 16px; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--surface-300)"
+            class="flex flex-wrap items-center gap-y-2 gap-x-4 justify-between py-3 px-5 border-t border-t-surface-300"
+
             data-testid="leave-request"
           >
-            <span class="t-14"><NuxtLink
+            <span class="text-[14px]"><NuxtLink
               :to="`/portal/mitglieder/${l.memberId}`"
-              class="c-ink t-14"
-              style="font-weight: 700; text-decoration: none"
+              class="text-ink text-[14px] font-bold no-underline"
             >{{ l.callsign }}</NuxtLink> <span
-              class="eu-mono"
-              style="color: #E0A43A; margin-left: 6px"
-            >{{ leaveRange(l) }}</span><br><span class="c-muted t-12">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
-            <span class="pt-flex g-8">
+              class="font-mono text-[#E0A43A] ml-1.5"
+            >{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
+            <span class="flex gap-2">
               <button
+                class="min-h-9 py-0 px-3.5 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
                 type="button"
                 :disabled="busy === `leave-${l.id}`"
-                style="min-height: 36px; padding: 0 14px; border-radius: 3px; border: none; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer"
+
                 @click="decideLeave(l.id, true)"
               >Bestätigen</button>
               <button
                 type="button"
                 :disabled="busy === `leave-${l.id}`"
-                class="c-soft t-12 fw-600"
-                style="min-height: 36px; padding: 0 14px; border-radius: 3px; border: 1px solid var(--line-control); background: transparent; cursor: pointer"
+                class="text-ink-soft text-[12px] font-semibold min-h-9 py-0 px-3.5 rounded-sm border border-line-control bg-transparent cursor-pointer"
+
                 @click="decideLeave(l.id, false)"
               >Ablehnen</button>
             </span>
@@ -254,26 +249,25 @@ const th = 'padding: 10px 12px'
         data-testid="work-claims"
       >
         <div
-          class="pt-card-head pt-wrap g-8"
-          style="justify-content: space-between"
+          class="pt-card-head flex flex-wrap gap-2 justify-between"
         >
-          <span class="pt-label c-warn">DISCORD-ZUORDNUNGEN · ZUR BESTÄTIGUNG</span><span class="eu-mono c-muted t-12">{{ data.work.claims.length }} offen</span>
+          <span class="pt-label text-warn-text">DISCORD-ZUORDNUNGEN · ZUR BESTÄTIGUNG</span><span class="font-mono text-ink-muted text-[12px]">{{ data.work.claims.length }} offen</span>
         </div>
-        <ul class="pt-list">
+        <ul class="list-none m-0 p-0">
           <li
             v-for="c in data.work.claims"
             :key="c.id"
-            class="pt-wrap pt-center"
-            style="gap: 8px 16px; justify-content: space-between; padding: 12px 20px; border-top: 1px solid var(--surface-300)"
+            class="flex flex-wrap items-center gap-y-2 gap-x-4 justify-between py-3 px-5 border-t border-t-surface-300"
+
             data-testid="claim-request"
           >
-            <span class="t-14"><span class="eu-mono c-soft">{{ c.discordName }}</span> möchte zur Personalakte <strong>{{ c.callsign }}</strong><br><span class="c-muted t-12">{{ claimInfo(c.matchId) }} · angefragt am {{ fmtDay(String(c.createdAt)) }} · ID {{ c.discordId }}</span></span>
-            <span class="pt-flex pt-center g-8">
+            <span class="text-[14px]"><span class="font-mono text-ink-soft">{{ c.discordName }}</span> möchte zur Personalakte <strong>{{ c.callsign }}</strong><br><span class="text-ink-muted text-[12px]">{{ claimInfo(c.matchId) }} · angefragt am {{ fmtDay(String(c.createdAt)) }} · ID {{ c.discordId }}</span></span>
+            <span class="flex items-center gap-2">
               <select
                 v-if="!c.matchId"
                 v-model="claimTarget[c.id]"
-                class="pt-control t-13"
-                style="min-height: 36px; padding: 0 8px; background: var(--bg)"
+                class="pt-control text-[13px] min-h-9 py-0 px-2 bg-bg"
+
                 :aria-label="`Akte für ${c.discordName}`"
               >
                 <option value="">Akte wählen …</option>
@@ -284,24 +278,24 @@ const th = 'padding: 10px 12px'
                 >{{ p.callsign }}</option>
               </select>
               <button
+                class="min-h-9 py-0 px-3 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
                 type="button"
                 :disabled="busy === `claim-${c.id}`"
-                style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: none; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer"
+
                 @click="decideClaim(c.id, true)"
               >Zuordnen</button>
               <button
                 type="button"
                 :disabled="busy === `claim-${c.id}`"
-                class="pt-btn-quiet c-danger t-12"
-                style="min-height: 36px; padding: 0 12px; border-radius: 3px"
+                class="pt-btn-quiet text-danger-text text-[12px] min-h-9 py-0 px-3 rounded-sm"
+
                 @click="decideClaim(c.id, false)"
               >Ablehnen</button>
             </span>
           </li>
         </ul>
         <p
-          class="c-muted t-12 m-0"
-          style="padding: 10px 20px 14px; border-top: 1px solid var(--line)"
+          class="text-ink-muted text-[12px] m-0 px-5 pt-2.5 pb-3.5 border-t border-t-line"
         >
           Prüfe vorher auf Discord, ob das Konto wirklich zu dieser Person gehört. Eine Zuordnung landet in der Dienstakte.
         </p>
@@ -309,11 +303,10 @@ const th = 'padding: 10px 12px'
 
       <!-- Filter und Suche -->
       <div
-        class="pt-wrap pt-center g-10"
-        style="justify-content: space-between"
+        class="flex flex-wrap items-center gap-2.5 justify-between"
       >
         <div
-          class="pt-wrap g-8"
+          class="flex flex-wrap gap-2"
           role="group"
           aria-label="Status-Filter"
         >
@@ -327,88 +320,83 @@ const th = 'padding: 10px 12px'
             @click="filter = f.key"
           >
             {{ f.label }}<span
-              class="eu-mono c-muted"
-              style="font-weight: 400; margin-left: 8px"
+              class="font-mono text-ink-muted font-normal ml-2"
             >{{ counts[f.key] }}</span>
           </button>
         </div>
-        <label class="c-muted t-13 pt-flex pt-center g-8">Suchen<input
+        <label class="text-ink-muted text-[13px] flex items-center gap-2">Suchen<input
           v-model="query"
           type="search"
           placeholder="Name, Rang oder OE"
-          class="pt-control t-14"
-          style="min-height: 40px; width: 240px; padding: 0 12px; background: var(--bg)"
+          class="pt-control text-[14px] min-h-10 w-[240px] py-0 px-3 bg-bg"
+
           data-testid="member-search"
         ></label>
       </div>
 
       <!-- Liste -->
       <section
+        class="bg-surface-200 border border-line rounded-[6px] overflow-x-auto"
         aria-label="Mitgliederliste"
-        style="background: var(--surface-200); border: 1px solid var(--line); border-radius: 6px; overflow-x: auto"
+
         data-testid="member-table"
       >
         <div
-          class="pt-divider pt-flex g-8"
-          style="padding: 12px 20px; justify-content: space-between"
+          class="border-b border-line flex gap-2 py-3 px-5 justify-between"
         >
-          <span class="pt-label c-dim">MITGLIEDER</span><span class="eu-mono c-muted t-12">{{ shown.length }} von {{ allCount }}</span>
+          <span class="pt-label text-ink-dim">MITGLIEDER</span><span class="font-mono text-ink-muted text-[12px]">{{ shown.length }} von {{ allCount }}</span>
         </div>
         <table
-          class="t-14"
-          style="width: 100%; border-collapse: collapse; min-width: 900px"
+          class="text-[14px] w-full border-collapse min-w-[900px]"
         >
           <thead>
             <tr
-              class="eu-mono c-dim t-11"
-              style="text-align: left; letter-spacing: 0.08em"
+              class="font-mono text-ink-dim text-[11px] text-left tracking-[0.08em]"
             >
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 10px 20px"
+                class="font-medium py-2.5 px-5"
               >
                 NAME
               </th>
               <th
                 scope="col"
-                class="fw-500"
+                class="font-medium"
                 :style="th"
               >
                 RANG
               </th>
               <th
                 scope="col"
-                class="fw-500"
+                class="font-medium"
                 :style="th"
               >
                 LAUFBAHN
               </th>
               <th
                 scope="col"
-                class="fw-500"
+                class="font-medium"
                 :style="th"
               >
                 DIENSTPOSTEN
               </th>
               <th
                 scope="col"
-                class="fw-500"
+                class="font-medium"
                 :style="th"
               >
                 OE · BEREICH
               </th>
               <th
                 scope="col"
-                class="fw-500"
+                class="font-medium"
                 :style="th"
               >
                 STATUS
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 10px 20px 10px 12px"
+                class="font-medium pr-5 pl-3 pt-2.5 pb-2.5"
               >
                 ZULETZT AKTIV
               </th>
@@ -421,35 +409,30 @@ const th = 'padding: 10px 12px'
               :style="`border-top: 1px solid var(--line); ${p.id === myId ? 'background: var(--accent-soft)' : ''}`"
               data-testid="member-row"
             >
-              <td style="padding: 6px 20px">
+              <td class="py-1.5 px-5">
                 <NuxtLink
                   :to="`/portal/mitglieder/${p.id}`"
-                  class="c-ink t-14 fw-600"
-                  style="display: inline-flex; align-items: center; min-height: 36px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px"
+                  class="text-ink text-[14px] font-semibold inline-flex items-center min-h-9 underline [text-decoration-color:var(--line-strong)] [text-underline-offset:4px]"
                 >{{ p.callsign }}</NuxtLink>
               </td>
               <td
-                class="c-soft"
-                style="padding: 8px 12px"
+                class="text-ink-soft py-2 px-3"
               >
                 <RankTag :rank="p.rank" />
               </td>
               <td
-                class="c-muted"
-                style="padding: 8px 12px"
+                class="text-ink-muted py-2 px-3"
               >
                 {{ p.career ?? '—' }}
               </td>
               <td
-                class="c-muted"
-                style="padding: 8px 12px"
+                class="text-ink-muted py-2 px-3"
               >
                 {{ p.posts.join(', ') || '—' }}
               </td>
-              <td style="padding: 8px 12px">
+              <td class="py-2 px-3">
                 <span
-                  class="g-4"
-                  style="display: inline-flex; flex-wrap: wrap"
+                  class="gap-1 inline-flex flex-wrap"
                 >
                   <OeTag :unit="p.orgUnit" />
                   <span
@@ -460,12 +443,11 @@ const th = 'padding: 10px 12px'
                   >{{ sb.code }}</span>
                 </span>
               </td>
-              <td style="padding: 8px 12px">
+              <td class="py-2 px-3">
                 <StatusTag :status="p.status" />
               </td>
               <td
-                class="eu-mono c-muted t-12"
-                style="padding: 8px 20px 8px 12px"
+                class="font-mono text-ink-muted text-[12px] pr-5 pl-3 pt-2 pb-2"
               >
                 {{ p.lastActiveOn ? fmtDay(p.lastActiveOn) : '—' }}
               </td>
@@ -474,13 +456,12 @@ const th = 'padding: 10px 12px'
         </table>
         <p
           v-if="!shown.length"
-          class="c-dim m-0"
-          style="padding: 16px 20px"
+          class="text-ink-dim m-0 py-4 px-5"
         >
           Niemand passt zu Filter und Suche.
         </p>
       </section>
-      <p class="c-dim t-13 m-0">
+      <p class="text-ink-dim text-[13px] m-0">
         Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
       </p>
     </div>

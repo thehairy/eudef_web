@@ -4,18 +4,17 @@ const year = new Date().getFullYear()
 </script>
 
 <template>
-  <footer style="border-top: 1px solid var(--line); background: var(--bg-deep)">
+  <footer class="border-t border-t-line bg-bg-deep">
     <div
-      class="c-dim t-12 pt-wrap g-12"
-      style="max-width: 1440px; margin: 0 auto; padding: 20px 32px; box-sizing: border-box; justify-content: space-between"
+      class="text-ink-dim text-[12px] flex flex-wrap gap-3 max-w-[1440px] my-0 mx-auto py-5 px-8 box-border justify-between"
     >
       <span>© {{ year }} EUDEF – European Defence Force</span>
-      <span class="pt-flex g-20"><NuxtLink
+      <span class="flex gap-5"><NuxtLink
+        class="text-ink-muted"
         to="/impressum"
-        style="color: var(--ink-muted)"
       >Impressum</NuxtLink><NuxtLink
+        class="text-ink-muted"
         to="/datenschutz"
-        style="color: var(--ink-muted)"
       >Datenschutz</NuxtLink></span>
     </div>
   </footer>

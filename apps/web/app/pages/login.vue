@@ -99,47 +99,41 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
 
 <template>
   <div
-    class="login-bg"
-    style="min-height: 100vh; display: flex; flex-direction: column; color: var(--ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55"
+    class="login-bg min-h-[100vh] flex flex-col text-ink font-sans text-[15px] leading-[1.55]"
   >
     <SiteHeader />
 
     <main
-      class="pt-flex pt-center"
-      style="flex: 1 0 auto; width: 100%; max-width: 1440px; margin: 0 auto; padding: 72px 32px 96px; box-sizing: border-box; flex-wrap: wrap; justify-content: space-between; gap: 48px 64px"
+      class="flex items-center flex-[1_0_auto] w-full max-w-[1440px] my-0 mx-auto px-8 pt-18 pb-24 box-border flex-wrap justify-between gap-y-12 gap-x-16"
     >
       <!-- Einleitung -->
       <section
         aria-labelledby="login-title"
-        class="pt-flex g-20"
-        style="flex: 1 1 min(420px, 100%); min-width: 0; max-width: 620px; flex-direction: column"
+        class="flex gap-5 flex-[1_1_min(420px,100%)] min-w-0 max-w-[620px] flex-col"
       >
-        <p style="margin: 0; font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.14em; color: var(--accent-text)">
+        <p class="m-0 font-mono text-[12px] tracking-[0.14em] text-accent-text">
           MEMBER-BEREICH
         </p>
         <h1
           id="login-title"
-          class="pt-display m-0"
-          style="font-size: clamp(48px, 6vw, 80px); line-height: 0.95; letter-spacing: 0.02em"
+          class="pt-display m-0 text-[clamp(48px,6vw,80px)] leading-[0.95] tracking-[0.02em]"
         >
           Einsatzportal
         </h1>
         <p
-          class="c-soft m-0"
-          style="max-width: 520px; font-size: 18px"
+          class="text-ink-soft m-0 max-w-[520px] text-[18px]"
         >
           Missionen, Slots, AAR und deine Dienstakte – für Mitglieder der EUDEF.
         </p>
-        <ul style="list-style: none; margin: 8px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; max-width: 560px">
+        <ul class="list-none mx-0 mt-2 mb-0 p-0 grid grid-cols-[repeat(auto-fit,minmax(min(170px,100%),1fr))] gap-px bg-line border border-line rounded-md overflow-hidden max-w-[560px]">
           <li
             v-for="(item, i) in ['Slotten & Briefing', 'AAR & Feedback', 'Dossier & Beförderungen']"
             :key="item"
-            style="padding: 14px 16px; background: var(--surface-200)"
+            class="py-3.5 px-4 bg-surface-200"
           >
             <span
-              class="pt-label c-dim"
-              style="display: block"
-            >0{{ i + 1 }}</span><span class="fw-600">{{ item }}</span>
+              class="pt-label text-ink-dim block"
+            >0{{ i + 1 }}</span><span class="font-semibold">{{ item }}</span>
           </li>
         </ul>
       </section>
@@ -147,18 +141,18 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
       <!-- Login-Karte -->
       <section
         aria-live="polite"
-        class="eu-card"
-        style="flex: 0 1 460px; min-width: 0"
+        class="eu-card flex-[0_1_460px] min-w-0"
+
         data-testid="login-card"
       >
         <!-- START -->
         <div
           v-if="step === 'start'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
-          <div class="pt-col g-8">
-            <p class="pt-label c-muted m-0">
+          <div class="flex flex-col gap-2">
+            <p class="pt-label text-ink-muted m-0">
               ANMELDEN
             </p>
             <h2
@@ -167,7 +161,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Mit Discord anmelden
             </h2>
-            <p class="c-soft m-0">
+            <p class="text-ink-soft m-0">
               Dein Discord-Konto ist dein Login. Ein eigenes Passwort für das Portal gibt es nicht.
             </p>
           </div>
@@ -177,39 +171,38 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             @click="startLogin"
           >
             <img
+              class="block w-6 h-4.5"
               src="/img/discord/discord-symbol-white.svg"
               alt=""
               width="24"
               height="18"
-              style="display: block; width: 24px; height: 18px"
             >
             Mit Discord anmelden
           </a>
           <label
-            class="c-soft t-14 pt-flex pt-center g-10"
-            style="min-height: 44px; cursor: pointer"
+            class="text-ink-soft text-[14px] flex items-center gap-2.5 min-h-11 cursor-pointer"
           >
             <input
               v-model="remember"
+              class="w-5 h-5 m-0 [accent-color:var(--accent)] cursor-pointer"
               type="checkbox"
-              style="width: 20px; height: 20px; margin: 0; accent-color: var(--accent); cursor: pointer"
             >
             Angemeldet bleiben
           </label>
           <div
-            class="pt-col g-10"
-            style="padding-top: 18px; border-top: 1px solid var(--line)"
+            class="flex flex-col gap-2.5 pt-4.5 border-t border-t-line"
           >
-            <p class="pt-label c-dim m-0">
+            <p class="pt-label text-ink-dim m-0">
               DAS FRAGEN WIR BEI DISCORD AB
             </p>
-            <ul class="pt-list t-14 pt-col g-6">
+            <ul class="list-none m-0 p-0 text-[14px] flex flex-col gap-1.5">
               <li
                 v-for="t in ['Discord-Name und Avatar', 'ob du auf dem EUDEF-Server bist und welche Rollen du dort hast']"
                 :key="t"
-                class="pt-flex g-10"
+                class="flex gap-2.5"
               >
                 <svg
+                  class="flex-none mt-0.75"
                   width="16"
                   height="16"
                   viewBox="0 0 24 24"
@@ -219,18 +212,17 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
                   stroke-linecap="round"
                   stroke-linejoin="round"
                   aria-hidden="true"
-                  style="flex: none; margin-top: 3px"
                 ><path d="M20 6L9 17l-5-5" /></svg>{{ t }}
               </li>
             </ul>
-            <p class="c-muted t-13 m-0">
+            <p class="text-ink-muted text-[13px] m-0">
               Keine Nachrichten, keine Kontakte, kein Passwort. „Angemeldet bleiben“: 30 Tage auf diesem Gerät, sonst bis zum Schließen des Browsers.
             </p>
           </div>
-          <p class="c-muted t-14 m-0">
+          <p class="text-ink-muted text-[14px] m-0">
             Noch kein Mitglied? Melde dich trotzdem an – dein Profil wird angelegt und freigeschaltet, sobald du die Mitglieder-Rolle hast. <NuxtLink
+              class="text-accent-text"
               to="/#ueber"
-              style="color: var(--accent-text)"
             >So kommst du dazu</NuxtLink>
           </p>
         </div>
@@ -238,12 +230,12 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- WEITERLEITUNG -->
         <div
           v-else-if="step === 'redirect'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
           <div
             role="status"
-            class="pt-col g-8"
+            class="flex flex-col gap-2"
           >
             <p :style="eyebrowAccent">
               VERBINDE MIT DISCORD …
@@ -254,21 +246,21 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Weiterleitung zu Discord
             </h2>
-            <p class="c-soft m-0">
+            <p class="text-ink-soft m-0">
               Bestätige dort die Anmeldung. Danach kommst du automatisch zurück ins Portal.
             </p>
           </div>
-          <div style="height: 6px; background: var(--line); border-radius: 3px">
-            <div style="width: 60%; height: 6px; border-radius: 3px; background: var(--accent)" />
+          <div class="h-1.5 bg-line rounded-sm">
+            <div class="w-[60%] h-1.5 rounded-sm bg-accent" />
           </div>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <a
               :href="loginHref"
               :style="`${btn}; ${btnOutline}`"
             >Discord manuell öffnen</a>
             <button
               type="button"
-              class="c-soft"
+              class="text-ink-soft"
               :style="`${btn}; ${btnQuiet}`"
               @click="step = 'start'"
             >
@@ -280,10 +272,10 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- ERSTE ANMELDUNG: AKTE GEFUNDEN -->
         <div
           v-else-if="step === 'found' && pending"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
-          <div class="pt-col g-8">
+          <div class="flex flex-col gap-2">
             <p :style="eyebrowAccent">
               ERSTE ANMELDUNG
             </p>
@@ -293,36 +285,34 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Bist du das?
             </h2>
-            <p class="c-soft m-0">
-              Willkommen, <span class="c-dim">{{ discordName }}</span>. Wir haben eine passende Personalakte gefunden:
+            <p class="text-ink-soft m-0">
+              Willkommen, <span class="text-ink-dim">{{ discordName }}</span>. Wir haben eine passende Personalakte gefunden:
             </p>
           </div>
           <div
-            class="pt-flex pt-center g-16"
-            style="padding: 16px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg)"
+            class="flex items-center gap-4 p-4 border border-line-strong rounded-md bg-bg"
+
             data-testid="found-member"
           >
             <img
               v-if="pending.rankInsignia"
+              class="block flex-none w-20 h-8.25 object-contain"
               :src="pending.rankInsignia"
               :alt="`Rangabzeichen ${pending.rank}`"
               :title="pending.rank ?? undefined"
               width="80"
               height="33"
-              style="display: block; flex: none; width: 80px; height: 33px; object-fit: contain"
             >
             <span
-              class="pt-col"
-              style="min-width: 0"
+              class="flex flex-col min-w-0"
             >
               <span
-                class="pt-display"
-                style="font-size: 24px; line-height: 1.1"
+                class="pt-display text-[24px] leading-[1.1]"
               >{{ pending.callsign }}</span>
-              <span class="c-muted t-13">{{ [pending.rank, pending.career && `Laufbahn ${pending.career}`, ...pending.posts].filter(Boolean).join(' · ') }}</span>
+              <span class="text-ink-muted text-[13px]">{{ [pending.rank, pending.career && `Laufbahn ${pending.career}`, ...pending.posts].filter(Boolean).join(' · ') }}</span>
             </span>
           </div>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <button
               type="button"
               :disabled="busy"
@@ -333,15 +323,15 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </button>
             <button
               type="button"
-              class="pt-control t-14 fw-600"
+              class="pt-control text-[14px] font-semibold min-h-11 py-0 px-4.5 bg-bg cursor-pointer"
               :disabled="busy"
-              style="min-height: 44px; padding: 0 18px; background: var(--bg); cursor: pointer"
+
               @click="answer('no')"
             >
               Nein, das bin ich nicht
             </button>
           </div>
-          <p class="c-muted t-13 m-0">
+          <p class="text-ink-muted text-[13px] m-0">
             Das fragen wir nur einmal. Danach ist dein Discord-Konto fest mit dieser Akte verbunden.
           </p>
         </div>
@@ -349,10 +339,10 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- KEINE AKTE GEFUNDEN -->
         <div
           v-else-if="step === 'none'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
-          <div class="pt-col g-8">
+          <div class="flex flex-col gap-2">
             <p :style="eyebrowAccent">
               ERSTE ANMELDUNG
             </p>
@@ -362,27 +352,28 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Willkommen bei der EUDEF
             </h2>
-            <p class="c-soft m-0">
-              Zu <span class="c-dim">{{ discordName }}</span> gibt es noch keine Personalakte. Bist du neu, oder schon dabei?
+            <p class="text-ink-soft m-0">
+              Zu <span class="text-ink-dim">{{ discordName }}</span> gibt es noch keine Personalakte. Bist du neu, oder schon dabei?
             </p>
           </div>
-          <div class="pt-col g-10">
+          <div class="flex flex-col gap-2.5">
             <button
+              class="flex flex-col items-start gap-0.5 py-3.5 px-4 rounded-md border border-accent bg-bg text-ink text-left cursor-pointer"
               type="button"
               :disabled="busy"
-              style="display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 14px 16px; border-radius: 4px; border: 1px solid var(--accent); background: var(--bg); color: var(--ink); text-align: left; cursor: pointer"
+
               @click="createProfile"
             >
-              <span class="t-15 fw-600">Ich bin neu – Profil anlegen</span><span class="c-muted t-13">Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast.</span>
+              <span class="text-[15px] font-semibold">Ich bin neu – Profil anlegen</span><span class="text-ink-muted text-[13px]">Freigeschaltet wird es, sobald du die Mitglieder-Rolle hast.</span>
             </button>
             <button
               type="button"
-              class="pt-control pt-col"
+              class="pt-control flex flex-col items-start gap-0.5 py-3.5 px-4 bg-bg text-left cursor-pointer"
               :disabled="busy"
-              style="align-items: flex-start; gap: 2px; padding: 14px 16px; background: var(--bg); text-align: left; cursor: pointer"
+
               @click="step = 'claim'"
             >
-              <span class="t-15 fw-600">Ich bin schon Mitglied</span><span class="c-muted t-13">Die Verwaltung ordnet dein Discord-Konto deiner Akte zu.</span>
+              <span class="text-[15px] font-semibold">Ich bin schon Mitglied</span><span class="text-ink-muted text-[13px]">Die Verwaltung ordnet dein Discord-Konto deiner Akte zu.</span>
             </button>
           </div>
         </div>
@@ -390,13 +381,13 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- KONTO ZUORDNEN -->
         <form
           v-else-if="step === 'claim'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
           novalidate
           @submit.prevent="requestClaim"
         >
-          <div class="pt-col g-8">
-            <p class="pt-label c-muted m-0">
+          <div class="flex flex-col gap-2">
+            <p class="pt-label text-ink-muted m-0">
               KONTO ZUORDNEN
             </p>
             <h2
@@ -405,7 +396,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Wie heißt du im Clan?
             </h2>
-            <p class="c-soft m-0">
+            <p class="text-ink-soft m-0">
               Die Verwaltung verbindet dein Discord-Konto dann mit deiner Personalakte.
             </p>
           </div>
@@ -417,19 +408,17 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               autocomplete="nickname"
               aria-label="Callsign"
               placeholder="so wie es in der OrBat steht"
-              class="pt-control t-15"
-              style="box-sizing: border-box; min-height: 44px; padding: 0 12px; background: var(--bg); font-family: var(--font-sans)"
+              class="pt-control text-[15px] box-border min-h-11 py-0 px-3 bg-bg font-sans"
             >
           </label>
           <p
             v-if="callsignError"
             role="alert"
-            class="c-warn t-13"
-            style="margin: -8px 0 0"
+            class="text-warn-text text-[13px] mx-0 -mt-2 mb-0"
           >
             {{ callsignError }}
           </p>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <button
               type="submit"
               :disabled="busy"
@@ -439,7 +428,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             </button>
             <button
               type="button"
-              class="c-soft"
+              class="text-ink-soft"
               :style="`${btn}; ${btnQuiet}`"
               @click="step = 'none'"
             >
@@ -451,14 +440,14 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- ANFRAGE GESENDET -->
         <div
           v-else-if="step === 'sent'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
           <div
             role="status"
-            class="pt-col g-8"
+            class="flex flex-col gap-2"
           >
-            <p class="pt-label c-warn m-0">
+            <p class="pt-label text-warn-text m-0">
               ANFRAGE GESENDET
             </p>
             <h2
@@ -467,11 +456,11 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Zuordnung wird geprüft
             </h2>
-            <p class="c-soft m-0">
-              Die Verwaltung prüft, ob <span class="c-dim">{{ discordName }}</span> zu „<strong class="c-ink">{{ sentCallsign }}</strong>“ gehört. Sobald das bestätigt ist, öffnet sich das Portal.
+            <p class="text-ink-soft m-0">
+              Die Verwaltung prüft, ob <span class="text-ink-dim">{{ discordName }}</span> zu „<strong class="text-ink">{{ sentCallsign }}</strong>“ gehört. Sobald das bestätigt ist, öffnet sich das Portal.
             </p>
           </div>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <NuxtLink
               to="/portal/freischaltung"
               :style="`${btn}; ${btnOutline}`"
@@ -479,7 +468,7 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
               Zu deinem Profil
             </NuxtLink>
           </div>
-          <p class="c-muted t-13 m-0">
+          <p class="text-ink-muted text-[13px] m-0">
             Bis dahin ist dein Profil angelegt, aber noch nicht freigeschaltet.
           </p>
         </div>
@@ -487,14 +476,14 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- FEHLER / ABGEBROCHEN -->
         <div
           v-else-if="step === 'aborted'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
           <div
             role="alert"
-            class="pt-col g-8"
+            class="flex flex-col gap-2"
           >
-            <p class="pt-label c-danger m-0">
+            <p class="pt-label text-danger-text m-0">
               ANMELDUNG ABGEBROCHEN
             </p>
             <h2
@@ -503,21 +492,21 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Das hat nicht geklappt
             </h2>
-            <p class="c-soft m-0">
+            <p class="text-ink-soft m-0">
               Discord hat keine Freigabe zurückgegeben. Entweder hast du die Anmeldung dort abgebrochen, oder Discord war gerade nicht erreichbar.
             </p>
           </div>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <a
               :href="loginHref"
               :style="`${btn}; gap: 8px; ${btnDiscord}`"
               @click="startLogin"
             ><img
+              class="block w-5 h-3.75"
               src="/img/discord/discord-symbol-white.svg"
               alt=""
               width="20"
               height="15"
-              style="display: block; width: 20px; height: 15px"
             >Erneut versuchen</a>
             <NuxtLink
               to="/"
@@ -531,14 +520,14 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
         <!-- NICHT EINGERICHTET (gibt es in der Demo nicht) -->
         <div
           v-else-if="step === 'unconfigured'"
-          class="pt-col g-20"
+          class="flex flex-col gap-5"
           :style="card"
         >
           <div
             role="alert"
-            class="pt-col g-8"
+            class="flex flex-col gap-2"
           >
-            <p class="pt-label c-danger m-0">
+            <p class="pt-label text-danger-text m-0">
               NICHT EINGERICHTET
             </p>
             <h2
@@ -547,11 +536,11 @@ const btnQuiet = 'border: 1px solid transparent; background: transparent'
             >
               Login nicht eingerichtet
             </h2>
-            <p class="c-soft m-0">
+            <p class="text-ink-soft m-0">
               Für den Discord-Login fehlen auf dem Server Client-ID und Secret (NUXT_DISCORD_CLIENT_ID, NUXT_DISCORD_CLIENT_SECRET).
             </p>
           </div>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <button
               type="button"
               :style="`${btn}; ${btnOutline}`"

@@ -105,25 +105,23 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
   <PortalPage title="Adminpanel · Berechtigungen">
     <p
       v-if="!isSuperuser || error"
-      class="eu-card c-muted t-14 m-0"
-      style="padding: 20px"
+      class="eu-card text-ink-muted text-[14px] m-0 p-5"
     >
       Die Rechte verwalten nur Superuser.
     </p>
     <div
       v-else-if="data"
-      class="pt-col g-20"
+      class="flex flex-col gap-5"
     >
       <p
-        class="c-soft t-14 m-0"
-        style="max-width: 900px"
+        class="text-ink-soft text-[14px] m-0 max-w-[900px]"
       >
         Jede Berechtigung ist eine <strong>Funktion</strong>. Ein Mitglied hat eine Funktion, wenn sie seiner <strong>Laufbahn</strong>, einem seiner <strong>Dienstposten</strong> oder ihm <strong>direkt</strong> zugewiesen ist. <strong>Superuser</strong> haben alle Funktionen und verwalten dieses Panel. Eigene Missionen (Hauptzeus, Zeus, Missionsbauer) verwalten Zeus und Missionsbauer immer – inklusive Beförderungen im AAR vormerken.
       </p>
       <div
         role="tablist"
         aria-label="Adminpanel"
-        class="pt-divider pt-wrap g-4"
+        class="border-b border-line flex flex-wrap gap-1"
       >
         <button
           v-for="t in TABS"
@@ -142,19 +140,18 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
       <!-- Laufbahnen / Dienstposten -->
       <section
         v-if="matrix"
-        class="eu-card"
-        style="overflow-x: auto"
+        class="eu-card overflow-x-auto"
+
         data-testid="rights-matrix"
       >
         <table
-          class="t-14"
-          style="width: 100%; border-collapse: collapse; min-width: 760px"
+          class="text-[14px] w-full border-collapse min-w-[760px]"
         >
           <thead>
-            <tr style="text-align: left">
+            <tr class="text-left">
               <th
                 scope="col"
-                class="eu-mono c-muted t-11 fw-500"
+                class="font-mono text-ink-muted text-[11px] font-medium"
                 :style="thSticky"
               >
                 FUNKTION
@@ -162,15 +159,13 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
               <th
                 v-for="c in matrix.cols"
                 :key="c.id"
+                class="py-3 px-2 text-center [vertical-align:bottom] min-w-24"
                 scope="col"
-                style="padding: 12px 8px; text-align: center; vertical-align: bottom; min-width: 96px"
               >
                 <span
-                  class="t-13 fw-600"
-                  style="display: block"
+                  class="text-[13px] font-semibold block"
                 >{{ c.name }}</span><span
-                  class="eu-mono c-dim t-10"
-                  style="display: block; font-weight: 400"
+                  class="font-mono text-ink-dim text-[10px] block font-normal"
                 >{{ c.sub }}</span>
               </th>
             </tr>
@@ -191,23 +186,21 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             <tr
               v-for="p in g.perms"
               :key="p.key"
-              style="border-top: 1px solid var(--surface-300)"
+              class="border-t border-t-surface-300"
             >
               <th
                 scope="row"
-                class="fw-500"
-                style="padding: 8px 16px; text-align: left; position: sticky; left: 0; background: var(--surface-200)"
+                class="font-medium py-2 px-4 text-left sticky left-0 bg-surface-200"
               >
-                <span style="display: block">{{ p.name }}</span><span
+                <span class="block">{{ p.name }}</span><span
                   v-if="p.description"
-                  class="c-muted t-12"
-                  style="display: block; font-weight: 400"
+                  class="text-ink-muted text-[12px] block font-normal"
                 >{{ p.description }}</span>
               </th>
               <td
                 v-for="c in matrix.cols"
                 :key="c.id"
-                style="padding: 6px 8px; text-align: center"
+                class="py-1.5 px-2 text-center"
               >
                 <input
                   type="checkbox"
@@ -229,13 +222,12 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
         class="eu-card"
       >
         <div
-          class="pt-card-head pt-wrap"
-          style="gap: 12px 20px; align-items: flex-end"
+          class="pt-card-head flex flex-wrap gap-y-3 gap-x-5 items-end"
         >
           <label class="eu-field">Mitglied<select
             v-model="memberId"
-            class="pt-control t-14"
-            style="min-height: 40px; min-width: 220px; padding: 0 10px; background: var(--bg)"
+            class="pt-control text-[14px] min-h-10 min-w-[220px] py-0 px-2.5 bg-bg"
+
             data-testid="rights-member"
           >
             <option
@@ -245,41 +237,35 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             >{{ m.callsign }}</option>
           </select></label>
           <span
-            class="c-soft t-13"
-            style="padding-bottom: 10px"
+            class="text-ink-soft text-[13px] pb-2.5"
           >{{ memberInfo }}</span>
         </div>
         <div
           v-if="member"
-          style="padding: 8px 20px 16px; overflow-x: auto"
+          class="px-5 pt-2 pb-4 overflow-x-auto"
         >
           <table
-            class="t-14"
-            style="width: 100%; border-collapse: collapse; min-width: 620px"
+            class="text-[14px] w-full border-collapse min-w-[620px]"
           >
             <thead>
               <tr
-                class="eu-mono c-muted t-11"
-                style="text-align: left; letter-spacing: 0.08em"
+                class="font-mono text-ink-muted text-[11px] text-left tracking-[0.08em]"
               >
                 <th
                   scope="col"
-                  class="fw-500"
-                  style="padding: 10px 8px"
+                  class="font-medium py-2.5 px-2"
                 >
                   FUNKTION
                 </th>
                 <th
                   scope="col"
-                  class="fw-500"
-                  style="padding: 10px 8px; text-align: center; width: 110px"
+                  class="font-medium py-2.5 px-2 text-center w-27.5"
                 >
                   DIREKT
                 </th>
                 <th
                   scope="col"
-                  class="fw-500"
-                  style="padding: 10px 8px"
+                  class="font-medium py-2.5 px-2"
                 >
                   EFFEKTIV ÜBER
                 </th>
@@ -301,16 +287,15 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
               <tr
                 v-for="p in g.perms"
                 :key="p.key"
-                style="border-top: 1px solid var(--surface-300)"
+                class="border-t border-t-surface-300"
               >
                 <th
                   scope="row"
-                  class="fw-500"
-                  style="padding: 8px; text-align: left"
+                  class="font-medium p-2 text-left"
                 >
                   {{ p.name }}
                 </th>
-                <td style="padding: 6px 8px; text-align: center">
+                <td class="py-1.5 px-2 text-center">
                   <input
                     type="checkbox"
                     :checked="member.direct.includes(p.key)"
@@ -336,30 +321,29 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
       <!-- Superuser -->
       <section
         v-else-if="tab === 'super'"
-        class="eu-card"
-        style="max-width: 640px"
+        class="eu-card max-w-[640px]"
+
         data-testid="superusers"
       >
         <div class="pt-card-head">
-          <span class="pt-label c-muted">SUPERUSER · ALLE FUNKTIONEN + ADMINPANEL</span>
+          <span class="pt-label text-ink-muted">SUPERUSER · ALLE FUNKTIONEN + ADMINPANEL</span>
         </div>
-        <ul class="pt-list">
+        <ul class="list-none m-0 p-0">
           <li
             v-for="su in data.superusers"
             :key="su.id"
-            class="pt-flex pt-center g-12"
-            style="justify-content: space-between; min-height: 52px; padding: 6px 20px; border-top: 1px solid var(--surface-300)"
+            class="flex items-center gap-3 justify-between min-h-13 py-1.5 px-5 border-t border-t-surface-300"
           >
             <strong>{{ su.callsign }}</strong>
             <span
               v-if="su.id === myId"
-              class="eu-mono c-muted t-11"
+              class="font-mono text-ink-muted text-[11px]"
             >DU</span>
             <button
               v-else-if="data.superusers.length > 1"
               type="button"
-              class="c-danger t-12"
-              style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: 1px solid rgba(242,160,160,0.5); background: transparent; cursor: pointer"
+              class="text-danger-text text-[12px] min-h-9 py-0 px-3 rounded-sm border border-[rgba(242,160,160,0.5)] bg-transparent cursor-pointer"
+
               :disabled="busy === `super-${su.id}`"
               @click="send(`super-${su.id}`, { type: 'superuser', memberId: su.id, on: false })"
             >
@@ -367,10 +351,10 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             </button>
           </li>
         </ul>
-        <div style="padding: 14px 20px; border-top: 1px solid var(--line)">
+        <div class="py-3.5 px-5 border-t border-t-line">
           <label class="eu-field">Superuser hinzufügen<select
-            class="pt-control t-14"
-            style="min-height: 40px; max-width: 300px; padding: 0 10px; background: var(--bg)"
+            class="pt-control text-[14px] min-h-10 max-w-[300px] py-0 px-2.5 bg-bg"
+
             data-testid="super-add"
             @change="addSuper"
           >
@@ -382,8 +366,7 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             >{{ m.callsign }}</option>
           </select></label>
           <p
-            class="c-dim t-12"
-            style="margin: 8px 0 0"
+            class="text-ink-dim text-[12px] mx-0 mt-2 mb-0"
           >
             Dich selbst kannst du nicht entfernen, und es bleibt immer mindestens ein Superuser.
           </p>
@@ -393,43 +376,36 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
       <!-- Übersicht -->
       <section
         v-else
-        class="eu-card"
-        style="overflow-x: auto"
+        class="eu-card overflow-x-auto"
       >
         <table
-          class="t-14"
-          style="width: 100%; border-collapse: collapse; min-width: 720px"
+          class="text-[14px] w-full border-collapse min-w-[720px]"
         >
           <thead>
             <tr
-              class="eu-mono c-muted t-11"
-              style="text-align: left; letter-spacing: 0.08em"
+              class="font-mono text-ink-muted text-[11px] text-left tracking-[0.08em]"
             >
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 16px"
+                class="font-medium py-3 px-4"
               >
                 FUNKTION
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 8px"
+                class="font-medium py-3 px-2"
               >
                 BEREICH
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 8px; text-align: right"
+                class="font-medium py-3 px-2 text-right"
               >
                 ANZAHL
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 16px"
+                class="font-medium py-3 px-4"
               >
                 WER (OHNE SUPERUSER)
               </th>
@@ -439,24 +415,21 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
             <tr
               v-for="o in overview"
               :key="o.key"
-              style="border-top: 1px solid var(--line)"
+              class="border-t border-t-line"
             >
               <th
                 scope="row"
-                class="fw-500"
-                style="padding: 10px 16px; text-align: left"
+                class="font-medium py-2.5 px-4 text-left"
               >
                 {{ o.label }}
               </th>
               <td
-                class="c-muted"
-                style="padding: 10px 8px"
+                class="text-ink-muted py-2.5 px-2"
               >
                 {{ o.group }}
               </td>
               <td
-                class="eu-mono"
-                style="padding: 10px 8px; text-align: right"
+                class="font-mono py-2.5 px-2 text-right"
               >
                 {{ o.count }}
               </td>
@@ -473,26 +446,23 @@ const checkbox = 'width: 20px; height: 20px; accent-color: var(--accent); cursor
         data-testid="grant-log"
       >
         <div
-          class="pt-divider"
-          style="padding: 12px 20px"
+          class="border-b border-line py-3 px-5"
         >
-          <span class="pt-label c-muted">ÄNDERUNGSPROTOKOLL</span>
+          <span class="pt-label text-ink-muted">ÄNDERUNGSPROTOKOLL</span>
         </div>
         <p
           v-if="!data.log.length"
-          class="c-dim t-13 m-0"
-          style="padding: 12px 20px"
+          class="text-ink-dim text-[13px] m-0 py-3 px-5"
         >
           Noch keine Änderungen.
         </p>
-        <ul class="pt-list">
+        <ul class="list-none m-0 p-0">
           <li
             v-for="l in data.log"
             :key="l.id"
-            class="t-13 g-10"
-            style="display: grid; grid-template-columns: 96px 120px minmax(0, 1fr); padding: 8px 20px; border-top: 1px solid var(--surface-300)"
+            class="text-[13px] gap-2.5 grid grid-cols-[96px_120px_minmax(0,1fr)] py-2 px-5 border-t border-t-surface-300"
           >
-            <span class="eu-mono c-muted">{{ fmtDay(String(l.at)) }}</span><span class="fw-600">{{ l.actor ?? 'Import' }}</span><span class="c-soft">{{ l.text }}</span>
+            <span class="font-mono text-ink-muted">{{ fmtDay(String(l.at)) }}</span><span class="font-semibold">{{ l.actor ?? 'Import' }}</span><span class="text-ink-soft">{{ l.text }}</span>
           </li>
         </ul>
       </section>

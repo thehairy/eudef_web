@@ -41,12 +41,12 @@ defineProps<{ node: OrgNodeView, rev?: boolean }>()
       <template v-if="node.adm && !node.insignia">ADM</template>
       <img
         v-if="node.insignia"
+        class="relative w-10 h-4.25 object-contain"
         :src="node.insignia"
         :alt="`Rangabzeichen ${node.rankName}`"
         :title="`Rangabzeichen ${node.rankName}`"
         width="40"
         height="17"
-        style="position: relative; width: 40px; height: 17px; object-fit: contain"
       >
       <span
         v-if="node.ech"
@@ -57,8 +57,7 @@ defineProps<{ node: OrgNodeView, rev?: boolean }>()
       <NuxtLink
         v-if="node.to"
         :to="node.to"
-        class="nt-l1 nt-btn"
-        style="text-decoration: none"
+        class="nt-l1 nt-btn no-underline"
       >{{ node.l1 }}</NuxtLink>
       <span
         v-else

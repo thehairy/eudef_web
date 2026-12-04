@@ -257,21 +257,20 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
   >
     <div
       v-if="error"
-      class="eu-card c-muted"
-      style="padding: 24px"
+      class="eu-card text-ink-muted p-6"
     >
       Dieses Dossier gibt es nicht.
     </div>
     <div
       v-else-if="d"
-      class="pt-col g-20"
+      class="flex flex-col gap-5"
       data-testid="dossier"
     >
       <button
         v-if="!d.access.self"
         type="button"
-        class="c-soft t-14"
-        style="align-self: flex-start; min-height: 40px; padding: 0 4px; background: transparent; border: none; cursor: pointer"
+        class="text-ink-soft text-[14px] self-start min-h-10 py-0 px-1 bg-transparent border-0 cursor-pointer"
+
         @click="goBack"
       >
         ← Zurück
@@ -279,30 +278,26 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
 
       <!-- Kopf (DO-02) -->
       <section
-        class="eu-card"
-        style="overflow: hidden"
+        class="eu-card overflow-hidden"
       >
         <div :style="`height: 6px; background: ${stripe}`" />
         <div
-          class="pt-wrap pt-center"
-          style="padding: 24px; gap: 24px 40px"
+          class="flex flex-wrap items-center p-6 gap-y-6 gap-x-10"
         >
           <div
-            class="pt-flex pt-center g-20"
-            style="flex: 2 1 420px; min-width: 0"
+            class="flex items-center gap-5 flex-[2_1_420px] min-w-0"
           >
             <div
-              class="pt-flex pt-center g-6"
-              style="width: 96px; height: 112px; flex: none; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg); flex-direction: column; justify-content: center"
+              class="flex items-center gap-1.5 w-24 h-28 flex-none border border-line-strong rounded-md bg-bg flex-col justify-center"
             >
               <img
                 v-if="d.header.rank?.insignia"
+                class="w-20 h-8.25 object-contain flex-none align-middle rounded-xs"
                 :src="d.header.rank.insignia"
                 :alt="`Rangabzeichen ${d.header.rank.name}`"
                 :title="`Rangabzeichen ${d.header.rank.name}`"
                 width="80"
                 height="33"
-                style="width: 80px; height: 33px; object-fit: contain; flex: none; vertical-align: middle; border-radius: 2px"
               >
               <svg
                 v-else
@@ -323,27 +318,26 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 stroke="#3A4150"
                 stroke-width="3"
               /></svg>
-              <span style="font-family: var(--font-display); font-weight: 700; font-size: 18px">{{ d.header.rank?.abbr ?? '—' }}</span>
+              <span class="font-display font-bold text-[18px]">{{ d.header.rank?.abbr ?? '—' }}</span>
             </div>
-            <div style="min-width: 0">
-              <p class="pt-label c-dim m-0">
+            <div class="min-w-0">
+              <p class="pt-label text-ink-dim m-0">
                 DOSSIER · #{{ String(d.header.id).padStart(3, '0') }}
               </p>
               <h2
-                style="margin: 4px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 48px; line-height: 1; overflow-wrap: anywhere"
+                class="mx-0 mt-1 mb-0 font-display font-bold text-[48px] leading-[1] wrap-anywhere"
+
                 data-testid="dossier-callsign"
               >
                 {{ d.header.callsign }}
               </h2>
               <p
-                class="c-soft"
-                style="margin: 8px 0 0"
+                class="text-ink-soft mx-0 mt-2 mb-0"
               >
                 {{ d.header.rank?.name ?? '—' }}
               </p>
               <div
-                class="pt-wrap g-6"
-                style="margin-top: 8px"
+                class="flex flex-wrap gap-1.5 mt-2"
               >
                 <span :style="`font-family: var(--font-mono); font-size: 11px; padding: 3px 8px; border-radius: 2px; ${oeStyle}`">{{ d.header.orgUnit?.name ?? 'Ohne Zuordnung' }}</span>
                 <span
@@ -353,33 +347,30 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 >{{ sf.label }}</span>
                 <span
                   v-if="d.header.isSuperuser"
-                  class="eu-mono c-gold t-11"
-                  style="padding: 3px 8px; border-radius: 2px; border: 1px solid var(--gold-line)"
+                  class="font-mono text-gold-text text-[11px] py-0.75 px-2 rounded-xs border border-gold-line"
                 >Superuser</span>
               </div>
               <p
                 v-if="d.discord"
-                class="eu-mono t-12 pt-flex pt-center g-8"
-                style="margin: 6px 0 0"
+                class="font-mono text-[12px] flex items-center gap-2 mx-0 mt-1.5 mb-0"
               >
                 <span
                   aria-hidden="true"
-                  class="pt-center"
-                  style="width: 20px; height: 20px; flex: none; border-radius: 3px; background: var(--discord); display: inline-flex; justify-content: center"
+                  class="items-center w-5 h-5 flex-none rounded-sm bg-discord inline-flex justify-center"
                 ><img
+                  class="block w-3.25 h-2.5"
                   src="/img/discord/discord-symbol-white.svg"
                   alt=""
                   width="13"
                   height="10"
-                  style="display: block; width: 13px; height: 10px"
                 ></span>
                 <span
                   v-if="d.discord.linked"
-                  class="c-soft"
+                  class="text-ink-soft"
                 >{{ d.discord.displayName || `ID ${d.discord.externalId}` }}</span>
                 <span
                   v-else
-                  class="c-warn"
+                  class="text-warn-text"
                 >Kein Discord-Konto verbunden</span>
               </p>
               <span
@@ -389,23 +380,21 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               <div
                 v-if="d.header.dischargedOn"
                 role="status"
-                class="pt-wrap pt-center"
-                style="margin-top: 10px; gap: 8px 12px; padding: 8px 12px; border: 1px solid var(--danger); border-radius: 4px; background: rgba(185,28,28,0.12)"
+                class="flex flex-wrap items-center mt-2.5 gap-y-2 gap-x-3 py-2 px-3 border border-danger rounded-md bg-[rgba(185,28,28,0.12)]"
               >
-                <span class="c-danger t-13">Entlassen am {{ fmtDay(d.header.dischargedOn) }}<template v-if="d.header.dischargeReason">: {{ d.header.dischargeReason }}</template>.</span>
+                <span class="text-danger-text text-[13px]">Entlassen am {{ fmtDay(d.header.dischargedOn) }}<template v-if="d.header.dischargeReason">: {{ d.header.dischargeReason }}</template>.</span>
               </div>
             </div>
           </div>
           <dl
-            class="t-14 m-0"
-            style="flex: 1 1 280px; display: grid; grid-template-columns: auto 1fr; gap: 8px 16px"
+            class="text-[14px] m-0 flex-[1_1_280px] grid grid-cols-[auto_1fr] gap-y-2 gap-x-4"
           >
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Laufbahn
             </dt><dd class="m-0">
               {{ d.header.career ?? '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Dienstposten
             </dt><dd
               class="m-0"
@@ -413,46 +402,45 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             >
               {{ d.header.posts.length ? d.header.posts.join(', ') : '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Eintritt
-            </dt><dd class="eu-mono t-13 m-0">
+            </dt><dd class="font-mono text-[13px] m-0">
               {{ d.header.joinedOn ? fmtDay(d.header.joinedOn) : '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Erster erfasster Einsatz
-            </dt><dd class="eu-mono t-13 m-0">
+            </dt><dd class="font-mono text-[13px] m-0">
               {{ d.header.firstOperationOn ? fmtDay(d.header.firstOperationOn) : '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Letzte Beförderung
-            </dt><dd class="eu-mono t-13 m-0">
+            </dt><dd class="font-mono text-[13px] m-0">
               {{ d.header.lastPromotionOn ? fmtDay(d.header.lastPromotionOn) : '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Zuletzt aktiv
-            </dt><dd class="eu-mono t-13 m-0">
+            </dt><dd class="font-mono text-[13px] m-0">
               {{ d.header.lastActiveOn ? fmtDay(d.header.lastActiveOn) : '—' }}
             </dd>
-            <dt class="c-dim">
+            <dt class="text-ink-dim">
               Nächster Rang
             </dt><dd class="m-0">
               {{ d.header.nextRank?.name ?? '—' }}
             </dd>
           </dl>
         </div>
-        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); border-top: 1px solid var(--line)">
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(160px,1fr))] border-t border-t-line">
           <div
             v-for="k in kpis"
             :key="k.label"
-            style="padding: 16px 24px; border-right: 1px solid var(--line)"
+            class="py-4 px-6 border-r border-r-line"
           >
             <div
-              class="eu-mono c-dim t-11"
-              style="letter-spacing: 0.1em"
+              class="font-mono text-ink-dim text-[11px] tracking-[0.1em]"
             >
               {{ k.label }}
             </div>
-            <div style="font-family: var(--font-display); font-weight: 700; font-size: 32px; line-height: 1.1">
+            <div class="font-display font-bold text-[32px] leading-[1.1]">
               {{ k.value }}
             </div>
           </div>
@@ -463,22 +451,21 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <section
         v-if="d.overview.onboarding && (d.overview.onboarding.canEdit || d.access.self)"
         aria-label="Aufnahme"
-        class="pt-col g-10"
-        style="background: var(--surface-200); border: 1px solid var(--gold-line); border-radius: 4px; padding: 14px 20px"
+        class="flex flex-col gap-2.5 bg-surface-200 border border-gold-line rounded-md py-3.5 px-5"
+
         data-testid="onboarding"
       >
         <div
-          class="pt-wrap g-8"
-          style="justify-content: space-between"
+          class="flex flex-wrap gap-2 justify-between"
         >
-          <span class="pt-label c-gold">AUFNAHME · ANWÄRTER</span><span class="eu-mono c-muted t-11">{{ d.overview.onboarding.done }} / {{ d.overview.onboarding.of }} erledigt</span>
+          <span class="pt-label text-gold-text">AUFNAHME · ANWÄRTER</span><span class="font-mono text-ink-muted text-[11px]">{{ d.overview.onboarding.done }} / {{ d.overview.onboarding.of }} erledigt</span>
         </div>
-        <span class="c-muted t-12">{{ [d.overview.onboarding.startedOn ? `Angelegt ${fmtDay(d.overview.onboarding.startedOn)}` : '', d.overview.onboarding.recruitedBy ? `Geworben von ${d.overview.onboarding.recruitedBy}` : ''].filter(Boolean).join(' · ') }}</span>
-        <ul class="pt-list pt-col g-6">
+        <span class="text-ink-muted text-[12px]">{{ [d.overview.onboarding.startedOn ? `Angelegt ${fmtDay(d.overview.onboarding.startedOn)}` : '', d.overview.onboarding.recruitedBy ? `Geworben von ${d.overview.onboarding.recruitedBy}` : ''].filter(Boolean).join(' · ') }}</span>
+        <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
           <li
             v-for="st in d.overview.onboarding.steps"
             :key="st.id"
-            class="t-14 pt-flex pt-center g-10"
+            class="text-[14px] flex items-center gap-2.5"
           >
             <button
               v-if="d.overview.onboarding.canEdit"
@@ -496,8 +483,8 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               aria-hidden="true"
               :style="`width: 26px; height: 26px; flex: none; border-radius: 4px; border: 1px solid; display: inline-flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; ${st.doneOn ? STEP_DONE : STEP_OPEN}`"
             >{{ st.doneOn ? '✓' : '' }}</span>
-            <span style="flex: 1 1 auto">{{ st.text }}</span>
-            <span class="eu-mono c-dim t-11">{{ st.doneOn ? `${fmtDay(st.doneOn)}${st.by ? ` · ${st.by}` : ''}` : 'offen' }}</span>
+            <span class="flex-[1_1_auto]">{{ st.text }}</span>
+            <span class="font-mono text-ink-dim text-[11px]">{{ st.doneOn ? `${fmtDay(st.doneOn)}${st.by ? ` · ${st.by}` : ''}` : 'offen' }}</span>
           </li>
         </ul>
         <button
@@ -511,7 +498,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         </button>
         <span
           v-else-if="d.overview.onboarding.canEdit"
-          class="c-dim t-12"
+          class="text-ink-dim text-[12px]"
         >Übernahme in die Mannschaft, sobald alle Punkte erledigt sind.</span>
       </section>
 
@@ -519,7 +506,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <div
         role="tablist"
         aria-label="Dossier-Bereiche"
-        class="pt-divider pt-wrap"
+        class="border-b border-line flex flex-wrap"
       >
         <button
           v-for="t in tabs"
@@ -538,61 +525,54 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <!-- Übersicht (DO-04) -->
       <div
         v-if="tab === 'ov'"
-        class="pt-wrap g-20"
-        style="align-items: flex-start"
+        class="flex flex-wrap gap-5 items-start"
       >
         <div
-          class="pt-flex g-20"
-          style="flex: 2 1 460px; min-width: 0; flex-direction: column"
+          class="flex gap-5 flex-[2_1_460px] min-w-0 flex-col"
         >
           <section class="eu-card">
             <div
-              class="pt-card-head pt-wrap g-12"
-              style="justify-content: space-between"
+              class="pt-card-head flex flex-wrap gap-3 justify-between"
             >
-              <span class="pt-label c-dim">AKTIVITÄT · EINSÄTZE PRO MONAT</span>
-              <span class="eu-mono c-muted t-11">{{ d.totals.lastYear }} in 12 Monaten</span>
+              <span class="pt-label text-ink-dim">AKTIVITÄT · EINSÄTZE PRO MONAT</span>
+              <span class="font-mono text-ink-muted text-[11px]">{{ d.totals.lastYear }} in 12 Monaten</span>
             </div>
             <div
-              class="g-8"
-              style="padding: 20px; display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); align-items: end; height: 150px; box-sizing: border-box"
+              class="gap-2 p-5 grid grid-cols-12 items-end h-37.5 box-border"
             >
               <div
                 v-for="mo in months"
                 :key="mo.key"
-                class="pt-col pt-center g-6"
-                style="height: 100%; justify-content: flex-end"
+                class="flex flex-col items-center gap-1.5 h-full justify-end"
+
                 :title="mo.title"
               >
-                <span class="eu-mono c-muted t-10">{{ mo.count }}</span>
+                <span class="font-mono text-ink-muted text-[10px]">{{ mo.count }}</span>
                 <div :style="`width: 100%; max-width: 28px; border-radius: 2px 2px 0 0; background: var(--accent); height: ${mo.h}px`" />
-                <span class="eu-mono c-dim t-10">{{ mo.label }}</span>
+                <span class="font-mono text-ink-dim text-[10px]">{{ mo.label }}</span>
               </div>
             </div>
           </section>
           <section class="eu-card">
             <div class="pt-card-head">
-              <span class="pt-label c-dim">LETZTE EINSÄTZE</span>
+              <span class="pt-label text-ink-dim">LETZTE EINSÄTZE</span>
             </div>
-            <ul class="pt-list">
+            <ul class="list-none m-0 p-0">
               <li
                 v-for="o in d.overview.recentOps"
                 :key="o.id"
-                class="pt-divider t-14 pt-center g-12"
-                style="display: grid; grid-template-columns: 96px minmax(0, 1fr) auto; padding: 10px 20px"
+                class="border-b border-line text-[14px] items-center gap-3 grid grid-cols-[96px_minmax(0,1fr)_auto] py-2.5 px-5"
               >
-                <span class="eu-mono c-muted t-12">{{ fmtDay(o.date) }}</span>
-                <span style="min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">{{ o.title }}</span>
+                <span class="font-mono text-ink-muted text-[12px]">{{ fmtDay(o.date) }}</span>
+                <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{{ o.title }}</span>
                 <span
-                  class="c-muted"
-                  style="white-space: nowrap"
+                  class="text-ink-muted whitespace-nowrap"
                 >{{ o.role ?? '' }}</span>
               </li>
             </ul>
             <p
               v-if="!d.overview.recentOps.length"
-              class="c-dim m-0"
-              style="padding: 16px 20px"
+              class="text-ink-dim m-0 py-4 px-5"
             >
               Noch keine Einsätze erfasst.
             </p>
@@ -600,24 +580,21 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         </div>
 
         <div
-          class="pt-flex g-20"
-          style="flex: 1 1 300px; min-width: 0; flex-direction: column"
+          class="flex gap-5 flex-[1_1_300px] min-w-0 flex-col"
         >
           <section class="eu-card">
             <div
-              class="pt-card-head pt-flex g-8"
-              style="justify-content: space-between"
+              class="pt-card-head flex gap-2 justify-between"
             >
-              <span class="pt-label c-dim">BEFÖRDERUNG</span>
+              <span class="pt-label text-ink-dim">BEFÖRDERUNG</span>
             </div>
             <div
-              class="pt-col"
-              style="padding: 16px 20px; gap: 14px"
+              class="flex flex-col py-4 px-5 gap-3.5"
             >
-              <p class="t-14 m-0">
+              <p class="text-[14px] m-0">
                 Nächster Rang: {{ d.header.nextRank?.name ?? '—' }}
               </p>
-              <p class="c-muted t-12 m-0">
+              <p class="text-ink-muted text-[12px] m-0">
                 Spielzeit und Anforderungen bis zur nächsten Beförderung folgen mit der Ausbaustufe „Beförderung“.
               </p>
             </div>
@@ -630,25 +607,23 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             data-testid="leave"
           >
             <div class="pt-card-head">
-              <span class="pt-label c-dim">URLAUB</span>
+              <span class="pt-label text-ink-dim">URLAUB</span>
             </div>
             <div
-              class="pt-col g-12"
-              style="padding: 14px 20px 18px"
+              class="flex flex-col gap-3 px-5 pt-3.5 pb-4.5"
             >
               <div
                 v-for="l in d.overview.leaves"
                 :key="l.id"
-                class="t-14 pt-flex pt-center g-10"
-                style="justify-content: space-between"
+                class="text-[14px] flex items-center gap-2.5 justify-between"
               >
-                <span><span class="eu-mono t-13">{{ leaveRange(l) }}</span><br><span class="c-muted t-12">{{ l.reason }}</span></span>
-                <span class="pt-flex pt-center g-8">
+                <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
+                <span class="flex items-center gap-2">
                   <button
                     v-if="d.access.self && l.status === 'pending'"
                     type="button"
-                    class="pt-btn-quiet c-soft t-12"
-                    style="min-height: 28px; padding: 0 8px; border-radius: 3px"
+                    class="pt-btn-quiet text-ink-soft text-[12px] min-h-7 py-0 px-2 rounded-sm"
+
                     :disabled="busy === `leave-${l.id}`"
                     @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
                   >Zurückziehen</button>
@@ -657,65 +632,63 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               </div>
               <p
                 v-if="!d.overview.leaves.length"
-                class="c-dim t-13 m-0"
+                class="text-ink-dim text-[13px] m-0"
               >
                 Kein Urlaub eingetragen.
               </p>
               <form
                 v-if="d.access.self"
-                class="pt-col g-12"
+                class="flex flex-col gap-3"
                 @submit.prevent="requestLeave"
               >
                 <div
-                  class="g-10"
-                  style="display: grid; grid-template-columns: 1fr 1fr; padding-top: 10px; border-top: 1px solid var(--line)"
+                  class="gap-2.5 grid grid-cols-[1fr_1fr] pt-2.5 border-t border-t-line"
                 >
                   <label class="eu-field">Von<input
                     v-model="leaveForm.fromOn"
                     type="date"
                     name="fromOn"
-                    class="pt-control t-14"
+                    class="pt-control text-[14px]"
                     :style="ctl"
                   ></label>
                   <label class="eu-field">Bis<input
                     v-model="leaveForm.toOn"
                     type="date"
                     name="toOn"
-                    class="pt-control t-14"
+                    class="pt-control text-[14px]"
                     :style="ctl"
                   ></label>
                   <label
-                    class="eu-field"
-                    style="grid-column: 1 / -1"
+                    class="eu-field col-span-full"
                   >Anmerkung (optional)<input
                     v-model="leaveForm.reason"
                     type="text"
                     name="reason"
                     maxlength="255"
                     placeholder="z. B. Prüfungsphase"
-                    class="pt-control t-14"
+                    class="pt-control text-[14px]"
                     :style="ctl"
                   ></label>
                 </div>
                 <p
                   v-if="leaveError"
                   role="alert"
-                  class="c-warn t-13 m-0"
+                  class="text-warn-text text-[13px] m-0"
                 >
                   {{ leaveError }}
                 </p>
                 <p
                   v-if="leaveOk"
                   role="status"
-                  class="c-ok t-13 m-0"
+                  class="text-ok-text text-[13px] m-0"
                 >
                   {{ leaveOk }}
                 </p>
                 <div>
                   <button
+                    class="min-h-10 py-0 px-4 rounded-md border-0 bg-accent text-bg font-semibold text-[14px] cursor-pointer"
                     type="submit"
                     :disabled="busy === 'leave'"
-                    style="min-height: 40px; padding: 0 16px; border-radius: 4px; border: none; background: var(--accent); color: var(--bg); font-weight: 600; font-size: 14px; cursor: pointer"
                   >
                     Urlaub beantragen
                   </button>
@@ -726,35 +699,33 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
 
           <section class="eu-card">
             <div
-              class="pt-card-head pt-flex g-8"
-              style="justify-content: space-between"
+              class="pt-card-head flex gap-2 justify-between"
             >
-              <span class="pt-label c-dim">SLOTFREIGABEN</span><button
+              <span class="pt-label text-ink-dim">SLOTFREIGABEN</span><button
+                class="p-0 border-0 [background:none] text-accent-text text-[12px] cursor-pointer"
                 type="button"
-                style="padding: 0; border: none; background: none; color: var(--accent-text); font-size: 12px; cursor: pointer"
+
                 @click="tab = 'qual'"
               >
                 Alle anzeigen
               </button>
             </div>
             <ul
-              class="pt-col m-0 g-10"
-              style="list-style: none; padding: 10px 20px 14px"
+              class="flex flex-col m-0 gap-2.5 list-none px-5 pt-2.5 pb-3.5"
             >
               <li
                 v-for="g in ulGroups"
                 :key="g.level"
-                class="pt-col g-4"
+                class="flex flex-col gap-1"
               >
                 <span
-                  class="pt-flex g-8"
-                  style="justify-content: space-between"
-                ><span :style="`font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 1px 6px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="eu-mono c-muted t-12">{{ g.count }}</span></span>
-                <span class="c-soft t-13">{{ g.roles.map(r => r.name + (r.source ? ' (Regel)' : '')).join(', ') }}</span>
+                  class="flex gap-2 justify-between"
+                ><span :style="`font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 1px 6px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="font-mono text-ink-muted text-[12px]">{{ g.count }}</span></span>
+                <span class="text-ink-soft text-[13px]">{{ g.roles.map(r => r.name + (r.source ? ' (Regel)' : '')).join(', ') }}</span>
               </li>
               <li
                 v-if="!ulGroups.length"
-                class="c-dim t-13"
+                class="text-ink-dim text-[13px]"
               >
                 Keine Freigaben eingetragen.
               </li>
@@ -766,50 +737,42 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <!-- Einsätze -->
       <section
         v-else-if="tab === 'ops'"
-        class="eu-card"
-        style="overflow-x: auto"
+        class="eu-card overflow-x-auto"
       >
         <table
-          class="t-14"
-          style="width: 100%; border-collapse: collapse; min-width: 720px"
+          class="text-[14px] w-full border-collapse min-w-[720px]"
         >
           <thead>
             <tr
-              class="eu-mono c-dim t-11"
-              style="text-align: left; letter-spacing: 0.08em"
+              class="font-mono text-ink-dim text-[11px] text-left tracking-[0.08em]"
             >
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 20px"
+                class="font-medium py-3 px-5"
               >
                 DATUM
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px"
+                class="font-medium p-3"
               >
                 EINSATZ
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px"
+                class="font-medium p-3"
               >
                 KARTE
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px"
+                class="font-medium p-3"
               >
                 ROLLE
               </th>
               <th
                 scope="col"
-                class="fw-500"
-                style="padding: 12px 20px 12px 12px"
+                class="font-medium pr-5 pl-3 pt-3 pb-3"
               >
                 BEREICH
               </th>
@@ -819,29 +782,26 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             <tr
               v-for="o in d.ops"
               :key="o.id"
-              style="border-top: 1px solid var(--line)"
+              class="border-t border-t-line"
             >
               <td
-                class="eu-mono c-muted t-12"
-                style="padding: 9px 20px; white-space: nowrap"
+                class="font-mono text-ink-muted text-[12px] py-2.25 px-5 whitespace-nowrap"
               >
                 {{ fmtDay(o.date) }}
               </td>
-              <td style="padding: 9px 12px">
+              <td class="py-2.25 px-3">
                 {{ o.title }}
               </td>
               <td
-                class="c-muted"
-                style="padding: 9px 12px"
+                class="text-ink-muted py-2.25 px-3"
               >
                 {{ o.mapName ?? '—' }}
               </td>
-              <td style="padding: 9px 12px">
+              <td class="py-2.25 px-3">
                 {{ o.role ?? '—' }}
               </td>
               <td
-                class="c-muted"
-                style="padding: 9px 20px 9px 12px"
+                class="text-ink-muted pr-5 pl-3 pt-2.25 pb-2.25"
               >
                 {{ o.area ?? '—' }}
               </td>
@@ -850,8 +810,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         </table>
         <p
           v-if="!d.ops.length"
-          class="c-dim m-0"
-          style="padding: 16px 20px"
+          class="text-ink-dim m-0 py-4 px-5"
         >
           Noch keine Einsätze erfasst.
         </p>
@@ -864,14 +823,12 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         class="eu-card"
       >
         <div
-          class="pt-divider pt-wrap pt-center g-8"
-          style="padding: 12px 20px; justify-content: space-between"
+          class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5 justify-between"
         >
-          <span class="pt-label c-muted">FEEDBACK VON MITGLIEDERN</span>
+          <span class="pt-label text-ink-muted">FEEDBACK VON MITGLIEDERN</span>
         </div>
         <p
-          class="c-dim m-0"
-          style="padding: 16px 20px"
+          class="text-ink-dim m-0 py-4 px-5"
         >
           Noch kein Feedback. Feedback an Personen kommt mit der Ausbaustufe „AAR, Zeiten &amp; Feedback“.
         </p>
@@ -884,11 +841,10 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         data-testid="records"
       >
         <div
-          class="pt-card-head pt-wrap pt-center g-10"
-          style="justify-content: space-between"
+          class="pt-card-head flex flex-wrap items-center gap-2.5 justify-between"
         >
-          <span class="pt-label c-dim">DIENSTAKTE</span>
-          <span class="pt-wrap g-6">
+          <span class="pt-label text-ink-dim">DIENSTAKTE</span>
+          <span class="flex flex-wrap gap-1.5">
             <span
               v-for="k in legend"
               :key="k"
@@ -897,57 +853,49 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
           </span>
         </div>
         <ol
-          class="m-0"
-          style="list-style: none; padding: 16px 20px 8px 28px; border-left: 0"
+          class="m-0 list-none pr-5 pl-7 pt-4 pb-2 border-l-0"
         >
           <li
             v-for="r in d.records"
             :key="r.id"
-            class="pt-divider t-14"
-            style="position: relative; padding: 10px 0"
+            class="border-b border-line text-[14px] relative py-2.5 px-0"
           >
             <span :style="`position: absolute; left: -16px; top: 15px; width: 8px; height: 8px; border-radius: 50%; background: ${KIND_DOT[r.kind] ?? '#3A4150'}`" />
             <div
-              class="pt-wrap"
-              style="gap: 6px 12px; align-items: baseline"
+              class="flex flex-wrap gap-y-1.5 gap-x-3 items-baseline"
             >
               <span
-                class="eu-mono c-muted t-12"
-                style="flex: 0 0 88px"
+                class="font-mono text-ink-muted text-[12px] flex-[0_0_88px]"
               >{{ fmtDay(r.date) }}</span>
-              <span style="flex: 0 0 128px"><span :style="`font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 2px; ${KIND_STYLE[r.kind] ?? S.dim}`">{{ r.kind }}</span></span>
-              <span style="flex: 1 1 260px; min-width: 0">{{ r.text }}<template v-if="r.comment"> – {{ r.comment }}</template><span
+              <span class="flex-[0_0_128px]"><span :style="`font-family: var(--font-mono); font-size: 10px; padding: 2px 6px; border-radius: 2px; ${KIND_STYLE[r.kind] ?? S.dim}`">{{ r.kind }}</span></span>
+              <span class="flex-[1_1_260px] min-w-0">{{ r.text }}<template v-if="r.comment"> – {{ r.comment }}</template><span
                 v-if="r.by"
-                class="c-muted"
+                class="text-ink-muted"
               > · durch {{ r.by }}</span></span>
             </div>
           </li>
         </ol>
         <p
           v-if="!d.records.length"
-          class="c-muted t-13 m-0"
-          style="padding: 8px 20px 16px"
+          class="text-ink-muted text-[13px] m-0 px-5 pt-2 pb-4"
         >
           Für dieses Mitglied gibt es noch keine Einträge.
         </p>
         <p
           v-else
-          class="c-muted t-13 m-0"
-          style="padding: 8px 20px 16px"
+          class="text-ink-muted text-[13px] m-0 px-5 pt-2 pb-4"
         >
           Quelle: Personalakten 2.0, ergänzt um Änderungen im Portal. Die Dienstakte sieht nur, wer „Sanktionen in Dienstakten einsehen“ hat.
         </p>
         <p
           v-if="d.access.self"
-          class="c-muted t-13"
-          style="margin: 0 20px 16px"
+          class="text-ink-muted text-[13px] mx-5 mt-0 mb-4"
         >
           Das ist deine eigene Akte: Du kannst sie nur lesen. Korrekturen, Sanktionen und Rücknahmen macht jemand anderes mit der passenden Funktion.
         </p>
         <p
           v-else-if="d.access.admin"
-          class="c-muted t-13"
-          style="margin: 0 20px 16px"
+          class="text-ink-muted text-[13px] mx-5 mt-0 mb-4"
         >
           Rang, Dienstposten, Slotfreigaben, Stunden und Akteneinträge änderst du im Tab „Verwaltung“.
         </p>
@@ -956,72 +904,64 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <!-- Qualifikationen & Slots -->
       <div
         v-else-if="tab === 'qual'"
-        class="pt-col g-20"
+        class="flex flex-col gap-5"
       >
         <section
           aria-label="Überblick"
-          class="eu-card g-12"
-          style="padding: 16px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr))"
+          class="eu-card gap-3 py-4 px-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]"
         >
           <div
             v-for="q in [{ l: 'Einsatzzeit', v: `${fmt1(d.totals.operationHours)} h` }, { l: 'Ausbildungszeit', v: `${fmt1(d.totals.trainingHours)} h` }, { l: 'Einsätze', v: String(d.totals.operations) }, { l: 'Besuchte Ausbildungen', v: String(d.totals.trainings) }]"
             :key="q.l"
-            style="min-width: 120px"
+            class="min-w-30"
           >
-            <div class="pt-label c-dim">
+            <div class="pt-label text-ink-dim">
               {{ q.l }}
             </div>
-            <div style="font-family: var(--font-display); font-weight: 700; font-size: 26px">
+            <div class="font-display font-bold text-[26px]">
               {{ q.v }}
             </div>
           </div>
         </section>
         <section
           aria-label="Slotfreigaben"
-          class="eu-card"
-          style="margin-bottom: 0"
+          class="eu-card mb-0"
         >
           <div
-            class="pt-card-head pt-wrap g-8"
-            style="justify-content: space-between"
+            class="pt-card-head flex flex-wrap gap-2 justify-between"
           >
-            <span class="pt-label c-muted">SLOTFREIGABEN</span><span class="c-muted t-12">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span>
+            <span class="pt-label text-ink-muted">SLOTFREIGABEN</span><span class="text-ink-muted text-[12px]">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span>
           </div>
           <div
-            class="pt-col"
-            style="padding: 14px 20px 18px; gap: 14px"
+            class="flex flex-col px-5 pt-3.5 pb-4.5 gap-3.5"
           >
             <div
               v-for="g in ulGroups"
               :key="g.level"
-              class="g-12"
-              style="display: grid; grid-template-columns: 170px minmax(0, 1fr); align-items: start"
+              class="gap-3 grid grid-cols-[170px_minmax(0,1fr)] items-start"
             >
               <span
-                class="pt-col"
-                style="gap: 2px"
-              ><span :style="`align-self: flex-start; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="c-muted t-12">{{ g.count }} Rollen</span></span>
-              <span class="pt-wrap g-6"><span
+                class="flex flex-col gap-0.5"
+              ><span :style="`align-self: flex-start; font-family: var(--font-mono); font-size: 10px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; ${g.style}`">{{ g.title }}</span><span class="text-ink-muted text-[12px]">{{ g.count }} Rollen</span></span>
+              <span class="flex flex-wrap gap-1.5"><span
                 v-for="r in g.roles"
                 :key="r.id"
                 :title="r.hint"
-                class="t-13"
-                style="padding: 3px 9px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--bg)"
+                class="text-[13px] py-0.75 px-2.25 rounded-sm border border-line-strong bg-bg"
               >{{ r.name }}<span
                 v-if="r.source"
-                class="eu-mono c-rule t-10"
-                style="margin-left: 6px"
+                class="font-mono text-rule-text text-[10px] ml-1.5"
               >REGEL</span></span></span>
             </div>
             <p
               v-if="!ulGroups.length"
-              class="c-dim t-13 m-0"
+              class="text-ink-dim text-[13px] m-0"
             >
               Keine Freigaben eingetragen.
             </p>
           </div>
         </section>
-        <p class="c-muted t-13 m-0">
+        <p class="text-ink-muted text-[13px] m-0">
           Der Stundennachweis je Bereich folgt mit der Ausbaustufe „Zeiten“.
         </p>
       </div>
@@ -1029,30 +969,27 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <!-- Interne Notizen (DO-09) -->
       <section
         v-else-if="tab === 'notes' && d.notes"
+        class="max-w-[900px] bg-surface-200 border rounded-md border-[#5C4A1E]"
         aria-label="Interne Notizen"
-        style="max-width: 900px; background: var(--surface-200); border: 1px solid var(--line); border-radius: 4px; border-color: #5C4A1E"
+
         data-testid="notes"
       >
         <div
-          class="pt-card-head pt-flex g-8"
-          style="justify-content: space-between"
+          class="pt-card-head flex gap-2 justify-between"
         >
           <span
-            class="pt-label"
-            style="color: #E8C468"
-          >INTERNE NOTIZEN</span><span class="c-muted t-12">nur mit Berechtigung sichtbar</span>
+            class="pt-label text-[#E8C468]"
+          >INTERNE NOTIZEN</span><span class="text-ink-muted text-[12px]">nur mit Berechtigung sichtbar</span>
         </div>
         <ul
-          class="m-0"
-          style="list-style: none; padding: 6px 0"
+          class="m-0 list-none py-1.5 px-0"
         >
           <li
             v-for="n in d.notes"
             :key="n.id"
-            class="pt-divider t-14 pt-flex g-8"
-            style="padding: 10px 20px; justify-content: space-between; align-items: flex-start"
+            class="border-b border-line text-[14px] flex gap-2 py-2.5 px-5 justify-between items-start"
           >
-            <span><span style="white-space: pre-line">{{ n.text }}</span><br><span class="eu-mono c-muted t-11">{{ fmtDay(String(n.at)) }} · {{ n.by ?? '—' }}</span></span>
+            <span><span class="whitespace-pre-line">{{ n.text }}</span><br><span class="font-mono text-ink-muted text-[11px]">{{ fmtDay(String(n.at)) }} · {{ n.by ?? '—' }}</span></span>
             <button
               type="button"
               class="pt-btn-x"
@@ -1067,14 +1004,12 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
         </ul>
         <p
           v-if="!d.notes.length"
-          class="c-dim t-13 m-0"
-          style="padding: 4px 20px 10px"
+          class="text-ink-dim text-[13px] m-0 px-5 pt-1 pb-2.5"
         >
           Keine Notizen.
         </p>
         <div
-          class="pt-col g-8"
-          style="padding: 10px 20px 16px"
+          class="flex flex-col gap-2 px-5 pt-2.5 pb-4"
         >
           <textarea
             v-model="noteText"
@@ -1082,14 +1017,13 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
             aria-label="Neue Notiz"
             maxlength="5000"
             placeholder="Notiz hinzufügen …"
-            class="pt-control t-14"
-            style="padding: 8px 10px; background: var(--bg); font-family: inherit; resize: vertical"
+            class="pt-control text-[14px] py-2 px-2.5 bg-bg [font-family:inherit] resize-y"
           />
           <div>
             <button
               type="button"
-              class="pt-control t-14"
-              style="min-height: 36px; padding: 0 14px; background: transparent; cursor: pointer"
+              class="pt-control text-[14px] min-h-9 py-0 px-3.5 bg-transparent cursor-pointer"
+
               :disabled="busy === 'note' || !noteText.trim()"
               @click="addNote"
             >
@@ -1102,61 +1036,53 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
       <!-- Verwaltung (DO-10) -->
       <div
         v-else-if="tab === 'adm' && d.access.admin"
-        class="pt-col g-16"
+        class="flex flex-col gap-4"
         data-testid="admin"
       >
         <div
-          class="pt-wrap g-16"
-          style="align-items: flex-start"
+          class="flex flex-wrap gap-4 items-start"
         >
           <section
             v-if="d.access.can.discord && d.discord"
-            class="eu-card"
-            style="flex: 1 1 380px; min-width: 0"
+            class="eu-card flex-[1_1_380px] min-w-0"
+
             data-testid="admin-discord"
           >
             <div
-              class="pt-divider"
-              style="padding: 12px 18px"
+              class="border-b border-line py-3 px-4.5"
             >
-              <span class="pt-label c-muted">DISCORD-KONTO</span>
+              <span class="pt-label text-ink-muted">DISCORD-KONTO</span>
             </div>
             <div
-              class="pt-col"
-              style="padding: 16px 18px; gap: 14px"
+              class="flex flex-col py-4 px-4.5 gap-3.5"
             >
               <template v-if="d.discord.linked">
                 <div
-                  class="pt-flex pt-center g-12"
-                  style="padding: 12px 14px; border: 1px solid var(--line-strong); border-radius: 4px; background: var(--bg)"
+                  class="flex items-center gap-3 py-3 px-3.5 border border-line-strong rounded-md bg-bg"
                 >
                   <span
                     aria-hidden="true"
-                    class="pt-flex pt-center"
-                    style="width: 40px; height: 40px; flex: none; border-radius: 4px; background: var(--discord); justify-content: center"
+                    class="flex items-center w-10 h-10 flex-none rounded-md bg-discord justify-center"
                   ><img
+                    class="block w-6 h-4.5"
                     src="/img/discord/discord-symbol-white.svg"
                     alt=""
                     width="24"
                     height="18"
-                    style="display: block; width: 24px; height: 18px"
                   ></span>
                   <span
-                    class="pt-col"
-                    style="min-width: 0"
+                    class="flex flex-col min-w-0"
                   ><span
-                    class="fw-600"
-                    style="overflow-wrap: anywhere"
+                    class="font-semibold wrap-anywhere"
                   >{{ d.discord.displayName || '—' }}</span><span
-                    class="eu-mono c-muted t-12"
-                    style="overflow-wrap: anywhere"
-                  >ID {{ d.discord.externalId }}</span><span class="c-muted t-12">{{ d.discord.confirmed ? 'bestätigt' : 'Bestätigung bei der nächsten Anmeldung' }}{{ d.discord.linkedAt ? ` · verbunden ${fmtDay(String(d.discord.linkedAt))}` : '' }}</span></span>
+                    class="font-mono text-ink-muted text-[12px] wrap-anywhere"
+                  >ID {{ d.discord.externalId }}</span><span class="text-ink-muted text-[12px]">{{ d.discord.confirmed ? 'bestätigt' : 'Bestätigung bei der nächsten Anmeldung' }}{{ d.discord.linkedAt ? ` · verbunden ${fmtDay(String(d.discord.linkedAt))}` : '' }}</span></span>
                 </div>
                 <div v-if="!askUnlink">
                   <button
                     type="button"
-                    class="pt-btn-quiet c-danger t-12 fw-600"
-                    style="min-height: 36px; padding: 0 12px; border-radius: 3px"
+                    class="pt-btn-quiet text-danger-text text-[12px] font-semibold min-h-9 py-0 px-3 rounded-sm"
+
                     @click="askUnlink = true"
                   >
                     Verbindung lösen
@@ -1165,55 +1091,51 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 <div
                   v-else
                   role="alert"
-                  class="pt-col g-10"
-                  style="padding: 12px 14px; border: 1px solid var(--danger-text); border-radius: 4px; background: rgba(242,160,160,0.10)"
+                  class="flex flex-col gap-2.5 py-3 px-3.5 border border-danger-text rounded-md bg-[rgba(242,160,160,0.10)]"
                 >
-                  <span class="c-ink t-13">Verbindung wirklich lösen? {{ d.header.callsign }} kann sich danach erst wieder anmelden, wenn ein Konto zugeordnet ist.</span>
-                  <span class="pt-flex g-8"><button
+                  <span class="text-ink text-[13px]">Verbindung wirklich lösen? {{ d.header.callsign }} kann sich danach erst wieder anmelden, wenn ein Konto zugeordnet ist.</span>
+                  <span class="flex gap-2"><button
                     type="button"
-                    class="c-danger t-12 fw-600"
-                    style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--danger-text); background: transparent; cursor: pointer"
+                    class="text-danger-text text-[12px] font-semibold min-h-9 py-0 px-3 rounded-sm border border-danger-text bg-transparent cursor-pointer"
+
                     :disabled="busy === 'discord'"
                     @click="unlinkDiscord"
                   >Ja, lösen</button><button
                     type="button"
-                    class="c-ink t-12"
-                    style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: 1px solid var(--line-strong); background: var(--bg); cursor: pointer"
+                    class="text-ink text-[12px] min-h-9 py-0 px-3 rounded-sm border border-line-strong bg-bg cursor-pointer"
+
                     @click="askUnlink = false"
                   >Abbrechen</button></span>
                 </div>
               </template>
               <p
                 v-else
-                class="c-muted t-13 m-0"
-                style="padding: 12px 14px; border: 1px dashed var(--line-strong); border-radius: 4px"
+                class="text-ink-muted text-[13px] m-0 py-3 px-3.5 border border-dashed border-line-strong rounded-md"
               >
                 Mit dieser Akte ist kein Discord-Konto verbunden. {{ d.header.callsign }} kann sich erst anmelden, wenn eins zugeordnet ist.
               </p>
               <form
-                class="pt-col g-10"
-                style="padding-top: 12px; border-top: 1px solid var(--line)"
+                class="flex flex-col gap-2.5 pt-3 border-t border-t-line"
+
                 @submit.prevent="linkDiscord"
               >
-                <span class="t-13 fw-600">{{ d.discord.linked ? 'Anderes Konto zuordnen' : 'Konto zuordnen' }}</span>
+                <span class="text-[13px] font-semibold">{{ d.discord.linked ? 'Anderes Konto zuordnen' : 'Konto zuordnen' }}</span>
                 <div
-                  class="pt-wrap g-10"
-                  style="align-items: flex-end"
+                  class="flex flex-wrap gap-2.5 items-end"
                 >
                   <label
-                    class="c-muted t-13 pt-flex g-6"
-                    style="flex-direction: column; flex: 1 1 200px"
+                    class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_200px]"
                   >Discord-ID *<input
                     v-model="discordId"
                     type="text"
                     inputmode="numeric"
                     name="discordId"
                     placeholder="17–20 Ziffern"
-                    class="pt-control eu-mono t-13"
+                    class="pt-control font-mono text-[13px]"
                     :style="ctl"
                   ></label>
                 </div>
-                <p class="c-muted t-12 m-0">
+                <p class="text-ink-muted text-[12px] m-0">
                   Die Person bestätigt die Zuordnung bei ihrer nächsten Anmeldung.
                 </p>
                 <div>
@@ -1231,31 +1153,27 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
 
           <section
             v-if="d.access.can.career && d.admin"
-            class="eu-card"
-            style="flex: 1 1 380px; min-width: 0"
+            class="eu-card flex-[1_1_380px] min-w-0"
+
             data-testid="admin-assignment"
           >
             <div
-              class="pt-divider"
-              style="padding: 12px 18px"
+              class="border-b border-line py-3 px-4.5"
             >
-              <span class="pt-label c-muted">LAUFBAHN &amp; DIENSTPOSTEN</span>
+              <span class="pt-label text-ink-muted">LAUFBAHN &amp; DIENSTPOSTEN</span>
             </div>
             <div
-              class="pt-col g-12"
-              style="padding: 16px 18px"
+              class="flex flex-col gap-3 py-4 px-4.5"
             >
               <div
-                class="pt-wrap g-10"
-                style="align-items: flex-end"
+                class="flex flex-wrap gap-2.5 items-end"
               >
                 <label
-                  class="c-muted t-13 pt-flex g-6"
-                  style="flex-direction: column; flex: 1 1 160px"
+                  class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_160px]"
                 >Laufbahn (eine)<select
                   v-model="assign.careerId"
                   name="careerId"
-                  class="pt-control t-14"
+                  class="pt-control text-[14px]"
                   :style="ctl"
                   @change="confirmIssues = null"
                 >
@@ -1266,12 +1184,11 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   >{{ c.name }}</option>
                 </select></label>
                 <label
-                  class="c-muted t-13 pt-flex g-6"
-                  style="flex-direction: column; flex: 1 1 180px"
+                  class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_180px]"
                 >Organisationseinheit<select
                   v-model="assign.orgUnitId"
                   name="orgUnitId"
-                  class="pt-control t-14"
+                  class="pt-control text-[14px]"
                   :style="ctl"
                 >
                   <option value="">Ohne Zuordnung</option>
@@ -1283,16 +1200,14 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 </select></label>
               </div>
               <fieldset
-                class="pt-col m-0 g-6"
-                style="padding: 0; border: none"
+                class="flex flex-col m-0 gap-1.5 p-0 border-0"
               >
                 <legend
-                  class="c-muted t-13"
-                  style="padding: 0 0 6px"
+                  class="text-ink-muted text-[13px] px-0 pt-0 pb-1.5"
                 >
                   Dienstposten (mehrere möglich)
                 </legend>
-                <div class="pt-wrap g-6">
+                <div class="flex flex-wrap gap-1.5">
                   <button
                     v-for="p in d.admin.posts"
                     :key="p.id"
@@ -1305,50 +1220,47 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                     <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
                     <span
                       v-if="assign.postIds.includes(p.id) && postIssues(p).length"
-                      class="c-warn t-10 fw-500"
+                      class="text-warn-text text-[10px] font-medium"
                     >Voraussetzung: {{ postIssues(p).join(', ') }}</span>
                   </button>
                 </div>
-                <p class="c-muted t-12 m-0">
+                <p class="text-ink-muted text-[12px] m-0">
                   Dienstposten mit Einheit (z. B. B1 · Verwaltung) setzen das Mitglied automatisch ins Organigramm. Fehlen Voraussetzungen, kann trotzdem vergeben werden (mit Bestätigung).
                 </p>
               </fieldset>
               <div
-                class="pt-wrap g-10"
-                style="align-items: flex-end"
+                class="flex flex-wrap gap-2.5 items-end"
               >
                 <label class="eu-field">Wirksam ab<input
                   v-model="assign.date"
                   type="date"
                   name="date"
-                  class="pt-control t-14"
+                  class="pt-control text-[14px]"
                   :style="ctl"
                 ></label>
                 <label
-                  class="c-muted t-13 pt-flex g-6"
-                  style="flex-direction: column; flex: 1 1 200px"
+                  class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_200px]"
                 >Bemerkung<input
                   v-model="assign.note"
                   type="text"
                   name="note"
                   maxlength="2000"
                   placeholder="z. B. Berufung zum Kompaniefeldwebel"
-                  class="pt-control t-14"
+                  class="pt-control text-[14px]"
                   :style="ctl"
                 ></label>
               </div>
-              <p class="c-muted t-12 m-0">
+              <p class="text-ink-muted text-[12px] m-0">
                 Welche Rechte Laufbahn und Dienstposten mitbringen, legen Superuser im Adminpanel fest.
               </p>
               <div
                 v-if="confirmIssues"
                 role="alert"
-                class="pt-col g-10"
-                style="padding: 12px 14px; border: 1px solid var(--warn); border-radius: 4px; background: rgba(217,119,6,0.16)"
+                class="flex flex-col gap-2.5 py-3 px-3.5 border border-warn rounded-md bg-[rgba(217,119,6,0.16)]"
               >
-                <span class="c-ink t-13">Voraussetzungen nicht erfüllt: {{ confirmIssues.join('; ') }}</span>
+                <span class="text-ink text-[13px]">Voraussetzungen nicht erfüllt: {{ confirmIssues.join('; ') }}</span>
               </div>
-              <div class="pt-flex g-8">
+              <div class="flex gap-2">
                 <button
                   v-if="!confirmIssues"
                   type="button"
@@ -1369,8 +1281,8 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                   </button>
                   <button
                     type="button"
-                    class="pt-btn t-13 fw-600"
-                    style="min-height: 40px; padding: 0 14px; border-radius: 4px"
+                    class="pt-btn text-[13px] font-semibold min-h-10 py-0 px-3.5 rounded-md"
+
                     @click="confirmIssues = null"
                   >
                     Abbrechen
@@ -1388,36 +1300,31 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
           data-testid="admin-unlocks"
         >
           <div
-            class="pt-divider pt-wrap g-8"
-            style="padding: 12px 18px; justify-content: space-between"
+            class="border-b border-line flex flex-wrap gap-2 py-3 px-4.5 justify-between"
           >
-            <span class="pt-label c-muted">SLOTFREIGABEN</span><span class="c-muted t-12">{{ ulChanged.length }} geändert</span>
+            <span class="pt-label text-ink-muted">SLOTFREIGABEN</span><span class="text-ink-muted text-[12px]">{{ ulChanged.length }} geändert</span>
           </div>
           <div
-            class="pt-col g-12"
-            style="padding: 16px 18px"
+            class="flex flex-col gap-3 py-4 px-4.5"
           >
             <div
-              class="c-muted t-12 pt-wrap"
-              style="gap: 6px 16px"
+              class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4"
             >
-              <span><strong class="c-muted">–</strong> keine</span><span><strong class="c-gold">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="c-ok">Frei</strong> freigeschaltet</span><span><strong class="c-danger">✕</strong> verboten</span>
+              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span>
             </div>
             <div
-              class="g-12"
-              style="display: grid; grid-template-columns: repeat(auto-fill, minmax(340px, 1fr))"
+              class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))]"
             >
               <section
                 v-for="a in d.areas"
                 :key="a.id"
+                class="border border-line rounded-md bg-surface-100"
                 :aria-label="a.name"
-                style="border: 1px solid var(--line); border-radius: 4px; background: var(--surface-100)"
               >
                 <div
-                  class="pt-divider pt-flex g-8"
-                  style="padding: 8px 12px; justify-content: space-between; align-items: baseline"
+                  class="border-b border-line flex gap-2 py-2 px-3 justify-between items-baseline"
                 >
-                  <span class="c-ink t-13 fw-600">{{ a.name }}</span>
+                  <span class="text-ink text-[13px] font-semibold">{{ a.name }}</span>
                 </div>
                 <div
                   v-for="r in a.roles"
@@ -1426,13 +1333,12 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 >
                   <span
                     :title="r.name"
-                    class="c-ink t-13"
-                    style="flex: 1 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"
+                    class="text-ink text-[13px] flex-[1_1_auto] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
                   >{{ r.name }}</span>
                   <span
+                    class="flex-none inline-flex"
                     role="group"
                     :aria-label="`Freigabe ${r.name}`"
-                    style="flex: none; display: inline-flex"
                   ><button
                     v-for="(sg, i) in SEG"
                     :key="sg.label"
@@ -1447,19 +1353,16 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
               </section>
             </div>
             <div
-              class="pt-wrap g-10"
-              style="align-items: flex-end"
+              class="flex flex-wrap gap-2.5 items-end"
             >
               <label
-                class="c-muted t-13 pt-flex g-6"
-                style="flex-direction: column; flex: 1 1 260px"
+                class="text-ink-muted text-[13px] flex gap-1.5 flex-col flex-[1_1_260px]"
               >Bemerkung<input
                 v-model="ulNote"
                 type="text"
                 maxlength="500"
                 placeholder="z. B. Sanitäter-Ausbildung bestanden"
-                class="pt-control"
-                style="min-height: 40px; padding: 0 10px; background: var(--bg); font-size: 14px"
+                class="pt-control min-h-10 py-0 px-2.5 bg-bg text-[14px]"
               ></label>
               <button
                 type="button"
@@ -1470,7 +1373,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
                 Freigaben speichern
               </button>
             </div>
-            <p class="c-muted t-12 m-0">
+            <p class="text-ink-muted text-[12px] m-0">
               Ohne Freigabe kann sich das Mitglied nicht selbst eintragen – der Zeus kann es trotzdem einteilen.
             </p>
           </div>
@@ -1478,7 +1381,7 @@ const ctl = 'min-height: 40px; padding: 0 10px; background: var(--bg)'
 
         <p
           v-if="d.access.can.rank || d.access.can.hours || d.access.can.records || d.access.can.sanction"
-          class="c-muted t-13 m-0"
+          class="text-ink-muted text-[13px] m-0"
         >
           Rang, besondere Zeiten, Akteneinträge und Sanktionen folgen mit den Ausbaustufen „Zeiten“ und „Beförderung &amp; Sanktionen“.
         </p>

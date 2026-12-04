@@ -6,17 +6,16 @@ defineProps<{ rank: { name: string, abbr: string, insignia: string | null, group
 <template>
   <span
     v-if="rank"
-    class="pt-center g-8"
-    style="display: inline-flex"
+    class="items-center gap-2 inline-flex"
   >
     <img
       v-if="rank.insignia"
+      class="w-12 h-5 object-contain flex-none"
       :src="rank.insignia"
       :alt="`Rangabzeichen ${rank.name}`"
       :title="`Rangabzeichen ${rank.name}`"
       width="48"
       height="20"
-      style="width: 48px; height: 20px; object-fit: contain; flex: none"
     >
     <span>{{ rank.name }}</span>
   </span>

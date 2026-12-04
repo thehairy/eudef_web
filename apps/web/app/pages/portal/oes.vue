@@ -39,26 +39,23 @@ const cards = computed(() => (units.value ?? []).map((u) => {
 <template>
   <PortalPage title="Organisationseinheiten">
     <div
-      class="pt-col"
-      style="gap: 18px"
+      class="flex flex-col gap-4.5"
     >
       <div
         role="group"
         aria-label="OE auswählen"
-        class="g-10"
-        style="display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr))"
+        class="gap-2.5 grid grid-cols-[repeat(auto-fill,minmax(140px,1fr))]"
       >
         <button
           type="button"
           :aria-pressed="picked === null"
-          class="c-ink"
-          style="text-align: left; padding: 10px 12px; border-radius: 4px; border: 1px solid var(--line); background: var(--surface-200); cursor: pointer; border-top: 3px solid var(--line-control)"
+          class="text-ink text-left py-2.5 px-3 rounded-md border border-line bg-surface-200 cursor-pointer border-t-3 border-t-line-control"
+
           @click="pick(null)"
         >
           <span
-            class="pt-display"
-            style="display: block; font-size: 20px"
-          >Alle</span><span class="eu-mono c-muted t-11">{{ current.length }} Mitglieder</span>
+            class="pt-display block text-[20px]"
+          >Alle</span><span class="font-mono text-ink-muted text-[11px]">{{ current.length }} Mitglieder</span>
         </button>
         <button
           v-for="c in cards"
@@ -70,10 +67,10 @@ const cards = computed(() => (units.value ?? []).map((u) => {
           @click="pick(c.id)"
         >
           <span :style="`font-family: var(--font-display); font-weight: 700; font-size: 20px; line-height: 1; text-transform: uppercase; color: ${c.col}`">{{ c.short }}</span>
-          <span class="eu-mono c-muted t-11">{{ c.list.length }} · {{ c.activeText }}</span>
+          <span class="font-mono text-ink-muted text-[11px]">{{ c.list.length }} · {{ c.activeText }}</span>
           <span
+            class="h-0.75 rounded-xs bg-line overflow-hidden"
             aria-hidden="true"
-            style="height: 3px; border-radius: 2px; background: var(--line); overflow: hidden"
           ><span :style="`display: block; height: 100%; width: ${c.bar}%; background: ${c.col}`" /></span>
         </button>
       </div>
@@ -89,50 +86,43 @@ const cards = computed(() => (units.value ?? []).map((u) => {
           data-testid="oe-card"
         >
           <div
-            class="pt-divider pt-wrap"
-            style="padding: 12px 18px; align-items: baseline; gap: 4px 16px"
+            class="border-b border-line flex flex-wrap py-3 px-4.5 items-baseline gap-y-1 gap-x-4"
           >
             <h2 :style="`margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 24px; line-height: 1; text-transform: uppercase; color: ${c.col}`">
               {{ c.short }}
             </h2>
             <span
-              class="eu-mono c-dim t-11"
-              style="letter-spacing: 0.06em"
+              class="font-mono text-ink-dim text-[11px] tracking-[0.06em]"
             >{{ c.name }}</span>
-            <span class="c-muted t-13">{{ c.leadTitle }}: <strong class="c-ink">{{ c.leadName }}</strong> <span class="c-dim">{{ c.leadRank }}</span></span>
+            <span class="text-ink-muted text-[13px]">{{ c.leadTitle }}: <strong class="text-ink">{{ c.leadName }}</strong> <span class="text-ink-dim">{{ c.leadRank }}</span></span>
             <span :style="`margin-left: auto; font-family: var(--font-mono); font-size: 11px; padding: 2px 8px; border-radius: 3px; ${chip(c.col)}`">{{ c.countText }} · {{ c.activeText }}</span>
           </div>
           <ul
-            class="m-0 g-6"
-            style="list-style: none; padding: 10px 14px 14px; display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr))"
+            class="m-0 gap-1.5 list-none px-3.5 pt-2.5 pb-3.5 grid grid-cols-[repeat(auto-fill,minmax(210px,1fr))]"
           >
             <li
               v-for="m in c.list"
               :key="m.id"
-              class="pt-flex pt-center g-10"
-              style="padding: 6px 10px; border: 1px solid var(--surface-300); border-radius: 4px; background: var(--surface-100)"
+              class="flex items-center gap-2.5 py-1.5 px-2.5 border border-surface-300 rounded-md bg-surface-100"
             >
-              <span style="flex: none; width: 40px"><img
+              <span class="flex-none w-10"><img
                 v-if="m.rank?.insignia"
+                class="w-10 h-4.25 object-contain"
                 :src="m.rank.insignia"
                 :alt="`Rangabzeichen ${m.rank.name}`"
                 :title="`Rangabzeichen ${m.rank.name}`"
                 width="40"
                 height="17"
-                style="width: 40px; height: 17px; object-fit: contain"
               ></span>
               <span
-                class="pt-flex"
-                style="flex: 1 1 auto; min-width: 0; flex-direction: column"
+                class="flex flex-[1_1_auto] min-w-0 flex-col"
               >
                 <NuxtLink
                   :to="`/portal/mitglieder/${m.id}`"
-                  class="c-ink t-14 fw-600"
-                  style="text-decoration: none; white-space: nowrap; overflow: hidden; text-overflow: ellipsis"
+                  class="text-ink text-[14px] font-semibold no-underline whitespace-nowrap overflow-hidden text-ellipsis"
                 >{{ m.callsign }}</NuxtLink>
                 <span
-                  class="c-dim t-11"
-                  style="white-space: nowrap; overflow: hidden; text-overflow: ellipsis"
+                  class="text-ink-dim text-[11px] whitespace-nowrap overflow-hidden text-ellipsis"
                 >{{ m.rank?.name ?? '—' }}</span>
               </span>
               <span
@@ -146,24 +136,23 @@ const cards = computed(() => (units.value ?? []).map((u) => {
       </template>
 
       <p
-        class="c-dim t-12 pt-wrap m-0"
-        style="gap: 6px 16px"
+        class="text-ink-dim text-[12px] flex flex-wrap m-0 gap-y-1.5 gap-x-4"
       >
         <span><span
+          class="inline-block w-2 h-2 rounded-[50%] bg-ok-text"
           aria-hidden="true"
-          style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ok-text)"
         /> Aktiv</span>
         <span><span
+          class="inline-block w-2 h-2 rounded-[50%] bg-ink-muted"
           aria-hidden="true"
-          style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--ink-muted)"
         /> Urlaub</span>
         <span><span
+          class="inline-block w-2 h-2 rounded-[50%] bg-[#E0A43A]"
           aria-hidden="true"
-          style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #E0A43A"
         /> Anwärter</span>
         <span><span
+          class="inline-block w-2 h-2 rounded-[50%] bg-line-strong"
           aria-hidden="true"
-          style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: var(--line-strong)"
         /> Inaktiv</span>
         <span>Kachel oben anklicken = nur diese OE anzeigen.</span>
       </p>

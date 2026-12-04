@@ -13,59 +13,55 @@ const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44
 
 <template>
   <header
-    class="pt-divider"
+    class="border-b border-line"
     :style="headerStyle"
   >
     <div
-      class="pt-wrap pt-center"
-      style="max-width: 1440px; margin: 0 auto; padding: 14px 32px; box-sizing: border-box; justify-content: space-between; gap: 12px 32px"
+      class="flex flex-wrap items-center max-w-[1440px] my-0 mx-auto py-3.5 px-8 box-border justify-between gap-y-3 gap-x-8"
     >
       <NuxtLink
+        class="flex items-center gap-3 no-underline text-ink"
         to="/"
-        style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink)"
       >
         <img
+          class="block w-12 h-12"
           src="/img/logo/eudef-emblem-hd.webp"
           alt=""
           width="48"
           height="48"
-          style="display: block; width: 48px; height: 48px"
         >
         <span
-          class="pt-col"
-          style="line-height: 1.05"
+          class="flex flex-col leading-[1.05]"
         >
-          <span style="font-family: var(--font-display); font-weight: 700; font-size: 24px; letter-spacing: 0.08em">EUDEF</span>
+          <span class="font-display font-bold text-[24px] tracking-[0.08em]">EUDEF</span>
           <span
-            class="eu-mono c-muted t-11"
-            style="letter-spacing: 0.06em"
+            class="font-mono text-ink-muted text-[11px] tracking-[0.06em]"
           >European Defence Force</span>
         </span>
       </NuxtLink>
       <template v-if="links">
         <nav
           aria-label="Hauptnavigation"
-          class="t-14 pt-wrap fw-500"
-          style="gap: 4px 28px"
+          class="text-[14px] flex flex-wrap font-medium gap-y-1 gap-x-7"
         >
           <a
+            class="no-underline py-2.5 px-0"
             href="#ueber"
-            style="text-decoration: none; padding: 10px 0"
           >Über uns</a>
           <a
+            class="no-underline py-2.5 px-0"
             href="#einsaetze"
-            style="text-decoration: none; padding: 10px 0"
           >Einsätze</a>
           <a
+            class="no-underline py-2.5 px-0"
             href="#technik"
-            style="text-decoration: none; padding: 10px 0"
           >Modset &amp; Technik</a>
           <a
+            class="no-underline py-2.5 px-0"
             href="#lexikon"
-            style="text-decoration: none; padding: 10px 0"
           >Lexikon</a>
         </nav>
-        <div class="pt-wrap g-10">
+        <div class="flex flex-wrap gap-2.5">
           <a
             v-if="config.public.discordInvite"
             :href="config.public.discordInvite"
@@ -113,8 +109,8 @@ const btn = 'display: inline-flex; align-items: center; gap: 8px; min-height: 44
       </template>
       <NuxtLink
         v-else
+        class="inline-flex items-center gap-2 min-h-11 text-[14px] font-medium no-underline"
         to="/"
-        style="display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-size: 14px; font-weight: 500; text-decoration: none"
       >
         <svg
           width="18"

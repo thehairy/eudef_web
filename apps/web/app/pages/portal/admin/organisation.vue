@@ -116,25 +116,23 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
   <PortalPage title="Organisation">
     <p
       v-if="error"
-      class="eu-card c-muted t-14 m-0"
-      style="padding: 20px"
+      class="eu-card text-ink-muted text-[14px] m-0 p-5"
     >
       Die Organisation bearbeitet, wer „Organisation bearbeiten“ hat.
     </p>
     <div
       v-else-if="data"
-      class="pt-col g-16"
+      class="flex flex-col gap-4"
     >
       <p
-        class="c-soft t-14 m-0"
-        style="max-width: 1100px"
+        class="text-ink-soft text-[14px] m-0 max-w-[1100px]"
       >
         Aufbau der Einheit: Organigramm, Organisationseinheiten, Dienstposten mit Voraussetzungen, Laufbahnen mit Wechselregeln und die Checkliste für neue Mitglieder. Änderungen wirken sofort im Organigramm, in der Mitgliederliste und in den Dossiers.
       </p>
       <div
         role="tablist"
         aria-label="Organisation"
-        class="pt-divider pt-wrap"
+        class="border-b border-line flex flex-wrap"
       >
         <button
           v-for="t in TABS"
@@ -153,19 +151,19 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
       <div
         v-if="pending"
         role="alert"
-        class="pt-col g-10"
-        style="padding: 12px 14px; border: 1px solid var(--warn); border-radius: 4px; background: rgba(217,119,6,0.16)"
+        class="flex flex-col gap-2.5 py-3 px-3.5 border border-warn rounded-md bg-[rgba(217,119,6,0.16)]"
       >
-        <span class="c-ink t-13">Voraussetzungen nicht erfüllt: {{ pending.issues.join('; ') }}</span>
-        <span class="pt-flex g-8"><button
+        <span class="text-ink text-[13px]">Voraussetzungen nicht erfüllt: {{ pending.issues.join('; ') }}</span>
+        <span class="flex gap-2"><button
+          class="min-h-9 py-0 px-3 rounded-sm border-0 bg-accent text-bg text-[12px] font-semibold cursor-pointer"
           type="button"
-          style="min-height: 36px; padding: 0 12px; border-radius: 3px; border: none; background: var(--accent); color: var(--bg); font-size: 12px; font-weight: 600; cursor: pointer"
+
           :disabled="busy"
           @click="send({ ...pending.action, confirm: true }, 'Leitung vergeben.')"
         >Trotzdem vergeben</button><button
           type="button"
-          class="pt-btn t-12"
-          style="min-height: 36px; padding: 0 12px; border-radius: 3px"
+          class="pt-btn text-[12px] min-h-9 py-0 px-3 rounded-sm"
+
           @click="pending = null"
         >Abbrechen</button></span>
       </div>
@@ -176,23 +174,21 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         aria-label="Organigramm bearbeiten"
         class="eu-card"
       >
-        <div class="pt-card-head pt-col g-4">
-          <span class="pt-label c-muted">ORGANIGRAMM · EINHEITEN</span><span class="c-muted t-12">Abteilungen und Einheiten anlegen, umbenennen und sortieren. Welche Dienstposten (mit Soll-Stärke) zu einer Einheit gehören, stellst du im Reiter „Dienstposten“ ein. Entfernte Einheiten nehmen ihre Dienstposten nicht mit – die Dienstposten bleiben, nur ohne Einheit.</span>
+        <div class="pt-card-head flex flex-col gap-1">
+          <span class="pt-label text-ink-muted">ORGANIGRAMM · EINHEITEN</span><span class="text-ink-muted text-[12px]">Abteilungen und Einheiten anlegen, umbenennen und sortieren. Welche Dienstposten (mit Soll-Stärke) zu einer Einheit gehören, stellst du im Reiter „Dienstposten“ ein. Entfernte Einheiten nehmen ihre Dienstposten nicht mit – die Dienstposten bleiben, nur ohne Einheit.</span>
         </div>
         <div
           v-if="command"
-          class="pt-divider pt-wrap pt-center g-8"
-          style="padding: 12px 20px"
+          class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5"
         >
           <span
-            class="c-muted t-13"
-            style="min-width: 120px"
+            class="text-ink-muted text-[13px] min-w-30"
           >Kommandantur</span>
           <input
             type="text"
             :value="command.name"
             aria-label="Name der Kommandantur"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${ctl}; flex: 0 1 220px`"
             @change="updateDept(command, { name: val($event) })"
           >
@@ -201,19 +197,19 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             :key="p.id"
           >
             <span
-              class="c-soft t-12 pt-center g-4"
+              class="text-ink-soft text-[12px] items-center gap-1"
               :style="chip"
             ><button
               type="button"
               :disabled="i === 0"
               :aria-label="`${p.name} nach links`"
-              class="c-muted t-12"
+              class="text-ink-muted text-[12px]"
               :style="arrow"
               @click="send({ type: 'post.move', id: p.id, dir: -1 })"
             >◀</button>{{ chipText(p) }}<button
               type="button"
               :aria-label="`${p.name} nach rechts`"
-              class="c-muted t-12"
+              class="text-ink-muted text-[12px]"
               :style="arrow"
               @click="send({ type: 'post.move', id: p.id, dir: 1 })"
             >▶</button></span>
@@ -223,20 +219,19 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           <div
             v-for="d in staff"
             :key="d.id"
-            class="pt-divider pt-col g-8"
-            style="padding: 12px 20px"
+            class="border-b border-line flex flex-col gap-2 py-3 px-5"
+
             data-testid="admin-department"
           >
-            <div class="pt-wrap pt-center g-8">
+            <div class="flex flex-wrap items-center gap-2">
               <span
-                class="c-muted t-13"
-                style="min-width: 120px"
+                class="text-ink-muted text-[13px] min-w-30"
               >Abteilung</span>
               <input
                 type="text"
                 :value="d.staffCode || d.code"
                 aria-label="Kürzel der Abteilung"
-                class="pt-control t-13"
+                class="pt-control text-[13px]"
                 :style="`${ctl}; width: 70px`"
                 @change="setDeptCode(d, val($event))"
               >
@@ -244,14 +239,14 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 type="text"
                 :value="d.name"
                 aria-label="Name der Abteilung"
-                class="pt-control t-13"
+                class="pt-control text-[13px]"
                 :style="`${ctl}; flex: 0 1 280px`"
                 @change="updateDept(d, { name: val($event) })"
               >
               <button
                 type="button"
                 aria-label="Abteilung nach oben"
-                class="pt-btn-quiet c-soft"
+                class="pt-btn-quiet text-ink-soft"
                 :style="sq"
                 @click="send({ type: 'department.move', id: d.id, dir: -1 })"
               >
@@ -260,7 +255,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <button
                 type="button"
                 aria-label="Abteilung nach unten"
-                class="pt-btn-quiet c-soft"
+                class="pt-btn-quiet text-ink-soft"
                 :style="sq"
                 @click="send({ type: 'department.move', id: d.id, dir: 1 })"
               >
@@ -269,7 +264,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <button
                 type="button"
                 :aria-label="`Abteilung ${d.name} entfernen`"
-                class="pt-btn-quiet c-danger"
+                class="pt-btn-quiet text-danger-text"
                 :style="sq"
                 @click="send({ type: 'department.delete', id: d.id }, 'Abteilung entfernt.')"
               >
@@ -278,14 +273,13 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <span
                 v-for="p in postsAt(x => x.departmentId === d.id && !x.sectionId)"
                 :key="p.id"
-                class="c-soft t-12 pt-center g-4"
+                class="text-ink-soft text-[12px] items-center gap-1"
                 :style="chip"
               >Leitung: {{ chipText(p) }}</span>
             </div>
             <p
               v-if="d.kind === 'oe'"
-              class="m-0 c-dim t-12"
-              style="padding-left: 128px"
+              class="m-0 text-ink-dim text-[12px] pl-32"
             >
               Die Einheiten sind die Organisationseinheiten – anlegen, umbenennen und Leitung im Reiter „OEs“.
             </p>
@@ -293,22 +287,21 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               <div
                 v-for="sec in d.sections"
                 :key="sec.id"
-                class="pt-wrap pt-center g-8"
-                style="padding-left: 128px"
+                class="flex flex-wrap items-center gap-2 pl-32"
               >
-                <span class="c-dim t-12">Einheit</span>
+                <span class="text-ink-dim text-[12px]">Einheit</span>
                 <input
                   type="text"
                   :value="sec.name"
                   aria-label="Name der Einheit"
-                  class="pt-control t-13"
+                  class="pt-control text-[13px]"
                   :style="`${ctl}; flex: 0 1 240px`"
                   @change="send({ type: 'section.update', id: sec.id, name: val($event) })"
                 >
                 <button
                   type="button"
                   aria-label="Einheit nach oben"
-                  class="pt-btn-quiet c-soft"
+                  class="pt-btn-quiet text-ink-soft"
                   :style="sq"
                   @click="send({ type: 'section.move', id: sec.id, dir: -1 })"
                 >
@@ -317,7 +310,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 <button
                   type="button"
                   aria-label="Einheit nach unten"
-                  class="pt-btn-quiet c-soft"
+                  class="pt-btn-quiet text-ink-soft"
                   :style="sq"
                   @click="send({ type: 'section.move', id: sec.id, dir: 1 })"
                 >
@@ -326,7 +319,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 <button
                   type="button"
                   :aria-label="`Einheit ${sec.name} entfernen`"
-                  class="pt-btn-quiet c-danger"
+                  class="pt-btn-quiet text-danger-text"
                   :style="sq"
                   @click="send({ type: 'section.delete', id: sec.id }, 'Einheit entfernt.')"
                 >
@@ -335,32 +328,32 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 <span
                   v-for="(p, i) in postsAt(x => x.sectionId === sec.id)"
                   :key="p.id"
-                  class="c-soft t-12 pt-center g-4"
+                  class="text-ink-soft text-[12px] items-center gap-1"
                   :style="chip"
                 ><button
                   type="button"
                   :disabled="i === 0"
                   :aria-label="`${p.name} nach links`"
-                  class="c-muted t-12"
+                  class="text-ink-muted text-[12px]"
                   :style="arrow"
                   @click="send({ type: 'post.move', id: p.id, dir: -1 })"
                 >◀</button>{{ chipText(p) }}<button
                   type="button"
                   :aria-label="`${p.name} nach rechts`"
-                  class="c-muted t-12"
+                  class="text-ink-muted text-[12px]"
                   :style="arrow"
                   @click="send({ type: 'post.move', id: p.id, dir: 1 })"
                 >▶</button></span>
                 <span
                   v-if="!postsAt(x => x.sectionId === sec.id).length"
-                  class="c-dim t-12"
+                  class="text-ink-dim text-[12px]"
                 >noch keine Dienstposten</span>
               </div>
-              <div style="padding-left: 128px">
+              <div class="pl-32">
                 <button
                   type="button"
-                  class="pt-btn-add t-12"
-                  style="min-height: 32px; padding: 0 10px; border-radius: 3px"
+                  class="pt-btn-add text-[12px] min-h-8 py-0 px-2.5 rounded-sm"
+
                   @click="send({ type: 'section.create', departmentId: d.id, name: 'Neue Einheit' })"
                 >
                   + Einheit
@@ -369,7 +362,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             </template>
           </div>
         </div>
-        <div style="padding: 12px 20px 16px">
+        <div class="px-5 pt-3 pb-4">
           <button
             type="button"
             :style="addBtn"
@@ -386,23 +379,24 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         aria-label="Organisationseinheiten bearbeiten"
         class="eu-card"
       >
-        <div class="pt-card-head pt-col g-4">
-          <span class="pt-label c-muted">ORGANISATIONSEINHEITEN</span><span class="c-muted t-12">Name, Farbe und Leitung. Jede OE ist eine Einheit der Abteilung „Züge / OEs“ im Organigramm; ihre Leitung ist der Dienstposten „Leiter …“ (Rechte standardmäßig: Urlaub bestätigen, Anwärter aufnehmen, Interne Notizen – änderbar in 06). Mitglieder ordnest du im Dossier zu (Verwaltung → Laufbahn, Dienstposten &amp; OE). Löschen geht nur bei leeren OEs; „Ohne Zuordnung“ bleibt immer.</span>
+        <div class="pt-card-head flex flex-col gap-1">
+          <span class="pt-label text-ink-muted">ORGANISATIONSEINHEITEN</span><span class="text-ink-muted text-[12px]">Name, Farbe und Leitung. Jede OE ist eine Einheit der Abteilung „Züge / OEs“ im Organigramm; ihre Leitung ist der Dienstposten „Leiter …“ (Rechte standardmäßig: Urlaub bestätigen, Anwärter aufnehmen, Interne Notizen – änderbar in 06). Mitglieder ordnest du im Dossier zu (Verwaltung → Laufbahn, Dienstposten &amp; OE). Löschen geht nur bei leeren OEs; „Ohne Zuordnung“ bleibt immer.</span>
         </div>
         <div class="row-grid">
           <div
             v-for="u in data.orgUnits"
             :key="u.id"
-            class="pt-divider pt-wrap pt-center g-8"
-            style="padding: 10px 20px"
+            class="border-b border-line flex flex-wrap items-center gap-2 py-2.5 px-5"
+
             data-testid="admin-unit"
             :data-unit="u.name"
           >
             <input
+              class="w-10 h-9 p-0.5 rounded-md border border-line-control bg-bg cursor-pointer"
               type="color"
               :value="u.color ?? '#7C8595'"
               :aria-label="`Farbe ${u.name}`"
-              style="width: 40px; height: 36px; padding: 2px; border-radius: 4px; border: 1px solid var(--line-control); background: var(--bg); cursor: pointer"
+
               @change="send({ type: 'unit.update', id: u.id, name: u.name, color: val($event) })"
             >
             <input
@@ -411,24 +405,22 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               name="unitName"
               :value="u.name"
               aria-label="Name der OE"
-              class="pt-control t-13"
+              class="pt-control text-[13px]"
               :style="`${ctl}; flex: 0 1 260px`"
               @change="send({ type: 'unit.update', id: u.id, name: val($event), color: u.color })"
             >
             <span
               v-else
-              class="c-soft t-14"
-              style="flex: 0 1 260px"
+              class="text-ink-soft text-[14px] flex-[0_1_260px]"
             >{{ u.name }}</span>
             <label
               v-if="u.leadPostId"
-              class="c-muted t-12 pt-center g-6"
-              style="display: inline-flex"
+              class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
             >Leitung<select
               name="unitLead"
               :value="u.leadIds[0] ?? ''"
               :aria-label="`Leitung ${u.name}`"
-              class="pt-control t-13"
+              class="pt-control text-[13px]"
               :style="ctl"
               @change="send({ type: 'unit.lead', id: u.id, memberIds: val($event) ? [Number(val($event))] : [] }, 'Leitung vergeben.')"
             >
@@ -440,13 +432,12 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               >{{ p.callsign }}</option>
             </select></label>
             <span
-              class="c-dim t-12"
-              style="min-width: 110px"
+              class="text-ink-dim text-[12px] min-w-27.5"
             >{{ u.memberCount }} {{ u.memberCount === 1 ? 'Mitglied' : 'Mitglieder' }}</span>
             <button
               type="button"
               aria-label="OE nach oben"
-              class="pt-btn-quiet c-soft"
+              class="pt-btn-quiet text-ink-soft"
               :style="sq"
               @click="send({ type: 'unit.move', id: u.id, dir: -1 })"
             >
@@ -455,7 +446,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             <button
               type="button"
               aria-label="OE nach unten"
-              class="pt-btn-quiet c-soft"
+              class="pt-btn-quiet text-ink-soft"
               :style="sq"
               @click="send({ type: 'unit.move', id: u.id, dir: 1 })"
             >
@@ -465,7 +456,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               v-if="u.kind !== 'unassigned' && !u.memberCount"
               type="button"
               :aria-label="`OE ${u.name} löschen`"
-              class="pt-btn-quiet c-danger"
+              class="pt-btn-quiet text-danger-text"
               :style="sq"
               @click="send({ type: 'unit.delete', id: u.id }, 'OE gelöscht.')"
             >
@@ -474,8 +465,8 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           </div>
         </div>
         <form
-          class="pt-wrap pt-center g-8"
-          style="padding: 12px 20px 16px"
+          class="flex flex-wrap items-center gap-2 px-5 pt-3 pb-4"
+
           @submit.prevent="addUnit"
         >
           <input
@@ -484,7 +475,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             name="newUnit"
             placeholder="Neue OE"
             aria-label="Name der neuen OE"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${ctl}; flex: 0 1 260px`"
           >
           <button
@@ -502,35 +493,34 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         aria-label="Dienstposten bearbeiten"
         class="eu-card"
       >
-        <div class="pt-card-head pt-col g-4">
-          <span class="pt-label c-muted">DIENSTPOSTEN</span><span class="c-muted t-12">Umbenennen ändert den Dienstposten bei allen Inhabern, im Organigramm und in der Rechteverwaltung. Voraussetzungen: Bei Vergabe ohne erfüllte Voraussetzungen warnt das Dossier, vergeben werden kann trotzdem (mit Bestätigung). Löschen nur, wenn niemand den Dienstposten hat.</span>
+        <div class="pt-card-head flex flex-col gap-1">
+          <span class="pt-label text-ink-muted">DIENSTPOSTEN</span><span class="text-ink-muted text-[12px]">Umbenennen ändert den Dienstposten bei allen Inhabern, im Organigramm und in der Rechteverwaltung. Voraussetzungen: Bei Vergabe ohne erfüllte Voraussetzungen warnt das Dossier, vergeben werden kann trotzdem (mit Bestätigung). Löschen nur, wenn niemand den Dienstposten hat.</span>
         </div>
         <div class="row-grid">
           <div
             v-for="p in data.posts"
             :key="p.id"
-            class="pt-divider pt-col g-6"
-            style="padding: 10px 20px"
+            class="border-b border-line flex flex-col gap-1.5 py-2.5 px-5"
+
             :data-testid="`post-${p.name}`"
           >
-            <div class="pt-wrap pt-center g-8">
+            <div class="flex flex-wrap items-center gap-2">
               <input
                 type="text"
                 :value="p.name"
                 aria-label="Name Dienstposten"
-                class="pt-control t-13 fw-600"
+                class="pt-control text-[13px] font-semibold"
                 :style="`${ctl}; flex: 0 1 220px`"
                 :disabled="p.isOeLead"
                 @change="updatePost(p, { name: val($event) })"
               >
               <label
                 v-if="!p.isOeLead"
-                class="c-muted t-12 pt-center g-6"
-                style="display: inline-flex"
+                class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
               >Einheit<select
                 :value="placeOf(p)"
                 :aria-label="`Einheit ${p.name}`"
-                class="pt-control t-13"
+                class="pt-control text-[13px]"
                 :style="`${ctl}; max-width: 300px`"
                 @change="updatePost(p, { place: val($event) })"
               >
@@ -543,30 +533,28 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
               </select></label>
               <span
                 v-else
-                class="c-dim t-12"
+                class="text-ink-dim text-[12px]"
               >Leitung einer OE (Reiter „OEs“)</span>
               <template v-if="placeOf(p)">
                 <label
-                  class="c-muted t-12 pt-center g-6"
-                  style="display: inline-flex"
+                  class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
                 >Titel im Organigramm<input
                   type="text"
                   :value="p.title"
                   placeholder="wie Name"
                   :aria-label="`Titel ${p.name}`"
-                  class="pt-control t-13"
+                  class="pt-control text-[13px]"
                   :style="`${ctl}; width: 160px`"
                   @change="updatePost(p, { title: val($event) })"
                 ></label>
                 <label
-                  class="c-muted t-12 pt-center g-6"
-                  style="display: inline-flex"
+                  class="text-ink-muted text-[12px] items-center gap-1.5 inline-flex"
                 >Soll<input
                   type="number"
                   min="0"
                   :value="p.target"
                   :aria-label="`Soll-Stärke ${p.name}`"
-                  class="pt-control t-13"
+                  class="pt-control text-[13px]"
                   :style="`${ctl}; width: 64px`"
                   @change="updatePost(p, { target: Number(val($event)) || 0 })"
                 ></label>
@@ -575,19 +563,19 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                 v-if="!p.holderIds.length && !p.isOeLead"
                 type="button"
                 :aria-label="`Dienstposten ${p.name} löschen`"
-                class="pt-btn-quiet c-danger"
+                class="pt-btn-quiet text-danger-text"
                 :style="`${sq}; margin-left: auto`"
                 @click="send({ type: 'post.delete', id: p.id }, 'Dienstposten gelöscht.')"
               >
                 ×
               </button>
             </div>
-            <div class="pt-wrap pt-center g-8">
-              <span class="c-muted t-12">Voraussetzungen: Mindestrang</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-ink-muted text-[12px]">Voraussetzungen: Mindestrang</span>
               <select
                 :value="p.minRankId ?? ''"
                 :aria-label="`Mindestrang ${p.name}`"
-                class="pt-control t-13"
+                class="pt-control text-[13px]"
                 :style="ctl"
                 @change="updatePost(p, { minRankId: val($event) ? Number(val($event)) : null })"
               >
@@ -602,23 +590,23 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                   {{ r.name }}{{ r.track ? ` (${r.track})` : '' }}
                 </option>
               </select>
-              <span class="c-muted t-12">Laufbahn</span>
+              <span class="text-ink-muted text-[12px]">Laufbahn</span>
               <span
                 v-for="cid in p.careerIds"
                 :key="cid"
-                class="c-soft t-12 pt-center g-4"
+                class="text-ink-soft text-[12px] items-center gap-1"
                 :style="chip"
               >{{ careerName(cid) }}<button
                 type="button"
                 :aria-label="`${careerName(cid)} entfernen`"
-                class="c-danger"
-                style="min-width: 22px; min-height: 22px; border: none; background: transparent; cursor: pointer"
+                class="text-danger-text min-w-5.5 min-h-5.5 border-0 bg-transparent cursor-pointer"
+
                 @click="updatePost(p, { careerIds: p.careerIds.filter(x => x !== cid) })"
               >×</button></span>
               <select
                 value=""
                 :aria-label="`Laufbahn-Voraussetzung ${p.name}`"
-                class="pt-control t-13"
+                class="pt-control text-[13px]"
                 :style="ctl"
                 @change="val($event) && updatePost(p, { careerIds: [...p.careerIds, Number(val($event))] })"
               >
@@ -633,14 +621,14 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
                   {{ c.name }}
                 </option>
               </select>
-              <span class="c-dim t-12">(leer = jede)</span>
+              <span class="text-ink-dim text-[12px]">(leer = jede)</span>
             </div>
-            <span class="c-dim t-12">Inhaber: {{ holderNames(p) }}</span>
+            <span class="text-ink-dim text-[12px]">Inhaber: {{ holderNames(p) }}</span>
           </div>
         </div>
         <form
-          class="pt-wrap pt-center g-8"
-          style="padding: 12px 20px 16px"
+          class="flex flex-wrap items-center gap-2 px-5 pt-3 pb-4"
+
           @submit.prevent="addPost"
         >
           <input
@@ -648,7 +636,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             type="text"
             placeholder="Neuer Dienstposten"
             aria-label="Name des neuen Dienstpostens"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${ctl}; flex: 0 1 260px`"
           >
           <button
@@ -666,21 +654,19 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         aria-label="Laufbahnen bearbeiten"
         class="eu-card"
       >
-        <div class="pt-card-head pt-col g-4">
-          <span class="pt-label c-muted">LAUFBAHNEN · WECHSELREGELN</span><span class="c-muted t-12">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
+        <div class="pt-card-head flex flex-col gap-1">
+          <span class="pt-label text-ink-muted">LAUFBAHNEN · WECHSELREGELN</span><span class="text-ink-muted text-[12px]">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
         </div>
         <div class="row-grid">
           <div
             v-for="c in data.careers"
             :key="c.id"
-            class="pt-divider pt-wrap pt-center g-8"
-            style="padding: 10px 20px"
+            class="border-b border-line flex flex-wrap items-center gap-2 py-2.5 px-5"
           >
             <span
-              class="c-soft t-14 fw-600"
-              style="flex: 0 1 220px"
+              class="text-ink-soft text-[14px] font-semibold flex-[0_1_220px]"
             >{{ c.name }}</span>
-            <span class="c-dim t-12">{{ data.people.filter(p => p.career === c.name).length }} Mitglieder</span>
+            <span class="text-ink-dim text-[12px]">{{ data.people.filter(p => p.career === c.name).length }} Mitglieder</span>
           </div>
         </div>
       </section>
@@ -691,32 +677,31 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
         aria-label="Aufnahme-Checkliste bearbeiten"
         class="eu-card"
       >
-        <div class="pt-card-head pt-col g-4">
-          <span class="pt-label c-muted">AUFNAHME-CHECKLISTE</span><span class="c-muted t-12">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
+        <div class="pt-card-head flex flex-col gap-1">
+          <span class="pt-label text-ink-muted">AUFNAHME-CHECKLISTE</span><span class="text-ink-muted text-[12px]">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
         </div>
         <div
           v-for="(st, i) in data.steps"
           :key="st.id"
-          class="pt-divider pt-wrap pt-center g-8"
-          style="padding: 8px 20px"
+          class="border-b border-line flex flex-wrap items-center gap-2 py-2 px-5"
+
           data-testid="admin-step"
         >
           <span
-            class="eu-mono c-dim t-11"
-            style="min-width: 22px"
+            class="font-mono text-ink-dim text-[11px] min-w-5.5"
           >{{ i + 1 }}.</span>
           <input
             type="text"
             :value="st.text"
             :aria-label="`Punkt ${i + 1}`"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${ctl}; flex: 0 1 380px`"
             @change="send({ type: 'step.update', id: st.id, text: val($event) })"
           >
           <button
             type="button"
             aria-label="Punkt nach oben"
-            class="pt-btn-quiet c-soft"
+            class="pt-btn-quiet text-ink-soft"
             :style="sq"
             @click="send({ type: 'step.move', id: st.id, dir: -1 })"
           >
@@ -725,7 +710,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           <button
             type="button"
             aria-label="Punkt nach unten"
-            class="pt-btn-quiet c-soft"
+            class="pt-btn-quiet text-ink-soft"
             :style="sq"
             @click="send({ type: 'step.move', id: st.id, dir: 1 })"
           >
@@ -734,7 +719,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           <button
             type="button"
             :aria-label="`Punkt ${i + 1} löschen`"
-            class="pt-btn-quiet c-danger"
+            class="pt-btn-quiet text-danger-text"
             :style="sq"
             @click="send({ type: 'step.delete', id: st.id })"
           >
@@ -742,8 +727,8 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
           </button>
         </div>
         <form
-          class="pt-wrap pt-center g-8"
-          style="padding: 12px 20px 16px"
+          class="flex flex-wrap items-center gap-2 px-5 pt-3 pb-4"
+
           @submit.prevent="addStep"
         >
           <input
@@ -751,7 +736,7 @@ const arrow = 'min-width: 24px; min-height: 24px; padding: 0; border: none; back
             type="text"
             placeholder="Neuer Punkt"
             aria-label="Neuer Checklisten-Punkt"
-            class="pt-control t-13"
+            class="pt-control text-[13px]"
             :style="`${ctl}; flex: 0 1 260px`"
           >
           <button

@@ -32,110 +32,98 @@ const stats = computed(() => {
 
 <template>
   <PortalPage title="Dashboard">
-    <div class="pt-col g-20">
+    <div class="flex flex-col gap-5">
       <section
         v-if="candidates.length"
         aria-label="Anwärter in Aufnahme"
-        class="eu-card pt-col g-8"
-        style="padding: 12px 20px 14px"
+        class="eu-card flex flex-col gap-2 px-5 pt-3 pb-3.5"
+
         data-testid="dash-candidates"
       >
         <div
-          class="pt-wrap g-8"
-          style="justify-content: space-between"
+          class="flex flex-wrap gap-2 justify-between"
         >
-          <span class="pt-label c-muted">ANWÄRTER IN AUFNAHME</span><span class="eu-mono c-muted t-11">{{ candidates.length }} Anwärter</span>
+          <span class="pt-label text-ink-muted">ANWÄRTER IN AUFNAHME</span><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter</span>
         </div>
-        <ul class="pt-list pt-col g-6">
+        <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
           <li
             v-for="an in candidates"
             :key="an.id"
-            class="pt-wrap pt-center"
-            style="gap: 6px 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg)"
+            class="flex flex-wrap items-center gap-y-1.5 gap-x-3 py-2 px-2.5 border border-line rounded-md bg-bg"
           >
             <NuxtLink
               :to="`/portal/mitglieder/${an.id}`"
-              class="c-ink t-14"
-              style="font-weight: 700; text-decoration: none"
+              class="text-ink text-[14px] font-bold no-underline"
             >
               {{ an.callsign }}
-            </NuxtLink><span class="c-muted t-12">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><span :style="`margin-left: auto; font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 2px; ${an.ready ? S.ok : S.warn}`">{{ an.ready ? 'bereit zur Übernahme' : 'in Aufnahme' }}</span>
+            </NuxtLink><span class="text-ink-muted text-[12px]">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><span :style="`margin-left: auto; font-family: var(--font-mono); font-size: 10px; padding: 2px 7px; border-radius: 2px; ${an.ready ? S.ok : S.warn}`">{{ an.ready ? 'bereit zur Übernahme' : 'in Aufnahme' }}</span>
           </li>
         </ul>
       </section>
 
       <div
-        class="g-20"
-        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr))"
+        class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))]"
       >
         <section
           aria-label="Nächster Einsatz"
-          class="eu-card pt-col"
+          class="eu-card flex flex-col"
           data-testid="next-mission"
         >
           <div
-            class="pt-card-head pt-wrap pt-center g-8"
-            style="justify-content: space-between"
+            class="pt-card-head flex flex-wrap items-center gap-2 justify-between"
           >
-            <span class="pt-label c-dim">NÄCHSTER EINSATZ</span>
+            <span class="pt-label text-ink-dim">NÄCHSTER EINSATZ</span>
             <span
               v-if="next"
-              style="font-family: var(--font-mono); font-size: 11px; font-weight: 500; letter-spacing: 0.1em; padding: 4px 8px; border-radius: 2px; background: var(--accent); color: var(--bg)"
+              class="font-mono text-[11px] font-medium tracking-[0.1em] py-1 px-2 rounded-xs bg-accent text-bg"
             >{{ TYPE_LABEL[next.type] ?? next.type }}</span>
           </div>
           <div
             v-if="next"
-            class="pt-divider"
-            style="position: relative; height: 96px; overflow: hidden; background: repeating-linear-gradient(135deg, var(--surface-300) 0 12px, var(--surface-200) 12px 24px)"
+            class="border-b border-line relative h-24 overflow-hidden [background:repeating-linear-gradient(135deg,var(--surface-300)_0_12px,var(--surface-200)_12px_24px)]"
           >
             <span
-              class="pt-label c-ink"
-              style="position: absolute; left: 20px; bottom: 10px; background: rgba(15,17,21,0.7); padding: 3px 8px; border-radius: 2px"
+              class="pt-label text-ink absolute left-5 bottom-2.5 bg-[rgba(15,17,21,0.7)] py-0.75 px-2 rounded-xs"
             >{{ next.map || '–' }}</span>
           </div>
           <div
-            class="pt-col"
-            style="padding: 20px; gap: 18px"
+            class="flex flex-col p-5 gap-4.5"
           >
             <div v-if="next">
               <h2
-                class="pt-display m-0"
-                style="font-size: 34px; line-height: 1"
+                class="pt-display m-0 text-[34px] leading-[1]"
               >
                 {{ next.title }}
               </h2>
               <p
-                class="c-muted t-14"
-                style="margin: 6px 0 0"
+                class="text-ink-muted text-[14px] mx-0 mt-1.5 mb-0"
               >
                 {{ when(next.startsAt) }} · {{ next.map || '–' }} · Hauptzeus {{ next.zeus ?? '–' }}
               </p>
             </div>
             <p
               v-else
-              class="c-muted t-14 m-0"
+              class="text-ink-muted text-[14px] m-0"
             >
               Gerade ist keine Mission veröffentlicht.
             </p>
             <div
-              class="pt-wrap g-10"
+              class="flex flex-wrap gap-2.5"
               role="timer"
               aria-label="Countdown bis Missionsbeginn"
             >
               <div
                 v-for="p in tiles"
                 :key="p.l"
-                style="min-width: 76px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--bg); text-align: center"
+                class="min-w-19 py-2.5 px-3 border border-line rounded-md bg-bg text-center"
               >
                 <div
-                  class="eu-mono fw-500"
-                  style="font-size: 34px; line-height: 1"
+                  class="font-mono font-medium text-[34px] leading-[1]"
                 >
                   {{ p.v }}
                 </div>
                 <div
-                  class="eu-mono c-dim t-10"
-                  style="margin-top: 6px; letter-spacing: 0.14em"
+                  class="font-mono text-ink-dim text-[10px] mt-1.5 tracking-[0.14em]"
                 >
                   {{ p.l }}
                 </div>
@@ -143,18 +131,17 @@ const stats = computed(() => {
             </div>
             <div
               v-if="next"
-              class="pt-wrap g-10"
+              class="flex flex-wrap gap-2.5"
             >
               <NuxtLink
+                class="inline-flex items-center min-h-11 py-0 px-4.5 rounded-md bg-accent text-bg font-semibold text-[14px] no-underline"
                 :to="`/portal/missionen/${next.id}`"
-                style="display: inline-flex; align-items: center; min-height: 44px; padding: 0 18px; border-radius: 4px; background: var(--accent); color: var(--bg); font-weight: 600; font-size: 14px; text-decoration: none"
               >
                 Zum Briefing &amp; Slotten
               </NuxtLink>
               <NuxtLink
                 to="/portal/modset"
-                class="pt-btn-quiet c-ink t-14 pt-center fw-600"
-                style="display: inline-flex; min-height: 44px; padding: 0 18px; border-radius: 4px; text-decoration: none"
+                class="pt-btn-quiet text-ink text-[14px] items-center font-semibold inline-flex min-h-11 py-0 px-4.5 rounded-md no-underline"
               >
                 Modset-Preset laden
               </NuxtLink>
@@ -167,11 +154,10 @@ const stats = computed(() => {
           class="eu-card"
         >
           <div class="pt-card-head">
-            <span class="pt-label c-dim">DEIN ANMELDESTATUS</span>
+            <span class="pt-label text-ink-dim">DEIN ANMELDESTATUS</span>
           </div>
           <p
-            class="c-dim t-13 m-0"
-            style="padding: 14px 20px"
+            class="text-ink-dim text-[13px] m-0 py-3.5 px-5"
           >
             Deine Anmeldungen und Slots erscheinen hier, sobald das Slotten im Portal läuft.
           </p>
@@ -179,23 +165,23 @@ const stats = computed(() => {
       </div>
 
       <div
-        style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden"
+        class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-px bg-line border border-line rounded-md overflow-hidden"
+
         data-testid="dash-stats"
       >
         <div
           v-for="st in stats"
           :key="st.label"
-          style="background: var(--surface-200); padding: 18px 20px"
+          class="bg-surface-200 py-4.5 px-5"
         >
-          <div class="pt-label c-dim">
+          <div class="pt-label text-ink-dim">
             {{ st.label }}
           </div>
-          <div style="margin-top: 6px; font-family: var(--font-display); font-weight: 700; font-size: 36px; line-height: 1">
+          <div class="mt-1.5 font-display font-bold text-[36px] leading-[1]">
             {{ st.value }}
           </div>
           <div
-            class="c-muted t-13"
-            style="margin-top: 4px"
+            class="text-ink-muted text-[13px] mt-1"
           >
             {{ st.sub }}
           </div>

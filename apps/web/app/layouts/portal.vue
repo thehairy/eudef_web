@@ -8,12 +8,10 @@ const { me } = useAuth()
 
 <template>
   <div
-    class="c-ink t-15 pt-wrap"
-    style="min-height: 100vh; background: var(--bg); font-family: var(--font-sans); line-height: 1.5"
+    class="text-ink text-[15px] flex flex-wrap min-h-[100vh] bg-bg font-sans leading-[1.5]"
   >
     <aside
-      class="eu-side"
-      style="flex: 1 1 248px; box-sizing: border-box; background: var(--surface-100); border-right: 1px solid var(--line); padding: 22px 18px; display: flex; flex-direction: column; gap: 24px"
+      class="eu-side flex-[1_1_248px] box-border bg-surface-100 border-r border-r-line py-5.5 px-4.5 flex flex-col gap-6"
     >
       <PortalNav
         v-if="me && me.state !== 'anonymous'"
@@ -21,8 +19,7 @@ const { me } = useAuth()
       />
     </aside>
     <main
-      class="pt-flex"
-      style="flex: 999 1 560px; min-width: 0; flex-direction: column"
+      class="flex flex-[999_1_560px] min-w-0 flex-col"
     >
       <slot />
     </main>

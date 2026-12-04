@@ -55,19 +55,17 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
 <template>
   <PortalPage title="Organigramm">
     <div
-      class="pt-col"
-      style="gap: 18px"
+      class="flex flex-col gap-4.5"
     >
       <p
-        class="c-soft t-14 m-0"
-        style="max-width: 900px"
+        class="text-ink-soft text-[14px] m-0 max-w-[900px]"
       >
         Das Organigramm füllt sich automatisch aus den <strong>Dienstposten</strong> im Profil (Verwaltung › Laufbahn &amp; Dienstposten). Gestrichelt = vakant: Für diesen Posten ist eine Besetzung vorgesehen, aber niemand hat den Dienstposten.
       </p>
       <section
         aria-label="Organigramm"
-        class="nt"
-        style="background: var(--surface-200); border: 1px solid var(--line); border-radius: 4px; padding: 28px 20px 32px; overflow: hidden; min-width: 0"
+        class="nt bg-surface-200 border border-line rounded-md px-5 pt-7 pb-8 overflow-hidden min-w-0"
+
         data-testid="org-chart"
       >
         <div
@@ -89,8 +87,7 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
               fill="none"
             /></svg><span class="nt-ech">{{ command.echelon }}</span></span>
             <span class="nt-tx"><span
-              class="nt-l1"
-              style="font-family: var(--font-display); font-size: 24px"
+              class="nt-l1 font-display text-[24px]"
             >{{ command.name }}</span></span>
           </div>
           <div class="nt-cmd">

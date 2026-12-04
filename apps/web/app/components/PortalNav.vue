@@ -44,24 +44,22 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
 
 <template>
   <NuxtLink
+    class="flex items-center gap-3 no-underline text-ink"
     :to="isMember ? '/portal' : '/'"
-    style="display: flex; align-items: center; gap: 12px; text-decoration: none; color: var(--ink)"
   >
     <img
+      class="block w-11 h-11"
       src="/img/logo/eudef-emblem-hd.webp"
       alt=""
       width="44"
       height="44"
-      style="display: block; width: 44px; height: 44px"
     >
     <span
-      class="pt-col"
-      style="line-height: 1.1"
+      class="flex flex-col leading-[1.1]"
     >
-      <span style="font-family: var(--font-display); font-weight: 700; font-size: 22px; letter-spacing: 0.08em">EUDEF</span>
+      <span class="font-display font-bold text-[22px] tracking-[0.08em]">EUDEF</span>
       <span
-        class="eu-mono c-muted t-11"
-        style="letter-spacing: 0.08em"
+        class="font-mono text-ink-muted text-[11px] tracking-[0.08em]"
       >EINSATZPORTAL</span>
     </span>
   </NuxtLink>
@@ -69,7 +67,7 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
   <nav
     v-if="items.length"
     aria-label="Portal-Navigation"
-    class="pt-col g-4"
+    class="flex flex-col gap-1"
   >
     <NuxtLink
       v-for="item in items"
@@ -78,54 +76,48 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
       :aria-current="isActive(item.to) ? 'page' : undefined"
       :style="`display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 0 12px; border-radius: 4px; border: 1px solid transparent; text-align: left; font-size: 14px; font-weight: 500; text-decoration: none; ${itemStyle(item)}`"
     >
-      <span class="eu-mono c-dim t-11">{{ item.no }}</span>
+      <span class="font-mono text-ink-dim text-[11px]">{{ item.no }}</span>
       <span>{{ item.label }}</span>
     </NuxtLink>
   </nav>
 
   <div
-    class="pt-col g-12"
-    style="margin-top: auto"
+    class="flex flex-col gap-3 mt-auto"
   >
     <div
-      class="eu-card"
-      style="padding: 14px"
+      class="eu-card p-3.5"
+
       data-testid="logged-in-as"
     >
       <p
-        class="eu-mono c-dim t-11 m-0"
-        style="letter-spacing: 0.1em"
+        class="font-mono text-ink-dim text-[11px] m-0 tracking-[0.1em]"
       >
         EINGELOGGT ALS
       </p>
-      <p style="margin: 6px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 22px; line-height: 1.1">
+      <p class="mx-0 mt-1.5 mb-0 font-display font-bold text-[22px] leading-[1.1]">
         {{ name }}
       </p>
       <template v-if="isMember && member">
         <p
-          class="c-muted t-13"
-          style="margin: 2px 0 0"
+          class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
         >
           {{ [member.rank, member.posts[0]].filter(Boolean).join(' · ') }}
         </p>
         <p
-          class="c-muted t-13"
-          style="margin: 2px 0 0"
+          class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
         >
           {{ member.orgUnit ?? 'Ohne Zuordnung' }}
         </p>
       </template>
       <p
         v-else-if="!locked"
-        class="c-muted t-13"
-        style="margin: 2px 0 0"
+        class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
       >
         Nicht freigeschaltet
       </p>
       <span
         v-if="locked"
-        class="eu-mono c-danger t-11"
-        style="display: inline-block; margin-top: 8px; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--danger)"
+        class="font-mono text-danger-text text-[11px] inline-block mt-2 tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-danger"
       >ZUGANG GESPERRT</span>
       <div>
         <NuxtLink
@@ -169,8 +161,8 @@ const btn = 'margin-top: 12px; display: inline-flex; align-items: center; gap: 8
       </div>
     </div>
     <NuxtLink
+      class="text-[13px] no-underline py-2 px-0.5"
       to="/"
-      style="font-size: 13px; text-decoration: none; padding: 8px 2px"
     >
       ← Zur öffentlichen Seite
     </NuxtLink>

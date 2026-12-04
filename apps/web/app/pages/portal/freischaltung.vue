@@ -86,47 +86,41 @@ const steps = computed(() => [
     :max-width="1200"
     no-countdown
   >
-    <div class="pt-col g-20">
+    <div class="flex flex-col gap-5">
       <!-- Kopf -->
       <section
-        class="eu-card pt-wrap pt-center g-20"
-        style="padding: 24px"
+        class="eu-card flex flex-wrap items-center gap-5 p-6"
       >
         <div
           aria-hidden="true"
-          class="eu-mono c-dim t-10 pt-flex pt-center"
-          style="width: 72px; height: 72px; flex: none; border-radius: 50%; border: 1px dashed var(--line-strong); background: var(--bg); justify-content: center"
+          class="font-mono text-ink-dim text-[10px] flex items-center w-18 h-18 flex-none rounded-[50%] border border-dashed border-line-strong bg-bg justify-center"
         >
           AVATAR
         </div>
         <div
-          class="pt-col g-6"
-          style="min-width: 0"
+          class="flex flex-col gap-1.5 min-w-0"
         >
-          <p class="pt-label c-dim m-0">
+          <p class="pt-label text-ink-dim m-0">
             DISCORD-KONTO VERBUNDEN
           </p>
           <h2
-            class="c-muted m-0"
-            style="font-family: var(--font-display); font-weight: 700; font-size: 40px; line-height: 1"
+            class="text-ink-muted m-0 font-display font-bold text-[40px] leading-[1]"
           >
             {{ discord?.name }}
           </h2>
           <span
-            class="eu-mono c-warn t-11"
-            style="align-self: flex-start; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--warn)"
+            class="font-mono text-warn-text text-[11px] self-start tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-warn"
           >NICHT FREIGESCHALTET</span>
         </div>
       </section>
 
       <div
-        class="pt-wrap g-20"
-        style="align-items: flex-start"
+        class="flex flex-wrap gap-5 items-start"
       >
         <!-- Platzhalter -->
         <section
-          class="pt-flex g-16"
-          style="flex: 2 1 420px; min-width: 0; padding: 40px 32px; border: 1px dashed var(--line-strong); border-radius: 4px; background: var(--surface-100); flex-direction: column; align-items: flex-start"
+          class="flex gap-4 flex-[2_1_420px] min-w-0 py-10 px-8 border border-dashed border-line-strong rounded-md bg-surface-100 flex-col items-start"
+
           data-testid="locked-profile"
         >
           <svg
@@ -147,14 +141,12 @@ const steps = computed(() => [
             rx="1"
           /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
           <h2
-            class="pt-display m-0"
-            style="font-size: 32px; line-height: 1.05"
+            class="pt-display m-0 text-[32px] leading-[1.05]"
           >
             Dein Profil ist noch nicht freigeschaltet
           </h2>
           <p
-            class="c-soft m-0"
-            style="max-width: 560px"
+            class="text-ink-soft m-0 max-w-[560px]"
           >
             <template v-if="linked">
               Deine Personalakte ist mit diesem Discord-Konto verbunden. Missionen, Slots, die OrBat und deine Dienstakte siehst du,
@@ -166,14 +158,13 @@ const steps = computed(() => [
             </template>
           </p>
           <div
-            class="pt-wrap pt-center"
-            style="gap: 10px 16px"
+            class="flex flex-wrap items-center gap-y-2.5 gap-x-4"
           >
             <button
               type="button"
-              class="pt-control t-14 fw-600"
+              class="pt-control text-[14px] font-semibold min-h-11 py-0 px-4.5 bg-bg cursor-pointer"
               :disabled="checking"
-              style="min-height: 44px; padding: 0 18px; background: var(--bg); cursor: pointer"
+
               @click="recheck"
             >
               Freischaltung erneut prüfen
@@ -181,33 +172,31 @@ const steps = computed(() => [
             <span
               v-if="discord?.roleCheck"
               role="status"
-              class="c-muted t-13"
+              class="text-ink-muted text-[13px]"
             >{{ checkedLabel }}</span>
           </div>
         </section>
 
         <!-- So geht es weiter -->
         <section
-          class="eu-card"
-          style="flex: 1 1 320px; min-width: 0"
+          class="eu-card flex-[1_1_320px] min-w-0"
         >
           <div class="pt-card-head">
-            <span class="pt-label c-dim">SO GEHT ES WEITER</span>
+            <span class="pt-label text-ink-dim">SO GEHT ES WEITER</span>
           </div>
           <ol
-            class="m-0"
-            style="list-style: none; padding: 6px 0"
+            class="m-0 list-none py-1.5 px-0"
           >
             <li
               v-for="(st, i) in steps"
               :key="st.title"
-              class="g-12"
+              class="gap-3"
               :style="`${stepRow}${i ? '; border-top: 1px solid var(--surface-300)' : ''}`"
               :data-done="st.done ? 'true' : 'false'"
             >
               <span
                 v-if="st.done"
-                style="width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent-text); display: flex; align-items: center; justify-content: center"
+                class="w-6 h-6 rounded-[50%] bg-accent-soft text-accent-text flex items-center justify-center"
               ><svg
                 width="14"
                 height="14"
@@ -221,27 +210,26 @@ const steps = computed(() => [
               ><path d="M20 6L9 17l-5-5" /></svg></span>
               <span
                 v-else
-                class="eu-mono t-12 pt-flex pt-center"
-                :class="st.join ? 'c-warn' : 'c-muted'"
+                class="font-mono text-[12px] flex items-center"
+                :class="st.join ? 'text-warn-text' : 'text-ink-muted'"
                 :style="`width: 24px; height: 24px; box-sizing: border-box; border-radius: 50%; border: 1px solid ${st.join ? 'var(--warn)' : 'var(--line-strong)'}; justify-content: center`"
               >{{ i + 1 }}</span>
               <span
-                class="pt-col g-8"
-                style="align-items: flex-start"
+                class="flex flex-col gap-2 items-start"
               >
-                <span><strong class="fw-600">{{ st.title }}</strong><br><span class="c-muted t-13">{{ st.text }}</span></span>
+                <span><strong class="font-semibold">{{ st.title }}</strong><br><span class="text-ink-muted text-[13px]">{{ st.text }}</span></span>
                 <a
                   v-if="st.join && config.public.discordInvite"
+                  class="inline-flex items-center gap-2 min-h-9 py-0 px-3 rounded-sm bg-discord text-[#FFFFFF] text-[12px] font-semibold no-underline"
                   :href="config.public.discordInvite"
                   target="_blank"
                   rel="noopener noreferrer"
-                  style="display: inline-flex; align-items: center; gap: 8px; min-height: 36px; padding: 0 12px; border-radius: 3px; background: var(--discord); color: #FFFFFF; font-size: 12px; font-weight: 600; text-decoration: none"
                 ><img
+                  class="block w-4.5 h-3.5"
                   src="/img/discord/discord-symbol-white.svg"
                   alt=""
                   width="18"
                   height="14"
-                  style="display: block; width: 18px; height: 14px"
                 >Server beitreten</a>
               </span>
             </li>
@@ -256,51 +244,47 @@ const steps = computed(() => [
         data-testid="claim-box"
       >
         <div class="pt-card-head">
-          <span class="pt-label c-dim">SCHON BEI DER EUDEF?</span>
+          <span class="pt-label text-ink-dim">SCHON BEI DER EUDEF?</span>
         </div>
         <div
-          class="pt-col"
-          style="padding: 18px 20px; gap: 14px"
+          class="flex flex-col py-4.5 px-5 gap-3.5"
         >
           <p
             v-if="claim"
             role="status"
-            class="c-soft t-14 m-0"
+            class="text-ink-soft text-[14px] m-0"
           >
             <span
-              class="eu-mono c-warn t-11"
-              style="letter-spacing: 0.06em; padding: 2px 7px; margin-right: 8px; border-radius: 2px; border: 1px solid var(--warn)"
-            >ZUR BESTÄTIGUNG</span>Zuordnung zu „<strong class="c-ink">{{ claim.callsign }}</strong>“ angefragt. Die Verwaltung prüft sie; danach öffnet sich das Portal.
+              class="font-mono text-warn-text text-[11px] tracking-[0.06em] py-0.5 px-1.75 mr-2 rounded-xs border border-warn"
+            >ZUR BESTÄTIGUNG</span>Zuordnung zu „<strong class="text-ink">{{ claim.callsign }}</strong>“ angefragt. Die Verwaltung prüft sie; danach öffnet sich das Portal.
           </p>
           <p
             v-else
-            class="c-soft t-14 m-0"
+            class="text-ink-soft text-[14px] m-0"
           >
             Du hast schon eine Personalakte, aber sie wurde nicht gefunden? Dann ordnet die Verwaltung dein Discord-Konto zu.
           </p>
           <form
-            class="pt-wrap g-10"
-            style="align-items: flex-end"
+            class="flex flex-wrap gap-2.5 items-end"
+
             novalidate
             @submit.prevent="requestClaim"
           >
             <label
-              class="c-muted t-13 pt-flex g-6"
-              style="flex: 0 1 320px; flex-direction: column"
+              class="text-ink-muted text-[13px] flex gap-1.5 flex-[0_1_320px] flex-col"
             >{{ claim ? 'Anderes Callsign' : 'Dein Callsign' }} *
               <input
                 v-model="callsign"
                 type="text"
                 maxlength="64"
                 placeholder="so wie es in der OrBat steht"
-                class="pt-control t-14"
-                style="box-sizing: border-box; min-height: 44px; padding: 0 12px; background: var(--bg); font-family: var(--font-sans)"
+                class="pt-control text-[14px] box-border min-h-11 py-0 px-3 bg-bg font-sans"
               >
             </label>
             <button
+              class="min-h-11 py-0 px-4.5 rounded-md border border-accent bg-accent text-bg text-[14px] font-semibold cursor-pointer"
               type="submit"
               :disabled="sending"
-              style="min-height: 44px; padding: 0 18px; border-radius: 4px; border: 1px solid var(--accent); background: var(--accent); color: var(--bg); font-size: 14px; font-weight: 600; cursor: pointer"
             >
               Zuordnung anfragen
             </button>
@@ -308,7 +292,7 @@ const steps = computed(() => [
           <p
             v-if="callsignError"
             role="alert"
-            class="c-warn t-13 m-0"
+            class="text-warn-text text-[13px] m-0"
           >
             {{ callsignError }}
           </p>

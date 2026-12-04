@@ -17,45 +17,40 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
     crumb="ZUGANG"
     no-countdown
   >
-    <div class="pt-col g-20">
+    <div class="flex flex-col gap-5">
       <section
-        class="eu-card pt-wrap pt-center g-20"
-        style="padding: 24px"
+        class="eu-card flex flex-wrap items-center gap-5 p-6"
+
         data-testid="discharged"
       >
         <div
           aria-hidden="true"
-          class="eu-mono c-dim t-10 pt-flex pt-center"
-          style="width: 72px; height: 72px; flex: none; border-radius: 50%; border: 1px dashed var(--line-strong); background: var(--bg); justify-content: center"
+          class="font-mono text-ink-dim text-[10px] flex items-center w-18 h-18 flex-none rounded-[50%] border border-dashed border-line-strong bg-bg justify-center"
         >
           AVATAR
         </div>
         <div
-          class="pt-col g-6"
-          style="min-width: 0"
+          class="flex flex-col gap-1.5 min-w-0"
         >
-          <p class="pt-label c-dim m-0">
+          <p class="pt-label text-ink-dim m-0">
             DISCORD-KONTO VERBUNDEN
           </p>
           <h2
-            class="c-muted m-0"
-            style="font-family: var(--font-display); font-weight: 700; font-size: 40px; line-height: 1"
+            class="text-ink-muted m-0 font-display font-bold text-[40px] leading-[1]"
           >
             {{ name }}
           </h2>
           <span
-            class="eu-mono c-danger t-11"
-            style="align-self: flex-start; letter-spacing: 0.06em; padding: 2px 7px; border-radius: 2px; border: 1px solid var(--danger)"
+            class="font-mono text-danger-text text-[11px] self-start tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-danger"
           >ENTLASSEN<template v-if="date"> · {{ date }}</template></span>
         </div>
       </section>
       <div
-        class="pt-wrap g-20"
-        style="align-items: flex-start"
+        class="flex flex-wrap gap-5 items-start"
       >
         <section
-          class="pt-flex g-16"
-          style="flex: 2 1 420px; min-width: 0; padding: 40px 32px; border: 1px dashed var(--line-strong); border-radius: 4px; background: var(--surface-100); flex-direction: column; align-items: flex-start"
+          class="flex gap-4 flex-[2_1_420px] min-w-0 py-10 px-8 border border-dashed border-line-strong rounded-md bg-surface-100 flex-col items-start"
+
           data-testid="discharged-text"
         >
           <svg
@@ -76,14 +71,12 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
             rx="1"
           /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
           <h2
-            class="pt-display m-0"
-            style="font-size: 32px; line-height: 1.05"
+            class="pt-display m-0 text-[32px] leading-[1.05]"
           >
             Dein Zugang zum Portal ist gesperrt
           </h2>
           <p
-            class="c-soft m-0"
-            style="max-width: 560px"
+            class="text-ink-soft m-0 max-w-[560px]"
           >
             <template v-if="date">
               Du wurdest am {{ date }} aus der EUDEF entlassen.
@@ -92,32 +85,30 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
           </p>
           <p
             v-if="discharge?.reason"
-            class="c-muted t-14 m-0"
-            style="max-width: 560px"
+            class="text-ink-muted text-[14px] m-0 max-w-[560px]"
           >
-            Vermerkter Grund: <span class="c-ink">{{ discharge.reason }}</span>
+            Vermerkter Grund: <span class="text-ink">{{ discharge.reason }}</span>
           </p>
-          <div class="pt-wrap g-10">
+          <div class="flex flex-wrap gap-2.5">
             <NuxtLink
+              class="min-h-11 inline-flex items-center py-0 px-4.5 rounded-md border border-line-control bg-bg text-ink text-[14px] font-semibold no-underline"
               to="/"
-              style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 4px; border: 1px solid var(--line-control); background: var(--bg); color: var(--ink); font-size: 14px; font-weight: 600; text-decoration: none"
             >
               Zur öffentlichen Seite
             </NuxtLink>
             <NuxtLink
+              class="min-h-11 inline-flex items-center py-0 px-4.5 rounded-md bg-accent text-bg text-[14px] font-semibold no-underline"
               to="/portal/konto#datenschutz"
-              style="min-height: 44px; display: inline-flex; align-items: center; padding: 0 18px; border-radius: 4px; background: var(--accent); color: var(--bg); font-size: 14px; font-weight: 600; text-decoration: none"
             >
               Meine Daten &amp; Löschung
             </NuxtLink>
           </div>
         </section>
         <section
-          class="eu-card pt-flex g-10"
-          style="flex: 1 1 280px; min-width: 0; padding: 20px 22px; flex-direction: column"
+          class="eu-card flex gap-2.5 flex-[1_1_280px] min-w-0 py-5 px-5.5 flex-col"
         >
-          <span class="pt-label c-dim">FRAGEN ODER WIEDERAUFNAHME?</span>
-          <p class="c-soft t-14 m-0">
+          <span class="pt-label text-ink-dim">FRAGEN ODER WIEDERAUFNAHME?</span>
+          <p class="text-ink-soft text-[14px] m-0">
             Wende dich auf unserem Discord an die Kompanieführung. Eine Wiederaufnahme ist nur über sie möglich – danach ist das Portal wieder offen.
           </p>
         </section>
