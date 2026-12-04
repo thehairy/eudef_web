@@ -24,7 +24,7 @@ test('Nächste Einsätze live aus dem Portal', async ({ page }) => {
   await page.goto('/')
   const card = page.getByTestId('missions').getByRole('article').filter({ hasText: E2E_MISSION })
   await expect(card).toBeVisible()
-  await expect(card).toContainText('Hauptevent')
+  await expect(card).toContainText('HAUPTEVENT')
   await expect(card).toContainText('Tanoa')
   await expect(card).toContainText('1 / 2 belegt')
 })

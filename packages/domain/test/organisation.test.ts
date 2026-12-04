@@ -1,0 +1,90 @@
+import { describe, expect, it } from 'vitest'
+import { dossierAccess } from '../src/dossier.ts'
+import {
+  adminAreas, adminHome, OE_LEAD_DEFAULT_PERMISSIONS, oeLeadPostName, orgUnitDeleteBlocker, postDeleteBlocker, superuserRemoveBlocker,
+} from '../src/organisation.ts'
+import { isPermissionKey } from '../src/permissions.ts'
+
+describe('OEs (AD-18, AD-19, MG-17)', () => {
+  it('Leiter-Posten folgt dem Namen der OE', () => {
+    expect(oeLeadPostName('1. Organisationseinheit')).toBe('Leiter 1. OE')
+    expect(oeLeadPostName('Reserve')).toBe('Leiter Reserve')
+  })
+
+  it('neue OE-Leitung bekommt Urlaub, Aufnahme und Notizen', () => {
+    expect([...OE_LEAD_DEFAULT_PERMISSIONS].sort()).toEqual(['member.onboard', 'person.leave', 'person.notes'])
+    for (const k of OE_LEAD_DEFAULT_PERMISSIONS) expect(isPermissionKey(k)).toBe(true)
+  })
+
+  it('löschen nur leer, „Ohne Zuordnung“ nie', () => {
+    expect(orgUnitDeleteBlocker({ kind: 'oe', memberCount: 0 })).toBeNull()
+    expect(orgUnitDeleteBlocker({ kind: 'reserve', memberCount: 0 })).toBeNull()
+    expect(orgUnitDeleteBlocker({ kind: 'oe', memberCount: 3 })).toMatch('leere')
+    expect(orgUnitDeleteBlocker({ kind: 'unassigned', memberCount: 0 })).toMatch('bleibt')
+  })
+})
+
+describe('Dienstposten (AD-20)', () => {
+  it('löschen nur ohne Inhaber; OE-Leitung nur über die OE', () => {
+    expect(postDeleteBlocker({ holderCount: 0, isOeLead: false })).toBeNull()
+    expect(postDeleteBlocker({ holderCount: 1, isOeLead: false })).toMatch('ohne Inhaber')
+    expect(postDeleteBlocker({ holderCount: 0, isOeLead: true })).toMatch('OEs')
+  })
+})
+
+describe('Superuser (AD-02)', () => {
+  it('niemand entfernt sich selbst, mindestens einer bleibt', () => {
+    expect(superuserRemoveBlocker({ superusers: [1, 2], target: 1, actor: 1 })).toMatch('selbst')
+    expect(superuserRemoveBlocker({ superusers: [1, 2], target: 2, actor: 1 })).toBeNull()
+    expect(superuserRemoveBlocker({ superusers: [2], target: 2, actor: 1 })).toMatch('Mindestens ein Superuser')
+    expect(superuserRemoveBlocker({ superusers: [1], target: 3, actor: 1 })).toMatch('kein Superuser')
+  })
+})
+
+describe('Adminpanel (NV-04, NV-05)', () => {
+  it('Rechte nur für Superuser; „Adminpanel“ führt zum ersten erlaubten Unterpunkt', () => {
+    expect(adminHome([], true)).toBe('rechte')
+    expect(adminHome(['org.edit'], false)).toBe('organisation')
+    expect(adminHome(['ranks.edit', 'org.edit'], false)).toBe('raenge')
+    expect(adminHome(['person.notes'], false)).toBeNull()
+    expect(adminAreas(['org.edit'], false).map(a => a.key)).toEqual(['organisation'])
+    expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'rollen'])
+  })
+})
+
+describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => {
+  it('ohne Rechte: Übersicht, Einsätze, Feedback, Qualifikationen – keine Akte, keine Notizen, keine Verwaltung', () => {
+    const a = dossierAccess([], false)
+    expect(a.tabs).toEqual(['ov', 'ops', 'fb', 'qual'])
+    expect(a.admin).toBe(false)
+    expect(a.see).toMatchObject({ sanctions: false, notes: false, personFeedback: false, feedbackNames: false, absenceReasons: false, leave: false, discord: false })
+  })
+
+  it('das eigene Dossier zeigt Feedback, Urlaub, Discord und Abmeldegründe, aber Notizen nur mit Recht', () => {
+    const a = dossierAccess([], true)
+    expect(a.see).toMatchObject({ personFeedback: true, leave: true, discord: true, absenceReasons: true, notes: false, sanctions: false })
+    expect(a.tabs).not.toContain('notes')
+    expect(dossierAccess(['person.notes'], true).tabs).toContain('notes')
+  })
+
+  it('Verwaltung mit einem Personal-Recht oder einer Sanktionsebene', () => {
+    expect(dossierAccess(['person.career'], false).tabs).toContain('adm')
+    expect(dossierAccess(['sanc.zgf'], false).admin).toBe(true)
+    expect(dossierAccess(['person.notes', 'person.leave', 'member.onboard'], false).admin).toBe(false)
+  })
+
+  it('Dienstakte nur mit „Sanktionen in Dienstakten einsehen“', () => {
+    expect(dossierAccess(['person.sanctions'], false).tabs).toContain('akte')
+    expect(dossierAccess(['person.records'], false).tabs).not.toContain('akte')
+  })
+
+  it('bei sich selbst keine Akteneinträge und Sanktionen, auch mit Recht', () => {
+    const own = dossierAccess(['person.records', 'person.sanction', 'person.career'], true)
+    expect(own.can).toMatchObject({ records: false, sanction: false, career: true })
+  })
+
+  it('Feedback mit Namen und Abmeldegründe nur mit Recht', () => {
+    expect(dossierAccess(['feedback.view'], false).see).toMatchObject({ personFeedback: true, feedbackNames: true })
+    expect(dossierAccess(['signup.offConfirm'], false).see.absenceReasons).toBe(true)
+  })
+})

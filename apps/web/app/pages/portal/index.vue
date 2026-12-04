@@ -1,45 +1,170 @@
 <script setup lang="ts">
+/*
+ * 01 Dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): Aufgaben-Karten je nach Recht, nächster Einsatz
+ * mit Countdown, eigener Anmeldestatus und Mitgliederstatistik. Missionen, AAR und Ankündigungen
+ * füllen sich mit den Phasen 5, 6 und 9; bis dahin zeigen die Karten ihren leeren Zustand.
+ */
+import { fmtDay } from '~/utils/format'
+
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 
-const { me } = useAuth()
-const member = computed(() => (me.value && me.value.state === 'member' ? me.value.member : null))
-const { data: health } = await useFetch('/api/health')
+const { data } = await useFetch('/api/members')
+const { next, upcoming, tiles } = useNextMission()
+
+const TYPE_LABEL: Record<string, string> = { main_event: 'HAUPTEVENT', off_duty: 'OFFDUTY', drill: 'MANÖVER', training: 'AUSBILDUNG' }
+const dayFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
+const timeFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
+const when = (v: string | Date) => `${dayFmt.format(new Date(v)).replace(',', '')} · ${timeFmt.format(new Date(v))}`
+
+const candidates = computed(() => data.value?.work.onboard?.candidates ?? [])
+const stats = computed(() => {
+  const rows = data.value?.rows ?? []
+  const count = (st: string) => rows.filter(r => r.status === st).length
+  return [
+    { label: 'AKTIVE MITGLIEDER', value: count('Aktiv'), sub: 'Hauptevent in den letzten 45 Tagen' },
+    { label: 'MITGLIEDER GESAMT', value: rows.filter(r => r.status !== 'Entlassen').length, sub: `${count('Anwärter')} Anwärter · ${count('Urlaub')} im Urlaub` },
+    { label: 'ANSTEHENDE EINSÄTZE', value: upcoming.value.length, sub: 'Anmeldung offen' },
+    { label: 'GESLOTTET (NÄCHSTER)', value: next.value ? next.value.slots.taken : '–', sub: next.value?.title ?? 'kein Einsatz geplant' },
+  ]
+})
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <header>
-      <p class="type-label text-ink-dim">
-        01 · DASHBOARD
-      </p>
-      <h1 class="type-heading-l mt-1 uppercase">
-        Dashboard
-      </h1>
-    </header>
+  <PortalPage title="Dashboard">
+    <div class="flex flex-col gap-5">
+      <EuCard
+        v-if="candidates.length"
+        aria-label="Anwärter in Aufnahme"
+        class="flex flex-col gap-2 px-5 pt-3 pb-3.5"
 
-    <UCard>
-      <p class="type-label text-ink-dim">
-        WILLKOMMEN
-      </p>
-      <p
-        class="mt-2 font-display text-2xl font-bold text-accent-text"
-        data-testid="welcome-callsign"
+        data-testid="dash-candidates"
       >
-        {{ member?.callsign }}
-      </p>
-      <p class="type-body mt-2 text-ink-muted">
-        Login und Konto stehen. Missionen, Mitglieder und die Dashboard-Karten folgen in den nächsten Ausbaustufen.
-      </p>
-      <p
-        class="type-data mt-4"
-        data-testid="db-status"
+        <div
+          class="flex flex-wrap gap-2 justify-between"
+        >
+          <EuLabel class="text-ink-muted">
+            ANWÄRTER IN AUFNAHME
+          </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter</span>
+        </div>
+        <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
+          <li
+            v-for="an in candidates"
+            :key="an.id"
+            class="flex flex-wrap items-center gap-y-1.5 gap-x-3 py-2 px-2.5 border border-line rounded-md bg-bg"
+          >
+            <NuxtLink
+              :to="`/portal/mitglieder/${an.id}`"
+              class="text-ink text-[14px] font-bold no-underline"
+            >
+              {{ an.callsign }}
+            </NuxtLink><span class="text-ink-muted text-[12px]">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><EuChip
+              size="s"
+              class="ml-auto px-1.75 py-0.5"
+              :variant="an.ready ? 'ok' : 'pending'"
+            >
+              {{ an.ready ? 'bereit zur Übernahme' : 'in Aufnahme' }}
+            </EuChip>
+          </li>
+        </ul>
+      </EuCard>
+
+      <div
+        class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))]"
       >
-        Datenbank:
-        <span :class="health?.database === 'ok' ? 'text-ok-text' : 'text-danger-text'">
-          {{ health?.database === 'ok' ? 'verbunden' : 'nicht erreichbar' }}
-        </span>
-      </p>
-    </UCard>
-  </div>
+        <EuCard
+          aria-label="Nächster Einsatz"
+          class="flex flex-col"
+          data-testid="next-mission"
+        >
+          <EuCardHead>
+            <EuLabel>NÄCHSTER EINSATZ</EuLabel>
+            <span
+              v-if="next"
+              class="font-mono text-[11px] font-medium tracking-[0.1em] py-1 px-2 rounded-xs bg-accent text-bg"
+            >{{ TYPE_LABEL[next.type] ?? next.type }}</span>
+          </EuCardHead>
+          <div
+            v-if="next"
+            class="border-b border-line relative h-24 overflow-hidden [background:repeating-linear-gradient(135deg,var(--surface-300)_0_12px,var(--surface-200)_12px_24px)]"
+          >
+            <EuLabel
+              class="text-ink absolute left-5 bottom-2.5 bg-[rgba(15,17,21,0.7)] py-0.75 px-2 rounded-xs"
+            >
+              {{ next.map || '–' }}
+            </EuLabel>
+          </div>
+          <div
+            class="flex flex-col p-5 gap-4.5"
+          >
+            <div v-if="next">
+              <h2
+                class="font-display font-bold uppercase m-0 text-[34px] leading-[1]"
+              >
+                {{ next.title }}
+              </h2>
+              <p
+                class="text-ink-muted text-[14px] mx-0 mt-1.5 mb-0"
+              >
+                {{ when(next.startsAt) }} · {{ next.map || '–' }} · Hauptzeus {{ next.zeus ?? '–' }}
+              </p>
+            </div>
+            <p
+              v-else
+              class="text-ink-muted text-[14px] m-0"
+            >
+              Gerade ist keine Mission veröffentlicht.
+            </p>
+            <EuCountdown
+              :tiles="tiles"
+              role="timer"
+              aria-label="Countdown bis Missionsbeginn"
+            />
+            <div
+              v-if="next"
+              class="flex flex-wrap gap-2.5"
+            >
+              <EuButton
+                variant="primary"
+                :to="`/portal/missionen/${next.id}`"
+              >
+                Zum Briefing &amp; Slotten
+              </EuButton>
+              <EuButton
+                to="/portal/modset"
+              >
+                Modset-Preset laden
+              </EuButton>
+            </div>
+          </div>
+        </EuCard>
+
+        <EuCard
+          aria-label="Dein Anmeldestatus"
+        >
+          <EuCardHead>
+            <EuLabel>DEIN ANMELDESTATUS</EuLabel>
+          </EuCardHead>
+          <p
+            class="text-ink-dim text-[13px] m-0 py-3.5 px-5"
+          >
+            Deine Anmeldungen und Slots erscheinen hier, sobald das Slotten im Portal läuft.
+          </p>
+        </EuCard>
+      </div>
+
+      <EuStats
+        min="200px"
+        data-testid="dash-stats"
+      >
+        <EuStat
+          v-for="st in stats"
+          :key="st.label"
+          :label="st.label"
+          :value="st.value"
+          :sub="st.sub"
+        />
+      </EuStats>
+    </div>
+  </PortalPage>
 </template>

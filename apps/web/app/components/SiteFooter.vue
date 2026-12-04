@@ -1,28 +1,21 @@
 <script setup lang="ts">
-const config = useRuntimeConfig()
+/* Schmale Fußzeile wie Login.dc.html (Login, Impressum, Datenschutz). Die Landingpage hat die große Fußzeile aus Main.dc.html. */
 const year = new Date().getFullYear()
 </script>
 
 <template>
-  <footer class="border-t border-line bg-bg-deep">
-    <div class="mx-auto flex max-w-(--content-max) flex-wrap items-center gap-x-6 gap-y-2 px-4 py-6 type-caption text-ink-dim sm:px-8">
+  <footer class="border-t border-t-line bg-bg-deep">
+    <div
+      class="text-ink-dim text-[12px] flex flex-wrap gap-3 max-w-[1440px] my-0 mx-auto py-5 px-8 box-border justify-between"
+    >
       <span>© {{ year }} EUDEF – European Defence Force</span>
-      <NuxtLink
+      <span class="flex gap-5"><NuxtLink
+        class="text-ink-muted"
         to="/impressum"
-        class="hover:text-ink"
-      >Impressum</NuxtLink>
-      <NuxtLink
+      >Impressum</NuxtLink><NuxtLink
+        class="text-ink-muted"
         to="/datenschutz"
-        class="hover:text-ink"
-      >Datenschutz</NuxtLink>
-      <a
-        v-if="config.public.discordInvite"
-        :href="config.public.discordInvite"
-        target="_blank"
-        rel="noopener noreferrer"
-        class="hover:text-ink"
-      >Discord</a>
-      <span class="ml-auto">Community-Projekt. Arma 3 ist eine Marke von Bohemia Interactive.</span>
+      >Datenschutz</NuxtLink></span>
     </div>
   </footer>
 </template>

@@ -103,6 +103,7 @@ export const RECORD_KINDS = [
   'SANKTION',
   'ENTLASSUNG',
   'WIEDERAUFNAHME',
+  'QUALIFIKATION',
   'SONSTIGES',
 ] as const
 

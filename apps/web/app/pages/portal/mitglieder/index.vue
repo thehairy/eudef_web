@@ -1,0 +1,432 @@
+<script setup lang="ts">
+/*
+ * 03 Mitglieder, aufgebaut wie die Demo (Panel.dc.html, „03 MITGLIEDER: LISTE“):
+ * „Neue Mitglieder“ (MG-04), Urlaubsanträge (MG-05), Discord-Zuordnungen (MG-07), Filter, Suche, Liste (MG-01, MG-02).
+ */
+import { countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter } from '@eudef/domain'
+import { apiError, chip, fmtDay } from '~/utils/format'
+
+definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Mitglieder · EUDEF', robots: 'noindex' })
+
+const toast = useToast()
+const { me } = useAuth()
+const myId = computed(() => (me.value && me.value.state === 'member' ? me.value.member?.id : null))
+const { data, refresh } = await useFetch('/api/members')
+
+/* Neue Mitglieder: Anwärter anlegen */
+const onbOpen = ref(false)
+const form = reactive({ callsign: '', discord: '', joinedOn: '', recruitedBy: '', orgUnitId: '' as string })
+const creating = ref(false)
+const createError = ref('')
+async function createCandidate() {
+  createError.value = ''
+  if (!form.callsign.trim()) {
+    createError.value = 'Bitte einen Namen angeben.'
+    return
+  }
+  creating.value = true
+  try {
+    const { id } = await $fetch('/api/members', {
+      method: 'POST',
+      body: { ...form, joinedOn: form.joinedOn || null, orgUnitId: form.orgUnitId ? Number(form.orgUnitId) : null },
+    })
+    toast.add({ title: `${form.callsign} als Anwärter aufgenommen.`, color: 'success' })
+    await navigateTo(`/portal/mitglieder/${id}`)
+  }
+  catch (e) {
+    createError.value = apiError(e).message
+  }
+  finally {
+    creating.value = false
+  }
+}
+
+/* Urlaub und Discord-Zuordnungen */
+const busy = ref<string | null>(null)
+async function act(key: string, fn: () => Promise<unknown>, done: string) {
+  busy.value = key
+  try {
+    await fn()
+    toast.add({ title: done, color: 'success' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = null
+  }
+}
+const decideLeave = (id: number, approve: boolean) =>
+  act(`leave-${id}`, () => $fetch(`/api/leave/${id}/decide`, { method: 'POST', body: { approve } }), approve ? 'Urlaub bestätigt.' : 'Urlaub abgelehnt.')
+
+const claimTarget = reactive<Record<number, string>>({})
+const decideClaim = (id: number, accept: boolean) =>
+  act(`claim-${id}`, () => $fetch(`/api/claims/${id}/decide`, {
+    method: 'POST',
+    body: { accept, memberId: claimTarget[id] ? Number(claimTarget[id]) : null },
+  }), accept ? 'Discord-Konto zugeordnet.' : 'Anfrage abgelehnt.')
+
+const rows = computed(() => data.value?.rows ?? [])
+const byName = computed(() => [...rows.value].filter(r => r.status !== 'Entlassen').sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')))
+const leaveRange = (l: { fromOn: string | null, toOn: string | null }) =>
+  l.fromOn && l.toOn ? `${fmtDay(l.fromOn)} – ${fmtDay(l.toOn)}` : l.fromOn ? `${fmtDay(l.fromOn)} – bis auf Weiteres` : 'laufend'
+function claimInfo(matchId: number | null) {
+  const m = rows.value.find(r => r.id === matchId)
+  if (!m) return 'keine Akte gefunden'
+  return [m.rank?.name ?? '—', m.career ? `Laufbahn ${m.career}` : null].filter(Boolean).join(' · ')
+}
+
+/* Filter und Suche */
+const filter = ref<MemberFilter>('all')
+const query = ref('')
+const counts = computed(() => countByFilter(rows.value.map(r => r.status)))
+const shown = computed(() => {
+  const q = query.value.trim().toLowerCase()
+  return rows.value.filter(r => matchesFilter(r.status, filter.value)
+    && (!q || [r.callsign, r.rank?.name, r.orgUnit?.short].some(v => v?.toLowerCase().includes(q))))
+})
+const allCount = computed(() => rows.value.length)
+</script>
+
+<template>
+  <PortalPage title="Mitglieder">
+    <div
+      v-if="data"
+      class="flex flex-col gap-5"
+    >
+      <!-- Neue Mitglieder -->
+      <section
+        v-if="data.work.onboard"
+        aria-label="Anwärter anlegen"
+        class="flex flex-col gap-2.5 rounded-[6px] border border-line bg-surface-200 px-5 py-3"
+        data-testid="work-onboard"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <EuLabel class="text-ink-muted">
+            NEUE MITGLIEDER
+          </EuLabel>
+          <EuButton
+            variant="accent"
+            size="s"
+            :aria-expanded="onbOpen"
+            @click="onbOpen = !onbOpen"
+          >
+            + Anwärter anlegen
+          </EuButton>
+        </div>
+        <form
+          v-if="onbOpen"
+          class="flex flex-wrap items-end gap-2.5"
+          @submit.prevent="createCandidate"
+        >
+          <EuField
+            label="Name / Callsign (Pflicht)"
+            size="s"
+          >
+            <EuInput
+              v-model="form.callsign"
+              size="s"
+              name="callsign"
+              maxlength="64"
+              class="min-w-[200px]"
+            />
+          </EuField>
+          <EuField
+            label="Discord"
+            size="s"
+          >
+            <EuInput
+              v-model="form.discord"
+              size="s"
+              name="discord"
+              maxlength="128"
+              placeholder="Discord-ID oder @name"
+              class="min-w-[180px]"
+            />
+          </EuField>
+          <EuField
+            label="Eintritt"
+            size="s"
+          >
+            <EuInput
+              v-model="form.joinedOn"
+              size="s"
+              type="date"
+              name="joinedOn"
+            />
+          </EuField>
+          <EuField
+            label="Geworben von"
+            size="s"
+          >
+            <EuInput
+              v-model="form.recruitedBy"
+              as="select"
+              size="s"
+              name="recruitedBy"
+            >
+              <option value="">
+                —
+              </option>
+              <option
+                v-for="p in byName"
+                :key="p.id"
+                :value="p.callsign"
+              >
+                {{ p.callsign }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="OE"
+            size="s"
+          >
+            <EuInput
+              v-model="form.orgUnitId"
+              as="select"
+              size="s"
+              name="orgUnitId"
+            >
+              <option value="">
+                Ohne Zuordnung
+              </option>
+              <option
+                v-for="u in data.orgUnits.filter(x => x.kind !== 'unassigned')"
+                :key="u.id"
+                :value="String(u.id)"
+              >
+                {{ u.name }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuButton
+            variant="primary"
+            size="s"
+            type="submit"
+            :disabled="creating"
+          >
+            Anlegen
+          </EuButton>
+          <span class="flex-[1_1_100%] text-[12px] text-ink-dim">Wird als Anwärter (Rang Schütze) angelegt; Eintritt landet in der Dienstakte. Danach öffnet sich das Dossier mit der Aufnahme-Checkliste. Leeres Eintrittsdatum = heute. Eine Discord-ID (17–20 Ziffern) verbindet das Konto, die Person bestätigt es bei der ersten Anmeldung.</span>
+          <span
+            v-if="createError"
+            role="alert"
+            class="flex-[1_1_100%] text-[13px] text-warn-text"
+          >{{ createError }}</span>
+        </form>
+      </section>
+
+      <!-- Urlaubsanträge -->
+      <EuCard
+        v-if="data.work.leave?.length"
+        class="rounded-[6px] border-[rgba(224,164,58,0.55)]"
+        aria-label="Urlaubsanträge"
+        data-testid="work-leave"
+      >
+        <template #head>
+          <EuLabel class="text-[#E0A43A]">
+            URLAUBSANTRÄGE · ZUR BESTÄTIGUNG
+          </EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ data.work.leave.length }} offen</span>
+        </template>
+        <ul class="m-0 list-none p-0">
+          <li
+            v-for="l in data.work.leave"
+            :key="l.id"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-t-surface-300 px-5 py-3"
+            data-testid="leave-request"
+          >
+            <span class="text-[14px]"><NuxtLink
+              :to="`/portal/mitglieder/${l.memberId}`"
+              class="text-[14px] font-bold text-ink no-underline"
+            >{{ l.callsign }}</NuxtLink> <span class="ml-1.5 font-mono text-[#E0A43A]">{{ leaveRange(l) }}</span><br><span class="text-[12px] text-ink-muted">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
+            <span class="flex gap-2">
+              <EuButton
+                variant="primary"
+                size="s"
+                :disabled="busy === `leave-${l.id}`"
+                @click="decideLeave(l.id, true)"
+              >Bestätigen</EuButton>
+              <EuButton
+                size="s"
+                :disabled="busy === `leave-${l.id}`"
+                @click="decideLeave(l.id, false)"
+              >Ablehnen</EuButton>
+            </span>
+          </li>
+        </ul>
+      </EuCard>
+
+      <!-- Discord-Zuordnungen -->
+      <EuCard
+        v-if="data.work.claims?.length"
+        aria-label="Offene Discord-Zuordnungen"
+        data-testid="work-claims"
+      >
+        <template #head>
+          <EuLabel class="text-warn-text">
+            DISCORD-ZUORDNUNGEN · ZUR BESTÄTIGUNG
+          </EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ data.work.claims.length }} offen</span>
+        </template>
+        <ul class="m-0 list-none p-0">
+          <li
+            v-for="c in data.work.claims"
+            :key="c.id"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-t-surface-300 px-5 py-3"
+            data-testid="claim-request"
+          >
+            <span class="text-[14px]"><span class="font-mono text-ink-soft">{{ c.discordName }}</span> möchte zur Personalakte <strong>{{ c.callsign }}</strong><br><span class="text-[12px] text-ink-muted">{{ claimInfo(c.matchId) }} · angefragt am {{ fmtDay(String(c.createdAt)) }} · ID {{ c.discordId }}</span></span>
+            <span class="flex items-center gap-2">
+              <EuInput
+                v-if="!c.matchId"
+                v-model="claimTarget[c.id]"
+                as="select"
+                size="s"
+                :aria-label="`Akte für ${c.discordName}`"
+              >
+                <option value="">Akte wählen …</option>
+                <option
+                  v-for="p in byName"
+                  :key="p.id"
+                  :value="String(p.id)"
+                >{{ p.callsign }}</option>
+              </EuInput>
+              <EuButton
+                variant="primary"
+                size="s"
+                :disabled="busy === `claim-${c.id}`"
+                @click="decideClaim(c.id, true)"
+              >Zuordnen</EuButton>
+              <EuButton
+                variant="danger"
+                size="s"
+                :disabled="busy === `claim-${c.id}`"
+                @click="decideClaim(c.id, false)"
+              >Ablehnen</EuButton>
+            </span>
+          </li>
+        </ul>
+        <p class="m-0 border-t border-t-line px-5 pb-3.5 pt-2.5 text-[12px] text-ink-muted">
+          Prüfe vorher auf Discord, ob das Konto wirklich zu dieser Person gehört. Eine Zuordnung landet in der Dienstakte.
+        </p>
+      </EuCard>
+
+      <!-- Filter und Suche -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Status-Filter"
+        >
+          <!-- Gewählter Filter: surface-300 mit accent-Rahmen (Token surface-300) -->
+          <EuButton
+            v-for="f in MEMBER_FILTERS"
+            :key="f.key"
+            :aria-pressed="filter === f.key"
+            :data-testid="`filter-${f.key}`"
+            class="min-h-10 border-line bg-transparent px-3.5 text-[13px] text-ink-soft aria-pressed:border-accent aria-pressed:bg-surface-300 aria-pressed:text-ink"
+            @click="filter = f.key"
+          >
+            {{ f.label }}<span class="ml-2 font-mono font-normal text-ink-muted">{{ counts[f.key] }}</span>
+          </EuButton>
+        </div>
+        <label class="flex items-center gap-2 text-[13px] text-ink-muted">Suchen
+          <EuInput
+            v-model="query"
+            type="search"
+            placeholder="Name, Rang oder OE"
+            class="w-[240px] px-3"
+            data-testid="member-search"
+          />
+        </label>
+      </div>
+
+      <!-- Liste -->
+      <EuCard
+        class="overflow-x-auto rounded-[6px]"
+        aria-label="Mitgliederliste"
+        data-testid="member-table"
+      >
+        <template #head>
+          <EuLabel>MITGLIEDER</EuLabel>
+        </template>
+        <template #aside>
+          <span class="font-mono text-[12px] text-ink-muted">{{ shown.length }} von {{ allCount }}</span>
+        </template>
+        <table class="w-full min-w-[900px] border-collapse text-[14px]">
+          <thead>
+            <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
+              <th
+                v-for="h in ['NAME', 'RANG', 'LAUFBAHN', 'DIENSTPOSTEN', 'OE · BEREICH', 'STATUS', 'ZULETZT AKTIV']"
+                :key="h"
+                scope="col"
+                class="px-3 py-2.5 font-medium first:pl-5 last:pr-5"
+              >
+                {{ h }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="p in shown"
+              :key="p.id"
+              class="border-t border-line"
+              :class="p.id === myId ? 'bg-accent-soft' : ''"
+              data-testid="member-row"
+            >
+              <td class="px-5 py-1.5">
+                <NuxtLink
+                  :to="`/portal/mitglieder/${p.id}`"
+                  class="inline-flex min-h-9 items-center text-[14px] font-semibold text-ink underline decoration-line-strong underline-offset-4"
+                >{{ p.callsign }}</NuxtLink>
+              </td>
+              <td class="px-3 py-2 text-ink-soft">
+                <EuRankBadge :rank="p.rank" />
+              </td>
+              <td class="px-3 py-2 text-ink-muted">
+                {{ p.career ?? '—' }}
+              </td>
+              <td class="px-3 py-2 text-ink-muted">
+                {{ p.posts.join(', ') || '—' }}
+              </td>
+              <td class="px-3 py-2">
+                <span class="inline-flex flex-wrap gap-1">
+                  <OeTag :unit="p.orgUnit" />
+                  <span
+                    v-for="(sb, i) in p.staff"
+                    :key="i"
+                    :title="sb.label"
+                    class="rounded-sm px-1.75 py-0.5 font-mono text-[11px]"
+                    :style="chip(sb.color)"
+                  >{{ sb.code }}</span>
+                </span>
+              </td>
+              <td class="px-3 py-2">
+                <EuStatusChip :status="p.status" />
+              </td>
+              <td class="py-2 pl-3 pr-5 font-mono text-[12px] text-ink-muted">
+                {{ p.lastActiveOn ? fmtDay(p.lastActiveOn) : '—' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+        <p
+          v-if="!shown.length"
+          class="m-0 px-5 py-4 text-ink-dim"
+        >
+          Niemand passt zu Filter und Suche.
+        </p>
+      </EuCard>
+      <p class="m-0 text-[13px] text-ink-dim">
+        Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
+      </p>
+    </div>
+  </PortalPage>
+</template>

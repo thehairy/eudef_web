@@ -36,10 +36,10 @@ describe('Discord-OAuth', () => {
   })
 
   it('nimmt den Anzeigenamen, sonst den Benutzernamen', async () => {
-    stubFetch(200, { id: '123456789012345678', username: 'gort', global_name: 'Gort', avatar: 'abc', email: 'x@y' })
-    expect(await fetchUser(cfg, 't')).toEqual({ id: '123456789012345678', username: 'gort', name: 'Gort' })
-    stubFetch(200, { id: '123456789012345678', username: 'gort', global_name: null })
-    expect((await fetchUser(cfg, 't')).name).toBe('gort')
+    stubFetch(200, { id: '123456789012345678', username: 'muster', global_name: 'Muster', avatar: 'abc', email: 'x@y' })
+    expect(await fetchUser(cfg, 't')).toEqual({ id: '123456789012345678', username: 'muster', name: 'Muster' })
+    stubFetch(200, { id: '123456789012345678', username: 'muster', global_name: null })
+    expect((await fetchUser(cfg, 't')).name).toBe('muster')
   })
 
   it('Mitglieder-Rolle: eine der konfigurierten Rollen genügt', async () => {

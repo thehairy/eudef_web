@@ -1,0 +1,321 @@
+/**
+ * Mitglieder, Dossier, Rechte und Organisation (Phase 4) gegen eine echte MySQL. Ohne DATABASE_URL übersprungen.
+ * Nur erfundene Daten mit Lauf-Präfix. Stammdaten mit festen Namen (Anwärter, Mannschaft, Schütze) werden
+ * angelegt, falls sie fehlen, und bleiben stehen.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { and, createDb, eq, inArray, like, or, schema as s } from '@eudef/db'
+import { loadDossier } from '../../server/lib/dossier.ts'
+import {
+  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, requestLeave, ServiceError, setOnboardingStep, setUnlock, setUnlocks,
+  takeOver, unlinkDiscord, updateAssignment,
+} from '../../server/lib/member-admin.ts'
+import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
+import { orgChart, orgUnitTiles } from '../../server/lib/org-chart.ts'
+import { loadPerson, memberList } from '../../server/lib/people.ts'
+import { rightsData, setGrant, setSuperuser } from '../../server/lib/rights.ts'
+
+const url = process.env.DATABASE_URL
+
+describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
+  const { db, pool } = createDb({ url: url ?? '', connectionLimit: 4 })
+  const tag = `m${Date.now().toString(36)}`
+  const base = BigInt(Date.now()) * 10000n + 5000n
+  const did = (n: number) => String(base + BigInt(n))
+  const ids: Record<string, number> = {}
+  const created: { members: number[], posts: number[], units: number[], steps: number[], departments: number[] } = { members: [], posts: [], units: [], steps: [], departments: [] }
+  const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
+  let actor: Actor
+
+  /** Datensatz holen oder anlegen; parallel laufende Tests dürfen denselben Namen anlegen */
+  async function ensure(find: () => Promise<{ id: number }[]>, create: () => Promise<unknown>): Promise<number> {
+    const hit = (await find())[0]
+    if (hit) return hit.id
+    try {
+      await create()
+    }
+    catch { /* gleichzeitig angelegt */ }
+    return (await find())[0]!.id
+  }
+
+  const expectError = async (p: Promise<unknown>, status: number, text?: string) => {
+    const e = await p.then(() => null, (err: unknown) => err)
+    expect(e).toBeInstanceOf(ServiceError)
+    expect((e as ServiceError).status).toBe(status)
+    if (text) expect((e as ServiceError).message).toContain(text)
+    return e as ServiceError
+  }
+
+  beforeAll(async () => {
+    const career = (name: string) => ensure(() => db.select({ id: s.career.id }).from(s.career).where(eq(s.career.name, name)), () => db.insert(s.career).values({ name, sort: 50 }))
+    ids.candidateCareer = await career('Anwärter')
+    ids.mainCareer = await career('Mannschaft')
+    ids.leadCareer = await career(`${tag} Zugführung`)
+    const group = await ensure(() => db.select({ id: s.rankGroup.id }).from(s.rankGroup).where(eq(s.rankGroup.key, 'itest')), () => db.insert(s.rankGroup).values({ key: 'itest', name: 'Test-Gruppe', color: '#888888' }))
+    const track = await ensure(() => db.select({ id: s.rankTrack.id }).from(s.rankTrack).where(eq(s.rankTrack.careerId, ids.mainCareer!)), () => db.insert(s.rankTrack).values({ code: `T${tag.slice(-3)}`, name: 'Test-Mannschaft', careerId: ids.mainCareer! }))
+    ids.schuetze = await ensure(() => db.select({ id: s.rank.id }).from(s.rank).where(and(eq(s.rank.trackId, track), eq(s.rank.name, 'Schütze'))), () => db.insert(s.rank).values({ trackId: track, groupId: group, name: 'Schütze', sort: 0 }))
+    ids.highRank = await insertId(db.insert(s.rank).values({ trackId: track, groupId: group, name: `${tag} Oberst`, sort: 90 }))
+
+    ids.unassigned = await ensure(() => db.select({ id: s.orgUnit.id }).from(s.orgUnit).where(eq(s.orgUnit.kind, 'unassigned')), () => db.insert(s.orgUnit).values({ kind: 'unassigned', name: 'Ohne Zuordnung', sort: 99 }))
+    ids.unit = await insertId(db.insert(s.orgUnit).values({ kind: 'oe', name: `${tag} 7. Organisationseinheit`, color: '#3366AA' }))
+    created.units.push(ids.unit)
+
+    ids.admin = await insertId(db.insert(s.member).values({ callsign: `${tag}-Admin`, careerId: ids.mainCareer, rankId: ids.schuetze }))
+    ids.plain = await insertId(db.insert(s.member).values({ callsign: `${tag}-Plain`, careerId: ids.mainCareer, rankId: ids.schuetze, orgUnitId: ids.unit, lastActiveOn: '2026-11-30' }))
+    created.members.push(ids.admin, ids.plain)
+    actor = { id: ids.admin, callsign: `${tag}-Admin` }
+
+    ids.post = await insertId(db.insert(s.post).values({ name: `${tag} Zugführer`, minRankId: ids.highRank }))
+    created.posts.push(ids.post)
+    await db.insert(s.postCareer).values({ postId: ids.post, careerId: ids.leadCareer })
+
+    const area = await ensure(() => db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'ITEST')), () => db.insert(s.area).values({ code: 'ITEST', name: 'Test-Bereich', color: '#888888' }))
+    ids.role = await ensure(() => db.select({ id: s.role.id }).from(s.role).where(eq(s.role.slug, 'itest-sani')), () => db.insert(s.role).values({ name: 'Test-Sanitäter', slug: 'itest-sani', areaId: area }))
+  })
+
+  afterAll(async () => {
+    const people = await db.select({ id: s.member.id }).from(s.member).where(like(s.member.callsign, `${tag}%`))
+    const memberIds = [...new Set([...created.members, ...people.map(p => p.id)])]
+    await db.delete(s.auditLog).where(or(inArray(s.auditLog.actorId, memberIds), and(eq(s.auditLog.entity, 'member'), inArray(s.auditLog.entityId, memberIds.map(String)))))
+    await db.delete(s.grantLog).where(inArray(s.grantLog.actorId, memberIds))
+    await db.delete(s.discordClaim).where(like(s.discordClaim.requestedCallsign, `${tag}%`))
+    await db.delete(s.permissionGrant).where(or(inArray(s.permissionGrant.memberId, memberIds), inArray(s.permissionGrant.careerId, [ids.leadCareer!])))
+    const posts = await db.select({ id: s.post.id }).from(s.post).where(like(s.post.name, `%${tag}%`))
+    const postIds = [...new Set([...created.posts, ...posts.map(p => p.id)])]
+    if (postIds.length) await db.delete(s.permissionGrant).where(inArray(s.permissionGrant.postId, postIds))
+    await db.delete(s.member).where(inArray(s.member.id, memberIds))
+    if (postIds.length) await db.delete(s.post).where(inArray(s.post.id, postIds))
+    await db.delete(s.orgUnit).where(like(s.orgUnit.name, `%${tag}%`))
+    if (created.steps.length) await db.delete(s.onboardingStep).where(inArray(s.onboardingStep.id, created.steps))
+    await db.delete(s.orgDepartment).where(like(s.orgDepartment.name, `%${tag}%`))
+    await db.delete(s.rank).where(eq(s.rank.id, ids.highRank!))
+    await db.delete(s.career).where(eq(s.career.id, ids.leadCareer!))
+    await pool.end()
+  })
+
+  it('nimmt Anwärter mit Rang Schütze auf, ohne OE in „Ohne Zuordnung“, Eintritt in der Akte (MG-04)', async () => {
+    ids.candidate = await createCandidate(db, actor, { callsign: `${tag}-Neu`, discord: did(1), recruitedBy: 'Muster', joinedOn: '2026-12-01' })
+    const p = await loadPerson(db, ids.candidate, { today: '2026-12-04' })
+    expect(p).toMatchObject({ career: 'Anwärter', rankId: ids.schuetze, orgUnitId: ids.unassigned, joinedOn: '2026-12-01', status: 'Anwärter' })
+    const records = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.candidate))
+    expect(records.map(r => [r.kind, r.date, r.byName])).toEqual([['EINTRITT', '2026-12-01', `${tag}-Admin`]])
+    expect(records[0]!.text).toContain('geworben von Muster')
+    const [link] = await db.select().from(s.externalIdentity).where(eq(s.externalIdentity.memberId, ids.candidate))
+    expect(link).toMatchObject({ externalId: did(1), confirmedAt: null })
+
+    await expectError(createCandidate(db, actor, { callsign: `${tag}-NEU` }), 409, 'schon vergeben')
+    // Discord-Name statt ID: kein Login-Link, nur gemerkt
+    const other = await createCandidate(db, actor, { callsign: `${tag}-Neu2`, discord: 'neu2#0001' })
+    const [ob] = await db.select().from(s.onboarding).where(eq(s.onboarding.memberId, other))
+    expect(ob!.discordName).toBe('neu2#0001')
+  })
+
+  it('übernimmt erst nach der vollständigen Checkliste in die Mannschaft (MG-08, MG-09)', async () => {
+    const step = await insertId(db.insert(s.onboardingStep).values({ text: `${tag} Techcheck` }))
+    created.steps.push(step)
+    await expectError(takeOver(db, actor, ids.candidate!), 409, 'Checkliste')
+    const steps = await db.select({ id: s.onboardingStep.id }).from(s.onboardingStep)
+    for (const st of steps) await setOnboardingStep(db, actor, ids.candidate!, st.id, true)
+    await setOnboardingStep(db, actor, ids.candidate!, step, true) // doppelt abhaken schadet nicht
+    await takeOver(db, actor, ids.candidate!)
+    const p = await loadPerson(db, ids.candidate!)
+    expect(p).toMatchObject({ career: 'Mannschaft', rankId: ids.schuetze })
+    const [rec] = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.candidate!), eq(s.recordEntry.kind, 'LAUFBAHN')))
+    expect(rec!.text).toContain('In die Mannschaft übernommen')
+    await expectError(takeOver(db, actor, ids.candidate!), 409, 'Nur Anwärter')
+    await expectError(setOnboardingStep(db, actor, ids.candidate!, step, false), 409)
+  })
+
+  it('Urlaub: Antrag braucht Beginn; Bestätigung setzt Status und schreibt die Akte (MG-05, MG-06)', async () => {
+    await expectError(requestLeave(db, ids.plain!, { fromOn: null, toOn: null, reason: '' }), 400, 'Beginn')
+    await expectError(requestLeave(db, ids.plain!, { fromOn: '2026-12-10', toOn: '2026-12-01', reason: '' }), 400, 'Ende')
+    const leave = await requestLeave(db, ids.plain!, { fromOn: '2026-12-01', toOn: null, reason: 'Prüfungsphase' })
+    expect((await loadPerson(db, ids.plain!, { today: '2026-12-04' }))!.status).toBe('Aktiv')
+    await decideLeave(db, actor, leave, true)
+    expect((await loadPerson(db, ids.plain!, { today: '2026-12-04' }))!.status).toBe('Urlaub')
+    const recs = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'SONSTIGES')))
+    expect(recs.at(-1)!.text).toBe('Urlaub ab 01.12.2026 (bis auf Weiteres) bestätigt (Prüfungsphase).')
+    await expectError(decideLeave(db, actor, leave, false), 409)
+    await db.delete(s.leave).where(eq(s.leave.id, leave))
+  })
+
+  it('Laufbahn, Posten und OE in einem Schritt; fehlende Voraussetzung nur mit Bestätigung (DO-16, DO-23)', async () => {
+    const input = { careerId: ids.mainCareer!, postIds: [ids.post!], orgUnitId: ids.unit!, date: '2026-12-02', note: 'Test' }
+    const e = await expectError(updateAssignment(db, actor, ids.candidate!, input), 409)
+    expect(e.confirm).toEqual([`${tag} Zugführer: Mindestrang ${tag} Oberst fehlt`, `${tag} Zugführer: Laufbahn ${tag} Zugführung fehlt`])
+    expect((await loadPerson(db, ids.candidate!))!.postIds).toEqual([])
+
+    await updateAssignment(db, actor, ids.candidate!, { ...input, careerId: ids.leadCareer!, confirm: true })
+    const p = await loadPerson(db, ids.candidate!)
+    expect(p).toMatchObject({ career: `${tag} Zugführung`, postIds: [ids.post], orgUnitId: ids.unit })
+    const recs = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.candidate!), eq(s.recordEntry.date, '2026-12-02')))
+    expect(recs.map(r => r.kind).sort()).toEqual(['DIENSTPOSTEN', 'LAUFBAHN', 'SONSTIGES'])
+    expect(recs.find(r => r.kind === 'SONSTIGES')!.text).toBe(`Versetzung: Ohne Zuordnung → ${tag} 7. OE.`)
+    expect(recs.every(r => r.comment === 'Test')).toBe(true)
+    // Ohne Änderung kein Eintrag
+    expect(await updateAssignment(db, actor, ids.candidate!, { ...input, careerId: ids.leadCareer! })).toEqual({ changed: false })
+  })
+
+  it('Slotfreigaben je Rolle setzen und entfernen (DO-17)', async () => {
+    await setUnlock(db, actor, ids.plain!, ids.role!, '1')
+    await setUnlock(db, actor, ids.plain!, ids.role!, 'X')
+    expect(await db.select({ level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([{ level: 'X' }])
+    await setUnlock(db, actor, ids.plain!, ids.role!, null)
+    expect(await db.select().from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([])
+  })
+
+  it('Mehrere Slotfreigaben auf einmal: nur Änderungen zählen, ein Akteneintrag (DO-17)', async () => {
+    expect(await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: '2' }], 'Lehrgang')).toBe(1)
+    expect(await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: '2' }])).toBe(0)
+    const recs = await db.select({ text: s.recordEntry.text }).from(s.recordEntry)
+      .where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'QUALIFIKATION')))
+    expect(recs).toHaveLength(1)
+    expect(recs[0]!.text).toMatch(/^Slotfreigaben: .+ → .+ – Lehrgang$/)
+    await expectError(setUnlocks(db, actor, ids.plain!, [{ roleId: 999999999, level: 'X' }]), 404)
+    await setUnlocks(db, actor, ids.plain!, [{ roleId: ids.role!, level: null }])
+    expect(await db.select().from(s.unlock).where(eq(s.unlock.memberId, ids.plain!))).toEqual([])
+  })
+
+  it('Discord verbinden, trennen und Anfragen entscheiden; alles in der Akte (DO-22, MG-07)', async () => {
+    await expectError(linkDiscord(db, actor, ids.plain!, '123'), 400, '17 bis 20')
+    await expectError(linkDiscord(db, actor, ids.plain!, did(1)), 409, `${tag}-Neu`)
+    await linkDiscord(db, actor, ids.plain!, did(2))
+    await unlinkDiscord(db, actor, ids.plain!)
+    await expectError(unlinkDiscord(db, actor, ids.plain!), 409)
+
+    const claim = await insertId(db.insert(s.discordClaim).values({ discordId: did(3), discordName: 'plain_discord', requestedCallsign: `${tag}-plain` }))
+    expect(await decideClaim(db, actor, claim, { accept: true })).toEqual({ memberId: ids.plain, callsign: `${tag}-Plain` })
+    const [link] = await db.select().from(s.externalIdentity).where(eq(s.externalIdentity.memberId, ids.plain!))
+    expect(link!.externalId).toBe(did(3))
+    expect(link!.confirmedAt).not.toBeNull()
+    await expectError(decideClaim(db, actor, claim, { accept: false }), 409)
+    const rejected = await insertId(db.insert(s.discordClaim).values({ discordId: did(4), discordName: 'x', requestedCallsign: `${tag}-unbekannt` }))
+    await expectError(decideClaim(db, actor, rejected, { accept: true }), 400, 'Bitte die Akte auswählen')
+    await decideClaim(db, actor, rejected, { accept: false })
+    const recs = await db.select({ text: s.recordEntry.text }).from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'DISCORD')))
+    expect(recs).toHaveLength(3)
+  })
+
+  it('Dossier zeigt Akte, Notizen und Verwaltung nur mit Recht (DO-07, DO-09, DO-10, GR-02)', async () => {
+    const plain = await loadDossier(db, { memberId: ids.admin!, permissions: [] }, ids.plain!)
+    expect(plain!.records).toBeNull()
+    expect(plain!.notes).toBeNull()
+    expect(plain!.admin).toBeNull()
+    expect(plain!.discord).toBeNull()
+    expect(plain!.overview.leaves).toEqual([])
+    expect(plain!.access.tabs).toEqual(['ov', 'ops', 'fb', 'qual'])
+
+    const full = await loadDossier(db, { memberId: ids.admin!, permissions: ['person.sanctions', 'person.notes', 'person.career', 'person.discord', 'person.leave'] }, ids.plain!)
+    expect(full!.records!.length).toBeGreaterThan(0)
+    expect(full!.notes).toEqual([])
+    expect(full!.admin!.posts.find(p => p.id === ids.post)).toMatchObject({ minRank: { name: `${tag} Oberst` }, careers: [`${tag} Zugführung`] })
+    expect(full!.discord).toMatchObject({ linked: true, confirmed: true })
+    expect(full!.header.orgUnit).toMatchObject({ short: `${tag} 7. OE` })
+
+    const self = await loadDossier(db, { memberId: ids.plain!, permissions: [] }, ids.plain!)
+    expect(self!.access.self).toBe(true)
+    expect(self!.discord).not.toBeNull()
+    expect(self!.notes).toBeNull()
+  })
+
+  it('Rechte: Vergabe mit Protokoll, wirksame Rechte mit Herkunft, Superuser-Regeln (AD-01, AD-02)', async () => {
+    await setGrant(db, actor, { permission: 'person.notes', target: { post: ids.post! }, on: true })
+    await setGrant(db, actor, { permission: 'person.notes', target: { post: ids.post! }, on: true }) // idempotent
+    await setGrant(db, actor, { permission: 'person.leave', target: { member: ids.candidate! }, on: true })
+    let data = await rightsData(db)
+    const cand = data.members.find(m => m.id === ids.candidate)!
+    expect(cand.effective['person.notes']).toEqual([`Dienstposten ${tag} Zugführer`])
+    expect(cand.effective['person.leave']).toEqual(['direkt'])
+    expect(data.log.filter(l => l.actor === `${tag}-Admin`).map(l => l.text)).toEqual([
+      `${cand.callsign}: „Urlaubsanträge bestätigen“ vergeben`,
+      `Dienstposten ${tag} Zugführer: „Interne Notizen lesen & schreiben“ vergeben`,
+    ])
+    await setGrant(db, actor, { permission: 'person.leave', target: { member: ids.candidate! }, on: false })
+    await expectError(setGrant(db, actor, { permission: 'gibt.es.nicht', target: { member: ids.candidate! }, on: true }), 400)
+
+    await setSuperuser(db, actor, ids.admin!, true)
+    await expectError(setSuperuser(db, actor, ids.admin!, false), 409, 'nicht selbst')
+    await setSuperuser(db, actor, ids.plain!, true)
+    await setSuperuser(db, actor, ids.plain!, false)
+    data = await rightsData(db)
+    expect(data.superusers.map(x => x.id)).toContain(ids.admin)
+    expect(data.superusers.map(x => x.id)).not.toContain(ids.plain)
+    await db.update(s.member).set({ isSuperuser: false }).where(eq(s.member.id, ids.admin!))
+  })
+
+  it('Organisation: neue OE bringt Leiter-Posten samt Rechten, Umbenennen benennt mit, Löschen nur leer (AD-18, AD-19, MG-17)', async () => {
+    const { id } = await applyOrgAction(db, actor, { type: 'unit.create', name: `${tag} 9. Organisationseinheit`, color: '#AA3366' })
+    const [unit] = await db.select().from(s.orgUnit).where(eq(s.orgUnit.id, id!))
+    const [post] = await db.select().from(s.post).where(eq(s.post.id, unit!.leadPostId!))
+    expect(post!.name).toBe(`Leiter ${tag} 9. OE`)
+    const grants = await db.select({ key: s.permission.key }).from(s.permissionGrant).innerJoin(s.permission, eq(s.permission.id, s.permissionGrant.permissionId)).where(eq(s.permissionGrant.postId, post!.id))
+    expect(grants.map(g => g.key).sort()).toEqual(['member.onboard', 'person.leave', 'person.notes'])
+
+    await applyOrgAction(db, actor, { type: 'unit.update', id: id!, name: `${tag} 8. Organisationseinheit`, color: null })
+    expect((await db.select({ name: s.post.name }).from(s.post).where(eq(s.post.id, post!.id)))[0]!.name).toBe(`Leiter ${tag} 8. OE`)
+
+    // Leitung wählen vergibt den Leiter-Posten (mit Akteneintrag)
+    await applyOrgAction(db, actor, { type: 'unit.lead', id: id!, memberIds: [ids.plain!] })
+    expect((await loadPerson(db, ids.plain!))!.posts).toContain(`Leiter ${tag} 8. OE`)
+    const tiles = await orgUnitTiles(db)
+    expect(tiles.find(t => t.id === id)).toMatchObject({ lead: [{ id: ids.plain }], strength: 0, share: 0 })
+    expect(tiles.find(t => t.id === ids.unit)).toMatchObject({ strength: 2 })
+
+    await db.update(s.member).set({ orgUnitId: id! }).where(eq(s.member.id, ids.plain!))
+    await expectError(applyOrgAction(db, actor, { type: 'unit.delete', id: id! }), 409, 'leere')
+    await db.update(s.member).set({ orgUnitId: ids.unit! }).where(eq(s.member.id, ids.plain!))
+    await expectError(applyOrgAction(db, actor, { type: 'unit.delete', id: ids.unassigned! }), 409, 'bleibt immer')
+    await expectError(applyOrgAction(db, actor, { type: 'post.delete', id: post!.id }), 409, 'OE')
+    await applyOrgAction(db, actor, { type: 'unit.delete', id: id! })
+    expect(await db.select().from(s.post).where(eq(s.post.id, post!.id))).toEqual([])
+    expect((await loadPerson(db, ids.plain!))!.posts).not.toContain(`Leiter ${tag} 8. OE`)
+  })
+
+  it('Organisation: Abteilungen, Einheiten, Dienstposten mit Soll; Organigramm füllt sich aus den Posten (AD-17, AD-20, AD-22, MG-12, MG-14, MG-18)', async () => {
+    const { id: dep } = await applyOrgAction(db, actor, { type: 'department.create', name: `${tag} Testabteilung`, code: 'B9', staffCode: 'S9' })
+    const { id: sec } = await applyOrgAction(db, actor, { type: 'section.create', departmentId: dep!, name: 'Bereich Test' })
+    const { id: post } = await applyOrgAction(db, actor, { type: 'post.create', name: `${tag} Tester` })
+    await expectError(applyOrgAction(db, actor, { type: 'post.create', name: `${tag} Tester` }), 409)
+    await applyOrgAction(db, actor, { type: 'post.update', id: post!, name: `${tag} Tester`, departmentId: null, sectionId: sec!, title: 'Testposten', target: 2, minRankId: null, careerIds: [] })
+
+    let chart = await orgChart(db)
+    // „Ohne Zuordnung“ erscheint nicht im Organigramm (MG-18), wohl aber als Kachel ohne Leitung
+    expect(chart.flatMap(d => d.units).some(u => u.kind === 'unassigned')).toBe(false)
+    expect((await orgUnitTiles(db)).find(u => u.kind === 'unassigned')).toMatchObject({ leadPost: null, lead: [] })
+    let slot = chart.find(d => d.id === dep)!.sections[0]!.slots[0]!
+    expect(slot).toMatchObject({ title: 'Testposten', target: 2, holders: [], vacant: true })
+
+    await applyOrgAction(db, actor, { type: 'post.holders', id: post!, memberIds: [ids.plain!] })
+    chart = await orgChart(db)
+    slot = chart.find(d => d.id === dep)!.sections[0]!.slots[0]!
+    expect(slot).toMatchObject({ vacant: false, holders: [{ id: ids.plain, callsign: `${tag}-Plain` }] })
+    await expectError(applyOrgAction(db, actor, { type: 'post.delete', id: post! }), 409, 'ohne Inhaber')
+
+    // Posten mit Voraussetzung: Vergabe nur mit Bestätigung
+    await expectError(applyOrgAction(db, actor, { type: 'post.holders', id: ids.post!, memberIds: [ids.candidate!, ids.plain!] }), 409)
+    await applyOrgAction(db, actor, { type: 'post.holders', id: ids.post!, memberIds: [ids.candidate!, ids.plain!], confirm: true })
+    const rec = await db.select({ text: s.recordEntry.text }).from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'DIENSTPOSTEN')))
+    expect(rec.at(-1)!.text).toContain('trotz fehlender Voraussetzung')
+
+    // Entfernte Einheit lässt ihre Dienstposten ohne Einheit zurück
+    await applyOrgAction(db, actor, { type: 'section.delete', id: sec! })
+    const admin = await orgAdminData(db)
+    expect(admin.posts.find(p => p.id === post)).toMatchObject({ departmentId: null, sectionId: null })
+    await applyOrgAction(db, actor, { type: 'post.holders', id: post!, memberIds: [] })
+    await applyOrgAction(db, actor, { type: 'post.delete', id: post! })
+    await applyOrgAction(db, actor, { type: 'department.delete', id: dep! })
+
+    const { id: step } = await applyOrgAction(db, actor, { type: 'step.create', text: `${tag} Funkcheck` })
+    created.steps.push(step!)
+    await applyOrgAction(db, actor, { type: 'step.update', id: step!, text: `${tag} Funk- und Techcheck` })
+    expect((await orgAdminData(db)).steps.find(x => x.id === step)!.text).toBe(`${tag} Funk- und Techcheck`)
+  })
+
+  it('Mitgliederliste ist nach Rang sortiert und kennt „Ohne Zuordnung“ (MG-01, ZR-05)', async () => {
+    const rows = (await memberList(db)).filter(r => r.callsign.startsWith(tag))
+    expect(rows[0]!.rank?.name).not.toBe(`${tag} Oberst`)
+    const neu2 = rows.find(r => r.callsign === `${tag}-Neu2`)!
+    expect(neu2.orgUnit?.name).toBe('Ohne Zuordnung')
+    expect(neu2.status).toBe('Anwärter')
+  })
+})

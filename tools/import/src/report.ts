@@ -1,7 +1,13 @@
+import { resolveCallsigns } from './org.ts'
 import type { ImportPlan } from './resolve.ts'
+import type { DemoOrgData } from './sources/demo-data.ts'
 
 /** Bericht des Probelaufs als Markdown. Enthält Namen und gehört deshalb nach import-data/, nie ins Repository. */
-export function renderReport(plan: ImportPlan, source: { memberList: string, demo: string }): string {
+export function renderReport(
+  plan: ImportPlan,
+  source: { memberList: string, demo: string, demoData?: string | null },
+  org: { org: DemoOrgData, notes: string[] } | null = null,
+): string {
   const { issues } = plan
   const lines: string[] = []
   const h = (t: string) => lines.push('', `## ${t}`, '')
@@ -10,7 +16,7 @@ export function renderReport(plan: ImportPlan, source: { memberList: string, dem
   }
 
   lines.push(`# Importbericht ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, '')
-  lines.push(`Mitgliederliste: \`${source.memberList}\`  `, `Demo: \`${source.demo}\``)
+  lines.push(`Mitgliederliste: \`${source.memberList}\`  `, `Demo: \`${source.demo}\`  `, `Demo-Datenbestand: ${source.demoData ? `\`${source.demoData}\`` : '– (Organisation und Rechte bleiben unverändert)'}`)
 
   h('Ergebnis')
   const blocking = issues.unknownNames.size + issues.unknownRanks.length + issues.unknownCareers.length
@@ -78,6 +84,25 @@ export function renderReport(plan: ImportPlan, source: { memberList: string, dem
   if (plan.notes.length) {
     h('Aus den Quellen')
     lines.push(...plan.notes.map(x => `- ${x}`))
+  }
+  if (org) {
+    h('Organisation und Rechte (Demo-Datenbestand)')
+    const g = org.org.grants
+    const grantCount = [g.careers, g.posts, g.members].reduce((n, m) => n + Object.values(m).reduce((k, l) => k + l.length, 0), 0)
+    lines.push(
+      '| Was | Anzahl |', '|---|---:|',
+      `| Dienstposten | ${org.org.posts.length} |`,
+      `| Abteilungen im Organigramm | ${org.org.departments.length} |`,
+      `| Mitglieder mit Dienstposten | ${Object.values(org.org.memberPosts).filter(l => l.length).length} |`,
+      `| Rechte-Vergaben | ${grantCount} |`,
+      `| Superuser | ${org.org.superusers.length} |`,
+      `| Aufnahme-Punkte | ${org.org.onboardingSteps.length} |`,
+    )
+    const names = new Set([...Object.keys(org.org.memberPosts), ...org.org.superusers])
+    const { unknown } = resolveCallsigns(names, plan.members.map(m => m.callsign), plan.aliases.reduce<Record<string, string>>((a, x) => (x.callsign ? { ...a, [x.alias]: x.callsign } : a), {}))
+    if (unknown.length) lines.push('', `Ohne Akte in der Mitgliederliste (werden übersprungen): ${unknown.map(n => `„${n}“`).join(', ')}`)
+    if (org.notes.length) lines.push('', ...org.notes.map(x => `- ${x}`))
+    else lines.push('', 'Keine Auffälligkeiten.')
   }
   return `${lines.join('\n')}\n`
 }

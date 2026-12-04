@@ -2,9 +2,9 @@
 import type { Me } from '~/composables/useAuth'
 import { PORTAL_NAV, visibleNav } from '~/utils/navigation'
 
+/* Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite. */
 const props = defineProps<{ me: Exclude<Me, { state: 'anonymous' }> }>()
 const { logout } = useAuth()
-const NuxtLink = resolveComponent('NuxtLink')
 
 const route = useRoute()
 const member = computed(() => props.me.member)
@@ -22,105 +22,144 @@ const items = computed(() => {
 })
 
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
-const subline = computed(() => {
-  if (props.me.state === 'discharged') return 'Zugang gesperrt'
-  if (!isMember.value) return 'Nicht freigeschaltet'
-  const m = member.value
-  return [m?.rank, m?.posts[0]].filter(Boolean).join(' · ')
-})
+const locked = computed(() => props.me.state === 'discharged')
 
 function isActive(to: string) {
-  return to === '/portal' ? route.path === '/portal' : route.path.startsWith(to)
+  if (to === '/portal') return route.path === '/portal'
+  // „Adminpanel“ ist wie in der Demo nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
+  if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
+  return route.path.startsWith(to)
 }
 </script>
 
 <template>
-  <nav
-    aria-label="Portal"
-    class="flex h-full flex-col gap-1 p-4"
+  <NuxtLink
+    class="flex items-center gap-3 no-underline text-ink"
+    :to="isMember ? '/portal' : '/'"
   >
-    <NuxtLink
-      :to="isMember ? '/portal' : '/'"
-      class="mb-6 flex items-center gap-3"
+    <img
+      class="block w-11 h-11"
+      src="/img/logo/eudef-emblem-hd.webp"
+      alt=""
+      width="44"
+      height="44"
     >
-      <img
-        src="/img/logo/eudef-emblem-hd.webp"
-        alt=""
-        width="44"
-        height="44"
-      >
-      <span class="flex flex-col">
-        <span class="font-display text-[22px] font-bold leading-none tracking-[0.08em]">EUDEF</span>
-        <span class="type-tag text-ink-dim">EINSATZPORTAL</span>
-      </span>
-    </NuxtLink>
+    <span
+      class="flex flex-col leading-[1.1]"
+    >
+      <span class="font-display font-bold text-[22px] tracking-[0.08em]">EUDEF</span>
+      <span
+        class="font-mono text-ink-muted text-[11px] tracking-[0.08em]"
+      >EINSATZPORTAL</span>
+    </span>
+  </NuxtLink>
 
-    <NuxtLink
+  <nav
+    v-if="items.length"
+    aria-label="Portal-Navigation"
+    class="flex flex-col gap-1"
+  >
+    <EuNavItem
       v-for="item in items"
       :key="item.to"
       :to="item.to"
-      :aria-current="isActive(item.to) ? 'page' : undefined"
-      class="relative flex items-center gap-3 rounded-md border border-transparent px-3 text-ink-soft hover:bg-surface-200"
-      :class="[
-        'sub' in item && item.sub ? 'ml-[22px] h-10 text-[13px]' : 'h-11 type-body-s',
-        isActive(item.to) && 'border-line-strong bg-surface-300 text-ink before:absolute before:inset-y-1 before:left-0 before:w-[3px] before:bg-accent',
-      ]"
-    >
-      <span
-        class="type-data w-9 shrink-0"
-        :class="isActive(item.to) ? 'text-ink-muted' : 'text-ink-dim'"
-      >{{ item.no }}</span>
-      <span>{{ item.label }}</span>
-    </NuxtLink>
+      :no="item.no"
+      :label="item.label"
+      :sub="item.sub"
+      :active="isActive(item.to)"
+    />
+  </nav>
 
-    <div class="mt-auto flex flex-col gap-2 border-t border-line pt-4">
-      <component
-        :is="hasAccount ? NuxtLink : 'div'"
-        :to="hasAccount ? '/portal/konto' : undefined"
-        :aria-current="hasAccount && route.path === '/portal/konto' ? 'page' : undefined"
-        :title="hasAccount ? 'Konto & Datenschutz' : undefined"
-        class="block rounded-md border border-transparent p-2 -m-2"
-        :class="hasAccount && 'hover:border-line hover:bg-surface-200'"
-        data-testid="logged-in-as"
+  <div
+    class="flex flex-col gap-3 mt-auto"
+  >
+    <EuCard
+      as="div"
+      class="p-3.5"
+
+      data-testid="logged-in-as"
+    >
+      <EuLabel
+        as="p"
+        class="m-0"
       >
-        <p class="type-label text-ink-dim">
-          EINGELOGGT ALS
-        </p>
-        <p class="mt-1 font-display text-xl font-bold text-accent-text">
-          {{ name }}
-        </p>
-        <p class="type-caption text-ink-muted">
-          {{ subline }}
+        EINGELOGGT ALS
+      </EuLabel>
+      <p class="mx-0 mt-1.5 mb-0 font-display font-bold text-[22px] leading-[1.1]">
+        {{ name }}
+      </p>
+      <template v-if="isMember && member">
+        <p
+          class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
+        >
+          {{ [member.rank, member.posts[0]].filter(Boolean).join(' · ') }}
         </p>
         <p
-          v-if="member?.orgUnit && isMember"
-          class="type-caption text-ink-dim"
+          class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
         >
-          {{ member.orgUnit }}
+          {{ member.orgUnit ?? 'Ohne Zuordnung' }}
         </p>
-      </component>
-      <div class="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-        <NuxtLink
+      </template>
+      <p
+        v-else-if="!locked"
+        class="text-ink-muted text-[13px] mx-0 mt-0.5 mb-0"
+      >
+        Nicht freigeschaltet
+      </p>
+      <EuChip
+        v-if="locked"
+        variant="danger"
+        class="mt-2 border-danger bg-transparent"
+      >
+        ZUGANG GESPERRT
+      </EuChip>
+      <div>
+        <EuButton
           v-if="hasAccount"
           to="/portal/konto"
-          class="type-body-s text-ink-soft hover:text-ink"
+          size="s"
+          class="mr-1.5 mt-3 border-line-strong"
         >
-          Konto &amp; Datenschutz
-        </NuxtLink>
-        <button
-          type="button"
-          class="type-body-s text-ink-soft hover:text-ink"
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><circle
+            cx="12"
+            cy="8"
+            r="4"
+          /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>Konto &amp; Datenschutz
+        </EuButton>
+        <EuButton
+          size="s"
+          class="mt-3 border-line-strong"
           @click="logout"
         >
-          Abmelden
-        </button>
+          <svg
+            width="16"
+            height="16"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>Abmelden
+        </EuButton>
       </div>
-      <NuxtLink
-        to="/"
-        class="type-body-s text-ink-dim hover:text-ink"
-      >
-        ← Zur öffentlichen Seite
-      </NuxtLink>
-    </div>
-  </nav>
+    </EuCard>
+    <NuxtLink
+      class="text-[13px] no-underline py-2 px-0.5"
+      to="/"
+    >
+      ← Zur öffentlichen Seite
+    </NuxtLink>
+  </div>
 </template>

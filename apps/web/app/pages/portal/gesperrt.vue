@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatGermanDate } from '@eudef/domain'
 
-/* „Zugang gesperrt“ für Entlassene (ZK-12); von hier erreichbar: „Meine Daten & Löschung“ (ZK-13) */
+/* „Zugang gesperrt“ für Entlassene (ZK-12), Markup aus Panel.dc.html (Sperrbildschirm); von hier: „Meine Daten & Löschung“ (ZK-13) */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Zugang gesperrt · EUDEF', robots: 'noindex' })
 
@@ -12,63 +12,109 @@ const date = computed(() => (discharge.value?.on ? formatGermanDate(discharge.va
 </script>
 
 <template>
-  <div class="flex flex-col gap-6">
-    <header>
-      <p class="type-label text-ink-dim">
-        EUDEF / ZUGANG
-      </p>
-      <h1 class="type-heading-l mt-1 uppercase">
-        Zugang gesperrt
-      </h1>
-    </header>
+  <PortalPage
+    title="Zugang gesperrt"
+    crumb="ZUGANG"
+    no-countdown
+  >
+    <div class="flex flex-col gap-5">
+      <EuCard
+        class="flex flex-wrap items-center gap-5 p-6"
 
-    <div class="flex flex-wrap gap-6">
-      <section
-        class="flex min-w-0 flex-[2_1_360px] flex-col items-start gap-4 rounded-md border border-line bg-surface-200 p-6"
         data-testid="discharged"
       >
-        <div class="flex flex-wrap items-center gap-3">
-          <p class="font-display text-xl font-bold">
-            {{ name }}
-          </p>
-          <span class="rounded-xs border border-danger-line px-2 py-1 type-tag text-danger-text">ENTLASSEN<template v-if="date"> · {{ date }}</template></span>
-        </div>
-        <h2 class="type-heading-m uppercase">
-          Dein Zugang zum Portal ist gesperrt
-        </h2>
-        <p class="type-body text-ink-soft">
-          <template v-if="date">
-            Du wurdest am {{ date }} aus der EUDEF entlassen.
-          </template>
-          Missionen, Slots und Akten sind für dich nicht mehr sichtbar.
-        </p>
-        <p
-          v-if="discharge?.reason"
-          class="type-body text-ink-soft"
+        <div
+          aria-hidden="true"
+          class="font-mono text-ink-dim text-[10px] flex items-center w-18 h-18 flex-none rounded-[50%] border border-dashed border-line-strong bg-bg justify-center"
         >
-          Vermerkter Grund: <span class="text-ink">{{ discharge.reason }}</span>
-        </p>
-        <div class="flex flex-wrap gap-3">
-          <UButton
-            to="/"
-            variant="outline"
-            color="neutral"
-            label="Zur öffentlichen Seite"
-          />
-          <UButton
-            to="/portal/konto#datenschutz"
-            label="Meine Daten & Löschung"
-          />
+          AVATAR
         </div>
-      </section>
-      <section class="flex min-w-0 flex-[1_1_280px] flex-col gap-3 rounded-md border border-line bg-surface-200 p-6">
-        <p class="type-label text-ink-dim">
-          FRAGEN ODER WIEDERAUFNAHME?
-        </p>
-        <p class="type-body text-ink-soft">
-          Wende dich auf unserem Discord an die Kompanieführung. Eine Wiederaufnahme ist nur über sie möglich – danach ist das Portal wieder offen.
-        </p>
-      </section>
+        <div
+          class="flex flex-col gap-1.5 min-w-0"
+        >
+          <EuLabel
+            as="p"
+            class="m-0"
+          >
+            DISCORD-KONTO VERBUNDEN
+          </EuLabel>
+          <h2
+            class="text-ink-muted m-0 font-display font-bold text-[40px] leading-[1]"
+          >
+            {{ name }}
+          </h2>
+          <span
+            class="font-mono text-danger-text text-[11px] self-start tracking-[0.06em] py-0.5 px-1.75 rounded-xs border border-danger"
+          >ENTLASSEN<template v-if="date"> · {{ date }}</template></span>
+        </div>
+      </EuCard>
+      <div
+        class="flex flex-wrap gap-5 items-start"
+      >
+        <section
+          class="flex gap-4 flex-[2_1_420px] min-w-0 py-10 px-8 border border-dashed border-line-strong rounded-md bg-surface-100 flex-col items-start"
+
+          data-testid="discharged-text"
+        >
+          <svg
+            width="40"
+            height="40"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="#F2A0A0"
+            stroke-width="1.75"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            aria-hidden="true"
+          ><rect
+            x="4"
+            y="11"
+            width="16"
+            height="10"
+            rx="1"
+          /><path d="M8 11V7a4 4 0 0 1 8 0v4" /></svg>
+          <h2
+            class="font-display font-bold uppercase m-0 text-[32px] leading-[1.05]"
+          >
+            Dein Zugang zum Portal ist gesperrt
+          </h2>
+          <p
+            class="text-ink-soft m-0 max-w-[560px]"
+          >
+            <template v-if="date">
+              Du wurdest am {{ date }} aus der EUDEF entlassen.
+            </template>
+            Missionen, Slots und Akten sind für dich nicht mehr sichtbar.
+          </p>
+          <p
+            v-if="discharge?.reason"
+            class="text-ink-muted text-[14px] m-0 max-w-[560px]"
+          >
+            Vermerkter Grund: <span class="text-ink">{{ discharge.reason }}</span>
+          </p>
+          <div class="flex flex-wrap gap-2.5">
+            <EuButton
+              to="/"
+            >
+              Zur öffentlichen Seite
+            </EuButton>
+            <EuButton
+              variant="primary"
+              to="/portal/konto#datenschutz"
+            >
+              Meine Daten &amp; Löschung
+            </EuButton>
+          </div>
+        </section>
+        <EuCard
+          class="flex gap-2.5 flex-[1_1_280px] min-w-0 py-5 px-5.5 flex-col"
+        >
+          <EuLabel>FRAGEN ODER WIEDERAUFNAHME?</EuLabel>
+          <p class="text-ink-soft text-[14px] m-0">
+            Wende dich auf unserem Discord an die Kompanieführung. Eine Wiederaufnahme ist nur über sie möglich – danach ist das Portal wieder offen.
+          </p>
+        </EuCard>
+      </div>
     </div>
-  </div>
+  </PortalPage>
 </template>

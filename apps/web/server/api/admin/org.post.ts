@@ -1,0 +1,43 @@
+import { z } from 'zod'
+import { applyOrgAction } from '../../lib/org-admin'
+
+const id = z.number().int().positive()
+const dir = z.union([z.literal(-1), z.literal(1)])
+const name = z.string().max(128)
+const color = z.string().regex(/^#[0-9a-fA-F]{6}$/, 'Farbe als #RRGGBB').nullable()
+
+const Action = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('department.create'), name, code: z.string().max(8), staffCode: z.string().max(8) }),
+  z.object({ type: z.literal('department.update'), id, name, code: z.string().max(8), staffCode: z.string().max(8), echelon: z.string().max(8).nullable() }),
+  z.object({ type: z.literal('department.lead'), id, postIds: z.array(id).max(20) }),
+  z.object({ type: z.literal('department.move'), id, dir }),
+  z.object({ type: z.literal('department.delete'), id }),
+  z.object({ type: z.literal('section.create'), departmentId: id, name }),
+  z.object({ type: z.literal('section.update'), id, name }),
+  z.object({ type: z.literal('section.move'), id, dir }),
+  z.object({ type: z.literal('section.delete'), id }),
+  z.object({ type: z.literal('unit.create'), name, color, reserve: z.boolean().optional() }),
+  z.object({ type: z.literal('unit.update'), id, name, color }),
+  z.object({ type: z.literal('unit.lead'), id, memberIds: z.array(id).max(20), confirm: z.boolean().optional() }),
+  z.object({ type: z.literal('unit.move'), id, dir }),
+  z.object({ type: z.literal('unit.delete'), id }),
+  z.object({ type: z.literal('post.create'), name: z.string().max(64) }),
+  z.object({
+    type: z.literal('post.update'), id, name: z.string().max(64), departmentId: id.nullable(), sectionId: id.nullable(),
+    title: z.string().max(128), target: z.number().int().min(0).max(99), minRankId: id.nullable(), careerIds: z.array(id).max(20),
+  }),
+  z.object({ type: z.literal('post.holders'), id, memberIds: z.array(id).max(100), confirm: z.boolean().optional() }),
+  z.object({ type: z.literal('post.move'), id, dir }),
+  z.object({ type: z.literal('post.delete'), id }),
+  z.object({ type: z.literal('step.create'), text: z.string().max(255) }),
+  z.object({ type: z.literal('step.update'), id, text: z.string().max(255) }),
+  z.object({ type: z.literal('step.move'), id, dir }),
+  z.object({ type: z.literal('step.delete'), id }),
+])
+
+/** 06.6 Organisation ändern (AD-17 bis AD-22); wirkt sofort */
+export default defineEventHandler(async (event) => {
+  const auth = await requirePermission(event, 'org.edit')
+  const action = await readValidatedBody(event, Action.parse)
+  return runService(() => applyOrgAction(useDb(), actorOf(auth), action))
+})

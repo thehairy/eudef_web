@@ -159,6 +159,7 @@ export interface MemberCard {
   id: number
   callsign: string
   rank: string | null
+  rankInsignia: string | null
   career: string | null
   posts: string[]
   orgUnit: string | null
@@ -172,6 +173,7 @@ export async function loadMemberCard(db: Database, memberId: number): Promise<Me
     id: s.member.id,
     callsign: s.member.callsign,
     rank: s.rank.name,
+    rankInsignia: s.rank.insignia,
     career: s.career.name,
     orgUnit: s.orgUnit.name,
     isSuperuser: s.member.isSuperuser,
