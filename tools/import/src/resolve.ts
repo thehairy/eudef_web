@@ -1,3 +1,4 @@
+import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
 import { nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import type { AliasFile, MasterData, MemberListData, Origin } from './staging.ts'
@@ -100,6 +101,9 @@ export interface Issues {
   warnings: string[]
 }
 
+/** Bedingte Freigabe: `ifLevels` als Liste wie in der DB („X,2“) */
+export interface PlannedUnlockRule { ifRoleSlug: string, ifLevels: string, thenLevel: UnlockLevel, thenRoleSlugs: string[] }
+
 export interface ImportPlan {
   master: MasterData
   members: PlannedMember[]
@@ -107,6 +111,7 @@ export interface ImportPlan {
   operations: PlannedOperation[]
   trainings: PlannedTraining[]
   unlocks: { callsign: string, roleSlug: string, level: UnlockLevel, source: string }[]
+  unlockRules: PlannedUnlockRule[]
   unlockLog: { callsign: string, at: Day | null, data: Record<string, unknown> }[]
   aliases: { alias: string, callsign: string | null, note: string }[]
   /** Bemerkungen, Hinweise der Leser und Zählwerte für den Bericht */
@@ -288,13 +293,59 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
   if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
 
   /* Slotfreigaben */
-  const unlocks = list.unlocks.flatMap((u) => {
+  const unlockRows = list.unlocks.flatMap((u) => {
     const who = person(u.name, u.origin)
     const r = role(u.role, u.origin)
     if (!who?.callsign || !r) return []
-    return [{ callsign: who.callsign, roleSlug: r.slug, level: u.level, source: u.source }]
+    return [{ callsign: who.callsign, roleSlug: r.slug, level: u.level, source: u.source, derived: u.derived }]
   })
-  count('Freigaben NE (als verboten importiert)', unlocks.filter(u => u.source === 'NE').length)
+  count('Freigaben NE (als verboten importiert)', unlockRows.filter(u => u.source === 'NE').length)
+  count('Freigaben aus Formeln als feste Werte (Formel passt nicht ins Regelmuster)', unlockRows.filter(u => u.derived).length)
+  const unlocks = unlockRows.map(({ derived: _, ...u }) => u)
+
+  /* Bedingte Freigaben aus den Spaltenformeln; gleiche Bedingung und Stufe → eine Regel mit mehreren Folge-Rollen */
+  const unlockRules: PlannedUnlockRule[] = []
+  for (const r of list.unlockRules) {
+    const from = role(r.ifRole, r.origin)
+    const to = role(r.thenRole, r.origin)
+    if (!from || !to) continue
+    const ifLevels = formatLevels(r.ifLevels)
+    const same = unlockRules.find(x => x.ifRoleSlug === from.slug && x.ifLevels === ifLevels && x.thenLevel === r.thenLevel)
+    if (same) {
+      if (!same.thenRoleSlugs.includes(to.slug)) same.thenRoleSlugs.push(to.slug)
+    }
+    else {
+      unlockRules.push({ ifRoleSlug: from.slug, ifLevels, thenLevel: r.thenLevel, thenRoleSlugs: [to.slug] })
+    }
+  }
+  count('Bedingte Freigaben (Regeln aus der Rollen-Matrix)', unlockRules.length)
+
+  /* Abgleich: Ergeben die Regeln je Mitglied genau das, was die Formelzellen im Sheet anzeigen? */
+  const slugIds = new Map<string, number>()
+  const idOf = (sl: string) => slugIds.get(sl) ?? slugIds.set(sl, slugIds.size + 1).get(sl)!
+  const rules = unlockRules.map((r, i) => ({ id: i + 1, ifRoleId: idOf(r.ifRoleSlug), ifLevels: parseLevels(r.ifLevels), thenLevel: r.thenLevel, thenRoleIds: r.thenRoleSlugs.map(idOf) }))
+  const ownOf = new Map<string, Map<number, UnlockCode>>()
+  for (const u of unlocks) {
+    const own = ownOf.get(u.callsign) ?? new Map<number, UnlockCode>()
+    own.set(idOf(u.roleSlug), u.level)
+    ownOf.set(u.callsign, own)
+  }
+  const deviations: string[] = []
+  let checked = 0
+  for (const c of list.unlockChecks) {
+    // Ohne Zählung und Hinweise: dieselben Namen und Rollen sind oben schon aufgelöst worden
+    const who = resolver.resolve(c.name)
+    const r = roleBySlug.get(slug(roleAliases.get(slug(c.role)) ?? c.role))?.slug
+    if (who.kind !== 'member' || !r) continue
+    checked++
+    const got = deriveUnlock({ own: ownOf.get(who.callsign) ?? new Map(), baseRoleIds: new Set(), rules }, idOf(r)).code
+    const want = c.expected ?? '-'
+    if (got !== want) deviations.push(`${c.origin}: Sheet „${want}“, Regeln „${got}“`)
+  }
+  count('Regel-Abgleich: geprüfte Formelzellen', checked)
+  if (deviations.length) {
+    issues.warnings.push(`Regel-Abgleich: ${deviations.length} Formelzellen weichen von den Regeln ab:\n${deviations.slice(0, 30).map(d => `  - ${d}`).join('\n')}`)
+  }
 
   /* Protokoll der Freigaben */
   const unlockLog = list.unlockLog.flatMap((l) => {
@@ -317,5 +368,5 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     ...(file.ignore ?? []).map(alias => ({ alias, callsign: null, note: 'verworfen (Sperrliste)' })),
   ]
 
-  return { master, members, legacyHours, operations, trainings, unlocks, unlockLog, aliases, notes, counts, issues }
+  return { master, members, legacyHours, operations, trainings, unlocks, unlockRules, unlockLog, aliases, notes, counts, issues }
 }

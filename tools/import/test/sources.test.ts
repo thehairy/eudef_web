@@ -118,14 +118,26 @@ describe('Mitgliederliste und Importplan', async () => {
     }])
   })
 
-  it('importiert nur handgesetzte Freigaben, NE als verboten mit Herkunft', () => {
+  it('importiert Handeinträge als Freigaben, NE als verboten mit Herkunft', () => {
     expect(plan.unlocks).toEqual([
       { callsign: 'Alpha', roleSlug: 'zeus', level: 'X', source: 'X' },
       { callsign: 'Alpha', roleSlug: 'sanitater', level: '1', source: '1-UP' },
       { callsign: 'Alpha', roleSlug: 'schutze', level: 'N', source: 'NE' },
       { callsign: 'Alpha', roleSlug: 'kompaniefuhrung', level: 'N', source: 'V' },
       { callsign: 'Bravo', roleSlug: 'sanitater', level: '2', source: '2-UP' },
+      // Formel mit Bezug auf eine andere Zeile passt nicht ins Regelmuster: Ergebnis als feste Freigabe
+      { callsign: 'Bravo', roleSlug: 'zeus', level: 'X', source: 'X' },
     ])
+    expect(plan.counts['Freigaben aus Formeln als feste Werte (Formel passt nicht ins Regelmuster)']).toBe(1)
+  })
+
+  it('macht aus Spaltenformeln bedingte Freigaben und gleicht sie mit dem Sheet ab', () => {
+    expect(plan.unlockRules).toEqual([
+      { ifRoleSlug: 'sanitater', ifLevels: '2', thenLevel: '1', thenRoleSlugs: ['schutze'] },
+      { ifRoleSlug: 'sanitater', ifLevels: 'X', thenLevel: '1', thenRoleSlugs: ['kompaniefuhrung'] },
+    ])
+    expect(plan.counts['Regel-Abgleich: geprüfte Formelzellen']).toBe(2)
+    expect(plan.issues.warnings.filter(w => w.startsWith('Regel-Abgleich'))).toEqual([])
   })
 
   it('übernimmt das Freigabe-Protokoll', () => {

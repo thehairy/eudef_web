@@ -7,7 +7,7 @@ import { asc, desc, eq, inArray, loadSlotList, schema as s, type StoredGroup } f
 import {
   type ApprovalContext, approvalIssues, type AreaInfo, type Assignment, berlinDate, deriveUnlock, type GroupDef, isOnLeave,
   pendingState, type PendingState, type SignupStatus, type SlotLimit, slotKey, Slotting, type UnlockCode, type UnlockContext,
-  type UnlockRule, upsPassed,
+  parseLevels, type UnlockRule, upsPassed,
 } from '@eudef/domain'
 import type { Db } from './people.ts'
 
@@ -65,7 +65,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     roles: roleMap,
     roleList,
     areas: areaRows,
-    rules: rules.map(r => ({ id: r.id, ifRoleId: r.ifRoleId, minLevel: r.minLevel as UnlockCode, thenLevel: r.thenLevel as UnlockCode, thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId) })),
+    rules: rules.map(r => ({ id: r.id, ifRoleId: r.ifRoleId, ifLevels: parseLevels(r.ifLevels), thenLevel: r.thenLevel as UnlockCode, thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId) })),
     limits: limits.map(l => ({ id: l.id, scope: l.scope, perRole: l.perRole, min: l.min, max: l.max, note: l.note, roleIds: limitRoles.filter(x => x.limitId === l.id).map(x => x.roleId) })),
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
     baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.disabled).map(r => r.id)),

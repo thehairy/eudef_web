@@ -216,9 +216,9 @@ const ulDraft = reactive<Record<number, Level>>({})
 const ulNote = ref('')
 watch(allRoles, (roles) => {
   for (const k of Object.keys(ulDraft)) delete ulDraft[Number(k)]
-  for (const r of roles) ulDraft[r.id] = r.level as Level
+  for (const r of roles) ulDraft[r.id] = r.own as Level
 }, { immediate: true })
-const ulChanged = computed(() => allRoles.value.filter(r => (ulDraft[r.id] ?? null) !== (r.level ?? null)))
+const ulChanged = computed(() => allRoles.value.filter(r => (ulDraft[r.id] ?? null) !== (r.own ?? null)))
 function segStyle(i: number, seg: typeof SEG[number], on: boolean) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
   return radius + (on
@@ -718,7 +718,7 @@ async function unlinkDiscord() {
                   size="s"
                   :variant="g.variant"
                 >{{ g.title }}</EuChip><span class="font-mono text-ink-muted text-[12px]">{{ g.count }}</span></span>
-                <span class="text-ink-soft text-[13px]">{{ g.roles.map(r => r.name + (r.source ? ' (Regel)' : '')).join(', ') }}</span>
+                <span class="text-ink-soft text-[13px]">{{ g.roles.map(r => r.name + (r.rule ? ' (Regel)' : '')).join(', ') }}</span>
               </li>
               <li
                 v-if="!ulGroups.length"
@@ -954,10 +954,10 @@ async function unlinkDiscord() {
               <span class="flex flex-wrap gap-1.5"><span
                 v-for="r in g.roles"
                 :key="r.id"
-                :title="r.hint"
+                :title="r.rule ?? r.hint"
                 class="text-[13px] py-0.75 px-2.25 rounded-sm border border-line-strong bg-bg"
               >{{ r.name }}<span
-                v-if="r.source"
+                v-if="r.rule"
                 class="font-mono text-rule-text text-[10px] ml-1.5"
               >REGEL</span></span></span>
             </div>
@@ -1337,12 +1337,16 @@ async function unlinkDiscord() {
                   v-for="r in a.roles"
                   :key="r.id"
                   class="flex items-center gap-2 border-t border-t-[#1B1F27] px-3 py-1.25"
-                  :class="(ulDraft[r.id] ?? null) !== (r.level ?? null) ? 'bg-accent-soft' : ''"
+                  :class="(ulDraft[r.id] ?? null) !== (r.own ?? null) ? 'bg-accent-soft' : ''"
                 >
-                  <span
+                  <span class="flex flex-[1_1_auto] min-w-0 items-baseline gap-1.5"><span
                     :title="r.name"
-                    class="text-ink text-[13px] flex-[1_1_auto] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
-                  >{{ r.name }}</span>
+                    class="text-ink text-[13px] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
+                  >{{ r.name }}</span><span
+                    v-if="r.rule"
+                    :title="`${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.`"
+                    class="flex-none font-mono text-rule-text text-[10px] whitespace-nowrap"
+                  >REGEL {{ SEG.find(x => x.value === r.level)?.label }}</span></span>
                   <span
                     class="flex-none inline-flex"
                     role="group"
