@@ -36,3 +36,8 @@ export async function requireSuperuser(event: H3Event): Promise<MemberAuth> {
   if (!auth.card.isSuperuser) throw createError({ statusCode: 403, statusMessage: 'Nur für Superuser' })
   return auth
 }
+
+/** Handelnde Person mit wirksamen Rechten (Missionen) */
+export function viewerOf(auth: MemberAuth): Actor & { permissions: readonly string[] } {
+  return { id: auth.memberId, callsign: auth.card.callsign, permissions: auth.permissions }
+}

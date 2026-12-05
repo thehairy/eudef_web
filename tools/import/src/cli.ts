@@ -4,16 +4,19 @@
  *   pnpm data:import --dry-run     Probelauf: liest alles, schreibt nur den Bericht nach import-data/
  *   pnpm data:import               Import in die Datenbank (DATABASE_URL), nur wenn der Probelauf sauber ist
  *   pnpm data:import --org-only    Nur Organisation und Rechte aus dem Demo-Datenbestand
+ *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) aus dem Demo-Datenbestand
  *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
  * Optionen: --dir <Ordner> (Standard: import-data im Repository), --member-list <xlsx>, --demo <html>,
- * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben)
+ * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben),
+ * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createDb } from '@eudef/db'
+import { writeMissionData } from './missions.ts'
 import { checkOrgData, verifyPermissions, writeOrg } from './org.ts'
 import { isBlocking, renderReport } from './report.ts'
 import { buildPlan } from './resolve.ts'
@@ -36,6 +39,9 @@ const { values: args } = parseArgs({
     'org-only': { type: 'boolean', default: false },
     'force-org': { type: 'boolean', default: false },
     'verify': { type: 'boolean', default: false },
+    'missions': { type: 'boolean', default: false },
+    'demo-missions': { type: 'boolean', default: false },
+    'force-missions': { type: 'boolean', default: false },
   },
 })
 
@@ -114,11 +120,39 @@ async function importOrg(aliases: AliasFile) {
   }
 }
 
+async function importMissions() {
+  const path = args['demo-data']
+    ? resolve(args['demo-data'])
+    : (() => {
+        try {
+          return newest(/^Demo-Datenbestand.*\.json$/i, 'Demo-Datenbestand')
+        }
+        catch {
+          return null
+        }
+      })()
+  if (!path) {
+    console.log('Kein Demo-Datenbestand*.json gefunden: Missions-Stammdaten bleiben unverändert.')
+    return
+  }
+  console.log(`Lese Missions-Stammdaten aus ${basename(path)} …`)
+  const { db, pool } = openDb()
+  try {
+    const result = await writeMissionData(db, readFileSync(path, 'utf8'), { force: args['force-missions'], demoMissions: args['demo-missions'] })
+    console.log('Missionen:', Object.entries(result.counts).map(([k, v]) => `${k} ${v}`).join(', '))
+    for (const w of result.warnings) console.log(`  Hinweis: ${w}`)
+  }
+  finally {
+    await pool.end()
+  }
+}
+
 async function main() {
   const aliasFile = join(dir, 'aliases.json')
   const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
   if (args.verify) return verify(aliasData)
   if (args['org-only']) return importOrg(aliasData)
+  if (args.missions) return importMissions()
 
   const memberListPath = args['member-list'] ? resolve(args['member-list']) : newest(/^Mitgliederliste.*\.xlsx$/i, 'Export der Mitgliederliste')
   const demoPath = args.demo ? resolve(args.demo) : newest(/\.html?$/i, 'Demo (HTML-Datei)')
@@ -157,6 +191,7 @@ async function main() {
     await pool.end()
   }
   await importOrg(aliasData)
+  await importMissions()
 }
 
 main().catch((error) => {

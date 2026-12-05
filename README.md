@@ -103,6 +103,8 @@ Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüf
 | `pnpm data:import` | Datenimport in die Datenbank (nur wenn der Probelauf sauber ist) |
 | `pnpm data:import --org-only` | Nur Organisation und Rechte aus `Demo-Datenbestand*.json` (ohne Mitgliederliste) |
 | `pnpm data:verify` | Wirksame Rechte aller Mitglieder mit der Demo vergleichen (Abnahme Phase 4) |
+| `pnpm data:import --missions` | Nur Missions-Stammdaten aus `Demo-Datenbestand*.json`: Karten, DLCs, Loadouts, Funkgeräte, Freigaben der Rollen, Team-Vorlagen, Presets, Begrenzungen |
+| `pnpm data:import --missions --demo-missions` | Zusätzlich die anstehenden Demo-Missionen mit Rückmeldungen und Belegung (nur lokal zum Ausprobieren) |
 
 **Schema ändern:** `packages/db/src/schema/*.ts` anpassen → `pnpm db:generate` → Migration prüfen und committen. Die CI bricht ab,
 wenn Schema und Migrationen nicht zusammenpassen.
@@ -145,6 +147,10 @@ Organisation und Rechte (Phase 4): Der Import baut Organigramm, Dienstposten-Zuo
 er ab, damit nichts überschrieben wird (`--force-org` erzwingt es). Die Aufnahme-Checkliste wird nur ergänzt, Urlaub nur
 hinzugefügt. Hinweis: Die Demo-HTML aus dem Paket hat ein neueres Format, das der Phase-2-Leser nicht versteht; für
 Stammdaten weiter die bisherige Demo-HTML verwenden.
+
+Missionen (Phase 5): `--missions` übernimmt die Stammdaten für Missionen aus `Demo-Datenbestand*.json`. Wurden im
+Portal schon Slotvorlagen, Begrenzungen oder der Katalog (06.1, 06.3) geändert, bricht er ab (`--force-missions`
+erzwingt es). Der volle `pnpm data:import` macht diesen Schritt am Ende mit.
 
 ## Wichtig: Das Repository ist öffentlich
 

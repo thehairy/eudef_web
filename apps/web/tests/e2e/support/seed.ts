@@ -2,7 +2,7 @@
  * Erfundene Testdaten für die Browser-Tests (Präfix „E2E“). Wiederholbar: räumt vorher auf.
  * Nie gegen eine Datenbank mit echten Daten laufen lassen, die man behalten will.
  */
-import { and, createDb, eq, inArray, like, schema as s, type Database } from '@eudef/db'
+import { and, createDb, eq, inArray, like, saveSlotList, schema as s, type Database } from '@eudef/db'
 import { callsignOf, discordIdOf, PEOPLE, type PersonKey } from './fixtures.ts'
 
 export function openDb(url: string) {
@@ -74,6 +74,11 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.note).where(eq(s.note.memberId, memberId))
   await db.delete(s.unlock).where(eq(s.unlock.memberId, memberId))
   await db.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
+  for (const key of person.permissions ?? []) {
+    const [perm] = await db.select({ id: s.permission.id }).from(s.permission).where(eq(s.permission.key, key))
+    const permissionId = perm?.id ?? await id(db.insert(s.permission).values({ key, name: key, area: 'E2E' }))
+    await db.insert(s.permissionGrant).values({ permissionId, memberId })
+  }
   await db.delete(s.externalIdentity).where(eq(s.externalIdentity.memberId, memberId))
   await db.insert(s.externalIdentity).values({
     memberId,
@@ -87,9 +92,50 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
 }
 
 export const E2E_MISSION = 'E2E-Operation Teststurm'
+export const E2E_MAP = 'E2E-Karte'
+export const E2E_TEAM_SET = 'E2E-Vorlage'
+
+/** Phase 5: Karte, Hauptzeus-Rolle und eine Team-Vorlage (Zeus + Alpha) für den Missions-Assistenten */
+async function seedMissionBase(db: Database, base: { area: number, role: number }) {
+  const [map] = await db.select({ id: s.catalogMap.id }).from(s.catalogMap).where(eq(s.catalogMap.name, E2E_MAP))
+  if (!map) await db.insert(s.catalogMap).values({ name: E2E_MAP, biome: 'insel', sort: 999 })
+  const [hz] = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.slug, 'e2e-hauptzeus'))
+  const zeusRole = hz?.id ?? await id(db.insert(s.role).values({ name: 'E2E-Hauptzeus', slug: 'e2e-hauptzeus', areaId: base.area }))
+  await db.delete(s.teamSet).where(eq(s.teamSet.name, E2E_TEAM_SET))
+  const setId = await id(db.insert(s.teamSet).values({ name: E2E_TEAM_SET, sort: 999 }))
+  const slot = (roleId: number) => ({ roleId, areaId: base.area, condition: null, squadKey: '', fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [] })
+  await saveSlotList(db, { teamSetId: setId }, [
+    { key: 'zeus', name: 'Zeus', kind: 'fuehrung', side: '', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot(zeusRole)] },
+    { key: 'alpha', name: 'Alpha', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot(base.role), slot(base.role)] },
+  ])
+}
+
+/** Veröffentlichte Mission mit „Einsatzleiter“ als Hauptzeus und zwei freien Slots (für missions.spec.ts) */
+export async function seedMission(db: Database, variant: 1 | 2) {
+  const base = await upsertBase(db)
+  const title = `E2E-Einsatz ${variant}`
+  await db.delete(s.mission).where(like(s.mission.title, `E2E-%${variant}`))
+  const [leader] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf('leader', variant)))
+  // Nach „E2E-Operation Teststurm“ (7 Tage), damit die Landingpage-Prüfung diese weiter sieht
+  const start = new Date(Date.now() + 20 * 24 * 3600_000)
+  const mission = await id(db.insert(s.mission).values({
+    type: 'main_event',
+    status: 'published',
+    title,
+    mapName: 'Tanoa',
+    builderId: leader!.id,
+    startsAt: start,
+    endsAt: new Date(start.getTime() + 3 * 3600_000),
+  }))
+  await db.insert(s.missionZeus).values({ missionId: mission, memberId: leader!.id, position: 1 })
+  const group = await id(db.insert(s.slotGroup).values({ missionId: mission, key: 'alpha', name: 'Alpha', kind: 'gruppe' }))
+  for (const sort of [0, 1]) await db.insert(s.slot).values({ groupId: group, roleId: base.role, areaId: base.area, sort })
+  return { id: mission, title }
+}
 
 export async function seedAll(db: Database) {
   const base = await upsertBase(db)
+  await seedMissionBase(db, base)
   const keys = Object.keys(PEOPLE) as PersonKey[]
   for (const variant of [1, 2] as const) {
     for (const key of keys) await resetPerson(db, key, variant)
