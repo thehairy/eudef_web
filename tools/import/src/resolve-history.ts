@@ -149,7 +149,7 @@ export function markKind(mark: string): 'noShow' | 'planning' | 'filled' {
 }
 
 /** Spieler-Zellen, die keine Person sind */
-const PLACEHOLDER = /voll|spieler|^[-–—./]+$|benötigt|vakant|besetzt|^frei$|^offen$|^x{2,}$|^\?+$|^tbd$|^\(.*\)$|^#/i
+export const PLACEHOLDER = /voll|spieler|^[-–—./]+$|benötigt|vakant|besetzt|^frei$|^offen$|^x{2,}$|^\?+$|^tbd$|^\(.*\)$|^#/i
 
 export interface PlannedAarSlot {
   groupName: string
@@ -187,6 +187,11 @@ const STATUS: Record<string, SignupStatus> = {
   reserve: 'reserve',
   urlaub: 'leave',
   abgemeldet: 'no',
+}
+
+/** Status einer Rückmeldung („Ja“, „Später“, „Urlaub“ …) oder null */
+export function signupStatusOf(status: string): SignupStatus | null {
+  return STATUS[slug(status)] ?? null
 }
 
 /** Ähnlichkeit zweier Titel: 3 gleich, 2 einer enthält den anderen, 1 gemeinsames Wort ab 4 Zeichen, 0 nichts */

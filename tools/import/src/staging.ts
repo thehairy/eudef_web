@@ -219,10 +219,26 @@ export interface WeeklySheetsData { weeks: StagedWeek[], notes: string[] }
 export interface StagedRosterUnit { name: string, lead: string, members: string[], origin: Origin }
 export interface StagedSlotName { role: string, area: string, hint: string, origin: Origin }
 
+/** Zeile aus „Missionsvorplanung“: KW | Missionstyp/Idee | Zeus/Missionsbauer | Wochentag | Datum | Kommentar | Ausrüstung | Karte */
+export interface StagedPreplan {
+  /** „KW 50FR“, „KW 47“, „KW 01 2026“ wie eingetragen */
+  week: string
+  title: string
+  zeus: string
+  /** „FR“, „SA“ … */
+  weekday: string
+  date: Day | null
+  mapName: string
+  origin: Origin
+}
+
 export interface SignupWorkbookData {
   units: StagedRosterUnit[]
   slotNames: StagedSlotName[]
   /** Namen aus „Daten Liste 2.0“ (liest die Live-Mitgliederliste) */
   liveMembers: string[]
+  /** Slotblätter „KW…“ (Layout wie die Wochenblätter, ohne den Zusatzblock „Geslotted:“) */
+  weeks: StagedWeek[]
+  preplan: StagedPreplan[]
   notes: string[]
 }

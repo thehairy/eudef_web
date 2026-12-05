@@ -1,7 +1,8 @@
-import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
+import { berlinDate, deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
 import { isCancelledTitle, nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
+import { planPlannedMissions, type PlannedMissionsPlan } from './resolve-planned.ts'
 import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SheetTransferFactors, StagedAreaTransfer, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
 
 /**
@@ -129,6 +130,8 @@ export interface ImportPlan {
   markStats: Map<string, { slots: number, participated: number }>
   /** Abgleich mit der Missionsanmeldung (nur Bericht) */
   signupChecks: string[]
+  /** Geplante Missionen aus den Slotblättern der Missionsanmeldung (ab heute) */
+  planned: PlannedMissionsPlan
   /** Welche Quellen gelesen wurden */
   sources: { personnelFiles: boolean, weeklySheets: boolean, signupWorkbook: boolean }
   /** Bemerkungen, Hinweise der Leser und Zählwerte für den Bericht */
@@ -147,6 +150,8 @@ export interface ExtraSources {
   personnelFiles?: PersonnelFilesData | null
   weeklySheets?: WeeklySheetsData | null
   signupWorkbook?: SignupWorkbookData | null
+  /** Stichtag für geplante Missionen (Europe/Berlin), Standard: heute */
+  today?: Day
 }
 
 /**
@@ -470,6 +475,9 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     if (op && isCancelledTitle(op.title) && w.title.trim()) op.title = `${w.title.trim()} (abgebrochen)`.slice(0, 200)
   }
   const signupChecks = sources.signupWorkbook ? checkSignupWorkbook(ctx, sources.signupWorkbook, master.orgUnits) : []
+  const planned = sources.signupWorkbook
+    ? planPlannedMissions(ctx, sources.signupWorkbook, sources.today ?? berlinDate(new Date()) as Day)
+    : { missions: [], newRoles: [], guests: new Map<string, Origin[]>(), skipped: [] }
 
   const areaTransfers = sheetTransfers(master, list.transferFactors, notes)
 
@@ -489,6 +497,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     weekUnknownNames: weekPlan.unknownNames,
     markStats: weekPlan.markStats,
     signupChecks,
+    planned,
     sources: { personnelFiles: !!sources.personnelFiles, weeklySheets: !!sources.weeklySheets, signupWorkbook: !!sources.signupWorkbook },
     notes,
     counts,
