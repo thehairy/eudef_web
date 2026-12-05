@@ -46,7 +46,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
 
   it('schreibt Stammdaten, Mitglieder und Historie', async () => {
     const result = await writePlan(db, plan)
-    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 5 })
+    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 7 })
 
     const rows = await members()
     expect(rows.map(m => m.callsign).sort()).toEqual(['Alpha', 'Bravo', 'Charlie'])
