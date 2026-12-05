@@ -164,10 +164,12 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('event-edit-factor').fill('2')
     await expect(page.getByTestId('event-edit-credit')).toHaveText('6 h')
     await page.getByTestId(`edit-remove-${name('scout', info)}`).click()
+    await page.getByTestId(`edit-absent-${name('scout', info)}`).selectOption('unexcused')
     await page.getByTestId('event-edit-save').click()
     await expect(page.getByTestId('event-edit')).toHaveCount(0)
     await expect(page.getByTestId('event-edits')).toContainText('Gutschrift 3 h → 6 h pro Teilnehmer')
-    await expect(page.getByTestId('event-edits')).toContainText(`− ${name('scout', info)}`)
+    await expect(page.getByTestId('event-edits')).toContainText(`− ${name('scout', info)} (fehlte: Unentschuldigt)`)
+    await expect(page.getByTestId(`absence-${name('scout', info)}`)).toContainText('Unentschuldigt')
   })
 
   test('Dossier: Stundennachweis je Bereich, besondere Gutschrift, Stichtag nur mit Recht (DO-08, DO-18, ZR-12, RE-23)', async ({ page }, info) => {

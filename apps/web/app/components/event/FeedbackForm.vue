@@ -139,10 +139,7 @@ async function submit() {
       </EuButton>
     </div>
     <div class="flex flex-col gap-4 p-5">
-      <div
-        class="grid gap-3 sm:grid-cols-2"
-        :class="RATINGS.length > 3 ? 'xl:grid-cols-4' : 'lg:grid-cols-3'"
-      >
+      <div class="flex flex-wrap gap-x-10 gap-y-3">
         <div
           v-for="r in RATINGS"
           :key="r.key"
