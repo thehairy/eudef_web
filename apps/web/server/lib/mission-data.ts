@@ -159,6 +159,13 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
     assignment[key] = a.memberId
     rows.push({ key, slotId: a.slotId, memberId: a.memberId, zeusConfirmed: !!a.zeusConfirmedAt, random: a.random })
   }
+  /* Weitere Zeus setzt man nicht in den Eckdaten, sondern als feste Besetzung eines Zeus-Slots (wie in der Demo) */
+  const fixedOnZeus = groups.flatMap(g => g.slots).filter(x => x.fixedMemberId)
+  const zeusRoleIds = fixedOnZeus.length
+    ? new Set((await db.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, [...new Set(fixedOnZeus.map(x => x.roleId))])))
+        .filter(r => /zeus/i.test(r.name)).map(r => r.id))
+    : new Set<number>()
+  const zeusIds = [...new Set([...zeus.map(z => z.memberId), ...fixedOnZeus.filter(x => zeusRoleIds.has(x.roleId)).map(x => x.fixedMemberId!)])]
   const day = berlinDate(m.startsAt)
   const leaves = await db.select({ memberId: s.leave.memberId, fromOn: s.leave.fromOn, toOn: s.leave.toOn, status: s.leave.status })
     .from(s.leave).where(eq(s.leave.status, 'approved'))
@@ -170,7 +177,7 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
     assignments: rows,
     slotIdOf,
     keyOfSlot,
-    zeusIds: zeus.map(z => z.memberId),
+    zeusIds,
     ups: ups.map(u => u.at),
     dlcIds: dlcs.map(d => d.dlcId),
     signups: new Map(signups.map(x => [x.memberId, { status: x.status, comment: x.comment }])),

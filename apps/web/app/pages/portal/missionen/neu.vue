@@ -5,7 +5,7 @@
  * „Mission veröffentlichen“. Mit ?von=<id> wird eine abgelehnte Mission überarbeitet und erneut eingereicht.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState } from '@eudef/domain'
+import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, SIDES } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -35,6 +35,7 @@ if (lists.value && !fromId.value) {
   useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets[0]?.id ?? null)
   if (myId.value) details.value.zeusIds = [myId.value]
   details.value.builderId = myId.value
+  details.value.loadoutId = lists.value.loadouts[0]?.id ?? null
 }
 if (fromId.value) {
   const [page, raw] = await Promise.all([
@@ -46,7 +47,7 @@ if (fromId.value) {
       type: page.type, title: page.title, date: berlinDay(page.startsAt), start: berlinTime(page.startsAt), end: berlinTime(page.endsAt),
       up1: berlinLocal(page.ups[0]), up2: berlinLocal(page.ups[1]), signupOpensAt: berlinLocal(page.signupOpensAt),
       mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, dlcIds: page.dlcs.map(d => d.id),
-      zeusIds: page.zeus.map(z => z.id), builderId: page.builder?.id ?? null,
+      zeusIds: page.zeus.slice(0, 1).map(z => z.id), builderId: page.builder?.id ?? null,
       training: page.training ? { areaId: page.training.areaId, trainerId: page.training.trainerId, contents: [...page.training.contents] } : null,
     }
     teamSetId.value = page.teamSetId
@@ -112,6 +113,16 @@ async function publish() {
 }
 const mapName = computed(() => lists.value?.maps.find(m => m.id === details.value.mapId)?.name ?? details.value.mapName)
 const dayText = computed(() => (details.value.date ? new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${details.value.date}T12:00:00Z`)) : '—'))
+/** Mit Ausbildung kommt Schritt 2 dazu, die übrigen rücken eins weiter (wie in der Demo) */
+const step = (n: number) => (details.value.type === 'training' && n >= 2 ? n + 1 : n)
+const upText = (n: 0 | 1) => {
+  if (!details.value.date) return '—'
+  const d = new Date(`${details.value.date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (n === 0 ? 3 : 1))
+  const v = (n === 0 ? details.value.up1 : details.value.up2)
+  if (v) return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(`${v.slice(0, 10)}T12:00:00Z`))} · ${v.slice(11, 16)}`
+  return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(d)} · 19:00`
+}
 const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung').map(g => ({ key: g.key, name: g.name.split(' ·')[0]! })))
 </script>
 
@@ -142,9 +153,22 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
           </div>
         </EuCard>
 
+        <EuCard
+          v-if="details.type === 'training' && details.training"
+          label="2 · AUSBILDUNG"
+          class="border-t-[3px] border-t-rule-text"
+        >
+          <div class="p-5">
+            <MissionTrainingFields
+              v-model="details.training"
+              :lists="lists"
+            />
+          </div>
+        </EuCard>
+
         <EuCard>
           <template #head>
-            <EuLabel>2 · SLOTLISTE (AUS DEN SLOTVORLAGEN)</EuLabel>
+            <EuLabel>{{ step(2) }} · SLOTLISTE (AUS DEN SLOTVORLAGEN)</EuLabel>
           </template>
           <template #aside>
             <span class="font-mono text-[12px] text-ink-muted">{{ slotCount.on }} aktiv · {{ slotCount.demand }} bei Bedarf</span>
@@ -191,17 +215,36 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             <div
               v-for="(g, gi) in groups"
               :key="gi"
-              class="rounded-md border border-line bg-bg p-3"
+              class="border-b border-line pb-3.5 last-of-type:border-b-0"
+              data-testid="wizard-team"
             >
-              <div class="flex flex-wrap items-center gap-3">
-                <EuInput
-                  v-model="g.name"
-                  size="s"
-                  class="w-56 font-display text-[16px] font-bold uppercase"
-                  aria-label="Teamname"
-                />
-                <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
-                <span class="ml-auto flex gap-1">
+              <div class="flex flex-wrap items-start gap-3">
+                <div class="flex flex-col gap-2">
+                  <EuInput
+                    v-model="g.name"
+                    class="w-64 font-display text-[16px] font-bold uppercase"
+                    aria-label="Teamname"
+                  />
+                  <div class="flex items-center gap-2.5">
+                    <EuInput
+                      v-model="g.side"
+                      as="select"
+                      size="s"
+                      class="w-32"
+                      aria-label="Seite"
+                    >
+                      <option
+                        v-for="sd in SIDES"
+                        :key="sd.value"
+                        :value="sd.value"
+                      >
+                        {{ sd.label }}
+                      </option>
+                    </EuInput>
+                    <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
+                  </div>
+                </div>
+                <span class="ml-auto flex flex-wrap gap-1.5 self-center">
                   <EuButton
                     v-for="mo in MODES"
                     :key="mo.v"
@@ -216,12 +259,6 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                     :aria-pressed="openGroup === gi"
                     @click="openGroup = openGroup === gi ? null : gi"
                   >Slots bearbeiten</EuButton>
-                  <EuButton
-                    size="s"
-                    variant="danger"
-                    :aria-label="`${g.name} entfernen`"
-                    @click="groups.splice(gi, 1); openGroup = null"
-                  >×</EuButton>
                 </span>
               </div>
               <p class="m-0 mt-1.5 text-[12px] text-ink-muted">
@@ -261,7 +298,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
           </div>
         </EuCard>
 
-        <EuCard label="3 · BRIEFING / OPORD – KANN BIS ZU DEN UPS ERGÄNZT WERDEN">
+        <EuCard :label="`${step(3)} · BRIEFING / OPORD – KANN BIS ZU DEN UPS ERGÄNZT WERDEN`">
           <div class="p-5">
             <MissionBriefing
               :mission-id="0"
@@ -280,7 +317,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
       </div>
 
       <aside class="sticky top-4">
-        <EuCard label="4 · ZUSAMMENFASSUNG">
+        <EuCard :label="`${step(4)} · ZUSAMMENFASSUNG`">
           <div class="flex flex-col gap-3 p-5 text-[13px]">
             <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
               <dt class="text-ink-muted">
@@ -294,9 +331,14 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 {{ dayText }} · {{ details.start }}–{{ details.end }}
               </dd>
               <dt class="text-ink-muted">
-                Karte
-              </dt><dd class="m-0">
-                {{ mapName || '—' }}
+                1st UP
+              </dt><dd class="m-0 font-mono">
+                {{ upText(0) }}
+              </dd>
+              <dt class="text-ink-muted">
+                2nd UP
+              </dt><dd class="m-0 font-mono">
+                {{ upText(1) }}
               </dd>
               <dt class="text-ink-muted">
                 Slots
@@ -326,7 +368,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               {{ errors.join(' ') }}
             </p>
             <p class="m-0 text-[12px] text-ink-muted">
-              Titel, Datum, Endzeit, Karte und Hauptzeus sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet.
+              Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet.
             </p>
           </div>
         </EuCard>

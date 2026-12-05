@@ -1,7 +1,12 @@
 <script setup lang="ts">
 /**
- * Eckdaten einer Mission (Assistent Schritt 1 und „Event-Details bearbeiten“): Art, Titel, Datum und Zeiten,
- * Uptiering, Anmeldung ab, Karte (Katalog oder Freitext), Loadout, Pflicht-DLCs, Zeus, Missionsbauer, Ausbildung.
+ * Eckdaten einer Mission, aufgebaut wie die Demo:
+ * - `create` (Assistent, Schritt 1): Titel, Typ, Datum/Beginn/Ende, Anmeldung öffnet, Karte, Loadout, Hauptzeus,
+ *   Missionsbauer, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
+ * - `edit` („Event-Details bearbeiten“): Titel, Art, Datum, Beginn, Ende, Anmeldung öffnet, Karte, Loadout, DLCs.
+ *   Ein neues Datum verschiebt die UPs (leer = Standard: 3 bzw. 1 Tag vorher). Die Ausbildung kommt bei `edit`
+ *   mit, im Assistenten als eigene Karte.
+ * 1st/2nd UP stehen nur in der Zusammenfassung.
  */
 import { dlcWarning, EVENT_TYPES, type EventType } from '@eudef/domain'
 
@@ -24,7 +29,7 @@ export interface DetailsModel {
 }
 
 const model = defineModel<DetailsModel>({ required: true })
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   lists: {
     maps: { id: number, name: string }[]
     loadouts: { id: number, name: string }[]
@@ -32,7 +37,8 @@ const props = defineProps<{
     members: { id: number, callsign: string }[]
     areas: { id: number, code: string, name: string }[]
   }
-}>()
+  variant?: 'create' | 'edit'
+}>(), { variant: 'create' })
 
 const mapChoice = computed({
   get: () => (model.value.mapId ? String(model.value.mapId) : model.value.mapName ? '__free' : ''),
@@ -44,79 +50,137 @@ const mapChoice = computed({
     }
   },
 })
-const freeMap = computed(() => mapChoice.value === '__free')
-const zeusExtra = computed({
-  get: () => model.value.zeusIds.slice(1),
-  set: (v: number[]) => (model.value.zeusIds = [model.value.zeusIds[0] ?? 0, ...v].filter(Boolean)),
-})
+const freeMap = computed(() => mapChoice.value === '__free' || (!model.value.mapId && !!model.value.mapName))
 const mainZeus = computed({
   get: () => model.value.zeusIds[0] ?? null,
-  set: (v: number | null) => (model.value.zeusIds = [v ?? 0, ...model.value.zeusIds.slice(1).filter(x => x !== v)].filter(Boolean)),
+  set: (v: number | null) => (model.value.zeusIds = v ? [v] : []),
 })
-function toggle(list: number[], id: number) {
-  return list.includes(id) ? list.filter(x => x !== id) : [...list, id]
-}
 watch(() => model.value.type, (t) => {
   if (t === 'training' && !model.value.training) model.value.training = { areaId: props.lists.areas[0]?.id ?? 0, trainerId: model.value.zeusIds[0] ?? null, contents: [] }
 })
-const contents = computed({
-  get: () => model.value.training?.contents.join('\n') ?? '',
-  set: (v: string) => {
-    if (model.value.training) model.value.training.contents = v.split('\n')
-  },
+/* Neues Datum: UPs wieder auf den Standard (3 bzw. 1 Tag vorher), wie in der Demo */
+watch(() => model.value.date, (now, before) => {
+  if (before && now !== before) {
+    model.value.up1 = ''
+    model.value.up2 = ''
+  }
 })
+const dlcName = (id: number) => props.lists.dlcs.find(d => d.id === id)?.name ?? '?'
+const dlcPick = ref('')
+function addDlc() {
+  const id = Number(dlcPick.value)
+  dlcPick.value = ''
+  if (id && !model.value.dlcIds.includes(id)) model.value.dlcIds = [...model.value.dlcIds, id]
+}
 const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.length))
 </script>
 
 <template>
-  <div class="grid grid-cols-2 gap-4 max-md:grid-cols-1">
-    <EuField label="Art">
-      <div class="flex flex-wrap gap-2">
-        <button
-          v-for="t in EVENT_TYPES"
-          :key="t.key"
-          type="button"
-          class="min-h-9 cursor-pointer rounded-sm border px-3 font-mono text-[11px] uppercase tracking-[0.08em]"
-          :aria-pressed="model.type === t.key"
-          :style="model.type === t.key ? { background: t.color, borderColor: t.color, color: '#0B0D10' } : { borderColor: t.color, color: t.color, background: 'transparent' }"
-          @click="model.type = t.key"
-        >
-          {{ t.label }}
-        </button>
-      </div>
-    </EuField>
-    <EuField label="Titel *">
+  <div
+    class="grid gap-x-4 gap-y-4"
+    :class="variant === 'edit' ? 'grid-cols-5 max-lg:grid-cols-2 max-sm:grid-cols-1' : 'grid-cols-2 max-md:grid-cols-1'"
+  >
+    <EuField
+      :label="variant === 'edit' ? 'Titel' : 'Titel der Mission'"
+      class="col-span-2 max-sm:col-span-1"
+    >
       <EuInput
         v-model="model.title"
         data-testid="mission-title"
         placeholder="z. B. Operation Muster"
       />
     </EuField>
-    <EuField label="Datum *">
+
+    <EuField
+      v-if="variant === 'edit'"
+      label="Art"
+    >
+      <EuInput
+        v-model="model.type"
+        as="select"
+      >
+        <option
+          v-for="t in EVENT_TYPES"
+          :key="t.key"
+          :value="t.key"
+        >
+          {{ t.label.toUpperCase() }}
+        </option>
+      </EuInput>
+    </EuField>
+    <!-- kein <label>: darin läge ein Klick auf die Beschriftung auf dem ersten Knopf -->
+    <div
+      v-else
+      class="col-span-2 flex flex-col gap-1.5 text-[13px] text-ink-muted max-md:col-span-1"
+      role="group"
+      aria-labelledby="mission-type-label"
+    >
+      <span id="mission-type-label">Typ</span>
+      <div class="flex flex-wrap gap-2">
+        <!-- Farbe der Art: gewählt gefüllt, sonst als Kante links (datengetrieben) -->
+        <button
+          v-for="t in EVENT_TYPES"
+          :key="t.key"
+          type="button"
+          class="min-h-10 cursor-pointer rounded-sm border border-l-[3px] border-line-control bg-bg px-3.5 font-mono text-[12px] uppercase tracking-[0.12em] text-ink-soft"
+          :aria-pressed="model.type === t.key"
+          :style="model.type === t.key ? { background: t.color, borderColor: t.color, color: '#0B0D10' } : { borderLeftColor: t.color }"
+          @click="model.type = t.key"
+        >
+          {{ t.label }}
+        </button>
+      </div>
+    </div>
+
+    <EuField label="Datum">
       <EuInput
         v-model="model.date"
         type="date"
         data-testid="mission-date"
       />
     </EuField>
-    <div class="grid grid-cols-2 gap-3">
-      <EuField label="Beginn *">
+    <div
+      v-if="variant === 'create'"
+      class="grid grid-cols-2 gap-4"
+    >
+      <EuField label="Beginn">
         <EuInput
           v-model="model.start"
           type="time"
         />
       </EuField>
-      <EuField
-        label="Ende *"
-        hint="Vor Beginn = nächster Tag"
-      >
+      <EuField label="Ende">
         <EuInput
           v-model="model.end"
           type="time"
         />
       </EuField>
     </div>
-    <EuField label="Karte *">
+    <template v-else>
+      <EuField label="Beginn">
+        <EuInput
+          v-model="model.start"
+          type="time"
+        />
+      </EuField>
+      <EuField label="Ende">
+        <EuInput
+          v-model="model.end"
+          type="time"
+        />
+      </EuField>
+    </template>
+
+    <EuField
+      label="Anmeldung (Slots) öffnet"
+      :hint="variant === 'create' ? 'Leer = sofort mit der Veröffentlichung. Zu- und Absagen geht immer; Slots erst ab diesem Zeitpunkt.' : undefined"
+    >
+      <EuInput
+        v-model="model.signupOpensAt"
+        type="datetime-local"
+      />
+    </EuField>
+    <EuField label="Karte">
       <EuInput
         v-model="mapChoice"
         as="select"
@@ -133,17 +197,18 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           {{ m.name }}
         </option>
         <option value="__free">
-          Andere Karte (Freitext)
+          Andere Karte (Freitext) …
         </option>
       </EuInput>
       <EuInput
         v-if="freeMap"
         v-model="model.mapName"
+        class="mt-2"
         placeholder="Name der Karte"
         aria-label="Name der Karte"
       />
     </EuField>
-    <EuField label="Loadout">
+    <EuField :label="variant === 'edit' ? 'Loadout' : 'Loadout / Flagge'">
       <EuInput
         v-model.number="model.loadoutId"
         as="select"
@@ -160,127 +225,16 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         </option>
       </EuInput>
     </EuField>
-    <EuField label="Hauptzeus *">
-      <EuInput
-        v-model.number="mainZeus"
-        as="select"
-        data-testid="mission-zeus"
-      >
-        <option :value="null">
-          Hauptzeus wählen …
-        </option>
-        <option
-          v-for="m in lists.members"
-          :key="m.id"
-          :value="m.id"
-        >
-          {{ m.callsign }}
-        </option>
-      </EuInput>
-    </EuField>
-    <EuField label="Missionsbauer">
-      <EuInput
-        v-model.number="model.builderId"
-        as="select"
-      >
-        <option :value="null">
-          — keiner
-        </option>
-        <option
-          v-for="m in lists.members"
-          :key="m.id"
-          :value="m.id"
-        >
-          {{ m.callsign }}
-        </option>
-      </EuInput>
-    </EuField>
-    <EuField
-      label="Weitere Zeus"
-      class="col-span-2 max-md:col-span-1"
-    >
-      <div class="flex max-h-28 flex-wrap gap-x-3 gap-y-1.5 overflow-auto rounded-md border border-line-control p-2">
-        <EuCheckLabel
-          v-for="m in lists.members.filter(x => x.id !== mainZeus)"
-          :key="m.id"
-          :model-value="zeusExtra.includes(m.id)"
-          @update:model-value="zeusExtra = toggle(zeusExtra, m.id)"
-        >
-          {{ m.callsign }}
-        </EuCheckLabel>
-      </div>
-    </EuField>
-    <EuField
-      label="1st UP"
-      hint="Leer = 3 Tage vorher 19:00"
-    >
-      <EuInput
-        v-model="model.up1"
-        type="datetime-local"
-      />
-    </EuField>
-    <EuField
-      label="2nd UP"
-      hint="Leer = 1 Tag vorher 19:00"
-    >
-      <EuInput
-        v-model="model.up2"
-        type="datetime-local"
-      />
-    </EuField>
-    <EuField
-      label="Anmeldung (Slots) öffnet"
-      hint="Leer = sofort"
-    >
-      <EuInput
-        v-model="model.signupOpensAt"
-        type="datetime-local"
-      />
-    </EuField>
-    <EuField
-      label="Pflicht-DLCs"
-      class="col-span-2 max-md:col-span-1"
-    >
-      <div class="flex flex-wrap gap-x-3 gap-y-1.5">
-        <EuCheckLabel
-          v-for="d in lists.dlcs"
-          :key="d.id"
-          :model-value="model.dlcIds.includes(d.id)"
-          @update:model-value="model.dlcIds = toggle(model.dlcIds, d.id)"
-        >
-          {{ d.name }}
-        </EuCheckLabel>
-      </div>
-      <EuNotice
-        v-if="warn"
-        variant="warn"
-        class="mt-2"
-      >
-        {{ warn }}
-      </EuNotice>
-    </EuField>
-    <template v-if="model.type === 'training' && model.training">
-      <EuField label="Ausbildungsbereich *">
+
+    <template v-if="variant === 'create'">
+      <EuField label="Hauptzeus">
         <EuInput
-          v-model.number="model.training.areaId"
+          v-model.number="mainZeus"
           as="select"
-        >
-          <option
-            v-for="a in lists.areas"
-            :key="a.id"
-            :value="a.id"
-          >
-            {{ a.code }} · {{ a.name }}
-          </option>
-        </EuInput>
-      </EuField>
-      <EuField label="Ausbilder">
-        <EuInput
-          v-model.number="model.training.trainerId"
-          as="select"
+          data-testid="mission-zeus"
         >
           <option :value="null">
-            — Hauptzeus
+            Hauptzeus wählen …
           </option>
           <option
             v-for="m in lists.members"
@@ -291,16 +245,87 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           </option>
         </EuInput>
       </EuField>
-      <EuField
-        label="Inhalte (eine Zeile je Punkt)"
-        class="col-span-2 max-md:col-span-1"
-      >
+      <EuField label="Missionsbauer">
         <EuInput
-          v-model="contents"
-          as="textarea"
-          rows="3"
-        />
+          v-model.number="model.builderId"
+          as="select"
+        >
+          <option :value="null">
+            — keiner
+          </option>
+          <option
+            v-for="m in lists.members"
+            :key="m.id"
+            :value="m.id"
+          >
+            {{ m.callsign }}
+          </option>
+        </EuInput>
       </EuField>
     </template>
+
+    <div
+      class="flex flex-col gap-1.5 text-[13px] text-ink-muted"
+      :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : ''"
+      role="group"
+      aria-labelledby="mission-dlc-label"
+    >
+      <span id="mission-dlc-label">Zusätzliche DLCs (Pflicht für alle)</span>
+      <div
+        class="flex flex-wrap items-center gap-2"
+        data-testid="mission-dlcs"
+      >
+        <span
+          v-if="!model.dlcIds.length"
+          class="text-[13px] text-ink-muted"
+        >keine</span>
+        <span
+          v-for="id in model.dlcIds"
+          :key="id"
+          class="inline-flex min-h-9 items-center gap-2.5 rounded-sm border border-line-control bg-bg px-2.5 font-mono text-[12px] text-rule-text"
+        >
+          {{ dlcName(id) }}
+          <button
+            type="button"
+            class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text"
+            :aria-label="`${dlcName(id)} entfernen`"
+            @click="model.dlcIds = model.dlcIds.filter(x => x !== id)"
+          >×</button>
+        </span>
+        <EuInput
+          v-model="dlcPick"
+          as="select"
+          class="w-44"
+          aria-label="DLC hinzufügen"
+          @change="addDlc"
+        >
+          <option value="">
+            + DLC hinzufügen …
+          </option>
+          <option
+            v-for="d in lists.dlcs.filter(x => !model.dlcIds.includes(x.id))"
+            :key="d.id"
+            :value="String(d.id)"
+          >
+            {{ d.name }}
+          </option>
+        </EuInput>
+      </div>
+      <EuNotice
+        v-if="warn"
+        variant="warn"
+        class="mt-2"
+      >
+        {{ warn }}
+      </EuNotice>
+      <span class="text-[12px] text-ink-dim">Jeder muss bei der Zusage bestätigen, dass er sie besitzt. DLCs nur für einzelne Slots stellst du im Slot ein.</span>
+    </div>
+
+    <MissionTrainingFields
+      v-if="variant === 'edit' && model.type === 'training' && model.training"
+      v-model="model.training"
+      :lists="lists"
+      class="col-span-5 max-lg:col-span-2 max-sm:col-span-1"
+    />
   </div>
 </template>

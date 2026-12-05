@@ -216,6 +216,9 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
     const zeus = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId))).map(z => z.memberId)
     const may = v.permissions.includes('mission.manage') || zeus.includes(v.id) || m.builderId === v.id || (m.status === 'ended' && v.permissions.includes('event.edit'))
     if (!may) throw new ServiceError('Event-Details bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+    /* Wie in der Demo ändert „Event-Details bearbeiten“ weder Hauptzeus noch Missionsbauer */
+    const stored = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position))).map(z => z.memberId)
+    input = { ...input, zeusIds: stored.length ? stored : input.zeusIds, builderId: m.builderId }
     await validRefs(tx, input)
     await tx.update(s.mission).set({
       type: input.type,

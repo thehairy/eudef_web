@@ -288,7 +288,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           </div>
           <div class="flex flex-col gap-3">
             <EuButton
-              v-if="m.perms.editDetails"
+              v-if="m.perms.editDetails && !details"
               data-testid="details-edit"
               @click="openDetails"
             >
@@ -309,31 +309,40 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         </div>
       </section>
 
-      <EuCard
+      <!-- Event-Details bearbeiten wie in der Demo: Karte mit Akzentrand unter dem Kopf -->
+      <section
         v-if="details && lists"
-        label="EVENT-DETAILS BEARBEITEN"
-        class="mb-6"
+        class="mb-6 rounded-md border border-accent bg-surface-200 p-6"
+        aria-labelledby="details-edit-title"
       >
-        <div class="p-5">
-          <MissionDetailsForm
-            v-model="details"
-            :lists="lists"
-          />
-          <div class="mt-4 flex gap-2">
-            <EuButton
-              variant="primary"
-              :disabled="busy"
-              data-testid="details-save"
-              @click="saveDetails"
-            >
-              Speichern
-            </EuButton>
-            <EuButton @click="details = null">
-              Abbrechen
-            </EuButton>
-          </div>
+        <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+          <h2
+            id="details-edit-title"
+            class="m-0 font-display text-[22px] font-bold uppercase"
+          >
+            Event-Details bearbeiten
+          </h2>
+          <span class="font-mono text-[11px] tracking-[0.04em] text-ink-muted">Ein neues Datum verschiebt die Briefing-Termine (UP) automatisch mit.</span>
         </div>
-      </EuCard>
+        <MissionDetailsForm
+          v-model="details"
+          :lists="lists"
+          variant="edit"
+        />
+        <div class="mt-5 flex justify-end gap-2">
+          <EuButton @click="details = null">
+            Abbrechen
+          </EuButton>
+          <EuButton
+            variant="primary"
+            :disabled="busy"
+            data-testid="details-save"
+            @click="saveDetails"
+          >
+            Speichern
+          </EuButton>
+        </div>
+      </section>
 
       <!-- Genehmigung -->
       <EuCard
