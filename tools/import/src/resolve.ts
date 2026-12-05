@@ -1,5 +1,5 @@
 import { berlinDate, deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
-import { isCancelledTitle, nameKey, slug } from './parse.ts'
+import { eventTypeFromTitle, isCancelledTitle, nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
 import { planPlannedMissions, type PlannedMissionsPlan } from './resolve-planned.ts'
@@ -88,8 +88,11 @@ export interface PlannedOperation {
 
 export interface PlannedTraining {
   title: string
-  /** training = besuchte Ausbildung; extra = zusätzliche Ausbildungszeit (z. B. aus Manövern), zählt nicht als Ausbildung */
+  /** 'training' = besuchte Ausbildung; 'extra' = Ausbildungszeit aus einem Manöver (wie die Buchung im AAR) */
   kind: 'training' | 'extra'
+  /** Einsatz gleichen Titels (Manöver), an den die Buchung gehängt wird */
+  eventNo: number | null
+  date: Day | null
   area: string
   hours: number
   trainer: PlannedPerson | null
@@ -161,9 +164,6 @@ export interface ExtraSources {
  * Führung und Zugführung geben sich gegenseitig den Faktor aus „Liste 2.0“. Fehlt ein Faktor oder ein Bereich,
  * bleibt der jeweilige Wert der Demo.
  */
-/** Spalte in „Ausbildungen 24“, die Manöver-Zeit gutschreibt (z. B. „Manöver Q4 2026“) */
-export const isDrillTitle = (title: string) => /man(ö|oe|o)ver/i.test(title)
-
 export function sheetTransfers(master: MasterData, f: SheetTransferFactors, notes: string[]): StagedAreaTransfer[] {
   const codes = new Set(master.areas.map(a => a.code))
   const demo = (from: string, to: string) => master.areaTransfers.find(t => t.from === from && t.to === to)?.factor ?? null
@@ -363,10 +363,18 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       if (who?.callsign) participants.push(who.callsign)
       else if (who) count('Ausbildungs-Teilnahmen Ehemaliger (ohne Gutschrift verworfen)')
     }
-    return [{ title: t.title, kind: isDrillTitle(t.title) ? 'extra' as const : 'training' as const, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
+    /* Manöver-Zeilen sind keine besuchte Ausbildung, sondern Ausbildungszeit aus dem Manöver (Einsatz gleichen Titels) */
+    const sameTitle = operations.filter(o => slug(o.title) === slug(t.title))
+    const op = sameTitle.length === 1 && sameTitle[0]!.type !== 'training' ? sameTitle[0]! : null
+    const kind = op || eventTypeFromTitle(t.title) === 'drill' ? 'extra' as const : 'training' as const
+    return [{ title: t.title, kind, eventNo: op?.eventNo ?? null, date: op?.date ?? null, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
   })
-  const drills = trainings.filter(t => t.kind === 'extra')
-  if (drills.length) notes.push(`Ausbildungen 24: ${drills.length} Spalten sind Manöver-Zeit, keine Ausbildung – als zusätzliche Ausbildungszeit gebucht: ${drills.map(t => `„${t.title}“`).join(', ')}`)
+  const drillTime = trainings.filter(t => t.kind === 'extra')
+  if (drillTime.length) {
+    count('Manöver-Ausbildungszeit (Buchungen)', drillTime.length)
+    const loose = [...new Set(drillTime.filter(t => t.eventNo == null).map(t => t.title))]
+    if (loose.length) notes.push(`Ausbildungen 24: Manöver ohne passenden Einsatz in „OPs 24“ (Ausbildungszeit ohne Einsatzbezug übernommen): ${loose.map(x => `„${x}“`).join(', ')}`)
+  }
   const extra = trainings.reduce((s, t) => s + t.extraTrainers, 0)
   if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
 

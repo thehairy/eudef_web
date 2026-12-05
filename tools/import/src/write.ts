@@ -181,6 +181,8 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
         trainerId: idOf(t.trainer?.callsign ?? null),
         trainerName: t.trainer?.displayName ?? '',
         hours: t.hours,
+        date: t.date,
+        operationId: t.eventNo == null ? null : opId.get(t.eventNo) ?? null,
       })
       const bookingId = (res as { insertId: number }).insertId
       const unique = [...new Set(t.participants)]
