@@ -176,10 +176,13 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
     for (const t of plan.trainings) {
       const [res] = await tx.insert(s.trainingBooking).values({
         title: t.title,
+        kind: t.kind,
         areaId: areaId.get(t.area)!,
         trainerId: idOf(t.trainer?.callsign ?? null),
         trainerName: t.trainer?.displayName ?? '',
         hours: t.hours,
+        date: t.date,
+        operationId: t.eventNo == null ? null : opId.get(t.eventNo) ?? null,
       })
       const bookingId = (res as { insertId: number }).insertId
       const unique = [...new Set(t.participants)]

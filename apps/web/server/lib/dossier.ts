@@ -164,6 +164,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
 
   /* Stunden (DO-05, DO-08, ZR-01 bis ZR-03) und Feedback an die Person (DO-06, FB-10) */
   const hours = await memberHours(db, memberId)
+  /* Kopfzahl „Ausbildungen“ = besuchte Ausbildungen wie unter Qualifikationen (auch übertragene ohne Einsatz) */
+  totals.trainings = hours.totals.trainings
   const personFeedback = await personFeedbackOf(db, { id: viewer.memberId, callsign: '', permissions: viewer.permissions }, memberId)
   if (access.self || access.admin) {
     header.heldHours = hours.totals.held

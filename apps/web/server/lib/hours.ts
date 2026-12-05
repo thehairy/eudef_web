@@ -117,7 +117,16 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
       trainings: trs,
     }
   })
-  const visited = trains.filter(t => t.kind === 'training')
+  /* Besuchte Ausbildungen: je Ausbildung einmal, auch wenn sie Zeit in mehreren Bereichen bucht. Manöver-Zeit ('extra')
+     und Ausbilder-Buchungen ('trainer') zählen nicht als besucht. */
+  const visitedMap = new Map<string, { title: string, areaIds: number[], by: string }>()
+  for (const t of trains.filter(x => x.kind === 'training')) {
+    const key = t.operationId != null ? `op:${t.operationId}` : `t:${t.title}|${t.date ?? ''}|${t.by}`
+    const v = visitedMap.get(key)
+    if (!v) visitedMap.set(key, { title: t.title, areaIds: [t.areaId], by: t.by })
+    else if (!v.areaIds.includes(t.areaId)) v.areaIds.push(t.areaId)
+  }
+  const visited = [...visitedMap.values()]
   return {
     areas,
     totals: {
@@ -129,7 +138,7 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
       trainings: visited.length,
     },
     held: parts.filter(p => p.held).map(p => ({ operationId: p.operationId, title: p.title, hours: p.credit })),
-    visited: visited.map(t => ({ title: t.title, area: master.areas.find(a => a.id === t.areaId)?.name ?? '', by: t.by })),
+    visited: visited.map(t => ({ title: t.title, area: t.areaIds.map(id => master.areas.find(a => a.id === id)?.name ?? '').filter(Boolean).join(', '), by: t.by })),
     specials: specials.map(x => ({ id: x.id, at: x.at, kind: x.kind, area: master.areas.find(a => a.id === x.areaId)?.code ?? '', hours: x.hours, reason: x.reason, by: opts.seeSpecialBy === false ? '' : (x.by ?? '') })),
   }
 }

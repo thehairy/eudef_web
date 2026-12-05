@@ -159,12 +159,31 @@ describe('Mitgliederliste und Importplan', async () => {
   it('bucht Ausbildungen nur für aktive Mitglieder', () => {
     expect(plan.trainings).toEqual([{
       title: 'Grundausbildung',
+      kind: 'training',
+      eventNo: null,
+      date: null,
       area: 'KI',
       hours: 2,
       trainer: { callsign: 'Alpha', displayName: '' },
       extraTrainers: 1,
       participants: ['Alpha', 'Bravo'],
     }])
+  })
+
+  it('bucht Ausbildungszeit aus Manövern nicht als besuchte Ausbildung', () => {
+    const l = structuredClone(list)
+    const row = (title: string, area: string) => ({ title, area, hours: 4, trainers: [], participants: [{ name: 'Alpha', origin: 'Ausbildungen 24!X11' }], origin: 'Ausbildungen 24!X4' })
+    l.trainings.push(row('Operation Neu', 'Kern-Infanterie'), row('Operation Neu', 'Missionsunterstützung'), row('Manöver Q9 2099', 'Kern-Infanterie'))
+    const p = buildPlan(readDemo(DEMO_HTML), l, ALIASES)
+    const neu = p.operations.find(o => o.title === 'Operation Neu')!
+    expect(p.trainings.map(t => [t.title, t.kind, t.eventNo, t.date, t.area])).toEqual([
+      ['Grundausbildung', 'training', null, null, 'KI'],
+      ['Operation Neu', 'extra', neu.eventNo, '2025-01-10', 'KI'],
+      ['Operation Neu', 'extra', neu.eventNo, '2025-01-10', 'MSupp'],
+      ['Manöver Q9 2099', 'extra', null, null, 'KI'],
+    ])
+    expect(p.counts['Manöver-Ausbildungszeit (Buchungen)']).toBe(3)
+    expect(p.notes.some(n => n.includes('„Manöver Q9 2099“'))).toBe(true)
   })
 
   it('importiert Handeinträge als Freigaben, NE als verboten mit Herkunft', () => {
