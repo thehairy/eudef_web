@@ -1,0 +1,323 @@
+import { expect, type Page, test, type TestInfo } from '@playwright/test'
+import { variantOf } from './support/fixtures.ts'
+import { E2E_DLC, type FlowMission, seedFlowMission } from './support/flow-seed.ts'
+import { hasDb, login, reset, who } from './support/login.ts'
+import { openDb } from './support/seed.ts'
+
+/**
+ * Missionen im Browser, Teil 2 (Phase 5 abschließen): Missionsliste, Einsatzseite, Zusagen mit DLC, Zufallsslot,
+ * Zeus-Modus, Manöver-Abmeldung, Genehmigung, Briefing-Editor und die Verwaltungsseiten 06.1 bis 06.3.
+ * Eigene Personen („Verwalter“, „Rekrut“) und Missionen, damit parallele Dateien sich nicht stören.
+ */
+
+async function seed(info: TestInfo, name: string, opts: Parameters<typeof seedFlowMission>[3] = {}): Promise<FlowMission> {
+  const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+  try {
+    return await seedFlowMission(db, variantOf(info.project.name), name, opts)
+  }
+  finally {
+    await pool.end()
+  }
+}
+
+async function people(info: TestInfo) {
+  await reset('admin', info)
+  await reset('rookie', info)
+}
+
+const desktop = (info: TestInfo) => info.project.name !== 'mobile'
+
+async function openMission(page: Page, m: FlowMission) {
+  await page.goto(`/portal/missionen/${m.id}`)
+  await expect(page.getByTestId('mission-heading')).toHaveText(m.title)
+}
+
+test.describe('Missionen (Ablauf)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+  test.describe.configure({ mode: 'default' })
+
+  test('Liste und Einsatzseite: Kachel, Reiter, Kopf, Seiten, Kommentare, Buddyteams, Zähler, gesperrter Slot (MI-04, MI-07, MI-08, MI-23, MI-26, MI-27, SR-19)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Ansicht', { type: 'training' })
+    const admin = who('admin', info).callsign
+    await login(page, 'rookie', info)
+    await page.goto('/portal/missionen')
+    const card = page.getByTestId(`mission-card-${m.id}`)
+    await expect(card).toContainText(m.title)
+    await expect(card).toContainText(`Hauptzeus ${admin}`)
+    await expect(card).toContainText(/1 \/ \d+ Slots belegt/)
+    await expect(card.locator('svg, img').first()).toBeVisible()
+
+    await card.click()
+    await expect(page.getByTestId('mission-heading')).toHaveText(m.title)
+    for (const t of ['Slots & Anmeldung', 'Briefing / OPORD', 'After Action Report']) await expect(page.getByRole('tab', { name: t })).toBeVisible()
+    const head = page.getByTestId('mission-head')
+    await expect(head).toContainText('E2E-Insel')
+    await expect(head).toContainText(admin)
+    await expect(head).toContainText(E2E_DLC)
+    await expect(head).toContainText('Ausbilder')
+    await expect(head).toContainText('E2E-Inhalt Funk')
+
+    const alpha = page.getByTestId('group-alpha')
+    await expect(alpha).toContainText('BLUFOR')
+    await expect(alpha).toContainText('E2E-Gruppenkommentar')
+    await expect(alpha).toContainText('E2E-Truppkommentar')
+    await expect(page.getByTestId('group-bravo')).toContainText('OPFOR')
+    await expect(page.getByText('BUDDYTEAMS')).toBeVisible()
+    await expect(page.getByText('UP-STAND:')).toBeVisible()
+    await expect(page.getByText(/1\s*geslottet/)).toBeVisible()
+    await expect(page.getByText(/gesperrt$/).first()).toBeVisible()
+    await expect(page.getByTestId('slot-bravo:0')).toContainText('wenn Alpha voll')
+    await expect(page.getByText('SO FUNKTIONIERT DAS SLOTTING')).toBeVisible()
+  })
+
+  test('Zusagen mit DLC-Rückfrage, zufälliger Slot, „Ja“ ohne Slot und „Jetzt verteilen“ (SR-22, SR-24, MI-24)', async ({ page, browser }, info) => {
+    await people(info)
+    const m = await seed(info, 'Zusage')
+    await login(page, 'rookie', info)
+    await openMission(page, m)
+    await page.getByTestId('signup-yes').click()
+    await expect(page.getByText(`Diese Mission setzt ${E2E_DLC} voraus`)).toBeVisible()
+    await page.getByRole('button', { name: 'Ja, vorhanden' }).click()
+    await expect(page.getByTestId('signup-yes')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('random-slot').click()
+    await expect(page.getByTestId('my-slot')).toContainText('E2E-Schütze')
+    // wieder austragen: „Ja“ ohne Slot
+    await page.getByTestId('my-slot').scrollIntoViewIfNeeded()
+    const key = await page.locator('[data-testid^="slot-alpha:"]').filter({ hasText: who('rookie', info).callsign }).getAttribute('data-testid')
+    const mine = page.getByTestId(key!)
+    await mine.click()
+    await expect(mine).toContainText('Austragen?')
+    await mine.click()
+    await expect(page.getByTestId('my-slot')).toContainText('noch kein Slot')
+
+    const ctx = await browser.newContext()
+    const zeus = await ctx.newPage()
+    await login(zeus, 'admin', info)
+    await openMission(zeus, m)
+    await expect(zeus.getByText(/„Ja“ ohne Slot: \d+/)).toBeVisible()
+    await zeus.getByTestId('auto-assign').click()
+    await expect(zeus.getByText(/„Ja“ ohne Slot: \d+/)).toHaveCount(0)
+    await expect(zeus.getByTestId('group-alpha')).toContainText(who('rookie', info).callsign)
+    await ctx.close()
+  })
+
+  test('Zeus-Modus: Spieler einteilen, Teams sortieren, Gruppe als eigene Vorlage; Meine Vorlagen nur mit Recht (SR-32, ME-27, ME-28, NV-03, ME-22)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Zeus')
+    const rookie = who('rookie', info).callsign
+    await login(page, 'admin', info)
+    await openMission(page, m)
+    await page.getByTestId('zeus-toggle').click()
+    await page.getByTestId('slot-alpha:0').click()
+    await page.getByRole('combobox', { name: 'Spieler einteilen' }).selectOption({ label: rookie })
+    await page.getByRole('button', { name: 'Einteilen' }).click()
+    await expect(page.getByTestId('slot-editor')).toContainText(`Belegt von ${rookie}`)
+
+    // Teams sortieren: Bravo vor Alpha
+    const teams = page.getByTestId('editor-team')
+    await page.getByRole('button', { name: 'Bravo nach vorn' }).click()
+    await expect(teams.nth(1).getByRole('textbox', { name: 'Teamname' })).toHaveValue('Bravo')
+    await page.getByRole('button', { name: 'Prüfen & speichern' }).click()
+    await page.getByTestId('zeus-review').getByRole('button', { name: /^Speichern/ }).click()
+    await expect(page.getByTestId('zeus-review')).toHaveCount(0)
+    await page.reload()
+    await page.getByTestId('zeus-toggle').click()
+    await expect(teams.nth(1).getByRole('textbox', { name: 'Teamname' })).toHaveValue('Bravo')
+
+    // Gruppe als eigene Vorlage
+    const alpha = teams.filter({ has: page.locator('input[value="Alpha"]') })
+    await alpha.getByRole('button', { name: 'Kommentar & Trupps bearbeiten' }).click()
+    await alpha.getByRole('button', { name: 'Gruppe als eigene Vorlage speichern' }).click()
+    await expect(page.getByText('„Alpha“ unter Meine Vorlagen gespeichert.', { exact: true })).toBeVisible()
+    await page.goto('/portal/vorlagen')
+    await page.getByRole('tab', { name: 'Presets' }).click()
+    await expect(page.getByRole('textbox', { name: 'Name des Presets' }).first()).toHaveValue('Alpha')
+
+    if (desktop(info)) {
+      await expect(page.getByRole('link', { name: /Meine Vorlagen/ })).toBeVisible()
+      const ctx = await page.context().browser()!.newContext()
+      const other = await ctx.newPage()
+      await login(other, 'rookie', info)
+      await other.goto('/portal')
+      await expect(other.getByRole('link', { name: /Dashboard/ }).first()).toBeVisible()
+      await expect(other.getByRole('link', { name: /Meine Vorlagen/ })).toHaveCount(0)
+      await ctx.close()
+    }
+  })
+
+  test('Manöver: Abmelden mit Grund, ohne Grund unentschuldigt, Bestätigen, alle Mitglieder (MI-13, MI-21, MI-22, SR-28)', async ({ page, browser }, info) => {
+    await people(info)
+    await reset('trooper', info)
+    const m = await seed(info, 'Manöver', { type: 'drill' })
+    const rookie = who('rookie', info).callsign
+    // Rekrut sagt ohne Grund ab
+    await login(page, 'rookie', info)
+    await openMission(page, m)
+    await page.getByTestId('signup-no').click()
+
+    const ctx = await browser.newContext()
+    const zeus = await ctx.newPage()
+    await login(zeus, 'admin', info)
+    await openMission(zeus, m)
+    const box = zeus.getByTestId('participants')
+    await box.getByRole('button', { name: 'Als Tabelle' }).click()
+    const table = zeus.getByTestId('participants-table')
+    await expect(table.getByRole('row').filter({ hasText: rookie })).toContainText('OHNE GRUND · UNENTSCHULDIGT')
+    // Alle Mitglieder: auch ohne Rückmeldung
+    const trooper = who('trooper', info).callsign
+    await expect(table).not.toContainText(trooper)
+    await box.getByRole('button', { name: /^Alle Mitglieder/ }).click()
+    const row = table.getByRole('row').filter({ hasText: trooper })
+    await expect(row).toBeVisible()
+    // Verwaltung meldet „Funker“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
+    await row.getByRole('button', { name: 'Abmelden' }).click()
+    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${trooper}` }).fill('E2E-Schicht')
+    await row.getByRole('button', { name: 'OK' }).click()
+    await box.getByRole('button', { name: /^Rückmeldungen/ }).click()
+    await expect(table.getByRole('row').filter({ hasText: trooper })).toContainText('Abmeldung bestätigt')
+    await ctx.close()
+
+    // Rekrut trägt einen Grund nach → offen, Verwaltung lehnt mit Begründung ab
+    await page.getByTestId('signup-comment').fill('E2E-Familienfeier')
+    await page.getByTestId('signup-comment').press('Enter')
+    await expect(page.getByText('Deine Abmeldung wartet auf Bestätigung.')).toBeVisible()
+  })
+
+  test('Genehmigung: Ablehnen nur mit Begründung, Ersteller sieht die Begründung (ME-15, ME-17)', async ({ page, browser }, info) => {
+    await people(info)
+    await reset('leader', info)
+    const m = await seed(info, 'Genehmigung', { pending: true, creator: 'leader' })
+    await login(page, 'admin', info)
+    await page.goto('/portal/missionen')
+    await expect(page.getByTestId(`mission-card-${m.id}`)).toContainText('Genehmigung ausstehend')
+    await openMission(page, m)
+    await expect(page.getByTestId('approval')).toContainText('Bereich E2E → E2E2')
+    await page.getByTestId('reject').click()
+    await expect(page.getByTestId('approval')).toBeVisible()
+    await page.getByRole('textbox', { name: 'Begründung' }).fill('E2E: Bereich bitte zurücksetzen')
+    await page.getByTestId('reject').click()
+    await expect(page.getByTestId('approval')).toContainText('ABGELEHNT')
+
+    const ctx = await browser.newContext()
+    const leader = await ctx.newPage()
+    await login(leader, 'leader', info)
+    await openMission(leader, m)
+    await expect(leader.getByTestId('approval')).toContainText('E2E: Bereich bitte zurücksetzen')
+    await expect(leader.getByRole('link', { name: 'Überarbeiten & erneut einreichen' })).toBeVisible()
+    await ctx.close()
+  })
+
+  test('Briefing-Editor: Bausteine, Phasen sortieren, Platzhalter an der Cursorposition, Zähler, Vorschau; Kommandokette (ME-24, ME-30, ME-31, ME-32)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Briefing')
+    await login(page, 'admin', info)
+    await openMission(page, m)
+    await page.getByRole('tab', { name: 'Briefing / OPORD' }).click()
+    await expect(page.getByTestId('briefing-view')).toContainText('5-PUNKTE-BEFEHL')
+    await expect(page.getByText('KOMMANDOKETTE')).toBeVisible()
+    await page.getByTestId('briefing-edit').click()
+
+    const feind = page.getByRole('textbox', { name: 'Feindlage' })
+    await feind.fill('Gegner bei  stark.')
+    await feind.click()
+    await feind.press('Home')
+    for (let i = 0; i < 'Gegner bei '.length; i++) await feind.press('ArrowRight')
+    await page.getByRole('button', { name: '[Karte]' }).click()
+    await expect(feind).toHaveValue('Gegner bei [Karte] stark.')
+
+    await page.getByRole('textbox', { name: 'Auftrag' }).fill('[Ziel] nehmen.')
+    await expect(page.getByTestId('briefing-open')).toContainText('1 Platzhalter noch von Hand auszufüllen')
+    await expect(page.getByTestId('briefing-open')).toContainText('[Ziel]')
+
+    await page.getByRole('button', { name: '+ Phase' }).click()
+    await page.getByRole('button', { name: '+ Phase' }).click()
+    await page.getByRole('textbox', { name: 'Phase', exact: true }).nth(0).fill('Erste')
+    await page.getByRole('textbox', { name: 'Phase', exact: true }).nth(1).fill('Zweite')
+    await page.getByRole('button', { name: 'Phase nach oben' }).nth(1).click()
+    await expect(page.getByRole('textbox', { name: 'Phase', exact: true }).nth(0)).toHaveValue('Zweite')
+
+    await page.getByRole('tab', { name: 'Vorschau' }).click()
+    await expect(page.getByTestId('briefing-view')).toContainText('Gegner bei E2E-Insel stark.')
+    await page.getByRole('tab', { name: 'Bearbeiten' }).click()
+    await page.getByTestId('briefing-save').click()
+    await expect(page.getByTestId('briefing-view')).toContainText('Gegner bei E2E-Insel stark.')
+    await expect(page.getByTestId('briefing-view')).toContainText('Zweite')
+  })
+
+  test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
+    await people(info)
+    await login(page, 'admin', info)
+    await page.goto('/portal/missionen/neu')
+    await page.getByRole('button', { name: 'Ausbildung' }).click()
+    await expect(page.getByText('2 · AUSBILDUNG')).toBeVisible()
+    await expect(page.getByText('BRIEFING')).toBeVisible()
+    await expect(page.getByText('Slotlimits für diese Mission überschreiben')).toBeVisible()
+
+    // Team ändern, dann Vorlage wechseln → Rückfrage
+    const team = page.getByTestId('wizard-team').first()
+    await team.getByRole('textbox').first().fill('Umbenannt')
+    const options = await page.getByTestId('teamset').locator('option').allTextContents()
+    const other = options.find(o => !o.includes('(Vorschlag)')) ?? options[0]!
+    await page.getByTestId('teamset').selectOption({ label: other })
+    await expect(page.getByRole('alertdialog', { name: 'Team-Vorlage wechseln' })).toBeVisible()
+    await page.getByRole('button', { name: 'Abbrechen' }).click()
+    await expect(page.getByTestId('wizard-team').first().getByRole('textbox').first()).toHaveValue('Umbenannt')
+    await page.getByTestId('teamset').selectOption({ label: other })
+    await page.getByRole('button', { name: 'Ersetzen' }).click()
+    await expect(page.getByRole('alertdialog', { name: 'Team-Vorlage wechseln' })).toHaveCount(0)
+
+    await reset('leader', info)
+    const ctx = await page.context().browser()!.newContext()
+    const leader = await ctx.newPage()
+    await login(leader, 'leader', info)
+    await leader.goto('/portal/missionen/neu')
+    await expect(leader.getByTestId('mission-title')).toBeVisible()
+    await expect(leader.getByText('Slotlimits für diese Mission überschreiben')).toHaveCount(0)
+    await ctx.close()
+  })
+
+  test('Verwaltung 06.1 bis 06.3: Vorlage anlegen und mit Rückfrage löschen, Rollen pflegen, Katalog (AD-04, AD-05, AD-08, AD-12, AD-24)', async ({ page }, info) => {
+    await people(info)
+    const v = variantOf(info.project.name)
+    await login(page, 'admin', info)
+
+    // 06.1: neue Vorlage aus „Leer“, Team hinzufügen, speichern, mit Rückfrage löschen
+    await page.goto('/portal/admin/slotvorlagen')
+    await page.getByRole('combobox', { name: 'Neue Team-Vorlage', exact: true }).selectOption({ label: 'Kopie von E2E-Vorlage' })
+    // erst prüfen, dass wirklich eine neue (ungespeicherte) Vorlage offen ist – sonst würde eine bestehende umbenannt
+    await expect(page.getByTestId('teamset-select').locator('option:checked')).toContainText('(ungespeichert)')
+    await page.getByRole('textbox', { name: 'Name der Vorlage' }).fill(`E2E-Wegwerfvorlage ${v}`)
+    await page.getByTestId('template-save').click()
+    await expect(page.getByText('Vorlage gespeichert.', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('teamset-select').locator('option:checked')).toHaveText(`E2E-Wegwerfvorlage ${v}`)
+    await page.getByRole('button', { name: 'Vorlage löschen' }).click()
+    const ask = page.getByRole('alertdialog', { name: 'Vorlage löschen' })
+    await expect(ask).toContainText('wird dort dann gegen „Standard“ geprüft')
+    await ask.getByRole('button', { name: 'Ja, löschen' }).click()
+    await expect(page.getByTestId('teamset-select')).not.toContainText(`E2E-Wegwerfvorlage ${v}`)
+    await page.getByRole('tab', { name: 'Presets' }).click()
+    await expect(page.getByRole('combobox', { name: 'Preset hinzufügen' })).toBeVisible()
+
+    // 06.2: Rolle anlegen, Hinweis und Grundfreigabe setzen, löschen
+    const role = `E2E-Rolle ${v}`
+    await page.goto('/portal/admin/rollen')
+    await page.getByRole('textbox', { name: 'Neue Rolle' }).fill(role)
+    await page.getByRole('button', { name: '+ Rolle' }).click()
+    const row = page.getByTestId('role-row').filter({ hasText: role })
+    await expect(row).toContainText('nie genutzt')
+    await row.getByRole('textbox', { name: `Hinweis ${role}` }).fill('Max 1/Gruppe')
+    await row.getByRole('textbox', { name: `Hinweis ${role}` }).press('Tab')
+    await row.getByText('für alle').click()
+    await page.reload()
+    await expect(row.getByRole('textbox', { name: `Hinweis ${role}` })).toHaveValue('Max 1/Gruppe')
+    await expect(row.getByRole('checkbox')).toBeChecked()
+    await expect(page.getByTestId('role-row').filter({ hasText: 'E2E-Schütze' })).toContainText('IN VORLAGE')
+    await row.getByRole('button', { name: `${role} löschen` }).click()
+    await expect(page.getByTestId('role-row').filter({ hasText: role })).toHaveCount(0)
+
+    // 06.3: Karte mit Gelände, Loadout
+    await page.goto('/portal/admin/katalog')
+    await expect(page.getByTestId('catalog-map').filter({ hasText: 'E2E-Karte' })).toBeVisible()
+  })
+})

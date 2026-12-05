@@ -3,7 +3,7 @@
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
  * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern.
  */
-import { BRIEFING_BLOCKS, BRIEFING_PHASE_TEMPLATES, type Briefing, resolvePlaceholders } from '@eudef/domain'
+import { BRIEFING_BLOCKS, BRIEFING_PHASE_TEMPLATES, type Briefing, openPlaceholders, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 interface Net { key: string, net: string, radio: string, channel: string, lead: string }
@@ -100,6 +100,65 @@ const SECTIONS: { n: string, title: string, fields: { k: TextKey, label: string 
   { n: '5', title: 'Führung & Fernmeldewesen', fields: [{ k: 'codes', label: 'Codewörter & Erkennung' }] },
 ]
 const phaseTpl = ref('')
+
+/* Bearbeiten | Vorschau; die Vorschau zeigt den ungespeicherten Stand */
+type EditTab = 'edit' | 'preview'
+const EDIT_TABS: { key: EditTab, label: string }[] = [{ key: 'edit', label: 'Bearbeiten' }, { key: 'preview', label: 'Vorschau' }]
+const editTab = ref<EditTab>('edit')
+const preview = computed(() => !!edit.value && editTab.value === 'preview')
+/** In der Ansicht: gespeicherter Stand, in der Vorschau der Entwurf */
+const shown = computed<Briefing>(() => (preview.value && edit.value ? edit.value : props.data))
+/** Offene Platzhalter live aus dem Entwurf (Zähler „noch von Hand auszufüllen“) */
+const openNow = computed(() => (edit.value ? openPlaceholders(edit.value, varMap(props.vars)) : props.open))
+
+function movePhase(i: number, d: number) {
+  const list = edit.value?.phasen
+  const j = i + d
+  if (!list || j < 0 || j >= list.length) return
+  ;[list[i], list[j]] = [list[j]!, list[i]!]
+}
+
+/*
+ * Platzhalter an der Cursorposition des zuletzt fokussierten Feldes einsetzen (wie in der Demo).
+ * Felder tragen ihren Pfad in data-bf: „feind“, „phase.0.text“, „task.alpha“.
+ */
+const focused = ref<HTMLTextAreaElement | HTMLInputElement | null>(null)
+const varHint = ref(false)
+function onFocusIn(e: FocusEvent) {
+  const el = e.target as HTMLElement
+  if ((el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement) && el.dataset.bf) {
+    focused.value = el
+    varHint.value = false
+  }
+}
+function setField(path: string, val: string) {
+  const b = edit.value
+  if (!b) return
+  const [a, x, y] = path.split('.')
+  if (a === 'phase') {
+    const ph = b.phasen?.[Number(x)]
+    if (ph && (y === 'name' || y === 'trigger' || y === 'text')) ph[y] = val
+  }
+  else if (a === 'task') (b.tasks ??= {})[x!] = val
+  else b[a as TextKey] = val
+}
+function insertVar(name: string) {
+  const el = focused.value
+  if (!el || !el.isConnected || !el.dataset.bf) {
+    varHint.value = true
+    return
+  }
+  const tok = `[${name}]`
+  const val = el.value
+  const a = el.selectionStart ?? val.length
+  const b = el.selectionEnd ?? val.length
+  setField(el.dataset.bf, val.slice(0, a) + tok + val.slice(b))
+  const pos = a + tok.length
+  nextTick(() => {
+    el.focus()
+    el.setSelectionRange(pos, pos)
+  })
+}
 </script>
 
 <template>
@@ -144,7 +203,40 @@ const phaseTpl = ref('')
         </span>
       </div>
 
-      <template v-if="edit">
+      <EuTabs
+        v-if="edit"
+        v-model="editTab"
+        :items="EDIT_TABS"
+        label="Briefing"
+        testid-prefix="briefing-tab-"
+      />
+      <div
+        v-if="edit && (openNow.manual.length || openNow.pending.length)"
+        role="status"
+        class="flex flex-col gap-1.5 rounded-sm border border-gold-line bg-warn-soft px-3 py-2.5 text-[12px]"
+        data-testid="briefing-open"
+      >
+        <span
+          v-if="openNow.manual.length"
+          class="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+        >
+          <span class="font-semibold text-gold-text">{{ openNow.manual.length === 1 ? '1 Platzhalter' : `${openNow.manual.length} Platzhalter` }} noch von Hand auszufüllen</span>
+          <span class="font-mono text-gold-text">{{ openNow.manual.slice(0, 12).join('  ') }}{{ openNow.manual.length > 12 ? `  … +${openNow.manual.length - 12}` : '' }}</span>
+        </span>
+        <span
+          v-if="openNow.pending.length"
+          class="flex flex-wrap items-baseline gap-x-3 gap-y-1"
+        >
+          <span class="text-ink-soft">Noch ohne Wert, wird automatisch gefüllt, sobald gesetzt:</span>
+          <span class="font-mono text-ink-muted">{{ openNow.pending.join('  ') }}</span>
+        </span>
+      </div>
+
+      <div
+        v-if="edit && !preview"
+        class="flex flex-col gap-4"
+        @focusin="onFocusIn"
+      >
         <EuCard
           v-for="sec in SECTIONS"
           :key="sec.n"
@@ -181,6 +273,7 @@ const phaseTpl = ref('')
                 as="textarea"
                 rows="3"
                 class="w-full"
+                :data-bf="f.k"
                 :placeholder="HINT[f.k]"
                 :aria-label="f.label"
               />
@@ -209,26 +302,43 @@ const phaseTpl = ref('')
                       size="s"
                       placeholder="Name"
                       aria-label="Phase"
+                      :data-bf="`phase.${i}.name`"
                     />
                     <EuInput
                       v-model="p.trigger"
                       size="s"
                       placeholder="Auslöser"
                       aria-label="Auslöser"
+                      :data-bf="`phase.${i}.trigger`"
                     />
-                    <EuButton
-                      size="s"
-                      variant="danger"
-                      @click="edit.phasen!.splice(i, 1)"
-                    >
-                      ×
-                    </EuButton>
+                    <span class="flex gap-1">
+                      <EuButton
+                        size="icon"
+                        aria-label="Phase nach oben"
+                        :disabled="i === 0"
+                        @click="movePhase(i, -1)"
+                      >↑</EuButton>
+                      <EuButton
+                        size="icon"
+                        aria-label="Phase nach unten"
+                        :disabled="i === edit.phasen!.length - 1"
+                        @click="movePhase(i, 1)"
+                      >↓</EuButton>
+                      <EuButton
+                        size="icon"
+                        variant="danger"
+                        aria-label="Phase entfernen"
+                        @click="edit.phasen!.splice(i, 1)"
+                      >×</EuButton>
+                    </span>
                     <EuInput
                       v-model="p.text"
                       as="textarea"
                       rows="2"
                       class="col-span-3"
                       aria-label="Ablauf der Phase"
+                      placeholder="Was passiert in dieser Phase? Wer macht was?"
+                      :data-bf="`phase.${i}.text`"
                     />
                   </div>
                   <div class="flex flex-wrap gap-2">
@@ -291,6 +401,7 @@ const phaseTpl = ref('')
                       <EuInput
                         v-model="edit.tasks![t.key]"
                         size="s"
+                        :data-bf="`task.${t.key}`"
                       />
                     </EuField>
                   </template>
@@ -358,11 +469,11 @@ const phaseTpl = ref('')
             </template>
           </div>
         </EuCard>
-      </template>
+      </div>
 
       <!-- Ansicht wie in der Demo: ein Befehl, nummerierte Abschnitte, leere Felder als [Hinweis] -->
       <EuCard
-        v-else
+        v-if="!edit || preview"
         data-testid="briefing-view"
       >
         <EuCardHead>
@@ -382,7 +493,7 @@ const phaseTpl = ref('')
                 a) Feindlage
               </dt>
               <dd class="m-0 whitespace-pre-line">
-                <span v-if="data.feind">{{ r(data.feind) }}</span><span
+                <span v-if="shown.feind">{{ r(shown.feind) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.feind }}]</span>
@@ -397,7 +508,7 @@ const phaseTpl = ref('')
                 c) Zivile Lage
               </dt>
               <dd class="m-0 whitespace-pre-line">
-                <span v-if="data.zivil">{{ r(data.zivil) }}</span><span
+                <span v-if="shown.zivil">{{ r(shown.zivil) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.zivil }}]</span>
@@ -408,7 +519,7 @@ const phaseTpl = ref('')
               <dd class="m-0 whitespace-pre-line">
                 {{ v('Karte') }}<template v-if="v('Karte')">
                   ·
-                </template><span v-if="data.gelaende">{{ r(data.gelaende) }}</span><span
+                </template><span v-if="shown.gelaende">{{ r(shown.gelaende) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.gelaende }}]</span>
@@ -422,9 +533,9 @@ const phaseTpl = ref('')
             </h3>
             <p
               class="m-0 whitespace-pre-line border-l-[3px] border-accent bg-bg px-4 py-3 text-[16px]"
-              :class="data.auftrag ? 'text-ink' : 'text-ink-dim'"
+              :class="shown.auftrag ? 'text-ink' : 'text-ink-dim'"
             >
-              {{ data.auftrag ? r(data.auftrag) : `[${HINT.auftrag}]` }}
+              {{ shown.auftrag ? r(shown.auftrag) : `[${HINT.auftrag}]` }}
             </p>
           </section>
 
@@ -437,7 +548,7 @@ const phaseTpl = ref('')
                 a) Absicht
               </dt>
               <dd class="m-0 whitespace-pre-line">
-                <span v-if="data.absicht">{{ r(data.absicht) }}</span><span
+                <span v-if="shown.absicht">{{ r(shown.absicht) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.absicht }}]</span>
@@ -447,11 +558,11 @@ const phaseTpl = ref('')
               b) Phasen
             </p>
             <ol
-              v-if="data.phasen?.length"
+              v-if="shown.phasen?.length"
               class="m-0 list-none rounded-md border border-line p-0"
             >
               <li
-                v-for="(ph, i) in data.phasen"
+                v-for="(ph, i) in shown.phasen"
                 :key="i"
                 class="grid grid-cols-[40px_minmax(0,1fr)] border-b border-line px-3 py-2.5 last:border-b-0"
               >
@@ -489,9 +600,9 @@ const phaseTpl = ref('')
                   </dt>
                   <dd
                     class="m-0 whitespace-pre-line border-b border-line px-3 py-2.5 last:border-b-0"
-                    :class="data.tasks?.[t.key] ? '' : 'text-ink-dim'"
+                    :class="shown.tasks?.[t.key] ? '' : 'text-ink-dim'"
                   >
-                    {{ data.tasks?.[t.key] ? r(data.tasks[t.key]) : `[Auftrag für ${t.name}]` }}
+                    {{ shown.tasks?.[t.key] ? r(shown.tasks[t.key]) : `[Auftrag für ${t.name}]` }}
                   </dd>
                 </template>
               </dl>
@@ -515,7 +626,7 @@ const phaseTpl = ref('')
                 Sanitätsdienst
               </dt>
               <dd class="m-0 whitespace-pre-line">
-                <span v-if="data.sanitaet">{{ r(data.sanitaet) }}</span><span
+                <span v-if="shown.sanitaet">{{ r(shown.sanitaet) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.sanitaet }}]</span>
@@ -524,7 +635,7 @@ const phaseTpl = ref('')
                 Versorgung
               </dt>
               <dd class="m-0 whitespace-pre-line">
-                <span v-if="data.versorgung">{{ r(data.versorgung) }}</span><span
+                <span v-if="shown.versorgung">{{ r(shown.versorgung) }}</span><span
                   v-else
                   class="text-ink-dim"
                 >[{{ HINT.versorgung }}]</span>
@@ -576,9 +687,9 @@ const phaseTpl = ref('')
             </div>
             <p
               class="mt-3 mb-0 whitespace-pre-line text-[14px]"
-              :class="data.codes ? 'text-ink' : 'text-ink-dim'"
+              :class="shown.codes ? 'text-ink' : 'text-ink-dim'"
             >
-              {{ data.codes ? r(data.codes) : `[${HINT.codes}]` }}
+              {{ shown.codes ? r(shown.codes) : `[${HINT.codes}]` }}
             </p>
           </section>
         </div>
@@ -632,18 +743,27 @@ const phaseTpl = ref('')
           v-if="varsOpen"
           class="flex flex-col gap-3 p-4 text-[12px]"
         >
-          <EuNotice
-            v-if="open.manual.length"
-            variant="warn"
-          >
-            Noch selbst zu ersetzen: {{ open.manual.join(' ') }}
-          </EuNotice>
           <p
-            v-if="open.pending.length"
+            v-if="edit && !preview"
             class="m-0 text-ink-muted"
+            :class="varHint ? 'text-gold-text' : ''"
           >
-            Füllt sich noch: {{ open.pending.join(' ') }}
+            {{ varHint ? 'Erst in ein Textfeld klicken, dann den Platzhalter wählen.' : 'Klick auf einen Platzhalter fügt ihn an der Cursorposition ein.' }}
           </p>
+          <template v-else>
+            <EuNotice
+              v-if="open.manual.length"
+              variant="warn"
+            >
+              Noch selbst zu ersetzen: {{ open.manual.join(' ') }}
+            </EuNotice>
+            <p
+              v-if="open.pending.length"
+              class="m-0 text-ink-muted"
+            >
+              Füllt sich noch: {{ open.pending.join(' ') }}
+            </p>
+          </template>
           <div
             v-for="g in vars"
             :key="g.title"
@@ -660,7 +780,19 @@ const phaseTpl = ref('')
                 :key="i.name"
               >
                 <dt class="font-mono text-ink-dim">
-                  [{{ i.name }}]
+                  <button
+                    v-if="edit && !preview"
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent p-0 font-mono text-accent-text hover:underline"
+                    :title="`[${i.name}] an der Cursorposition einfügen`"
+                    @mousedown.prevent
+                    @click="insertVar(i.name)"
+                  >
+                    [{{ i.name }}]
+                  </button>
+                  <template v-else>
+                    [{{ i.name }}]
+                  </template>
                 </dt>
                 <dd class="m-0 truncate text-ink-soft">
                   {{ i.value || '—' }}

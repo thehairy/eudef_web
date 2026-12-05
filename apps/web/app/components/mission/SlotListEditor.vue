@@ -7,6 +7,7 @@
 import type { StoredGroup } from '@eudef/db'
 import { BUDDY_TEAMS, conditionLabel, GROUP_KIND_LABELS, groupCategory, maxBlockedAdd, SIDES, type SlotLimit, slotKey, squadLabel } from '@eudef/domain'
 import type { SlotTileData } from '~/components/eu/SlotTile.vue'
+import { apiError } from '~/utils/format'
 
 export interface EditorLists {
   roles: { id: number, name: string, areaId: number, disabled: boolean }[]
@@ -24,7 +25,12 @@ const props = defineProps<{
   only?: number
   occupied?: (key: string) => boolean
   tileOf?: (g: StoredGroup, i: number) => SlotTileData
+  /** Presets zum Einfügen (Trupp-Presets landen bei „+ Trupp hinzufügen“) */
+  presets?: (StoredGroup & { own?: boolean })[]
+  /** „Eigene Team-Vorlagen“: Gruppe bzw. Trupp als eigene Vorlage speichern */
+  canOwn?: boolean
 }>()
+const emit = defineEmits<{ presetSaved: [] }>()
 const toast = useToast()
 
 const roles = computed(() => props.lists.roles.filter(r => !r.disabled))
@@ -58,6 +64,63 @@ function moveSlot(gi: number, i: number, d: number) {
 function removeGroup(gi: number) {
   groups.value.splice(gi, 1)
   editing.value = null
+}
+/** Team innerhalb seines Abschnitts (Führung, Infanterie, Unterstützung) nach vorn oder hinten schieben */
+function groupNeighbour(gi: number, d: number) {
+  const cat = groupCategory(groups.value[gi]!)
+  for (let j = gi + d; j >= 0 && j < groups.value.length; j += d) {
+    if (groupCategory(groups.value[j]!) === cat) return j
+  }
+  return -1
+}
+function moveGroup(gi: number, d: number) {
+  const j = groupNeighbour(gi, d)
+  if (j < 0) return
+  const g = groups.value
+  ;[g[gi], g[j]] = [g[j]!, g[gi]!]
+  editing.value = null
+}
+const truppPresets = computed(() => (props.presets ?? []).filter(p => p.kind === 'trupp'))
+function addSquadFrom(g: StoredGroup, e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  el.value = ''
+  if (!v) return
+  addSquad(g)
+  const q = g.squads[g.squads.length - 1]!
+  const p = v === '__empty' ? null : truppPresets.value.find(x => String(x.id) === v)
+  if (!p) return
+  q.name = p.name
+  q.note = p.note
+  for (const x of p.slots) g.slots.push({ ...structuredClone(toRaw(x)), id: undefined, squadKey: q.key, fixedMemberId: null, condition: null })
+}
+/* Eigene Vorlage: Belegung und feste Inhaber werden nicht übernommen (wie in der Demo) */
+const savingOwn = ref<string | null>(null)
+async function saveOwn(g: StoredGroup, squadKey?: string) {
+  const src = squadKey === undefined ? g.slots : g.slots.filter(x => x.squadKey === squadKey)
+  const q = squadKey === undefined ? null : g.squads.find(x => x.key === squadKey)
+  const slots = src.map(x => ({
+    ...structuredClone(toRaw(x)),
+    id: undefined,
+    fixedMemberId: null,
+    squadKey: q ? '' : x.squadKey,
+    condition: q ? null : x.condition?.k === 'wb' ? x.condition : null,
+  }))
+  const group: StoredGroup = q
+    ? { key: 'trupp', name: q.name, kind: 'trupp', side: g.side, mode: 'on', isOpen: false, note: q.note, squads: [], slots }
+    : { ...structuredClone(toRaw(g)), id: undefined, isOpen: false, slots }
+  savingOwn.value = `${g.key}|${squadKey ?? ''}`
+  try {
+    await $fetch('/api/own/templates', { method: 'POST', body: { op: 'savePreset', group } })
+    toast.add({ title: `„${group.name}“ unter Meine Vorlagen gespeichert.`, color: 'success' })
+    emit('presetSaved')
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    savingOwn.value = null
+  }
 }
 
 type CondKind = '' | 'wb' | 'E' | 'total' | 'count' | 'full' | 'keep'
@@ -199,6 +262,15 @@ function slotBlocks(g: StoredGroup) {
               {{ g.note }}
             </p>
             <template v-if="settingsOpen.has(g.key)">
+              <EuButton
+                v-if="canOwn"
+                size="s"
+                class="col-span-2 justify-self-start"
+                :disabled="savingOwn !== null || !g.slots.length"
+                @click="saveOwn(g)"
+              >
+                Gruppe als eigene Vorlage speichern
+              </EuButton>
               <div class="col-span-2 grid grid-cols-2 gap-2">
                 <EuInput
                   v-model="g.kind"
@@ -242,7 +314,8 @@ function slotBlocks(g: StoredGroup) {
                 <div
                   v-for="(q, qi) in g.squads"
                   :key="qi"
-                  class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-1.5"
+                  class="grid gap-1.5"
+                  :class="canOwn ? 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto_auto]' : 'grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]'"
                 >
                   <EuInput
                     v-model="q.name"
@@ -256,6 +329,15 @@ function slotBlocks(g: StoredGroup) {
                     :aria-label="`Kommentar Trupp ${qi + 1}`"
                   />
                   <EuButton
+                    v-if="canOwn"
+                    size="s"
+                    :title="`${q.name} als eigene Trupp-Vorlage speichern`"
+                    :disabled="savingOwn !== null || !g.slots.some(x => x.squadKey === q.key)"
+                    @click="saveOwn(g, q.key)"
+                  >
+                    Speichern
+                  </EuButton>
+                  <EuButton
                     size="s"
                     variant="danger"
                     :aria-label="`Trupp ${qi + 1} entfernen`"
@@ -264,14 +346,28 @@ function slotBlocks(g: StoredGroup) {
                     ×
                   </EuButton>
                 </div>
-                <EuButton
+                <EuInput
+                  as="select"
                   size="s"
-                  variant="ghost"
-                  class="self-start"
-                  @click="addSquad(g)"
+                  class="w-64 self-start"
+                  aria-label="Trupp hinzufügen"
+                  value=""
+                  @change="addSquadFrom(g, $event)"
                 >
-                  + Trupp
-                </EuButton>
+                  <option value="">
+                    + Trupp hinzufügen …
+                  </option>
+                  <option value="__empty">
+                    Leerer Trupp
+                  </option>
+                  <option
+                    v-for="p in truppPresets"
+                    :key="p.id"
+                    :value="String(p.id)"
+                  >
+                    {{ p.own ? 'Meine' : 'Preset' }}: {{ p.name }} ({{ p.slots.length }} Slots)
+                  </option>
+                </EuInput>
               </div>
             </template>
           </div>
@@ -539,6 +635,23 @@ function slotBlocks(g: StoredGroup) {
             >
               Team entfernen
             </EuButton>
+            <span
+              v-if="props.only === undefined"
+              class="ml-auto flex gap-1"
+            >
+              <EuButton
+                size="icon"
+                :aria-label="`${g.name} nach vorn`"
+                :disabled="groupNeighbour(gi, -1) < 0"
+                @click="moveGroup(gi, -1)"
+              >↑</EuButton>
+              <EuButton
+                size="icon"
+                :aria-label="`${g.name} nach hinten`"
+                :disabled="groupNeighbour(gi, 1) < 0"
+                @click="moveGroup(gi, 1)"
+              >↓</EuButton>
+            </span>
           </div>
         </section>
       </div>

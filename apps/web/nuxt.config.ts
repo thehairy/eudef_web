@@ -67,6 +67,9 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'node-server',
+    /** Hintergrund-Jobs (server/tasks): Zufallsverteilung zum Missionsbeginn (MI-25) */
+    experimental: { tasks: true },
+    scheduledTasks: { '* * * * *': ['missions:autoassign'] },
   },
 
   typescript: {

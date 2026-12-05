@@ -3,7 +3,7 @@
  * Jede Aktion läuft in einer Transaktion und sperrt die Mission (SELECT … FOR UPDATE), damit zwei gleichzeitige
  * Klicks nacheinander geprüft werden (MI-20). UNIQUE(slot) und UNIQUE(mission, member) sichern zusätzlich ab.
  */
-import { and, eq, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   type Assignment, checkLimits, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
   normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting,
@@ -185,7 +185,6 @@ export async function setSignup(db: Database, v: Viewer, missionId: number, inpu
     if (cur === 'reserve' && input.status !== 'no') throw new ServiceError('Du stehst auf Reserve. Du kannst nur absagen.', 409)
     const comment = input.comment.trim().slice(0, 512)
     const liable = drillLiable(c.st.m.type, await isDrillExempt(c, v.id))
-    if (liable && input.status === 'no' && !comment) throw new ServiceError('Manöver sind Pflicht: Bitte gib bei einer Absage einen Grund an.', 400)
     if (input.status === 'yes') await dlcGuard(c, v.id, null, !!input.dlcConfirmed)
     await c.tx.insert(s.signup).values({ missionId, memberId: v.id, status: input.status, comment })
       .onDuplicateKeyUpdate({ set: { status: input.status, comment } })
@@ -195,7 +194,9 @@ export async function setSignup(db: Database, v: Viewer, missionId: number, inpu
         await removeAssignment(c, v.id)
         await log(c, { action: 'leave', key: slot, memberId: v.id, actorId: v.id })
       }
-      if (liable) await upsertAbsence(c, v.id, comment, v)
+      // Wie in der Demo: Absage ohne Grund ist möglich, gilt aber als unentschuldigt (keine Abmeldung zum Bestätigen)
+      if (liable && comment) await upsertAbsence(c, v.id, comment, v)
+      else if (liable) await c.tx.delete(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, v.id)))
     }
     else if (liable) {
       await c.tx.delete(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, v.id)))
@@ -310,7 +311,7 @@ export async function leaveSlot(db: Database, v: Viewer, missionId: number, now 
   }, now)
 }
 
-async function randomFor(c: Ctx, memberId: number, actorId: number, action: SlotAction, rng: () => number) {
+async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number) {
   const sl = await buildSlotting(c.tx, c.st, c.master, [memberId], c.now)
   const confirmed = new Set((await c.tx.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
     .where(and(eq(s.dlcConfirmation.missionId, c.st.m.id), eq(s.dlcConfirmation.memberId, memberId)))).map(x => x.dlcId))
@@ -348,6 +349,31 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
     for (const id of todo) if (await randomFor(c, id, v.id, 'auto', rng)) placed++
     return { placed, left: todo.length - placed }
   }, now)
+}
+
+/**
+ * MI-25: Zum Missionsbeginn verteilt das Portal alle „Ja“ ohne Slot zufällig auf Slots mit Freigabe – einmal je
+ * Mission, ohne Klick (Nitro-Task `missions:autoassign`, jede Minute). Erledigt = audit_log `mission.autoassign`.
+ */
+export async function autoAssignDue(db: Database, now = new Date(), rng: () => number = Math.random) {
+  const due = await db.select({ id: s.mission.id }).from(s.mission)
+    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), gt(s.mission.endsAt, now)))
+  if (!due.length) return []
+  const done = new Set((await db.select({ id: s.auditLog.entityId }).from(s.auditLog)
+    .where(and(eq(s.auditLog.action, 'mission.autoassign'), inArray(s.auditLog.entityId, due.map(d => String(d.id)))))).map(d => Number(d.id)))
+  const out: { missionId: number, placed: number, left: number }[] = []
+  for (const { id } of due) {
+    if (done.has(id)) continue
+    out.push(await withMission(db, id, async (c) => {
+      const slotted = new Set(Object.values(c.st.assignment))
+      const todo = [...c.st.signups.entries()].filter(([mid, x]) => x.status === 'yes' && !slotted.has(mid)).map(([mid]) => mid).sort((a, b) => a - b)
+      let placed = 0
+      for (const mid of todo) if (await randomFor(c, mid, null, 'auto', rng)) placed++
+      await c.tx.insert(s.auditLog).values({ actorId: null, action: 'mission.autoassign', entity: 'mission', entityId: String(id), data: { placed, left: todo.length - placed } })
+      return { missionId: id, placed, left: todo.length - placed }
+    }, now))
+  }
+  return out
 }
 
 /* ------------------------------------------------------------------ Zeus-Modus */

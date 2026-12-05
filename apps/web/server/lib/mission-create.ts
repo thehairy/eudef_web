@@ -70,6 +70,8 @@ export async function wizardData(db: Db, v: Viewer) {
     teamSets,
     presets: presets.map(p => ({ ...p, own: false })).concat(ownPresets.map(p => ({ ...p, own: true }))),
     members,
+    /** „Eigene Team-Vorlagen“: Gruppe/Trupp als eigene Vorlage speichern */
+    canOwn: ownSlots,
   }
 }
 

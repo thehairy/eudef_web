@@ -1,0 +1,84 @@
+/**
+ * Missionen für missions-flow.spec.ts über die echte Server-Logik (createMission, setSignup), damit Genehmigung,
+ * Hauptzeus-Slot und Ereignisse wie im Betrieb entstehen. Nur erfundene Namen mit Präfix „E2E“.
+ */
+import { eq, like, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import type { EventType } from '@eudef/domain'
+import { createMission } from '../../../server/lib/mission-create.ts'
+import { callsignOf, type PersonKey } from './fixtures.ts'
+
+export const E2E_DLC = 'E2E-DLC'
+
+async function memberId(db: Database, key: PersonKey, variant: 1 | 2) {
+  const [m] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf(key, variant)))
+  if (!m) throw new Error(`Testperson ${key} fehlt – erst zurücksetzen`)
+  return m.id
+}
+
+async function one<T extends { id: number }>(rows: Promise<T[]>, create: () => Promise<[{ insertId: number }, unknown]>) {
+  return (await rows)[0]?.id ?? (await create())[0].insertId
+}
+
+export interface FlowMission { id: number, title: string }
+
+/**
+ * Mission „E2E-{name} {variant}“ mit Verwalter als Hauptzeus und Missionsbauer: Alpha (Seite, Kommentar, Trupp,
+ * Buddyteam), Bravo (öffnet erst, wenn Alpha voll ist), Sierra bei Bedarf; Mission setzt ein DLC voraus.
+ * `pending`: ein Slot bucht auf einen anderen Bereich → wartet auf Genehmigung.
+ */
+export async function seedFlowMission(db: Database, variant: 1 | 2, name: string, opts: { type?: EventType, pending?: boolean, days?: number, creator?: PersonKey } = {}): Promise<FlowMission> {
+  const title = `E2E-${name} ${variant}`
+  await db.delete(s.mission).where(like(s.mission.title, title))
+  const admin = await memberId(db, 'admin', variant)
+  const creator = opts.creator ? await memberId(db, opts.creator, variant) : admin
+  const [role] = await db.select({ id: s.role.id, areaId: s.role.areaId }).from(s.role).where(eq(s.role.slug, 'e2e-schuetze'))
+  const [hz] = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.slug, 'e2e-hauptzeus'))
+  const otherArea = await one(db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E2')),
+    () => db.insert(s.area).values({ code: 'E2E2', name: 'E2E-Unterstützung', color: '#777777' }))
+  const dlc = await one(db.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(eq(s.catalogDlc.name, E2E_DLC)),
+    () => db.insert(s.catalogDlc).values({ name: E2E_DLC, sort: 999 }))
+  const slot = (extra: Partial<StoredGroup['slots'][number]> = {}): StoredGroup['slots'][number] => ({
+    roleId: role!.id, areaId: role!.areaId, condition: null, squadKey: '', fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [], ...extra,
+  })
+  const groups: StoredGroup[] = [
+    { key: 'zeus', name: 'Zeus', kind: 'fuehrung', side: '', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot({ roleId: hz!.id })] },
+    {
+      key: 'alpha',
+      name: 'Alpha',
+      kind: 'gruppe',
+      side: 'BLUFOR',
+      mode: 'on',
+      isOpen: false,
+      note: 'E2E-Gruppenkommentar',
+      squads: [{ key: 'A', name: 'Trupp 1', note: 'E2E-Truppkommentar' }],
+      slots: [slot({ squadKey: 'A', buddyTeam: 1 }), slot({ squadKey: 'A', buddyTeam: 1, areaId: opts.pending ? otherArea : role!.areaId })],
+    },
+    { key: 'bravo', name: 'Bravo', kind: 'gruppe', side: 'OPFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot({ condition: { k: 'full', teams: ['alpha'] } })] },
+    { key: 'sierra', name: 'Sierra', kind: 'unterstuetzung', side: 'BLUFOR', mode: 'on_demand', isOpen: false, note: '', squads: [], slots: [slot()] },
+  ]
+  // Rekrut und Funker haben die Freigabe für den Testschützen (Zufallsslot braucht eine Freigabe)
+  for (const k of ['rookie', 'trooper'] as const) {
+    const [p] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf(k, variant)))
+    if (p) await db.insert(s.unlock).values({ memberId: p.id, roleId: role!.id, level: 'X' }).onDuplicateKeyUpdate({ set: { level: 'X' } })
+  }
+  const d = new Date(Date.now() + (opts.days ?? 30) * 24 * 3600_000)
+  const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+  const r = await createMission(db, { id: creator, callsign: callsignOf(opts.creator ?? 'admin', variant), permissions: ['mission.create'] }, {
+    type: opts.type ?? 'main_event',
+    title,
+    date,
+    start: '19:00',
+    end: '22:00',
+    mapId: null,
+    mapName: 'E2E-Insel',
+    loadoutId: null,
+    dlcIds: [dlc],
+    zeusIds: [admin],
+    builderId: admin,
+    teamSetId: null,
+    groups,
+    limitsOverridden: false,
+    training: opts.type === 'training' ? { areaId: role!.areaId, trainerId: admin, contents: ['E2E-Inhalt Funk'] } : null,
+  })
+  return { id: r.id, title }
+}

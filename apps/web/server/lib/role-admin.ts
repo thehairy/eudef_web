@@ -1,0 +1,129 @@
+/**
+ * 06.2 Rollen & Bereiche, Reiter „Rollen“: Rollenkatalog mit Grundfreigabe, Bereich, Hinweis und Lebenszyklus.
+ * Wie in der Demo: in einer gemeinsamen Vorlage → gesperrt; schon in Missionen, Einsätzen oder eigenen Vorlagen
+ * genutzt → nur deaktivierbar; nie genutzt → löschbar. Änderungen landen im audit_log (`roles.*`), damit
+ * `data:import --missions` sie nicht still überschreibt.
+ */
+import { asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
+import { roleKey } from '@eudef/domain'
+import { type Actor, ServiceError } from './member-admin.ts'
+import type { Db } from './people.ts'
+
+export type RoleUsage = 'template' | 'used' | 'free'
+
+async function audit(db: Db, actor: Actor, action: string, entityId: number | null, data: Record<string, unknown> = {}) {
+  await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'role', entityId: entityId === null ? null : String(entityId), data })
+}
+
+/** Nutzung je Rolle: gemeinsame Vorlage > sonst irgendwo genutzt > nie genutzt */
+export async function roleUsage(db: Db): Promise<Map<number, RoleUsage>> {
+  const [inTemplate, inSlots, inAar, inOps, inAbsence] = await Promise.all([
+    db.selectDistinct({ id: s.slot.roleId }).from(s.slot)
+      .innerJoin(s.slotGroup, eq(s.slotGroup.id, s.slot.groupId))
+      .innerJoin(s.teamSet, eq(s.teamSet.id, s.slotGroup.teamSetId))
+      .where(isNull(s.teamSet.ownerMemberId)),
+    db.selectDistinct({ id: s.slot.roleId }).from(s.slot),
+    db.selectDistinct({ id: s.aarSlot.roleId }).from(s.aarSlot).where(isNotNull(s.aarSlot.roleId)),
+    db.selectDistinct({ id: s.participation.roleId }).from(s.participation).where(isNotNull(s.participation.roleId)),
+    db.selectDistinct({ id: s.absence.roleId }).from(s.absence).where(isNotNull(s.absence.roleId)),
+  ])
+  const usage = new Map<number, RoleUsage>()
+  for (const list of [inSlots, inAar, inOps, inAbsence]) for (const r of list) if (r.id) usage.set(r.id, 'used')
+  for (const r of inTemplate) usage.set(r.id, 'template')
+  return usage
+}
+
+export async function roleData(db: Db) {
+  const [roles, areas, usage] = await Promise.all([
+    db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
+    db.select({ id: s.area.id, code: s.area.code, name: s.area.name, color: s.area.color }).from(s.area).orderBy(asc(s.area.sort)),
+    roleUsage(db),
+  ])
+  return {
+    roles: roles.map(r => ({
+      id: r.id,
+      name: r.name,
+      areaId: r.areaId,
+      hint: r.hint,
+      baseUnlock: r.baseUnlock,
+      disabled: r.disabled,
+      usage: usage.get(r.id) ?? 'free' as RoleUsage,
+    })),
+    areas,
+  }
+}
+
+async function roleById(db: Db, id: number) {
+  const [r] = await db.select().from(s.role).where(eq(s.role.id, id))
+  if (!r) throw new ServiceError('Rolle nicht gefunden.', 404)
+  return r
+}
+
+export async function addRole(db: Database, actor: Actor, name: string, areaId?: number | null) {
+  const nm = name.trim().replace(/\s+/g, ' ').slice(0, 64)
+  if (!nm) throw new ServiceError('Bitte einen Namen angeben.', 400)
+  const key = roleKey(nm)
+  if (!key) throw new ServiceError('Der Name braucht mindestens einen Buchstaben oder eine Ziffer.', 400)
+  const [dupe] = await db.select({ name: s.role.name }).from(s.role).where(eq(s.role.slug, key))
+  if (dupe) throw new ServiceError(`Die Rolle „${dupe.name}“ gibt es schon.`, 409)
+  const [area] = areaId
+    ? await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.id, areaId))
+    : await db.select({ id: s.area.id }).from(s.area).orderBy(asc(s.area.sort)).limit(1)
+  if (!area) throw new ServiceError('Bitte zuerst einen Bereich anlegen.', 409)
+  const n = Number((await db.select({ n: count() }).from(s.role))[0]?.n ?? 0)
+  const id = (await db.insert(s.role).values({ name: nm, slug: key, areaId: area.id, sort: n }))[0].insertId
+  await audit(db, actor, 'roles.add', id, { name: nm })
+  return { id }
+}
+
+export interface RolePatch {
+  areaId?: number
+  hint?: string
+  baseUnlock?: boolean
+}
+
+export async function updateRole(db: Database, actor: Actor, id: number, patch: RolePatch) {
+  const r = await roleById(db, id)
+  const set: RolePatch = {}
+  if (patch.areaId !== undefined && patch.areaId !== r.areaId) {
+    const [a] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.id, patch.areaId))
+    if (!a) throw new ServiceError('Bereich nicht gefunden.', 404)
+    set.areaId = a.id
+  }
+  if (patch.hint !== undefined && patch.hint.trim() !== r.hint) set.hint = patch.hint.trim().slice(0, 255)
+  if (patch.baseUnlock !== undefined && patch.baseUnlock !== r.baseUnlock) set.baseUnlock = patch.baseUnlock
+  if (!Object.keys(set).length) return
+  await db.update(s.role).set(set).where(eq(s.role.id, id))
+  await audit(db, actor, 'roles.update', id, { name: r.name, ...set })
+}
+
+/** Nur Rollen, die schon genutzt wurden (aber in keiner gemeinsamen Vorlage stehen), lassen sich (de)aktivieren */
+export async function setRoleDisabled(db: Database, actor: Actor, id: number, disabled: boolean) {
+  const r = await roleById(db, id)
+  if (r.disabled === disabled) return
+  const usage = (await roleUsage(db)).get(id) ?? 'free'
+  if (disabled && usage === 'template') throw new ServiceError(`„${r.name}“ steht in einer Slotvorlage und lässt sich nicht deaktivieren. Erst aus den Vorlagen entfernen.`, 409)
+  if (disabled && usage === 'free') throw new ServiceError(`„${r.name}“ wurde nie genutzt – bitte löschen statt deaktivieren.`, 409)
+  await db.update(s.role).set({ disabled }).where(eq(s.role.id, id))
+  await audit(db, actor, disabled ? 'roles.disable' : 'roles.enable', id, { name: r.name })
+}
+
+/** Löschen nur, wenn nie genutzt; Freigaben, Regeln und Begrenzungen der Rolle fallen mit weg */
+export async function deleteRole(db: Database, actor: Actor, id: number) {
+  const r = await roleById(db, id)
+  const usage = (await roleUsage(db)).get(id) ?? 'free'
+  if (usage === 'template') throw new ServiceError(`„${r.name}“ steht in einer Slotvorlage und lässt sich nicht löschen.`, 409)
+  if (usage === 'used') throw new ServiceError(`„${r.name}“ wurde schon genutzt und lässt sich nur deaktivieren.`, 409)
+  await db.transaction(async (tx) => {
+    // Regeln, die nur noch auf diese Rolle zielten, wären leer → mit entfernen
+    const targets = await tx.select({ ruleId: s.unlockRuleTarget.ruleId }).from(s.unlockRuleTarget).where(eq(s.unlockRuleTarget.roleId, id))
+    await tx.delete(s.role).where(eq(s.role.id, id))
+    if (targets.length) {
+      const left = await tx.select({ ruleId: s.unlockRuleTarget.ruleId }).from(s.unlockRuleTarget)
+        .where(inArray(s.unlockRuleTarget.ruleId, targets.map(t => t.ruleId)))
+      const empty = targets.map(t => t.ruleId).filter(rid => !left.some(l => l.ruleId === rid))
+      if (empty.length) await tx.delete(s.unlockRule).where(inArray(s.unlockRule.id, empty))
+    }
+    await audit(tx, actor, 'roles.delete', id, { name: r.name })
+  })
+}

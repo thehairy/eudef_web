@@ -403,9 +403,13 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     condLost,
     groups,
     participants,
-    noResponse: await (async () => {
-      const [r] = await db.select({ n: count() }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
-      return Math.max(0, Number(r?.n ?? 0) - participants.length)
+    ...await (async () => {
+      // Aktive Mitglieder ohne Rückmeldung (Filter „Alle Mitglieder“ der Teilnahmeübersicht, MI-13)
+      const all = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
+        .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))
+      const seen = new Set(participants.map(p => p.id))
+      const open = all.filter(x => !seen.has(x.id))
+      return { noResponse: open.length, noResponseList: open }
     })(),
     slotLog: slotLog.map(l => ({ id: l.id, at: l.at, text: logText(l), tone: tone(l.action) })),
     missionLog: mlog.map(l => ({ id: l.id, at: l.at, kind: l.kind, text: l.text, items: l.items ?? [], by: nameOf(l.actorId) })),

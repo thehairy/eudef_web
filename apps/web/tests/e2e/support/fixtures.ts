@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie'
 
 export interface Person {
   key: PersonKey
@@ -35,6 +35,16 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // Eigene Personen für missions.spec.ts: Missionsersteller (Hauptzeus) und einfaches Mitglied
   leader: { key: 'leader', name: 'Einsatzleiter', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
   trooper: { key: 'trooper', name: 'Funker', record: 'confirmed', onServer: true, memberRole: true },
+  // Eigene Personen für missions-flow.spec.ts: Verwaltung mit allen Missions- und Vorlagenrechten, einfaches Mitglied
+  admin: {
+    key: 'admin',
+    name: 'Verwalter',
+    record: 'confirmed',
+    onServer: true,
+    memberRole: true,
+    permissions: ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'slots.own', 'slots.templates', 'catalog.edit'],
+  },
+  rookie: { key: 'rookie', name: 'Rekrut', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

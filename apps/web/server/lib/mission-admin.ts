@@ -82,6 +82,11 @@ export async function deleteTeamSet(db: Database, actor: Actor, ownerMemberId: n
   return db.transaction(async (tx: Tx) => {
     const t = await ownedSet(tx, id, ownerMemberId)
     if (t.isStandard) throw new ServiceError('Die Standard-Vorlage lässt sich nicht löschen. Mach erst eine andere zum Standard.', 409)
+    // Missionen behalten ihre Slots; „Bereich geändert“ prüft dort künftig gegen „Standard“ (eigene Vorlage: Standardbereich der Rolle)
+    if (ownerMemberId === null) {
+      const [std] = await tx.select({ id: s.teamSet.id }).from(s.teamSet).where(and(isNull(s.teamSet.ownerMemberId), eq(s.teamSet.isStandard, true)))
+      if (std) await tx.update(s.mission).set({ sourceTeamSetId: std.id }).where(eq(s.mission.sourceTeamSetId, id))
+    }
     await tx.delete(s.teamSet).where(eq(s.teamSet.id, id))
     await audit(tx, actor, ownerMemberId ? 'slots.own.delete' : 'slots.teamset.delete', 'team_set', id, { name: t.name })
   })

@@ -108,6 +108,22 @@ describe('Slotten, Übernehmen, feste Slots (MI-14, MI-15, SR-05, SR-06, SR-08)'
     expect(away.canJoin(2, 'alpha:2')).toMatchObject({ ok: true })
   })
 
+  it('fester Slot wird bei Nein, Reserve und Urlaub frei, mit Bedingung erst, wenn sie erfüllt ist (SR-29)', () => {
+    for (const away of ['no', 'reserve', 'leave'] as const) {
+      const sl = new Slotting(input(groups, { signupOf: m => (m === 7 ? away : null) }))
+      expect(sl.state('alpha:2')!.reserved).toBe(false)
+      expect(sl.canJoin(2, 'alpha:2')).toMatchObject({ ok: true })
+    }
+    expect(new Slotting(input(groups, { signupOf: m => (m === 7 ? 'later' : null) })).state('alpha:2')!.reserved).toBe(true)
+    // fester Slot mit Bedingung „Alpha voll“: nach der Absage erst frei, wenn Alpha voll ist
+    const cond = [group('alpha', [slot(1), slot(1)]), group('bravo', [slot(4, { fixedMemberId: 7, condition: { k: 'full', teams: ['alpha'] } })])]
+    const away = (assignment: Record<string, number>) => new Slotting(input(cond, { assignment, signupOf: m => (m === 7 ? 'no' : null) }))
+    expect(away({}).canJoin(2, 'bravo:0')).toMatchObject({ ok: false })
+    expect(away({ 'alpha:0': 3, 'alpha:1': 4 }).canJoin(2, 'bravo:0')).toMatchObject({ ok: true })
+    // der Inhaber selbst darf seinen Slot immer nehmen
+    expect(new Slotting(input(cond)).canJoin(7, 'bravo:0')).toMatchObject({ ok: true })
+  })
+
   it('Grundfreigabe: Einsteigerslots darf jeder fest besetzen (SR-09)', () => {
     const sl = new Slotting(input(groups, { assignment: { 'alpha:1': 9 } }))
     expect(sl.holderFirmness('alpha:1')).toMatchObject({ fest: true })
@@ -143,7 +159,7 @@ describe('Bedingungen (SR-11 bis SR-19)', () => {
     expect(evaluateMission(groups, { 'alpha:1': 1, 'alpha:2': 2 }, base).open('alpha', 3)).toBe(true)
   })
 
-  it('Spielerzahl, Anzahl in Gruppe, Team voll (SR-14 bis SR-16)', () => {
+  it('Spielerzahl, Anzahl in Gruppe, Team voll; „voll“ zählt nur Slots ohne eigene Bedingung (SR-14 bis SR-16, SR-30)', () => {
     const ev = evaluateMission(groups, { 'alpha:0': 1, 'alpha:1': 2 }, base)
     expect(ev.open('bravo', 1)).toBe(false) // 2 Spieler, nicht mehr als 2
     expect(ev.open('bravo', 2)).toBe(true) // mehr als 1 in Alpha

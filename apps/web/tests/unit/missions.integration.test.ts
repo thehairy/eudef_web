@@ -4,13 +4,13 @@
  * Nur erfundene Personen und Rollen mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { and, createDb, eq, inArray, like, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
+import { and, createDb, eq, inArray, isNull, like, loadSlotList, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
-  approveMission, autoAssign, decideAbsence, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
+  approveMission, autoAssign, autoAssignDue, decideAbsence, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
   takeOverSlot, takeSlot, type Viewer, zeusAssign,
 } from '../../server/lib/mission-actions.ts'
-import { addCatalogEntry, removeCatalogEntry } from '../../server/lib/mission-admin.ts'
+import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, templateData } from '../../server/lib/mission-admin.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionList, missionPage } from '../../server/lib/mission-view.ts'
@@ -83,6 +83,7 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     await db.delete(s.mission).where(like(s.mission.title, `${tag}%`))
     await db.delete(s.auditLog).where(inArray(s.auditLog.actorId, members))
     await db.delete(s.catalogMap).where(like(s.catalogMap.name, `${tag}%`))
+    await db.delete(s.teamSet).where(like(s.teamSet.name, `${tag}%`))
     await db.delete(s.member).where(inArray(s.member.id, members))
     await db.delete(s.role).where(like(s.role.slug, `${tag}-%`))
     await db.delete(s.area).where(like(s.area.name, `${tag}%`))
@@ -117,7 +118,7 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(st.signups.get(ids.probe!)?.status).toBe('yes')
   })
 
-  it('Übernehmen nur mit besserer Freigabe; feste Slots bleiben (MI-15, SR-08)', async () => {
+  it('Übernehmen nur mit besserer Freigabe; feste Slots bleiben; Verdrängte sehen, wer übernommen hat (MI-15, SR-08, MI-29)', async () => {
     const m = ids.m1!
     // vorl hat 1st UP (vor dem UP prio 1) > neu ohne Freigabe (prio 0)
     await takeOverSlot(db, viewer('vorl'), m, 'alpha:2')
@@ -131,6 +132,24 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(tile.holder?.chip).toBe('✓ FEST')
     expect(tile.action).toBeNull()
     expect(page.me.displaced?.slot).toContain('Sanitäter')
+    expect(page.me.displaced).toMatchObject({ by: `${tag}-muster`, zeus: false })
+  })
+
+  it('Wer im genehmigten Urlaub ist, erscheint automatisch als Urlaub (MI-12)', async () => {
+    const day = future(10)
+    const leaveId = await insertId(db.insert(s.leave).values({ memberId: ids.ersatz!, fromOn: day, toOn: day, status: 'approved' }))
+    try {
+      const st = (await loadMissionState(db, ids.m1!))!
+      expect(st.onLeave.has(ids.ersatz!)).toBe(true)
+      const page = (await missionPage(db, ids.m1!, { memberId: ids.zeus!, permissions: [] }))!
+      expect(page.participants.find(p => p.id === ids.ersatz)?.status).toBe('leave')
+      // offener Antrag zählt nicht
+      await db.update(s.leave).set({ status: 'pending' }).where(eq(s.leave.id, leaveId))
+      expect((await loadMissionState(db, ids.m1!))!.onLeave.has(ids.ersatz!)).toBe(false)
+    }
+    finally {
+      await db.delete(s.leave).where(eq(s.leave.id, leaveId))
+    }
   })
 
   it('zwei gleichzeitige Klicks auf denselben Slot: genau einer bekommt ihn (MI-20)', async () => {
@@ -201,9 +220,11 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(again).toEqual({ id: r2.id, pending: false })
   })
 
-  it('Manöver: Absage ohne Grund nicht möglich, Abmeldung wird bestätigt (SR-27, SR-28)', async () => {
+  it('Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt (SR-27, SR-28, MI-21)', async () => {
     const r = await createMission(db, zeus, input({ type: 'drill', title: `${tag} Manöver` }))
-    await expectError(setSignup(db, viewer('muster'), r.id, { status: 'no', comment: '' }), 400, 'Grund')
+    await setSignup(db, viewer('muster'), r.id, { status: 'no', comment: '' })
+    const before = (await missionPage(db, r.id, { memberId: ids.zeus!, permissions: ['signup.offConfirm'] }))!.participants.find(p => p.id === ids.muster)!
+    expect(before).toMatchObject({ status: 'no', noReason: true, absence: null })
     await setSignup(db, viewer('muster'), r.id, { status: 'no', comment: 'Spätschicht' })
     const [req] = await db.select().from(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, r.id), eq(s.drillAbsenceRequest.memberId, ids.muster!)))
     expect(req!.status).toBe('pending')
@@ -248,6 +269,62 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     finally {
       await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
     }
+  })
+
+  it('Zum Missionsbeginn verteilt der Worker alle „Ja“ ohne Slot, genau einmal (MI-25)', async () => {
+    const r = await createMission(db, zeus, input({ title: `${tag} Automatik`, date: future(40) }))
+    await setSignup(db, viewer('neu'), r.id, { status: 'yes', comment: '' })
+    await setSignup(db, viewer('ersatz'), r.id, { status: 'yes', comment: '' })
+    const [m] = await db.select({ startsAt: s.mission.startsAt }).from(s.mission).where(eq(s.mission.id, r.id))
+    // vor Beginn passiert nichts
+    expect((await autoAssignDue(db, new Date(m!.startsAt.getTime() - 60_000))).some(x => x.missionId === r.id)).toBe(false)
+    const at = new Date(m!.startsAt.getTime() + 60_000)
+    const run = (await autoAssignDue(db, at, () => 0)).find(x => x.missionId === r.id)
+    expect(run).toEqual({ missionId: r.id, placed: 2, left: 0 })
+    const st = (await loadMissionState(db, r.id))!
+    expect(Object.values(st.assignment)).toEqual(expect.arrayContaining([ids.neu, ids.ersatz]))
+    const logs = await db.select().from(s.slotLog).where(and(eq(s.slotLog.missionId, r.id), eq(s.slotLog.action, 'auto')))
+    expect(logs).toHaveLength(2)
+    expect((await autoAssignDue(db, at)).some(x => x.missionId === r.id)).toBe(false)
+    await db.delete(s.auditLog).where(and(eq(s.auditLog.action, 'mission.autoassign'), eq(s.auditLog.entityId, String(r.id))))
+  })
+
+  it('Team-Vorlage löschen: Missionen behalten ihre Slots und prüfen künftig gegen „Standard“ (AD-24)', async () => {
+    const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
+    let [std] = await db.select({ id: s.teamSet.id }).from(s.teamSet).where(and(isNull(s.teamSet.ownerMemberId), eq(s.teamSet.isStandard, true)))
+    if (!std) std = { id: await insertId(db.insert(s.teamSet).values({ name: `${tag} Standard`, isStandard: true })) }
+    const setId = await insertId(db.insert(s.teamSet).values({ name: `${tag} Wegwerf` }))
+    await saveSlotList(db, { teamSetId: setId }, baseGroups())
+    const r = await createMission(db, zeus, input({ title: `${tag} Vorlagentest`, teamSetId: setId }))
+    await expectError(deleteTeamSet(db, actor, null, std.id), 409, 'Standard')
+    await deleteTeamSet(db, actor, null, setId)
+    const [m] = await db.select({ src: s.mission.sourceTeamSetId }).from(s.mission).where(eq(s.mission.id, r.id))
+    expect(m!.src).toBe(std.id)
+    expect((await loadSlotList(db, { missionId: r.id })).flatMap(g => g.slots)).toHaveLength(5)
+  })
+
+  it('„Alle Missionen verwalten“ darf fremde Missionen bearbeiten, sonst nur Zeus und Missionsbauer (RE-04)', async () => {
+    const m = ids.m1!
+    await expectError(zeusAssign(db, viewer('probe', ['mission.create']), m, 'alpha:0', ids.muster!), 403, 'Alle Missionen verwalten')
+    await expectError(autoAssign(db, viewer('probe'), m), 403)
+    await zeusAssign(db, viewer('probe', ['mission.manage']), m, 'alpha:0', ids.muster!)
+    expect((await loadMissionState(db, m))!.assignment['alpha:0']).toBe(ids.muster)
+  })
+
+  it('Meine Vorlagen: eigene Team-Vorlagen und Presets sieht und ändert nur ihr Besitzer (AD-07)', async () => {
+    const a = { id: ids.muster!, callsign: `${tag}-muster` }
+    const b = { id: ids.probe!, callsign: `${tag}-probe` }
+    const { id: setId } = await saveTeamSet(db, a, a.id, { name: `${tag} Meine`, groups: baseGroups() })
+    const { id: presetId } = await savePresetGroup(db, a, a.id, group('trupp', 'Mein Trupp', [slot(ids.rifle!)], { kind: 'trupp' }))
+    const mine = await templateData(db, a.id)
+    expect(mine.teamSets.map(t => t.id)).toContain(setId)
+    expect(mine.presets.map(p => p.id)).toContain(presetId)
+    const other = await templateData(db, b.id)
+    expect(other.teamSets.map(t => t.id)).not.toContain(setId)
+    expect(other.presets.map(p => p.id)).not.toContain(presetId)
+    expect((await templateData(db, null)).teamSets.map(t => t.id)).not.toContain(setId)
+    await expectError(deleteTeamSet(db, b, b.id, setId), 404)
+    await deleteTeamSet(db, a, a.id, setId)
   })
 
   it('Katalog: genutzte Karte lässt sich nicht entfernen (06.3)', async () => {

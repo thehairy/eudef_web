@@ -20,7 +20,7 @@ const dirty = computed(() => JSON.stringify([groups.value, limitsOverridden.valu
 defineExpose({ dirty })
 
 const { data: raw, refresh: refreshRaw } = await useFetch(() => `/api/missions/${props.missionId}/slots`, { key: `slots-${props.missionId}` })
-const { data: lists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
+const { data: lists, refresh: refreshLists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
 
 watch(raw, (r) => {
   if (!r) return
@@ -32,10 +32,10 @@ const listEditor = ref<{ close: () => void } | null>(null)
 const roleName = (id: number) => lists.value?.roles.find(r => r.id === id)?.name ?? '?'
 const busy = ref(false)
 
-const addPick = ref('')
-function addGroup() {
-  const v = addPick.value
-  addPick.value = ''
+function addGroup(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  el.value = ''
   if (!v) return
   const used = new Set(groups.value.map(g => g.key))
   let g: StoredGroup
@@ -148,7 +148,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
     </EuNotice>
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <EuInput
-        v-model="addPick"
+        value=""
         as="select"
         size="s"
         aria-label="Team hinzufügen"
@@ -162,7 +162,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
           Leeres Team
         </option>
         <option
-          v-for="p in lists?.presets ?? []"
+          v-for="p in (lists?.presets ?? []).filter(x => x.kind !== 'trupp')"
           :key="p.id"
           :value="String(p.id)"
         >
@@ -185,6 +185,9 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
       :limits-overridden="limitsOverridden"
       :occupied="(k: string) => !!occupants[k]"
       :tile-of="tileOf"
+      :presets="lists.presets"
+      :can-own="lists.canOwn"
+      @preset-saved="refreshLists()"
     >
       <template #actions="{ group: g, index: i, slotDef: s }">
         <template v-if="!dirty || s.id">

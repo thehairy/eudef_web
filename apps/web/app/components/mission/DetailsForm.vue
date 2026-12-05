@@ -66,10 +66,10 @@ watch(() => model.value.date, (now, before) => {
   }
 })
 const dlcName = (id: number) => props.lists.dlcs.find(d => d.id === id)?.name ?? '?'
-const dlcPick = ref('')
-function addDlc() {
-  const id = Number(dlcPick.value)
-  dlcPick.value = ''
+function addDlc(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value)
+  el.value = ''
   if (id && !model.value.dlcIds.includes(id)) model.value.dlcIds = [...model.value.dlcIds, id]
 }
 const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.length))
@@ -293,7 +293,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           >×</button>
         </span>
         <EuInput
-          v-model="dlcPick"
+          value=""
           as="select"
           class="w-44"
           aria-label="DLC hinzufügen"

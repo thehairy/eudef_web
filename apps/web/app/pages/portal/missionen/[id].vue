@@ -56,6 +56,7 @@ const facts = computed(() => {
     ['Loadout', x.loadout?.name ?? '–'],
     ...(x.dlcs.length ? [['DLC', x.dlcs.map(d => d.name).join(', ')]] : []),
     ...(x.training ? [['Ausbildung', `${x.training.area} · Ausbilder ${x.training.trainer || x.zeus[0]?.callsign || '–'}`]] : []),
+    ...(x.training?.contents.length ? [['Inhalte', x.training.contents.join(' · ')]] : []),
   ] as [string, string][]
 })
 const STATUS_LABEL: Record<string, string> = { yes: 'Ja', later: 'Später', no: 'Nein', reserve: 'Reserve', leave: 'Urlaub' }
@@ -111,11 +112,11 @@ async function setStatus(status: 'yes' | 'later' | 'no', dlcConfirmed = false) {
     dlcAsk.value = 'yes'
     return
   }
-  if (status === 'no' && x.me.drillLiable && !comment.value.trim()) {
-    toast.add({ title: 'Manöver sind Pflicht: Bitte gib bei einer Absage einen Grund im Kommentar an.', color: 'error' })
-    return
+  const ok = await call('signup', { status, comment: comment.value, dlcConfirmed })
+  // Wie in der Demo: Absage ohne Grund geht, zählt aber als unentschuldigt
+  if (ok && status === 'no' && x.me.drillLiable && !comment.value.trim()) {
+    toast.add({ title: 'Abgesagt ohne Grund – das Fehlen gilt als unentschuldigt. Trag einen Grund im Kommentar nach, um dich abzumelden.', color: 'warning' })
   }
-  await call('signup', { status, comment: comment.value, dlcConfirmed })
 }
 async function saveComment() {
   const x = m.value
@@ -143,6 +144,14 @@ const counts = computed(() => {
   return (['yes', 'later', 'reserve', 'no', 'leave'] as const).map(st => ({ st, label: STATUS_LABEL[st]!, names: p.filter(x => x.status === st).map(x => x.callsign) }))
 })
 const showTable = ref(false)
+/* Filter der Tabelle wie in der Demo: nur Rückmeldungen oder alle Mitglieder (dann auch ohne Rückmeldung) */
+const tFilter = ref<'resp' | 'all'>('resp')
+const tableRows = computed(() => {
+  const p = m.value?.participants ?? []
+  if (tFilter.value === 'resp') return p
+  const open = (m.value?.noResponseList ?? []).map(x => ({ id: x.id, callsign: x.callsign, status: 'open' as const, comment: '', slot: '', absence: null, noReason: false }))
+  return [...p, ...open]
+})
 const offFor = ref<number | null>(null)
 const offWhy = ref('')
 async function signOff(memberId: number) {
@@ -472,10 +481,10 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               >
                 {{ m.me.drillLiable ? 'Manöver sind Pflicht. Wer nicht kommt und sich nicht mit Grund abmeldet, fehlt unentschuldigt.' : 'Für dich ist das Manöver freiwillig.' }}
               </EuNotice>
-              <EuField :label="m.me.drillLiable ? 'Kommentar (bei „Nein“ Pflicht: Grund)' : 'Kommentar (optional)'">
+              <EuField :label="m.me.drillLiable ? 'Kommentar (bei „Nein“ der Grund der Abmeldung)' : 'Kommentar (optional)'">
                 <EuInput
                   v-model="comment"
-                  :placeholder="m.me.drillLiable ? 'z. B. Spätschicht – bei Absage Pflicht' : 'z. B. komme 20 Min. später'"
+                  :placeholder="m.me.drillLiable ? 'z. B. Spätschicht – ohne Grund unentschuldigt' : 'z. B. komme 20 Min. später'"
                   data-testid="signup-comment"
                   @change="saveComment"
                 />
@@ -566,19 +575,44 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   Ohne Rückmeldung: {{ m.noResponse }}
                 </p>
               </template>
+              <div
+                v-if="showTable"
+                role="group"
+                aria-label="Filter Teilnahme"
+                class="flex flex-wrap gap-1.5"
+              >
+                <EuButton
+                  size="s"
+                  :aria-pressed="tFilter === 'resp'"
+                  @click="tFilter = 'resp'"
+                >
+                  Rückmeldungen ({{ m.participants.length }})
+                </EuButton>
+                <EuButton
+                  size="s"
+                  :aria-pressed="tFilter === 'all'"
+                  @click="tFilter = 'all'"
+                >
+                  Alle Mitglieder ({{ m.participants.length + m.noResponse }})
+                </EuButton>
+              </div>
               <table
-                v-else
+                v-if="showTable"
                 class="w-full border-collapse text-[13px]"
+                data-testid="participants-table"
               >
                 <tbody>
                   <tr
-                    v-for="p in m.participants"
+                    v-for="p in tableRows"
                     :key="p.id"
                     class="border-b border-line align-top last:border-b-0"
                     :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
                   >
                     <td class="py-1.5 pr-2 font-semibold">
-                      {{ p.callsign }}
+                      {{ p.callsign }}<span
+                        v-if="p.noReason"
+                        class="block font-mono text-[10px] font-normal text-danger-text"
+                      >OHNE GRUND · UNENTSCHULDIGT</span>
                     </td>
                     <td class="py-1.5 pr-2">
                       <EuStatusChip
@@ -602,7 +636,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                     </td>
                     <td class="whitespace-nowrap py-1.5 text-right">
                       <EuButton
-                        v-if="m.perms.reserve && p.status !== 'no' && p.status !== 'leave'"
+                        v-if="m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open'"
                         size="s"
                         variant="ghost"
                         :disabled="busy"
@@ -682,6 +716,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           class="mb-4"
         />
 
+        <p
+          v-if="!zeusMode && m.limitsOverridden && m.perms.manageAll"
+          class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
+          data-testid="limits-off"
+        >
+          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>Der Zeus hat die Begrenzungen für diese Mission deaktiviert.
+        </p>
         <MissionZeusEditor
           v-if="zeusMode"
           ref="editor"

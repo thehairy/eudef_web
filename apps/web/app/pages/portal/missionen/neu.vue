@@ -18,7 +18,7 @@ const { me } = useAuth()
 const myId = computed(() => (me.value && 'member' in me.value ? me.value.member?.id ?? null : null))
 const fromId = computed(() => Number(route.query.von) || null)
 
-const { data: lists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
+const { data: lists, refresh: refreshLists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
 const details = ref<DetailsModel>(emptyDetails())
 const teamSetId = ref<number | null>(null)
 const groups = ref<StoredGroup[]>([])
@@ -26,10 +26,29 @@ const limitsOverridden = ref(false)
 const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
 
+const setSig = ref('')
 function useSet(id: number | null) {
   const t = lists.value?.teamSets.find(x => x.id === id)
   teamSetId.value = t?.id ?? null
   groups.value = t ? (structuredClone(toRaw(t.groups)) as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) })) : []
+  setSig.value = JSON.stringify(groups.value)
+  srcAsk.value = null
+}
+/* Vorlage wechseln: Wer die Teams schon geändert hat, wird gefragt (wie in der Demo) */
+const srcAsk = ref<number | null>(null)
+const srcAskName = computed(() => {
+  const t = lists.value?.teamSets.find(x => x.id === srcAsk.value)
+  return t ? `${t.own ? 'Meine: ' : ''}${t.name}` : ''
+})
+function pickSet(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value) || null
+  if (JSON.stringify(groups.value) !== setSig.value) {
+    srcAsk.value = id
+    el.value = String(teamSetId.value ?? '')
+    return
+  }
+  useSet(id)
 }
 if (lists.value && !fromId.value) {
   useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets[0]?.id ?? null)
@@ -52,6 +71,7 @@ if (fromId.value) {
     }
     teamSetId.value = page.teamSetId
     groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
+    setSig.value = JSON.stringify(groups.value)
     limitsOverridden.value = raw.limitsOverridden
     briefing.value = page.briefing.data
   }
@@ -59,10 +79,10 @@ if (fromId.value) {
 
 /* Slotliste */
 const openGroup = ref<number | null>(null)
-const addPick = ref('')
-function addGroup() {
-  const v = addPick.value
-  addPick.value = ''
+function addGroup(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  el.value = ''
   const p = lists.value?.presets.find(x => String(x.id) === v)
   if (!p) return
   const g = structuredClone(toRaw(p)) as StoredGroup
@@ -181,19 +201,42 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                   :value="teamSetId ?? ''"
                   class="w-80"
                   data-testid="teamset"
-                  @change="(e: Event) => useSet(Number((e.target as HTMLSelectElement).value) || null)"
+                  @change="pickSet"
                 >
                   <option
                     v-for="t in lists.teamSets"
                     :key="t.id"
                     :value="t.id"
                   >
-                    {{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : t.own ? ' (eigene)' : '' }}
+                    {{ t.own ? 'Meine: ' : '' }}{{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}
                   </option>
                 </EuInput>
                 <span class="text-[12px] text-ink-muted">Bereiche werden gegen diese Vorlage geprüft.</span>
               </div>
             </EuField>
+            <div
+              v-if="srcAsk !== null"
+              role="alertdialog"
+              aria-label="Team-Vorlage wechseln"
+              class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border border-gold-line bg-warn-soft px-3 py-2.5"
+            >
+              <span class="flex-[1_1_260px] text-[13px] text-ink">
+                Die Teams werden durch „{{ srcAskName }}“ ersetzt – deine Änderungen an den Teams gehen verloren.
+              </span>
+              <EuButton
+                size="s"
+                variant="primary"
+                @click="useSet(srcAsk)"
+              >
+                Ersetzen
+              </EuButton>
+              <EuButton
+                size="s"
+                @click="srcAsk = null"
+              >
+                Abbrechen
+              </EuButton>
+            </div>
             <div
               v-if="canOverride"
               class="rounded-md border border-warn bg-warn-soft p-3"
@@ -270,11 +313,14 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 :lists="lists"
                 :limits-overridden="limitsOverridden"
                 :only="gi"
+                :presets="lists.presets"
+                :can-own="lists.canOwn"
                 class="mt-3"
+                @preset-saved="refreshLists()"
               />
             </div>
             <EuInput
-              v-model="addPick"
+              value=""
               as="select"
               size="s"
               class="w-72"
@@ -285,7 +331,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 + Team hinzufügen …
               </option>
               <option
-                v-for="p in lists.presets"
+                v-for="p in lists.presets.filter(x => x.kind !== 'trupp')"
                 :key="p.id"
                 :value="String(p.id)"
               >

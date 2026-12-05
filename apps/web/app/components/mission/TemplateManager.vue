@@ -68,10 +68,10 @@ watch(data, (d) => {
 }, { immediate: true })
 const dirty = computed(() => JSON.stringify([name.value, groups.value]) !== baseSig.value)
 const current = computed(() => data.value?.teamSets.find(t => t.id === setId.value) ?? null)
-const newPick = ref('')
-function newSet() {
-  const v = newPick.value
-  newPick.value = ''
+function newSet(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  el.value = ''
   if (!v) return
   const src = v === '__std' ? data.value?.standard?.groups : v === '__empty' ? [] : data.value?.teamSets.find(t => String(t.id) === v)?.groups
   setId.value = null
@@ -92,6 +92,12 @@ function addTeam() {
   groups.value.push({ key, name: 'Neues Team', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [] })
   open.value = groups.value.length - 1
 }
+const delAsk = ref(false)
+watch(setId, () => (delAsk.value = false))
+async function deleteSet(id: number) {
+  delAsk.value = false
+  await send({ op: 'deleteSet', id }, 'Vorlage gelöscht.')
+}
 async function saveSet() {
   const r = await send({ op: 'saveSet', id: setId.value, name: name.value, groups: groups.value }, 'Vorlage gespeichert.')
   if (r?.id) loadSet(r.id)
@@ -108,7 +114,11 @@ function addPreset(from: string) {
   presets.value.push(src ? strip(src) : { key: 'preset', name: 'Neues Preset', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [] })
   openPreset.value = presets.value.length - 1
 }
-const presetPick = ref('')
+/* Trupp-Presets zum Einfügen: eigene und (in 02.1) die für alle */
+const truppPresetList = computed(() => [
+  ...(data.value?.presets ?? []).map(p => ({ ...p, own: !props.admin })),
+  ...(data.value?.sharedPresets ?? []).map(p => ({ ...p, own: false })),
+])
 
 /* Begrenzungen */
 type Limit = NonNullable<typeof data.value>['limits'][number]
@@ -162,7 +172,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               </option>
             </EuInput>
             <EuInput
-              v-model="newPick"
+              value=""
               as="select"
               class="w-110"
               aria-label="Neue Team-Vorlage"
@@ -218,9 +228,33 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             size="s"
             variant="danger"
             :disabled="busy"
-            @click="send({ op: 'deleteSet', id: current.id }, 'Vorlage gelöscht.')"
+            @click="delAsk = true"
           >
             Vorlage löschen
+          </EuButton>
+        </div>
+        <div
+          v-if="delAsk && current"
+          role="alertdialog"
+          aria-label="Vorlage löschen"
+          class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border border-danger bg-danger-soft px-3 py-2.5"
+        >
+          <span class="flex-[1_1_260px] text-[13px] text-ink">
+            „{{ current.name }}“ wirklich löschen? Bestehende Missionen behalten ihre Slots<template v-if="admin">; „Bereich geändert“ wird dort dann gegen „Standard“ geprüft</template>.
+          </span>
+          <EuButton
+            size="s"
+            variant="danger"
+            :disabled="busy"
+            @click="deleteSet(current.id)"
+          >
+            Ja, löschen
+          </EuButton>
+          <EuButton
+            size="s"
+            @click="delAsk = false"
+          >
+            Abbrechen
           </EuButton>
         </div>
       </div>
@@ -316,6 +350,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           v-model="groups"
           :lists="lists"
           :only="gi"
+          :presets="truppPresetList"
           class="mt-3"
         />
       </div>
@@ -390,12 +425,12 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
       </div>
       <div class="p-5">
         <EuInput
-          v-model="presetPick"
+          value=""
           as="select"
           size="s"
           class="w-80"
           aria-label="Preset hinzufügen"
-          @change="addPreset(presetPick); presetPick = ''"
+          @change="(e: Event) => { const el = e.target as HTMLSelectElement; addPreset(el.value); el.value = '' }"
         >
           <option value="">
             + Preset …
