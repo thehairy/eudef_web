@@ -4,6 +4,7 @@
  */
 import { and, createDb, eq, inArray, like, loadStoredModset, saveSlotList, saveStoredModset, schema as s, type Database, type StoredModset } from '@eudef/db'
 import { callsignOf, discordIdOf, PEOPLE, type PersonKey } from './fixtures.ts'
+import { seedPersonnelBase } from './personnel-seed.ts'
 
 export function openDb(url: string) {
   return createDb({ url, connectionLimit: 2 })
@@ -59,6 +60,8 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
     rankId: base.rank,
     dischargedOn: person.discharged ? '2026-11-30' : null,
     dischargeReason: person.discharged ? 'Längere Inaktivität ohne Abmeldung' : null,
+    dischargedById: null,
+    lastPromotionOn: null,
     isSuperuser: !!person.superuser,
     orgUnitId: null,
   }
@@ -70,6 +73,14 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.loginLog).where(eq(s.loginLog.memberId, memberId))
   await db.delete(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   await db.delete(s.recordEntry).where(eq(s.recordEntry.memberId, memberId))
+  // Phase 7: Korrekturen, Beförderungen, Sanktionen
+  await db.delete(s.recordFix).where(eq(s.recordFix.memberId, memberId))
+  await db.delete(s.promotionPlan).where(eq(s.promotionPlan.memberId, memberId))
+  await db.delete(s.promotionRequest).where(eq(s.promotionRequest.memberId, memberId))
+  await db.delete(s.offenseRecord).where(eq(s.offenseRecord.memberId, memberId))
+  await db.delete(s.sanctionManual).where(eq(s.sanctionManual.memberId, memberId))
+  await db.delete(s.sanctionReset).where(eq(s.sanctionReset.memberId, memberId))
+  await db.delete(s.rankLock).where(eq(s.rankLock.memberId, memberId))
   await db.delete(s.leave).where(eq(s.leave.memberId, memberId))
   await db.delete(s.note).where(eq(s.note.memberId, memberId))
   await db.delete(s.unlock).where(eq(s.unlock.memberId, memberId))
@@ -166,6 +177,7 @@ export async function seedModset(db: Database): Promise<boolean> {
 export async function seedAll(db: Database) {
   const base = await upsertBase(db)
   await seedMissionBase(db, base)
+  await seedPersonnelBase(db)
   const keys = Object.keys(PEOPLE) as PersonKey[]
   for (const variant of [1, 2] as const) {
     for (const key of keys) await resetPerson(db, key, variant)

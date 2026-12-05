@@ -11,6 +11,8 @@ const controlled = 'modelValue' in vnodeProps || 'onUpdate:modelValue' in vnodeP
 const attrs = useAttrs()
 const { rest, cls } = useEuAttrs(() => [
   'box-border rounded-md border border-line-control bg-bg font-sans text-ink placeholder:text-ink-dim disabled:opacity-60 [color-scheme:dark]',
+  // Lange Optionen dürfen ein <select> nicht über den Rand schieben (Handy)
+  props.as === 'select' ? 'max-w-full min-w-0' : '',
   props.as === 'textarea' ? 'resize-y px-3 py-2.5 leading-[1.5] text-[14px]' : props.size === 's' ? 'min-h-8.5 px-2 text-[13px]' : 'min-h-10 px-2.5 text-[14px]',
 ])
 const bound = computed(() => {

@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner'
 
 export interface Person {
   key: PersonKey
@@ -64,6 +64,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   techie: { key: 'techie', name: 'Techniker', record: 'confirmed', onServer: true, memberRole: true, permissions: ['modset.edit'] },
   chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, permissions: ['changelog.edit'] },
   reader: { key: 'reader', name: 'Leser', record: 'confirmed', onServer: true, memberRole: true },
+  // nur personnel.spec.ts (Phase 7): Kompanieführung (Superuser) und zwei Mitglieder
+  commander: { key: 'commander', name: 'Kommandeur', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  musketeer: { key: 'musketeer', name: 'Musketier', record: 'confirmed', onServer: true, memberRole: true },
+  gunner: { key: 'gunner', name: 'Kanonier', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

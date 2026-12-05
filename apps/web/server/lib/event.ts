@@ -5,12 +5,14 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
   aarCredit, aarResultLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, type EventType, eventTypeLabel,
-  feedbackEditable, feedbackEditUntil, feedbackSummary, fmtHours, hoursHeld, missingRatings, partCredit, trainerFactorOf,
+  feedbackEditable, feedbackEditUntil, feedbackSummary, fmtHours, hoursHeld, missingRatings, partCredit, promotionEventType, trainerFactorOf,
 } from '@eudef/domain'
 import { trainerFactor } from './aar.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
+import { evaluatePromotion, promotionInputs, promotionRequests, requestPromotion } from './promotions.ts'
+import { syncAutoOffense } from './sanctions.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -247,6 +249,24 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
       }
     : null
   const trainingHours = trainings.filter(t => t.kind !== 'trainer').reduce((a, t) => Math.max(a, t.hours), 0)
+  /* Beförderungsvorschläge dieses Events (ZR-13): sichtbar für Freigebende, Rangverwaltung, Leitung und die Person selbst */
+  const canApprove = v.permissions.includes('promo.approve')
+  const promoRequests = (await promotionRequests(db, { operationId }))
+    .filter(q => canApprove || v.permissions.includes('promo.direct') || rights.lead || q.memberId === v.id)
+    .map(q => ({ ...q, canDecide: canApprove && q.status === 'pending' }))
+  let promoEdit = null
+  if (editData && promotionEventType(op.type) && v.permissions.includes('promo.propose')) {
+    const { inputs, avg } = await promotionInputs(db, editData.rows.map(r => r.memberId), now, ranks)
+    const label: Record<string, string> = { faellig: 'fällig', ernennung: 'Ernennung möglich', pruefen: 'prüfen', arbeit: 'Voraussetzungen noch offen', ende: 'Endrang' }
+    promoEdit = {
+      ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName })),
+      info: Object.fromEntries([...inputs.values()].map((i) => {
+        const e = evaluatePromotion(i, avg, now)
+        const st = e.status === 'bald' ? `ab ${e.earliest ? e.earliest.split('-').reverse().join('.') : '—'}` : label[e.status]
+        return [i.memberId, { rank: i.rank, nextRankId: e.nextRankId, hint: e.next ? `Regulär nächster Rang: ${e.next} (${st})` : 'Endrang erreicht.' }]
+      })),
+    }
+  }
   return {
     id: op.id,
     viewerId: v.id,
@@ -278,6 +298,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     edits: edits.map(e => ({ id: e.id, at: e.at, by: e.by ?? '', text: e.text })),
     perms: { lead: rights.lead, edit: rights.edit, absences: canAbs, personFeedback: true, decideOff: v.permissions.includes('signup.offConfirm') || rights.lead },
     editData,
+    promoEdit,
+    promotions: { list: promoRequests, notApprover: !canApprove, propose: promotionEventType(op.type) },
     memberOptions: canAbs ? (await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))) : [],
   }
 }
@@ -399,6 +421,7 @@ export async function setAbsence(db: Database, v: Viewer, operationId: number, i
   if (cur) {
     await db.update(s.absence).set({ status: input.status, reason, byId: v.id }).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, input.memberId)))
     await editLog(db, operationId, v, `Fehlen von ${name}: ${ABSENCE_LABELS[cur.status as AbsenceStatus]} → ${ABSENCE_LABELS[input.status]}${reason ? ` („${reason}“)` : ''}`)
+    await syncAutoOffense(db, operationId, input.memberId)
     return
   }
   await db.transaction(async (tx: Tx) => {
@@ -418,6 +441,7 @@ export async function setAbsence(db: Database, v: Viewer, operationId: number, i
     await tx.update(s.aarSlot).set({ noShow: true, absence: input.status }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, input.memberId)))
     await tx.insert(s.absence).values({ aarId, memberId: input.memberId, status: input.status, reason, kind: 'slot', roleId: part?.roleId ?? null, roleLabel: roleLabel.slice(0, 128), byId: v.id })
     await editLog(tx, operationId, v, `Fehlen nachgetragen: ${name}${part ? ' (war als Teilnehmer gebucht, ausgetragen)' : ''} (${ABSENCE_LABELS[input.status]}${reason ? `, „${reason}“` : ''})`)
+    await syncAutoOffense(tx, operationId, input.memberId)
   })
 }
 
@@ -426,6 +450,7 @@ export async function deleteAbsence(db: Db, v: Viewer, operationId: number, memb
   const res = await db.delete(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, memberId)))
   if (!(res as unknown as [{ affectedRows: number }])[0]?.affectedRows) throw new ServiceError('Kein Fehlen-Eintrag.', 404)
   await editLog(db, operationId, v, `Fehlen von ${await nameOfId(db, memberId)} gelöscht (Fehleintrag)`)
+  await syncAutoOffense(db, operationId, memberId)
 }
 
 /** „Doch teilgenommen“ (AA-28): Fehlen löschen, Teilnahme mit voller Zeit buchen, Ausbildungszeit mitbuchen */
@@ -452,6 +477,7 @@ export async function attendAbsence(db: Database, v: Viewer, operationId: number
     const name = await nameOfId(tx, memberId)
     await tx.insert(s.recordEntry).values({ memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(credit)})`, byId: v.id, byName: v.callsign })
     await editLog(tx, operationId, v, `Fehlen von ${name}: ${ABSENCE_LABELS[cur.status as AbsenceStatus]} → doch teilgenommen (${roleName}, +${fmtHours(credit)})`)
+    await syncAutoOffense(tx, operationId, memberId)
   })
 }
 
@@ -475,6 +501,7 @@ export async function decideOpenAbsence(db: Db, v: Viewer, operationId: number, 
     byId: v.id,
   }).where(and(eq(s.absence.aarId, aar.id), eq(s.absence.memberId, input.memberId)))
   await editLog(db, operationId, v, `Abmeldung von ${await nameOfId(db, input.memberId)} ${input.approve ? 'bestätigt (entschuldigt)' : `abgelehnt (unentschuldigt): ${input.reason.trim()}`}`)
+  await syncAutoOffense(db, operationId, input.memberId, now)
 }
 
 /* ------------------------------------------------------------------ Event nachbearbeiten (AA-24, AA-25, AA-15) */
@@ -489,6 +516,8 @@ export interface EventEditInput {
   rows: { memberId: number, roleId: number | null, role: string, areaId: number, from: string, to: string }[]
   /** Ausgetragene Teilnehmer, die gefehlt haben (statt nur auszutragen): Fehlen wird im selben Schritt erfasst */
   absences?: { memberId: number, status: 'unexcused' | 'excused', reason: string }[]
+  /** Beförderungen vorschlagen (nur Hauptevent/Manöver, „Beförderungen im AAR vorschlagen“) */
+  promos?: { memberId: number, toRankId: number }[]
 }
 
 export async function editEvent(db: Database, v: Viewer, operationId: number, input: EventEditInput, now = new Date()) {
@@ -627,6 +656,19 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       if (notes.join('|') !== (aar.notes ?? []).join('|')) log.push('Vermerke geändert')
       await tx.update(s.aar).set({ notes, creditStart: win.startsAt, creditEnd: win.endsAt, creditFactor: isOd && !counted ? 1 : c.factor, extraTraining: hasExtra && newExtra.length ? newExtra : null }).where(eq(s.aar.id, aar.id))
     }
+    /* Beförderungen vorschlagen (ZR-13): Freigabe über „Beförderungen aus AARs freigeben“ */
+    if (input.promos?.length && v.permissions.includes('promo.propose') && promotionEventType(type)) {
+      for (const pr of input.promos) {
+        if (!ids.includes(pr.memberId)) continue
+        if (await requestPromotion(tx, v, operationId, pr.memberId, pr.toRankId)) {
+          const [rk] = await tx.select({ name: s.rank.name }).from(s.rank).where(eq(s.rank.id, pr.toRankId))
+          log.push(`Beförderung vorgeschlagen ${nameOf(pr.memberId)} → ${rk?.name ?? '—'}`)
+        }
+      }
+    }
+    /* Fehlen geändert (nachgetragen, aufgehoben): automatische Matrix-Einträge abgleichen */
+    const touched = [...absences.map(a => a.memberId), ...input.rows.filter(r => !byId.has(r.memberId)).map(r => r.memberId)]
+    for (const id of touched) await syncAutoOffense(tx, operationId, id, now)
     if (log.length) await tx.insert(s.eventEdit).values({ operationId, byId: v.id, text: log.join(' · '), at: now })
     return { changes: log.length }
   })

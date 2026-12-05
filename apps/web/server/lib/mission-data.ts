@@ -10,6 +10,7 @@ import {
   parseLevels, type UnlockRule, upsPassed,
 } from '@eudef/domain'
 import type { Db } from './people.ts'
+import { sanctionAdjusters } from './sanctions.ts'
 
 /* ------------------------------------------------------------------ Stammdaten */
 
@@ -74,10 +75,16 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
   }
 }
 
-/** Wirksame Freigaben mehrerer Mitglieder (inkl. Grundfreigabe und bedingter Freigaben) */
-export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: number[]): Promise<(memberId: number, roleId: number) => UnlockCode> {
+/**
+ * Wirksame Freigaben mehrerer Mitglieder (inkl. Grundfreigabe und bedingter Freigaben). Mit `at` (Missionsbeginn)
+ * wirken Sanktionen: Rollensperre, Herabstufung, Uptiering-Sperre (SR-26, SA-04, SA-23).
+ */
+export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: number[], opts: { at?: Date } = {}): Promise<(memberId: number, roleId: number) => UnlockCode> {
   const ids = [...new Set(memberIds)]
-  const rows = ids.length ? await db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)) : []
+  const [rows, adjust] = await Promise.all([
+    ids.length ? db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)) : [],
+    opts.at && ids.length ? sanctionAdjusters(db, ids, opts.at, master) : new Map<number, (roleId: number, code: UnlockCode) => UnlockCode>(),
+  ])
   const own = new Map<number, Map<number, UnlockCode>>()
   for (const r of rows) {
     if (!own.has(r.memberId)) own.set(r.memberId, new Map())
@@ -88,7 +95,7 @@ export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: 
     const k = `${memberId}:${roleId}`
     let c = cache.get(k)
     if (!c) {
-      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, rules: master.rules }
+      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, rules: master.rules, adjust: adjust.get(memberId) }
       c = deriveUnlock(ctx, roleId).code
       cache.set(k, c)
     }
@@ -199,7 +206,7 @@ export function missionPending(st: MissionState, master: MissionMaster): Pending
 
 export async function buildSlotting(db: Db, st: MissionState, master: MissionMaster, extraMembers: number[] = [], now = new Date()) {
   const members = [...Object.values(st.assignment), ...extraMembers, ...st.groups.flatMap(g => g.slots.map(x => x.fixedMemberId).filter((x): x is number => !!x))]
-  const codeOf = await loadUnlockCodes(db, master, members)
+  const codeOf = await loadUnlockCodes(db, master, members, { at: st.m.startsAt })
   return new Slotting({
     groups: st.groups,
     assignment: st.assignment,

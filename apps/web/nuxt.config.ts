@@ -99,9 +99,9 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'node-server',
-    /** Hintergrund-Jobs (server/tasks): Zufallsverteilung zum Missionsbeginn (MI-25) */
+    /** Hintergrund-Jobs (server/tasks): Zufallsverteilung zum Missionsbeginn (MI-25), Punkteabbau der Sanktionsmatrix (SA-15) */
     experimental: { tasks: true },
-    scheduledTasks: { '* * * * *': ['missions:autoassign'] },
+    scheduledTasks: { '* * * * *': ['missions:autoassign'], '15 3 * * *': ['sanctions:decay'] },
   },
 
   typescript: {

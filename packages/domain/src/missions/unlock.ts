@@ -58,6 +58,8 @@ export interface UnlockContext {
   /** Rollen mit Grundfreigabe (Einsteigerslots): ohne eigene Freigabe wie X */
   baseRoleIds: ReadonlySet<number>
   rules: readonly UnlockRule[]
+  /** Sanktionen zum Missionsbeginn (Rollensperre, Herabstufung, Uptiering-Sperre), wirken auch auf Bedingungsrollen */
+  adjust?: (roleId: number, code: UnlockCode) => UnlockCode
 }
 
 /** Freigabe ohne bedingte Freigaben */
@@ -83,6 +85,10 @@ export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlyS
       code = r.thenLevel
       rule = r
     }
+  }
+  if (ctx.adjust) {
+    const adj = ctx.adjust(roleId, code)
+    if (adj !== code) return { code: adj, rule: null }
   }
   return { code, rule }
 }

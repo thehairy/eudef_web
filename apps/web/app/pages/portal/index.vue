@@ -94,6 +94,7 @@ const stats = computed(() => {
           Feedback geben
         </EuButton>
       </EuNotice>
+      <SanctionAbsenceAlerts />
       <EuCard
         v-if="candidates.length"
         aria-label="Anwärter in Aufnahme"
@@ -130,6 +131,7 @@ const stats = computed(() => {
         </ul>
       </EuCard>
 
+      <PromotionDashboardPanels />
       <div
         class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))]"
       >

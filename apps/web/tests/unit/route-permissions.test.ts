@@ -25,10 +25,23 @@ describe('Rechte an den API-Routen', () => {
     ['catalog.edit', 'admin/catalog/'],
     ['modset.edit', 'admin/modset/'],
     ['changelog.edit', 'admin/changelog/'],
-  ])('%s schützt jede Route unter %s (RE-03, RE-15, RE-16)', (key, prefix) => {
+    ['ranks.edit', 'admin/ranks/'],
+    ['sanctions.rules', 'admin/sanctions/'],
+  ])('%s schützt jede Route unter %s (RE-03, RE-15, RE-16, RE-18, RE-29)', (key, prefix) => {
     const under = routes.filter(r => r.path.startsWith(prefix)).map(r => r.path).sort()
     expect(under.length).toBeGreaterThan(0)
     expect(guarded(key).filter(p => p.startsWith(prefix))).toEqual(under)
+  })
+
+  it.each([
+    ['promo.direct', ['members/[id]/rank.post.ts', 'promotions/plans/[id]/withdraw.post.ts', 'promotions/plans/[id]/pronounce.post.ts']],
+    ['promo.approve', ['promotions/requests/[id]/decide.post.ts']],
+    ['person.recordsEdit', ['members/[id]/records/[recordId].patch.ts', 'members/[id]/records/[recordId].delete.ts']],
+    ['person.records', ['members/[id]/reinstate.post.ts']],
+    ['person.sanction', ['members/[id]/sanction-reset.post.ts']],
+    ['person.sanctions', ['members/[id]/matrix/[recordId]/revoke.post.ts', 'members/[id]/matrix/[recordId]/message.get.ts']],
+  ])('%s schützt die Routen der Beförderungen und Sanktionen (RE-09, RE-11, RE-26 bis RE-28, RE-34)', (key, paths) => {
+    for (const p of paths) expect(guarded(key), p).toContain(p)
   })
 
   it('das Recht wird vor dem Lesen des Bodys geprüft', () => {
