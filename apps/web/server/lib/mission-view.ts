@@ -2,7 +2,7 @@
  * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
  * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNull, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNull, or, schema as s } from '@eudef/db'
 import {
   briefingVars, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
@@ -38,7 +38,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     biome: s.catalogMap.biome,
     createdById: s.mission.createdById,
   }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
-    .where(and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['published', 'pending_approval', 'rejected'])))
+    // Vorbei und ohne AAR bleiben veröffentlichte Missionen sichtbar, bis der AAR steht (MI-05)
+    .where(or(eq(s.mission.status, 'published'), and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['pending_approval', 'rejected']))))
     .orderBy(asc(s.mission.startsAt))
   const visible = rows.filter(r => r.status === 'published'
     || (r.status === 'pending_approval' && (approver || manager || r.createdById === v.memberId))

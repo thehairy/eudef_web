@@ -50,6 +50,27 @@ export async function heldParticipations(db: Db, memberIds: number[]) {
   return rows.filter(r => hoursHeld({ feedbackRequired: true, submitted: false, credit: r.credit })).map(r => ({ ...r, memberId: r.memberId! }))
 }
 
+/** Ausstehendes Pflicht-Feedback einer Person (FB-01): als Teilnehmer oder Zeus, mit zurückgehaltener Zeit */
+export async function pendingFeedback(db: Db, memberId: number) {
+  const fbFor = (aarId: typeof s.aar.id) => and(eq(s.missionFeedback.aarId, aarId), eq(s.missionFeedback.memberId, memberId))
+  const [parts, zeus] = await Promise.all([
+    db.select({ operationId: s.operation.id, title: s.operation.title, date: s.operation.date, credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number), type: s.operation.type })
+      .from(s.participation).innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
+      .innerJoin(s.aar, and(eq(s.aar.operationId, s.operation.id), eq(s.aar.feedbackRequired, true)))
+      .leftJoin(s.missionFeedback, fbFor(s.aar.id))
+      .where(and(eq(s.participation.memberId, memberId), isNull(s.missionFeedback.id))),
+    db.select({ operationId: s.operation.id, title: s.operation.title, date: s.operation.date })
+      .from(s.operationZeus).innerJoin(s.operation, eq(s.operation.id, s.operationZeus.operationId))
+      .innerJoin(s.aar, and(eq(s.aar.operationId, s.operation.id), eq(s.aar.feedbackRequired, true)))
+      .leftJoin(s.missionFeedback, fbFor(s.aar.id))
+      .where(and(eq(s.operationZeus.memberId, memberId), isNull(s.missionFeedback.id))),
+  ])
+  const out = new Map<number, { operationId: number, title: string, date: string, hours: number }>()
+  for (const p of parts) out.set(p.operationId, { operationId: p.operationId, title: p.title, date: p.date, hours: p.type === 'training' ? 0 : p.credit })
+  for (const z of zeus) if (!out.has(z.operationId)) out.set(z.operationId, { ...z, hours: 0 })
+  return [...out.values()].sort((a, b) => b.date.localeCompare(a.date))
+}
+
 /* ------------------------------------------------------------------ Ansicht */
 
 export async function eventView(db: Db, operationId: number, v: Viewer, now = new Date()) {
@@ -228,6 +249,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
   const trainingHours = trainings.filter(t => t.kind !== 'trainer').reduce((a, t) => Math.max(a, t.hours), 0)
   return {
     id: op.id,
+    viewerId: v.id,
     missionId: op.missionId,
     eventNo: op.eventNo,
     type: op.type as EventType,
@@ -390,6 +412,33 @@ export async function deleteAbsence(db: Db, v: Viewer, operationId: number, memb
   const res = await db.delete(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, memberId)))
   if (!(res as unknown as [{ affectedRows: number }])[0]?.affectedRows) throw new ServiceError('Kein Fehlen-Eintrag.', 404)
   await editLog(db, operationId, v, `Fehlen von ${await nameOfId(db, memberId)} gelöscht (Fehleintrag)`)
+}
+
+/** „Doch teilgenommen“ (AA-28): Fehlen löschen, Teilnahme mit voller Zeit buchen, Ausbildungszeit mitbuchen */
+export async function attendAbsence(db: Database, v: Viewer, operationId: number, memberId: number) {
+  const aarId = await requireAbsenceRights(db, operationId, v)
+  return db.transaction(async (tx: Tx) => {
+    const [op] = await tx.select().from(s.operation).where(eq(s.operation.id, operationId)).for('update')
+    const [cur] = await tx.select().from(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, memberId)))
+    if (!op || !cur) throw new ServiceError('Kein Fehlen-Eintrag.', 404)
+    const [part] = await tx.select({ id: s.participation.id }).from(s.participation).where(and(eq(s.participation.operationId, operationId), eq(s.participation.memberId, memberId)))
+    if (part) throw new ServiceError('Die Person ist schon als Teilnehmer gebucht.', 409)
+    const master = await loadMaster(tx)
+    const role = cur.roleId ? master.roles.get(cur.roleId) : undefined
+    const roleName = role?.name ?? (cur.roleLabel.split(' – ').at(-1) || 'Schütze')
+    const areaId = role?.areaId ?? master.areas[0]!.id
+    await tx.insert(s.participation).values({ operationId, memberId, roleId: role ? cur.roleId : null, roleName: roleName.slice(0, 64), areaId, creditHours: null, partial: false })
+    await tx.delete(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, memberId)))
+    await tx.update(s.aarSlot).set({ noShow: false, absence: null }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, memberId)))
+    /* Ausbildungszeit wie die anderen Teilnehmer (volle Zeit), nicht die Ausbilder-Buchung */
+    const bookings = await tx.select({ id: s.trainingBooking.id, kind: s.trainingBooking.kind, hours: s.trainingBooking.hours }).from(s.trainingBooking).where(eq(s.trainingBooking.operationId, operationId))
+    const full = bookings.filter(b => b.kind === 'training').sort((a, b) => b.hours - a.hours)[0]
+    for (const b of [...(full ? [full] : []), ...bookings.filter(x => x.kind === 'extra')]) await tx.insert(s.trainingCredit).values({ bookingId: b.id, memberId })
+    const credit = op.type === 'training' ? 0 : op.creditHours
+    const name = await nameOfId(tx, memberId)
+    await tx.insert(s.recordEntry).values({ memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(credit)})`, byId: v.id, byName: v.callsign })
+    await editLog(tx, operationId, v, `Fehlen von ${name}: ${ABSENCE_LABELS[cur.status as AbsenceStatus]} → doch teilgenommen (${roleName}, +${fmtHours(credit)})`)
+  })
 }
 
 /** Offene Manöver-Abmeldung bestätigen (→ entschuldigt) oder ablehnen (→ unentschuldigt) */

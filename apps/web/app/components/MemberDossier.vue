@@ -2,10 +2,11 @@
 /*
  * Dossier einer Person (04 Profil / Dossier, DO-01 ff.), aufgebaut wie die Demo (Panel.dc.html, „04 PROFIL / DOSSIER“).
  * Der Server liefert nur, was der Betrachter sehen darf; die Reiter folgen denselben Regeln (dossierAccess in @eudef/domain).
- * Karten späterer Ausbaustufen (Beförderungsstand, Sanktionen, Stunden, Feedback) zeigen bis dahin nur ihren Rahmen.
+ * Stunden je Bereich, Feedback an die Person, besondere Zeiten und Stichtag kommen mit Phase 6 (DO-05, DO-06, DO-08, DO-18).
+ * Karten späterer Ausbaustufen (Beförderungsstand, Sanktionen) zeigen bis dahin nur ihren Rahmen.
  */
-import { postRequirementIssues } from '@eudef/domain'
-import { apiError, chip, fmtDay } from '~/utils/format'
+import { fmtHours, postRequirementIssues } from '@eudef/domain'
+import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
 const toast = useToast()
@@ -62,7 +63,7 @@ const tabs = computed(() => {
   const label: Record<Tab, string> = {
     ov: 'Übersicht',
     ops: `Einsätze (${x.ops.length})`,
-    fb: 'Feedback (0)',
+    fb: `Feedback (${x.personFeedback?.length ?? 0})`,
     akte: 'Dienstakte',
     qual: 'Qualifikationen & Slots',
     notes: `Interne Notizen (${x.notes?.length ?? 0})`,
@@ -126,6 +127,27 @@ const ulGroups = computed(() => UL_GROUPS.map((g) => {
   return { ...g, roles, count: roles.length }
 }).filter(g => g.count))
 const ulNone = computed(() => allRoles.value.filter(r => !r.level).length)
+
+/* ---------- Stunden (DO-05, DO-08) und Feedback an die Person (DO-06) ---------- */
+const openArea = ref<number | null>(null)
+const openRole = ref<string | null>(null)
+const fbGive = ref(false)
+const TRAIN_KIND: Record<string, string> = { training: 'Ausbildung', trainer: 'Ausbilder', extra: 'Zusatz', special: 'Besondere Zeit' }
+
+/* ---------- Verwaltung: besondere Zeit, Stichtag (DO-18, ZR-12) ---------- */
+const hForm = reactive({ kind: 'operation' as 'operation' | 'training', areaId: '' as number | '', hours: '', reason: '' })
+async function bookHours() {
+  const h = Number.parseFloat(hForm.hours.replace(',', '.').replace('+', ''))
+  if (!hForm.areaId || !Number.isFinite(h) || !h) {
+    toast.add({ title: 'Bitte Bereich und Stunden angeben, z. B. +4 oder -2,5.', color: 'error' })
+    return
+  }
+  if (await act('hours', () => $fetch(`/api/members/${props.memberId}/hours`, { method: 'POST', body: { op: 'special', kind: hForm.kind, areaId: hForm.areaId, hours: h, reason: hForm.reason } }), 'Zeit gebucht.')) Object.assign(hForm, { hours: '', reason: '' })
+}
+const lpDate = ref('')
+async function setLp() {
+  if (await act('lp', () => $fetch(`/api/members/${props.memberId}/hours`, { method: 'POST', body: { op: 'promotionDate', day: lpDate.value } }), 'Stichtag gesetzt.')) lpDate.value = ''
+}
 
 /* ---------- Aufnahme (MG-08, MG-09) ---------- */
 const toggleStep = (stepId: number, done: boolean) => act(`step-${stepId}`, () => $fetch(`/api/members/${props.memberId}/onboarding`, { method: 'POST', body: { stepId, done } }))
@@ -512,6 +534,16 @@ async function unlinkDiscord() {
       </section>
 
       <!-- Reiter -->
+      <EuNotice
+        v-if="d.header.heldHours"
+        variant="warn"
+        data-testid="dossier-held"
+      >
+        <strong>{{ fmtHours(d.header.heldHours) }} Einsatzzeit zurückgehalten</strong> – Feedback ausstehend: {{ d.header.heldText }}.
+        <template v-if="d.access.self">
+          Gib dein Feedback beim Einsatz ab, dann wird die Zeit gutgeschrieben.
+        </template>
+      </EuNotice>
       <EuTabs
         v-model="tab"
         :items="tabs"
@@ -769,9 +801,21 @@ async function unlinkDiscord() {
               </th>
               <th
                 scope="col"
-                class="font-medium pr-5 pl-3 pt-3 pb-3"
+                class="font-medium p-3"
               >
                 BEREICH
+              </th>
+              <th
+                scope="col"
+                class="font-medium p-3 text-right"
+              >
+                STUNDEN
+              </th>
+              <th
+                scope="col"
+                class="font-medium pr-5 pl-3 py-3"
+              >
+                <span class="sr-only">AAR</span>
               </th>
             </tr>
           </thead>
@@ -798,9 +842,18 @@ async function unlinkDiscord() {
                 {{ o.role ?? '—' }}
               </td>
               <td
-                class="text-ink-muted pr-5 pl-3 pt-2.25 pb-2.25"
+                class="text-ink-muted py-2.25 px-3"
               >
                 {{ o.area ?? '—' }}
+              </td>
+              <td class="py-2.25 px-3 text-right font-mono text-[13px]">
+                {{ o.type === 'training' ? '—' : fmtHours(o.hours ?? 0) }}
+              </td>
+              <td class="pr-5 pl-3 py-2.25 text-right">
+                <NuxtLink
+                  :to="`/portal/einsaetze/${o.id}`"
+                  class="text-[12px] font-semibold text-ink no-underline hover:underline"
+                >AAR →</NuxtLink>
               </td>
             </tr>
           </tbody>
@@ -824,11 +877,95 @@ async function unlinkDiscord() {
           <EuLabel class="text-ink-muted">
             FEEDBACK VON MITGLIEDERN
           </EuLabel>
+          <EuButton
+            v-if="!d.access.self && !fbGive"
+            size="s"
+            data-testid="dossier-fb-give"
+            @click="fbGive = true"
+          >
+            Feedback geben
+          </EuButton>
+        </div>
+        <div
+          v-if="fbGive"
+          class="p-4"
+        >
+          <PersonFeedbackForm
+            :member-id="d.header.id"
+            :name="d.header.callsign"
+            @done="fbGive = false; refresh()"
+            @cancel="fbGive = false"
+          />
+        </div>
+        <div
+          v-if="d.personFeedback?.length"
+          class="overflow-x-auto"
+        >
+          <table class="w-full min-w-[720px] border-collapse text-[14px]">
+            <thead>
+              <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
+                <th
+                  v-for="h in ['DATUM', 'ART', 'FEEDBACK', 'VON', 'EVENT']"
+                  :key="h"
+                  scope="col"
+                  class="px-3 py-3 font-medium first:pl-5"
+                >
+                  {{ h }}
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="f in d.personFeedback"
+                :key="f.id"
+                class="border-t border-line align-top"
+                data-testid="dossier-fb-row"
+              >
+                <td class="whitespace-nowrap py-2.25 pl-5 pr-3 font-mono text-[12px] text-ink-muted">
+                  {{ fmtWhen(f.at) }}
+                </td>
+                <td class="px-3 py-2.25">
+                  <EuChip
+                    size="s"
+                    :variant="f.kind === 'praise' ? 'ok' : 'pending'"
+                  >
+                    {{ f.kind === 'praise' ? 'Lob' : 'Kritik / Hinweis' }}
+                  </EuChip>
+                </td>
+                <td class="px-3 py-2.25 whitespace-pre-line">
+                  {{ f.text }}
+                </td>
+                <td class="px-3 py-2.25">
+                  <NuxtLink
+                    v-if="f.fromId"
+                    :to="`/portal/mitglieder/${f.fromId}`"
+                    class="text-ink no-underline hover:underline"
+                  >{{ f.from }}</NuxtLink>
+                  <span v-else>Ehemaliges Mitglied</span>
+                </td>
+                <td class="px-3 py-2.25">
+                  <NuxtLink
+                    v-if="f.operationId"
+                    :to="`/portal/einsaetze/${f.operationId}`"
+                    class="text-[13px] text-ink no-underline hover:underline"
+                  >{{ f.title }} →</NuxtLink>
+                  <span v-else>{{ f.title || '—' }}</span>
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
         <p
+          v-else-if="d.personFeedback"
           class="text-ink-dim m-0 py-4 px-5"
         >
-          Noch kein Feedback. Feedback an Personen kommt mit der Ausbaustufe „AAR, Zeiten &amp; Feedback“.
+          Noch kein Feedback.
+        </p>
+        <p
+          v-else
+          class="text-ink-dim m-0 py-4 px-5"
+        >
+          Feedback zu Mitgliedern sehen nur die Person selbst und Berechtigte. Du kannst trotzdem welches geben.
         </p>
       </EuCard>
 
@@ -915,7 +1052,7 @@ async function unlinkDiscord() {
           class="gap-3 py-4 px-5 grid grid-cols-[repeat(auto-fit,minmax(150px,1fr))]"
         >
           <div
-            v-for="q in [{ l: 'Einsatzzeit', v: `${fmt1(d.totals.operationHours)} h` }, { l: 'Ausbildungszeit', v: `${fmt1(d.totals.trainingHours)} h` }, { l: 'Einsätze', v: String(d.totals.operations) }, { l: 'Besuchte Ausbildungen', v: String(d.totals.trainings) }]"
+            v-for="q in [{ l: 'Einsatzzeit', v: `${fmt1(d.hours.totals.operation)} h` }, { l: 'Ausbildungszeit', v: `${fmt1(d.hours.totals.training)} h` }, { l: 'Einsätze', v: String(d.hours.totals.operations) }, { l: 'Besuchte Ausbildungen', v: String(d.hours.totals.trainings) }]"
             :key="q.l"
             class="min-w-30"
           >
@@ -969,9 +1106,164 @@ async function unlinkDiscord() {
             </p>
           </div>
         </EuCard>
-        <p class="text-ink-muted text-[13px] m-0">
-          Der Stundennachweis je Bereich folgt mit der Ausbaustufe „Zeiten“.
-        </p>
+        <EuCard data-testid="hours-by-area">
+          <EuCardHead>
+            <EuLabel>STUNDENNACHWEIS JE BEREICH</EuLabel>
+            <span class="text-ink-muted text-[12px]">Bereich aufklappen → Rollen → Missionen</span>
+          </EuCardHead>
+          <div class="px-5 pt-2 pb-4">
+            <div class="grid grid-cols-[minmax(0,1fr)_80px_110px_110px_20px] gap-2 border-b border-line py-2 font-mono text-[11px] text-ink-dim">
+              <span>BEREICH</span><span class="text-right">MISSIONEN</span><span class="text-right">EINSATZZEIT</span><span class="text-right">AUSBILDUNG</span><span />
+            </div>
+            <div
+              v-for="a in d.hours.areas"
+              :key="a.id"
+              class="border-b border-line last:border-b-0"
+            >
+              <button
+                type="button"
+                class="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_80px_110px_110px_20px] items-center gap-2 border-0 bg-transparent py-2.5 text-left text-[14px] text-ink"
+                :aria-expanded="openArea === a.id"
+                :data-testid="`area-${a.code}`"
+                @click="openArea = openArea === a.id ? null : a.id; openRole = null"
+              >
+                <span class="flex items-center gap-2.5"><span
+                  class="size-2.5 shrink-0 rounded-full"
+                  :style="{ background: a.color }"
+                />{{ a.name }} <span class="font-mono text-[11px] text-ink-dim">{{ a.code }}</span></span>
+                <span class="text-right font-mono text-[13px]">{{ a.missions }}</span>
+                <span
+                  class="text-right font-mono text-[12px]"
+                  :data-testid="`area-${a.code}-op`"
+                >{{ fmtHours(a.operation) }}<span
+                  v-if="a.held"
+                  class="text-gold-text"
+                  title="zurückgehalten, bis das Feedback abgegeben ist"
+                > +{{ fmtHours(a.held) }}</span></span>
+                <span class="text-right font-mono text-[12px] text-ink-muted">{{ fmtHours(a.training) }}</span>
+                <span class="text-ink-muted">{{ openArea === a.id ? '▾' : '▸' }}</span>
+              </button>
+              <div
+                v-if="openArea === a.id"
+                class="grid gap-5 pb-4 pl-5 md:grid-cols-2"
+              >
+                <div>
+                  <EuLabel
+                    as="div"
+                    class="mb-1.5"
+                  >
+                    ROLLEN · EINSATZZEIT
+                  </EuLabel>
+                  <div
+                    v-for="r in a.roles"
+                    :key="r.role"
+                  >
+                    <button
+                      type="button"
+                      class="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-1 text-left text-[13px] text-ink"
+                      @click="openRole = openRole === r.role ? null : r.role"
+                    >
+                      <span class="text-ink-muted">{{ openRole === r.role ? '▾' : '▸' }}</span><span class="flex-1">{{ r.role }}</span><span class="text-ink-soft">{{ r.count }}×</span><span class="font-mono text-[12px]">{{ fmtHours(r.hours) }}</span>
+                    </button>
+                    <ul
+                      v-if="openRole === r.role"
+                      class="m-0 flex list-none flex-col gap-0.5 py-1 pl-5"
+                    >
+                      <li
+                        v-for="m in r.missions"
+                        :key="m.operationId"
+                        class="flex items-center gap-2 text-[13px]"
+                      >
+                        <span class="font-mono text-[11px] text-ink-muted">{{ fmtDay(m.date) }}</span>
+                        <NuxtLink
+                          :to="`/portal/einsaetze/${m.operationId}`"
+                          class="flex-1 text-ink no-underline hover:underline"
+                          title="Besetzung öffnen"
+                        >{{ m.title }}</NuxtLink>
+                        <span
+                          class="font-mono text-[12px]"
+                          :class="m.held ? 'text-gold-text' : ''"
+                          :title="m.held ? 'zurückgehalten, bis das Feedback abgegeben ist' : undefined"
+                        >{{ fmtHours(m.hours) }}</span>
+                      </li>
+                    </ul>
+                  </div>
+                  <p
+                    v-if="!a.roles.length"
+                    class="m-0 text-[13px] text-ink-dim"
+                  >
+                    Keine erfassten Einsätze in diesem Bereich.
+                  </p>
+                  <p
+                    v-if="a.legacy"
+                    class="m-0 mt-1.5 text-[12px] text-ink-muted"
+                  >
+                    Davon aus dem Altbestand (Sheets): {{ fmtHours(a.legacy) }} vor der Weitergabe.
+                  </p>
+                </div>
+                <div>
+                  <EuLabel
+                    as="div"
+                    class="mb-1.5"
+                  >
+                    AUSBILDUNGSZEIT
+                  </EuLabel>
+                  <div
+                    v-for="t in a.trainings"
+                    :key="t.id"
+                    class="flex items-center gap-2 py-1 text-[13px]"
+                  >
+                    <span class="flex flex-1 flex-col">
+                      <span class="flex flex-wrap items-center gap-1.5">
+                        <EuChip size="s">{{ TRAIN_KIND[t.kind] ?? t.kind }}</EuChip>
+                        <NuxtLink
+                          v-if="t.operationId"
+                          :to="`/portal/einsaetze/${t.operationId}`"
+                          class="text-ink no-underline hover:underline"
+                        >{{ t.title }}</NuxtLink>
+                        <span v-else>{{ t.title }}</span>
+                      </span>
+                      <span
+                        v-if="t.by"
+                        class="text-[12px] text-ink-dim"
+                      >durch {{ t.by }}</span>
+                    </span>
+                    <span class="font-mono text-[12px]">{{ fmtHours(t.hours) }}</span>
+                  </div>
+                  <p
+                    v-if="!a.trainings.length"
+                    class="m-0 text-[13px] text-ink-dim"
+                  >
+                    Keine Ausbildungszeit in diesem Bereich.
+                  </p>
+                </div>
+              </div>
+            </div>
+            <p class="m-0 mt-3 text-[12px] text-ink-muted">
+              Einsatzzeit je Bereich inklusive Weitergabe (z. B. Führung → Kern-Infanterie). Ausbildungszeit zählt nicht für Beförderungen.
+            </p>
+          </div>
+        </EuCard>
+        <EuCard>
+          <EuCardHead>
+            <EuLabel>BESUCHTE AUSBILDUNGEN</EuLabel>
+          </EuCardHead>
+          <ul class="m-0 flex list-none flex-col p-0 px-5 pb-3">
+            <li
+              v-for="(t, i) in d.hours.visited"
+              :key="i"
+              class="border-b border-line py-2 text-[14px] last:border-b-0"
+            >
+              {{ t.title }}<br><span class="text-[12px] text-ink-muted">{{ t.area }}{{ t.by ? ` · Ausbilder ${t.by}` : '' }}</span>
+            </li>
+          </ul>
+          <p
+            v-if="!d.hours.visited.length"
+            class="m-0 px-5 pb-4 text-[14px] text-ink-dim"
+          >
+            Keine Ausbildungen erfasst.
+          </p>
+        </EuCard>
       </div>
 
       <!-- Interne Notizen (DO-09) -->
@@ -1047,6 +1339,119 @@ async function unlinkDiscord() {
         class="flex flex-col gap-4"
         data-testid="admin"
       >
+        <EuCard
+          v-if="d.access.can.hours"
+          data-testid="admin-hours"
+        >
+          <EuCardHead>
+            <EuLabel>ZEITEN · BESONDERE GUTSCHRIFT / ABZUG</EuLabel>
+          </EuCardHead>
+          <div class="grid gap-6 p-5 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+            <div class="flex flex-col gap-3">
+              <div class="flex flex-wrap gap-x-3 gap-y-1 text-[12px] text-ink-muted">
+                <span
+                  v-for="a in d.hours.areas"
+                  :key="a.id"
+                ><span class="font-mono text-ink-soft">{{ a.code }}</span> {{ fmtHours(a.operation) }}</span>
+              </div>
+              <div class="flex flex-wrap items-end gap-2.5">
+                <EuField label="Zeitart">
+                  <EuInput
+                    v-model="hForm.kind"
+                    as="select"
+                  >
+                    <option value="operation">
+                      Einsatzzeit
+                    </option>
+                    <option value="training">
+                      Ausbildungszeit
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField label="Bereich">
+                  <EuInput
+                    v-model="hForm.areaId"
+                    as="select"
+                    data-testid="hours-area"
+                  >
+                    <option value="">
+                      Bereich …
+                    </option>
+                    <option
+                      v-for="a in d.hours.areas"
+                      :key="a.id"
+                      :value="a.id"
+                    >
+                      {{ a.name }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField label="Stunden (±)">
+                  <EuInput
+                    v-model="hForm.hours"
+                    class="w-24"
+                    placeholder="+4 / -2,5"
+                    data-testid="hours-value"
+                  />
+                </EuField>
+              </div>
+              <EuField label="Grund (Pflicht)">
+                <EuInput
+                  v-model="hForm.reason"
+                  placeholder="z. B. Zeus-Unterstützung beim Manöver nicht erfasst"
+                  data-testid="hours-reason"
+                />
+              </EuField>
+              <div>
+                <EuButton
+                  variant="primary"
+                  :disabled="busy === 'hours'"
+                  data-testid="hours-book"
+                  @click="bookHours"
+                >
+                  Buchen
+                </EuButton>
+              </div>
+              <ul
+                v-if="d.hours.specials.length"
+                class="m-0 flex list-none flex-col gap-1 p-0"
+              >
+                <li
+                  v-for="x in d.hours.specials"
+                  :key="x.id"
+                  class="flex flex-wrap gap-x-2 text-[13px]"
+                >
+                  <span class="font-mono text-[11px] text-ink-muted">{{ fmtWhen(x.at) }}</span>
+                  <span :class="x.hours < 0 ? 'text-danger-text' : 'text-ok-text'">{{ x.hours > 0 ? '+' : '' }}{{ fmtHours(x.hours) }}</span>
+                  <span>{{ x.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit' }} · {{ x.area }}</span>
+                  <span class="text-ink-muted">{{ x.reason }}{{ x.by ? ` · durch ${x.by}` : '' }}</span>
+                </li>
+              </ul>
+            </div>
+            <div class="flex flex-col gap-2.5">
+              <span class="text-[14px] font-semibold">Stichtag letzte Beförderung <span class="text-ink-muted">· aktuell {{ fmtDay(d.header.lastPromotionOn) }}</span></span>
+              <div class="flex flex-wrap items-end gap-2.5">
+                <EuField label="Neues Datum">
+                  <EuInput
+                    v-model="lpDate"
+                    type="date"
+                    data-testid="lp-date"
+                  />
+                </EuField>
+                <EuButton
+                  :disabled="!lpDate || busy === 'lp'"
+                  data-testid="lp-set"
+                  @click="setLp"
+                >
+                  Stichtag setzen
+                </EuButton>
+              </div>
+              <p class="m-0 text-[12px] text-ink-muted">
+                Ab diesem Tag zählen „+KI seit letzter Beförderung“ und die Mindesttage.
+              </p>
+            </div>
+          </div>
+        </EuCard>
         <div
           class="flex flex-wrap gap-4 items-start"
         >

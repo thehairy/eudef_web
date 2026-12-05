@@ -110,6 +110,12 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
       : null,
     members,
     planned,
+    /* Slots für „Nachslotten“ und Umsetzen; ausgeschaltete Gruppen gehören nicht zur Mission */
+    groups: st.groups.filter(g => g.mode !== 'off').map(g => ({
+      id: g.id!,
+      name: g.name,
+      slots: g.slots.map((x, i) => ({ slotId: x.id!, key: slotKey(g.key, i), roleId: x.roleId, areaId: x.areaId, label: `${groupShortName(g.name)} – ${master.roleName(x.roleId)}` })),
+    })),
     roles: master.roleList.filter(r => !r.disabled).map(r => ({ id: r.id, name: r.name, areaId: r.areaId })),
     areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers })),
     drill: st.m.type === 'drill' ? await drillCandidates(db, st) : [],

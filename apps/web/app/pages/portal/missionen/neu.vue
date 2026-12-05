@@ -159,6 +159,18 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
     >
       ← Alle Missionen
     </EuButton>
+    <EuNotice
+      v-if="lists?.aarBlock"
+      variant="danger"
+      class="mb-5"
+      data-testid="wizard-aar-block"
+    >
+      Dein AAR zu „{{ lists.aarBlock.title }}“ ist überfällig. Neue Missionen kannst du erst anlegen, wenn er veröffentlicht ist.
+      <NuxtLink
+        :to="`/portal/missionen/${lists.aarBlock.id}?tab=aar`"
+        class="font-semibold text-danger-text"
+      >AAR schreiben →</NuxtLink>
+    </EuNotice>
     <div
       v-if="lists"
       class="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-lg:grid-cols-1"

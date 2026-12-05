@@ -121,9 +121,10 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
   return {
     areas,
     totals: {
-      operation: Math.round(areas.reduce((x, a) => x + a.operation, 0) * 100) / 100,
+      /* Ohne Weitergabe gezählt: jede Stunde einmal (die Bereichssummen enthalten weitergegebene Stunden mehrfach) */
+      operation: Math.round((legacy.reduce((x, l) => x + l.hours, 0) + parts.filter(p => !p.held).reduce((x, p) => x + p.credit, 0) + specials.filter(x => x.kind === 'operation').reduce((x, y) => x + y.hours, 0)) * 100) / 100,
       training: Math.round(areas.reduce((x, a) => x + a.training, 0) * 100) / 100,
-      held: Math.round(areas.reduce((x, a) => x + a.held, 0) * 100) / 100,
+      held: Math.round(parts.filter(p => p.held).reduce((x, p) => x + p.credit, 0) * 100) / 100,
       operations: parts.length,
       trainings: visited.length,
     },
