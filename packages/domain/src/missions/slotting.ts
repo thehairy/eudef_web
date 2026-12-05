@@ -49,16 +49,39 @@ export interface SlotGate {
   why?: 'pending' | 'open' | 'left' | 'ban' | 'wait'
   /** Ab wann slotten möglich ist */
   until?: Date
+  /** Wartezeit in Stunden (why = wait) */
+  hours?: number
+  /** Herkunft der Sanktion */
+  src?: string
 }
 
 /**
  * Darf das Mitglied gerade slotten? Erst ab „Anmeldung (Slots) öffnet“ (SR-20), nicht solange die Mission
- * auf Genehmigung wartet. Wartezeiten aus Sanktionen (SR-21) kommen mit Phase 7 dazu.
+ * auf Genehmigung wartet. Event-Sperre (SA-22) gilt zum Missionsbeginn, die Wartezeit aus Sanktionen (SR-21)
+ * verschiebt den eigenen Slot-Beginn um n Stunden nach der Öffnung.
  */
-export function slotGate(input: { now: Date, opensAt: Date | null, pendingApproval: boolean, discharged?: boolean }): SlotGate {
+export function slotGate(input: {
+  now: Date
+  opensAt: Date | null
+  pendingApproval: boolean
+  discharged?: boolean
+  /** Event-Sperre zum Missionsbeginn: bis wann */
+  banUntil?: Date | null
+  /** Wartezeit in Stunden zum Zeitpunkt der Öffnung */
+  waitHours?: number
+  /** Beginn der Anmeldung, wenn kein Öffnungszeitpunkt gesetzt ist (Veröffentlichung) */
+  publishedAt?: Date | null
+  waitSrc?: string
+}): SlotGate {
   if (input.discharged) return { ok: false, why: 'left' }
+  if (input.banUntil) return { ok: false, why: 'ban', until: input.banUntil }
   if (input.pendingApproval) return { ok: false, why: 'pending' }
   if (input.opensAt && input.now < input.opensAt) return { ok: false, why: 'open', until: input.opensAt }
+  if (input.waitHours && input.waitHours > 0) {
+    const base = input.opensAt ?? input.publishedAt
+    const until = base ? new Date(base.getTime() + input.waitHours * 36e5) : null
+    if (until && input.now < until) return { ok: false, why: 'wait', until, hours: input.waitHours, src: input.waitSrc }
+  }
   return { ok: true }
 }
 

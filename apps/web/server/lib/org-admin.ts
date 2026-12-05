@@ -7,6 +7,7 @@ import {
   compareByRank, OE_LEAD_DEFAULT_PERMISSIONS, oeLeadPostName, oeShortName, orgUnitDeleteBlocker, postDeleteBlocker,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { careerReadyMap } from './promotions.ts'
 import { type Db, loadOrgUnits, loadPeople, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 import { dropGrantsOf, ensurePermissionCatalog } from './rights.ts'
 
@@ -19,10 +20,17 @@ export async function orgAdminData(db: Db) {
     loadOrgUnits(db),
     loadPosts(db),
     loadPeople(db, { ranks }),
-    db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort)),
+    db.select({ id: s.career.id, name: s.career.name, exemptFromDrills: s.career.exemptFromDrills }).from(s.career).orderBy(asc(s.career.sort)),
     db.select({ id: s.onboardingStep.id, text: s.onboardingStep.text }).from(s.onboardingStep).orderBy(asc(s.onboardingStep.sort), asc(s.onboardingStep.id)),
   ])
   const current = people.filter(p => !p.dischargedOn).sort(compareByRank)
+  /* Wechselregeln und Wechselbereite (06.6, AD-21, ZR-06) */
+  const [rules, ready, areas, tracks] = await Promise.all([
+    db.select().from(s.careerRule),
+    careerReadyMap(db, current.map(p => p.id)),
+    db.select({ id: s.area.id, name: s.area.name }).from(s.area).orderBy(asc(s.area.sort), asc(s.area.id)),
+    db.select({ careerId: s.rankTrack.careerId }).from(s.rankTrack),
+  ])
   const unassigned = units.find(u => u.kind === 'unassigned')
   const oeLeadPosts = new Set(units.map(u => u.leadPostId).filter(Boolean))
   return {
@@ -46,7 +54,28 @@ export async function orgAdminData(db: Db) {
       }
     }),
     ranks: ranks.list.map(r => ({ id: r.id, name: r.name, group: r.group, track: r.trackName })),
-    careers,
+    careers: careers.map((c) => {
+      const r = rules.find(x => x.careerId === c.id)
+      const fixed = c.name === 'Anwärter' || c.name === 'Reservist'
+      const members = current.filter(p => p.career === c.name).length
+      return {
+        id: c.id,
+        name: c.name,
+        fixed,
+        members,
+        canDelete: !fixed && !members && !tracks.some(t => t.careerId === c.id) && !people.some(p => p.career === c.name),
+        rule: {
+          minRankId: r?.minRankId ?? null,
+          operationHours: r?.operationHours == null ? null : Number(r.operationHours),
+          operationAreaId: r?.operationAreaId ?? null,
+          trainingHours: r?.trainingHours == null ? null : Number(r.trainingHours),
+          trainingAreaId: r?.trainingAreaId ?? null,
+          serviceDays: r?.serviceDays ?? null,
+        },
+        ready: current.filter(p => ready.get(p.id)?.some(x => x.id === c.id)).map(p => ({ id: p.id, callsign: p.callsign })),
+      }
+    }),
+    areas,
     people: current.map(p => ({ id: p.id, callsign: p.callsign, career: p.career, rankId: p.rankId })),
     steps,
   }
@@ -74,6 +103,11 @@ export type OrgAction
     | { type: 'post.holders', id: number, memberIds: number[], confirm?: boolean }
     | { type: 'post.move', id: number, dir: -1 | 1 }
     | { type: 'post.delete', id: number }
+    | { type: 'career.create', name: string }
+    | { type: 'career.update', id: number, name: string }
+    | { type: 'career.move', id: number, dir: -1 | 1 }
+    | { type: 'career.delete', id: number }
+    | { type: 'career.rule', id: number, minRankId: number | null, operationHours: number | null, operationAreaId: number | null, trainingHours: number | null, trainingAreaId: number | null, serviceDays: number | null }
     | { type: 'step.create', text: string }
     | { type: 'step.update', id: number, text: string }
     | { type: 'step.move', id: number, dir: -1 | 1 }
@@ -96,7 +130,7 @@ async function move<T extends { id: number }>(list: T[], id: number, dir: -1 | 1
   for (const [sort, x] of next.entries()) await write(x.id, sort)
 }
 
-async function nextSort(db: Db, table: typeof s.orgDepartment | typeof s.orgSection | typeof s.orgUnit | typeof s.post | typeof s.onboardingStep) {
+async function nextSort(db: Db, table: typeof s.orgDepartment | typeof s.orgSection | typeof s.orgUnit | typeof s.post | typeof s.onboardingStep | typeof s.career) {
   const [row] = await db.select({ m: max(table.sort) }).from(table)
   return (row?.m ?? -1) + 1
 }
@@ -324,6 +358,48 @@ async function run(db: Db, actor: Actor, a: OrgAction): Promise<{ id?: number }>
         await dropGrantsOf(tx, { postIds: [a.id] })
         await tx.delete(s.post).where(eq(s.post.id, a.id))
       })
+      return {}
+    }
+
+    /* ---------------------------------------------------------- Laufbahnen und Wechselregeln (AD-21, ZR-06) */
+    case 'career.create': {
+      const [res] = await db.insert(s.career).values({ name: nonEmpty(a.name, 'Der Name'), sort: await nextSort(db, s.career) })
+      return { id: res.insertId }
+    }
+    case 'career.update': {
+      const [c] = await db.select().from(s.career).where(eq(s.career.id, a.id))
+      if (!c) throw new ServiceError('Diese Laufbahn gibt es nicht.', 404)
+      if (c.name === 'Anwärter' || c.name === 'Reservist') throw new ServiceError('Anwärter und Reservist sind feste Laufbahnen.')
+      await db.update(s.career).set({ name: nonEmpty(a.name, 'Der Name') }).where(eq(s.career.id, a.id))
+      return {}
+    }
+    case 'career.move': {
+      const list = await db.select({ id: s.career.id }).from(s.career).orderBy(asc(s.career.sort), asc(s.career.id))
+      await move(list, a.id, a.dir, (id, sort) => db.update(s.career).set({ sort }).where(eq(s.career.id, id)))
+      return {}
+    }
+    case 'career.delete': {
+      const [c] = await db.select().from(s.career).where(eq(s.career.id, a.id))
+      if (!c) throw new ServiceError('Diese Laufbahn gibt es nicht.', 404)
+      if (c.name === 'Anwärter' || c.name === 'Reservist') throw new ServiceError('Anwärter und Reservist sind feste Laufbahnen.')
+      const [m] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.careerId, a.id)).limit(1)
+      const [t] = await db.select({ id: s.rankTrack.id }).from(s.rankTrack).where(eq(s.rankTrack.careerId, a.id)).limit(1)
+      if (m || t) throw new ServiceError('Löschen geht nur, wenn niemand die Laufbahn hat und keine Rangtabelle an ihr hängt.')
+      await db.delete(s.career).where(eq(s.career.id, a.id))
+      return {}
+    }
+    case 'career.rule': {
+      const v = {
+        minRankId: a.minRankId,
+        operationHours: a.operationHours,
+        operationAreaId: a.operationHours ? a.operationAreaId : null,
+        trainingHours: a.trainingHours,
+        trainingAreaId: a.trainingHours ? a.trainingAreaId : null,
+        serviceDays: a.serviceDays,
+      }
+      const empty = Object.values(v).every(x => x == null)
+      if (empty) await db.delete(s.careerRule).where(eq(s.careerRule.careerId, a.id))
+      else await db.insert(s.careerRule).values({ careerId: a.id, ...v }).onDuplicateKeyUpdate({ set: v })
       return {}
     }
 

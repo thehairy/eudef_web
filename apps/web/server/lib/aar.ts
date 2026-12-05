@@ -6,11 +6,13 @@
 import { and, asc, eq, inArray, isNull, lte, schema as s, type Database } from '@eudef/db'
 import {
   aarAbsentees, aarCredit, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
-  eventTypeLabel, fmtHours, groupShortName, partCredit, slotKey, trainerFactorOf,
+  eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes, type MissionState } from './mission-data.ts'
-import type { Db } from './people.ts'
+import { type Db, loadRanks } from './people.ts'
+import { promotionInputs, pronouncePlan, requestPromotion } from './promotions.ts'
+import { syncAutoOffensesOf } from './sanctions.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -75,6 +77,12 @@ function slotLabelOf(st: MissionState, key: string, roleName: (id: number) => st
   return g && sl ? `${groupShortName(g.name)} – ${roleName(sl.roleId)}` : ''
 }
 
+/** Beförderungsstand der Mitglieder; der Client rechnet die Gutschrift dieser Mission ein (AA-12) */
+async function aarPromotionData(db: Db, memberIds: number[], now: Date) {
+  const { inputs, avg, areas } = await promotionInputs(db, memberIds, now)
+  return { avg, today: berlinDate(now), areas, inputs: [...inputs.values()].filter(i => i.next) }
+}
+
 /** Daten für das AAR-Formular (AA-26): Personen, Rollen, Bereiche, Manöver-Pflichtige, vorgemerkte Beförderungen */
 export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Date()) {
   const st = await loadMissionState(db, missionId)
@@ -120,7 +128,10 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
     areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers })),
     drill: st.m.type === 'drill' ? await drillCandidates(db, st) : [],
     plans: plans.map(p => ({ id: p.id, memberId: p.memberId, toRank: p.toRank, by: p.by ?? '' })),
-    canPronounce: v.permissions.includes('promo.propose'),
+    /* Wer die Mission leitet, darf Beförderungen immer aussprechen und vorschlagen (GR-05) */
+    canPronounce: v.permissions.includes('promo.propose') || may,
+    canPropose: v.permissions.includes('promo.propose') || may,
+    promo: promotionEventType(st.m.type) ? await aarPromotionData(db, members.map(x => x.id), now) : null,
   }
 }
 
@@ -148,6 +159,8 @@ export interface AarInput {
   absences: { memberId: number, status: 'unexcused' | 'excused', reason: string }[]
   extraTraining: { areaId: number, hours: number }[]
   pronounce: number[]
+  /** Beförderungen vorschlagen (AA-12): Mitglieder, deren nächster Rang mit dieser Gutschrift fällig wird */
+  propose?: number[]
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -288,16 +301,24 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     else if (c.factor !== 1) notes.push(`Faktor ${String(c.factor).replace('.', ',')} auf die Missionszeit gutgeschrieben (${fmtHours(c.credit)})`)
     if (partial.length) notes.push(`Anteilige Einsatzzeit: ${partial.join(', ')}`)
 
-    /* Vorgemerkte Beförderungen aussprechen (nur abgehakte; Hauptevent und Manöver) */
-    if ((type === 'main_event' || type === 'drill') && v.permissions.includes('promo.propose') && input.pronounce.length) {
-      const plans = await tx.select({ id: s.promotionPlan.id, memberId: s.promotionPlan.memberId, toRankId: s.promotionPlan.toRankId, rank: s.rank.name })
-        .from(s.promotionPlan).innerJoin(s.rank, eq(s.rank.id, s.promotionPlan.toRankId))
-        .where(and(inArray(s.promotionPlan.id, input.pronounce), eq(s.promotionPlan.status, 'planned')))
+    /* Vorgemerkte Beförderungen aussprechen (nur abgehakte; Hauptevent und Manöver). Wer die Mission leitet, darf das immer (GR-05). */
+    if (promotionEventType(type) && input.pronounce.length) {
+      const plans = await tx.select({ id: s.promotionPlan.id, memberId: s.promotionPlan.memberId })
+        .from(s.promotionPlan).where(and(inArray(s.promotionPlan.id, input.pronounce), eq(s.promotionPlan.status, 'planned')))
       for (const p of plans.filter(x => present.has(x.memberId))) {
-        await tx.update(s.member).set({ rankId: p.toRankId, lastPromotionOn: day }).where(eq(s.member.id, p.memberId))
-        await tx.update(s.promotionPlan).set({ status: 'pronounced', pronouncedAt: now, pronouncedById: v.id, pronouncedOperationId: operationId }).where(eq(s.promotionPlan.id, p.id))
-        await tx.insert(s.recordEntry).values({ memberId: p.memberId, date: day, kind: 'BEFÖRDERUNG', text: `Beförderung zum ${p.rank} (ausgesprochen bei „${st.m.title}“)`, byId: v.id, byName: v.callsign })
-        notes.push(`Beförderung ausgesprochen: ${nameOf(p.memberId)} → ${p.rank}`)
+        const r = await pronouncePlan(tx, v, p.id, `bei „${st.m.title}“`, { operationId, date: day, now })
+        if (r) notes.push(`Beförderung ausgesprochen: ${nameOf(p.memberId)} → ${r.to}`)
+      }
+    }
+    /* Beförderungen vorschlagen (AA-12, ZR-13): Freigabe über „Beförderungen aus AARs freigeben“ */
+    const propose = [...new Set(input.propose ?? [])].filter(id => present.has(id))
+    if (promotionEventType(type) && propose.length) {
+      const ranks = await loadRanks(tx)
+      const people = await tx.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member).where(inArray(s.member.id, propose))
+      for (const p of people) {
+        const nx = ranks.next(p.rankId)
+        if (!nx) continue
+        if (await requestPromotion(tx, v, operationId, p.id, nx.id)) notes.push(`Beförderung vorgeschlagen: ${nameOf(p.id)} → ${nx.name}`)
       }
     }
 
@@ -337,7 +358,10 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     }
 
     /* Archivierte Besetzung (AA-23): wie die Slotliste, mit Nachslotten, Umsetzen, neuen Slots und Fehlen */
-    const codeOf = await loadUnlockCodes(tx, master, [...plannedSet])
+    /* Automatische Matrix-Einträge bei unentschuldigtem Fehlen (Manöver, Ausbildung; SA-10) */
+    await syncAutoOffensesOf(tx, operationId, absences.filter(a => a.status === 'unexcused').map(a => a.memberId), now)
+
+    const codeOf = await loadUnlockCodes(tx, master, [...plannedSet], { at: st.m.startsAt })
     const zeusConfirmed = new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key))
     const absOf = new Map(absences.map(a => [a.memberId, a.status]))
     const seatBySlot = new Map(seatInfo.filter(x => x.slotId != null).map(x => [x.slotId!, x]))

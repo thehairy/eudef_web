@@ -21,6 +21,7 @@ const Body = z.object({
   absences: z.array(z.object({ memberId: Id, status: z.enum(['unexcused', 'excused']), reason: z.string().max(512).default('') })).max(500).default([]),
   extraTraining: z.array(z.object({ areaId: Id, hours: z.number().positive().max(100) })).max(20).default([]),
   pronounce: z.array(Id).max(100).default([]),
+  propose: z.array(Id).max(300).default([]),
 })
 
 /** AAR veröffentlichen: archiviert die Mission und startet das Pflicht-Feedback (AA-29) */

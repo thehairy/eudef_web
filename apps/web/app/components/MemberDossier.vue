@@ -2,8 +2,7 @@
 /*
  * Dossier einer Person (04 Profil / Dossier, DO-01 ff.), aufgebaut wie die Demo (Panel.dc.html, „04 PROFIL / DOSSIER“).
  * Der Server liefert nur, was der Betrachter sehen darf; die Reiter folgen denselben Regeln (dossierAccess in @eudef/domain).
- * Stunden je Bereich, Feedback an die Person, besondere Zeiten und Stichtag kommen mit Phase 6 (DO-05, DO-06, DO-08, DO-18).
- * Karten späterer Ausbaustufen (Beförderungsstand, Sanktionen) zeigen bis dahin nur ihren Rahmen.
+ * Beförderungsstand, Dienstakte mit Korrektur, Sanktionen, Matrix und die Formulare der Verwaltung liegen in components/dossier.
  */
 import { fmtHours, postRequirementIssues } from '@eudef/domain'
 import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
@@ -155,30 +154,8 @@ const takeOver = () => act('takeover', () => $fetch(`/api/members/${props.member
 const STEP = 'inline-flex size-6.5 flex-none items-center justify-center rounded-md border text-[14px] font-bold'
 const stepClass = (done: boolean) => done ? 'border-[rgba(127,209,174,0.55)] bg-[rgba(127,209,174,0.10)] text-ok-text' : 'border-line-control bg-transparent text-ink-dim'
 
-/* ---------- Dienstakte (DO-07) ---------- */
-/* Eintragsart → Chip (Variante aus dem Design System, sonst eigene Klassen wie in der Demo) */
-type ChipVariant = 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger'
-const KIND_CHIP: Record<string, { variant: ChipVariant, class?: string }> = {
-  EINTRITT: { variant: 'muted' },
-  LAUFBAHN: { variant: 'muted', class: 'border-dashed border-accent text-accent-text' },
-  SANKTION: { variant: 'danger' },
-  FEHLEN: { variant: 'danger' },
-  ENTLASSUNG: { variant: 'dim' },
-  SONSTIGES: { variant: 'dim' },
-  BEFÖRDERUNG: { variant: 'ok' },
-  DEGRADIERUNG: { variant: 'danger' },
-  DIENSTPOSTEN: { variant: 'muted', class: 'border-accent text-accent-text' },
-  QUALIFIKATION: { variant: 'muted', class: 'border-line-control text-ink-soft' },
-  KORREKTUR: { variant: 'muted', class: 'border-transparent bg-line text-ink-soft' },
-  DISCORD: { variant: 'muted' },
-  WIEDERAUFNAHME: { variant: 'ok' },
-}
-const kindChip = (k: string) => KIND_CHIP[k] ?? { variant: 'dim' as const }
-const KIND_DOT: Record<string, string> = {
-  EINTRITT: '#9AA3B2', LAUFBAHN: 'var(--accent-text)', SANKTION: '#F2A0A0', FEHLEN: '#F2A0A0', ENTLASSUNG: '#5F6879', SONSTIGES: '#3A4150',
-  BEFÖRDERUNG: 'var(--accent)', DEGRADIERUNG: '#F2A0A0', DIENSTPOSTEN: 'var(--accent-text)', QUALIFIKATION: '#C9CED6', KORREKTUR: '#5F6879', DISCORD: '#9AA3B2', WIEDERAUFNAHME: 'var(--accent)',
-}
-const legend = computed(() => Object.keys(KIND_CHIP).filter(k => d.value?.records?.some(r => r.kind === k)))
+/* ---------- Kopf: Wiederaufnahme (MG-11, DO-03) ---------- */
+const reinstate = () => act('reinstate', () => $fetch(`/api/members/${props.memberId}/reinstate`, { method: 'POST' }), 'Wieder aufgenommen.')
 
 /* ---------- Notizen (DO-09) ---------- */
 const noteText = ref('')
@@ -406,9 +383,16 @@ async function unlinkDiscord() {
                   class="text-warn-text"
                 >Kein Discord-Konto verbunden</span>
               </p>
+              <p
+                v-if="d.header.plan"
+                class="mt-1.5 mb-0 inline-flex items-center gap-2 rounded-sm border border-dashed border-accent px-2 py-0.75 font-mono text-[11px] text-accent-text"
+                data-testid="dossier-plan"
+              >
+                VORGEMERKT {{ d.header.plan.text }}
+              </p>
               <EuStatusChip
                 :status="d.header.status"
-                class="mt-2.5"
+                class="mt-2.5 block w-fit"
                 data-testid="dossier-status"
               />
               <div
@@ -416,7 +400,16 @@ async function unlinkDiscord() {
                 role="status"
                 class="flex flex-wrap items-center mt-2.5 gap-y-2 gap-x-3 py-2 px-3 border border-danger rounded-md bg-[rgba(185,28,28,0.12)]"
               >
-                <span class="text-danger-text text-[13px]">Entlassen am {{ fmtDay(d.header.dischargedOn) }}<template v-if="d.header.dischargeReason">: {{ d.header.dischargeReason }}</template>.</span>
+                <span class="text-danger-text text-[13px]">Entlassen am {{ fmtDay(d.header.dischargedOn) }}<template v-if="d.header.discharge?.by"> durch {{ d.header.discharge.by }}</template><template v-if="d.header.dischargeReason">: {{ d.header.dischargeReason }}</template>.</span>
+                <EuButton
+                  v-if="d.header.discharge?.canReinstate"
+                  size="s"
+                  :disabled="busy === 'reinstate'"
+                  data-testid="reinstate"
+                  @click="reinstate"
+                >
+                  Wieder aufnehmen
+                </EuButton>
               </div>
             </div>
           </div>
@@ -533,6 +526,14 @@ async function unlinkDiscord() {
         >Übernahme in die Mannschaft, sobald alle Punkte erledigt sind.</span>
       </section>
 
+      <p
+        v-if="d.header.careerReady.length"
+        role="note"
+        class="m-0 rounded-md border border-[rgba(127,209,174,0.45)] bg-[rgba(127,209,174,0.08)] px-3.5 py-2.5 text-[13px] text-ink-soft"
+        data-testid="dossier-career-ready"
+      >
+        <strong class="text-ok-text">Wechselbereit</strong> – erfüllt die Wechselregeln für: {{ d.header.careerReady.join(', ') }}. Wechsel unter Verwaltung → Laufbahn.
+      </p>
       <!-- Reiter -->
       <EuNotice
         v-if="d.header.heldHours"
@@ -559,6 +560,30 @@ async function unlinkDiscord() {
         <div
           class="flex gap-5 flex-[2_1_460px] min-w-0 flex-col"
         >
+          <section
+            v-if="d.sanctions?.selfActive"
+            aria-label="Laufende Sanktionen"
+            class="rounded-md border border-danger-line bg-surface-200"
+            data-testid="self-sanctions"
+          >
+            <EuCardHead>
+              <EuLabel class="text-danger-text">
+                LAUFENDE SANKTIONEN
+              </EuLabel>
+            </EuCardHead>
+            <ul class="m-0 list-none py-1.5 px-0">
+              <li
+                v-for="(a, i) in d.sanctions.active"
+                :key="i"
+                class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-5 py-1.5 text-[13px]"
+              >
+                <EuChip
+                  size="s"
+                  variant="danger"
+                >{{ a.until }}</EuChip><span>{{ a.text }}</span>
+              </li>
+            </ul>
+          </section>
           <EuCard>
             <EuCardHead>
               <EuLabel>AKTIVITÄT · EINSÄTZE PRO MONAT</EuLabel>
@@ -612,21 +637,7 @@ async function unlinkDiscord() {
         <div
           class="flex gap-5 flex-[1_1_300px] min-w-0 flex-col"
         >
-          <EuCard>
-            <EuCardHead>
-              <EuLabel>BEFÖRDERUNG</EuLabel>
-            </EuCardHead>
-            <div
-              class="flex flex-col py-4 px-5 gap-3.5"
-            >
-              <p class="text-[14px] m-0">
-                Nächster Rang: {{ d.header.nextRank?.name ?? '—' }}
-              </p>
-              <p class="text-ink-muted text-[12px] m-0">
-                Spielzeit und Anforderungen bis zur nächsten Beförderung folgen mit der Ausbaustufe „Beförderung“.
-              </p>
-            </div>
-          </EuCard>
+          <DossierPromotionCard :promotion="d.promotion" />
 
           <EuCard
             v-if="d.access.see.leave"
@@ -969,78 +980,32 @@ async function unlinkDiscord() {
         </p>
       </EuCard>
 
-      <!-- Dienstakte (DO-07) -->
-      <EuCard
+      <!-- Dienstakte (DO-07, DO-11 bis DO-14, DO-25, DO-26) -->
+      <div
         v-else-if="tab === 'akte' && d.records"
-        data-testid="records"
+        class="flex flex-col gap-4"
       >
-        <EuCardHead>
-          <EuLabel>DIENSTAKTE</EuLabel>
-          <span class="flex flex-wrap gap-1.5">
-            <EuChip
-              v-for="k in legend"
-              :key="k"
-              size="s"
-              :variant="kindChip(k).variant"
-              :class="kindChip(k).class"
-            >{{ k }}</EuChip>
-          </span>
-        </EuCardHead>
-        <ol
-          class="m-0 list-none pr-5 pl-7 pt-4 pb-2 border-l-0"
-        >
-          <li
-            v-for="r in d.records"
-            :key="r.id"
-            class="border-b border-line text-[14px] relative py-2.5 px-0"
-          >
-            <span
-              class="absolute -left-4 top-3.75 size-2 rounded-[50%]"
-              :style="{ background: KIND_DOT[r.kind] ?? '#3A4150' }"
-            />
-            <div
-              class="flex flex-wrap gap-y-1.5 gap-x-3 items-baseline"
-            >
-              <span
-                class="font-mono text-ink-muted text-[12px] flex-[0_0_88px]"
-              >{{ fmtDay(r.date) }}</span>
-              <span class="flex-[0_0_128px]"><EuChip
-                size="s"
-                :variant="kindChip(r.kind).variant"
-                :class="kindChip(r.kind).class"
-              >{{ r.kind }}</EuChip></span>
-              <span class="flex-[1_1_260px] min-w-0">{{ r.text }}<template v-if="r.comment"> – {{ r.comment }}</template><span
-                v-if="r.by"
-                class="text-ink-muted"
-              > · durch {{ r.by }}</span></span>
-            </div>
-          </li>
-        </ol>
-        <p
-          v-if="!d.records.length"
-          class="text-ink-muted text-[13px] m-0 px-5 pt-2 pb-4"
-        >
-          Für dieses Mitglied gibt es noch keine Einträge.
-        </p>
-        <p
-          v-else
-          class="text-ink-muted text-[13px] m-0 px-5 pt-2 pb-4"
-        >
-          Quelle: Personalakten 2.0, ergänzt um Änderungen im Portal. Die Dienstakte sieht nur, wer „Sanktionen in Dienstakten einsehen“ hat.
-        </p>
-        <p
-          v-if="d.access.self"
-          class="text-ink-muted text-[13px] mx-5 mt-0 mb-4"
-        >
-          Das ist deine eigene Akte: Du kannst sie nur lesen. Korrekturen, Sanktionen und Rücknahmen macht jemand anderes mit der passenden Funktion.
-        </p>
-        <p
-          v-else-if="d.access.admin"
-          class="text-ink-muted text-[13px] mx-5 mt-0 mb-4"
-        >
-          Rang, Dienstposten, Slotfreigaben, Stunden und Akteneinträge änderst du im Tab „Verwaltung“.
-        </p>
-      </EuCard>
+        <DossierMatrixBox
+          v-if="d.matrix"
+          :member-id="memberId"
+          :box="d.matrix"
+          :discharged="!!d.header.dischargedOn"
+          @changed="refresh"
+        />
+        <DossierSanctionBox
+          v-if="d.sanctions"
+          :member-id="memberId"
+          :box="d.sanctions"
+          @changed="refresh"
+        />
+        <DossierRecords
+          :member-id="memberId"
+          :records="d.records"
+          :self="d.access.self"
+          :admin="d.access.admin"
+          @changed="refresh"
+        />
+      </div>
 
       <!-- Qualifikationen & Slots -->
       <div
@@ -1339,6 +1304,13 @@ async function unlinkDiscord() {
         class="flex flex-col gap-4"
         data-testid="admin"
       >
+        <DossierRankForm
+          v-if="d.rankAdmin && !d.access.self"
+          :member-id="memberId"
+          :admin="d.rankAdmin"
+          :next-rank-id="d.promotion?.nextRankId ?? null"
+          @changed="refresh"
+        />
         <EuCard
           v-if="d.access.can.hours"
           data-testid="admin-hours"
@@ -1797,11 +1769,25 @@ async function unlinkDiscord() {
           </div>
         </EuCard>
 
+        <div class="flex flex-wrap items-start gap-4">
+          <DossierMatrixForm
+            v-if="d.matrixOn"
+            :member-id="memberId"
+            @changed="refresh"
+          />
+          <DossierRecordForm
+            v-if="d.recordForm"
+            :member-id="memberId"
+            :form="d.recordForm"
+            :roles="allRoles"
+            @changed="refresh"
+          />
+        </div>
         <p
-          v-if="d.access.can.rank || d.access.can.hours || d.access.can.records || d.access.can.sanction"
-          class="text-ink-muted text-[13px] m-0"
+          v-if="d.access.self"
+          class="m-0 text-[13px] text-ink-muted"
         >
-          Rang, besondere Zeiten, Akteneinträge und Sanktionen folgen mit den Ausbaustufen „Zeiten“ und „Beförderung &amp; Sanktionen“.
+          Das ist dein eigenes Dossier: Rang, Sanktionen und Akteneinträge ändert jemand anderes.
         </p>
       </div>
     </div>

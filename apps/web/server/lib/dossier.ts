@@ -2,10 +2,16 @@
  * Dossier einer Person (04 Profil / Dossier). Der Server liefert nur, was der Betrachter sehen darf
  * (Regeln in @eudef/domain `dossierAccess`).
  */
-import { and, asc, desc, eq, schema as s } from '@eudef/db'
-import { CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, type UnlockCode, type UnlockContext, unlockRuleText } from '@eudef/domain'
+import { and, asc, desc, eq, schema as s, sql } from '@eudef/db'
+import {
+  CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
+  type UnlockContext, unlockRuleText,
+} from '@eudef/domain'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
+import { careerReadyMap, evaluatePromotion, promotionInputs, promotionPlans, promotionRequests } from './promotions.ts'
+import { EDITABLE_RECORD_KINDS } from './records.ts'
+import { absenceRecordRows, matrixBox, sanctionBox } from './sanctions.ts'
 import { loadMaster } from './mission-data.ts'
 import {
   type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, staffBadges, today,
@@ -90,11 +96,30 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     }
   }
 
-  /* Dienstakte (DO-07): nur mit „Sanktionen in Dienstakten einsehen“, bei sich selbst nur lesend */
-  const records = access.see.sanctions
-    ? await db.select({ id: s.recordEntry.id, date: s.recordEntry.date, kind: s.recordEntry.kind, text: s.recordEntry.text, by: s.recordEntry.byName, comment: s.recordEntry.comment })
-        .from(s.recordEntry).where(eq(s.recordEntry.memberId, memberId)).orderBy(desc(s.recordEntry.date), desc(s.recordEntry.id))
-    : null
+  /* Dienstakte (DO-07, DO-11): nur mit „Sanktionen in Dienstakten einsehen“, bei sich selbst nur lesend. Fehlen kommen aus
+     den Events (FEHLEN), dazu der erste erfasste Einsatz. Korrigieren mit „Dienstakte korrigieren“, nie bei sich selbst. */
+  let records = null
+  if (access.see.sanctions) {
+    const [entries, fixes, fehlen] = await Promise.all([
+      db.select({ id: s.recordEntry.id, date: s.recordEntry.date, kind: s.recordEntry.kind, text: s.recordEntry.text, by: s.recordEntry.byName, comment: s.recordEntry.comment })
+        .from(s.recordEntry).where(eq(s.recordEntry.memberId, memberId)),
+      db.select({ id: s.recordFix.id, at: s.recordFix.at, text: s.recordFix.text, by: s.member.callsign }).from(s.recordFix)
+        .leftJoin(s.member, eq(s.member.id, s.recordFix.byId)).where(eq(s.recordFix.memberId, memberId)).orderBy(desc(s.recordFix.at), desc(s.recordFix.id)),
+      absenceRecordRows(db, memberId),
+    ])
+    const first = ops.filter(o => o.type !== 'training').at(-1)
+    const list = [
+      ...entries.map(e => ({ ...e, editable: true })),
+      ...fehlen.map(f => ({ id: f.id, date: f.date, kind: f.kind, text: f.text, by: '', comment: null, editable: false })),
+      ...(first ? [{ id: 0, date: first.date, kind: 'EINSATZ' as const, text: `Erster erfasster Einsatz: ${first.title}`, by: '', comment: null, editable: false }] : []),
+    ].sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
+    records = {
+      list,
+      fixes: fixes.map(f => ({ id: f.id, at: f.at, text: f.text, by: f.by ?? '' })),
+      canFix: viewer.permissions.includes('person.recordsEdit') && !access.self,
+      kinds: EDITABLE_RECORD_KINDS,
+    }
+  }
 
   /* Qualifikationen & Slots: Slotfreigaben je Rolle, gruppiert nach Bereich (Stundennachweis ab Phase 6).
      `level` ist die wirksame Stufe inkl. Grundfreigabe und bedingter Freigaben (live), `own` die eigene Freigabe,
@@ -172,9 +197,55 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     header.heldText = hours.held.map(h => `${String(h.hours).replace('.', ',')} h aus „${h.title}“`).join(', ')
   }
 
+  /* Beförderungsstand (ZR-07, ZR-11), Vormerkung im Kopf (DO-24) */
+  const { inputs: pIn, avg } = await promotionInputs(db, [memberId], now, ranks)
+  const pInfo = pIn.get(memberId) ? evaluatePromotion(pIn.get(memberId)!, avg, now) : null
+  const promotion = pInfo ? { ...pInfo, chip: promotionChip(pInfo) } : null
+  const [plans, requests] = await Promise.all([promotionPlans(db, { memberId }), promotionRequests(db, { pendingOnly: true })])
+  const myReq = requests.find(r => r.memberId === memberId)
+  const plan = plans[0] ?? null
+  const headPlan = plan
+    ? { text: `→ ${plan.to} auszusprechen`, by: plan.by, kind: plan.kind }
+    : myReq ? { text: `→ ${myReq.to} nach Freigabe (AAR)`, by: myReq.by, kind: 'regular' as const } : null
+  const dischargedBy = person.dischargedOn
+    ? (await db.select({ by: sql<string>`(select d.callsign from member d where d.id = ${s.member.dischargedById})` }).from(s.member).where(eq(s.member.id, memberId)))[0]?.by ?? null
+    : null
+
+  /* Sanktionen (DO-25, DO-26): Box für Verwaltung; die Person selbst sieht laufende Sanktionen */
+  const perms = viewer.permissions
+  const canSanction = (perms.includes('person.sanction')) && !access.self
+  const box = await sanctionBox(db, memberId, now)
+  const sanctions = access.see.sanctions || (access.self && box.active.length)
+    ? { ...box, seeAll: access.see.sanctions, canReset: canSanction && (box.countValue > 0 || box.active.length > 0), selfActive: access.self && box.active.length > 0 }
+    : null
+  const matrix = access.see.sanctions ? { ...(await matrixBox(db, { id: viewer.memberId, callsign: '', permissions: perms }, memberId, now)), canDismiss: perms.includes('person.records') && !access.self && !person.dischargedOn } : null
+  const zeusAny = (await db.select({ id: s.missionZeus.missionId }).from(s.missionZeus).where(eq(s.missionZeus.memberId, viewer.memberId)).limit(1)).length > 0
+  const matrixOn = access.admin && !access.self && (sanctionLevelOf(perms) > 0 || zeusAny)
+
+  /* Wechselbereit (06.6) für Laufbahn-Verwaltung */
+  const ready = perms.includes('person.career') || perms.includes('org.edit') ? (await careerReadyMap(db, [memberId], now)).get(memberId) ?? [] : []
+
   return {
     access,
-    header,
+    header: {
+      ...header,
+      plan: headPlan,
+      careerReady: ready.map(r => r.name),
+      discharge: person.dischargedOn ? { on: person.dischargedOn, by: dischargedBy, canReinstate: perms.includes('person.records') && !access.self } : null,
+    },
+    promotion,
+    sanctions,
+    matrix,
+    matrixOn,
+    recordForm: !access.self && (perms.includes('person.records') || perms.includes('person.sanction'))
+      ? { records: perms.includes('person.records'), effects: perms.includes('person.sanction') }
+      : null,
+    rankAdmin: access.can.rank
+      ? {
+          ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName, current: r.id === person.rankId })),
+          plans: plans.map(p => ({ id: p.id, text: `${p.kind === 'demotion' ? 'Degradierung' : 'Beförderung'} → ${p.to} · auszusprechen`, by: `vorgemerkt von ${p.by} am ${p.created}` })),
+        }
+      : null,
     hours,
     personFeedback,
     totals,

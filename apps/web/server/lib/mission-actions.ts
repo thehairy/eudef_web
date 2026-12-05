@@ -6,9 +6,10 @@
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   type Assignment, checkLimits, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
-  normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting,
+  normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { gateText, sanctionGateInput } from './sanctions.ts'
 import {
   buildSlotting, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
@@ -87,14 +88,37 @@ async function missionLog(c: Ctx, kind: (typeof s.MISSION_LOG_KINDS)[number], te
   await c.tx.insert(s.missionLog).values({ missionId: c.st.m.id, kind, text, items, actorId, at: c.now })
 }
 
-/** Slotten erlaubt? (Genehmigung, Anmeldung offen) */
-function requireGate(c: Ctx) {
+/** Sperre beim Slotten für ein Mitglied: Entlassung, Event-Sperre, Genehmigung, Öffnung, Wartezeit (SR-20, SR-21, SA-22) */
+async function gateFor(c: Ctx, memberId: number) {
+  const [m] = await c.tx.select({ dischargedOn: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
+  const sanc = await sanctionGateInput(c.tx, memberId, c.st.m, c.master)
+  return slotGate({
+    now: c.now,
+    opensAt: c.st.m.signupOpensAt,
+    publishedAt: c.st.m.publishedAt,
+    pendingApproval: missionPending(c.st, c.master).pending,
+    discharged: !!m?.dischargedOn,
+    banUntil: sanc.banUntil ?? null,
+    waitHours: sanc.waitHours,
+    waitSrc: sanc.waitSrc,
+  })
+}
+
+const fmtTs = (d: Date) => {
+  const t = toBerlin(d)
+  return `${String(t.day).padStart(2, '0')}.${String(t.month).padStart(2, '0')}.${t.year} ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}`
+}
+
+/** Slotten erlaubt? (Genehmigung, Anmeldung offen, Sanktionen) */
+async function requireGate(c: Ctx, memberId: number) {
   requireOpenMission(c)
-  const gate = slotGate({ now: c.now, opensAt: c.st.m.signupOpensAt, pendingApproval: missionPending(c.st, c.master).pending })
+  const gate = await gateFor(c, memberId)
   if (!gate.ok) {
     throw new ServiceError(gate.why === 'pending'
       ? 'Die Mission wartet auf Genehmigung – Anmeldung und Slotten sind gesperrt.'
-      : 'Die Anmeldung ist noch nicht offen.', 409)
+      : gate.why === 'open'
+        ? 'Die Anmeldung ist noch nicht offen.'
+        : gateText(gate, fmtTs), 409)
   }
 }
 
@@ -183,6 +207,11 @@ export async function setSignup(db: Database, v: Viewer, missionId: number, inpu
     if (missionPending(c.st, c.master).pending) throw new ServiceError('Die Mission wartet auf Genehmigung – Rückmeldungen sind gesperrt.', 409)
     const cur = c.st.signups.get(v.id)?.status
     if (cur === 'reserve' && input.status !== 'no') throw new ServiceError('Du stehst auf Reserve. Du kannst nur absagen.', 409)
+    // Event-Sperre (SA-22): keine Zusage; Absagen geht immer (SA-02)
+    if (input.status === 'yes' || input.status === 'later') {
+      const gate = await gateFor(c, v.id)
+      if (gate.why === 'ban' || gate.why === 'left') throw new ServiceError(gateText(gate, fmtTs), 409)
+    }
     const comment = input.comment.trim().slice(0, 512)
     const liable = drillLiable(c.st.m.type, await isDrillExempt(c, v.id))
     if (input.status === 'yes') await dlcGuard(c, v.id, null, !!input.dlcConfirmed)
@@ -271,7 +300,7 @@ async function joinSlot(c: Ctx, sl: Slotting, memberId: number, key: string, opt
 /** Freien Slot nehmen (MI-14). Ohne Freigabe erlaubt, wird aber protokolliert (SR-07). */
 export async function takeSlot(db: Database, v: Viewer, missionId: number, key: string, opts: { dlcConfirmed?: boolean } = {}, now = new Date()) {
   return withMission(db, missionId, async (c) => {
-    requireGate(c)
+    await requireGate(c, v.id)
     if (c.st.signups.get(v.id)?.status === 'reserve') throw new ServiceError('Du stehst auf Reserve.', 409)
     await dlcGuard(c, v.id, key, !!opts.dlcConfirmed)
     const sl = await buildSlotting(c.tx, c.st, c.master, [v.id], c.now)
@@ -282,7 +311,7 @@ export async function takeSlot(db: Database, v: Viewer, missionId: number, key: 
 /** Slot übernehmen (MI-15, SR-08) */
 export async function takeOverSlot(db: Database, v: Viewer, missionId: number, key: string, opts: { dlcConfirmed?: boolean } = {}, now = new Date()) {
   return withMission(db, missionId, async (c) => {
-    requireGate(c)
+    await requireGate(c, v.id)
     await dlcGuard(c, v.id, key, !!opts.dlcConfirmed)
     const sl = await buildSlotting(c.tx, c.st, c.master, [v.id], c.now)
     const res = sl.canTakeOver(v.id, key)
@@ -327,7 +356,7 @@ async function randomFor(c: Ctx, memberId: number, actorId: number | null, actio
 /** „Zufälligen Slot mit Freigabe nehmen“ (MI-17) */
 export async function randomSlot(db: Database, v: Viewer, missionId: number, opts: { dlcConfirmed?: boolean } = {}, now = new Date(), rng: () => number = Math.random) {
   return withMission(db, missionId, async (c) => {
-    requireGate(c)
+    await requireGate(c, v.id)
     if (Object.values(c.st.assignment).includes(v.id)) throw new ServiceError('Du hast schon einen Slot.', 409)
     const st = c.st.signups.get(v.id)?.status
     if (st === 'reserve' || st === 'no') throw new ServiceError('Mit dieser Rückmeldung kannst du nicht slotten.', 409)
@@ -346,8 +375,16 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
     const slotted = new Set(Object.values(c.st.assignment))
     const todo = [...c.st.signups.entries()].filter(([id, x]) => x.status === 'yes' && !slotted.has(id)).map(([id]) => id).sort((a, b) => a - b)
     let placed = 0
-    for (const id of todo) if (await randomFor(c, id, v.id, 'auto', rng)) placed++
-    return { placed, left: todo.length - placed }
+    const waiting: number[] = []
+    for (const id of todo) {
+      // Wer eine Wartezeit oder Event-Sperre hat, wird nicht verteilt (Demo: „(Wartezeit)“)
+      if (!(await gateFor(c, id)).ok) {
+        waiting.push(id)
+        continue
+      }
+      if (await randomFor(c, id, v.id, 'auto', rng)) placed++
+    }
+    return { placed, left: todo.length - placed, waiting: waiting.length }
   }, now)
 }
 
@@ -368,7 +405,11 @@ export async function autoAssignDue(db: Database, now = new Date(), rng: () => n
       const slotted = new Set(Object.values(c.st.assignment))
       const todo = [...c.st.signups.entries()].filter(([mid, x]) => x.status === 'yes' && !slotted.has(mid)).map(([mid]) => mid).sort((a, b) => a - b)
       let placed = 0
-      for (const mid of todo) if (await randomFor(c, mid, null, 'auto', rng)) placed++
+      for (const mid of todo) {
+        const g = await gateFor(c, mid)
+        if (!g.ok && (g.why === 'ban' || g.why === 'wait' || g.why === 'left')) continue
+        if (await randomFor(c, mid, null, 'auto', rng)) placed++
+      }
       await c.tx.insert(s.auditLog).values({ actorId: null, action: 'mission.autoassign', entity: 'mission', entityId: String(id), data: { placed, left: todo.length - placed } })
       return { missionId: id, placed, left: todo.length - placed }
     }, now))

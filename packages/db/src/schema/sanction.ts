@@ -1,4 +1,4 @@
-import { index, json, mysqlEnum, mysqlTable, primaryKey, smallint, tinyint, varchar } from 'drizzle-orm/mysql-core'
+import { index, json, mysqlEnum, mysqlTable, primaryKey, smallint, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, instant, name, pk, sortOrder } from './_columns.ts'
 import { member } from './member.ts'
 import { mission } from './mission.ts'
@@ -23,7 +23,7 @@ export const penalty = mysqlTable('penalty', {
   id: pk(),
   code: varchar({ length: 8 }).notNull().unique(),
   name: name(128).notNull(),
-  /** Wirkung: none, hE (Abzug Einsatzzeit), hA (Abzug Ausbildung), degrade, ban, noup, expel, ranklock, roles, game */
+  /** Wirkung: none, hE (Abzug Einsatzzeit), hA (Abzug Ausbildung), degrade, ban, noup, expel, rlock, roles, ingame */
   effect: varchar({ length: 16 }).notNull(),
   sort: sortOrder(),
 })
@@ -55,6 +55,8 @@ export const offenseStagePenalty = mysqlTable('offense_stage_penalty', {
   stage: tinyint({ unsigned: true }).notNull(),
   penaltyId: fk().notNull().references(() => penalty.id, { onDelete: 'cascade' }),
   automatic: flag(),
+  /** Parameter der automatischen Strafe: frac (Vielfaches der Eventzeit), weeks, days */
+  params: json().$type<{ frac?: number, weeks?: number, days?: number }>(),
 }, t => [primaryKey({ columns: [t.offenseId, t.stage, t.penaltyId] })])
 
 /** Verhängtes Vergehen (Demo `offRec`) */
@@ -75,7 +77,11 @@ export const offenseRecord = mysqlTable('offense_record', {
   imported: flag(),
   revokedAt: instant(),
   revokedById: fk().references(() => member.id, { onDelete: 'set null' }),
-}, t => [index('offense_record_member_idx').on(t.memberId, t.at)])
+  /** Punkte vollständig abgebaut (Akteneintrag durch den Job sanctions:decay geschrieben) */
+  decayedAt: instant(),
+  /** Herkunft beim Import („Mitgliederliste!Matrix!B12“), NULL = im Portal angelegt */
+  importRef: varchar({ length: 64 }),
+}, t => [index('offense_record_member_idx').on(t.memberId, t.at), uniqueIndex('offense_record_import_ref_uq').on(t.importRef)])
 
 /** Verhängte Strafe mit Parametern (Stunden, Tage, Events, Rang …) und dem, was sie bewirkt hat, für die Rücknahme */
 export const offenseRecordPenalty = mysqlTable('offense_record_penalty', {

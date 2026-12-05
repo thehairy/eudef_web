@@ -4,7 +4,7 @@
  * verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
  * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Entwurf bleibt bis zum Veröffentlichen im Browser.
  */
-import { AAR_RESULTS, aarAbsentees, aarCredit, type AbsenceStatus, factorValid, fmtHours, partCredit } from '@eudef/domain'
+import { AAR_RESULTS, aarAbsentees, aarCredit, type AbsenceStatus, distributeHours, factorValid, fmtHours, partCredit, promotionInfo } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ missionId: number, dateText: string, timeText: string }>()
@@ -36,9 +36,10 @@ interface Draft {
   absences: Record<number, { status: 'unexcused' | 'excused', reason: string }>
   extra: { areaId: number, hours: number }[]
   pronounce: number[]
+  propose?: number[]
 }
 
-const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [] })
+const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], propose: [] })
 const draftKey = computed(() => `eudef-aar-${props.missionId}`)
 function initDraft() {
   const x = f.value
@@ -62,7 +63,7 @@ watch(d, () => {
 }, { deep: true })
 function resetDraft() {
   if (import.meta.client) localStorage.removeItem(draftKey.value)
-  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [] })
+  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [], propose: [] })
   initDraft()
 }
 
@@ -241,6 +242,42 @@ const plansHere = computed(() => (f.value?.plans ?? []).filter(p => present.valu
 function togglePron(id: number) {
   d.pronounce = d.pronounce.includes(id) ? d.pronounce.filter(x => x !== id) : [...d.pronounce, id]
 }
+/* 5 · Wer mit der Gutschrift dieser Mission die nächste Beförderung erreicht (AA-12): fällig oder zu prüfen */
+const dueHere = computed(() => {
+  const P = f.value?.promo
+  if (!P || !f.value) return []
+  const areas = f.value.areas
+  const dayOf = (ms: number) => new Date(ms).toLocaleDateString('sv-SE', { timeZone: 'Europe/Berlin' })
+  const out: { memberId: number, from: string, to: string }[] = []
+  for (const r of present.value) {
+    const inp = P.inputs.find(i => i.memberId === r.memberId)
+    if (!inp?.next) continue
+    const add = distributeHours(areas, rowArea(r) ?? areas[0]?.id ?? 0, type.value === 'training' ? 0 : rowCredit(r))
+    const at = (id: number | null) => (id != null ? add.get(id) ?? 0 : 0)
+    const h = inp.hours
+    const info = promotionInfo({
+      next: inp.next,
+      hours: {
+        step: h.step == null ? null : h.step + at(P.areas.ki),
+        ki: h.ki + at(P.areas.ki),
+        lead: h.lead + at(P.areas.lead),
+        platoonLead: h.platoonLead + at(P.areas.platoonLead),
+        missionSupport: h.missionSupport + at(P.areas.missionSupport),
+      },
+      lastPromotionOn: inp.lastPromotionOn,
+      today: P.today,
+      avgMissionHours: P.avg,
+      lock: inp.lock,
+      dayOf,
+    })
+    if (info.status === 'faellig' || info.status === 'pruefen') out.push({ memberId: r.memberId, from: inp.rank, to: info.next ?? '—' })
+  }
+  return out
+})
+function toggleProp(id: number) {
+  const cur = d.propose ?? []
+  d.propose = cur.includes(id) ? cur.filter(x => x !== id) : [...cur, id]
+}
 
 /* Veröffentlichen */
 const busy = ref(false)
@@ -264,6 +301,7 @@ async function publish() {
         absences: absentees.value.filter(a => a.status !== 'open' && d.absences[a.memberId]).map(a => ({ memberId: a.memberId, status: a.status, reason: a.reason })),
         extraTraining: d.extra,
         pronounce: d.pronounce.filter(id => plansHere.value.some(p => p.id === id)),
+        propose: (d.propose ?? []).filter(id => dueHere.value.some(x => x.memberId === id)),
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
@@ -981,6 +1019,53 @@ async function publish() {
               </p>
             </div>
           </div>
+        </EuCard>
+
+        <!-- 5 Beförderungen vorschlagen -->
+        <p
+          v-if="!promoAllowed"
+          class="m-0 rounded-md border border-dashed border-line-strong px-4 py-3 text-[13px] text-ink-muted"
+        >
+          Beförderungen werden nur bei Hauptevents und Manövern vorgeschlagen.
+        </p>
+        <EuCard
+          v-else
+          label="5 · BEFÖRDERUNGEN VORSCHLAGEN"
+          data-testid="aar-propose"
+        >
+          <ul class="m-0 list-none py-1.5">
+            <li
+              v-for="x in dueHere"
+              :key="x.memberId"
+              class="flex items-center justify-between gap-2.5 px-5 py-2"
+            >
+              <span class="text-[14px]"><strong>{{ nameOf(x.memberId) }}</strong><br><span class="text-[12px] text-ink-muted">{{ x.from }} → {{ x.to }}</span></span>
+              <EuButton
+                v-if="f.canPropose"
+                size="s"
+                :aria-pressed="(d.propose ?? []).includes(x.memberId)"
+                @click="toggleProp(x.memberId)"
+              >
+                {{ (d.propose ?? []).includes(x.memberId) ? '✓ Vorgeschlagen' : 'Vorschlagen' }}
+              </EuButton>
+              <span
+                v-else
+                class="font-mono text-[10px] text-ink-muted"
+              >FÄLLIG</span>
+            </li>
+          </ul>
+          <p
+            v-if="!dueHere.length"
+            class="m-0 px-5 pt-1 pb-4 text-[13px] text-ink-dim"
+          >
+            Mit dieser Gutschrift wird keine Beförderung fällig.
+          </p>
+          <p
+            v-if="!f.canPropose"
+            class="m-0 px-5 pb-4 text-[12px] text-ink-muted"
+          >
+            Vorschlagen darf nur, wer „Beförderungen im AAR vorschlagen“ hat (Kompanieführung) oder die Mission leitet.
+          </p>
         </EuCard>
 
         <!-- 6 Vorgemerkte Beförderungen -->

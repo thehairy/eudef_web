@@ -6,12 +6,13 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, or, schema as s } from
 import {
   briefingVars, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
-  slotGate, slotKey, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
+  slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
 } from '@eudef/domain'
 import {
   buildSlotting, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
 } from './mission-data.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
+import { gateText, sanctionGateInput } from './sanctions.ts'
 
 export interface ViewerInfo {
   memberId: number
@@ -136,7 +137,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
 
   const ps = missionPending(st, master)
   const pending = st.m.status === 'pending_approval' || ps.pending
-  const gate = slotGate({ now, opensAt: st.m.signupOpensAt, pendingApproval: pending })
+  const sanc = await sanctionGateInput(db, v.memberId, st.m, master)
+  const gate = slotGate({ now, opensAt: st.m.signupOpensAt, publishedAt: st.m.publishedAt, pendingApproval: pending, banUntil: sanc.banUntil ?? null, waitHours: sanc.waitHours, waitSrc: sanc.waitSrc })
+  if (gate.why === 'ban') gate.src = sanc.banSrc
   if (st.m.status !== 'published' && gate.ok) Object.assign(gate, { ok: false, why: 'pending' })
   const ups = upsPassed(st.ups, now)
   const sl = await buildSlotting(db, st, master, [v.memberId], now)
@@ -386,7 +389,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       ownTemplates: v.permissions.includes('slots.own'),
       resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
     },
-    gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null },
+    gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null, text: gateText(gate, d => { const t = toBerlin(d); return `${String(t.day).padStart(2, '0')}.${String(t.month).padStart(2, '0')}.${t.year} ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}` }) },
     approval: {
       pending,
       neverApproved: !st.approval,

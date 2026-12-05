@@ -71,6 +71,13 @@
       "when": 1796479986943,
       "tag": "0009_aar_hours",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1796489955360,
+      "tag": "0010_phase7_sanctions",
+      "breakpoints": true
     }
   ]
 }

@@ -2,7 +2,7 @@
 /*
  * 06.6 Organisation (Recht „Organisation bearbeiten“, AD-17 bis AD-22), aufgebaut wie die Demo („06.6 ORGANISATION“).
  * Jede Änderung wird beim Verlassen des Feldes gespeichert und wirkt sofort im Organigramm, in der Liste und in den Dossiers.
- * Reiter: Organigramm, OEs, Dienstposten, Laufbahnen (Wechselregeln ab der Ausbaustufe „Beförderung“), Aufnahme-Checkliste.
+ * Reiter: Organigramm, OEs, Dienstposten, Laufbahnen mit Wechselregeln und Wechselbereiten, Aufnahme-Checkliste.
  */
 import { apiError } from '~/utils/format'
 
@@ -93,6 +93,21 @@ function updatePost(p: Post, patch: Partial<{ name: string, place: string, title
 }
 const holderNames = (p: Post) => p.holderIds.map(id => data.value?.people.find(x => x.id === id)?.callsign).filter(Boolean).join(', ') || 'niemand'
 const careerName = (id: number) => data.value?.careers.find(c => c.id === id)?.name ?? ''
+
+/* ---------- Laufbahnen und Wechselregeln (AD-21) ---------- */
+type Career = Data['careers'][number]
+const num = (v: string) => {
+  const n = Number(String(v).replace(',', '.'))
+  return v.trim() && n > 0 ? n : null
+}
+function setRule(c: Career, patch: Partial<Career['rule']>) {
+  return send({ type: 'career.rule', id: c.id, ...c.rule, ...patch })
+}
+const newCareer = ref('')
+async function addCareer() {
+  if (!newCareer.value.trim()) return
+  if (await send({ type: 'career.create', name: newCareer.value }, 'Laufbahn angelegt.')) newCareer.value = ''
+}
 const rankOpts = computed(() => data.value?.ranks ?? [])
 const newPost = ref('')
 async function addPost() {
@@ -647,28 +662,186 @@ async function addStep() {
         </form>
       </EuCard>
 
-      <!-- Laufbahnen -->
+      <!-- Laufbahnen und Wechselregeln (AD-21, ZR-06) -->
       <EuCard
         v-else-if="tab === 'careers'"
         aria-label="Laufbahnen bearbeiten"
+        data-testid="admin-careers"
       >
         <EuCardHead class="flex-col items-start gap-1">
           <EuLabel class="text-ink-muted">
             LAUFBAHNEN · WECHSELREGELN
-          </EuLabel><span class="text-ink-muted text-[12px]">Die Reihenfolge ist die Rangfolge der Laufbahnen. Umbenennen, Wechselregeln und die Liste der Wechselbereiten folgen mit der Ausbaustufe „Beförderung &amp; Sanktionen“. Gewechselt wird im Dossier.</span>
+          </EuLabel><span class="text-ink-muted text-[12px]">Wechselregeln sind nur ein Vorschlag: Wer alle gesetzten Bedingungen erfüllt und in einer Laufbahn weiter oben in der Liste ist, erscheint hier und im Dossier als „wechselbereit“ (die Reihenfolge ist also die Rangfolge der Laufbahnen). Gewechselt wird weiter im Dossier. Leere Felder zählen nicht. „Anwärter“ und „Reservist“ sind feste Laufbahnen (Aufnahme, Manöver-Pflicht). Welche Ränge zu einer Laufbahn gehören, steht unter 06.4 Ränge &amp; Beförderung.</span>
         </EuCardHead>
         <div class="row-grid">
           <div
             v-for="c in data.careers"
             :key="c.id"
-            class="border-b border-line flex flex-wrap items-center gap-2 py-2.5 px-5"
+            class="border-b border-line flex flex-col gap-1.5 py-2.5 px-5"
+            data-testid="admin-career"
           >
-            <span
-              class="text-ink-soft text-[14px] font-semibold flex-[0_1_220px]"
-            >{{ c.name }}</span>
-            <span class="text-ink-dim text-[12px]">{{ data.people.filter(p => p.career === c.name).length }} Mitglieder</span>
+            <div class="flex flex-wrap items-center gap-2">
+              <EuInput
+                v-if="!c.fixed"
+                size="s"
+                :value="c.name"
+                :aria-label="`Name Laufbahn`"
+                class="flex-[0_1_220px] font-semibold"
+                @change="send({ type: 'career.update', id: c.id, name: val($event) })"
+              />
+              <span
+                v-else
+                class="flex-[0_1_220px] text-[14px] font-semibold text-ink-soft"
+              >{{ c.name }} <span class="ml-1.5 font-mono text-[10px] text-ink-dim">FEST</span></span>
+              <span class="min-w-27.5 text-[12px] text-ink-dim">{{ c.members }} Mitglieder</span>
+              <EuButton
+                size="icon"
+                aria-label="Laufbahn nach oben"
+                @click="send({ type: 'career.move', id: c.id, dir: -1 })"
+              >
+                ▲
+              </EuButton>
+              <EuButton
+                size="icon"
+                aria-label="Laufbahn nach unten"
+                @click="send({ type: 'career.move', id: c.id, dir: 1 })"
+              >
+                ▼
+              </EuButton>
+              <EuButton
+                v-if="c.canDelete"
+                size="icon"
+                variant="danger"
+                :aria-label="`Laufbahn ${c.name} löschen`"
+                @click="send({ type: 'career.delete', id: c.id }, 'Laufbahn gelöscht.')"
+              >
+                ×
+              </EuButton>
+            </div>
+            <template v-if="!c.fixed">
+              <div class="flex flex-wrap items-center gap-2 text-[12px] text-ink-muted">
+                <span>Wechselbereit ab:</span><span>Rang</span>
+                <EuInput
+                  as="select"
+                  size="s"
+                  :value="c.rule.minRankId ?? ''"
+                  :aria-label="`Mindestrang für ${c.name}`"
+                  @change="setRule(c, { minRankId: Number(val($event)) || null })"
+                >
+                  <option value="">
+                    —
+                  </option>
+                  <option
+                    v-for="r in data.ranks"
+                    :key="r.id"
+                    :value="r.id"
+                  >
+                    {{ r.name }} · {{ r.track }}
+                  </option>
+                </EuInput>
+                <span>Einsatzzeit h</span>
+                <EuInput
+                  size="s"
+                  inputmode="decimal"
+                  class="w-16"
+                  :value="c.rule.operationHours ?? ''"
+                  :aria-label="`Einsatzzeit für ${c.name}`"
+                  @change="setRule(c, { operationHours: num(val($event)) })"
+                />
+                <EuInput
+                  as="select"
+                  size="s"
+                  class="max-w-45"
+                  :value="c.rule.operationAreaId ?? ''"
+                  :aria-label="`Bereich Einsatzzeit für ${c.name}`"
+                  @change="setRule(c, { operationAreaId: Number(val($event)) || null })"
+                >
+                  <option value="">
+                    alle Bereiche
+                  </option>
+                  <option
+                    v-for="a in data.areas"
+                    :key="a.id"
+                    :value="a.id"
+                  >
+                    {{ a.name }}
+                  </option>
+                </EuInput>
+                <span>Ausbildungszeit h</span>
+                <EuInput
+                  size="s"
+                  inputmode="decimal"
+                  class="w-16"
+                  :value="c.rule.trainingHours ?? ''"
+                  :aria-label="`Ausbildungszeit für ${c.name}`"
+                  @change="setRule(c, { trainingHours: num(val($event)) })"
+                />
+                <EuInput
+                  as="select"
+                  size="s"
+                  class="max-w-45"
+                  :value="c.rule.trainingAreaId ?? ''"
+                  :aria-label="`Bereich Ausbildungszeit für ${c.name}`"
+                  @change="setRule(c, { trainingAreaId: Number(val($event)) || null })"
+                >
+                  <option value="">
+                    alle Bereiche
+                  </option>
+                  <option
+                    v-for="a in data.areas"
+                    :key="a.id"
+                    :value="a.id"
+                  >
+                    {{ a.name }}
+                  </option>
+                </EuInput>
+                <span>Dienstzeit Tage</span>
+                <EuInput
+                  size="s"
+                  inputmode="numeric"
+                  class="w-16"
+                  :value="c.rule.serviceDays ?? ''"
+                  :aria-label="`Dienstzeit für ${c.name}`"
+                  @change="setRule(c, { serviceDays: num(val($event)) == null ? null : Math.round(num(val($event))!) })"
+                />
+              </div>
+              <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
+                <template v-if="c.ready.length">
+                  <span class="text-ok-text">Wechselbereit:</span>
+                  <NuxtLink
+                    v-for="r in c.ready"
+                    :key="r.id"
+                    :to="`/portal/mitglieder/${r.id}`"
+                    class="inline-flex min-h-6.5 items-center rounded-sm border border-[rgba(127,209,174,0.45)] bg-[rgba(127,209,174,0.10)] px-2 text-[12px] text-ok-text no-underline"
+                  >{{ r.callsign }}</NuxtLink>
+                </template>
+                <span
+                  v-else
+                  class="text-ink-dim"
+                >Niemand wechselbereit.</span>
+              </div>
+            </template>
           </div>
         </div>
+        <form
+          class="flex flex-wrap items-center gap-2 px-5 pt-3 pb-4"
+          @submit.prevent="addCareer"
+        >
+          <EuInput
+            v-model="newCareer"
+            size="s"
+            placeholder="Neue Laufbahn"
+            aria-label="Name der neuen Laufbahn"
+            class="flex-[0_1_260px]"
+          />
+          <EuButton
+            type="submit"
+            size="s"
+            variant="accent"
+          >
+            + Hinzufügen
+          </EuButton>
+        </form>
       </EuCard>
 
       <!-- Aufnahme-Checkliste (AD-22) -->

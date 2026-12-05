@@ -237,6 +237,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           :type="ev.type"
           :data="ev.editData"
           :credit0="ev.type === 'training' ? ev.trainingHours : ev.credit"
+          :promo="ev.promoEdit"
           @saved="editing = false; refresh()"
           @cancel="editing = false"
         />
@@ -252,6 +253,23 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           </div>
         </EuCard>
       </template>
+      <EuCard
+        v-if="ev.promotions.list.length"
+        aria-label="Beförderungsvorschläge"
+        data-testid="event-promotions"
+      >
+        <EuCardHead>
+          <EuLabel>BEFÖRDERUNGSVORSCHLÄGE · ZUR FREIGABE</EuLabel>
+          <span
+            v-if="ev.promotions.notApprover"
+            class="text-[12px] text-ink-muted"
+          >Freigabe nur mit der Funktion „Beförderungen aus AARs freigeben“</span>
+        </EuCardHead>
+        <PromotionRequestList
+          :list="ev.promotions.list"
+          @changed="refresh"
+        />
+      </EuCard>
       <EuCard
         v-if="ev.edits.length && (ev.perms.edit || ev.perms.lead)"
         label="NACHTRÄGLICHE ÄNDERUNGEN"

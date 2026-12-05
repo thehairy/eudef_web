@@ -200,7 +200,7 @@ const gateText = computed(() => {
   if (!g || g.ok) return ''
   if (g.why === 'pending') return 'Die Mission wartet auf Genehmigung – Anmeldung und Slotten sind gesperrt.'
   if (g.why === 'open' && g.until) return `Slotten ab ${fmtWhen(g.until)}.`
-  return 'Slotten ist gerade nicht möglich.'
+  return g.text || 'Slotten ist gerade nicht möglich.'
 })
 const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?.color ?? '#7C8595')
 </script>

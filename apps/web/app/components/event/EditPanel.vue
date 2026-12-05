@@ -20,7 +20,11 @@ export interface EditData {
   roles: { id: number, name: string, areaId: number }[]
   areas: { id: number, code: string, name: string }[]
 }
-const props = defineProps<{ operationId: number, type: EventType, data: EditData, credit0: number }>()
+export interface PromoEdit {
+  ranks: { id: number, name: string, track: string }[]
+  info: Record<string, { rank: string, nextRankId: number | null, hint: string }>
+}
+const props = defineProps<{ operationId: number, type: EventType, data: EditData, credit0: number, promo?: PromoEdit | null }>()
 const emit = defineEmits<{ saved: [], cancel: [] }>()
 const toast = useToast()
 
@@ -82,6 +86,20 @@ function addMx() {
 }
 
 const busy = ref(false)
+/* Beförderung vorschlagen (ZR-13): wirksam erst nach Freigabe */
+const pr = reactive({ memberId: '' as number | '', rankId: '' as number | '', list: [] as { memberId: number, toRankId: number }[] })
+const prInfo = computed(() => (pr.memberId ? props.promo?.info[String(pr.memberId)] : undefined))
+watch(() => pr.memberId, () => {
+  pr.rankId = prInfo.value?.nextRankId ?? ''
+})
+const rankName = (id: number) => props.promo?.ranks.find(r => r.id === id)?.name ?? '—'
+const nameOf = (id: number) => props.data.members.find(m => m.id === id)?.callsign ?? '—'
+function addPromo() {
+  if (!pr.memberId || !pr.rankId) return
+  pr.list = [...pr.list.filter(x => x.memberId !== pr.memberId), { memberId: pr.memberId, toRankId: pr.rankId }]
+  Object.assign(pr, { memberId: '', rankId: '' })
+}
+
 async function save() {
   busy.value = true
   try {
@@ -96,6 +114,7 @@ async function save() {
         notes: e.notes,
         rows: active.value.map(r => ({ memberId: r.memberId, roleId: r.roleId || null, role: r.role, areaId: r.areaId, from: r.from, to: r.to })),
         absences: removed.value.filter(r => r.orig && r.absent).map(r => ({ memberId: r.memberId, status: r.absent, reason: r.why })),
+        promos: pr.list,
       },
     })
     toast.add({ title: res.changes ? 'Änderungen übernommen' : 'Keine Änderungen', color: 'success' })
@@ -272,6 +291,79 @@ async function save() {
           </p>
           <p class="m-0 text-[12px] text-ink-muted">
             Wer nur teilweise da war: in der Teilnehmerliste „kam – ging“ eintragen, dann zählt nur diese Zeit.
+          </p>
+        </div>
+        <div
+          v-if="promo"
+          class="flex flex-col gap-2.5 rounded-md border border-dashed border-line-strong p-3"
+          data-testid="event-edit-promo"
+        >
+          <EuField label="Teilnehmer">
+            <EuInput
+              v-model="pr.memberId"
+              as="select"
+            >
+              <option value="">
+                Teilnehmer wählen …
+              </option>
+              <option
+                v-for="r in active"
+                :key="r.memberId"
+                :value="r.memberId"
+              >
+                {{ r.name }} · {{ promo.info[String(r.memberId)]?.rank ?? '—' }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField label="Neuer Rang">
+            <EuInput
+              v-model="pr.rankId"
+              as="select"
+            >
+              <option value="">
+                Rang wählen …
+              </option>
+              <option
+                v-for="r in promo.ranks"
+                :key="r.id"
+                :value="r.id"
+              >
+                {{ r.name }} · {{ r.track }}
+              </option>
+            </EuInput>
+          </EuField>
+          <span class="text-[12px] text-ink-muted">{{ prInfo?.hint ?? 'Teilnehmer wählen – der reguläre nächste Rang ist vorausgewählt.' }}</span>
+          <EuButton
+            size="s"
+            class="self-start"
+            :disabled="!pr.memberId || !pr.rankId"
+            @click="addPromo"
+          >
+            + Beförderung vorschlagen
+          </EuButton>
+          <ul
+            v-if="pr.list.length"
+            class="m-0 flex list-none flex-col gap-1 p-0"
+          >
+            <li
+              v-for="x in pr.list"
+              :key="x.memberId"
+              class="flex items-center gap-2 text-[13px]"
+            >
+              <span class="flex-auto">{{ nameOf(x.memberId) }} → {{ rankName(x.toRankId) }}</span>
+              <EuButton
+                size="icon"
+                variant="ghost"
+                class="text-danger-text"
+                aria-label="Beförderung verwerfen"
+                @click="pr.list = pr.list.filter(y => y.memberId !== x.memberId)"
+              >
+                ×
+              </EuButton>
+            </li>
+          </ul>
+          <p class="m-0 text-[12px] text-ink-dim">
+            Wird beim Übernehmen vorgeschlagen – wirksam erst nach Freigabe (Funktion „Beförderungen aus AARs freigeben“).
           </p>
         </div>
         <EuField label="Beförderungen & Hinweise (eine Zeile pro Eintrag)">
