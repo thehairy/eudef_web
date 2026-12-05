@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** Status einer Person (StatusChip im Design System): Ja/Aktiv, Später/Anwärter, Reserve, Nein/Urlaub, Offen/Inaktiv, Entlassen */
+/** Status einer Person (StatusChip im Design System): Ja/Aktiv, Später/Anwärter, Reserve, Nein/Urlaub, Offen/Inaktiv, Entlassen. Der Slot ersetzt den Text (z. B. „JA 4“). */
 const props = withDefaults(defineProps<{ status: string, size?: 's' | 'm' }>(), { size: 'm' })
 
 const VARIANT: Record<string, 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger'> = {
@@ -15,6 +15,6 @@ const variant = computed(() => VARIANT[props.status] ?? 'dim')
     :variant="variant"
     :size="size"
   >
-    {{ status.toUpperCase() }}
+    <slot>{{ status.toUpperCase() }}</slot>
   </EuChip>
 </template>

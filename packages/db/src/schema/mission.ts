@@ -132,7 +132,7 @@ export const slotLog = mysqlTable('slot_log', {
   missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
   slotId: fk().references(() => slot.id, { onDelete: 'set null' }),
   memberId: fk().references(() => member.id, { onDelete: 'set null' }),
-  action: mysqlEnum(['take', 'leave', 'displaced', 'take_over', 'zeus_assign', 'zeus_remove', 'random', 'slot_changed', 'no_unlock', 'auto', 'zeus_confirm']).notNull(),
+  action: mysqlEnum(['take', 'leave', 'displaced', 'take_over', 'zeus_assign', 'zeus_remove', 'random', 'slot_changed', 'no_unlock', 'auto', 'zeus_confirm', 'group_off']).notNull(),
   /** Verdrängte bzw. vorherige Person (Übernehmen, Einteilen durch den Zeus) */
   previousMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
   actorId: fk().references(() => member.id, { onDelete: 'set null' }),

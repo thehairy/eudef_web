@@ -179,6 +179,16 @@ describe('Bedingungen (SR-11 bis SR-19)', () => {
     expect(opened.open('papa', 0)).toBe(true)
   })
 
+  it('ausgeschaltete Gruppen sind nie offen und zählen weder als frei noch als gesperrt', () => {
+    const off = group('quebec', [slot(1), slot(1)], { mode: 'off', isOpen: true })
+    const ev = evaluateMission([alpha, off], {}, base)
+    expect(ev.open('quebec', 0)).toBe(false)
+    expect(ev.free + ev.locked).toBe(alpha.slots.length)
+    const sl = new Slotting(input([alpha, off]))
+    expect(sl.canJoin(1, 'quebec:0').ok).toBe(false)
+    expect(freeSlotsFor(sl, 1).some(x => x.key.startsWith('quebec'))).toBe(false)
+  })
+
   it('Einsteigerslots belegt (SR-13)', () => {
     expect(evaluateMission(groups, { 'alpha:1': 1 }, base).open('alpha', 3)).toBe(false)
     expect(evaluateMission(groups, { 'alpha:1': 1, 'alpha:2': 2 }, base).open('alpha', 3)).toBe(true)
@@ -294,6 +304,17 @@ describe('Zeus-Modus: Prüfen & speichern (ME-21)', () => {
     expect(rv.affected.sort()).toEqual([11, 12])
     expect(rv.announcement).toContain('@Muster11')
     expect(reviewLogItems(rv)[0]).toContain('wurde ausgetragen')
+  })
+
+  it('Gruppe auf „Aus“: Besetzte werden ausgetragen und im Protokoll genannt', () => {
+    const base = [group('alpha', [slot(1, { id: 1 }), slot(1, { id: 2 })]), group('bravo', [slot(1, { id: 3 })])]
+    const next = [{ ...base[0]!, mode: 'off' as const }, base[1]!]
+    const rv = editReview(base, { 'alpha:0': 11, 'bravo:0': 13 }, next, { roleName, areaName, memberName: id => `Muster${id}`, heading: 'Probe' })
+    expect(rv.switchedOff.map(d => d.occupant)).toEqual([11])
+    expect(rv.switchedOff[0]!.text).toBe('Alpha · Schütze – Gruppe ausgeschaltet, Muster11 wird ausgetragen und muss sich neu slotten')
+    expect(rv.affected).toEqual([11])
+    expect(rv.announcement).toContain('@Muster11')
+    expect(reviewLogItems(rv)).toContain('Ausgetragen: Alpha · Schütze – Gruppe ausgeschaltet, Muster11 wurde ausgetragen')
   })
 })
 

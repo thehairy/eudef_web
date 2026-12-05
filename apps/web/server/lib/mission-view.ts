@@ -168,7 +168,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   let fest = 0
   const condLost: string[] = []
 
-  const groups = st.groups.filter(g => g.mode !== 'off' || manage).map((g) => {
+  const groups = st.groups.map((g) => {
     const slots = g.slots.map((x, i) => {
       const key = slotKey(g.key, i)
       const state = sl.state(key)!
@@ -243,7 +243,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       takeable: slots.filter(x => x.action === 'take').length,
       slots,
     }
-  })
+  // Ausgeschaltete Gruppen gehören nicht zur Mission (Besetzung wird beim Ausschalten ausgetragen); falls Altdaten dort noch jemanden führen, bleibt die Gruppe sichtbar
+  }).filter(g => g.mode !== 'off' || g.filled > 0)
 
   // Rückmeldungen
   const signups = [...st.signups.entries()].map(([id, x]) => ({ id, status: x.status, comment: x.comment }))
@@ -291,9 +292,10 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       case 'random': return `${who} wurde zufällig auf ${l.label} gesetzt.`
       case 'auto': return `${who} wurde automatisch auf ${l.label} gesetzt.`
       case 'slot_changed': return `Slot von ${who} wurde bei einer Änderung der Slotliste gelöscht.`
+      case 'group_off': return `Zeus ${by} hat die Gruppe ausgeschaltet – ${who} wurde von ${l.label} ausgetragen.`
     }
   }
-  const tone = (a: string) => a === 'no_unlock' ? 'danger' : a === 'zeus_remove' || a === 'displaced' || a === 'slot_changed' ? 'gold' : 'soft'
+  const tone = (a: string) => a === 'no_unlock' ? 'danger' : a === 'zeus_remove' || a === 'displaced' || a === 'slot_changed' || a === 'group_off' ? 'gold' : 'soft'
   const lastDisplaced = slotLog.find(l => l.memberId === v.memberId && (l.action === 'displaced' || l.action === 'slot_changed'))
   const lastOwn = slotLog.find(l => l.memberId === v.memberId && l.action !== 'displaced' && l.action !== 'slot_changed')
   const displaced = !myKey && lastDisplaced && (!lastOwn || lastOwn.id < lastDisplaced.id)
