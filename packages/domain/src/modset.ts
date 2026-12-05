@@ -143,12 +143,17 @@ function esc(x: string): string {
   return String(x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/** Für Attributwerte zusätzlich Anführungszeichen maskieren (Preset-Name im meta-Tag) */
+function escAttr(x: string): string {
+  return esc(x).replace(/"/g, '&quot;')
+}
+
 /* Stylesheet des Launcher-Exports, zeichengleich (Tabs, Leerzeilen und das Tab nach „background: #000;“ inklusive) */
 const LAUNCHER_CSS = 'body {\n\tmargin: 0;\n\tpadding: 0;\n\tcolor: #fff;\n\tbackground: #000;\t\n}\n\nbody, th, td {\n\tfont: 95%/1.3 Roboto, Segoe UI, Tahoma, Arial, Helvetica, sans-serif;\n}\n\ntd {\n    padding: 3px 30px 3px 0;\n}\n\nh1 {\n    padding: 20px 20px 0 20px;\n    color: white;\n    font-weight: 200;\n    font-family: segoe ui;\n    font-size: 3em;\n    margin: 0;\n}\n\nem {\n    font-variant: italic;\n    color:silver;\n}\n\n.before-list {\n    padding: 5px 20px 10px 20px;\n}\n\n.mod-list {\n    background: #222222;\n    padding: 20px;\n}\n\n.dlc-list {\n    background: #222222;\n    padding: 20px;\n}\n\n.footer {\n    padding: 20px;\n    color:gray;\n}\n\n.whups {\n    color:gray;\n}\n\na {\n    color: #D18F21;\n    text-decoration: underline;\n}\n\na:hover {\n    color:#F1AF41;\n    text-decoration: none;\n}\n\n.from-steam {\n    color: #449EBD;\n}\n.from-local {\n    color: gray;\n}\n\n'
 
 /** Preset-Datei Zeichen für Zeichen wie ein Export aus dem Arma-3-Launcher */
 export function presetHtml(name: string, mods: readonly ModRef[], dlcs: readonly { name: string, appId: string }[]): string {
-  let out = '<?xml version="1.0" encoding="utf-8"?>\n<html>\n  <!--Created by Arma 3 Launcher: https://arma3.com-->\n  <head>\n    <meta name="arma:Type" content="preset" />\n    <meta name="arma:PresetName" content="' + esc(name) + '" />\n    <meta name="generator" content="Arma 3 Launcher - https://arma3.com" />\n    <title>Arma 3</title>\n    <link href="https://fonts.googleapis.com/css?family=Roboto" rel="stylesheet" type="text/css" />\n    <style>\n' + LAUNCHER_CSS + '</style>\n  </head>\n  <body>\n    <h1>Arma 3  - Preset <strong>' + esc(name) + '</strong></h1>\n    <p class="before-list">\n      <em>To import this preset, drag this file onto the Launcher window. Or click the MODS tab, then PRESET in the top right, then IMPORT at the bottom, and finally select this file.</em>\n    </p>\n    <div class="mod-list">\n      <table>\n'
+  let out = '<?xml version="1.0" encoding="utf-8"?>\n<html>\n  <!--Created by Arma 3 Launcher: https://arma3.com-->\n  <head>\n    <meta name="arma:Type" content="preset" />\n    <meta name="arma:PresetName" content="' + escAttr(name) + '" />\n    <meta name="generator" content="Arma 3 Launcher - https://arma3.com" />\n    <title>Arma 3</title>\n    <link href="https://fonts.googleapis.com/css?family=Roboto" rel="stylesheet" type="text/css" />\n    <style>\n' + LAUNCHER_CSS + '</style>\n  </head>\n  <body>\n    <h1>Arma 3  - Preset <strong>' + esc(name) + '</strong></h1>\n    <p class="before-list">\n      <em>To import this preset, drag this file onto the Launcher window. Or click the MODS tab, then PRESET in the top right, then IMPORT at the bottom, and finally select this file.</em>\n    </p>\n    <div class="mod-list">\n      <table>\n'
   for (const m of mods) {
     const u = 'http://steamcommunity.com/sharedfiles/filedetails/?id=' + m.workshopId
     out += '        <tr data-type="ModContainer">\n          <td data-type="DisplayName">' + esc(m.name) + '</td>\n          <td>\n            <span class="from-steam">Steam</span>\n          </td>\n          <td>\n            <a href="' + u + '" data-type="Link">' + u + '</a>\n          </td>\n        </tr>\n'
@@ -162,18 +167,46 @@ export function presetHtml(name: string, mods: readonly ModRef[], dlcs: readonly
   return out
 }
 
-/** Mods aus einer exportierten Launcher-Datei lesen (Name und Workshop-ID, Reihenfolge der Datei) */
+/**
+ * Mods aus einer exportierten Launcher-Datei lesen (Name und Workshop-ID, Reihenfolge der Datei).
+ * Ohne Regex über den ganzen Text, damit eingefügter Text die Laufzeit nicht aufblähen kann (linear in der Länge).
+ */
 export function parsePreset(text: string): ModRef[] {
-  const re = /<td data-type="DisplayName">([\s\S]*?)<\/td>[\s\S]*?filedetails\/\?id=(\d+)/g
+  const OPEN = '<td data-type="DisplayName">'
+  const ID = 'filedetails/?id='
   const un = (x: string) => x.replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, '\'').replace(/&amp;/g, '&').trim()
+  const src = text || ''
   const out: ModRef[] = []
-  for (const m of (text || '').matchAll(re)) out.push({ name: un(m[1]!), workshopId: m[2]! })
+  let at = src.indexOf(OPEN)
+  while (at >= 0) {
+    const start = at + OPEN.length
+    const next = src.indexOf(OPEN, start)
+    const end = src.indexOf('</td>', start)
+    const stop = next < 0 ? src.length : next
+    if (end >= 0 && end < stop) {
+      const idAt = src.indexOf(ID, end)
+      if (idAt >= 0 && idAt < stop) {
+        let i = idAt + ID.length
+        let id = ''
+        while (i < src.length && src.charCodeAt(i) >= 48 && src.charCodeAt(i) <= 57) id += src[i++]
+        if (id) out.push({ name: un(src.slice(start, end)), workshopId: id })
+      }
+    }
+    at = next
+  }
   return out
 }
 
 /** Version im Preset-Namen der Datei („0 EuDef Core v2.1.0“ → „v2.1.0“) */
 export function presetFileVersion(text: string): string | null {
-  return /arma:PresetName" content="[^"]*?(v\d+(?:\.\d+)*)/.exec(text || '')?.[1] ?? null
+  const MARK = 'arma:PresetName" content="'
+  const src = text || ''
+  const at = src.indexOf(MARK)
+  if (at < 0) return null
+  const start = at + MARK.length
+  const end = src.indexOf('"', start)
+  const content = src.slice(start, end < 0 ? src.length : end)
+  return /v\d+(?:\.\d+)*/.exec(content)?.[0] ?? null
 }
 
 /**

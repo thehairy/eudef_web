@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
-  buildPreset, coreFromPreset, modsetIssues, type ModsetContent, nextModsetVersion, normalizeSelection, parsePreset, presetHtml, semverPlan,
+  buildPreset, coreFromPreset, modsetIssues, type ModsetContent, nextModsetVersion, normalizeSelection, parsePreset, presetFileVersion, presetHtml, semverPlan,
 } from '../src/modset.ts'
 import { missionStats, rankDays, rankDaysText } from '../src/rank-times.ts'
 
@@ -85,6 +85,13 @@ describe('Launcher-Preset einlesen (LX-11)', () => {
       { name: 'Option X', workshopId: '400' }, { name: 'Abh. Y', workshopId: '500' },
     ])
     expect(parsePreset('kein Preset')).toEqual([])
+  })
+
+  it('maskiert Anführungszeichen im Preset-Namen und liest die Version auch dann', () => {
+    const html = presetHtml('Test "Kern" v2.1', [{ name: 'Kern A', workshopId: '200' }], [])
+    expect(html).toContain('content="Test &quot;Kern&quot; v2.1"')
+    expect(presetFileVersion(html)).toBe('v2.1')
+    expect(presetFileVersion('<meta name="arma:PresetName" content="ohne Version" />')).toBeNull()
   })
 
   it('übernimmt nur Kern-Mods: Compat-Daten und optionale Mods werden erkannt und ausgelassen', () => {
