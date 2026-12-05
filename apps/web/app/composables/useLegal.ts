@@ -28,7 +28,7 @@ export function legalFromConfig(raw: Partial<Record<keyof LegalInfo, unknown>> |
     email: v('email'),
     phone: v('phone'),
     register: v('register'),
-    hostingLocation: v('hostingLocation'),
+    hostingLocation: v('hostingLocation') || 'Deutschland',
   }
 }
 

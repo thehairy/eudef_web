@@ -1,9 +1,19 @@
 # Lokale Entwicklung: `pnpm db:up` startet MySQL 8.4.
 # Produktion (Netcup Root-Server) nutzt dieselbe Datei mit dem Profil "app": `docker compose --profile app up -d`.
+# Betrieb, Backup und Go-live: docs/betrieb.md
+
+# Container-Logs (stdout) rollen bei 10 MB, höchstens 3 Dateien – sie enthalten keine Zugriffsprotokolle mit IP.
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "3"
+
 services:
   mysql:
     image: mysql:8.4
     restart: unless-stopped
+    logging: *logging
     command:
       - --character-set-server=utf8mb4
       - --collation-server=utf8mb4_0900_ai_ci
@@ -29,19 +39,31 @@ services:
       context: .
       dockerfile: apps/web/Dockerfile
     restart: unless-stopped
+    logging: *logging
     depends_on:
       mysql:
         condition: service_healthy
     environment:
       NUXT_DATABASE_URL: mysql://${MYSQL_USER:-eudef}:${MYSQL_PASSWORD:-eudef}@mysql:3306/${MYSQL_DATABASE:-eudef}
       NUXT_PUBLIC_SITE_URL: ${NUXT_PUBLIC_SITE_URL:-}
-      NUXT_PUBLIC_DISCORD_INVITE: ${NUXT_PUBLIC_DISCORD_INVITE:-}
-      NUXT_PUBLIC_TEAMSPEAK_ADDRESS: ${NUXT_PUBLIC_TEAMSPEAK_ADDRESS:-}
+      # Ein leerer Wert überschreibt den Standard aus nuxt.config.ts, deshalb steht er hier noch einmal
+      NUXT_PUBLIC_DISCORD_INVITE: ${NUXT_PUBLIC_DISCORD_INVITE:-https://discord.gg/EdWaDsrp55}
+      NUXT_PUBLIC_TEAMSPEAK_ADDRESS: ${NUXT_PUBLIC_TEAMSPEAK_ADDRESS:-ts42.nitrado.net:12950}
       NUXT_DISCORD_CLIENT_ID: ${NUXT_DISCORD_CLIENT_ID:-}
       NUXT_DISCORD_CLIENT_SECRET: ${NUXT_DISCORD_CLIENT_SECRET:-}
       NUXT_DISCORD_GUILD_ID: ${NUXT_DISCORD_GUILD_ID:-}
       NUXT_DISCORD_MEMBER_ROLE_IDS: ${NUXT_DISCORD_MEMBER_ROLE_IDS:-}
       NUXT_DISCORD_BOT_TOKEN: ${NUXT_DISCORD_BOT_TOKEN:-}
+      NUXT_PUBLIC_GAMESERVER_ADDRESS: ${NUXT_PUBLIC_GAMESERVER_ADDRESS:-}
+      NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL: ${NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL:-}
+      NUXT_PUBLIC_LEGAL_NAME: ${NUXT_PUBLIC_LEGAL_NAME:-}
+      NUXT_PUBLIC_LEGAL_REPRESENTATIVE: ${NUXT_PUBLIC_LEGAL_REPRESENTATIVE:-}
+      NUXT_PUBLIC_LEGAL_REGISTER: ${NUXT_PUBLIC_LEGAL_REGISTER:-}
+      NUXT_PUBLIC_LEGAL_STREET: ${NUXT_PUBLIC_LEGAL_STREET:-}
+      NUXT_PUBLIC_LEGAL_CITY: ${NUXT_PUBLIC_LEGAL_CITY:-}
+      NUXT_PUBLIC_LEGAL_EMAIL: ${NUXT_PUBLIC_LEGAL_EMAIL:-}
+      NUXT_PUBLIC_LEGAL_PHONE: ${NUXT_PUBLIC_LEGAL_PHONE:-}
+      NUXT_PUBLIC_LEGAL_HOSTING_LOCATION: ${NUXT_PUBLIC_LEGAL_HOSTING_LOCATION:-}
       PORT: 3000
     ports:
       - "127.0.0.1:3000:3000"
@@ -51,5 +73,26 @@ services:
       timeout: 5s
       retries: 3
 
+  caddy:
+    profiles: [app]
+    image: caddy:2
+    restart: unless-stopped
+    logging: *logging
+    depends_on:
+      - web
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-localhost}
+      ACME_EMAIL: ${ACME_EMAIL:-}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./ops/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
 volumes:
   mysql-data:
+  caddy-data:
+  caddy-config:

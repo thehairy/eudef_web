@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
- * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern.
+ * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33).
  */
 import { BRIEFING_BLOCKS, BRIEFING_PHASE_TEMPLATES, type Briefing, openPlaceholders, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -22,9 +22,61 @@ const props = defineProps<{
   upsPassed?: number
   /** Entwurf im Assistenten: immer im Bearbeiten-Modus, Änderungen gehen per `update` nach außen */
   draft?: boolean
+  /** Lagekarte / Operationsskizze (ME-33) */
+  attachments?: { id: number, title: string, url: string }[]
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
+
+/* Anlagen (ME-33): Bild wählen, als Base64 hochladen; der Server prüft Typ und Größe */
+const fileInput = ref<HTMLInputElement | null>(null)
+const attTitle = ref('')
+const attBusy = ref(false)
+function readBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader()
+    fr.onload = () => resolve(String(fr.result).replace(/^data:[^,]*,/, ''))
+    fr.onerror = () => reject(fr.error)
+    fr.readAsDataURL(file)
+  })
+}
+async function upload(e: Event) {
+  const input = e.target as HTMLInputElement
+  const file = input.files?.[0]
+  input.value = ''
+  if (!file) return
+  if (file.size > 3 * 1024 * 1024) {
+    toast.add({ title: 'Das Bild ist größer als 3 MB.', color: 'error' })
+    return
+  }
+  attBusy.value = true
+  try {
+    const title = attTitle.value.trim() || file.name.replace(/\.[^.]+$/, '')
+    await $fetch(`/api/missions/${props.missionId}/attachments`, { method: 'POST', body: { title, data: await readBase64(file) } })
+    attTitle.value = ''
+    toast.add({ title: 'Anlage hochgeladen.', color: 'success' })
+    emit('saved')
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+  finally {
+    attBusy.value = false
+  }
+}
+async function removeAtt(id: number) {
+  attBusy.value = true
+  try {
+    await $fetch(`/api/missions/${props.missionId}/attachments/${id}`, { method: 'DELETE' })
+    emit('saved')
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+  finally {
+    attBusy.value = false
+  }
+}
 
 const values = computed(() => new Map(props.vars.flatMap(g => g.items).filter(i => i.value).map(i => [i.name.toLowerCase(), i.value])))
 const r = (t: string | undefined) => resolvePlaceholders(t ?? '', values.value)
@@ -728,6 +780,74 @@ function insertVar(name: string) {
           label="ANLAGEN"
           data-testid="briefing-attachments"
         >
+          <div class="flex flex-col gap-2.5 px-4 pt-3">
+            <figure
+              v-for="a in attachments ?? []"
+              :key="a.id"
+              class="m-0 flex flex-col gap-1.5"
+              data-testid="briefing-attachment"
+            >
+              <a
+                :href="a.url"
+                target="_blank"
+                rel="noopener"
+                class="block overflow-hidden rounded-md border border-line bg-bg"
+              >
+                <img
+                  :src="a.url"
+                  :alt="a.title"
+                  loading="lazy"
+                  class="block max-h-60 w-full object-contain"
+                >
+              </a>
+              <figcaption class="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+                <span>{{ a.title }}</span>
+                <EuButton
+                  v-if="canEdit"
+                  size="s"
+                  variant="danger"
+                  :disabled="attBusy"
+                  :aria-label="`Anlage ${a.title} entfernen`"
+                  @click="removeAtt(a.id)"
+                >
+                  Entfernen
+                </EuButton>
+              </figcaption>
+            </figure>
+            <div
+              v-if="!attachments?.length && !canEdit"
+              class="flex h-24 items-center justify-center rounded-md border border-dashed border-line-strong font-mono text-[11px] text-ink-dim"
+            >
+              Keine Lagekarte hinterlegt
+            </div>
+            <div
+              v-if="canEdit"
+              class="flex flex-col gap-2 rounded-md border border-dashed border-line-strong p-3"
+            >
+              <EuInput
+                v-model="attTitle"
+                size="s"
+                aria-label="Titel der Anlage"
+                placeholder="Titel, z. B. Lagekarte oder Operationsskizze"
+              />
+              <input
+                ref="fileInput"
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                class="hidden"
+                data-testid="attachment-file"
+                @change="upload"
+              >
+              <EuButton
+                size="s"
+                class="self-start"
+                :disabled="attBusy"
+                @click="fileInput?.click()"
+              >
+                Bild hochladen (PNG, JPG, WebP, max. 3 MB)
+              </EuButton>
+            </div>
+          </div>
           <EuButton
             variant="ghost"
             size="s"

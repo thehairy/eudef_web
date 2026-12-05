@@ -11,6 +11,7 @@ import {
 import {
   buildSlotting, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 
@@ -55,7 +56,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
   const master = await loadMaster(db)
   const cards = []
   for (const r of visible) {
-    const st = (await loadMissionState(db, r.id))!
+    const st = await loadMissionState(db, r.id)
+    // Gleichzeitig gelöscht: auslassen statt 500
+    if (!st) continue
     const ps = missionPending(st, master)
     const sl = await buildSlotting(db, st, master, [], now)
     const zeus = st.zeusIds.length ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.zeusIds[0]!)))[0]?.c ?? '' : ''
@@ -444,6 +447,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       open: openPlaceholders(b, vm),
       nets: radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
       updatedAt: brief?.updatedAt ?? null,
+      /** Lagekarte / Operationsskizze (ME-33) */
+      attachments: await listAttachments(db, missionId),
     },
     unlockShort: UNLOCK_SHORT,
   }

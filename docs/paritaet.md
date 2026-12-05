@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 335 von 374 erledigt (368 davon zählen für den Go-live).
+Stand: 360 von 374 erledigt (368 davon zählen für den Go-live; offen für den Go-live: 7 Handprüfungen auf dem Server).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -27,9 +27,17 @@ Stand: 335 von 374 erledigt (368 davon zählen für den Go-live).
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 0 | 56 |
 | 7 Beförderungen, Akte, Sanktionen | 0 | 77 |
-| 8 Rest & Go-live | 32 | 20 |
+| 8 Rest & Go-live | 7 | 45 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
+
+**Phase 8 gebaut** (05.12.2026, Branch `claude/project-thread-csznw8`): restliche Dashboard-Karten, DSGVO (Auskunft,
+Löschauftrag, Löschung durch Superuser mit Fundstellen und Protokoll, Löschfristen per Nitro-Task `privacy:retention`),
+Briefing-Anlagen als Bild-Upload, Go-live-Vorbereitung (`/api/health` mit Job-Lebenszeichen, `ops/Caddyfile`,
+`ops/backup.sh`, `ops/restore.sh`, `docs/betrieb.md`). Offen sind nur Handprüfungen, die echte Werte oder den Server
+brauchen: LP-06, LP-07, DS-11, GL-01 bis GL-04. Festlegungen: Die Auskunft zeigt erhaltenes Feedback ohne Absender;
+Löschung führt nur ein Superuser aus, nie den letzten; nach dem Go-live kein `pnpm data:import` mehr (würde Gelöschte
+neu anlegen).
 
 **Phase 7 abgeschlossen** (05.12.2026, Branch `claude/project-thread-qwikqt`): alle Einträge mit dem genannten Test
 abgehakt. Der Import übernimmt Sanktionsmatrix, Staffel, Hinweis-Schwellen und Wechselregeln aus dem Demo-Datenbestand
@@ -70,8 +78,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | LP-03 | „Member-Login“, angemeldet stattdessen „Zum Portal“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Landingpage zeigt „Zum Portal“) |
 | [x] | LP-04 | Impressum und Datenschutz erreichbar | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Impressum und Datenschutz) |
 | [x] | LP-05 | Einsatz-Karte: DLC-Hinweis (z. B. „APEX NÖTIG“) und „Zum Briefing & Slotten“ führt zur Einsatzseite (ohne Anmeldung über den Login) | 5 | P (`apps/web/tests/e2e/smoke.spec.ts`: Nächste Einsätze live aus dem Portal) |
-| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H – teilweise: Discord-Einladung und TeamSpeak als Standard in nuxt.config.ts (wie bisherige Seite); Gameserver offen |
-| [ ] | LP-07 | Impressum und Datenschutz vollständig: Angaben per `NUXT_PUBLIC_LEGAL_*` gesetzt, Frist nach dem Austritt festgelegt, kein Entwurfs-Hinweis mehr | 8 | H |
+| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H – Discord-Einladung und TeamSpeak als Standard in nuxt.config.ts (wie bisherige Seite, auch in docker-compose.yml); Gameserver: Wert für `NUXT_PUBLIC_GAMESERVER_ADDRESS` fehlt noch |
+| [ ] | LP-07 | Impressum und Datenschutz vollständig: Angaben per `NUXT_PUBLIC_LEGAL_*` gesetzt, Frist nach dem Austritt festgelegt, kein Entwurfs-Hinweis mehr | 8 | H – Werte für `NUXT_PUBLIC_LEGAL_*` fehlen noch (werden per docker-compose.yml durchgereicht); Prüfung beim Go-live, `docs/betrieb.md` |
 
 ## Zugang & Konto
 
@@ -114,21 +122,21 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
 | [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
-| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P – teilweise gebaut: Kacheln aktiv, gesamt mit Anwärtern und Urlaub, geslottet beim nächsten Einsatz; „inaktiv“ und Test fehlen |
-| [ ] | DB-04 | Letzter AAR | 8 | P |
-| [ ] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P |
-| [ ] | DB-06 | Karte „AAR fällig“ mit Restzeit für den Hauptzeus nach Missionsende | 8 | P |
-| [ ] | DB-07 | Karte „Meine Missionen warten auf Genehmigung / wurden zurückgegeben“ für Ersteller | 8 | P |
-| [ ] | DB-08 | Karte „Offene Genehmigungen“ | 8 | P |
-| [ ] | DB-09 | Karte „Manöver-Abmeldungen bestätigen“ | 8 | P |
-| [ ] | DB-10 | Karte „Wiederholtes Fehlen · Sanktionen prüfen“ für alle, die Sanktionen verhängen dürfen | 8 | P |
-| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P – gebaut, Test fehlt |
-| [ ] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P |
-| [ ] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P |
-| [ ] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P |
+| [x] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Kachel „· n inaktiv“) |
+| [x] | DB-04 | Letzter AAR | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, letzter Einsatz; `apps/web/tests/unit/phase8.integration.test.ts`: Teilnehmerzahl) |
+| [x] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P (`apps/web/tests/e2e/aar.spec.ts`: Feedback-Pflicht, Karte `dash-feedback`; gebaut in Phase 6) |
+| [x] | DB-06 | Karte „AAR fällig“ mit Restzeit für den Hauptzeus nach Missionsende | 8 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben, Karte `dash-aar` mit Restzeit; gebaut in Phase 6) |
+| [x] | DB-07 | Karte „Meine Missionen warten auf Genehmigung / wurden zurückgegeben“ für Ersteller | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Ersteller sieht „wartet“ und „zurückgegeben“ mit Grund; `apps/web/tests/unit/phase8.integration.test.ts`) |
+| [x] | DB-08 | Karte „Offene Genehmigungen“ | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Genehmigungen mit Ersteller und Slotzahl; `apps/web/tests/unit/phase8.integration.test.ts`) |
+| [x] | DB-09 | Karte „Manöver-Abmeldungen bestätigen“ | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Manöver-Abmeldungen; `apps/web/tests/unit/phase8.integration.test.ts`) |
+| [x] | DB-10 | Karte „Wiederholtes Fehlen · Sanktionen prüfen“ für alle, die Sanktionen verhängen dürfen | 8 | P (`apps/web/tests/e2e/personnel.spec.ts`: Dashboard mit Fehl-Hinweis, Karte `dash-absence-alerts`; gebaut in Phase 7) |
+| [x] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Anwärter in Aufnahme) |
+| [x] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P (`apps/web/tests/e2e/personnel.spec.ts`: Dashboard mit Vorschlägen und Vormerkungen; gebaut in Phase 7) |
+| [x] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Datenschutz, Karte „Offene Löschaufträge“ mit Link ins Adminpanel; `apps/web/tests/unit/phase8.integration.test.ts`) |
+| [x] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Ersteller ohne Rechte sieht keine Verwaltungs-Karten; `apps/web/tests/unit/phase8.integration.test.ts`: nur mit Recht und Inhalt) |
 | [x] | DB-15 | Nächster Einsatz mit „Zum Briefing & Slotten“ und „Modset-Preset laden“ | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Dashboard und Einsatzseite verlinken das Modset-Preset) |
-| [ ] | DB-16 | Manöver-Abmeldungen direkt auf dem Dashboard bestätigen oder mit Pflicht-Begründung ablehnen; Abgelehnt bleibt „Nein“ und gilt als unentschuldigt | 8 | P |
-| [ ] | DB-17 | Vorgemerkte Beförderungen auf dem Dashboard „Jetzt aussprechen“ oder „Zurückziehen“; Vorschläge führen „Im AAR entscheiden“ zur Einsatzseite | 8 | P |
+| [x] | DB-16 | Manöver-Abmeldungen direkt auf dem Dashboard bestätigen oder mit Pflicht-Begründung ablehnen; Abgelehnt bleibt „Nein“ und gilt als unentschuldigt | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, bestätigen und mit Pflicht-Begründung ablehnen) |
+| [x] | DB-17 | Vorgemerkte Beförderungen auf dem Dashboard „Jetzt aussprechen“ oder „Zurückziehen“; Vorschläge führen „Im AAR entscheiden“ zur Einsatzseite | 8 | P (`apps/web/tests/e2e/personnel.spec.ts`: „Jetzt aussprechen“ und „Im AAR entscheiden“; „Zurückziehen“ nutzt denselben Endpunkt wie das Dossier, DO-04; gebaut in Phase 7) |
 | [ ] | DB-18 | Karte „Clan-Ankündigungen“ aus dem Discord-Kanal #ankündigungen | 9 | P |
 
 ## 02 Missionen
@@ -239,7 +247,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | ME-30 | Briefing-Inhalt: Lage (Feind, eigene, zivil, Gelände & Wetter), Auftrag, Absicht, Phasen mit Auslöser, Aufträge an Teileinheiten, Sanität, Versorgung, Fahrzeuge, Funknetze (Netz, Gerät, Frequenz, Führung), Codes | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Briefing-Editor) |
 | [x] | ME-31 | Briefing-Editor: Textbausteine, Phasen-Vorlage, Phasen sortieren, Platzhalter an der Cursorposition einfügen, Vorschau, Zähler „noch von Hand auszufüllen“ | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Briefing-Editor) |
 | [x] | ME-32 | Briefing: Kommandokette aus den Führungs-Slots und Briefing-Updates mit Stand | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Briefing-Editor … Kommandokette) |
-| [ ] | ME-33 | Briefing-Anlage Lagekarte / Operationsskizze (in der Demo nur Platzhalter; im Portal als Bild-Upload) | 8 | P |
+| [x] | ME-33 | Briefing-Anlage Lagekarte / Operationsskizze (in der Demo nur Platzhalter; im Portal als Bild-Upload) | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Briefing-Anlage; `apps/web/tests/unit/phase8.integration.test.ts`: nur PNG/JPEG/WebP bis 3 MB, höchstens 6, Bytes werden geprüft) |
 
 ## AAR, Fehlen & Nachbearbeitung
 
@@ -422,7 +430,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | AD-01 | Rechte (Superuser): Reiter Laufbahnen, Dienstposten, Mitglieder (direkt, „effektiv“, „über“), Superuser, Übersicht mit Änderungsprotokoll | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Rechte: direkte Funktion vergeben, „effektiv“ mit Herkunft) + V (`apps/web/tests/unit/members.integration.test.ts`: Rechte: Vergabe mit Protokoll); Abgleich aller Mitglieder mit der Demo: `pnpm data:verify` + `tools/import/test/write.integration.test.ts` |
 | [x] | AD-02 | Superuser kann sich nicht selbst entfernen; mindestens einer bleibt | 4 | V (`packages/domain/test/organisation.test.ts`: niemand entfernt sich selbst; `apps/web/tests/unit/members.integration.test.ts`: Superuser-Regeln) |
-| [ ] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P |
+| [x] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Datenschutz, 06 Rechte mit Bericht, Fundstellen, Löschung, Protokoll) |
 | [x] | AD-04 | 06.1 Team-Vorlagen (auch ohne feste Besetzung); Teams aktiv, bei Bedarf oder aus | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung 06.1 bis 06.3) |
 | [x] | AD-05 | 06.1 Presets für Gruppen und Trupps | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung 06.1 bis 06.3 … Presets) |
 | [x] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V (`packages/domain/test/missions.test.ts`: je Rolle zählt jede Rolle einzeln) |
@@ -452,17 +460,17 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
 | [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: fragt nur identify und guilds.members.read ab) |
-| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist 90 Tage (so in der Datenschutzerklärung) per Nitro-Task; auch abgelaufene Sitzungen samt IP löschen | 8 | V |
-| [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
-| [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |
-| [ ] | DS-05 | Superuser sieht Aufträge, kann vorher den Bericht laden und sieht alle Fundstellen in Freitexten | 8 | P |
-| [ ] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V |
-| [ ] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V |
-| [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
+| [x] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist 90 Tage (so in der Datenschutzerklärung) per Nitro-Task; auch abgelaufene Sitzungen samt IP löschen | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: IP-Adressen nach 90 Tagen; Nitro-Task `privacy:retention` täglich 03:30) |
+| [x] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: DSGVO-Auskunft; P `apps/web/tests/e2e/phase8.spec.ts`: Download als JSON) |
+| [x] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Löschauftrag mit Rückfrage, zurückziehen; `apps/web/tests/unit/phase8.integration.test.ts`: Frist 1 Monat) |
+| [x] | DS-05 | Superuser sieht Aufträge, kann vorher den Bericht laden und sieht alle Fundstellen in Freitexten | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Bericht und Fundstellen im Adminpanel; `apps/web/tests/unit/phase8.integration.test.ts`: Fundstellen ganzes Wort mit Ausschnitt) |
+| [x] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: Löschung durchführen; nur Superuser, der letzte Superuser kann nicht gelöscht werden) |
+| [x] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: Löschung durchführen, Platzhalter „Gelöschtes Mitglied #n“) |
+| [x] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: Protokoll ohne Namen; P `apps/web/tests/e2e/phase8.spec.ts`: Protokollzeile) |
 | [x] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V (Akte, Notizen, Urlaub, Discord: organisation.test.ts + members.integration.test.ts; Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: `apps/web/tests/unit/aar.integration.test.ts`: Feedback an Personen, Auswertung) |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
-| [ ] | DS-12 | 12 Monate nach dem Austritt Konto und Akte löschen (per Nitro-Task); in Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ (so in der Datenschutzerklärung) | 8 | V |
-| [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H |
+| [x] | DS-12 | 12 Monate nach dem Austritt Konto und Akte löschen (per Nitro-Task); in Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ (so in der Datenschutzerklärung) | 8 | V (`apps/web/tests/unit/phase8.integration.test.ts`: 12 Monate nach dem Austritt; Nitro-Task `privacy:retention`) |
+| [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H – vorbereitet: `ops/Caddyfile` rollt täglich, behält 7 Tage, kürzt IPs (/24, /48), `caddy validate` ok; Prüfung auf dem Server, `docs/betrieb.md` |
 
 ## Changelog
 
@@ -476,7 +484,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
-| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – teilweise: Urlaub beantragen (P, Phase 4); Modset zusammenstellen (P, `apps/web/tests/e2e/technik.spec.ts`: Modset, als einfaches Mitglied); eigene Daten (DSGVO) folgen |
+| [x] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – Urlaub beantragen (P, Phase 4); Modset zusammenstellen (P, `apps/web/tests/e2e/technik.spec.ts`); eigene Daten: Auskunft und Löschauftrag (P, `apps/web/tests/e2e/phase8.spec.ts`: Datenschutz, als einfaches Mitglied) |
 | [x] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
 | [x] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: … Missionsleitung schlägt Beförderungen vor) |
 
@@ -528,10 +536,10 @@ Aus dem Migrationsplan, nicht aus der Demo. Ohne diese Punkte kein Umstieg.
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | GL-01 | Letzter Import aus der Original-Mitgliederliste und den Sheets; Probelauf meldet keine unbekannten Namen | 8 | H |
-| [ ] | GL-02 | Tägliches Datenbank-Backup außer Haus; Wiederherstellung einmal geprobt | 8 | H |
-| [ ] | GL-03 | Monitoring: Health-Check, Fehlermeldungen und Worker-Jobs werden überwacht | 8 | H |
-| [ ] | GL-04 | Umstieg: Domain zeigt auf das Portal, bisherige Landingpage abgelöst, Discord-App auf die echte Domain umgestellt | 8 | H |
+| [ ] | GL-01 | Letzter Import aus der Original-Mitgliederliste und den Sheets; Probelauf meldet keine unbekannten Namen | 8 | H – Ablauf in `docs/betrieb.md` (Go-live-Checkliste 1) |
+| [ ] | GL-02 | Tägliches Datenbank-Backup außer Haus; Wiederherstellung einmal geprobt | 8 | H – vorbereitet: `ops/backup.sh`/`ops/restore.sh` (lokal mit Probe-Datenbank geprüft), Cron und rclone in `docs/betrieb.md`; Einrichtung auf dem Server offen |
+| [ ] | GL-03 | Monitoring: Health-Check, Fehlermeldungen und Worker-Jobs werden überwacht | 8 | H – vorbereitet: `/api/health` meldet Datenbank und Job-Lebenszeichen, 503 bei Ausfall oder überfälligem Job (`apps/web/tests/unit/heartbeat.test.ts`, `smoke.spec.ts`); externer Monitor offen |
+| [ ] | GL-04 | Umstieg: Domain zeigt auf das Portal, bisherige Landingpage abgelöst, Discord-App auf die echte Domain umgestellt | 8 | H – Ablauf in `docs/betrieb.md` (Go-live-Checkliste 3 und 6); 301-Weiterleitungen der Forum-Adressen stehen |
 
 ## Anbindungen Discord-Bot & TeamSpeak
 

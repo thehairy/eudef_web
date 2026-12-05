@@ -2,7 +2,7 @@
 /*
  * 06 Adminpanel · Berechtigungen (nur Superuser, AD-01, AD-02), aufgebaut wie die Demo („06 ADMINPANEL: RECHTE“):
  * Matrix Funktion × Laufbahn bzw. × Dienstposten, Mitglied mit „direkt“ und „effektiv über“, Superuser, Übersicht,
- * darunter immer das Änderungsprotokoll.
+ * darunter immer das Änderungsprotokoll. Oben die DSGVO-Löschaufträge (AD-03).
  */
 import { apiError, fmtDay } from '~/utils/format'
 
@@ -111,6 +111,7 @@ const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono
       v-else-if="data"
       class="flex flex-col gap-5"
     >
+      <PrivacyDeletionRequests />
       <p
         class="text-ink-soft text-[14px] m-0 max-w-[900px]"
       >

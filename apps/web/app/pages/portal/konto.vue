@@ -2,8 +2,11 @@
 /*
  * Konto & Datenschutz (über „Eingeloggt als“, ZK-15), Markup aus Panel.dc.html („KONTO & DATENSCHUTZ“).
  * Auch für Entlassene erreichbar (ZK-13).
- * DSGVO-Bericht und Löschauftrag folgen mit Phase 8 (DS-03, DS-04).
+ * DSGVO-Bericht mit Download (DS-03) und Löschauftrag mit Rückfrage, zurückziehbar (DS-04).
  */
+import { apiError } from '~/utils/format'
+import { downloadJson, safeFileName } from '~/utils/download'
+
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Konto & Datenschutz · EUDEF', robots: 'noindex' })
 
@@ -72,6 +75,59 @@ const slotViews = [
 ] as const
 
 const discharged = computed(() => me.value?.state === 'discharged')
+
+/* DSGVO-Auskunft (DS-03) */
+type Report = { name: string, at: string, total: number, sections: { title: string, note: string, count: number, rows: { k: string, v: string }[] }[] }
+const report = ref<Report | null>(null)
+const reportBusy = ref(false)
+async function makeReport() {
+  reportBusy.value = true
+  try {
+    report.value = await $fetch('/api/account/report')
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    reportBusy.value = false
+  }
+}
+function downloadReport() {
+  if (!report.value) return
+  const ok = downloadJson(`DSGVO-Auskunft_${safeFileName(report.value.name)}.json`, report.value)
+  toast.add({ title: ok ? 'Die Datei wird heruntergeladen.' : 'Der Download hat nicht geklappt.', color: ok ? 'success' : 'error' })
+}
+
+/* Löschauftrag (DS-04) */
+const askDelete = ref(false)
+const deleteBusy = ref(false)
+async function requestDeletion() {
+  deleteBusy.value = true
+  try {
+    await $fetch('/api/account/deletion', { method: 'POST' })
+    askDelete.value = false
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    deleteBusy.value = false
+  }
+}
+async function withdrawDeletion() {
+  deleteBusy.value = true
+  try {
+    await $fetch('/api/account/deletion', { method: 'DELETE' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    deleteBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -269,15 +325,34 @@ const discharged = computed(() => me.value?.state === 'discharged')
         >
           <EuCardHead>
             <EuLabel>MEINE DATEN · DSGVO-AUSKUNFT</EuLabel>
-            <EuButton
-              size="s"
-              variant="primary"
-              class="opacity-[0.5]"
-              disabled
-              title="Kommt mit dem nächsten Ausbau des Portals"
-            >
-              Bericht erstellen
-            </EuButton>
+            <span class="flex gap-2">
+              <EuButton
+                v-if="!report"
+                size="s"
+                variant="primary"
+                :disabled="reportBusy"
+                data-testid="report-make"
+                @click="makeReport"
+              >
+                Bericht erstellen
+              </EuButton>
+              <template v-else>
+                <EuButton
+                  size="s"
+                  variant="primary"
+                  data-testid="report-download"
+                  @click="downloadReport"
+                >
+                  Als Datei herunterladen (JSON)
+                </EuButton>
+                <EuButton
+                  size="s"
+                  @click="report = null"
+                >
+                  Schließen
+                </EuButton>
+              </template>
+            </span>
           </EuCardHead>
           <div
             class="flex flex-col gap-3 py-3.5 px-5"
@@ -285,17 +360,16 @@ const discharged = computed(() => me.value?.state === 'discharged')
             <p class="text-ink-soft text-[13px] m-0">
               Der Bericht zeigt alle personenbezogenen Daten, die das Portal zu dir gespeichert hat bzw. verarbeitet: Konto und Anmeldungen (Discord, IP-Adressen), Stammdaten, Einsätze und Zeiten, Dienstakte, Sanktionen und Fehlen, Feedback, interne Notizen, Urlaub, Slotfreigaben, kommende Missionen (Rückmeldung, Slot, Kommentar), Beförderungen, Aufnahme, Datenschutz-Aufträge und Einstellungen.
             </p>
-            <p class="text-ink-dim text-[12px] m-0">
-              Bericht und Löschauftrag kommen mit dem nächsten Ausbau des Portals. Bis dahin kannst du Auskunft und Löschung formlos bei der Kompanieführung auf unserem Discord anfordern. <NuxtLink
-                class="text-accent-text"
-                to="/datenschutz"
-              >Datenschutzerklärung</NuxtLink>
-            </p>
+            <PrivacyReport
+              v-if="report"
+              :report="report"
+            />
           </div>
         </EuCard>
         <section
           class="bg-surface-200 border border-[#3A2A2A] rounded-md"
           aria-label="Löschung meiner Daten"
+          data-testid="deletion-card"
         >
           <EuCardHead>
             <EuLabel
@@ -310,14 +384,51 @@ const discharged = computed(() => me.value?.state === 'discharged')
             <p class="text-ink-soft text-[13px] m-0">
               Du kannst die Löschung deiner Daten beauftragen. Ein Superuser prüft und führt sie aus – spätestens innerhalb eines Monats. Gelöscht werden Konto, Discord-Verknüpfung, Anmelde-Protokoll, Dienstakte, Stunden, Freigaben, Sanktionen, Feedback an dich, Notizen und Einstellungen. In alten Besetzungen, AARs und abgegebenem Missionsfeedback steht danach nur noch „Gelöschtes Mitglied“, damit Statistiken der anderen stimmen. Danach ist das Portal für dich nicht mehr erreichbar.
             </p>
-            <div>
+            <div v-if="!data.deletion && !askDelete">
               <EuButton
                 variant="danger"
-                disabled
-                title="Kommt mit dem nächsten Ausbau des Portals"
-                class="opacity-[0.5]"
+                data-testid="deletion-ask"
+                @click="askDelete = true"
               >
                 Löschung in Auftrag geben
+              </EuButton>
+            </div>
+            <div
+              v-if="askDelete && !data.deletion"
+              role="alert"
+              class="flex flex-col gap-2.5 rounded-md border border-danger bg-[rgba(185,28,28,0.1)] px-3.5 py-3"
+            >
+              <strong class="text-danger-text">Wirklich Löschung beauftragen?</strong>
+              <span class="text-[13px] text-ink-soft">Bis der Superuser sie durchführt, kannst du den Auftrag zurückziehen. Die Löschung selbst lässt sich nicht rückgängig machen.</span>
+              <span class="flex flex-wrap gap-2">
+                <EuButton
+                  size="s"
+                  variant="danger"
+                  class="border-danger bg-danger text-white"
+                  :disabled="deleteBusy"
+                  data-testid="deletion-confirm"
+                  @click="requestDeletion"
+                >Ja, Löschung beauftragen</EuButton>
+                <EuButton
+                  size="s"
+                  @click="askDelete = false"
+                >Abbrechen</EuButton>
+              </span>
+            </div>
+            <div
+              v-if="data.deletion"
+              role="status"
+              class="flex flex-wrap items-center gap-x-3.5 gap-y-2 rounded-md border border-gold-line bg-[rgba(217,160,40,0.08)] px-3.5 py-3"
+              data-testid="deletion-open"
+            >
+              <span class="flex-[1_1_300px] text-[13px] text-ink-soft"><strong class="text-gold-text">Löschung beauftragt am {{ data.deletion.at }}</strong> · {{ data.deletion.days }} · gesetzliche Frist bis {{ data.deletion.due }}. Ein Superuser führt sie aus.</span>
+              <EuButton
+                size="s"
+                :disabled="deleteBusy"
+                data-testid="deletion-withdraw"
+                @click="withdrawDeletion"
+              >
+                Auftrag zurückziehen
               </EuButton>
             </div>
           </div>

@@ -24,6 +24,8 @@ packages/ui-tokens  Design-Tokens „EUDEF Tactical UI“ → Tailwind-Theme (er
 tools/import        Datenimport aus Demo und Google-Sheets-Exporten (Phase 2)
 tools/accounts      Discord-Zuordnungen per Kommandozeile (Notbehelf; im Alltag über 03 Mitglieder im Portal)
 docs/paritaet.md    Abnahmeliste: jede Funktion der Demo
+docs/betrieb.md     Betrieb auf dem Root-Server, Backup, Monitoring, Go-live
+ops/                Caddyfile, Backup- und Restore-Skript
 ```
 
 Regeln für den Code:
@@ -119,9 +121,13 @@ Probe-Build des Docker-Images.
 
 ## Betrieb
 
-`docker compose --profile app up -d --build` startet MySQL und die Website. Der Container spielt beim Start die
-Migrationen ein und lauscht auf Port 3000 (nur `127.0.0.1`, davor gehört ein Reverse Proxy mit TLS, z. B. Caddy).
-`/api/health` meldet Website und Datenbank.
+`docker compose --profile app up -d --build` startet MySQL, die Website und Caddy (TLS, Reverse Proxy, Zugriffsprotokoll
+7 Tage). Der Container spielt beim Start die Migrationen ein. Einrichtung, Backup (`ops/backup.sh`, `ops/restore.sh`),
+Monitoring über `/api/health` (Datenbank und Hintergrund-Jobs), Datenschutz im Betrieb und die Go-live-Checkliste stehen
+in [docs/betrieb.md](docs/betrieb.md).
+
+Hintergrund-Jobs (Nitro-Tasks, `nuxt.config.ts` → `scheduledTasks`): `missions:autoassign` jede Minute,
+`sanctions:decay` 03:15, `privacy:retention` 03:30 (IP-Adressen nach 90 Tagen, Ehemalige 12 Monate nach dem Austritt).
 
 ## Datenimport
 
