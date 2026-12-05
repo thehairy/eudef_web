@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 257 von 374 erledigt (368 davon zählen für den Go-live).
+Stand: 258 von 374 erledigt (368 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -25,15 +25,15 @@ Stand: 257 von 374 erledigt (368 davon zählen für den Go-live).
 | 3 Landingpage & Login | 0 | 24 |
 | 4 Mitglieder & Organisation | 0 | 45 |
 | 5 Missionen | 0 | 112 |
-| 6 AAR, Zeiten, Feedback, Fehlen | 1 | 55 |
+| 6 AAR, Zeiten, Feedback, Fehlen | 0 | 56 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
 | 8 Rest & Go-live | 32 | 20 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
 
-**Phase 6 gebaut** (05.12.2026, Branch `claude/project-thread-yiqerb`): alle Einträge außer der Abnahme AA-31 mit
-dem genannten Test abgehakt. AA-31 wird abgehakt, sobald der Importbericht mit den Originaldaten keine offenen
-Abweichungen mehr zeigt. Bekannte Abweichung (Entscheidung 05.12.2026): Die KI-Formel der Mitgliederliste zählt die
+**Phase 6 abgeschlossen** (05.12.2026, Branch `claude/project-thread-yiqerb`): alle Einträge mit dem genannten Test
+abgehakt. AA-31: Probelauf mit den Originaldaten ohne Abweichung, nachdem abgebrochene Einsätze wie in den Sheets
+zählen, Teilnahmen mit leerer Bereichszelle (Abzug als Strafe) 0 h bekommen und vier Formelfehler im Sheet behoben wurden. Bekannte Abweichung (Entscheidung 05.12.2026): Die KI-Formel der Mitgliederliste zählt die
 „Extra“-Stunden von San, FzB, Präzi, KSupp, FSupp, LFz und AFz doppelt; das Portal zählt jedes Extra einmal, der
 Bericht weist die Differenz als bekannt aus. Abweichung von der Demo: Besondere Einsatzzeit wird wie gespielte Zeit
 weitergegeben (wie die Demo es anzeigt, „+ Kern-Inf.“), und der Import nimmt die Weitergabe-Faktoren der
@@ -267,7 +267,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AA-28 | Fehlen in der Besetzung: Abmeldung bestätigen, umstellen (unentschuldigt, entschuldigt, „doch teilgenommen“), Fehlen nachtragen oder löschen; „doch teilgenommen“ bucht Teilnahme und Stunden | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Fehlen „doch teilgenommen“; `apps/web/tests/unit/aar.integration.test.ts`: Fehlen umstellen, nachtragen, löschen) |
 | [x] | AA-29 | „AAR veröffentlichen“ archiviert die Mission und startet das Pflicht-Feedback; nur abgehakte vorgemerkte Beförderungen werden eingetragen, die anderen bleiben vorgemerkt | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen – Archiv, vorgemerkte Beförderungen) |
 | [x] | AA-30 | Vergangenes Event zeigt Ergebnis, Zusammenfassung, Verlauf, „Beförderungen & Hinweise“ und Feedback-Zähler | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event; `apps/web/tests/unit/aar.integration.test.ts`: Auswertung) |
-| [ ] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V – Abgleich gebaut (`tools/import/test/sources.test.ts`: Stundenabgleich; Importbericht Abschnitt „Stundenabgleich“); abgehakt nach dem Lauf mit den Originaldaten |
+| [x] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V (`tools/import/test/sources.test.ts`: Stundenabgleich; Lauf mit den Originaldaten am 05.12.2026: 46 Mitglieder, 0 Abweichungen über 0,1 h) |
 
 ## Feedback
 
