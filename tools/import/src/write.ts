@@ -176,6 +176,7 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
     for (const t of plan.trainings) {
       const [res] = await tx.insert(s.trainingBooking).values({
         title: t.title,
+        kind: t.kind,
         areaId: areaId.get(t.area)!,
         trainerId: idOf(t.trainer?.callsign ?? null),
         trainerName: t.trainer?.displayName ?? '',

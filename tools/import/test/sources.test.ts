@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { literalAfter, parseJsLiteral } from '../src/js-literal.ts'
 import { checkHours, renderHoursCheck } from '../src/hours-check.ts'
 import { renderReport, isBlocking } from '../src/report.ts'
-import { buildPlan, FORMER_MEMBER } from '../src/resolve.ts'
+import { buildPlan, FORMER_MEMBER, isDrillTitle } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
 import { readMemberList } from '../src/sources/member-list.ts'
 import { ALIASES, buildMemberList, DEMO_HTML, roundTrip } from './fixture.ts'
@@ -159,12 +159,19 @@ describe('Mitgliederliste und Importplan', async () => {
   it('bucht Ausbildungen nur für aktive Mitglieder', () => {
     expect(plan.trainings).toEqual([{
       title: 'Grundausbildung',
+      kind: 'training',
       area: 'KI',
       hours: 2,
       trainer: { callsign: 'Alpha', displayName: '' },
       extraTrainers: 1,
       participants: ['Alpha', 'Bravo'],
     }])
+  })
+
+  it('bucht Manöver-Spalten aus „Ausbildungen 24“ als zusätzliche Ausbildungszeit, nicht als besuchte Ausbildung', () => {
+    expect(isDrillTitle('Manöver Q4 2026')).toBe(true)
+    expect(isDrillTitle('Manoever Q3')).toBe(true)
+    expect(isDrillTitle('Grundausbildung')).toBe(false)
   })
 
   it('importiert Handeinträge als Freigaben, NE als verboten mit Herkunft', () => {

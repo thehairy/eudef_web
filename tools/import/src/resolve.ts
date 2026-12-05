@@ -87,6 +87,8 @@ export interface PlannedOperation {
 
 export interface PlannedTraining {
   title: string
+  /** training = besuchte Ausbildung; extra = zusätzliche Ausbildungszeit (z. B. aus Manövern), zählt nicht als Ausbildung */
+  kind: 'training' | 'extra'
   area: string
   hours: number
   trainer: PlannedPerson | null
@@ -154,6 +156,9 @@ export interface ExtraSources {
  * Führung und Zugführung geben sich gegenseitig den Faktor aus „Liste 2.0“. Fehlt ein Faktor oder ein Bereich,
  * bleibt der jeweilige Wert der Demo.
  */
+/** Spalte in „Ausbildungen 24“, die Manöver-Zeit gutschreibt (z. B. „Manöver Q4 2026“) */
+export const isDrillTitle = (title: string) => /man(ö|oe|o)ver/i.test(title)
+
 export function sheetTransfers(master: MasterData, f: SheetTransferFactors, notes: string[]): StagedAreaTransfer[] {
   const codes = new Set(master.areas.map(a => a.code))
   const demo = (from: string, to: string) => master.areaTransfers.find(t => t.from === from && t.to === to)?.factor ?? null
@@ -353,8 +358,10 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       if (who?.callsign) participants.push(who.callsign)
       else if (who) count('Ausbildungs-Teilnahmen Ehemaliger (ohne Gutschrift verworfen)')
     }
-    return [{ title: t.title, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
+    return [{ title: t.title, kind: isDrillTitle(t.title) ? 'extra' as const : 'training' as const, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
   })
+  const drills = trainings.filter(t => t.kind === 'extra')
+  if (drills.length) notes.push(`Ausbildungen 24: ${drills.length} Spalten sind Manöver-Zeit, keine Ausbildung – als zusätzliche Ausbildungszeit gebucht: ${drills.map(t => `„${t.title}“`).join(', ')}`)
   const extra = trainings.reduce((s, t) => s + t.extraTrainers, 0)
   if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
 
