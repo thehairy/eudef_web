@@ -53,6 +53,10 @@ export default defineNuxtConfig({
       discordInvite: '',
       /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS */
       teamspeakAddress: '',
+      /** NUXT_PUBLIC_GAMESERVER_ADDRESS, z. B. 203.0.113.5:2302 (05 Lexikon & Technik) */
+      gameserverAddress: '',
+      /** NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL: Discord-Kanal mit dem Serverpasswort, z. B. #technik */
+      gameserverPasswordChannel: '',
     },
   },
 

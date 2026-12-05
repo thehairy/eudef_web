@@ -106,6 +106,7 @@ Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüf
 | `pnpm data:verify` | Wirksame Rechte aller Mitglieder mit der Demo vergleichen (Abnahme Phase 4) |
 | `pnpm data:import --missions` | Nur Missions-Stammdaten aus `Demo-Datenbestand*.json`: Karten, DLCs, Loadouts, Funkgeräte, Freigaben der Rollen, Team-Vorlagen, Presets, Begrenzungen |
 | `pnpm data:import --missions --demo-missions` | Zusätzlich die anstehenden Demo-Missionen mit Rückmeldungen und Belegung (nur lokal zum Ausprobieren) |
+| `pnpm data:import --modset` | Nur das Modset (05.1) aus `Demo-Datenbestand*.json`: Version, Preset-Namen, Kern-Mods, Creator DLCs, optionale Mods |
 
 **Schema ändern:** `packages/db/src/schema/*.ts` anpassen → `pnpm db:generate` → Migration prüfen und committen. Die CI bricht ab,
 wenn Schema und Migrationen nicht zusammenpassen.
@@ -154,6 +155,13 @@ Stammdaten weiter die bisherige Demo-HTML verwenden.
 Missionen (Phase 5): `--missions` übernimmt die Stammdaten für Missionen aus `Demo-Datenbestand*.json`. Wurden im
 Portal schon Slotvorlagen, Begrenzungen oder der Katalog (06.1, 06.3) geändert, bricht er ab (`--force-missions`
 erzwingt es). Der volle `pnpm data:import` macht diesen Schritt am Ende mit.
+
+Modset (Phase 8): `--missions` und der volle Import übernehmen auch das Modset (`--modset` nur das Modset). Wurde es im
+Portal schon gespeichert (05.1 „Modset bearbeiten“), bleibt es mit Hinweis unverändert; `--force-modset` überschreibt es.
+
+Lexikon & Technik (05): TeamSpeak und Gameserver kommen aus `NUXT_PUBLIC_TEAMSPEAK_ADDRESS`,
+`NUXT_PUBLIC_GAMESERVER_ADDRESS` (mit Port) und `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (Discord-Kanal mit dem Passwort).
+Die Guides pflegt im Portal, wer „Modset & optionale Mods bearbeiten“ hat; den Changelog (07) pflegen Superuser.
 
 Bedingte Freigaben: Der Mitglieder-Import macht aus den Spaltenformeln der Rollen-Matrix Regeln. Wurden die Regeln im
 Portal (06.2 „Bedingte Freigaben“) geändert, behält er sie und meldet das; `--force-rules` überschreibt sie. Rollen
