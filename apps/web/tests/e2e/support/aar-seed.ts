@@ -51,8 +51,11 @@ export async function seedAarMission(db: Database, variant: 1 | 2, name: string,
   })
   await takeSlot(db, { id: ids.grenadier!, callsign: '', permissions: [] }, r.id, 'alpha:0')
   await takeSlot(db, { id: ids.medic!, callsign: '', permissions: [] }, r.id, 'alpha:1')
-  // gestern 19:00–22:00 Berlin
-  const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
+  // Zuletzt vergangenes 19:00–22:00 Berlin: heute ab 22 Uhr, sonst gestern. So liegt das Ende immer weniger als
+  // 24 h zurück und die AAR-Frist ist noch offen (sonst scheitert die Fristprüfung zwischen 22 und 24 Uhr).
+  const berlin = (d: Date) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', hourCycle: 'h23' }).format(d)
+  const nowB = berlin(new Date())
+  const y = Number(nowB.slice(11, 13)) >= 22 ? nowB.slice(0, 10) : berlin(new Date(Date.now() - 864e5)).slice(0, 10)
   const off = new Date(`${y}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }) === '13' ? 1 : 2
   await db.update(s.mission).set({ startsAt: new Date(`${y}T${String(19 - off).padStart(2, '0')}:00:00Z`), endsAt: new Date(`${y}T${String(22 - off).padStart(2, '0')}:00:00Z`) }).where(eq(s.mission.id, r.id))
   if (!opts.publish) return { id: r.id, title, operationId: null, ids }
