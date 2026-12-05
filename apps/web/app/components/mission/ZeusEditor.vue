@@ -70,7 +70,7 @@ async function zeus(body: Record<string, unknown>) {
 }
 
 /* Prüfen & speichern */
-type Review = { review: { deleted: { text: string }[], switchedOff: { text: string }[], changed: { text: string }[], added: { text: string }[], other: number, announcement: string }, limitErrors: string[], needsApproval: boolean, approvalIssues: string[] }
+type Review = { fixedMoves?: string[], review: { deleted: { text: string }[], switchedOff: { text: string }[], changed: { text: string }[], added: { text: string }[], other: number, announcement: string }, limitErrors: string[], needsApproval: boolean, approvalIssues: string[] }
 const review = ref<Review | null>(null)
 const announce = ref(true)
 async function check() {
@@ -317,6 +317,20 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
               :key="n"
             >
               {{ x.text }}
+            </li>
+          </ul>
+        </div>
+        <div v-if="review.fixedMoves?.length">
+          <EuLabel>Feste Inhaber</EuLabel>
+          <ul
+            class="m-0 mt-1 pl-5 text-gold-text"
+            data-testid="zeus-review-fixed"
+          >
+            <li
+              v-for="(x, n) in review.fixedMoves"
+              :key="n"
+            >
+              {{ x }}
             </li>
           </ul>
         </div>

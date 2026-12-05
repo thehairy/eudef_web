@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, or, schema as s } from '@eudef/db'
 import {
-  briefingVars, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, eventTypeLabel, firmness, groupCategory, groupShortName,
+  abortHoursFor, abortHoursLabel, briefingVars, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
 } from '@eudef/domain'
@@ -374,6 +374,10 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     running: now >= st.m.startsAt && now < st.m.endsAt,
     /** Vorbei: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
     over: now >= st.m.endsAt,
+    /** Vorzeitig beendet: geplantes Ende; abgebrochen: Zeitpunkt, Grund, Stundenregel */
+    plannedEndsAt: st.m.plannedEndsAt,
+    abort: st.m.abortedAt ? { at: st.m.abortedAt, reason: st.m.abortReason, hours: st.m.abortHours, hoursLabel: abortHoursLabel(st.m.abortHours) } : null,
+    endOptions: abortHoursFor(st.m.type as EventType).map(x => ({ key: x.key, label: x.label, hint: x.hint })),
     operationId: opOfMission?.id ?? null,
     signupOpensAt: st.m.signupOpensAt,
     map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '' },
@@ -396,6 +400,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       reserve: v.permissions.includes('signup.reserve'),
       offConfirm: v.permissions.includes('signup.offConfirm'),
       editDetails: manage || (st.m.status === 'ended' && v.permissions.includes('event.edit')),
+      end: manage && canEndEarly(st.m, now),
       ownTemplates: v.permissions.includes('slots.own'),
       resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
     },

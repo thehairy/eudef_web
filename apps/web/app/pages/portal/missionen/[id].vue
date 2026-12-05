@@ -55,7 +55,8 @@ const facts = computed(() => {
   if (!x) return []
   return [
     ['Datum', dateText.value],
-    ['Uhrzeit', `${berlinTime(x.startsAt)}–${berlinTime(x.endsAt)} Uhr`],
+    ['Uhrzeit', `${berlinTime(x.startsAt)}–${berlinTime(x.endsAt)} Uhr${x.plannedEndsAt ? ` (geplant bis ${berlinTime(x.plannedEndsAt)})` : ''}`],
+    ...(x.abort ? [['Abgebrochen', [x.abort.reason, x.abort.hoursLabel && `Stunden: ${x.abort.hoursLabel}`].filter(Boolean).join(' · ') || 'ohne Grund']] : []),
     ['Karte', x.map.name || '–'],
     ['Zeus', x.zeus.map(z => z.callsign).join(', ') || '–'],
     ['Missionsbauer', x.builder?.callsign ?? '–'],
@@ -96,6 +97,15 @@ async function openDetails() {
 async function saveDetails() {
   if (!details.value) return
   if (await call('details', detailsBody(details.value), 'Event-Details gespeichert.')) details.value = null
+}
+
+/* Mission beenden: früher fertig oder abgebrochen, danach direkt zum AAR */
+const ending = ref(false)
+async function ended() {
+  ending.value = false
+  await refresh()
+  tab.value = 'aar'
+  await refreshNuxtData(`aar-${id.value}`)
 }
 
 /* Genehmigung */
@@ -293,6 +303,19 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   Läuft
                 </EuChip>
                 <EuChip
+                  v-if="m.abort"
+                  variant="danger"
+                  data-testid="chip-aborted"
+                >
+                  Abgebrochen
+                </EuChip>
+                <EuChip
+                  v-else-if="m.plannedEndsAt"
+                  data-testid="chip-ended-early"
+                >
+                  Vorzeitig beendet
+                </EuChip>
+                <EuChip
                   v-if="m.status === 'rejected'"
                   variant="danger"
                 >
@@ -351,6 +374,14 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 Modset-Preset herunterladen
               </EuButton>
               <EuButton
+                v-if="m.perms.end && !ending"
+                variant="warn"
+                data-testid="mission-end"
+                @click="ending = true"
+              >
+                ■ Mission beenden
+              </EuButton>
+              <EuButton
                 v-if="m.perms.editDetails && !details"
                 data-testid="details-edit"
                 @click="openDetails"
@@ -371,6 +402,15 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             </div>
           </div>
         </section>
+
+        <MissionEndForm
+          v-if="ending && m.perms.end"
+          :mission-id="m.id"
+          :planned-end="berlinTime(m.endsAt)"
+          :options="m.endOptions"
+          @close="ending = false"
+          @ended="ended"
+        />
 
         <!-- Event-Details bearbeiten wie in der Demo: Karte mit Akzentrand unter dem Kopf -->
         <section

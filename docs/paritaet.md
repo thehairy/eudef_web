@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 360 von 374 erledigt (368 davon zählen für den Go-live; offen für den Go-live: 7 Handprüfungen auf dem Server).
+Stand: 362 von 376 erledigt (370 davon zählen für den Go-live; offen für den Go-live: 7 Handprüfungen auf dem Server).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -25,7 +25,7 @@ Stand: 360 von 374 erledigt (368 davon zählen für den Go-live; offen für den 
 | 3 Landingpage & Login | 0 | 24 |
 | 4 Mitglieder & Organisation | 0 | 45 |
 | 5 Missionen | 0 | 112 |
-| 6 AAR, Zeiten, Feedback, Fehlen | 0 | 56 |
+| 6 AAR, Zeiten, Feedback, Fehlen | 0 | 58 |
 | 7 Beförderungen, Akte, Sanktionen | 0 | 77 |
 | 8 Rest & Go-live | 7 | 45 |
 | 9 Discord-Bot | 5 | 0 |
@@ -284,6 +284,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AA-29 | „AAR veröffentlichen“ archiviert die Mission und startet das Pflicht-Feedback; nur abgehakte vorgemerkte Beförderungen werden eingetragen, die anderen bleiben vorgemerkt | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen – Archiv, vorgemerkte Beförderungen) |
 | [x] | AA-30 | Vergangenes Event zeigt Ergebnis, Zusammenfassung, Verlauf, „Beförderungen & Hinweise“ und Feedback-Zähler | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event; `apps/web/tests/unit/aar.integration.test.ts`: Auswertung) |
 | [x] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V (`tools/import/test/sources.test.ts`: Stundenabgleich; Lauf mit den Originaldaten am 05.12.2026: 46 Mitglieder, 0 Abweichungen über 0,1 h) |
+| [x] | AA-32 | „Mission beenden“ während der Mission (Leitung): früher fertig oder abgebrochen; Ende wird auf jetzt gesetzt, geplantes Ende bleibt sichtbar, AAR öffnet sofort (neu, nicht in der Demo) | 6 | V (`packages/domain/test/aar.test.ts`: Mission vorzeitig beenden; `apps/web/tests/unit/mission-end.integration.test.ts`: früher beenden) |
+| [x] | AA-33 | Abbruch mit optionalem Grund und Stundenregel: Normale Zeit (bis geplantes Ende), Keine Zeit, Anteilig (bis Abbruch), Nur Kern-Infanterie; im AAR änder- und nachträglich wählbar; Einsatz zeigt „Abgebrochen“ (neu, nicht in der Demo) | 6 | V (`apps/web/tests/unit/mission-end.integration.test.ts`) + P (`apps/web/tests/e2e/aar.spec.ts`: Abgebrochene Mission im AAR) |
 
 ## Feedback
 

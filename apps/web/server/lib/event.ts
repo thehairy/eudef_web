@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
-  aarCredit, aarResultLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, type EventType, eventTypeLabel,
+  aarCredit, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, type EventType, eventTypeLabel,
   feedbackEditable, feedbackEditUntil, feedbackSummary, fmtHours, hoursHeld, missingRatings, partCredit, promotionEventType, trainerFactorOf,
 } from '@eudef/domain'
 import { trainerFactor } from './aar.ts'
@@ -287,6 +287,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     offDutyCounted: op.offDutyCounted,
     hasAar: !!aar,
     result: aarResultLabel(aar?.result),
+    /** Abgebrochen: Stundenregel und Grund (leer = nicht abgebrochen) */
+    abort: aar?.abortHours ? { hours: aar.abortHours, hoursLabel: abortHoursLabel(aar.abortHours), reason: aar.abortReason } : null,
     summary: aar?.summary ?? '',
     notes: aar?.notes ?? [],
     timeline: timeline.map(t => ({ time: t.time, text: t.text })),
@@ -530,7 +532,8 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
     const type = op.type as EventType
     const isOd = type === 'off_duty'
     const counted = isOd ? (v.permissions.includes('event.offduty') ? input.offDutyCounted : op.offDutyCounted) : false
-    const c = aarCredit(type, input.start, input.end, input.factor, counted)
+    /* Abgebrochen mit „Keine Zeit“ bleibt auch beim Nachbearbeiten ohne Gutschrift */
+    const c = aarCredit(type, input.start, input.end, input.factor, counted, aar?.abortHours ?? null)
     if (!c.duration) throw new ServiceError('Bitte Beginn und Ende als Uhrzeit eintragen.', 400)
     const ids = input.rows.map(r => r.memberId)
     if (new Set(ids).size !== ids.length) throw new ServiceError('Eine Person steht doppelt in der Teilnehmerliste.', 400)
@@ -654,7 +657,7 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
     const notes = input.notes.split('\n').map(x => x.trim()).filter(Boolean)
     if (aar) {
       if (notes.join('|') !== (aar.notes ?? []).join('|')) log.push('Vermerke geändert')
-      await tx.update(s.aar).set({ notes, creditStart: win.startsAt, creditEnd: win.endsAt, creditFactor: isOd && !counted ? 1 : c.factor, extraTraining: hasExtra && newExtra.length ? newExtra : null }).where(eq(s.aar.id, aar.id))
+      await tx.update(s.aar).set({ notes, creditStart: win.startsAt, creditEnd: win.endsAt, creditFactor: (isOd && !counted) || c.factor === 0 ? 1 : c.factor, extraTraining: hasExtra && newExtra.length ? newExtra : null }).where(eq(s.aar.id, aar.id))
     }
     /* Beförderungen vorschlagen (ZR-13): Freigabe über „Beförderungen aus AARs freigeben“ */
     if (input.promos?.length && v.permissions.includes('promo.propose') && promotionEventType(type)) {

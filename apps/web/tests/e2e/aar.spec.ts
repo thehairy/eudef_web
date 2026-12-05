@@ -96,6 +96,30 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId(`absence-${med}`)).toContainText('Entschuldigt')
   })
 
+  test('Abgebrochene Mission im AAR: Grund, Stundenregel „Nur Kern-Infanterie“, Kennzeichnung am Einsatz', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Abbruch')
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/missionen/${m.id}?tab=aar`)
+    await expect(page.getByTestId('aar-form')).toBeVisible()
+    await page.getByTestId('aar-aborted').click()
+    await expect(page.getByTestId('aar-abort')).toContainText('Bitte wählen, wie die Stunden gutgeschrieben werden.')
+    await page.getByTestId('aar-abort-reason').fill('E2E-Serverabsturz')
+    await page.getByTestId('aar-abort-none').click()
+    await expect(page.getByTestId('aar-credit')).toHaveText('0 h')
+    await expect(page.getByTestId('aar-factor')).toHaveCount(0)
+    await page.getByTestId('aar-abort-core_inf').click()
+    await expect(page.getByTestId('aar-abort-core_inf')).toHaveAttribute('aria-pressed', 'true')
+    await expect(page.getByTestId('aar-credit')).toHaveText('3 h')
+    await expect(page.getByTestId('aar-abort')).toContainText('Kern-Infanterie')
+
+    await page.getByTestId('aar-publish').click()
+    await page.waitForURL(/\/portal\/einsaetze\/\d+$/)
+    await expect(page.getByTestId('event-aborted')).toBeVisible()
+    await expect(page.getByRole('heading', { level: 1, name: /\(abgebrochen\)/ })).toBeVisible()
+    await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
+  })
+
   test('Vergangenes Event: Feedback-Pflicht, Auswertung, Feedback an Personen, Dossier (FB-01, FB-03, FB-09, AA-23, AA-30, DO-05, DO-06)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Feedback', true)
