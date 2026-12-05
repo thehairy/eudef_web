@@ -13,7 +13,7 @@ import {
 import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
 import { orgChart, orgUnitTiles } from '../../server/lib/org-chart.ts'
 import { loadPerson, memberList } from '../../server/lib/people.ts'
-import { rightsData, setGrant, setSuperuser } from '../../server/lib/rights.ts'
+import { rightsData, setGrant, setPermissionText, setSuperuser } from '../../server/lib/rights.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -241,6 +241,37 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(data.superusers.map(x => x.id)).toContain(ids.admin)
     expect(data.superusers.map(x => x.id)).not.toContain(ids.plain)
     await db.update(s.member).set({ isSuperuser: false }).where(eq(s.member.id, ids.admin!))
+  })
+
+  it('Rechte: Bezeichnung und Beschreibung kommen aus der DB und sind im Adminpanel änderbar', async () => {
+    const key = 'changelog.edit'
+    const [orig] = await db.select({ name: s.permission.name, description: s.permission.description }).from(s.permission).where(eq(s.permission.key, key))
+    try {
+      // Direkt in der DB geändert: die Rechte-Seite zeigt es (ohne Import)
+      await db.update(s.permission).set({ description: `${tag} direkt in der DB` }).where(eq(s.permission.key, key))
+      let perm = (await rightsData(db)).permissions.find(p => p.key === key)!
+      expect(perm.description).toBe(`${tag} direkt in der DB`)
+
+      await setPermissionText(db, actor, { permission: key, name: `  ${tag} Changelog  `, description: `${tag} neue Beschreibung` })
+      const data = await rightsData(db)
+      perm = data.permissions.find(p => p.key === key)!
+      expect(perm).toMatchObject({ name: `${tag} Changelog`, description: `${tag} neue Beschreibung` })
+      expect(data.log.find(l => l.actor === `${tag}-Admin`)!.text).toBe(`Funktion ${tag} Changelog: Bezeichnung „${orig!.name}“ → „${tag} Changelog“, Beschreibung geändert`)
+
+      // Ohne Änderung kein Protokolleintrag; leere Beschreibung wird NULL
+      const before = (await rightsData(db)).log.length
+      await setPermissionText(db, actor, { permission: key, name: `${tag} Changelog`, description: `${tag} neue Beschreibung` })
+      expect((await rightsData(db)).log.length).toBe(before)
+      await setPermissionText(db, actor, { permission: key, name: `${tag} Changelog`, description: ' ' })
+      expect((await db.select({ d: s.permission.description }).from(s.permission).where(eq(s.permission.key, key)))[0]!.d).toBeNull()
+
+      await expectError(setPermissionText(db, actor, { permission: key, name: '   ', description: '' }), 400, 'leer')
+      await expectError(setPermissionText(db, actor, { permission: 'gibt.es.nicht', name: 'x', description: '' }), 400)
+      await expectError(setPermissionText(db, actor, { permission: key, name: 'x'.repeat(129), description: '' }), 400)
+    }
+    finally {
+      await db.update(s.permission).set({ name: orig!.name, description: orig!.description }).where(eq(s.permission.key, key))
+    }
   })
 
   it('Organisation: neue OE bringt Leiter-Posten samt Rechten, Umbenennen benennt mit, Löschen nur leer (AD-18, AD-19, MG-17)', async () => {
