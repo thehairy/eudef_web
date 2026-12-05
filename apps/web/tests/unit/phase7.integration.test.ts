@@ -7,14 +7,15 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
+import { aarForm } from '../../server/lib/aar.ts'
+import { setSignup, takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { careerReadyMap, decidePromotion, planPromotion, promote, promotionInfoOf, promotionPlans, pronouncePlan, requestPromotion, withdrawPlan } from '../../server/lib/promotions.ts'
 import { applyRankAction, rankAdminData } from '../../server/lib/rank-admin.ts'
 import { deleteRecord, dischargeMember, fixRecord, logRecord, reinstateMember } from '../../server/lib/records.ts'
 import { applySanctionAction, sanctionAdminData } from '../../server/lib/sanction-admin.ts'
 import {
-  addRecordEntry, decayOffenses, imposeOffense, matrixBox, matrixProposal, resetCounter, revokeOffense, sanctionBox, sanctionStates, syncAutoOffense,
+  absenceRecordRows, addRecordEntry, decayOffenses, imposeOffense, matrixBox, matrixProposal, resetCounter, revokeOffense, sanctionBox, sanctionStates, syncAutoOffense,
 } from '../../server/lib/sanctions.ts'
 
 const url = process.env.DATABASE_URL
@@ -160,14 +161,18 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     await expectError(addRecordEntry(db, viewer('chef', ['person.sanctions']), ids.probe!, { kind: 'SONSTIGES', date: day(0), text: 'x' }), 403)
   })
 
-  it('Entlassung trägt aus kommenden Missionen aus, Wiederaufnahme hebt sie auf (MG-10, MG-11, DO-20, RE-26)', async () => {
+  it('Entlassung trägt aus kommenden Missionen aus, Wiederaufnahme hebt sie auf; Missionsleitung schlägt Beförderungen vor (MG-10, MG-11, DO-20, GR-05, RE-26)', async () => {
     const slot = { roleId: ids.role!, areaId: ids.area!, condition: null, squadKey: '', fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [] }
     const groups: StoredGroup[] = [{ key: 'alpha', name: 'Alpha', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot, slot] }]
     const input: MissionCreateInput = {
       type: 'main_event', title: `${tag} Zukunft`, date: day(10), start: '19:00', end: '23:00', mapId: null, mapName: 'Testinsel', loadoutId: null,
-      dlcIds: [], zeusIds: [ids.chef!], builderId: null, teamSetId: null, groups, limitsOverridden: false,
+      dlcIds: [], zeusIds: [ids.zeus!], builderId: null, teamSetId: null, groups, limitsOverridden: false,
     }
     const m = await createMission(db, viewer('chef', CHEF), input)
+    ids.mission = m.id
+    // GR-05: Wer die Mission leitet, darf Beförderungen auch ohne „promo.propose“ vorschlagen und aussprechen
+    expect((await aarForm(db, m.id, viewer('zeus')))!).toMatchObject({ canPropose: true, canPronounce: true })
+    expect((await aarForm(db, m.id, viewer('muster')))?.canPropose ?? false).toBe(false)
     await takeSlot(db, viewer('neu'), m.id, 'alpha:0')
     await addRecordEntry(db, viewer('chef', CHEF), ids.neu!, { kind: 'ENTLASSUNG', date: day(0), text: 'Inaktivität' })
     expect((await member('neu')).dischargedOn).toBe(day(0))
@@ -179,10 +184,11 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     expect((await records('neu')).some(r => r.kind === 'WIEDERAUFNAHME')).toBe(true)
   })
 
-  it('Unentschuldigtes Fehlen: Staffel, Sanktion mit Wirkung, Box und Zurücksetzen (AA-20, SA-01, DO-21, DO-26, DO-27, RE-28)', async () => {
+  it('Unentschuldigtes Fehlen: Akte, Staffel, Sanktion mit Wirkung, Slot gesperrt, Zusage frei, Box und Zurücksetzen (AA-20, SA-01, SA-02, DO-21, DO-26, DO-27, RE-28)', async () => {
     const opId = await insertId(db.insert(s.operation).values({ type: 'main_event', title: `${tag} Gefehlt`, date: day(-2), startsAt: new Date(Date.now() - 2 * 864e5) }))
     const aarId = await insertId(db.insert(s.aar).values({ operationId: opId, status: 'final' }))
     await db.insert(s.absence).values({ aarId, memberId: ids.muster!, status: 'unexcused', roleId: ids.role!, kind: 'slot' })
+    expect((await absenceRecordRows(db, ids.muster!)).map(r => r.kind)).toEqual(['FEHLEN'])
     let st = (await sanctionStates(db, [ids.muster!])).get(ids.muster!)!
     expect(st.absences).toHaveLength(1)
     expect(st.state.list.some(w => w.kind === 'wait' && w.hours === 2)).toBe(true)
@@ -192,6 +198,9 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     st = (await sanctionStates(db, [ids.muster!])).get(ids.muster!)!
     expect(st.absences).toHaveLength(1)
     expect(st.manual).toHaveLength(1)
+    // SA-02: Wartezeit sperrt das Slotten, Zu- und Absagen geht trotzdem
+    await expectError(takeSlot(db, viewer('muster'), ids.mission!, 'alpha:1'), 409)
+    await setSignup(db, viewer('muster'), ids.mission!, { status: 'no', comment: '' })
     const box = await sanctionBox(db, ids.muster!)
     expect(box.active.map(a => a.kind).sort()).toEqual(['block', 'wait', 'wait'])
     await resetCounter(db, viewer('chef', CHEF), ids.muster!, true)

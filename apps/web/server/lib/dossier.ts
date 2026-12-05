@@ -2,7 +2,7 @@
  * Dossier einer Person (04 Profil / Dossier). Der Server liefert nur, was der Betrachter sehen darf
  * (Regeln in @eudef/domain `dossierAccess`).
  */
-import { and, asc, desc, eq, schema as s, sql } from '@eudef/db'
+import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import {
   CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
   type UnlockContext, unlockRuleText,
@@ -207,8 +207,11 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   const headPlan = plan
     ? { text: `→ ${plan.to} auszusprechen`, by: plan.by, kind: plan.kind }
     : myReq ? { text: `→ ${myReq.to} nach Freigabe (AAR)`, by: myReq.by, kind: 'regular' as const } : null
-  const dischargedBy = person.dischargedOn
-    ? (await db.select({ by: sql<string>`(select d.callsign from member d where d.id = ${s.member.dischargedById})` }).from(s.member).where(eq(s.member.id, memberId)))[0]?.by ?? null
+  const dischargedById = person.dischargedOn
+    ? (await db.select({ id: s.member.dischargedById }).from(s.member).where(eq(s.member.id, memberId)))[0]?.id ?? null
+    : null
+  const dischargedBy = dischargedById
+    ? (await db.select({ by: s.member.callsign }).from(s.member).where(eq(s.member.id, dischargedById)))[0]?.by ?? null
     : null
 
   /* Sanktionen (DO-25, DO-26): Box für Verwaltung; die Person selbst sieht laufende Sanktionen */

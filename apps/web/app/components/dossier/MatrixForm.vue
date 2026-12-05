@@ -140,7 +140,7 @@ async function submit() {
           <EuField
             label="Vergehen"
             size="s"
-            class="flex-[2_1_300px]"
+            class="min-w-0 flex-[2_1_300px]"
           >
             <EuInput
               v-model="f.off"
@@ -163,7 +163,7 @@ async function submit() {
           <EuField
             label="Mission (optional)"
             size="s"
-            class="flex-[1_1_240px]"
+            class="min-w-0 flex-[1_1_240px]"
           >
             <EuInput
               v-model="f.ref"
