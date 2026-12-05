@@ -552,7 +552,52 @@ async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
   })
   const limits = input.limitsOverridden ? [] : limitErrors(c.st.groups, next, c.master)
   const after = missionPending({ ...c.st, groups: next as MissionState['groups'], m: { ...c.st.m, limitsOverridden: input.limitsOverridden } }, c.master)
-  return { next, review: rv, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text) }
+  /* Neu gesetzte feste Inhaber: wer beim Speichern eingeteilt bzw. verdrängt wird */
+  const before = new Map(c.st.groups.flatMap(g => g.slots).filter(x => x.id).map(x => [x.id!, x.fixedMemberId]))
+  const moves: string[] = []
+  const holders = [...new Set(next.flatMap(g => g.slots.map(x => x.fixedMemberId)).filter((x): x is number => !!x))]
+  const hn = await memberNames(c.tx, holders)
+  for (const g of next) {
+    if (g.mode === 'off') continue
+    g.slots.forEach((x) => {
+      if (!x.fixedMemberId || (x.id && before.get(x.id) === x.fixedMemberId)) return
+      const occ = x.id ? Object.entries(c.st.assignment).find(([k]) => c.st.slotIdOf.get(k) === x.id)?.[1] ?? null : null
+      if (occ === x.fixedMemberId) return
+      const label = `${groupShortName(g.name)} – ${c.master.roleName(x.roleId)}`
+      moves.push(`${hn.get(x.fixedMemberId) ?? 'Mitglied'} wird fest auf ${label} eingeteilt${occ ? ` (statt ${names.get(occ) ?? 'Ehemaliges Mitglied'})` : ''}.`)
+    })
+  }
+  return { next, review: rv, fixedMoves: moves, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text) }
+}
+
+/**
+ * Neu gesetzter „Fester Inhaber“ sitzt nach dem Speichern auch im Slot: wer dort saß, wird verdrängt, und der
+ * Inhaber verlässt einen anderen Slot dieser Mission. Unveränderte feste Inhaber bleiben, wie sie sind
+ * (z. B. wenn der Zeus bewusst jemand anderen eingeteilt hat).
+ */
+async function placeFixedHolders(c: Ctx, v: Viewer) {
+  const before = new Map(c.st.groups.flatMap(g => g.slots).filter(x => x.id).map(x => [x.id!, x.fixedMemberId]))
+  c.st = (await loadMissionState(c.tx, c.st.m.id))!
+  for (const g of c.st.groups) {
+    if (g.mode === 'off') continue
+    for (const [i, x] of g.slots.entries()) {
+      const holder = x.fixedMemberId
+      if (!holder || (x.id && before.get(x.id) === holder)) continue
+      const key = slotKey(g.key, i)
+      const prev = c.st.assignment[key] ?? null
+      if (prev === holder) continue
+      const [m] = await c.tx.select({ discharged: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, holder))
+      if (!m || m.discharged) continue
+      if (prev !== null) {
+        await removeAssignment(c, prev)
+        await log(c, { action: 'displaced', key, memberId: prev, actorId: v.id })
+      }
+      await removeAssignment(c, holder)
+      await insertAssignment(c, key, holder, { by: v.id, zeus: true })
+      await ensureYes(c, holder)
+      await log(c, { action: 'zeus_assign', key, memberId: holder, previousMemberId: prev, actorId: v.id })
+    }
+  }
 }
 
 /** Slotliste im Zeus-Modus speichern (ME-19 bis ME-21) */
@@ -574,6 +619,7 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
       await log(c, { action: 'group_off', key, memberId: d.occupant, actorId: v.id })
       await removeAssignment(c, d.occupant!)
     }
+    await placeFixedHolders(c, v)
     return { needsApproval: r.needsApproval, announcement: input.announce ? r.review.announcement : '' }
   }, now)
 }

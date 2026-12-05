@@ -8,7 +8,7 @@ import { createDb, eq, inArray, like, schema as s, type StoredGroup } from '@eud
 import { aarDuration } from '@eudef/domain'
 import { type AarInput, aarForm, pendingAars, publishAar } from '../../server/lib/aar.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { endMission, takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
+import { endMission, previewSlotEdit, saveSlotEdit, takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { loadMaster, loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionPage } from '../../server/lib/mission-view.ts'
@@ -166,5 +166,24 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
     expect(r.f.end.early).toBe(false)
     expect(Number(r.op.creditHours)).toBe(2)
     expect(new Set(r.parts.map(p => p.areaId))).toEqual(new Set([ki]))
+  })
+
+  it('vergangene Mission: neuer „Fester Inhaber“ sitzt nach dem Speichern im Slot, Vorbesitzer wird verdrängt', async () => {
+    const id = await running('Fest')
+    const now = Date.now()
+    await db.update(s.mission).set({ startsAt: new Date(now - 30 * 36e5), endsAt: new Date(now - 26 * 36e5) }).where(eq(s.mission.id, id))
+    const st = (await loadMissionState(db, id))!
+    const groups = structuredClone(st.groups) as StoredGroup[]
+    groups.find(g => g.key === 'alpha')!.slots[1]!.fixedMemberId = ids.gast!
+    const pv = await previewSlotEdit(db, viewer('zeus', ALL), id, { groups, limitsOverridden: false, announce: false })
+    expect(pv.fixedMoves).toEqual([`${tag}-gast wird fest auf Alpha – ${tag} Sanitäter eingeteilt (statt ${tag}-muster).`])
+    await saveSlotEdit(db, viewer('zeus', ALL), id, { groups, limitsOverridden: false, announce: false })
+    const after = (await loadMissionState(db, id))!
+    expect(after.assignment['alpha:1']).toBe(ids.gast)
+    expect(Object.values(after.assignment)).not.toContain(ids.muster)
+    expect(after.assignments.find(a => a.key === 'alpha:1')?.zeusConfirmed).toBe(true)
+    // Erneut speichern ohne Änderung am festen Inhaber: Zeus-Einteilung bleibt unangetastet
+    await saveSlotEdit(db, viewer('zeus', ALL), id, { groups: structuredClone(after.groups) as StoredGroup[], limitsOverridden: false, announce: false })
+    expect((await loadMissionState(db, id))!.assignment['alpha:1']).toBe(ids.gast)
   })
 })
