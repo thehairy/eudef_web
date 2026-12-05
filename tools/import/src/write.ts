@@ -160,6 +160,13 @@ export async function writePlan(db: Database, plan: ImportPlan): Promise<Record<
       source: u.source,
     }))))
 
+    /* Bedingte Freigaben: kommen vollständig aus den Spaltenformeln der Rollen-Matrix */
+    await tx.delete(s.unlockRule)
+    for (const [i, r] of plan.unlockRules.entries()) {
+      const res = await tx.insert(s.unlockRule).values({ ifRoleId: roleId.get(r.ifRoleSlug)!, ifLevels: r.ifLevels, thenLevel: r.thenLevel, sort: i })
+      await tx.insert(s.unlockRuleTarget).values(r.thenRoleSlugs.map(sl => ({ ruleId: res[0].insertId, roleId: roleId.get(sl)! })))
+    }
+
     await insertMany(plan.unlockLog, part => tx.insert(s.auditLog).values(part.map(l => ({
       ...(l.at ? { at: atNoonUtc(l.at) } : {}),
       action: UNLOCK_LOG_ACTION,
@@ -178,6 +185,7 @@ export async function writePlan(db: Database, plan: ImportPlan): Promise<Record<
       Teilnahmen: plan.operations.reduce((n, o) => n + o.participations.length, 0),
       Ausbildungen: plan.trainings.length,
       Slotfreigaben: plan.unlocks.length,
+      Regeln: plan.unlockRules.length,
     }
   })
 }

@@ -98,6 +98,7 @@ Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüf
 | `pnpm tokens` | `theme.css` aus `tokens.json` neu erzeugen |
 | `pnpm db:generate` | Nach Schema-Änderung eine Migration erzeugen und committen |
 | `pnpm db:migrate` | Migrationen einspielen |
+| `pnpm db:reset --yes` | Lokale Datenbank leeren und neu migrieren, z. B. um den Import von vorn zu testen (nur localhost; löscht auch Konten und Discord-Zuordnungen) |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm data:import --dry-run` | Probelauf des Datenimports, schreibt nur den Bericht nach `import-data/` |
 | `pnpm data:import` | Datenimport in die Datenbank (nur wenn der Probelauf sauber ist) |
@@ -135,7 +136,10 @@ Der Import liest aus dem Ordner `import-data/` (von Git ignoriert):
 Ablauf: `pnpm data:import --dry-run` erzeugt `import-data/importbericht-….md` mit Umfang, unbekannten Namen und Hinweisen.
 Unbekannte Namen in `aliases.json` eintragen, bis der Bericht „Sauber“ meldet; dann `pnpm data:import`.
 
-Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. Ausgeschiedene werden nicht importiert, ihre
+Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. In der Rollen-Matrix leitet das Sheet viele
+Freigaben per Spaltenformel ab (z. B. Grenadier 2-UP → MG-Hilfsschütze 2-UP). Jede solche Formel wird zur bedingten Freigabe
+(`unlock_rule`, Bedingung als Stufenliste) und gilt im Portal live; der Bericht gleicht die Regeln mit den angezeigten Werten
+ab („Regel-Abgleich“). Passt eine Formel nicht ins Muster, wird ihr Ergebnis als feste Freigabe übernommen. Ausgeschiedene werden nicht importiert, ihre
 Teilnahmen stehen als „Ehemaliges Mitglied“ (erkannt über die Namen in „Ausg. Spieler“). In der Rollen-Matrix wird „NE“
 wie „V“ als verboten importiert, mit `source = 'NE'`. Der Import ist bis zum Go-live beliebig oft wiederholbar: Stammdaten
 und Mitglieder werden aktualisiert (IDs bleiben), Einsätze, Ausbildungen, Altstunden und Slotfreigaben ersetzt. Gibt es

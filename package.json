@@ -19,6 +19,7 @@
     "db:up": "docker compose up -d mysql",
     "db:generate": "pnpm --filter @eudef/db generate",
     "db:migrate": "pnpm --filter @eudef/db migrate",
+    "db:reset": "pnpm --filter @eudef/db reset",
     "db:check": "pnpm --filter @eudef/db check",
     "db:studio": "pnpm --filter @eudef/db studio",
     "data:import": "pnpm --filter @eudef/import run import",

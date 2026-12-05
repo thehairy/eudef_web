@@ -46,11 +46,15 @@ export const unlock = mysqlTable('unlock', {
   source: varchar({ length: 16 }),
 }, t => [primaryKey({ columns: [t.memberId, t.roleId] }), index('unlock_role_idx').on(t.roleId)])
 
-/** Bedingte Freigabe (Demo `ulRules`): Wenn Rolle A mindestens X, dann Rollen B… mindestens Y. Live berechnet. */
+/**
+ * Bedingte Freigabe: Hat Rolle A eine der Stufen `ifLevels`, dann Rollen B… mindestens `thenLevel`. Live berechnet.
+ * `ifLevels` ist eine Liste von Stufencodes („X,2“). Die Demo kennt nur „mindestens“ (= X,1 für „mindestens 1st UP“);
+ * die Rollen-Matrix der Mitgliederliste braucht genaue Stufen (z. B. Stv. GrpFhr. 2nd UP oder X → GrpFhr. 1st UP).
+ */
 export const unlockRule = mysqlTable('unlock_rule', {
   id: pk(),
   ifRoleId: fk().notNull().references(() => role.id, { onDelete: 'cascade' }),
-  minLevel: unlockLevel().notNull(),
+  ifLevels: varchar({ length: 16 }).notNull(),
   thenLevel: unlockLevel().notNull(),
   sort: sortOrder(),
 })

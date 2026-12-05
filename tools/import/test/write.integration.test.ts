@@ -46,7 +46,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
 
   it('schreibt Stammdaten, Mitglieder und Historie', async () => {
     const result = await writePlan(db, plan)
-    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 5 })
+    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 6, Regeln: 2 })
 
     const rows = await members()
     expect(rows.map(m => m.callsign).sort()).toEqual(['Alpha', 'Bravo', 'Charlie'])
@@ -61,6 +61,10 @@ describe.skipIf(!url)('Import in MySQL', async () => {
 
     const unlocks = await db.select().from(s.unlock)
     expect(unlocks.filter(u => u.source === 'NE').map(u => u.level)).toEqual(['N'])
+
+    const rules = await db.select({ ifLevels: s.unlockRule.ifLevels, thenLevel: s.unlockRule.thenLevel, target: s.role.slug })
+      .from(s.unlockRule).innerJoin(s.unlockRuleTarget, eq(s.unlockRuleTarget.ruleId, s.unlockRule.id)).innerJoin(s.role, eq(s.role.id, s.unlockRuleTarget.roleId))
+    expect(rules).toEqual([{ ifLevels: '2', thenLevel: '1', target: 'schutze' }, { ifLevels: 'X', thenLevel: '1', target: 'kompaniefuhrung' }])
 
     const notes = await db.select().from(s.note).where(like(s.note.text, `${REMARK_PREFIX}%`))
     expect(notes.map(n => n.text)).toEqual([`${REMARK_PREFIX}Erfundene Bemerkung`])
