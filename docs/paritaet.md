@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 182 von 370 erledigt (364 davon zählen für den Go-live).
+Stand: 184 von 370 erledigt (364 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -27,7 +27,7 @@ Stand: 182 von 370 erledigt (364 davon zählen für den Go-live).
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 56 | 0 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
-| 8 Rest & Go-live | 48 | 0 |
+| 8 Rest & Go-live | 46 | 2 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
 
@@ -90,8 +90,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P |
-| [ ] | DB-02 | Eigene Anmeldungen | 8 | P |
+| [x] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
+| [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
 | [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P |
 | [ ] | DB-04 | Letzter AAR | 8 | P |
 | [ ] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P |
