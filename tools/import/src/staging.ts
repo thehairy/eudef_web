@@ -92,7 +92,8 @@ export interface StagedTraining {
   origin: Origin
 }
 
-export interface StagedUnlock { name: string, role: string, level: UnlockLevel, source: string, origin: Origin }
+/** `derived`: Zelle ist eine Formel der Matrix (abgeleitete Freigabe), übernommen wird ihr Ergebnis */
+export interface StagedUnlock { name: string, role: string, level: UnlockLevel, source: string, derived: boolean, origin: Origin }
 
 export interface StagedUnlockLog { name: string, how: string, what: string, area: string, role: string, discord: boolean | null, date: Day | null, origin: Origin }
 

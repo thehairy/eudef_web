@@ -133,7 +133,8 @@ Der Import liest aus dem Ordner `import-data/` (von Git ignoriert):
 Ablauf: `pnpm data:import --dry-run` erzeugt `import-data/importbericht-….md` mit Umfang, unbekannten Namen und Hinweisen.
 Unbekannte Namen in `aliases.json` eintragen, bis der Bericht „Sauber“ meldet; dann `pnpm data:import`.
 
-Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. Ausgeschiedene werden nicht importiert, ihre
+Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. Ausnahme ist die Rollen-Matrix: Dort leitet
+das Sheet viele Freigaben per Formel ab, übernommen wird das angezeigte Ergebnis. Ausgeschiedene werden nicht importiert, ihre
 Teilnahmen stehen als „Ehemaliges Mitglied“ (erkannt über die Namen in „Ausg. Spieler“). In der Rollen-Matrix wird „NE“
 wie „V“ als verboten importiert, mit `source = 'NE'`. Der Import ist bis zum Go-live beliebig oft wiederholbar: Stammdaten
 und Mitglieder werden aktualisiert (IDs bleiben), Einsätze, Ausbildungen, Altstunden und Slotfreigaben ersetzt. Gibt es

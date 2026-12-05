@@ -2,7 +2,8 @@ import ExcelJS from 'exceljs'
 
 /**
  * Zugriff auf xlsx-Zellen mit Trennung von Eingabe und Formel. Die Sheets mischen Handeinträge
- * und Formeln; importiert werden nur Eingaben, Formelergebnisse dienen höchstens als Prüfwert.
+ * und Formeln; importiert werden nur Eingaben, Formelergebnisse dienen höchstens als Prüfwert
+ * (Ausnahme: abgeleitete Freigaben der Rollen-Matrix, siehe readUnlocks).
  */
 
 export type Workbook = ExcelJS.Workbook

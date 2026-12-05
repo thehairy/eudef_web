@@ -118,14 +118,17 @@ describe('Mitgliederliste und Importplan', async () => {
     }])
   })
 
-  it('importiert nur handgesetzte Freigaben, NE als verboten mit Herkunft', () => {
+  it('importiert Freigaben samt Formelergebnissen, NE als verboten mit Herkunft', () => {
     expect(plan.unlocks).toEqual([
       { callsign: 'Alpha', roleSlug: 'zeus', level: 'X', source: 'X' },
       { callsign: 'Alpha', roleSlug: 'sanitater', level: '1', source: '1-UP' },
       { callsign: 'Alpha', roleSlug: 'schutze', level: 'N', source: 'NE' },
       { callsign: 'Alpha', roleSlug: 'kompaniefuhrung', level: 'N', source: 'V' },
+      { callsign: 'Bravo', roleSlug: 'zeus', level: 'X', source: 'X' },
       { callsign: 'Bravo', roleSlug: 'sanitater', level: '2', source: '2-UP' },
+      { callsign: 'Bravo', roleSlug: 'schutze', level: '1', source: '1-UP' },
     ])
+    expect(plan.counts['Freigaben aus Formeln der Matrix (abgeleitet)']).toBe(2)
   })
 
   it('übernimmt das Freigabe-Protokoll', () => {

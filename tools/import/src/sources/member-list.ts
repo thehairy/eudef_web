@@ -237,26 +237,22 @@ function readUnlocks(wb: Workbook, notes: string[]): StagedUnlock[] {
     if (name) roles.push({ col: c, name })
   }
   const out: StagedUnlock[] = []
-  let formulas = 0
   const unknownCodes = new Set<string>()
   for (const { row, name } of nameRows(ws, header)) {
     for (const r of roles) {
       const c = cell(ws, row, r.col)
-      if (c.isFormula) {
-        if (text(c.shown)) formulas++
-        continue
-      }
-      const raw = text(c.input)
+      // Viele Freigaben leitet das Sheet per Formel aus anderen Spalten ab (z. B. Grenadier 2-UP → MG-Hilfsschütze 2-UP).
+      // Maßgeblich ist, was die Matrix anzeigt: Formeln zählen mit ihrem gespeicherten Ergebnis.
+      const raw = text(c.isFormula ? c.shown : c.input)
       if (!raw) continue
       const code = parseUnlockCode(raw)
       if (!code) {
         unknownCodes.add(`${c.address}: „${raw}“`)
         continue
       }
-      out.push({ name, role: r.name, level: code.level, source: code.source, origin: `Rollen!${c.address}` })
+      out.push({ name, role: r.name, level: code.level, source: code.source, derived: c.isFormula, origin: `Rollen!${c.address}` })
     }
   }
-  notes.push(`Rollen: ${formulas} Zellen sind Formeln (bedingte Freigaben) und wurden nur gezählt, nicht importiert.`)
   if (unknownCodes.size) notes.push(`Rollen: unbekannte Freigabe-Codes übersprungen:\n${[...unknownCodes].map(s => `  - ${s}`).join('\n')}`)
   return out
 }

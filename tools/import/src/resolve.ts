@@ -288,13 +288,15 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
   if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
 
   /* Slotfreigaben */
-  const unlocks = list.unlocks.flatMap((u) => {
+  const unlockRows = list.unlocks.flatMap((u) => {
     const who = person(u.name, u.origin)
     const r = role(u.role, u.origin)
     if (!who?.callsign || !r) return []
-    return [{ callsign: who.callsign, roleSlug: r.slug, level: u.level, source: u.source }]
+    return [{ callsign: who.callsign, roleSlug: r.slug, level: u.level, source: u.source, derived: u.derived }]
   })
-  count('Freigaben NE (als verboten importiert)', unlocks.filter(u => u.source === 'NE').length)
+  count('Freigaben aus Formeln der Matrix (abgeleitet)', unlockRows.filter(u => u.derived).length)
+  count('Freigaben NE (als verboten importiert)', unlockRows.filter(u => u.source === 'NE').length)
+  const unlocks = unlockRows.map(({ derived: _, ...u }) => u)
 
   /* Protokoll der Freigaben */
   const unlockLog = list.unlockLog.flatMap((l) => {
