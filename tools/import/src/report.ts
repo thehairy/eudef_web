@@ -1,4 +1,5 @@
 import { resolveCallsigns } from './org.ts'
+import { MARK_LABELS } from './resolve-history.ts'
 import type { ImportPlan } from './resolve.ts'
 import type { DemoOrgData } from './sources/demo-data.ts'
 
@@ -68,9 +69,9 @@ export function renderReport(
   if (plan.sources.weeklySheets) {
     h('Wochenblätter')
     lines.push(`${plan.weeks.length} Wochenblätter einem Einsatz zugeordnet: Uhrzeit ${plan.weeks.filter(w => w.startsAt).length}, Missionsbauer ${plan.weeks.filter(w => w.builderCallsign || w.builderName).length}, Slots ${plan.weeks.reduce((n, w) => n + w.slots.length, 0)}, Rückmeldungen ${plan.weeks.reduce((n, w) => n + w.signups.length, 0)}.`, '')
-    lines.push('Kennzeichen rechts neben „Kontrolle“/„Check“ (nur Slots mit Person): wie oft, und wie oft die Person laut „OPs 24“ teilgenommen hat. Als „nicht erschienen“ gelten derzeit „E“, „U“ und „F“.', '')
-    lines.push('| Kennzeichen | Slots | davon Teilnahme in OPs 24 |', '|---|---:|---:|')
-    for (const [k, v] of [...plan.markStats].sort((a, b) => b[1].slots - a[1].slots)) lines.push(`| ${k} | ${v.slots} | ${v.participated} |`)
+    lines.push('Kennzeichen rechts neben „Kontrolle“/„Check“ (nur Slots mit Person): wie oft, und wie oft die Person laut „OPs 24“ teilgenommen hat. Als „nicht erschienen“ gelten „E“ und „U“; „V“ und „W“ sind keine Besetzung.', '')
+    lines.push('| Kennzeichen | Bedeutung | Slots | davon Teilnahme in OPs 24 |', '|---|---|---:|---:|')
+    for (const [k, v] of [...plan.markStats].sort((a, b) => b[1].slots - a[1].slots)) lines.push(`| ${k} | ${k === '–' ? 'ohne Kennzeichen' : MARK_LABELS[k] ?? 'unbekannt (gilt als besetzt)'} | ${v.slots} | ${v.participated} |`)
     if (plan.weekUnknownNames.size) {
       lines.push('', `**Namen ohne Zuordnung (${plan.weekUnknownNames.size})** – blockieren nicht, stehen als „Ehemaliges Mitglied“. Schreibweisen aktiver Mitglieder unter \`aliases\` in \`aliases.json\` eintragen:`, '')
       list(plan.weekUnknownNames)

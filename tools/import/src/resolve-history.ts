@@ -129,8 +129,24 @@ export function planPersonnelFiles(ctx: HistoryContext, data: PersonnelFilesData
 
 /* ---------- Wochenblätter ---------- */
 
-/** Kennzeichen der Wochenblätter, die „nicht erschienen“ bedeuten */
-export const NO_SHOW_MARKS: ReadonlySet<string> = new Set(['E', 'U', 'F'])
+/** Kennzeichen der Wochenblätter (Legende im Blatt). Unbekannte (z. B. „F“) gelten nicht als „nicht erschienen“. */
+export const MARK_LABELS: Readonly<Record<string, string>> = {
+  A: 'anwesend',
+  E: 'entschuldigt, fehlend',
+  U: 'ferngeblieben',
+  N: 'nachgejoint',
+  X: 'manuell eingetragen',
+  Ü: 'Check durch AP überschrieben',
+  V: 'Vorplanung',
+  W: 'wird für die Mission benötigt',
+}
+
+/** Wie ein Kennzeichen den Slot bewertet: nicht erschienen (E, U), keine Besetzung (V, W), sonst besetzt */
+export function markKind(mark: string): 'noShow' | 'planning' | 'filled' {
+  if (mark === 'E' || mark === 'U') return 'noShow'
+  if (mark === 'V' || mark === 'W') return 'planning'
+  return 'filled'
+}
 
 /** Spieler-Zellen, die keine Person sind */
 const PLACEHOLDER = /voll|spieler|^[-–—./]+$|benötigt|vakant|besetzt|^frei$|^offen$|^x{2,}$|^\?+$|^tbd$|^\(.*\)$|^#/i
@@ -263,7 +279,7 @@ export function planWeeks(ctx: HistoryContext, data: WeeklySheetsData, operation
     const slots: PlannedAarSlot[] = []
     const taken = new Set<string>()
     w.slots.forEach((s, i) => {
-      const placeholder = !s.player || s.mark === 'V' || PLACEHOLDER.test(s.player)
+      const placeholder = !s.player || markKind(s.mark) === 'planning' || PLACEHOLDER.test(s.player)
       let callsign: string | null = null
       let displayName = s.player
       if (!placeholder) {
@@ -295,7 +311,7 @@ export function planWeeks(ctx: HistoryContext, data: WeeklySheetsData, operation
         roleName: s.role.slice(0, 64),
         callsign,
         displayName: displayName.slice(0, 64),
-        noShow: !placeholder && NO_SHOW_MARKS.has(s.mark),
+        noShow: !placeholder && markKind(s.mark) === 'noShow',
         buddyTeam: s.buddyTeam,
         sort: i,
         mark: s.mark,

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mapRecord } from '../src/records.ts'
 import { isBlocking, renderReport } from '../src/report.ts'
-import { titleScore } from '../src/resolve-history.ts'
+import { markKind, titleScore } from '../src/resolve-history.ts'
 import { buildPlan, FORMER_MEMBER } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
 import { readMemberList } from '../src/sources/member-list.ts'
@@ -151,6 +151,11 @@ describe('Personalakten, Wochenblätter und Missionsanmeldung im Importplan', as
       { callsign: 'Bravo', status: 'no', comment: 'Abgemeldet: Erfundener Grund' },
       { callsign: 'Charlie', status: 'leave', comment: '' },
     ])
+  })
+
+  it('bewertet Kennzeichen laut Legende; unbekannte gelten als besetzt', () => {
+    expect(['A', 'E', 'U', 'N', 'X', 'Ü', 'V', 'W', 'F', ''].map(markKind)).toEqual(
+      ['filled', 'noShow', 'noShow', 'filled', 'filled', 'filled', 'planning', 'planning', 'filled', 'filled'])
   })
 
   it('meldet Zuordnungsprobleme, ohne zu blockieren', () => {
