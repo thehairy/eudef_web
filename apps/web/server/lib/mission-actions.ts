@@ -1,0 +1,594 @@
+/**
+ * Änderungen an einer Mission (02 Missionen): Rückmeldung, Slotten, Zeus-Modus, Genehmigung, Briefing, Details.
+ * Jede Aktion läuft in einer Transaktion und sperrt die Mission (SELECT … FOR UPDATE), damit zwei gleichzeitige
+ * Klicks nacheinander geprüft werden (MI-20). UNIQUE(slot) und UNIQUE(mission, member) sichern zusätzlich ab.
+ */
+import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import {
+  type Assignment, checkLimits, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
+  normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting,
+} from '@eudef/domain'
+import { type Actor, ServiceError } from './member-admin.ts'
+import {
+  buildSlotting, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
+} from './mission-data.ts'
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+export interface Viewer extends Actor {
+  permissions: readonly string[]
+}
+
+type SlotAction = (typeof s.slotLog.action.enumValues)[number]
+
+interface Ctx {
+  tx: Tx
+  st: MissionState
+  master: MissionMaster
+  now: Date
+}
+
+/** Mission sperren und Zustand laden */
+async function withMission<T>(db: Database, missionId: number, fn: (c: Ctx) => Promise<T>, now = new Date()): Promise<T> {
+  try {
+    return await db.transaction(async (tx: Tx) => {
+      const [row] = await tx.select({ id: s.mission.id }).from(s.mission).where(eq(s.mission.id, missionId)).for('update')
+      if (!row) throw new ServiceError('Mission nicht gefunden.', 404)
+      const [st, master] = await Promise.all([loadMissionState(tx, missionId), loadMaster(tx)])
+      return fn({ tx, st: st!, master, now })
+    })
+  }
+  catch (e) {
+    if (isDuplicate(e)) throw new ServiceError('Jemand war schneller – der Slot ist inzwischen vergeben. Bitte neu laden.', 409)
+    throw e
+  }
+}
+
+function isDuplicate(e: unknown): boolean {
+  let cur: unknown = e
+  for (let i = 0; i < 4 && cur; i++) {
+    if ((cur as { code?: string }).code === 'ER_DUP_ENTRY') return true
+    cur = (cur as { cause?: unknown }).cause
+  }
+  return false
+}
+
+function requireManage(c: Ctx, v: Viewer) {
+  if (!canManageMission(c.st, { memberId: v.id, permissions: v.permissions })) {
+    throw new ServiceError('Nur Zeus, Missionsbauer oder „Alle Missionen verwalten“.', 403)
+  }
+}
+
+function requireOpenMission(c: Ctx) {
+  if (c.st.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht.', 409)
+}
+
+function slotLabel(c: Ctx, key: string): string {
+  const [gk, i] = [key.slice(0, key.lastIndexOf(':')), Number(key.slice(key.lastIndexOf(':') + 1))]
+  const g = c.st.groups.find(x => x.key === gk)
+  const sl = g?.slots[i]
+  return g && sl ? `${groupShortName(g.name)} – ${c.master.roleName(sl.roleId)}` : key
+}
+
+async function log(c: Ctx, entry: { action: SlotAction, key?: string | null, memberId: number | null, previousMemberId?: number | null, actorId: number | null }) {
+  await c.tx.insert(s.slotLog).values({
+    missionId: c.st.m.id,
+    slotId: entry.key ? c.st.slotIdOf.get(entry.key) ?? null : null,
+    memberId: entry.memberId,
+    previousMemberId: entry.previousMemberId ?? null,
+    actorId: entry.actorId,
+    action: entry.action,
+    label: entry.key ? slotLabel(c, entry.key).slice(0, 255) : '',
+    at: c.now,
+  })
+}
+
+async function missionLog(c: Ctx, kind: (typeof s.MISSION_LOG_KINDS)[number], text: string, actorId: number | null, items: string[] | null = null) {
+  await c.tx.insert(s.missionLog).values({ missionId: c.st.m.id, kind, text, items, actorId, at: c.now })
+}
+
+/** Slotten erlaubt? (Genehmigung, Anmeldung offen) */
+function requireGate(c: Ctx) {
+  requireOpenMission(c)
+  const gate = slotGate({ now: c.now, opensAt: c.st.m.signupOpensAt, pendingApproval: missionPending(c.st, c.master).pending })
+  if (!gate.ok) {
+    throw new ServiceError(gate.why === 'pending'
+      ? 'Die Mission wartet auf Genehmigung – Anmeldung und Slotten sind gesperrt.'
+      : 'Die Anmeldung ist noch nicht offen.', 409)
+  }
+}
+
+/** Benötigte, noch nicht bestätigte DLCs für Mission bzw. Slot */
+async function missingDlcs(c: Ctx, memberId: number, key: string | null): Promise<number[]> {
+  const need = new Set(c.st.dlcIds)
+  if (key) {
+    const ref = c.st.groups.flatMap(g => g.slots.map((x, i) => ({ k: slotKey(g.key, i), x }))).find(r => r.k === key)
+    for (const d of ref?.x.dlcIds ?? []) need.add(d)
+  }
+  if (!need.size) return []
+  const ok = await c.tx.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
+    .where(and(eq(s.dlcConfirmation.missionId, c.st.m.id), eq(s.dlcConfirmation.memberId, memberId)))
+  const have = new Set(ok.map(x => x.dlcId))
+  return [...need].filter(d => !have.has(d))
+}
+
+async function confirmDlcIds(c: Ctx, memberId: number, dlcIds: number[]) {
+  if (!dlcIds.length) return
+  await c.tx.insert(s.dlcConfirmation).values(dlcIds.map(dlcId => ({ missionId: c.st.m.id, memberId, dlcId, confirmedAt: c.now })))
+    .onDuplicateKeyUpdate({ set: { confirmedAt: c.now } })
+}
+
+async function dlcGuard(c: Ctx, memberId: number, key: string | null, confirmed: boolean) {
+  const miss = await missingDlcs(c, memberId, key)
+  if (!miss.length) return
+  if (!confirmed) {
+    throw new ServiceError(`Benötigt ${miss.map(d => c.master.dlcs.get(d) ?? 'DLC').join(' & ')}. Stelle sicher, dass du es besitzt.`, 409, [`DLC: ${miss.map(d => c.master.dlcs.get(d)).join(', ')}`])
+  }
+  await confirmDlcIds(c, memberId, miss)
+}
+
+async function removeAssignment(c: Ctx, memberId: number) {
+  await c.tx.delete(s.slotAssignment).where(and(eq(s.slotAssignment.missionId, c.st.m.id), eq(s.slotAssignment.memberId, memberId)))
+  for (const [k, m] of Object.entries(c.st.assignment)) if (m === memberId) delete c.st.assignment[k]
+}
+
+async function insertAssignment(c: Ctx, key: string, memberId: number, opts: { by: number | null, zeus?: boolean, random?: boolean }) {
+  const slotId = c.st.slotIdOf.get(key)
+  if (!slotId) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
+  await c.tx.insert(s.slotAssignment).values({
+    missionId: c.st.m.id,
+    slotId,
+    memberId,
+    assignedAt: c.now,
+    assignedById: opts.by,
+    zeusConfirmedAt: opts.zeus ? c.now : null,
+    zeusConfirmedById: opts.zeus ? opts.by : null,
+    random: !!opts.random,
+  })
+  c.st.assignment[key] = memberId
+}
+
+async function ensureYes(c: Ctx, memberId: number) {
+  const cur = c.st.signups.get(memberId)?.status
+  if (cur === 'yes') return
+  await c.tx.insert(s.signup).values({ missionId: c.st.m.id, memberId, status: 'yes', comment: '' })
+    .onDuplicateKeyUpdate({ set: { status: 'yes' } })
+}
+
+/* ------------------------------------------------------------------ Rückmeldung */
+
+async function isDrillExempt(c: Ctx, memberId: number): Promise<boolean> {
+  const [r] = await c.tx.select({ exempt: s.career.exemptFromDrills }).from(s.member).leftJoin(s.career, eq(s.career.id, s.member.careerId)).where(eq(s.member.id, memberId))
+  return !!r?.exempt
+}
+
+/** Manöver-Abmeldung anlegen oder aktualisieren; mit „Abmeldungen bestätigen“ gleich bestätigt (SR-28) */
+async function upsertAbsence(c: Ctx, memberId: number, reason: string, by: Viewer) {
+  const confirmed = by.permissions.includes('signup.offConfirm')
+  await c.tx.insert(s.drillAbsenceRequest).values({
+    missionId: c.st.m.id,
+    memberId,
+    reason,
+    status: confirmed ? 'approved' : 'pending',
+    requestedById: by.id,
+    requestedAt: c.now,
+    decidedById: confirmed ? by.id : null,
+    decidedAt: confirmed ? c.now : null,
+  }).onDuplicateKeyUpdate({ set: { reason, status: confirmed ? 'approved' : 'pending', decidedById: confirmed ? by.id : null, decidedAt: confirmed ? c.now : null, decisionReason: '' } })
+}
+
+export async function setSignup(db: Database, v: Viewer, missionId: number, input: { status: 'yes' | 'later' | 'no', comment: string, dlcConfirmed?: boolean }, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireOpenMission(c)
+    if (missionPending(c.st, c.master).pending) throw new ServiceError('Die Mission wartet auf Genehmigung – Rückmeldungen sind gesperrt.', 409)
+    const cur = c.st.signups.get(v.id)?.status
+    if (cur === 'reserve' && input.status !== 'no') throw new ServiceError('Du stehst auf Reserve. Du kannst nur absagen.', 409)
+    const comment = input.comment.trim().slice(0, 512)
+    const liable = drillLiable(c.st.m.type, await isDrillExempt(c, v.id))
+    if (input.status === 'yes') await dlcGuard(c, v.id, null, !!input.dlcConfirmed)
+    await c.tx.insert(s.signup).values({ missionId, memberId: v.id, status: input.status, comment })
+      .onDuplicateKeyUpdate({ set: { status: input.status, comment } })
+    if (input.status === 'no') {
+      const slot = Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
+      if (slot) {
+        await removeAssignment(c, v.id)
+        await log(c, { action: 'leave', key: slot, memberId: v.id, actorId: v.id })
+      }
+      // Wie in der Demo: Absage ohne Grund ist möglich, gilt aber als unentschuldigt (keine Abmeldung zum Bestätigen)
+      if (liable && comment) await upsertAbsence(c, v.id, comment, v)
+      else if (liable) await c.tx.delete(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, v.id)))
+    }
+    else if (liable) {
+      await c.tx.delete(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, v.id)))
+    }
+  }, now)
+}
+
+/** Reserve setzen oder aufheben (signup.reserve): Reserve verliert den Slot */
+export async function setReserve(db: Database, v: Viewer, missionId: number, memberId: number, on: boolean, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireOpenMission(c)
+    const cur = c.st.signups.get(memberId)
+    if (on) {
+      await c.tx.insert(s.signup).values({ missionId, memberId, status: 'reserve', comment: '' }).onDuplicateKeyUpdate({ set: { status: 'reserve' } })
+      const slot = Object.entries(c.st.assignment).find(([, m]) => m === memberId)?.[0]
+      if (slot) {
+        await removeAssignment(c, memberId)
+        await log(c, { action: 'zeus_remove', key: slot, memberId, actorId: v.id })
+      }
+    }
+    else if (cur?.status === 'reserve') {
+      await c.tx.update(s.signup).set({ status: 'later' }).where(and(eq(s.signup.missionId, missionId), eq(s.signup.memberId, memberId)))
+    }
+  }, now)
+}
+
+/** Jemanden vom Manöver abmelden (Zeus/Missionsbauer/Verwaltung), Grund Pflicht */
+export async function signOff(db: Database, v: Viewer, missionId: number, memberId: number, reason: string, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    if (c.st.m.type !== 'drill') throw new ServiceError('Abmelden mit Grund gibt es nur bei Manövern.', 400)
+    const why = reason.trim().slice(0, 512)
+    if (!why) throw new ServiceError('Bitte einen Grund angeben.', 400)
+    await c.tx.insert(s.signup).values({ missionId, memberId, status: 'no', comment: why }).onDuplicateKeyUpdate({ set: { status: 'no', comment: why } })
+    const slot = Object.entries(c.st.assignment).find(([, m]) => m === memberId)?.[0]
+    if (slot) {
+      await removeAssignment(c, memberId)
+      await log(c, { action: 'zeus_remove', key: slot, memberId, actorId: v.id })
+    }
+    await upsertAbsence(c, memberId, why, v)
+  }, now)
+}
+
+export async function decideAbsence(db: Database, v: Viewer, missionId: number, memberId: number, approve: boolean, reason: string, now = new Date()) {
+  if (!v.permissions.includes('signup.offConfirm')) throw new ServiceError('Keine Berechtigung.', 403)
+  if (!approve && !reason.trim()) throw new ServiceError('Bitte begründe die Ablehnung.', 400)
+  const res = await db.update(s.drillAbsenceRequest).set({ status: approve ? 'approved' : 'rejected', decidedById: v.id, decidedAt: now, decisionReason: reason.trim().slice(0, 512) })
+    .where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, memberId)))
+  if (!res[0].affectedRows) throw new ServiceError('Keine Abmeldung gefunden.', 404)
+}
+
+export async function confirmDlcs(db: Database, v: Viewer, missionId: number, dlcIds: number[], now = new Date()) {
+  return withMission(db, missionId, c => confirmDlcIds(c, v.id, dlcIds.filter(d => c.master.dlcs.has(d))), now)
+}
+
+/* ------------------------------------------------------------------ Slotten */
+
+async function joinSlot(c: Ctx, sl: Slotting, memberId: number, key: string, opts: { actorId: number, action?: SlotAction }) {
+  const res = sl.canJoin(memberId, key)
+  if (!res.ok) throw new ServiceError(res.reason, 409)
+  const prev = Object.entries(c.st.assignment).find(([, m]) => m === memberId)?.[0]
+  if (prev) {
+    await removeAssignment(c, memberId)
+    await log(c, { action: 'leave', key: prev, memberId, actorId: opts.actorId })
+  }
+  await insertAssignment(c, key, memberId, { by: opts.actorId, random: opts.action === 'random' || opts.action === 'auto' })
+  await ensureYes(c, memberId)
+  await log(c, { action: res.withoutUnlock ? 'no_unlock' : opts.action ?? 'take', key, memberId, actorId: opts.actorId })
+  return { key, withoutUnlock: res.withoutUnlock }
+}
+
+/** Freien Slot nehmen (MI-14). Ohne Freigabe erlaubt, wird aber protokolliert (SR-07). */
+export async function takeSlot(db: Database, v: Viewer, missionId: number, key: string, opts: { dlcConfirmed?: boolean } = {}, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireGate(c)
+    if (c.st.signups.get(v.id)?.status === 'reserve') throw new ServiceError('Du stehst auf Reserve.', 409)
+    await dlcGuard(c, v.id, key, !!opts.dlcConfirmed)
+    const sl = await buildSlotting(c.tx, c.st, c.master, [v.id], c.now)
+    return joinSlot(c, sl, v.id, key, { actorId: v.id })
+  }, now)
+}
+
+/** Slot übernehmen (MI-15, SR-08) */
+export async function takeOverSlot(db: Database, v: Viewer, missionId: number, key: string, opts: { dlcConfirmed?: boolean } = {}, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireGate(c)
+    await dlcGuard(c, v.id, key, !!opts.dlcConfirmed)
+    const sl = await buildSlotting(c.tx, c.st, c.master, [v.id], c.now)
+    const res = sl.canTakeOver(v.id, key)
+    if (!res.ok) throw new ServiceError(res.reason, 409)
+    await removeAssignment(c, res.displaced)
+    await log(c, { action: 'displaced', key, memberId: res.displaced, previousMemberId: null, actorId: v.id })
+    const prev = Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
+    if (prev) {
+      await removeAssignment(c, v.id)
+      await log(c, { action: 'leave', key: prev, memberId: v.id, actorId: v.id })
+    }
+    await insertAssignment(c, key, v.id, { by: v.id })
+    await ensureYes(c, v.id)
+    await log(c, { action: 'take_over', key, memberId: v.id, previousMemberId: res.displaced, actorId: v.id })
+    return { key, displaced: res.displaced }
+  }, now)
+}
+
+export async function leaveSlot(db: Database, v: Viewer, missionId: number, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireOpenMission(c)
+    const key = Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
+    if (!key) throw new ServiceError('Du hast keinen Slot.', 409)
+    await removeAssignment(c, v.id)
+    await log(c, { action: 'leave', key, memberId: v.id, actorId: v.id })
+  }, now)
+}
+
+async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number) {
+  const sl = await buildSlotting(c.tx, c.st, c.master, [memberId], c.now)
+  const confirmed = new Set((await c.tx.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
+    .where(and(eq(s.dlcConfirmation.missionId, c.st.m.id), eq(s.dlcConfirmation.memberId, memberId)))).map(x => x.dlcId))
+  const dlcOf = new Map(c.st.groups.flatMap(g => g.slots.map((x, i) => [slotKey(g.key, i), x.dlcIds] as const)))
+  const pick = pickRandom(freeSlotsFor(sl, memberId, { dlcMissing: k => (dlcOf.get(k) ?? []).some(d => !confirmed.has(d)) }), rng)
+  if (!pick) return null
+  await insertAssignment(c, pick.key, memberId, { by: actorId, random: true })
+  await ensureYes(c, memberId)
+  await log(c, { action, key: pick.key, memberId, actorId })
+  return pick.key
+}
+
+/** „Zufälligen Slot mit Freigabe nehmen“ (MI-17) */
+export async function randomSlot(db: Database, v: Viewer, missionId: number, opts: { dlcConfirmed?: boolean } = {}, now = new Date(), rng: () => number = Math.random) {
+  return withMission(db, missionId, async (c) => {
+    requireGate(c)
+    if (Object.values(c.st.assignment).includes(v.id)) throw new ServiceError('Du hast schon einen Slot.', 409)
+    const st = c.st.signups.get(v.id)?.status
+    if (st === 'reserve' || st === 'no') throw new ServiceError('Mit dieser Rückmeldung kannst du nicht slotten.', 409)
+    await dlcGuard(c, v.id, null, !!opts.dlcConfirmed)
+    const key = await randomFor(c, v.id, v.id, 'random', rng)
+    if (!key) throw new ServiceError('Kein freier Slot mit deiner Freigabe.', 409)
+    return { key }
+  }, now)
+}
+
+/** „Jetzt verteilen“: alle „Ja“ ohne Slot zufällig auf Slots mit Freigabe (SR-23) */
+export async function autoAssign(db: Database, v: Viewer, missionId: number, now = new Date(), rng: () => number = Math.random) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    requireOpenMission(c)
+    const slotted = new Set(Object.values(c.st.assignment))
+    const todo = [...c.st.signups.entries()].filter(([id, x]) => x.status === 'yes' && !slotted.has(id)).map(([id]) => id).sort((a, b) => a - b)
+    let placed = 0
+    for (const id of todo) if (await randomFor(c, id, v.id, 'auto', rng)) placed++
+    return { placed, left: todo.length - placed }
+  }, now)
+}
+
+/**
+ * MI-25: Zum Missionsbeginn verteilt das Portal alle „Ja“ ohne Slot zufällig auf Slots mit Freigabe – einmal je
+ * Mission, ohne Klick (Nitro-Task `missions:autoassign`, jede Minute). Erledigt = audit_log `mission.autoassign`.
+ */
+export async function autoAssignDue(db: Database, now = new Date(), rng: () => number = Math.random) {
+  const due = await db.select({ id: s.mission.id }).from(s.mission)
+    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), gt(s.mission.endsAt, now)))
+  if (!due.length) return []
+  const done = new Set((await db.select({ id: s.auditLog.entityId }).from(s.auditLog)
+    .where(and(eq(s.auditLog.action, 'mission.autoassign'), inArray(s.auditLog.entityId, due.map(d => String(d.id)))))).map(d => Number(d.id)))
+  const out: { missionId: number, placed: number, left: number }[] = []
+  for (const { id } of due) {
+    if (done.has(id)) continue
+    out.push(await withMission(db, id, async (c) => {
+      const slotted = new Set(Object.values(c.st.assignment))
+      const todo = [...c.st.signups.entries()].filter(([mid, x]) => x.status === 'yes' && !slotted.has(mid)).map(([mid]) => mid).sort((a, b) => a - b)
+      let placed = 0
+      for (const mid of todo) if (await randomFor(c, mid, null, 'auto', rng)) placed++
+      await c.tx.insert(s.auditLog).values({ actorId: null, action: 'mission.autoassign', entity: 'mission', entityId: String(id), data: { placed, left: todo.length - placed } })
+      return { missionId: id, placed, left: todo.length - placed }
+    }, now))
+  }
+  return out
+}
+
+/* ------------------------------------------------------------------ Zeus-Modus */
+
+/** Zeus teilt jemanden ein (fest, ME-19) – auch über bestehende Belegung */
+export async function zeusAssign(db: Database, v: Viewer, missionId: number, key: string, memberId: number, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    requireOpenMission(c)
+    if (!c.st.slotIdOf.has(key)) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
+    const [m] = await c.tx.select({ id: s.member.id, discharged: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
+    if (!m || m.discharged) throw new ServiceError('Mitglied nicht gefunden.', 404)
+    const prev = c.st.assignment[key] ?? null
+    if (prev === memberId) {
+      await c.tx.update(s.slotAssignment).set({ zeusConfirmedAt: c.now, zeusConfirmedById: v.id }).where(eq(s.slotAssignment.slotId, c.st.slotIdOf.get(key)!))
+      await log(c, { action: 'zeus_confirm', key, memberId, actorId: v.id })
+      return
+    }
+    if (prev !== null) {
+      await removeAssignment(c, prev)
+      await log(c, { action: 'displaced', key, memberId: prev, actorId: v.id })
+    }
+    await removeAssignment(c, memberId)
+    await insertAssignment(c, key, memberId, { by: v.id, zeus: true })
+    await ensureYes(c, memberId)
+    await log(c, { action: 'zeus_assign', key, memberId, previousMemberId: prev, actorId: v.id })
+  }, now)
+}
+
+export async function zeusConfirm(db: Database, v: Viewer, missionId: number, key: string, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    const occ = c.st.assignment[key]
+    if (occ === undefined) throw new ServiceError('Der Slot ist frei.', 409)
+    await c.tx.update(s.slotAssignment).set({ zeusConfirmedAt: c.now, zeusConfirmedById: v.id }).where(eq(s.slotAssignment.slotId, c.st.slotIdOf.get(key)!))
+    await log(c, { action: 'zeus_confirm', key, memberId: occ, actorId: v.id })
+  }, now)
+}
+
+export async function zeusRemove(db: Database, v: Viewer, missionId: number, key: string, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    const occ = c.st.assignment[key]
+    if (occ === undefined) throw new ServiceError('Der Slot ist frei.', 409)
+    await removeAssignment(c, occ)
+    await log(c, { action: 'zeus_remove', key, memberId: occ, actorId: v.id })
+  }, now)
+}
+
+/** Gruppe „bei Bedarf“ freigeben oder wieder schließen (Zeus) */
+export async function setGroupOpen(db: Database, v: Viewer, missionId: number, groupKey: string, open: boolean, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    const g = c.st.groups.find(x => x.key === groupKey)
+    if (!g) throw new ServiceError('Gruppe nicht gefunden.', 404)
+    if (g.mode !== 'on_demand') throw new ServiceError('Nur Gruppen „bei Bedarf“ lassen sich freigeben.', 400)
+    await c.tx.update(s.slotGroup).set({ isOpen: open }).where(eq(s.slotGroup.id, g.id!))
+    await missionLog(c, 'details', `${groupShortName(g.name)} ${open ? 'freigegeben' : 'wieder geschlossen'}.`, v.id)
+  }, now)
+}
+
+/* ------------------------------------------------------------------ Slotliste bearbeiten */
+
+/** Eingehende Slotliste säubern: nur bekannte Rollen, Bereiche und DLCs, Bedingungen normalisiert */
+export function sanitizeGroups(raw: readonly StoredGroup[], master: MissionMaster): StoredGroup[] {
+  const areaIds = new Set(master.areas.map(a => a.id))
+  const keys = new Set<string>()
+  return raw.map((g, gi) => {
+    let key = (g.key || `t${gi}`).replace(/[^\w-]/g, '').slice(0, 32) || `t${gi}`
+    while (keys.has(key)) key = `${key}x`
+    keys.add(key)
+    const squads = g.squads.filter(q => q.key).map(q => ({ key: q.key.slice(0, 8), name: q.name.slice(0, 128), note: (q.note ?? '').slice(0, 512) }))
+    return {
+      id: g.id,
+      key,
+      name: g.name.trim().slice(0, 128) || 'Team',
+      kind: (['fuehrung', 'gruppe', 'unterstuetzung', 'trupp'] as const).includes(g.kind) ? g.kind : 'gruppe',
+      side: ['', 'BLUFOR', 'OPFOR', 'INDFOR', 'ZIVIL'].includes(g.side) ? g.side : '',
+      mode: (['on', 'on_demand', 'off'] as const).includes(g.mode) ? g.mode : 'on',
+      isOpen: !!g.isOpen,
+      note: (g.note ?? '').slice(0, 512),
+      squads,
+      slots: g.slots.map((x) => {
+        const role = master.roles.get(x.roleId)
+        if (!role) throw new ServiceError('Unbekannte Rolle in der Slotliste.', 400)
+        return {
+          id: x.id,
+          roleId: x.roleId,
+          areaId: areaIds.has(x.areaId) ? x.areaId : role.areaId,
+          condition: normalizeCondition(x.condition),
+          squadKey: squads.some(q => q.key === x.squadKey) || x.squadKey === 'L' ? x.squadKey : '',
+          fixedMemberId: x.fixedMemberId ?? null,
+          buddyTeam: x.buddyTeam ?? null,
+          note: (x.note ?? '').slice(0, 512),
+          dlcIds: (x.dlcIds ?? []).filter(d => master.dlcs.has(d)),
+        }
+      }),
+    }
+  })
+}
+
+/** Neue Max-Überschreitungen gegenüber dem bisherigen Stand (ohne „Slotlimits überschreiben“, ME-11) */
+function limitErrors(base: readonly GroupDef[], next: readonly GroupDef[], master: MissionMaster): string[] {
+  const active = (gs: readonly GroupDef[]) => gs.filter(g => g.mode !== 'off')
+  const before = new Set(checkLimits(active(base), master.limits, master.roleName).filter(v => v.max).map(v => v.key))
+  return checkLimits(active(next), master.limits, master.roleName).filter(v => v.max && !before.has(v.key)).map(v => v.text)
+}
+
+export interface SlotEditInput {
+  groups: StoredGroup[]
+  limitsOverridden: boolean
+  /** Ankündigung im Discord (bis Phase 9 nur im Missionsverlauf) */
+  announce: boolean
+}
+
+/** Vorschau „Prüfen & speichern“ (ME-20): was ändert sich, wer ist betroffen, braucht es eine Genehmigung? */
+export async function previewSlotEdit(db: Database, v: Viewer, missionId: number, input: SlotEditInput) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    return reviewOf(c, v, input)
+  })
+}
+
+async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
+  if (input.limitsOverridden !== c.st.m.limitsOverridden && !v.permissions.includes('mission.manage')) {
+    throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“ umschalten.', 403)
+  }
+  const next = sanitizeGroups(input.groups, c.master)
+  const names = await memberNames(c.tx, Object.values(c.st.assignment))
+  const rv = editReview(c.st.groups, c.st.assignment, next, {
+    roleName: c.master.roleName,
+    areaName: c.master.areaName,
+    memberName: id => names.get(id) ?? 'Ehemaliges Mitglied',
+    heading: c.st.m.title,
+  })
+  const limits = input.limitsOverridden ? [] : limitErrors(c.st.groups, next, c.master)
+  const after = missionPending({ ...c.st, groups: next as MissionState['groups'], m: { ...c.st.m, limitsOverridden: input.limitsOverridden } }, c.master)
+  return { next, review: rv, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text) }
+}
+
+/** Slotliste im Zeus-Modus speichern (ME-19 bis ME-21) */
+export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, input: SlotEditInput, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    if (c.st.m.status === 'ended' || c.st.m.status === 'cancelled') throw new ServiceError('Die Mission ist abgeschlossen.', 409)
+    const r = await reviewOf(c, v, input)
+    if (r.limitErrors.length) throw new ServiceError(`Begrenzung überschritten: ${r.limitErrors.join('; ')}`, 409)
+    await saveSlotList(c.tx, { missionId }, r.next)
+    await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id }).where(eq(s.mission.id, missionId))
+    const items = reviewLogItems(r.review)
+    if (items.length) await missionLog(c, 'slots_changed', `${v.callsign} hat die Slotliste geändert${input.announce && r.review.announcement ? ' · im Discord angekündigt' : ''}:`, v.id, items)
+    if (input.announce && r.review.announcement) await missionLog(c, 'announcement', r.review.announcement, v.id)
+    for (const d of r.review.deleted) if (d.occupant !== null) await log(c, { action: 'slot_changed', memberId: d.occupant, actorId: v.id })
+    return { needsApproval: r.needsApproval, announcement: input.announce ? r.review.announcement : '' }
+  }, now)
+}
+
+/* ------------------------------------------------------------------ Genehmigung */
+
+function snapshotOf(st: MissionState): GroupDef[] {
+  return cloneGroups(st.groups)
+}
+
+export async function approveMission(db: Database, v: Viewer, missionId: number, now = new Date()) {
+  if (!v.permissions.includes('mission.approve')) throw new ServiceError('Keine Berechtigung zum Genehmigen.', 403)
+  return withMission(db, missionId, async (c) => {
+    const ps = missionPending(c.st, c.master)
+    if (!ps.pending && c.st.m.status !== 'pending_approval') throw new ServiceError('Es gibt nichts zu genehmigen.', 409)
+    const keys = ps.issues.map(i => i.key)
+    await c.tx.insert(s.missionApproval).values({ missionId, snapshot: snapshotOf(c.st), approvedKeys: keys, approvedById: v.id, approvedAt: c.now })
+      .onDuplicateKeyUpdate({ set: { snapshot: snapshotOf(c.st), approvedKeys: keys, approvedById: v.id, approvedAt: c.now } })
+    if (c.st.m.status === 'pending_approval') {
+      await c.tx.update(s.mission).set({ status: 'published', publishedAt: c.now }).where(eq(s.mission.id, missionId))
+      await missionLog(c, 'published', 'Mission veröffentlicht.', v.id)
+    }
+    await missionLog(c, 'approved', `${v.callsign} hat genehmigt.`, v.id, ps.fresh.map(i => i.text))
+  }, now)
+}
+
+/**
+ * Ablehnen mit Begründung (ME-16): Eine nie genehmigte Mission geht an den Ersteller zurück, sonst wird die
+ * Slotliste auf den zuletzt genehmigten Stand zurückgesetzt.
+ */
+export async function rejectMission(db: Database, v: Viewer, missionId: number, reason: string, now = new Date()) {
+  if (!v.permissions.includes('mission.approve')) throw new ServiceError('Keine Berechtigung zum Ablehnen.', 403)
+  const why = reason.trim().slice(0, 1000)
+  if (!why) throw new ServiceError('Bitte begründe die Ablehnung.', 400)
+  return withMission(db, missionId, async (c) => {
+    await c.tx.insert(s.missionRejection).values({ missionId, reason: why, rejectedById: v.id, rejectedAt: c.now })
+    if (!c.st.approval) {
+      await c.tx.update(s.mission).set({ status: 'rejected' }).where(eq(s.mission.id, missionId))
+      await missionLog(c, 'rejected', `${v.callsign} hat abgelehnt: „${why}“ – zurück an den Ersteller.`, v.id)
+      return { reset: false }
+    }
+    const snap = c.st.approval.snapshot as StoredGroup[]
+    await saveSlotList(c.tx, { missionId }, sanitizeGroups(snap, c.master))
+    await missionLog(c, 'reset', `${v.callsign} hat eine Änderung abgelehnt („${why}“) – Slotliste auf den genehmigten Stand zurückgesetzt.`, v.id)
+    return { reset: true }
+  }, now)
+}
+
+/* ------------------------------------------------------------------ Briefing */
+
+export async function saveBriefing(db: Database, v: Viewer, missionId: number, data: unknown, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    const may = canManageMission(c.st, { memberId: v.id, permissions: v.permissions }) || (c.st.m.status === 'ended' && v.permissions.includes('event.edit'))
+    if (!may) throw new ServiceError('Briefing bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+    const b = normalizeBriefing(data)
+    await c.tx.insert(s.briefing).values({ missionId, data: b as unknown as Record<string, unknown>, updatedById: v.id })
+      .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })
+    await missionLog(c, 'briefing', `${v.callsign} hat das Briefing aktualisiert.`, v.id)
+  }, now)
+}
+
+/** Belegung als Schlüssel → Mitglied (für Tests und Vorschau) */
+export function assignmentOf(st: MissionState): Assignment {
+  return { ...st.assignment }
+}

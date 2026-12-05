@@ -27,7 +27,14 @@ async function insertMany<T>(list: T[], fn: (part: T[]) => Promise<unknown>) {
 
 const atNoonUtc = (day: string | null) => (day ? new Date(`${day}T12:00:00.000Z`) : undefined)
 
-export async function writePlan(db: Database, plan: ImportPlan): Promise<Record<string, number>> {
+/** Änderungen an bedingten Freigaben im Portal (06.2), die der Import überschreiben würde */
+export const RULE_ADMIN_ACTION = 'roles.rules.save'
+
+/**
+ * @param opts.forceRules bedingte Freigaben auch dann aus der Matrix schreiben, wenn sie im Portal (06.2) geändert wurden.
+ * Ohne bleiben sie in dem Fall unverändert (Zähler „Regeln (im Portal geändert, behalten)“).
+ */
+export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRules?: boolean } = {}): Promise<Record<string, number>> {
   return db.transaction(async (tx: Tx) => {
     const fromPortal = await tx.select({ n: sql<number>`count(*)` }).from(s.operation).where(isNotNull(s.operation.missionId))
     if (Number(fromPortal[0]?.n ?? 0) > 0) throw new Error('Es gibt Einsätze aus dem Portal. Der Import ersetzt die Historie und läuft deshalb nicht mehr.')
@@ -160,6 +167,18 @@ export async function writePlan(db: Database, plan: ImportPlan): Promise<Record<
       source: u.source,
     }))))
 
+    /* Bedingte Freigaben: kommen vollständig aus den Spaltenformeln der Rollen-Matrix – außer sie wurden im Portal gepflegt */
+    const ruleEdits = await tx.select({ n: sql<number>`count(*)` }).from(s.auditLog)
+      .where(and(eq(s.auditLog.action, RULE_ADMIN_ACTION), isNotNull(s.auditLog.actorId)))
+    const keepRules = Number(ruleEdits[0]?.n ?? 0) > 0 && !opts.forceRules
+    if (!keepRules) {
+      await tx.delete(s.unlockRule)
+      for (const [i, r] of plan.unlockRules.entries()) {
+        const res = await tx.insert(s.unlockRule).values({ ifRoleId: roleId.get(r.ifRoleSlug)!, ifLevels: r.ifLevels, thenLevel: r.thenLevel, sort: i })
+        await tx.insert(s.unlockRuleTarget).values(r.thenRoleSlugs.map(sl => ({ ruleId: res[0].insertId, roleId: roleId.get(sl)! })))
+      }
+    }
+
     await insertMany(plan.unlockLog, part => tx.insert(s.auditLog).values(part.map(l => ({
       ...(l.at ? { at: atNoonUtc(l.at) } : {}),
       action: UNLOCK_LOG_ACTION,
@@ -178,6 +197,7 @@ export async function writePlan(db: Database, plan: ImportPlan): Promise<Record<
       Teilnahmen: plan.operations.reduce((n, o) => n + o.participations.length, 0),
       Ausbildungen: plan.trainings.length,
       Slotfreigaben: plan.unlocks.length,
+      ...(keepRules ? { 'Regeln (im Portal geändert, behalten – mit --force-rules überschreiben)': 0 } : { Regeln: plan.unlockRules.length }),
     }
   })
 }

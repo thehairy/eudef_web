@@ -98,11 +98,14 @@ Die Rollen werden bei jedem Login geprüft und mit „Freischaltung erneut prüf
 | `pnpm tokens` | `theme.css` aus `tokens.json` neu erzeugen |
 | `pnpm db:generate` | Nach Schema-Änderung eine Migration erzeugen und committen |
 | `pnpm db:migrate` | Migrationen einspielen |
+| `pnpm db:reset --yes` | Lokale Datenbank leeren und neu migrieren, z. B. um den Import von vorn zu testen (nur localhost; löscht auch Konten und Discord-Zuordnungen) |
 | `pnpm db:studio` | Drizzle Studio |
 | `pnpm data:import --dry-run` | Probelauf des Datenimports, schreibt nur den Bericht nach `import-data/` |
 | `pnpm data:import` | Datenimport in die Datenbank (nur wenn der Probelauf sauber ist) |
 | `pnpm data:import --org-only` | Nur Organisation und Rechte aus `Demo-Datenbestand*.json` (ohne Mitgliederliste) |
 | `pnpm data:verify` | Wirksame Rechte aller Mitglieder mit der Demo vergleichen (Abnahme Phase 4) |
+| `pnpm data:import --missions` | Nur Missions-Stammdaten aus `Demo-Datenbestand*.json`: Karten, DLCs, Loadouts, Funkgeräte, Freigaben der Rollen, Team-Vorlagen, Presets, Begrenzungen |
+| `pnpm data:import --missions --demo-missions` | Zusätzlich die anstehenden Demo-Missionen mit Rückmeldungen und Belegung (nur lokal zum Ausprobieren) |
 
 **Schema ändern:** `packages/db/src/schema/*.ts` anpassen → `pnpm db:generate` → Migration prüfen und committen. Die CI bricht ab,
 wenn Schema und Migrationen nicht zusammenpassen.
@@ -133,7 +136,10 @@ Der Import liest aus dem Ordner `import-data/` (von Git ignoriert):
 Ablauf: `pnpm data:import --dry-run` erzeugt `import-data/importbericht-….md` mit Umfang, unbekannten Namen und Hinweisen.
 Unbekannte Namen in `aliases.json` eintragen, bis der Bericht „Sauber“ meldet; dann `pnpm data:import`.
 
-Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. Ausgeschiedene werden nicht importiert, ihre
+Regeln: Gelesen werden nur Eingaben, Formelergebnisse höchstens als Prüfwert. In der Rollen-Matrix leitet das Sheet viele
+Freigaben per Spaltenformel ab (z. B. Grenadier 2-UP → MG-Hilfsschütze 2-UP). Jede solche Formel wird zur bedingten Freigabe
+(`unlock_rule`, Bedingung als Stufenliste) und gilt im Portal live; der Bericht gleicht die Regeln mit den angezeigten Werten
+ab („Regel-Abgleich“). Passt eine Formel nicht ins Muster, wird ihr Ergebnis als feste Freigabe übernommen. Ausgeschiedene werden nicht importiert, ihre
 Teilnahmen stehen als „Ehemaliges Mitglied“ (erkannt über die Namen in „Ausg. Spieler“). In der Rollen-Matrix wird „NE“
 wie „V“ als verboten importiert, mit `source = 'NE'`. Der Import ist bis zum Go-live beliebig oft wiederholbar: Stammdaten
 und Mitglieder werden aktualisiert (IDs bleiben), Einsätze, Ausbildungen, Altstunden und Slotfreigaben ersetzt. Gibt es
@@ -144,6 +150,17 @@ Organisation und Rechte (Phase 4): Der Import baut Organigramm, Dienstposten-Zuo
 er ab, damit nichts überschrieben wird (`--force-org` erzwingt es). Die Aufnahme-Checkliste wird nur ergänzt, Urlaub nur
 hinzugefügt. Hinweis: Die Demo-HTML aus dem Paket hat ein neueres Format, das der Phase-2-Leser nicht versteht; für
 Stammdaten weiter die bisherige Demo-HTML verwenden.
+
+Missionen (Phase 5): `--missions` übernimmt die Stammdaten für Missionen aus `Demo-Datenbestand*.json`. Wurden im
+Portal schon Slotvorlagen, Begrenzungen oder der Katalog (06.1, 06.3) geändert, bricht er ab (`--force-missions`
+erzwingt es). Der volle `pnpm data:import` macht diesen Schritt am Ende mit.
+
+Bedingte Freigaben: Der Mitglieder-Import macht aus den Spaltenformeln der Rollen-Matrix Regeln. Wurden die Regeln im
+Portal (06.2 „Bedingte Freigaben“) geändert, behält er sie und meldet das; `--force-rules` überschreibt sie. Rollen
+(06.2) zählen wie Slotvorlagen und Katalog als Portal-Änderung für `--missions`.
+
+Zufallsverteilung zum Missionsbeginn: Der Server prüft jede Minute (Nitro-Task `missions:autoassign`), ob eine
+veröffentlichte Mission begonnen hat, und verteilt einmalig alle „Ja“ ohne Slot. Dafür muss nur der Server laufen.
 
 ## Wichtig: Das Repository ist öffentlich
 

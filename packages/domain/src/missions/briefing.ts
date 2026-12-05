@@ -1,0 +1,184 @@
+import { type GroupDef, groupCategory, groupShortName } from './types.ts'
+
+/*
+ * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Lage, Auftrag, Durchführung, Einsatzunterstützung,
+ * Führung & Fernmeldewesen. Freitexte dürfen Platzhalter wie [Karte] enthalten; bekannte werden beim Anzeigen
+ * ersetzt, unbekannte bleiben stehen und zählen im Entwurf als offen.
+ */
+
+export interface BriefingPhase { name: string, trigger: string, text: string }
+
+export interface Briefing {
+  feind?: string
+  zivil?: string
+  gelaende?: string
+  auftrag?: string
+  absicht?: string
+  sanitaet?: string
+  versorgung?: string
+  codes?: string
+  phasen?: BriefingPhase[]
+  /** Auftrag je Team (Gruppenkennung → Text) */
+  tasks?: Record<string, string>
+  /** Kanal/Frequenz je Netz */
+  nets?: Record<string, string>
+  /** Funkgerät je Netz */
+  radio?: Record<string, string>
+}
+
+export const BRIEFING_TEXT_FIELDS = ['feind', 'zivil', 'gelaende', 'auftrag', 'absicht', 'sanitaet', 'versorgung', 'codes'] as const
+
+const str = (v: unknown, max = 4000) => typeof v === 'string' ? v.slice(0, max) : ''
+const strMap = (v: unknown): Record<string, string> => {
+  const out: Record<string, string> = {}
+  if (v && typeof v === 'object') for (const [k, x] of Object.entries(v).slice(0, 60)) out[k.slice(0, 32)] = str(x, 2000)
+  return out
+}
+
+/** Eingabe bereinigen (nur bekannte Felder, Längen begrenzt) */
+export function normalizeBriefing(v: unknown): Briefing {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const b: Briefing = {}
+  for (const k of BRIEFING_TEXT_FIELDS) if (str(o[k])) b[k] = str(o[k])
+  const ph = Array.isArray(o.phasen) ? o.phasen.slice(0, 20) : []
+  b.phasen = ph.map((p) => {
+    const x = (p ?? {}) as Record<string, unknown>
+    return { name: str(x.name, 200), trigger: str(x.trigger, 200), text: str(x.text, 2000) }
+  })
+  b.tasks = strMap(o.tasks)
+  b.nets = strMap(o.nets)
+  b.radio = strMap(o.radio)
+  return b
+}
+
+const TOKEN = /\[([^[\]\n]{1,40})\]/g
+
+/** Platzhalter ersetzen; unbekannte oder leere bleiben stehen */
+export function resolvePlaceholders(text: string, vars: ReadonlyMap<string, string>): string {
+  return text.replace(TOKEN, (m, k: string) => vars.get(k.trim().toLowerCase()) || m)
+}
+
+export interface BriefingVarGroup { title: string, items: { name: string, value: string }[] }
+
+export interface BriefingVarInput {
+  title: string
+  typeLabel: string
+  map: string
+  date: string
+  start: string
+  end: string
+  up1: string
+  up2: string
+  loadout: string
+  dlcs: string[]
+  zeus: string[]
+  builder: string
+  platoonLead: string
+  /** Führer je Gruppenkennung */
+  leads: Record<string, string>
+  ownForces: string
+  yesCount: number
+  groups: readonly GroupDef[]
+  briefing: Briefing
+}
+
+export function briefingVars(i: BriefingVarInput): BriefingVarGroup[] {
+  const nets = i.briefing.nets ?? {}
+  const inf = i.groups.filter(g => g.mode !== 'off' && groupCategory(g) === 'inf')
+  const infSup = i.groups.filter(g => g.mode !== 'off' && groupCategory(g) !== 'lead')
+  return [
+    { title: 'Mission', items: [['Mission', i.title], ['Typ', i.typeLabel], ['Karte', i.map], ['Datum', i.date], ['Beginn', i.start], ['Ende', i.end], ['1st UP', i.up1], ['2nd UP', i.up2], ['Loadout', i.loadout], ['DLC', i.dlcs.length ? i.dlcs.join(', ') : 'kein DLC']] },
+    { title: 'Führung', items: [['Hauptzeus', i.zeus[0] ?? ''], ['Zeus', i.zeus.join(', ')], ['Missionsbauer', i.builder], ['Zugführer', i.platoonLead], ...inf.map(g => [`Führer ${groupShortName(g.name)}`, i.leads[g.key] ?? ''])] },
+    { title: 'Funk', items: [['Frequenz/Kanal Kommando', nets.cmd ?? ''], ['Frequenz/Kanal Zug', nets.zug ?? ''], ...infSup.map(g => [`Frequenz/Kanal ${groupShortName(g.name)}`, nets[g.key] ?? ''])] },
+    { title: 'Lage', items: [['Eigene Kräfte', i.ownForces], ['Zusagen', i.yesCount ? `${i.yesCount} Spieler` : '']] },
+  ].map(gr => ({ title: gr.title, items: (gr.items as string[][]).map(([name, value]) => ({ name: name!, value: value ?? '' })) }))
+}
+
+export function varMap(groups: readonly BriefingVarGroup[]): { values: Map<string, string>, known: Set<string> } {
+  const values = new Map<string, string>()
+  const known = new Set<string>()
+  for (const g of groups) {
+    for (const it of g.items) {
+      const k = it.name.toLowerCase()
+      known.add(k)
+      if (it.value) values.set(k, it.value)
+    }
+  }
+  return { values, known }
+}
+
+/** Alle Freitexte eines Briefings */
+export function briefingTexts(b: Briefing): string[] {
+  const out: string[] = BRIEFING_TEXT_FIELDS.map(k => b[k] ?? '')
+  for (const p of b.phasen ?? []) out.push(p.name, p.trigger, p.text)
+  out.push(...Object.values(b.tasks ?? {}))
+  return out.filter(Boolean)
+}
+
+/**
+ * Offene Platzhalter: `manual` = unbekannt (muss man selbst ersetzen), `pending` = bekannt, aber noch leer
+ * (füllt sich z. B. mit der Besetzung).
+ */
+export function openPlaceholders(b: Briefing, vars: { values: ReadonlyMap<string, string>, known: ReadonlySet<string> }): { manual: string[], pending: string[] } {
+  const manual: string[] = []
+  const pending: string[] = []
+  for (const t of briefingTexts(b)) {
+    for (const m of t.matchAll(TOKEN)) {
+      const k = m[1]!.trim().toLowerCase()
+      if (vars.values.has(k)) continue
+      const list = vars.known.has(k) ? pending : manual
+      if (!list.includes(m[0])) list.push(m[0])
+    }
+  }
+  return { manual, pending }
+}
+
+export interface RadioNet { key: string, net: string, radio: string, channel: string, lead: string }
+
+const SUP_NETS: Record<string, string> = { sierra: 'Truppnetz', lima: 'Fahrzeugnetz', papa: 'Fahrzeugnetz', oscar: 'Fahrzeugnetz', november: 'Luftnetz', echo: 'Luftnetz' }
+
+/** Funknetze: Kommando, Zug, je Infanterie-Gruppe ein Gruppennetz, Unterstützung nach Art */
+export function radioNets(groups: readonly GroupDef[], b: Briefing, defaultRadio: string, leads: { zeus?: string, platoon?: string, groups?: Record<string, string> } = {}): RadioNet[] {
+  const active = groups.filter(g => g.mode !== 'off')
+  const base = [
+    { key: 'cmd', net: 'Kommandonetz', lead: leads.zeus || '—' },
+    { key: 'zug', net: 'Zugnetz Foxtrott', lead: leads.platoon || 'offen' },
+    ...active.filter(g => groupCategory(g) === 'inf').map(g => ({ key: g.key, net: `${groupShortName(g.name)} (Gruppennetz)`, lead: leads.groups?.[g.key] || 'offen' })),
+    ...active.filter(g => groupCategory(g) === 'sup').map(g => ({ key: g.key, net: `${groupShortName(g.name)} (${SUP_NETS[g.key] ?? 'Gruppennetz'})`, lead: leads.groups?.[g.key] || 'offen' })),
+  ]
+  return base.map(n => ({ ...n, radio: b.radio?.[n.key] || defaultRadio, channel: b.nets?.[n.key] ?? '' }))
+}
+
+/** Textbausteine je Feld (Demo) */
+export const BRIEFING_BLOCKS: Record<string, [string, string][]> = {
+  feind: [
+    ['Gliederung', 'Stärke: [ca. Zugstärke]\nAusrüstung: [Handwaffen, technische Fahrzeuge, …]\nVerhalten: [hält Ortschaft, patrouilliert, …]\nWahrscheinliche Absicht: [...]'],
+    ['Irreguläre', 'Irreguläre Kräfte in [Gruppen]stärke, leicht bewaffnet (Handwaffen, RPG, technische Fahrzeuge). Kämpfen aus Ortschaften heraus, nutzen Hinterhalte und Sprengfallen.'],
+    ['Mechanisiert', 'Mechanisierte Kräfte in [Kompanie]stärke mit [Schützenpanzern/Kampfpanzern], Unterstützung durch Mörser möglich. Verteidigen [Raum], verzögern bei Druck.'],
+  ],
+  zivil: [['Zivilisten anwesend', 'Zivilbevölkerung in [Ortschaft] anwesend, Verhalten neutral. ROE: Feuer nur auf erkannte, bewaffnete Ziele.'], ['Evakuiert', 'Gebiet evakuiert – keine Zivilisten zu erwarten.']],
+  gelaende: [['Zeit & Wetter', 'Beginn [Tag/Dämmerung/Nacht], Wetter [klar/Regen/Nebel], Sicht ca. [m]. Gelände [bewaldet/offen/urban].']],
+  auftrag: [
+    ['Angriff', 'Zug Foxtrott greift ab [Uhrzeit] [Objekt] an und nimmt es in Besitz, um [Zweck].'],
+    ['Verteidigung', 'Zug Foxtrott verteidigt ab [Uhrzeit] [Raum/Objekt] und verhindert ein Durchbrechen des Feindes in Richtung [Richtung].'],
+    ['Aufklärung', 'Zug Foxtrott klärt bis [Uhrzeit] im Raum [Gebiet] auf und meldet Feindkräfte, um [Zweck].'],
+    ['Sicherung', 'Zug Foxtrott sichert ab [Uhrzeit] [Objekt/Konvoi] gegen Feindeinwirkung, um [Zweck].'],
+  ],
+  absicht: [['Absicht', 'Ich will [Objekt] durch [Vorgehen] nehmen. Schwerpunkt liegt bei [Gruppe]. Endzustand: [Objekt gesichert, Feind ausgeschaltet, Zug gesammelt in …].']],
+  sanitaet: [['Standard', 'ACE Medical. Selbst- und Kameradenhilfe, dann Gruppensanitäter. CCP bei [Ort], Evakuierung per [Fahrzeug] auf Befehl ZgFhr.']],
+  versorgung: [['Standard', 'Kampfbeladung bei Start. Nachversorgung an [Ort/Fahrzeug] auf Anforderung über Zugnetz.']],
+  codes: [['Codewörter', '[WORT] – Objekt genommen\n[WORT] – Feindkontakt\n[WORT] – Abbruch / Exfil\nErkennungszeichen: [z. B. IR-Strobe, Armbinde]']],
+  task: [
+    ['Hauptanstrengung', 'Hauptanstrengung: greift [Objekt] an und nimmt es.'],
+    ['Feuerunterstützung', 'Unterstützt den Angriff durch Feuer aus [Stellung] und hält den Feind nieder.'],
+    ['Sicherung', 'Sichert [Flanke/Raum] gegen Feindeinwirkung aus [Richtung].'],
+    ['Reserve', 'Reserve des Zugführers; folgt [Gruppe], Einsatz auf Befehl.'],
+  ],
+}
+
+/** Phasen-Vorlagen (Demo) */
+export const BRIEFING_PHASE_TEMPLATES: Record<string, [string, string, string][]> = {
+  'Standard · 3 Phasen': [['Verlegen', 'ab [Beginn]', 'Aufsitzen und Verlegen in den Bereitstellungsraum [Ort].'], ['Durchführung', 'auf Befehl ZgFhr', '[Kern des Auftrags]'], ['Ausweichen / Exfil', 'nach Erfüllung', 'Sammeln bei [Ort], Exfil per [Fahrzeug/Heli].']],
+  'Angriff · 4 Phasen': [['Verlegen', 'ab [Beginn]', 'Verlegen in den Bereitstellungsraum [Ort].'], ['Bereitstellen', 'bis [Uhrzeit]', 'Gruppen beziehen Ausgangsstellungen, Feuerunterstützung in Stellung.'], ['Angriff', 'auf Codewort [WORT]', 'Alpha greift [Objekt] an, Bravo unterstützt durch Feuer aus [Stellung].'], ['Konsolidieren', 'nach Einnahme', 'Rundumsicherung, Verwundetenversorgung, Munitionslage melden.']],
+  'Verteidigung · 3 Phasen': [['Stellung beziehen', 'bis [Uhrzeit]', 'Gruppen beziehen Stellungen in [Raum], Hauptkampflinie [Linie].'], ['Verteidigung', 'ab Feindkontakt', 'Halten der Stellungen, Reserve bei [Ort].'], ['Ausweichen', 'auf Befehl ZgFhr', 'Ausweichen über [Route] nach [Ort].']],
+}

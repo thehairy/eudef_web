@@ -1,0 +1,424 @@
+<script setup lang="ts">
+/*
+ * Mission erstellen (ME-01 bis ME-12), aufgebaut wie die Demo: 1 Eckdaten, 2 Slotliste aus Team-Vorlage und
+ * Presets (Modus je Team, Slots bearbeiten, Slotlimits überschreiben), 3 Briefing, 4 Zusammenfassung mit
+ * „Mission veröffentlichen“. Mit ?von=<id> wird eine abgelehnte Mission überarbeitet und erneut eingereicht.
+ */
+import type { StoredGroup } from '@eudef/db'
+import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, SIDES } from '@eudef/domain'
+import { apiError } from '~/utils/format'
+import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
+import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
+
+definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Mission erstellen · EUDEF', robots: 'noindex' })
+const route = useRoute()
+const toast = useToast()
+const { me } = useAuth()
+const myId = computed(() => (me.value && 'member' in me.value ? me.value.member?.id ?? null : null))
+const fromId = computed(() => Number(route.query.von) || null)
+
+const { data: lists, refresh: refreshLists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
+const details = ref<DetailsModel>(emptyDetails())
+const teamSetId = ref<number | null>(null)
+const groups = ref<StoredGroup[]>([])
+const limitsOverridden = ref(false)
+const briefing = ref<Briefing>({})
+const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
+
+const setSig = ref('')
+function useSet(id: number | null) {
+  const t = lists.value?.teamSets.find(x => x.id === id)
+  teamSetId.value = t?.id ?? null
+  groups.value = t ? (structuredClone(toRaw(t.groups)) as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) })) : []
+  setSig.value = JSON.stringify(groups.value)
+  srcAsk.value = null
+}
+/* Vorlage wechseln: Wer die Teams schon geändert hat, wird gefragt (wie in der Demo) */
+const srcAsk = ref<number | null>(null)
+const srcAskName = computed(() => {
+  const t = lists.value?.teamSets.find(x => x.id === srcAsk.value)
+  return t ? `${t.own ? 'Meine: ' : ''}${t.name}` : ''
+})
+function pickSet(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value) || null
+  if (JSON.stringify(groups.value) !== setSig.value) {
+    srcAsk.value = id
+    el.value = String(teamSetId.value ?? '')
+    return
+  }
+  useSet(id)
+}
+if (lists.value && !fromId.value) {
+  useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets[0]?.id ?? null)
+  if (myId.value) details.value.zeusIds = [myId.value]
+  details.value.builderId = myId.value
+  details.value.loadoutId = lists.value.loadouts[0]?.id ?? null
+}
+if (fromId.value) {
+  const [page, raw] = await Promise.all([
+    $fetch(`/api/missions/${fromId.value}`).catch(() => null),
+    $fetch(`/api/missions/${fromId.value}/slots`).catch(() => null),
+  ])
+  if (page && raw) {
+    details.value = {
+      type: page.type, title: page.title, date: berlinDay(page.startsAt), start: berlinTime(page.startsAt), end: berlinTime(page.endsAt),
+      up1: berlinLocal(page.ups[0]), up2: berlinLocal(page.ups[1]), signupOpensAt: berlinLocal(page.signupOpensAt),
+      mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, dlcIds: page.dlcs.map(d => d.id),
+      zeusIds: page.zeus.slice(0, 1).map(z => z.id), builderId: page.builder?.id ?? null,
+      training: page.training ? { areaId: page.training.areaId, trainerId: page.training.trainerId, contents: [...page.training.contents] } : null,
+    }
+    teamSetId.value = page.teamSetId
+    groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
+    setSig.value = JSON.stringify(groups.value)
+    limitsOverridden.value = raw.limitsOverridden
+    briefing.value = page.briefing.data
+  }
+}
+
+/* Slotliste */
+const openGroup = ref<number | null>(null)
+function addGroup(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const v = el.value
+  el.value = ''
+  const p = lists.value?.presets.find(x => String(x.id) === v)
+  if (!p) return
+  const g = structuredClone(toRaw(p)) as StoredGroup
+  const used = new Set(groups.value.map(x => x.key))
+  let key = g.key
+  for (let n = 2; used.has(key); n++) key = `${g.key}${n}`
+  groups.value.push({ ...g, id: undefined, key, slots: g.slots.map(s => ({ ...s, id: undefined })) })
+}
+const roleName = (id: number) => lists.value?.roles.find(r => r.id === id)?.name ?? '?'
+const active = computed(() => groups.value.filter(g => g.mode !== 'off'))
+const slotCount = computed(() => ({ on: active.value.filter(g => g.mode === 'on').reduce((n, g) => n + g.slots.length, 0), demand: active.value.filter(g => g.mode === 'on_demand').reduce((n, g) => n + g.slots.length, 0) }))
+const warnings = computed(() => (lists.value && !limitsOverridden.value ? checkLimits(active.value, lists.value.limits, roleName) : []))
+const issues = computed(() => {
+  if (!lists.value) return []
+  const ref = lists.value.teamSets.find(t => t.id === teamSetId.value)?.groups ?? null
+  return pendingState(approvalIssues(groups.value, limitsOverridden.value, ref, {
+    limits: lists.value.limits,
+    roleName,
+    areaName: id => lists.value?.areas.find(a => a.id === id)?.code ?? '–',
+    stdArea: id => lists.value?.roles.find(r => r.id === id)?.areaId ?? 0,
+  }), null).fresh
+})
+const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v: 'off', l: 'Aus' }] as const
+
+/* Zusammenfassung */
+const errors = computed(() => [
+  ...missionRequiredErrors({ title: details.value.title, map: details.value.mapId ? 'x' : details.value.mapName, date: details.value.date, end: details.value.end }),
+  ...(details.value.zeusIds.length ? [] : ['Hauptzeus fehlt.']),
+  ...(warnings.value.some(w => w.max) ? ['Begrenzung überschritten.'] : []),
+])
+const busy = ref(false)
+async function publish() {
+  busy.value = true
+  try {
+    const r = await $fetch('/api/missions', {
+      method: 'POST',
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, briefing: briefing.value },
+    })
+    toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
+    await navigateTo(`/portal/missionen/${r.id}`)
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+const mapName = computed(() => lists.value?.maps.find(m => m.id === details.value.mapId)?.name ?? details.value.mapName)
+const dayText = computed(() => (details.value.date ? new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${details.value.date}T12:00:00Z`)) : '—'))
+/** Mit Ausbildung kommt Schritt 2 dazu, die übrigen rücken eins weiter (wie in der Demo) */
+const step = (n: number) => (details.value.type === 'training' && n >= 2 ? n + 1 : n)
+const upText = (n: 0 | 1) => {
+  if (!details.value.date) return '—'
+  const d = new Date(`${details.value.date}T12:00:00Z`)
+  d.setUTCDate(d.getUTCDate() - (n === 0 ? 3 : 1))
+  const v = (n === 0 ? details.value.up1 : details.value.up2)
+  if (v) return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(`${v.slice(0, 10)}T12:00:00Z`))} · ${v.slice(11, 16)}`
+  return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(d)} · 19:00`
+}
+const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung').map(g => ({ key: g.key, name: g.name.split(' ·')[0]! })))
+</script>
+
+<template>
+  <PortalPage
+    :title="fromId ? 'Mission überarbeiten' : 'Mission erstellen'"
+    crumb="Missionen / Neu"
+  >
+    <EuButton
+      to="/portal/missionen"
+      variant="ghost"
+      size="s"
+      class="mb-4"
+    >
+      ← Alle Missionen
+    </EuButton>
+    <div
+      v-if="lists"
+      class="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-lg:grid-cols-1"
+    >
+      <div class="flex flex-col gap-5">
+        <EuCard label="1 · ECKDATEN">
+          <div class="p-5">
+            <MissionDetailsForm
+              v-model="details"
+              :lists="lists"
+            />
+          </div>
+        </EuCard>
+
+        <EuCard
+          v-if="details.type === 'training' && details.training"
+          label="2 · AUSBILDUNG"
+          class="border-t-[3px] border-t-rule-text"
+        >
+          <div class="p-5">
+            <MissionTrainingFields
+              v-model="details.training"
+              :lists="lists"
+            />
+          </div>
+        </EuCard>
+
+        <EuCard>
+          <template #head>
+            <EuLabel>{{ step(2) }} · SLOTLISTE (AUS DEN SLOTVORLAGEN)</EuLabel>
+          </template>
+          <template #aside>
+            <span class="font-mono text-[12px] text-ink-muted">{{ slotCount.on }} aktiv · {{ slotCount.demand }} bei Bedarf</span>
+          </template>
+          <div class="flex flex-col gap-3 p-5">
+            <EuField label="Team-Vorlage">
+              <div class="flex items-center gap-3">
+                <EuInput
+                  as="select"
+                  :value="teamSetId ?? ''"
+                  class="w-80"
+                  data-testid="teamset"
+                  @change="pickSet"
+                >
+                  <option
+                    v-for="t in lists.teamSets"
+                    :key="t.id"
+                    :value="t.id"
+                  >
+                    {{ t.own ? 'Meine: ' : '' }}{{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}
+                  </option>
+                </EuInput>
+                <span class="text-[12px] text-ink-muted">Bereiche werden gegen diese Vorlage geprüft.</span>
+              </div>
+            </EuField>
+            <div
+              v-if="srcAsk !== null"
+              role="alertdialog"
+              aria-label="Team-Vorlage wechseln"
+              class="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-sm border border-gold-line bg-warn-soft px-3 py-2.5"
+            >
+              <span class="flex-[1_1_260px] text-[13px] text-ink">
+                Die Teams werden durch „{{ srcAskName }}“ ersetzt – deine Änderungen an den Teams gehen verloren.
+              </span>
+              <EuButton
+                size="s"
+                variant="primary"
+                @click="useSet(srcAsk)"
+              >
+                Ersetzen
+              </EuButton>
+              <EuButton
+                size="s"
+                @click="srcAsk = null"
+              >
+                Abbrechen
+              </EuButton>
+            </div>
+            <div
+              v-if="canOverride"
+              class="rounded-md border border-warn bg-warn-soft p-3"
+            >
+              <EuCheckLabel v-model="limitsOverridden">
+                <strong class="text-ink">Slotlimits für diese Mission überschreiben</strong>
+              </EuCheckLabel>
+              <p class="m-0 mt-1 text-[12px] text-ink-soft">
+                Die Begrenzungen aus den Slotvorlagen (z. B. max. 1 Sanitäter pro Gruppe) werden dann nicht mehr geprüft. Echte Verstöße brauchen eine Genehmigung.
+              </p>
+            </div>
+            <EuNotice
+              v-for="(w, n) in warnings"
+              :key="n"
+              :variant="w.max ? 'danger' : 'warn'"
+            >
+              {{ w.max ? '✕' : '!' }} {{ w.text }}
+            </EuNotice>
+            <div
+              v-for="(g, gi) in groups"
+              :key="gi"
+              class="border-b border-line pb-3.5 last-of-type:border-b-0"
+              data-testid="wizard-team"
+            >
+              <div class="flex flex-wrap items-start gap-3">
+                <div class="flex flex-col gap-2">
+                  <EuInput
+                    v-model="g.name"
+                    class="w-64 font-display text-[16px] font-bold uppercase"
+                    aria-label="Teamname"
+                  />
+                  <div class="flex items-center gap-2.5">
+                    <EuInput
+                      v-model="g.side"
+                      as="select"
+                      size="s"
+                      class="w-32"
+                      aria-label="Seite"
+                    >
+                      <option
+                        v-for="sd in SIDES"
+                        :key="sd.value"
+                        :value="sd.value"
+                      >
+                        {{ sd.label }}
+                      </option>
+                    </EuInput>
+                    <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
+                  </div>
+                </div>
+                <span class="ml-auto flex flex-wrap gap-1.5 self-center">
+                  <EuButton
+                    v-for="mo in MODES"
+                    :key="mo.v"
+                    size="s"
+                    :variant="g.mode !== mo.v ? 'secondary' : mo.v === 'on' ? 'primary' : mo.v === 'on_demand' ? 'warn' : 'secondary'"
+                    :class="g.mode === mo.v && mo.v === 'off' ? 'border-line-strong bg-surface-300' : ''"
+                    :data-active="g.mode === mo.v || undefined"
+                    @click="g.mode = mo.v"
+                  >{{ mo.l }}</EuButton>
+                  <EuButton
+                    size="s"
+                    :aria-pressed="openGroup === gi"
+                    @click="openGroup = openGroup === gi ? null : gi"
+                  >Slots bearbeiten</EuButton>
+                </span>
+              </div>
+              <p class="m-0 mt-1.5 text-[12px] text-ink-muted">
+                {{ g.slots.map(s => roleName(s.roleId)).join(', ') || 'Noch keine Slots' }}
+              </p>
+              <MissionSlotListEditor
+                v-if="openGroup === gi"
+                v-model="groups"
+                :lists="lists"
+                :limits-overridden="limitsOverridden"
+                :only="gi"
+                :presets="lists.presets"
+                :can-own="lists.canOwn"
+                class="mt-3"
+                @preset-saved="refreshLists()"
+              />
+            </div>
+            <EuInput
+              value=""
+              as="select"
+              size="s"
+              class="w-72"
+              aria-label="Team hinzufügen"
+              @change="addGroup"
+            >
+              <option value="">
+                + Team hinzufügen …
+              </option>
+              <option
+                v-for="p in lists.presets.filter(x => x.kind !== 'trupp')"
+                :key="p.id"
+                :value="String(p.id)"
+              >
+                {{ p.own ? 'Eigenes Preset' : 'Preset' }}: {{ p.name }} ({{ p.slots.length }} Slots)
+              </option>
+            </EuInput>
+            <p class="m-0 text-[12px] text-ink-muted">
+              Teamnamen, Slots und Rollen frei anpassbar; wer welchen Slot belegen darf, regeln die Slotfreigaben der Mitglieder.
+            </p>
+          </div>
+        </EuCard>
+
+        <EuCard :label="`${step(3)} · BRIEFING / OPORD – KANN BIS ZU DEN UPS ERGÄNZT WERDEN`">
+          <div class="p-5">
+            <MissionBriefing
+              :mission-id="0"
+              :can-edit="true"
+              draft
+              :data="briefing"
+              :vars="[{ title: 'Mission', items: [{ name: 'Mission', value: details.title }, { name: 'Typ', value: eventTypeLabel(details.type) }, { name: 'Karte', value: mapName }, { name: 'Datum', value: dayText }, { name: 'Beginn', value: details.start }, { name: 'Ende', value: details.end }] }]"
+              :open="{ manual: [], pending: [] }"
+              :nets="[]"
+              :teams="briefTeams"
+              :updated-at="null"
+              @update="(b: Briefing) => briefing = b"
+            />
+          </div>
+        </EuCard>
+      </div>
+
+      <aside class="sticky top-4">
+        <EuCard :label="`${step(4)} · ZUSAMMENFASSUNG`">
+          <div class="flex flex-col gap-3 p-5 text-[13px]">
+            <dl class="m-0 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
+              <dt class="text-ink-muted">
+                Mission
+              </dt><dd class="m-0">
+                {{ details.title || '—' }}
+              </dd>
+              <dt class="text-ink-muted">
+                Termin
+              </dt><dd class="m-0">
+                {{ dayText }} · {{ details.start }}–{{ details.end }}
+              </dd>
+              <dt class="text-ink-muted">
+                1st UP
+              </dt><dd class="m-0 font-mono">
+                {{ upText(0) }}
+              </dd>
+              <dt class="text-ink-muted">
+                2nd UP
+              </dt><dd class="m-0 font-mono">
+                {{ upText(1) }}
+              </dd>
+              <dt class="text-ink-muted">
+                Slots
+              </dt><dd class="m-0">
+                {{ slotCount.on }} aktiv · {{ slotCount.demand }} bei Bedarf
+              </dd>
+            </dl>
+            <EuNotice
+              v-if="issues.length"
+              variant="warn"
+              title="Braucht Genehmigung"
+            >
+              {{ issues.map(i => i.text).join(' · ') }}
+            </EuNotice>
+            <EuButton
+              variant="primary"
+              :disabled="busy || errors.length > 0"
+              data-testid="mission-publish"
+              @click="publish"
+            >
+              {{ issues.length ? 'Zur Genehmigung einreichen' : 'Mission veröffentlichen' }}
+            </EuButton>
+            <p
+              v-if="errors.length"
+              class="m-0 text-[12px] text-danger-text"
+            >
+              {{ errors.join(' ') }}
+            </p>
+            <p class="m-0 text-[12px] text-ink-muted">
+              Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet.
+            </p>
+          </div>
+        </EuCard>
+      </aside>
+    </div>
+  </PortalPage>
+</template>

@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { hasDb } from './support/login.ts'
-import { E2E_MISSION } from './support/seed.ts'
+import { E2E_LANDING_DLC, E2E_MISSION } from './support/seed.ts'
 
 test('Landingpage zeigt Hero, Member-Login und Inhalte', async ({ page }) => {
   await page.goto('/')
@@ -27,6 +27,10 @@ test('Nächste Einsätze live aus dem Portal', async ({ page }) => {
   await expect(card).toContainText('HAUPTEVENT')
   await expect(card).toContainText('Tanoa')
   await expect(card).toContainText('1 / 2 belegt')
+  // DLC-Hinweis; „Zum Briefing & Slotten“ führt ohne Anmeldung über den Login (LP-05)
+  await expect(card).toContainText(`${E2E_LANDING_DLC.toUpperCase()} NÖTIG`)
+  await card.getByRole('link', { name: 'Zum Briefing & Slotten' }).click()
+  await expect(page).toHaveURL(/\/login/)
 })
 
 test('Impressum und Datenschutz sind erreichbar', async ({ page }) => {

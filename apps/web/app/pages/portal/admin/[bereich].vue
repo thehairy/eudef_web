@@ -1,22 +1,16 @@
 <script setup lang="ts">
-/* Unterpunkte des Adminpanels, die mit späteren Ausbaustufen kommen (06.1 bis 06.5) */
+/* Unterpunkte des Adminpanels, die mit späteren Ausbaustufen kommen (06.4, 06.5) */
 import { ADMIN_AREAS } from '@eudef/domain'
 
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
 const area = computed(() => ADMIN_AREAS.find(a => a.key === route.params.bereich))
 const LATER: Record<string, string> = {
-  slotvorlagen: 'Missionen & Slotlisten',
-  rollen: 'Missionen & Slotlisten',
-  katalog: 'Missionen & Slotlisten',
   raenge: 'Beförderung & Sanktionen',
   sanktionen: 'Beförderung & Sanktionen',
 }
 /* Seitentitel wie in der Demo */
 const TITLE: Record<string, string> = {
-  slotvorlagen: 'Slotvorlagen & Begrenzungen',
-  rollen: 'Rollen & Bereiche',
-  katalog: 'Karten, Loadouts & Funkgeräte',
   raenge: 'Ränge & Beförderung',
   sanktionen: 'Sanktionen',
 }

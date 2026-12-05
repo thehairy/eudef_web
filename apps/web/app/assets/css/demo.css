@@ -134,3 +134,17 @@ button.slt{cursor:pointer}
   .hero-bg{background-color:var(--bg-deep);background-image:radial-gradient(ellipse at 50% 40%, rgba(15,17,21,0) 0%, rgba(11,13,16,0.85) 70%, var(--bg-deep) 100%),repeating-linear-gradient(0deg, rgba(38,43,54,0.35) 0 1px, transparent 1px 64px),repeating-linear-gradient(90deg, rgba(38,43,54,0.35) 0 1px, transparent 1px 64px)}
   .login-bg{background-color:var(--bg-deep);background-image:radial-gradient(ellipse at 50% 45%, rgba(15,17,21,0) 0%, rgba(11,13,16,0.85) 70%, var(--bg-deep) 100%),repeating-linear-gradient(0deg, rgba(38,43,54,0.35) 0 1px, transparent 1px 64px),repeating-linear-gradient(90deg, rgba(38,43,54,0.35) 0 1px, transparent 1px 64px)}
 }
+/* Slot-Kacheln: Farben je Zustand (frei, gesperrt, vorläufig besetzt, fest besetzt) und Pillen */
+.slt{--acc:var(--accent)}
+.slt-c-free{--tb:#2E3440;--tbg:#14171D;--tc:#9AA3B2}
+.slt-c-lock{--tb:#1E222B;--tbg:transparent;--tc:#5F6879}
+.slt-c-prov{--tb:rgba(224,164,58,.65);--tbg:rgba(224,164,58,.13);--tc:#F0C36A}
+.slt-c-fest{--tb:color-mix(in srgb,var(--accent) 75%,transparent);--tbg:color-mix(in srgb,var(--accent) 16%,transparent);--tc:var(--accent-text)}
+.slt-pill--ok{background:rgba(127,209,174,.14);color:var(--ok-text);border:1px solid rgba(127,209,174,.45)}
+.slt-pill--pending{background:rgba(224,164,58,.14);color:var(--gold-text);border:1px solid rgba(224,164,58,.45)}
+.slt-pill--danger{background:rgba(242,160,160,.12);color:var(--danger-text);border:1px solid rgba(242,160,160,.45)}
+.slt-pill--muted{background:var(--surface-300);color:var(--ink-muted);border:1px solid var(--line-strong)}
+.slt-pill--rule{background:rgba(180,165,248,.14);color:var(--rule-text);border:1px solid rgba(180,165,248,.45)}
+.slt-pill--hrs{background:var(--surface-300);color:var(--ink-soft)}
+.slt-ins{width:40px;height:17px;object-fit:contain;flex:none}
+.slt-edit{outline:2px solid var(--accent);outline-offset:2px}

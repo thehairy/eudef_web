@@ -1,0 +1,434 @@
+/**
+ * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
+ * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
+ */
+import { and, asc, count, desc, eq, gte, inArray, isNull, schema as s } from '@eudef/db'
+import {
+  briefingVars, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, eventTypeLabel, firmness, groupCategory, groupShortName,
+  hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
+  slotGate, slotKey, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
+} from '@eudef/domain'
+import {
+  buildSlotting, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
+} from './mission-data.ts'
+import { type Db, insigniaOf, loadRanks } from './people.ts'
+
+export interface ViewerInfo {
+  memberId: number
+  permissions: readonly string[]
+}
+
+const typeColor = (t: string) => EVENT_TYPES.find(x => x.key === t)?.color ?? '#7C8595'
+
+/* ------------------------------------------------------------------ Liste */
+
+export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
+  const approver = v.permissions.includes('mission.approve')
+  const manager = v.permissions.includes('mission.manage')
+  const rows = await db.select({
+    id: s.mission.id,
+    eventNo: s.mission.eventNo,
+    type: s.mission.type,
+    status: s.mission.status,
+    title: s.mission.title,
+    startsAt: s.mission.startsAt,
+    endsAt: s.mission.endsAt,
+    mapName: s.mission.mapName,
+    map: s.catalogMap.name,
+    biome: s.catalogMap.biome,
+    createdById: s.mission.createdById,
+  }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
+    .where(and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['published', 'pending_approval', 'rejected'])))
+    .orderBy(asc(s.mission.startsAt))
+  const visible = rows.filter(r => r.status === 'published'
+    || (r.status === 'pending_approval' && (approver || manager || r.createdById === v.memberId))
+    || (r.status === 'rejected' && (manager || r.createdById === v.memberId)))
+  const master = await loadMaster(db)
+  const cards = []
+  for (const r of visible) {
+    const st = (await loadMissionState(db, r.id))!
+    const ps = missionPending(st, master)
+    const sl = await buildSlotting(db, st, master, [], now)
+    const zeus = st.zeusIds.length ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.zeusIds[0]!)))[0]?.c ?? '' : ''
+    const rej = r.status === 'rejected' ? await lastRejection(db, r.id) : null
+    cards.push({
+      id: r.id,
+      eventNo: r.eventNo,
+      type: r.type,
+      typeLabel: eventTypeLabel(r.type),
+      typeColor: typeColor(r.type),
+      status: r.status,
+      title: r.title,
+      startsAt: r.startsAt,
+      endsAt: r.endsAt,
+      running: now >= r.startsAt && now < r.endsAt,
+      map: r.map ?? r.mapName,
+      biome: r.biome ?? '',
+      zeus,
+      slots: { filled: sl.ev.filled, total: sl.ev.filled + sl.ev.free },
+      mine: Object.values(st.assignment).includes(v.memberId),
+      signup: signupOf(st, v.memberId),
+      pending: r.status === 'pending_approval' || ps.pending,
+      rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
+    })
+  }
+  const past = await db.select({
+    id: s.operation.id,
+    eventNo: s.operation.eventNo,
+    type: s.operation.type,
+    title: s.operation.title,
+    date: s.operation.date,
+    map: s.operation.mapName,
+    participants: count(s.participation.memberId),
+  }).from(s.operation).leftJoin(s.participation, eq(s.participation.operationId, s.operation.id))
+    .groupBy(s.operation.id).orderBy(desc(s.operation.date)).limit(30)
+  const pastZeus = past.length
+    ? await db.select({ operationId: s.operationZeus.operationId, name: s.operationZeus.displayName, callsign: s.member.callsign })
+        .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
+        .where(and(inArray(s.operationZeus.operationId, past.map(p => p.id)), eq(s.operationZeus.position, 1)))
+    : []
+  const biomes = new Map((await db.select({ name: s.catalogMap.name, biome: s.catalogMap.biome }).from(s.catalogMap)).map(m => [m.name, m.biome]))
+  return {
+    upcoming: cards.filter(c => c.status === 'published'),
+    waiting: cards.filter(c => c.status !== 'published'),
+    past: past.map(p => ({
+      ...p,
+      typeLabel: eventTypeLabel(p.type),
+      typeColor: typeColor(p.type),
+      biome: biomes.get(p.map) ?? '',
+      zeus: pastZeus.find(z => z.operationId === p.id)?.callsign ?? pastZeus.find(z => z.operationId === p.id)?.name ?? '',
+    })),
+    canCreate: v.permissions.includes('mission.create'),
+  }
+}
+
+/* ------------------------------------------------------------------ Einsatzseite */
+
+const FIRM_CHIP = (code: UnlockCode, ups: number) => {
+  const f = firmness(code, ups)
+  if (code === 'X') return { chip: '✓ FEST', tone: 'ok' as const, fest: true, info: 'Slot freigeschaltet – fest, niemand kann überschreiben.', prio: f.prio }
+  if (code === '1' || code === '2') {
+    const up = code === '1' ? '1st UP' : '2nd UP'
+    return f.fest
+      ? { chip: `✓ FEST · ${up}`, tone: 'ok' as const, fest: true, info: `Freigabe ab ${up} – mit dem ${up} fest.`, prio: f.prio }
+      : { chip: `FEST AB ${up}`, tone: 'pending' as const, fest: false, info: `Vorläufig – fest ab ${up}. Bis dahin kann übernehmen, wer schon fest wäre.`, prio: f.prio }
+  }
+  return { chip: 'OHNE FREIGABE', tone: 'danger' as const, fest: false, info: 'Für diesen Slot nicht freigeschaltet. Jeder mit Freigabe kann übernehmen – fest nur, wenn der Zeus einteilt.', prio: f.prio }
+}
+
+export type SlotTileState = 'free' | 'taken' | 'lock'
+
+export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now = new Date()) {
+  const master = await loadMaster(db)
+  const st = await loadMissionState(db, missionId)
+  if (!st) return null
+  const manage = canManageMission(st, v)
+  const approver = v.permissions.includes('mission.approve')
+  if (st.m.status !== 'published' && st.m.status !== 'ended' && !(manage || approver || st.m.createdById === v.memberId)) return null
+
+  const ps = missionPending(st, master)
+  const pending = st.m.status === 'pending_approval' || ps.pending
+  const gate = slotGate({ now, opensAt: st.m.signupOpensAt, pendingApproval: pending })
+  if (st.m.status !== 'published' && gate.ok) Object.assign(gate, { ok: false, why: 'pending' })
+  const ups = upsPassed(st.ups, now)
+  const sl = await buildSlotting(db, st, master, [v.memberId], now)
+  const codeOf = sl.input.codeOf
+  const hours = plannedHours(st.m.startsAt, st.m.endsAt)
+  const noHours = st.m.type === 'off_duty' || st.m.type === 'training'
+
+  // Personen, Ränge
+  const memberIds = new Set<number>([...Object.values(st.assignment), ...st.signups.keys(), ...st.zeusIds, ...(st.m.builderId ? [st.m.builderId] : []), ...(st.m.createdById ? [st.m.createdById] : []), ...(st.m.changedById ? [st.m.changedById] : [])])
+  for (const g of st.groups) for (const x of g.slots) if (x.fixedMemberId) memberIds.add(x.fixedMemberId)
+  const ranks = await loadRanks(db)
+  const people = memberIds.size
+    ? await db.select({ id: s.member.id, callsign: s.member.callsign, rankId: s.member.rankId, exempt: s.career.exemptFromDrills })
+        .from(s.member).leftJoin(s.career, eq(s.career.id, s.member.careerId)).where(inArray(s.member.id, [...memberIds]))
+    : []
+  const person = new Map(people.map((p) => {
+    const r = p.rankId ? ranks.byId.get(p.rankId) : null
+    return [p.id, { id: p.id, callsign: p.callsign, rank: r ? r.abbr : '', insignia: r ? insigniaOf(r) : null, exempt: !!p.exempt }]
+  }))
+  const nameOf = (id: number | null | undefined) => (id ? person.get(id)?.callsign ?? 'Ehemaliges Mitglied' : '')
+  const [me] = await db.select({ exempt: s.career.exemptFromDrills }).from(s.member).leftJoin(s.career, eq(s.career.id, s.member.careerId)).where(eq(s.member.id, v.memberId))
+
+  const confirmedDlcs = new Set((await db.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
+    .where(and(eq(s.dlcConfirmation.missionId, missionId), eq(s.dlcConfirmation.memberId, v.memberId)))).map(x => x.dlcId))
+  const dlcName = (id: number) => master.dlcs.get(id) ?? 'DLC'
+  const missionDlcMissing = st.dlcIds.filter(d => !confirmedDlcs.has(d))
+
+  const zeusConfirmed = new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key))
+  const mySignup = signupOf(st, v.memberId)
+  const myKey = sl.slotOf(v.memberId)
+  const canSlot = gate.ok && st.m.status === 'published' && mySignup !== 'reserve'
+  let fest = 0
+  const condLost: string[] = []
+
+  const groups = st.groups.filter(g => g.mode !== 'off' || manage).map((g) => {
+    const slots = g.slots.map((x, i) => {
+      const key = slotKey(g.key, i)
+      const state = sl.state(key)!
+      const occ = state.occupant
+      const holderCode = occ !== null ? codeOf(occ, x.roleId) : '-'
+      const myCode = codeOf(v.memberId, x.roleId)
+      const holder = occ === null
+        ? null
+        : x.fixedMemberId === occ
+          ? { chip: '✓ FESTER SLOT', tone: 'ok' as const, fest: true, info: 'Fest vergebener Slot – kann nicht überschrieben werden.' }
+          : zeusConfirmed.has(key)
+            ? { chip: '✓ ZEUS-SLOT', tone: 'ok' as const, fest: true, info: 'Vom Zeus eingeteilt – fest.' }
+            : FIRM_CHIP(holderCode, ups)
+      if (holder?.fest) fest++
+      const label = `${groupShortName(g.name)} – ${master.roleName(x.roleId)}`
+      if (state.conditionLost) condLost.push(`${label}: ${nameOf(occ)} bleibt eingetragen, Bedingung „${conditionLabel(x.condition, st.groups, master.roleName)}“ ist nicht mehr erfüllt.`)
+      const resOther = state.reserved && x.fixedMemberId !== v.memberId
+      const locked = occ === null && !state.open && !state.reserved
+      const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
+      const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
+      const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
+      const my = hasUnlock(myCode)
+        ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
+        : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
+      const needDlcs = [...new Set([...st.dlcIds, ...x.dlcIds])].filter(d => !confirmedDlcs.has(d)).map(dlcName)
+      const bt = x.buddyTeam ? BUDDY_TEAMS.find(b => b.n === x.buddyTeam) ?? null : null
+      return {
+        key,
+        id: x.id!,
+        index: i,
+        roleId: x.roleId,
+        role: master.roleName(x.roleId),
+        areaId: x.areaId,
+        squadKey: x.squadKey,
+        note: x.note,
+        condition: x.condition,
+        fixedMemberId: x.fixedMemberId,
+        buddyTeam: bt ? { n: bt.n, label: bt.name, color: bt.color } : null,
+        dlcIds: x.dlcIds,
+        dlcs: x.dlcIds.map(dlcName),
+        hours: noHours ? '' : hoursText(master.areas, x.areaId, hours),
+        state: (occ !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
+        sub: locked ? lockReason(g, i, st.groups, master.roleName) : resOther ? `reserviert für ${nameOf(x.fixedMemberId)}` : '',
+        occupant: occ !== null ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false } : null,
+        mine: occ === v.memberId,
+        holder,
+        noUnlock: occ !== null && !holder?.fest && !hasUnlock(holderCode),
+        conditionLost: state.conditionLost,
+        myUnlock: my,
+        action,
+        needDlcs,
+        label,
+        zeusConfirmable: manage && occ !== null && !!holder && !holder.fest && FIRM_CHIP(holderCode, ups).prio === 0,
+      }
+    })
+    const filled = slots.filter(x => x.occupant).length
+    return {
+      id: g.id!,
+      key: g.key,
+      name: g.name,
+      short: groupShortName(g.name),
+      kind: g.kind,
+      side: g.side,
+      sideColor: SIDES.find(x => x.value === g.side)?.color ?? '',
+      mode: g.mode,
+      isOpen: g.isOpen,
+      note: g.note,
+      category: groupCategory(g),
+      squads: g.squads,
+      filled,
+      total: slots.length,
+      takeable: slots.filter(x => x.action === 'take').length,
+      slots,
+    }
+  })
+
+  // Rückmeldungen
+  const signups = [...st.signups.entries()].map(([id, x]) => ({ id, status: x.status, comment: x.comment }))
+  for (const id of st.onLeave) if (!st.signups.has(id)) signups.push({ id, status: 'leave', comment: '' })
+  const slotLabelOf = new Map(Object.entries(st.assignment).map(([k, m]) => {
+    const g = st.groups.find(x => x.key === k.slice(0, k.lastIndexOf(':')))!
+    return [m, `${groupShortName(g.name)} – ${master.roleName(g.slots[Number(k.slice(k.lastIndexOf(':') + 1))]!.roleId)}`]
+  }))
+  for (const m of Object.values(st.assignment)) if (!signups.some(x => x.id === m)) signups.push({ id: m, status: 'yes', comment: '' })
+  const absences = await db.select().from(s.drillAbsenceRequest).where(eq(s.drillAbsenceRequest.missionId, missionId))
+  const seeReasons = v.permissions.includes('signup.offConfirm') || manage
+  const participants = signups.map((x) => {
+    const p = person.get(x.id)
+    const abs = absences.find(a => a.memberId === x.id)
+    const liable = drillLiable(st.m.type, !!p?.exempt)
+    const hideComment = st.m.type === 'drill' && x.status === 'no' && liable && !seeReasons && x.id !== v.memberId
+    return {
+      id: x.id,
+      callsign: nameOf(x.id),
+      status: x.status,
+      comment: hideComment ? '' : x.comment,
+      slot: slotLabelOf.get(x.id) ?? '',
+      absence: abs ? { status: abs.status, reason: seeReasons || x.id === v.memberId ? abs.reason : '', decisionReason: abs.decisionReason } : null,
+      noReason: st.m.type === 'drill' && liable && x.status === 'no' && !x.comment.trim(),
+    }
+  }).sort((a, b) => ['yes', 'later', 'reserve', 'no', 'leave'].indexOf(a.status) - ['yes', 'later', 'reserve', 'no', 'leave'].indexOf(b.status) || a.callsign.localeCompare(b.callsign))
+
+  // Protokolle
+  const slotLog = await db.select().from(s.slotLog).where(eq(s.slotLog.missionId, missionId)).orderBy(desc(s.slotLog.id)).limit(100)
+  const mlog = await db.select().from(s.missionLog).where(eq(s.missionLog.missionId, missionId)).orderBy(desc(s.missionLog.id)).limit(50)
+  const extra = [...new Set([...slotLog.flatMap(l => [l.memberId, l.previousMemberId, l.actorId]), ...mlog.map(l => l.actorId)].filter((x): x is number => !!x && !person.has(x)))]
+  if (extra.length) for (const r of await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, extra))) person.set(r.id, { id: r.id, callsign: r.callsign, rank: '', insignia: null, exempt: false })
+  const logText = (l: typeof slotLog[number]) => {
+    const who = nameOf(l.memberId)
+    const by = nameOf(l.actorId)
+    switch (l.action) {
+      case 'take': return `${who} hat sich auf ${l.label} eingetragen.`
+      case 'no_unlock': return `${who} hat sich ohne Freigabe auf ${l.label} eingetragen.`
+      case 'leave': return `${who} hat sich von ${l.label} ausgetragen.`
+      case 'take_over': return `${who} hat ${nameOf(l.previousMemberId)} auf ${l.label} überschrieben.`
+      case 'displaced': return `${who} wurde von ${l.label} verdrängt.`
+      case 'zeus_assign': return `Zeus ${by} hat ${who} auf ${l.label} eingeteilt${l.previousMemberId ? ` (vorher ${nameOf(l.previousMemberId)})` : ''}.`
+      case 'zeus_confirm': return `Zeus ${by} hat ${who} auf ${l.label} bestätigt – jetzt fest.`
+      case 'zeus_remove': return `Zeus ${by} hat ${who} von ${l.label} entfernt.`
+      case 'random': return `${who} wurde zufällig auf ${l.label} gesetzt.`
+      case 'auto': return `${who} wurde automatisch auf ${l.label} gesetzt.`
+      case 'slot_changed': return `Slot von ${who} wurde bei einer Änderung der Slotliste gelöscht.`
+    }
+  }
+  const tone = (a: string) => a === 'no_unlock' ? 'danger' : a === 'zeus_remove' || a === 'displaced' || a === 'slot_changed' ? 'gold' : 'soft'
+  const lastDisplaced = slotLog.find(l => l.memberId === v.memberId && (l.action === 'displaced' || l.action === 'slot_changed'))
+  const lastOwn = slotLog.find(l => l.memberId === v.memberId && l.action !== 'displaced' && l.action !== 'slot_changed')
+  const displaced = !myKey && lastDisplaced && (!lastOwn || lastOwn.id < lastDisplaced.id)
+    ? (slotLog.find(l => l.id > lastDisplaced.id - 3 && l.previousMemberId === v.memberId) ?? null)
+    : null
+
+  // Kopf, Briefing
+  const [map] = st.m.mapId ? await db.select().from(s.catalogMap).where(eq(s.catalogMap.id, st.m.mapId)) : []
+  const [loadout] = st.m.loadoutId ? await db.select().from(s.catalogLoadout).where(eq(s.catalogLoadout.id, st.m.loadoutId)) : []
+  const [brief] = await db.select().from(s.briefing).where(eq(s.briefing.missionId, missionId))
+  const [training] = await db.select().from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId))
+  const [radio] = await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.isDefault, true))
+  const b = normalizeBriefing(brief?.data ?? {})
+  const leadOf = (gk: string) => {
+    const g = st.groups.find(x => x.key === gk)
+    if (!g) return ''
+    const i = g.slots.findIndex(x => /fhr|führ/i.test(master.roleName(x.roleId)))
+    return i >= 0 ? nameOf(st.assignment[slotKey(g.key, i)]) : ''
+  }
+  const fmtTime = (d: Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(d)
+  const fmtDate = (d: Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d)
+  const leads = Object.fromEntries(st.groups.map(g => [g.key, leadOf(g.key)]))
+  const platoonLead = Object.values(leads).find((_, i) => st.groups[i]?.kind === 'fuehrung' && st.groups[i]?.key !== 'zeus') ?? ''
+  const vars = briefingVars({
+    title: st.m.title,
+    typeLabel: eventTypeLabel(st.m.type),
+    map: map?.name ?? st.m.mapName,
+    date: fmtDate(st.m.startsAt),
+    start: fmtTime(st.m.startsAt),
+    end: fmtTime(st.m.endsAt),
+    up1: st.ups[0] ? `${fmtDate(st.ups[0])} ${fmtTime(st.ups[0])}` : '',
+    up2: st.ups[1] ? `${fmtDate(st.ups[1])} ${fmtTime(st.ups[1])}` : '',
+    loadout: loadout?.name ?? '',
+    dlcs: st.dlcIds.map(dlcName),
+    zeus: st.zeusIds.map(nameOf),
+    builder: nameOf(st.m.builderId),
+    platoonLead,
+    leads,
+    ownForces: groups.filter(g => g.mode !== 'off').map(g => `${g.short} (${g.filled}/${g.total})`).join(', '),
+    yesCount: participants.filter(p => p.status === 'yes').length,
+    groups: st.groups,
+    briefing: b,
+  })
+  const vm = varMap(vars)
+  const rej = await lastRejection(db, missionId)
+  const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
+  const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
+
+  return {
+    id: st.m.id,
+    eventNo: st.m.eventNo,
+    type: st.m.type,
+    typeLabel: eventTypeLabel(st.m.type),
+    typeColor: typeColor(st.m.type),
+    status: st.m.status,
+    title: st.m.title,
+    startsAt: st.m.startsAt,
+    endsAt: st.m.endsAt,
+    running: now >= st.m.startsAt && now < st.m.endsAt,
+    signupOpensAt: st.m.signupOpensAt,
+    map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '' },
+    loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
+    dlcs: st.dlcIds.map(id => ({ id, name: dlcName(id) })),
+    ups: st.ups,
+    upsPassed: ups,
+    upLabel: ups === 0 ? 'VOR 1st UP' : ups === 1 ? 'NACH 1st UP · +1' : 'NACH 2nd UP · +2',
+    zeus: st.zeusIds.map(id => ({ id, callsign: nameOf(id) })),
+    builder: st.m.builderId ? { id: st.m.builderId, callsign: nameOf(st.m.builderId) } : null,
+    createdBy: nameOf(st.m.createdById),
+    changedBy: nameOf(st.m.changedById),
+    training: training ? { areaId: training.areaId, area: master.areas.find(a => a.id === training.areaId)?.name ?? '', trainer: nameOf(training.trainerId), trainerId: training.trainerId, contents: training.contents } : null,
+    limitsOverridden: st.m.limitsOverridden,
+    teamSetId: st.m.sourceTeamSetId,
+    perms: {
+      manage,
+      approve: approver,
+      manageAll: v.permissions.includes('mission.manage'),
+      reserve: v.permissions.includes('signup.reserve'),
+      offConfirm: v.permissions.includes('signup.offConfirm'),
+      editDetails: manage || (st.m.status === 'ended' && v.permissions.includes('event.edit')),
+      ownTemplates: v.permissions.includes('slots.own'),
+      resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
+    },
+    gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null },
+    approval: {
+      pending,
+      neverApproved: !st.approval,
+      issues: ps.issues.map(i => ({ text: i.text, kind: i.kind, fresh: ps.fresh.includes(i) })),
+      approvedAt: st.approval?.approvedAt ?? null,
+      approvedBy: approverName,
+      rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
+    },
+    me: {
+      memberId: v.memberId,
+      signup: mySignup,
+      comment: st.signups.get(v.memberId)?.comment ?? '',
+      slotKey: myKey,
+      slotLabel: myKey ? slotLabelOf.get(v.memberId) ?? '' : '',
+      slotHolder: myKey ? groups.flatMap(g => g.slots).find(x => x.key === myKey)?.holder ?? null : null,
+      myUnlockText: myKey ? UNLOCK_LABELS[codeOf(v.memberId, groups.flatMap(g => g.slots).find(x => x.key === myKey)!.roleId)] : '',
+      drillLiable: drillLiable(st.m.type, !!me?.exempt),
+      absence: participants.find(p => p.id === v.memberId)?.absence ?? null,
+      missingDlcs: missionDlcMissing.map(id => ({ id, name: dlcName(id) })),
+      displaced: displaced ? { by: nameOf(displaced.actorId), slot: displaced.label, zeus: displaced.action === 'zeus_assign' } : null,
+      slotView: settings?.slotView ?? 'tiles',
+      hours: noHours && st.m.type === 'training' && training
+        ? `${hours.toString().replace('.', ',')} h Ausbildungszeit · ${master.areas.find(a => a.id === training.areaId)?.name ?? ''}`
+        : myKey && !noHours ? groups.flatMap(g => g.slots).find(x => x.key === myKey)!.hours : '',
+    },
+    stats: { filled: sl.ev.filled, fest, free: sl.ev.free, locked: sl.ev.locked, pct: sl.ev.filled + sl.ev.free ? Math.round(sl.ev.filled / (sl.ev.filled + sl.ev.free) * 100) : 0 },
+    yesWithoutSlot: participants.filter(p => p.status === 'yes' && !p.slot).length,
+    condLost,
+    groups,
+    participants,
+    ...await (async () => {
+      // Aktive Mitglieder ohne Rückmeldung (Filter „Alle Mitglieder“ der Teilnahmeübersicht, MI-13)
+      const all = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
+        .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))
+      const seen = new Set(participants.map(p => p.id))
+      const open = all.filter(x => !seen.has(x.id))
+      return { noResponse: open.length, noResponseList: open }
+    })(),
+    slotLog: slotLog.map(l => ({ id: l.id, at: l.at, text: logText(l), tone: tone(l.action) })),
+    missionLog: mlog.map(l => ({ id: l.id, at: l.at, kind: l.kind, text: l.text, items: l.items ?? [], by: nameOf(l.actorId) })),
+    briefing: {
+      data: b,
+      resolved: Object.fromEntries(Object.entries(b).map(([k, val]) => [k, typeof val === 'string' ? resolvePlaceholders(val, vm.values) : val])),
+      vars,
+      open: openPlaceholders(b, vm),
+      nets: radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
+      updatedAt: brief?.updatedAt ?? null,
+    },
+    unlockShort: UNLOCK_SHORT,
+  }
+}
+
+export type MissionPage = NonNullable<Awaited<ReturnType<typeof missionPage>>>
+
+/** Nächste anstehende Missionen ohne Schranke (für die Weiterleitung nach dem Erstellen u. a.) */
+export async function missionExists(db: Db, id: number) {
+  const [r] = await db.select({ id: s.mission.id }).from(s.mission).where(eq(s.mission.id, id))
+  return !!r
+}

@@ -135,6 +135,8 @@ export function buildMemberList(): ExcelJS.Workbook {
   rol.getCell('E11').value = 'V'
   rol.getCell('B12').value = ref('B11', 'X')
   rol.getCell('C12').value = '2-UP'
+  rol.getCell('D12').value = ref('IF(C12="2-UP","1-UP","")', '1-UP') // Spaltenformel → Regel
+  rol.getCell('E12').value = ref('IF(C12="X","1-UP","")', '') // Spaltenformel → Regel, hier ohne Ergebnis
   rol.getCell('D13').value = 'X'
 
   const cl = wb.addWorksheet('Rollen CL')

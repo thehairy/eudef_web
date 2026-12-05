@@ -29,6 +29,27 @@
       "when": 1796415583683,
       "tag": "0003_record_kind_qualifikation",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796422377008,
+      "tag": "0004_missions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1796467680343,
+      "tag": "0005_unlock_rule_if_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1796467681289,
+      "tag": "0006_unlock_rule_drop_min_level",
+      "breakpoints": true
     }
   ]
 }

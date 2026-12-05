@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private'
 
 export interface Person {
   key: PersonKey
@@ -18,6 +18,8 @@ export interface Person {
   discharged?: boolean
   /** Superuser: alle Funktionen (Verwaltung, 06 Rechte, 06.6) */
   superuser?: boolean
+  /** Direkt vergebene Funktionen (Rechte-Schlüssel) */
+  permissions?: string[]
 }
 
 export const PEOPLE: Record<PersonKey, Person> = {
@@ -30,6 +32,22 @@ export const PEOPLE: Record<PersonKey, Person> = {
   chief: { key: 'chief', name: 'Chef', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   // Eigene Person für members.spec.ts, damit parallele Dateien sich nicht gegenseitig zurücksetzen
   soldier: { key: 'soldier', name: 'Soldat', record: 'confirmed', onServer: true, memberRole: true },
+  // Eigene Personen für missions.spec.ts: Missionsersteller (Hauptzeus) und einfaches Mitglied
+  leader: { key: 'leader', name: 'Einsatzleiter', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
+  trooper: { key: 'trooper', name: 'Funker', record: 'confirmed', onServer: true, memberRole: true },
+  // Eigene Personen für missions-flow.spec.ts: Verwaltung mit allen Missions- und Vorlagenrechten, einfaches Mitglied
+  admin: {
+    key: 'admin',
+    name: 'Verwalter',
+    record: 'confirmed',
+    onServer: true,
+    memberRole: true,
+    permissions: ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'slots.own', 'slots.templates', 'catalog.edit'],
+  },
+  rookie: { key: 'rookie', name: 'Kadett', record: 'confirmed', onServer: true, memberRole: true },
+  // nur missions-flow.spec.ts (Einsatzleiter/Funker gehören missions.spec.ts, das parallel läuft)
+  planner: { key: 'planner', name: 'Planer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
+  private: { key: 'private', name: 'Flieger', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

@@ -11,7 +11,7 @@ import { readDemo } from '../src/sources/demo.ts'
 import { readMemberList } from '../src/sources/member-list.ts'
 import { ORG_IMPORT_LOG, verifyPermissions, writeOrg } from '../src/org.ts'
 import type { DemoOrgData } from '../src/sources/demo-data.ts'
-import { REMARK_PREFIX, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
+import { REMARK_PREFIX, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
 import { ALIASES, buildMemberList, DEMO_HTML, roundTrip } from './fixture.ts'
 
 const url = process.env.IMPORT_TEST_DATABASE_URL
@@ -26,6 +26,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.delete(s.trainingBooking)
     await db.delete(s.importAlias)
     await db.delete(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, ORG_IMPORT_LOG))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, 'ImportTest: Änderung im Portal'))
     const ids = (await members()).map(m => m.id)
@@ -46,7 +47,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
 
   it('schreibt Stammdaten, Mitglieder und Historie', async () => {
     const result = await writePlan(db, plan)
-    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 5 })
+    expect(result).toMatchObject({ Mitglieder: 3, Einsätze: 2, Teilnahmen: 4, Ausbildungen: 1, Slotfreigaben: 6, Regeln: 2 })
 
     const rows = await members()
     expect(rows.map(m => m.callsign).sort()).toEqual(['Alpha', 'Bravo', 'Charlie'])
@@ -61,6 +62,10 @@ describe.skipIf(!url)('Import in MySQL', async () => {
 
     const unlocks = await db.select().from(s.unlock)
     expect(unlocks.filter(u => u.source === 'NE').map(u => u.level)).toEqual(['N'])
+
+    const rules = await db.select({ ifLevels: s.unlockRule.ifLevels, thenLevel: s.unlockRule.thenLevel, target: s.role.slug })
+      .from(s.unlockRule).innerJoin(s.unlockRuleTarget, eq(s.unlockRuleTarget.ruleId, s.unlockRule.id)).innerJoin(s.role, eq(s.role.id, s.unlockRuleTarget.roleId))
+    expect(rules).toEqual([{ ifLevels: '2', thenLevel: '1', target: 'schutze' }, { ifLevels: 'X', thenLevel: '1', target: 'kompaniefuhrung' }])
 
     const notes = await db.select().from(s.note).where(like(s.note.text, `${REMARK_PREFIX}%`))
     expect(notes.map(n => n.text)).toEqual([`${REMARK_PREFIX}Erfundene Bemerkung`])
@@ -77,6 +82,19 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     expect(await db.select().from(s.operation)).toHaveLength(2)
     expect(await db.select().from(s.note).where(like(s.note.text, `${REMARK_PREFIX}%`))).toHaveLength(1)
     expect(await db.select().from(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))).toHaveLength(1)
+  })
+
+  it('bedingte Freigaben, die im Portal (06.2) gepflegt wurden, bleiben ohne --force-rules erhalten', async () => {
+    const [actor] = await members()
+    await db.delete(s.unlockRule)
+    await db.insert(s.auditLog).values({ actorId: actor!.id, action: RULE_ADMIN_ACTION, entity: 'unlock_rule', data: { count: 0 } })
+    const kept = await writePlan(db, plan)
+    expect(Object.keys(kept).some(k => k.startsWith('Regeln (im Portal geändert'))).toBe(true)
+    expect(await db.select().from(s.unlockRule)).toHaveLength(0)
+    const forced = await writePlan(db, plan, { forceRules: true })
+    expect(forced.Regeln).toBe(2)
+    expect(await db.select().from(s.unlockRule)).toHaveLength(2)
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
   })
 
   it('schreibt Organisation und Rechte aus dem Demo-Datenbestand; wirksame Rechte stimmen mit der Demo überein', async () => {
