@@ -95,6 +95,16 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(plan.notes.some(n => n.includes('1 doppelte Einsatzspalten'))).toBe(true)
   })
 
+  it('zählt abgebrochene Einsätze mit Teilnehmern wie die Sheets', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Y12').value = 'Schütze'
+    const withCancelled = buildPlan(readDemo(DEMO_HTML), readMemberList(await roundTrip(wb)), ALIASES)
+    const op = withCancelled.operations.find(o => o.title.startsWith('Ausgefallen'))
+    expect(op).toMatchObject({ date: '2025-01-03', creditHours: 4 })
+    expect(op!.participations.map(p => [p.callsign, p.area])).toEqual([['Bravo', 'KI']])
+    expect(withCancelled.notes.some(n => n.includes('abgebrochene Einsätze werden wie in den Sheets gezählt'))).toBe(true)
+  })
+
   it('führt Ausgeschiedene als „Ehemaliges Mitglied“ und verwirft Testeinträge', () => {
     const alt = plan.operations[0]!
     expect(alt.participations).toEqual([

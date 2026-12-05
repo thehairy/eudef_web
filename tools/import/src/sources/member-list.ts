@@ -162,6 +162,7 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
   const order: StagedOperation[] = []
   let newer: Day | null = null
   const skipped: string[] = []
+  const cancelledKept: string[] = []
 
   for (let c = labelCol + 1; c <= lastCol(ws); c++) {
     if (text(shown(ws, header, c)) !== 'Teilnahme') continue
@@ -181,10 +182,13 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
       participations.push({ name, role, origin: `OPs 24!${ws.getCell(row, roleCol).address}`, sheetArea: text(shown(ws, row, c)) || null })
     }
     const origin = `OPs 24!${ws.getCell(titleRow, c).address}`
-    if (isCancelledTitle(head.title) || participations.length === 0) {
-      skipped.push(`${origin} ${date} „${head.title}“: ${isCancelledTitle(head.title) ? 'ausgefallen' : 'keine Teilnehmer'}`)
+    // Abgebrochene Einsätze („Ausgefallen …“) mit Teilnehmern zählen wie in den Sheets (Entscheidung 05.12.2026:
+    // alle Einsätze in OPs 24 werden gezählt, z. B. Kern-Infanterie-Zeit als Entschädigung bei Serverproblemen)
+    if (participations.length === 0) {
+      skipped.push(`${origin} ${date} „${head.title}“: ${isCancelledTitle(head.title) ? 'ausgefallen, ' : ''}keine Teilnehmer`)
       continue
     }
+    if (isCancelledTitle(head.title)) cancelledKept.push(`${origin} ${date} „${head.title}“ (${participations.length} Teilnahmen)`)
     const key = `${date}|${head.title.toLowerCase()}`
     const existing = byKey.get(key)
     if (existing) {
@@ -207,6 +211,7 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
     byKey.set(key, op)
     order.push(op)
   }
+  if (cancelledKept.length) notes.push(`OPs 24: ${cancelledKept.length} abgebrochene Einsätze werden wie in den Sheets gezählt:\n${cancelledKept.map(s => `  - ${s}`).join('\n')}`)
   if (skipped.length) notes.push(`OPs 24: ${skipped.length} Spalten ohne Einsatz übersprungen:\n${skipped.map(s => `  - ${s}`).join('\n')}`)
   const merged = order.filter(o => o.origins.length > 1)
   if (merged.length) notes.push(`OPs 24: ${merged.length} doppelte Einsatzspalten zusammengeführt (gleiches Datum und gleicher Titel):\n${merged.map(o => `  - ${o.date} „${o.title}“ (${o.origins.join(', ')})`).join('\n')}`)
