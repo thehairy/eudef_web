@@ -1,5 +1,5 @@
-import { type AnyMySqlColumn, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, eventType, flag, fk, instant, name, pk, updatedAt } from './_columns.ts'
+import { type AnyMySqlColumn, index, int, json, mediumtext, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, eventType, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { catalogDlc, catalogLoadout, catalogMap } from './catalog.ts'
 import { member } from './member.ts'
 import { area } from './role.ts'
@@ -72,6 +72,22 @@ export const briefing = mysqlTable('briefing', {
   updatedAt: updatedAt(),
   updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
 })
+
+/**
+ * Briefing-Anlage: Lagekarte oder Operationsskizze als Bild (ME-33; in der Demo nur Platzhalter).
+ * Base64 wie `rank_insignia`, höchstens 3 MB je Bild; nur PNG, JPG und WebP (kein SVG).
+ */
+export const briefingAttachment = mysqlTable('briefing_attachment', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  title: varchar({ length: 128 }).notNull(),
+  mime: varchar({ length: 32 }).notNull(),
+  bytes: int({ unsigned: true }).notNull(),
+  data: mediumtext().notNull(),
+  sort: sortOrder(),
+  uploadedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [index('briefing_attachment_mission_idx').on(t.missionId)])
 
 /** Genehmigter Stand der Slotliste als Vergleichsbasis für erneute Genehmigung (Demo `appr`) */
 export const missionApproval = mysqlTable('mission_approval', {

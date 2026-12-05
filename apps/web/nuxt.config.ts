@@ -101,7 +101,7 @@ export default defineNuxtConfig({
     preset: 'node-server',
     /** Hintergrund-Jobs (server/tasks): Zufallsverteilung zum Missionsbeginn (MI-25), Punkteabbau der Sanktionsmatrix (SA-15) */
     experimental: { tasks: true },
-    scheduledTasks: { '* * * * *': ['missions:autoassign'], '15 3 * * *': ['sanctions:decay'] },
+    scheduledTasks: { '* * * * *': ['missions:autoassign'], '15 3 * * *': ['sanctions:decay'], '30 3 * * *': ['privacy:retention'] },
   },
 
   typescript: {

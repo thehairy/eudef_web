@@ -3,7 +3,10 @@
  * 01 Dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): Aufgaben-Karten je nach Recht, nächster Einsatz
  * mit Kartenmotiv und Countdown, eigener Anmeldestatus je anstehender Mission und Mitgliederstatistik.
  * Die Missionsdaten laden jede Minute nach, damit neue Einsätze ohne Neuladen der Seite erscheinen.
- * Oben ausstehende eigene AARs mit Restzeit (AA-02) und ausstehendes Pflicht-Feedback (FB-01).
+ * Aufgaben-Karten in der Reihenfolge der Demo: Pflicht-Feedback (DB-05), offene Genehmigungen (DB-08),
+ * zurückgegebene Missionen (DB-07), Löschaufträge (DB-13), AAR fällig (DB-06), eigene wartende Missionen (DB-07),
+ * wiederholtes Fehlen (DB-10), Anwärter (DB-11), Manöver-Abmeldungen (DB-09, DB-16), Beförderungen (DB-12, DB-17).
+ * Jede Karte nur, wenn es etwas zu tun gibt und das Recht vorliegt (DB-14). Unten der letzte Einsatz mit AAR (DB-04).
  * Ankündigungen folgen mit Phase 9.
  */
 import { fmtHours } from '@eudef/domain'
@@ -15,6 +18,7 @@ useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 const { data } = await useFetch('/api/members')
 const { next, upcoming, tiles } = useNextMission({ poll: 60_000 })
 const { data: todo } = await useFetch('/api/aar/pending', { key: 'dash-aar' })
+const { data: tasks, refresh: refreshTasks } = await useFetch('/api/dashboard', { key: 'dash-tasks' })
 const left = (ms: number | null) => {
   if (ms == null) return ''
   const h = Math.floor(ms / 36e5)
@@ -42,7 +46,7 @@ const stats = computed(() => {
   const count = (st: string) => rows.filter(r => r.status === st).length
   return [
     { label: 'AKTIVE MITGLIEDER', value: count('Aktiv'), sub: 'Hauptevent in den letzten 45 Tagen' },
-    { label: 'MITGLIEDER GESAMT', value: rows.filter(r => r.status !== 'Entlassen').length, sub: `${count('Anwärter')} Anwärter · ${count('Urlaub')} im Urlaub` },
+    { label: 'MITGLIEDER GESAMT', value: rows.filter(r => r.status !== 'Entlassen').length, sub: `${count('Anwärter')} Anwärter · ${count('Urlaub')} im Urlaub · ${count('Inaktiv')} inaktiv` },
     { label: 'ANSTEHENDE EINSÄTZE', value: upcoming.value.length, sub: 'Anmeldung offen' },
     { label: 'GESLOTTET (NÄCHSTER)', value: next.value ? next.value.slots.filled : '–', sub: next.value?.title ?? 'kein Einsatz geplant' },
   ]
@@ -52,27 +56,6 @@ const stats = computed(() => {
 <template>
   <PortalPage title="Dashboard">
     <div class="flex flex-col gap-5">
-      <EuNotice
-        v-for="a in todo?.aars ?? []"
-        :key="`aar-${a.id}`"
-        :variant="a.overdue ? 'danger' : 'warn'"
-        class="flex flex-wrap items-center justify-between gap-3"
-        data-testid="dash-aar"
-      >
-        <span>
-          <strong>AAR ausstehend:</strong> {{ a.title }} ({{ a.typeLabel }}).
-          <template v-if="a.deadline">
-            {{ a.overdue ? `Frist seit ${fmtWhen(a.deadline)} überschritten – neue Missionen sind gesperrt, bis der AAR steht.` : `Frist ${fmtWhen(a.deadline)} · ${left(a.msLeft)}.` }}
-          </template>
-        </span>
-        <EuButton
-          size="s"
-          :variant="a.overdue ? 'danger' : 'warn'"
-          :to="`/portal/missionen/${a.id}?tab=aar`"
-        >
-          AAR schreiben
-        </EuButton>
-      </EuNotice>
       <EuNotice
         v-for="f in todo?.feedback ?? []"
         :key="`fb-${f.operationId}`"
@@ -94,7 +77,37 @@ const stats = computed(() => {
           Feedback geben
         </EuButton>
       </EuNotice>
-      <SanctionAbsenceAlerts />
+      <DashboardMissionTasks
+        v-if="tasks"
+        :data="tasks"
+        part="top"
+      />
+      <EuNotice
+        v-for="a in todo?.aars ?? []"
+        :key="`aar-${a.id}`"
+        :variant="a.overdue ? 'danger' : 'warn'"
+        class="flex flex-wrap items-center justify-between gap-3"
+        data-testid="dash-aar"
+      >
+        <span>
+          <strong>AAR ausstehend:</strong> {{ a.title }} ({{ a.typeLabel }}).
+          <template v-if="a.deadline">
+            {{ a.overdue ? `Frist seit ${fmtWhen(a.deadline)} überschritten – neue Missionen sind gesperrt, bis der AAR steht.` : `Frist ${fmtWhen(a.deadline)} · ${left(a.msLeft)}.` }}
+          </template>
+        </span>
+        <EuButton
+          size="s"
+          :variant="a.overdue ? 'danger' : 'warn'"
+          :to="`/portal/missionen/${a.id}?tab=aar`"
+        >
+          AAR schreiben
+        </EuButton>
+      </EuNotice>
+      <DashboardMissionTasks
+        v-if="tasks"
+        :data="tasks"
+        part="waiting"
+      />
       <EuCard
         v-if="candidates.length"
         aria-label="Anwärter in Aufnahme"
@@ -130,7 +143,12 @@ const stats = computed(() => {
           </li>
         </ul>
       </EuCard>
-
+      <DashboardDrillAbsences
+        v-if="tasks"
+        :items="tasks.absences"
+        @changed="refreshTasks()"
+      />
+      <SanctionAbsenceAlerts />
       <PromotionDashboardPanels />
       <div
         class="gap-5 grid grid-cols-[repeat(auto-fit,minmax(340px,1fr))]"
@@ -266,6 +284,24 @@ const stats = computed(() => {
           :sub="st.sub"
         />
       </EuStats>
+
+      <EuCard
+        v-if="tasks?.lastAar"
+        aria-label="Letzter Einsatz"
+        class="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4"
+        data-testid="dash-last-aar"
+      >
+        <div class="flex flex-col">
+          <EuLabel class="text-ink-dim">
+            LETZTER EINSATZ · AFTER ACTION REPORT
+          </EuLabel>
+          <span class="mt-1 font-semibold">{{ tasks.lastAar.title }}</span>
+          <span class="text-[13px] text-ink-muted">{{ tasks.lastAar.date }} · {{ tasks.lastAar.map }} · {{ tasks.lastAar.count }} Teilnehmer</span>
+        </div>
+        <EuButton :to="`/portal/einsaetze/${tasks.lastAar.id}`">
+          AAR öffnen →
+        </EuButton>
+      </EuCard>
     </div>
   </PortalPage>
 </template>

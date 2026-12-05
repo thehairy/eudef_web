@@ -11,6 +11,7 @@ import {
 import {
   buildSlotting, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 
@@ -444,6 +445,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       open: openPlaceholders(b, vm),
       nets: radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
       updatedAt: brief?.updatedAt ?? null,
+      /** Lagekarte / Operationsskizze (ME-33) */
+      attachments: await listAttachments(db, missionId),
     },
     unlockShort: UNLOCK_SHORT,
   }

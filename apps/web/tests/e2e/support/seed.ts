@@ -85,6 +85,8 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.note).where(eq(s.note.memberId, memberId))
   await db.delete(s.unlock).where(eq(s.unlock.memberId, memberId))
   await db.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
+  // Phase 8: Löschaufträge
+  await db.delete(s.deletionRequest).where(eq(s.deletionRequest.memberId, memberId))
   for (const key of person.permissions ?? []) {
     const [perm] = await db.select({ id: s.permission.id }).from(s.permission).where(eq(s.permission.key, key))
     const permissionId = perm?.id ?? await id(db.insert(s.permission).values({ key, name: key, area: 'E2E' }))

@@ -1,0 +1,504 @@
+/**
+ * Datenschutz (Phase 8): DSGVO-Auskunft (DS-03), Löschaufträge (DS-04, DS-05), Löschung mit Platzhalter
+ * (DS-06 bis DS-08), automatische Löschung 12 Monate nach dem Austritt (DS-12) und Löschfristen für IP-Adressen (DS-02).
+ * Ohne Nitro-Abhängigkeiten, damit Vitest es gegen MySQL prüfen kann.
+ */
+import { and, asc, desc, eq, getTableConfig, inArray, isNotNull, lt, lte, or, schema as s, sql, type Database } from '@eudef/db'
+import {
+  berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
+  replaceNameDeep, snippetAround,
+} from '@eudef/domain'
+import { ServiceError } from './member-admin.ts'
+import type { Db } from './people.ts'
+
+const tsFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short' })
+const dFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })
+const ts = (d: Date | null | undefined) => (d ? `${tsFmt.format(d)} Uhr` : '—')
+const dd = (d: Date | string | null | undefined) => (d ? dFmt.format(typeof d === 'string' ? new Date(`${d}T12:00:00Z`) : d) : '—')
+const h = (n: number | string | null | undefined) => `${String(Math.round(Number(n ?? 0) * 100) / 100).replace('.', ',')} h`
+
+/* ------------------------------------------------------------------ DSGVO-Auskunft (DS-03) */
+
+export interface ReportSection { title: string, note: string, count: number, rows: { k: string, v: string }[] }
+export interface PrivacyReport { name: string, at: string, sections: ReportSection[], total: number }
+
+const SIGNUP_LABEL: Record<string, string> = { yes: 'Ja', later: 'Später', no: 'Nein', reserve: 'Reserve', leave: 'Urlaub' }
+const STATUS_LABEL: Record<string, string> = {
+  pending: 'offen', approved: 'bestätigt', rejected: 'abgelehnt', planned: 'vorgemerkt', pronounced: 'ausgesprochen', withdrawn: 'zurückgezogen',
+  open: 'offen', done: 'durchgeführt', unexcused: 'unentschuldigt', excused: 'entschuldigt',
+}
+const label = (k: string | null | undefined) => (k ? STATUS_LABEL[k] ?? k : '—')
+
+/**
+ * Alle personenbezogenen Daten, die das Portal zu einem Mitglied speichert, in Abschnitten wie die Demo (`gdprReport`).
+ * Abweichung: Feedback an die Person steht ohne Absender (DS-09, Rechte Dritter).
+ */
+export async function privacyReport(db: Db, memberId: number, now = new Date()): Promise<PrivacyReport> {
+  const [m] = await db.select({
+    callsign: s.member.callsign, joinedOn: s.member.joinedOn, lastActiveOn: s.member.lastActiveOn, lastPromotionOn: s.member.lastPromotionOn,
+    dischargedOn: s.member.dischargedOn, dischargeReason: s.member.dischargeReason, isSuperuser: s.member.isSuperuser,
+    rank: s.rank.name, career: s.career.name, oe: s.orgUnit.name,
+  }).from(s.member)
+    .leftJoin(s.rank, eq(s.rank.id, s.member.rankId))
+    .leftJoin(s.career, eq(s.career.id, s.member.careerId))
+    .leftJoin(s.orgUnit, eq(s.orgUnit.id, s.member.orgUnitId))
+    .where(eq(s.member.id, memberId))
+  if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
+  const sections: ReportSection[] = []
+  const add = (title: string, rows: [string, string][], note = '') => sections.push({ title, note, count: rows.length, rows: rows.map(([k, v]) => ({ k, v })) })
+  const names = async (ids: (number | null)[]) => {
+    const u = [...new Set(ids.filter((x): x is number => x != null))]
+    if (!u.length) return new Map<number, string>()
+    return new Map((await db.select({ id: s.member.id, c: s.member.callsign }).from(s.member).where(inArray(s.member.id, u))).map(r => [r.id, r.c]))
+  }
+  const areas = new Map((await db.select({ id: s.area.id, name: s.area.name }).from(s.area)).map(a => [a.id, a.name]))
+  const roles = new Map((await db.select({ id: s.role.id, name: s.role.name }).from(s.role)).map(a => [a.id, a.name]))
+  const ranks = new Map((await db.select({ id: s.rank.id, name: s.rank.name }).from(s.rank)).map(a => [a.id, a.name]))
+
+  /* Konto & Anmeldung */
+  const ids = await db.select().from(s.externalIdentity).where(eq(s.externalIdentity.memberId, memberId))
+  const discordIds = ids.filter(i => i.provider === 'discord').map(i => i.externalId)
+  const accounts = discordIds.length ? await db.select().from(s.discordAccount).where(inArray(s.discordAccount.discordId, discordIds)) : []
+  const logins = await db.select().from(s.loginLog).where(eq(s.loginLog.memberId, memberId)).orderBy(desc(s.loginLog.at))
+  const sessions = await db.select().from(s.session).where(eq(s.session.memberId, memberId)).orderBy(desc(s.session.lastSeenAt))
+  add('Konto & Anmeldung', [
+    ['Callsign', m.callsign],
+    ...ids.map((i): [string, string] => [`${i.provider === 'discord' ? 'Discord' : 'TeamSpeak'}-Verknüpfung`, `${i.displayName || '—'} · ID ${i.externalId} · seit ${ts(i.linkedAt)}${i.via ? ` (${i.via})` : ''}${i.confirmedAt ? '' : ' · unbestätigt'}`]),
+    ...accounts.map((a): [string, string] => ['Discord-Konto beim letzten Login', `${a.name} (@${a.username}) · auf dem Server: ${a.onServer ? 'ja' : 'nein'} · Mitglieder-Rolle: ${a.hasMemberRole ? 'ja' : 'nein'} · geprüft ${ts(a.checkedAt)}`]),
+    ['E-Mail-Adresse', 'wird nicht erhoben'],
+    ['Avatar', 'von Discord, nicht gespeichert'],
+    ...sessions.map((x): [string, string] => [`Sitzung seit ${ts(x.createdAt)}`, `${x.device || 'unbekanntes Gerät'}${x.ip ? ` · IP ${x.ip}` : ''} · zuletzt ${ts(x.lastSeenAt)}${x.revokedAt ? ' · beendet' : x.expiresAt < now ? ' · abgelaufen' : ''}`]),
+    ...logins.map((l): [string, string] => [`Anmeldung ${ts(l.at)}`, `${l.device || 'unbekanntes Gerät'}${l.ip ? ` · IP ${l.ip}` : ''}`]),
+  ], 'Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse. IP-Adressen werden nach 90 Tagen gelöscht.')
+
+  /* Stammdaten */
+  const posts = await db.select({ title: s.post.name, since: s.memberPost.since }).from(s.memberPost).innerJoin(s.post, eq(s.post.id, s.memberPost.postId)).where(eq(s.memberPost.memberId, memberId))
+  const direct = await db.select({ name: s.permission.name }).from(s.permissionGrant).innerJoin(s.permission, eq(s.permission.id, s.permissionGrant.permissionId)).where(eq(s.permissionGrant.memberId, memberId))
+  add('Stammdaten', [
+    ['Rang', m.rank ?? '—'],
+    ['Laufbahn', m.career ?? '—'],
+    ['Dienstposten', posts.map(p => p.title + (p.since ? ` (seit ${dd(p.since)})` : '')).join(', ') || '—'],
+    ['Organisationseinheit', m.oe ?? '—'],
+    ['Eintritt', dd(m.joinedOn)],
+    ['Letzte Beförderung', dd(m.lastPromotionOn)],
+    ['Zuletzt aktiv', dd(m.lastActiveOn)],
+    ['Status', m.dischargedOn ? `entlassen am ${dd(m.dischargedOn)}${m.dischargeReason ? ` – ${m.dischargeReason}` : ''}` : 'aktiv'],
+    ['Superuser', m.isSuperuser ? 'ja' : 'nein'],
+    ['Direkt vergebene Funktionen', direct.map(d => d.name).join(', ') || '—'],
+  ])
+
+  /* Einsätze & Zeiten */
+  const parts = await db.select({
+    date: s.operation.date, title: s.operation.title, role: s.participation.roleName, area: s.participation.areaId, credit: s.participation.creditHours, opCredit: s.operation.creditHours,
+  }).from(s.participation).innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
+    .where(eq(s.participation.memberId, memberId)).orderBy(desc(s.operation.date))
+  const legacy = await db.select().from(s.legacyHours).where(eq(s.legacyHours.memberId, memberId))
+  const extra = await db.select().from(s.extraHours).where(eq(s.extraHours.memberId, memberId))
+  const special = await db.select().from(s.specialTime).where(eq(s.specialTime.memberId, memberId)).orderBy(desc(s.specialTime.at))
+  const trainings = await db.select({ title: s.trainingBooking.title, date: s.trainingBooking.date, hours: s.trainingBooking.hours, area: s.trainingBooking.areaId })
+    .from(s.trainingCredit).innerJoin(s.trainingBooking, eq(s.trainingBooking.id, s.trainingCredit.bookingId)).where(eq(s.trainingCredit.memberId, memberId))
+  add('Einsätze & Zeiten', [
+    ['Erfasste Einsätze', String(parts.length)],
+    ...parts.map((p): [string, string] => [`Einsatz ${dd(p.date)}`, `${p.title} · ${p.role} · ${areas.get(p.area) ?? '—'} · ${h(p.credit ?? p.opCredit)}`]),
+    ...trainings.map((t): [string, string] => [`Ausbildung ${dd(t.date)}`, `${t.title} · ${areas.get(t.area) ?? '—'} · ${h(t.hours)}`]),
+    ...legacy.map((l): [string, string] => [`Altstunden ${areas.get(l.areaId) ?? '—'}`, h(l.hours)]),
+    ...extra.map((x): [string, string] => [`Zusätzliche ${x.kind === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} ${ts(x.createdAt)}`, `${areas.get(x.areaId) ?? '—'} · ${h(x.hours)}`]),
+    ...special.map((x): [string, string] => [`Besondere Zeit ${ts(x.at)}`, `${areas.get(x.areaId) ?? '—'} · ${Number(x.hours) > 0 ? '+' : ''}${h(x.hours)} · ${x.reason}`]),
+  ])
+
+  /* Dienstakte */
+  const recs = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, memberId)).orderBy(desc(s.recordEntry.date), desc(s.recordEntry.id))
+  const fixes = await db.select().from(s.recordFix).where(eq(s.recordFix.memberId, memberId)).orderBy(desc(s.recordFix.at))
+  const recBy = await names([...recs.map(r => r.byId), ...fixes.map(f => f.byId)])
+  add('Dienstakte', [
+    ...recs.map((r): [string, string] => [`${dd(r.date)} · ${r.kind}`, `${r.text}${r.comment ? ` (${r.comment})` : ''} · ${recBy.get(r.byId ?? 0) ?? (r.byName || '—')}`]),
+    ...fixes.map((f): [string, string] => [`Korrektur ${ts(f.at)}`, `${f.text} · ${recBy.get(f.byId ?? 0) ?? '—'}`]),
+  ])
+
+  /* Sanktionen & Fehlen */
+  const offs = await db.select({ at: s.offenseRecord.at, name: s.offense.name, stage: s.offenseRecord.stage, reason: s.offenseRecord.reason, revokedAt: s.offenseRecord.revokedAt, decayedAt: s.offenseRecord.decayedAt })
+    .from(s.offenseRecord).innerJoin(s.offense, eq(s.offense.id, s.offenseRecord.offenseId)).where(eq(s.offenseRecord.memberId, memberId)).orderBy(desc(s.offenseRecord.at))
+  const manual = await db.select().from(s.sanctionManual).where(eq(s.sanctionManual.memberId, memberId)).orderBy(desc(s.sanctionManual.at))
+  const locks = await db.select().from(s.rankLock).where(eq(s.rankLock.memberId, memberId))
+  const resets = await db.select().from(s.sanctionReset).where(eq(s.sanctionReset.memberId, memberId))
+  const abs = await db.select({ date: s.operation.date, title: s.operation.title, status: s.absence.status, reason: s.absence.reason })
+    .from(s.absence).innerJoin(s.aar, eq(s.aar.id, s.absence.aarId)).innerJoin(s.operation, eq(s.operation.id, s.aar.operationId))
+    .where(eq(s.absence.memberId, memberId)).orderBy(desc(s.operation.date))
+  const resetBy = await names(resets.map(r => r.byId))
+  add('Sanktionen & Fehlen', [
+    ...offs.map((o): [string, string] => [`Vergehen ${ts(o.at)}`, `${o.name} · Stufe ${o.stage}${o.reason ? ` · ${o.reason}` : ''}${o.revokedAt ? ' (zurückgenommen)' : o.decayedAt ? ' (abgebaut)' : ''}`]),
+    ...manual.map((x): [string, string] => [`Sanktion ${ts(x.at)}`, `${x.reason || 'manuell'}${x.revokedAt ? ' (aufgehoben)' : ''}`]),
+    ...locks.map((x): [string, string] => [`Rangsperre ab ${ts(x.at)}`, `bis ${ts(x.until)}${x.revokedAt ? ' (aufgehoben)' : ''}`]),
+    ...resets.map((x): [string, string] => [`Zähler zurückgesetzt ${ts(x.at)}`, `durch ${resetBy.get(x.byId ?? 0) ?? '—'}`]),
+    ...abs.map((a): [string, string] => [`Fehlen ${dd(a.date)}`, `${a.title} · ${label(a.status)}${a.reason ? ` · ${a.reason}` : ''}`]),
+  ])
+
+  /* Feedback */
+  const given = await db.select({ date: s.operation.date, title: s.operation.title, f: s.missionFeedback })
+    .from(s.missionFeedback).innerJoin(s.aar, eq(s.aar.id, s.missionFeedback.aarId)).innerJoin(s.operation, eq(s.operation.id, s.aar.operationId))
+    .where(eq(s.missionFeedback.memberId, memberId)).orderBy(desc(s.operation.date))
+  const pfGiven = await db.select({ at: s.personFeedback.at, to: s.member.callsign, kind: s.personFeedback.kind, text: s.personFeedback.text })
+    .from(s.personFeedback).innerJoin(s.member, eq(s.member.id, s.personFeedback.toMemberId)).where(eq(s.personFeedback.fromMemberId, memberId))
+  const pfGot = await db.select().from(s.personFeedback).where(eq(s.personFeedback.toMemberId, memberId)).orderBy(desc(s.personFeedback.at))
+  const pick = await names(given.flatMap(g => [g.f.bestMemberId, g.f.worstMemberId]))
+  add('Feedback', [
+    ...given.map(({ date, title, f }): [string, string] => [`Missionsfeedback ${dd(date)}`, [
+      title, `Mission ${f.ratingMission}`, `Zeus ${f.ratingZeus ?? '–'}`, `Team ${f.ratingTeam}`, `Teamleitung ${f.ratingLead}`,
+      f.bestMemberId ? `bester Spieler ${pick.get(f.bestMemberId) ?? '—'}${f.bestReason ? ` (${f.bestReason})` : ''}` : '',
+      f.worstMemberId ? `schlechtester Spieler ${pick.get(f.worstMemberId) ?? '—'}${f.worstReason ? ` (${f.worstReason})` : ''}` : '',
+      [f.commentGood, f.commentChange, f.commentOther].filter(Boolean).join(' / '),
+    ].filter(Boolean).join(' · ')]),
+    ...pfGiven.map((x): [string, string] => [`Feedback an ${x.to} · ${ts(x.at)}`, `${x.kind === 'praise' ? 'Lob' : 'Kritik'}: ${x.text}`]),
+    ...pfGot.map((x): [string, string] => [`Feedback an dich · ${ts(x.at)}`, `${x.kind === 'praise' ? 'Lob' : 'Kritik'}${x.missionTitle ? ` (${x.missionTitle})` : ''}: ${x.text}`]),
+  ], 'Feedback an dich steht ohne Absender – der gehört zu den Daten der anderen Person.')
+
+  /* Interne Notizen */
+  const notes = await db.select().from(s.note).where(eq(s.note.memberId, memberId)).orderBy(desc(s.note.at))
+  const noteBy = await names(notes.map(n => n.byId))
+  add('Interne Notizen der Verwaltung', notes.map(n => [`${ts(n.at)} · ${noteBy.get(n.byId ?? 0) ?? '—'}`, n.text]))
+
+  /* Urlaub */
+  const leaves = await db.select().from(s.leave).where(eq(s.leave.memberId, memberId)).orderBy(desc(s.leave.fromOn))
+  add('Urlaub & Abmeldungen', leaves.map(l => [`Urlaub ${dd(l.fromOn)}–${l.toOn ? dd(l.toOn) : 'offen'}`, `${label(l.status)}${l.reason ? ` · ${l.reason}` : ''}`]))
+
+  /* Slotfreigaben */
+  const unlocks = await db.select().from(s.unlock).where(eq(s.unlock.memberId, memberId))
+  add('Slotfreigaben', unlocks.map(u => [roles.get(u.roleId) ?? `Rolle ${u.roleId}`, `${u.level}${u.source ? ` (${u.source})` : ''}`]))
+
+  /* Kommende Missionen */
+  const mine = await db.select({ id: s.mission.id, title: s.mission.title, startsAt: s.mission.startsAt, status: s.signup.status, comment: s.signup.comment })
+    .from(s.signup).innerJoin(s.mission, eq(s.mission.id, s.signup.missionId)).where(eq(s.signup.memberId, memberId))
+  const slots = await db.select({ missionId: s.slotAssignment.missionId, title: s.mission.title, startsAt: s.mission.startsAt, role: s.slot.roleId })
+    .from(s.slotAssignment).innerJoin(s.mission, eq(s.mission.id, s.slotAssignment.missionId)).innerJoin(s.slot, eq(s.slot.id, s.slotAssignment.slotId))
+    .where(eq(s.slotAssignment.memberId, memberId))
+  const drills = await db.select({ missionId: s.drillAbsenceRequest.missionId, title: s.mission.title, startsAt: s.mission.startsAt, status: s.drillAbsenceRequest.status, reason: s.drillAbsenceRequest.reason })
+    .from(s.drillAbsenceRequest).innerJoin(s.mission, eq(s.mission.id, s.drillAbsenceRequest.missionId)).where(eq(s.drillAbsenceRequest.memberId, memberId))
+  const byMission = new Map<number, { title: string, startsAt: Date, bits: string[] }>()
+  const at = (id: number, title: string, startsAt: Date) => byMission.get(id) ?? byMission.set(id, { title, startsAt, bits: [] }).get(id)!
+  for (const x of mine) at(x.id, x.title, x.startsAt).bits.push(`Rückmeldung: ${SIGNUP_LABEL[x.status] ?? x.status}${x.comment ? ` · Kommentar: ${x.comment}` : ''}`)
+  for (const x of slots) at(x.missionId, x.title, x.startsAt).bits.push(`Slot: ${roles.get(x.role) ?? '—'}`)
+  for (const x of drills) at(x.missionId, x.title, x.startsAt).bits.push(`Manöver-Abmeldung: ${label(x.status)}${x.reason ? ` · ${x.reason}` : ''}`)
+  add('Kommende Missionen', [...byMission.values()].sort((a, b) => +a.startsAt - +b.startsAt).map(x => [`${dd(x.startsAt)} · ${x.title}`, x.bits.join(' · ')]))
+
+  /* Beförderungen */
+  const plans = await db.select().from(s.promotionPlan).where(eq(s.promotionPlan.memberId, memberId))
+  const reqs = await db.select().from(s.promotionRequest).where(eq(s.promotionRequest.memberId, memberId))
+  const reqBy = await names(reqs.map(r => r.proposedById))
+  add('Beförderungen (vorgemerkt / vorgeschlagen)', [
+    ...plans.map((q): [string, string] => [`Vorgemerkt ${ts(q.createdAt)}`, `${ranks.get(q.toRankId) ?? '—'} · ${label(q.status)}${q.reason ? ` · ${q.reason}` : ''}`]),
+    ...reqs.map((q): [string, string] => [`Vorschlag ${ts(q.proposedAt)}`, `${ranks.get(q.fromRankId ?? 0) ?? '—'} → ${ranks.get(q.toRankId) ?? '—'} · ${label(q.status)} · von ${reqBy.get(q.proposedById ?? 0) ?? '—'}`]),
+  ])
+
+  /* Aufnahme */
+  const [onb] = await db.select().from(s.onboarding).where(eq(s.onboarding.memberId, memberId))
+  if (onb) {
+    const steps = await db.select({ text: s.onboardingStep.text, doneOn: s.onboardingProgress.doneOn, by: s.onboardingProgress.doneById })
+      .from(s.onboardingProgress).innerJoin(s.onboardingStep, eq(s.onboardingStep.id, s.onboardingProgress.stepId)).where(eq(s.onboardingProgress.memberId, memberId))
+    const by = await names([onb.startedById, ...steps.map(x => x.by)])
+    add('Aufnahme (Anwärter)', [
+      ['Aufgenommen', `${dd(onb.startedOn)} durch ${by.get(onb.startedById ?? 0) ?? '—'}${onb.completedAt ? ` · übernommen ${ts(onb.completedAt)}` : ''}`],
+      ...(onb.discordName ? [['Discord-Name bei der Aufnahme', onb.discordName] as [string, string]] : []),
+      ...(onb.recruitedBy ? [['Geworben von', onb.recruitedBy] as [string, string]] : []),
+      ...steps.map((x): [string, string] => [x.text, `erledigt ${dd(x.doneOn)} · ${by.get(x.by ?? 0) ?? '—'}`]),
+    ])
+  }
+
+  /* Datenschutz-Aufträge */
+  const dels = await db.select().from(s.deletionRequest).where(eq(s.deletionRequest.memberId, memberId)).orderBy(desc(s.deletionRequest.requestedAt))
+  add('Datenschutz-Aufträge', dels.map(r => [`Löschauftrag ${ts(r.requestedAt)}`, `${label(r.status)}${r.doneAt ? ` · ${ts(r.doneAt)}` : ''}`]))
+
+  /* Einstellungen */
+  const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
+  const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')
+  add('Einstellungen', [
+    ['Benachrichtigungen', `Neue Missionen: ${onOff(set?.notifyMissions)}, Mein Slot: ${onOff(set?.notifySlot)}, Feedback: ${onOff(set?.notifyFeedback)}, Beförderung & Akte: ${onOff(set?.notifyPromotion)}`],
+    ['Akzentfarbe', set?.accent ?? 'blue'],
+    ['Slotliste', set?.slotView === 'list' ? 'Liste' : 'Kacheln'],
+    ['Modset-Auswahl', 'nur in deinem Browser gespeichert, nicht auf dem Server'],
+  ])
+
+  return { name: m.callsign, at: ts(now), sections, total: sections.reduce((a, x) => a + x.count, 0) }
+}
+
+/* ------------------------------------------------------------------ Löschaufträge (DS-04, DS-05) */
+
+export async function openDeletionRequest(db: Db, memberId: number) {
+  const [r] = await db.select().from(s.deletionRequest).where(and(eq(s.deletionRequest.memberId, memberId), eq(s.deletionRequest.status, 'open')))
+  return r ?? null
+}
+
+/** Stand für die Kontoseite: offener Auftrag mit Frist */
+export async function myDeletionState(db: Db, memberId: number, now = new Date()) {
+  const r = await openDeletionRequest(db, memberId)
+  if (!r) return null
+  const on = berlinDate(r.requestedAt)
+  const days = Math.max(0, Math.floor((now.getTime() - r.requestedAt.getTime()) / 864e5))
+  return { id: r.id, at: dd(r.requestedAt), days: days === 1 ? '1 Tag offen' : `${days} Tage offen`, due: dd(deletionDueOn(on)) }
+}
+
+async function recordNote(db: Db, memberId: number, text: string, now: Date) {
+  await db.insert(s.recordEntry).values({ memberId, date: berlinDate(now), kind: 'SONSTIGES', text, byId: memberId })
+}
+
+/** Löschung beauftragen (mit Rückfrage in der Oberfläche); Frist 1 Monat */
+export async function requestDeletion(db: Database, memberId: number, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const [m] = await tx.select({ id: s.member.id }).from(s.member).where(eq(s.member.id, memberId)).for('update')
+    if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
+    if (await openDeletionRequest(tx, memberId)) throw new ServiceError('Es gibt schon einen offenen Löschauftrag.', 409)
+    await tx.insert(s.deletionRequest).values({ memberId, requestedAt: now, status: 'open' })
+    await recordNote(tx, memberId, 'Löschung der Daten beantragt (DSGVO)', now)
+  })
+}
+
+/** Auftrag zurückziehen, solange er nicht ausgeführt ist */
+export async function withdrawDeletion(db: Database, memberId: number, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const r = await openDeletionRequest(tx, memberId)
+    if (!r) throw new ServiceError('Es gibt keinen offenen Löschauftrag.', 404)
+    await tx.update(s.deletionRequest).set({ status: 'withdrawn', doneAt: now }).where(eq(s.deletionRequest.id, r.id))
+    await recordNote(tx, memberId, 'Löschauftrag zurückgezogen', now)
+  })
+}
+
+/** 06 Rechte (Superuser): offene Aufträge mit Frist und das Protokoll durchgeführter Löschungen */
+export async function deletionOverview(db: Db, now = new Date()) {
+  const open = await db.select({ id: s.deletionRequest.id, memberId: s.deletionRequest.memberId, at: s.deletionRequest.requestedAt, name: s.member.callsign, dischargedOn: s.member.dischargedOn })
+    .from(s.deletionRequest).innerJoin(s.member, eq(s.member.id, s.deletionRequest.memberId))
+    .where(eq(s.deletionRequest.status, 'open')).orderBy(asc(s.deletionRequest.requestedAt))
+  const today = berlinDate(now)
+  const log = await db.select({ at: s.deletionLog.at, alias: s.deletionLog.alias, by: s.member.callsign, replaced: s.deletionLog.replacedTexts, requestedAt: s.deletionRequest.requestedAt })
+    .from(s.deletionLog).leftJoin(s.member, eq(s.member.id, s.deletionLog.byId)).leftJoin(s.deletionRequest, eq(s.deletionRequest.id, s.deletionLog.requestId))
+    .orderBy(desc(s.deletionLog.at), desc(s.deletionLog.id)).limit(20)
+  return {
+    open: open.map((r) => {
+      const days = Math.max(0, Math.floor((now.getTime() - r.at.getTime()) / 864e5))
+      const due = deletionDueOn(berlinDate(r.at))
+      return {
+        id: r.id, memberId: r.memberId!, name: r.name, discharged: !!r.dischargedOn, at: dd(r.at),
+        days: days === 1 ? '1 Tag offen' : `${days} Tage offen`, due: `Frist bis ${dd(due)}`, overdue: due < today, soon: days > 21,
+      }
+    }),
+    log: log.map(l => ({
+      at: dd(l.at), alias: l.alias, requested: l.requestedAt ? dd(l.requestedAt) : null, by: l.by ?? 'automatisch (12 Monate nach dem Austritt)', replaced: l.replaced,
+    })),
+  }
+}
+
+/* ------------------------------------------------------------------ Freitexte (DS-05, DS-07) */
+
+type TextTable = Parameters<typeof getTableConfig>[0]
+interface TextField { table: TextTable, cols: string[], where: string, json?: boolean }
+
+/**
+ * Freitexte, in denen ein Name stehen kann. Stammdaten (Katalog, Rollen, Ränge, Changelog) bleiben außen vor,
+ * wie in der Demo (`noTxtKeys`). Spalten mit Anzeigenamen (`display_name`) gehören dazu, falls Altdaten den Namen
+ * ohne Personenbezug tragen.
+ */
+const TEXT_FIELDS: TextField[] = [
+  { table: s.recordEntry, cols: ['text', 'comment', 'byName'], where: 'Dienstakte' },
+  { table: s.recordFix, cols: ['text'], where: 'Korrekturprotokoll der Akte' },
+  { table: s.note, cols: ['text'], where: 'Interne Notizen' },
+  { table: s.personFeedback, cols: ['text'], where: 'Feedback an Personen' },
+  { table: s.missionFeedback, cols: ['bestReason', 'worstReason', 'commentGood', 'commentChange', 'commentOther'], where: 'Missionsfeedback' },
+  { table: s.absence, cols: ['reason', 'roleLabel'], where: 'Fehlen' },
+  { table: s.member, cols: ['dischargeReason'], where: 'Entlassungen' },
+  { table: s.onboarding, cols: ['recruitedBy'], where: 'Aufnahme' },
+  { table: s.leave, cols: ['reason'], where: 'Urlaub' },
+  { table: s.missionRejection, cols: ['reason'], where: 'Genehmigungen' },
+  { table: s.signup, cols: ['comment'], where: 'Rückmeldungen' },
+  { table: s.slotLog, cols: ['label'], where: 'Slot-Protokoll' },
+  { table: s.drillAbsenceRequest, cols: ['reason', 'decisionReason'], where: 'Manöver-Abmeldungen' },
+  { table: s.missionLog, cols: ['text'], where: 'Missionsverlauf' },
+  { table: s.missionLog, cols: ['items'], where: 'Missionsverlauf', json: true },
+  { table: s.briefing, cols: ['data'], where: 'Briefing', json: true },
+  { table: s.slotGroup, cols: ['note'], where: 'Slotlisten' },
+  { table: s.slotSquad, cols: ['note'], where: 'Slotlisten' },
+  { table: s.slot, cols: ['note'], where: 'Slotlisten' },
+  { table: s.operation, cols: ['builderName'], where: 'Vergangene Events' },
+  { table: s.operationSignup, cols: ['comment', 'displayName'], where: 'Rückmeldungen (Historie)' },
+  { table: s.operationZeus, cols: ['displayName'], where: 'Vergangene Events' },
+  { table: s.aar, cols: ['summary'], where: 'AAR' },
+  { table: s.aar, cols: ['notes'], where: 'AAR', json: true },
+  { table: s.aarTimeline, cols: ['text'], where: 'AAR-Zeitleiste' },
+  { table: s.aarSlot, cols: ['displayName', 'fromDisplayName'], where: 'AAR-Besetzung' },
+  { table: s.participation, cols: ['displayName'], where: 'Teilnahmen' },
+  { table: s.trainingBooking, cols: ['trainerName'], where: 'Ausbildungen' },
+  { table: s.specialTime, cols: ['reason'], where: 'Besondere Zeiten' },
+  { table: s.eventEdit, cols: ['text'], where: 'Änderungsprotokoll' },
+  { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
+  { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
+  { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },
+  { table: s.sanctionManual, cols: ['reason'], where: 'Sanktionen' },
+  { table: s.grantLog, cols: ['text'], where: 'Berechtigungen' },
+  { table: s.grantLog, cols: ['data'], where: 'Berechtigungen', json: true },
+  { table: s.auditLog, cols: ['data'], where: 'Änderungsprotokoll', json: true },
+]
+
+const likeEscape = (v: string) => `%${v.replace(/[\\%_]/g, c => `\\${c}`)}%`
+
+type AnyRow = Record<string, unknown>
+
+/** Zeilen, deren Spalten den Namen (grob per LIKE) enthalten; die genaue Prüfung macht `nameRegex` */
+async function candidates(db: Db, f: TextField, name: string): Promise<AnyRow[]> {
+  const t = f.table as unknown as Record<string, unknown>
+  const conds = f.cols.map((c) => {
+    const col = t[c] as Parameters<typeof eq>[0]
+    return f.json ? sql`CAST(${col} AS CHAR) LIKE ${likeEscape(name)}` : sql`${col} LIKE ${likeEscape(name)}`
+  })
+  return await (db as Database).select().from(f.table as typeof s.note).where(or(...conds)) as AnyRow[]
+}
+
+/** Fundstellen eines Namens in Freitexten, für die Vorschau vor „Endgültig löschen“ (DS-05) */
+export async function textMentions(db: Db, name: string, limit = 60) {
+  const out: { where: string, snip: string }[] = []
+  let total = 0
+  for (const f of TEXT_FIELDS) {
+    for (const row of await candidates(db, f, name)) {
+      for (const c of f.cols) {
+        const v = row[c]
+        const texts = f.json ? collectStrings(v) : typeof v === 'string' ? [v] : []
+        for (const text of texts) {
+          if (!mentionsName(text, name)) continue
+          total++
+          if (out.length < limit) out.push({ where: f.where, snip: snippetAround(text, name) ?? text })
+        }
+      }
+    }
+  }
+  return { total, list: out }
+}
+
+function collectStrings(v: unknown): string[] {
+  if (typeof v === 'string') return [v]
+  if (Array.isArray(v)) return v.flatMap(collectStrings)
+  if (v && typeof v === 'object') return Object.values(v).flatMap(collectStrings)
+  return []
+}
+
+/** Name in allen Freitexten durch den Platzhalter ersetzen; liefert die Anzahl ersetzter Stellen */
+async function replaceMentions(db: Db, name: string, alias: string): Promise<number> {
+  let total = 0
+  for (const f of TEXT_FIELDS) {
+    const cfg = getTableConfig(f.table)
+    const pkCols = cfg.primaryKeys[0]?.columns ?? cfg.columns.filter(c => c.primary)
+    const t = f.table as unknown as Record<string, Parameters<typeof eq>[0]>
+    const keyOf = (col: { name: string }) => Object.keys(t).find(k => (t[k] as unknown as { name?: string })?.name === col.name)!
+    for (const row of await candidates(db, f, name)) {
+      const set: AnyRow = {}
+      for (const c of f.cols) {
+        const v = row[c]
+        if (f.json) {
+          const r = replaceNameDeep(v, name, alias)
+          if (r.count) {
+            set[c] = r.value
+            total += r.count
+          }
+        }
+        else if (typeof v === 'string') {
+          const r = replaceName(v, name, alias)
+          if (r.count) {
+            set[c] = r.text
+            total += r.count
+          }
+        }
+      }
+      if (!Object.keys(set).length) continue
+      const where = and(...pkCols.map(pc => eq(t[keyOf(pc)]!, row[keyOf(pc)])))
+      await (db as Database).update(f.table as typeof s.note).set(set).where(where)
+    }
+  }
+  return total
+}
+
+/* ------------------------------------------------------------------ Löschung (DS-06 bis DS-08, DS-12) */
+
+/**
+ * Personenbezogenes löschen, verbleibende Vorkommen anonymisieren (Demo `execDel`):
+ * Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen und Einstellungen
+ * fallen mit dem Mitglied weg (ON DELETE CASCADE). Besetzungen, AARs, Teilnahmen und abgegebenes Feedback bleiben mit
+ * dem Platzhalter stehen, damit die Statistiken der anderen stimmen. Der Name wird in Freitexten ersetzt.
+ */
+async function purgeMember(tx: Db, memberId: number, alias: string) {
+  const [m] = await tx.select({ id: s.member.id, callsign: s.member.callsign, isSuperuser: s.member.isSuperuser }).from(s.member).where(eq(s.member.id, memberId)).for('update')
+  if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
+  if (m.isSuperuser) {
+    const [o] = await tx.select({ id: s.member.id }).from(s.member).where(and(eq(s.member.isSuperuser, true), sql`${s.member.id} <> ${memberId}`)).limit(1)
+    if (!o) throw new ServiceError('Der letzte Superuser kann nicht gelöscht werden. Erst einen weiteren Superuser ernennen.', 409)
+  }
+  // Anzeigenamen für Zeilen, die beim Löschen ihren Personenbezug verlieren
+  await tx.update(s.aarSlot).set({ displayName: alias }).where(eq(s.aarSlot.memberId, memberId))
+  await tx.update(s.participation).set({ displayName: alias }).where(eq(s.participation.memberId, memberId))
+  await tx.update(s.operationSignup).set({ displayName: alias }).where(eq(s.operationSignup.memberId, memberId))
+  await tx.update(s.operationZeus).set({ displayName: alias }).where(eq(s.operationZeus.memberId, memberId))
+  await tx.update(s.operation).set({ builderName: alias }).where(eq(s.operation.builderId, memberId))
+  await tx.update(s.trainingBooking).set({ trainerName: alias }).where(eq(s.trainingBooking.trainerId, memberId))
+  await tx.update(s.recordEntry).set({ byName: alias }).where(eq(s.recordEntry.byId, memberId))
+  await tx.update(s.offenseRecord).set({ byName: alias }).where(eq(s.offenseRecord.byId, memberId))
+  const replaced = await replaceMentions(tx, m.callsign, alias)
+
+  // Discord: Konto-Stand, Sitzungen und Anfragen hängen an der Discord-ID, nicht an der Akte
+  const discordIds = (await tx.select({ id: s.externalIdentity.externalId }).from(s.externalIdentity)
+    .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord')))).map(r => r.id)
+  if (discordIds.length) {
+    await tx.delete(s.session).where(inArray(s.session.discordId, discordIds))
+    await tx.delete(s.discordClaim).where(inArray(s.discordClaim.discordId, discordIds))
+    await tx.delete(s.discordAccount).where(inArray(s.discordAccount.discordId, discordIds))
+  }
+  await tx.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
+  await tx.delete(s.member).where(eq(s.member.id, memberId))
+  return { replaced }
+}
+
+/** „Endgültig löschen“ (Superuser, zweite Bestätigung in der Oberfläche) */
+export async function executeDeletion(db: Database, actor: { id: number, isSuperuser: boolean }, requestId: number, now = new Date()) {
+  if (!actor.isSuperuser) throw new ServiceError('Nur Superuser führen Löschungen durch.', 403)
+  return db.transaction(async (tx) => {
+    const [r] = await tx.select().from(s.deletionRequest).where(eq(s.deletionRequest.id, requestId)).for('update')
+    if (!r || r.status !== 'open' || !r.memberId) throw new ServiceError('Dieser Löschauftrag ist nicht mehr offen.', 409)
+    const n = (await tx.select({ id: s.deletionLog.id }).from(s.deletionLog).where(sql`${s.deletionLog.alias} LIKE 'Gelöschtes Mitglied #%'`)).length + 1
+    const alias = deletedAlias(n)
+    await tx.update(s.deletionRequest).set({ status: 'done', doneAt: now, doneById: actor.id === r.memberId ? null : actor.id }).where(eq(s.deletionRequest.id, r.id))
+    const { replaced } = await purgeMember(tx, r.memberId, alias)
+    await tx.insert(s.deletionLog).values({ at: now, byId: actor.id === r.memberId ? null : actor.id, alias, requestId: r.id, replacedTexts: Math.min(replaced, 65535) })
+    return { alias, replaced }
+  })
+}
+
+/** DS-12: Entlassene 12 Monate nach dem Austritt löschen (täglich als Nitro-Task); Platzhalter „Ehemaliges Mitglied“ */
+export async function purgeFormerMembers(db: Database, now = new Date(), scope?: { memberIds: number[] }) {
+  const today = berlinDate(now)
+  const due = (await db.select({ id: s.member.id, on: s.member.dischargedOn }).from(s.member)
+    .where(and(isNotNull(s.member.dischargedOn), scope ? inArray(s.member.id, scope.memberIds) : undefined)))
+    .filter(m => m.on && formerMemberPurgeOn(m.on) <= today)
+  const done: { alias: string, replaced: number }[] = []
+  for (const m of due) {
+    try {
+      const r = await db.transaction(async (tx) => {
+        const res = await purgeMember(tx, m.id, FORMER_MEMBER_ALIAS)
+        await tx.insert(s.deletionLog).values({ at: now, byId: null, alias: FORMER_MEMBER_ALIAS, requestId: null, replacedTexts: Math.min(res.replaced, 65535) })
+        return res
+      })
+      done.push({ alias: FORMER_MEMBER_ALIAS, replaced: r.replaced })
+    }
+    catch (e) {
+      // Ein Fehler (z. B. letzter Superuser) darf die anderen nicht aufhalten; er steht im Server-Log
+      console.error(`[privacy:retention] Löschung von Mitglied ${m.id} fehlgeschlagen:`, e instanceof Error ? e.message : e)
+    }
+  }
+  return done.length
+}
+
+/**
+ * DS-02: IP-Adressen nach 90 Tagen löschen; abgelaufene und beendete Sitzungen samt IP entfernen.
+ * `scope` beschränkt auf bestimmte Discord-Konten (nur für Tests, die neben anderen gegen dieselbe Datenbank laufen).
+ */
+export async function purgeIpAddresses(db: Database, now = new Date(), scope?: { memberIds: number[], discordIds: string[] }) {
+  const cutoff = ipCutoff(now)
+  const inLog = scope ? inArray(s.loginLog.memberId, scope.memberIds) : undefined
+  const inSession = scope ? inArray(s.session.discordId, scope.discordIds) : undefined
+  const [a] = await db.update(s.loginLog).set({ ip: null }).where(and(isNotNull(s.loginLog.ip), lt(s.loginLog.at, cutoff), inLog))
+  const [b] = await db.delete(s.session).where(and(or(lte(s.session.expiresAt, now), isNotNull(s.session.revokedAt)), inSession))
+  const [c] = await db.update(s.session).set({ ip: '' }).where(and(sql`${s.session.ip} <> ''`, lt(s.session.createdAt, cutoff), inSession))
+  return { loginIps: a.affectedRows, sessions: b.affectedRows, sessionIps: c.affectedRows }
+}
