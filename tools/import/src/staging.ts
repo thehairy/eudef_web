@@ -92,8 +92,14 @@ export interface StagedTraining {
   origin: Origin
 }
 
-/** `derived`: Zelle ist eine Formel der Matrix (abgeleitete Freigabe), übernommen wird ihr Ergebnis */
+/** `derived`: Formelzelle, deren Spaltenformel nicht ins Regelmuster passt; übernommen wird ihr Ergebnis als feste Freigabe */
 export interface StagedUnlock { name: string, role: string, level: UnlockLevel, source: string, derived: boolean, origin: Origin }
+
+/** Bedingte Freigabe aus einer Spaltenformel der Matrix: Hat `ifRole` eine der `ifLevels`, dann `thenRole` mindestens `thenLevel` */
+export interface StagedUnlockRule { ifRole: string, ifLevels: UnlockLevel[], thenRole: string, thenLevel: UnlockLevel, origin: Origin }
+
+/** Was eine Formelzelle der Matrix anzeigt (null = leer): Prüfwert für die Regeln */
+export interface StagedUnlockCheck { name: string, role: string, expected: UnlockLevel | null, origin: Origin }
 
 export interface StagedUnlockLog { name: string, how: string, what: string, area: string, role: string, discord: boolean | null, date: Day | null, origin: Origin }
 
@@ -103,6 +109,8 @@ export interface MemberListData {
   operations: StagedOperation[]
   trainings: StagedTraining[]
   unlocks: StagedUnlock[]
+  unlockRules: StagedUnlockRule[]
+  unlockChecks: StagedUnlockCheck[]
   unlockLog: StagedUnlockLog[]
   /** Nur die Namen aus „Ausg. Spieler“, um alte Teilnahmen als „Ehemaliges Mitglied“ zu erkennen */
   formerNames: string[]

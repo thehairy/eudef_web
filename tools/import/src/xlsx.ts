@@ -63,7 +63,8 @@ export interface CellInfo {
 export function cell(ws: Worksheet, row: number, col: number): CellInfo {
   const c = ws.getCell(row, col)
   const v = c.value
-  const formula = formulaOf(v)
+  // Bei geteilten Formeln liefert ExcelJS über `formula` die auf diese Zelle übertragene Formel
+  const formula = typeof c.formula === 'string' && c.formula ? c.formula : formulaOf(v)
   const shown = plain(v)
   if (formula != null && !isConstantFormula(formula)) return { input: null, shown, isFormula: true, formula, address: c.address }
   return { input: shown, shown, isFormula: false, formula, address: c.address }

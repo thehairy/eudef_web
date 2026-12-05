@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   approvalIssues, briefingVars, checkLimits, conditionLabel, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
-  evaluateMission, firmness, freeSlotsFor, type GroupDef, hoursText, mapArtUrl, maxBlocked, missionDates, missionRequiredErrors,
+  evaluateMission, firmness, formatLevels, freeSlotsFor, levelsAtLeast, parseLevels, unlockRuleText, type GroupDef, hoursText, mapArtUrl, maxBlocked, missionDates, missionRequiredErrors,
   nextEventNo, openPlaceholders, pendingState, pickRandom, resolvePlaceholders, reviewLogItems, slotGate, type SlotDef, type SlotLimit,
   Slotting, type SlottingInput, type UnlockCode, type UnlockContext, varMap,
 } from '../src/index.ts'
@@ -38,7 +38,7 @@ describe('Slotfreigaben (SR-01 bis SR-06, SR-09, SR-10)', () => {
   const ctx = (own: [number, UnlockCode][]): UnlockContext => ({
     own: new Map(own),
     baseRoleIds: new Set([1]),
-    rules: [{ id: 1, ifRoleId: 5, minLevel: '1', thenRoleIds: [2], thenLevel: '2' }],
+    rules: [{ id: 1, ifRoleId: 5, ifLevels: levelsAtLeast('1'), thenRoleIds: [2], thenLevel: '2' }],
   })
 
   it('je Rolle genau eine Stufe; ohne Eintrag keine Freigabe, Grundfreigabe wie frei', () => {
@@ -56,6 +56,31 @@ describe('Slotfreigaben (SR-01 bis SR-06, SR-09, SR-10)', () => {
     // eigene höhere Stufe bleibt, verboten bleibt verboten
     expect(deriveUnlock(ctx([[5, 'X'], [2, 'X']]), 2).code).toBe('X')
     expect(deriveUnlock(ctx([[5, 'X'], [2, 'N']]), 2).code).toBe('N')
+  })
+
+  it('Bedingung als Stufenliste: genau diese Stufen, auch „Verboten“; Ketten über abgeleitete Stufen', () => {
+    const c = (own: [number, UnlockCode][]): UnlockContext => ({
+      own: new Map(own),
+      baseRoleIds: new Set(),
+      rules: [
+        { id: 1, ifRoleId: 10, ifLevels: ['X', '1', '2', 'N'], thenRoleIds: [11], thenLevel: '1' },
+        { id: 2, ifRoleId: 11, ifLevels: ['2', 'X'], thenRoleIds: [12], thenLevel: '1' },
+      ],
+    })
+    expect(deriveUnlock(c([[10, 'N']]), 11).code).toBe('1')
+    expect(deriveUnlock(c([]), 11).code).toBe('-')
+    // 11 ist per Regel 1st UP – das steht nicht in der Liste (2nd UP, X), also nichts für 12
+    expect(deriveUnlock(c([[10, '2']]), 12).code).toBe('-')
+    expect(deriveUnlock(c([[11, '2']]), 12)).toMatchObject({ code: '1', rule: { id: 2 } })
+  })
+
+  it('Stufenlisten lesen, schreiben und als Text', () => {
+    expect(levelsAtLeast('1')).toEqual(['X', '1'])
+    expect(parseLevels('2, X,?')).toEqual(['2', 'X'])
+    expect(formatLevels(['2', 'X', '2'])).toBe('X,2')
+    const name = (id: number) => `R${id}`
+    expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['X', '1'], thenRoleIds: [2], thenLevel: '2' }, name)).toBe('Wenn R1 mindestens Fest ab 1st UP, dann R2 mindestens Fest ab 2nd UP')
+    expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['2', 'X'], thenRoleIds: [2], thenLevel: '1' }, name)).toBe('Wenn R1 Fest ab 2nd UP oder Freigeschaltet, dann R2 mindestens Fest ab 1st UP')
   })
 
   it('freigeschaltet sofort fest; 1st/2nd UP vorläufig bis zum UP; ohne Freigabe nie fest', () => {

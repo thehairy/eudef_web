@@ -12,6 +12,7 @@
     "generate": "drizzle-kit generate",
     "push": "drizzle-kit push",
     "migrate": "node --env-file-if-exists=../../.env src/migrate.ts",
+    "reset": "node --env-file-if-exists=../../.env src/reset.ts",
     "check": "drizzle-kit check",
     "studio": "drizzle-kit studio",
     "typecheck": "tsc -p tsconfig.json"

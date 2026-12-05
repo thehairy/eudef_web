@@ -3,7 +3,8 @@
  * (Regeln in @eudef/domain `dossierAccess`).
  */
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
-import { CANDIDATE_CAREER, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey } from '@eudef/domain'
+import { CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, type UnlockCode, type UnlockContext, unlockRuleText } from '@eudef/domain'
+import { loadMaster } from './mission-data.ts'
 import {
   type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, staffBadges, today,
 } from './people.ts'
@@ -88,20 +89,34 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
         .from(s.recordEntry).where(eq(s.recordEntry.memberId, memberId)).orderBy(desc(s.recordEntry.date), desc(s.recordEntry.id))
     : null
 
-  /* Qualifikationen & Slots: Slotfreigaben je Rolle, gruppiert nach Bereich (Stundennachweis ab Phase 6) */
-  const [roles, unlocks] = await Promise.all([
+  /* Qualifikationen & Slots: Slotfreigaben je Rolle, gruppiert nach Bereich (Stundennachweis ab Phase 6).
+     `level` ist die wirksame Stufe inkl. Grundfreigabe und bedingter Freigaben (live), `own` die eigene Freigabe,
+     `rule` der Regeltext, wenn eine Regel die Stufe angehoben hat. */
+  const [roles, unlocks, master] = await Promise.all([
     db.select({ id: s.role.id, name: s.role.name, hint: s.role.hint, baseUnlock: s.role.baseUnlock, disabled: s.role.disabled, areaId: s.area.id, area: s.area.name, areaColor: s.area.color })
       .from(s.role).innerJoin(s.area, eq(s.area.id, s.role.areaId)).orderBy(asc(s.area.sort), asc(s.role.sort), asc(s.role.id)),
-    db.select({ roleId: s.unlock.roleId, level: s.unlock.level, source: s.unlock.source }).from(s.unlock).where(eq(s.unlock.memberId, memberId)),
+    db.select({ roleId: s.unlock.roleId, level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, memberId)),
+    loadMaster(db),
   ])
-  const unlockOf = new Map(unlocks.map(u => [u.roleId, u]))
-  const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, level: string | null, source: string | null }[] }[] = []
+  const unlockOf = new Map(unlocks.map(u => [u.roleId, u.level as UnlockCode]))
+  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, rules: master.rules }
+  const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
   for (const r of roles) {
-    if (r.disabled && !unlockOf.has(r.id)) continue
+    const derived = deriveUnlock(ctx, r.id)
+    const own = unlockOf.get(r.id) ?? null
+    if (r.disabled && !own) continue
     let a = areas.find(x => x.id === r.areaId)
     if (!a) areas.push(a = { id: r.areaId, name: r.area, color: r.areaColor, roles: [] })
-    const u = unlockOf.get(r.id)
-    a.roles.push({ id: r.id, name: r.name, hint: r.hint, baseUnlock: r.baseUnlock, level: u?.level ?? null, source: u?.source ?? null })
+    a.roles.push({
+      id: r.id,
+      name: r.name,
+      hint: r.hint,
+      baseUnlock: r.baseUnlock,
+      // Wirksame Stufe wie beim Slotten: eigene Freigabe, Grundfreigabe oder Regel
+      level: derived.code === '-' ? null : derived.code,
+      own,
+      rule: derived.rule ? unlockRuleText(derived.rule, master.roleName) : null,
+    })
   }
 
   /* Interne Notizen (DO-09) */

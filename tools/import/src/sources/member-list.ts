@@ -1,8 +1,9 @@
 import { cleanRankName, eventTypeFromTitle, inferYear, isCancelledTitle, parseDay, parseNumber, parseOperationHeader, parseUnlockCode, splitNames, text } from '../parse.ts'
 import type { Day } from '../parse.ts'
-import type { MemberListData, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockLog } from '../staging.ts'
+import type { MemberListData, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockCheck, StagedUnlockLog, StagedUnlockRule } from '../staging.ts'
+import { formulaToRules, normalizeFormula } from '../unlock-formula.ts'
 import { cell, input, requireSheet, shown } from '../xlsx.ts'
-import type { Workbook, Worksheet } from '../xlsx.ts'
+import type { CellInfo, Workbook, Worksheet } from '../xlsx.ts'
 
 /**
  * Leser für „Mitgliederliste EuDef“ (xlsx-Export der Originaldatei).
@@ -228,33 +229,77 @@ function readTrainings(wb: Workbook): StagedTraining[] {
   return out
 }
 
-function readUnlocks(wb: Workbook, notes: string[]): StagedUnlock[] {
+/**
+ * Matrix „Rollen“: Handeinträge werden Freigaben. Formelzellen leiten eine Freigabe aus einer anderen Spalte ab;
+ * jede Spalte hat dafür eine Formel, die zur bedingten Freigabe (Regel) wird und im Portal live gilt.
+ * Passt eine Spaltenformel nicht ins Regelmuster, wird ersatzweise ihr Ergebnis als feste Freigabe übernommen.
+ */
+function readUnlocks(wb: Workbook, notes: string[]): Pick<MemberListData, 'unlocks' | 'unlockRules' | 'unlockChecks'> {
   const ws = requireSheet(wb, 'Rollen')
   const header = findRow(ws, 1, 'Spieler/Rolle')
-  const roles: { col: number, name: string }[] = []
+  const roles: { col: number, letter: string, name: string }[] = []
   for (let c = 2; c <= lastCol(ws); c++) {
     const name = text(shown(ws, header, c))
-    if (name) roles.push({ col: c, name })
+    if (name) roles.push({ col: c, letter: ws.getColumn(c).letter, name })
   }
-  const out: StagedUnlock[] = []
+  const roleOfLetter = new Map(roles.map(r => [r.letter, r.name]))
+  const unlocks: StagedUnlock[] = []
   const unknownCodes = new Set<string>()
+  const formulaCells: { name: string, role: { col: number, letter: string, name: string }, row: number, info: CellInfo }[] = []
   for (const { row, name } of nameRows(ws, header)) {
     for (const r of roles) {
       const c = cell(ws, row, r.col)
-      // Viele Freigaben leitet das Sheet per Formel aus anderen Spalten ab (z. B. Grenadier 2-UP → MG-Hilfsschütze 2-UP).
-      // Maßgeblich ist, was die Matrix anzeigt: Formeln zählen mit ihrem gespeicherten Ergebnis.
-      const raw = text(c.isFormula ? c.shown : c.input)
+      if (c.isFormula) {
+        formulaCells.push({ name, role: r, row, info: c })
+        continue
+      }
+      const raw = text(c.input)
       if (!raw) continue
       const code = parseUnlockCode(raw)
       if (!code) {
         unknownCodes.add(`${c.address}: „${raw}“`)
         continue
       }
-      out.push({ name, role: r.name, level: code.level, source: code.source, derived: c.isFormula, origin: `Rollen!${c.address}` })
+      unlocks.push({ name, role: r.name, level: code.level, source: code.source, derived: false, origin: `Rollen!${c.address}` })
     }
   }
+
+  // Eine Formel je Spalte → Regeln
+  const byCol = new Map<number, typeof formulaCells>()
+  for (const f of formulaCells) byCol.set(f.role.col, [...(byCol.get(f.role.col) ?? []), f])
+  const unlockRules: StagedUnlockRule[] = []
+  const unlockChecks: StagedUnlockCheck[] = []
+  const fallback: string[] = []
+  for (const [, cells] of byCol) {
+    const first = cells[0]!
+    const forms = new Set(cells.map(f => normalizeFormula(f.info.formula ?? '', f.row)))
+    const rules = forms.size === 1 ? formulaToRules(first.info.formula ?? '', first.row) : null
+    const ok = rules?.every(r => roleOfLetter.has(r.ifCol)) ?? false
+    if (rules && ok) {
+      for (const r of rules) {
+        unlockRules.push({ ifRole: roleOfLetter.get(r.ifCol)!, ifLevels: r.ifLevels, thenRole: first.role.name, thenLevel: r.thenLevel, origin: `Rollen!${first.info.address}` })
+      }
+      for (const f of cells) {
+        const raw = text(f.info.shown)
+        unlockChecks.push({ name: f.name, role: f.role.name, expected: raw ? parseUnlockCode(raw)?.level ?? null : null, origin: `Rollen!${f.info.address}` })
+      }
+      continue
+    }
+    fallback.push(`${first.role.name} (${first.role.letter}): ${[...forms].slice(0, 2).map(x => `=${x}`).join(' | ')}`)
+    for (const f of cells) {
+      const raw = text(f.info.shown)
+      if (!raw) continue
+      const code = parseUnlockCode(raw)
+      if (!code) {
+        unknownCodes.add(`${f.info.address}: „${raw}“`)
+        continue
+      }
+      unlocks.push({ name: f.name, role: f.role.name, level: code.level, source: code.source, derived: true, origin: `Rollen!${f.info.address}` })
+    }
+  }
+  if (fallback.length) notes.push(`Rollen: Formeln dieser Spalten passen nicht ins Regelmuster, ihr Ergebnis wurde als feste Freigabe übernommen:\n${fallback.map(s => `  - ${s}`).join('\n')}`)
   if (unknownCodes.size) notes.push(`Rollen: unbekannte Freigabe-Codes übersprungen:\n${[...unknownCodes].map(s => `  - ${s}`).join('\n')}`)
-  return out
+  return { unlocks, unlockRules, unlockChecks }
 }
 
 function readUnlockLog(wb: Workbook): StagedUnlockLog[] {
@@ -300,7 +345,7 @@ export function readMemberList(wb: Workbook): MemberListData {
     legacyHours: readLegacyHours(wb, notes),
     operations: readOperations(wb, notes),
     trainings: readTrainings(wb),
-    unlocks: readUnlocks(wb, notes),
+    ...readUnlocks(wb, notes),
     unlockLog: readUnlockLog(wb),
     formerNames: readFormerNames(wb),
     notes,

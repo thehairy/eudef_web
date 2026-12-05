@@ -81,19 +81,7 @@ export async function writeMissionData(db: Database, json: string, opts: { force
     const roleBySlug = new Map(roleRows.map(r => [r.slug, r]))
     const roleOf = (name: string) => roleBySlug.get(roleSlug(name)) ?? roleBySlug.get(slug(name))
 
-    /* Bedingte Freigaben */
-    await tx.delete(s.unlockRule)
-    for (const [i, r] of arr(D.ulRules).map(x => obj(x)).entries()) {
-      const ifRole = roleOf(str(r.if))
-      const targets = arr(r.then).map(t => roleOf(String(t))).filter(x => !!x)
-      if (!ifRole || !targets.length) {
-        warnings.push(`Bedingte Freigabe „${str(r.if)}“: Rolle unbekannt – übersprungen.`)
-        continue
-      }
-      const res = await tx.insert(s.unlockRule).values({ ifRoleId: ifRole.id, minLevel: code(r.min), thenLevel: code(r.to), sort: i })
-      await tx.insert(s.unlockRuleTarget).values(targets.map(t => ({ ruleId: res[0].insertId, roleId: t!.id })))
-    }
-    counts['Bedingte Freigaben'] = arr(D.ulRules).length
+    /* Bedingte Freigaben kommen aus der Rollen-Matrix der Mitgliederliste (pnpm data:import), nicht aus der Demo. */
 
     /* Personen */
     const members = await tx.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
@@ -191,11 +179,6 @@ export async function writeMissionData(db: Database, json: string, opts: { force
     if (opts.demoMissions) counts['Demo-Missionen'] = await writeDemoMissions(tx, D, { toGroup, memberId, dlcId, warnings })
     return { counts, warnings }
   })
-}
-
-function code(v: unknown): 'X' | '1' | '2' | 'N' {
-  const c = String(v)
-  return c === 'X' || c === '1' || c === '2' ? c : 'N'
 }
 
 function condition(c: unknown): s.SlotCondition | null {
