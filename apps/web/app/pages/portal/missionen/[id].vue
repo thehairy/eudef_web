@@ -71,6 +71,7 @@ const myStatus = computed(() => (m.value?.me.signup ? STATUS_LABEL[m.value.me.si
 
 /* Event-Details bearbeiten */
 const details = ref<DetailsModel | null>(null)
+const deleting = ref(false)
 const { data: lists, execute: loadLists } = useFetch('/api/missions/wizard', { key: 'mission-wizard', immediate: false })
 async function openDetails() {
   const x = m.value
@@ -389,6 +390,14 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 ✎ Event-Details bearbeiten
               </EuButton>
               <EuButton
+                v-if="m.perms.deleteEvent && !deleting"
+                variant="danger"
+                data-testid="mission-delete"
+                @click="deleting = true"
+              >
+                Event löschen
+              </EuButton>
+              <EuButton
                 v-if="m.perms.resubmit"
                 variant="primary"
                 :to="`/portal/missionen/neu?von=${m.id}`"
@@ -410,6 +419,15 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :options="m.endOptions"
           @close="ending = false"
           @ended="ended"
+        />
+
+        <EventDeleteBox
+          v-if="m.perms.deleteEvent && deleting"
+          class="mb-6"
+          :impact-url="`/api/missions/${m.id}/event/impact`"
+          :delete-url="`/api/missions/${m.id}/event`"
+          immediate
+          @cancel="deleting = false"
         />
 
         <!-- Event-Details bearbeiten wie in der Demo: Karte mit Akzentrand unter dem Kopf -->

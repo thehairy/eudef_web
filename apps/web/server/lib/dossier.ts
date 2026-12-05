@@ -20,6 +20,7 @@ import {
 export interface Viewer {
   memberId: number
   permissions: PermissionKey[]
+  isSuperuser?: boolean
 }
 
 export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now = new Date()) {
@@ -251,6 +252,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       : null,
     hours,
     personFeedback,
+    /** Feedback an die Person löschen (nur Superuser) */
+    feedbackDelete: !!viewer.isSuperuser && !!personFeedback,
     totals,
     overview: {
       activity,

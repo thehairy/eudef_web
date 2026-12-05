@@ -47,6 +47,8 @@ export const personFeedback = mysqlTable('person_feedback', {
   aarId: fk().references(() => aar.id, { onDelete: 'set null' }),
   /** Titel des Events zum Zeitpunkt des Feedbacks */
   missionTitle: varchar({ length: 255 }).notNull().default(''),
+  /** Von der Person auf dem Dashboard als gelesen markiert (NULL = neu) */
+  readAt: instant(),
 }, t => [index('person_feedback_to_idx').on(t.toMemberId)])
 
 /** Fehlen je Event (Demo `absence`): unentschuldigt / entschuldigt / Abmeldung offen */

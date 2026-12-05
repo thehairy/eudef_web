@@ -39,6 +39,13 @@ async function act(key: string, fn: () => Promise<unknown>, done?: string) {
   }
 }
 
+/* Feedback an die Person löschen (nur Superuser) */
+const fbDel = ref<number | null>(null)
+const fbBusy = computed(() => busy.value === 'fb-del')
+async function deletePfb(id: number) {
+  if (await act('fb-del', () => $fetch(`/api/feedback/${id}`, { method: 'DELETE' }), 'Feedback gelöscht.')) fbDel.value = null
+}
+
 /* ---------- Kopf ---------- */
 const stripe = computed(() => (d.value?.header.orgUnit && d.value.header.orgUnit.kind !== 'unassigned' ? d.value.header.orgUnit.color : 'var(--accent)'))
 const oeStyle = computed(() => (d.value?.header.orgUnit && d.value.header.orgUnit.kind !== 'unassigned' ? chip(d.value.header.orgUnit.color) : undefined))
@@ -918,7 +925,7 @@ async function unlinkDiscord() {
             <thead>
               <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
                 <th
-                  v-for="h in ['DATUM', 'ART', 'FEEDBACK', 'VON', 'EVENT']"
+                  v-for="h in ['DATUM', 'ART', 'FEEDBACK', 'VON', 'EVENT', ...(d.feedbackDelete ? [''] : [])]"
                   :key="h"
                   scope="col"
                   class="px-3 py-3 font-medium first:pl-5"
@@ -963,6 +970,36 @@ async function unlinkDiscord() {
                     class="text-[13px] text-ink no-underline hover:underline"
                   >{{ f.title }} →</NuxtLink>
                   <span v-else>{{ f.title || '—' }}</span>
+                </td>
+                <td
+                  v-if="d.feedbackDelete"
+                  class="whitespace-nowrap px-3 py-2.25 text-right"
+                >
+                  <EuButton
+                    v-if="fbDel !== f.id"
+                    variant="danger"
+                    size="s"
+                    data-testid="dossier-fb-delete"
+                    @click="fbDel = f.id"
+                  >
+                    Löschen
+                  </EuButton>
+                  <span
+                    v-else
+                    class="inline-flex gap-1.5"
+                  >
+                    <EuButton
+                      size="s"
+                      @click="fbDel = null"
+                    >Abbrechen</EuButton>
+                    <EuButton
+                      variant="danger"
+                      size="s"
+                      :disabled="fbBusy"
+                      data-testid="dossier-fb-delete-confirm"
+                      @click="deletePfb(f.id)"
+                    >Endgültig löschen</EuButton>
+                  </span>
                 </td>
               </tr>
             </tbody>
