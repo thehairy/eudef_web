@@ -1,0 +1,247 @@
+/**
+ * Mission erstellen (ME-01 bis ME-12) und Event-Details bearbeiten: Eckdaten, Zeus, Uptiering, DLCs, Slotliste
+ * aus Team-Vorlage und Presets, Genehmigung bei Abweichungen. Ohne Nitro-Abhängigkeiten.
+ */
+import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import {
+  approvalIssues, type EventType, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, pendingState,
+} from '@eudef/domain'
+import { type Viewer, sanitizeGroups } from './mission-actions.ts'
+import { approvalContext, loadMaster } from './mission-data.ts'
+import { ServiceError } from './member-admin.ts'
+import type { Db } from './people.ts'
+
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+export interface MissionDetailsInput {
+  type: EventType
+  title: string
+  /** YYYY-MM-DD, Europe/Berlin */
+  date: string
+  start: string
+  end: string
+  /** ISO-Zeitpunkte; leer = Standard (3 bzw. 1 Tag vorher 19:00) */
+  up1?: string | null
+  up2?: string | null
+  /** Anmeldung (Slots) öffnet, ISO; leer = sofort */
+  signupOpensAt?: string | null
+  mapId: number | null
+  mapName: string
+  loadoutId: number | null
+  dlcIds: number[]
+  /** Reihenfolge: erster = Hauptzeus */
+  zeusIds: number[]
+  builderId: number | null
+  training?: { areaId: number, trainerId: number | null, contents: string[] } | null
+}
+
+export interface MissionCreateInput extends MissionDetailsInput {
+  /** Abgelehnte Mission erneut einreichen */
+  missionId?: number | null
+  teamSetId: number | null
+  groups: StoredGroup[]
+  limitsOverridden: boolean
+  briefing?: unknown
+}
+
+/** Auswahllisten für den Assistenten (02 › Neue Mission) und die Event-Details */
+export async function wizardData(db: Db, v: Viewer) {
+  const master = await loadMaster(db)
+  const ownSlots = v.permissions.includes('slots.own')
+  const [maps, loadouts, radios, sets, members] = await Promise.all([
+    db.select().from(s.catalogMap).orderBy(asc(s.catalogMap.sort)),
+    db.select().from(s.catalogLoadout).orderBy(asc(s.catalogLoadout.sort)),
+    db.select().from(s.catalogRadio).orderBy(asc(s.catalogRadio.sort)),
+    db.select().from(s.teamSet).where(ownSlots ? or(eq(s.teamSet.ownerMemberId, v.id), isNull(s.teamSet.ownerMemberId)) : isNull(s.teamSet.ownerMemberId)).orderBy(asc(s.teamSet.sort)),
+    db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
+      .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign)),
+  ])
+  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
+  const presets = await loadPresets(db, null)
+  const ownPresets = ownSlots ? await loadPresets(db, v.id) : []
+  return {
+    maps: maps.map(m => ({ id: m.id, name: m.name, biome: m.biome })),
+    loadouts: loadouts.map(l => ({ id: l.id, name: l.name })),
+    dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
+    radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault })),
+    roles: master.roleList,
+    areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color })),
+    limits: master.limits,
+    teamSets,
+    presets: presets.map(p => ({ ...p, own: false })).concat(ownPresets.map(p => ({ ...p, own: true }))),
+    members,
+  }
+}
+
+function dates(i: MissionDetailsInput) {
+  const errors = missionRequiredErrors({ title: i.title, map: i.mapId ? 'x' : i.mapName, date: i.date, end: i.end })
+  if (!/^\d{1,2}:\d{2}$/.test(i.start)) errors.push('Beginn fehlt.')
+  if (errors.length) throw new ServiceError(errors.join(' '), 400)
+  const d = missionDates({ date: i.date, start: i.start, end: i.end, up1: i.up1 || null, up2: i.up2 || null })
+  if (!d) throw new ServiceError('Datum oder Uhrzeit ungültig.', 400)
+  if (d.up2 < d.up1) throw new ServiceError('Der 2nd UP muss nach dem 1st UP liegen.', 400)
+  const opens = i.signupOpensAt ? new Date(i.signupOpensAt) : null
+  if (opens && Number.isNaN(opens.getTime())) throw new ServiceError('„Anmeldung öffnet“ ist ungültig.', 400)
+  return { ...d, opens }
+}
+
+async function validRefs(tx: Tx, i: MissionDetailsInput) {
+  if (!i.zeusIds.length) throw new ServiceError('Bitte einen Hauptzeus wählen.', 400)
+  const ids = [...new Set([...i.zeusIds, ...(i.builderId ? [i.builderId] : []), ...(i.training?.trainerId ? [i.training.trainerId] : [])])]
+  const found = await tx.select({ id: s.member.id }).from(s.member).where(inArray(s.member.id, ids))
+  if (found.length !== ids.length) throw new ServiceError('Unbekanntes Mitglied bei Zeus oder Missionsbauer.', 400)
+  if (i.type === 'training' && !i.training?.areaId) throw new ServiceError('Ausbildung: Bitte einen Bereich wählen.', 400)
+}
+
+async function writeDetails(tx: Tx, missionId: number, i: MissionDetailsInput) {
+  await tx.delete(s.missionZeus).where(eq(s.missionZeus.missionId, missionId))
+  const zeus = [...new Set(i.zeusIds)]
+  await tx.insert(s.missionZeus).values(zeus.map((memberId, n) => ({ missionId, memberId, position: n + 1 })))
+  await tx.delete(s.missionDlc).where(eq(s.missionDlc.missionId, missionId))
+  const dlcs = [...new Set(i.dlcIds)]
+  if (dlcs.length) {
+    const known = await tx.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(inArray(s.catalogDlc.id, dlcs))
+    if (known.length) await tx.insert(s.missionDlc).values(known.map(d => ({ missionId, dlcId: d.id })))
+  }
+  await tx.delete(s.missionTraining).where(eq(s.missionTraining.missionId, missionId))
+  if (i.type === 'training' && i.training) {
+    await tx.insert(s.missionTraining).values({ missionId, areaId: i.training.areaId, trainerId: i.training.trainerId, contents: i.training.contents.map(x => x.trim()).filter(Boolean).slice(0, 50) })
+  }
+}
+
+async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
+  await tx.delete(s.missionUptier).where(eq(s.missionUptier.missionId, missionId))
+  await tx.insert(s.missionUptier).values([{ missionId, stage: 1, at: up1 }, { missionId, stage: 2, at: up2 }])
+}
+
+/**
+ * Mission anlegen bzw. abgelehnte Mission erneut einreichen. Ohne genehmigungspflichtige Punkte wird sie sofort
+ * veröffentlicht, sonst wartet sie auf Genehmigung (Anmeldung gesperrt). Hauptzeus und feste Inhaber werden
+ * gleich eingetragen.
+ */
+export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
+  if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
+  if (input.limitsOverridden && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
+  const d = dates(input)
+  return db.transaction(async (tx: Tx) => {
+    await validRefs(tx, input)
+    const master = await loadMaster(tx)
+    const groups = sanitizeGroups(input.groups, master)
+    if (!groups.some(g => g.slots.length)) throw new ServiceError('Die Slotliste ist leer.', 400)
+    const ref = input.teamSetId ? await loadSlotList(tx, { teamSetId: input.teamSetId }) : null
+    const ps = pendingState(approvalIssues(groups, input.limitsOverridden, ref, approvalContext(master)), null)
+    // Ohne Abweichung gilt die Liste als genehmigt (leere Schlüssel), sonst wartet sie
+    const status = ps.pending ? 'pending_approval' : 'published'
+    const values = {
+      type: input.type,
+      status,
+      title: input.title.trim().slice(0, 255),
+      startsAt: d.startsAt,
+      endsAt: d.endsAt,
+      mapId: input.mapId,
+      mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
+      loadoutId: input.loadoutId,
+      builderId: input.builderId,
+      signupOpensAt: d.opens,
+      publishedAt: status === 'published' ? now : null,
+      limitsOverridden: input.limitsOverridden,
+      sourceTeamSetId: input.teamSetId,
+      changedById: v.id,
+    } as const
+
+    let id: number
+    if (input.missionId) {
+      const [m] = await tx.select().from(s.mission).where(eq(s.mission.id, input.missionId)).for('update')
+      if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
+      if (m.status !== 'rejected' && m.status !== 'draft') throw new ServiceError('Nur abgelehnte Missionen lassen sich erneut einreichen.', 409)
+      if (m.createdById !== v.id && !v.permissions.includes('mission.manage')) throw new ServiceError('Nur der Ersteller kann die Mission erneut einreichen.', 403)
+      id = m.id
+      await tx.update(s.mission).set(values).where(eq(s.mission.id, id))
+      await tx.delete(s.slotAssignment).where(eq(s.slotAssignment.missionId, id))
+      await tx.update(s.missionRejection).set({ seenAt: now }).where(eq(s.missionRejection.missionId, id))
+    }
+    else {
+      const [a] = await tx.select({ n: max(s.mission.eventNo) }).from(s.mission)
+      const [b] = await tx.select({ n: max(s.operation.eventNo) }).from(s.operation)
+      const eventNo = nextEventNo([a?.n ?? null, b?.n ?? null])
+      id = (await tx.insert(s.mission).values({ ...values, eventNo, createdById: v.id }))[0].insertId
+    }
+    await writeDetails(tx, id, input)
+    await writeUps(tx, id, d.up1, d.up2)
+    await saveSlotList(tx, { missionId: id }, groups)
+    if (!ps.pending) {
+      await tx.insert(s.missionApproval).values({ missionId: id, snapshot: groups, approvedKeys: [], approvedById: null, approvedAt: null })
+        .onDuplicateKeyUpdate({ set: { snapshot: groups, approvedKeys: [] } })
+    }
+    else {
+      await tx.delete(s.missionApproval).where(eq(s.missionApproval.missionId, id))
+    }
+    if (input.briefing !== undefined) {
+      const b = normalizeBriefing(input.briefing)
+      await tx.insert(s.briefing).values({ missionId: id, data: b as unknown as Record<string, unknown>, updatedById: v.id })
+        .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })
+    }
+
+    // Hauptzeus auf den Hauptzeus-Slot, feste Inhaber auf ihre Slots (fest, wie vom Zeus eingeteilt)
+    const taken = new Set<number>()
+    const place = async (slotId: number, memberId: number) => {
+      if (taken.has(memberId)) return
+      taken.add(memberId)
+      await tx.insert(s.slotAssignment).values({ missionId: id, slotId, memberId, assignedAt: now, assignedById: v.id, zeusConfirmedAt: now, zeusConfirmedById: v.id })
+      await tx.insert(s.signup).values({ missionId: id, memberId, status: 'yes', comment: '' }).onDuplicateKeyUpdate({ set: { status: 'yes' } })
+    }
+    const saved = await loadSlotList(tx, { missionId: id })
+    const hz = saved.flatMap(g => g.slots).find(x => /hauptzeus/i.test(master.roleName(x.roleId)) && !x.fixedMemberId)
+    if (hz?.id) await place(hz.id, input.zeusIds[0]!)
+    for (const g of saved) for (const x of g.slots) if (x.fixedMemberId && x.id) await place(x.id, x.fixedMemberId)
+
+    await tx.insert(s.missionLog).values({
+      missionId: id,
+      kind: ps.pending ? 'details' : 'published',
+      text: ps.pending ? `${v.callsign} hat die Mission eingereicht – wartet auf Genehmigung.` : `${v.callsign} hat die Mission veröffentlicht.`,
+      items: ps.pending ? ps.fresh.map(x => x.text) : null,
+      actorId: v.id,
+      at: now,
+    })
+    return { id, pending: ps.pending }
+  })
+}
+
+/** Event-Details bearbeiten (ME-22): Zeus, Missionsbauer, „Alle Missionen verwalten“; nach dem AAR „Events nachbearbeiten“ */
+export async function updateDetails(db: Database, v: Viewer, missionId: number, input: MissionDetailsInput, now = new Date()) {
+  const d = dates(input)
+  return db.transaction(async (tx: Tx) => {
+    const [m] = await tx.select().from(s.mission).where(eq(s.mission.id, missionId)).for('update')
+    if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
+    const zeus = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId))).map(z => z.memberId)
+    const may = v.permissions.includes('mission.manage') || zeus.includes(v.id) || m.builderId === v.id || (m.status === 'ended' && v.permissions.includes('event.edit'))
+    if (!may) throw new ServiceError('Event-Details bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+    /* Wie in der Demo ändert „Event-Details bearbeiten“ weder Hauptzeus noch Missionsbauer */
+    const stored = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position))).map(z => z.memberId)
+    input = { ...input, zeusIds: stored.length ? stored : input.zeusIds, builderId: m.builderId }
+    await validRefs(tx, input)
+    await tx.update(s.mission).set({
+      type: input.type,
+      title: input.title.trim().slice(0, 255),
+      startsAt: d.startsAt,
+      endsAt: d.endsAt,
+      mapId: input.mapId,
+      mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
+      loadoutId: input.loadoutId,
+      builderId: input.builderId,
+      signupOpensAt: d.opens,
+    }).where(eq(s.mission.id, missionId))
+    await writeDetails(tx, missionId, input)
+    await writeUps(tx, missionId, d.up1, d.up2)
+    await tx.insert(s.missionLog).values({ missionId, kind: 'details', text: `${v.callsign} hat die Event-Details geändert.`, actorId: v.id, at: now })
+  })
+}
+
+/** Abgelehnte Mission verwerfen (Ersteller) */
+export async function discardMission(db: Database, v: Viewer, missionId: number) {
+  const [m] = await db.select().from(s.mission).where(eq(s.mission.id, missionId))
+  if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
+  if (m.status !== 'rejected' && m.status !== 'draft') throw new ServiceError('Nur abgelehnte Missionen lassen sich verwerfen.', 409)
+  if (m.createdById !== v.id && !v.permissions.includes('mission.manage')) throw new ServiceError('Nur der Ersteller kann die Mission verwerfen.', 403)
+  await db.delete(s.mission).where(eq(s.mission.id, missionId))
+}

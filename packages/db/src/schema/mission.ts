@@ -132,7 +132,9 @@ export const slotLog = mysqlTable('slot_log', {
   missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
   slotId: fk().references(() => slot.id, { onDelete: 'set null' }),
   memberId: fk().references(() => member.id, { onDelete: 'set null' }),
-  action: mysqlEnum(['take', 'leave', 'displaced', 'take_over', 'zeus_assign', 'zeus_remove', 'random', 'slot_changed']).notNull(),
+  action: mysqlEnum(['take', 'leave', 'displaced', 'take_over', 'zeus_assign', 'zeus_remove', 'random', 'slot_changed', 'no_unlock', 'auto', 'zeus_confirm']).notNull(),
+  /** Verdrängte bzw. vorherige Person (Übernehmen, Einteilen durch den Zeus) */
+  previousMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
   actorId: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Beschreibung zum Zeitpunkt der Aktion (Slot kann später gelöscht werden) */
   label: varchar({ length: 255 }).notNull().default(''),
@@ -159,3 +161,19 @@ export const drillAbsenceRequest = mysqlTable('drill_absence_request', {
   decidedAt: instant(),
   decisionReason: varchar({ length: 512 }).notNull().default(''),
 }, t => [primaryKey({ columns: [t.missionId, t.memberId] })])
+
+export const MISSION_LOG_KINDS = ['slots_changed', 'approved', 'rejected', 'reset', 'briefing', 'details', 'announcement', 'published'] as const
+
+/**
+ * Verlauf einer Mission (Demo `slotLog`, `apprLog`, `announce`): Änderungen an der Slotliste mit Betroffenen,
+ * Genehmigungen und Ablehnungen, Briefing-Updates und Discord-Ankündigungen (bis Phase 9 nur als Vorschau).
+ */
+export const missionLog = mysqlTable('mission_log', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  kind: mysqlEnum(MISSION_LOG_KINDS).notNull(),
+  text: text().notNull(),
+  items: json().$type<string[]>(),
+  actorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  at: createdAt(),
+}, t => [index('mission_log_mission_at_idx').on(t.missionId, t.at)])

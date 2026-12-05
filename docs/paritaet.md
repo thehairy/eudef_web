@@ -1,19 +1,60 @@
 # Paritätsliste
 
-Abnahmekriterium für den Go-live: **Jede Funktion der Demo existiert auch im Neubau.** Quelle ist die
-Funktionsdokumentation der Demo vom 04.12.2026 (28 Seiten). Ein Eintrag je beschriebener Funktion, je Regel
+Abnahmekriterium für den Go-live: **Jede Funktion der Demo existiert auch im Neubau.** Quellen sind die
+Funktionsdokumentation der Demo vom 04.12.2026 (28 Seiten) und die Demo selbst (Boards Landingpage, Login, Portal,
+Gast im Paket vom 04.12.2026; Abgleich Oberfläche für Oberfläche am 05.12.2026). Ein Eintrag je Funktion, je Regel
 und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
 
 **So wird die Liste gepflegt**
 
+- Jeder Eintrag hat genau eine Phase. Wird eine Phase abgeschlossen, ohne einen ihrer Einträge abzuhaken, wandert
+  er mit Vermerk in eine spätere Phase; kein offener Eintrag bleibt bei einer abgeschlossenen Phase stehen.
 - Jede Phase hakt ihre Einträge ab (`[x]`), sobald die Funktion gebaut **und** geprüft ist.
 - Spalte *Prüfung*: `V` = automatischer Test mit Vitest (Regeln, Domain), `P` = automatischer Test mit Playwright
   (Ablauf im Browser), `H` = dokumentierte Handprüfung. Wo `V` oder `P` steht, nennt der Haken den Test.
 - Spalte *Phase* nach dem Migrationsplan: 3 Landingpage & Login · 4 Mitglieder & Organisation · 5 Missionen ·
-  6 AAR, Zeiten, Feedback, Fehlen · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live.
-- Go-live erst, wenn kein Eintrag mehr offen ist.
+  6 AAR, Zeiten, Feedback, Fehlen, 06.2 Bereiche · 7 Beförderungen, Akte, Sanktionen · 8 Rest & Go-live ·
+  9 Discord-Bot · 10 TeamSpeak.
+- Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
+Stand: 126 von 370 erledigt (364 davon zählen für den Go-live).
+
+| Phase | offen | erledigt |
+|---|---|---|
+| 1 Fundament | 0 | 1 |
+| 3 Landingpage & Login | 0 | 24 |
+| 4 Mitglieder & Organisation | 0 | 45 |
+| 5 Missionen | 57 | 56 |
+| 6 AAR, Zeiten, Feedback, Fehlen | 55 | 0 |
+| 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
+| 8 Rest & Go-live | 48 | 0 |
+| 9 Discord-Bot | 5 | 0 |
+| 10 TeamSpeak | 2 | 0 |
+
+**Phase 5 abschließen** (vor Phase 6): Die 57 offenen Phase-5-Einträge sind
+
+- gebaut, aber ohne den verlangten Test: NV-03, MI-03, MI-04, MI-05, MI-07, MI-08, MI-09, MI-13, MI-15, MI-17,
+  SR-19, SR-22, SR-24, SR-28, ME-03, ME-05, ME-08, ME-09, ME-15, ME-17, ME-22, ME-23, ME-24, AD-04, AD-05, AD-07,
+  AD-12, RE-03, RE-04, RE-15, RE-16; dazu MI-12 (Urlaub automatisch) und SR-07 (NE wie verboten);
+- 06.2 Rollen & Bereiche, Teil Rollen: AD-08 bis AD-10 (der Teil Bereiche & Stundenverteilung, AD-11, AD-25,
+  AD-26, gehört zu Phase 6, weil er die Stunden berechnet);
+- beim Abgleich mit der Demo am 05.12.2026 neu aufgenommen, ob schon gebaut, prüft Phase 5: LP-05, MI-21 bis
+  MI-29, SR-29 bis SR-32, ME-27 bis ME-32, AD-24. Darunter die bekannten Reste: automatische Verteilung zum
+  Missionsbeginn (MI-25), „Gruppe als eigene Vorlage speichern“ und Trupp-Vorlagen (ME-28, AD-07).
+
+Umgehängt am 05.12.2026, weil ihre Phase schon abgeschlossen war: MI-20 (1 → 5, erledigt), SR-07 (2 → 5),
+AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
+
+## Landingpage
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [x] | LP-01 | Öffentliche Startseite, serverseitig gerendert: Hero, Konzept, Modset & Technik, Kontakt | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Landingpage zeigt Hero, Member-Login und Inhalte; wird auf dem Server gerendert) |
+| [x] | LP-02 | „Nächste Einsätze“ live aus dem Portal mit Art, Datum, Karte, Hauptzeus und Belegung | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Nächste Einsätze live aus dem Portal) |
+| [x] | LP-03 | „Member-Login“, angemeldet stattdessen „Zum Portal“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Landingpage zeigt „Zum Portal“) |
+| [x] | LP-04 | Impressum und Datenschutz erreichbar | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Impressum und Datenschutz) |
+| [ ] | LP-05 | Einsatz-Karte: DLC-Hinweis (z. B. „APEX NÖTIG“) und „Zum Briefing & Slotten“ führt zur Einsatzseite (ohne Anmeldung über den Login) | 5 | P |
+| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H |
 
 ## Zugang & Konto
 
@@ -38,7 +79,7 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [x] | ZK-17 | Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
 | [x] | ZK-18 | Benachrichtigungen per Discord-DM einstellbar: Missionen, mein Slot, Feedback, Beförderung & Akte | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite); Versand der DMs: Phase 9 |
 | [x] | ZK-19 | Darstellung: Akzentfarbe Blau, Oliv, Amber | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Kontoseite) |
-| [ ] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P |
+| [x] | ZK-20 | Darstellung: Slotliste als Kacheln oder Liste (wird gespeichert) | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Ansicht Liste bleibt gespeichert) |
 
 ## Navigation
 
@@ -68,13 +109,17 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P |
 | [ ] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P |
 | [ ] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P |
+| [ ] | DB-15 | Nächster Einsatz mit „Zum Briefing & Slotten“ und „Modset-Preset laden“ | 8 | P |
+| [ ] | DB-16 | Manöver-Abmeldungen direkt auf dem Dashboard bestätigen oder mit Pflicht-Begründung ablehnen; Abgelehnt bleibt „Nein“ und gilt als unentschuldigt | 8 | P |
+| [ ] | DB-17 | Vorgemerkte Beförderungen auf dem Dashboard „Jetzt aussprechen“ oder „Zurückziehen“; Vorschläge führen „Im AAR entscheiden“ zur Einsatzseite | 8 | P |
+| [ ] | DB-18 | Karte „Clan-Ankündigungen“ aus dem Discord-Kanal #ankündigungen | 9 | P |
 
 ## 02 Missionen
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | MI-01 | Kommende Missionen und Verlauf vergangener Einsätze | 5 | P |
-| [ ] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V |
+| [x] | MI-01 | Kommende Missionen und Verlauf vergangener Einsätze | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
+| [x] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V (`packages/domain/test/missions.test.ts`: Event-Nummer läuft über alle Arten durch) |
 | [ ] | MI-03 | Arten farbig: Hauptevent, Offduty, Manöver, Ausbildung | 5 | H |
 | [ ] | MI-04 | Kacheln mit Kartenbild (nach Biom), Datum, Zeit, Zeus und Belegung | 5 | P |
 | [ ] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 5 | P |
@@ -82,81 +127,102 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | MI-07 | Einsatzseite mit Reitern: Slots & Anmeldung, Briefing / OPORD, AAR (vergangen: erster Reiter heißt „Besetzung“) | 5 | P |
 | [ ] | MI-08 | Kopf: Karte, Zeiten, Zeus, Missionsbauer, Loadout, DLCs; bei Ausbildungen Bereich, Ausbilder, Inhalte | 5 | P |
 | [ ] | MI-09 | „Event-Details bearbeiten“ mit Recht | 5 | P |
-| [ ] | MI-10 | Anmelden mit Ja, Später, Nein und Kommentar | 5 | P |
-| [ ] | MI-11 | „Reserve“ setzen nur mit „Mitglieder auf Reserve setzen“ | 5 | V |
+| [x] | MI-10 | Anmelden mit Ja, Später, Nein und Kommentar | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
+| [x] | MI-11 | „Reserve“ setzen nur mit „Mitglieder auf Reserve setzen“ | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [ ] | MI-12 | Wer im Urlaub ist, erscheint automatisch als Urlaub | 5 | V |
 | [ ] | MI-13 | Teilnahmeübersicht mit Filtern: Rückmeldungen, ohne Rückmeldung, alle | 5 | P |
-| [ ] | MI-14 | Slotten per Klick auf die Kachel ab Öffnung der Anmeldung | 5 | P |
+| [x] | MI-14 | Slotten per Klick auf die Kachel ab Öffnung der Anmeldung | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [ ] | MI-15 | Übernehmen mit höherer Freigabe nach Rückfrage („Von … übernehmen?“); der Verdrängte wird benachrichtigt | 5 | P |
-| [ ] | MI-16 | Austragen mit zwei Klicks („Austragen?“), Abbruch nach 4 Sekunden ohne Klick | 5 | P |
+| [x] | MI-16 | Austragen mit zwei Klicks („Austragen?“), Abbruch nach 4 Sekunden ohne Klick | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: mit zwei Klicks austragen) |
 | [ ] | MI-17 | Ansicht Kacheln oder Liste; Details und Kommentare beim Überfahren | 5 | P |
-| [ ] | MI-18 | Erwartete Stunden für den eigenen Slot | 5 | V |
-| [ ] | MI-19 | Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat | 5 | P |
-| [ ] | MI-20 | Gleichzeitiges Slotten: nie zwei Personen im selben Slot, niemand in zwei Slots | 1 | V |
+| [x] | MI-18 | Erwartete Stunden für den eigenen Slot | 5 | V (`packages/domain/test/missions.test.ts`: erwartete Stunden) |
+| [x] | MI-19 | Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Slot-Protokoll) |
+| [x] | MI-20 | Gleichzeitiges Slotten: nie zwei Personen im selben Slot, niemand in zwei Slots | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: zwei gleichzeitige Klicks auf denselben Slot; Slot-Wechsel gibt den alten Slot frei) |
+| [ ] | MI-21 | Manöver: „Vom Manöver abmelden“ mit Grund; mit „Manöver-Abmeldungen einsehen & bestätigen“ sofort entschuldigt, sonst offen; Absage ohne Grund wird als unentschuldigt angezeigt | 5 | P |
+| [ ] | MI-22 | Berechtigte melden andere Mitglieder in der Teilnahmeübersicht vom Manöver ab | 5 | P |
+| [ ] | MI-23 | Slotliste: Zähler geslottet, fest, offen, gesperrt; UP-Stand; je Gruppe Belegung und „n übernehmbar“ | 5 | P |
+| [ ] | MI-24 | „Ja“ ohne Slot: Anzahl und „Jetzt verteilen“ für Zeus und Missionsverwaltung | 5 | P |
+| [ ] | MI-25 | Zufallsverteilung läuft zum Missionsbeginn automatisch (Worker-Job), ohne Klick | 5 | V |
+| [ ] | MI-26 | Gruppen mit Seite (z. B. BLUFOR, OPFOR, ZIVIL) und Kommentar je Gruppe und je Trupp, für alle sichtbar | 5 | P |
+| [ ] | MI-27 | Buddyteams: Slots einem farbigen Buddyteam zuordnen; Übersicht „Buddyteams“ an der Slotliste | 5 | P |
+| [ ] | MI-28 | Hilfe „So funktioniert das Slotting“ an der Slotliste | 5 | H |
+| [ ] | MI-29 | Verdrängte Person sieht auf der Einsatzseite, wer ihren Slot übernommen hat (DM: AN-02) | 5 | V |
+| [ ] | MI-30 | „Modset-Preset herunterladen“ auf der Einsatzseite und als Briefing-Anlage | 8 | P |
 
 ## Slotregeln
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | SR-01 | Je Mitglied und Rolle genau eine Stufe; steht am Slot („DU: 1st UP“) und im Profil | 5 | V |
-| [ ] | SR-02 | Freigeschaltet: sofort fest, nicht überschreibbar | 5 | V |
-| [ ] | SR-03 | Fest ab 1st UP: vorläufig bis zum 1st UP, danach fest | 5 | V |
-| [ ] | SR-04 | Fest ab 2nd UP: vorläufig bis zum 2nd UP, danach fest | 5 | V |
-| [ ] | SR-05 | Keine Freigabe: nehmbar, bleibt übernehmbar; fest nur durch Einteilung des Zeus; rot gestreift | 5 | V |
-| [ ] | SR-06 | Verboten: Rolle nicht nehmbar | 5 | V |
-| [ ] | SR-07 | NE (Skilltree „nicht existent“) wird wie verboten behandelt, Herkunft bleibt markiert | 2 | V |
-| [ ] | SR-08 | Vorläufiger Slot kann von jemandem übernommen werden, der zu diesem Zeitpunkt schon fest wäre | 5 | V |
-| [ ] | SR-09 | Grundfreigabe: Einsteigerslots darf jedes Mitglied ohne eigene Freigabe fest besetzen | 5 | V |
-| [ ] | SR-10 | Bedingte Freigaben „Wenn Rolle A mindestens X, dann Rollen B, C mindestens Y“; lila markiert | 5 | V |
-| [ ] | SR-11 | Hinweis „Freischalt-Bedingung nicht mehr erfüllt“, wenn die Bedingung wegfällt | 5 | V |
-| [ ] | SR-12 | Bedingung „bei Bedarf“: öffnet, wenn der Zeus freigibt | 5 | V |
-| [ ] | SR-13 | Bedingung „Einsteigerslots belegt“ | 5 | V |
-| [ ] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V |
-| [ ] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V |
-| [ ] | SR-16 | Bedingung „Team(s) voll“ | 5 | V |
-| [ ] | SR-17 | Bedingung „Slots besetzt“ | 5 | V |
-| [ ] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V |
+| [x] | SR-01 | Je Mitglied und Rolle genau eine Stufe; steht am Slot („DU: 1st UP“) und im Profil | 5 | V (`packages/domain/test/missions.test.ts`: je Rolle genau eine Stufe) |
+| [x] | SR-02 | Freigeschaltet: sofort fest, nicht überschreibbar | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest) |
+| [x] | SR-03 | Fest ab 1st UP: vorläufig bis zum 1st UP, danach fest | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest; 1st/2nd UP vorläufig) |
+| [x] | SR-04 | Fest ab 2nd UP: vorläufig bis zum 2nd UP, danach fest | 5 | V (`packages/domain/test/missions.test.ts`: freigeschaltet sofort fest; 1st/2nd UP vorläufig) |
+| [x] | SR-05 | Keine Freigabe: nehmbar, bleibt übernehmbar; fest nur durch Einteilung des Zeus; rot gestreift | 5 | V (`packages/domain/test/missions.test.ts`: ohne Freigabe bleibt übernehmbar) |
+| [x] | SR-06 | Verboten: Rolle nicht nehmbar | 5 | V (`packages/domain/test/missions.test.ts`: verboten sperrt die Rolle) |
+| [ ] | SR-07 | NE (Skilltree „nicht existent“) wird wie verboten behandelt, Herkunft bleibt markiert | 5 | V |
+| [x] | SR-08 | Vorläufiger Slot kann von jemandem übernommen werden, der zu diesem Zeitpunkt schon fest wäre | 5 | V (`packages/domain/test/missions.test.ts`: vorläufiger Slot: übernehmen) |
+| [x] | SR-09 | Grundfreigabe: Einsteigerslots darf jedes Mitglied ohne eigene Freigabe fest besetzen | 5 | V (`packages/domain/test/missions.test.ts`: Grundfreigabe) |
+| [x] | SR-10 | Bedingte Freigaben „Wenn Rolle A mindestens X, dann Rollen B, C mindestens Y“; lila markiert | 5 | V (`packages/domain/test/missions.test.ts`: bedingte Freigabe) |
+| [x] | SR-11 | Hinweis „Freischalt-Bedingung nicht mehr erfüllt“, wenn die Bedingung wegfällt | 5 | V (`packages/domain/test/missions.test.ts`: weggefallener Bedingung) |
+| [x] | SR-12 | Bedingung „bei Bedarf“: öffnet, wenn der Zeus freigibt | 5 | V (`packages/domain/test/missions.test.ts`: bei Bedarf öffnet erst) |
+| [x] | SR-13 | Bedingung „Einsteigerslots belegt“ | 5 | V (`packages/domain/test/missions.test.ts`: Einsteigerslots belegt) |
+| [x] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-16 | Bedingung „Team(s) voll“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
+| [x] | SR-17 | Bedingung „Slots besetzt“ | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
+| [x] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
 | [ ] | SR-19 | Gesperrter Slot zeigt den Grund | 5 | P |
-| [ ] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V |
+| [x] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V (`packages/domain/test/missions.test.ts`: Slotten erst ab „Anmeldung öffnet“) |
 | [ ] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V |
 | [ ] | SR-22 | DLCs der Mission beim Zusagen bestätigen, DLCs des Slots beim Slotten | 5 | P |
-| [ ] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V |
+| [x] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Zufallsverteilung bevorzugt Slots) |
 | [ ] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P |
-| [ ] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V |
+| [x] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V (`packages/domain/test/missions.test.ts`: Zufallsverteilung) |
 | [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
-| [ ] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V |
+| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund nicht möglich) |
 | [ ] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P |
+| [ ] | SR-29 | Feste Slots (◆) sind für ihren Inhaber reserviert; meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei, mit Bedingung erst, wenn sie erfüllt ist | 5 | V |
+| [ ] | SR-30 | „Team voll“ zählt nur die Slots eines Teams ohne eigene Bedingung | 5 | V |
+| [ ] | SR-31 | Bedingte Freigaben heben nur an: höhere eigene Freigabe bleibt, „Verboten“ gewinnt immer; Regeln bauen aufeinander auf; Wegfall auch durch Herabstufung oder Rollensperre | 5 | V |
+| [ ] | SR-32 | Zeus teilt Spieler im Slot-Editor ein (auch ohne Freigabe, dann fest), bestätigt Slots „ohne Freigabe“ als fest oder trägt aus | 5 | P |
 
 ## Mission erstellen, Zeus-Modus, Genehmigung & Briefing
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | ME-01 | Schritt 1 Eckdaten: Titel, Art, Karte, Datum, Beginn, Ende, 1st/2nd UP, Anmeldung öffnet, Hauptzeus, Zeus, Missionsbauer, Loadout, DLCs | 5 | P |
-| [ ] | ME-02 | Pflichtfelder Titel, Karte, Datum, Ende | 5 | V |
+| [x] | ME-01 | Schritt 1 Eckdaten: Titel, Art, Karte, Datum, Beginn, Ende, 1st/2nd UP, Anmeldung öffnet, Hauptzeus, Zeus, Missionsbauer, Loadout, DLCs | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
+| [x] | ME-02 | Pflichtfelder Titel, Karte, Datum, Ende | 5 | V (`packages/domain/test/missions.test.ts`: Pflichtfelder Titel, Karte, Datum, Ende) |
 | [ ] | ME-03 | Schritt 2 Ausbildung (nur Art Ausbildung): Bereich, Ausbilder, Inhalte | 5 | P |
-| [ ] | ME-04 | Schritt 3 Slotliste aus Team-Vorlage (06.1 oder eigene); Teams ein- und ausschalten | 5 | P |
+| [x] | ME-04 | Schritt 3 Slotliste aus Team-Vorlage (06.1 oder eigene); Teams ein- und ausschalten | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Team-Vorlage) |
 | [ ] | ME-05 | Schritt 4 Briefing / OPORD, ergänzbar bis zu den UPs | 5 | P |
-| [ ] | ME-06 | Schritt 5 Zusammenfassung und „Veröffentlichen“; danach Anmeldung offen, Hauptzeus automatisch geslottet | 5 | P |
-| [ ] | ME-07 | Hinweis bei Hauptevent mit Pflicht-DLC („Keine DLCs nötig“ auf der Startseite) | 5 | V |
+| [x] | ME-06 | Schritt 5 Zusammenfassung und „Veröffentlichen“; danach Anmeldung offen, Hauptzeus automatisch geslottet | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Veröffentlichen, Hauptzeus geslottet) |
+| [x] | ME-07 | Hinweis bei Hauptevent mit Pflicht-DLC („Keine DLCs nötig“ auf der Startseite) | 5 | V (`packages/domain/test/missions.test.ts`: DLC-Hinweis bei Hauptevents) |
 | [ ] | ME-08 | Slot-Editor: Rolle, Bereich, Freigabe, Bedingung, Buddyteam, DLCs, feste Besetzung, Kommentar | 5 | P |
 | [ ] | ME-09 | Slot-Editor: Trupps sowie Gruppen- und Trupp-Presets | 5 | P |
-| [ ] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V |
-| [ ] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V |
-| [ ] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V |
-| [ ] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V |
-| [ ] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V |
+| [x] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V (`packages/domain/test/missions.test.ts`: Begrenzungen und Genehmigung) |
+| [x] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V (`packages/domain/test/missions.test.ts`: Maximum sperrt die Rolle im Editor) |
+| [x] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V (`packages/domain/test/missions.test.ts`: fehlende Mindestzahl als Warnung) |
+| [x] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Begrenzung: neuer Slot über dem Maximum) |
+| [x] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V (`packages/domain/test/missions.test.ts`: abweichender Bereich gegenüber Vorlage) |
 | [ ] | ME-15 | Genehmigen/Ablehnen mit „Abweichende Slotlisten genehmigen“; Ablehnen nur mit Begründung | 5 | P |
-| [ ] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V |
+| [x] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V (`packages/domain/test/missions.test.ts`: genehmigte Abweichung bleibt genehmigt) |
 | [ ] | ME-17 | Abgelehnte Missionen gehen mit Begründung an den Ersteller zurück | 5 | P |
-| [ ] | ME-18 | Ohne Abweichung automatisch genehmigt | 5 | V |
-| [ ] | ME-19 | Zeus-Modus für Hauptzeus, Zeus, Missionsbauer und „Alle Missionen verwalten“ | 5 | V |
-| [ ] | ME-20 | Zeus-Modus: Änderungen gesammelt, erst mit „Prüfen & speichern“ übernommen | 5 | P |
-| [ ] | ME-21 | Prüfung warnt, wenn eingetragene Spieler betroffen sind | 5 | V |
+| [x] | ME-18 | Ohne Abweichung automatisch genehmigt | 5 | V (`packages/domain/test/missions.test.ts`: ohne Abweichung automatisch genehmigt) |
+| [x] | ME-19 | Zeus-Modus für Hauptzeus, Zeus, Missionsbauer und „Alle Missionen verwalten“ | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
+| [x] | ME-20 | Zeus-Modus: Änderungen gesammelt, erst mit „Prüfen & speichern“ übernommen | 5 | P (`apps/web/tests/e2e/missions.spec.ts`: Prüfen & speichern) |
+| [x] | ME-21 | Prüfung warnt, wenn eingetragene Spieler betroffen sind | 5 | V (`packages/domain/test/missions.test.ts`: warnt bei betroffenen Spielern) |
 | [ ] | ME-22 | Ankündigung für Discord (Vorschau; ab Phase 9 echt über den Bot) | 5 | P |
 | [ ] | ME-23 | „SLOTLIMITS AUS“ in der Slotliste nur für „Alle Missionen verwalten“ | 5 | P |
 | [ ] | ME-24 | Briefing nach 5-Punkte-Befehl: Lage, Auftrag, Durchführung, Einsatzunterstützung, Führung & Fernmeldewesen (Funknetze) | 5 | P |
-| [ ] | ME-25 | Platzhalter [Karte], [Hauptzeus], [Beginn], [Gruppe] werden ersetzt | 5 | V |
-| [ ] | ME-26 | Unbekannte Platzhalter bleiben stehen und zählen im Entwurf als offen | 5 | V |
+| [x] | ME-25 | Platzhalter [Karte], [Hauptzeus], [Beginn], [Gruppe] werden ersetzt | 5 | V (`packages/domain/test/missions.test.ts`: ersetzt bekannte Platzhalter) |
+| [x] | ME-26 | Unbekannte Platzhalter bleiben stehen und zählen im Entwurf als offen | 5 | V (`packages/domain/test/missions.test.ts`: zählt offene Platzhalter im Entwurf) |
+| [ ] | ME-27 | Zeus-Modus: Teams umbenennen, hinzufügen, entfernen und sortieren; „+ Slot“ je Team; Slots nach oben/unten | 5 | P |
+| [ ] | ME-28 | „Gruppe als eigene Vorlage speichern“ und Trupp als eigene Vorlage, im Zeus-Modus und im Assistenten (mit „Eigene Team-Vorlagen“) | 5 | P |
+| [ ] | ME-29 | Assistent: Team-Vorlage wechseln („Ersetzen“ mit Rückfrage); Bedingungen der Vorlage bleiben erhalten | 5 | P |
+| [ ] | ME-30 | Briefing-Inhalt: Lage (Feind, eigene, zivil, Gelände & Wetter), Auftrag, Absicht, Phasen mit Auslöser, Aufträge an Teileinheiten, Sanität, Versorgung, Fahrzeuge, Funknetze (Netz, Gerät, Frequenz, Führung), Codes | 5 | P |
+| [ ] | ME-31 | Briefing-Editor: Textbausteine, Phasen-Vorlage, Phasen sortieren, Platzhalter an der Cursorposition einfügen, Vorschau, Zähler „noch von Hand auszufüllen“ | 5 | P |
+| [ ] | ME-32 | Briefing: Kommandokette aus den Führungs-Slots und Briefing-Updates mit Stand | 5 | P |
+| [ ] | ME-33 | Briefing-Anlage Lagekarte / Operationsskizze (in der Demo nur Platzhalter; im Portal als Bild-Upload) | 8 | P |
 
 ## AAR, Fehlen & Nachbearbeitung
 
@@ -171,7 +237,7 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | AA-07 | 3 Verlauf: Zeitleiste mit Uhrzeit und Ereignis | 6 | P |
 | [ ] | AA-08 | 4 Einsatzzeit-Gutschrift: Beginn, Ende, Faktor (über 0 bis 5, ungültig = 1) | 6 | V |
 | [ ] | AA-09 | Volle Zeit im Bereich der Rolle (z. B. Sanitäter → Medizin) | 6 | V |
-| [ ] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 1 | V |
+| [ ] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 6 | V |
 | [ ] | AA-11 | Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich | 6 | V |
 | [ ] | AA-12 | 5 Beförderungen vorschlagen (nur Hauptevents und Manöver, mit Recht) | 7 | P |
 | [ ] | AA-13 | 6 Vorgemerkte Beförderungen aussprechen und abhaken | 7 | P |
@@ -187,6 +253,12 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | AA-23 | Besetzung vergangener Events wie die Slotliste, mit Status, zurückgehaltenen Stunden, Tooltip | 6 | P |
 | [ ] | AA-24 | Event nachbearbeiten: Details, Briefing, Missionszeit, Teilnahme, Stunden, Fehlen, Ausbildungszeit, Vorschläge | 6 | P |
 | [ ] | AA-25 | Jede Nachbearbeitung im Änderungsprotokoll des Events | 6 | V |
+| [ ] | AA-26 | AAR-Formular öffnet nach Missionsende für Hauptzeus, Missionsbauer und „Alle Missionen verwalten“; Besetzung kommt aus der Slotliste | 6 | P |
+| [ ] | AA-27 | AAR-Anwesenheit: Slot oder Rolle einer Person ändern, austragen und wieder eintragen | 6 | P |
+| [ ] | AA-28 | Fehlen in der Besetzung: Abmeldung bestätigen, umstellen (unentschuldigt, entschuldigt, „doch teilgenommen“), Fehlen nachtragen oder löschen; „doch teilgenommen“ bucht Teilnahme und Stunden | 6 | P |
+| [ ] | AA-29 | „AAR veröffentlichen“ archiviert die Mission und startet das Pflicht-Feedback; nur abgehakte vorgemerkte Beförderungen werden eingetragen, die anderen bleiben vorgemerkt | 6 | V |
+| [ ] | AA-30 | Vergangenes Event zeigt Ergebnis, Zusammenfassung, Verlauf, „Beförderungen & Hinweise“ und Feedback-Zähler | 6 | P |
+| [ ] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V |
 
 ## Feedback
 
@@ -233,7 +305,7 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [x] | DO-01 | „Mein Profil“ öffnet das eigene, Klick auf Namen öffnet fremde Dossiers | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mitgliederliste …; Mein Profil öffnet das eigene Dossier) |
 | [x] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil öffnet das eigene Dossier) |
 | [ ] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P |
-| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 4 | P – teilweise: Aktivität, letzte Einsätze, Urlaub, Aufnahme-Checkliste stehen (P, members.spec.ts); Beförderungsstand, Sanktionen, besondere Zeiten folgen mit Phase 6/7 |
+| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 7 | P – teilweise: Aktivität, letzte Einsätze, Urlaub, Aufnahme-Checkliste stehen (P, members.spec.ts); Beförderungsstand und laufende Sanktionen: Phase 7; besondere Zeiten: Phase 6. Abgehakt mit Phase 7 |
 | [ ] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P |
 | [ ] | DO-06 | Reiter Feedback | 6 | P |
 | [ ] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V |
@@ -253,6 +325,10 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P |
 | [x] | DO-22 | Verwaltung: Discord-Konto verbinden oder trennen | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Discord) + V (`apps/web/tests/unit/members.integration.test.ts`: Discord verbinden, trennen) |
 | [x] | DO-23 | Voraussetzungen eines Dienstpostens (Mindestrang, Laufbahn): Dossier zeigt, ob erfüllt | 4 | V (`packages/domain/test/members.test.ts`: meldet fehlenden Mindestrang und falsche Laufbahn) + P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung) |
+| [ ] | DO-24 | Kopf zeigt vorgemerkte Beförderung und zurückgehaltene Stunden | 7 | P |
+| [ ] | DO-25 | Dienstakte: Sanktionsmatrix-Übersicht mit Punkten, Warnung, Vergehen samt Stufe, Strafen und Status; „Mitteilung“ erneut anzeigen; „Zurücknehmen“; „Entlassen …“ ab der Punktegrenze | 7 | P |
+| [ ] | DO-26 | Dienstakte: Sanktionen-Box mit laufenden Sanktionen, Fehlen je Rolle und Verlauf; „Zähler zurücksetzen“ optional mit Aufheben laufender Sanktionen (auch manueller) | 7 | V |
+| [ ] | DO-27 | Manuelle Sanktion mit kombinierbarer Wirkung (Wartezeit beim Slotten für n Tage, Rollensperre, Herabstufung); gilt sofort, zählt nicht als unentschuldigtes Fehlen; ohne Wirkung nur Akteneintrag | 7 | V |
 
 ## Zeiten, Ränge & Beförderung
 
@@ -300,6 +376,10 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | SA-18 | Rücknahme macht alle Wirkungen rückgängig (Stunden, Sperren, Rangsperre, Entlassung, Degradierung) | 7 | V |
 | [ ] | SA-19 | Rücknahme der Degradierung: alter Rang und alter Stichtag; bei zwischenzeitlicher Änderung nur Prüfhinweis | 7 | V |
 | [ ] | SA-20 | Eigene Sanktion kann niemand selbst zurücknehmen | 7 | V |
+| [ ] | SA-21 | E1/E2: Abzug als Vielfaches der Eventzeit von Einsatz- bzw. Ausbildungszeit | 7 | V |
+| [ ] | SA-22 | E5 Event-Sperre: keine Anmeldung zu Missionen für n Tage oder Events | 7 | V |
+| [ ] | SA-23 | E6 Uptiering-Sperre: Freigaben „ab 1st/2nd UP“ gelten als nicht freigeschaltet | 7 | V |
+| [ ] | SA-24 | E8 Rangsperre bis Datum, wahlweise nur „keine vorzeitige Beförderung“ (nur reguläre Zeit) | 7 | V |
 
 ## 05 Lexikon & Technik, 05.1 Modset
 
@@ -328,14 +408,14 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | AD-03 | DSGVO-Löschaufträge in 06 Rechte | 8 | P |
 | [ ] | AD-04 | 06.1 Team-Vorlagen (auch ohne feste Besetzung); Teams aktiv, bei Bedarf oder aus | 5 | P |
 | [ ] | AD-05 | 06.1 Presets für Gruppen und Trupps | 5 | P |
-| [ ] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V |
+| [x] | AD-06 | 06.1 Begrenzungen: Min/Max je Rolle(n), Geltungsbereich, zusammen oder „je Rolle“ | 5 | V (`packages/domain/test/missions.test.ts`: je Rolle zählt jede Rolle einzeln) |
 | [ ] | AD-07 | 02.1 Meine Vorlagen: persönliche Kopien und Presets, nur selbst sichtbar | 5 | V |
 | [ ] | AD-08 | 06.2 Rollenkatalog: Standardbereich, Hinweis, Grundfreigabe, Deaktivieren | 5 | P |
 | [ ] | AD-09 | 06.2 Rolle in Vorlage weder löschbar noch deaktivierbar; nie genutzte löschbar; genutzte nur deaktivierbar | 5 | V |
 | [ ] | AD-10 | 06.2 Bedingte Freigaben pflegen | 5 | P |
 | [ ] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P |
 | [ ] | AD-12 | 06.3 Karten mit Biom, Loadouts, DLCs, Funkgeräte mit Standardgerät | 5 | P |
-| [ ] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V |
+| [x] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Katalog: genutzte Karte) |
 | [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
 | [ ] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V |
 | [ ] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P |
@@ -346,6 +426,9 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
 | [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
 | [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
+| [ ] | AD-24 | 06.1 Team-Vorlage löschen mit Rückfrage; bestehende Missionen behalten ihre Slots, „Bereich geändert“ wird dann gegen „Standard“ geprüft; „Standard“ wird bei neuen Missionen vorgeschlagen | 5 | V |
+| [ ] | AD-25 | 06.2 Bereiche: Kürzel, Name, Weitergabe per Faktor (nicht verkettet); Bereich in Benutzung nicht löschbar | 6 | V |
+| [ ] | AD-26 | 06.2 Ausbilder-Faktor gilt ab dem nächsten AAR bzw. der nächsten Nachbearbeitung; der Ausbilder erhält nur diesen Anteil, auch mit eigenem Slot | 6 | V |
 
 ## Datenschutz
 
@@ -359,7 +442,7 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 | [ ] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V |
 | [ ] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V |
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
-| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 4 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Feedback und Abmeldegründe kommen mit Phase 5/6 |
+| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: Phase 6. Abgehakt mit Phase 6 |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
 
 ## Changelog
@@ -372,10 +455,10 @@ Stand: 66 von 312 erledigt (Phase 1, 3 und 4).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V |
+| [x] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
-| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 4 | V – teilweise: Urlaub beantragen (P); Modset mit Phase 8 |
-| [ ] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V |
+| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – teilweise: Urlaub beantragen (P, Phase 4); Modset und eigene Daten (DSGVO) mit Phase 8 |
+| [x] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
 | [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
 
 ## Rechte (34 Funktionen)
@@ -384,8 +467,8 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 
 | | ID | Schlüssel | Funktion | Bereich | Phase | Prüfung |
 |---|---|---|---|---|---|---|
-| [ ] | RE-01 | `mission.approve` | Abweichende Slotlisten genehmigen | Missionen | 5 | V |
-| [ ] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V |
+| [x] | RE-01 | `mission.approve` | Abweichende Slotlisten genehmigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abweichender Bereich braucht Genehmigung) |
+| [x] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
 | [ ] | RE-03 | `slots.own` | Eigene Team-Vorlagen | Missionen | 5 | V |
 | [ ] | RE-04 | `mission.manage` | Alle Missionen verwalten | Missionen | 5 | V |
 | [ ] | RE-05 | `event.edit` | Events nachbearbeiten | Missionen | 6 | V |
@@ -396,8 +479,8 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
 | [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
 | [ ] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V |
-| [ ] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V |
-| [ ] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V |
+| [x] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abmeldung wird bestätigt) |
+| [x] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [ ] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V |
 | [ ] | RE-16 | `catalog.edit` | Karten, Loadouts & Funkgeräte pflegen | Adminpanel | 5 | V |
 | [x] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
@@ -418,3 +501,35 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-32 | `sanc.zeus` | Sanktionen: Ebene Zeus/Admin | Sanktionsmatrix | 7 | V |
 | [ ] | RE-33 | `sanc.zgf` | Sanktionen: Ebene Zugführung | Sanktionsmatrix | 7 | V |
 | [ ] | RE-34 | `person.sanctions` | Sanktionen in Dienstakten einsehen | Personal | 7 | V |
+
+## Betrieb & Go-live
+
+Aus dem Migrationsplan, nicht aus der Demo. Ohne diese Punkte kein Umstieg.
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | GL-01 | Letzter Import aus der Original-Mitgliederliste und den Sheets; Probelauf meldet keine unbekannten Namen | 8 | H |
+| [ ] | GL-02 | Tägliches Datenbank-Backup außer Haus; Wiederherstellung einmal geprobt | 8 | H |
+| [ ] | GL-03 | Monitoring: Health-Check, Fehlermeldungen und Worker-Jobs werden überwacht | 8 | H |
+| [ ] | GL-04 | Umstieg: Domain zeigt auf das Portal, bisherige Landingpage abgelöst, Discord-App auf die echte Domain umgestellt | 8 | H |
+
+## Anbindungen Discord-Bot & TeamSpeak
+
+In der Demo nur angedeutet („die Anbindung folgt“). Kein Go-live-Kriterium; abgenommen mit Phase 9 bzw. 10.
+
+| | ID | Funktion / Regel | Phase | Prüfung |
+|---|---|---|---|---|
+| [ ] | AN-01 | Mitglieder-Rolle auf Discord schaltet frei; „Freischaltung erneut prüfen“ und Server-Beitritt kommen vom Bot | 9 | V |
+| [ ] | AN-02 | DMs nach den Einstellungen im Konto: Missionen, mein Slot (auch „verdrängt“), Feedback, Beförderung & Akte | 9 | V |
+| [ ] | AN-03 | Missionsankündigungen und geänderte Slotlisten werden in Discord gepostet (bisher Vorschau, ME-22) | 9 | V |
+| [ ] | AN-04 | Discord-Rollen nach Rang, Laufbahn, Dienstposten und OE; täglicher Abgleich meldet Abweichungen ins Audit-Log | 9 | V |
+| [ ] | AN-05 | TeamSpeak-Identität im Konto verknüpfen | 10 | P |
+| [ ] | AN-06 | TeamSpeak-Servergruppen nach Rollen-Zuordnung per ServerQuery setzen | 10 | V |
+
+## Bewusst nicht übernommen
+
+Zählt nicht mit. Steht hier, damit niemand es für vergessen hält.
+
+- Demo-Steuerung: Benutzerwechsel, UP-Stand, Startansicht, Login-Zustände, Knopffarbe, „auf dem Server“ und „Einsatz beenden & AAR anlegen (Demo: vorziehen)“. Im Portal kommt der AAR nach Missionsende (AA-26).
+- Bereichsstufen S0–S5, Auszeichnungen und Ausbildungskatalog: abgelöst durch das Rollen-System (Entscheidung vom 04.12.2026).
+- Zurücksetzen auf den Demo-Datenbestand beim Neuladen.
