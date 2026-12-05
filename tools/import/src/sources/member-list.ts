@@ -1,6 +1,6 @@
 import { cleanRankName, eventTypeFromTitle, inferYear, isCancelledTitle, parseDay, parseNumber, parseOperationHeader, parseUnlockCode, splitNames, text } from '../parse.ts'
 import type { Day } from '../parse.ts'
-import type { MemberListData, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockCheck, StagedUnlockLog, StagedUnlockRule } from '../staging.ts'
+import type { MemberListData, SheetTransferFactors, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockCheck, StagedUnlockLog, StagedUnlockRule } from '../staging.ts'
 import { formulaToRules, normalizeFormula } from '../unlock-formula.ts'
 import { cell, input, requireSheet, shown } from '../xlsx.ts'
 import type { CellInfo, Workbook, Worksheet } from '../xlsx.ts'
@@ -115,6 +115,43 @@ function readLegacyHours(wb: Workbook, notes: string[]): StagedLegacyHours[] {
   return out
 }
 
+/**
+ * Weitergabe-Faktoren im Kopf von „Liste 2.0“: V3 „Faktor ZgFhrng.“, Z3 „Faktor GrpFhrng.“, AT3 „Faktor Kern-Infanterie“.
+ * Zuerst die bekannte Zelle, sonst die Zahl neben bzw. unter der Beschriftung (falls Spalten verschoben wurden).
+ */
+function readTransferFactors(wb: Workbook, notes: string[]): SheetTransferFactors {
+  const ws = requireSheet(wb, 'Liste 2.0')
+  const header = findRow(ws, 1, 'Name')
+  const find = (address: string, label: RegExp): number | null => {
+    const fixed = ws.getCell(address)
+    const atFixed = parseNumber(shown(ws, Number(fixed.row), Number(fixed.col)))
+    if (atFixed != null) return atFixed
+    for (let r = 1; r < header; r++) {
+      for (let c = 1; c <= lastCol(ws); c++) {
+        if (!label.test(text(shown(ws, r, c)))) continue
+        const near = [shown(ws, r, c + 1), shown(ws, r + 1, c)].map(parseNumber).find(v => v != null)
+        if (near != null) return near
+      }
+    }
+    notes.push(`Liste 2.0: Weitergabe-Faktor „${label.source}“ nicht gefunden (erwartet in ${address}); es gilt der Wert der Demo.`)
+    return null
+  }
+  return {
+    zgfToFhr: find('V3', /Faktor\s*ZgF/i),
+    fhrToZgf: find('Z3', /Faktor\s*GrpF/i),
+    msuppToKi: find('AT3', /Faktor\s*Kern/i),
+  }
+}
+
+/** Kommentar (Notiz) einer Zelle als Text */
+function noteOf(ws: Worksheet, row: number, col: number): string {
+  const n = ws.getCell(row, col).note as unknown
+  if (!n) return ''
+  if (typeof n === 'string') return n.trim()
+  const texts = (n as { texts?: { text: string }[] }).texts
+  return texts ? texts.map(t => t.text).join('').trim() : ''
+}
+
 function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
   const ws = requireSheet(wb, 'OPs 24')
   const header = findRow(ws, 1, 'Name')
@@ -134,6 +171,7 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
   const order: StagedOperation[] = []
   let newer: Day | null = null
   const skipped: string[] = []
+  const cancelledKept: string[] = []
 
   for (let c = labelCol + 1; c <= lastCol(ws); c++) {
     if (text(shown(ws, header, c)) !== 'Teilnahme') continue
@@ -150,13 +188,21 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
     for (const { row, name } of nameRows(ws, header)) {
       const role = text(input(ws, row, roleCol))
       if (!role) continue
-      participations.push({ name, role, origin: `OPs 24!${ws.getCell(row, roleCol).address}`, sheetArea: text(shown(ws, row, c)) || null })
+      const areaCell = cell(ws, row, c)
+      // Leere Bereichszelle (Formel entfernt): Teilnahme zählt in den Sheets nicht, Grund steht meist als Kommentar daneben
+      const uncredited = !areaCell.formula && areaCell.shown == null
+        ? { origin: `OPs 24!${areaCell.address}`, comment: [noteOf(ws, row, c), noteOf(ws, row, roleCol)].filter(Boolean).join(' / ') }
+        : undefined
+      participations.push({ name, role, origin: `OPs 24!${ws.getCell(row, roleCol).address}`, sheetArea: text(areaCell.shown) || null, ...(uncredited ? { uncredited } : {}) })
     }
     const origin = `OPs 24!${ws.getCell(titleRow, c).address}`
-    if (isCancelledTitle(head.title) || participations.length === 0) {
-      skipped.push(`${origin} ${date} „${head.title}“: ${isCancelledTitle(head.title) ? 'ausgefallen' : 'keine Teilnehmer'}`)
+    // Abgebrochene Einsätze („Ausgefallen …“) mit Teilnehmern zählen wie in den Sheets (Entscheidung 05.12.2026:
+    // alle Einsätze in OPs 24 werden gezählt, z. B. Kern-Infanterie-Zeit als Entschädigung bei Serverproblemen)
+    if (participations.length === 0) {
+      skipped.push(`${origin} ${date} „${head.title}“: ${isCancelledTitle(head.title) ? 'ausgefallen, ' : ''}keine Teilnehmer`)
       continue
     }
+    if (isCancelledTitle(head.title)) cancelledKept.push(`${origin} ${date} „${head.title}“ (${participations.length} Teilnahmen)`)
     const key = `${date}|${head.title.toLowerCase()}`
     const existing = byKey.get(key)
     if (existing) {
@@ -179,6 +225,7 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
     byKey.set(key, op)
     order.push(op)
   }
+  if (cancelledKept.length) notes.push(`OPs 24: ${cancelledKept.length} abgebrochene Einsätze werden wie in den Sheets gezählt:\n${cancelledKept.map(s => `  - ${s}`).join('\n')}`)
   if (skipped.length) notes.push(`OPs 24: ${skipped.length} Spalten ohne Einsatz übersprungen:\n${skipped.map(s => `  - ${s}`).join('\n')}`)
   const merged = order.filter(o => o.origins.length > 1)
   if (merged.length) notes.push(`OPs 24: ${merged.length} doppelte Einsatzspalten zusammengeführt (gleiches Datum und gleicher Titel):\n${merged.map(o => `  - ${o.date} „${o.title}“ (${o.origins.join(', ')})`).join('\n')}`)
@@ -347,6 +394,7 @@ export function readMemberList(wb: Workbook): MemberListData {
     trainings: readTrainings(wb),
     ...readUnlocks(wb, notes),
     unlockLog: readUnlockLog(wb),
+    transferFactors: readTransferFactors(wb, notes),
     formerNames: readFormerNames(wb),
     notes,
   }

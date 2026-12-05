@@ -68,7 +68,14 @@ export interface StagedMember {
 
 export interface StagedLegacyHours { name: string, area: string, hours: number, origin: Origin }
 
-export interface StagedParticipation { name: string, role: string, origin: Origin, sheetArea: string | null }
+export interface StagedParticipation {
+  name: string
+  role: string
+  origin: Origin
+  sheetArea: string | null
+  /** Bereichszelle ohne Formel und ohne Wert: Die Sheets zählen die Teilnahme nicht (z. B. Abzug als Strafe) */
+  uncredited?: { origin: Origin, comment: string }
+}
 
 export interface StagedOperation {
   /** Schlüssel für Dubletten: Datum + Titel */
@@ -103,6 +110,12 @@ export interface StagedUnlockCheck { name: string, role: string, expected: Unloc
 
 export interface StagedUnlockLog { name: string, how: string, what: string, area: string, role: string, discord: boolean | null, date: Day | null, origin: Origin }
 
+/**
+ * Die Mitgliederliste rechnet Weitergaben auf den Rohwert (OPs + Extra), nicht verkettet:
+ * Fhr += ZgF × zgfToFhr, ZgF += Fhr × fhrToZgf, KI += jeder andere Bereich × 1, MSupp nur × msuppToKi.
+ */
+export interface SheetTransferFactors { zgfToFhr: number | null, fhrToZgf: number | null, msuppToKi: number | null }
+
 export interface MemberListData {
   members: StagedMember[]
   legacyHours: StagedLegacyHours[]
@@ -112,6 +125,8 @@ export interface MemberListData {
   unlockRules: StagedUnlockRule[]
   unlockChecks: StagedUnlockCheck[]
   unlockLog: StagedUnlockLog[]
+  /** Weitergabe-Faktoren aus dem Kopf von „Liste 2.0“ (null = nicht gefunden) */
+  transferFactors: SheetTransferFactors
   /** Nur die Namen aus „Ausg. Spieler“, um alte Teilnahmen als „Ehemaliges Mitglied“ zu erkennen */
   formerNames: string[]
   /** Hinweise der Leser für den Bericht */
@@ -204,10 +219,26 @@ export interface WeeklySheetsData { weeks: StagedWeek[], notes: string[] }
 export interface StagedRosterUnit { name: string, lead: string, members: string[], origin: Origin }
 export interface StagedSlotName { role: string, area: string, hint: string, origin: Origin }
 
+/** Zeile aus „Missionsvorplanung“: KW | Missionstyp/Idee | Zeus/Missionsbauer | Wochentag | Datum | Kommentar | Ausrüstung | Karte */
+export interface StagedPreplan {
+  /** „KW 50FR“, „KW 47“, „KW 01 2026“ wie eingetragen */
+  week: string
+  title: string
+  zeus: string
+  /** „FR“, „SA“ … */
+  weekday: string
+  date: Day | null
+  mapName: string
+  origin: Origin
+}
+
 export interface SignupWorkbookData {
   units: StagedRosterUnit[]
   slotNames: StagedSlotName[]
   /** Namen aus „Daten Liste 2.0“ (liest die Live-Mitgliederliste) */
   liveMembers: string[]
+  /** Slotblätter „KW…“ (Layout wie die Wochenblätter, ohne den Zusatzblock „Geslotted:“) */
+  weeks: StagedWeek[]
+  preplan: StagedPreplan[]
   notes: string[]
 }

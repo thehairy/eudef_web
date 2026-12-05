@@ -25,10 +25,15 @@ async function insertMany<T>(list: T[], fn: (part: T[]) => Promise<unknown>) {
   for (const part of chunks(list)) if (part.length) await fn(part)
 }
 
+/** Kennzeichen der Wochenblätter: E = entschuldigt fehlend, U = ferngeblieben */
+export const absenceOfMark = (mark: string): 'excused' | 'unexcused' => (mark === 'E' ? 'excused' : 'unexcused')
+
 const atNoonUtc = (day: string | null) => (day ? new Date(`${day}T12:00:00.000Z`) : undefined)
 
 /** Änderungen an bedingten Freigaben im Portal (06.2), die der Import überschreiben würde */
 export const RULE_ADMIN_ACTION = 'roles.rules.save'
+/** Änderungen an Bereichen und Weitergaben im Portal (06.2) */
+export const AREA_ADMIN_ACTION = 'areas.save'
 
 /** Akteneinträge, die zeigen, dass Laufbahn, Rang oder Eintritt im Portal gepflegt wurden */
 const MEMBER_EDIT_KINDS = ['EINTRITT', 'BEFÖRDERUNG', 'DEGRADIERUNG', 'LAUFBAHN', 'ENTLASSUNG', 'WIEDERAUFNAHME'] as const
@@ -38,8 +43,9 @@ const MEMBER_EDIT_KINDS = ['EINTRITT', 'BEFÖRDERUNG', 'DEGRADIERUNG', 'LAUFBAHN
  * Ohne bleiben sie in dem Fall unverändert (Zähler „Regeln (im Portal geändert, behalten)“).
  * @param opts.forceMembers Laufbahn, Rang, Eintritt und letzte Beförderung auch bei Mitgliedern schreiben, deren Akte im Portal
  * fortgeführt wurde (Akteneintrag ohne Import-Herkunft). Ohne bleiben diese Felder dort unverändert.
+ * @param opts.forceAreas Weitergaben auch dann aus der Mitgliederliste schreiben, wenn sie im Portal (06.2 Bereiche) geändert wurden.
  */
-export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRules?: boolean, forceMembers?: boolean } = {}): Promise<Record<string, number>> {
+export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRules?: boolean, forceMembers?: boolean, forceAreas?: boolean } = {}): Promise<Record<string, number>> {
   return db.transaction(async (tx: Tx) => {
     const fromPortal = await tx.select({ n: sql<number>`count(*)` }).from(s.operation).where(isNotNull(s.operation.missionId))
     if (Number(fromPortal[0]?.n ?? 0) > 0) throw new Error('Es gibt Einsätze aus dem Portal. Der Import ersetzt die Historie und läuft deshalb nicht mehr.')
@@ -53,9 +59,13 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       await tx.insert(s.area).values(a).onDuplicateKeyUpdate({ set: { name: a.name, color: a.color, sort: a.sort } })
     }
     const areaId = new Map((await tx.select().from(s.area)).map(a => [a.code, a.id]))
+    // Weitergaben laut Mitgliederliste – außer sie wurden im Portal (06.2 Bereiche) gepflegt
+    const areaEdits = await tx.select({ n: sql<number>`count(*)` }).from(s.auditLog)
+      .where(and(eq(s.auditLog.action, AREA_ADMIN_ACTION), isNotNull(s.auditLog.actorId)))
+    const keepTransfers = Number(areaEdits[0]?.n ?? 0) > 0 && !opts.forceAreas
     const importedAreaIds = master.areas.map(a => areaId.get(a.code)!)
-    if (importedAreaIds.length) await tx.delete(s.areaTransfer).where(inArray(s.areaTransfer.fromAreaId, importedAreaIds))
-    await insertMany(master.areaTransfers, part => tx.insert(s.areaTransfer).values(part.map(t => ({ fromAreaId: areaId.get(t.from)!, toAreaId: areaId.get(t.to)!, factor: t.factor }))))
+    if (!keepTransfers && importedAreaIds.length) await tx.delete(s.areaTransfer).where(inArray(s.areaTransfer.fromAreaId, importedAreaIds))
+    if (!keepTransfers) await insertMany(master.areaTransfers, part => tx.insert(s.areaTransfer).values(part.map(t => ({ fromAreaId: areaId.get(t.from)!, toAreaId: areaId.get(t.to)!, factor: t.factor }))))
 
     for (const c of master.careers) {
       await tx.insert(s.career).values(c).onDuplicateKeyUpdate({ set: { exemptFromDrills: c.exemptFromDrills, sort: c.sort } })
@@ -160,21 +170,26 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       roleId: p.roleSlug ? roleId.get(p.roleSlug) ?? null : null,
       roleName: p.roleName,
       areaId: areaId.get(p.area)!,
+      creditHours: p.creditHours ?? null,
     }))), part => tx.insert(s.participation).values(part))
 
     for (const t of plan.trainings) {
       const [res] = await tx.insert(s.trainingBooking).values({
         title: t.title,
+        kind: t.kind,
         areaId: areaId.get(t.area)!,
         trainerId: idOf(t.trainer?.callsign ?? null),
         trainerName: t.trainer?.displayName ?? '',
         hours: t.hours,
+        date: t.date,
+        operationId: t.eventNo == null ? null : opId.get(t.eventNo) ?? null,
       })
       const bookingId = (res as { insertId: number }).insertId
       const unique = [...new Set(t.participants)]
       if (unique.length) await tx.insert(s.trainingCredit).values(unique.map(c => ({ bookingId, memberId: idOf(c)! })))
     }
 
+    let absences = 0
     /* Wochenblätter: Uhrzeit, Missionsbauer, archivierte Besetzung (AAR), Rückmeldungen */
     for (const w of plan.weeks) {
       const operationId = opId.get(w.eventNo)
@@ -200,10 +215,26 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
           memberId: idOf(x.callsign),
           displayName: x.displayName,
           noShow: x.noShow,
+          absence: x.noShow ? absenceOfMark(x.mark) : null,
           buddyTeam: x.buddyTeam,
           sort: x.sort,
         }
       })))
+      // Fehlen aus den Kennzeichen: E entschuldigt, U unentschuldigt (je Person einmal)
+      const absent = new Map<number, (typeof w.slots)[number]>()
+      for (const x of w.slots) {
+        const id = x.noShow ? idOf(x.callsign) : null
+        if (id && !absent.has(id)) absent.set(id, x)
+      }
+      await insertMany([...absent], part => tx.insert(s.absence).values(part.map(([memberId, x]) => ({
+        aarId,
+        memberId,
+        status: absenceOfMark(x.mark),
+        roleId: x.roleSlug ? roleId.get(x.roleSlug) ?? null : null,
+        roleLabel: x.roleName.slice(0, 128),
+        kind: 'slot' as const,
+      }))))
+      absences += absent.size
       await insertMany(w.signups, part => tx.insert(s.operationSignup).values(part.map(x => ({ operationId, memberId: idOf(x.callsign), status: x.status, comment: x.comment }))))
     }
 
@@ -271,7 +302,8 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       Slotfreigaben: plan.unlocks.length,
       ...(plan.sources.personnelFiles ? { Akteneinträge: plan.records.length - keptRecords } : {}),
       ...(keptRecords ? { 'Akteneinträge mit Korrektur im Portal (behalten)': keptRecords } : {}),
-      ...(plan.sources.weeklySheets ? { 'Wochenblätter (AAR)': plan.weeks.length } : {}),
+      ...(plan.sources.weeklySheets ? { 'Wochenblätter (AAR)': plan.weeks.length, 'Fehlen (E/U)': absences } : {}),
+      ...(keepTransfers ? { 'Weitergaben (im Portal geändert, behalten – mit --force-areas überschreiben)': 0 } : { Weitergaben: master.areaTransfers.length }),
       ...(keptMembers ? { 'Mitglieder mit Portal-Änderungen (Laufbahn/Rang/Eintritt behalten – mit --force-members überschreiben)': keptMembers } : {}),
       ...(keepRules ? { 'Regeln (im Portal geändert, behalten – mit --force-rules überschreiben)': 0 } : { Regeln: plan.unlockRules.length }),
     }

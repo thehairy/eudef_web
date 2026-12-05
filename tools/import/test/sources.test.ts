@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { literalAfter, parseJsLiteral } from '../src/js-literal.ts'
+import { checkHours, renderHoursCheck } from '../src/hours-check.ts'
 import { renderReport, isBlocking } from '../src/report.ts'
 import { buildPlan, FORMER_MEMBER } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
@@ -80,6 +81,7 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(plan.legacyHours).toEqual([
       { callsign: 'Alpha', area: 'KI', hours: 100 },
       { callsign: 'Alpha', area: 'San', hours: 2.5 },
+      { callsign: 'Bravo', area: 'San', hours: 308.5 },
     ])
     expect(plan.notes.some(n => n.startsWith('STTool: 1 '))).toBe(true)
   })
@@ -93,6 +95,29 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(plan.notes.some(n => n.includes('1 doppelte Einsatzspalten'))).toBe(true)
   })
 
+  it('zählt abgebrochene Einsätze mit Teilnehmern wie die Sheets', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Y12').value = 'Schütze'
+    const withCancelled = buildPlan(readDemo(DEMO_HTML), readMemberList(await roundTrip(wb)), ALIASES)
+    const op = withCancelled.operations.find(o => o.title.startsWith('Ausgefallen'))
+    expect(op).toMatchObject({ date: '2025-01-03', creditHours: 4 })
+    expect(op!.participations.map(p => [p.callsign, p.area])).toEqual([['Bravo', 'KI']])
+    expect(withCancelled.notes.some(n => n.includes('abgebrochene Einsätze werden wie in den Sheets gezählt'))).toBe(true)
+  })
+
+  it('übernimmt Teilnahmen mit leerer Bereichszelle (Abzug als Strafe) ohne Stunden', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Z11').value = null
+    const list2 = readMemberList(await roundTrip(wb))
+    const p2 = buildPlan(readDemo(DEMO_HTML), list2, ALIASES)
+    const alt = p2.operations.find(o => o.title === 'Operation Alt')!
+    expect(alt.participations[0]).toMatchObject({ callsign: 'Alpha', roleName: 'Zeus', area: 'MSupp', creditHours: 0 })
+    expect(p2.notes.some(n => n.includes('Teilnahmen ohne Bereichszelle') && n.includes('OPs 24!Z11'))).toBe(true)
+    // Abgleich rechnet wie das Portal ohne die 3,5 h × 0,1
+    const alpha = checkHours(p2, list2).diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI')!
+    expect(alpha.portal).toBe(106.5)
+  })
+
   it('führt Ausgeschiedene als „Ehemaliges Mitglied“ und verwirft Testeinträge', () => {
     const alt = plan.operations[0]!
     expect(alt.participations).toEqual([
@@ -103,19 +128,62 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(alt.mapName).toBe('Stratis')
     expect(alt.creditHours).toBe(3.5)
     const neu = plan.operations[1]!
-    expect(neu.participations.map(p => [p.callsign, p.area])).toEqual([['Alpha', 'KI'], ['Bravo', 'San']])
+    // Bereich laut Sheets (Slotbezeichnung), nicht laut Rollenkatalog – so rechnet die Mitgliederliste die Stunden
+    expect(neu.participations.map(p => [p.callsign, p.roleName, p.area])).toEqual([['Alpha', 'Schütze', 'KI'], ['Bravo', 'Sanitäter', 'KI']])
+    expect(plan.notes.some(n => n.includes('importiert wird der Bereich laut Sheets'))).toBe(true)
     expect(neu.zeus.map(z => z.callsign)).toEqual(['Alpha', 'Bravo'])
+  })
+
+  it('liest die Weitergabe-Faktoren aus „Liste 2.0“ und baut die Weitergaben wie die Mitgliederliste', () => {
+    expect(list.transferFactors).toEqual({ zgfToFhr: 0.25, fhrToZgf: 0.2, msuppToKi: 0.1 })
+    expect(plan.master.areaTransfers).toEqual([
+      { from: 'San', to: 'KI', factor: 1 },
+      { from: 'MSupp', to: 'KI', factor: 0.1 },
+    ])
+    expect(plan.notes.some(n => n.startsWith('Weitergaben laut Mitgliederliste') && n.includes('MSupp→KI × 0.1'))).toBe(true)
+  })
+
+  it('gleicht die Stunden mit „Liste 2.0“ ab und erkennt die doppelt gezählten Extras als bekannt', () => {
+    const hours = checkHours(plan, list)
+    expect(hours.members).toBe(3)
+    // Alpha: Extra KI 100 + Extra San 2,5 + Neu 4 h (KI) + Alt 3,5 h Zeus (MSupp × 0,1) = 106,85 h KI; Sheet 12,5
+    expect(hours.diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI' && d.kind === 'Gesamtzeit')).toMatchObject({ sheet: 12.5, portal: 106.85, known: false })
+    const withKnown = structuredClone(list)
+    // Sheet-Formel: KI = eigener Wert + Extra San doppelt
+    withKnown.members[0]!.checkHours['Kern-Infanterie'] = { total: 106.85 + 2.5, training: 2 }
+    const known = checkHours(plan, withKnown).diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI' && d.kind === 'Gesamtzeit')
+    expect(known).toMatchObject({ known: true })
+    expect(renderHoursCheck(checkHours(plan, withKnown))).toContain('### Bekannte Abweichungen')
   })
 
   it('bucht Ausbildungen nur für aktive Mitglieder', () => {
     expect(plan.trainings).toEqual([{
       title: 'Grundausbildung',
+      kind: 'training',
+      eventNo: null,
+      date: null,
       area: 'KI',
       hours: 2,
       trainer: { callsign: 'Alpha', displayName: '' },
       extraTrainers: 1,
       participants: ['Alpha', 'Bravo'],
     }])
+  })
+
+  it('bucht Ausbildungszeit aus Manövern nicht als besuchte Ausbildung', () => {
+    const l = structuredClone(list)
+    const row = (title: string, area: string) => ({ title, area, hours: 4, trainers: [], participants: [{ name: 'Alpha', origin: 'Ausbildungen 24!X11' }], origin: 'Ausbildungen 24!X4' })
+    l.trainings.push(row('Operation Neu', 'Kern-Infanterie'), row('Operation Neu', 'Missionsunterstützung'), row('Manöver Q9 2099', 'Kern-Infanterie'))
+    const p = buildPlan(readDemo(DEMO_HTML), l, ALIASES)
+    const neu = p.operations.find(o => o.title === 'Operation Neu')!
+    expect(p.trainings.map(t => [t.title, t.kind, t.eventNo, t.date, t.area])).toEqual([
+      ['Grundausbildung', 'training', null, null, 'KI'],
+      ['Operation Neu', 'extra', neu.eventNo, '2025-01-10', 'KI'],
+      ['Operation Neu', 'extra', neu.eventNo, '2025-01-10', 'MSupp'],
+      ['Manöver Q9 2099', 'extra', null, null, 'KI'],
+    ])
+    expect(p.counts['Manöver-Ausbildungszeit (Buchungen)']).toBe(3)
+    expect(p.notes.some(n => n.includes('„Manöver Q9 2099“'))).toBe(true)
   })
 
   it('importiert Handeinträge als Freigaben, NE als verboten mit Herkunft', () => {

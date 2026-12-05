@@ -1,8 +1,9 @@
-import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
-import { nameKey, slug } from './parse.ts'
+import { berlinDate, deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
+import { eventTypeFromTitle, isCancelledTitle, nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
-import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
+import { planPlannedMissions, type PlannedMissionsPlan } from './resolve-planned.ts'
+import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SheetTransferFactors, StagedAreaTransfer, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
 
 /**
  * Namensauflösung und Abgleich: macht aus der Zwischenform einen Importplan mit Callsigns, Rollen-Slugs
@@ -81,11 +82,17 @@ export interface PlannedOperation {
   durationHours: number | null
   creditHours: number
   zeus: PlannedPerson[]
-  participations: (PlannedPerson & { roleSlug: string | null, roleName: string, area: string })[]
+  /** creditHours: abweichende Gutschrift (0 = in den Sheets nicht gezählt), sonst die des Einsatzes */
+  participations: (PlannedPerson & { roleSlug: string | null, roleName: string, area: string, creditHours?: number })[]
 }
 
 export interface PlannedTraining {
   title: string
+  /** 'training' = besuchte Ausbildung; 'extra' = Ausbildungszeit aus einem Manöver (wie die Buchung im AAR) */
+  kind: 'training' | 'extra'
+  /** Einsatz gleichen Titels (Manöver), an den die Buchung gehängt wird */
+  eventNo: number | null
+  date: Day | null
   area: string
   hours: number
   trainer: PlannedPerson | null
@@ -128,6 +135,8 @@ export interface ImportPlan {
   markStats: Map<string, { slots: number, participated: number }>
   /** Abgleich mit der Missionsanmeldung (nur Bericht) */
   signupChecks: string[]
+  /** Geplante Missionen aus den Slotblättern der Missionsanmeldung (ab heute) */
+  planned: PlannedMissionsPlan
   /** Welche Quellen gelesen wurden */
   sources: { personnelFiles: boolean, weeklySheets: boolean, signupWorkbook: boolean }
   /** Bemerkungen, Hinweise der Leser und Zählwerte für den Bericht */
@@ -146,6 +155,42 @@ export interface ExtraSources {
   personnelFiles?: PersonnelFilesData | null
   weeklySheets?: WeeklySheetsData | null
   signupWorkbook?: SignupWorkbookData | null
+  /** Stichtag für geplante Missionen (Europe/Berlin), Standard: heute */
+  today?: Day
+}
+
+/**
+ * Weitergaben wie in der Mitgliederliste: jeder Bereich gibt × 1 an Kern-Infanterie (KI), MSupp nur × Faktor,
+ * Führung und Zugführung geben sich gegenseitig den Faktor aus „Liste 2.0“. Fehlt ein Faktor oder ein Bereich,
+ * bleibt der jeweilige Wert der Demo.
+ */
+export function sheetTransfers(master: MasterData, f: SheetTransferFactors, notes: string[]): StagedAreaTransfer[] {
+  const codes = new Set(master.areas.map(a => a.code))
+  const demo = (from: string, to: string) => master.areaTransfers.find(t => t.from === from && t.to === to)?.factor ?? null
+  const KI = 'KI'
+  if (!codes.has(KI)) {
+    notes.push('Weitergaben: Bereich KI fehlt in der Demo, es gelten die Weitergaben der Demo.')
+    return master.areaTransfers
+  }
+  const out: StagedAreaTransfer[] = []
+  for (const a of master.areas) {
+    if (a.code === KI) continue
+    const factor = a.code === 'MSupp' ? (f.msuppToKi ?? demo('MSupp', KI)) : 1
+    if (factor) out.push({ from: a.code, to: KI, factor })
+  }
+  if (codes.has('Fhr') && codes.has('ZgF')) {
+    const fhrToZgf = f.fhrToZgf ?? demo('Fhr', 'ZgF')
+    const zgfToFhr = f.zgfToFhr ?? demo('ZgF', 'Fhr')
+    if (fhrToZgf) out.push({ from: 'Fhr', to: 'ZgF', factor: fhrToZgf })
+    if (zgfToFhr) out.push({ from: 'ZgF', to: 'Fhr', factor: zgfToFhr })
+  }
+  const key = (t: StagedAreaTransfer) => `${t.from}→${t.to} × ${t.factor}`
+  const before = new Set(master.areaTransfers.map(key))
+  const changed = out.filter(t => !before.has(key(t)))
+  const now = new Set(out.map(key))
+  const dropped = master.areaTransfers.filter(t => !now.has(key(t)))
+  if (changed.length || dropped.length) notes.push(`Weitergaben laut Mitgliederliste statt Demo: neu ${changed.map(key).join(', ') || '–'}; entfällt ${dropped.map(key).join(', ') || '–'}.`)
+  return out
 }
 
 export function buildPlan(master: MasterData, list: MemberListData, file: AliasFile, sources: ExtraSources = {}): ImportPlan {
@@ -257,20 +302,25 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
 
   /* Einsätze */
   let sheetAreaDiffs = 0
+  const uncredited: string[] = []
   const operations: PlannedOperation[] = list.operations.map((op, i) => {
     const zeus = op.zeus.flatMap(z => person(z, op.origins[0]!) ?? [])
     const participations = op.participations.flatMap((p) => {
       const who = person(p.name, p.origin)
       if (!who) return []
       const r = role(p.role, p.origin)
-      const area = r?.area ?? (p.sheetArea ? areaCode(p.sheetArea, p.origin) : null)
+      // Die Sheets rechnen mit ihrem eigenen Bereich (Slotbezeichnung) – der gilt auch hier,
+      // sonst stimmen die Stundenkonten nicht mit der Mitgliederliste überein (AA-31).
+      const sheetCode = p.sheetArea ? areaCode(p.sheetArea, p.origin) : null
+      const area = sheetCode ?? r?.area ?? null
       if (!area) {
         push(issues.unknownAreas, `Rolle „${p.role}“ ohne Bereich`, p.origin)
         return []
       }
-      if (r && p.sheetArea) {
-        const sheet = areaCode(p.sheetArea, p.origin)
-        if (sheet && sheet !== r.area) sheetAreaDiffs++
+      if (r && sheetCode && sheetCode !== r.area) sheetAreaDiffs++
+      if (p.uncredited) {
+        uncredited.push(`${p.uncredited.origin} ${op.date} „${op.title}“: ${who.callsign ?? who.displayName}${p.uncredited.comment ? ` – ${p.uncredited.comment}` : ''}`)
+        return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area, creditHours: 0 }]
       }
       return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area }]
     })
@@ -298,7 +348,8 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       participations: unique,
     }
   })
-  if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Rollenkatalog.`)
+  if (uncredited.length) notes.push(`OPs 24: ${uncredited.length} Teilnahmen ohne Bereichszelle – wie in den Sheets ohne Stunden übernommen (z. B. Abzug als Strafe):\n${uncredited.map(x => `  - ${x}`).join('\n')}`)
+  if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Sheets (wie die Stundenrechnung der Mitgliederliste).`)
 
   /* Ausbildungen */
   const trainings: PlannedTraining[] = list.trainings.flatMap((t) => {
@@ -312,8 +363,18 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       if (who?.callsign) participants.push(who.callsign)
       else if (who) count('Ausbildungs-Teilnahmen Ehemaliger (ohne Gutschrift verworfen)')
     }
-    return [{ title: t.title, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
+    /* Manöver-Zeilen sind keine besuchte Ausbildung, sondern Ausbildungszeit aus dem Manöver (Einsatz gleichen Titels) */
+    const sameTitle = operations.filter(o => slug(o.title) === slug(t.title))
+    const op = sameTitle.length === 1 && sameTitle[0]!.type !== 'training' ? sameTitle[0]! : null
+    const kind = op || eventTypeFromTitle(t.title) === 'drill' ? 'extra' as const : 'training' as const
+    return [{ title: t.title, kind, eventNo: op?.eventNo ?? null, date: op?.date ?? null, area, hours: t.hours, trainer, extraTrainers: Math.max(0, trainers.length - 1), participants }]
   })
+  const drillTime = trainings.filter(t => t.kind === 'extra')
+  if (drillTime.length) {
+    count('Manöver-Ausbildungszeit (Buchungen)', drillTime.length)
+    const loose = [...new Set(drillTime.filter(t => t.eventNo == null).map(t => t.title))]
+    if (loose.length) notes.push(`Ausbildungen 24: Manöver ohne passenden Einsatz in „OPs 24“ (Ausbildungszeit ohne Einsatzbezug übernommen): ${loose.map(x => `„${x}“`).join(', ')}`)
+  }
   const extra = trainings.reduce((s, t) => s + t.extraTrainers, 0)
   if (extra) notes.push(`Ausbildungen 24: ${extra} weitere Ausbilder nicht gespeichert (das Schema kennt einen Ausbilder je Ausbildung).`)
 
@@ -423,10 +484,20 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
   }
   const opRefs = operations.map(o => ({ eventNo: o.eventNo, date: o.date, title: o.title, participants: new Set(o.participations.flatMap(p => (p.callsign ? [p.callsign] : []))) }))
   const weekPlan = sources.weeklySheets ? planWeeks(ctx, sources.weeklySheets, opRefs) : { weeks: [], unknownNames: new Map<string, Origin[]>(), markStats: new Map() }
+  // Abgebrochene Einsätze bekommen den Titel ihres Wochenblatts („Operation X (abgebrochen)“)
+  for (const w of weekPlan.weeks) {
+    const op = operations.find(o => o.eventNo === w.eventNo)
+    if (op && isCancelledTitle(op.title) && w.title.trim()) op.title = `${w.title.trim()} (abgebrochen)`.slice(0, 200)
+  }
   const signupChecks = sources.signupWorkbook ? checkSignupWorkbook(ctx, sources.signupWorkbook, master.orgUnits) : []
+  const planned = sources.signupWorkbook
+    ? planPlannedMissions(ctx, sources.signupWorkbook, sources.today ?? berlinDate(new Date()) as Day)
+    : { missions: [], newRoles: [], guests: new Map<string, Origin[]>(), skipped: [] }
+
+  const areaTransfers = sheetTransfers(master, list.transferFactors, notes)
 
   return {
-    master,
+    master: { ...master, areaTransfers },
     members,
     legacyHours,
     operations,
@@ -441,6 +512,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     weekUnknownNames: weekPlan.unknownNames,
     markStats: weekPlan.markStats,
     signupChecks,
+    planned,
     sources: { personnelFiles: !!sources.personnelFiles, weeklySheets: !!sources.weeklySheets, signupWorkbook: !!sources.signupWorkbook },
     notes,
     counts,

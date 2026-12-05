@@ -1,5 +1,5 @@
 import { berlinDateTimeToUtc } from '@eudef/domain'
-import { nameKey, slug } from './parse.ts'
+import { isCancelledTitle, nameKey, slug } from './parse.ts'
 import type { Day } from './parse.ts'
 import { mapRecord, type RecordKind } from './records.ts'
 import type { MasterData, Origin, PersonnelFilesData, SignupWorkbookData, StagedWeek, WeeklySheetsData } from './staging.ts'
@@ -149,7 +149,7 @@ export function markKind(mark: string): 'noShow' | 'planning' | 'filled' {
 }
 
 /** Spieler-Zellen, die keine Person sind */
-const PLACEHOLDER = /voll|spieler|^[-–—./]+$|benötigt|vakant|besetzt|^frei$|^offen$|^x{2,}$|^\?+$|^tbd$|^\(.*\)$|^#/i
+export const PLACEHOLDER = /voll|spieler|^[-–—./]+$|benötigt|vakant|besetzt|^frei$|^offen$|^x{2,}$|^\?+$|^tbd$|^\(.*\)$|^#/i
 
 export interface PlannedAarSlot {
   groupName: string
@@ -169,6 +169,8 @@ export type SignupStatus = 'yes' | 'later' | 'no' | 'reserve' | 'leave'
 export interface PlannedWeek {
   eventNo: number
   sheet: string
+  /** Titel laut Wochenblatt */
+  title: string
   startsAt: Date | null
   endsAt: Date | null
   builderCallsign: string | null
@@ -185,6 +187,11 @@ const STATUS: Record<string, SignupStatus> = {
   reserve: 'reserve',
   urlaub: 'leave',
   abgemeldet: 'no',
+}
+
+/** Status einer Rückmeldung („Ja“, „Später“, „Urlaub“ …) oder null */
+export function signupStatusOf(status: string): SignupStatus | null {
+  return STATUS[slug(status)] ?? null
 }
 
 /** Ähnlichkeit zweier Titel: 3 gleich, 2 einer enthält den anderen, 1 gemeinsames Wort ab 4 Zeichen, 0 nichts */
@@ -246,13 +253,17 @@ export function planWeeks(ctx: HistoryContext, data: WeeklySheetsData, operation
         ctx.warn(`Wochenblatt ${w.sheet} „${w.title}“ (${w.date}) zugeordnet zu „${near[0]!.op.title}“ am ${near[0]!.op.date} (laut „OPs 24“ verschoben)`)
       }
     }
-    const best = candidates[0]
     const cancelled = /ausgefallen/i.test(w.state)
-    if (!best || (candidates.length > 1 && best.score === 0) || (cancelled && best.score < 1)) {
+    // Abgebrochener Einsatz: In „OPs 24“ heißt die Spalte „Ausgefallen …“, das Wochenblatt trägt den echten Titel.
+    // Ohne Titeltreffer gilt die einzige „Ausgefallen“-Spalte des Tages als Paar.
+    const cancelledCols = candidates.filter(c => isCancelledTitle(c.op.title))
+    const cancelledPair = cancelled && (candidates[0]?.score ?? 0) < 1 && cancelledCols.length === 1
+    const best = cancelledPair ? cancelledCols[0] : candidates[0]
+    if (!best || (candidates.length > 1 && best.score === 0 && !cancelledPair) || (cancelled && best.score < 1 && !cancelledPair)) {
       unmatched.push(`${w.sheet} ${w.date} „${w.title}“${w.state ? ` (${w.state})` : ''}: ${best ? `am selben Tag nur „${candidates.map(c => c.op.title).join('“, „')}“` : 'kein Einsatz an diesem Tag in „OPs 24“'}`)
       continue
     }
-    if (best.score === 0) ctx.warn(`Wochenblatt ${w.sheet} „${w.title}“ zugeordnet zu „${best.op.title}“ (${w.date}, einziger Einsatz an diesem Tag, anderer Titel)`)
+    if (best.score === 0 && !cancelledPair) ctx.warn(`Wochenblatt ${w.sheet} „${w.title}“ zugeordnet zu „${best.op.title}“ (${w.date}, einziger Einsatz an diesem Tag, anderer Titel)`)
     const prev = chosen.get(best.op.eventNo)
     if (prev && prev.score >= best.score) {
       unmatched.push(`${w.sheet} ${w.date} „${w.title}“: Einsatz schon durch ${prev.week.sheet} belegt`)
@@ -341,6 +352,7 @@ export function planWeeks(ctx: HistoryContext, data: WeeklySheetsData, operation
     weeks.push({
       eventNo,
       sheet: w.sheet,
+      title: w.title,
       startsAt,
       endsAt,
       builderCallsign,

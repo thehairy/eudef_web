@@ -8,6 +8,7 @@ import {
 } from '@eudef/domain'
 import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
+import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -72,6 +73,8 @@ export async function wizardData(db: Db, v: Viewer) {
     members,
     /** „Eigene Team-Vorlagen“: Gruppe/Trupp als eigene Vorlage speichern */
     canOwn: ownSlots,
+    /** Überfälliger eigener AAR sperrt das Erstellen (AA-03, MI-06) */
+    aarBlock: await aarBlock(db, v.id),
   }
 }
 
@@ -124,6 +127,8 @@ async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
 export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
   if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
   if (input.limitsOverridden && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
+  const block = await aarBlock(db, v.id, now)
+  if (block) throw new ServiceError(`Dein AAR zu „${block.title}“ ist überfällig. Erst den AAR veröffentlichen, dann eine neue Mission anlegen.`, 409)
   const d = dates(input)
   // Zwei gleichzeitige Neuanlagen können dieselbe Event-Nummer ziehen → eindeutiger Index schlägt an, dann neu versuchen
   for (let attempt = 1; ; attempt++) {

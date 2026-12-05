@@ -1,0 +1,233 @@
+import { expect, type Page, test, type TestInfo } from '@playwright/test'
+import { eq, schema as s } from '@eudef/db'
+import { variantOf } from './support/fixtures.ts'
+import { type AarMission, seedAarMission } from './support/aar-seed.ts'
+import { hasDb, login, reset, who } from './support/login.ts'
+import { openDb } from './support/seed.ts'
+
+/**
+ * Phase 6 im Browser: AAR-Formular, vergangenes Event mit Pflicht-Feedback, Feedback an Personen, Fehlen und
+ * Nachbearbeitung, Stunden im Dossier, 06.2 Bereiche. Eigene Personen („Lagezeus“, „Grenadier“, „Feldscher“,
+ * „Späher“; Namen kommen in keiner anderen Datei vor) und eigene Missionen „E2E-AAR-…“.
+ */
+
+async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>): Promise<T> {
+  const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+  try {
+    return await fn(db)
+  }
+  finally {
+    await pool.end()
+  }
+}
+const seed = (info: TestInfo, name: string, publish = false): Promise<AarMission> => withDb(db => seedAarMission(db, variantOf(info.project.name), name, { publish }))
+
+async function people(info: TestInfo) {
+  for (const k of ['marshal', 'grenadier', 'medic', 'scout'] as const) await reset(k, info)
+}
+const name = (k: 'marshal' | 'grenadier' | 'medic' | 'scout', info: TestInfo) => who(k, info).callsign
+
+async function pick(page: Page, testId: string, label: string | RegExp) {
+  const sel = page.getByTestId(testId)
+  const value = await sel.locator('option', { hasText: label }).first().getAttribute('value')
+  await sel.selectOption(value!)
+}
+
+test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+  // Die Tests setzen dieselben Personen zurück: je Variante nacheinander
+  test.describe.configure({ mode: 'default' })
+
+  test('AAR schreiben: Kachel, Ergebnis, Anwesenheit, Zeit, Nachslotten, Verlauf, Fehlen, Veröffentlichen (MI-05, AA-04 bis AA-07, AA-19, AA-26, AA-27)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Formular')
+    await login(page, 'marshal', info)
+    await page.goto('/portal/missionen')
+    await expect(page.getByTestId(`mission-card-${m.id}`).getByTestId('chip-aar-pending')).toBeVisible()
+    await page.goto('/portal')
+    await expect(page.getByTestId('dash-aar').filter({ hasText: m.title })).toContainText(/Frist .* noch \d+ h/)
+
+    await page.goto(`/portal/missionen/${m.id}?tab=aar`)
+    const form = page.getByTestId('aar-form')
+    await expect(form).toBeVisible()
+    await page.getByTestId('aar-result-fulfilled').click()
+    await expect(page.getByTestId('aar-result-fulfilled')).toHaveAttribute('aria-pressed', 'true')
+    await page.getByTestId('aar-summary').fill('E2E-Bericht: Auftrag erfüllt.')
+
+    // Grenadier kam um 20:00: anteilig 2 h statt 3 h
+    const gren = name('grenadier', info)
+    await page.getByTestId(`aar-time-${gren}`).click()
+    await page.getByTestId(`aar-from-${gren}`).fill('20:00')
+    await expect(page.getByText('ANTEILIG').locator('..')).toContainText(gren)
+    await expect(page.getByText('ANTEILIG').locator('..')).toContainText('2 h')
+
+    // Feldscher erschien nicht → Fehlen unentschuldigt, auf entschuldigt umstellen
+    const med = name('medic', info)
+    await page.getByTestId(`aar-toggle-${med}`).click()
+    const abs = page.getByTestId(`aar-abs-${med}`)
+    await expect(abs).toContainText('Geslottet als')
+    await page.getByTestId(`aar-abs-excuse-${med}`).click()
+    await expect(page.getByTestId('aar-absences')).toContainText('0 unentschuldigt · 1 entschuldigt')
+
+    // Späher nachslotten in einen neuen Slot in Alpha
+    const scout = name('scout', info)
+    await pick(page, 'aar-late-member', scout)
+    await pick(page, 'aar-late-target', 'Alpha – neuer Slot')
+    await pick(page, 'aar-late-role', 'E2E-Schütze')
+    await page.getByTestId('aar-late-add').click()
+    await expect(page.getByTestId(`aar-row-${scout}`)).toContainText('NACHGESLOTTET')
+
+    // Verlauf
+    await page.getByTestId('aar-tl-time').fill('19:45')
+    await page.getByTestId('aar-tl-text').fill('E2E-Brücke gesichert')
+    await page.getByTestId('aar-tl-add').click()
+    await expect(page.getByTestId('aar-timeline')).toContainText('E2E-Brücke gesichert')
+    await expect(page.getByTestId('aar-credit')).toHaveText('3 h')
+
+    // Entwurf bleibt beim Neuladen erhalten
+    await page.reload()
+    await expect(page.getByTestId('aar-summary')).toHaveValue('E2E-Bericht: Auftrag erfüllt.')
+
+    await page.getByTestId('aar-publish').click()
+    await page.waitForURL(/\/portal\/einsaetze\/\d+$/)
+    await expect(page.getByTestId('event-summary')).toContainText('E2E-Bericht: Auftrag erfüllt.')
+    await expect(page.getByTestId('event-result')).toHaveText(/Auftrag erfüllt/i)
+    await expect(page.getByTestId('event-roster')).toContainText('NEUER SLOT')
+    await expect(page.getByTestId(`absence-${med}`)).toContainText('Entschuldigt')
+  })
+
+  test('Vergangenes Event: Feedback-Pflicht, Auswertung, Feedback an Personen, Dossier (FB-01, FB-03, FB-09, AA-23, AA-30, DO-05, DO-06)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Feedback', true)
+    await login(page, 'grenadier', info)
+    await page.goto('/portal')
+    const banner = page.getByTestId('dash-feedback').filter({ hasText: m.title })
+    await expect(banner).toContainText('3 h Einsatzzeit werden bis dahin zurückgehalten')
+    await banner.getByRole('link', { name: 'Feedback geben' }).click()
+    await expect(page.getByTestId('feedback-form')).toContainText('zurückgehalten')
+    await expect(page.getByTestId('event-summary')).toContainText('Brücke gehalten')
+    await expect(page.getByTestId('event-result')).toHaveText(/Teilweise erfüllt/i)
+    // Zurückgehaltene Stunden in der Besetzung (Späher hat auch noch kein Feedback)
+    await expect(page.getByTestId(`tile-${name('scout', info)}`).getByLabel('Stunden zurückgehalten')).toBeVisible()
+
+    await page.getByTestId('fb-submit').click()
+    await expect(page.getByRole('alert')).toContainText('Bitte noch bewerten')
+    for (const k of ['mission', 'zeus', 'team', 'lead']) await page.getByTestId(`fb-${k}-4`).click()
+    await pick(page, 'fb-best', name('scout', info))
+    await page.getByTestId('fb-more').click()
+    await page.getByTestId('fb-good').fill('E2E-Gutes Briefing')
+    await page.getByTestId('fb-submit').click()
+    await expect(page.getByTestId('feedback-done')).toContainText('Feedback abgegeben')
+    const results = page.getByTestId('feedback-results')
+    await expect(results).toContainText('1 ABGEGEBEN')
+    await expect(results).toContainText('anonymisiert')
+    await expect(results).toContainText('E2E-Gutes Briefing')
+    await expect(page.getByTestId('event-fb-count')).toHaveText('1')
+
+    // Feedback an eine Person aus der Besetzung
+    const scout = name('scout', info)
+    await page.getByTestId(`pfb-${scout}`).click()
+    await page.getByTestId('pfb-text').fill('E2E-Saubere Aufklärung')
+    await page.getByTestId('pfb-send').click()
+    await expect(page.getByTestId('person-feedback-form')).toHaveCount(0)
+
+    // Eigenes Dossier: Einsatz mit Stunden und AAR-Link
+    await page.goto('/portal/profil')
+    await page.getByTestId('tab-ops').click()
+    const row = page.getByRole('row').filter({ hasText: m.title })
+    await expect(row).toContainText('3 h')
+    await expect(row.getByRole('link', { name: 'AAR →' })).toHaveAttribute('href', `/portal/einsaetze/${m.operationId}`)
+
+    // Späher sieht das Feedback in seinem Dossier
+    await page.context().clearCookies()
+    await login(page, 'scout', info)
+    await page.goto('/portal/profil')
+    await expect(page.getByTestId('dossier-held')).toContainText('3 h Einsatzzeit zurückgehalten')
+    await page.getByTestId('tab-fb').click()
+    await expect(page.getByTestId('dossier-fb-row')).toContainText('E2E-Saubere Aufklärung')
+    await expect(page.getByTestId('dossier-fb-row')).toContainText(name('grenadier', info))
+  })
+
+  test('Fehlen „doch teilgenommen“ und Nachbearbeitung mit Änderungsprotokoll (AA-24, AA-28)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Nachbearbeitung', true)
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/einsaetze/${m.operationId}`)
+    const med = name('medic', info)
+    await expect(page.getByTestId(`absence-${med}`)).toContainText('Unentschuldigt')
+    await page.getByTestId(`absence-edit-${med}`).click()
+    await page.getByTestId(`absence-attended-${med}`).click()
+    await expect(page.getByTestId('event-absences')).toContainText('Kein Fehlen erfasst.')
+    await expect(page.getByTestId('event-edits')).toContainText('doch teilgenommen')
+
+    await page.getByTestId('event-edit-open').click()
+    await page.getByTestId('event-edit-factor').fill('2')
+    await expect(page.getByTestId('event-edit-credit')).toHaveText('6 h')
+    await page.getByTestId(`edit-remove-${name('scout', info)}`).click()
+    await page.getByTestId(`edit-absent-${name('scout', info)}`).selectOption('unexcused')
+    await page.getByTestId('event-edit-save').click()
+    await expect(page.getByTestId('event-edit')).toHaveCount(0)
+    await expect(page.getByTestId('event-edits')).toContainText('Gutschrift 3 h → 6 h pro Teilnehmer')
+    await expect(page.getByTestId('event-edits')).toContainText(`− ${name('scout', info)} (fehlte: Unentschuldigt)`)
+    await expect(page.getByTestId(`absence-${name('scout', info)}`)).toContainText('Unentschuldigt')
+  })
+
+  test('Dossier: Stundennachweis je Bereich, besondere Gutschrift, Stichtag nur mit Recht (DO-08, DO-18, ZR-12, RE-23)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Stunden', true)
+    const id = await withDb(async db => (await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, name('grenadier', info))))[0]!.id)
+    // Feedback abgeben, damit die Zeit zählt
+    await login(page, 'grenadier', info)
+    await page.goto(`/portal/einsaetze/${m.operationId}`)
+    for (const k of ['mission', 'zeus', 'team', 'lead']) await page.getByTestId(`fb-${k}-5`).click()
+    await page.getByTestId('fb-submit').click()
+    await expect(page.getByTestId('feedback-done')).toBeVisible()
+    // Ohne „Stunden korrigieren & Stichtag setzen“ keine Buchung (RE-23)
+    const denied = await page.request.post(`/api/members/${id}/hours`, { data: { op: 'promotionDate', day: '2026-03-01' } })
+    expect(denied.status()).toBe(403)
+
+    await page.context().clearCookies()
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/mitglieder/${id}`)
+    await page.getByTestId('tab-qual').click()
+    const area = page.getByTestId('hours-by-area').getByTestId('area-E2E')
+    await expect(page.getByTestId('area-E2E-op')).toHaveText('3 h')
+    await area.click()
+    await expect(page.getByTestId('hours-by-area')).toContainText('E2E-Schütze')
+
+    await page.getByTestId('tab-adm').click()
+    await pick(page, 'hours-area', 'E2E-Bereich')
+    await page.getByTestId('hours-value').fill('+1,5')
+    await page.getByTestId('hours-reason').fill('E2E-Nachtrag Zeus-Unterstützung')
+    await page.getByTestId('hours-book').click()
+    await expect(page.getByTestId('admin-hours')).toContainText('E2E-Nachtrag Zeus-Unterstützung')
+    await page.getByTestId('tab-qual').click()
+    await expect(page.getByTestId('area-E2E-op')).toHaveText('4,5 h')
+
+    await page.getByTestId('tab-adm').click()
+    await page.getByTestId('lp-date').fill('2026-03-01')
+    await page.getByTestId('lp-set').click()
+    await expect(page.getByTestId('admin-hours')).toContainText('aktuell 01.03.2026')
+  })
+
+  test('06.2 Bereiche & Stundenverteilung: Ausbilder-Faktor, Bereich anlegen und löschen (AD-11)', async ({ page }, info) => {
+    await people(info)
+    const code = `EP${variantOf(info.project.name)}`
+    await withDb(db => db.delete(s.area).where(eq(s.area.code, code)))
+    await login(page, 'marshal', info)
+    await page.goto('/portal/admin/rollen?tab=bereiche')
+    const ed = page.getByTestId('area-editor')
+    await expect(ed).toContainText('AUSBILDUNGSZEIT FÜR AUSBILDER')
+    await expect(page.getByTestId('trainer-factor')).toHaveValue(/\d/)
+    await expect(page.getByTestId('area-ed-E2E')).toContainText('Rolle')
+    await page.getByTestId('area-new-code').fill(code)
+    await page.getByTestId('area-new-name').fill(`E2E-Pioniere ${code}`)
+    await page.getByTestId('area-add').click()
+    await page.getByTestId('areas-save').click()
+    await expect(page.getByTestId(`area-ed-${code}`)).toContainText('ungenutzt')
+    await page.getByTestId(`area-ed-${code}`).getByRole('button', { name: `${code} löschen` }).click()
+    await page.getByTestId('areas-save').click()
+    await expect(page.getByTestId(`area-ed-${code}`)).toHaveCount(0)
+    await expect(page.getByTestId('area-ed-E2E')).toBeVisible()
+  })
+})

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * 02 Missionen (MI-01 bis MI-04): anstehende Einsätze als Karten mit Kartenmotiv, wartende bzw. abgelehnte
- * eigene Missionen, darunter vergangene Einsätze. AAR folgt mit Phase 6.
+ * eigene Missionen (mit „AAR ausstehend“), darunter vergangene Einsätze mit Link zum Einsatz und AAR.
  */
 import { fmtDay } from '~/utils/format'
 
@@ -77,6 +77,14 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
               Abgelehnt{{ m.rejection ? ` von ${m.rejection.by}: „${m.rejection.reason}“` : '' }}
             </EuChip>
             <EuChip
+              v-else-if="m.aarPending"
+              variant="pending"
+              class="self-start"
+              data-testid="chip-aar-pending"
+            >
+              AAR ausstehend
+            </EuChip>
+            <EuChip
               v-else-if="m.pending"
               variant="gold"
               class="self-start whitespace-normal"
@@ -132,7 +140,11 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
                 v-if="p.eventNo"
                 class="mr-2 font-mono text-[12px] text-ink-soft"
               >#{{ p.eventNo }}</span>
-              <span class="mr-2 font-semibold">{{ p.title }}</span>
+              <NuxtLink
+                :to="`/portal/einsaetze/${p.id}`"
+                class="mr-2 font-semibold text-ink no-underline hover:underline"
+                :data-testid="`past-${p.id}`"
+              >{{ p.title }}</NuxtLink>
               <EuTypeChip
                 :type="p.type"
                 size="s"

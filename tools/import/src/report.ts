@@ -81,6 +81,24 @@ export function renderReport(
     h('Abgleich Missionsanmeldung')
     lines.push(...(plan.signupChecks.length ? plan.signupChecks.map(x => `- ${x}`) : ['Keine Auffälligkeiten.']))
   }
+  if (plan.sources.signupWorkbook) {
+    const P = plan.planned
+    h(`Geplante Missionen (${P.missions.length})`)
+    lines.push('Slotblätter „KW…“ der Missionsanmeldung mit Datum ab heute. Werden veröffentlicht angelegt; „V“ = Slot bei Bedarf, Platzhalter stehen als Slot-Notiz.', '')
+    if (P.missions.length) {
+      lines.push('| Blatt | Datum | Uhrzeit | Titel | Karte | Zeus | Slots | eingeteilt | Rückmeldungen |', '|---|---|---|---|---|---|---:|---:|---:|')
+      for (const m of P.missions) {
+        const slots = m.groups.flatMap(g => g.slots)
+        lines.push(`| ${m.sheet} | ${m.date} | ${m.start}–${m.end} | ${m.title} | ${m.mapName || '–'} | ${m.zeus.join(', ') || '–'} | ${slots.length} | ${slots.filter(x => x.callsign).length} | ${m.signups.length} |`)
+      }
+    }
+    if (P.skipped.length) lines.push('', `Nicht übernommen (${P.skipped.length}):`, ...P.skipped.map(x => `- ${x}`))
+    if (P.newRoles.length) lines.push('', `Neue Rollen (im Rollenkatalog angelegt): ${P.newRoles.map(r => `„${r.name}“ (${r.area})`).join(', ')}`)
+    if (P.guests.size) {
+      lines.push('', `**Spieler ohne Akte (${P.guests.size})** – Slot bleibt frei:`, '')
+      list(P.guests)
+    }
+  }
 
   if (issues.unknownNames.size) {
     h(`Unbekannte Namen (${issues.unknownNames.size})`)

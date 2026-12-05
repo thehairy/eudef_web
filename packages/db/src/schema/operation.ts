@@ -58,11 +58,15 @@ export const operationZeus = mysqlTable('operation_zeus', {
   displayName: varchar({ length: 64 }).notNull().default(''),
 }, t => [primaryKey({ columns: [t.operationId, t.position] }), index('operation_zeus_member_idx').on(t.memberId)])
 
+export const AAR_RESULTS = ['fulfilled', 'partial', 'failed'] as const
+
 /** After Action Report (Demo `past`); Entwurf bis zum Abschluss */
 export const aar = mysqlTable('aar', {
   id: pk(),
   operationId: fk().notNull().unique().references(() => operation.id, { onDelete: 'cascade' }),
   status: mysqlEnum(['draft', 'final']).notNull().default('draft'),
+  /** Ergebnis: erfüllt, teilweise erfüllt, nicht erfüllt (leer = nicht angegeben, z. B. Import) */
+  result: mysqlEnum(AAR_RESULTS),
   summary: text(),
   /** Einsatzzeit-Gutschrift: Beginn, Ende, Faktor (über 0 bis 5, Standard 1) */
   creditStart: instant(),
@@ -70,6 +74,8 @@ export const aar = mysqlTable('aar', {
   creditFactor: factor().notNull().default(1),
   /** Hinweise wie „Doppelte Missionszeit als Belohnung“ */
   notes: json().$type<string[]>(),
+  /** Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich für alle Teilnehmer */
+  extraTraining: json().$type<{ areaId: number, hours: number }[]>(),
   offDutyCount: int(),
   /** Pflicht-Feedback (Demo `fbReq`) */
   feedbackRequired: flag(),
@@ -105,6 +111,8 @@ export const aarSlot = mysqlTable('aar_slot', {
   unlockLevel: unlockLevel(),
   /** Nicht erschienen */
   noShow: flag(),
+  /** Bei Nicht-Erscheinen: entschuldigt (E) oder unentschuldigt (U); leer = unbekannt (Altdaten) */
+  absence: mysqlEnum(['excused', 'unexcused']),
   /** Nachgeslottet: nach / um / neu */
   change: mysqlEnum(['after', 'at', 'new']),
   /** Ursprünglicher Inhaber bei Nachslotten in einen fremden Slot */
@@ -133,10 +141,16 @@ export const participation = mysqlTable('participation', {
   index('participation_member_idx').on(t.memberId),
 ])
 
-/** Ausbildungszeit-Buchung (Demo `train`) */
+export const TRAINING_KINDS = ['training', 'trainer', 'extra'] as const
+
+/**
+ * Ausbildungszeit-Buchung (Demo `train`). `kind`: Ausbildung (Teilnehmer), Ausbilder-Anteil, zusätzliche
+ * Ausbildungszeit aus Manöver bzw. Ausbildung. Besondere Zeiten stehen in special_time.
+ */
 export const trainingBooking = mysqlTable('training_booking', {
   id: pk(),
   title: name(255).notNull(),
+  kind: mysqlEnum(TRAINING_KINDS).notNull().default('training'),
   areaId: fk().notNull().references(() => area.id),
   trainerId: fk().references(() => member.id, { onDelete: 'set null' }),
   trainerName: varchar({ length: 64 }).notNull().default(''),

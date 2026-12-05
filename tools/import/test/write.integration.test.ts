@@ -13,7 +13,7 @@ import { readPersonnelFiles } from '../src/sources/personnel-files.ts'
 import { readWeeklySheets } from '../src/sources/weekly-sheets.ts'
 import { ORG_IMPORT_LOG, verifyPermissions, writeOrg } from '../src/org.ts'
 import type { DemoOrgData } from '../src/sources/demo-data.ts'
-import { REMARK_PREFIX, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
+import { AREA_ADMIN_ACTION, REMARK_PREFIX, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
 import { ALIASES, buildMemberList, buildPersonnelFiles, buildWeeklySheets, DEMO_HTML, roundTrip } from './fixture.ts'
 
 const url = process.env.IMPORT_TEST_DATABASE_URL
@@ -29,6 +29,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.delete(s.importAlias)
     await db.delete(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))
     await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, AREA_ADMIN_ACTION))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, ORG_IMPORT_LOG))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, 'ImportTest: Änderung im Portal'))
     const ids = (await members()).map(m => m.id)
@@ -105,6 +106,24 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
   })
 
+  it('Weitergaben kommen aus der Mitgliederliste; im Portal (06.2) gepflegte bleiben ohne --force-areas erhalten', async () => {
+    const transfers = async () => (await db.select({ from: s.area.code, factor: s.areaTransfer.factor }).from(s.areaTransfer)
+      .innerJoin(s.area, eq(s.area.id, s.areaTransfer.fromAreaId))).map(t => [t.from, t.factor]).sort()
+    await writePlan(db, plan)
+    expect(await transfers()).toEqual([['MSupp', 0.1], ['San', 1]])
+    const [actor] = await members()
+    const msupp = (await db.select().from(s.area).where(eq(s.area.code, 'MSupp')))[0]!
+    await db.update(s.areaTransfer).set({ factor: 0.5 }).where(eq(s.areaTransfer.fromAreaId, msupp.id))
+    await db.insert(s.auditLog).values({ actorId: actor!.id, action: AREA_ADMIN_ACTION, entity: 'area', data: {} })
+    const kept = await writePlan(db, plan)
+    expect(Object.keys(kept).some(k => k.startsWith('Weitergaben (im Portal geändert'))).toBe(true)
+    expect(await transfers()).toEqual([['MSupp', 0.5], ['San', 1]])
+    const forced = await writePlan(db, plan, { forceAreas: true })
+    expect(forced.Weitergaben).toBe(2)
+    expect(await transfers()).toEqual([['MSupp', 0.1], ['San', 1]])
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, AREA_ADMIN_ACTION))
+  })
+
   it('schreibt Organisation und Rechte aus dem Demo-Datenbestand; wirksame Rechte stimmen mit der Demo überein', async () => {
     await db.insert(s.orgUnit).values({ kind: 'oe', name: 'ImportTest-OE' })
     const careerOf = Object.fromEntries((await db.select({ callsign: s.member.callsign, career: s.career.name }).from(s.member)
@@ -175,12 +194,17 @@ describe.skipIf(!url)('Import in MySQL', async () => {
       ['Zeus und Zivis', 'Hauptzeus', byCallsign.get('Alpha')!.id, '', false, null],
       ['Zeus und Zivis', 'Reporter', null, '>20 Spieler', false, null],
       ['Alpha', 'Sanitäter', byCallsign.get('Bravo')!.id, '', false, 1],
-      ['Alpha', 'Schütze', null, 'Ehemaliges Mitglied', true, 1],
+      ['Alpha', 'Schütze', byCallsign.get('Charlie')!.id, '', true, 1],
       ['Alpha', 'Schütze', null, 'Ehemaliges Mitglied', true, 2],
       ['Alpha', 'Schütze', null, '', false, 2],
       ['Alpha', 'Fallschirmjäger', null, 'Bravo', false, null],
     ])
     expect(slots[2]!.areaId).not.toBeNull()
+    // Kennzeichen U → unentschuldigt (E → entschuldigt), als Fehlen in der Akte; Ehemalige ohne Fehlen-Eintrag
+    expect(slots.map(x => x.absence)).toEqual([null, null, null, 'unexcused', 'excused', null, null])
+    const abs = await db.select().from(s.absence).where(eq(s.absence.aarId, aars[1]!.id))
+    expect(abs.map(a => [a.memberId, a.status, a.kind, a.roleLabel])).toEqual([[byCallsign.get('Charlie')!.id, 'unexcused', 'slot', 'Schütze']])
+    expect(result).toMatchObject({ 'Fehlen (E/U)': 1 })
     const signups = await db.select().from(s.operationSignup).where(eq(s.operationSignup.operationId, ops[1]!.id))
     expect(signups.map(x => [x.memberId, x.status, x.comment]).sort()).toEqual([
       [byCallsign.get('Alpha')!.id, 'yes', ''],

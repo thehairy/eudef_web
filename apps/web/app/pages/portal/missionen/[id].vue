@@ -2,7 +2,7 @@
 /*
  * Einsatzseite (02 › Mission, MI-05 ff.): Kopf mit Kartenmotiv und Eckdaten, Genehmigung, Reiter
  * „Slots & Anmeldung“ (Teilnahme, Teilnehmerübersicht, Slotliste mit Zeus-Modus, Protokolle) und
- * „Briefing / OPORD“. Ab 1700 px dreispaltig wie die Demo. Der AAR folgt mit Phase 6.
+ * „Briefing / OPORD“, dazu „After Action Report“ (Phase 6). Ab 1700 px dreispaltig wie die Demo.
  */
 import { BUDDY_TEAMS, EVENT_TYPES } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
@@ -21,7 +21,7 @@ const TABS = [
   { key: 'brief', label: 'Briefing / OPORD', num: '02' },
   { key: 'aar', label: 'After Action Report', num: '03' },
 ] as const
-const tab = ref<(typeof TABS)[number]['key']>('slots')
+const tab = ref<(typeof TABS)[number]['key']>(TABS.some(t => t.key === route.query.tab) ? route.query.tab as (typeof TABS)[number]['key'] : 'slots')
 /* Spalten ab 1700 px wie in der Demo: Slots mit beiden Seitenspalten, Briefing nur mit der linken (rechts hat es eigene), AAR ohne */
 const cols = computed(() => tab.value === 'slots'
   ? { wrap: 'min-[1700px]:grid-cols-[360px_minmax(0,1fr)_340px] min-[1700px]:grid-rows-[auto_1fr]', mid: 'min-[1700px]:col-start-2 min-[1700px]:row-start-1', main: 'min-[1700px]:col-start-2 min-[1700px]:row-start-2' }
@@ -274,7 +274,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 >
                   DLC benötigt: {{ m.dlcs.map(d => d.name).join(', ') }}
                 </EuChip>
-                <EuChip v-if="m.status === 'published' && !m.running && m.gate.ok">
+                <EuChip
+                  v-if="m.over && !m.operationId && m.status === 'published'"
+                  variant="pending"
+                >
+                  AAR ausstehend
+                </EuChip>
+                <EuChip v-else-if="m.status === 'published' && !m.running && !m.over && m.gate.ok">
                   Anmeldung offen
                 </EuChip>
                 <EuChip
@@ -950,12 +956,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           @saved="refresh"
         />
 
-        <EuNotice
+        <MissionAarForm
           v-else
-          variant="plain"
-        >
-          Der After Action Report folgt mit der Ausbaustufe „AAR & Zeiten“.
-        </EuNotice>
+          :mission-id="m.id"
+          :date-text="dateText"
+          :time-text="`${berlinTime(m.endsAt)} Uhr`"
+          @published="(opId: number) => navigateTo(`/portal/einsaetze/${opId}`)"
+        />
       </div>
 
       <!-- Rechte Spalte: Erklärung, Slot-Protokoll, Verlauf -->

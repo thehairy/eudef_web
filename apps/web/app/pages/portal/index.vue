@@ -3,15 +3,24 @@
  * 01 Dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): Aufgaben-Karten je nach Recht, nächster Einsatz
  * mit Kartenmotiv und Countdown, eigener Anmeldestatus je anstehender Mission und Mitgliederstatistik.
  * Die Missionsdaten laden jede Minute nach, damit neue Einsätze ohne Neuladen der Seite erscheinen.
- * AAR und Ankündigungen folgen mit den Phasen 6 und 9.
+ * Oben ausstehende eigene AARs mit Restzeit (AA-02) und ausstehendes Pflicht-Feedback (FB-01).
+ * Ankündigungen folgen mit Phase 9.
  */
-import { fmtDay } from '~/utils/format'
+import { fmtHours } from '@eudef/domain'
+import { fmtDay, fmtWhen } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 
 const { data } = await useFetch('/api/members')
 const { next, upcoming, tiles } = useNextMission({ poll: 60_000 })
+const { data: todo } = await useFetch('/api/aar/pending', { key: 'dash-aar' })
+const left = (ms: number | null) => {
+  if (ms == null) return ''
+  const h = Math.floor(ms / 36e5)
+  const m = Math.floor((ms % 36e5) / 6e4)
+  return h ? `noch ${h} h ${m} min` : `noch ${m} min`
+}
 
 const dayFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 const timeFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
@@ -43,6 +52,48 @@ const stats = computed(() => {
 <template>
   <PortalPage title="Dashboard">
     <div class="flex flex-col gap-5">
+      <EuNotice
+        v-for="a in todo?.aars ?? []"
+        :key="`aar-${a.id}`"
+        :variant="a.overdue ? 'danger' : 'warn'"
+        class="flex flex-wrap items-center justify-between gap-3"
+        data-testid="dash-aar"
+      >
+        <span>
+          <strong>AAR ausstehend:</strong> {{ a.title }} ({{ a.typeLabel }}).
+          <template v-if="a.deadline">
+            {{ a.overdue ? `Frist seit ${fmtWhen(a.deadline)} überschritten – neue Missionen sind gesperrt, bis der AAR steht.` : `Frist ${fmtWhen(a.deadline)} · ${left(a.msLeft)}.` }}
+          </template>
+        </span>
+        <EuButton
+          size="s"
+          :variant="a.overdue ? 'danger' : 'warn'"
+          :to="`/portal/missionen/${a.id}?tab=aar`"
+        >
+          AAR schreiben
+        </EuButton>
+      </EuNotice>
+      <EuNotice
+        v-for="f in todo?.feedback ?? []"
+        :key="`fb-${f.operationId}`"
+        variant="warn"
+        class="flex flex-wrap items-center justify-between gap-3"
+        data-testid="dash-feedback"
+      >
+        <span>
+          <strong>Feedback ausstehend:</strong> {{ f.title }} ({{ fmtDay(f.date) }}).
+          <template v-if="f.hours">
+            Deine {{ fmtHours(f.hours) }} Einsatzzeit werden bis dahin zurückgehalten.
+          </template>
+        </span>
+        <EuButton
+          size="s"
+          variant="warn"
+          :to="`/portal/einsaetze/${f.operationId}`"
+        >
+          Feedback geben
+        </EuButton>
+      </EuNotice>
       <EuCard
         v-if="candidates.length"
         aria-label="Anwärter in Aufnahme"

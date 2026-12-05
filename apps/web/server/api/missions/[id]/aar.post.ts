@@ -1,0 +1,31 @@
+import { z } from 'zod'
+import { publishAar } from '../../../lib/aar'
+
+const Id = z.number().int().positive()
+const Hm = z.string().regex(/^(\d{1,2}:\d{2})?$/)
+const Body = z.object({
+  result: z.enum(['fulfilled', 'partial', 'failed']).nullable(),
+  summary: z.string().max(5000).default(''),
+  timeline: z.array(z.object({ time: z.string().max(5), text: z.string().max(512) })).max(100).default([]),
+  start: Hm,
+  end: Hm,
+  factor: z.string().max(10).default('1'),
+  seats: z.array(z.object({
+    memberId: Id,
+    slotId: Id.nullable(),
+    newSlot: z.object({ groupId: Id, roleId: Id }).nullable().default(null),
+    areaId: Id.nullable().default(null),
+    from: Hm.default(''),
+    to: Hm.default(''),
+  })).max(300),
+  absences: z.array(z.object({ memberId: Id, status: z.enum(['unexcused', 'excused']), reason: z.string().max(512).default('') })).max(500).default([]),
+  extraTraining: z.array(z.object({ areaId: Id, hours: z.number().positive().max(100) })).max(20).default([]),
+  pronounce: z.array(Id).max(100).default([]),
+})
+
+/** AAR veröffentlichen: archiviert die Mission und startet das Pflicht-Feedback (AA-29) */
+export default defineEventHandler(async (event) => {
+  const auth = await requireMember(event)
+  const body = await readValidatedBody(event, Body.parse)
+  return runService(() => publishAar(useDb(), viewerOf(auth), idParam(event), body))
+})

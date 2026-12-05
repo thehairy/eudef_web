@@ -5,6 +5,7 @@
  */
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { styleText } from 'node:util'
 import { migrate } from 'drizzle-orm/mysql2/migrator'
 import { createDb } from './client.ts'
 
@@ -12,13 +13,20 @@ const url = process.env.DATABASE_URL ?? 'mysql://eudef:eudef@127.0.0.1:3306/eude
 const { hostname, pathname } = new URL(url)
 const database = decodeURIComponent(pathname.replace(/^\//, ''))
 
+const err = (text: string) => console.error(styleText(['bold', 'red'], `  ✗ ${text}`, { stream: process.stderr }))
+const ok = (text: string) => console.log(`  ${styleText('green', '✓', { stream: process.stdout })} ${text}`)
+const hint = (text: string) => console.log(styleText('dim', `    ${text}`, { stream: process.stdout }))
+
+console.log()
+console.log(styleText(['bold', 'cyan'], 'EUDEF-Datenbank zurücksetzen', { stream: process.stdout }) + styleText('dim', ` · ${database} auf ${hostname}`, { stream: process.stdout }))
+
 if (!['localhost', '127.0.0.1', '::1', '[::1]'].includes(hostname)) {
-  console.error(`Abbruch: db:reset läuft nur gegen eine lokale Datenbank (DATABASE_URL zeigt auf ${hostname}).`)
+  err(`Abbruch: db:reset läuft nur gegen eine lokale Datenbank (DATABASE_URL zeigt auf ${hostname}).`)
   process.exit(1)
 }
 if (!process.argv.includes('--yes')) {
-  console.error(`Löscht ALLE Tabellen in „${database}“ auf ${hostname} (auch Konten und Discord-Zuordnungen) und migriert neu.`)
-  console.error('Zum Ausführen: pnpm db:reset --yes')
+  err(`Löscht ALLE Tabellen in „${database}“ auf ${hostname} (auch Konten und Discord-Zuordnungen) und migriert neu.`)
+  console.error(`    Zum Ausführen: ${styleText('bold', 'pnpm db:reset --yes', { stream: process.stderr })}`)
   process.exit(1)
 }
 
@@ -31,16 +39,19 @@ try {
     await conn.query('SET FOREIGN_KEY_CHECKS = 0')
     for (const t of tables) await conn.query(`DROP TABLE \`${t.replace(/`/g, '``')}\``)
     await conn.query('SET FOREIGN_KEY_CHECKS = 1')
-    console.log(`${tables.length} Tabellen gelöscht.`)
+    ok(`${styleText('bold', String(tables.length), { stream: process.stdout })} Tabellen gelöscht`)
   }
   finally {
     conn.release()
   }
   await migrate(db, { migrationsFolder: join(dirname(fileURLToPath(import.meta.url)), '..', 'migrations') })
-  console.log('Migrationen eingespielt. Weiter mit: pnpm data:import (und ggf. pnpm accounts)')
+  ok('Migrationen eingespielt')
+  console.log()
+  hint('Weiter mit: pnpm data:import (und ggf. pnpm accounts)')
 }
 catch (error) {
-  console.error('Zurücksetzen fehlgeschlagen:', error)
+  err('Zurücksetzen fehlgeschlagen')
+  console.error(error)
   process.exitCode = 1
 }
 finally {

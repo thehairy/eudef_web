@@ -342,7 +342,7 @@ export async function candidates(db: Db) {
 
 /** Erster erfasster Einsatz und Anzahl je Mitglied */
 export async function operationsOf(db: Db, memberId: number) {
-  return db.select({
+  const rows = await db.select({
     id: s.operation.id,
     date: s.operation.date,
     title: s.operation.title,
@@ -351,11 +351,31 @@ export async function operationsOf(db: Db, memberId: number) {
     role: s.participation.roleName,
     area: s.area.name,
     hours: sql<number | null>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
+    duration: s.operation.durationHours,
+    startsAt: s.operation.startsAt,
+    endsAt: s.operation.endsAt,
+    partial: s.participation.partial,
+    arrivedAt: s.participation.arrivedAt,
+    leftAt: s.participation.leftAt,
   }).from(s.participation)
     .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
     .leftJoin(s.area, eq(s.area.id, s.participation.areaId))
     .where(eq(s.participation.memberId, memberId))
     .orderBy(desc(s.operation.date), desc(s.operation.id))
+  return rows.map(({ duration, startsAt, endsAt, partial, arrivedAt, leftAt, ...r }) => ({ ...r, played: playedHours({ duration, startsAt, endsAt, partial, arrivedAt, leftAt }) }))
+}
+
+/**
+ * Tatsächlich gespielte Zeit einer Teilnahme: Missionsdauer ohne Faktor, Abzug oder Altstunden;
+ * bei anteiliger Teilnahme die Zeit zwischen Kommen und Gehen (innerhalb der Missionszeit).
+ */
+export function playedHours(p: { duration: number | null, startsAt: Date | null, endsAt: Date | null, partial: boolean, arrivedAt: Date | null, leftAt: Date | null }): number {
+  const win = p.startsAt && p.endsAt ? (p.endsAt.getTime() - p.startsAt.getTime()) / 36e5 : null
+  const full = p.duration ?? (win != null && win > 0 ? win : 0)
+  if (!p.partial || !p.startsAt || !p.endsAt) return full
+  const from = Math.max(p.startsAt.getTime(), p.arrivedAt?.getTime() ?? p.startsAt.getTime())
+  const to = Math.min(p.endsAt.getTime(), p.leftAt?.getTime() ?? p.endsAt.getTime())
+  return to > from ? Math.round((to - from) / 36e3) / 100 : 0
 }
 
 export const UNASSIGNED_NAME = UNASSIGNED_OE

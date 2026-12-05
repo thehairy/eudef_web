@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 202 von 374 erledigt (368 davon zählen für den Go-live).
+Stand: 258 von 374 erledigt (368 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -25,11 +25,19 @@ Stand: 202 von 374 erledigt (368 davon zählen für den Go-live).
 | 3 Landingpage & Login | 0 | 24 |
 | 4 Mitglieder & Organisation | 0 | 45 |
 | 5 Missionen | 0 | 112 |
-| 6 AAR, Zeiten, Feedback, Fehlen | 56 | 0 |
+| 6 AAR, Zeiten, Feedback, Fehlen | 0 | 56 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
 | 8 Rest & Go-live | 32 | 20 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
+
+**Phase 6 abgeschlossen** (05.12.2026, Branch `claude/project-thread-yiqerb`): alle Einträge mit dem genannten Test
+abgehakt. AA-31: Probelauf mit den Originaldaten ohne Abweichung, nachdem abgebrochene Einsätze wie in den Sheets
+zählen, Teilnahmen mit leerer Bereichszelle (Abzug als Strafe) 0 h bekommen und vier Formelfehler im Sheet behoben wurden. Bekannte Abweichung (Entscheidung 05.12.2026): Die KI-Formel der Mitgliederliste zählt die
+„Extra“-Stunden von San, FzB, Präzi, KSupp, FSupp, LFz und AFz doppelt; das Portal zählt jedes Extra einmal, der
+Bericht weist die Differenz als bekannt aus. Abweichung von der Demo: Besondere Einsatzzeit wird wie gespielte Zeit
+weitergegeben (wie die Demo es anzeigt, „+ Kern-Inf.“), und der Import nimmt die Weitergabe-Faktoren der
+Mitgliederliste statt der Demo.
 
 **Phase 5 abgeschlossen** (05.12.2026, Branch `claude/phase5-abschluss`): alle Phase-5-Einträge gebaut und mit
 dem genannten Test abgehakt. 06.2 Rollen (AD-08 bis AD-10) ist gebaut; der Teil Bereiche & Stundenverteilung (AD-11,
@@ -123,8 +131,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | MI-02 | Durchgehende Event-Nummer (#1, #2 …) über alle Arten | 5 | V (`packages/domain/test/missions.test.ts`: Event-Nummer läuft über alle Arten durch) |
 | [x] | MI-03 | Arten farbig: Hauptevent, Offduty, Manöver, Ausbildung | 5 | H (Screenshot `screenshots/phase5/01-missionsliste.png`: Hauptevent blau, Manöver gold; Farben je Art in `packages/domain/src/missions/event.ts`) |
 | [x] | MI-04 | Kacheln mit Kartenbild (nach Biom), Datum, Zeit, Zeus und Belegung | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
-| [ ] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 6 | P (Teil „Wartet auf Genehmigung“ erledigt: `apps/web/tests/e2e/missions-flow.spec.ts`: Genehmigung; „AAR ausstehend“ kommt mit dem AAR, umgehängt 5 → 6 am 05.12.2026) |
-| [ ] | MI-06 | „Mission erstellen“ nur mit Recht; gesperrt, solange ein eigener AAR überfällig ist | 6 | V – teilweise: Recht `mission.create` wird geprüft; Sperre bei überfälligem AAR kommt mit dem AAR |
+| [x] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Kachel „AAR ausstehend“; „Wartet auf Genehmigung“: `apps/web/tests/e2e/missions-flow.spec.ts`; umgehängt 5 → 6 am 05.12.2026) |
+| [x] | MI-06 | „Mission erstellen“ nur mit Recht; gesperrt, solange ein eigener AAR überfällig ist | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: ausstehender AAR – Sperre für neue Missionen) |
 | [x] | MI-07 | Einsatzseite mit Reitern: Slots & Anmeldung, Briefing / OPORD, AAR (vergangen: erster Reiter heißt „Besetzung“) | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [x] | MI-08 | Kopf: Karte, Zeiten, Zeus, Missionsbauer, Loadout, DLCs; bei Ausbildungen Bereich, Ausbilder, Inhalte | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [x] | MI-09 | „Event-Details bearbeiten“ mit Recht | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Briefing-Editor … Event-Details bearbeiten; Liste und Einsatzseite: ohne Recht kein Knopf) |
@@ -229,52 +237,52 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | AA-01 | AAR durch den Hauptzeus; erst der AAR erzeugt Stunden, Fehlzeiten, Beförderungsvorschläge | 6 | V |
-| [ ] | AA-02 | Frist 24 h nach Missionsende bei Hauptevents und Manövern; Restzeit im Dashboard | 6 | V |
-| [ ] | AA-03 | Frist überschritten: Hauptzeus kann keine neue Mission anlegen | 6 | V |
-| [ ] | AA-04 | 1 Ergebnis & Zusammenfassung | 6 | P |
-| [ ] | AA-05 | 2 Anwesenheit & Slots: Kommen/Gehen je Person, volle oder anteilige Zeit | 6 | V |
-| [ ] | AA-06 | „Nachslotten“ in freien Slot, Slot eines Nicht-Erschienenen oder neuen Slot; Bereich aus dem Slot, änderbar | 6 | P |
-| [ ] | AA-07 | 3 Verlauf: Zeitleiste mit Uhrzeit und Ereignis | 6 | P |
-| [ ] | AA-08 | 4 Einsatzzeit-Gutschrift: Beginn, Ende, Faktor (über 0 bis 5, ungültig = 1) | 6 | V |
-| [ ] | AA-09 | Volle Zeit im Bereich der Rolle (z. B. Sanitäter → Medizin) | 6 | V |
-| [ ] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 6 | V |
-| [ ] | AA-11 | Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich | 6 | V |
+| [x] | AA-01 | AAR durch den Hauptzeus; erst der AAR erzeugt Stunden, Fehlzeiten, Beförderungsvorschläge | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen) |
+| [x] | AA-02 | Frist 24 h nach Missionsende bei Hauptevents und Manövern; Restzeit im Dashboard | 6 | V (`packages/domain/test/aar.test.ts`: AAR-Frist; `apps/web/tests/unit/aar.integration.test.ts`: ausstehender AAR) |
+| [x] | AA-03 | Frist überschritten: Hauptzeus kann keine neue Mission anlegen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: ausstehender AAR – Sperre) |
+| [x] | AA-04 | 1 Ergebnis & Zusammenfassung | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben) |
+| [x] | AA-05 | 2 Anwesenheit & Slots: Kommen/Gehen je Person, volle oder anteilige Zeit | 6 | V (`packages/domain/test/aar.test.ts`: anteilige Zeit; `apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen) |
+| [x] | AA-06 | „Nachslotten“ in freien Slot, Slot eines Nicht-Erschienenen oder neuen Slot; Bereich aus dem Slot, änderbar | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Nachslotten; `apps/web/tests/unit/aar.integration.test.ts`: Nachslotten in neuen Slot) |
+| [x] | AA-07 | 3 Verlauf: Zeitleiste mit Uhrzeit und Ereignis | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Verlauf) |
+| [x] | AA-08 | 4 Einsatzzeit-Gutschrift: Beginn, Ende, Faktor (über 0 bis 5, ungültig = 1) | 6 | V (`packages/domain/test/aar.test.ts`: Einsatzzeit-Gutschrift) |
+| [x] | AA-09 | Volle Zeit im Bereich der Rolle (z. B. Sanitäter → Medizin) | 6 | V (`packages/domain/test/aar.test.ts`: volle Zeit im Bereich der Rolle; `apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen) |
+| [x] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 6 | V (`packages/domain/test/aar.test.ts`: Ende nach Mitternacht; `apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung 19:00–00:00) |
+| [x] | AA-11 | Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Ausbildung – zusätzliche Ausbildungszeit je Bereich) |
 | [ ] | AA-12 | 5 Beförderungen vorschlagen (nur Hauptevents und Manöver, mit Recht) | 7 | P |
 | [ ] | AA-13 | 6 Vorgemerkte Beförderungen aussprechen und abhaken | 7 | P |
-| [ ] | AA-14 | Gutschrift nach Art: Hauptevent/Manöver Einsatzzeit; Ausbildung Ausbildungszeit, Ausbilder × Faktor; Offduty keine | 6 | V |
-| [ ] | AA-15 | Offduty-Zeiten mit Recht in der Nachbearbeitung werten | 6 | V |
-| [ ] | AA-16 | Stunden zurückgehalten bis zum Pflicht-Feedback | 6 | V |
-| [ ] | AA-17 | Unentschuldigt: geslottet und nicht erschienen; bei Manövern jedes Mitglied außer Anwärtern und Reservisten | 6 | V |
-| [ ] | AA-18 | Entschuldigt: abgemeldet mit Grund oder im Urlaub; unbestätigte Abmeldung „Abmeldung offen“ | 6 | V |
-| [ ] | AA-19 | Zeus kann jeden Fehlen-Eintrag umstellen und einen Vermerk hinzufügen | 6 | P |
+| [x] | AA-14 | Gutschrift nach Art: Hauptevent/Manöver Einsatzzeit; Ausbildung Ausbildungszeit, Ausbilder × Faktor; Offduty keine | 6 | V (`packages/domain/test/aar.test.ts`: Gutschrift nach Art; `apps/web/tests/unit/aar.integration.test.ts`: Ausbildung, Offduty) |
+| [x] | AA-15 | Offduty-Zeiten mit Recht in der Nachbearbeitung werten | 6 | V (`packages/domain/test/aar.test.ts`: gewertetes Offduty; `apps/web/tests/unit/aar.integration.test.ts`: Offduty nur mit Recht) |
+| [x] | AA-16 | Stunden zurückgehalten bis zum Pflicht-Feedback | 6 | V (`packages/domain/test/aar.test.ts`: Pflicht-Feedback; `apps/web/tests/unit/aar.integration.test.ts`: Pflicht-Feedback hält Einsatzzeit zurück) |
+| [x] | AA-17 | Unentschuldigt: geslottet und nicht erschienen; bei Manövern jedes Mitglied außer Anwärtern und Reservisten | 6 | V (`packages/domain/test/aar.test.ts`: Fehlen beim AAR; `apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen, Manöver) |
+| [x] | AA-18 | Entschuldigt: abgemeldet mit Grund oder im Urlaub; unbestätigte Abmeldung „Abmeldung offen“ | 6 | V (`packages/domain/test/aar.test.ts`: entschuldigt/Abmeldung offen; `apps/web/tests/unit/aar.integration.test.ts`: Manöver) |
+| [x] | AA-19 | Zeus kann jeden Fehlen-Eintrag umstellen und einen Vermerk hinzufügen | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Fehlen; `apps/web/tests/unit/aar.integration.test.ts`: Fehlen umstellen) |
 | [ ] | AA-20 | Unentschuldigtes Fehlen kommt in die Dienstakte und löst die Staffel aus | 7 | V |
 | [ ] | AA-21 | Warnung wiederholtes Fehlen: 3× in Folge oder 5× in 6 Monaten (Hauptevent, Offduty); Schwellen einstellbar | 7 | V |
 | [ ] | AA-22 | Hinweis „zur Kenntnis genommen“ | 7 | P |
-| [ ] | AA-23 | Besetzung vergangener Events wie die Slotliste, mit Status, zurückgehaltenen Stunden, Tooltip | 6 | P |
-| [ ] | AA-24 | Event nachbearbeiten: Details, Briefing, Missionszeit, Teilnahme, Stunden, Fehlen, Ausbildungszeit, Vorschläge | 6 | P |
-| [ ] | AA-25 | Jede Nachbearbeitung im Änderungsprotokoll des Events | 6 | V |
-| [ ] | AA-26 | AAR-Formular öffnet nach Missionsende für Hauptzeus, Missionsbauer und „Alle Missionen verwalten“; Besetzung kommt aus der Slotliste | 6 | P |
-| [ ] | AA-27 | AAR-Anwesenheit: Slot oder Rolle einer Person ändern, austragen und wieder eintragen | 6 | P |
-| [ ] | AA-28 | Fehlen in der Besetzung: Abmeldung bestätigen, umstellen (unentschuldigt, entschuldigt, „doch teilgenommen“), Fehlen nachtragen oder löschen; „doch teilgenommen“ bucht Teilnahme und Stunden | 6 | P |
-| [ ] | AA-29 | „AAR veröffentlichen“ archiviert die Mission und startet das Pflicht-Feedback; nur abgehakte vorgemerkte Beförderungen werden eingetragen, die anderen bleiben vorgemerkt | 6 | V |
-| [ ] | AA-30 | Vergangenes Event zeigt Ergebnis, Zusammenfassung, Verlauf, „Beförderungen & Hinweise“ und Feedback-Zähler | 6 | P |
-| [ ] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V |
+| [x] | AA-23 | Besetzung vergangener Events wie die Slotliste, mit Status, zurückgehaltenen Stunden, Tooltip | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Besetzung, zurückgehaltene Stunden) |
+| [x] | AA-24 | Event nachbearbeiten: Details, Briefing, Missionszeit, Teilnahme, Stunden, Fehlen, Ausbildungszeit, Vorschläge | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Nachbearbeitung mit Änderungsprotokoll; `apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung) |
+| [x] | AA-25 | Jede Nachbearbeitung im Änderungsprotokoll des Events | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung protokolliert; Fehlen umstellen) |
+| [x] | AA-26 | AAR-Formular öffnet nach Missionsende für Hauptzeus, Missionsbauer und „Alle Missionen verwalten“; Besetzung kommt aus der Slotliste | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben) |
+| [x] | AA-27 | AAR-Anwesenheit: Slot oder Rolle einer Person ändern, austragen und wieder eintragen | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Slot ändern, austragen, wieder eintragen) |
+| [x] | AA-28 | Fehlen in der Besetzung: Abmeldung bestätigen, umstellen (unentschuldigt, entschuldigt, „doch teilgenommen“), Fehlen nachtragen oder löschen; „doch teilgenommen“ bucht Teilnahme und Stunden | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Fehlen „doch teilgenommen“; `apps/web/tests/unit/aar.integration.test.ts`: Fehlen umstellen, nachtragen, löschen) |
+| [x] | AA-29 | „AAR veröffentlichen“ archiviert die Mission und startet das Pflicht-Feedback; nur abgehakte vorgemerkte Beförderungen werden eingetragen, die anderen bleiben vorgemerkt | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen – Archiv, vorgemerkte Beförderungen) |
+| [x] | AA-30 | Vergangenes Event zeigt Ergebnis, Zusammenfassung, Verlauf, „Beförderungen & Hinweise“ und Feedback-Zähler | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event; `apps/web/tests/unit/aar.integration.test.ts`: Auswertung) |
+| [x] | AA-31 | Abnahme: Stunden aller Mitglieder stimmen mit den Sheets überein (Toleranz 0,1 h) | 6 | V (`tools/import/test/sources.test.ts`: Stundenabgleich; Lauf mit den Originaldaten am 05.12.2026: 46 Mitglieder, 0 Abweichungen über 0,1 h) |
 
 ## Feedback
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | FB-01 | Banner „Feedback ausstehend“ auf Einsatzseite und Dashboard nach AAR-Abschluss | 6 | P |
-| [ ] | FB-02 | Pflicht: 4 Bewertungen 1–5 (Mission, Zeus, Team, Teamleitung) | 6 | V |
-| [ ] | FB-03 | Optional: bester Spieler, schlechtester Spieler, Kommentar (gut / ändern / Sonstiges) | 6 | P |
-| [ ] | FB-04 | Einsatzzeit bis zur Abgabe zurückgehalten, danach automatisch gutgeschrieben | 6 | V |
-| [ ] | FB-05 | Eigenes Feedback 7 Tage bis 23:59 Uhr bearbeitbar | 6 | V |
-| [ ] | FB-06 | Auswertung anonym: Durchschnitte, Anzahl, Stimmen bester Spieler | 6 | V |
-| [ ] | FB-07 | Mit „Feedback mit Namen einsehen“: wer was schrieb und wer aussteht | 6 | V |
-| [ ] | FB-08 | Mit „‚Schlechtester Spieler‘ einsehen“: Stimmen und Begründungen | 6 | V |
-| [ ] | FB-09 | Feedback an Personen (Lob, Kritik/Hinweis) aus AAR, Besetzung oder Dossier | 6 | P |
-| [ ] | FB-10 | Feedback an Personen sehen nur die Person und „Feedback mit Namen einsehen“, mit Absender | 6 | V |
+| [x] | FB-01 | Banner „Feedback ausstehend“ auf Einsatzseite und Dashboard nach AAR-Abschluss | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Feedback-Pflicht im Dashboard und auf der Einsatzseite) |
+| [x] | FB-02 | Pflicht: 4 Bewertungen 1–5 (Mission, Zeus, Team, Teamleitung) | 6 | V (`packages/domain/test/aar.test.ts`: vier Pflichtbewertungen; `apps/web/tests/unit/aar.integration.test.ts`: Pflicht-Feedback) |
+| [x] | FB-03 | Optional: bester Spieler, schlechtester Spieler, Kommentar (gut / ändern / Sonstiges) | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Feedback) |
+| [x] | FB-04 | Einsatzzeit bis zur Abgabe zurückgehalten, danach automatisch gutgeschrieben | 6 | V (`packages/domain/test/aar.test.ts`: Stunden zurückgehalten; `apps/web/tests/unit/aar.integration.test.ts`: nach Abgabe gutgeschrieben) |
+| [x] | FB-05 | Eigenes Feedback 7 Tage bis 23:59 Uhr bearbeitbar | 6 | V (`packages/domain/test/aar.test.ts`: 7 Tage bis 23:59 Uhr; `apps/web/tests/unit/aar.integration.test.ts`: Pflicht-Feedback) |
+| [x] | FB-06 | Auswertung anonym: Durchschnitte, Anzahl, Stimmen bester Spieler | 6 | V (`packages/domain/test/aar.test.ts`: Durchschnitte; `apps/web/tests/unit/aar.integration.test.ts`: Auswertung anonym) |
+| [x] | FB-07 | Mit „Feedback mit Namen einsehen“: wer was schrieb und wer aussteht | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – mit Namen nur mit Recht) |
+| [x] | FB-08 | Mit „‚Schlechtester Spieler‘ einsehen“: Stimmen und Begründungen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – „schlechtester Spieler“ nur mit Recht) |
+| [x] | FB-09 | Feedback an Personen (Lob, Kritik/Hinweis) aus AAR, Besetzung oder Dossier | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Feedback an Personen; `apps/web/tests/unit/aar.integration.test.ts`: Feedback an Personen) |
+| [x] | FB-10 | Feedback an Personen sehen nur die Person und „Feedback mit Namen einsehen“, mit Absender | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Feedback an Personen – Sichtbarkeit) |
 
 ## 03 Mitglieder, Organigramm & OEs
 
@@ -307,10 +315,10 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil öffnet das eigene Dossier) |
 | [ ] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P |
 | [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 7 | P – teilweise: Aktivität, letzte Einsätze, Urlaub, Aufnahme-Checkliste stehen (P, members.spec.ts); Beförderungsstand und laufende Sanktionen: Phase 7; besondere Zeiten: Phase 6. Abgehakt mit Phase 7 |
-| [ ] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P |
-| [ ] | DO-06 | Reiter Feedback | 6 | P |
+| [x] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Dossier Reiter Einsätze) |
+| [x] | DO-06 | Reiter Feedback | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Dossier Reiter Feedback) |
 | [ ] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V |
-| [ ] | DO-08 | Reiter Qualifikationen & Slots: Stunden je Bereich aufklappbar bis Rolle und Mission, Ausbildungszeit, Ausbildungen, Slotfreigaben nach Bereich, Regel-Stufen markiert | 6 | P |
+| [x] | DO-08 | Reiter Qualifikationen & Slots: Stunden je Bereich aufklappbar bis Rolle und Mission, Ausbildungszeit, Ausbildungen, Slotfreigaben nach Bereich, Regel-Stufen markiert | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – Stundennachweis je Bereich; `apps/web/tests/unit/aar.integration.test.ts`: Stundennachweis) |
 | [x] | DO-09 | Reiter Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person | 4 | V (`packages/domain/test/organisation.test.ts`: das eigene Dossier zeigt …, Notizen nur mit Recht; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) |
 | [x] | DO-10 | Reiter Verwaltung, wenn mindestens ein Personal-Recht oder Sanktionsrecht | 4 | V (`packages/domain/test/organisation.test.ts`: Verwaltung mit einem Personal-Recht oder einer Sanktionsebene) |
 | [ ] | DO-11 | Dienstakte: Eintritt, Beförderungen, Laufbahn, Dienstposten, Discord, Fehlen, Sanktionen, Entlassung, Wiederaufnahme, Sonstiges | 7 | P |
@@ -320,7 +328,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DO-15 | Verwaltung: Rang, Beförderung sofort oder vorgemerkt, Degradierung | 7 | P |
 | [x] | DO-16 | Verwaltung: Laufbahn & Dienstposten (mit Voraussetzungen), OE | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: Dienstposten mit Voraussetzung) + V (`apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt) |
 | [x] | DO-17 | Verwaltung: Slotfreigaben als Schalter je Rolle | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Slotfreigabe) + V (`apps/web/tests/unit/members.integration.test.ts`: Slotfreigaben je Rolle) |
-| [ ] | DO-18 | Verwaltung: besondere Gutschrift oder Abzug mit Grund, Stichtag | 6 | P |
+| [x] | DO-18 | Verwaltung: besondere Gutschrift oder Abzug mit Grund, Stichtag | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – besondere Gutschrift; `apps/web/tests/unit/aar.integration.test.ts`: besondere Zeiten) |
 | [ ] | DO-19 | Verwaltung: Sanktion nach Matrix (Ebene oder Zeus der Mission) | 7 | P |
 | [ ] | DO-20 | Verwaltung: Sanktion, Entlassung, Sonstiges als Akteneintrag | 7 | P |
 | [ ] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P |
@@ -335,10 +343,10 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | ZR-01 | Einsatzzeit aus Hauptevents, Manövern, gewerteten Offduties, im Bereich des Slots; zählt für Beförderung | 6 | V |
-| [ ] | ZR-02 | Ausbildungszeit aus Ausbildungen (Ausbilder mit Faktor) und Zusatzstunden aus Manövern; zählt nicht | 6 | V |
-| [ ] | ZR-03 | Besondere Zeiten (manuell oder aus Sanktionen) auf Einsatz- bzw. Ausbildungszeit | 6 | V |
-| [ ] | ZR-04 | Stundenweitergabe zwischen Bereichen per Faktor (Beispiel 3 h Fhr → 3 h Fhr, 3 h KI, 0,75 h ZgF) | 6 | V |
+| [x] | ZR-01 | Einsatzzeit aus Hauptevents, Manövern, gewerteten Offduties, im Bereich des Slots; zählt für Beförderung | 6 | V (`packages/domain/test/aar.test.ts`: Stundenkonten ZR-01) |
+| [x] | ZR-02 | Ausbildungszeit aus Ausbildungen (Ausbilder mit Faktor) und Zusatzstunden aus Manövern; zählt nicht | 6 | V (`packages/domain/test/aar.test.ts`: Stundenkonten ZR-02; `apps/web/tests/unit/aar.integration.test.ts`: Ausbildung) |
+| [x] | ZR-03 | Besondere Zeiten (manuell oder aus Sanktionen) auf Einsatz- bzw. Ausbildungszeit | 6 | V (`packages/domain/test/aar.test.ts`: Stundenkonten ZR-03; `apps/web/tests/unit/aar.integration.test.ts`: besondere Zeiten) |
+| [x] | ZR-04 | Stundenweitergabe zwischen Bereichen per Faktor (Beispiel 3 h Fhr → 3 h Fhr, 3 h KI, 0,75 h ZgF) | 6 | V (`packages/domain/test/aar.test.ts`: Weitergabe per Faktor, nicht verkettet) |
 | [x] | ZR-05 | Ranggruppen bestimmen die Sortierung in Liste und Organigramm | 4 | V (`packages/domain/test/members.test.ts`: höhere Ranggruppe steht über jeder niedrigeren; sortiert höchsten Rang zuerst) |
 | [ ] | ZR-06 | Wechselregeln schlagen Laufbahnwechsel vor („wechselbereit“) | 7 | V |
 | [ ] | ZR-07 | Voraussetzungen je Rang: +KI, ΣKI, Führung, Zugführung, Missionsunterstützung, Mindesttage, Zusatzanforderung | 7 | V |
@@ -346,7 +354,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | ZR-09 | Ø Missionsdauer nur aus Hauptevents und gewerteten Offduties | 7 | V |
 | [ ] | ZR-10 | Feste Mindest-/Regulärtage ersetzen die Formel; ohne Faktor = Ernennung | 7 | V |
 | [ ] | ZR-11 | Stand im Dossier: fällig, bald, in Arbeit, Ernennung, zu prüfen; frühestes und reguläres Datum | 7 | V |
-| [ ] | ZR-12 | „Stichtag letzte Beförderung“ mit Recht korrigierbar | 6 | P |
+| [x] | ZR-12 | „Stichtag letzte Beförderung“ mit Recht korrigierbar | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – Stichtag; `apps/web/tests/unit/aar.integration.test.ts`: Stichtag nur mit Recht) |
 | [ ] | ZR-13 | Beförderung im AAR vorschlagen → Freigabe (mit optionaler Begründung) | 7 | P |
 | [ ] | ZR-14 | Sofort befördern im Dossier, wirksam ab Datum (auch rückwirkend), Akteneintrag | 7 | P |
 | [ ] | ZR-15 | Vormerken; der Zeus spricht bei der nächsten Mission aus und hakt im AAR ab; zurückziehbar | 7 | P |
@@ -414,7 +422,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AD-08 | 06.2 Rollenkatalog: Standardbereich, Hinweis, Grundfreigabe, Deaktivieren | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … Rollen pflegen) |
 | [x] | AD-09 | 06.2 Rolle in Vorlage weder löschbar noch deaktivierbar; nie genutzte löschbar; genutzte nur deaktivierbar | 5 | V (`apps/web/tests/unit/roles.integration.test.ts`: Nutzung, Löschen, Deaktivieren) |
 | [x] | AD-10 | 06.2 Bedingte Freigaben pflegen | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … bedingte Freigaben) |
-| [ ] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P |
+| [x] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: 06.2 Bereiche & Stundenverteilung; `packages/domain/test/aar.test.ts`: Ausbilder-Faktor) |
 | [x] | AD-12 | 06.3 Karten mit Biom, Loadouts, DLCs, Funkgeräte mit Standardgerät | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … Katalog) |
 | [x] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Katalog: genutzte Karte) |
 | [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
@@ -428,8 +436,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
 | [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
 | [x] | AD-24 | 06.1 Team-Vorlage löschen mit Rückfrage; bestehende Missionen behalten ihre Slots, „Bereich geändert“ wird dann gegen „Standard“ geprüft; „Standard“ wird bei neuen Missionen vorgeschlagen | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … Vorlage mit Rückfrage löschen; `apps/web/tests/unit/missions.integration.test.ts`: Team-Vorlage löschen) |
-| [ ] | AD-25 | 06.2 Bereiche: Kürzel, Name, Weitergabe per Faktor (nicht verkettet); Bereich in Benutzung nicht löschbar | 6 | V |
-| [ ] | AD-26 | 06.2 Ausbilder-Faktor gilt ab dem nächsten AAR bzw. der nächsten Nachbearbeitung; der Ausbilder erhält nur diesen Anteil, auch mit eigenem Slot | 6 | V |
+| [x] | AD-25 | 06.2 Bereiche: Kürzel, Name, Weitergabe per Faktor (nicht verkettet); Bereich in Benutzung nicht löschbar | 6 | V (`packages/domain/test/aar.test.ts`: 06.2 Bereiche; `apps/web/tests/unit/aar.integration.test.ts`: Bereich in Benutzung nicht löschbar) |
+| [x] | AD-26 | 06.2 Ausbilder-Faktor gilt ab dem nächsten AAR bzw. der nächsten Nachbearbeitung; der Ausbilder erhält nur diesen Anteil, auch mit eigenem Slot | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Ausbildung – Ausbilder nur Faktor-Anteil) |
 
 ## Datenschutz
 
@@ -443,7 +451,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DS-06 | „Löschung durchführen“ mit zweiter Bestätigung entfernt Konto, Discord, Protokoll, Akte, Stunden, Freigaben, Sanktionen, Feedback an die Person, Notizen, Einstellungen | 8 | V |
 | [ ] | DS-07 | In Besetzungen, AARs, Feedback und Freitexten steht danach „Gelöschtes Mitglied #n“ | 8 | V |
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
-| [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: Phase 6. Abgehakt mit Phase 6 |
+| [x] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V (Akte, Notizen, Urlaub, Discord: organisation.test.ts + members.integration.test.ts; Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: `apps/web/tests/unit/aar.integration.test.ts`: Feedback an Personen, Auswertung) |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
 | [ ] | DS-12 | 12 Monate nach dem Austritt Konto und Akte löschen (per Nitro-Task); in Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ (so in der Datenschutzerklärung) | 8 | V |
 | [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H |
@@ -474,10 +482,10 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [x] | RE-02 | `mission.create` | Missionen erstellen | Missionen | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Mission erstellen) |
 | [x] | RE-03 | `slots.own` | Eigene Team-Vorlagen | Missionen | 5 | V (`apps/web/tests/unit/route-permissions.test.ts`: slots.own schützt jede Route unter own/) |
 | [x] | RE-04 | `mission.manage` | Alle Missionen verwalten | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: „Alle Missionen verwalten“ darf fremde Missionen bearbeiten) |
-| [ ] | RE-05 | `event.edit` | Events nachbearbeiten | Missionen | 6 | V |
-| [ ] | RE-06 | `event.offduty` | Offduty-Zeiten werten | Missionen | 6 | V |
-| [ ] | RE-07 | `feedback.worst` | „Schlechtester Spieler“ einsehen | Missionen | 6 | V |
-| [ ] | RE-08 | `feedback.view` | Feedback mit Namen einsehen | Missionen | 6 | V |
+| [x] | RE-05 | `event.edit` | Events nachbearbeiten | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung – ohne Recht 403) |
+| [x] | RE-06 | `event.offduty` | Offduty-Zeiten werten | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Offduty nur mit Recht) |
+| [x] | RE-07 | `feedback.worst` | „Schlechtester Spieler“ einsehen | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – „schlechtester Spieler“ nur mit Recht) |
+| [x] | RE-08 | `feedback.view` | Feedback mit Namen einsehen | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – mit Namen nur mit Recht) |
 | [ ] | RE-09 | `promo.direct` | Ränge ändern & Beförderungen vormerken | Beförderungen | 7 | V |
 | [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
 | [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
@@ -492,7 +500,7 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [x] | RE-20 | `member.onboard` | Anwärter aufnehmen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-21 | `person.discord` | Discord-Konten zuordnen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-22 | `person.unlock` | Slotfreigaben vergeben | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
-| [ ] | RE-23 | `person.hours` | Stunden korrigieren & Stichtag setzen | Personal | 6 | V |
+| [x] | RE-23 | `person.hours` | Stunden korrigieren & Stichtag setzen | Personal | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – ohne Recht 403) |
 | [x] | RE-24 | `person.notes` | Interne Notizen lesen & schreiben | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-25 | `person.leave` | Urlaubsanträge bestätigen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [ ] | RE-26 | `person.records` | Sanktionen, Entlassungen & Sonstiges eintragen | Personal | 7 | V |

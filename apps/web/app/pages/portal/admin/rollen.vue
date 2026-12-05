@@ -230,13 +230,7 @@ async function add() {
         @saved="refresh()"
       />
 
-      <p
-        v-else
-        class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
-      >
-        Bereiche und Stundenverteilung kommen mit der Ausbaustufe „AAR & Zeiten“. Bis dahin gelten die importierten
-        Bereiche.
-      </p>
+      <MissionAreaEditor v-else />
     </template>
   </PortalPage>
 </template>

@@ -1,0 +1,1044 @@
+<script setup lang="ts">
+/*
+ * After Action Report (AA-04 ff.): öffnet nach Missionsende für Hauptzeus, Missionsbauer und „Alle Missionen
+ * verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
+ * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Entwurf bleibt bis zum Veröffentlichen im Browser.
+ */
+import { AAR_RESULTS, aarAbsentees, aarCredit, type AbsenceStatus, factorValid, fmtHours, partCredit } from '@eudef/domain'
+import { apiError, fmtWhen } from '~/utils/format'
+
+const props = defineProps<{ missionId: number, dateText: string, timeText: string }>()
+const emit = defineEmits<{ published: [operationId: number] }>()
+const toast = useToast()
+const { data: f, error } = await useFetch(() => `/api/missions/${props.missionId}/aar`, { key: `aar-${props.missionId}` })
+
+interface Row {
+  memberId: number
+  /** aus der Slotliste übernommen */
+  planned: boolean
+  present: boolean
+  slotId: number | null
+  newSlot: { groupId: number, roleId: number } | null
+  areaId: number | null
+  from: string
+  to: string
+  /** nachgeslottet oder umgesetzt */
+  change: '' | 'late' | 'moved'
+}
+interface Draft {
+  result: string | null
+  summary: string
+  timeline: { time: string, text: string }[]
+  start: string
+  end: string
+  factor: string
+  rows: Row[]
+  absences: Record<number, { status: 'unexcused' | 'excused', reason: string }>
+  extra: { areaId: number, hours: number }[]
+  pronounce: number[]
+}
+
+const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [] })
+const draftKey = computed(() => `eudef-aar-${props.missionId}`)
+function initDraft() {
+  const x = f.value
+  if (!x) return
+  try {
+    const saved = import.meta.client ? localStorage.getItem(draftKey.value) : null
+    if (saved) {
+      Object.assign(d, JSON.parse(saved) as Draft)
+      return
+    }
+  }
+  catch { /* kaputter Entwurf: neu anlegen */ }
+  d.start = x.defaults.start
+  d.end = x.defaults.end
+  d.rows = x.planned.map(p => ({ memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }))
+}
+onMounted(initDraft)
+watch(f, initDraft)
+watch(d, () => {
+  if (import.meta.client && f.value?.open) localStorage.setItem(draftKey.value, JSON.stringify(d))
+}, { deep: true })
+function resetDraft() {
+  if (import.meta.client) localStorage.removeItem(draftKey.value)
+  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [] })
+  initDraft()
+}
+
+/* Nachschlagen */
+const nameOf = (id: number) => f.value?.members.find(m => m.id === id)?.callsign ?? 'Ehemaliges Mitglied'
+const slots = computed(() => f.value?.groups.flatMap(g => g.slots.map(x => ({ ...x, groupId: g.id }))) ?? [])
+const slotOf = (id: number | null) => slots.value.find(x => x.slotId === id)
+const roleOf = (id: number) => f.value?.roles.find(r => r.id === id)
+const areaName = (id: number | null | undefined) => f.value?.areas.find(a => a.id === id)?.name ?? '—'
+const rowArea = (r: Row) => r.areaId ?? slotOf(r.slotId)?.areaId ?? (r.newSlot ? roleOf(r.newSlot.roleId)?.areaId : null) ?? null
+const rowRole = (r: Row) => {
+  const sl = slotOf(r.slotId)
+  if (sl) return sl.label
+  const g = f.value?.groups.find(x => x.id === r.newSlot?.groupId)
+  return `${g?.name ?? ''} – ${roleOf(r.newSlot?.roleId ?? 0)?.name ?? ''} (neuer Slot)`
+}
+
+/* Gutschrift (Abschnitt 4) */
+const type = computed(() => f.value?.type ?? 'main_event')
+const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor))
+const timeBad = computed(() => !/^\d{1,2}:\d{2}$/.test(d.start) || !/^\d{1,2}:\d{2}$/.test(d.end))
+const rowCredit = (r: Row) => (r.from || r.to) ? partCredit(d.start, d.end, r.from, r.to, credit.value.factor) : credit.value.credit
+const present = computed(() => d.rows.filter(r => r.present))
+const partial = computed(() => present.value.filter(r => (r.from || r.to) && rowCredit(r) !== credit.value.credit))
+const creditKind = computed(() => (type.value === 'training' ? 'Ausbildungszeit' : 'Spielzeit'))
+
+/* Anwesenheit (Abschnitt 2) */
+const groupsView = computed(() => (f.value?.groups ?? []).map(g => ({
+  id: g.id,
+  name: g.name,
+  rows: d.rows.filter(r => (r.slotId != null ? slotOf(r.slotId)?.groupId === g.id : r.newSlot?.groupId === g.id)),
+})).filter(g => g.rows.length))
+const occupied = computed(() => new Set(present.value.filter(r => r.slotId != null).map(r => r.slotId!)))
+const open = reactive<Record<number, '' | 'time' | 'move'>>({})
+const mv = reactive<Record<number, { target: string, roleId: number | '', areaId: number | '' }>>({})
+function targetOpts(self?: Row) {
+  const out = slots.value
+    .filter(x => !occupied.value.has(x.slotId) || x.slotId === self?.slotId)
+    .map((x) => {
+      const owner = d.rows.find(r => r.planned && r.slotId === x.slotId && !r.present)
+      return { v: `s:${x.slotId}`, l: owner ? `${x.label} (statt ${nameOf(owner.memberId)})` : `${x.label} (frei)` }
+    })
+  for (const g of f.value?.groups ?? []) out.push({ v: `n:${g.id}`, l: `${g.name} – neuer Slot …` })
+  return out
+}
+function toggleMove(r: Row) {
+  open[r.memberId] = open[r.memberId] === 'move' ? '' : 'move'
+  mv[r.memberId] = { target: r.slotId != null ? `s:${r.slotId}` : `n:${r.newSlot?.groupId ?? ''}`, roleId: r.newSlot?.roleId ?? '', areaId: r.areaId ?? '' }
+}
+function applyTarget(r: Row, target: string, roleId: number | '', areaId: number | ''): string | null {
+  if (target.startsWith('s:')) {
+    const id = Number(target.slice(2))
+    if (occupied.value.has(id) && id !== r.slotId) return 'Der Slot ist schon besetzt.'
+    r.slotId = id
+    r.newSlot = null
+  }
+  else if (target.startsWith('n:')) {
+    if (!roleId) return 'Für den neuen Slot eine Rolle wählen.'
+    r.slotId = null
+    r.newSlot = { groupId: Number(target.slice(2)), roleId }
+  }
+  else {
+    return 'Slot wählen.'
+  }
+  r.areaId = areaId === '' ? null : areaId
+  return null
+}
+const mvErr = reactive<Record<number, string>>({})
+function applyMove(r: Row) {
+  const m = mv[r.memberId]!
+  const before = r.slotId
+  const err = applyTarget(r, m.target, m.roleId, m.areaId)
+  mvErr[r.memberId] = err ?? ''
+  if (err) return
+  if (r.planned && r.slotId !== before) r.change = 'moved'
+  open[r.memberId] = ''
+}
+const toggleErr = ref('')
+function togglePresent(r: Row) {
+  toggleErr.value = ''
+  if (!r.planned) {
+    d.rows = d.rows.filter(x => x !== r)
+    return
+  }
+  if (!r.present && r.slotId != null && occupied.value.has(r.slotId)) {
+    toggleErr.value = `Der Slot von ${nameOf(r.memberId)} ist inzwischen besetzt. Erst umsetzen, dann auf „Erschienen“ stellen.`
+    return
+  }
+  r.present = !r.present
+}
+
+/* Nachslotten */
+const late = reactive<{ memberId: number | '', target: string, roleId: number | '', areaId: number | '' }>({ memberId: '', target: '', roleId: '', areaId: '' })
+const lateMsg = ref('')
+const lateMembers = computed(() => (f.value?.members ?? []).filter(m => !d.rows.some(r => r.memberId === m.id && (r.present || !r.planned))))
+function addLate() {
+  if (!late.memberId) {
+    lateMsg.value = 'Mitglied wählen.'
+    return
+  }
+  const existing = d.rows.find(r => r.memberId === late.memberId)
+  const r: Row = existing ?? { memberId: late.memberId, planned: false, present: true, slotId: null, newSlot: null, areaId: null, from: '', to: '', change: 'late' }
+  const err = applyTarget(r, late.target, late.roleId, late.areaId)
+  if (err) {
+    lateMsg.value = err
+    return
+  }
+  if (existing) {
+    existing.present = true
+    existing.change = 'moved'
+  }
+  else {
+    d.rows.push(r)
+  }
+  lateMsg.value = ''
+  Object.assign(late, { memberId: '', target: '', roleId: '', areaId: '' })
+}
+
+/* Fehlen */
+const absentees = computed(() => {
+  const x = f.value
+  if (!x) return []
+  const keys = new Map(x.planned.map(p => [p.memberId, p]))
+  const defs = aarAbsentees({
+    type: type.value,
+    present: new Set(present.value.map(r => r.memberId)),
+    planned: d.rows.filter(r => r.planned).map(r => ({ memberId: r.memberId, roleId: keys.get(r.memberId)?.roleId ?? null, roleLabel: keys.get(r.memberId)?.roleLabel ?? '' })),
+    members: x.drill,
+  })
+  return defs.map((a) => {
+    const o = d.absences[a.memberId]
+    return o && a.status !== 'open' ? { ...a, status: o.status as AbsenceStatus, reason: o.reason } : a
+  })
+})
+const absCount = computed(() => {
+  const u = absentees.value.filter(a => a.status === 'unexcused').length
+  const o = absentees.value.filter(a => a.status === 'open').length
+  return `${u} unentschuldigt · ${absentees.value.length - u - o} entschuldigt${o ? ` · ${o} offen` : ''}`
+})
+const noteOpen = reactive<Record<number, boolean>>({})
+function setAbs(memberId: number, status: 'unexcused' | 'excused') {
+  const cur = absentees.value.find(a => a.memberId === memberId)
+  d.absences[memberId] = { status, reason: d.absences[memberId]?.reason ?? cur?.reason ?? '' }
+}
+function setReason(memberId: number, reason: string) {
+  const cur = absentees.value.find(a => a.memberId === memberId)!
+  d.absences[memberId] = { status: (d.absences[memberId]?.status ?? cur.status) as 'unexcused' | 'excused', reason }
+}
+
+/* Verlauf */
+const tl = reactive({ time: '', text: '' })
+function addTl() {
+  if (!tl.text.trim()) return
+  d.timeline.push({ time: tl.time, text: tl.text.trim() })
+  d.timeline.sort((a, b) => a.time.localeCompare(b.time))
+  Object.assign(tl, { time: '', text: '' })
+}
+
+/* Zusätzliche Ausbildungszeit (Manöver, Ausbildung) */
+const mx = reactive<{ areaId: number | '', hours: string }>({ areaId: '', hours: '' })
+const mxErr = ref('')
+function addMx() {
+  const h = Number.parseFloat(mx.hours.replace(',', '.'))
+  if (!mx.areaId || !(h > 0) || h > 100) {
+    mxErr.value = 'Bereich wählen und Stunden über 0 eintragen.'
+    return
+  }
+  d.extra.push({ areaId: mx.areaId, hours: Math.round(h * 100) / 100 })
+  mxErr.value = ''
+  Object.assign(mx, { areaId: '', hours: '' })
+}
+
+/* Beförderungen */
+const promoAllowed = computed(() => type.value === 'main_event' || type.value === 'drill')
+const plansHere = computed(() => (f.value?.plans ?? []).filter(p => present.value.some(r => r.memberId === p.memberId)))
+function togglePron(id: number) {
+  d.pronounce = d.pronounce.includes(id) ? d.pronounce.filter(x => x !== id) : [...d.pronounce, id]
+}
+
+/* Veröffentlichen */
+const busy = ref(false)
+async function publish() {
+  if (timeBad.value) {
+    toast.add({ title: 'Bitte Beginn und Ende als Uhrzeit eintragen.', color: 'error' })
+    return
+  }
+  busy.value = true
+  try {
+    const res = await $fetch<{ operationId: number }>(`/api/missions/${props.missionId}/aar`, {
+      method: 'POST',
+      body: {
+        result: d.result,
+        summary: d.summary,
+        timeline: d.timeline,
+        start: d.start,
+        end: d.end,
+        factor: d.factor,
+        seats: present.value.map(r => ({ memberId: r.memberId, slotId: r.slotId, newSlot: r.newSlot, areaId: r.areaId, from: r.from, to: r.to })),
+        absences: absentees.value.filter(a => a.status !== 'open' && d.absences[a.memberId]).map(a => ({ memberId: a.memberId, status: a.status, reason: a.reason })),
+        extraTraining: d.extra,
+        pronounce: d.pronounce.filter(id => plansHere.value.some(p => p.id === id)),
+      },
+    })
+    if (import.meta.client) localStorage.removeItem(draftKey.value)
+    toast.add({ title: 'AAR veröffentlicht', color: 'success' })
+    emit('published', res.operationId)
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+</script>
+
+<template>
+  <EuNotice
+    v-if="error || !f"
+    variant="danger"
+  >
+    Der AAR konnte nicht geladen werden.
+  </EuNotice>
+
+  <!-- Schon veröffentlicht -->
+  <EuCard
+    v-else-if="f.published"
+    label="AFTER ACTION REPORT · VERÖFFENTLICHT"
+  >
+    <div class="flex flex-wrap items-center gap-4 p-5">
+      <p class="m-0 text-ink-soft">
+        Der AAR ist veröffentlicht, die Mission archiviert. Ergebnis, Besetzung, Feedback und Nachbearbeitung findest du beim Einsatz.
+      </p>
+      <EuButton
+        variant="primary"
+        :to="`/portal/einsaetze/${f.operationId}`"
+        data-testid="aar-to-event"
+      >
+        Zum Einsatz
+      </EuButton>
+    </div>
+  </EuCard>
+
+  <!-- Vor Missionsende -->
+  <EuCard
+    v-else-if="!f.open"
+    data-testid="aar-closed"
+  >
+    <div class="flex flex-col gap-2 p-6">
+      <EuLabel>AFTER ACTION REPORT · NOCH NICHT VERFÜGBAR</EuLabel>
+      <h2 class="m-0 font-display text-[22px] font-semibold">
+        Wird nach dem Einsatz am {{ dateText }} angelegt
+      </h2>
+      <p class="m-0 text-ink-muted">
+        Nach Missionsende ({{ timeText }}) öffnet sich hier das AAR-Formular für Hauptzeus und Missionsbauer. Die Besetzung aus der Slotliste wird übernommen.
+      </p>
+    </div>
+  </EuCard>
+
+  <EuNotice
+    v-else-if="!f.mayEdit"
+    variant="plain"
+    data-testid="aar-not-mine"
+  >
+    Der AAR steht noch aus. Ihn schreiben der Hauptzeus, der Missionsbauer und wer „Alle Missionen verwalten“ hat.
+  </EuNotice>
+
+  <!-- Formular -->
+  <div
+    v-else
+    class="flex flex-col gap-5"
+    data-testid="aar-form"
+  >
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <p class="m-0 text-[14px] text-ink-soft">
+        AAR-Entwurf · Einsatz beendet. Nur Zeus, Missionsbauer und wer „Alle Missionen verwalten“ hat, sehen dieses Formular.
+        <span
+          v-if="f.deadline"
+          :class="f.overdue ? 'text-danger-text' : 'text-warn-text'"
+        >Frist: {{ fmtWhen(f.deadline) }}{{ f.overdue ? ' – überschritten, neue Missionen sind gesperrt' : '' }}.</span>
+      </p>
+      <EuButton
+        variant="ghost"
+        size="s"
+        @click="resetDraft"
+      >
+        Entwurf verwerfen
+      </EuButton>
+    </div>
+
+    <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
+      <div class="flex min-w-0 flex-col gap-5">
+        <!-- 1 Ergebnis -->
+        <EuCard label="1 · ERGEBNIS & ZUSAMMENFASSUNG">
+          <div class="flex flex-col gap-4 p-5">
+            <div
+              class="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Ergebnis"
+            >
+              <EuButton
+                v-for="r in AAR_RESULTS"
+                :key="r.key"
+                size="s"
+                :aria-pressed="d.result === r.key"
+                :data-testid="`aar-result-${r.key}`"
+                @click="d.result = d.result === r.key ? null : r.key"
+              >
+                {{ r.label }}
+              </EuButton>
+            </div>
+            <EuField label="Zusammenfassung (Hauptzeus)">
+              <EuInput
+                v-model="d.summary"
+                as="textarea"
+                rows="4"
+                placeholder="Verlauf in 3–5 Sätzen: Auftrag, Schlüsselmomente, Verluste."
+                data-testid="aar-summary"
+              />
+            </EuField>
+          </div>
+        </EuCard>
+
+        <!-- 2 Anwesenheit -->
+        <EuCard>
+          <template #head>
+            <EuLabel>2 · ANWESENHEIT & SLOTS</EuLabel>
+          </template>
+          <template #aside>
+            <span class="font-mono text-[11px] text-ink-muted">{{ present.length }} anwesend</span>
+          </template>
+          <div class="flex flex-col gap-4 p-5">
+            <EuNotice
+              v-if="toggleErr"
+              variant="warn"
+            >
+              {{ toggleErr }}
+            </EuNotice>
+            <p
+              v-if="!groupsView.length"
+              class="m-0 text-[13px] text-ink-muted"
+            >
+              Niemand war geslottet. Teilnehmer unten nachslotten.
+            </p>
+            <div
+              v-for="g in groupsView"
+              :key="g.id"
+            >
+              <div class="mb-1.5 border-b border-line pb-1.5 font-display text-[15px] font-semibold">
+                {{ g.name }}
+              </div>
+              <ul class="m-0 flex list-none flex-col p-0">
+                <li
+                  v-for="r in g.rows"
+                  :key="r.memberId"
+                  class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-line/60 py-2 last:border-b-0"
+                  :class="r.present ? '' : 'opacity-60'"
+                  :data-testid="`aar-row-${nameOf(r.memberId)}`"
+                >
+                  <span class="min-w-0">
+                    <span class="text-[14px] font-semibold">{{ nameOf(r.memberId) }}</span><br>
+                    <span class="text-[12px] text-ink-muted">{{ rowRole(r) }} · {{ areaName(rowArea(r)) }}</span>
+                    <template v-if="r.change">
+                      <br><span class="font-mono text-[10px] text-gold-text">{{ r.change === 'late' ? 'NACHGESLOTTET' : 'UMGESETZT' }}</span>
+                    </template>
+                    <template v-if="!r.present">
+                      <br><span class="font-mono text-[10px] text-danger-text">NICHT ERSCHIENEN</span>
+                    </template>
+                    <template v-if="r.present && (r.from || r.to)">
+                      <br><span class="font-mono text-[11px] text-warn-text">◔ {{ r.from || d.start }}–{{ r.to || d.end }} · {{ fmtHours(rowCredit(r)) }}</span>
+                    </template>
+                  </span>
+                  <span class="flex flex-wrap gap-1.5">
+                    <EuButton
+                      v-if="r.present"
+                      size="s"
+                      variant="ghost"
+                      title="Später gekommen oder früher gegangen?"
+                      :data-testid="`aar-time-${nameOf(r.memberId)}`"
+                      @click="open[r.memberId] = open[r.memberId] === 'time' ? '' : 'time'"
+                    >
+                      ◔ Zeit
+                    </EuButton>
+                    <EuButton
+                      v-if="r.present"
+                      size="s"
+                      variant="ghost"
+                      @click="toggleMove(r)"
+                    >
+                      Slot ändern
+                    </EuButton>
+                    <EuButton
+                      size="s"
+                      :variant="r.present ? 'secondary' : 'accent'"
+                      :data-testid="`aar-toggle-${nameOf(r.memberId)}`"
+                      @click="togglePresent(r)"
+                    >
+                      {{ !r.planned ? 'Austragen' : r.present ? 'Nicht erschienen' : 'Erschienen' }}
+                    </EuButton>
+                  </span>
+                  <div
+                    v-if="r.present && open[r.memberId] === 'time'"
+                    class="flex w-full flex-wrap items-end gap-2"
+                  >
+                    <EuField
+                      label="Gekommen"
+                      size="s"
+                    >
+                      <EuInput
+                        v-model="r.from"
+                        type="time"
+                        size="s"
+                        :data-testid="`aar-from-${nameOf(r.memberId)}`"
+                      />
+                    </EuField>
+                    <EuField
+                      label="Gegangen"
+                      size="s"
+                    >
+                      <EuInput
+                        v-model="r.to"
+                        type="time"
+                        size="s"
+                        :data-testid="`aar-to-${nameOf(r.memberId)}`"
+                      />
+                    </EuField>
+                    <EuButton
+                      size="s"
+                      variant="ghost"
+                      @click="r.from = ''; r.to = ''"
+                    >
+                      Volle Zeit
+                    </EuButton>
+                    <span class="text-[11px] text-ink-dim">Leer = ab Beginn bzw. bis Ende ({{ d.start }}–{{ d.end }}).</span>
+                  </div>
+                  <div
+                    v-if="r.present && open[r.memberId] === 'move' && mv[r.memberId]"
+                    class="flex w-full flex-wrap items-end gap-2"
+                  >
+                    <EuField
+                      label="Neuer Slot"
+                      size="s"
+                    >
+                      <EuInput
+                        v-model="mv[r.memberId]!.target"
+                        as="select"
+                        size="s"
+                      >
+                        <option
+                          v-for="o in targetOpts(r)"
+                          :key="o.v"
+                          :value="o.v"
+                        >
+                          {{ o.l }}
+                        </option>
+                      </EuInput>
+                    </EuField>
+                    <EuField
+                      v-if="mv[r.memberId]!.target.startsWith('n:')"
+                      label="Rolle"
+                      size="s"
+                    >
+                      <EuInput
+                        v-model="mv[r.memberId]!.roleId"
+                        as="select"
+                        size="s"
+                      >
+                        <option value="">
+                          Rolle wählen …
+                        </option>
+                        <option
+                          v-for="ro in f.roles"
+                          :key="ro.id"
+                          :value="ro.id"
+                        >
+                          {{ ro.name }}
+                        </option>
+                      </EuInput>
+                    </EuField>
+                    <EuField
+                      label="Bereich (Stundenkonto)"
+                      size="s"
+                    >
+                      <EuInput
+                        v-model="mv[r.memberId]!.areaId"
+                        as="select"
+                        size="s"
+                      >
+                        <option value="">
+                          aus dem Slot
+                        </option>
+                        <option
+                          v-for="a in f.areas"
+                          :key="a.id"
+                          :value="a.id"
+                        >
+                          {{ a.name }}
+                        </option>
+                      </EuInput>
+                    </EuField>
+                    <EuButton
+                      size="s"
+                      variant="accent"
+                      @click="applyMove(r)"
+                    >
+                      Übernehmen
+                    </EuButton>
+                    <span
+                      v-if="mvErr[r.memberId]"
+                      class="text-[12px] text-warn-text"
+                    >{{ mvErr[r.memberId] }}</span>
+                  </div>
+                </li>
+              </ul>
+            </div>
+
+            <div class="flex flex-col gap-2.5 border-t border-line pt-4">
+              <EuLabel>NACHSLOTTEN</EuLabel>
+              <div class="flex flex-wrap items-end gap-2">
+                <EuField
+                  label="Mitglied"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="late.memberId"
+                    as="select"
+                    size="s"
+                    data-testid="aar-late-member"
+                  >
+                    <option value="">
+                      Mitglied wählen …
+                    </option>
+                    <option
+                      v-for="m in lateMembers"
+                      :key="m.id"
+                      :value="m.id"
+                    >
+                      {{ m.callsign }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField
+                  label="Slot"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="late.target"
+                    as="select"
+                    size="s"
+                    data-testid="aar-late-target"
+                  >
+                    <option value="">
+                      Slot wählen …
+                    </option>
+                    <option
+                      v-for="o in targetOpts()"
+                      :key="o.v"
+                      :value="o.v"
+                    >
+                      {{ o.l }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField
+                  v-if="late.target.startsWith('n:')"
+                  label="Rolle (neuer Slot)"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="late.roleId"
+                    as="select"
+                    size="s"
+                    data-testid="aar-late-role"
+                  >
+                    <option value="">
+                      Rolle wählen …
+                    </option>
+                    <option
+                      v-for="ro in f.roles"
+                      :key="ro.id"
+                      :value="ro.id"
+                    >
+                      {{ ro.name }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField
+                  label="Bereich"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="late.areaId"
+                    as="select"
+                    size="s"
+                  >
+                    <option value="">
+                      aus dem Slot
+                    </option>
+                    <option
+                      v-for="a in f.areas"
+                      :key="a.id"
+                      :value="a.id"
+                    >
+                      {{ a.name }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuButton
+                  size="s"
+                  variant="accent"
+                  data-testid="aar-late-add"
+                  @click="addLate"
+                >
+                  Nachslotten
+                </EuButton>
+              </div>
+              <span
+                v-if="lateMsg"
+                class="text-[13px] text-warn-text"
+              >{{ lateMsg }}</span>
+              <span class="text-[12px] text-ink-dim">Wähle einen freien Slot, den Slot eines Nicht-Erschienenen oder lege im Team einen neuen Slot an. Der Bereich kommt aus dem Slot und lässt sich ändern.</span>
+            </div>
+
+            <div
+              class="flex flex-col gap-2.5 border-t border-line pt-4"
+              data-testid="aar-absences"
+            >
+              <div class="flex flex-wrap items-center gap-2">
+                <EuLabel>FEHLEN</EuLabel>
+                <span
+                  v-if="absentees.length"
+                  class="font-mono text-[11px] text-ink-muted"
+                >{{ absCount }}</span>
+              </div>
+              <span class="text-[12px] text-ink-dim">
+                Geslottet und nicht erschienen gilt als unentschuldigt.<template v-if="type === 'drill'"> Beim Manöver zusätzlich alle Mitglieder außer Anwärtern und Reservisten; mit Abmeldung samt Grund oder Urlaub entschuldigt.</template>
+                Wer doch da war: oben nachslotten bzw. auf „Erschienen“ setzen. Unentschuldigtes Fehlen kommt in die Personalakte.
+              </span>
+              <span
+                v-if="!absentees.length"
+                class="text-[13px] text-ink-muted"
+              >Niemand fehlt.</span>
+              <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+                <li
+                  v-for="a in absentees"
+                  :key="a.memberId"
+                  class="flex flex-wrap items-center justify-between gap-2"
+                  :data-testid="`aar-abs-${nameOf(a.memberId)}`"
+                >
+                  <span class="text-[13px]">
+                    <strong class="font-semibold">{{ nameOf(a.memberId) }}</strong><br>
+                    <span class="text-[11px] text-ink-muted">{{ a.info }}{{ a.reason ? ` · ${a.reason}` : '' }}</span>
+                  </span>
+                  <EuChip
+                    v-if="a.status === 'open'"
+                    variant="gold"
+                    size="s"
+                    title="Wird gesetzt, sobald die Abmeldung bestätigt oder abgelehnt ist"
+                  >
+                    Abmeldung offen
+                  </EuChip>
+                  <span
+                    v-else
+                    class="flex gap-1"
+                  >
+                    <EuButton
+                      size="s"
+                      :aria-pressed="a.status === 'unexcused'"
+                      @click="setAbs(a.memberId, 'unexcused')"
+                    >
+                      Unentsch.
+                    </EuButton>
+                    <EuButton
+                      size="s"
+                      :aria-pressed="a.status === 'excused'"
+                      :data-testid="`aar-abs-excuse-${nameOf(a.memberId)}`"
+                      @click="setAbs(a.memberId, 'excused')"
+                    >
+                      Entsch.
+                    </EuButton>
+                    <EuButton
+                      v-if="!noteOpen[a.memberId]"
+                      size="s"
+                      variant="ghost"
+                      title="Vermerk hinzufügen"
+                      @click="noteOpen[a.memberId] = true"
+                    >
+                      + Vermerk
+                    </EuButton>
+                  </span>
+                  <EuInput
+                    v-if="noteOpen[a.memberId] && a.status !== 'open'"
+                    :value="a.reason"
+                    size="s"
+                    class="w-full"
+                    placeholder="Grund / Vermerk"
+                    @change="(e: Event) => setReason(a.memberId, (e.target as HTMLInputElement).value)"
+                  />
+                </li>
+              </ul>
+            </div>
+          </div>
+        </EuCard>
+
+        <!-- 3 Verlauf -->
+        <EuCard label="3 · VERLAUF">
+          <div class="flex flex-col gap-3 p-5">
+            <ol
+              v-if="d.timeline.length"
+              class="m-0 flex list-none flex-col gap-1.5 p-0"
+              data-testid="aar-timeline"
+            >
+              <li
+                v-for="(t, i) in d.timeline"
+                :key="i"
+                class="flex items-baseline gap-3 text-[14px]"
+              >
+                <span class="w-12 shrink-0 font-mono text-[12px] text-ink-muted">{{ t.time || '—' }}</span>
+                <span class="min-w-0 flex-1">{{ t.text }}</span>
+                <button
+                  type="button"
+                  class="cursor-pointer border-0 bg-transparent text-danger-text"
+                  :aria-label="`Eintrag ${t.text} entfernen`"
+                  @click="d.timeline.splice(i, 1)"
+                >
+                  ×
+                </button>
+              </li>
+            </ol>
+            <div class="grid grid-cols-[110px_minmax(0,1fr)_auto] items-end gap-2 max-sm:grid-cols-1">
+              <EuField label="Uhrzeit">
+                <EuInput
+                  v-model="tl.time"
+                  type="time"
+                  data-testid="aar-tl-time"
+                />
+              </EuField>
+              <EuField label="Ereignis">
+                <EuInput
+                  v-model="tl.text"
+                  placeholder="z. B. Phase 2 – Brücke gesichert"
+                  data-testid="aar-tl-text"
+                  @keydown.enter.prevent="addTl"
+                />
+              </EuField>
+              <EuButton
+                data-testid="aar-tl-add"
+                @click="addTl"
+              >
+                Eintrag hinzufügen
+              </EuButton>
+            </div>
+          </div>
+        </EuCard>
+      </div>
+
+      <aside class="flex min-w-0 flex-col gap-4">
+        <!-- 4 Gutschrift -->
+        <EuCard label="4 · EINSATZZEIT-GUTSCHRIFT">
+          <div class="flex flex-col gap-3 p-5">
+            <div class="flex flex-wrap items-end gap-2.5">
+              <EuField label="Beginn">
+                <EuInput
+                  v-model="d.start"
+                  type="time"
+                  data-testid="aar-start"
+                />
+              </EuField>
+              <EuField label="Ende">
+                <EuInput
+                  v-model="d.end"
+                  type="time"
+                  data-testid="aar-end"
+                />
+              </EuField>
+              <span class="pb-2.5 font-mono text-[13px] text-ink-soft">= {{ fmtHours(credit.duration) }}</span>
+            </div>
+            <p
+              v-if="timeBad"
+              class="m-0 text-[13px] text-warn-text"
+            >
+              Bitte Beginn und Ende als Uhrzeit eintragen.
+            </p>
+            <template v-if="type !== 'off_duty'">
+              <EuField
+                label="Faktor auf die Missionszeit"
+                hint="Standard 1. Für doppelte Missionszeit 2 eintragen (erlaubt: über 0 bis 5)."
+              >
+                <EuInput
+                  v-model="d.factor"
+                  inputmode="decimal"
+                  class="w-24 font-mono"
+                  data-testid="aar-factor"
+                />
+              </EuField>
+              <p
+                v-if="!factorValid(d.factor)"
+                class="m-0 text-[13px] text-warn-text"
+              >
+                Faktor ungültig – es wird 1 verwendet.
+              </p>
+            </template>
+            <p
+              v-else
+              class="m-0 text-[13px] text-ink-soft"
+            >
+              Offduty: Es werden keine Zeiten gutgeschrieben, und der Einsatz zählt nicht für den Mittelwert der Missionsdauer. Wer „Offduty-Zeiten werten“ hat, kann das in der Nachbearbeitung freigeben.
+            </p>
+            <p
+              v-if="type === 'training'"
+              class="m-0 text-[13px] text-ink-soft"
+            >
+              Ausbildung: Alle Teilnehmer erhalten {{ fmtHours(credit.credit) }} Ausbildungszeit, keine Einsatzzeit. Der Ausbilder{{ f.trainerId ? ` (${nameOf(f.trainerId)})` : '' }} erhält {{ fmtHours(Math.round(credit.credit * f.trainerFactor * 100) / 100) }} (Faktor {{ String(f.trainerFactor).replace('.', ',') }}), auch mit eigenem Slot.
+            </p>
+            <div
+              v-if="type === 'drill' || type === 'training'"
+              class="flex flex-col gap-2"
+            >
+              <span class="text-[13px] text-ink-soft">{{ type === 'drill' ? 'Manöver: zusätzlich Ausbildungszeit je Bereich für alle Teilnehmer.' : 'Zusätzliche Ausbildungszeit in weiteren Bereichen für alle Teilnehmer.' }}</span>
+              <span
+                v-if="d.extra.length"
+                class="flex flex-wrap gap-1.5"
+              >
+                <EuChip
+                  v-for="(q, i) in d.extra"
+                  :key="i"
+                  variant="gold"
+                >
+                  {{ fmtHours(q.hours) }} {{ areaName(q.areaId) }}
+                  <button
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent p-0 text-danger-text"
+                    :aria-label="`${areaName(q.areaId)} entfernen`"
+                    @click="d.extra.splice(i, 1)"
+                  >×</button>
+                </EuChip>
+              </span>
+              <div class="flex flex-wrap items-end gap-2">
+                <EuField
+                  label="Bereich"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="mx.areaId"
+                    as="select"
+                    size="s"
+                    data-testid="aar-mx-area"
+                  >
+                    <option value="">
+                      Bereich …
+                    </option>
+                    <option
+                      v-for="a in f.areas"
+                      :key="a.id"
+                      :value="a.id"
+                    >
+                      {{ a.name }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <EuField
+                  label="Stunden"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="mx.hours"
+                    inputmode="decimal"
+                    size="s"
+                    class="w-20"
+                    placeholder="z. B. 1,5"
+                    data-testid="aar-mx-hours"
+                  />
+                </EuField>
+                <EuButton
+                  size="s"
+                  data-testid="aar-mx-add"
+                  @click="addMx"
+                >
+                  + Ausbildungszeit
+                </EuButton>
+              </div>
+              <span
+                v-if="mxErr"
+                class="text-[12px] text-warn-text"
+              >{{ mxErr }}</span>
+            </div>
+            <p
+              v-if="type !== 'off_duty'"
+              class="m-0 text-[13px] text-ink-muted"
+            >
+              Wer die ganze Zeit da war, erhält <strong
+                class="text-ink"
+                data-testid="aar-credit"
+              >{{ fmtHours(credit.credit) }}</strong> {{ creditKind }}, im Bereich seines Slots (z. B. Sanitäter → Medizin). Endet die Mission nach Mitternacht, zählt das Ende zum nächsten Tag.
+            </p>
+            <div class="flex flex-col gap-1.5">
+              <EuLabel>ANTEILIG</EuLabel>
+              <ul
+                v-if="partial.length"
+                class="m-0 flex list-none flex-col gap-1 p-0"
+              >
+                <li
+                  v-for="r in partial"
+                  :key="r.memberId"
+                  class="flex justify-between gap-2 text-[13px]"
+                >
+                  <span><strong>{{ nameOf(r.memberId) }}</strong> <span class="font-mono text-[12px] text-ink-muted">{{ r.from || d.start }}–{{ r.to || d.end }}</span></span>
+                  <span class="font-mono text-warn-text">{{ fmtHours(rowCredit(r)) }}</span>
+                </li>
+              </ul>
+              <p
+                v-else
+                class="m-0 text-[13px] text-ink-muted"
+              >
+                Alle waren die ganze Zeit da. Wer später kam oder früher ging: in der Anwesenheit (2) bei der Person auf „Zeit“.
+              </p>
+            </div>
+          </div>
+        </EuCard>
+
+        <!-- 6 Vorgemerkte Beförderungen -->
+        <EuCard
+          v-if="promoAllowed"
+          label="6 · VORGEMERKTE BEFÖRDERUNGEN – BITTE AUSSPRECHEN"
+        >
+          <div class="flex flex-col gap-2 p-5">
+            <ul
+              v-if="plansHere.length"
+              class="m-0 flex list-none flex-col gap-2 p-0"
+            >
+              <li
+                v-for="p in plansHere"
+                :key="p.id"
+                class="flex items-center justify-between gap-2.5"
+              >
+                <span class="text-[14px]"><strong>{{ nameOf(p.memberId) }}</strong><br><span class="text-[12px] text-ink-muted">→ {{ p.toRank }} · vorgemerkt von {{ p.by || '—' }}</span></span>
+                <EuButton
+                  v-if="f.canPronounce"
+                  size="s"
+                  :aria-pressed="d.pronounce.includes(p.id)"
+                  @click="togglePron(p.id)"
+                >
+                  {{ d.pronounce.includes(p.id) ? '✓ Ausgesprochen' : 'Ausgesprochen?' }}
+                </EuButton>
+                <span
+                  v-else
+                  class="font-mono text-[10px] text-ink-muted"
+                >NUR MIT BERECHTIGUNG</span>
+              </li>
+            </ul>
+            <p
+              v-else
+              class="m-0 text-[13px] text-ink-dim"
+            >
+              Für die Anwesenden ist keine Beförderung vorgemerkt.
+            </p>
+            <p
+              v-if="plansHere.length"
+              class="m-0 text-[12px] text-ink-muted"
+            >
+              Bereits freigegeben. Sprich die Beförderung in der Mission aus und markiere sie hier – nur markierte werden beim Veröffentlichen eingetragen, die anderen bleiben vorgemerkt.
+            </p>
+          </div>
+        </EuCard>
+
+        <EuButton
+          variant="primary"
+          size="l"
+          :disabled="busy"
+          data-testid="aar-publish"
+          @click="publish"
+        >
+          AAR veröffentlichen
+        </EuButton>
+        <span class="text-[12px] text-ink-dim">Danach wird die Mission archiviert. Die Einsatzzeit wird jedem Teilnehmer gutgeschrieben, sobald er sein Feedback abgegeben hat.</span>
+      </aside>
+    </div>
+  </div>
+</template>

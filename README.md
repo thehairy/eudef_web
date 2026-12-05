@@ -167,6 +167,16 @@ Bedingte Freigaben: Der Mitglieder-Import macht aus den Spaltenformeln der Rolle
 Portal (06.2 „Bedingte Freigaben“) geändert, behält er sie und meldet das; `--force-rules` überschreibt sie. Rollen
 (06.2) zählen wie Slotvorlagen und Katalog als Portal-Änderung für `--missions`.
 
+Stunden (Phase 6, Abnahme AA-31): Der Import rechnet die Stunden wie die Mitgliederliste. Abgebrochene Einsätze
+(„Ausgefallen …“) mit Teilnehmern zählen wie in den Sheets, nur Spalten ohne Teilnehmer entfallen. Teilnahmen zählen im
+Bereich laut Sheets (Slotbezeichnung), nicht laut Rollenkatalog. Die Weitergaben kommen aus dem Kopf von „Liste 2.0“
+(V3 Faktor ZgFhrng., Z3 Faktor GrpFhrng., AT3 Faktor Kern-Infanterie; jeder andere Bereich gibt × 1 an KI). Wurden
+Bereiche im Portal (06.2) geändert, behält er die Weitergaben; `--force-areas` überschreibt sie. „Extra“-Zellen
+mit konstanter Formel (z. B. `=300+8+0.5`) werden ausgerechnet. Slot-Kennzeichen E/U der Wochenblätter werden zu
+entschuldigtem bzw. unentschuldigtem Fehlen. Der Bericht enthält den Abschnitt „Stundenabgleich“: je Mitglied und
+Bereich Gesamt- und Ausbildungszeit gegen „Liste 2.0“ (Toleranz 0,1 h). Bekannt und dort getrennt ausgewiesen: Die
+KI-Formel der Mitgliederliste zählt die Extras von San, FzB, Präzi, KSupp, FSupp, LFz und AFz doppelt, das Portal nicht.
+
 Zufallsverteilung zum Missionsbeginn: Der Server prüft jede Minute (Nitro-Task `missions:autoassign`), ob eine
 veröffentlichte Mission begonnen hat, und verteilt einmalig alle „Ja“ ohne Slot. Dafür muss nur der Server laufen.
 

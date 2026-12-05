@@ -117,7 +117,7 @@ describe('Personalakten, Wochenblätter und Missionsanmeldung im Importplan', as
       ['Zeus und Zivis', 'Hauptzeus', null, 'Alpha', 'A'],
       ['Zeus und Zivis', 'Reporter', null, '>20 Spieler', 'V'],
       ['Alpha', 'Sanitäter', 1, 'Bravo', 'A'],
-      ['Alpha', 'Schütze', 1, 'Echo', 'U'],
+      ['Alpha', 'Schütze', 1, 'Charlie', 'U'],
       ['Alpha', 'Schütze', 2, 'Unbekannt7', 'E'],
       ['Alpha', 'Schütze', 2, '', ''],
       ['Alpha', 'Fallschirmjäger', null, 'BRAVO', 'N'],
@@ -141,7 +141,7 @@ describe('Personalakten, Wochenblätter und Missionsanmeldung im Importplan', as
       [null, 'Alpha', '', false],
       [null, null, '>20 Spieler', false],
       ['sanitater', 'Bravo', '', false],
-      ['schutze', null, FORMER_MEMBER, true],
+      ['schutze', 'Charlie', '', true],
       ['schutze', null, FORMER_MEMBER, true],
       ['schutze', null, '', false],
       [null, null, 'Bravo', false],
@@ -180,5 +180,19 @@ describe('Personalakten, Wochenblätter und Missionsanmeldung im Importplan', as
     expect(report).toContain('## Wochenblätter')
     expect(report).toContain('„Unbekannt7“ – 25KW02!S21')
     expect(report).toContain('## Abgleich Missionsanmeldung')
+  })
+})
+
+describe('Abgebrochene Einsätze', () => {
+  it('ordnet das ausgefallene Wochenblatt der „Ausgefallen“-Spalte desselben Tages zu und übernimmt dessen Titel', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Y12').value = 'Schütze'
+    const plan = buildPlan(readDemo(DEMO_HTML), readMemberList(await roundTrip(wb)), ALIASES, {
+      weeklySheets: readWeeklySheets(await roundTrip(buildWeeklySheets())),
+    })
+    const op = plan.operations.find(o => o.date === '2025-01-03')!
+    expect(op.title).toBe('Operation Weg (abgebrochen)')
+    expect(op.participations.map(p => p.callsign)).toEqual(['Bravo'])
+    expect(plan.weeks.some(w => w.sheet === '25KW01' && w.eventNo === op.eventNo)).toBe(true)
   })
 })

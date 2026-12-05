@@ -2,7 +2,7 @@
  * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
  * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNull, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNull, or, schema as s } from '@eudef/db'
 import {
   briefingVars, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
@@ -38,7 +38,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     biome: s.catalogMap.biome,
     createdById: s.mission.createdById,
   }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
-    .where(and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['published', 'pending_approval', 'rejected'])))
+    // Vorbei und ohne AAR bleiben veröffentlichte Missionen sichtbar, bis der AAR steht (MI-05)
+    .where(or(eq(s.mission.status, 'published'), and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['pending_approval', 'rejected']))))
     .orderBy(asc(s.mission.startsAt))
   const visible = rows.filter(r => r.status === 'published'
     || (r.status === 'pending_approval' && (approver || manager || r.createdById === v.memberId))
@@ -74,6 +75,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       mySlot: myGroup && myDef ? `${groupShortName(myGroup.name)} – ${master.roleName(myDef.roleId)}` : '',
       signup: signupOf(st, v.memberId),
       pending: r.status === 'pending_approval' || ps.pending,
+      /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
+      aarPending: r.status === 'published' && now >= r.endsAt,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
     })
   }
@@ -341,6 +344,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   })
   const vm = varMap(vars)
   const rej = await lastRejection(db, missionId)
+  const [opOfMission] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
   const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
   const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
 
@@ -355,6 +359,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
     running: now >= st.m.startsAt && now < st.m.endsAt,
+    /** Vorbei: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
+    over: now >= st.m.endsAt,
+    operationId: opOfMission?.id ?? null,
     signupOpensAt: st.m.signupOpensAt,
     map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '' },
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
