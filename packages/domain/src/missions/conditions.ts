@@ -3,7 +3,8 @@ import { type Assignment, type GroupDef, groupShortName, parseSlotKey, type Slot
 /*
  * Bedingungen der Slots (SR-12 bis SR-18). „Voll“ zählt die Slots eines Teams ohne eigene Bedingung.
  * Einsteigerslots = offene, freie Slots mit Grundfreigabe-Rolle; die Bedingung „Einsteigerslots belegt“ öffnet erst,
- * wenn keiner mehr frei ist. Gruppen „bei Bedarf“ sind gesperrt, bis der Zeus sie freigibt.
+ * wenn keiner mehr frei ist. Gruppen „bei Bedarf“ sind gesperrt, bis der Zeus sie freigibt. Ausgeschaltete Gruppen
+ * („Aus“) gehören nicht zur Mission: ihre Slots sind nie offen und zählen weder als frei noch als gesperrt.
  */
 
 export interface MissionEval {
@@ -21,7 +22,7 @@ export function evaluateMission(groups: readonly GroupDef[], assignment: Assignm
   const byKey = new Map(groups.map(g => [g.key, g]))
   const has = (k: string) => assignment[k] !== undefined
 
-  const groupClosed = (g: GroupDef | undefined) => !!g && g.mode === 'on_demand' && !g.isOpen
+  const groupClosed = (g: GroupDef | undefined) => !!g && (g.mode === 'off' || (g.mode === 'on_demand' && !g.isOpen))
   const gCount = (key: string) => {
     const g = byKey.get(key)
     return g ? g.slots.filter((_, i) => has(slotKey(key, i))).length : 0
@@ -68,6 +69,7 @@ export function evaluateMission(groups: readonly GroupDef[], assignment: Assignm
   for (const g of groups) {
     g.slots.forEach((s, i) => {
       if (has(slotKey(g.key, i))) filled++
+      else if (g.mode === 'off') return
       else if (condOk(s.condition, g)) free++
       else locked++
     })

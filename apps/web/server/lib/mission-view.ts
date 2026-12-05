@@ -163,7 +163,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   let fest = 0
   const condLost: string[] = []
 
-  const groups = st.groups.filter(g => g.mode !== 'off' || manage).map((g) => {
+  const groups = st.groups.map((g) => {
     const slots = g.slots.map((x, i) => {
       const key = slotKey(g.key, i)
       const state = sl.state(key)!
@@ -238,7 +238,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       takeable: slots.filter(x => x.action === 'take').length,
       slots,
     }
-  })
+  // Ausgeschaltete Gruppen gehören nicht zur Mission; nur wer dort noch sitzt, bleibt sichtbar, bis der Zeus umteilt
+  }).filter(g => g.mode !== 'off' || g.filled > 0)
 
   // Rückmeldungen
   const signups = [...st.signups.entries()].map(([id, x]) => ({ id, status: x.status, comment: x.comment }))
