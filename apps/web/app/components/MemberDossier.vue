@@ -50,7 +50,7 @@ const kpis = computed(() => {
   if (!t) return []
   return [
     { label: 'EINSÄTZE', value: String(t.operations) },
-    { label: 'EINSATZSTUNDEN', value: fmtH(t.hours) },
+    { label: 'GESPIELTE STUNDEN', value: fmtH(t.playedHours) },
     { label: 'AUSBILDUNGEN', value: String(t.trainings) },
     { label: 'IN 12 MONATEN', value: `${t.lastYear} Eins.` },
   ]

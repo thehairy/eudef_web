@@ -57,6 +57,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     hours: sumHours(ops),
     operationHours: sumHours(ops.filter(o => o.type !== 'training')),
     trainingHours: sumHours(trainings),
+    /** Tatsächlich gespielte Zeit (ohne Ausbildungen, Faktoren, Abzüge, Altstunden) */
+    playedHours: Math.round(ops.filter(o => o.type !== 'training').reduce((a, o) => a + o.played, 0) * 100) / 100,
     trainings: trainings.length,
     lastYear: activity.reduce((a, m) => a + m.count, 0),
   }
