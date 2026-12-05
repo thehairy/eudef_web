@@ -93,7 +93,10 @@ async function reject() {
 
 /* Nachtragen */
 const add = reactive<{ memberId: number | '', status: 'unexcused' | 'excused', why: string, err: string }>({ memberId: '', status: 'unexcused', why: '', err: '' })
-const addOpts = computed(() => props.members.filter(m => !props.rows.some(r => r.memberId === m.id) && !props.participants.includes(m.id)))
+// Teilnehmer stehen mit drin: „Fehlen nachtragen“ trägt sie aus (geslottet, aber nicht erschienen)
+const addOpts = computed(() => props.members.filter(m => !props.rows.some(r => r.memberId === m.id))
+  .map(m => ({ ...m, attended: props.participants.includes(m.id) }))
+  .sort((a, b) => Number(b.attended) - Number(a.attended) || a.callsign.localeCompare(b.callsign, 'de')))
 async function addGo() {
   if (!add.memberId) {
     add.err = 'Mitglied wählen.'
@@ -283,7 +286,7 @@ async function addGo() {
             :key="m.id"
             :value="m.id"
           >
-            {{ m.callsign }}
+            {{ m.attended ? `${m.callsign} (Teilnehmer – wird ausgetragen)` : m.callsign }}
           </option>
         </EuInput>
         <EuButton

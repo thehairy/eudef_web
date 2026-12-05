@@ -391,7 +391,7 @@ async function editLog(db: Db | Tx, operationId: number, v: Viewer, text: string
 
 const nameOfId = async (db: Db, id: number) => (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, id)))[0]?.c ?? 'Mitglied'
 
-export async function setAbsence(db: Db, v: Viewer, operationId: number, input: { memberId: number, status: 'unexcused' | 'excused', reason: string }) {
+export async function setAbsence(db: Database, v: Viewer, operationId: number, input: { memberId: number, status: 'unexcused' | 'excused', reason: string }) {
   const aarId = await requireAbsenceRights(db, operationId, v)
   const [cur] = await db.select().from(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, input.memberId)))
   const name = await nameOfId(db, input.memberId)
@@ -401,10 +401,24 @@ export async function setAbsence(db: Db, v: Viewer, operationId: number, input: 
     await editLog(db, operationId, v, `Fehlen von ${name}: ${ABSENCE_LABELS[cur.status as AbsenceStatus]} → ${ABSENCE_LABELS[input.status]}${reason ? ` („${reason}“)` : ''}`)
     return
   }
-  const [part] = await db.select({ id: s.participation.id }).from(s.participation).where(and(eq(s.participation.operationId, operationId), eq(s.participation.memberId, input.memberId)))
-  if (part) throw new ServiceError(`${name} hat teilgenommen. Erst in der Nachbearbeitung austragen.`, 409)
-  await db.insert(s.absence).values({ aarId, memberId: input.memberId, status: input.status, reason, kind: 'slot', byId: v.id })
-  await editLog(db, operationId, v, `Fehlen nachgetragen: ${name} (${ABSENCE_LABELS[input.status]}${reason ? `, „${reason}“` : ''})`)
+  await db.transaction(async (tx: Tx) => {
+    const [op] = await tx.select().from(s.operation).where(eq(s.operation.id, operationId)).for('update')
+    if (!op) throw new ServiceError('Event nicht gefunden.', 404)
+    const [part] = await tx.select().from(s.participation).where(and(eq(s.participation.operationId, operationId), eq(s.participation.memberId, input.memberId)))
+    /* Geslottet, aber doch nicht erschienen: Teilnahme samt Stunden und Ausbildungszeit dieses Events austragen */
+    let roleLabel = ''
+    if (part) {
+      roleLabel = part.roleName
+      await tx.delete(s.participation).where(eq(s.participation.id, part.id))
+      const bookings = await tx.select({ id: s.trainingBooking.id }).from(s.trainingBooking).where(eq(s.trainingBooking.operationId, operationId))
+      if (bookings.length) await tx.delete(s.trainingCredit).where(and(eq(s.trainingCredit.memberId, input.memberId), inArray(s.trainingCredit.bookingId, bookings.map(b => b.id))))
+      const credit = part.creditHours ?? (op.type === 'training' ? 0 : op.creditHours)
+      await tx.insert(s.recordEntry).values({ memberId: input.memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen: nicht erschienen (${ABSENCE_LABELS[input.status]}, −${fmtHours(credit)})`, byId: v.id, byName: v.callsign })
+    }
+    await tx.update(s.aarSlot).set({ noShow: true, absence: input.status }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, input.memberId)))
+    await tx.insert(s.absence).values({ aarId, memberId: input.memberId, status: input.status, reason, kind: 'slot', roleId: part?.roleId ?? null, roleLabel: roleLabel.slice(0, 128), byId: v.id })
+    await editLog(tx, operationId, v, `Fehlen nachgetragen: ${name}${part ? ' (war als Teilnehmer gebucht, ausgetragen)' : ''} (${ABSENCE_LABELS[input.status]}${reason ? `, „${reason}“` : ''})`)
+  })
 }
 
 export async function deleteAbsence(db: Db, v: Viewer, operationId: number, memberId: number) {

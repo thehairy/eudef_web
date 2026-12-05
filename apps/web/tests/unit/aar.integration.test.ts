@@ -203,11 +203,18 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(await personFeedbackOf(db, viewer('chef', ['feedback.view']), ids.probe!)).toHaveLength(1)
   })
 
-  it('Fehlen umstellen, nachtragen, löschen, „doch teilgenommen“ (AA-19, AA-28, AA-25)', async () => {
+  it('Fehlen umstellen, nachtragen (auch für Geslottete), löschen, „doch teilgenommen“ (AA-19, AA-28, AA-25)', async () => {
     const op = ids.op1!
     await expectError(setAbsence(db, viewer('muster'), op, { memberId: ids.vorl!, status: 'excused', reason: '' }), 403)
     await setAbsence(db, viewer('zeus'), op, { memberId: ids.vorl!, status: 'excused', reason: 'Krank gemeldet' })
-    await expectError(setAbsence(db, viewer('zeus'), op, { memberId: ids.probe!, status: 'unexcused', reason: '' }), 409, 'teilgenommen')
+    // Geslottet, aber nicht erschienen: Teilnahme wird ausgetragen, Slot als Fehlen markiert; „doch teilgenommen“ macht es rückgängig
+    await setAbsence(db, viewer('zeus'), op, { memberId: ids.neu!, status: 'unexcused', reason: 'Nicht erschienen' })
+    expect(await db.select().from(s.participation).where(and(eq(s.participation.operationId, op), eq(s.participation.memberId, ids.neu!)))).toHaveLength(0)
+    const [neuAbs] = (await eventView(db, op, viewer('zeus')))!.absences.filter(a => a.memberId === ids.neu)
+    expect(neuAbs).toMatchObject({ status: 'unexcused' })
+    const neuRec = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.neu!))
+    expect(neuRec.some(r => r.text.includes('nicht erschienen'))).toBe(true)
+    await attendAbsence(db, viewer('zeus'), op, ids.neu!)
     await setAbsence(db, viewer('zeus'), op, { memberId: ids.gast!, status: 'unexcused', reason: '' })
     await deleteAbsence(db, viewer('zeus'), op, ids.gast!)
     await attendAbsence(db, viewer('zeus'), op, ids.vorl!)
@@ -216,7 +223,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     const v = (await eventView(db, op, viewer('zeus')))!
     expect(v.absences).toHaveLength(0)
     expect(v.edits.map(e => e.text).join(' | ')).toMatch(/Entschuldigt.*doch teilgenommen|doch teilgenommen/)
-    expect(v.edits).toHaveLength(4)
+    expect(v.edits).toHaveLength(6)
   })
 
   it('Nachbearbeitung: Missionszeit, Faktor, Teilnehmer; protokolliert und in der Akte (AA-24, AA-25, AA-15)', async () => {
