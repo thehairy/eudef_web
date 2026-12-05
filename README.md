@@ -155,6 +155,13 @@ Missionen (Phase 5): `--missions` übernimmt die Stammdaten für Missionen aus `
 Portal schon Slotvorlagen, Begrenzungen oder der Katalog (06.1, 06.3) geändert, bricht er ab (`--force-missions`
 erzwingt es). Der volle `pnpm data:import` macht diesen Schritt am Ende mit.
 
+Bedingte Freigaben: Der Mitglieder-Import macht aus den Spaltenformeln der Rollen-Matrix Regeln. Wurden die Regeln im
+Portal (06.2 „Bedingte Freigaben“) geändert, behält er sie und meldet das; `--force-rules` überschreibt sie. Rollen
+(06.2) zählen wie Slotvorlagen und Katalog als Portal-Änderung für `--missions`.
+
+Zufallsverteilung zum Missionsbeginn: Der Server prüft jede Minute (Nitro-Task `missions:autoassign`), ob eine
+veröffentlichte Mission begonnen hat, und verteilt einmalig alle „Ja“ ohne Slot. Dafür muss nur der Server laufen.
+
 ## Wichtig: Das Repository ist öffentlich
 
 Echte Mitgliederdaten (Demo, Google-Sheets-Exporte, Importberichte, Dumps) kommen **nie** ins Repository. Der Import

@@ -36,7 +36,7 @@ test.describe('Missionen (Ablauf)', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
   test.describe.configure({ mode: 'default' })
 
-  test('Liste und Einsatzseite: Kachel, Reiter, Kopf, Seiten, Kommentare, Buddyteams, Zähler, gesperrter Slot (MI-04, MI-07, MI-08, MI-23, MI-26, MI-27, SR-19)', async ({ page }, info) => {
+  test('Liste und Einsatzseite: Kachel, Reiter, Kopf, Seiten, Kommentare, Buddyteams, Zähler, gesperrter Slot, Slotting-Hilfe, Überfahren (MI-04, MI-07, MI-08, MI-23, MI-26, MI-27, MI-28, MI-17, SR-19)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Ansicht', { type: 'training' })
     const admin = who('admin', info).callsign
@@ -69,6 +69,16 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByText(/gesperrt$/).first()).toBeVisible()
     await expect(page.getByTestId('slot-bravo:0')).toContainText('wenn Alpha voll')
     await expect(page.getByText('SO FUNKTIONIERT DAS SLOTTING')).toBeVisible()
+    // Details und Kommentar beim Überfahren (MI-17); Touch-Geräte ohne Hover zeigen nur das Kommentar-Symbol
+    if (desktop(info)) {
+      const tile = page.getByTestId('slot-alpha:0')
+      await tile.hover()
+      // Details-Leiste wird beim Überfahren eingeblendet (Deckkraft 0 → 1)
+      await expect(tile.getByText('E2E-Slotkommentar').first().locator('..')).toHaveCSS('opacity', '1')
+      await expect(tile).toHaveAttribute('title', /\S/)
+    }
+    // ohne Recht kein „Event-Details bearbeiten“ (MI-09)
+    await expect(page.getByRole('button', { name: /Event-Details bearbeiten/ })).toHaveCount(0)
   })
 
   test('Zusagen mit DLC-Rückfrage, zufälliger Slot, „Ja“ ohne Slot und „Jetzt verteilen“ (SR-22, SR-24, MI-24)', async ({ page, browser }, info) => {
@@ -102,7 +112,41 @@ test.describe('Missionen (Ablauf)', () => {
     await ctx.close()
   })
 
-  test('Zeus-Modus: Spieler einteilen, Teams sortieren, Gruppe als eigene Vorlage; Meine Vorlagen nur mit Recht (SR-32, ME-27, ME-28, NV-03, ME-22)', async ({ page }, info) => {
+  test('Übernehmen mit besserer Freigabe nach Rückfrage; der Verdrängte sieht, wer übernommen hat (MI-15, MI-29)', async ({ page, browser }, info) => {
+    await people(info)
+    await reset('private', info)
+    // Flieger nur „fest ab 2nd UP“, Kadett freigeschaltet → Kadett darf übernehmen
+    const m = await seed(info, 'Übernahme', { levels: { private: '2' } })
+    const priv = who('private', info).callsign
+    const rookie = who('rookie', info).callsign
+    const takeSlot = async (p: Page) => {
+      await p.getByTestId('signup-yes').click()
+      await p.getByRole('button', { name: 'Ja, vorhanden' }).click()
+      await expect(p.getByTestId('signup-yes')).toHaveAttribute('aria-pressed', 'true')
+      await p.getByTestId('slot-alpha:0').click()
+    }
+    await login(page, 'private', info)
+    await openMission(page, m)
+    await takeSlot(page)
+    await expect(page.getByTestId('my-slot')).toContainText('E2E-Schütze')
+
+    const ctx = await browser.newContext()
+    const other = await ctx.newPage()
+    await login(other, 'rookie', info)
+    await openMission(other, m)
+    await takeSlot(other)
+    const ask = other.getByRole('group', { name: `Slot von ${priv} übernehmen?` })
+    await expect(ask).toBeVisible()
+    await ask.getByRole('button', { name: 'Übernehmen' }).click()
+    await expect(other.getByTestId('my-slot')).toContainText('E2E-Schütze')
+    await ctx.close()
+
+    await page.reload()
+    await expect(page.getByText(`${rookie} hat dich auf`)).toContainText('übernommen (mit Freigabe)')
+    await expect(page.getByTestId('my-slot')).toContainText('noch kein Slot')
+  })
+
+  test('Zeus-Modus: Spieler einteilen, Teams sortieren, Slot-Editor, Gruppe und Trupp als eigene Vorlage; Meine Vorlagen nur mit Recht (SR-32, ME-08, ME-09, ME-27, ME-28, NV-03, ME-22)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Zeus')
     const rookie = who('rookie', info).callsign
@@ -114,6 +158,11 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('button', { name: 'Einteilen' }).click()
     await expect(page.getByTestId('slot-editor')).toContainText(`Belegt von ${rookie}`)
     // Rolle des besetzten Slots ändern → „Prüfen & speichern“ zeigt die Ankündigung für Discord (ME-22)
+    // Felder des Slot-Editors (ME-08)
+    const editor = page.getByTestId('slot-editor')
+    for (const f of ['Rolle', 'Bereich', 'Trupp', 'Buddyteam', 'Bedingung', 'Fester Inhaber']) await expect(editor.getByRole('combobox', { name: f, exact: true })).toBeVisible()
+    await expect(editor.getByRole('textbox', { name: 'Kommentar', exact: true })).toHaveValue('E2E-Slotkommentar')
+    await expect(editor.getByText('DLC für diesen Slot')).toBeVisible()
     await page.getByTestId('slot-editor').getByRole('combobox', { name: 'Rolle', exact: true }).selectOption({ label: 'E2E-Hauptzeus' })
 
     // Teams sortieren: Bravo vor Alpha
@@ -135,6 +184,10 @@ test.describe('Missionen (Ablauf)', () => {
     await alpha.getByRole('button', { name: 'Kommentar & Trupps bearbeiten' }).click()
     await alpha.getByRole('button', { name: 'Gruppe als eigene Vorlage speichern' }).click()
     await expect(page.getByText('„Alpha“ unter Meine Vorlagen gespeichert.', { exact: true })).toBeVisible()
+    // Trupp als eigene Vorlage; danach unter „+ Trupp hinzufügen“ wählbar (ME-09)
+    await alpha.getByTitle('Trupp 1 als eigene Trupp-Vorlage speichern').click()
+    await expect(page.getByText('„Trupp 1“ unter Meine Vorlagen gespeichert.', { exact: true })).toBeVisible()
+    await expect(alpha.getByRole('combobox', { name: 'Trupp hinzufügen' }).locator('option', { hasText: 'Trupp 1' }).first()).toBeAttached()
     await page.goto('/portal/vorlagen')
     await page.getByRole('tab', { name: 'Presets' }).click()
     await expect(page.getByRole('textbox', { name: 'Name des Presets' }).first()).toHaveValue('Alpha')
@@ -214,7 +267,7 @@ test.describe('Missionen (Ablauf)', () => {
     await ctx.close()
   })
 
-  test('Briefing-Editor: Bausteine, Phasen sortieren, Platzhalter an der Cursorposition, Zähler, Vorschau; Kommandokette (ME-24, ME-30, ME-31, ME-32)', async ({ page }, info) => {
+  test('Briefing-Editor: Bausteine, Phasen sortieren, Platzhalter an der Cursorposition, Zähler, Vorschau; Kommandokette; Event-Details bearbeiten (ME-24, ME-30, ME-31, ME-32, MI-09)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Briefing')
     await login(page, 'admin', info)
@@ -249,6 +302,13 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByTestId('briefing-save').click()
     await expect(page.getByTestId('briefing-view')).toContainText('Gegner bei E2E-Insel stark.')
     await expect(page.getByTestId('briefing-view')).toContainText('Zweite')
+
+    // „Event-Details bearbeiten“ mit Recht (MI-09)
+    await page.getByRole('button', { name: /Event-Details bearbeiten/ }).click()
+    await page.getByTestId('mission-title').fill(`${m.title} geändert`)
+    await page.getByTestId('details-save').click()
+    await expect(page.getByText('Event-Details gespeichert.', { exact: true })).toBeVisible()
+    await expect(page.getByTestId('mission-heading')).toHaveText(`${m.title} geändert`)
   })
 
   test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {

@@ -134,6 +134,8 @@ export async function seedMission(db: Database, variant: 1 | 2) {
   return { id: mission, title }
 }
 
+export const E2E_LANDING_DLC = 'E2E-Wüste'
+
 export async function seedAll(db: Database) {
   const base = await upsertBase(db)
   await seedMissionBase(db, base)
@@ -159,6 +161,10 @@ export async function seedAll(db: Database) {
   const slots = []
   for (const sort of [0, 1]) slots.push(await id(db.insert(s.slot).values({ groupId: group, roleId: base.role, areaId: base.area, sort })))
   await db.insert(s.slotAssignment).values({ missionId: mission, slotId: slots[0]!, memberId: active!.id })
+  // DLC-Hinweis auf der Landingpage-Kachel (LP-05)
+  const [dlc] = await db.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(eq(s.catalogDlc.name, E2E_LANDING_DLC))
+  const dlcId = dlc?.id ?? await id(db.insert(s.catalogDlc).values({ name: E2E_LANDING_DLC, sort: 998 }))
+  await db.insert(s.missionDlc).values({ missionId: mission, dlcId })
 }
 
 /** Akten, die ein Test im Portal anlegt (Anwärter, Zuordnungen), vor dem Test entfernen */
