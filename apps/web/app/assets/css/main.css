@@ -81,4 +81,17 @@
     outline: 2px solid var(--accent-text);
     outline-offset: 2px;
   }
+
+  /*
+   * Nur im Dev-Modus: Der DevTools-Knopf (devframes-onboard 1.4) hat einen absolut positionierten Leuchteffekt,
+   * der 24 px unter den Bildschirmrand ragt. Die Seite wird dadurch scrollbar und die Sidebar rutscht mit.
+   * Als festes, 0 px breites Element an der linken Kante bleibt alles an seiner Stelle, ragt aber nicht mehr in die Seite.
+   */
+  devframes-onboard {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 0;
+    height: 100vh;
+  }
 }
