@@ -49,10 +49,10 @@ export default defineNuxtConfig({
     public: {
       /** NUXT_PUBLIC_SITE_URL, z. B. https://eudef.de – Rücksprung-Adresse für Discord */
       siteUrl: '',
-      /** NUXT_PUBLIC_DISCORD_INVITE */
-      discordInvite: '',
-      /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS */
-      teamspeakAddress: '',
+      /** NUXT_PUBLIC_DISCORD_INVITE, öffentliche Einladung wie auf der bisherigen Landingpage */
+      discordInvite: 'https://discord.gg/EdWaDsrp55',
+      /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS, wie auf der bisherigen Landingpage */
+      teamspeakAddress: 'ts42.nitrado.net:12950',
       /**
        * Angaben für Impressum und Datenschutz (NUXT_PUBLIC_LEGAL_*), nur in der .env, nie im Repo.
        * Leer = die Seiten zeigen einen Platzhalter und den Entwurfs-Hinweis.
@@ -72,8 +72,8 @@ export default defineNuxtConfig({
         phone: '',
         /** Optional, nur bei einem eingetragenen Verein, z. B. „Amtsgericht Musterstadt, VR 12345“ */
         register: '',
-        /** Standort des Rechenzentrums, z. B. „Nürnberg, Deutschland“ */
-        hostingLocation: '',
+        /** Standort des Rechenzentrums; genauer z. B. „Nürnberg, Deutschland“ */
+        hostingLocation: 'Deutschland',
       },
     },
   },

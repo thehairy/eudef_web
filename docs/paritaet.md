@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 184 von 372 erledigt (366 davon zählen für den Go-live).
+Stand: 184 von 373 erledigt (367 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -27,7 +27,7 @@ Stand: 184 von 372 erledigt (366 davon zählen für den Go-live).
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 56 | 0 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
-| 8 Rest & Go-live | 48 | 2 |
+| 8 Rest & Go-live | 49 | 2 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
 
@@ -49,7 +49,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | LP-03 | „Member-Login“, angemeldet stattdessen „Zum Portal“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Landingpage zeigt „Zum Portal“) |
 | [x] | LP-04 | Impressum und Datenschutz erreichbar | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Impressum und Datenschutz) |
 | [x] | LP-05 | Einsatz-Karte: DLC-Hinweis (z. B. „APEX NÖTIG“) und „Zum Briefing & Slotten“ führt zur Einsatzseite (ohne Anmeldung über den Login) | 5 | P (`apps/web/tests/e2e/smoke.spec.ts`: Nächste Einsätze live aus dem Portal) |
-| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H |
+| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H – teilweise: Discord-Einladung und TeamSpeak als Standard in nuxt.config.ts (wie bisherige Seite); Gameserver offen |
 | [ ] | LP-07 | Impressum und Datenschutz vollständig: Angaben per `NUXT_PUBLIC_LEGAL_*` gesetzt, Frist nach dem Austritt festgelegt, kein Entwurfs-Hinweis mehr | 8 | H |
 
 ## Zugang & Konto
@@ -440,6 +440,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
 | [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: Phase 6. Abgehakt mit Phase 6 |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
+| [ ] | DS-12 | 12 Monate nach dem Austritt Konto und Akte löschen (per Nitro-Task); in Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ (so in der Datenschutzerklärung) | 8 | V |
 | [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H |
 
 ## Changelog

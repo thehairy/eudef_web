@@ -3,13 +3,13 @@
  * Datenschutzerklärung nach Art. 13 und 14 DSGVO, abgeleitet aus dem, was die Website tatsächlich verarbeitet.
  * Ändert sich die Verarbeitung (z. B. Discord-Bot- oder TeamSpeak-Abgleich ab Phase 9/10), muss dieser Text mit.
  * Zusagen, die erst mit Phase 8 technisch umgesetzt werden: Löschfrist IP-Adressen (DS-02), Server-Logs (DS-11),
- * Bericht und Löschung über die Kontoseite (DS-03/04). Bis dahin laufen Anfragen per E-Mail oder Discord.
+ * Bericht und Löschung über die Kontoseite (DS-03/04), Löschung 12 Monate nach dem Austritt (DS-12). Bis dahin laufen Anfragen per E-Mail oder Discord.
  */
 useSeoMeta({ title: 'Datenschutz · EUDEF' })
 const { info, complete } = useLegal()
 
-/** Aufbewahrung nach dem Austritt: offen, Entscheidung der Kompanieführung (leer = Platzhalter) */
-const RETENTION_AFTER_LEAVE = ''
+/** Aufbewahrung nach dem Austritt (Entscheidung 05.12.2026, umgesetzt mit DS-12) */
+const RETENTION_AFTER_LEAVE = '12 Monate nach deinem Austritt löschen wir dein Konto und deine Akte. In Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ statt deines Callsigns.'
 /** Tage, nach denen IP-Adressen im Anmelde-Protokoll gelöscht werden (DS-02) */
 const LOGIN_IP_DAYS = 90
 /** Tage, die Server-Logs des Reverse Proxys aufbewahrt werden (DS-11) */
@@ -143,13 +143,11 @@ const cookies = [
 
     <h2>8. Speicherdauer</h2>
     <p>
-      Wir speichern die Daten zu deiner Mitgliedschaft, solange du Mitglied bist. Nach deinem Austritt gilt:
-      <LegalValue
+      Wir speichern die Daten zu deiner Mitgliedschaft, solange du Mitglied bist. <LegalValue
         :value="RETENTION_AFTER_LEAVE"
         placeholder="Frist und Vorgehen nach dem Austritt"
       />
-      Auf deinen Wunsch löschen wir dein Konto und deine Akte innerhalb eines Monats. In Besetzungen, AARs und Freitexten steht
-      danach „Gelöschtes Mitglied“ statt deines Callsigns. Für IP-Adressen gelten die kürzeren Fristen aus den Abschnitten 3
+      Auf deinen Wunsch löschen wir beides schon früher, innerhalb eines Monats; dann steht dort „Gelöschtes Mitglied“. Für IP-Adressen gelten die kürzeren Fristen aus den Abschnitten 3
       und 6.
     </p>
 
