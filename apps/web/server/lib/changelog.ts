@@ -1,6 +1,6 @@
 /**
  * 07 Changelog: Einträge mit Datum, Titel, Tags und Punkten, neueste oben (CL-01).
- * Lesen dürfen alle Mitglieder; anlegen, ändern und löschen nur Superuser (die Demo hat dafür kein eigenes Recht).
+ * Lesen dürfen alle Mitglieder; anlegen, ändern und löschen mit „Changelog pflegen“ (changelog.edit; in der Demo nur Superuser).
  */
 import { desc, eq, schema as s } from '@eudef/db'
 import { z } from 'zod'

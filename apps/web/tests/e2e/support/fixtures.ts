@@ -50,7 +50,7 @@ export const PEOPLE: Record<PersonKey, Person> = {
   private: { key: 'private', name: 'Flieger', record: 'confirmed', onServer: true, memberRole: true },
   // nur technik.spec.ts: Modset-Verwaltung und Changelog-Pflege (Superuser)
   techie: { key: 'techie', name: 'Techniker', record: 'confirmed', onServer: true, memberRole: true, permissions: ['modset.edit'] },
-  chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, permissions: ['changelog.edit'] },
   reader: { key: 'reader', name: 'Leser', record: 'confirmed', onServer: true, memberRole: true },
 }
 

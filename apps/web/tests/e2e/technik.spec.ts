@@ -164,7 +164,7 @@ test.describe('Lexikon, Modset und Changelog', () => {
     await expect(guides).not.toContainText('E2E-Leitfaden')
   })
 
-  test('Changelog: Superuser legen Einträge an, ändern und löschen sie; neueste oben mit „NEU“ (CL-01)', async ({ page }, info) => {
+  test('Changelog: mit „Changelog pflegen“ Einträge anlegen, ändern und löschen; neueste oben mit „NEU“ (CL-01)', async ({ page }, info) => {
     const title = `E2E-Änderung ${variantOf(info.project.name)}-${Date.now().toString(36)}`
     await reset('reader', info)
     await login(page, 'reader', info)

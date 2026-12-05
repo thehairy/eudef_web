@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * 07 Changelog wie in der Demo (CL-01): je Eintrag Datum, Titel, Tags und Punkte, neueste oben, der neueste mit „NEU“.
- * Superuser legen Einträge an, ändern und löschen sie (Tags kommagetrennt, ein Punkt je Zeile).
+ * Wer „Changelog pflegen“ (changelog.edit) hat, legt Einträge an, ändern und löschen sie (Tags kommagetrennt, ein Punkt je Zeile).
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
 import { apiError } from '~/utils/format'

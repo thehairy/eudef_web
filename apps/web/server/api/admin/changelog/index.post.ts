@@ -7,9 +7,9 @@ const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('delete'), id: z.number().int().positive() }),
 ])
 
-/** 07 Changelog pflegen: nur Superuser */
+/** 07 Changelog pflegen: Recht „Changelog pflegen“ (changelog.edit) */
 export default defineEventHandler(async (event) => {
-  const auth = await requireSuperuser(event)
+  const auth = await requirePermission(event, 'changelog.edit')
   const body = await readValidatedBody(event, Body.parse)
   const db = useDb()
   const actor = actorOf(auth)
