@@ -54,8 +54,15 @@
     {
       "idx": 7,
       "version": "5",
-      "when": 1796475479992,
-      "tag": "0007_import_records_weeks",
+      "when": 1796475754912,
+      "tag": "0007_slot_log_group_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1796476692450,
+      "tag": "0008_import_records_weeks",
       "breakpoints": true
     }
   ]

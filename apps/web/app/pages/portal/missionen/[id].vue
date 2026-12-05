@@ -2,7 +2,7 @@
 /*
  * Einsatzseite (02 › Mission, MI-05 ff.): Kopf mit Kartenmotiv und Eckdaten, Genehmigung, Reiter
  * „Slots & Anmeldung“ (Teilnahme, Teilnehmerübersicht, Slotliste mit Zeus-Modus, Protokolle) und
- * „Briefing / OPORD“. Der AAR folgt mit Phase 6.
+ * „Briefing / OPORD“. Ab 1700 px dreispaltig wie die Demo. Der AAR folgt mit Phase 6.
  */
 import { BUDDY_TEAMS, EVENT_TYPES } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
@@ -22,6 +22,12 @@ const TABS = [
   { key: 'aar', label: 'After Action Report', num: '03' },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('slots')
+/* Spalten ab 1700 px wie in der Demo: Slots mit beiden Seitenspalten, Briefing nur mit der linken (rechts hat es eigene), AAR ohne */
+const cols = computed(() => tab.value === 'slots'
+  ? { wrap: 'min-[1700px]:grid-cols-[360px_minmax(0,1fr)_340px] min-[1700px]:grid-rows-[auto_1fr]', mid: 'min-[1700px]:col-start-2 min-[1700px]:row-start-1', main: 'min-[1700px]:col-start-2 min-[1700px]:row-start-2' }
+  : tab.value === 'brief'
+    ? { wrap: 'min-[1700px]:grid-cols-[360px_minmax(0,1fr)] min-[1700px]:grid-rows-[auto_1fr]', mid: 'min-[1700px]:col-start-2 min-[1700px]:row-start-1', main: 'min-[1700px]:col-start-2 min-[1700px]:row-start-2' }
+    : { wrap: '', mid: '', main: '' })
 
 const busy = ref(false)
 async function call(path: string, body: Record<string, unknown>, ok?: string): Promise<boolean> {
@@ -202,439 +208,522 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
 <template>
   <PortalPage
     title="Einsatzseite"
-    crumb="Missionen / Einsatzseite"
+    :crumb="m ? `Missionen / ${m.title}` : 'Missionen / Einsatzseite'"
   >
-    <EuButton
-      to="/portal/missionen"
-      variant="ghost"
-      size="s"
-      class="mb-4"
-    >
-      ← Alle Missionen
-    </EuButton>
-    <EuNotice
-      v-if="error || !m"
-      variant="danger"
-    >
-      Diese Mission gibt es nicht oder du kannst sie nicht sehen.
-    </EuNotice>
-    <template v-else>
-      <!-- Kopf -->
-      <section
-        class="mb-6 overflow-hidden rounded-md border border-line bg-surface-200"
-        data-testid="mission-head"
+    <!--
+      Raster wie in der Demo: ab 1700 px links „Deine Teilnahme“ und Teilnahmeübersicht, in der Mitte Kopf, Reiter und
+      Slotliste, rechts „So funktioniert das Slotting“, Protokoll und Verlauf (beide Seitenspalten mitlaufend).
+      Darunter eine Spalte: Teilnahme unter den Reitern, Erklärung und Protokoll unter der Slotliste.
+    -->
+    <template v-if="error || !m">
+      <EuButton
+        to="/portal/missionen"
+        variant="ghost"
+        size="s"
+        class="mb-4"
       >
-        <div
-          class="relative border-b-[3px]"
-          :style="{ borderBottomColor: typeColor }"
-        >
-          <EuMapArt
-            :name="m.map.name"
-            :biome="m.map.biome"
-            :width="1400"
-            :height="200"
-            class="h-[120px]"
-          />
-          <span class="absolute right-3 top-3 rounded-xs bg-bg/80 px-2 py-1 font-mono text-[11px] tracking-[0.08em] text-ink-soft">KARTE · {{ m.map.name || '–' }}</span>
-        </div>
-        <div class="grid grid-cols-[minmax(0,1fr)_380px] gap-6 p-6 max-lg:grid-cols-1">
-          <div>
-            <div class="mb-2 flex flex-wrap items-center gap-2">
-              <EuTypeChip :type="m.type" />
-              <EuChip
-                v-if="m.dlcs.length"
-                variant="pending"
-              >
-                DLC benötigt: {{ m.dlcs.map(d => d.name).join(', ') }}
-              </EuChip>
-              <EuChip v-if="m.status === 'published' && !m.running && m.gate.ok">
-                Anmeldung offen
-              </EuChip>
-              <EuChip
-                v-else-if="m.approval.pending"
-                variant="pending"
-              >
-                Genehmigung ausstehend
-              </EuChip>
-              <EuChip v-if="m.running">
-                Läuft
-              </EuChip>
-              <EuChip
-                v-if="m.status === 'rejected'"
-                variant="danger"
-              >
-                Abgelehnt
-              </EuChip>
-            </div>
-            <p
-              v-if="m.eventNo"
-              class="m-0 font-mono text-[13px] text-ink-soft"
-            >
-              #{{ m.eventNo }}
-            </p>
-            <h2
-              class="m-0 mb-4 font-display text-[34px] font-bold uppercase leading-tight"
-              data-testid="mission-heading"
-            >
-              {{ m.title }}
-            </h2>
-            <dl class="m-0 grid grid-cols-3 gap-x-6 gap-y-3 max-md:grid-cols-2">
-              <div
-                v-for="[k, v] in facts"
-                :key="k"
-              >
-                <EuLabel
-                  as="dt"
-                  class="mb-0.5"
-                >
-                  {{ k.toUpperCase() }}
-                </EuLabel>
-                <dd class="m-0 text-[14px]">
-                  {{ v }}
-                </dd>
-              </div>
-            </dl>
-          </div>
-          <div class="flex flex-col gap-3">
-            <EuButton
-              v-if="m.perms.editDetails && !details"
-              data-testid="details-edit"
-              @click="openDetails"
-            >
-              ✎ Event-Details bearbeiten
-            </EuButton>
-            <EuButton
-              v-if="m.perms.resubmit"
-              variant="primary"
-              :to="`/portal/missionen/neu?von=${m.id}`"
-            >
-              Überarbeiten & erneut einreichen
-            </EuButton>
-            <div class="flex items-center justify-between rounded-md border border-line px-4 py-3">
-              <span class="text-[13px] text-ink-soft">Dein Status</span>
-              <EuStatusChip :status="myStatus" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      <!-- Event-Details bearbeiten wie in der Demo: Karte mit Akzentrand unter dem Kopf -->
-      <section
-        v-if="details && lists"
-        class="mb-6 rounded-md border border-accent bg-surface-200 p-6"
-        aria-labelledby="details-edit-title"
-      >
-        <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-          <h2
-            id="details-edit-title"
-            class="m-0 font-display text-[22px] font-bold uppercase"
-          >
-            Event-Details bearbeiten
-          </h2>
-          <span class="font-mono text-[11px] tracking-[0.04em] text-ink-muted">Ein neues Datum verschiebt die Briefing-Termine (UP) automatisch mit.</span>
-        </div>
-        <MissionDetailsForm
-          v-model="details"
-          :lists="lists"
-          variant="edit"
-        />
-        <div class="mt-5 flex justify-end gap-2">
-          <EuButton @click="details = null">
-            Abbrechen
-          </EuButton>
-          <EuButton
-            variant="primary"
-            :disabled="busy"
-            data-testid="details-save"
-            @click="saveDetails"
-          >
-            Speichern
-          </EuButton>
-        </div>
-      </section>
-
-      <!-- Genehmigung -->
-      <EuCard
-        v-if="m.approval.pending || m.status === 'rejected'"
-        class="mb-6 border-warn"
-        data-testid="approval"
-      >
-        <div class="flex flex-col gap-3 p-5 text-[14px]">
-          <EuLabel class="text-warn-text">
-            {{ m.status === 'rejected' ? 'ABGELEHNT' : 'GENEHMIGUNG AUSSTEHEND' }}
-          </EuLabel>
-          <p class="m-0">
-            <template v-if="m.status === 'rejected'">
-              Abgelehnt von {{ m.approval.rejection?.by }}: „{{ m.approval.rejection?.reason }}“. Der Ersteller kann die Mission überarbeiten und erneut einreichen.
-            </template>
-            <template v-else-if="!m.approval.neverApproved">
-              Nach der letzten Genehmigung sind neue genehmigungspflichtige Punkte dazugekommen. Anmeldung und Slotten sind gesperrt, bis sie genehmigt sind.
-            </template>
-            <template v-else>
-              Die Slotliste missachtet Begrenzungen oder ändert den Bereich von Slots. Anmeldung und Slotten öffnen, sobald die Mission genehmigt ist.
-            </template>
-          </p>
-          <p class="m-0 text-[13px] text-ink-muted">
-            Erstellt von {{ m.createdBy || '—' }}<template v-if="m.changedBy && m.changedBy !== m.createdBy">
-              · zuletzt geändert von {{ m.changedBy }}
-            </template>
-          </p>
-          <ul class="m-0 flex flex-col gap-1 pl-0">
-            <li
-              v-for="(i, n) in m.approval.issues"
-              :key="n"
-              class="flex list-none gap-2"
-              :class="i.fresh ? '' : 'text-ink-muted'"
-            >
-              <span class="font-mono text-warn-text">{{ i.kind === 'lim' ? '!' : '~' }}</span>{{ i.text }}<template v-if="i.fresh && !m.approval.neverApproved">
-                (neu)
-              </template>
-            </li>
-          </ul>
-          <template v-if="m.perms.approve && m.status !== 'rejected'">
-            <EuInput
-              v-model="rejectReason"
-              placeholder="Begründung (Pflicht beim Ablehnen)"
-              aria-label="Begründung"
-            />
-            <div class="flex gap-2">
-              <EuButton
-                variant="primary"
-                :disabled="busy"
-                data-testid="approve"
-                @click="approve"
-              >
-                Genehmigen
-              </EuButton>
-              <EuButton
-                variant="danger"
-                :disabled="busy"
-                data-testid="reject"
-                @click="reject"
-              >
-                Ablehnen
-              </EuButton>
-            </div>
-          </template>
-          <p
-            v-else-if="m.status !== 'rejected'"
-            class="m-0 text-[13px] text-ink-muted"
-          >
-            Genehmigen dürfen Mitglieder mit „Abweichende Slotlisten genehmigen“.
-          </p>
-        </div>
-      </EuCard>
-      <EuNotice
-        v-else-if="m.approval.rejection && (m.perms.manage || m.perms.approve)"
-        variant="danger"
-        class="mb-6"
-      >
-        Letzte Änderung am {{ fmtWhen(m.approval.rejection.at) }} von {{ m.approval.rejection.by }} abgelehnt: „{{ m.approval.rejection.reason }}“.
+        ← Alle Missionen
+      </EuButton>
+      <EuNotice variant="danger">
+        Diese Mission gibt es nicht oder du kannst sie nicht sehen.
       </EuNotice>
-
-      <EuTabs
-        v-model="tab"
-        :items="TABS"
-        label="Bereiche der Mission"
-        testid-prefix="tab-"
-        class="mb-6"
-      />
-
-      <!-- 01 Slots & Anmeldung -->
-      <template v-if="tab === 'slots'">
-        <EuCard class="mb-8">
-          <div class="grid grid-cols-2 gap-8 p-5 max-lg:grid-cols-1">
-            <div class="flex flex-col gap-3">
-              <EuLabel>DEINE TEILNAHME</EuLabel>
-              <div class="grid grid-cols-3 gap-2">
-                <EuButton
-                  v-for="s in (['yes', 'later', 'no'] as const)"
-                  :key="s"
-                  :aria-pressed="m.me.signup === s"
-                  :disabled="busy || statusOff(s) || m.status !== 'published'"
-                  :data-testid="`signup-${s}`"
-                  @click="setStatus(s)"
-                >
-                  {{ STATUS_LABEL[s] }}
-                </EuButton>
-              </div>
-              <EuNotice
-                v-if="dlcAsk"
-                variant="info"
-              >
-                Diese Mission setzt {{ m.me.missingDlcs.map(d => d.name).join(' & ') }} voraus. Stelle sicher, dass du es besitzt.
-                <span class="mt-2 flex gap-2">
-                  <EuButton
-                    size="s"
-                    variant="primary"
-                    @click="dlcYes"
-                  >Ja, vorhanden</EuButton>
-                  <EuButton
-                    size="s"
-                    @click="dlcAsk = null"
-                  >Nein</EuButton>
-                </span>
-              </EuNotice>
-              <EuNotice
-                v-if="m.type === 'drill'"
-                :variant="m.me.drillLiable ? 'warn' : 'plain'"
-              >
-                {{ m.me.drillLiable ? 'Manöver sind Pflicht. Wer nicht kommt und sich nicht mit Grund abmeldet, fehlt unentschuldigt.' : 'Für dich ist das Manöver freiwillig.' }}
-              </EuNotice>
-              <EuField :label="m.me.drillLiable ? 'Kommentar (bei „Nein“ der Grund der Abmeldung)' : 'Kommentar (optional)'">
-                <EuInput
-                  v-model="comment"
-                  :placeholder="m.me.drillLiable ? 'z. B. Spätschicht – ohne Grund unentschuldigt' : 'z. B. komme 20 Min. später'"
-                  data-testid="signup-comment"
-                  @change="saveComment"
-                />
-              </EuField>
-              <EuNotice
-                v-if="m.me.absence"
-                :variant="m.me.absence.status === 'approved' ? 'info' : m.me.absence.status === 'rejected' ? 'danger' : 'warn'"
-              >
-                {{ m.me.absence.status === 'approved' ? 'Abmeldung bestätigt.' : m.me.absence.status === 'rejected' ? `Abmeldung abgelehnt${m.me.absence.decisionReason ? `: „${m.me.absence.decisionReason}“` : ''} – dein Fehlen gilt als unentschuldigt. Änderst du den Grund, wird neu geprüft.` : 'Deine Abmeldung wartet auf Bestätigung.' }}
-              </EuNotice>
-              <p class="m-0 text-[14px]">
-                <span class="text-ink-soft">Dein Slot:</span>
-                <strong data-testid="my-slot">{{ m.me.slotLabel || 'noch kein Slot gewählt' }}</strong>
-              </p>
-              <div
-                v-if="m.me.slotHolder"
-                class="flex flex-col gap-1"
-              >
+    </template>
+    <div
+      v-else
+      class="grid items-start gap-6"
+      :class="cols.wrap"
+      data-testid="mission-layout"
+    >
+      <div
+        class="min-w-0"
+        :class="cols.mid"
+      >
+        <EuButton
+          to="/portal/missionen"
+          variant="ghost"
+          size="s"
+          class="mb-4"
+        >
+          ← Alle Missionen
+        </EuButton>
+        <!-- Kopf -->
+        <section
+          class="mb-6 overflow-hidden rounded-md border border-line bg-surface-200"
+          data-testid="mission-head"
+        >
+          <div
+            class="relative border-b-[3px]"
+            :style="{ borderBottomColor: typeColor }"
+          >
+            <EuMapArt
+              :name="m.map.name"
+              :biome="m.map.biome"
+              :width="1400"
+              :height="200"
+              class="h-[120px]"
+            />
+            <span class="absolute right-3 top-3 rounded-xs bg-bg/80 px-2 py-1 font-mono text-[11px] tracking-[0.08em] text-ink-soft">KARTE · {{ m.map.name || '–' }}</span>
+          </div>
+          <div class="grid grid-cols-[minmax(0,1fr)_380px] gap-6 p-6 max-lg:grid-cols-1">
+            <div>
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <EuTypeChip :type="m.type" />
                 <EuChip
-                  :variant="m.me.slotHolder.fest ? 'ok' : 'gold'"
-                  class="self-start"
+                  v-if="m.dlcs.length"
+                  variant="pending"
                 >
-                  {{ m.me.slotHolder.chip }}
+                  DLC benötigt: {{ m.dlcs.map(d => d.name).join(', ') }}
                 </EuChip>
-                <span class="text-[12px] text-ink-muted">{{ m.me.slotHolder.info }} (deine Freigabe: {{ m.me.myUnlockText }})</span>
+                <EuChip v-if="m.status === 'published' && !m.running && m.gate.ok">
+                  Anmeldung offen
+                </EuChip>
+                <EuChip
+                  v-else-if="m.approval.pending"
+                  variant="pending"
+                >
+                  Genehmigung ausstehend
+                </EuChip>
+                <EuChip v-if="m.running">
+                  Läuft
+                </EuChip>
+                <EuChip
+                  v-if="m.status === 'rejected'"
+                  variant="danger"
+                >
+                  Abgelehnt
+                </EuChip>
               </div>
               <p
-                v-if="m.me.hours"
-                class="m-0 text-[13px] text-ink-soft"
+                v-if="m.eventNo"
+                class="m-0 font-mono text-[13px] text-ink-soft"
               >
-                Erwartete Zeit: {{ m.me.hours }}
+                #{{ m.eventNo }}
               </p>
-              <EuNotice
-                v-if="m.me.displaced"
-                variant="warn"
+              <h2
+                class="m-0 mb-4 font-display text-[34px] font-bold uppercase leading-tight"
+                data-testid="mission-heading"
               >
-                {{ m.me.displaced.zeus ? `Zeus ${m.me.displaced.by} hat dich von ${m.me.displaced.slot} umgeteilt.` : `${m.me.displaced.by} hat dich auf ${m.me.displaced.slot} übernommen (mit Freigabe).` }} Bitte neu slotten.
-              </EuNotice>
-              <EuNotice
-                v-if="gateText"
-                variant="plain"
-              >
-                {{ gateText }}
-              </EuNotice>
-              <template v-if="m.gate.ok && !m.me.slotKey && m.me.signup !== 'no' && m.me.signup !== 'reserve'">
-                <EuButton
-                  variant="accent"
-                  :disabled="busy"
-                  data-testid="random-slot"
-                  @click="randomSlot()"
+                {{ m.title }}
+              </h2>
+              <dl class="m-0 grid grid-cols-3 gap-x-6 gap-y-3 max-md:grid-cols-2">
+                <div
+                  v-for="[k, v] in facts"
+                  :key="k"
                 >
-                  Zufälligen Slot mit Freigabe nehmen
-                </EuButton>
-                <p class="m-0 text-[12px] text-ink-muted">
-                  Mit „Ja“ ohne Slot wirst du vor Missionsbeginn automatisch auf einen Slot gesetzt, für den du eine Freigabe hast.
-                </p>
+                  <EuLabel
+                    as="dt"
+                    class="mb-0.5"
+                  >
+                    {{ k.toUpperCase() }}
+                  </EuLabel>
+                  <dd class="m-0 text-[14px]">
+                    {{ v }}
+                  </dd>
+                </div>
+              </dl>
+            </div>
+            <div class="flex flex-col gap-3">
+              <EuButton
+                v-if="m.perms.editDetails && !details"
+                data-testid="details-edit"
+                @click="openDetails"
+              >
+                ✎ Event-Details bearbeiten
+              </EuButton>
+              <EuButton
+                v-if="m.perms.resubmit"
+                variant="primary"
+                :to="`/portal/missionen/neu?von=${m.id}`"
+              >
+                Überarbeiten & erneut einreichen
+              </EuButton>
+              <div class="flex items-center justify-between rounded-md border border-line px-4 py-3">
+                <span class="text-[13px] text-ink-soft">Dein Status</span>
+                <EuStatusChip :status="myStatus" />
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Event-Details bearbeiten wie in der Demo: Karte mit Akzentrand unter dem Kopf -->
+        <section
+          v-if="details && lists"
+          class="mb-6 rounded-md border border-accent bg-surface-200 p-6"
+          aria-labelledby="details-edit-title"
+        >
+          <div class="mb-4 flex flex-wrap items-baseline justify-between gap-3">
+            <h2
+              id="details-edit-title"
+              class="m-0 font-display text-[22px] font-bold uppercase"
+            >
+              Event-Details bearbeiten
+            </h2>
+            <span class="font-mono text-[11px] tracking-[0.04em] text-ink-muted">Ein neues Datum verschiebt die Briefing-Termine (UP) automatisch mit.</span>
+          </div>
+          <MissionDetailsForm
+            v-model="details"
+            :lists="lists"
+            variant="edit"
+          />
+          <div class="mt-5 flex justify-end gap-2">
+            <EuButton @click="details = null">
+              Abbrechen
+            </EuButton>
+            <EuButton
+              variant="primary"
+              :disabled="busy"
+              data-testid="details-save"
+              @click="saveDetails"
+            >
+              Speichern
+            </EuButton>
+          </div>
+        </section>
+
+        <!-- Genehmigung -->
+        <EuCard
+          v-if="m.approval.pending || m.status === 'rejected'"
+          class="mb-6 border-warn"
+          data-testid="approval"
+        >
+          <div class="flex flex-col gap-3 p-5 text-[14px]">
+            <EuLabel class="text-warn-text">
+              {{ m.status === 'rejected' ? 'ABGELEHNT' : 'GENEHMIGUNG AUSSTEHEND' }}
+            </EuLabel>
+            <p class="m-0">
+              <template v-if="m.status === 'rejected'">
+                Abgelehnt von {{ m.approval.rejection?.by }}: „{{ m.approval.rejection?.reason }}“. Der Ersteller kann die Mission überarbeiten und erneut einreichen.
               </template>
+              <template v-else-if="!m.approval.neverApproved">
+                Nach der letzten Genehmigung sind neue genehmigungspflichtige Punkte dazugekommen. Anmeldung und Slotten sind gesperrt, bis sie genehmigt sind.
+              </template>
+              <template v-else>
+                Die Slotliste missachtet Begrenzungen oder ändert den Bereich von Slots. Anmeldung und Slotten öffnen, sobald die Mission genehmigt ist.
+              </template>
+            </p>
+            <p class="m-0 text-[13px] text-ink-muted">
+              Erstellt von {{ m.createdBy || '—' }}<template v-if="m.changedBy && m.changedBy !== m.createdBy">
+                · zuletzt geändert von {{ m.changedBy }}
+              </template>
+            </p>
+            <ul class="m-0 flex flex-col gap-1 pl-0">
+              <li
+                v-for="(i, n) in m.approval.issues"
+                :key="n"
+                class="flex list-none gap-2"
+                :class="i.fresh ? '' : 'text-ink-muted'"
+              >
+                <span class="font-mono text-warn-text">{{ i.kind === 'lim' ? '!' : '~' }}</span>{{ i.text }}<template v-if="i.fresh && !m.approval.neverApproved">
+                  (neu)
+                </template>
+              </li>
+            </ul>
+            <template v-if="m.perms.approve && m.status !== 'rejected'">
+              <EuInput
+                v-model="rejectReason"
+                placeholder="Begründung (Pflicht beim Ablehnen)"
+                aria-label="Begründung"
+              />
+              <div class="flex gap-2">
+                <EuButton
+                  variant="primary"
+                  :disabled="busy"
+                  data-testid="approve"
+                  @click="approve"
+                >
+                  Genehmigen
+                </EuButton>
+                <EuButton
+                  variant="danger"
+                  :disabled="busy"
+                  data-testid="reject"
+                  @click="reject"
+                >
+                  Ablehnen
+                </EuButton>
+              </div>
+            </template>
+            <p
+              v-else-if="m.status !== 'rejected'"
+              class="m-0 text-[13px] text-ink-muted"
+            >
+              Genehmigen dürfen Mitglieder mit „Abweichende Slotlisten genehmigen“.
+            </p>
+          </div>
+        </EuCard>
+        <EuNotice
+          v-else-if="m.approval.rejection && (m.perms.manage || m.perms.approve)"
+          variant="danger"
+          class="mb-6"
+        >
+          Letzte Änderung am {{ fmtWhen(m.approval.rejection.at) }} von {{ m.approval.rejection.by }} abgelehnt: „{{ m.approval.rejection.reason }}“.
+        </EuNotice>
+
+        <EuTabs
+          v-model="tab"
+          :items="TABS"
+          label="Bereiche der Mission"
+          testid-prefix="tab-"
+        />
+      </div>
+
+      <!-- Linke Spalte: Teilnahme (Slots & Anmeldung, ab 1700 px auch beim Briefing) -->
+      <aside
+        v-if="tab !== 'aar'"
+        aria-label="Teilnahme"
+        class="min-w-0 grid-cols-2 items-start gap-6 max-lg:grid-cols-1 min-[1700px]:sticky min-[1700px]:top-6 min-[1700px]:col-start-1 min-[1700px]:row-span-2 min-[1700px]:row-start-1 min-[1700px]:grid min-[1700px]:max-h-[calc(100vh-48px)] min-[1700px]:grid-cols-1 min-[1700px]:gap-4 min-[1700px]:overflow-y-auto"
+        :class="tab === 'slots' ? 'grid' : 'hidden'"
+        data-testid="mission-rail-left"
+      >
+        <EuCard
+          class="min-w-0"
+          aria-label="Deine Teilnahme"
+        >
+          <div class="flex flex-col gap-3 px-4.5 py-4">
+            <EuLabel>DEINE TEILNAHME</EuLabel>
+            <div class="grid grid-cols-3 gap-2">
+              <EuButton
+                v-for="s in (['yes', 'later', 'no'] as const)"
+                :key="s"
+                :aria-pressed="m.me.signup === s"
+                :disabled="busy || statusOff(s) || m.status !== 'published'"
+                :data-testid="`signup-${s}`"
+                @click="setStatus(s)"
+              >
+                {{ STATUS_LABEL[s] }}
+              </EuButton>
+            </div>
+            <EuNotice
+              v-if="dlcAsk"
+              variant="info"
+            >
+              Diese Mission setzt {{ m.me.missingDlcs.map(d => d.name).join(' & ') }} voraus. Stelle sicher, dass du es besitzt.
+              <span class="mt-2 flex gap-2">
+                <EuButton
+                  size="s"
+                  variant="primary"
+                  @click="dlcYes"
+                >Ja, vorhanden</EuButton>
+                <EuButton
+                  size="s"
+                  @click="dlcAsk = null"
+                >Nein</EuButton>
+              </span>
+            </EuNotice>
+            <EuNotice
+              v-if="m.type === 'drill'"
+              :variant="m.me.drillLiable ? 'warn' : 'plain'"
+            >
+              {{ m.me.drillLiable ? 'Manöver sind Pflicht. Wer nicht kommt und sich nicht mit Grund abmeldet, fehlt unentschuldigt.' : 'Für dich ist das Manöver freiwillig.' }}
+            </EuNotice>
+            <EuField :label="m.me.drillLiable ? 'Kommentar (bei „Nein“ der Grund der Abmeldung)' : 'Kommentar (optional)'">
+              <EuInput
+                v-model="comment"
+                :placeholder="m.me.drillLiable ? 'z. B. Spätschicht – ohne Grund unentschuldigt' : 'z. B. komme 20 Min. später'"
+                data-testid="signup-comment"
+                @change="saveComment"
+              />
+            </EuField>
+            <EuNotice
+              v-if="m.me.absence"
+              :variant="m.me.absence.status === 'approved' ? 'info' : m.me.absence.status === 'rejected' ? 'danger' : 'warn'"
+            >
+              {{ m.me.absence.status === 'approved' ? 'Abmeldung bestätigt.' : m.me.absence.status === 'rejected' ? `Abmeldung abgelehnt${m.me.absence.decisionReason ? `: „${m.me.absence.decisionReason}“` : ''} – dein Fehlen gilt als unentschuldigt. Änderst du den Grund, wird neu geprüft.` : 'Deine Abmeldung wartet auf Bestätigung.' }}
+            </EuNotice>
+            <p class="m-0 text-[14px]">
+              <span class="text-ink-soft">Dein Slot: </span>
+              <strong data-testid="my-slot">{{ m.me.slotLabel || 'noch kein Slot gewählt' }}</strong>
+            </p>
+            <div
+              v-if="m.me.slotHolder"
+              class="flex flex-col gap-1"
+            >
+              <EuChip
+                :variant="m.me.slotHolder.fest ? 'ok' : 'gold'"
+                class="self-start"
+              >
+                {{ m.me.slotHolder.chip }}
+              </EuChip>
+              <span class="text-[12px] text-ink-muted">{{ m.me.slotHolder.info }} (deine Freigabe: {{ m.me.myUnlockText }})</span>
+            </div>
+            <p
+              v-if="m.me.hours"
+              class="m-0 text-[13px] text-ink-soft"
+            >
+              Erwartete Zeit: {{ m.me.hours }}
+            </p>
+            <EuNotice
+              v-if="m.me.displaced"
+              variant="warn"
+            >
+              {{ m.me.displaced.zeus ? `Zeus ${m.me.displaced.by} hat dich von ${m.me.displaced.slot} umgeteilt.` : `${m.me.displaced.by} hat dich auf ${m.me.displaced.slot} übernommen (mit Freigabe).` }} Bitte neu slotten.
+            </EuNotice>
+            <EuNotice
+              v-if="gateText"
+              variant="plain"
+            >
+              {{ gateText }}
+            </EuNotice>
+            <template v-if="m.gate.ok && !m.me.slotKey && m.me.signup !== 'no' && m.me.signup !== 'reserve'">
+              <EuButton
+                variant="accent"
+                :disabled="busy"
+                data-testid="random-slot"
+                @click="randomSlot()"
+              >
+                Zufälligen Slot mit Freigabe nehmen
+              </EuButton>
+              <p class="m-0 text-[12px] text-ink-muted">
+                Mit „Ja“ ohne Slot wirst du vor Missionsbeginn automatisch auf einen Slot gesetzt, für den du eine Freigabe hast.
+              </p>
+            </template>
+          </div>
+        </EuCard>
+        <EuCard
+          class="min-w-0"
+          data-testid="participants"
+        >
+          <div class="flex flex-col gap-2.5 border-b border-line px-4 pb-2.5 pt-3.5">
+            <div class="flex items-center justify-between gap-3">
+              <EuLabel>TEILNAHMEÜBERSICHT</EuLabel>
+              <EuButton
+                size="s"
+                variant="ghost"
+                class="min-[1700px]:hidden"
+                @click="showTable = !showTable"
+              >
+                {{ showTable ? 'Kurzfassung' : 'Als Tabelle' }}
+              </EuButton>
             </div>
             <div
-              class="flex flex-col gap-2"
-              data-testid="participants"
+              v-if="!showTable"
+              class="flex flex-col gap-2 min-[1700px]:hidden"
             >
-              <div class="flex items-center justify-between">
-                <EuLabel>TEILNAHMEÜBERSICHT</EuLabel>
-                <EuButton
-                  size="s"
-                  variant="ghost"
-                  @click="showTable = !showTable"
-                >
-                  {{ showTable ? 'Kurzfassung' : 'Als Tabelle' }}
-                </EuButton>
-              </div>
-              <template v-if="!showTable">
-                <div
-                  v-for="c in counts"
-                  :key="c.st"
-                  class="flex items-start gap-3 text-[13px]"
-                >
-                  <EuStatusChip
-                    :status="c.label"
-                    size="s"
-                    class="min-w-20 justify-center"
-                  />
-                  <span class="font-mono text-ink-soft">{{ c.names.length }}</span>
-                  <span class="text-ink-soft">{{ c.names.join(', ') || '—' }}</span>
-                </div>
-                <p class="m-0 text-[12px] text-ink-dim">
-                  Ohne Rückmeldung: {{ m.noResponse }}
-                </p>
-              </template>
               <div
-                v-if="showTable"
-                role="group"
-                aria-label="Filter Teilnahme"
-                class="flex flex-wrap gap-1.5"
+                v-for="c in counts"
+                :key="c.st"
+                class="flex items-start gap-3 text-[13px]"
               >
-                <EuButton
+                <EuStatusChip
+                  :status="c.label"
                   size="s"
-                  :aria-pressed="tFilter === 'resp'"
-                  @click="tFilter = 'resp'"
-                >
-                  Rückmeldungen ({{ m.participants.length }})
-                </EuButton>
-                <EuButton
-                  size="s"
-                  :aria-pressed="tFilter === 'all'"
-                  @click="tFilter = 'all'"
-                >
-                  Alle Mitglieder ({{ m.participants.length + m.noResponse }})
-                </EuButton>
+                  class="min-w-20 justify-center"
+                />
+                <span class="font-mono text-ink-soft">{{ c.names.length }}</span>
+                <span class="text-ink-soft">{{ c.names.join(', ') || '—' }}</span>
               </div>
-              <table
-                v-if="showTable"
-                class="w-full border-collapse text-[13px]"
-                data-testid="participants-table"
+              <p class="m-0 text-[12px] text-ink-dim">
+                Ohne Rückmeldung: {{ m.noResponse }}
+              </p>
+            </div>
+            <!-- Tabellenansicht wie die linke Spalte der Demo; ab 1700 px immer offen -->
+            <div
+              class="flex-wrap gap-1.5"
+              :class="showTable ? 'flex' : 'hidden min-[1700px]:flex'"
+            >
+              <EuStatusChip
+                v-for="c in counts"
+                :key="c.st"
+                :status="c.label"
+                size="s"
               >
-                <tbody>
-                  <tr
-                    v-for="p in tableRows"
-                    :key="p.id"
-                    class="border-b border-line align-top last:border-b-0"
-                    :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
+                {{ c.label.toUpperCase() }} {{ c.names.length }}
+              </EuStatusChip>
+              <EuChip
+                size="s"
+                variant="dim"
+              >
+                OFFEN {{ m.noResponse }}
+              </EuChip>
+            </div>
+            <div
+              role="group"
+              aria-label="Filter Teilnahme"
+              class="flex-wrap gap-1.5"
+              :class="showTable ? 'flex' : 'hidden min-[1700px]:flex'"
+            >
+              <EuButton
+                size="s"
+                :aria-pressed="tFilter === 'resp'"
+                @click="tFilter = 'resp'"
+              >
+                Rückmeldungen ({{ m.participants.length }})
+              </EuButton>
+              <EuButton
+                size="s"
+                :aria-pressed="tFilter === 'all'"
+                @click="tFilter = 'all'"
+              >
+                Alle Mitglieder ({{ m.participants.length + m.noResponse }})
+              </EuButton>
+            </div>
+          </div>
+          <div
+            class="overflow-x-auto"
+            :class="showTable ? '' : 'hidden min-[1700px]:block'"
+          >
+            <table
+              class="w-full border-collapse text-[13px]"
+              data-testid="participants-table"
+            >
+              <thead>
+                <tr class="text-left font-mono text-[10px] tracking-[0.08em] text-ink-dim">
+                  <th
+                    scope="col"
+                    class="px-4 py-2 font-medium"
                   >
-                    <td class="py-1.5 pr-2 font-semibold">
-                      {{ p.callsign }}<span
-                        v-if="p.noReason"
-                        class="block font-mono text-[10px] font-normal text-danger-text"
-                      >OHNE GRUND · UNENTSCHULDIGT</span>
-                    </td>
-                    <td class="py-1.5 pr-2">
-                      <EuStatusChip
-                        :status="STATUS_LABEL[p.status] ?? 'Offen'"
-                        size="s"
-                      />
-                      <EuChip
-                        v-if="p.absence"
-                        size="s"
-                        :variant="p.absence.status === 'approved' ? 'ok' : p.absence.status === 'rejected' ? 'danger' : 'pending'"
-                        class="ml-1"
-                      >
-                        {{ p.absence.status === 'approved' ? 'Abmeldung bestätigt' : p.absence.status === 'rejected' ? 'Abmeldung abgelehnt' : 'Abmeldung offen' }}
-                      </EuChip>
-                    </td>
-                    <td class="py-1.5 pr-2 text-ink-soft">
-                      {{ p.slot || '—' }}<span
-                        v-if="p.comment"
-                        class="block text-[12px] text-ink-muted"
-                      >„{{ p.comment }}“</span>
-                    </td>
-                    <td class="whitespace-nowrap py-1.5 text-right">
+                    SPIELER
+                  </th>
+                  <th
+                    scope="col"
+                    class="p-2 font-medium"
+                  >
+                    STATUS
+                  </th>
+                  <th
+                    scope="col"
+                    class="py-2 pl-2 pr-4 font-medium"
+                  >
+                    SLOT
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="p in tableRows"
+                  :key="p.id"
+                  class="border-t border-line align-top"
+                  :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
+                >
+                  <td class="px-4 py-1.5 font-semibold">
+                    {{ p.callsign }}<span
+                      v-if="p.comment"
+                      class="block text-[12px] font-normal text-ink-muted"
+                    >„{{ p.comment }}“</span><span
+                      v-if="p.noReason"
+                      class="block font-mono text-[10px] font-normal text-danger-text"
+                    >OHNE GRUND · UNENTSCHULDIGT</span>
+                  </td>
+                  <td class="p-2 py-1.5">
+                    <EuStatusChip
+                      :status="STATUS_LABEL[p.status] ?? 'Offen'"
+                      size="s"
+                    />
+                    <EuChip
+                      v-if="p.absence"
+                      size="s"
+                      :variant="p.absence.status === 'approved' ? 'ok' : p.absence.status === 'rejected' ? 'danger' : 'pending'"
+                      class="mt-1"
+                    >
+                      {{ p.absence.status === 'approved' ? 'Abmeldung bestätigt' : p.absence.status === 'rejected' ? 'Abmeldung abgelehnt' : 'Abmeldung offen' }}
+                    </EuChip>
+                  </td>
+                  <td class="py-1.5 pl-2 pr-4 text-[12px] text-ink-soft">
+                    {{ p.slot || '—' }}
+                    <span
+                      v-if="(m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open') || (m.perms.offConfirm && p.absence?.status === 'pending') || (m.type === 'drill' && m.perms.manage && p.status !== 'no' && p.status !== 'leave')"
+                      class="mt-1 flex flex-wrap gap-1"
+                    >
                       <EuButton
                         v-if="m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open'"
                         size="s"
@@ -644,16 +733,15 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                       >
                         {{ p.status === 'reserve' ? 'Aufheben' : 'Reserve' }}
                       </EuButton>
-                      <template v-if="m.perms.offConfirm && p.absence?.status === 'pending'">
-                        <EuButton
-                          size="s"
-                          variant="accent"
-                          :disabled="busy"
-                          @click="call('absence', { memberId: p.id, approve: true }, 'Abmeldung bestätigt.')"
-                        >
-                          Bestätigen
-                        </EuButton>
-                      </template>
+                      <EuButton
+                        v-if="m.perms.offConfirm && p.absence?.status === 'pending'"
+                        size="s"
+                        variant="accent"
+                        :disabled="busy"
+                        @click="call('absence', { memberId: p.id, approve: true }, 'Abmeldung bestätigt.')"
+                      >
+                        Bestätigen
+                      </EuButton>
                       <EuButton
                         v-if="m.type === 'drill' && m.perms.manage && p.status !== 'no' && p.status !== 'leave'"
                         size="s"
@@ -662,246 +750,259 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                       >
                         Abmelden
                       </EuButton>
-                      <span
-                        v-if="offFor === p.id"
-                        class="mt-1 flex justify-end gap-1"
-                      >
-                        <EuInput
-                          v-model="offWhy"
-                          size="s"
-                          class="w-36 min-w-0"
-                          placeholder="Grund"
-                          :aria-label="`Grund der Abmeldung von ${p.callsign}`"
-                          @keydown.enter="signOff(p.id)"
-                        />
-                        <EuButton
-                          size="s"
-                          variant="primary"
-                          @click="signOff(p.id)"
-                        >OK</EuButton>
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
+                    </span>
+                    <span
+                      v-if="offFor === p.id"
+                      class="mt-1 flex gap-1"
+                    >
+                      <EuInput
+                        v-model="offWhy"
+                        size="s"
+                        class="w-36 min-w-0"
+                        placeholder="Grund"
+                        :aria-label="`Grund der Abmeldung von ${p.callsign}`"
+                        @keydown.enter="signOff(p.id)"
+                      />
+                      <EuButton
+                        size="s"
+                        variant="primary"
+                        @click="signOff(p.id)"
+                      >OK</EuButton>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </EuCard>
+      </aside>
 
-        <!-- Slotliste -->
-        <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
-          <div class="flex flex-wrap items-center gap-3">
-            <h2 class="m-0 font-display text-[28px] font-bold uppercase">
-              Slotliste
-            </h2>
-            <span class="rounded-xs border border-line-strong px-2 py-1 font-mono text-[11px] tracking-[0.08em] text-ink-soft">UP-STAND: {{ m.upLabel }}</span>
-            <EuButton
-              v-if="m.perms.manage && m.status !== 'rejected'"
-              size="s"
-              :variant="zeusMode ? 'primary' : 'accent'"
-              :aria-pressed="zeusMode"
-              data-testid="zeus-toggle"
-              @click="toggleZeus"
-            >
-              {{ zeusMode ? 'Zeus-Modus beenden' : 'Zeus-Modus: Slots bearbeiten' }}
-            </EuButton>
-          </div>
-          <div class="flex gap-5 font-mono text-[13px] text-ink-soft">
-            <span><strong class="text-accent-text">{{ m.stats.filled }}</strong> geslottet</span>
-            <span><strong class="text-accent-text">{{ m.stats.fest }}</strong> fest</span>
-            <span><strong class="text-ink">{{ m.stats.free }}</strong> offen</span>
-            <span><strong class="text-ink-muted">{{ m.stats.locked }}</strong> gesperrt</span>
-          </div>
-        </div>
-        <EuProgress
-          :percent="m.stats.pct"
-          class="mb-4"
-        />
-
-        <p
-          v-if="!zeusMode && m.limitsOverridden && m.perms.manageAll"
-          class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
-          data-testid="limits-off"
-        >
-          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>Der Zeus hat die Begrenzungen für diese Mission deaktiviert.
-        </p>
-        <MissionZeusEditor
-          v-if="zeusMode"
-          ref="editor"
-          :mission-id="m.id"
-          :manage-all="m.perms.manageAll"
-          :occupants="occupants"
-          @changed="refresh"
-        />
-        <template v-else>
-          <div
-            v-if="m.yesWithoutSlot"
-            class="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface-200 px-4 py-3 text-[13px]"
-          >
-            <span>„Ja“ ohne Slot: <strong>{{ m.yesWithoutSlot }}</strong> – werden zum Missionsbeginn automatisch zufällig auf Slots mit Freigabe gesetzt.</span>
-            <EuButton
-              v-if="m.perms.manage"
-              size="s"
-              variant="accent"
-              :disabled="busy"
-              data-testid="auto-assign"
-              @click="call('zeus', { action: 'auto' }, 'Verteilt.')"
-            >
-              Jetzt verteilen
-            </EuButton>
-          </div>
-          <EuNotice
-            v-for="(c, n) in m.condLost"
-            :key="n"
-            variant="warn"
-            class="mb-2"
-          >
-            {{ c }}
-          </EuNotice>
-          <div class="mb-5 flex flex-wrap items-center justify-end gap-4">
-            <span class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
-              BUDDYTEAMS
-              <span
-                v-for="b in BUDDY_TEAMS"
-                :key="b.n"
-                class="flex items-center gap-1"
+      <div
+        class="min-w-0"
+        :class="cols.main"
+      >
+        <!-- 01 Slots & Anmeldung -->
+        <template v-if="tab === 'slots'">
+          <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
+            <div class="flex flex-wrap items-center gap-3">
+              <h2 class="m-0 font-display text-[28px] font-bold uppercase">
+                Slotliste
+              </h2>
+              <span class="rounded-xs border border-line-strong px-2 py-1 font-mono text-[11px] tracking-[0.08em] text-ink-soft">UP-STAND: {{ m.upLabel }}</span>
+              <EuButton
+                v-if="m.perms.manage && m.status !== 'rejected'"
+                size="s"
+                :variant="zeusMode ? 'primary' : 'accent'"
+                :aria-pressed="zeusMode"
+                data-testid="zeus-toggle"
+                @click="toggleZeus"
               >
-                <span
-                  class="inline-block size-2 rounded-full"
-                  :style="{ background: b.color }"
-                />{{ b.n }} {{ b.name }}<template v-if="b.squad">
-                  ({{ b.squad }})
-                </template>
-              </span>
-            </span>
-            <span class="flex items-center gap-1.5">
-              <EuLabel>ANSICHT</EuLabel>
-              <EuButton
-                size="s"
-                :aria-pressed="view === 'tiles'"
-                @click="setView('tiles')"
-              >▦ Kacheln</EuButton>
-              <EuButton
-                size="s"
-                :aria-pressed="view === 'list'"
-                @click="setView('list')"
-              >☰ Liste</EuButton>
-            </span>
-          </div>
-          <div
-            v-for="r in rows"
-            :key="r.key"
-            class="mb-8"
-          >
-            <EuLabel
-              as="h3"
-              class="m-0 mb-3 border-b border-line pb-2"
-            >
-              {{ r.label.toUpperCase() }}
-            </EuLabel>
-            <div
-              class="grid gap-4"
-              :class="r.cls"
-            >
-              <MissionGroupCard
-                v-for="g in r.groups"
-                :key="g.key"
-                :group="g"
-                :list="view === 'list'"
-                :busy="busy"
-                :can-open="m.perms.manage"
-                @join="(k: string, d: boolean) => call('slot', { action: 'take', key: k, dlcConfirmed: d })"
-                @take="(k: string, d: boolean) => call('slot', { action: 'takeover', key: k, dlcConfirmed: d })"
-                @leave="call('slot', { action: 'leave' })"
-                @open="(o: boolean) => call('zeus', { action: 'open', groupKey: g.key, open: o })"
-              />
+                {{ zeusMode ? 'Zeus-Modus beenden' : 'Zeus-Modus: Slots bearbeiten' }}
+              </EuButton>
+            </div>
+            <div class="flex gap-5 font-mono text-[13px] text-ink-soft">
+              <span><strong class="text-accent-text">{{ m.stats.filled }}</strong> geslottet</span>
+              <span><strong class="text-accent-text">{{ m.stats.fest }}</strong> fest</span>
+              <span><strong class="text-ink">{{ m.stats.free }}</strong> offen</span>
+              <span><strong class="text-ink-muted">{{ m.stats.locked }}</strong> gesperrt</span>
             </div>
           </div>
+          <EuProgress
+            :percent="m.stats.pct"
+            class="mb-4"
+          />
+
+          <p
+            v-if="!zeusMode && m.limitsOverridden && m.perms.manageAll"
+            class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
+            data-testid="limits-off"
+          >
+            <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>Der Zeus hat die Begrenzungen für diese Mission deaktiviert.
+          </p>
+          <MissionZeusEditor
+            v-if="zeusMode"
+            ref="editor"
+            :mission-id="m.id"
+            :manage-all="m.perms.manageAll"
+            :occupants="occupants"
+            @changed="refresh"
+          />
+          <template v-else>
+            <div
+              v-if="m.yesWithoutSlot"
+              class="mb-4 flex flex-wrap items-center gap-3 rounded-md border border-line bg-surface-200 px-4 py-3 text-[13px]"
+            >
+              <span>„Ja“ ohne Slot: <strong>{{ m.yesWithoutSlot }}</strong> – werden zum Missionsbeginn automatisch zufällig auf Slots mit Freigabe gesetzt.</span>
+              <EuButton
+                v-if="m.perms.manage"
+                size="s"
+                variant="accent"
+                :disabled="busy"
+                data-testid="auto-assign"
+                @click="call('zeus', { action: 'auto' }, 'Verteilt.')"
+              >
+                Jetzt verteilen
+              </EuButton>
+            </div>
+            <EuNotice
+              v-for="(c, n) in m.condLost"
+              :key="n"
+              variant="warn"
+              class="mb-2"
+            >
+              {{ c }}
+            </EuNotice>
+            <div class="mb-5 flex flex-wrap items-center justify-end gap-4">
+              <span class="flex flex-wrap items-center gap-3 font-mono text-[11px] text-ink-muted">
+                BUDDYTEAMS
+                <span
+                  v-for="b in BUDDY_TEAMS"
+                  :key="b.n"
+                  class="flex items-center gap-1"
+                >
+                  <span
+                    class="inline-block size-2 rounded-full"
+                    :style="{ background: b.color }"
+                  />{{ b.n }} {{ b.name }}<template v-if="b.squad">
+                    ({{ b.squad }})
+                  </template>
+                </span>
+              </span>
+              <span class="flex items-center gap-1.5">
+                <EuLabel>ANSICHT</EuLabel>
+                <EuButton
+                  size="s"
+                  :aria-pressed="view === 'tiles'"
+                  @click="setView('tiles')"
+                >▦ Kacheln</EuButton>
+                <EuButton
+                  size="s"
+                  :aria-pressed="view === 'list'"
+                  @click="setView('list')"
+                >☰ Liste</EuButton>
+              </span>
+            </div>
+            <div
+              v-for="r in rows"
+              :key="r.key"
+              class="mb-8"
+            >
+              <EuLabel
+                as="h3"
+                class="m-0 mb-3 border-b border-line pb-2"
+              >
+                {{ r.label.toUpperCase() }}
+              </EuLabel>
+              <div
+                class="grid gap-4"
+                :class="r.cls"
+              >
+                <MissionGroupCard
+                  v-for="g in r.groups"
+                  :key="g.key"
+                  :group="g"
+                  :list="view === 'list'"
+                  :busy="busy"
+                  :can-open="m.perms.manage"
+                  @join="(k: string, d: boolean) => call('slot', { action: 'take', key: k, dlcConfirmed: d })"
+                  @take="(k: string, d: boolean) => call('slot', { action: 'takeover', key: k, dlcConfirmed: d })"
+                  @leave="call('slot', { action: 'leave' })"
+                  @open="(o: boolean) => call('zeus', { action: 'open', groupKey: g.key, open: o })"
+                />
+              </div>
+            </div>
+          </template>
         </template>
 
-        <div class="mt-8 grid grid-cols-[minmax(0,1fr)_380px] gap-5 max-lg:grid-cols-1">
-          <EuCard label="SO FUNKTIONIERT DAS SLOTTING">
-            <ul class="m-0 flex flex-col gap-2 p-5 pl-9 text-[13px] text-ink-soft">
-              <li>Jedes Mitglied hat pro Rolle eine <strong class="text-ink">Slotfreigabe</strong>: freigeschaltet, fest ab 1st UP oder fest ab 2nd UP. Deine steht an jedem Slot.</li>
-              <li>Freigeschaltet: dein Slot ist sofort <strong class="text-ink">fest</strong>. Mit „1st UP“ bzw. „2nd UP“ wird er mit diesem UP fest – bis dahin kann übernehmen, wer schon fest wäre.</li>
-              <li>Ohne Freigabe kannst du dich trotzdem eintragen – der Slot zeigt dann deutlich <strong class="text-danger-text">OHNE FREIGABE</strong>, und das Slot-Protokoll vermerkt es. Der Zeus entfernt dich oder bestätigt dich – dann ist der Slot fest. Nur „verboten“ sperrt eine Rolle ganz.</li>
-              <li>„Ja“ ohne Slot: Du wirst vor Missionsbeginn zufällig auf einen freien Slot gesetzt, für den du eine Freigabe hast – oder du nimmst selbst einen zufälligen Slot.</li>
-              <li>Gesperrte Slots öffnen sich automatisch, sobald ihre Bedingung erfüllt ist („wenn Alpha voll“, „ab 15 Spielern“). „Voll“ zählt die Slots eines Teams ohne eigene Bedingung. „Bei Bedarf“ gibt der Zeus frei.</li>
-              <li><strong class="text-ink">Feste Slots</strong> sind für einen Inhaber reserviert und können nicht überschrieben werden. Meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei.</li>
+        <MissionBriefing
+          v-else-if="tab === 'brief'"
+          :mission-id="m.id"
+          :can-edit="m.perms.manage"
+          :data="m.briefing.data"
+          :vars="m.briefing.vars"
+          :open="m.briefing.open"
+          :nets="m.briefing.nets"
+          :teams="briefTeams"
+          :updated-at="m.briefing.updatedAt"
+          :stand="['vor 1st UP', '1st UP', '2nd UP'][m.upsPassed] ?? ''"
+          :ups-passed="m.upsPassed"
+          @saved="refresh"
+        />
+
+        <EuNotice
+          v-else
+          variant="plain"
+        >
+          Der After Action Report folgt mit der Ausbaustufe „AAR & Zeiten“.
+        </EuNotice>
+      </div>
+
+      <!-- Rechte Spalte: Erklärung, Slot-Protokoll, Verlauf -->
+      <aside
+        v-if="tab === 'slots'"
+        aria-label="Slotting"
+        class="grid min-w-0 grid-cols-[minmax(0,1fr)_380px] items-start gap-5 max-lg:grid-cols-1 min-[1700px]:sticky min-[1700px]:top-6 min-[1700px]:col-start-3 min-[1700px]:row-span-2 min-[1700px]:row-start-1 min-[1700px]:max-h-[calc(100vh-48px)] min-[1700px]:grid-cols-1 min-[1700px]:gap-4 min-[1700px]:overflow-y-auto"
+        data-testid="mission-rail-right"
+      >
+        <EuCard label="SO FUNKTIONIERT DAS SLOTTING">
+          <ul class="m-0 flex flex-col gap-2 p-5 pl-9 text-[13px] text-ink-soft">
+            <li>Jedes Mitglied hat pro Rolle eine <strong class="text-ink">Slotfreigabe</strong>: freigeschaltet, fest ab 1st UP oder fest ab 2nd UP. Deine steht an jedem Slot.</li>
+            <li>Freigeschaltet: dein Slot ist sofort <strong class="text-ink">fest</strong>. Mit „1st UP“ bzw. „2nd UP“ wird er mit diesem UP fest – bis dahin kann übernehmen, wer schon fest wäre.</li>
+            <li>Ohne Freigabe kannst du dich trotzdem eintragen – der Slot zeigt dann deutlich <strong class="text-danger-text">OHNE FREIGABE</strong>, und das Slot-Protokoll vermerkt es. Der Zeus entfernt dich oder bestätigt dich – dann ist der Slot fest. Nur „verboten“ sperrt eine Rolle ganz.</li>
+            <li>„Ja“ ohne Slot: Du wirst vor Missionsbeginn zufällig auf einen freien Slot gesetzt, für den du eine Freigabe hast – oder du nimmst selbst einen zufälligen Slot.</li>
+            <li>Gesperrte Slots öffnen sich automatisch, sobald ihre Bedingung erfüllt ist („wenn Alpha voll“, „ab 15 Spielern“). „Voll“ zählt die Slots eines Teams ohne eigene Bedingung. „Bei Bedarf“ gibt der Zeus frei.</li>
+            <li><strong class="text-ink">Feste Slots</strong> sind für einen Inhaber reserviert und können nicht überschrieben werden. Meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei.</li>
+          </ul>
+        </EuCard>
+        <div class="flex flex-col gap-5">
+          <EuCard label="SLOT-PROTOKOLL">
+            <ul
+              class="m-0 flex max-h-80 list-none flex-col gap-2 overflow-auto p-4 text-[12px]"
+              data-testid="slot-log"
+            >
+              <li
+                v-for="l in m.slotLog"
+                :key="l.id"
+                :class="l.tone === 'danger' ? 'text-danger-text' : l.tone === 'gold' ? 'text-gold-text' : 'text-ink-soft'"
+              >
+                <span class="mr-1.5 font-mono text-ink-dim">{{ fmtWhen(l.at) }}</span>{{ l.text }}
+              </li>
+              <li
+                v-if="!m.slotLog.length"
+                class="text-ink-muted"
+              >
+                Noch keine Einträge.
+              </li>
             </ul>
           </EuCard>
-          <div class="flex flex-col gap-5">
-            <EuCard label="SLOT-PROTOKOLL">
-              <ul
-                class="m-0 flex max-h-80 list-none flex-col gap-2 overflow-auto p-4 text-[12px]"
-                data-testid="slot-log"
+          <EuCard
+            v-if="m.missionLog.length"
+            label="VERLAUF & ANKÜNDIGUNGEN"
+          >
+            <ul class="m-0 flex max-h-80 list-none flex-col gap-2.5 overflow-auto p-4 text-[12px]">
+              <li
+                v-for="l in m.missionLog"
+                :key="l.id"
+                :class="l.kind === 'reset' || l.kind === 'rejected' ? 'text-danger-text' : l.kind === 'slots_changed' ? 'text-gold-text' : 'text-ink-soft'"
               >
-                <li
-                  v-for="l in m.slotLog"
-                  :key="l.id"
-                  :class="l.tone === 'danger' ? 'text-danger-text' : l.tone === 'gold' ? 'text-gold-text' : 'text-ink-soft'"
+                <span class="mr-1.5 font-mono text-ink-dim">{{ fmtWhen(l.at) }}</span>
+                <span class="whitespace-pre-line">{{ l.text }}</span>
+                <ul
+                  v-if="l.items.length"
+                  class="m-0 mt-1 pl-4"
                 >
-                  <span class="mr-1.5 font-mono text-ink-dim">{{ fmtWhen(l.at) }}</span>{{ l.text }}
-                </li>
-                <li
-                  v-if="!m.slotLog.length"
-                  class="text-ink-muted"
-                >
-                  Noch keine Einträge.
-                </li>
-              </ul>
-            </EuCard>
-            <EuCard
-              v-if="m.missionLog.length"
-              label="VERLAUF & ANKÜNDIGUNGEN"
-            >
-              <ul class="m-0 flex max-h-80 list-none flex-col gap-2.5 overflow-auto p-4 text-[12px]">
-                <li
-                  v-for="l in m.missionLog"
-                  :key="l.id"
-                  :class="l.kind === 'reset' || l.kind === 'rejected' ? 'text-danger-text' : l.kind === 'slots_changed' ? 'text-gold-text' : 'text-ink-soft'"
-                >
-                  <span class="mr-1.5 font-mono text-ink-dim">{{ fmtWhen(l.at) }}</span>
-                  <span class="whitespace-pre-line">{{ l.text }}</span>
-                  <ul
-                    v-if="l.items.length"
-                    class="m-0 mt-1 pl-4"
+                  <li
+                    v-for="(x, n) in l.items"
+                    :key="n"
                   >
-                    <li
-                      v-for="(x, n) in l.items"
-                      :key="n"
-                    >
-                      {{ x }}
-                    </li>
-                  </ul>
-                </li>
-              </ul>
-            </EuCard>
-          </div>
+                    {{ x }}
+                  </li>
+                </ul>
+              </li>
+            </ul>
+          </EuCard>
         </div>
-      </template>
-
-      <MissionBriefing
-        v-else-if="tab === 'brief'"
-        :mission-id="m.id"
-        :can-edit="m.perms.manage"
-        :data="m.briefing.data"
-        :vars="m.briefing.vars"
-        :open="m.briefing.open"
-        :nets="m.briefing.nets"
-        :teams="briefTeams"
-        :updated-at="m.briefing.updatedAt"
-        :stand="['vor 1st UP', '1st UP', '2nd UP'][m.upsPassed] ?? ''"
-        :ups-passed="m.upsPassed"
-        @saved="refresh"
-      />
-
-      <EuNotice
-        v-else
-        variant="plain"
-      >
-        Der After Action Report folgt mit der Ausbaustufe „AAR & Zeiten“.
-      </EuNotice>
-    </template>
+      </aside>
+    </div>
   </PortalPage>
 </template>

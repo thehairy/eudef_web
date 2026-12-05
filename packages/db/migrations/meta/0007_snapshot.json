@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "a8ad563b-b071-4eb1-a3c3-53fd66c681b9",
+  "id": "621039db-0222-403d-b5fe-29d766ce1762",
   "prevId": "55a9a01b-99be-4a59-9bad-d735a1a5506e",
   "tables": {
     "account_setting": {
@@ -2697,13 +2697,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "import_ref": {
-          "name": "import_ref",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "created_at": {
           "name": "created_at",
           "type": "datetime(3)",
@@ -2721,13 +2714,6 @@
             "date"
           ],
           "isUnique": false
-        },
-        "record_entry_import_ref_uq": {
-          "name": "record_entry_import_ref_uq",
-          "columns": [
-            "import_ref"
-          ],
-          "isUnique": true
         }
       },
       "foreignKeys": {
@@ -4260,7 +4246,7 @@
         },
         "action": {
           "name": "action",
-          "type": "enum('take','leave','displaced','take_over','zeus_assign','zeus_remove','random','slot_changed','no_unlock','auto','zeus_confirm')",
+          "type": "enum('take','leave','displaced','take_over','zeus_assign','zeus_remove','random','slot_changed','no_unlock','auto','zeus_confirm','group_off')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -5165,21 +5151,6 @@
           "autoincrement": false,
           "default": false
         },
-        "builder_id": {
-          "name": "builder_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "builder_name": {
-          "name": "builder_name",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
         "created_at": {
           "name": "created_at",
           "type": "datetime(3)",
@@ -5211,19 +5182,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "operation_builder_id_member_id_fk": {
-          "name": "operation_builder_id_member_id_fk",
-          "tableFrom": "operation",
-          "tableTo": "member",
-          "columnsFrom": [
-            "builder_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -5248,110 +5206,6 @@
           ]
         }
       },
-      "checkConstraint": {}
-    },
-    "operation_signup": {
-      "name": "operation_signup",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "operation_id": {
-          "name": "operation_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "member_id": {
-          "name": "member_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "display_name": {
-          "name": "display_name",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "status": {
-          "name": "status",
-          "type": "enum('yes','later','no','reserve','leave')",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "comment": {
-          "name": "comment",
-          "type": "varchar(512)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        }
-      },
-      "indexes": {
-        "operation_signup_operation_member_uq": {
-          "name": "operation_signup_operation_member_uq",
-          "columns": [
-            "operation_id",
-            "member_id"
-          ],
-          "isUnique": true
-        },
-        "operation_signup_member_idx": {
-          "name": "operation_signup_member_idx",
-          "columns": [
-            "member_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "operation_signup_operation_id_operation_id_fk": {
-          "name": "operation_signup_operation_id_operation_id_fk",
-          "tableFrom": "operation_signup",
-          "tableTo": "operation",
-          "columnsFrom": [
-            "operation_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "operation_signup_member_id_member_id_fk": {
-          "name": "operation_signup_member_id_member_id_fk",
-          "tableFrom": "operation_signup",
-          "tableTo": "member",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "operation_signup_id": {
-          "name": "operation_signup_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
       "checkConstraint": {}
     },
     "operation_zeus": {

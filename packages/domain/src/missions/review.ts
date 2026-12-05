@@ -14,6 +14,8 @@ export interface ReviewItem {
 
 export interface EditReview {
   deleted: ReviewItem[]
+  /** Besetzte Slots in Gruppen, die auf „Aus“ gestellt werden: die Spieler werden ausgetragen */
+  switchedOff: ReviewItem[]
   changed: ReviewItem[]
   added: ReviewItem[]
   /** Weitere Änderungen (Freigabe, Trupp, Reihenfolge, Bedingung) */
@@ -47,6 +49,7 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
   const N = idx(next)
   const lbl = (g: GroupDef, roleId: number) => `${groupShortName(g.name)} · ${ctx.roleName(roleId)}`
   const deleted: ReviewItem[] = []
+  const switchedOff: ReviewItem[] = []
   const changed: ReviewItem[] = []
   const added: ReviewItem[] = []
   let other = 0
@@ -61,6 +64,10 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
       continue
     }
     const ns = n.g.slots[n.i]!
+    if (o.occ !== null && n.g.mode === 'off') {
+      switchedOff.push({ label, occupant: o.occ, text: `${label} – Gruppe ausgeschaltet, ${who} wird ausgetragen und muss sich neu slotten` })
+      continue
+    }
     const ch: string[] = []
     if (os.roleId !== ns.roleId) ch.push(`Rolle ${ctx.roleName(os.roleId)} → ${ctx.roleName(ns.roleId)}`)
     if (os.areaId !== ns.areaId) ch.push(`Bereich ${ctx.areaName(os.areaId)} → ${ctx.areaName(ns.areaId)}`)
@@ -85,10 +92,12 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
   const lines = [
     ...changed.map(c => `• ${c.label}: ${c.change} (betrifft @${ctx.memberName(c.occupant!)})`),
     ...deleted.filter(d => d.occupant !== null).map(d => `• ${d.label} entfällt – @${ctx.memberName(d.occupant!)} bitte neu slotten`),
+    ...switchedOff.map(d => `• ${d.label}: Gruppe ausgeschaltet – @${ctx.memberName(d.occupant!)} bitte neu slotten`),
   ]
-  const affected = [...changed, ...deleted].map(x => x.occupant).filter((x): x is number => x !== null)
+  const affected = [...changed, ...deleted, ...switchedOff].map(x => x.occupant).filter((x): x is number => x !== null)
   return {
     deleted,
+    switchedOff,
     changed,
     added,
     other,
@@ -101,6 +110,7 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
 export function reviewLogItems(rv: EditReview): string[] {
   const items = [
     ...rv.deleted.map(x => `Gelöscht: ${x.text.replace(' wird ausgetragen und muss sich neu slotten', ' wurde ausgetragen')}`),
+    ...rv.switchedOff.map(x => `Ausgetragen: ${x.text.replace(' wird ausgetragen und muss sich neu slotten', ' wurde ausgetragen')}`),
     ...rv.changed.map(x => `Geändert: ${x.text.replace(' bleibt eingetragen', ' blieb eingetragen')}`),
     ...rv.added.map(x => `Neu: ${x.text}`),
   ]
