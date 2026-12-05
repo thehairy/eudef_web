@@ -53,6 +53,28 @@ export default defineNuxtConfig({
       discordInvite: '',
       /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS */
       teamspeakAddress: '',
+      /**
+       * Angaben für Impressum und Datenschutz (NUXT_PUBLIC_LEGAL_*), nur in der .env, nie im Repo.
+       * Leer = die Seiten zeigen einen Platzhalter und den Entwurfs-Hinweis.
+       */
+      legal: {
+        /** Verantwortliche Person bzw. Name des Vereins */
+        name: '',
+        /** Nur bei einem Verein: vertretungsberechtigter Vorstand */
+        representative: '',
+        /** Straße und Hausnummer (ladungsfähige Anschrift, kein Postfach) */
+        street: '',
+        /** PLZ und Ort */
+        city: '',
+        country: 'Deutschland',
+        email: '',
+        /** Optional */
+        phone: '',
+        /** Optional, nur bei einem eingetragenen Verein, z. B. „Amtsgericht Musterstadt, VR 12345“ */
+        register: '',
+        /** Standort des Rechenzentrums, z. B. „Nürnberg, Deutschland“ */
+        hostingLocation: '',
+      },
     },
   },
 

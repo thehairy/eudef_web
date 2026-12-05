@@ -1,9 +1,24 @@
 <script setup lang="ts">
 /*
- * Entwurf der Datenschutzerklärung, abgeleitet aus dem, was die Website tatsächlich speichert.
- * Vor dem Go-live rechtlich prüfen und Platzhalter ersetzen.
+ * Datenschutzerklärung nach Art. 13 und 14 DSGVO, abgeleitet aus dem, was die Website tatsächlich verarbeitet.
+ * Ändert sich die Verarbeitung (z. B. Discord-Bot- oder TeamSpeak-Abgleich ab Phase 9/10), muss dieser Text mit.
+ * Zusagen, die erst mit Phase 8 technisch umgesetzt werden: Löschfrist IP-Adressen (DS-02), Server-Logs (DS-11),
+ * Bericht und Löschung über die Kontoseite (DS-03/04). Bis dahin laufen Anfragen per E-Mail oder Discord.
  */
 useSeoMeta({ title: 'Datenschutz · EUDEF' })
+const { info, complete } = useLegal()
+
+/** Aufbewahrung nach dem Austritt: offen, Entscheidung der Kompanieführung (leer = Platzhalter) */
+const RETENTION_AFTER_LEAVE = ''
+/** Tage, nach denen IP-Adressen im Anmelde-Protokoll gelöscht werden (DS-02) */
+const LOGIN_IP_DAYS = 90
+/** Tage, die Server-Logs des Reverse Proxys aufbewahrt werden (DS-11) */
+const SERVER_LOG_DAYS = 7
+
+const cookies = [
+  { name: 'eudef_session', purpose: 'Hält dich im Portal angemeldet. Enthält nur eine zufällige Kennung.', duration: 'Bis zum Schließen des Browsers, mit „Angemeldet bleiben“ 30 Tage ab der letzten Nutzung' },
+  { name: 'eudef_oauth', purpose: 'Schützt die Anmeldung über Discord vor gefälschten Rücksprüngen.', duration: 'Höchstens 10 Minuten, wird nach der Anmeldung gelöscht' },
+]
 </script>
 
 <template>
@@ -11,55 +26,160 @@ useSeoMeta({ title: 'Datenschutz · EUDEF' })
     eyebrow="RECHTLICHES"
     title="Datenschutz"
   >
-    <p class="rounded-md border border-warn bg-warn-soft p-4 text-warn-text">
-      Entwurf: Vor dem Go-live rechtlich prüfen und die Angaben in eckigen Klammern ergänzen.
+    <p
+      v-if="!complete || !RETENTION_AFTER_LEAVE"
+      class="rounded-md border border-warn bg-warn-soft p-4 text-warn-text"
+      data-testid="legal-draft"
+    >
+      Entwurf: Die Angaben in eckigen Klammern fehlen noch und müssen vor dem Go-live ergänzt werden.
     </p>
 
-    <h2>Verantwortlich</h2>
     <p>
-      <span class="placeholder">[Name und Anschrift wie im Impressum, E-Mail-Adresse]</span>
+      Hier steht, welche personenbezogenen Daten diese Website verarbeitet, wozu und wie lange. Kurz gesagt: Es gibt kein Tracking,
+      keine Werbung und keine eingebundenen Inhalte von Drittanbietern. Schriften, Symbole, Bilder und das Video auf der Startseite
+      liefern wir selbst aus.
     </p>
 
-    <h2>Aufruf der Website</h2>
+    <h2>1. Verantwortlich</h2>
     <p>
-      Beim Aufruf verarbeitet der Server technisch notwendige Daten (IP-Adresse, Zeitpunkt, aufgerufene Adresse, Browser-Kennung), um
-      die Seite auszuliefern und vor Missbrauch zu schützen (Art. 6 Abs. 1 lit. f DSGVO). Gehostet wird die Website bei
-      <span class="placeholder">[Hoster, Standort]</span>. Schriften und Symbole liefern wir selbst aus; es gibt keine Anfragen an Google
-      Fonts oder andere Drittanbieter, keine Werbung und kein Tracking.
+      <LegalValue
+        :value="info.name"
+        placeholder="Name"
+      /><br>
+      <template v-if="info.representative">
+        vertreten durch {{ info.representative }}<br>
+      </template>
+      <LegalValue
+        :value="info.street"
+        placeholder="Straße und Hausnummer"
+      />, <LegalValue
+        :value="info.city"
+        placeholder="PLZ und Ort"
+      /><br>
+      E-Mail: <LegalValue
+        :value="info.email"
+        placeholder="E-Mail-Adresse"
+      />
     </p>
-
-    <h2>Anmeldung mit Discord</h2>
     <p>
-      Das Einsatzportal nutzt ausschließlich die Anmeldung über Discord. Wir fragen bei Discord deinen Namen, deine Discord-ID und
-      deine Mitgliedschaft und Rollen auf dem EUDEF-Server ab. Gespeichert werden Name, ID und ob du auf dem Server die Mitglieder-Rolle
-      hast – keine Nachrichten, keine Kontakte, kein Passwort. Den Zugangsschlüssel von Discord geben wir direkt nach der Anmeldung
-      zurück und speichern ihn nicht. Rechtsgrundlage ist die Nutzung des Portals als Mitglied (Art. 6 Abs. 1 lit. b DSGVO).
+      Einen Datenschutzbeauftragten haben wir nicht bestellt, weil wir dazu nicht verpflichtet sind (§ 38 BDSG). Fragen zum
+      Datenschutz richtest du an die oben genannte Adresse.
     </p>
 
-    <h2>Cookies und Anmelde-Protokoll</h2>
+    <h2>2. Hosting</h2>
+    <p>
+      Die Website läuft auf einem Server der netcup GmbH, Emmy-Noether-Straße 10, 76131 Karlsruhe, in einem Rechenzentrum in
+      <LegalValue
+        :value="info.hostingLocation"
+        placeholder="Standort"
+      />. netcup verarbeitet die Daten nur in unserem Auftrag; mit netcup besteht ein Vertrag zur Auftragsverarbeitung nach
+      Art. 28 DSGVO.
+    </p>
+
+    <h2>3. Aufruf der Website</h2>
+    <p>
+      Bei jedem Aufruf verarbeitet der Server technisch notwendige Daten: IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode,
+      übertragene Datenmenge und die Browser-Kennung. Das ist nötig, um die Seite auszuliefern und Angriffe zu erkennen und
+      abzuwehren. Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO).
+      Server-Logs mit IP-Adressen werden nach {{ SERVER_LOG_DAYS }} Tagen gelöscht.
+    </p>
+    <p>
+      Auf der Startseite zeigen wir bei den nächsten Einsätzen das Callsign von Hauptzeus und Missionsbauer. Wir möchten damit
+      zeigen, wie unser Spielbetrieb aussieht (Art. 6 Abs. 1 lit. f DSGVO). Wenn du dort nicht genannt werden willst, sag uns
+      Bescheid.
+    </p>
+
+    <h2>4. Anmeldung mit Discord</h2>
+    <p>
+      Das Einsatzportal nutzt ausschließlich die Anmeldung über Discord. Wenn du auf „Mit Discord anmelden“ klickst, wirst du zu
+      Discord weitergeleitet. Dort gilt die Datenschutzerklärung von Discord; für Nutzer im EWR ist das die Discord Netherlands BV,
+      Schiphol Boulevard 195, 1118 BG Schiphol, Niederlande. Discord verarbeitet Daten auch in den USA und ist dafür nach dem
+      EU-U.S. Data Privacy Framework zertifiziert.
+    </p>
+    <p>
+      Wir fragen bei Discord nur zwei Berechtigungen an: deine Discord-ID mit Benutzer- und Anzeigename („identify“) und deine
+      Mitgliedschaft samt Rollen auf dem EUDEF-Server („guilds.members.read“). Gespeichert werden Discord-ID, Benutzername,
+      Anzeigename, ob du auf dem Server bist und ob du die Mitglieder-Rolle hast, sowie der Zeitpunkt dieser Prüfung. Keine
+      Nachrichten, keine Kontakte, keine E-Mail-Adresse, kein Passwort. Den Zugangsschlüssel von Discord nutzen wir nur während
+      der Anmeldung und speichern ihn nicht. Rechtsgrundlage ist die Nutzung des Portals, die du mit der Anmeldung anfragst
+      (Art. 6 Abs. 1 lit. b DSGVO).
+    </p>
+
+    <h2>5. Cookies</h2>
+    <p>
+      Wir setzen nur Cookies, die für die Anmeldung technisch unbedingt nötig sind (§ 25 Abs. 2 Nr. 2 TDDDG). Dafür brauchen wir
+      keine Einwilligung, deshalb gibt es auch kein Cookie-Banner.
+    </p>
     <ul>
-      <li>
-        Ein Sitzungs-Cookie hält dich angemeldet. Es ist technisch notwendig (§ 25 Abs. 2 Nr. 2 TDDDG) und enthält nur eine zufällige
-        Kennung. Ohne „Angemeldet bleiben“ endet es mit dem Browser, sonst nach 30 Tagen ohne Nutzung.
-      </li>
-      <li>Während der Anmeldung setzen wir für höchstens 10 Minuten ein zweites Cookie zum Schutz vor gefälschten Anmeldungen.</li>
-      <li>
-        Zu jeder Anmeldung speichern wir Zeit, Gerät (Browser und Betriebssystem) und IP-Adresse. Das dient nur der Absicherung deines
-        Kontos; du siehst die Einträge auf deiner Kontoseite. IP-Adressen werden nach <span class="placeholder">[90]</span> Tagen gelöscht.
+      <li
+        v-for="c in cookies"
+        :key="c.name"
+      >
+        <code>{{ c.name }}</code>: {{ c.purpose }} Laufzeit: {{ c.duration }}.
       </li>
     </ul>
 
-    <h2>Daten im Portal</h2>
+    <h2>6. Sitzungen und Anmelde-Protokoll</h2>
     <p>
-      Im Portal entstehen Daten zu deiner Mitgliedschaft: Personalakte, Einsätze und Zeiten, Slotfreigaben, Feedback, Beförderungen,
-      Sanktionen und Urlaub. Sie sind nur für Mitglieder und, je nach Inhalt, nur für Berechtigte sichtbar.
+      Zu jeder Sitzung und jeder Anmeldung speichern wir Zeitpunkt, Gerät (Browser und Betriebssystem) und IP-Adresse. Das dient
+      nur der Sicherheit deines Kontos: Du siehst deine letzten Anmeldungen auf deiner Kontoseite und kannst dich dort auf allen
+      anderen Geräten abmelden. Rechtsgrundlage ist unser berechtigtes Interesse am Schutz der Konten (Art. 6 Abs. 1 lit. f DSGVO).
+      IP-Adressen werden nach {{ LOGIN_IP_DAYS }} Tagen gelöscht, abgelaufene Sitzungen ebenfalls.
     </p>
 
-    <h2>Deine Rechte</h2>
+    <h2>7. Daten im Einsatzportal</h2>
     <p>
-      Du hast das Recht auf Auskunft, Berichtigung, Löschung, Einschränkung der Verarbeitung, Datenübertragbarkeit und Widerspruch
-      (Art. 15–21 DSGVO) sowie auf Beschwerde bei einer Datenschutz-Aufsichtsbehörde. Wende dich dafür an die Kompanieführung auf
-      unserem Discord oder an <span class="placeholder">[E-Mail-Adresse]</span>.
+      Als Mitglied entstehen im Portal Daten zu deiner Mitgliedschaft: Callsign, Personalakte (Rang, Laufbahn, Dienstposten,
+      Eintritt), Anmeldungen und Besetzungen bei Einsätzen, Einsatz- und Ausbildungszeiten, Slotfreigaben, Feedback und AARs,
+      Beförderungen, Sanktionen, Abmeldungen und Urlaub. Ein Teil davon stammt aus unserer bisherigen Mitgliederverwaltung und
+      wurde beim Start des Portals übernommen. Wir verarbeiten diese Daten, um den Spielbetrieb zu organisieren
+      (Art. 6 Abs. 1 lit. b DSGVO).
+    </p>
+    <p>
+      Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
+      nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) gibt es keine Empfänger, und wir selbst übermitteln keine
+      Daten in Länder außerhalb der EU.
+    </p>
+
+    <h2>8. Speicherdauer</h2>
+    <p>
+      Wir speichern die Daten zu deiner Mitgliedschaft, solange du Mitglied bist. Nach deinem Austritt gilt:
+      <LegalValue
+        :value="RETENTION_AFTER_LEAVE"
+        placeholder="Frist und Vorgehen nach dem Austritt"
+      />
+      Auf deinen Wunsch löschen wir dein Konto und deine Akte innerhalb eines Monats. In Besetzungen, AARs und Freitexten steht
+      danach „Gelöschtes Mitglied“ statt deines Callsigns. Für IP-Adressen gelten die kürzeren Fristen aus den Abschnitten 3
+      und 6.
+    </p>
+
+    <h2>9. Deine Rechte</h2>
+    <p>
+      Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung
+      (Art. 18) und Datenübertragbarkeit (Art. 20). Wende dich dafür an die Kompanieführung auf unserem Discord oder an
+      <LegalValue
+        :value="info.email"
+        placeholder="E-Mail-Adresse"
+      />.
+    </p>
+    <p class="rounded-md border border-line bg-surface-200 p-4">
+      <strong>Widerspruchsrecht (Art. 21 DSGVO):</strong> Soweit wir Daten auf Grundlage unseres berechtigten Interesses
+      verarbeiten (Art. 6 Abs. 1 lit. f DSGVO), kannst du aus Gründen, die sich aus deiner besonderen Situation ergeben,
+      jederzeit widersprechen. Wir verarbeiten die Daten dann nicht mehr, es sei denn, wir können zwingende schutzwürdige Gründe
+      nachweisen oder die Verarbeitung dient der Geltendmachung, Ausübung oder Verteidigung von Rechtsansprüchen.
+    </p>
+    <p>
+      Du kannst dich außerdem bei einer Datenschutz-Aufsichtsbehörde beschweren (Art. 77 DSGVO), etwa bei der Behörde deines
+      Wohnorts oder der für unseren Sitz zuständigen Behörde.
+    </p>
+
+    <h2>10. Sonstiges</h2>
+    <p>
+      Du bist weder gesetzlich noch vertraglich verpflichtet, uns Daten zu geben. Ohne die Anmeldung mit Discord kannst du das
+      Portal aber nicht nutzen. Eine automatisierte Entscheidung mit rechtlicher Wirkung (Art. 22 DSGVO) findet nicht statt.
+    </p>
+    <p class="text-ink-dim">
+      Stand: Dezember 2026
     </p>
   </LegalPage>
 </template>

@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 184 von 370 erledigt (364 davon zählen für den Go-live).
+Stand: 184 von 372 erledigt (366 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -27,7 +27,7 @@ Stand: 184 von 370 erledigt (364 davon zählen für den Go-live).
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 56 | 0 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
-| 8 Rest & Go-live | 46 | 2 |
+| 8 Rest & Go-live | 48 | 2 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
 
@@ -50,6 +50,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | LP-04 | Impressum und Datenschutz erreichbar | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Impressum und Datenschutz) |
 | [x] | LP-05 | Einsatz-Karte: DLC-Hinweis (z. B. „APEX NÖTIG“) und „Zum Briefing & Slotten“ führt zur Einsatzseite (ohne Anmeldung über den Login) | 5 | P (`apps/web/tests/e2e/smoke.spec.ts`: Nächste Einsätze live aus dem Portal) |
 | [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H |
+| [ ] | LP-07 | Impressum und Datenschutz vollständig: Angaben per `NUXT_PUBLIC_LEGAL_*` gesetzt, Frist nach dem Austritt festgelegt, kein Entwurfs-Hinweis mehr | 8 | H |
 
 ## Zugang & Konto
 
@@ -430,7 +431,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
 | [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: Scopes) |
-| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist (Vorschlag 90 Tage) per Worker-Job | 8 | V |
+| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist 90 Tage (so in der Datenschutzerklärung) per Nitro-Task; auch abgelaufene Sitzungen samt IP löschen | 8 | V |
 | [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
 | [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |
 | [ ] | DS-05 | Superuser sieht Aufträge, kann vorher den Bericht laden und sieht alle Fundstellen in Freitexten | 8 | P |
@@ -439,6 +440,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
 | [ ] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V – teilweise: Akte, Notizen, Urlaub, Discord nach Recht (V, organisation.test.ts + members.integration.test.ts); Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: Phase 6. Abgehakt mit Phase 6 |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
+| [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H |
 
 ## Changelog
 

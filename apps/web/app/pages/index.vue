@@ -58,7 +58,8 @@ const tech = [
   { code: 'SYN', text: 'Modset-Preset & Sync-Anleitung im Panel' },
 ]
 
-const coreMods = ['ACE', 'ACRE', 'RHS', 'NIArms', 'Simplex', 'EUFOR Mod']
+// Abgeglichen mit Modset v2.0.0 (Demo-Datenbestand, 01.12.2026); vollständige Liste im Lexikon
+const coreMods = ['ACE', 'ACRE', 'RHS', 'CUP', 'NIArms', 'KAT Medical', 'EUFOR Mod']
 
 // Hero-Video sicher stumm starten (manche Browser übernehmen muted/autoplay nicht aus dem Markup)
 const flag = ref<HTMLVideoElement | null>(null)

@@ -38,7 +38,10 @@ test('Impressum und Datenschutz sind erreichbar', async ({ page }) => {
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Impressum/i)
   await page.goto('/datenschutz')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Datenschutz/i)
-  await expect(page.getByText('Anmeldung mit Discord')).toBeVisible()
+  await expect(page.getByRole('heading', { name: /Anmeldung mit Discord/ })).toBeVisible()
+  await expect(page.getByText('Widerspruchsrecht (Art. 21 DSGVO)')).toBeVisible()
+  // Ohne NUXT_PUBLIC_LEGAL_* bleiben beide Seiten als Entwurf markiert
+  await expect(page.getByTestId('legal-draft')).toBeVisible()
 })
 
 test('Health-Check meldet die Datenbank', async ({ request }) => {
