@@ -337,6 +337,54 @@ export function buildSignupWorkbook(): ExcelJS.Workbook {
   const live = wb.addWorksheet('Daten Liste 2.0')
   live.getCell('A10').value = 'Name'
   ;['Alpha', 'Bravo', 'Charlie', 'Foxtrot', 'Testkonto'].forEach((n, i) => live.getCell(11 + i, 1).value = n)
+
+  /* Slotblätter: eines vergangen, eines geplant (Datum im Blatt falsch, die Vorplanung hat das richtige), eine Vorlage */
+  const sheet = (name: string, title: string, day: string, map: string) => {
+    const ws = wb.addWorksheet(name)
+    ws.getCell('C3').value = title
+    ws.getCell('C5').value = map
+    ws.getCell('C6').value = 'Ansprechpartner: Alpha / Unbekannt9'
+    ws.getCell('C7').value = 'Missionsbauer: Bravo'
+    ws.getCell('C8').value = 'Fr:'
+    ws.getCell('D8').value = d(day)
+    ws.getCell('D9').value = 'Uhrzeit:'
+    ws.getCell('E9').value = time(19)
+    ws.getCell('G9').value = time(23)
+    const head = ['Rolle:', 'Team', 'Bereich', '#', 'Benötigt', 'KI', 'Frei?', 'Stufe Spieler', 'Spieler', 'Rang', 'Check']
+    let r = 3
+    const group = (groupName: string, slots: [string, number | null, string, string][]) => {
+      ws.getCell(r, 11).value = groupName
+      head.forEach((h, i) => ws.getCell(r + 1, 11 + i).value = h)
+      slots.forEach(([role, team, player, mark], i) => {
+        ws.getCell(r + 2 + i, 11).value = role
+        ws.getCell(r + 2 + i, 12).value = team
+        ws.getCell(r + 2 + i, 19).value = player
+        ws.getCell(r + 2 + i, 22).value = mark
+      })
+      r += slots.length + 4
+    }
+    group('Zeus und Zivis', [['Zeus', null, 'Alpha', ''], ['Schütze', null, 'wenn benötigt', 'V']])
+    group('Alpha', [['Sanitäter', 1, 'Bravo', ''], ['Fallschirmjäger', 2, 'Besucher7', ''], ['Schütze', 2, 'Bravo voll', 'V'], ['Geslotted:', 10, '48', '']])
+    group('Charlie', [['Schütze', null, 'ignorieren', 'V'], ['Schütze', null, '', 'V']])
+    ws.getCell('B30').value = 'Spielername'
+    ws.getCell('C30').value = 'Status'
+    ws.getCell('D30').value = 'Kommentar'
+    const resp: [string, string, string][] = [['Alpha', 'Ja', ''], ['Bravo', 'Später', 'Erfundener Kommentar'], ['Charlie', 'Urlaub', ''], ['Unbekannt8', 'Ja', '']]
+    resp.forEach(([n, st, c], i) => {
+      ws.getCell(31 + i, 2).value = n
+      ws.getCell(31 + i, 3).value = st
+      ws.getCell(31 + i, 4).value = c
+    })
+  }
+  sheet('KW01 Sa', 'Operation Vorbei', '2025-01-04', 'Stratis')
+  sheet('KW02 Fr', 'Operation Bald', '2025-01-03', 'Karte')
+  sheet('Vorlage 3.2', 'OPERATION NAME EINFÜGEN', '2025-01-10', 'Karte')
+
+  const pre = wb.addWorksheet('Missionsvorplanung')
+  pre.getRow(1).values = [null, 'Missionstyp/Idee', 'Zeus/Missionsbauer', 'Wochentag', 'Datum', 'Kommentar', 'Ausrüstung', 'Karte']
+  pre.getRow(2).values = ['KW 02', 'Operation Bald', 'Alpha', 'FR', null, null, null, 'Altis']
+  pre.getRow(3).values = ['KW 01', 'Operation Vorbei', 'Alpha', 'SA', d('2025-01-04'), null, null, 'Stratis']
+  pre.getRow(4).values = ['KW 02 FR', 'Operation Bald', 'Alpha', 'FR', d('2025-01-10'), null, null, 'Altis']
   return wb
 }
 

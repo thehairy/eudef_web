@@ -6,6 +6,7 @@
  *   pnpm data:import --org-only    Nur Organisation und Rechte aus dem Demo-Datenbestand
  *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) und Modset aus dem Demo-Datenbestand
  *   pnpm data:import --modset      Nur das Modset (05.1) aus dem Demo-Datenbestand
+ *   pnpm data:import --planned     Nur die geplanten Missionen aus der Missionsanmeldung (Slotblätter „KW…“ ab heute)
  *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
  * Optionale Quellen (neueste passende Datei in import-data/, sonst übersprungen): Personalakten*.xlsx (Dienstakte),
@@ -18,7 +19,8 @@
  * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben),
  * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben),
  * --force-areas (Weitergaben aus der Mitgliederliste auch nach Änderungen im Portal, 06.2 Bereiche, überschreiben),
- * --force-modset (Modset auch dann aus dem Demo-Datenbestand schreiben, wenn es im Portal gespeichert wurde)
+ * --force-modset (Modset auch dann aus dem Demo-Datenbestand schreiben, wenn es im Portal gespeichert wurde),
+ * --force-planned (geplante Missionen auch dann ersetzen, wenn sie im Portal bearbeitet wurden)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -40,6 +42,7 @@ import { readWeeklySheets } from './sources/weekly-sheets.ts'
 import type { AliasFile } from './staging.ts'
 import * as out from './term.ts'
 import { writePlan } from './write.ts'
+import { writePlannedMissions } from './planned-missions.ts'
 import { readWorkbook } from './xlsx.ts'
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..', '..')
@@ -59,6 +62,8 @@ const { values: args } = parseArgs({
     'force-missions': { type: 'boolean', default: false },
     'modset': { type: 'boolean', default: false },
     'force-modset': { type: 'boolean', default: false },
+    'planned': { type: 'boolean', default: false },
+    'force-planned': { type: 'boolean', default: false },
     'force-rules': { type: 'boolean', default: false },
     'force-members': { type: 'boolean', default: false },
     'force-areas': { type: 'boolean', default: false },
@@ -202,6 +207,29 @@ async function importModset(aliases: AliasFile, demoData?: string) {
   }
 }
 
+/** Geplante Missionen aus der Missionsanmeldung (nach den Missions-Stammdaten: braucht Rollen und Standard-Vorlage) */
+async function importPlanned(planned: ReturnType<typeof buildPlan>['planned']) {
+  out.section('Geplante Missionen')
+  if (!planned.missions.length) {
+    out.warn('Übersprungen', 'Keine Slotblätter „KW…“ mit Datum ab heute in der Missionsanmeldung.')
+    return
+  }
+  const { db, pool } = openDb()
+  try {
+    const result = await writePlannedMissions(db, planned, { force: args['force-planned'] })
+    out.grid(Object.entries(result.counts))
+    for (const m of planned.missions) {
+      const line = `${m.title} ${out.dim(`(${m.sheet})`)}`
+      if (result.kept.includes(m.key)) out.warn(m.date, `${line} – behalten`)
+      else out.ok(m.date, line)
+    }
+    for (const w of result.warnings) out.warn('Hinweis', w)
+  }
+  finally {
+    await pool.end()
+  }
+}
+
 async function main() {
   const aliasFile = join(dir, 'aliases.json')
   const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
@@ -271,6 +299,7 @@ async function main() {
   ]
   if (plan.sources.personnelFiles) planned.push(['Personalakten', plan.fileFacts.length], ['Akteneinträge', plan.records.length])
   if (plan.sources.weeklySheets) planned.push(['Wochenblätter', plan.weeks.length])
+  if (plan.sources.signupWorkbook) planned.push(['Geplante Missionen', plan.planned.missions.length])
   out.grid(planned)
 
   out.section('Prüfung')
@@ -283,6 +312,7 @@ async function main() {
   if (unknown) out.warn('Unbekannt', unknownText)
   else out.ok('Unbekannt', unknownText)
   if (plan.sources.weeklySheets && plan.weekUnknownNames.size) out.warn('Wochenblätter', `${out.num(plan.weekUnknownNames.size)} Namen ohne Zuordnung ${out.dim('(stehen als „Ehemaliges Mitglied“)')}`)
+  if (plan.planned.guests.size) out.warn('Geplante Missionen', `${out.num(plan.planned.guests.size)} Spieler ohne Akte bleiben unbelegt ${out.dim('(siehe Bericht)')}`)
   if (plan.issues.warnings.length) out.warn('Hinweise', `${out.num(plan.issues.warnings.length)} ${out.dim('(siehe Bericht)')}`)
   else out.ok('Hinweise', 'keine')
   console.log(`    ${out.dim('Bericht')} ${out.path(reportPath)}`)
@@ -302,6 +332,10 @@ async function main() {
     process.exitCode = 1
     return
   }
+  if (args.planned) {
+    await importPlanned(plan.planned)
+    return
+  }
   const { db, pool } = openDb()
   try {
     const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'], forceAreas: args['force-areas'] })
@@ -313,6 +347,7 @@ async function main() {
   }
   await importOrg(aliasData)
   await importMissions(aliasData)
+  if (plan.sources.signupWorkbook) await importPlanned(plan.planned)
   console.log()
   out.ok('Import abgeschlossen')
 }

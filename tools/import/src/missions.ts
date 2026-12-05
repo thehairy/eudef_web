@@ -20,7 +20,7 @@ const str = (v: unknown) => (typeof v === 'string' ? v : '')
 const num = (v: unknown) => (typeof v === 'number' ? v : typeof v === 'string' && v.trim() !== '' && !Number.isNaN(Number(v)) ? Number(v) : null)
 
 /** Rollen-Schlüssel wie in der Demo: Ziffer am Ende weg („TrpFhr. 1“ → „TrpFhr.“) */
-function roleSlug(name: string): string {
+export function roleSlug(name: string): string {
   return slug(name.replace(/\s*\d+$/, ''))
 }
 
@@ -196,20 +196,25 @@ function condition(c: unknown): s.SlotCondition | null {
   }
 }
 
-async function writeDemoMissions(tx: Tx, D: Obj, ctx: { toGroup: (g: unknown, where: string) => StoredGroup, memberId: (n: string) => number | null, dlcId: Map<string, number>, warnings: string[] }) {
-  const maps = new Map((await tx.select().from(s.catalogMap)).map(m => [m.name, m.id]))
-  const loadouts = new Map((await tx.select().from(s.catalogLoadout)).map(m => [m.name, m.id]))
-  const [std] = await tx.select({ id: s.teamSet.id }).from(s.teamSet).where(eq(s.teamSet.isStandard, true))
+/** Kontext für approvalIssues (Begrenzungen, Rollen- und Bereichsnamen) aus der Datenbank */
+export async function approvalContextOf(tx: Tx) {
   const areas = await tx.select({ id: s.area.id, name: s.area.name }).from(s.area)
   const roles = await tx.select({ id: s.role.id, name: s.role.name, areaId: s.role.areaId }).from(s.role)
   const limits = await tx.select().from(s.slotLimit)
   const limitRoles = await tx.select().from(s.slotLimitRole)
-  const ctxA = {
+  return {
     limits: limits.map(l => ({ id: l.id, roleIds: limitRoles.filter(r => r.limitId === l.id).map(r => r.roleId), perRole: l.perRole, scope: l.scope, min: l.min, max: l.max, note: l.note })),
     roleName: (id: number) => roles.find(r => r.id === id)?.name ?? '',
     areaName: (id: number) => areas.find(a => a.id === id)?.name ?? '',
     stdArea: (id: number) => roles.find(r => r.id === id)?.areaId ?? 0,
   }
+}
+
+async function writeDemoMissions(tx: Tx, D: Obj, ctx: { toGroup: (g: unknown, where: string) => StoredGroup, memberId: (n: string) => number | null, dlcId: Map<string, number>, warnings: string[] }) {
+  const maps = new Map((await tx.select().from(s.catalogMap)).map(m => [m.name, m.id]))
+  const loadouts = new Map((await tx.select().from(s.catalogLoadout)).map(m => [m.name, m.id]))
+  const [std] = await tx.select({ id: s.teamSet.id }).from(s.teamSet).where(eq(s.teamSet.isStandard, true))
+  const ctxA = await approvalContextOf(tx)
   const used = [
     ...(await tx.select({ n: s.operation.eventNo }).from(s.operation)).map(r => r.n),
     ...(await tx.select({ n: s.mission.eventNo }).from(s.mission)).map(r => r.n),
