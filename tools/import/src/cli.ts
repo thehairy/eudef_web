@@ -38,6 +38,7 @@ import { readPersonnelFiles } from './sources/personnel-files.ts'
 import { readSignupWorkbook } from './sources/signup-workbook.ts'
 import { readWeeklySheets } from './sources/weekly-sheets.ts'
 import type { AliasFile } from './staging.ts'
+import * as out from './term.ts'
 import { writePlan } from './write.ts'
 import { readWorkbook } from './xlsx.ts'
 
@@ -114,20 +115,22 @@ async function verify(aliases: AliasFile) {
   const { db, pool } = openDb()
   try {
     const r = await verifyPermissions(db, data.org, aliases.aliases)
-    console.log(`Rechte-Abgleich mit ${data.file}: ${r.compared} Mitglieder verglichen.`)
-    if (r.unknown.length) console.log(`Ohne Akte in der Datenbank: ${r.unknown.join(', ')}`)
-    if (r.notInDemo.length) console.log(`Nicht in der Demo (nicht verglichen): ${r.notInDemo.join(', ')}`)
+    out.title('EUDEF-Rechte-Abgleich', data.file)
+    out.section('Ergebnis')
+    out.ok('Verglichen', `${out.num(r.compared)} Mitglieder`)
+    if (r.unknown.length) out.warn('Ohne Akte in DB', r.unknown.join(', '))
+    if (r.notInDemo.length) out.warn('Nicht in der Demo', `${r.notInDemo.join(', ')} ${out.dim('(nicht verglichen)')}`)
     if (!r.diffs.length) {
-      console.log('Übereinstimmung: Die wirksamen Rechte aller verglichenen Mitglieder entsprechen der Demo.')
+      out.ok('Übereinstimmung', 'Die wirksamen Rechte aller verglichenen Mitglieder entsprechen der Demo.')
       return
     }
     process.exitCode = 1
-    console.log(`Abweichungen bei ${r.diffs.length} Mitgliedern:`)
+    out.warn('Abweichungen', `bei ${out.num(r.diffs.length)} Mitgliedern`)
     for (const d of r.diffs) {
-      const career = d.careerDb === d.careerDemo ? '' : ` (Laufbahn: Datenbank „${d.careerDb ?? '–'}“, Demo „${d.careerDemo}“)`
-      console.log(`- ${d.callsign}${career}`)
-      if (d.missing.length) console.log(`    fehlt: ${d.missing.join(', ')}`)
-      if (d.extra.length) console.log(`    zusätzlich: ${d.extra.join(', ')}`)
+      const career = d.careerDb === d.careerDemo ? '' : out.dim(` (Laufbahn: Datenbank „${d.careerDb ?? '–'}“, Demo „${d.careerDemo}“)`)
+      console.log(`    ${d.callsign}${career}`)
+      if (d.missing.length) out.note(`fehlt: ${d.missing.join(', ')}`)
+      if (d.extra.length) out.note(`zusätzlich: ${d.extra.join(', ')}`)
     }
   }
   finally {
@@ -138,15 +141,17 @@ async function verify(aliases: AliasFile) {
 async function importOrg(aliases: AliasFile) {
   const data = loadOrgData()
   if (!data) {
-    console.log('Kein Demo-Datenbestand*.json gefunden: Organisation und Rechte bleiben unverändert.')
+    out.section('Organisation und Rechte')
+    out.warn('Übersprungen', 'Kein Demo-Datenbestand*.json gefunden, Organisation und Rechte bleiben unverändert.')
     return
   }
-  console.log(`Lese ${data.file} …`)
+  out.section('Organisation und Rechte')
+  out.step(`Lese ${data.file} …`)
   const { db, pool } = openDb()
   try {
     const result = await writeOrg(db, data.org, { aliases: aliases.aliases, force: args['force-org'] })
-    console.log('Organisation und Rechte:', Object.entries(result.counts).map(([k, v]) => `${k} ${v}`).join(', '))
-    for (const w of result.warnings) console.log(`  Hinweis: ${w}`)
+    out.grid(Object.entries(result.counts))
+    for (const w of result.warnings) out.warn('Hinweis', w)
   }
   finally {
     await pool.end()
@@ -165,15 +170,17 @@ async function importMissions(aliases: AliasFile) {
         }
       })()
   if (!path) {
-    console.log('Kein Demo-Datenbestand*.json gefunden: Missions-Stammdaten bleiben unverändert.')
+    out.section('Missions-Stammdaten')
+    out.warn('Übersprungen', 'Kein Demo-Datenbestand*.json gefunden, Missions-Stammdaten bleiben unverändert.')
     return
   }
-  console.log(`Lese Missions-Stammdaten aus ${basename(path)} …`)
+  out.section('Missions-Stammdaten')
+  out.step(`Lese ${basename(path)} …`)
   const { db, pool } = openDb()
   try {
     const result = await writeMissionData(db, readFileSync(path, 'utf8'), { force: args['force-missions'], demoMissions: args['demo-missions'] })
-    console.log('Missionen:', Object.entries(result.counts).map(([k, v]) => `${k} ${v}`).join(', '))
-    for (const w of result.warnings) console.log(`  Hinweis: ${w}`)
+    out.grid(Object.entries(result.counts))
+    for (const w of result.warnings) out.warn('Hinweis', w)
   }
   finally {
     await pool.end()
@@ -187,7 +194,8 @@ async function importModset(aliases: AliasFile, demoData?: string) {
   const { db, pool } = openDb()
   try {
     const ms = await writeModsetData(db, readFileSync(path, 'utf8'), { force: args['force-modset'], aliases: aliases.aliases })
-    console.log(ms.note)
+    if (ms.written) out.ok('Modset', ms.note.replace(/^Modset /, ''))
+    else out.warn('Modset', ms.note)
   }
   finally {
     await pool.end()
@@ -198,23 +206,35 @@ async function main() {
   const aliasFile = join(dir, 'aliases.json')
   const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
   if (args.verify) return verify(aliasData)
-  if (args['org-only']) return importOrg(aliasData)
-  if (args.missions) return importMissions(aliasData)
-  if (args.modset) return importModset(aliasData)
+  if (args['org-only']) {
+    out.title('EUDEF-Datenimport', 'nur Organisation und Rechte')
+    return importOrg(aliasData)
+  }
+  if (args.missions) {
+    out.title('EUDEF-Datenimport', 'nur Missions-Stammdaten')
+    return importMissions(aliasData)
+  }
+  if (args.modset) {
+    out.title('EUDEF-Datenimport', 'nur Modset')
+    out.section('Modset')
+    return importModset(aliasData)
+  }
 
   const memberListPath = args['member-list'] ? resolve(args['member-list']) : newest(/^Mitgliederliste.*\.xlsx$/i, 'Export der Mitgliederliste')
   const demoPath = args.demo ? resolve(args.demo) : newest(/\.html?$/i, 'Demo (HTML-Datei)')
 
-  console.log(`Lese ${basename(demoPath)} …`)
+  out.title('EUDEF-Datenimport', args['dry-run'] ? 'Probelauf, schreibt nichts' : 'Import in die Datenbank')
+  out.section('Quellen')
+  out.step(`Lese ${basename(demoPath)} …`)
   const master = readDemo(readFileSync(demoPath, 'utf8'))
-  console.log(`Lese ${basename(memberListPath)} …`)
+  out.step(`Lese ${basename(memberListPath)} …`)
   const list = readMemberList(await readWorkbook(memberListPath))
   const filesPath = optional(args['personnel-files'], /^Personalakten.*\.xlsx$/i, 'Personalakten')
   const opsPath = optional(args.operations, /^Operationen.*\.xlsx$/i, 'Operationen')
   const signupPath = optional(args.signup, /^Missionsanmeldung.*\.xlsx$/i, 'Missionsanmeldung')
   const read = async <T>(path: string | null, fn: (wb: Awaited<ReturnType<typeof readWorkbook>>) => T): Promise<T | null> => {
     if (!path) return null
-    console.log(`Lese ${basename(path)} …`)
+    out.step(`Lese ${basename(path)} …`)
     return fn(await readWorkbook(path))
   }
   const extra = {
@@ -238,36 +258,67 @@ async function main() {
     signup: signupPath ? basename(signupPath) : null,
   }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null) + '\n\n' + renderHoursCheck(hours) + '\n')
   const blocking = isBlocking(plan)
-  console.log(`${plan.members.length} Mitglieder, ${plan.operations.length} Einsätze, ${plan.trainings.length} Ausbildungen, ${plan.unlocks.length} Slotfreigaben.`)
-  if (plan.sources.personnelFiles) console.log(`${plan.records.length} Akteneinträge aus ${plan.fileFacts.length} Personalakten.`)
-  if (plan.sources.weeklySheets) console.log(`${plan.weeks.length} Wochenblätter zugeordnet, ${plan.weekUnknownNames.size} Namen dort ohne Zuordnung.`)
+  const skipped = [['Personalakten', filesPath], ['Operationen', opsPath], ['Missionsanmeldung', signupPath]].filter(([, p]) => !p).map(([n]) => n)
+  if (skipped.length) out.warn('Nicht gefunden', `${skipped.join(', ')} ${out.dim('(übersprungen)')}`)
+
+  out.section('Importplan')
+  const planned: [string, number][] = [
+    ['Mitglieder', plan.members.length],
+    ['Einsätze', plan.operations.length],
+    ['Teilnahmen', plan.operations.reduce((n, o) => n + o.participations.length, 0)],
+    ['Ausbildungen', plan.trainings.length],
+    ['Slotfreigaben', plan.unlocks.length],
+  ]
+  if (plan.sources.personnelFiles) planned.push(['Personalakten', plan.fileFacts.length], ['Akteneinträge', plan.records.length])
+  if (plan.sources.weeklySheets) planned.push(['Wochenblätter', plan.weeks.length])
+  out.grid(planned)
+
+  out.section('Prüfung')
   const openHours = hours.diffs.filter(d => !d.known).length
-  console.log(`Stundenabgleich (AA-31): ${hours.members} Mitglieder, ${openHours} offene und ${hours.diffs.length - openHours} bekannte Abweichungen über 0,1 h.`)
-  console.log(`Unbekannte Namen: ${plan.issues.unknownNames.size}, Rollen: ${plan.issues.unknownRoles.size}, Hinweise: ${plan.issues.warnings.length}`)
-  console.log(`Bericht: ${reportPath}`)
+  const hoursText = `${out.num(hours.members)} Mitglieder, ${out.num(openHours)} offene, ${out.num(hours.diffs.length - openHours)} bekannte Abweichungen ${out.dim('(über 0,1 h)')}`
+  if (openHours) out.warn('Stundenabgleich', hoursText)
+  else out.ok('Stundenabgleich', hoursText)
+  const unknown = plan.issues.unknownNames.size + plan.issues.unknownRoles.size
+  const unknownText = `${out.num(plan.issues.unknownNames.size)} Namen, ${out.num(plan.issues.unknownRoles.size)} Rollen`
+  if (unknown) out.warn('Unbekannt', unknownText)
+  else out.ok('Unbekannt', unknownText)
+  if (plan.sources.weeklySheets && plan.weekUnknownNames.size) out.warn('Wochenblätter', `${out.num(plan.weekUnknownNames.size)} Namen ohne Zuordnung ${out.dim('(stehen als „Ehemaliges Mitglied“)')}`)
+  if (plan.issues.warnings.length) out.warn('Hinweise', `${out.num(plan.issues.warnings.length)} ${out.dim('(siehe Bericht)')}`)
+  else out.ok('Hinweise', 'keine')
+  console.log(`    ${out.dim('Bericht')} ${out.path(reportPath)}`)
 
   if (args['dry-run']) {
-    if (blocking) process.exitCode = 1
+    console.log()
+    if (blocking) {
+      out.fail('Nicht sauber', 'Ein Import würde abbrechen (siehe Bericht).')
+      process.exitCode = 1
+    }
+    else out.ok('Probelauf sauber', out.dim('Nichts geschrieben. Import mit: pnpm data:import'))
     return
   }
   if (blocking) {
-    console.error('Abbruch: Der Probelauf ist nicht sauber (siehe Bericht). Es wurde nichts geschrieben.')
+    console.log()
+    out.fail('Abbruch', 'Der Probelauf ist nicht sauber (siehe Bericht). Es wurde nichts geschrieben.')
     process.exitCode = 1
     return
   }
   const { db, pool } = openDb()
   try {
     const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'], forceAreas: args['force-areas'] })
-    console.log('Import abgeschlossen:', Object.entries(result).map(([k, v]) => `${k} ${v}`).join(', '))
+    out.section('Datenbank')
+    out.grid(Object.entries(result))
   }
   finally {
     await pool.end()
   }
   await importOrg(aliasData)
   await importMissions(aliasData)
+  console.log()
+  out.ok('Import abgeschlossen')
 }
 
 main().catch((error) => {
-  console.error(error instanceof Error ? error.message : error)
+  console.log()
+  out.fail('Fehler', error instanceof Error ? error.message : String(error))
   process.exitCode = 1
 })
