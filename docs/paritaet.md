@@ -97,7 +97,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
 | [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
-| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P |
+| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P – teilweise gebaut: Kacheln aktiv, gesamt mit Anwärtern und Urlaub, geslottet beim nächsten Einsatz; „inaktiv“ und Test fehlen |
 | [ ] | DB-04 | Letzter AAR | 8 | P |
 | [ ] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P |
 | [ ] | DB-06 | Karte „AAR fällig“ mit Restzeit für den Hauptzeus nach Missionsende | 8 | P |
@@ -105,7 +105,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DB-08 | Karte „Offene Genehmigungen“ | 8 | P |
 | [ ] | DB-09 | Karte „Manöver-Abmeldungen bestätigen“ | 8 | P |
 | [ ] | DB-10 | Karte „Wiederholtes Fehlen · Sanktionen prüfen“ für alle, die Sanktionen verhängen dürfen | 8 | P |
-| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P |
+| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P – gebaut, Test fehlt |
 | [ ] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P |
 | [ ] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P |
 | [ ] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P |
@@ -123,7 +123,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | MI-03 | Arten farbig: Hauptevent, Offduty, Manöver, Ausbildung | 5 | H (Screenshot `screenshots/phase5/01-missionsliste.png`: Hauptevent blau, Manöver gold; Farben je Art in `packages/domain/src/missions/event.ts`) |
 | [x] | MI-04 | Kacheln mit Kartenbild (nach Biom), Datum, Zeit, Zeus und Belegung | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [ ] | MI-05 | Hinweise auf der Kachel: „Wartet auf Genehmigung“, „AAR ausstehend“ | 6 | P (Teil „Wartet auf Genehmigung“ erledigt: `apps/web/tests/e2e/missions-flow.spec.ts`: Genehmigung; „AAR ausstehend“ kommt mit dem AAR, umgehängt 5 → 6 am 05.12.2026) |
-| [ ] | MI-06 | „Mission erstellen“ nur mit Recht; gesperrt, solange ein eigener AAR überfällig ist | 6 | V |
+| [ ] | MI-06 | „Mission erstellen“ nur mit Recht; gesperrt, solange ein eigener AAR überfällig ist | 6 | V – teilweise: Recht `mission.create` wird geprüft; Sperre bei überfälligem AAR kommt mit dem AAR |
 | [x] | MI-07 | Einsatzseite mit Reitern: Slots & Anmeldung, Briefing / OPORD, AAR (vergangen: erster Reiter heißt „Besetzung“) | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [x] | MI-08 | Kopf: Karte, Zeiten, Zeus, Missionsbauer, Loadout, DLCs; bei Ausbildungen Bereich, Ausbilder, Inhalte | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [x] | MI-09 | „Event-Details bearbeiten“ mit Recht | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Briefing-Editor … Event-Details bearbeiten; Liste und Einsatzseite: ohne Recht kein Knopf) |
@@ -179,7 +179,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Zusagen … zufälliger Slot) |
 | [x] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V (`packages/domain/test/missions.test.ts`: Zufallsverteilung) |
 | [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
-| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund nicht möglich) |
+| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage ohne Grund wird angenommen und gilt als unentschuldigt (wie in der Demo) | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt) |
 | [x] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Manöver … Bestätigen) |
 | [x] | SR-29 | Feste Slots (◆) sind für ihren Inhaber reserviert; meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei, mit Bedingung erst, wenn sie erfüllt ist | 5 | V (`packages/domain/test/missions.test.ts`: fester Slot wird bei Nein, Reserve und Urlaub frei) |
 | [x] | SR-30 | „Team voll“ zählt nur die Slots eines Teams ohne eigene Bedingung | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
@@ -422,7 +422,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: Abteilungen, Einheiten …) |
 | [x] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: neue OE bringt Leiter-Posten …, Umbenennen benennt mit) + P (`apps/web/tests/e2e/members.spec.ts`: Organisation: neue OE) |
 | [x] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur leer; `apps/web/tests/unit/members.integration.test.ts`) + P (`apps/web/tests/e2e/members.spec.ts`: OE löschen) |
-| [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Posten mit Voraussetzung nur mit Bestätigung) |
+| [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt; fehlende Voraussetzung nur mit Bestätigung) |
 | [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
 | [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
 | [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
@@ -434,7 +434,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: Scopes) |
+| [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: fragt nur identify und guilds.members.read ab) |
 | [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist 90 Tage (so in der Datenschutzerklärung) per Nitro-Task; auch abgelaufene Sitzungen samt IP löschen | 8 | V |
 | [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
 | [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |
