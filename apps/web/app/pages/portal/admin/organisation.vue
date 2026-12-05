@@ -852,8 +852,33 @@ async function addStep() {
         <EuCardHead class="flex-col items-start gap-1">
           <EuLabel class="text-ink-muted">
             AUFNAHME-CHECKLISTE
-          </EuLabel><span class="text-ink-muted text-[12px]">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang Schütze).</span>
+          </EuLabel><span class="text-ink-muted text-[12px]">Punkte, die bei jedem Anwärter abgehakt werden (im Dossier, Berechtigung „Anwärter aufnehmen“). Sind alle erledigt, kann der Anwärter in die Mannschaft übernommen werden (Rang {{ data.takeoverRank?.name ?? 'Jäger' }}).</span>
         </EuCardHead>
+        <div
+          class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5"
+          data-testid="admin-takeover-rank"
+        >
+          <span class="text-ink-muted text-[12px]">Rang nach der Übernahme</span>
+          <EuInput
+            size="s"
+            as="select"
+            :value="data.takeoverRank?.configured ? data.takeoverRank.id : ''"
+            aria-label="Rang nach der Übernahme in die Mannschaft"
+            class="flex-[0_1_320px]"
+            @change="send({ type: 'takeover.rank', rankId: val($event) ? Number(val($event)) : null }, 'Rang nach der Übernahme gespeichert.')"
+          >
+            <option value="">
+              Standard (Jäger)
+            </option>
+            <option
+              v-for="r in rankOpts"
+              :key="r.id"
+              :value="r.id"
+            >
+              {{ r.name }}{{ r.track ? ` (${r.track})` : '' }}
+            </option>
+          </EuInput>
+        </div>
         <div
           v-for="(st, i) in data.steps"
           :key="st.id"

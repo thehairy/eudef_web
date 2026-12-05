@@ -518,7 +518,7 @@ async function unlinkDiscord() {
           :disabled="busy === 'takeover'"
           @click="takeOver"
         >
-          In die Mannschaft übernehmen (Rang Schütze)
+          In die Mannschaft übernehmen (Rang {{ d.overview.onboarding.takeoverRank ?? 'Jäger' }})
         </EuButton>
         <span
           v-else-if="d.overview.onboarding.canEdit"
