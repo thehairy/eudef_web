@@ -170,7 +170,7 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('event-edits')).toContainText(`− ${name('scout', info)}`)
   })
 
-  test('Dossier: Stundennachweis je Bereich, besondere Gutschrift, Stichtag (DO-08, DO-18, ZR-12)', async ({ page }, info) => {
+  test('Dossier: Stundennachweis je Bereich, besondere Gutschrift, Stichtag nur mit Recht (DO-08, DO-18, ZR-12, RE-23)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Stunden', true)
     const id = await withDb(async db => (await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, name('grenadier', info))))[0]!.id)
@@ -180,6 +180,9 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     for (const k of ['mission', 'zeus', 'team', 'lead']) await page.getByTestId(`fb-${k}-5`).click()
     await page.getByTestId('fb-submit').click()
     await expect(page.getByTestId('feedback-done')).toBeVisible()
+    // Ohne „Stunden korrigieren & Stichtag setzen“ keine Buchung (RE-23)
+    const denied = await page.request.post(`/api/members/${id}/hours`, { data: { op: 'promotionDate', day: '2026-03-01' } })
+    expect(denied.status()).toBe(403)
 
     await page.context().clearCookies()
     await login(page, 'marshal', info)

@@ -238,6 +238,23 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(after.notes).toEqual(['Faktor 2 als Belohnung'])
   })
 
+  it('Offduty: keine Zeit; werten nur mit „Offduty-Zeiten werten“ (AA-14, AA-15, RE-06)', async () => {
+    const r = await createMission(db, viewer('chef', ALL), input({ type: 'off_duty', title: `${tag} Offduty`, zeusIds: [ids.chef!] }))
+    const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
+    await moveToPast(r.id, new Date(`${day}T18:00:00Z`), new Date(`${day}T20:00:00Z`))
+    const res = await publishAar(db, viewer('chef', ALL), r.id, aar({ start: '19:00', end: '21:00', seats: [{ memberId: ids.chef!, slotId: await slotId(r.id, 'zeus:0'), newSlot: null, areaId: null, from: '', to: '' }] }))
+    const op = res.operationId
+    const credit = async () => (await db.select().from(s.operation).where(eq(s.operation.id, op)))[0]!.creditHours
+    expect(await credit()).toBe(0)
+    const v = (await eventView(db, op, viewer('chef', ['event.edit'])))!
+    const rows = v.editData!.rows.map(x => ({ memberId: x.memberId, roleId: x.roleId, role: x.role, areaId: x.areaId, from: x.from, to: x.to }))
+    const edit = { start: '19:00', end: '21:00', factor: '1', offDutyCounted: true, extraTraining: [], notes: '', rows }
+    await editEvent(db, viewer('chef', ['event.edit']), op, edit)
+    expect(await credit()).toBe(0)
+    await editEvent(db, viewer('chef', ['event.edit', 'event.offduty']), op, edit)
+    expect(await credit()).toBe(2)
+  })
+
   it('Ausbildung: Ausbildungszeit für Teilnehmer, Ausbilder nur Faktor-Anteil, keine Einsatzzeit (AA-14, AD-26, ZR-02)', async () => {
     const r = await createMission(db, viewer('ausb', ALL), input({ type: 'training', title: `${tag} Sanitätslehrgang`, zeusIds: [ids.ausb!], training: { areaId: ids.areaMed!, trainerId: ids.ausb!, contents: ['Tourniquet'] } }))
     const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
