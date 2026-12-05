@@ -5,7 +5,7 @@
  * Ohne DATABASE_URL übersprungen. Nur erfundene Personen, Rollen und Bereiche mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { and, createDb, eq, inArray, like, schema as s, type StoredGroup } from '@eudef/db'
+import { and, createDb, eq, inArray, isNotNull, like, schema as s, type StoredGroup } from '@eudef/db'
 import { aarBlock, type AarInput, aarForm, pendingAars, publishAar, trainerFactor } from '../../server/lib/aar.ts'
 import {
   attendAbsence, deleteAbsence, editEvent, eventView, givePersonFeedback, heldParticipations, pendingFeedback, personFeedbackOf, setAbsence, submitFeedback,
@@ -323,7 +323,10 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(h.areas.find(a => a.id === ids.areaLead)!.operation).toBe(2)
     // Führung gibt an Infanterie weiter: 10 h (Medizin, nachbearbeitet) + 2 h (Führung)
     expect(h.areas.find(a => a.id === ids.areaInf)!.operation).toBe(12)
-    expect(h.totals.operation).toBe(12)
+    // Phase 7: Fehlen im Manöver kann automatisch Einsatzzeit abziehen (SA-10, je nach Matrix der Datenbank)
+    const penalty = (await db.select({ h: s.specialTime.hours }).from(s.specialTime)
+      .where(and(eq(s.specialTime.memberId, ids.muster!), eq(s.specialTime.kind, 'operation'), isNotNull(s.specialTime.offenseRecordId)))).reduce((a, x) => a + Number(x.h), 0)
+    expect(h.totals.operation).toBe(12 + penalty)
     const med = h.areas.find(a => a.id === ids.areaMed)!
     expect(med.roles[0]).toMatchObject({ role: `${tag} Sanitäter`, count: 1, hours: 10 })
     await setPromotionDate(db, viewer('chef'), ids.muster!, '2026-01-15')

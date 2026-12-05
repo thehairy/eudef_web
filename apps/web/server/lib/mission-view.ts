@@ -14,6 +14,13 @@ import {
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 
+/** Zeitpunkt einer Slot-Sperre (Wartezeit, Event-Sperre) als „TT.MM.JJJJ hh:mm“ */
+function gateDate(d: Date) {
+  const t = toBerlin(d)
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${p(t.day)}.${p(t.month)}.${t.year} ${p(t.hour)}:${p(t.minute)}`
+}
+
 export interface ViewerInfo {
   memberId: number
   permissions: readonly string[]
@@ -389,7 +396,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       ownTemplates: v.permissions.includes('slots.own'),
       resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
     },
-    gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null, text: gateText(gate, d => { const t = toBerlin(d); return `${String(t.day).padStart(2, '0')}.${String(t.month).padStart(2, '0')}.${t.year} ${String(t.hour).padStart(2, '0')}:${String(t.minute).padStart(2, '0')}` }) },
+    gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null, text: gateText(gate, gateDate) },
     approval: {
       pending,
       neverApproved: !st.approval,

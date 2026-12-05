@@ -121,11 +121,15 @@ async function discharge() {
       >
         <span class="font-mono text-[11px] text-ink-muted">{{ r.date }}</span>
         <span class="flex-[1_1_240px] text-[14px] font-semibold">{{ r.name }}</span>
-        <EuChip size="s">{{ r.stage }}</EuChip>
+        <EuChip size="s">
+          {{ r.stage }}
+        </EuChip>
         <EuChip
           size="s"
           :variant="r.active ? 'danger' : 'dim'"
-        >{{ r.state }}</EuChip>
+        >
+          {{ r.state }}
+        </EuChip>
         <span class="flex-[1_1_100%] text-[13px] text-ink-soft">{{ r.penalties }}</span>
         <span class="flex-[1_1_100%] text-[12px] text-ink-muted">{{ r.why || '—' }} · durch {{ r.by }}</span>
         <span class="flex gap-1.5">
@@ -155,11 +159,15 @@ async function discharge() {
             class="border-danger bg-danger text-white"
             :disabled="busy"
             @click="revoke(r.id)"
-          >Ja, zurücknehmen</EuButton>
+          >
+            Ja, zurücknehmen
+          </EuButton>
           <EuButton
             size="s"
             @click="asking = null"
-          >Abbrechen</EuButton>
+          >
+            Abbrechen
+          </EuButton>
         </div>
         <EuInput
           v-if="msg[r.id] != null"

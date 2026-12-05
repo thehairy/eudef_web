@@ -57,7 +57,9 @@ async function reset() {
           <EuChip
             size="s"
             variant="danger"
-          >LÄUFT {{ a.until }}</EuChip>
+          >
+            LÄUFT {{ a.until }}
+          </EuChip>
           <span class="text-[14px] font-semibold">{{ a.text }}</span>
           <span class="flex-[1_1_100%] text-[12px] text-ink-muted">{{ a.src }}</span>
         </li>
@@ -77,7 +79,9 @@ async function reset() {
             :key="r.role"
             size="s"
             :variant="r.n >= 2 ? 'danger' : 'muted'"
-          >{{ r.role }} · {{ r.n }}×</EuChip>
+          >
+            {{ r.role }} · {{ r.n }}×
+          </EuChip>
         </div>
         <details v-if="box.hist.length">
           <summary class="cursor-pointer text-[13px] text-ink-soft">

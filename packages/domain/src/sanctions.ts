@@ -284,7 +284,7 @@ export function sanctionAt(list: readonly SanctionWindow[], t: number): Sanction
 export function downCode(code: UnlockCode, mode: DownMode): UnlockCode {
   if (code === 'N') return 'N'
   if (mode === 'revoke') return '-'
-  return ({ 'X': '1', '1': '2', '2': '-' } as Record<string, UnlockCode>)[code] ?? code
+  return ({ X: '1', 1: '2', 2: '-' } as Record<string, UnlockCode>)[code] ?? code
 }
 
 /**

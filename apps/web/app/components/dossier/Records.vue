@@ -145,11 +145,15 @@ const remove = (id: number) => run(() => $fetch(`/api/members/${props.memberId}/
             class="border-danger bg-danger text-white"
             :disabled="busy"
             @click="remove(r.id)"
-          >Ja, löschen</EuButton>
+          >
+            Ja, löschen
+          </EuButton>
           <EuButton
             size="s"
             @click="asking = null"
-          >Abbrechen</EuButton>
+          >
+            Abbrechen
+          </EuButton>
         </div>
         <div
           v-if="editing === r.id"

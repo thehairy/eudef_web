@@ -7,6 +7,7 @@
  *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) und Modset aus dem Demo-Datenbestand
  *   pnpm data:import --modset      Nur das Modset (05.1) aus dem Demo-Datenbestand
  *   pnpm data:import --planned     Nur die geplanten Missionen aus der Missionsanmeldung (Slotblätter „KW…“ ab heute)
+ *   pnpm data:import --sanctions   Nur Sanktionsmatrix, Staffel, Wechselregeln (Demo-Datenbestand) und verhängte Vergehen (Blatt „Matrix“)
  *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
  * Optionale Quellen (neueste passende Datei in import-data/, sonst übersprungen): Personalakten*.xlsx (Dienstakte),
@@ -20,7 +21,8 @@
  * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben),
  * --force-areas (Weitergaben aus der Mitgliederliste auch nach Änderungen im Portal, 06.2 Bereiche, überschreiben),
  * --force-modset (Modset auch dann aus dem Demo-Datenbestand schreiben, wenn es im Portal gespeichert wurde),
- * --force-planned (geplante Missionen auch dann ersetzen, wenn sie im Portal bearbeitet wurden)
+ * --force-planned (geplante Missionen auch dann ersetzen, wenn sie im Portal bearbeitet wurden),
+ * --force-sanctions (Sanktions-Stammdaten und Wechselregeln auch nach Änderungen im Portal, 06.5/06.6, überschreiben)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -30,6 +32,8 @@ import { createDb } from '@eudef/db'
 import { writeMissionData } from './missions.ts'
 import { checkHours, renderHoursCheck } from './hours-check.ts'
 import { writeModsetData } from './modset.ts'
+import { writeSanctionData } from './sanctions.ts'
+import { type MatrixSheet, readMatrixSheet } from './sources/matrix-sheet.ts'
 import { checkOrgData, verifyPermissions, writeOrg } from './org.ts'
 import { isBlocking, renderReport } from './report.ts'
 import { buildPlan } from './resolve.ts'
@@ -67,6 +71,8 @@ const { values: args } = parseArgs({
     'force-rules': { type: 'boolean', default: false },
     'force-members': { type: 'boolean', default: false },
     'force-areas': { type: 'boolean', default: false },
+    'sanctions': { type: 'boolean', default: false },
+    'force-sanctions': { type: 'boolean', default: false },
     'personnel-files': { type: 'string' },
     'operations': { type: 'string' },
     'signup': { type: 'string' },
@@ -230,6 +236,43 @@ async function importPlanned(planned: ReturnType<typeof buildPlan>['planned']) {
   }
 }
 
+/** Sanktionsmatrix, Staffel, Wechselregeln und verhängte Vergehen (Blatt „Matrix“) */
+async function importSanctions(aliases: AliasFile, matrix: MatrixSheet | null) {
+  out.section('Sanktionen')
+  let path: string | null = args['demo-data'] ? resolve(args['demo-data']) : null
+  if (!path) {
+    try {
+      path = newest(/^Demo-Datenbestand.*\.json$/i, 'Demo-Datenbestand')
+    }
+    catch {
+      out.warn('Übersprungen', 'Kein Demo-Datenbestand*.json gefunden, Sanktionen bleiben unverändert.')
+      return
+    }
+  }
+  if (!matrix) out.warn('Blatt „Matrix“', 'fehlt in der Mitgliederliste, verhängte Vergehen bleiben unverändert.')
+  const { db, pool } = openDb()
+  try {
+    const r = await writeSanctionData(db, readFileSync(path, 'utf8'), matrix, { force: args['force-sanctions'], aliases: aliases.aliases })
+    out.grid(Object.entries(r.counts))
+    if (r.unknownNames.length) out.warn('Ohne Akte', `${out.num(r.unknownNames.length)} Namen aus dem Blatt „Matrix“ ${out.dim('(nicht übernommen, siehe Bericht)')}`)
+    for (const w of r.warnings) out.warn('Hinweis', w)
+  }
+  finally {
+    await pool.end()
+  }
+}
+
+/** Abschnitt für den Importbericht: verhängte Vergehen aus dem Blatt „Matrix“ */
+function renderMatrix(matrix: MatrixSheet | null, known: Set<string>, aliases: AliasFile): string {
+  if (!matrix) return '## Sanktionsmatrix\n\nBlatt „Matrix“ fehlt.'
+  const name = (n: string) => (aliases.aliases?.[n] ?? n).toLowerCase()
+  const unknown = [...new Set(matrix.entries.filter(e => !known.has(name(e.name))).map(e => e.name))]
+  const lines = ['## Sanktionsmatrix', '', `${matrix.entries.length} verhängte Vergehen in ${matrix.offenses.length} Vergehensarten.`]
+  if (unknown.length) lines.push('', `Ohne Akte (nicht übernommen): ${unknown.join(', ')}`)
+  if (matrix.skipped.length) lines.push('', 'Nicht lesbare Zellen:', ...matrix.skipped.map(x => `- ${x}`))
+  return lines.join('\n')
+}
+
 async function main() {
   const aliasFile = join(dir, 'aliases.json')
   const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
@@ -256,7 +299,9 @@ async function main() {
   out.step(`Lese ${basename(demoPath)} …`)
   const master = readDemo(readFileSync(demoPath, 'utf8'))
   out.step(`Lese ${basename(memberListPath)} …`)
-  const list = readMemberList(await readWorkbook(memberListPath))
+  const memberBook = await readWorkbook(memberListPath)
+  const list = readMemberList(memberBook)
+  const matrix = readMatrixSheet(memberBook)
   const filesPath = optional(args['personnel-files'], /^Personalakten.*\.xlsx$/i, 'Personalakten')
   const opsPath = optional(args.operations, /^Operationen.*\.xlsx$/i, 'Operationen')
   const signupPath = optional(args.signup, /^Missionsanmeldung.*\.xlsx$/i, 'Missionsanmeldung')
@@ -284,7 +329,8 @@ async function main() {
     personnelFiles: filesPath ? basename(filesPath) : null,
     operations: opsPath ? basename(opsPath) : null,
     signup: signupPath ? basename(signupPath) : null,
-  }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null) + '\n\n' + renderHoursCheck(hours) + '\n')
+  }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null) + '\n\n' + renderHoursCheck(hours)
+  + '\n\n' + renderMatrix(matrix, new Set(plan.members.map(m => m.callsign.toLowerCase())), aliasData) + '\n')
   const blocking = isBlocking(plan)
   const skipped = [['Personalakten', filesPath], ['Operationen', opsPath], ['Missionsanmeldung', signupPath]].filter(([, p]) => !p).map(([n]) => n)
   if (skipped.length) out.warn('Nicht gefunden', `${skipped.join(', ')} ${out.dim('(übersprungen)')}`)
@@ -336,6 +382,10 @@ async function main() {
     await importPlanned(plan.planned)
     return
   }
+  if (args.sanctions) {
+    await importSanctions(aliasData, matrix)
+    return
+  }
   const { db, pool } = openDb()
   try {
     const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'], forceAreas: args['force-areas'] })
@@ -347,6 +397,7 @@ async function main() {
   }
   await importOrg(aliasData)
   await importMissions(aliasData)
+  await importSanctions(aliasData, matrix)
   if (plan.sources.signupWorkbook) await importPlanned(plan.planned)
   console.log()
   out.ok('Import abgeschlossen')

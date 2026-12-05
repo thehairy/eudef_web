@@ -483,7 +483,9 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
                       class="min-h-6.5 min-w-6.5 cursor-pointer border-0 bg-transparent text-danger-text"
                       :aria-label="`${c} entfernen`"
                       @click="saveStage(off, st, { allowed: st.allowed.filter(x => x !== c), auto: st.auto.filter(x => x.code !== c) })"
-                    >×</button>
+                    >
+                      ×
+                    </button>
                   </EuChip>
                   <EuInput
                     as="select"

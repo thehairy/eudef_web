@@ -668,7 +668,7 @@ export async function matrixBox(db: Db, v: SanctionViewer, memberId: number, now
   const d = offenseDecay(recs.map(recInput), cfg, now.getTime())
   const pens = recs.length
     ? await db.select({ recordId: s.offenseRecordPenalty.recordId, code: s.penalty.code, params: s.offenseRecordPenalty.params }).from(s.offenseRecordPenalty)
-      .innerJoin(s.penalty, eq(s.penalty.id, s.offenseRecordPenalty.penaltyId)).where(inArray(s.offenseRecordPenalty.recordId, recs.map(r => r.id)))
+        .innerJoin(s.penalty, eq(s.penalty.id, s.offenseRecordPenalty.penaltyId)).where(inArray(s.offenseRecordPenalty.recordId, recs.map(r => r.id)))
     : []
   const zeusOf = new Map<string, boolean>()
   const self = v.id === memberId
@@ -750,7 +750,6 @@ export async function absenceRecordRows(db: Db, memberId: number) {
     operationId: r.operationId,
   }))
 }
-
 
 /** Darf die Matrix-Formulare sehen: eine Ebene, Zeus irgendeiner Mission oder Einsicht in Sanktionen */
 export async function mayOpenMatrix(db: Db, v: SanctionViewer): Promise<boolean> {

@@ -580,7 +580,9 @@ async function unlinkDiscord() {
                 <EuChip
                   size="s"
                   variant="danger"
-                >{{ a.until }}</EuChip><span>{{ a.text }}</span>
+                >
+                  {{ a.until }}
+                </EuChip><span>{{ a.text }}</span>
               </li>
             </ul>
           </section>

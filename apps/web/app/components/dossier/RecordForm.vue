@@ -150,7 +150,9 @@ async function submit() {
                 class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent text-danger-text"
                 :aria-label="`${roleName(id)} entfernen`"
                 @click="f.sbR = f.sbR.filter(x => x !== id)"
-              >×</button>
+              >
+                ×
+              </button>
             </EuChip>
             <EuInput
               as="select"
@@ -200,7 +202,9 @@ async function submit() {
                 class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent text-danger-text"
                 :aria-label="`${roleName(id)} entfernen`"
                 @click="f.sdR = f.sdR.filter(x => x !== id)"
-              >×</button>
+              >
+                ×
+              </button>
             </EuChip>
             <EuInput
               as="select"
