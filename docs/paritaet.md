@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 258 von 374 erledigt (368 davon zählen für den Go-live).
+Stand: 335 von 374 erledigt (368 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -26,10 +26,18 @@ Stand: 258 von 374 erledigt (368 davon zählen für den Go-live).
 | 4 Mitglieder & Organisation | 0 | 45 |
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 0 | 56 |
-| 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
+| 7 Beförderungen, Akte, Sanktionen | 0 | 77 |
 | 8 Rest & Go-live | 32 | 20 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
+
+**Phase 7 abgeschlossen** (05.12.2026, Branch `claude/project-thread-qwikqt`): alle Einträge mit dem genannten Test
+abgehakt. Der Import übernimmt Sanktionsmatrix, Staffel, Hinweis-Schwellen und Wechselregeln aus dem Demo-Datenbestand
+(geschützt gegen Änderungen im Portal, `--force-sanctions`) und die verhängten Vergehen aus dem Blatt „Matrix“ der
+Mitgliederliste (Personen ohne Akte nur im Bericht; bereits abgebaute Punkte gelten als abgebaut). Punkteabbau läuft
+als Nitro-Task `sanctions:decay` täglich 03:15. Festlegung (Abgleich mit der Demo offen): Importierte Vergehen kann man nicht
+zurücknehmen (es gibt keine Wirkungen dazu); Sanktionen mit Wirkung aus dem AAR (Manöver/Ausbildung) richten sich nach
+der Matrix in der Datenbank.
 
 **Phase 6 abgeschlossen** (05.12.2026, Branch `claude/project-thread-yiqerb`): alle Einträge mit dem genannten Test
 abgehakt. AA-31: Probelauf mit den Originaldaten ohne Abweichung, nachdem abgebrochene Einsätze wie in den Sheets
@@ -182,12 +190,12 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
 | [x] | SR-19 | Gesperrter Slot zeigt den Grund | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite … gesperrter Slot) |
 | [x] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V (`packages/domain/test/missions.test.ts`: Slotten erst ab „Anmeldung öffnet“) |
-| [ ] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V |
+| [x] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V (`packages/domain/test/sanctions.test.ts`: SR-21 Wartezeit verschiebt den eigenen Slot-Beginn) |
 | [x] | SR-22 | DLCs der Mission beim Zusagen bestätigen, DLCs des Slots beim Slotten | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Zusagen mit DLC-Rückfrage) |
 | [x] | SR-23 | Zufallsverteilung vor Missionsbeginn für „Ja“ ohne Slot, nur auf Slots mit Freigabe | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Zufallsverteilung bevorzugt Slots) |
 | [x] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Zusagen … zufälliger Slot) |
 | [x] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V (`packages/domain/test/missions.test.ts`: Zufallsverteilung) |
-| [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
+| [x] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V (`packages/domain/test/sanctions.test.ts`: SR-26/SA-23 Rollensperre = verboten; Zeus-Einteilung prüft keine Freigaben, `zeusAssign` unverändert seit Phase 5) |
 | [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage ohne Grund wird angenommen und gilt als unentschuldigt (wie in der Demo) | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt) |
 | [x] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Manöver … Bestätigen) |
 | [x] | SR-29 | Feste Slots (◆) sind für ihren Inhaber reserviert; meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei, mit Bedingung erst, wenn sie erfüllt ist | 5 | V (`packages/domain/test/missions.test.ts`: fester Slot wird bei Nein, Reserve und Urlaub frei) |
@@ -248,17 +256,17 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AA-09 | Volle Zeit im Bereich der Rolle (z. B. Sanitäter → Medizin) | 6 | V (`packages/domain/test/aar.test.ts`: volle Zeit im Bereich der Rolle; `apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen) |
 | [x] | AA-10 | Ende nach Mitternacht zählt zum nächsten Tag | 6 | V (`packages/domain/test/aar.test.ts`: Ende nach Mitternacht; `apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung 19:00–00:00) |
 | [x] | AA-11 | Manöver und Ausbildungen: zusätzliche Ausbildungszeit je Bereich | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Ausbildung – zusätzliche Ausbildungszeit je Bereich) |
-| [ ] | AA-12 | 5 Beförderungen vorschlagen (nur Hauptevents und Manöver, mit Recht) | 7 | P |
-| [ ] | AA-13 | 6 Vorgemerkte Beförderungen aussprechen und abhaken | 7 | P |
+| [x] | AA-12 | 5 Beförderungen vorschlagen (nur Hauptevents und Manöver, mit Recht) | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Beförderung im AAR vorschlagen … Dashboard) + V (`packages/domain/test/promotion.test.ts`: AA-12 nur Hauptevents und Manöver) |
+| [x] | AA-13 | 6 Vorgemerkte Beförderungen aussprechen und abhaken | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Beförderung im AAR vorschlagen … Dashboard, „Ausgesprochen?“ im AAR) |
 | [x] | AA-14 | Gutschrift nach Art: Hauptevent/Manöver Einsatzzeit; Ausbildung Ausbildungszeit, Ausbilder × Faktor; Offduty keine | 6 | V (`packages/domain/test/aar.test.ts`: Gutschrift nach Art; `apps/web/tests/unit/aar.integration.test.ts`: Ausbildung, Offduty) |
 | [x] | AA-15 | Offduty-Zeiten mit Recht in der Nachbearbeitung werten | 6 | V (`packages/domain/test/aar.test.ts`: gewertetes Offduty; `apps/web/tests/unit/aar.integration.test.ts`: Offduty nur mit Recht) |
 | [x] | AA-16 | Stunden zurückgehalten bis zum Pflicht-Feedback | 6 | V (`packages/domain/test/aar.test.ts`: Pflicht-Feedback; `apps/web/tests/unit/aar.integration.test.ts`: Pflicht-Feedback hält Einsatzzeit zurück) |
 | [x] | AA-17 | Unentschuldigt: geslottet und nicht erschienen; bei Manövern jedes Mitglied außer Anwärtern und Reservisten | 6 | V (`packages/domain/test/aar.test.ts`: Fehlen beim AAR; `apps/web/tests/unit/aar.integration.test.ts`: AAR veröffentlichen, Manöver) |
 | [x] | AA-18 | Entschuldigt: abgemeldet mit Grund oder im Urlaub; unbestätigte Abmeldung „Abmeldung offen“ | 6 | V (`packages/domain/test/aar.test.ts`: entschuldigt/Abmeldung offen; `apps/web/tests/unit/aar.integration.test.ts`: Manöver) |
 | [x] | AA-19 | Zeus kann jeden Fehlen-Eintrag umstellen und einen Vermerk hinzufügen | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: AAR schreiben – Fehlen; `apps/web/tests/unit/aar.integration.test.ts`: Fehlen umstellen) |
-| [ ] | AA-20 | Unentschuldigtes Fehlen kommt in die Dienstakte und löst die Staffel aus | 7 | V |
-| [ ] | AA-21 | Warnung wiederholtes Fehlen: 3× in Folge oder 5× in 6 Monaten (Hauptevent, Offduty); Schwellen einstellbar | 7 | V |
-| [ ] | AA-22 | Hinweis „zur Kenntnis genommen“ | 7 | P |
+| [x] | AA-20 | Unentschuldigtes Fehlen kommt in die Dienstakte und löst die Staffel aus | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Unentschuldigtes Fehlen: Akte, Staffel …) |
+| [x] | AA-21 | Warnung wiederholtes Fehlen: 3× in Folge oder 5× in 6 Monaten (Hauptevent, Offduty); Schwellen einstellbar | 7 | V (`packages/domain/test/sanctions.test.ts`: 3× in Folge oder 5× in 6 Monaten; Schwellen aus `absAlert`, 06.5) |
+| [x] | AA-22 | Hinweis „zur Kenntnis genommen“ | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Beförderung im AAR vorschlagen … Dashboard, „Zur Kenntnis genommen“) |
 | [x] | AA-23 | Besetzung vergangener Events wie die Slotliste, mit Status, zurückgehaltenen Stunden, Tooltip | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Besetzung, zurückgehaltene Stunden) |
 | [x] | AA-24 | Event nachbearbeiten: Details, Briefing, Missionszeit, Teilnahme, Stunden, Fehlen, Ausbildungszeit, Vorschläge | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Nachbearbeitung mit Änderungsprotokoll; `apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung) |
 | [x] | AA-25 | Jede Nachbearbeitung im Änderungsprotokoll des Events | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Nachbearbeitung protokolliert; Fehlen umstellen) |
@@ -297,8 +305,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | MG-07 | Discord-Zuordnungen bestätigen oder ablehnen; landet in der Dienstakte | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Discord-Zuordnung aus dem Login bestätigen) |
 | [x] | MG-08 | Aufnahme-Checkliste im Dossier eines Anwärters | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Anwärter aufnehmen, Checkliste abhaken) |
 | [x] | MG-09 | „In die Mannschaft übernehmen“, wenn alle Punkte erledigt sind (Rang Schütze, Laufbahn Mannschaft) | 4 | V (`packages/domain/test/members.test.ts`: Übernahme nur für Anwärter …; `apps/web/tests/unit/members.integration.test.ts`: übernimmt erst nach der vollständigen Checkliste) + P (`apps/web/tests/e2e/members.spec.ts`) |
-| [ ] | MG-10 | Entlassung als Akteneintrag; markiert entlassen, trägt aus allen kommenden Missionen aus, sperrt den Zugang | 7 | V |
-| [ ] | MG-11 | „Wieder aufnehmen“ hebt die Entlassung auf | 7 | P |
+| [x] | MG-10 | Entlassung als Akteneintrag; markiert entlassen, trägt aus allen kommenden Missionen aus, sperrt den Zugang | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Entlassung trägt aus kommenden Missionen aus …) |
+| [x] | MG-11 | „Wieder aufnehmen“ hebt die Entlassung auf | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Entlassung …) |
 | [x] | MG-12 | Organigramm im NATO-Format, automatisch aus den Dienstposten | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Organisation … Organigramm) + V (`apps/web/tests/unit/members.integration.test.ts`: Organigramm füllt sich aus den Posten). NATO-Symbole vereinfacht (Infanterie-Rahmen, Führungsebene); Abgleich mit der Demo: H |
 | [x] | MG-13 | Führung, Stab B1–B3 (= S1–S3), Züge/OEs; Klick auf OE öffnet 03.2 | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Organigramm … Kachel filtert die Liste) |
 | [x] | MG-14 | Soll-Stärke je Posten; vakante Posten gestrichelt | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: … Dienstposten mit Soll) |
@@ -313,31 +321,31 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | DO-01 | „Mein Profil“ öffnet das eigene, Klick auf Namen öffnet fremde Dossiers | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mitgliederliste …; Mein Profil öffnet das eigene Dossier) |
 | [x] | DO-02 | Kopf: Rang mit Abzeichen, Status, Laufbahn, Dienstposten, Eintritt, erster Einsatz, letzte Beförderung, zuletzt aktiv, nächster Rang | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil öffnet das eigene Dossier) |
-| [ ] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P |
-| [ ] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 7 | P – teilweise: Aktivität, letzte Einsätze, Urlaub, Aufnahme-Checkliste stehen (P, members.spec.ts); Beförderungsstand und laufende Sanktionen: Phase 7; besondere Zeiten: Phase 6. Abgehakt mit Phase 7 |
+| [x] | DO-03 | Hinweis bei Entlassenen mit „Wieder aufnehmen“ | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: „Entlassen am … durch …“, „Wieder aufnehmen“) |
+| [x] | DO-04 | Reiter Übersicht: Aktivität je Monat, letzte Einsätze, Beförderungsstand, Urlaub, laufende Sanktionen, besondere Zeiten, Aufnahme-Checkliste | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: Beförderungsstand; `apps/web/tests/e2e/members.spec.ts`: übrige Teile) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Sanktionen-Box) |
 | [x] | DO-05 | Reiter Einsätze: alle Einsätze mit Rolle und Stunden | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Dossier Reiter Einsätze) |
 | [x] | DO-06 | Reiter Feedback | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Vergangenes Event – Dossier Reiter Feedback) |
-| [ ] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V |
+| [x] | DO-07 | Reiter Dienstakte nur mit „Sanktionen in Dienstakten einsehen“ | 7 | V (`apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt Akte, Notizen und Verwaltung nur mit Recht) |
 | [x] | DO-08 | Reiter Qualifikationen & Slots: Stunden je Bereich aufklappbar bis Rolle und Mission, Ausbildungszeit, Ausbildungen, Slotfreigaben nach Bereich, Regel-Stufen markiert | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – Stundennachweis je Bereich; `apps/web/tests/unit/aar.integration.test.ts`: Stundennachweis) |
 | [x] | DO-09 | Reiter Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person | 4 | V (`packages/domain/test/organisation.test.ts`: das eigene Dossier zeigt …, Notizen nur mit Recht; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) |
 | [x] | DO-10 | Reiter Verwaltung, wenn mindestens ein Personal-Recht oder Sanktionsrecht | 4 | V (`packages/domain/test/organisation.test.ts`: Verwaltung mit einem Personal-Recht oder einer Sanktionsebene) |
-| [ ] | DO-11 | Dienstakte: Eintritt, Beförderungen, Laufbahn, Dienstposten, Discord, Fehlen, Sanktionen, Entlassung, Wiederaufnahme, Sonstiges | 7 | P |
-| [ ] | DO-12 | „Dienstakte korrigieren“: Datum, Art, Text bearbeiten oder löschen; Korrekturprotokoll | 7 | P |
-| [ ] | DO-13 | Korrektur ändert keine Ränge, Laufbahnen oder Stunden | 7 | V |
-| [ ] | DO-14 | Eigene Akte nur lesend; Korrigieren, Sanktionieren, Zurücknehmen, Zähler zurücksetzen bei sich selbst gesperrt, mit Hinweis | 7 | V |
-| [ ] | DO-15 | Verwaltung: Rang, Beförderung sofort oder vorgemerkt, Degradierung | 7 | P |
+| [x] | DO-11 | Dienstakte: Eintritt, Beförderungen, Laufbahn, Dienstposten, Discord, Fehlen, Sanktionen, Entlassung, Wiederaufnahme, Sonstiges | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Unentschuldigtes Fehlen: Akte) |
+| [x] | DO-12 | „Dienstakte korrigieren“: Datum, Art, Text bearbeiten oder löschen; Korrekturprotokoll | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: Bearbeiten, Korrekturprotokoll) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Dienstakte korrigieren …) |
+| [x] | DO-13 | Korrektur ändert keine Ränge, Laufbahnen oder Stunden | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Dienstakte korrigieren mit Protokoll, ändert keinen Rang …) |
+| [x] | DO-14 | Eigene Akte nur lesend; Korrigieren, Sanktionieren, Zurücknehmen, Zähler zurücksetzen bei sich selbst gesperrt, mit Hinweis | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: … eigene Akte gesperrt) |
+| [x] | DO-15 | Verwaltung: Rang, Beförderung sofort oder vorgemerkt, Degradierung | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen; Degradierung vorgemerkt in Beförderung im AAR vorschlagen … Dashboard) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Rang sofort ändern …) |
 | [x] | DO-16 | Verwaltung: Laufbahn & Dienstposten (mit Voraussetzungen), OE | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: Dienstposten mit Voraussetzung) + V (`apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt) |
 | [x] | DO-17 | Verwaltung: Slotfreigaben als Schalter je Rolle | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Slotfreigabe) + V (`apps/web/tests/unit/members.integration.test.ts`: Slotfreigaben je Rolle) |
 | [x] | DO-18 | Verwaltung: besondere Gutschrift oder Abzug mit Grund, Stichtag | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – besondere Gutschrift; `apps/web/tests/unit/aar.integration.test.ts`: besondere Zeiten) |
-| [ ] | DO-19 | Verwaltung: Sanktion nach Matrix (Ebene oder Zeus der Mission) | 7 | P |
-| [ ] | DO-20 | Verwaltung: Sanktion, Entlassung, Sonstiges als Akteneintrag | 7 | P |
-| [ ] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P |
+| [x] | DO-19 | Verwaltung: Sanktion nach Matrix (Ebene oder Zeus der Mission) | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Sanktion nach Matrix … Sanktion mit Wirkung und Zähler) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix: Ebene prüfen …) |
+| [x] | DO-20 | Verwaltung: Sanktion, Entlassung, Sonstiges als Akteneintrag | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: Entlassung) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Entlassung …) |
+| [x] | DO-21 | Verwaltung: Sanktionen mit Wirkung, Fehlzähler zurücksetzen | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Sanktion nach Matrix … Sanktion mit Wirkung und Zähler: Wartezeit, Zähler zurücksetzen) |
 | [x] | DO-22 | Verwaltung: Discord-Konto verbinden oder trennen | 4 | P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung: … Discord) + V (`apps/web/tests/unit/members.integration.test.ts`: Discord verbinden, trennen) |
 | [x] | DO-23 | Voraussetzungen eines Dienstpostens (Mindestrang, Laufbahn): Dossier zeigt, ob erfüllt | 4 | V (`packages/domain/test/members.test.ts`: meldet fehlenden Mindestrang und falsche Laufbahn) + P (`apps/web/tests/e2e/members.spec.ts`: Verwaltung) |
-| [ ] | DO-24 | Kopf zeigt vorgemerkte Beförderung und zurückgehaltene Stunden | 7 | P |
-| [ ] | DO-25 | Dienstakte: Sanktionsmatrix-Übersicht mit Punkten, Warnung, Vergehen samt Stufe, Strafen und Status; „Mitteilung“ erneut anzeigen; „Zurücknehmen“; „Entlassen …“ ab der Punktegrenze | 7 | P |
-| [ ] | DO-26 | Dienstakte: Sanktionen-Box mit laufenden Sanktionen, Fehlen je Rolle und Verlauf; „Zähler zurücksetzen“ optional mit Aufheben laufender Sanktionen (auch manueller) | 7 | V |
-| [ ] | DO-27 | Manuelle Sanktion mit kombinierbarer Wirkung (Wartezeit beim Slotten für n Tage, Rollensperre, Herabstufung); gilt sofort, zählt nicht als unentschuldigtes Fehlen; ohne Wirkung nur Akteneintrag | 7 | V |
+| [x] | DO-24 | Kopf zeigt vorgemerkte Beförderung und zurückgehaltene Stunden | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: „VORGEMERKT“; `apps/web/tests/e2e/aar.spec.ts`: zurückgehaltene Stunden) |
+| [x] | DO-25 | Dienstakte: Sanktionsmatrix-Übersicht mit Punkten, Warnung, Vergehen samt Stufe, Strafen und Status; „Mitteilung“ erneut anzeigen; „Zurücknehmen“; „Entlassen …“ ab der Punktegrenze | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Sanktion nach Matrix … Sanktion mit Wirkung und Zähler: Punkte, Mitteilung, Zurücknehmen) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix …) |
+| [x] | DO-26 | Dienstakte: Sanktionen-Box mit laufenden Sanktionen, Fehlen je Rolle und Verlauf; „Zähler zurücksetzen“ optional mit Aufheben laufender Sanktionen (auch manueller) | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Unentschuldigtes Fehlen … Box und Zurücksetzen) |
+| [x] | DO-27 | Manuelle Sanktion mit kombinierbarer Wirkung (Wartezeit beim Slotten für n Tage, Rollensperre, Herabstufung); gilt sofort, zählt nicht als unentschuldigtes Fehlen; ohne Wirkung nur Akteneintrag | 7 | V (`packages/domain/test/sanctions.test.ts`: DO-27 Sanktion mit Wirkung; `apps/web/tests/unit/phase7.integration.test.ts`: Unentschuldigtes Fehlen … Sanktion mit Wirkung) |
 
 ## Zeiten, Ränge & Beförderung
 
@@ -348,47 +356,47 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | ZR-03 | Besondere Zeiten (manuell oder aus Sanktionen) auf Einsatz- bzw. Ausbildungszeit | 6 | V (`packages/domain/test/aar.test.ts`: Stundenkonten ZR-03; `apps/web/tests/unit/aar.integration.test.ts`: besondere Zeiten) |
 | [x] | ZR-04 | Stundenweitergabe zwischen Bereichen per Faktor (Beispiel 3 h Fhr → 3 h Fhr, 3 h KI, 0,75 h ZgF) | 6 | V (`packages/domain/test/aar.test.ts`: Weitergabe per Faktor, nicht verkettet) |
 | [x] | ZR-05 | Ranggruppen bestimmen die Sortierung in Liste und Organigramm | 4 | V (`packages/domain/test/members.test.ts`: höhere Ranggruppe steht über jeder niedrigeren; sortiert höchsten Rang zuerst) |
-| [ ] | ZR-06 | Wechselregeln schlagen Laufbahnwechsel vor („wechselbereit“) | 7 | V |
-| [ ] | ZR-07 | Voraussetzungen je Rang: +KI, ΣKI, Führung, Zugführung, Missionsunterstützung, Mindesttage, Zusatzanforderung | 7 | V |
-| [ ] | ZR-08 | Reguläre Zeit = +KI ÷ Ø Missionsdauer × 7 Tage; Mindestzeit = regulär × Faktor; gerundet | 7 | V |
-| [ ] | ZR-09 | Ø Missionsdauer nur aus Hauptevents und gewerteten Offduties | 7 | V |
-| [ ] | ZR-10 | Feste Mindest-/Regulärtage ersetzen die Formel; ohne Faktor = Ernennung | 7 | V |
-| [ ] | ZR-11 | Stand im Dossier: fällig, bald, in Arbeit, Ernennung, zu prüfen; frühestes und reguläres Datum | 7 | V |
+| [x] | ZR-06 | Wechselregeln schlagen Laufbahnwechsel vor („wechselbereit“) | 7 | V (`packages/domain/test/promotion.test.ts`: Wechselregeln; `apps/web/tests/unit/phase7.integration.test.ts`: Wechselregeln schlagen Laufbahnen vor) |
+| [x] | ZR-07 | Voraussetzungen je Rang: +KI, ΣKI, Führung, Zugführung, Missionsunterstützung, Mindesttage, Zusatzanforderung | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-07 Voraussetzungen) |
+| [x] | ZR-08 | Reguläre Zeit = +KI ÷ Ø Missionsdauer × 7 Tage; Mindestzeit = regulär × Faktor; gerundet | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-08) |
+| [x] | ZR-09 | Ø Missionsdauer nur aus Hauptevents und gewerteten Offduties | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-09) |
+| [x] | ZR-10 | Feste Mindest-/Regulärtage ersetzen die Formel; ohne Faktor = Ernennung | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-10) |
+| [x] | ZR-11 | Stand im Dossier: fällig, bald, in Arbeit, Ernennung, zu prüfen; frühestes und reguläres Datum | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-11) |
 | [x] | ZR-12 | „Stichtag letzte Beförderung“ mit Recht korrigierbar | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – Stichtag; `apps/web/tests/unit/aar.integration.test.ts`: Stichtag nur mit Recht) |
-| [ ] | ZR-13 | Beförderung im AAR vorschlagen → Freigabe (mit optionaler Begründung) | 7 | P |
-| [ ] | ZR-14 | Sofort befördern im Dossier, wirksam ab Datum (auch rückwirkend), Akteneintrag | 7 | P |
-| [ ] | ZR-15 | Vormerken; der Zeus spricht bei der nächsten Mission aus und hakt im AAR ab; zurückziehbar | 7 | P |
-| [ ] | ZR-16 | Arten regulär, außerordentlich (Begründung Pflicht), Degradierung; außerordentlich und Degradierung setzen den Stichtag neu | 7 | V |
-| [ ] | ZR-17 | Rangsperre blockiert Beförderungen bis zu ihrem Ende | 7 | V |
+| [x] | ZR-13 | Beförderung im AAR vorschlagen → Freigabe (mit optionaler Begründung) | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Beförderung im AAR vorschlagen … Dashboard: Freigeben im Einsatz) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Vorschlag aus dem AAR freigeben oder ablehnen) |
+| [x] | ZR-14 | Sofort befördern im Dossier, wirksam ab Datum (auch rückwirkend), Akteneintrag | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen: Sofort) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Rang sofort ändern, rückwirkend …) |
+| [x] | ZR-15 | Vormerken; der Zeus spricht bei der nächsten Mission aus und hakt im AAR ab; zurückziehbar | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Rang vormerken … Entlassen und wieder aufnehmen, Beförderung im AAR vorschlagen … Dashboard) + V (`apps/web/tests/unit/phase7.integration.test.ts`: Vormerken, zurückziehen, aussprechen) |
+| [x] | ZR-16 | Arten regulär, außerordentlich (Begründung Pflicht), Degradierung; außerordentlich und Degradierung setzen den Stichtag neu | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-16; `apps/web/tests/unit/phase7.integration.test.ts`: Rang sofort ändern …) |
+| [x] | ZR-17 | Rangsperre blockiert Beförderungen bis zu ihrem Ende | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-17/SA-24) |
 
 ## Sanktionen
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | SA-01 | Wartezeit-Staffel nach unentschuldigtem Fehlen (1: 2 h, 2: 12 h, 3: 24 h, je 30 Tage); höchste Stufe gilt | 7 | V |
-| [ ] | SA-02 | Zu- und Absagen geht trotz Wartezeit immer | 7 | V |
-| [ ] | SA-03 | Zähler sinkt nie von selbst; Zurücksetzen nur mit Recht | 7 | V |
-| [ ] | SA-04 | Wiederholt in derselben Rolle (ab 2.): Rollensperre und/oder Herabstufung für 30 Tage | 7 | V |
-| [ ] | SA-05 | Herabstufung um eine Stufe oder ganz; nur diese Rolle oder alle Rollen des Bereichs | 7 | V |
-| [ ] | SA-06 | Rolle kommt aus dem Slot; Fehlen ohne Slot beim Manöver zählt nur für die Wartezeit | 7 | V |
-| [ ] | SA-07 | Jedes weitere Fehlen in der Rolle startet die Frist neu | 7 | V |
-| [ ] | SA-08 | Hauptevents/Offduties: keine automatische Matrix-Strafe, nur Prüfhinweis | 7 | V |
-| [ ] | SA-09 | Matrix: Vergehen mit bis zu drei Stufen, je Stufe Ebene, Min/Max-Text, erlaubte und automatische Strafen | 7 | V |
-| [ ] | SA-10 | „Unentschuldigt bei Ausbildung/Manöver gefehlt“ automatisch aus dem AAR | 7 | V |
-| [ ] | SA-11 | Ebenen: höhere Ebene darf alles, was niedrigere dürfen | 7 | V |
-| [ ] | SA-12 | Zeus einer Mission haben für Vergehen in dieser Mission Ebene Zeus/Admin | 7 | V |
-| [ ] | SA-13 | Strafenkatalog mit Wirkung: VW, E1, E2, E4, E5, E6, E7, E8, E9, Z1–Z3 | 7 | V |
-| [ ] | SA-14 | Punkte 1/2/3 je Stufe; ab 5 Punkten Warnung im Dossier | 7 | V |
-| [ ] | SA-15 | Punkteabbau: alle 365 Tage 1 Punkt ab dem ältesten offenen Eintrag | 7 | V |
-| [ ] | SA-16 | Eskalation: 2× gleiche Stufe → nächste Stufe; nach 365 Tagen ohne gleiches Vergehen eine Stufe zurück | 7 | V |
-| [ ] | SA-17 | Portal schlägt die Stufe vor und erzeugt eine Mitteilung zum Kopieren | 7 | P |
-| [ ] | SA-18 | Rücknahme macht alle Wirkungen rückgängig (Stunden, Sperren, Rangsperre, Entlassung, Degradierung) | 7 | V |
-| [ ] | SA-19 | Rücknahme der Degradierung: alter Rang und alter Stichtag; bei zwischenzeitlicher Änderung nur Prüfhinweis | 7 | V |
-| [ ] | SA-20 | Eigene Sanktion kann niemand selbst zurücknehmen | 7 | V |
-| [ ] | SA-21 | E1/E2: Abzug als Vielfaches der Eventzeit von Einsatz- bzw. Ausbildungszeit | 7 | V |
-| [ ] | SA-22 | E5 Event-Sperre: keine Anmeldung zu Missionen für n Tage oder Events | 7 | V |
-| [ ] | SA-23 | E6 Uptiering-Sperre: Freigaben „ab 1st/2nd UP“ gelten als nicht freigeschaltet | 7 | V |
-| [ ] | SA-24 | E8 Rangsperre bis Datum, wahlweise nur „keine vorzeitige Beförderung“ (nur reguläre Zeit) | 7 | V |
+| [x] | SA-01 | Wartezeit-Staffel nach unentschuldigtem Fehlen (1: 2 h, 2: 12 h, 3: 24 h, je 30 Tage); höchste Stufe gilt | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-01; `apps/web/tests/unit/phase7.integration.test.ts`: Unentschuldigtes Fehlen …) |
+| [x] | SA-02 | Zu- und Absagen geht trotz Wartezeit immer | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: … Slot gesperrt, Zusage frei) |
+| [x] | SA-03 | Zähler sinkt nie von selbst; Zurücksetzen nur mit Recht | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-03; Recht: `apps/web/tests/unit/route-permissions.test.ts`) |
+| [x] | SA-04 | Wiederholt in derselben Rolle (ab 2.): Rollensperre und/oder Herabstufung für 30 Tage | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-04/SA-06/SA-07) |
+| [x] | SA-05 | Herabstufung um eine Stufe oder ganz; nur diese Rolle oder alle Rollen des Bereichs | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-05) |
+| [x] | SA-06 | Rolle kommt aus dem Slot; Fehlen ohne Slot beim Manöver zählt nur für die Wartezeit | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-04/SA-06/SA-07) |
+| [x] | SA-07 | Jedes weitere Fehlen in der Rolle startet die Frist neu | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-04/SA-06/SA-07) |
+| [x] | SA-08 | Hauptevents/Offduties: keine automatische Matrix-Strafe, nur Prüfhinweis | 7 | V (`packages/domain/test/sanctions.test.ts`: Hinweis wiederholtes Fehlen; `apps/web/tests/unit/phase7.integration.test.ts`: Automatisches Vergehen nur bei Manöver) |
+| [x] | SA-09 | Matrix: Vergehen mit bis zu drei Stufen, je Stufe Ebene, Min/Max-Text, erlaubte und automatische Strafen | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: 06.5 Sanktionen: Stufe speichern; `tools/import/test/sanctions.test.ts`: Stammdaten aus dem Demo-Datenbestand) |
+| [x] | SA-10 | „Unentschuldigt bei Ausbildung/Manöver gefehlt“ automatisch aus dem AAR | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Automatisches Vergehen bei Fehlen im Manöver …) |
+| [x] | SA-11 | Ebenen: höhere Ebene darf alles, was niedrigere dürfen | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-11/SA-12; `apps/web/tests/unit/phase7.integration.test.ts`: Matrix: Ebene prüfen) |
+| [x] | SA-12 | Zeus einer Mission haben für Vergehen in dieser Mission Ebene Zeus/Admin | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-11/SA-12; `apps/web/tests/unit/phase7.integration.test.ts`: Matrix: Zeus des Einsatzes) |
+| [x] | SA-13 | Strafenkatalog mit Wirkung: VW, E1, E2, E4, E5, E6, E7, E8, E9, Z1–Z3 | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-13/SA-17; `apps/web/tests/unit/phase7.integration.test.ts`: 06.5 Sanktionen) |
+| [x] | SA-14 | Punkte 1/2/3 je Stufe; ab 5 Punkten Warnung im Dossier | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-14/SA-15) |
+| [x] | SA-15 | Punkteabbau: alle 365 Tage 1 Punkt ab dem ältesten offenen Eintrag | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-14/SA-15; `apps/web/tests/unit/phase7.integration.test.ts`: Punkteabbau-Job) |
+| [x] | SA-16 | Eskalation: 2× gleiche Stufe → nächste Stufe; nach 365 Tagen ohne gleiches Vergehen eine Stufe zurück | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-16; `apps/web/tests/unit/phase7.integration.test.ts`: Zweimal Stufe 1 → Stufe 2) |
+| [x] | SA-17 | Portal schlägt die Stufe vor und erzeugt eine Mitteilung zum Kopieren | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Sanktion nach Matrix … Sanktion mit Wirkung und Zähler: Stufe, Mitteilung) + V (`packages/domain/test/sanctions.test.ts`: SA-13/SA-17) |
+| [x] | SA-18 | Rücknahme macht alle Wirkungen rückgängig (Stunden, Sperren, Rangsperre, Entlassung, Degradierung) | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix: … vollständig zurücknehmen) |
+| [x] | SA-19 | Rücknahme der Degradierung: alter Rang und alter Stichtag; bei zwischenzeitlicher Änderung nur Prüfhinweis | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix …; Rücknahme der Degradierung nach Rangänderung nur als Prüfhinweis) |
+| [x] | SA-20 | Eigene Sanktion kann niemand selbst zurücknehmen | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix: … „selbst“) |
+| [x] | SA-21 | E1/E2: Abzug als Vielfaches der Eventzeit von Einsatz- bzw. Ausbildungszeit | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-21) |
+| [x] | SA-22 | E5 Event-Sperre: keine Anmeldung zu Missionen für n Tage oder Events | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-22) |
+| [x] | SA-23 | E6 Uptiering-Sperre: Freigaben „ab 1st/2nd UP“ gelten als nicht freigeschaltet | 7 | V (`packages/domain/test/sanctions.test.ts`: SR-26/SA-23) |
+| [x] | SA-24 | E8 Rangsperre bis Datum, wahlweise nur „keine vorzeitige Beförderung“ (nur reguläre Zeit) | 7 | V (`packages/domain/test/promotion.test.ts`: ZR-17/SA-24; `apps/web/tests/unit/phase7.integration.test.ts`: Matrix: Rangsperre) |
 
 ## 05 Lexikon & Technik, 05.1 Modset
 
@@ -425,14 +433,14 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AD-11 | 06.2 Bereiche & Stundenverteilung, Ausbilder-Faktor 0–2 (Standard 0,5) | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: 06.2 Bereiche & Stundenverteilung; `packages/domain/test/aar.test.ts`: Ausbilder-Faktor) |
 | [x] | AD-12 | 06.3 Karten mit Biom, Loadouts, DLCs, Funkgeräte mit Standardgerät | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … Katalog) |
 | [x] | AD-13 | 06.3 Einträge, die eine geplante Mission nutzt, gesperrt; Karten auch als Freitext | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Katalog: genutzte Karte) |
-| [ ] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P |
-| [ ] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V |
-| [ ] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P |
+| [x] | AD-14 | 06.4 Ränge je Laufbahn: Name, Abkürzung, Ranggruppe, Abzeichen (PNG/WebP/JPG/SVG, max. 1 MB), Stunden, Faktor, feste Tage, Ernennung, Funktion, Bemerkung, Zusatzanforderung | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Adminpanel 06.4, 06.5, 06.6: Abkürzung) + V (`apps/web/tests/unit/phase7.integration.test.ts`: 06.4 Ränge … Abzeichen) |
+| [x] | AD-15 | 06.4 Reihenfolge der Ranggruppen, Anzeige Ø Missionsdauer; Rang nur löschbar, wenn ihn niemand trägt | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: 06.4 Ränge …) |
+| [x] | AD-16 | 06.5 Wartezeit-Staffel, Rollenregel, Matrix, Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog, Ebenen | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Adminpanel 06.4, 06.5, 06.6: Matrix-Stufe) + V (`apps/web/tests/unit/phase7.integration.test.ts`: 06.5 Sanktionen) |
 | [x] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: Abteilungen, Einheiten …) |
 | [x] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: neue OE bringt Leiter-Posten …, Umbenennen benennt mit) + P (`apps/web/tests/e2e/members.spec.ts`: Organisation: neue OE) |
 | [x] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur leer; `apps/web/tests/unit/members.integration.test.ts`) + P (`apps/web/tests/e2e/members.spec.ts`: OE löschen) |
 | [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt; fehlende Voraussetzung nur mit Bestätigung) |
-| [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
+| [x] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P (`apps/web/tests/e2e/personnel.spec.ts`: Adminpanel 06.4, 06.5, 06.6: Wechselregel, Liste der Wechselbereiten) |
 | [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
 | [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
 | [x] | AD-24 | 06.1 Team-Vorlage löschen mit Rückfrage; bestehende Missionen behalten ihre Slots, „Bereich geändert“ wird dann gegen „Standard“ geprüft; „Standard“ wird bei neuen Missionen vorgeschlagen | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Verwaltung … Vorlage mit Rückfrage löschen; `apps/web/tests/unit/missions.integration.test.ts`: Team-Vorlage löschen) |
@@ -470,7 +478,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
 | [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – teilweise: Urlaub beantragen (P, Phase 4); Modset zusammenstellen (P, `apps/web/tests/e2e/technik.spec.ts`: Modset, als einfaches Mitglied); eigene Daten (DSGVO) folgen |
 | [x] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
-| [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
+| [x] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: … Missionsleitung schlägt Beförderungen vor) |
 
 ## Rechte (34 Funktionen der Demo + changelog.edit)
 
@@ -486,16 +494,16 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [x] | RE-06 | `event.offduty` | Offduty-Zeiten werten | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Offduty nur mit Recht) |
 | [x] | RE-07 | `feedback.worst` | „Schlechtester Spieler“ einsehen | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – „schlechtester Spieler“ nur mit Recht) |
 | [x] | RE-08 | `feedback.view` | Feedback mit Namen einsehen | Missionen | 6 | V (`apps/web/tests/unit/aar.integration.test.ts`: Auswertung – mit Namen nur mit Recht) |
-| [ ] | RE-09 | `promo.direct` | Ränge ändern & Beförderungen vormerken | Beförderungen | 7 | V |
-| [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
-| [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
+| [x] | RE-09 | `promo.direct` | Ränge ändern & Beförderungen vormerken | Beförderungen | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: promo.direct; `apps/web/tests/unit/phase7.integration.test.ts`: Rang sofort ändern) |
+| [x] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Vorschlag aus dem AAR; Missionsleitung ohne Recht) |
+| [x] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: promo.approve) |
 | [x] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V (`apps/web/tests/unit/route-permissions.test.ts`: modset.edit schützt jede Route unter admin/modset/) |
 | [x] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abmeldung wird bestätigt) |
 | [x] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [x] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V (`apps/web/tests/unit/route-permissions.test.ts`: slots.templates schützt admin/slots/ und admin/roles/) |
 | [x] | RE-16 | `catalog.edit` | Karten, Loadouts & Funkgeräte pflegen | Adminpanel | 5 | V (`apps/web/tests/unit/route-permissions.test.ts`: catalog.edit schützt admin/catalog/) |
 | [x] | RE-17 | `org.edit` | Organisation bearbeiten | Adminpanel | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
-| [ ] | RE-18 | `ranks.edit` | Ränge & Beförderungsordnung bearbeiten | Adminpanel | 7 | V |
+| [x] | RE-18 | `ranks.edit` | Ränge & Beförderungsordnung bearbeiten | Adminpanel | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: ranks.edit) |
 | [x] | RE-19 | `person.career` | Laufbahn, Dienstposten & OE ändern | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-20 | `member.onboard` | Anwärter aufnehmen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-21 | `person.discord` | Discord-Konten zuordnen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
@@ -503,15 +511,15 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [x] | RE-23 | `person.hours` | Stunden korrigieren & Stichtag setzen | Personal | 6 | P (`apps/web/tests/e2e/aar.spec.ts`: Dossier – ohne Recht 403) |
 | [x] | RE-24 | `person.notes` | Interne Notizen lesen & schreiben | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
 | [x] | RE-25 | `person.leave` | Urlaubsanträge bestätigen | Personal | 4 | H: jede API-Route der Funktion prüft `requirePermission` (`apps/web/server/api/…`); wirksame Rechte aller Mitglieder = Demo laut `pnpm data:verify` |
-| [ ] | RE-26 | `person.records` | Sanktionen, Entlassungen & Sonstiges eintragen | Personal | 7 | V |
-| [ ] | RE-27 | `person.recordsEdit` | Dienstakte korrigieren | Personal | 7 | V |
-| [ ] | RE-28 | `person.sanction` | Sanktionen verhängen & Zähler zurücksetzen | Personal | 7 | V |
-| [ ] | RE-29 | `sanctions.rules` | Sanktionsstaffel bearbeiten | Adminpanel | 7 | V |
-| [ ] | RE-30 | `sanc.kpf` | Sanktionen: Ebene Kompanieführung | Sanktionsmatrix | 7 | V |
-| [ ] | RE-31 | `sanc.stv` | Sanktionen: Ebene Stv. Kompanieführung | Sanktionsmatrix | 7 | V |
-| [ ] | RE-32 | `sanc.zeus` | Sanktionen: Ebene Zeus/Admin | Sanktionsmatrix | 7 | V |
-| [ ] | RE-33 | `sanc.zgf` | Sanktionen: Ebene Zugführung | Sanktionsmatrix | 7 | V |
-| [ ] | RE-34 | `person.sanctions` | Sanktionen in Dienstakten einsehen | Personal | 7 | V |
+| [x] | RE-26 | `person.records` | Sanktionen, Entlassungen & Sonstiges eintragen | Personal | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: person.records; `apps/web/tests/unit/phase7.integration.test.ts`: ohne „person.records“ abgelehnt) |
+| [x] | RE-27 | `person.recordsEdit` | Dienstakte korrigieren | Personal | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: person.recordsEdit) |
+| [x] | RE-28 | `person.sanction` | Sanktionen verhängen & Zähler zurücksetzen | Personal | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: person.sanction; `apps/web/tests/unit/phase7.integration.test.ts`: Wirkung nur mit „person.sanction“) |
+| [x] | RE-29 | `sanctions.rules` | Sanktionsstaffel bearbeiten | Adminpanel | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: sanctions.rules) |
+| [x] | RE-30 | `sanc.kpf` | Sanktionen: Ebene Kompanieführung | Sanktionsmatrix | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-11/SA-12) |
+| [x] | RE-31 | `sanc.stv` | Sanktionen: Ebene Stv. Kompanieführung | Sanktionsmatrix | 7 | V (`packages/domain/test/sanctions.test.ts`: SA-11/SA-12) |
+| [x] | RE-32 | `sanc.zeus` | Sanktionen: Ebene Zeus/Admin | Sanktionsmatrix | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix: `sanc.zeus` darf Stufe 1) |
+| [x] | RE-33 | `sanc.zgf` | Sanktionen: Ebene Zugführung | Sanktionsmatrix | 7 | V (`apps/web/tests/unit/phase7.integration.test.ts`: Matrix: `sanc.zgf` reicht nicht) |
+| [x] | RE-34 | `person.sanctions` | Sanktionen in Dienstakten einsehen | Personal | 7 | V (`apps/web/tests/unit/route-permissions.test.ts`: person.sanctions; `apps/web/tests/unit/members.integration.test.ts`: DO-07) |
 | [x] | RE-35 | `changelog.edit` | Changelog pflegen (neu, nicht in der Demo) | Technik | 8 | V (`apps/web/tests/unit/route-permissions.test.ts`: changelog.edit schützt jede Route unter admin/changelog/) |
 
 ## Betrieb & Go-live

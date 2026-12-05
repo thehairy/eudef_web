@@ -11,7 +11,7 @@ import { aarForm } from '../../server/lib/aar.ts'
 import { setSignup, takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { careerReadyMap, decidePromotion, planPromotion, promote, promotionInfoOf, promotionPlans, pronouncePlan, requestPromotion, withdrawPlan } from '../../server/lib/promotions.ts'
-import { applyRankAction, rankAdminData } from '../../server/lib/rank-admin.ts'
+import { applyRankAction, rankAdminData, removeInsignia, setInsignia } from '../../server/lib/rank-admin.ts'
 import { deleteRecord, dischargeMember, fixRecord, logRecord, reinstateMember } from '../../server/lib/records.ts'
 import { applySanctionAction, sanctionAdminData } from '../../server/lib/sanction-admin.ts'
 import {
@@ -294,7 +294,7 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     expect((await records('chef')).some(r => r.text.startsWith('Sanktionspunkte abgebaut'))).toBe(true)
   })
 
-  it('06.4 Ränge: Ø Missionsdauer, Ranggruppen, Rang nur ohne Träger löschbar (AD-15, RE-18)', async () => {
+  it('06.4 Ränge: Ø Missionsdauer, Ranggruppen, Rang nur ohne Träger löschbar, Abzeichen (AD-14, AD-15, RE-18)', async () => {
     const chef = viewer('chef', CHEF)
     const data = await rankAdminData(db)
     expect(data.avgText).toBeTruthy()
@@ -303,6 +303,13 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     const { id } = await applyRankAction(db, chef, { type: 'rank.create', trackId: ids.track!, name: `${tag} Neu` })
     await applyRankAction(db, chef, { type: 'rank.delete', id: id! })
     expect(await db.select().from(s.rank).where(eq(s.rank.id, id!))).toHaveLength(0)
+    // Abzeichen: nur Bilder, max. 1 MB (AD-14)
+    await expectError(setInsignia(db, chef, ids.r0!, 'text/html', 'PGI+'), 400, 'Bild')
+    await expectError(setInsignia(db, chef, ids.r0!, 'image/png', 'A'.repeat(1_500_000)), 400, '1 MB')
+    await setInsignia(db, chef, ids.r0!, 'image/png', 'iVBORw0KGgo=')
+    expect((await db.select().from(s.rank).where(eq(s.rank.id, ids.r0!)))[0]!.insignia).toMatch(new RegExp(`^/api/ranks/${ids.r0}/insignia`))
+    await removeInsignia(db, chef, ids.r0!)
+    expect((await db.select().from(s.rank).where(eq(s.rank.id, ids.r0!)))[0]!.insignia).toBeNull()
   })
 
   it('06.5 Sanktionen: Stufe speichern, Vergehen anlegen, Audit (AD-16, SA-09, SA-13, RE-29)', async () => {
