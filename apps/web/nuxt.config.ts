@@ -83,6 +83,12 @@ export default defineNuxtConfig({
     '/portal': { ssr: false },
     '/portal/**': { ssr: false },
     '/login': { ssr: false },
+    /* Alte Adressen des Forums auf eudef.eu (abgelöst, Entscheidung 05.12.2026), damit Links und Suchtreffer weiter funktionieren */
+    '/legal-notice/**': { redirect: { to: '/impressum', statusCode: 301 } },
+    '/datenschutzerklaerung/**': { redirect: { to: '/datenschutz', statusCode: 301 } },
+    '/cookie-richtlinie/**': { redirect: { to: '/datenschutz', statusCode: 301 } },
+    '/contact/**': { redirect: { to: '/impressum', statusCode: 301 } },
+    '/register/**': { redirect: { to: '/login', statusCode: 301 } },
   },
 
   compatibilityDate: '2026-12-01',
