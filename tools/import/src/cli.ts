@@ -9,7 +9,8 @@
  *
  * Optionen: --dir <Ordner> (Standard: import-data im Repository), --member-list <xlsx>, --demo <html>,
  * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben),
- * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben)
+ * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben),
+ * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -42,6 +43,7 @@ const { values: args } = parseArgs({
     'missions': { type: 'boolean', default: false },
     'demo-missions': { type: 'boolean', default: false },
     'force-missions': { type: 'boolean', default: false },
+    'force-rules': { type: 'boolean', default: false },
   },
 })
 
@@ -184,7 +186,7 @@ async function main() {
   }
   const { db, pool } = openDb()
   try {
-    const result = await writePlan(db, plan)
+    const result = await writePlan(db, plan, { forceRules: args['force-rules'] })
     console.log('Import abgeschlossen:', Object.entries(result).map(([k, v]) => `${k} ${v}`).join(', '))
   }
   finally {

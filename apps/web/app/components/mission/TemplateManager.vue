@@ -153,7 +153,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             <EuInput
               as="select"
               :value="setId ?? ''"
-              class="w-90"
+              class="w-90 max-w-full"
               data-testid="teamset-select"
               @change="(e: Event) => loadSet(Number((e.target as HTMLSelectElement).value) || null)"
             >
@@ -174,7 +174,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             <EuInput
               value=""
               as="select"
-              class="w-110"
+              class="w-110 max-w-full"
               aria-label="Neue Team-Vorlage"
               @change="newSet"
             >
@@ -212,7 +212,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           <EuInput
             v-model="name"
             size="s"
-            class="w-72"
+            class="w-72 max-w-full"
             aria-label="Name der Vorlage"
           />
           <EuButton
@@ -275,7 +275,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
         <div class="flex flex-wrap items-center gap-2">
           <EuInput
             v-model="g.name"
-            class="w-65 font-display text-[16px] font-bold uppercase"
+            class="w-65 max-w-full font-display text-[16px] font-bold uppercase"
             aria-label="Teamname"
           />
           <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
@@ -283,7 +283,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             v-model="g.kind"
             as="select"
             size="s"
-            class="w-32"
+            class="w-32 max-w-full"
             aria-label="Art"
           >
             <option
@@ -298,7 +298,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             v-model="g.side"
             as="select"
             size="s"
-            class="w-32"
+            class="w-32 max-w-full"
             aria-label="Seite"
           >
             <option
@@ -388,7 +388,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
         <div class="flex flex-wrap items-center gap-2">
           <EuInput
             v-model="g.name"
-            class="w-65 font-display text-[16px] font-bold uppercase"
+            class="w-65 max-w-full font-display text-[16px] font-bold uppercase"
             aria-label="Name des Presets"
           />
           <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
@@ -428,7 +428,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           value=""
           as="select"
           size="s"
-          class="w-80"
+          class="w-80 max-w-full"
           aria-label="Preset hinzufügen"
           @change="(e: Event) => { const el = e.target as HTMLSelectElement; addPreset(el.value); el.value = '' }"
         >
@@ -480,7 +480,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           <EuInput
             as="select"
             size="s"
-            class="w-48"
+            class="w-48 max-w-full"
             aria-label="Rolle hinzufügen"
             value=""
             @change="(e: Event) => { const v = Number((e.target as HTMLSelectElement).value); if (v && !l.roleIds.includes(v)) l.roleIds.push(v); (e.target as HTMLSelectElement).value = '' }"
@@ -506,7 +506,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               size="s"
               type="number"
               min="0"
-              class="w-20"
+              class="w-20 max-w-full"
               :value="l.min ?? ''"
               @change="(e: Event) => l.min = num((e.target as HTMLInputElement).value)"
             />
@@ -519,7 +519,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               size="s"
               type="number"
               min="0"
-              class="w-20"
+              class="w-20 max-w-full"
               :value="l.max ?? ''"
               @change="(e: Event) => l.max = num((e.target as HTMLInputElement).value)"
             />

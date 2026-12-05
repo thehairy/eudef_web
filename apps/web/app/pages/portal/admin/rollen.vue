@@ -197,7 +197,7 @@ async function add() {
           >
             <EuField
               label="Neue Rolle"
-              class="w-72"
+              class="w-72 max-w-full"
             >
               <EuInput
                 v-model="newRole"
@@ -222,7 +222,13 @@ async function add() {
         </div>
       </EuCard>
 
-      <MissionUnlockRules v-else-if="tab === 'regeln'" />
+      <MissionUnlockRules
+        v-else-if="tab === 'regeln' && data"
+        :roles="data.roles"
+        :rules="data.rules"
+        :version="data.rulesVersion"
+        @saved="refresh()"
+      />
 
       <p
         v-else

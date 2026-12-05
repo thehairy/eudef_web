@@ -24,8 +24,8 @@ function roleSlug(name: string): string {
   return slug(name.replace(/\s*\d+$/, ''))
 }
 
-/** Änderungen im Portal, die der Import überschreiben würde */
-export const MISSION_ADMIN_ACTIONS = ['slots.%', 'roles.%', 'catalog.%', 'limits.%']
+/** Änderungen im Portal, die der Import überschreiben würde (bedingte Freigaben fasst --missions nicht mehr an) */
+export const MISSION_ADMIN_ACTIONS = ['slots.%', 'roles.add', 'roles.update', 'roles.disable', 'roles.enable', 'roles.delete', 'catalog.%', 'limits.%']
 
 export interface MissionImportResult {
   counts: Record<string, number>

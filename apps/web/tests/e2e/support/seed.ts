@@ -114,7 +114,8 @@ async function seedMissionBase(db: Database, base: { area: number, role: number 
 export async function seedMission(db: Database, variant: 1 | 2) {
   const base = await upsertBase(db)
   const title = `E2E-Einsatz ${variant}`
-  await db.delete(s.mission).where(like(s.mission.title, `E2E-%${variant}`))
+  // nur die eigenen Titel (missions.spec.ts) – missions-flow.spec.ts läuft parallel mit „E2E-… {variant}“
+  await db.delete(s.mission).where(inArray(s.mission.title, [title, `E2E-Mission ${variant}`]))
   const [leader] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf('leader', variant)))
   // Nach „E2E-Operation Teststurm“ (7 Tage), damit die Landingpage-Prüfung diese weiter sieht
   const start = new Date(Date.now() + 20 * 24 * 3600_000)

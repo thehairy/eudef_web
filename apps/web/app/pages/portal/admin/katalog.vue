@@ -130,7 +130,7 @@ const LISTS = computed(() => [
             <EuInput
               v-model="newBiome"
               as="select"
-              class="w-48"
+              class="w-48 max-w-full"
             >
               <option
                 v-for="b in data.biomes"

@@ -295,7 +295,7 @@ function insertVar(name: string) {
                   <div
                     v-for="(p, i) in edit.phasen"
                     :key="i"
-                    class="mb-2 grid grid-cols-[1fr_1fr_auto] gap-2"
+                    class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
                   >
                     <EuInput
                       v-model="p.name"

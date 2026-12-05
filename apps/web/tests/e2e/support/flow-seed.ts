@@ -2,7 +2,7 @@
  * Missionen für missions-flow.spec.ts über die echte Server-Logik (createMission, setSignup), damit Genehmigung,
  * Hauptzeus-Slot und Ereignisse wie im Betrieb entstehen. Nur erfundene Namen mit Präfix „E2E“.
  */
-import { eq, like, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import { eq, inArray, like, notInArray, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import type { EventType } from '@eudef/domain'
 import { createMission } from '../../../server/lib/mission-create.ts'
 import { callsignOf, type PersonKey } from './fixtures.ts'
@@ -56,8 +56,8 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
     { key: 'bravo', name: 'Bravo', kind: 'gruppe', side: 'OPFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot({ condition: { k: 'full', teams: ['alpha'] } })] },
     { key: 'sierra', name: 'Sierra', kind: 'unterstuetzung', side: 'BLUFOR', mode: 'on_demand', isOpen: false, note: '', squads: [], slots: [slot()] },
   ]
-  // Rekrut und Funker haben die Freigabe für den Testschützen (Zufallsslot braucht eine Freigabe)
-  for (const k of ['rookie', 'trooper'] as const) {
+  // Rekrut und Gefreiter haben die Freigabe für den Testschützen (Zufallsslot braucht eine Freigabe)
+  for (const k of ['rookie', 'private'] as const) {
     const [p] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf(k, variant)))
     if (p) await db.insert(s.unlock).values({ memberId: p.id, roleId: role!.id, level: 'X' }).onDuplicateKeyUpdate({ set: { level: 'X' } })
   }
@@ -81,4 +81,14 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
     training: opts.type === 'training' ? { areaId: role!.areaId, trainerId: admin, contents: ['E2E-Inhalt Funk'] } : null,
   })
   return { id: r.id, title }
+}
+
+/** Reste eines abgebrochenen Verwaltungs-Laufs entfernen (Wegwerfvorlage, E2E-Rolle und Regeln, die nur auf sie zielten) */
+export async function cleanAdminLeftovers(db: Database, variant: string) {
+  await db.delete(s.teamSet).where(eq(s.teamSet.name, `E2E-Wegwerfvorlage ${variant}`))
+  const roles = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.name, `E2E-Rolle ${variant}`))
+  if (!roles.length) return
+  await db.delete(s.role).where(inArray(s.role.id, roles.map(r => r.id)))
+  const withTargets = (await db.selectDistinct({ id: s.unlockRuleTarget.ruleId }).from(s.unlockRuleTarget)).map(r => r.id)
+  await db.delete(s.unlockRule).where(withTargets.length ? notInArray(s.unlockRule.id, withTargets) : undefined)
 }

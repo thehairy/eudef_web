@@ -5,7 +5,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, like, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { addRole, deleteRole, roleData, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
+import { deriveUnlock, type UnlockCode, type UnlockContext } from '@eudef/domain'
+import { addRole, deleteRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -43,7 +44,7 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     ids.own = await insertId(db.insert(s.teamSet).values({ name: `${tag} Eigene`, ownerMemberId: ids.admin }))
     await saveSlotList(db, { teamSetId: ids.own }, [group(ids.used)])
     // Regel, die nur auf die freie Rolle zielt
-    ids.rule = await insertId(db.insert(s.unlockRule).values({ ifRoleId: ids.target, minLevel: 'X', thenLevel: '1' }))
+    ids.rule = await insertId(db.insert(s.unlockRule).values({ ifRoleId: ids.target, ifLevels: 'X', thenLevel: '1' }))
     await db.insert(s.unlockRuleTarget).values({ ruleId: ids.rule, roleId: ids.free })
   })
 
@@ -91,5 +92,38 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     const log = await db.select({ action: s.auditLog.action }).from(s.auditLog)
       .where(and(eq(s.auditLog.actorId, ids.admin!), like(s.auditLog.action, 'roles.%')))
     expect(new Set(log.map(l => l.action))).toEqual(new Set(['roles.add', 'roles.update', 'roles.disable', 'roles.enable', 'roles.delete']))
+  })
+
+  it('bedingte Freigaben speichern (mit Schutz vor gleichzeitiger Bearbeitung): Ketten wirken live, „verboten“ gewinnt, Herabstufung nimmt Folgefreigaben (AD-10, SR-31)', async () => {
+    const { rules: before, rulesVersion: v0 } = await roleData(db)
+    const c = (await addRole(db, actor(), `${tag} Kette`, ids.area)).id
+    try {
+      await expectError(saveRules(db, actor(), [{ ifRoleId: ids.tpl!, ifLevels: [], thenRoleIds: [ids.used!], thenLevel: '1' }]), 400, 'Stufe')
+      await expectError(saveRules(db, actor(), [{ ifRoleId: ids.tpl!, ifLevels: ['X'], thenRoleIds: [ids.tpl!], thenLevel: '1' }]), 400, 'Folge-Rolle')
+      // tpl (frei) → used mindestens 1st UP → c mindestens 2nd UP
+      await saveRules(db, actor(), [
+        { ifRoleId: ids.tpl!, ifLevels: ['X'], thenRoleIds: [ids.used!, ids.used!], thenLevel: '1' },
+        { ifRoleId: ids.used!, ifLevels: ['X', '1'], thenRoleIds: [c], thenLevel: '2' },
+      ])
+      const { rules, rulesVersion: v1 } = await roleData(db)
+      expect(rules).toHaveLength(2)
+      // Stand von vor dem Speichern → abgelehnt, statt still zu überschreiben
+      await expectError(saveRules(db, actor(), before, v0), 409, 'inzwischen')
+      await saveRules(db, actor(), rules, v1)
+      expect(rules[0]).toMatchObject({ ifRoleId: ids.tpl, ifLevels: ['X'], thenRoleIds: [ids.used], thenLevel: '1' })
+      const ctx = (own: [number, UnlockCode][]): UnlockContext => ({
+        own: new Map(own), baseRoleIds: new Set(), rules,
+      })
+      expect(deriveUnlock(ctx([[ids.tpl!, 'X']]), c).code).toBe('2')
+      expect(deriveUnlock(ctx([[ids.tpl!, 'X'], [c, 'N']]), c).code).toBe('N')
+      expect(deriveUnlock(ctx([[ids.tpl!, '2']]), c).code).toBe('-')
+      const log = await db.select({ action: s.auditLog.action }).from(s.auditLog)
+        .where(and(eq(s.auditLog.actorId, ids.admin!), eq(s.auditLog.action, 'roles.rules.save')))
+      expect(log).toHaveLength(2)
+    }
+    finally {
+      await saveRules(db, actor(), before)
+      await db.delete(s.role).where(eq(s.role.id, c))
+    }
   })
 })

@@ -1,12 +1,23 @@
 import { z } from 'zod'
-import { addRole, deleteRole, setRoleDisabled, updateRole } from '../../../lib/role-admin'
+import { addRole, deleteRole, saveRules, setRoleDisabled, updateRole } from '../../../lib/role-admin'
 
 const Id = z.number().int().positive()
+const Level = z.enum(['X', '1', '2'])
 const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), name: z.string().max(64), areaId: Id.nullable().optional() }),
   z.object({ op: z.literal('update'), id: Id, areaId: Id.optional(), hint: z.string().max(255).optional(), baseUnlock: z.boolean().optional() }),
   z.object({ op: z.literal('disable'), id: Id, disabled: z.boolean() }),
   z.object({ op: z.literal('delete'), id: Id }),
+  z.object({
+    op: z.literal('rules'),
+    rules: z.array(z.object({
+      ifRoleId: Id,
+      ifLevels: z.array(Level).max(3),
+      thenRoleIds: z.array(Id).max(100),
+      thenLevel: Level,
+    })).max(500),
+    version: z.string().max(32).optional(),
+  }),
 ])
 
 /** 06.2 Rollen ändern */
@@ -21,6 +32,7 @@ export default defineEventHandler(async (event) => {
       case 'update': return updateRole(db, actor, body.id, { areaId: body.areaId, hint: body.hint, baseUnlock: body.baseUnlock })
       case 'disable': return setRoleDisabled(db, actor, body.id, body.disabled)
       case 'delete': return deleteRole(db, actor, body.id)
+      case 'rules': return saveRules(db, actor, body.rules, body.version)
     }
   })) ?? { ok: true }
 })

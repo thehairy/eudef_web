@@ -152,6 +152,12 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     }
   })
 
+  it('gleichzeitige Neuanlagen bekommen verschiedene Event-Nummern', async () => {
+    const rs = await Promise.all([1, 2, 3].map(n => createMission(db, zeus, input({ title: `${tag} Parallel ${n}` }))))
+    const nos = await db.select({ no: s.mission.eventNo }).from(s.mission).where(inArray(s.mission.id, rs.map(r => r.id)))
+    expect(new Set(nos.map(n => n.no)).size).toBe(3)
+  })
+
   it('zwei gleichzeitige Klicks auf denselben Slot: genau einer bekommt ihn (MI-20)', async () => {
     const m = ids.m1!
     await leaveSlot(db, viewer('probe'), m)

@@ -1,6 +1,6 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
 import { variantOf } from './support/fixtures.ts'
-import { E2E_DLC, type FlowMission, seedFlowMission } from './support/flow-seed.ts'
+import { cleanAdminLeftovers, E2E_DLC, type FlowMission, seedFlowMission } from './support/flow-seed.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
@@ -148,7 +148,7 @@ test.describe('Missionen (Ablauf)', () => {
 
   test('Manöver: Abmelden mit Grund, ohne Grund unentschuldigt, Bestätigen, alle Mitglieder (MI-13, MI-21, MI-22, SR-28)', async ({ page, browser }, info) => {
     await people(info)
-    await reset('trooper', info)
+    await reset('private', info)
     const m = await seed(info, 'Manöver', { type: 'drill' })
     const rookie = who('rookie', info).callsign
     // Rekrut sagt ohne Grund ab
@@ -165,17 +165,18 @@ test.describe('Missionen (Ablauf)', () => {
     const table = zeus.getByTestId('participants-table')
     await expect(table.getByRole('row').filter({ hasText: rookie })).toContainText('OHNE GRUND · UNENTSCHULDIGT')
     // Alle Mitglieder: auch ohne Rückmeldung
-    const trooper = who('trooper', info).callsign
-    await expect(table).not.toContainText(trooper)
+    const priv = who('private', info).callsign
+    await expect(table).not.toContainText(priv)
     await box.getByRole('button', { name: /^Alle Mitglieder/ }).click()
-    const row = table.getByRole('row').filter({ hasText: trooper })
+    const row = table.getByRole('row').filter({ hasText: priv })
     await expect(row).toBeVisible()
-    // Verwaltung meldet „Funker“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
+    // Verwaltung meldet „Gefreiter“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
     await row.getByRole('button', { name: 'Abmelden' }).click()
-    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${trooper}` }).fill('E2E-Schicht')
-    await row.getByRole('button', { name: 'OK' }).click()
+    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${priv}` }).fill('E2E-Schicht')
+    // Enter statt „OK“: auf dem Handy liegt die Zeile am unteren Rand des quer scrollenden Tabellencontainers
+    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${priv}` }).press('Enter')
     await box.getByRole('button', { name: /^Rückmeldungen/ }).click()
-    await expect(table.getByRole('row').filter({ hasText: trooper })).toContainText('Abmeldung bestätigt')
+    await expect(table.getByRole('row').filter({ hasText: priv })).toContainText('Abmeldung bestätigt')
     await ctx.close()
 
     // Rekrut trägt einen Grund nach → offen, Verwaltung lehnt mit Begründung ab
@@ -186,8 +187,8 @@ test.describe('Missionen (Ablauf)', () => {
 
   test('Genehmigung: Ablehnen nur mit Begründung, Ersteller sieht die Begründung (ME-15, ME-17)', async ({ page, browser }, info) => {
     await people(info)
-    await reset('leader', info)
-    const m = await seed(info, 'Genehmigung', { pending: true, creator: 'leader' })
+    await reset('planner', info)
+    const m = await seed(info, 'Genehmigung', { pending: true, creator: 'planner' })
     await login(page, 'admin', info)
     await page.goto('/portal/missionen')
     await expect(page.getByTestId(`mission-card-${m.id}`)).toContainText('Genehmigung ausstehend')
@@ -201,7 +202,7 @@ test.describe('Missionen (Ablauf)', () => {
 
     const ctx = await browser.newContext()
     const leader = await ctx.newPage()
-    await login(leader, 'leader', info)
+    await login(leader, 'planner', info)
     await openMission(leader, m)
     await expect(leader.getByTestId('approval')).toContainText('E2E: Bereich bitte zurücksetzen')
     await expect(leader.getByRole('link', { name: 'Überarbeiten & erneut einreichen' })).toBeVisible()
@@ -267,19 +268,21 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('button', { name: 'Ersetzen' }).click()
     await expect(page.getByRole('alertdialog', { name: 'Team-Vorlage wechseln' })).toHaveCount(0)
 
-    await reset('leader', info)
+    await reset('planner', info)
     const ctx = await page.context().browser()!.newContext()
     const leader = await ctx.newPage()
-    await login(leader, 'leader', info)
+    await login(leader, 'planner', info)
     await leader.goto('/portal/missionen/neu')
     await expect(leader.getByTestId('mission-title')).toBeVisible()
     await expect(leader.getByText('Slotlimits für diese Mission überschreiben')).toHaveCount(0)
     await ctx.close()
   })
 
-  test('Verwaltung 06.1 bis 06.3: Vorlage anlegen und mit Rückfrage löschen, Rollen pflegen, Katalog (AD-04, AD-05, AD-08, AD-12, AD-24)', async ({ page }, info) => {
+  test('Verwaltung 06.1 bis 06.3: Vorlage anlegen und mit Rückfrage löschen, Rollen pflegen, bedingte Freigaben, Katalog (AD-04, AD-05, AD-08, AD-09, AD-10, AD-12, AD-24)', async ({ page }, info) => {
     await people(info)
     const v = variantOf(info.project.name)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    await cleanAdminLeftovers(db, v).finally(() => pool.end())
     await login(page, 'admin', info)
 
     // 06.1: neue Vorlage aus „Leer“, Team hinzufügen, speichern, mit Rückfrage löschen
@@ -307,14 +310,42 @@ test.describe('Missionen (Ablauf)', () => {
     const row = page.getByTestId('role-row').filter({ hasText: role })
     await expect(row).toContainText('nie genutzt')
     await row.getByRole('textbox', { name: `Hinweis ${role}` }).fill('Max 1/Gruppe')
+    const posted = () => page.waitForResponse(r => r.url().endsWith('/api/admin/roles') && r.request().method() === 'POST')
+    let saved = posted()
     await row.getByRole('textbox', { name: `Hinweis ${role}` }).press('Tab')
+    await saved
+    saved = posted()
     await row.getByText('für alle').click()
+    await saved
     await page.reload()
     await expect(row.getByRole('textbox', { name: `Hinweis ${role}` })).toHaveValue('Max 1/Gruppe')
     await expect(row.getByRole('checkbox')).toBeChecked()
     await expect(page.getByTestId('role-row').filter({ hasText: 'E2E-Schütze' })).toContainText('IN VORLAGE')
+    // Bedingte Freigaben (AD-10): Regel anlegen, speichern; nur Desktop, weil alle Regeln auf einmal gespeichert werden
+    // und zwei gleichzeitige Läufe sich sonst gegenseitig (mit 409) aussperren
+    if (info.project.name === 'chromium') {
+      await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()
+      await page.getByRole('button', { name: '+ Regel' }).click()
+      const rule = page.getByTestId('unlock-rule').last()
+      const n = await page.getByTestId('unlock-rule').count()
+      await rule.getByRole('combobox', { name: `Regel ${n}: Bedingungsrolle` }).selectOption({ label: 'E2E-Schütze' })
+      await rule.getByRole('combobox', { name: `Regel ${n}: Rolle hinzufügen` }).selectOption({ label: role })
+      await expect(rule).toContainText(`Wenn E2E-Schütze mindestens Fest ab 1st UP, dann ${role} mindestens Fest ab 2nd UP.`)
+      await rule.getByRole('button', { name: 'Fest ab 1st UP' }).click()
+      await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet')
+      await page.getByTestId('rules-save').click()
+      await expect(page.getByText('Bedingte Freigaben gespeichert.', { exact: true })).toBeVisible()
+      await page.reload()
+      await expect(page.getByTestId('unlock-rule').filter({ hasText: `Wenn E2E-Schütze mindestens Freigeschaltet, dann ${role} mindestens Fest ab 2nd UP.` })).toHaveCount(1)
+      await page.getByRole('tab', { name: 'Rollen' }).click()
+    }
     await row.getByRole('button', { name: `${role} löschen` }).click()
     await expect(page.getByTestId('role-row').filter({ hasText: role })).toHaveCount(0)
+    if (info.project.name === 'chromium') {
+      // Regel, die nur auf die gelöschte Rolle zielte, fällt mit weg
+      await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()
+      await expect(page.getByTestId('unlock-rule').filter({ hasText: `dann ${role}` })).toHaveCount(0)
+    }
 
     // 06.3: Karte mit Gelände, Loadout
     await page.goto('/portal/admin/katalog')

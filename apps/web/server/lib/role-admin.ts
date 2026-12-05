@@ -4,8 +4,9 @@
  * genutzt → nur deaktivierbar; nie genutzt → löschbar. Änderungen landen im audit_log (`roles.*`), damit
  * `data:import --missions` sie nicht still überschreibt.
  */
+import { createHash } from 'node:crypto'
 import { asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
-import { roleKey } from '@eudef/domain'
+import { formatLevels, parseLevels, roleKey, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -33,13 +34,37 @@ export async function roleUsage(db: Db): Promise<Map<number, RoleUsage>> {
   return usage
 }
 
+type RuleRow = typeof s.unlockRule.$inferSelect
+type TargetRow = typeof s.unlockRuleTarget.$inferSelect
+
+function toRuleList(rules: RuleRow[], targets: TargetRow[]) {
+  return rules.map(r => ({
+    id: r.id,
+    ifRoleId: r.ifRoleId,
+    ifLevels: parseLevels(r.ifLevels),
+    thenLevel: r.thenLevel as UnlockCode,
+    thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId),
+  }))
+}
+
+/** Stand der Regeln (ohne IDs) – damit zwei gleichzeitige Bearbeitungen sich nicht still überschreiben */
+export function rulesVersion(list: { ifRoleId: number, ifLevels: readonly UnlockCode[], thenLevel: UnlockCode, thenRoleIds: number[] }[]) {
+  const norm = list.map(r => [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)])
+  return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
+}
+
 export async function roleData(db: Db) {
-  const [roles, areas, usage] = await Promise.all([
+  const [roles, areas, usage, rules, targets] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select({ id: s.area.id, code: s.area.code, name: s.area.name, color: s.area.color }).from(s.area).orderBy(asc(s.area.sort)),
     roleUsage(db),
+    db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id)),
+    db.select().from(s.unlockRuleTarget),
   ])
+  const list = toRuleList(rules, targets)
   return {
+    rulesVersion: rulesVersion(list),
+    rules: list,
     roles: roles.map(r => ({
       id: r.id,
       name: r.name,
@@ -125,5 +150,50 @@ export async function deleteRole(db: Database, actor: Actor, id: number) {
       if (empty.length) await tx.delete(s.unlockRule).where(inArray(s.unlockRule.id, empty))
     }
     await audit(tx, actor, 'roles.delete', id, { name: r.name })
+  })
+}
+
+/* ------------------------------------------------------------------ Bedingte Freigaben (06.2, AD-10) */
+
+export interface RuleInput {
+  ifRoleId: number
+  ifLevels: UnlockCode[]
+  thenRoleIds: number[]
+  thenLevel: UnlockCode
+}
+
+const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
+
+/**
+ * Alle Regeln auf einmal ersetzen (Reihenfolge = Liste). Regeln heben nur an; „verboten“ gewinnt immer
+ * (siehe deriveUnlock). Der Mitglieder-Import überschreibt sie danach nur noch mit --force-rules.
+ */
+export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], version?: string) {
+  const roleIds = new Set((await db.select({ id: s.role.id }).from(s.role)).map(r => r.id))
+  const clean = rules.map((r, i) => {
+    const n = i + 1
+    if (!roleIds.has(r.ifRoleId)) throw new ServiceError(`Regel #${n}: Bedingungsrolle fehlt.`, 400)
+    const levels = r.ifLevels.filter(l => GRANT_LEVELS.includes(l))
+    if (!levels.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Stufe der Bedingung wählen.`, 400)
+    const targets = [...new Set(r.thenRoleIds)].filter(id => roleIds.has(id) && id !== r.ifRoleId)
+    if (!targets.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Folge-Rolle wählen.`, 400)
+    const thenLevel = r.thenLevel
+    if (thenLevel !== 'X' && thenLevel !== '1' && thenLevel !== '2') throw new ServiceError(`Regel #${n}: Unbekannte Zielstufe.`, 400)
+    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), thenLevel, targets }
+  })
+  await db.transaction(async (tx) => {
+    if (version !== undefined) {
+      const cur = await tx.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id)).for('update')
+      const curTargets = await tx.select().from(s.unlockRuleTarget)
+      if (rulesVersion(toRuleList(cur, curTargets)) !== version) {
+        throw new ServiceError('Die Regeln wurden inzwischen von jemand anderem geändert. Bitte neu laden.', 409)
+      }
+    }
+    await tx.delete(s.unlockRule)
+    for (const [i, r] of clean.entries()) {
+      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, thenLevel: r.thenLevel, sort: i })
+      await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId: res[0].insertId, roleId })))
+    }
+    await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'roles.rules.save', entity: 'unlock_rule', entityId: null, data: { count: clean.length } })
   })
 }

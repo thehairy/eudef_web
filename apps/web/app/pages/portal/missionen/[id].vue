@@ -664,13 +664,15 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                       </EuButton>
                       <span
                         v-if="offFor === p.id"
-                        class="mt-1 flex gap-1"
+                        class="mt-1 flex justify-end gap-1"
                       >
                         <EuInput
                           v-model="offWhy"
                           size="s"
+                          class="w-36 min-w-0"
                           placeholder="Grund"
                           :aria-label="`Grund der Abmeldung von ${p.callsign}`"
+                          @keydown.enter="signOff(p.id)"
                         />
                         <EuButton
                           size="s"
