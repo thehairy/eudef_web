@@ -79,7 +79,11 @@ test.describe('Missionen', () => {
     await page.getByTestId('editor-team').first().getByRole('button', { name: '+ Slot' }).click()
     await page.getByRole('button', { name: 'Prüfen & speichern' }).click()
     await page.getByRole('button', { name: /^Speichern/ }).click()
+    // erst wenn gespeichert ist, den Zeus-Modus verlassen (sonst landet der Klick mitten im Speichern)
+    await expect(page.getByTestId('zeus-review')).toHaveCount(0)
+    await expect(page.getByText('Ungespeicherte Änderungen an der Slotliste')).toHaveCount(0)
     await page.getByTestId('zeus-toggle').click()
+    await expect(page.getByTestId('zeus-toggle')).toHaveText('Zeus-Modus: Slots bearbeiten')
     await expect(page.getByTestId('slot-alpha:2')).toBeVisible()
 
     await page.getByRole('button', { name: '☰ Liste' }).click()

@@ -2,7 +2,7 @@
  * Missionen für missions-flow.spec.ts über die echte Server-Logik (createMission, setSignup), damit Genehmigung,
  * Hauptzeus-Slot und Ereignisse wie im Betrieb entstehen. Nur erfundene Namen mit Präfix „E2E“.
  */
-import { eq, inArray, like, notInArray, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import { and, eq, inArray, isNull, like, notInArray, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import type { EventType } from '@eudef/domain'
 import { createMission } from '../../../server/lib/mission-create.ts'
 import { callsignOf, type PersonKey } from './fixtures.ts'
@@ -56,7 +56,7 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
     { key: 'bravo', name: 'Bravo', kind: 'gruppe', side: 'OPFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [slot({ condition: { k: 'full', teams: ['alpha'] } })] },
     { key: 'sierra', name: 'Sierra', kind: 'unterstuetzung', side: 'BLUFOR', mode: 'on_demand', isOpen: false, note: '', squads: [], slots: [slot()] },
   ]
-  // Rekrut und Gefreiter haben die Freigabe für den Testschützen (Zufallsslot braucht eine Freigabe)
+  // Kadett und Flieger haben die Freigabe für den Testschützen (Zufallsslot braucht eine Freigabe)
   for (const k of ['rookie', 'private'] as const) {
     const [p] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsignOf(k, variant)))
     if (p) await db.insert(s.unlock).values({ memberId: p.id, roleId: role!.id, level: 'X' }).onDuplicateKeyUpdate({ set: { level: 'X' } })
@@ -86,6 +86,9 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
 /** Reste eines abgebrochenen Verwaltungs-Laufs entfernen (Wegwerfvorlage, E2E-Rolle und Regeln, die nur auf sie zielten) */
 export async function cleanAdminLeftovers(db: Database, variant: string) {
   await db.delete(s.teamSet).where(eq(s.teamSet.name, `E2E-Wegwerfvorlage ${variant}`))
+  await db.delete(s.slotGroup).where(and(eq(s.slotGroup.name, `E2E-Preset ${variant}`), isNull(s.slotGroup.teamSetId), isNull(s.slotGroup.missionId)))
+  await db.delete(s.catalogMap).where(eq(s.catalogMap.name, `E2E-Wegwerfkarte ${variant}`))
+  await db.delete(s.catalogLoadout).where(eq(s.catalogLoadout.name, `E2E-Loadout ${variant}`))
   const roles = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.name, `E2E-Rolle ${variant}`))
   if (!roles.length) return
   await db.delete(s.role).where(inArray(s.role.id, roles.map(r => r.id)))

@@ -7,7 +7,7 @@ import { openDb } from './support/seed.ts'
 /**
  * Missionen im Browser, Teil 2 (Phase 5 abschließen): Missionsliste, Einsatzseite, Zusagen mit DLC, Zufallsslot,
  * Zeus-Modus, Manöver-Abmeldung, Genehmigung, Briefing-Editor und die Verwaltungsseiten 06.1 bis 06.3.
- * Eigene Personen („Verwalter“, „Rekrut“) und Missionen, damit parallele Dateien sich nicht stören.
+ * Eigene Personen („Verwalter“, „Kadett“, „Planer“, „Flieger“; Namen dürfen in keiner anderen Datei vorkommen) und Missionen, damit parallele Dateien sich nicht stören.
  */
 
 async function seed(info: TestInfo, name: string, opts: Parameters<typeof seedFlowMission>[3] = {}): Promise<FlowMission> {
@@ -113,13 +113,18 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('combobox', { name: 'Spieler einteilen' }).selectOption({ label: rookie })
     await page.getByRole('button', { name: 'Einteilen' }).click()
     await expect(page.getByTestId('slot-editor')).toContainText(`Belegt von ${rookie}`)
+    // Rolle des besetzten Slots ändern → „Prüfen & speichern“ zeigt die Ankündigung für Discord (ME-22)
+    await page.getByTestId('slot-editor').getByRole('combobox', { name: 'Rolle', exact: true }).selectOption({ label: 'E2E-Hauptzeus' })
 
     // Teams sortieren: Bravo vor Alpha
     const teams = page.getByTestId('editor-team')
     await page.getByRole('button', { name: 'Bravo nach vorn' }).click()
     await expect(teams.nth(1).getByRole('textbox', { name: 'Teamname' })).toHaveValue('Bravo')
     await page.getByRole('button', { name: 'Prüfen & speichern' }).click()
-    await page.getByTestId('zeus-review').getByRole('button', { name: /^Speichern/ }).click()
+    const review = page.getByTestId('zeus-review')
+    await expect(review).toContainText('Änderung an besetzten Slots')
+    await expect(review).toContainText(rookie)
+    await review.getByRole('button', { name: 'Speichern & im Discord ankündigen' }).click()
     await expect(page.getByTestId('zeus-review')).toHaveCount(0)
     await page.reload()
     await page.getByTestId('zeus-toggle').click()
@@ -151,7 +156,7 @@ test.describe('Missionen (Ablauf)', () => {
     await reset('private', info)
     const m = await seed(info, 'Manöver', { type: 'drill' })
     const rookie = who('rookie', info).callsign
-    // Rekrut sagt ohne Grund ab
+    // Kadett sagt ohne Grund ab
     await login(page, 'rookie', info)
     await openMission(page, m)
     await page.getByTestId('signup-no').click()
@@ -170,7 +175,7 @@ test.describe('Missionen (Ablauf)', () => {
     await box.getByRole('button', { name: /^Alle Mitglieder/ }).click()
     const row = table.getByRole('row').filter({ hasText: priv })
     await expect(row).toBeVisible()
-    // Verwaltung meldet „Gefreiter“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
+    // Verwaltung meldet „Flieger“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
     await row.getByRole('button', { name: 'Abmelden' }).click()
     await row.getByRole('textbox', { name: `Grund der Abmeldung von ${priv}` }).fill('E2E-Schicht')
     // Enter statt „OK“: auf dem Handy liegt die Zeile am unteren Rand des quer scrollenden Tabellencontainers
@@ -179,7 +184,7 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(table.getByRole('row').filter({ hasText: priv })).toContainText('Abmeldung bestätigt')
     await ctx.close()
 
-    // Rekrut trägt einen Grund nach → offen, Verwaltung lehnt mit Begründung ab
+    // Kadett trägt einen Grund nach → offen, Verwaltung lehnt mit Begründung ab
     await page.getByTestId('signup-comment').fill('E2E-Familienfeier')
     await page.getByTestId('signup-comment').press('Enter')
     await expect(page.getByText('Deine Abmeldung wartet auf Bestätigung.')).toBeVisible()
@@ -278,7 +283,7 @@ test.describe('Missionen (Ablauf)', () => {
     await ctx.close()
   })
 
-  test('Verwaltung 06.1 bis 06.3: Vorlage anlegen und mit Rückfrage löschen, Rollen pflegen, bedingte Freigaben, Katalog (AD-04, AD-05, AD-08, AD-09, AD-10, AD-12, AD-24)', async ({ page }, info) => {
+  test('Verwaltung 06.1 bis 06.3: Vorlage anlegen und mit Rückfrage löschen, Presets, Rollen pflegen, bedingte Freigaben, Katalog (AD-04, AD-05, AD-08, AD-09, AD-10, AD-12, AD-24)', async ({ page }, info) => {
     await people(info)
     const v = variantOf(info.project.name)
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
@@ -299,8 +304,18 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(ask).toContainText('wird dort dann gegen „Standard“ geprüft')
     await ask.getByRole('button', { name: 'Ja, löschen' }).click()
     await expect(page.getByTestId('teamset-select')).not.toContainText(`E2E-Wegwerfvorlage ${v}`)
+    // Presets (AD-05): leeres Preset anlegen, benennen, speichern, nach dem Neuladen wieder löschen
     await page.getByRole('tab', { name: 'Presets' }).click()
-    await expect(page.getByRole('combobox', { name: 'Preset hinzufügen' })).toBeVisible()
+    await page.getByRole('combobox', { name: 'Preset hinzufügen' }).selectOption({ label: 'Leer' })
+    const presetName = page.getByRole('textbox', { name: 'Name des Presets' }).last()
+    await presetName.fill(`E2E-Preset ${v}`)
+    await page.getByRole('button', { name: 'Speichern', exact: true }).last().click()
+    await expect(page.getByText('Preset gespeichert.', { exact: true })).toBeVisible()
+    await page.reload()
+    await page.getByRole('tab', { name: 'Presets' }).click()
+    await expect(presetName).toHaveValue(`E2E-Preset ${v}`)
+    await page.getByRole('button', { name: 'Löschen', exact: true }).last().click()
+    await expect(page.getByText('Preset gelöscht.', { exact: true })).toBeVisible()
 
     // 06.2: Rolle anlegen, Hinweis und Grundfreigabe setzen, löschen
     const role = `E2E-Rolle ${v}`
@@ -350,5 +365,21 @@ test.describe('Missionen (Ablauf)', () => {
     // 06.3: Karte mit Gelände, Loadout
     await page.goto('/portal/admin/katalog')
     await expect(page.getByTestId('catalog-map').filter({ hasText: 'E2E-Karte' })).toBeVisible()
+    // AD-12: Karte mit Gelände und Loadout anlegen und wieder entfernen; Funkgeräte mit Standard
+    const map = `E2E-Wegwerfkarte ${v}`
+    await page.getByRole('textbox', { name: 'Neue Karte' }).fill(map)
+    await page.getByRole('combobox', { name: 'Gelände', exact: true }).selectOption({ index: 1 })
+    await page.getByRole('button', { name: '+ Karte' }).click()
+    const mapRow = page.getByTestId('catalog-map').filter({ hasText: map })
+    await expect(mapRow.getByRole('combobox', { name: `Gelände ${map}` })).not.toHaveValue('')
+    await mapRow.getByRole('button', { name: `${map} entfernen` }).click()
+    await expect(mapRow).toHaveCount(0)
+    const loadout = `E2E-Loadout ${v}`
+    await page.getByRole('textbox', { name: 'Neues Loadout' }).fill(loadout)
+    await page.getByRole('button', { name: '+ Loadout' }).click()
+    await page.getByRole('button', { name: `${loadout} entfernen` }).click()
+    await expect(page.getByRole('button', { name: `${loadout} entfernen` })).toHaveCount(0)
+    await expect(page.getByText('FUNKGERÄTE', { exact: true })).toBeVisible()
+    await expect(page.getByText('Standard gilt für alle neuen Netze')).toBeVisible()
   })
 })

@@ -44,10 +44,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
     memberRole: true,
     permissions: ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'slots.own', 'slots.templates', 'catalog.edit'],
   },
-  rookie: { key: 'rookie', name: 'Rekrut', record: 'confirmed', onServer: true, memberRole: true },
+  rookie: { key: 'rookie', name: 'Kadett', record: 'confirmed', onServer: true, memberRole: true },
   // nur missions-flow.spec.ts (Einsatzleiter/Funker gehören missions.spec.ts, das parallel läuft)
   planner: { key: 'planner', name: 'Planer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
-  private: { key: 'private', name: 'Gefreiter', record: 'confirmed', onServer: true, memberRole: true },
+  private: { key: 'private', name: 'Flieger', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

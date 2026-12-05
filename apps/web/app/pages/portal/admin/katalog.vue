@@ -123,7 +123,7 @@ const LISTS = computed(() => [
             <EuInput
               v-model="fresh.map"
               placeholder="z. B. Lythium"
-              class="w-60"
+              class="w-60 max-w-full"
             />
           </EuField>
           <EuField label="Gelände">
@@ -191,7 +191,7 @@ const LISTS = computed(() => [
               <EuInput
                 v-model="fresh[l.kind]"
                 :placeholder="l.ph"
-                class="w-60"
+                class="w-60 max-w-full"
               />
             </EuField>
             <EuButton
@@ -247,7 +247,7 @@ const LISTS = computed(() => [
               <EuInput
                 v-model="fresh.radio"
                 placeholder="z. B. AN/PRC-160"
-                class="w-60"
+                class="w-60 max-w-full"
               />
             </EuField>
             <EuButton
