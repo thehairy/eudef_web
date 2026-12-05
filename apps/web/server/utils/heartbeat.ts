@@ -11,6 +11,7 @@ export interface JobBeat {
 /** Job → erlaubte Zeit ohne erfolgreichen Lauf, bevor /api/health „degraded“ meldet */
 export const JOB_LIMITS_MS: Record<string, number> = {
   'missions:autoassign': 5 * 60_000,
+  'discord:outbox': 5 * 60_000,
   'sanctions:decay': 26 * 3_600_000,
   'privacy:retention': 26 * 3_600_000,
 }

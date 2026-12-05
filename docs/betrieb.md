@@ -41,8 +41,9 @@ Die Jobs laufen im Website-Prozess (Nitro-Tasks, `nuxt.config.ts` → `scheduled
 | Job | Wann | Was |
 |---|---|---|
 | `missions:autoassign` | jede Minute | „Ja“ ohne Slot zum Missionsbeginn verteilen (MI-25) |
+| `discord:outbox` | jede Minute | Discord-DMs aus der Outbox verschicken (Gesprächstermine für Anwärter); braucht `NUXT_DISCORD_BOT_TOKEN`, ohne Token verfallen DMs nach einem Tag |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
-| `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt löschen (DS-02, DS-12) |
+| `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 
 Es darf nur **ein** `web`-Container laufen, sonst laufen die Jobs doppelt.
 

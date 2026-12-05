@@ -1,11 +1,12 @@
 /**
  * 01 Dashboard: Aufgaben-Karten, die nicht schon eine eigene Quelle haben (Markup aus Panel.dc.html, „01 DASHBOARD“).
  * Offene Genehmigungen (DB-08), eigene wartende und zurückgegebene Missionen (DB-07), Manöver-Abmeldungen zum
- * Bestätigen (DB-09, DB-16), offene Löschaufträge für Superuser (DB-13) und der letzte Einsatz mit AAR (DB-04).
+ * Bestätigen (DB-09, DB-16), offene Löschaufträge für Superuser (DB-13), Terminanfragen von Anwärtern und der letzte Einsatz mit AAR (DB-04).
  * Jede Liste ist leer, wenn das Recht fehlt (DB-14); die Karten erscheinen nur mit Inhalt.
  */
-import { and, asc, count, desc, eq, inArray, isNull, or, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gt, inArray, isNull, or, schema as s } from '@eudef/db'
 import { addMonths, berlinDate } from '@eudef/domain'
+import { openInterviewCount } from './interviews.ts'
 import { loadMaster, loadMissionState, memberNames, missionPending } from './mission-data.ts'
 import type { Db } from './people.ts'
 
@@ -109,6 +110,16 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
       })()
     : { count: 0, overdue: 0 }
 
+  /* Gesprächstermine: offene Anfragen von Anwärtern und der nächste eigene Termin */
+  const interviews = can('member.onboard')
+    ? await (async () => {
+        const [next] = await db.select({ at: s.interviewRequest.scheduledAt, name: s.interviewRequest.discordName }).from(s.interviewRequest)
+          .where(and(eq(s.interviewRequest.status, 'scheduled'), eq(s.interviewRequest.interviewerId, v.memberId), gt(s.interviewRequest.scheduledAt, now)))
+          .orderBy(asc(s.interviewRequest.scheduledAt)).limit(1)
+        return { open: await openInterviewCount(db, now), next: next?.at ? { at: next.at.toISOString(), name: next.name } : null }
+      })()
+    : { open: 0, next: null }
+
   /* DB-04 Letzter Einsatz · AAR */
   const [last] = await db.select({ id: s.operation.id, title: s.operation.title, date: s.operation.date, map: s.operation.mapName })
     .from(s.operation).leftJoin(s.aar, eq(s.aar.operationId, s.operation.id))
@@ -124,7 +135,7 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
       }
     : null
 
-  return { approvals, waiting, returned, absences, deletions, lastAar }
+  return { approvals, waiting, returned, absences, deletions, interviews, lastAar }
 }
 
 export type DashboardTasks = Awaited<ReturnType<typeof dashboardTasks>>

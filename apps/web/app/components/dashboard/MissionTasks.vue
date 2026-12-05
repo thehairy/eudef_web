@@ -1,10 +1,11 @@
 <script setup lang="ts">
 /*
  * Dashboard-Karten aus /api/dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): offene Genehmigungen (DB-08),
- * zurückgegebene und wartende eigene Missionen (DB-07), DSGVO-Löschaufträge (DB-13). Jede Karte nur mit Inhalt (DB-14).
+ * zurückgegebene und wartende eigene Missionen (DB-07), DSGVO-Löschaufträge (DB-13), Terminanfragen von Anwärtern. Jede Karte nur mit Inhalt (DB-14).
  * `part` trennt die Blöcke, damit das Dashboard die Reihenfolge der Demo halten kann.
  */
 import type { DashboardTasks } from '../../../server/lib/dashboard'
+import { fmtSlot } from '~/utils/format'
 
 defineProps<{ data: DashboardTasks, part: 'top' | 'waiting' }>()
 </script>
@@ -80,6 +81,21 @@ defineProps<{ data: DashboardTasks, part: 'top' | 'waiting' }>()
         to="/portal/admin/rechte#dsgvo"
       >
         Zum Adminpanel
+      </EuButton>
+    </section>
+    <section
+      v-if="data.interviews.open || data.interviews.next"
+      aria-label="Gesprächstermine mit Anwärtern"
+      class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 rounded-md border border-line bg-surface-200 px-5 py-3"
+      data-testid="dash-interviews"
+    >
+      <span class="text-[14px]"><EuLabel class="block text-ink-muted">ANWÄRTER · KENNENLERNEN & TECHCHECK</EuLabel><template v-if="data.interviews.open"><strong>{{ data.interviews.open }}</strong> {{ data.interviews.open === 1 ? 'Terminanfrage wartet' : 'Terminanfragen warten' }} auf einen Prüfer.</template><template v-if="data.interviews.next">{{ data.interviews.open ? ' ' : '' }}Dein nächster Termin: {{ fmtSlot(data.interviews.next.at) }} mit {{ data.interviews.next.name }}.</template></span>
+      <EuButton
+        size="s"
+        variant="primary"
+        to="/portal/profil?tab=anw"
+      >
+        Zur Anwesenheit
       </EuButton>
     </section>
   </template>

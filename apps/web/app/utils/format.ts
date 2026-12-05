@@ -12,6 +12,24 @@ export function fmtWhen(value: string | Date | null | undefined): string {
   return value ? `${dateTime.format(new Date(value))} Uhr` : '–'
 }
 
+const slotFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+/** Gesprächstermin: "Fr. 04.12., 16:30 Uhr" */
+export function fmtSlot(value: string | Date): string {
+  return `${slotFmt.format(new Date(value))} Uhr`
+}
+
+const slotDayFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'long', day: '2-digit', month: '2-digit' })
+/** Tag eines Termins: "Freitag, 04.12." */
+export function fmtSlotDay(value: string | Date): string {
+  return slotDayFmt.format(new Date(value))
+}
+
+const slotTimeFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
+/** Uhrzeit eines Termins: "16:30" */
+export function fmtSlotTime(value: string | Date): string {
+  return slotTimeFmt.format(new Date(value))
+}
+
 /* ---------- Stile wie in der Demo (vmBase: S, chip, statusStyle) ---------- */
 
 export function rgba(hex: string, a: number): string {
