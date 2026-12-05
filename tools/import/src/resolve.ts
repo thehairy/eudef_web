@@ -81,7 +81,8 @@ export interface PlannedOperation {
   durationHours: number | null
   creditHours: number
   zeus: PlannedPerson[]
-  participations: (PlannedPerson & { roleSlug: string | null, roleName: string, area: string })[]
+  /** creditHours: abweichende Gutschrift (0 = in den Sheets nicht gezählt), sonst die des Einsatzes */
+  participations: (PlannedPerson & { roleSlug: string | null, roleName: string, area: string, creditHours?: number })[]
 }
 
 export interface PlannedTraining {
@@ -291,6 +292,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
 
   /* Einsätze */
   let sheetAreaDiffs = 0
+  const uncredited: string[] = []
   const operations: PlannedOperation[] = list.operations.map((op, i) => {
     const zeus = op.zeus.flatMap(z => person(z, op.origins[0]!) ?? [])
     const participations = op.participations.flatMap((p) => {
@@ -306,6 +308,10 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
         return []
       }
       if (r && sheetCode && sheetCode !== r.area) sheetAreaDiffs++
+      if (p.uncredited) {
+        uncredited.push(`${p.uncredited.origin} ${op.date} „${op.title}“: ${who.callsign ?? who.displayName}${p.uncredited.comment ? ` – ${p.uncredited.comment}` : ''}`)
+        return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area, creditHours: 0 }]
+      }
       return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area }]
     })
     // Ein Mitglied darf pro Einsatz nur einmal teilnehmen
@@ -332,6 +338,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       participations: unique,
     }
   })
+  if (uncredited.length) notes.push(`OPs 24: ${uncredited.length} Teilnahmen ohne Bereichszelle – wie in den Sheets ohne Stunden übernommen (z. B. Abzug als Strafe):\n${uncredited.map(x => `  - ${x}`).join('\n')}`)
   if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Sheets (wie die Stundenrechnung der Mitgliederliste).`)
 
   /* Ausbildungen */

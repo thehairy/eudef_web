@@ -109,6 +109,10 @@ export function buildMemberList(): ExcelJS.Workbook {
   ops.getCell('W12').value = 'Sanitäter'
   ops.getCell('V12').value = ref('VLOOKUP(W12,SM!C:D,2,FALSE)', 'Kern-Infanterie') // Sheets-Bereich weicht vom Rollenkatalog ab
   ops.getCell('AA11').value = 'Zeus'
+  ops.getCell('Z11').value = ref('VLOOKUP(AA11,SM!C:D,2,FALSE)', 'Missionsunterstützung')
+  ops.getCell('Z13').value = ref('VLOOKUP(AA13,SM!C:D,2,FALSE)', 'Kern-Infanterie')
+  ops.getCell('Z14').value = ref('VLOOKUP(AA14,SM!C:D,2,FALSE)', 'Kern-Infanterie')
+  ops.getCell('AB12').value = ref('VLOOKUP(AC12,SM!C:D,2,FALSE)', 'Kern-Infanterie')
   ops.getCell('AA13').value = 'Schütze'
   ops.getCell('AA14').value = 'Schütze'
   ops.getCell('AC12').value = 'Sanitäter'

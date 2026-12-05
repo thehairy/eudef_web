@@ -64,7 +64,7 @@ export function checkHours(plan: ImportPlan, list: MemberListData): HoursCheck {
     const account = hoursAccount({
       areas,
       legacy: legacy.map(h => ({ areaId: idOf.get(h.area)!, hours: h.hours })),
-      participations: plan.operations.flatMap(o => o.participations.filter(p => p.callsign === m.name).map(p => ({ areaId: idOf.get(p.area)!, credit: o.creditHours, held: false }))),
+      participations: plan.operations.flatMap(o => o.participations.filter(p => p.callsign === m.name).map(p => ({ areaId: idOf.get(p.area)!, credit: p.creditHours ?? o.creditHours, held: false }))),
       specials: [],
       trainings: plan.trainings.filter(t => t.participants.includes(m.name)).map(t => ({ areaId: idOf.get(t.area)!, hours: t.hours })),
     })

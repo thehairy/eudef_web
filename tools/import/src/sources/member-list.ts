@@ -143,6 +143,15 @@ function readTransferFactors(wb: Workbook, notes: string[]): SheetTransferFactor
   }
 }
 
+/** Kommentar (Notiz) einer Zelle als Text */
+function noteOf(ws: Worksheet, row: number, col: number): string {
+  const n = ws.getCell(row, col).note as unknown
+  if (!n) return ''
+  if (typeof n === 'string') return n.trim()
+  const texts = (n as { texts?: { text: string }[] }).texts
+  return texts ? texts.map(t => t.text).join('').trim() : ''
+}
+
 function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
   const ws = requireSheet(wb, 'OPs 24')
   const header = findRow(ws, 1, 'Name')
@@ -179,7 +188,12 @@ function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
     for (const { row, name } of nameRows(ws, header)) {
       const role = text(input(ws, row, roleCol))
       if (!role) continue
-      participations.push({ name, role, origin: `OPs 24!${ws.getCell(row, roleCol).address}`, sheetArea: text(shown(ws, row, c)) || null })
+      const areaCell = cell(ws, row, c)
+      // Leere Bereichszelle (Formel entfernt): Teilnahme zählt in den Sheets nicht, Grund steht meist als Kommentar daneben
+      const uncredited = !areaCell.formula && areaCell.shown == null
+        ? { origin: `OPs 24!${areaCell.address}`, comment: [noteOf(ws, row, c), noteOf(ws, row, roleCol)].filter(Boolean).join(' / ') }
+        : undefined
+      participations.push({ name, role, origin: `OPs 24!${ws.getCell(row, roleCol).address}`, sheetArea: text(areaCell.shown) || null, ...(uncredited ? { uncredited } : {}) })
     }
     const origin = `OPs 24!${ws.getCell(titleRow, c).address}`
     // Abgebrochene Einsätze („Ausgefallen …“) mit Teilnehmern zählen wie in den Sheets (Entscheidung 05.12.2026:

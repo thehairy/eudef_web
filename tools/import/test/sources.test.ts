@@ -105,6 +105,19 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(withCancelled.notes.some(n => n.includes('abgebrochene Einsätze werden wie in den Sheets gezählt'))).toBe(true)
   })
 
+  it('übernimmt Teilnahmen mit leerer Bereichszelle (Abzug als Strafe) ohne Stunden', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Z11').value = null
+    const list2 = readMemberList(await roundTrip(wb))
+    const p2 = buildPlan(readDemo(DEMO_HTML), list2, ALIASES)
+    const alt = p2.operations.find(o => o.title === 'Operation Alt')!
+    expect(alt.participations[0]).toMatchObject({ callsign: 'Alpha', roleName: 'Zeus', area: 'MSupp', creditHours: 0 })
+    expect(p2.notes.some(n => n.includes('Teilnahmen ohne Bereichszelle') && n.includes('OPs 24!Z11'))).toBe(true)
+    // Abgleich rechnet wie das Portal ohne die 3,5 h × 0,1
+    const alpha = checkHours(p2, list2).diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI')!
+    expect(alpha.portal).toBe(106.5)
+  })
+
   it('führt Ausgeschiedene als „Ehemaliges Mitglied“ und verwirft Testeinträge', () => {
     const alt = plan.operations[0]!
     expect(alt.participations).toEqual([

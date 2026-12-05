@@ -68,7 +68,14 @@ export interface StagedMember {
 
 export interface StagedLegacyHours { name: string, area: string, hours: number, origin: Origin }
 
-export interface StagedParticipation { name: string, role: string, origin: Origin, sheetArea: string | null }
+export interface StagedParticipation {
+  name: string
+  role: string
+  origin: Origin
+  sheetArea: string | null
+  /** Bereichszelle ohne Formel und ohne Wert: Die Sheets zählen die Teilnahme nicht (z. B. Abzug als Strafe) */
+  uncredited?: { origin: Origin, comment: string }
+}
 
 export interface StagedOperation {
   /** Schlüssel für Dubletten: Datum + Titel */

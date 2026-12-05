@@ -170,6 +170,7 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       roleId: p.roleSlug ? roleId.get(p.roleSlug) ?? null : null,
       roleName: p.roleName,
       areaId: areaId.get(p.area)!,
+      creditHours: p.creditHours ?? null,
     }))), part => tx.insert(s.participation).values(part))
 
     for (const t of plan.trainings) {
