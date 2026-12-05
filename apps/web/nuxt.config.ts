@@ -49,14 +49,36 @@ export default defineNuxtConfig({
     public: {
       /** NUXT_PUBLIC_SITE_URL, z. B. https://eudef.de – Rücksprung-Adresse für Discord */
       siteUrl: '',
-      /** NUXT_PUBLIC_DISCORD_INVITE */
-      discordInvite: '',
-      /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS */
-      teamspeakAddress: '',
+      /** NUXT_PUBLIC_DISCORD_INVITE, öffentliche Einladung wie auf der bisherigen Landingpage */
+      discordInvite: 'https://discord.gg/EdWaDsrp55',
+      /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS, wie auf der bisherigen Landingpage */
+      teamspeakAddress: 'ts42.nitrado.net:12950',
       /** NUXT_PUBLIC_GAMESERVER_ADDRESS, z. B. 203.0.113.5:2302 (05 Lexikon & Technik) */
       gameserverAddress: '',
       /** NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL: Discord-Kanal mit dem Serverpasswort, z. B. #technik */
       gameserverPasswordChannel: '',
+      /**
+       * Angaben für Impressum und Datenschutz (NUXT_PUBLIC_LEGAL_*), nur in der .env, nie im Repo.
+       * Leer = die Seiten zeigen einen Platzhalter und den Entwurfs-Hinweis.
+       */
+      legal: {
+        /** Verantwortliche Person bzw. Name des Vereins */
+        name: '',
+        /** Nur bei einem Verein: vertretungsberechtigter Vorstand */
+        representative: '',
+        /** Straße und Hausnummer (ladungsfähige Anschrift, kein Postfach) */
+        street: '',
+        /** PLZ und Ort */
+        city: '',
+        country: 'Deutschland',
+        email: '',
+        /** Optional */
+        phone: '',
+        /** Optional, nur bei einem eingetragenen Verein, z. B. „Amtsgericht Musterstadt, VR 12345“ */
+        register: '',
+        /** Standort des Rechenzentrums; genauer z. B. „Nürnberg, Deutschland“ */
+        hostingLocation: 'Deutschland',
+      },
     },
   },
 
@@ -65,6 +87,12 @@ export default defineNuxtConfig({
     '/portal': { ssr: false },
     '/portal/**': { ssr: false },
     '/login': { ssr: false },
+    /* Alte Adressen des Forums auf eudef.eu (abgelöst, Entscheidung 05.12.2026), damit Links und Suchtreffer weiter funktionieren */
+    '/legal-notice/**': { redirect: { to: '/impressum', statusCode: 301 } },
+    '/datenschutzerklaerung/**': { redirect: { to: '/datenschutz', statusCode: 301 } },
+    '/cookie-richtlinie/**': { redirect: { to: '/datenschutz', statusCode: 301 } },
+    '/contact/**': { redirect: { to: '/impressum', statusCode: 301 } },
+    '/register/**': { redirect: { to: '/login', statusCode: 301 } },
   },
 
   compatibilityDate: '2026-12-01',
