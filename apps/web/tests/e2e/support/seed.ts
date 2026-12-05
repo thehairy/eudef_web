@@ -2,7 +2,7 @@
  * Erfundene Testdaten für die Browser-Tests (Präfix „E2E“). Wiederholbar: räumt vorher auf.
  * Nie gegen eine Datenbank mit echten Daten laufen lassen, die man behalten will.
  */
-import { and, createDb, eq, inArray, like, saveSlotList, schema as s, type Database } from '@eudef/db'
+import { and, createDb, eq, inArray, like, loadStoredModset, saveSlotList, saveStoredModset, schema as s, type Database, type StoredModset } from '@eudef/db'
 import { callsignOf, discordIdOf, PEOPLE, type PersonKey } from './fixtures.ts'
 
 export function openDb(url: string) {
@@ -136,6 +136,33 @@ export async function seedMission(db: Database, variant: 1 | 2) {
 
 export const E2E_LANDING_DLC = 'E2E-Wüste'
 
+/** Erfundenes Modset für technik.spec.ts (Namen und IDs sind Platzhalter) */
+export const E2E_MODSET: StoredModset = {
+  version: 'v1.0.0',
+  coreName: 'E2E Core',
+  additionalName: 'E2E Additional',
+  core: [{ name: 'E2E Kern Eins', workshopId: '900001' }, { name: 'E2E Kern Zwei', workshopId: '900002' }],
+  dlcs: [
+    { name: 'E2E DLC Nord', appId: '990001', compatId: '900101', compatName: 'E2E Compat Nord' },
+    { name: 'E2E DLC Süd', appId: '990002', compatId: '900102', compatName: 'E2E Compat Süd' },
+  ],
+  groups: [
+    { name: 'E2E Komfort', exactlyOne: false, options: [
+      { name: 'E2E Option Karte', workshopId: '900201', description: 'Kontrastreiche Karte.', deps: [{ name: 'E2E Abhängigkeit', workshopId: '900202' }] },
+      { name: 'E2E Option ohne ID', workshopId: '', description: '', deps: [] },
+    ] },
+    { name: 'E2E Inventar', exactlyOne: true, options: [{ name: 'E2E Inventar A', workshopId: '900301', description: '', deps: [] }] },
+  ],
+}
+
+/** Echte Modsets in einer lokalen Datenbank bleiben unangetastet; dann überspringt technik.spec.ts die Modset-Tests */
+export async function seedModset(db: Database): Promise<boolean> {
+  const cur = await loadStoredModset(db)
+  if (cur && !cur.coreName.startsWith('E2E')) return false
+  await db.transaction(tx => saveStoredModset(tx, E2E_MODSET, { updatedOn: '2026-12-01', updatedById: null }))
+  return true
+}
+
 export async function seedAll(db: Database) {
   const base = await upsertBase(db)
   await seedMissionBase(db, base)
@@ -165,6 +192,7 @@ export async function seedAll(db: Database) {
   const [dlc] = await db.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(eq(s.catalogDlc.name, E2E_LANDING_DLC))
   const dlcId = dlc?.id ?? await id(db.insert(s.catalogDlc).values({ name: E2E_LANDING_DLC, sort: 998 }))
   await db.insert(s.missionDlc).values({ missionId: mission, dlcId })
+  await seedModset(db)
 }
 
 /** Akten, die ein Test im Portal anlegt (Anwärter, Zuordnungen), vor dem Test entfernen */

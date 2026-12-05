@@ -53,6 +53,10 @@ export default defineNuxtConfig({
       discordInvite: 'https://discord.gg/EdWaDsrp55',
       /** NUXT_PUBLIC_TEAMSPEAK_ADDRESS, wie auf der bisherigen Landingpage */
       teamspeakAddress: 'ts42.nitrado.net:12950',
+      /** NUXT_PUBLIC_GAMESERVER_ADDRESS, z. B. 203.0.113.5:2302 (05 Lexikon & Technik) */
+      gameserverAddress: '',
+      /** NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL: Discord-Kanal mit dem Serverpasswort, z. B. #technik */
+      gameserverPasswordChannel: '',
       /**
        * Angaben für Impressum und Datenschutz (NUXT_PUBLIC_LEGAL_*), nur in der .env, nie im Repo.
        * Leer = die Seiten zeigen einen Platzhalter und den Entwurfs-Hinweis.

@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'techie' | 'chronist' | 'reader'
 
 export interface Person {
   key: PersonKey
@@ -48,6 +48,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur missions-flow.spec.ts (Einsatzleiter/Funker gehören missions.spec.ts, das parallel läuft)
   planner: { key: 'planner', name: 'Planer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
   private: { key: 'private', name: 'Flieger', record: 'confirmed', onServer: true, memberRole: true },
+  // nur technik.spec.ts: Modset-Verwaltung und Changelog-Pflege (Superuser)
+  techie: { key: 'techie', name: 'Techniker', record: 'confirmed', onServer: true, memberRole: true, permissions: ['modset.edit'] },
+  chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, permissions: ['changelog.edit'] },
+  reader: { key: 'reader', name: 'Leser', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
