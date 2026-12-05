@@ -9,6 +9,9 @@ import { slot, teamSet } from './slotlist.ts'
 
 export const MISSION_STATUS = ['draft', 'pending_approval', 'rejected', 'published', 'ended', 'cancelled'] as const
 
+/** Stunden bei abgebrochener Mission: normale Zeit, keine, anteilig (bis zum Abbruch), nur Kern-Infanterie */
+export const ABORT_HOURS = ['normal', 'none', 'partial', 'core_inf'] as const
+
 /** Mission (Demo `missions`). Wird nach dem AAR zum Einsatz (operation). */
 export const mission = mysqlTable('mission', {
   id: pk(),
@@ -19,6 +22,12 @@ export const mission = mysqlTable('mission', {
   title: name(255).notNull(),
   startsAt: instant().notNull(),
   endsAt: instant().notNull(),
+  /** Geplantes Ende, wenn die Mission vorzeitig beendet wurde (`endsAt` ist dann das tatsächliche Ende) */
+  plannedEndsAt: instant(),
+  /** Abgebrochen: Zeitpunkt, Grund (optional) und Vorschlag für die Stunden im AAR */
+  abortedAt: instant(),
+  abortReason: varchar({ length: 512 }).notNull().default(''),
+  abortHours: mysqlEnum(ABORT_HOURS),
   mapId: fk().references(() => catalogMap.id, { onDelete: 'set null' }),
   /** Karte als Freitext, wenn sie nicht im Katalog steht */
   mapName: varchar({ length: 128 }).notNull().default(''),
@@ -178,7 +187,7 @@ export const drillAbsenceRequest = mysqlTable('drill_absence_request', {
   decisionReason: varchar({ length: 512 }).notNull().default(''),
 }, t => [primaryKey({ columns: [t.missionId, t.memberId] })])
 
-export const MISSION_LOG_KINDS = ['slots_changed', 'approved', 'rejected', 'reset', 'briefing', 'details', 'announcement', 'published'] as const
+export const MISSION_LOG_KINDS = ['slots_changed', 'approved', 'rejected', 'reset', 'briefing', 'details', 'announcement', 'published', 'ended'] as const
 
 /**
  * Verlauf einer Mission (Demo `slotLog`, `apprLog`, `announce`): Änderungen an der Slotliste mit Betroffenen,

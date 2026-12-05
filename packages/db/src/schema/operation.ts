@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { check, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, eventType, factor, flag, fk, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
-import { mission, SIGNUP_STATUS } from './mission.ts'
+import { ABORT_HOURS, mission, SIGNUP_STATUS } from './mission.ts'
 import { rank } from './organisation.ts'
 import { area, role } from './role.ts'
 
@@ -79,6 +79,9 @@ export const aar = mysqlTable('aar', {
   offDutyCount: int(),
   /** Pflicht-Feedback (Demo `fbReq`) */
   feedbackRequired: flag(),
+  /** Mission abgebrochen: Stundenregel (leer = nicht abgebrochen) und Grund */
+  abortHours: mysqlEnum(ABORT_HOURS),
+  abortReason: varchar({ length: 512 }).notNull().default(''),
   authorId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   finalizedAt: instant(),

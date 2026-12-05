@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  aarAbsentees, aarCredit, aarDeadline, aarDueState, aarWindow, areaIssues, attendanceInstant, distributeHours, type DrillCandidate,
+  aarAbsentees, aarCredit, aarDeadline, aarDefaultEnd, abortHoursFor, abortHoursLabel, canEndEarly, endInstant, aarDueState, aarWindow, areaIssues, attendanceInstant, distributeHours, type DrillCandidate,
   factorOf, factorValid, feedbackEditable, feedbackEditUntil, feedbackSummary, hoursAccount, hoursHeld, missingRatings, partCredit,
   trainerFactorOf,
 } from '../src/index.ts'
@@ -203,5 +203,45 @@ describe('06.2 Bereiche (AD-11, AD-25)', () => {
       'ki: Faktor über 0 bis 5 angeben.',
       'Kürzel und Name angeben.',
     ])
+  })
+})
+
+describe('Mission vorzeitig beenden und abbrechen', () => {
+  const m = { status: 'published', startsAt: new Date('2026-12-05T19:00:00Z'), endsAt: new Date('2026-12-05T23:00:00Z') }
+
+  it('beenden nur veröffentlicht, nach Beginn und vor dem geplanten Ende', () => {
+    expect(canEndEarly(m, new Date('2026-12-05T18:59:00Z'))).toBe(false)
+    expect(canEndEarly(m, new Date('2026-12-05T19:00:00Z'))).toBe(true)
+    expect(canEndEarly(m, new Date('2026-12-05T22:59:00Z'))).toBe(true)
+    expect(canEndEarly(m, new Date('2026-12-05T23:00:00Z'))).toBe(false)
+    expect(canEndEarly({ ...m, status: 'ended' }, new Date('2026-12-05T20:00:00Z'))).toBe(false)
+  })
+
+  it('Ende auf die volle Minute abgerundet', () => {
+    expect(endInstant(new Date('2026-12-05T20:41:59.900Z')).toISOString()).toBe('2026-12-05T20:41:00.000Z')
+  })
+
+  it('Stundenregeln je Art: Offduty keine, Ausbildung ohne „Nur Kern-Infanterie“', () => {
+    expect(abortHoursFor('main_event').map(x => x.key)).toEqual(['normal', 'none', 'partial', 'core_inf'])
+    expect(abortHoursFor('drill').map(x => x.key)).toContain('core_inf')
+    expect(abortHoursFor('training').map(x => x.key)).toEqual(['normal', 'none', 'partial'])
+    expect(abortHoursFor('off_duty')).toEqual([])
+    expect(abortHoursLabel('core_inf')).toBe('Nur Kern-Infanterie')
+  })
+
+  it('Vorschlag fürs Ende: „Normale Zeit“ bis zum geplanten Ende, sonst bis zum Abbruch', () => {
+    const early = { endsAt: new Date('2026-12-05T20:30:00Z'), plannedEndsAt: new Date('2026-12-05T23:00:00Z') }
+    expect(aarDefaultEnd(early, 'normal')).toBe(early.plannedEndsAt)
+    expect(aarDefaultEnd(early, 'partial')).toBe(early.endsAt)
+    expect(aarDefaultEnd(early, 'core_inf')).toBe(early.endsAt)
+    expect(aarDefaultEnd(early, null)).toBe(early.endsAt)
+    expect(aarDefaultEnd({ endsAt: early.endsAt, plannedEndsAt: null }, 'normal')).toBe(early.endsAt)
+  })
+
+  it('„Keine Zeit“ schreibt nichts gut, auch mit Faktor und bei Ausbildung', () => {
+    expect(aarCredit('main_event', '20:00', '22:00', '2', false, 'none')).toMatchObject({ factor: 0, credit: 0, operationCredit: 0, duration: 2 })
+    expect(aarCredit('training', '20:00', '22:00', '1', false, 'none')).toMatchObject({ credit: 0, trainingCredit: 0 })
+    expect(aarCredit('main_event', '20:00', '21:30', '1', false, 'partial').credit).toBe(1.5)
+    expect(partCredit('20:00', '22:00', '21:00', '', aarCredit('main_event', '20:00', '22:00', '1', false, 'none').factor)).toBe(0)
   })
 })

@@ -16,6 +16,48 @@ export function aarResultLabel(r: string | null | undefined): string {
   return AAR_RESULTS.find(x => x.key === r)?.label ?? ''
 }
 
+/* ------------------------------------------------------------------ Vorzeitig beenden, abbrechen */
+
+/**
+ * Stunden bei abgebrochener Mission: Normale Zeit = geplante Dauer wie ohne Abbruch; Keine Zeit = nichts;
+ * Anteilig = gespielte Zeit bis zum Abbruch; Nur Kern-Infanterie = gespielte Zeit, für alle im Bereich KI.
+ */
+export const ABORT_HOURS = [
+  { key: 'normal', label: 'Normale Zeit', hint: 'Volle geplante Missionszeit, als wäre die Mission regulär zu Ende gegangen.' },
+  { key: 'none', label: 'Keine Zeit', hint: 'Niemand erhält Einsatz- oder Ausbildungszeit für diese Mission.' },
+  { key: 'partial', label: 'Anteilig', hint: 'Nur die gespielte Zeit bis zum Abbruch, im Bereich des jeweiligen Slots.' },
+  { key: 'core_inf', label: 'Nur Kern-Infanterie', hint: 'Die gespielte Zeit bis zum Abbruch, für alle im Bereich Kern-Infanterie statt im Slot-Bereich.' },
+] as const
+export type AbortHours = typeof ABORT_HOURS[number]['key']
+
+export function abortHoursLabel(k: string | null | undefined): string {
+  return ABORT_HOURS.find(x => x.key === k)?.label ?? ''
+}
+
+/** Welche Stundenregeln es je Art gibt: Offduty schreibt ohnehin nichts gut, Ausbildung kennt kein „Nur KI“ */
+export function abortHoursFor(type: EventType): readonly (typeof ABORT_HOURS[number])[] {
+  if (type === 'off_duty') return []
+  return type === 'training' ? ABORT_HOURS.filter(x => x.key !== 'core_inf') : ABORT_HOURS
+}
+
+/** Darf die Mission jetzt beendet werden? Nur veröffentlicht, nach Beginn und vor dem geplanten Ende. */
+export function canEndEarly(m: { status: string, startsAt: Date, endsAt: Date }, now: Date): boolean {
+  return m.status === 'published' && now.getTime() >= m.startsAt.getTime() && now.getTime() < m.endsAt.getTime()
+}
+
+/** Ende auf die volle Minute abgerundet (AAR rechnet in HH:MM) */
+export function endInstant(now: Date): Date {
+  return new Date(Math.floor(now.getTime() / 60_000) * 60_000)
+}
+
+/**
+ * Vorschlag für „Ende“ im AAR: bei „Normale Zeit“ das geplante Ende, sonst das tatsächliche Ende
+ * (vorzeitig beendet oder abgebrochen); ohne vorzeitiges Ende einfach das Missionsende.
+ */
+export function aarDefaultEnd(m: { endsAt: Date, plannedEndsAt: Date | null }, abort: AbortHours | null): Date {
+  return abort === 'normal' && m.plannedEndsAt ? m.plannedEndsAt : m.endsAt
+}
+
 /** Frist 24 h nach Missionsende – nur Hauptevents und Manöver (AA-02) */
 export const AAR_DEADLINE_HOURS = 24
 export function aarHasDeadline(type: EventType): boolean {
@@ -84,9 +126,10 @@ export function aarDuration(start: string, end: string): number {
 /**
  * Gutschrift je Art (AA-14): Hauptevent und Manöver → Einsatzzeit (Dauer × Faktor);
  * Ausbildung → Ausbildungszeit (Dauer × Faktor), keine Einsatzzeit; Offduty → nichts, außer gewertet (AA-15).
+ * Abgebrochen mit „Keine Zeit“ → nichts. Die übrigen Regeln wirken über Ende (Vorschlag) und Bereich.
  */
-export function aarCredit(type: EventType, start: string, end: string, factor: string | number | null | undefined, offDutyCounted = false) {
-  const fac = type === 'off_duty' && !offDutyCounted ? 0 : factorOf(factor)
+export function aarCredit(type: EventType, start: string, end: string, factor: string | number | null | undefined, offDutyCounted = false, abort: AbortHours | null = null) {
+  const fac = (type === 'off_duty' && !offDutyCounted) || abort === 'none' ? 0 : factorOf(factor)
   const credit = partCredit(start, end, null, null, fac)
   return {
     factor: fac,

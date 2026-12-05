@@ -5,13 +5,13 @@
  */
 import { and, asc, eq, inArray, isNull, lte, schema as s, type Database } from '@eudef/db'
 import {
-  aarAbsentees, aarCredit, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
+  aarAbsentees, aarCredit, aarDefaultEnd, type AbortHours, abortHoursFor, abortHoursLabel, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
   eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes, type MissionState } from './mission-data.ts'
 import { type Db, loadRanks } from './people.ts'
-import { promotionInputs, pronouncePlan, requestPromotion } from './promotions.ts'
+import { promotionAreas, promotionInputs, pronouncePlan, requestPromotion } from './promotions.ts'
 import { syncAutoOffensesOf } from './sanctions.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -111,7 +111,18 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
     mayEdit: may,
     deadline: due.deadline,
     overdue: due.overdue,
-    defaults: { start: hm(st.m.startsAt), end: hm(st.m.endsAt) },
+    defaults: { start: hm(st.m.startsAt), end: hm(aarDefaultEnd(st.m, st.m.abortHours)) },
+    /* Vorzeitig beendet bzw. abgebrochen (Vorschlag aus „Mission beenden“, im AAR änderbar) */
+    end: {
+      early: !!st.m.plannedEndsAt,
+      plannedEnd: st.m.plannedEndsAt ? hm(st.m.plannedEndsAt) : hm(st.m.endsAt),
+      actualEnd: hm(st.m.endsAt),
+      aborted: !!st.m.abortedAt,
+      reason: st.m.abortReason,
+      hours: st.m.abortHours,
+      options: abortHoursFor(st.m.type as EventType).map(x => ({ key: x.key, label: x.label, hint: x.hint })),
+      kiAreaId: promotionAreas(master.areas).ki,
+    },
     trainerFactor: await trainerFactor(db),
     trainerId: st.m.type === 'training'
       ? (await db.select({ id: s.missionTraining.trainerId }).from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId)))[0]?.id ?? st.zeusIds[0] ?? null
@@ -161,6 +172,8 @@ export interface AarInput {
   pronounce: number[]
   /** Beförderungen vorschlagen (AA-12): Mitglieder, deren nächster Rang mit dieser Gutschrift fällig wird */
   propose?: number[]
+  /** Mission abgebrochen: Stundenregel (Pflicht, außer Offduty) und Grund; null = nicht abgebrochen */
+  abort?: { hours: AbortHours | null, reason: string } | null
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -185,7 +198,14 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     catch {
       throw new ServiceError('Bitte Beginn und Ende als Uhrzeit eintragen.', 400)
     }
-    const c = aarCredit(type, input.start, input.end, input.factor)
+    const abortOpts = abortHoursFor(type).map(x => x.key as AbortHours)
+    const abort = input.abort ? { hours: input.abort.hours, reason: input.abort.reason.trim().slice(0, 512) } : null
+    if (abort && abortOpts.length && (!abort.hours || !abortOpts.includes(abort.hours))) throw new ServiceError('Abgebrochen: Bitte wählen, wie die Stunden gutgeschrieben werden.', 400)
+    /* Offduty schreibt ohnehin nichts gut: als „Keine Zeit“ vermerken, damit der Abbruch erkennbar bleibt */
+    if (abort && !abortOpts.length) abort.hours = 'none'
+    const c = aarCredit(type, input.start, input.end, input.factor, false, abort?.hours ?? null)
+    /* „Nur Kern-Infanterie“: alle Teilnehmer im Bereich KI statt im Slot-Bereich */
+    const kiArea = abort?.hours === 'core_inf' ? promotionAreas(master.areas).ki : null
     const tf = await trainerFactor(tx)
 
     /* Besetzung prüfen */
@@ -235,7 +255,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
       eventNo: st.m.eventNo,
       missionId,
       type,
-      title: st.m.title,
+      title: abort ? `${st.m.title} (abgebrochen)`.slice(0, 255) : st.m.title,
       date: day,
       startsAt: win.startsAt,
       endsAt: win.endsAt,
@@ -254,7 +274,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     const seatInfo = input.seats.map((x) => {
       const sl = x.slotId != null ? slotById.get(x.slotId)! : null
       const roleId = sl ? sl.roleId : x.newSlot!.roleId
-      const areaId = x.areaId ?? sl?.areaId ?? master.roles.get(roleId)?.areaId ?? master.areas[0]!.id
+      const areaId = kiArea ?? x.areaId ?? sl?.areaId ?? master.roles.get(roleId)?.areaId ?? master.areas[0]!.id
       const timed = !!(x.from || x.to)
       const cr = timed ? partCredit(input.start, input.end, x.from, x.to, c.factor) : c.credit
       if (timed && cr !== c.credit) partial.push(`${nameOf(x.memberId)} ${x.from || input.start}–${x.to || input.end} (${fmtHours(cr)})`)
@@ -285,7 +305,11 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
       const [b] = await tx.insert(s.trainingBooking).values({ title, kind, areaId, trainerId: trBy, trainerName: trBy ? nameOf(trBy) : '', hours, date: day, operationId })
       await tx.insert(s.trainingCredit).values(members.map(m => ({ bookingId: (b as { insertId: number }).insertId, memberId: m })))
     }
-    if (type === 'training') {
+    if (abort) notes.push(`Mission abgebrochen${abort.reason ? `: ${abort.reason}` : ''}${abortOpts.length && abort.hours ? ` · Stunden: ${abortHoursLabel(abort.hours)}` : ''}`)
+    if (type === 'training' && abort?.hours === 'none') {
+      notes.push('Ausbildung abgebrochen: keine Ausbildungszeit gutgeschrieben')
+    }
+    else if (type === 'training') {
       const byHours = new Map<number, number[]>()
       for (const x of seatInfo) if (x.memberId !== trBy) byHours.set(x.credit, [...(byHours.get(x.credit) ?? []), x.memberId])
       for (const [h, ms] of byHours) await book(st.m.title, 'training', trArea, h, ms)
@@ -298,6 +322,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     for (const q of extra) await book(st.m.title + suffix, 'extra', q.areaId, round2(q.hours), seatInfo.map(x => x.memberId))
     if (extra.length) notes.push(`Zusätzliche Ausbildungszeit für alle Teilnehmer: ${extra.map(q => `${fmtHours(q.hours)} ${master.areas.find(a => a.id === q.areaId)?.name ?? ''}`).join(', ')}`)
     if (type === 'off_duty') notes.push('Offduty: keine Zeiten gutgeschrieben (Freigabe in der Nachbearbeitung möglich)')
+    else if (abort?.hours === 'none') notes.push('Keine Einsatzzeit gutgeschrieben (abgebrochen)')
     else if (c.factor !== 1) notes.push(`Faktor ${String(c.factor).replace('.', ',')} auf die Missionszeit gutgeschrieben (${fmtHours(c.credit)})`)
     if (partial.length) notes.push(`Anteilige Einsatzzeit: ${partial.join(', ')}`)
 
@@ -333,10 +358,12 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
       summary: input.summary.trim() || null,
       creditStart: win.startsAt,
       creditEnd: win.endsAt,
-      creditFactor: type === 'off_duty' ? 1 : c.factor,
+      creditFactor: type === 'off_duty' || abort?.hours === 'none' ? 1 : c.factor,
       notes,
       extraTraining: extra.length ? extra : null,
       feedbackRequired: true,
+      abortHours: abort?.hours ?? null,
+      abortReason: abort?.reason ?? '',
       authorId: v.id,
       finalizedAt: now,
     })
@@ -404,7 +431,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     if (slotRows.length) await tx.insert(s.aarSlot).values(slotRows)
 
     await tx.update(s.mission).set({ status: 'ended' }).where(eq(s.mission.id, missionId))
-    await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length } })
+    await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length, abort: abort?.hours ?? null } })
     return { operationId }
   })
 }

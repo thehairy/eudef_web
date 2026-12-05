@@ -80,6 +80,13 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           >
             {{ ev.result }}
           </EuChip>
+          <EuChip
+            v-if="ev.abort"
+            variant="danger"
+            data-testid="event-aborted"
+          >
+            Abgebrochen
+          </EuChip>
           <span
             v-if="ev.eventNo"
             class="font-mono text-[12px] text-ink-dim"
@@ -96,6 +103,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
               ['Karte', ev.map || '–'],
               ['Zeus', ev.zeus.map(z => z.callsign).join(', ') || '–'],
               ['Missionsbauer', ev.builder || '–'],
+              ...(ev.abort ? [['Abbruch', [ev.abort.reason, ev.type === 'off_duty' ? '' : `Stunden: ${ev.abort.hoursLabel}`].filter(Boolean).join(' · ') || 'ohne Grund']] : []),
               [ev.type === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit', ev.type === 'training' ? fmtHours(ev.trainingHours) : ev.type === 'off_duty' && !ev.offDutyCounted ? 'nicht gewertet' : fmtHours(ev.credit)],
             ] as [string, string][])"
             :key="k"

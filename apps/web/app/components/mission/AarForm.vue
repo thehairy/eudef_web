@@ -4,7 +4,7 @@
  * verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
  * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Entwurf bleibt bis zum Veröffentlichen im Browser.
  */
-import { AAR_RESULTS, aarAbsentees, aarCredit, type AbsenceStatus, distributeHours, factorValid, fmtHours, partCredit, promotionInfo } from '@eudef/domain'
+import { AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, distributeHours, factorValid, fmtHours, partCredit, promotionInfo } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ missionId: number, dateText: string, timeText: string }>()
@@ -37,9 +37,13 @@ interface Draft {
   extra: { areaId: number, hours: number }[]
   pronounce: number[]
   propose?: number[]
+  /** Mission abgebrochen: Grund und Stundenregel (Vorschlag aus „Mission beenden“) */
+  aborted?: boolean
+  abortReason?: string
+  abortHours?: string | null
 }
 
-const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], propose: [] })
+const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], propose: [], aborted: false, abortReason: '', abortHours: null })
 const draftKey = computed(() => `eudef-aar-${props.missionId}`)
 function initDraft() {
   const x = f.value
@@ -54,6 +58,9 @@ function initDraft() {
   catch { /* kaputter Entwurf: neu anlegen */ }
   d.start = x.defaults.start
   d.end = x.defaults.end
+  d.aborted = x.end.aborted
+  d.abortReason = x.end.reason
+  d.abortHours = x.end.hours
   d.rows = x.planned.map(p => ({ memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }))
 }
 onMounted(initDraft)
@@ -63,7 +70,7 @@ watch(d, () => {
 }, { deep: true })
 function resetDraft() {
   if (import.meta.client) localStorage.removeItem(draftKey.value)
-  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [], propose: [] })
+  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [], propose: [], aborted: false, abortReason: '', abortHours: null })
   initDraft()
 }
 
@@ -73,7 +80,8 @@ const slots = computed(() => f.value?.groups.flatMap(g => g.slots.map(x => ({ ..
 const slotOf = (id: number | null) => slots.value.find(x => x.slotId === id)
 const roleOf = (id: number) => f.value?.roles.find(r => r.id === id)
 const areaName = (id: number | null | undefined) => f.value?.areas.find(a => a.id === id)?.name ?? '—'
-const rowArea = (r: Row) => r.areaId ?? slotOf(r.slotId)?.areaId ?? (r.newSlot ? roleOf(r.newSlot.roleId)?.areaId : null) ?? null
+const kiArea = () => (abortRule.value === 'core_inf' ? f.value?.end.kiAreaId ?? null : null)
+const rowArea = (r: Row) => kiArea() ?? r.areaId ?? slotOf(r.slotId)?.areaId ?? (r.newSlot ? roleOf(r.newSlot.roleId)?.areaId : null) ?? null
 const rowRole = (r: Row) => {
   const sl = slotOf(r.slotId)
   if (sl) return sl.label
@@ -81,9 +89,18 @@ const rowRole = (r: Row) => {
   return `${g?.name ?? ''} – ${roleOf(r.newSlot?.roleId ?? 0)?.name ?? ''} (neuer Slot)`
 }
 
+/* Abbruch: Stundenregel wirkt auf Gutschrift, Bereich und Ende (Vorschlag) */
+const abortRule = computed(() => (d.aborted ? (d.abortHours ?? null) as AbortHours | null : null))
+const abortHint = computed(() => f.value?.end.options.find(o => o.key === d.abortHours)?.hint ?? '')
+function setAbortHours(k: string) {
+  d.abortHours = k
+  // Bei vorzeitigem Ende: „Normale Zeit“ rechnet bis zum geplanten Ende, die anderen bis zum Abbruch
+  if (f.value?.end.early) d.end = k === 'normal' ? f.value.end.plannedEnd : f.value.end.actualEnd
+}
+
 /* Gutschrift (Abschnitt 4) */
 const type = computed(() => f.value?.type ?? 'main_event')
-const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor))
+const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor, false, abortRule.value))
 const timeBad = computed(() => !/^\d{1,2}:\d{2}$/.test(d.start) || !/^\d{1,2}:\d{2}$/.test(d.end))
 const rowCredit = (r: Row) => (r.from || r.to) ? partCredit(d.start, d.end, r.from, r.to, credit.value.factor) : credit.value.credit
 const present = computed(() => d.rows.filter(r => r.present))
@@ -286,6 +303,10 @@ async function publish() {
     toast.add({ title: 'Bitte Beginn und Ende als Uhrzeit eintragen.', color: 'error' })
     return
   }
+  if (d.aborted && f.value?.end.options.length && !d.abortHours) {
+    toast.add({ title: 'Abgebrochen: Bitte wählen, wie die Stunden gutgeschrieben werden.', color: 'error' })
+    return
+  }
   busy.value = true
   try {
     const res = await $fetch<{ operationId: number }>(`/api/missions/${props.missionId}/aar`, {
@@ -302,6 +323,7 @@ async function publish() {
         extraTraining: d.extra,
         pronounce: d.pronounce.filter(id => plansHere.value.some(p => p.id === id)),
         propose: (d.propose ?? []).filter(id => dueHere.value.some(x => x.memberId === id)),
+        abort: d.aborted ? { hours: d.abortHours ?? null, reason: d.abortReason ?? '' } : null,
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
@@ -861,6 +883,62 @@ async function publish() {
         <!-- 4 Gutschrift -->
         <EuCard label="4 · EINSATZZEIT-GUTSCHRIFT">
           <div class="flex flex-col gap-3 p-5">
+            <!-- Abbruch -->
+            <div
+              class="flex flex-col gap-2.5 border-b border-line pb-3"
+              data-testid="aar-abort"
+            >
+              <EuCheckLabel
+                v-model="d.aborted"
+                data-testid="aar-aborted"
+              >
+                Mission abgebrochen
+              </EuCheckLabel>
+              <p
+                v-if="f.end.early"
+                class="m-0 text-[12px] text-ink-muted"
+              >
+                {{ f.end.aborted ? 'Abgebrochen' : 'Vorzeitig beendet' }} um {{ f.end.actualEnd }} Uhr (geplant bis {{ f.end.plannedEnd }} Uhr).
+              </p>
+              <template v-if="d.aborted">
+                <EuField
+                  label="Grund (optional)"
+                  size="s"
+                >
+                  <EuInput
+                    v-model="d.abortReason"
+                    size="s"
+                    maxlength="512"
+                    placeholder="Warum wurde abgebrochen?"
+                    data-testid="aar-abort-reason"
+                  />
+                </EuField>
+                <template v-if="f.end.options.length">
+                  <div
+                    class="flex flex-wrap gap-1.5"
+                    role="group"
+                    aria-label="Stunden bei Abbruch"
+                  >
+                    <EuButton
+                      v-for="o in f.end.options"
+                      :key="o.key"
+                      size="s"
+                      :aria-pressed="d.abortHours === o.key"
+                      :data-testid="`aar-abort-${o.key}`"
+                      @click="setAbortHours(o.key)"
+                    >
+                      {{ o.label }}
+                    </EuButton>
+                  </div>
+                  <p
+                    class="m-0 text-[13px]"
+                    :class="d.abortHours ? 'text-ink-soft' : 'text-warn-text'"
+                  >
+                    {{ abortHint || 'Bitte wählen, wie die Stunden gutgeschrieben werden.' }}
+                  </p>
+                </template>
+              </template>
+            </div>
             <div class="flex flex-wrap items-end gap-2.5">
               <EuField label="Beginn">
                 <EuInput
@@ -884,7 +962,7 @@ async function publish() {
             >
               Bitte Beginn und Ende als Uhrzeit eintragen.
             </p>
-            <template v-if="type !== 'off_duty'">
+            <template v-if="type !== 'off_duty' && abortRule !== 'none'">
               <EuField
                 label="Faktor auf die Missionszeit"
                 hint="Standard 1. Für doppelte Missionszeit 2 eintragen (erlaubt: über 0 bis 5)."
@@ -904,13 +982,13 @@ async function publish() {
               </p>
             </template>
             <p
-              v-else
+              v-else-if="type === 'off_duty'"
               class="m-0 text-[13px] text-ink-soft"
             >
               Offduty: Es werden keine Zeiten gutgeschrieben, und der Einsatz zählt nicht für den Mittelwert der Missionsdauer. Wer „Offduty-Zeiten werten“ hat, kann das in der Nachbearbeitung freigeben.
             </p>
             <p
-              v-if="type === 'training'"
+              v-if="type === 'training' && abortRule !== 'none'"
               class="m-0 text-[13px] text-ink-soft"
             >
               Ausbildung: Alle Teilnehmer erhalten {{ fmtHours(credit.credit) }} Ausbildungszeit, keine Einsatzzeit. Der Ausbilder{{ f.trainerId ? ` (${nameOf(f.trainerId)})` : '' }} erhält {{ fmtHours(Math.round(credit.credit * f.trainerFactor * 100) / 100) }} (Faktor {{ String(f.trainerFactor).replace('.', ',') }}), auch mit eigenem Slot.
@@ -994,7 +1072,7 @@ async function publish() {
               Wer die ganze Zeit da war, erhält <strong
                 class="text-ink"
                 data-testid="aar-credit"
-              >{{ fmtHours(credit.credit) }}</strong> {{ creditKind }}, im Bereich seines Slots (z. B. Sanitäter → Medizin). Endet die Mission nach Mitternacht, zählt das Ende zum nächsten Tag.
+              >{{ fmtHours(credit.credit) }}</strong> {{ creditKind }}, {{ abortRule === 'core_inf' ? 'im Bereich Kern-Infanterie (statt im Slot-Bereich)' : 'im Bereich seines Slots (z. B. Sanitäter → Medizin)' }}. Endet die Mission nach Mitternacht, zählt das Ende zum nächsten Tag.
             </p>
             <div class="flex flex-col gap-1.5">
               <EuLabel>ANTEILIG</EuLabel>

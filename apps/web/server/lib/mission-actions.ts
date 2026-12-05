@@ -5,7 +5,7 @@
  */
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  type Assignment, checkLimits, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
   normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -619,6 +619,59 @@ export async function rejectMission(db: Database, v: Viewer, missionId: number, 
     await saveSlotList(c.tx, { missionId }, sanitizeGroups(snap, c.master))
     await missionLog(c, 'reset', `${v.callsign} hat eine Änderung abgelehnt („${why}“) – Slotliste auf den genehmigten Stand zurückgesetzt.`, v.id)
     return { reset: true }
+  }, now)
+}
+
+/* ------------------------------------------------------------------ Vorzeitig beenden, abbrechen */
+
+export interface EndInput {
+  /** Abgebrochen statt regulär (früher) beendet */
+  aborted: boolean
+  /** Grund, optional */
+  reason: string
+  /** Stunden bei Abbruch (Vorschlag für den AAR) */
+  hours: AbortHours | null
+}
+
+/**
+ * Mission jetzt beenden: früher fertig oder abgebrochen. Das Ende wird auf jetzt gesetzt, das geplante Ende
+ * bleibt in `plannedEndsAt`; damit öffnet der AAR sofort, und die Frist läuft ab dem tatsächlichen Ende.
+ * Bei Abbruch merkt sich die Mission Grund und Stundenregel; beides lässt sich im AAR noch ändern.
+ */
+export async function endMission(db: Database, v: Viewer, missionId: number, input: EndInput, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    if (!canManageMission(c.st, { memberId: v.id, permissions: v.permissions })) {
+      throw new ServiceError('Beenden dürfen Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+    }
+    if (!canEndEarly(c.st.m, c.now)) {
+      throw new ServiceError(c.now < c.st.m.startsAt ? 'Die Mission hat noch nicht begonnen.' : 'Die Mission läuft nicht (mehr).', 409)
+    }
+    const type = c.st.m.type as EventType
+    const options = abortHoursFor(type).map(x => x.key as AbortHours)
+    const reason = input.reason.trim().slice(0, 512)
+    let hours: AbortHours | null = null
+    if (input.aborted && options.length) {
+      if (!input.hours || !options.includes(input.hours)) throw new ServiceError('Bitte wählen, wie die Stunden gutgeschrieben werden.', 400)
+      hours = input.hours
+    }
+    else if (input.aborted) {
+      hours = 'none' // Offduty: ohnehin keine Zeiten
+    }
+    const end = endInstant(c.now)
+    await c.tx.update(s.mission).set({
+      endsAt: end,
+      plannedEndsAt: c.st.m.plannedEndsAt ?? c.st.m.endsAt,
+      abortedAt: input.aborted ? end : null,
+      abortReason: input.aborted ? reason : '',
+      abortHours: hours,
+      changedById: v.id,
+    }).where(eq(s.mission.id, missionId))
+    const text = input.aborted
+      ? `${v.callsign} hat die Mission abgebrochen${reason ? `: „${reason}“` : ''}.${options.length && hours ? ` Stunden: ${abortHoursLabel(hours)}.` : ''}`
+      : `${v.callsign} hat die Mission vorzeitig beendet.`
+    await missionLog(c, 'ended', text, v.id)
+    await c.tx.insert(s.auditLog).values({ actorId: v.id, action: input.aborted ? 'mission.abort' : 'mission.end', entity: 'mission', entityId: String(missionId), data: { plannedEndsAt: c.st.m.endsAt, endsAt: end, hours, reason } })
+    return { endsAt: end }
   }, now)
 }
 
