@@ -4,6 +4,8 @@
  */
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import { CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, type UnlockCode, type UnlockContext, unlockRuleText } from '@eudef/domain'
+import { personFeedbackOf } from './event.ts'
+import { memberHours } from './hours.ts'
 import { loadMaster } from './mission-data.ts'
 import {
   type Db, loadOrgUnits, loadPerson, loadPosts, loadRanks, operationsOf, orgUnitView, rankView, staffBadges, today,
@@ -41,6 +43,9 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     dischargedOn: person.dischargedOn,
     dischargeReason: access.see.sanctions || access.self ? person.dischargeReason : null,
     isSuperuser: person.isSuperuser,
+    /** Zurückgehaltene Stunden (Feedback ausstehend), nur für die Person selbst und die Verwaltung sichtbar */
+    heldHours: 0,
+    heldText: '',
   }
 
   /* Übersicht (DO-04) */
@@ -155,9 +160,19 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     }
   }
 
+  /* Stunden (DO-05, DO-08, ZR-01 bis ZR-03) und Feedback an die Person (DO-06, FB-10) */
+  const hours = await memberHours(db, memberId)
+  const personFeedback = await personFeedbackOf(db, { id: viewer.memberId, callsign: '', permissions: viewer.permissions }, memberId)
+  if (access.self || access.admin) {
+    header.heldHours = hours.totals.held
+    header.heldText = hours.held.map(h => `${String(h.hours).replace('.', ',')} h aus „${h.title}“`).join(', ')
+  }
+
   return {
     access,
     header,
+    hours,
+    personFeedback,
     totals,
     overview: {
       activity,

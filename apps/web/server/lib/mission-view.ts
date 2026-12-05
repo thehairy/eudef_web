@@ -74,6 +74,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       mySlot: myGroup && myDef ? `${groupShortName(myGroup.name)} – ${master.roleName(myDef.roleId)}` : '',
       signup: signupOf(st, v.memberId),
       pending: r.status === 'pending_approval' || ps.pending,
+      /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
+      aarPending: r.status === 'published' && now >= r.endsAt,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
     })
   }
@@ -341,6 +343,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   })
   const vm = varMap(vars)
   const rej = await lastRejection(db, missionId)
+  const [opOfMission] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
   const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
   const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
 
@@ -355,6 +358,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
     running: now >= st.m.startsAt && now < st.m.endsAt,
+    /** Vorbei: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
+    over: now >= st.m.endsAt,
+    operationId: opOfMission?.id ?? null,
     signupOpensAt: st.m.signupOpensAt,
     map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '' },
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
