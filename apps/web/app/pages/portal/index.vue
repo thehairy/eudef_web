@@ -1,8 +1,9 @@
 <script setup lang="ts">
 /*
  * 01 Dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): Aufgaben-Karten je nach Recht, nächster Einsatz
- * mit Countdown, eigener Anmeldestatus und Mitgliederstatistik. Missionen, AAR und Ankündigungen
- * füllen sich mit den Phasen 5, 6 und 9; bis dahin zeigen die Karten ihren leeren Zustand.
+ * mit Kartenmotiv und Countdown, eigener Anmeldestatus je anstehender Mission und Mitgliederstatistik.
+ * Die Missionsdaten laden jede Minute nach, damit neue Einsätze ohne Neuladen der Seite erscheinen.
+ * AAR und Ankündigungen folgen mit den Phasen 6 und 9.
  */
 import { fmtDay } from '~/utils/format'
 
@@ -10,12 +11,21 @@ definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 
 const { data } = await useFetch('/api/members')
-const { next, upcoming, tiles } = useNextMission()
+const { next, upcoming, tiles } = useNextMission({ poll: 60_000 })
 
-const TYPE_LABEL: Record<string, string> = { main_event: 'HAUPTEVENT', off_duty: 'OFFDUTY', drill: 'MANÖVER', training: 'AUSBILDUNG' }
 const dayFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 const timeFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
 const when = (v: string | Date) => `${dayFmt.format(new Date(v)).replace(',', '')} · ${timeFmt.format(new Date(v))}`
+
+/** Eigener Status wie in der Demo: Rückmeldung, sonst „Ja“ mit Slot, sonst „Offen“ */
+const SIGNUP_LABEL: Record<string, string> = { yes: 'Ja', later: 'Später', no: 'Nein', reserve: 'Reserve', leave: 'Urlaub' }
+const myMissions = computed(() => upcoming.value.map(m => ({
+  id: m.id,
+  title: m.title,
+  date: dayFmt.format(new Date(m.startsAt)).replace(',', ''),
+  slot: m.mySlot || 'kein Slot',
+  status: m.signup ? SIGNUP_LABEL[m.signup]! : m.mine ? 'Ja' : 'Offen',
+})))
 
 const candidates = computed(() => data.value?.work.onboard?.candidates ?? [])
 const stats = computed(() => {
@@ -25,7 +35,7 @@ const stats = computed(() => {
     { label: 'AKTIVE MITGLIEDER', value: count('Aktiv'), sub: 'Hauptevent in den letzten 45 Tagen' },
     { label: 'MITGLIEDER GESAMT', value: rows.filter(r => r.status !== 'Entlassen').length, sub: `${count('Anwärter')} Anwärter · ${count('Urlaub')} im Urlaub` },
     { label: 'ANSTEHENDE EINSÄTZE', value: upcoming.value.length, sub: 'Anmeldung offen' },
-    { label: 'GESLOTTET (NÄCHSTER)', value: next.value ? next.value.slots.taken : '–', sub: next.value?.title ?? 'kein Einsatz geplant' },
+    { label: 'GESLOTTET (NÄCHSTER)', value: next.value ? next.value.slots.filled : '–', sub: next.value?.title ?? 'kein Einsatz geplant' },
   ]
 })
 </script>
@@ -81,13 +91,27 @@ const stats = computed(() => {
             <EuLabel>NÄCHSTER EINSATZ</EuLabel>
             <span
               v-if="next"
-              class="font-mono text-[11px] font-medium tracking-[0.1em] py-1 px-2 rounded-xs bg-accent text-bg"
-            >{{ TYPE_LABEL[next.type] ?? next.type }}</span>
+              class="flex items-center gap-2"
+            >
+              <EuTypeChip :type="next.type" />
+              <span
+                v-if="next.eventNo"
+                class="font-mono text-[12px] font-semibold text-ink-soft"
+              >#{{ next.eventNo }}</span>
+            </span>
           </EuCardHead>
           <div
             v-if="next"
-            class="border-b border-line relative h-24 overflow-hidden [background:repeating-linear-gradient(135deg,var(--surface-300)_0_12px,var(--surface-200)_12px_24px)]"
+            class="border-b border-line relative h-24 overflow-hidden"
           >
+            <EuMapArt
+              :name="next.map"
+              :biome="next.biome"
+              :width="800"
+              :height="160"
+              class="h-24"
+              data-testid="next-mission-art"
+            />
             <EuLabel
               class="text-ink absolute left-5 bottom-2.5 bg-[rgba(15,17,21,0.7)] py-0.75 px-2 rounded-xs"
             >
@@ -141,14 +165,38 @@ const stats = computed(() => {
 
         <EuCard
           aria-label="Dein Anmeldestatus"
+          data-testid="my-signups"
         >
           <EuCardHead>
             <EuLabel>DEIN ANMELDESTATUS</EuLabel>
           </EuCardHead>
+          <ul
+            v-if="myMissions.length"
+            class="m-0 list-none p-0"
+          >
+            <li
+              v-for="r in myMissions"
+              :key="r.id"
+              class="border-b border-line last:border-b-0"
+            >
+              <NuxtLink
+                :to="`/portal/missionen/${r.id}`"
+                class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3.5 text-ink no-underline hover:bg-surface-300"
+                :data-testid="`my-signup-${r.id}`"
+              >
+                <span class="flex min-w-0 flex-col">
+                  <span class="font-semibold">{{ r.title }}</span>
+                  <span class="font-mono text-[12px] text-ink-muted">{{ r.date }} · {{ r.slot }}</span>
+                </span>
+                <EuStatusChip :status="r.status" />
+              </NuxtLink>
+            </li>
+          </ul>
           <p
+            v-else
             class="text-ink-dim text-[13px] m-0 py-3.5 px-5"
           >
-            Deine Anmeldungen und Slots erscheinen hier, sobald das Slotten im Portal läuft.
+            Gerade steht keine Mission an.
           </p>
         </EuCard>
       </div>

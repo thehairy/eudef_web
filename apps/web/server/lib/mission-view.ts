@@ -51,6 +51,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     const sl = await buildSlotting(db, st, master, [], now)
     const zeus = st.zeusIds.length ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.zeusIds[0]!)))[0]?.c ?? '' : ''
     const rej = r.status === 'rejected' ? await lastRejection(db, r.id) : null
+    const myKey = Object.entries(st.assignment).find(([, m]) => m === v.memberId)?.[0]
+    const myGroup = myKey ? st.groups.find(g => g.key === myKey.slice(0, myKey.lastIndexOf(':'))) : undefined
+    const myDef = myKey && myGroup ? myGroup.slots[Number(myKey.slice(myKey.lastIndexOf(':') + 1))] : undefined
     cards.push({
       id: r.id,
       eventNo: r.eventNo,
@@ -66,7 +69,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       biome: r.biome ?? '',
       zeus,
       slots: { filled: sl.ev.filled, total: sl.ev.filled + sl.ev.free },
-      mine: Object.values(st.assignment).includes(v.memberId),
+      mine: !!myKey,
+      /** Eigener Slot als „Gruppe – Rolle“ (Dashboard „Dein Anmeldestatus“) */
+      mySlot: myGroup && myDef ? `${groupShortName(myGroup.name)} – ${master.roleName(myDef.roleId)}` : '',
       signup: signupOf(st, v.memberId),
       pending: r.status === 'pending_approval' || ps.pending,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
