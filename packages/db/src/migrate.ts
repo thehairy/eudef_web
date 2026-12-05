@@ -4,6 +4,7 @@
  */
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { styleText } from 'node:util'
 import { migrate } from 'drizzle-orm/mysql2/migrator'
 import { createDb } from './client.ts'
 
@@ -14,10 +15,11 @@ const migrationsFolder = join(dirname(fileURLToPath(import.meta.url)), '..', 'mi
 
 try {
   await migrate(db, { migrationsFolder })
-  console.log('Migrationen eingespielt.')
+  console.log(`  ${styleText('green', '✓', { stream: process.stdout })} Migrationen eingespielt`)
 }
 catch (error) {
-  console.error('Migration fehlgeschlagen:', error)
+  console.error(styleText(['bold', 'red'], '  ✗ Migration fehlgeschlagen', { stream: process.stderr }))
+  console.error(error)
   process.exitCode = 1
 }
 finally {
