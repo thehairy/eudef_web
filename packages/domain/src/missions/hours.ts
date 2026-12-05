@@ -79,12 +79,11 @@ export function hoursAccount(input: AccountInput): Map<number, AreaAccount> {
     const m = p.held ? rawHeld : raw
     m.set(p.areaId, (m.get(p.areaId) ?? 0) + p.credit)
   }
+  /* Besondere Einsatzzeit wird wie gespielte Zeit weitergegeben (wie „Extra“ im STTool der Sheets) */
+  for (const x of input.specials) if (x.kind === 'operation') raw.set(x.areaId, (raw.get(x.areaId) ?? 0) + x.hours)
   for (const [id, h] of raw) for (const [to, v] of distributeHours(input.areas, id, h)) acc(to).operation += v
   for (const [id, h] of rawHeld) for (const [to, v] of distributeHours(input.areas, id, h)) acc(to).held += v
-  for (const s of input.specials) {
-    if (s.kind === 'operation') acc(s.areaId).operation += s.hours
-    else acc(s.areaId).training += s.hours
-  }
+  for (const x of input.specials) if (x.kind !== 'operation') acc(x.areaId).training += x.hours
   for (const t of input.trainings) acc(t.areaId).training += t.hours
   for (const a of out.values()) {
     a.operation = r2(a.operation)

@@ -170,7 +170,7 @@ describe('Stundenkonten (ZR-01 bis ZR-04)', () => {
     expect(a.get(2)).toEqual({ operation: 4, training: 0, held: 2 })
     expect(a.get(9)!.operation).toBe(10)
   })
-  it('ZR-02/ZR-03: Ausbildungszeit getrennt; besondere Zeiten ohne Weitergabe, Abzug negativ', () => {
+  it('ZR-02/ZR-03: Ausbildungszeit getrennt; besondere Einsatzzeit wird weitergegeben wie gespielte Zeit, Abzug negativ', () => {
     const a = hoursAccount({
       areas: AREAS,
       legacy: [],
@@ -179,7 +179,7 @@ describe('Stundenkonten (ZR-01 bis ZR-04)', () => {
       trainings: [{ areaId: 3, hours: 1.5 }],
     })
     expect(a.get(2)!.operation).toBe(-1.5)
-    expect(a.get(1)!.operation).toBe(0)
+    expect(a.get(1)!.operation).toBe(-1.5)
     expect(a.get(3)!.training).toBe(3.5)
   })
 })

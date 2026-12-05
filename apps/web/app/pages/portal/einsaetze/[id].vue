@@ -75,7 +75,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           <EuChip>Archiviert</EuChip>
           <EuChip
             v-if="ev.result"
-            :variant="ev.result === 'Gescheitert' ? 'danger' : ev.result === 'Teilweise erfüllt' ? 'pending' : 'ok'"
+            :variant="ev.result === 'Nicht erfüllt' ? 'danger' : ev.result === 'Teilweise erfüllt' ? 'pending' : 'ok'"
             data-testid="event-result"
           >
             {{ ev.result }}

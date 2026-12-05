@@ -146,6 +146,7 @@ export async function addSpecialTime(db: Db, actor: Actor, memberId: number, inp
   if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
   const hours = Math.round(input.hours * 100) / 100
   await db.insert(s.specialTime).values({ memberId, kind: input.kind, areaId: a.id, hours, reason: reason.slice(0, 512), byId: actor.id })
+  await db.insert(s.recordEntry).values({ memberId, date: new Date().toISOString().slice(0, 10), kind: 'KORREKTUR', text: `Besondere Zeit (${input.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit'}) ${a.code}: ${hours > 0 ? '+' : ''}${fmtHours(hours)} – ${reason.slice(0, 400)}`, byId: actor.id, byName: actor.callsign })
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.hours.special', entity: 'member', entityId: String(memberId), data: { kind: input.kind, area: a.code, hours, reason } })
   return { text: `${hours > 0 ? '+' : ''}${fmtHours(hours)} ${input.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit'} ${a.code}` }
 }

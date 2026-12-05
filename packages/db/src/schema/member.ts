@@ -104,6 +104,7 @@ export const RECORD_KINDS = [
   'ENTLASSUNG',
   'WIEDERAUFNAHME',
   'QUALIFIKATION',
+  'KORREKTUR',
   'SONSTIGES',
 ] as const
 

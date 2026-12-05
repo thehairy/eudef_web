@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "7941bc43-b81c-4b4b-9997-a520cd6a3f6b",
+  "id": "24a4eca4-e863-46d9-9fde-ebb6a6424b8d",
   "prevId": "712e3823-243e-4dfe-8b62-472d984ac4b1",
   "tables": {
     "account_setting": {
@@ -2663,7 +2663,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('EINTRITT','BEFÖRDERUNG','DEGRADIERUNG','LAUFBAHN','DIENSTPOSTEN','DISCORD','FEHLEN','SANKTION','ENTLASSUNG','WIEDERAUFNAHME','QUALIFIKATION','SONSTIGES')",
+          "type": "enum('EINTRITT','BEFÖRDERUNG','DEGRADIERUNG','LAUFBAHN','DIENSTPOSTEN','DISCORD','FEHLEN','SANKTION','ENTLASSUNG','WIEDERAUFNAHME','QUALIFIKATION','KORREKTUR','SONSTIGES')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
