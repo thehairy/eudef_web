@@ -70,6 +70,12 @@ export function cell(ws: Worksheet, row: number, col: number): CellInfo {
   return { input: shown, shown, isFormula: false, formula, address: c.address }
 }
 
+/** Zelle ist Teil eines Verbunds, aber nicht dessen erste Zelle (ExcelJS liefert dort den Wert der ersten Zelle) */
+export function isMergedSlave(ws: Worksheet, row: number, col: number): boolean {
+  const c = ws.getCell(row, col)
+  return c.isMerged && c.master.address !== c.address
+}
+
 /** Eingabe einer Zelle (Formeln → null) */
 export function input(ws: Worksheet, row: number, col: number): unknown {
   return cell(ws, row, col).input

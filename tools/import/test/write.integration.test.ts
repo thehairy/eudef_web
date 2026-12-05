@@ -4,15 +4,17 @@
  * der Test nur mit IMPORT_TEST_DATABASE_URL (in der CI gesetzt), nie mit der normalen DATABASE_URL.
  */
 import { createDb, schema as s } from '@eudef/db'
-import { eq, inArray, like } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, like } from 'drizzle-orm'
 import { afterAll, describe, expect, it } from 'vitest'
 import { buildPlan } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
 import { readMemberList } from '../src/sources/member-list.ts'
+import { readPersonnelFiles } from '../src/sources/personnel-files.ts'
+import { readWeeklySheets } from '../src/sources/weekly-sheets.ts'
 import { ORG_IMPORT_LOG, verifyPermissions, writeOrg } from '../src/org.ts'
 import type { DemoOrgData } from '../src/sources/demo-data.ts'
 import { REMARK_PREFIX, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
-import { ALIASES, buildMemberList, DEMO_HTML, roundTrip } from './fixture.ts'
+import { ALIASES, buildMemberList, buildPersonnelFiles, buildWeeklySheets, DEMO_HTML, roundTrip } from './fixture.ts'
 
 const url = process.env.IMPORT_TEST_DATABASE_URL
 
@@ -44,6 +46,12 @@ describe.skipIf(!url)('Import in MySQL', async () => {
   })
 
   const members = () => db.select().from(s.member).where(inArray(s.member.callsign, callsigns))
+  const memberList = readMemberList(await roundTrip(buildMemberList()))
+  const historyPlan = buildPlan(readDemo(DEMO_HTML), memberList, ALIASES, {
+    personnelFiles: readPersonnelFiles(await roundTrip(buildPersonnelFiles())),
+    weeklySheets: readWeeklySheets(await roundTrip(buildWeeklySheets())),
+  })
+  const imported = () => db.select().from(s.recordEntry).where(isNotNull(s.recordEntry.importRef))
 
   it('schreibt Stammdaten, Mitglieder und Historie', async () => {
     const result = await writePlan(db, plan)
@@ -143,5 +151,76 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.insert(s.grantLog).values({ actorId: charlie!.id, text: 'ImportTest: Änderung im Portal' })
     await expect(writeOrg(db, org)).rejects.toThrow('--force-org')
     await db.update(s.member).set({ isSuperuser: false }).where(eq(s.member.id, charlie!.id))
+  })
+
+  it('schreibt Dienstakten und Wochenblätter: Uhrzeit, Missionsbauer, AAR-Besetzung, Rückmeldungen', async () => {
+    const result = await writePlan(db, historyPlan)
+    expect(result).toMatchObject({ 'Akteneinträge': 9, 'Wochenblätter (AAR)': 2 })
+    const recs = await imported()
+    expect(recs).toHaveLength(9)
+    const byCallsign = new Map((await members()).map(m => [m.callsign, m]))
+    expect(new Set(recs.map(r => r.memberId))).toEqual(new Set([byCallsign.get('Alpha')!.id]))
+    expect(recs.find(r => r.importRef === 'Personalakten 2.0!01!A2')).toMatchObject({ kind: 'EINTRITT', byId: byCallsign.get('Bravo')!.id, byName: 'Bravo' })
+    expect(byCallsign.get('Alpha')).toMatchObject({ joinedOn: '2023-01-01', lastPromotionOn: '2024-06-15' })
+
+    const ops = await db.select().from(s.operation).orderBy(s.operation.eventNo)
+    expect(ops.map(o => [o.title, o.startsAt?.toISOString() ?? null, o.builderId, o.builderName])).toEqual([
+      ['Operation Alt', '2024-12-28T18:00:00.000Z', null, 'Standardmission'],
+      ['Operation Neu', '2025-01-10T18:00:00.000Z', byCallsign.get('Bravo')!.id, ''],
+    ])
+    const aars = await db.select().from(s.aar)
+    expect(aars.map(a => [a.status, a.notes])).toEqual([['final', null], ['final', ['Erfundene Beförderung: Bravo -> Uffz.']]])
+    const slots = await db.select().from(s.aarSlot).where(eq(s.aarSlot.aarId, aars[1]!.id)).orderBy(s.aarSlot.sort)
+    expect(slots.map(x => [x.groupName, x.roleName, x.memberId, x.displayName, x.noShow, x.buddyTeam])).toEqual([
+      ['Zeus und Zivis', 'Hauptzeus', byCallsign.get('Alpha')!.id, '', false, null],
+      ['Zeus und Zivis', 'Reporter', null, '>20 Spieler', false, null],
+      ['Alpha', 'Sanitäter', byCallsign.get('Bravo')!.id, '', false, 1],
+      ['Alpha', 'Schütze', null, 'Ehemaliges Mitglied', true, 1],
+      ['Alpha', 'Schütze', null, 'Ehemaliges Mitglied', true, 2],
+      ['Alpha', 'Schütze', null, '', false, 2],
+      ['Alpha', 'Fallschirmjäger', null, 'Bravo', false, null],
+    ])
+    expect(slots[2]!.areaId).not.toBeNull()
+    const signups = await db.select().from(s.operationSignup).where(eq(s.operationSignup.operationId, ops[1]!.id))
+    expect(signups.map(x => [x.memberId, x.status, x.comment]).sort()).toEqual([
+      [byCallsign.get('Alpha')!.id, 'yes', ''],
+      [byCallsign.get('Bravo')!.id, 'no', 'Abgemeldet: Erfundener Grund'],
+      [byCallsign.get('Charlie')!.id, 'leave', ''],
+    ].sort())
+  })
+
+  it('lässt Akteneinträge und Mitgliedsdaten aus dem Portal stehen', async () => {
+    const byCallsign = new Map((await members()).map(m => [m.callsign, m]))
+    const alpha = byCallsign.get('Alpha')!
+    // Im Portal: Beförderung mit neuem Stichtag, Korrektur eines importierten Eintrags
+    await db.update(s.member).set({ lastPromotionOn: '2025-02-01', joinedOn: '2019-12-31' }).where(eq(s.member.id, alpha.id))
+    await db.insert(s.recordEntry).values({ memberId: alpha.id, date: '2025-02-01', kind: 'BEFÖRDERUNG', text: 'ImportTest: Beförderung im Portal', byId: alpha.id, byName: 'Alpha' })
+    const [entry] = await db.select().from(s.recordEntry).where(eq(s.recordEntry.importRef, 'Personalakten 2.0!01!A3'))
+    await db.update(s.recordEntry).set({ text: 'ImportTest: korrigiert' }).where(eq(s.recordEntry.id, entry!.id))
+    await db.insert(s.recordFix).values({ memberId: alpha.id, recordEntryId: entry!.id, text: 'ImportTest: Korrektur', byId: alpha.id })
+
+    const result = await writePlan(db, historyPlan)
+    expect(Object.keys(result).some(k => k.startsWith('Mitglieder mit Portal-Änderungen'))).toBe(true)
+    expect(result['Akteneinträge mit Korrektur im Portal (behalten)']).toBe(1)
+    const [after] = await db.select().from(s.member).where(eq(s.member.id, alpha.id))
+    expect(after).toMatchObject({ lastPromotionOn: '2025-02-01', joinedOn: '2019-12-31' })
+    expect(await imported()).toHaveLength(9)
+    const [kept] = await db.select().from(s.recordEntry).where(eq(s.recordEntry.importRef, 'Personalakten 2.0!01!A3'))
+    expect(kept).toMatchObject({ id: entry!.id, text: 'ImportTest: korrigiert' })
+    expect(await db.select().from(s.recordEntry).where(and(isNull(s.recordEntry.importRef), eq(s.recordEntry.memberId, alpha.id)))).toHaveLength(1)
+
+    await writePlan(db, historyPlan, { forceMembers: true })
+    const [forced] = await db.select().from(s.member).where(eq(s.member.id, alpha.id))
+    expect(forced).toMatchObject({ lastPromotionOn: '2024-06-15', joinedOn: '2023-01-01' })
+    await db.delete(s.recordFix).where(eq(s.recordFix.memberId, alpha.id))
+    await db.delete(s.recordEntry).where(and(isNull(s.recordEntry.importRef), eq(s.recordEntry.memberId, alpha.id)))
+  })
+
+  it('bricht ab, sobald ein AAR im Portal bearbeitet wurde', async () => {
+    const [alpha] = await members()
+    const [aar] = await db.select().from(s.aar)
+    await db.update(s.aar).set({ authorId: alpha!.id }).where(eq(s.aar.id, aar!.id))
+    await expect(writePlan(db, historyPlan)).rejects.toThrow('AARs')
+    await db.update(s.aar).set({ authorId: null }).where(eq(s.aar.id, aar!.id))
   })
 })

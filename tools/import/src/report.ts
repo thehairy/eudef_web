@@ -5,7 +5,7 @@ import type { DemoOrgData } from './sources/demo-data.ts'
 /** Bericht des Probelaufs als Markdown. Enthält Namen und gehört deshalb nach import-data/, nie ins Repository. */
 export function renderReport(
   plan: ImportPlan,
-  source: { memberList: string, demo: string, demoData?: string | null },
+  source: { memberList: string, demo: string, demoData?: string | null, personnelFiles?: string | null, operations?: string | null, signup?: string | null },
   org: { org: DemoOrgData, notes: string[] } | null = null,
 ): string {
   const { issues } = plan
@@ -16,7 +16,15 @@ export function renderReport(
   }
 
   lines.push(`# Importbericht ${new Date().toISOString().slice(0, 16).replace('T', ' ')} UTC`, '')
-  lines.push(`Mitgliederliste: \`${source.memberList}\`  `, `Demo: \`${source.demo}\`  `, `Demo-Datenbestand: ${source.demoData ? `\`${source.demoData}\`` : '– (Organisation und Rechte bleiben unverändert)'}`)
+  const opt = (f: string | null | undefined, missing: string) => (f ? `\`${f}\`` : `– (${missing})`)
+  lines.push(
+    `Mitgliederliste: \`${source.memberList}\`  `,
+    `Demo: \`${source.demo}\`  `,
+    `Demo-Datenbestand: ${opt(source.demoData, 'Organisation und Rechte bleiben unverändert')}  `,
+    `Personalakten: ${opt(source.personnelFiles, 'Dienstakten bleiben unverändert')}  `,
+    `Operationen (Wochenblätter): ${opt(source.operations, 'keine Uhrzeiten, Besetzungen und Rückmeldungen')}  `,
+    `Missionsanmeldung: ${opt(source.signup, 'kein Abgleich')}`,
+  )
 
   h('Ergebnis')
   const blocking = issues.unknownNames.size + issues.unknownRanks.length + issues.unknownCareers.length
@@ -48,6 +56,29 @@ export function renderReport(
     const first = plan.operations[0]!
     const last = plan.operations.at(-1)!
     lines.push('', `Einsätze von ${first.date} („${first.title}“) bis ${last.date} („${last.title}“).`)
+  }
+
+  if (plan.sources.personnelFiles) {
+    h('Personalakten')
+    const kinds = new Map<string, number>()
+    for (const r of plan.records) kinds.set(r.kind, (kinds.get(r.kind) ?? 0) + 1)
+    lines.push('| Art | Einträge |', '|---|---:|', ...[...kinds].sort((a, b) => b[1] - a[1]).map(([k, v]) => `| ${k} | ${v} |`))
+    lines.push('', `Eintritt aus der Akte für ${plan.fileFacts.filter(f => f.joinedOn).length} Mitglieder, letzte Beförderung für ${plan.fileFacts.filter(f => f.lastPromotionOn).length}.`)
+  }
+  if (plan.sources.weeklySheets) {
+    h('Wochenblätter')
+    lines.push(`${plan.weeks.length} Wochenblätter einem Einsatz zugeordnet: Uhrzeit ${plan.weeks.filter(w => w.startsAt).length}, Missionsbauer ${plan.weeks.filter(w => w.builderCallsign || w.builderName).length}, Slots ${plan.weeks.reduce((n, w) => n + w.slots.length, 0)}, Rückmeldungen ${plan.weeks.reduce((n, w) => n + w.signups.length, 0)}.`, '')
+    lines.push('Kennzeichen rechts neben „Kontrolle“/„Check“ (nur Slots mit Person): wie oft, und wie oft die Person laut „OPs 24“ teilgenommen hat. Als „nicht erschienen“ gelten derzeit „E“, „U“ und „F“.', '')
+    lines.push('| Kennzeichen | Slots | davon Teilnahme in OPs 24 |', '|---|---:|---:|')
+    for (const [k, v] of [...plan.markStats].sort((a, b) => b[1].slots - a[1].slots)) lines.push(`| ${k} | ${v.slots} | ${v.participated} |`)
+    if (plan.weekUnknownNames.size) {
+      lines.push('', `**Namen ohne Zuordnung (${plan.weekUnknownNames.size})** – blockieren nicht, stehen als „Ehemaliges Mitglied“. Schreibweisen aktiver Mitglieder unter \`aliases\` in \`aliases.json\` eintragen:`, '')
+      list(plan.weekUnknownNames)
+    }
+  }
+  if (plan.sources.signupWorkbook) {
+    h('Abgleich Missionsanmeldung')
+    lines.push(...(plan.signupChecks.length ? plan.signupChecks.map(x => `- ${x}`) : ['Keine Auffälligkeiten.']))
   }
 
   if (issues.unknownNames.size) {
