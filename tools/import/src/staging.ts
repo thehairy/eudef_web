@@ -103,6 +103,12 @@ export interface StagedUnlockCheck { name: string, role: string, expected: Unloc
 
 export interface StagedUnlockLog { name: string, how: string, what: string, area: string, role: string, discord: boolean | null, date: Day | null, origin: Origin }
 
+/**
+ * Die Mitgliederliste rechnet Weitergaben auf den Rohwert (OPs + Extra), nicht verkettet:
+ * Fhr += ZgF × zgfToFhr, ZgF += Fhr × fhrToZgf, KI += jeder andere Bereich × 1, MSupp nur × msuppToKi.
+ */
+export interface SheetTransferFactors { zgfToFhr: number | null, fhrToZgf: number | null, msuppToKi: number | null }
+
 export interface MemberListData {
   members: StagedMember[]
   legacyHours: StagedLegacyHours[]
@@ -112,6 +118,8 @@ export interface MemberListData {
   unlockRules: StagedUnlockRule[]
   unlockChecks: StagedUnlockCheck[]
   unlockLog: StagedUnlockLog[]
+  /** Weitergabe-Faktoren aus dem Kopf von „Liste 2.0“ (null = nicht gefunden) */
+  transferFactors: SheetTransferFactors
   /** Nur die Namen aus „Ausg. Spieler“, um alte Teilnahmen als „Ehemaliges Mitglied“ zu erkennen */
   formerNames: string[]
   /** Hinweise der Leser für den Bericht */

@@ -1,6 +1,6 @@
 import { cleanRankName, eventTypeFromTitle, inferYear, isCancelledTitle, parseDay, parseNumber, parseOperationHeader, parseUnlockCode, splitNames, text } from '../parse.ts'
 import type { Day } from '../parse.ts'
-import type { MemberListData, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockCheck, StagedUnlockLog, StagedUnlockRule } from '../staging.ts'
+import type { MemberListData, SheetTransferFactors, StagedLegacyHours, StagedMember, StagedOperation, StagedTraining, StagedUnlock, StagedUnlockCheck, StagedUnlockLog, StagedUnlockRule } from '../staging.ts'
 import { formulaToRules, normalizeFormula } from '../unlock-formula.ts'
 import { cell, input, requireSheet, shown } from '../xlsx.ts'
 import type { CellInfo, Workbook, Worksheet } from '../xlsx.ts'
@@ -113,6 +113,34 @@ function readLegacyHours(wb: Workbook, notes: string[]): StagedLegacyHours[] {
   }
   if (formulas) notes.push(`STTool: ${formulas} „Extra“-Zellen sind Formeln mit Zellbezug und wurden nicht übernommen.`)
   return out
+}
+
+/**
+ * Weitergabe-Faktoren im Kopf von „Liste 2.0“: V3 „Faktor ZgFhrng.“, Z3 „Faktor GrpFhrng.“, AT3 „Faktor Kern-Infanterie“.
+ * Zuerst die bekannte Zelle, sonst die Zahl neben bzw. unter der Beschriftung (falls Spalten verschoben wurden).
+ */
+function readTransferFactors(wb: Workbook, notes: string[]): SheetTransferFactors {
+  const ws = requireSheet(wb, 'Liste 2.0')
+  const header = findRow(ws, 1, 'Name')
+  const find = (address: string, label: RegExp): number | null => {
+    const fixed = ws.getCell(address)
+    const atFixed = parseNumber(shown(ws, Number(fixed.row), Number(fixed.col)))
+    if (atFixed != null) return atFixed
+    for (let r = 1; r < header; r++) {
+      for (let c = 1; c <= lastCol(ws); c++) {
+        if (!label.test(text(shown(ws, r, c)))) continue
+        const near = [shown(ws, r, c + 1), shown(ws, r + 1, c)].map(parseNumber).find(v => v != null)
+        if (near != null) return near
+      }
+    }
+    notes.push(`Liste 2.0: Weitergabe-Faktor „${label.source}“ nicht gefunden (erwartet in ${address}); es gilt der Wert der Demo.`)
+    return null
+  }
+  return {
+    zgfToFhr: find('V3', /Faktor\s*ZgF/i),
+    fhrToZgf: find('Z3', /Faktor\s*GrpF/i),
+    msuppToKi: find('AT3', /Faktor\s*Kern/i),
+  }
 }
 
 function readOperations(wb: Workbook, notes: string[]): StagedOperation[] {
@@ -347,6 +375,7 @@ export function readMemberList(wb: Workbook): MemberListData {
     trainings: readTrainings(wb),
     ...readUnlocks(wb, notes),
     unlockLog: readUnlockLog(wb),
+    transferFactors: readTransferFactors(wb, notes),
     formerNames: readFormerNames(wb),
     notes,
   }

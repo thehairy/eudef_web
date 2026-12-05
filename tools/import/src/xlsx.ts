@@ -36,6 +36,45 @@ export function isConstantFormula(formula: string): boolean {
   return /^[\d\s.+\-*/()]+$/.test(formula)
 }
 
+/**
+ * Rechnet eine konstante Formel aus (nur Zahlen, + - * / und Klammern), falls die Datei kein Ergebnis gespeichert hat.
+ * Kleiner rekursiver Parser statt eval.
+ */
+export function evalConstantFormula(formula: string): number | null {
+  const src = formula.replace(/^=/, '').replace(/\s+/g, '')
+  let i = 0
+  const num = (): number => {
+    if (src[i] === '(') {
+      i++
+      const v = sum()
+      if (src[i++] !== ')') throw new Error('Klammer')
+      return v
+    }
+    if (src[i] === '-' || src[i] === '+') return (src[i++] === '-' ? -1 : 1) * num()
+    const m = /^\d+(\.\d+)?|^\.\d+/.exec(src.slice(i))
+    if (!m) throw new Error('Zahl')
+    i += m[0].length
+    return Number(m[0])
+  }
+  const prod = (): number => {
+    let v = num()
+    while (src[i] === '*' || src[i] === '/') v = src[i++] === '*' ? v * num() : v / num()
+    return v
+  }
+  const sum = (): number => {
+    let v = prod()
+    while (src[i] === '+' || src[i] === '-') v = src[i++] === '+' ? v + prod() : v - prod()
+    return v
+  }
+  try {
+    const v = sum()
+    return i === src.length && Number.isFinite(v) ? v : null
+  }
+  catch {
+    return null
+  }
+}
+
 function plain(v: unknown): unknown {
   if (v == null) return null
   if (v instanceof Date) return v
@@ -67,6 +106,10 @@ export function cell(ws: Worksheet, row: number, col: number): CellInfo {
   const formula = typeof c.formula === 'string' && c.formula ? c.formula : formulaOf(v)
   const shown = plain(v)
   if (formula != null && !isConstantFormula(formula)) return { input: null, shown, isFormula: true, formula, address: c.address }
+  if (formula != null && shown == null) {
+    const v = evalConstantFormula(formula)
+    return { input: v, shown: v, isFormula: false, formula, address: c.address }
+  }
   return { input: shown, shown, isFormula: false, formula, address: c.address }
 }
 

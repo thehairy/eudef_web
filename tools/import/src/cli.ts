@@ -16,6 +16,7 @@
  * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben),
  * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben),
  * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben)
+ * --force-areas (Weitergaben aus der Mitgliederliste auch nach Änderungen im Portal, 06.2 Bereiche, überschreiben)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -23,6 +24,7 @@ import { fileURLToPath } from 'node:url'
 import { parseArgs } from 'node:util'
 import { createDb } from '@eudef/db'
 import { writeMissionData } from './missions.ts'
+import { checkHours, renderHoursCheck } from './hours-check.ts'
 import { checkOrgData, verifyPermissions, writeOrg } from './org.ts'
 import { isBlocking, renderReport } from './report.ts'
 import { buildPlan } from './resolve.ts'
@@ -53,6 +55,7 @@ const { values: args } = parseArgs({
     'force-missions': { type: 'boolean', default: false },
     'force-rules': { type: 'boolean', default: false },
     'force-members': { type: 'boolean', default: false },
+    'force-areas': { type: 'boolean', default: false },
     'personnel-files': { type: 'string' },
     'operations': { type: 'string' },
     'signup': { type: 'string' },
@@ -203,6 +206,7 @@ async function main() {
   const orgData = loadOrgData()
   const orgNotes = orgData ? checkOrgData(orgData.org, master.careers.map(c => c.name)) : null
 
+  const hours = checkHours(plan, list)
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
   const reportPath = join(dir, `importbericht-${stamp}.md`)
   writeFileSync(reportPath, renderReport(plan, {
@@ -212,11 +216,13 @@ async function main() {
     personnelFiles: filesPath ? basename(filesPath) : null,
     operations: opsPath ? basename(opsPath) : null,
     signup: signupPath ? basename(signupPath) : null,
-  }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null))
+  }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null) + '\n\n' + renderHoursCheck(hours) + '\n')
   const blocking = isBlocking(plan)
   console.log(`${plan.members.length} Mitglieder, ${plan.operations.length} Einsätze, ${plan.trainings.length} Ausbildungen, ${plan.unlocks.length} Slotfreigaben.`)
   if (plan.sources.personnelFiles) console.log(`${plan.records.length} Akteneinträge aus ${plan.fileFacts.length} Personalakten.`)
   if (plan.sources.weeklySheets) console.log(`${plan.weeks.length} Wochenblätter zugeordnet, ${plan.weekUnknownNames.size} Namen dort ohne Zuordnung.`)
+  const openHours = hours.diffs.filter(d => !d.known).length
+  console.log(`Stundenabgleich (AA-31): ${hours.members} Mitglieder, ${openHours} offene und ${hours.diffs.length - openHours} bekannte Abweichungen über 0,1 h.`)
   console.log(`Unbekannte Namen: ${plan.issues.unknownNames.size}, Rollen: ${plan.issues.unknownRoles.size}, Hinweise: ${plan.issues.warnings.length}`)
   console.log(`Bericht: ${reportPath}`)
 
@@ -231,7 +237,7 @@ async function main() {
   }
   const { db, pool } = openDb()
   try {
-    const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'] })
+    const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'], forceAreas: args['force-areas'] })
     console.log('Import abgeschlossen:', Object.entries(result).map(([k, v]) => `${k} ${v}`).join(', '))
   }
   finally {

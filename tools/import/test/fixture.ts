@@ -64,6 +64,11 @@ export function buildMemberList(): ExcelJS.Workbook {
   liste.getRow(13).values = ['Charlie', 'Anwärter', 'Schütze', null, null, null, null, '', null]
   liste.getRow(14).values = ['Testkonto', 'Soldat', 'Schütze']
   liste.getCell('O11').value = ref('VALUE(STTool!C11)', 12.5)
+  // Weitergabe-Faktoren im Kopf (wie V3/Z3/AT3 der Originaldatei); AT3 bewusst als Beschriftung mit Wert daneben
+  liste.getCell('V3').value = 0.25
+  liste.getCell('Z3').value = 0.2
+  liste.getCell('AT2').value = 'Faktor Kern-Infanterie'
+  liste.getCell('AU2').value = 0.1
 
   const st = wb.addWorksheet('STTool')
   for (const c of ['B', 'C', 'D']) st.getCell(`${c}8`).value = 'Kern-Infanterie'
@@ -73,6 +78,7 @@ export function buildMemberList(): ExcelJS.Workbook {
   st.getCell('B11').value = 100
   st.getCell('E11').value = ref('2+0.5', 2.5) // konstante Formel zählt als Eingabe
   st.getCell('B12').value = ref('C12*2', 8) // Formel mit Bezug wird nicht übernommen
+  st.getCell('E12').value = { formula: '300+8+0.5' } as V // konstante Formel ohne gespeichertes Ergebnis wird ausgerechnet
   st.getCell('C11').value = ref('VLOOKUP(A11,\'OPs 24\'!A:L,2,FALSE)', 4)
 
   const ops = wb.addWorksheet('OPs 24')
@@ -101,6 +107,7 @@ export function buildMemberList(): ExcelJS.Workbook {
   ops.getCell('W11').value = 'Schütze'
   ops.getCell('V11').value = ref('VLOOKUP(W11,SM!C:D,2,FALSE)', 'Kern-Infanterie')
   ops.getCell('W12').value = 'Sanitäter'
+  ops.getCell('V12').value = ref('VLOOKUP(W12,SM!C:D,2,FALSE)', 'Kern-Infanterie') // Sheets-Bereich weicht vom Rollenkatalog ab
   ops.getCell('AA11').value = 'Zeus'
   ops.getCell('AA13').value = 'Schütze'
   ops.getCell('AA14').value = 'Schütze'
@@ -276,7 +283,7 @@ export function buildWeeklySheets(): ExcelJS.Workbook {
     neu.getCell(r, 22).value = mark
   }
   slot(19, 'Sanitäter', 1, 'Bravo', 'a')
-  slot(20, 'Schütze', 1, 'Echo', 'u')
+  slot(20, 'Schütze', 1, 'Charlie', 'u')
   slot(21, 'Schütze', 2, 'Unbekannt7', 'e')
   slot(22, 'Schütze', 2, '', '')
   slot(23, 'Fallschirmjäger', null, 'BRAVO', 'n')

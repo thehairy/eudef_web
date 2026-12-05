@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { literalAfter, parseJsLiteral } from '../src/js-literal.ts'
+import { checkHours, renderHoursCheck } from '../src/hours-check.ts'
 import { renderReport, isBlocking } from '../src/report.ts'
 import { buildPlan, FORMER_MEMBER } from '../src/resolve.ts'
 import { readDemo } from '../src/sources/demo.ts'
@@ -80,6 +81,7 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(plan.legacyHours).toEqual([
       { callsign: 'Alpha', area: 'KI', hours: 100 },
       { callsign: 'Alpha', area: 'San', hours: 2.5 },
+      { callsign: 'Bravo', area: 'San', hours: 308.5 },
     ])
     expect(plan.notes.some(n => n.startsWith('STTool: 1 '))).toBe(true)
   })
@@ -103,8 +105,32 @@ describe('Mitgliederliste und Importplan', async () => {
     expect(alt.mapName).toBe('Stratis')
     expect(alt.creditHours).toBe(3.5)
     const neu = plan.operations[1]!
-    expect(neu.participations.map(p => [p.callsign, p.area])).toEqual([['Alpha', 'KI'], ['Bravo', 'San']])
+    // Bereich laut Sheets (Slotbezeichnung), nicht laut Rollenkatalog – so rechnet die Mitgliederliste die Stunden
+    expect(neu.participations.map(p => [p.callsign, p.roleName, p.area])).toEqual([['Alpha', 'Schütze', 'KI'], ['Bravo', 'Sanitäter', 'KI']])
+    expect(plan.notes.some(n => n.includes('importiert wird der Bereich laut Sheets'))).toBe(true)
     expect(neu.zeus.map(z => z.callsign)).toEqual(['Alpha', 'Bravo'])
+  })
+
+  it('liest die Weitergabe-Faktoren aus „Liste 2.0“ und baut die Weitergaben wie die Mitgliederliste', () => {
+    expect(list.transferFactors).toEqual({ zgfToFhr: 0.25, fhrToZgf: 0.2, msuppToKi: 0.1 })
+    expect(plan.master.areaTransfers).toEqual([
+      { from: 'San', to: 'KI', factor: 1 },
+      { from: 'MSupp', to: 'KI', factor: 0.1 },
+    ])
+    expect(plan.notes.some(n => n.startsWith('Weitergaben laut Mitgliederliste') && n.includes('MSupp→KI × 0.1'))).toBe(true)
+  })
+
+  it('gleicht die Stunden mit „Liste 2.0“ ab und erkennt die doppelt gezählten Extras als bekannt', () => {
+    const hours = checkHours(plan, list)
+    expect(hours.members).toBe(3)
+    // Alpha: Extra KI 100 + Extra San 2,5 + Neu 4 h (KI) + Alt 3,5 h Zeus (MSupp × 0,1) = 106,85 h KI; Sheet 12,5
+    expect(hours.diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI' && d.kind === 'Gesamtzeit')).toMatchObject({ sheet: 12.5, portal: 106.85, known: false })
+    const withKnown = structuredClone(list)
+    // Sheet-Formel: KI = eigener Wert + Extra San doppelt
+    withKnown.members[0]!.checkHours['Kern-Infanterie'] = { total: 106.85 + 2.5, training: 2 }
+    const known = checkHours(plan, withKnown).diffs.find(d => d.callsign === 'Alpha' && d.area === 'KI' && d.kind === 'Gesamtzeit')
+    expect(known).toMatchObject({ known: true })
+    expect(renderHoursCheck(checkHours(plan, withKnown))).toContain('### Bekannte Abweichungen')
   })
 
   it('bucht Ausbildungen nur für aktive Mitglieder', () => {

@@ -2,7 +2,7 @@ import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef
 import { nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
-import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
+import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SheetTransferFactors, StagedAreaTransfer, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
 
 /**
  * Namensauflösung und Abgleich: macht aus der Zwischenform einen Importplan mit Callsigns, Rollen-Slugs
@@ -148,6 +148,40 @@ export interface ExtraSources {
   signupWorkbook?: SignupWorkbookData | null
 }
 
+/**
+ * Weitergaben wie in der Mitgliederliste: jeder Bereich gibt × 1 an Kern-Infanterie (KI), MSupp nur × Faktor,
+ * Führung und Zugführung geben sich gegenseitig den Faktor aus „Liste 2.0“. Fehlt ein Faktor oder ein Bereich,
+ * bleibt der jeweilige Wert der Demo.
+ */
+export function sheetTransfers(master: MasterData, f: SheetTransferFactors, notes: string[]): StagedAreaTransfer[] {
+  const codes = new Set(master.areas.map(a => a.code))
+  const demo = (from: string, to: string) => master.areaTransfers.find(t => t.from === from && t.to === to)?.factor ?? null
+  const KI = 'KI'
+  if (!codes.has(KI)) {
+    notes.push('Weitergaben: Bereich KI fehlt in der Demo, es gelten die Weitergaben der Demo.')
+    return master.areaTransfers
+  }
+  const out: StagedAreaTransfer[] = []
+  for (const a of master.areas) {
+    if (a.code === KI) continue
+    const factor = a.code === 'MSupp' ? (f.msuppToKi ?? demo('MSupp', KI)) : 1
+    if (factor) out.push({ from: a.code, to: KI, factor })
+  }
+  if (codes.has('Fhr') && codes.has('ZgF')) {
+    const fhrToZgf = f.fhrToZgf ?? demo('Fhr', 'ZgF')
+    const zgfToFhr = f.zgfToFhr ?? demo('ZgF', 'Fhr')
+    if (fhrToZgf) out.push({ from: 'Fhr', to: 'ZgF', factor: fhrToZgf })
+    if (zgfToFhr) out.push({ from: 'ZgF', to: 'Fhr', factor: zgfToFhr })
+  }
+  const key = (t: StagedAreaTransfer) => `${t.from}→${t.to} × ${t.factor}`
+  const before = new Set(master.areaTransfers.map(key))
+  const changed = out.filter(t => !before.has(key(t)))
+  const now = new Set(out.map(key))
+  const dropped = master.areaTransfers.filter(t => !now.has(key(t)))
+  if (changed.length || dropped.length) notes.push(`Weitergaben laut Mitgliederliste statt Demo: neu ${changed.map(key).join(', ') || '–'}; entfällt ${dropped.map(key).join(', ') || '–'}.`)
+  return out
+}
+
 export function buildPlan(master: MasterData, list: MemberListData, file: AliasFile, sources: ExtraSources = {}): ImportPlan {
   const issues: Issues = { unknownNames: new Map(), unknownRoles: new Map(), unknownAreas: new Map(), unknownRanks: [], unknownCareers: [], formerNames: new Map(), warnings: [] }
   const notes = [...list.notes]
@@ -263,15 +297,15 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       const who = person(p.name, p.origin)
       if (!who) return []
       const r = role(p.role, p.origin)
-      const area = r?.area ?? (p.sheetArea ? areaCode(p.sheetArea, p.origin) : null)
+      // Die Sheets rechnen mit ihrem eigenen Bereich (Slotbezeichnung) – der gilt auch hier,
+      // sonst stimmen die Stundenkonten nicht mit der Mitgliederliste überein (AA-31).
+      const sheetCode = p.sheetArea ? areaCode(p.sheetArea, p.origin) : null
+      const area = sheetCode ?? r?.area ?? null
       if (!area) {
         push(issues.unknownAreas, `Rolle „${p.role}“ ohne Bereich`, p.origin)
         return []
       }
-      if (r && p.sheetArea) {
-        const sheet = areaCode(p.sheetArea, p.origin)
-        if (sheet && sheet !== r.area) sheetAreaDiffs++
-      }
+      if (r && sheetCode && sheetCode !== r.area) sheetAreaDiffs++
       return [{ ...who, roleSlug: r?.slug ?? null, roleName: r?.name ?? p.role, area }]
     })
     // Ein Mitglied darf pro Einsatz nur einmal teilnehmen
@@ -298,7 +332,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       participations: unique,
     }
   })
-  if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Rollenkatalog.`)
+  if (sheetAreaDiffs) notes.push(`OPs 24: Bei ${sheetAreaDiffs} Teilnahmen weicht der Bereich der Sheets vom Rollenkatalog der Demo ab; importiert wird der Bereich laut Sheets (wie die Stundenrechnung der Mitgliederliste).`)
 
   /* Ausbildungen */
   const trainings: PlannedTraining[] = list.trainings.flatMap((t) => {
@@ -425,8 +459,10 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
   const weekPlan = sources.weeklySheets ? planWeeks(ctx, sources.weeklySheets, opRefs) : { weeks: [], unknownNames: new Map<string, Origin[]>(), markStats: new Map() }
   const signupChecks = sources.signupWorkbook ? checkSignupWorkbook(ctx, sources.signupWorkbook, master.orgUnits) : []
 
+  const areaTransfers = sheetTransfers(master, list.transferFactors, notes)
+
   return {
-    master,
+    master: { ...master, areaTransfers },
     members,
     legacyHours,
     operations,
