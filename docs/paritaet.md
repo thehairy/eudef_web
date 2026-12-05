@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 239 von 370 erledigt (364 davon zählen für den Go-live).
+Stand: 257 von 374 erledigt (368 davon zählen für den Go-live).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -27,7 +27,7 @@ Stand: 239 von 370 erledigt (364 davon zählen für den Go-live).
 | 5 Missionen | 0 | 112 |
 | 6 AAR, Zeiten, Feedback, Fehlen | 1 | 55 |
 | 7 Beförderungen, Akte, Sanktionen | 77 | 0 |
-| 8 Rest & Go-live | 46 | 2 |
+| 8 Rest & Go-live | 32 | 20 |
 | 9 Discord-Bot | 5 | 0 |
 | 10 TeamSpeak | 2 | 0 |
 
@@ -45,6 +45,11 @@ AD-25, AD-26) gehört zu Phase 6. Bewusst wie in der Demo: Eine Manöver-Absage 
 unentschuldigt angezeigt (SR-27/MI-21). Abweichung von der Demo: Bedingte Freigaben nehmen eine frei wählbare
 Stufenliste statt nur „mindestens“ (Vorgabe 05.12.2026, „mindestens …“ bleibt als Vorbelegung).
 
+**Phase 8 teilweise vorgezogen** (05.12.2026): 05 Lexikon & Technik, 05.1 Modset samt Editor und Preset-Download
+(Dashboard und Einsatzseite verlinken ihn) und 07 Changelog sind gebaut und abgehakt (LX-01 bis LX-13, CL-01, DB-15, MI-30,
+RE-12, RE-35). Ergänzung zur Demo: Guides haben pflegbare Adressen (`modset.edit`), den Changelog pflegt, wer das neue
+Recht `changelog.edit` hat (in der Demo nur Superuser).
+
 Umgehängt am 05.12.2026, weil ihre Phase schon abgeschlossen war: MI-20 (1 → 5, erledigt), SR-07 (2 → 5, erledigt), MI-05 (5 → 6, Teil Genehmigung erledigt),
 AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
@@ -57,7 +62,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | LP-03 | „Member-Login“, angemeldet stattdessen „Zum Portal“ | 3 | P (`apps/web/tests/e2e/auth.spec.ts`: Landingpage zeigt „Zum Portal“) |
 | [x] | LP-04 | Impressum und Datenschutz erreichbar | 3 | P (`apps/web/tests/e2e/smoke.spec.ts`: Impressum und Datenschutz) |
 | [x] | LP-05 | Einsatz-Karte: DLC-Hinweis (z. B. „APEX NÖTIG“) und „Zum Briefing & Slotten“ führt zur Einsatzseite (ohne Anmeldung über den Login) | 5 | P (`apps/web/tests/e2e/smoke.spec.ts`: Nächste Einsätze live aus dem Portal) |
-| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H |
+| [ ] | LP-06 | Echte Adressen statt Platzhaltern: Discord-Einladung, TeamSpeak, Gameserver (Landingpage, Freischaltung, Lexikon) | 8 | H – teilweise: Discord-Einladung und TeamSpeak als Standard in nuxt.config.ts (wie bisherige Seite); Gameserver offen |
+| [ ] | LP-07 | Impressum und Datenschutz vollständig: Angaben per `NUXT_PUBLIC_LEGAL_*` gesetzt, Frist nach dem Austritt festgelegt, kein Entwurfs-Hinweis mehr | 8 | H |
 
 ## Zugang & Konto
 
@@ -100,7 +106,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
 | [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
-| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P |
+| [ ] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P – teilweise gebaut: Kacheln aktiv, gesamt mit Anwärtern und Urlaub, geslottet beim nächsten Einsatz; „inaktiv“ und Test fehlen |
 | [ ] | DB-04 | Letzter AAR | 8 | P |
 | [ ] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P |
 | [ ] | DB-06 | Karte „AAR fällig“ mit Restzeit für den Hauptzeus nach Missionsende | 8 | P |
@@ -108,11 +114,11 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DB-08 | Karte „Offene Genehmigungen“ | 8 | P |
 | [ ] | DB-09 | Karte „Manöver-Abmeldungen bestätigen“ | 8 | P |
 | [ ] | DB-10 | Karte „Wiederholtes Fehlen · Sanktionen prüfen“ für alle, die Sanktionen verhängen dürfen | 8 | P |
-| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P |
+| [ ] | DB-11 | Karte „Anwärter in Aufnahme“ mit Fortschritt | 8 | P – gebaut, Test fehlt |
 | [ ] | DB-12 | Karten „Beförderungen zur Freigabe“ und „vorgemerkte Beförderungen“ | 8 | P |
 | [ ] | DB-13 | Karte „Offene Löschaufträge (DSGVO)“ für Superuser | 8 | P |
 | [ ] | DB-14 | Aufgaben-Karten erscheinen nur, wenn es etwas zu tun gibt und das Recht vorliegt | 8 | P |
-| [ ] | DB-15 | Nächster Einsatz mit „Zum Briefing & Slotten“ und „Modset-Preset laden“ | 8 | P |
+| [x] | DB-15 | Nächster Einsatz mit „Zum Briefing & Slotten“ und „Modset-Preset laden“ | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Dashboard und Einsatzseite verlinken das Modset-Preset) |
 | [ ] | DB-16 | Manöver-Abmeldungen direkt auf dem Dashboard bestätigen oder mit Pflicht-Begründung ablehnen; Abgelehnt bleibt „Nein“ und gilt als unentschuldigt | 8 | P |
 | [ ] | DB-17 | Vorgemerkte Beförderungen auf dem Dashboard „Jetzt aussprechen“ oder „Zurückziehen“; Vorschläge führen „Im AAR entscheiden“ zur Einsatzseite | 8 | P |
 | [ ] | DB-18 | Karte „Clan-Ankündigungen“ aus dem Discord-Kanal #ankündigungen | 9 | P |
@@ -150,7 +156,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | MI-27 | Buddyteams: Slots einem farbigen Buddyteam zuordnen; Übersicht „Buddyteams“ an der Slotliste | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite) |
 | [x] | MI-28 | Hilfe „So funktioniert das Slotting“ an der Slotliste | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite … Slotting-Hilfe) |
 | [x] | MI-29 | Verdrängte Person sieht auf der Einsatzseite, wer ihren Slot übernommen hat (DM: AN-02) | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Übernehmen nur mit besserer Freigabe …; zusätzlich P `apps/web/tests/e2e/missions-flow.spec.ts`: Übernehmen …) |
-| [ ] | MI-30 | „Modset-Preset herunterladen“ auf der Einsatzseite und als Briefing-Anlage | 8 | P |
+| [x] | MI-30 | „Modset-Preset herunterladen“ auf der Einsatzseite und als Briefing-Anlage | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Dashboard und Einsatzseite verlinken das Modset-Preset; Anlage im Briefing) |
 
 ## Slotregeln
 
@@ -182,7 +188,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | SR-24 | „Zufälligen Slot mit Freigabe nehmen“ sofort | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Zusagen … zufälliger Slot) |
 | [x] | SR-25 | Zufallsreihenfolge: erst sofort feste Slots, dann Teams in Reihenfolge (Alpha, Bravo …), zuletzt Unterstützung und Führung | 5 | V (`packages/domain/test/missions.test.ts`: Zufallsverteilung) |
 | [ ] | SR-26 | Rollensperre: selbst nicht nehmbar, Zeus kann trotzdem einteilen | 7 | V |
-| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage nur mit Grund | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund nicht möglich) |
+| [x] | SR-27 | Manöver sind Pflicht außer für Anwärter und Reservisten; Absage ohne Grund wird angenommen und gilt als unentschuldigt (wie in der Demo) | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt) |
 | [x] | SR-28 | Manöver-Abmeldungen bestätigen oder mit Begründung ablehnen (mit Recht) | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Manöver … Bestätigen) |
 | [x] | SR-29 | Feste Slots (◆) sind für ihren Inhaber reserviert; meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei, mit Bedingung erst, wenn sie erfüllt ist | 5 | V (`packages/domain/test/missions.test.ts`: fester Slot wird bei Nein, Reserve und Urlaub frei) |
 | [x] | SR-30 | „Team voll“ zählt nur die Slots eines Teams ohne eigene Bedingung | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
@@ -388,19 +394,19 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | LX-01 | Technik: TeamSpeak-Adresse mit Sprechzeiten, Gameserver mit Port, Kurzinfo Modset, „Modpack-Sync in 5 Schritten“ | 8 | P |
-| [ ] | LX-02 | Guides: ACE Medizin & Interaktionsmenü, ACRE Funk, Performance, Ränge & Beförderungen | 8 | P |
-| [ ] | LX-03 | Bereiche & Stundenkonten mit Weitergaben | 8 | P |
-| [ ] | LX-04 | Zeitarten | 8 | P |
-| [ ] | LX-05 | Rangordnung je Laufbahn mit +KI, ΣKI, Führung, Tagen aus aktueller Ø Missionsdauer, Ranggruppen-Farben | 8 | V |
-| [ ] | LX-06 | Modset: Creator DLCs als gekauft/nicht gekauft; Compat-Daten nicht gekaufter ganz oben, gekaufte am Ende | 8 | V |
-| [ ] | LX-07 | Optionale Mods in Gruppen (mehrere oder genau eine mit „Ohne“); Abhängigkeiten automatisch | 8 | V |
-| [ ] | LX-08 | Mit optionalen Mods heißt das Preset „Additional“ | 8 | V |
-| [ ] | LX-09 | Preset-Download (.html), zeichengleich zum Launcher-Export; doppelte Workshop-IDs nur einmal | 8 | V |
-| [ ] | LX-10 | Modset bearbeiten: Kern-Mods (Workshop-ID, Reihenfolge), DLCs (App-ID, Compat-ID), optionale Mods, Version, Preset-Namen | 8 | P |
-| [ ] | LX-11 | Kern-Mods aus Launcher-Preset übernehmen; Compat-Daten und optionale Mods werden erkannt und ausgelassen | 8 | V |
-| [ ] | LX-12 | Optionale Mods ohne Workshop-ID für Spieler gesperrt | 8 | V |
-| [ ] | LX-13 | SemVer automatisch: entfernt → Major, neu → Minor, umbenannt/umsortiert → Hotfix; Hand-Version hat Vorrang | 8 | V |
+| [x] | LX-01 | Technik: TeamSpeak-Adresse mit Sprechzeiten, Gameserver mit Port, Kurzinfo Modset, „Modpack-Sync in 5 Schritten“ | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Lexikon: Technik, Sync-Anleitung …) |
+| [x] | LX-02 | Guides: ACE Medizin & Interaktionsmenü, ACRE Funk, Performance, Ränge & Beförderungen | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Lexikon …; Guides pflegen) – Adressen der Guides pflegt im Portal, wer `modset.edit` hat |
+| [x] | LX-03 | Bereiche & Stundenkonten mit Weitergaben | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Lexikon … Bereiche) + V (`apps/web/tests/unit/modset.integration.test.ts`: Lexikon: Bereiche mit Weitergabe) |
+| [x] | LX-04 | Zeitarten | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Lexikon … Zeitarten) |
+| [x] | LX-05 | Rangordnung je Laufbahn mit +KI, ΣKI, Führung, Tagen aus aktueller Ø Missionsdauer, Ranggruppen-Farben | 8 | V (`packages/domain/test/modset.test.ts`: Beförderungszeiten aus der Ø Missionsdauer) + P (`apps/web/tests/e2e/technik.spec.ts`: Lexikon … Rangordnung) |
+| [x] | LX-06 | Modset: Creator DLCs als gekauft/nicht gekauft; Compat-Daten nicht gekaufter ganz oben, gekaufte am Ende | 8 | V (`packages/domain/test/modset.test.ts`: lädt Compat-Daten nicht gekaufter DLCs ganz oben …) + P (`apps/web/tests/e2e/technik.spec.ts`: Modset: DLCs …) |
+| [x] | LX-07 | Optionale Mods in Gruppen (mehrere oder genau eine mit „Ohne“); Abhängigkeiten automatisch | 8 | V (`packages/domain/test/modset.test.ts`: nimmt optionale Mods samt Abhängigkeiten …; „genau eine“) + P (`apps/web/tests/e2e/technik.spec.ts`: Modset … „Ohne“) |
+| [x] | LX-08 | Mit optionalen Mods heißt das Preset „Additional“ | 8 | V (`packages/domain/test/modset.test.ts`: heißt mit optionalen Mods „Additional“) |
+| [x] | LX-09 | Preset-Download (.html), zeichengleich zum Launcher-Export; doppelte Workshop-IDs nur einmal | 8 | V (`packages/domain/test/modset.test.ts`: zeichengleich zum Launcher-Export, Referenz aus der Demo; doppelte Workshop-IDs) + P (`apps/web/tests/e2e/technik.spec.ts`: Modset … Download) |
+| [x] | LX-10 | Modset bearbeiten: Kern-Mods (Workshop-ID, Reihenfolge), DLCs (App-ID, Compat-ID), optionale Mods, Version, Preset-Namen | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Modset bearbeiten) + V (`apps/web/tests/unit/modset.integration.test.ts`: speichert mit SemVer …) |
+| [x] | LX-11 | Kern-Mods aus Launcher-Preset übernehmen; Compat-Daten und optionale Mods werden erkannt und ausgelassen | 8 | V (`packages/domain/test/modset.test.ts`: übernimmt nur Kern-Mods …) |
+| [x] | LX-12 | Optionale Mods ohne Workshop-ID für Spieler gesperrt | 8 | V (`packages/domain/test/modset.test.ts`: Optionen ohne Workshop-ID sind gesperrt) + P (`apps/web/tests/e2e/technik.spec.ts`: Modset … gesperrt) |
+| [x] | LX-13 | SemVer automatisch: entfernt → Major, neu → Minor, umbenannt/umsortiert → Hotfix; Hand-Version hat Vorrang | 8 | V (`packages/domain/test/modset.test.ts`: Modset-Version nach SemVer; `apps/web/tests/unit/modset.integration.test.ts`: Hand-Version hat Vorrang) |
 
 ## 06 Adminpanel
 
@@ -425,7 +431,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | AD-17 | 06.6 Organigramm: Abteilungen und Einheiten anlegen, umbenennen, sortieren; Leitung je Abteilung | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: Abteilungen, Einheiten …) |
 | [x] | AD-18 | 06.6 OEs: Name, Farbe, Leitung; Umbenennen benennt den Leiter-Posten mit; neue OE bringt Posten samt Rechten | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: neue OE bringt Leiter-Posten …, Umbenennen benennt mit) + P (`apps/web/tests/e2e/members.spec.ts`: Organisation: neue OE) |
 | [x] | AD-19 | 06.6 OE nur leer löschbar; „Ohne Zuordnung“ bleibt immer | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur leer; `apps/web/tests/unit/members.integration.test.ts`) + P (`apps/web/tests/e2e/members.spec.ts`: OE löschen) |
-| [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Posten mit Voraussetzung nur mit Bestätigung) |
+| [x] | AD-20 | 06.6 Dienstposten: Einheit, Titel, Soll, Voraussetzungen, Inhaber; Vergabe trotz fehlender Voraussetzung mit Bestätigung; löschen nur ohne Inhaber | 4 | V (`packages/domain/test/organisation.test.ts`: löschen nur ohne Inhaber; `apps/web/tests/unit/members.integration.test.ts`: Laufbahn, Posten und OE in einem Schritt; fehlende Voraussetzung nur mit Bestätigung) |
 | [ ] | AD-21 | 06.6 Laufbahnen: Reihenfolge und Wechselregeln; Liste der Wechselbereiten | 7 | P |
 | [x] | AD-22 | 06.6 Aufnahme-Checkliste pflegen | 4 | V (`apps/web/tests/unit/members.integration.test.ts`: Organisation: … Aufnahme-Checkliste) |
 | [x] | AD-23 | Alle Änderungen wirken sofort | 4 | H: kein Cache; Rechte und Organisation lädt der Server bei jeder Anfrage neu (`requireMember`) |
@@ -437,8 +443,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: Scopes) |
-| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist (Vorschlag 90 Tage) per Worker-Job | 8 | V |
+| [x] | DS-01 | Von Discord nur Name, ID und Server-Rollen; Verknüpfung ändern nur die Verwaltung | 3 | V (`apps/web/tests/unit/accounts.integration.test.ts`: speichert von Discord nur …; `apps/web/tests/unit/discord.test.ts`: fragt nur identify und guilds.members.read ab) |
+| [ ] | DS-02 | IP-Adressen nur zur Absicherung, Löschfrist 90 Tage (so in der Datenschutzerklärung) per Nitro-Task; auch abgelaufene Sitzungen samt IP löschen | 8 | V |
 | [ ] | DS-03 | „Bericht erstellen“: alle personenbezogenen Daten als JSON-Download | 8 | V |
 | [ ] | DS-04 | Löschung beauftragen (mit Rückfrage), Datum und Frist 1 Monat, zurückziehbar bis zur Ausführung | 8 | P |
 | [ ] | DS-05 | Superuser sieht Aufträge, kann vorher den Bericht laden und sieht alle Fundstellen in Freitexten | 8 | P |
@@ -447,12 +453,14 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [ ] | DS-08 | Löschprotokoll mit Datum, Ausführendem und Anzahl ersetzter Freitext-Stellen, nie dem Namen | 8 | V |
 | [x] | DS-09 | Sichtbarkeit: Sanktionen fremder Akten, Notizen, Feedback an Personen, Feedback mit Namen, Abmeldegründe nur mit Recht | 6 | V (Akte, Notizen, Urlaub, Discord: organisation.test.ts + members.integration.test.ts; Abmeldegründe: Phase 5; Feedback an Personen und mit Namen: `apps/web/tests/unit/aar.integration.test.ts`: Feedback an Personen, Auswertung) |
 | [x] | DS-10 | Schriften und Icons lokal ausgeliefert, keine Anfragen an Google | 1 | H (Phase 1: @fontsource + lokales Icon-Bundle, Build ohne Netzzugriff auf Google) |
+| [ ] | DS-12 | 12 Monate nach dem Austritt Konto und Akte löschen (per Nitro-Task); in Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ (so in der Datenschutzerklärung) | 8 | V |
+| [ ] | DS-11 | Server-Logs des Reverse Proxys mit IP-Adressen höchstens 7 Tage aufbewahren (so in der Datenschutzerklärung) | 8 | H |
 
 ## Changelog
 
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
-| [ ] | CL-01 | 07 Changelog mit Datum, Titel, Tags und Punkten | 8 | P |
+| [x] | CL-01 | 07 Changelog mit Datum, Titel, Tags und Punkten | 8 | P (`apps/web/tests/e2e/technik.spec.ts`: Changelog) + V (`apps/web/tests/unit/modset.integration.test.ts`: Changelog) – pflegen mit `changelog.edit` (RE-35) |
 
 ## Grundrechte ohne besondere Funktion
 
@@ -460,11 +468,11 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 |---|---|---|---|---|
 | [x] | GR-01 | Alle Mitglieder: Missionen ansehen, zu- und absagen, slotten, Feedback geben | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zusagen, Slot nehmen) |
 | [x] | GR-02 | Alle Mitglieder: eigenes Dossier und fremde Profile ohne Akte und Notizen ansehen | 4 | V (`packages/domain/test/organisation.test.ts`: ohne Rechte …; `apps/web/tests/unit/members.integration.test.ts`: Dossier zeigt … nur mit Recht) + P (`apps/web/tests/e2e/members.spec.ts`: Mein Profil) |
-| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – teilweise: Urlaub beantragen (P, Phase 4); Modset und eigene Daten (DSGVO) mit Phase 8 |
+| [ ] | GR-03 | Alle Mitglieder: Urlaub beantragen, Modset zusammenstellen, eigene Daten verwalten | 8 | V – teilweise: Urlaub beantragen (P, Phase 4); Modset zusammenstellen (P, `apps/web/tests/e2e/technik.spec.ts`: Modset, als einfaches Mitglied); eigene Daten (DSGVO) folgen |
 | [x] | GR-04 | Hauptzeus, Zeus und Missionsbauer verwalten ihre Mission immer (Briefing, Slots, Zeus-Modus, AAR inkl. Vorschläge) | 5 | V (`apps/web/tests/e2e/missions.spec.ts`: Zeus-Modus: Slot hinzufügen) |
 | [ ] | GR-05 | Missionsverantwortlicher darf in seiner Mission immer Beförderungen vormerken | 7 | V |
 
-## Rechte (34 Funktionen)
+## Rechte (34 Funktionen der Demo + changelog.edit)
 
 Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die Oberfläche blendet aus, was ohne sie nicht geht. Die Standard-Vergabe an Laufbahnen und Dienstposten kommt per Import aus der Demo (Phase 2) und wird in Phase 4 gegen die Demo verglichen.
 
@@ -481,7 +489,7 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-09 | `promo.direct` | Ränge ändern & Beförderungen vormerken | Beförderungen | 7 | V |
 | [ ] | RE-10 | `promo.propose` | Beförderungen im AAR vorschlagen | Beförderungen | 7 | V |
 | [ ] | RE-11 | `promo.approve` | Beförderungen aus AARs freigeben | Beförderungen | 7 | V |
-| [ ] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V |
+| [x] | RE-12 | `modset.edit` | Modset & optionale Mods bearbeiten | Technik | 8 | V (`apps/web/tests/unit/route-permissions.test.ts`: modset.edit schützt jede Route unter admin/modset/) |
 | [x] | RE-13 | `signup.offConfirm` | Manöver-Abmeldungen einsehen & bestätigen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Abmeldung wird bestätigt) |
 | [x] | RE-14 | `signup.reserve` | Mitglieder auf Reserve setzen | Missionen | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Reserve verliert den Slot) |
 | [x] | RE-15 | `slots.templates` | Slotvorlagen, Rollen & Bereiche bearbeiten | Adminpanel | 5 | V (`apps/web/tests/unit/route-permissions.test.ts`: slots.templates schützt admin/slots/ und admin/roles/) |
@@ -504,6 +512,7 @@ Je Funktion: Der Server prüft sie bei jeder betroffenen Aktion (Test), und die 
 | [ ] | RE-32 | `sanc.zeus` | Sanktionen: Ebene Zeus/Admin | Sanktionsmatrix | 7 | V |
 | [ ] | RE-33 | `sanc.zgf` | Sanktionen: Ebene Zugführung | Sanktionsmatrix | 7 | V |
 | [ ] | RE-34 | `person.sanctions` | Sanktionen in Dienstakten einsehen | Personal | 7 | V |
+| [x] | RE-35 | `changelog.edit` | Changelog pflegen (neu, nicht in der Demo) | Technik | 8 | V (`apps/web/tests/unit/route-permissions.test.ts`: changelog.edit schützt jede Route unter admin/changelog/) |
 
 ## Betrieb & Go-live
 

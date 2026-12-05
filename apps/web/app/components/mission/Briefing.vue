@@ -724,6 +724,19 @@ function insertVar(name: string) {
             <span class="font-mono text-[10px] text-ink-muted">{{ (upsPassed ?? 0) > i ? 'veröffentlicht' : 'geplant' }}</span>
           </div>
         </EuCard>
+        <EuCard
+          label="ANLAGEN"
+          data-testid="briefing-attachments"
+        >
+          <EuButton
+            variant="ghost"
+            size="s"
+            to="/portal/modset"
+            class="mx-4 my-2 self-start text-[14px] font-normal"
+          >
+            Modset-Preset (HTML) →
+          </EuButton>
+        </EuCard>
       </template>
       <EuCard
         v-if="canEdit"

@@ -6,8 +6,8 @@ export interface PermissionDefinition {
 }
 
 /**
- * Die 34 Funktionen (Berechtigungen) des Portals, Stand Demo vom 04.12.2026.
- * Quelle: Demo-Datenbestand `perms`. Reihenfolge = Anzeige in 06 Rechte.
+ * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
+ * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -23,6 +23,7 @@ export const PERMISSIONS = [
   { key: 'promo.propose', name: 'Beförderungen im AAR vorschlagen', area: 'Beförderungen', description: 'Nur bei Hauptevents und Manövern: fällige Beförderungen im AAR vorschlagen. Die Freigabe läuft weiter über „Beförderungen aus AARs freigeben“.' },
   { key: 'promo.approve', name: 'Beförderungen aus AARs freigeben', area: 'Beförderungen', description: 'Vorgemerkte Beförderungen freigeben oder ablehnen.' },
   { key: 'modset.edit', name: 'Modset & optionale Mods bearbeiten', area: 'Technik', description: 'Kern-Mods, Creator DLCs, optionale Mods und Version des Modset-Presets.' },
+  { key: 'changelog.edit', name: 'Changelog pflegen', area: 'Technik', description: 'Einträge im Changelog anlegen, ändern und löschen.' },
   { key: 'signup.offConfirm', name: 'Manöver-Abmeldungen einsehen & bestätigen', area: 'Missionen', description: 'Gründe von Abmeldungen vom Manöver sehen und die Abmeldungen bestätigen oder mit Begründung ablehnen. Wer die Funktion hat, meldet sich selbst und andere direkt bestätigt ab.' },
   { key: 'signup.reserve', name: 'Mitglieder auf Reserve setzen', area: 'Missionen', description: 'In der Teilnahmeübersicht einer Mission. Mitglieder selbst wählen nur Ja, Nein oder Später.' },
   { key: 'slots.templates', name: 'Slotvorlagen, Rollen & Bereiche bearbeiten', area: 'Adminpanel', description: 'Team-Vorlagen für neue Missionen, Begrenzungen (z. B. 1 Sanitäter pro Gruppe), Rollenkatalog und Bereiche.' },

@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader'
 
 export interface Person {
   key: PersonKey
@@ -60,6 +60,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   grenadier: { key: 'grenadier', name: 'Grenadier', record: 'confirmed', onServer: true, memberRole: true },
   medic: { key: 'medic', name: 'Feldscher', record: 'confirmed', onServer: true, memberRole: true },
   scout: { key: 'scout', name: 'Späher', record: 'confirmed', onServer: true, memberRole: true },
+  // nur technik.spec.ts: Modset-Verwaltung und Changelog-Pflege (Superuser)
+  techie: { key: 'techie', name: 'Techniker', record: 'confirmed', onServer: true, memberRole: true, permissions: ['modset.edit'] },
+  chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, permissions: ['changelog.edit'] },
+  reader: { key: 'reader', name: 'Leser', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

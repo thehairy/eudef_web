@@ -4,7 +4,8 @@
  *   pnpm data:import --dry-run     Probelauf: liest alles, schreibt nur den Bericht nach import-data/
  *   pnpm data:import               Import in die Datenbank (DATABASE_URL), nur wenn der Probelauf sauber ist
  *   pnpm data:import --org-only    Nur Organisation und Rechte aus dem Demo-Datenbestand
- *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) aus dem Demo-Datenbestand
+ *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) und Modset aus dem Demo-Datenbestand
+ *   pnpm data:import --modset      Nur das Modset (05.1) aus dem Demo-Datenbestand
  *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
  * Optionale Quellen (neueste passende Datei in import-data/, sonst übersprungen): Personalakten*.xlsx (Dienstakte),
@@ -15,8 +16,9 @@
  * fortgeführten Akten überschreiben),
  * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben),
  * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben),
- * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben)
- * --force-areas (Weitergaben aus der Mitgliederliste auch nach Änderungen im Portal, 06.2 Bereiche, überschreiben)
+ * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben),
+ * --force-areas (Weitergaben aus der Mitgliederliste auch nach Änderungen im Portal, 06.2 Bereiche, überschreiben),
+ * --force-modset (Modset auch dann aus dem Demo-Datenbestand schreiben, wenn es im Portal gespeichert wurde)
  */
 import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join, resolve } from 'node:path'
@@ -25,6 +27,7 @@ import { parseArgs } from 'node:util'
 import { createDb } from '@eudef/db'
 import { writeMissionData } from './missions.ts'
 import { checkHours, renderHoursCheck } from './hours-check.ts'
+import { writeModsetData } from './modset.ts'
 import { checkOrgData, verifyPermissions, writeOrg } from './org.ts'
 import { isBlocking, renderReport } from './report.ts'
 import { buildPlan } from './resolve.ts'
@@ -53,6 +56,8 @@ const { values: args } = parseArgs({
     'missions': { type: 'boolean', default: false },
     'demo-missions': { type: 'boolean', default: false },
     'force-missions': { type: 'boolean', default: false },
+    'modset': { type: 'boolean', default: false },
+    'force-modset': { type: 'boolean', default: false },
     'force-rules': { type: 'boolean', default: false },
     'force-members': { type: 'boolean', default: false },
     'force-areas': { type: 'boolean', default: false },
@@ -148,7 +153,7 @@ async function importOrg(aliases: AliasFile) {
   }
 }
 
-async function importMissions() {
+async function importMissions(aliases: AliasFile) {
   const path = args['demo-data']
     ? resolve(args['demo-data'])
     : (() => {
@@ -173,6 +178,20 @@ async function importMissions() {
   finally {
     await pool.end()
   }
+  await importModset(aliases, path)
+}
+
+/** Modset (05.1) aus dem Demo-Datenbestand; bleibt, wenn es im Portal gespeichert wurde (außer mit --force-modset) */
+async function importModset(aliases: AliasFile, demoData?: string) {
+  const path = demoData ?? (args['demo-data'] ? resolve(args['demo-data']) : newest(/^Demo-Datenbestand.*\.json$/i, 'Demo-Datenbestand'))
+  const { db, pool } = openDb()
+  try {
+    const ms = await writeModsetData(db, readFileSync(path, 'utf8'), { force: args['force-modset'], aliases: aliases.aliases })
+    console.log(ms.note)
+  }
+  finally {
+    await pool.end()
+  }
 }
 
 async function main() {
@@ -180,7 +199,8 @@ async function main() {
   const aliasData: AliasFile = existsSync(aliasFile) ? JSON.parse(readFileSync(aliasFile, 'utf8')) : {}
   if (args.verify) return verify(aliasData)
   if (args['org-only']) return importOrg(aliasData)
-  if (args.missions) return importMissions()
+  if (args.missions) return importMissions(aliasData)
+  if (args.modset) return importModset(aliasData)
 
   const memberListPath = args['member-list'] ? resolve(args['member-list']) : newest(/^Mitgliederliste.*\.xlsx$/i, 'Export der Mitgliederliste')
   const demoPath = args.demo ? resolve(args.demo) : newest(/\.html?$/i, 'Demo (HTML-Datei)')
@@ -244,7 +264,7 @@ async function main() {
     await pool.end()
   }
   await importOrg(aliasData)
-  await importMissions()
+  await importMissions(aliasData)
 }
 
 main().catch((error) => {
