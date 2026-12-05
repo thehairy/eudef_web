@@ -527,6 +527,12 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
     if (items.length) await missionLog(c, 'slots_changed', `${v.callsign} hat die Slotliste geändert${input.announce && r.review.announcement ? ' · im Discord angekündigt' : ''}:`, v.id, items)
     if (input.announce && r.review.announcement) await missionLog(c, 'announcement', r.review.announcement, v.id)
     for (const d of r.review.deleted) if (d.occupant !== null) await log(c, { action: 'slot_changed', memberId: d.occupant, actorId: v.id })
+    // Gruppe auf „Aus“: Besetzung austragen, Protokoll nennt den Slot (Stand vor dem Speichern)
+    for (const d of r.review.switchedOff) {
+      const key = Object.entries(c.st.assignment).find(([, m]) => m === d.occupant)?.[0] ?? null
+      await log(c, { action: 'group_off', key, memberId: d.occupant, actorId: v.id })
+      await removeAssignment(c, d.occupant!)
+    }
     return { needsApproval: r.needsApproval, announcement: input.announce ? r.review.announcement : '' }
   }, now)
 }

@@ -70,7 +70,7 @@ async function zeus(body: Record<string, unknown>) {
 }
 
 /* Prüfen & speichern */
-type Review = { review: { deleted: { text: string }[], changed: { text: string }[], added: { text: string }[], other: number, announcement: string }, limitErrors: string[], needsApproval: boolean, approvalIssues: string[] }
+type Review = { review: { deleted: { text: string }[], switchedOff: { text: string }[], changed: { text: string }[], added: { text: string }[], other: number, announcement: string }, limitErrors: string[], needsApproval: boolean, approvalIssues: string[] }
 const review = ref<Review | null>(null)
 const announce = ref(true)
 async function check() {
@@ -292,6 +292,17 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
           <ul class="m-0 mt-1 pl-5 text-danger-text">
             <li
               v-for="(x, n) in review.review.deleted"
+              :key="n"
+            >
+              {{ x.text }}
+            </li>
+          </ul>
+        </div>
+        <div v-if="review.review.switchedOff.length">
+          <EuLabel>Gruppe ausgeschaltet (besetzt)</EuLabel>
+          <ul class="m-0 mt-1 pl-5 text-danger-text">
+            <li
+              v-for="(x, n) in review.review.switchedOff"
               :key="n"
             >
               {{ x.text }}

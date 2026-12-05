@@ -238,7 +238,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       takeable: slots.filter(x => x.action === 'take').length,
       slots,
     }
-  // Ausgeschaltete Gruppen gehören nicht zur Mission; nur wer dort noch sitzt, bleibt sichtbar, bis der Zeus umteilt
+  // Ausgeschaltete Gruppen gehören nicht zur Mission (Besetzung wird beim Ausschalten ausgetragen); falls Altdaten dort noch jemanden führen, bleibt die Gruppe sichtbar
   }).filter(g => g.mode !== 'off' || g.filled > 0)
 
   // Rückmeldungen
@@ -287,9 +287,10 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       case 'random': return `${who} wurde zufällig auf ${l.label} gesetzt.`
       case 'auto': return `${who} wurde automatisch auf ${l.label} gesetzt.`
       case 'slot_changed': return `Slot von ${who} wurde bei einer Änderung der Slotliste gelöscht.`
+      case 'group_off': return `Zeus ${by} hat die Gruppe ausgeschaltet – ${who} wurde von ${l.label} ausgetragen.`
     }
   }
-  const tone = (a: string) => a === 'no_unlock' ? 'danger' : a === 'zeus_remove' || a === 'displaced' || a === 'slot_changed' ? 'gold' : 'soft'
+  const tone = (a: string) => a === 'no_unlock' ? 'danger' : a === 'zeus_remove' || a === 'displaced' || a === 'slot_changed' || a === 'group_off' ? 'gold' : 'soft'
   const lastDisplaced = slotLog.find(l => l.memberId === v.memberId && (l.action === 'displaced' || l.action === 'slot_changed'))
   const lastOwn = slotLog.find(l => l.memberId === v.memberId && l.action !== 'displaced' && l.action !== 'slot_changed')
   const displaced = !myKey && lastDisplaced && (!lastOwn || lastOwn.id < lastDisplaced.id)

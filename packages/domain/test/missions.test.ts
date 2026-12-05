@@ -305,6 +305,17 @@ describe('Zeus-Modus: Prüfen & speichern (ME-21)', () => {
     expect(rv.announcement).toContain('@Muster11')
     expect(reviewLogItems(rv)[0]).toContain('wurde ausgetragen')
   })
+
+  it('Gruppe auf „Aus“: Besetzte werden ausgetragen und im Protokoll genannt', () => {
+    const base = [group('alpha', [slot(1, { id: 1 }), slot(1, { id: 2 })]), group('bravo', [slot(1, { id: 3 })])]
+    const next = [{ ...base[0]!, mode: 'off' as const }, base[1]!]
+    const rv = editReview(base, { 'alpha:0': 11, 'bravo:0': 13 }, next, { roleName, areaName, memberName: id => `Muster${id}`, heading: 'Probe' })
+    expect(rv.switchedOff.map(d => d.occupant)).toEqual([11])
+    expect(rv.switchedOff[0]!.text).toBe('Alpha · Schütze – Gruppe ausgeschaltet, Muster11 wird ausgetragen und muss sich neu slotten')
+    expect(rv.affected).toEqual([11])
+    expect(rv.announcement).toContain('@Muster11')
+    expect(reviewLogItems(rv)).toContain('Ausgetragen: Alpha · Schütze – Gruppe ausgeschaltet, Muster11 wurde ausgetragen')
+  })
 })
 
 describe('Briefing-Platzhalter (ME-25, ME-26)', () => {
