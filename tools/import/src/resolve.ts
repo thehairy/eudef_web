@@ -1,5 +1,5 @@
 import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
-import { nameKey, slug } from './parse.ts'
+import { isCancelledTitle, nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
 import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
 import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SheetTransferFactors, StagedAreaTransfer, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
@@ -457,6 +457,11 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
   }
   const opRefs = operations.map(o => ({ eventNo: o.eventNo, date: o.date, title: o.title, participants: new Set(o.participations.flatMap(p => (p.callsign ? [p.callsign] : []))) }))
   const weekPlan = sources.weeklySheets ? planWeeks(ctx, sources.weeklySheets, opRefs) : { weeks: [], unknownNames: new Map<string, Origin[]>(), markStats: new Map() }
+  // Abgebrochene Einsätze bekommen den Titel ihres Wochenblatts („Operation X (abgebrochen)“)
+  for (const w of weekPlan.weeks) {
+    const op = operations.find(o => o.eventNo === w.eventNo)
+    if (op && isCancelledTitle(op.title) && w.title.trim()) op.title = `${w.title.trim()} (abgebrochen)`.slice(0, 200)
+  }
   const signupChecks = sources.signupWorkbook ? checkSignupWorkbook(ctx, sources.signupWorkbook, master.orgUnits) : []
 
   const areaTransfers = sheetTransfers(master, list.transferFactors, notes)

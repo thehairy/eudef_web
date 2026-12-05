@@ -182,3 +182,17 @@ describe('Personalakten, Wochenblätter und Missionsanmeldung im Importplan', as
     expect(report).toContain('## Abgleich Missionsanmeldung')
   })
 })
+
+describe('Abgebrochene Einsätze', () => {
+  it('ordnet das ausgefallene Wochenblatt der „Ausgefallen“-Spalte desselben Tages zu und übernimmt dessen Titel', async () => {
+    const wb = buildMemberList()
+    wb.getWorksheet('OPs 24')!.getCell('Y12').value = 'Schütze'
+    const plan = buildPlan(readDemo(DEMO_HTML), readMemberList(await roundTrip(wb)), ALIASES, {
+      weeklySheets: readWeeklySheets(await roundTrip(buildWeeklySheets())),
+    })
+    const op = plan.operations.find(o => o.date === '2025-01-03')!
+    expect(op.title).toBe('Operation Weg (abgebrochen)')
+    expect(op.participations.map(p => p.callsign)).toEqual(['Bravo'])
+    expect(plan.weeks.some(w => w.sheet === '25KW01' && w.eventNo === op.eventNo)).toBe(true)
+  })
+})
