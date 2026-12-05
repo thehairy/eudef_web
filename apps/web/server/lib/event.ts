@@ -473,6 +473,8 @@ export interface EventEditInput {
   extraTraining: { areaId: number, hours: number }[]
   notes: string
   rows: { memberId: number, roleId: number | null, role: string, areaId: number, from: string, to: string }[]
+  /** Ausgetragene Teilnehmer, die gefehlt haben (statt nur auszutragen): Fehlen wird im selben Schritt erfasst */
+  absences?: { memberId: number, status: 'unexcused' | 'excused', reason: string }[]
 }
 
 export async function editEvent(db: Database, v: Viewer, operationId: number, input: EventEditInput, now = new Date()) {
@@ -549,10 +551,29 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       const after = type === 'training' ? 0 : (values.creditHours ?? c.operationCredit)
       if (before !== after) await tx.insert(s.recordEntry).values({ memberId: r.memberId, date: day, kind: 'SONSTIGES', text: `Einsatzzeit „${op.title}“ korrigiert: ${fmtHours(before)} → ${fmtHours(after)}`, byId: v.id, byName: v.callsign })
     }
+    const absences = input.absences ?? []
+    for (const a of absences) {
+      if (ids.includes(a.memberId) || !old.some(o => o.memberId === a.memberId)) throw new ServiceError('Als fehlend markieren geht nur bei ausgetragenen Teilnehmern.', 400)
+    }
+    if (absences.length && !aar) throw new ServiceError('Für dieses Event gibt es keinen AAR, Fehlen kann nicht erfasst werden.', 400)
     for (const o of old) {
       if (!o.memberId || ids.includes(o.memberId)) continue
       await tx.delete(s.participation).where(eq(s.participation.id, o.id))
-      await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (−${fmtHours(type === 'training' ? 0 : oldCredit(o))})`, byId: v.id, byName: v.callsign })
+      const minus = `−${fmtHours(type === 'training' ? 0 : oldCredit(o))}`
+      const a = absences.find(x => x.memberId === o.memberId)
+      if (a && aar) {
+        /* Geslottet, aber nicht erschienen: Fehlen erfassen (wie im AAR) und den Slot als nicht erschienen führen */
+        const reason = a.reason.trim().slice(0, 512)
+        const values = { status: a.status, reason, roleId: o.roleId, roleLabel: o.roleName.slice(0, 128), kind: 'slot' as const, byId: v.id }
+        const [cur] = await tx.select({ id: s.absence.id }).from(s.absence).where(and(eq(s.absence.aarId, aar.id), eq(s.absence.memberId, o.memberId)))
+        if (cur) await tx.update(s.absence).set(values).where(eq(s.absence.id, cur.id))
+        else await tx.insert(s.absence).values({ aarId: aar.id, memberId: o.memberId, ...values })
+        await tx.update(s.aarSlot).set({ noShow: true, absence: a.status }).where(and(eq(s.aarSlot.aarId, aar.id), eq(s.aarSlot.memberId, o.memberId)))
+        await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen, nicht erschienen (${ABSENCE_LABELS[a.status]}, ${minus})`, byId: v.id, byName: v.callsign })
+        log.push(`− ${nameOf(o.memberId)} (fehlte: ${ABSENCE_LABELS[a.status]}${reason ? `, „${reason}“` : ''})`)
+        continue
+      }
+      await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (${minus})`, byId: v.id, byName: v.callsign })
       log.push(`− ${nameOf(o.memberId)}`)
     }
 

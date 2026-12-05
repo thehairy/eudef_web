@@ -11,6 +11,7 @@ const Body = z.object({
   extraTraining: z.array(z.object({ areaId: Id, hours: z.number().positive().max(100) })).max(20).default([]),
   notes: z.string().max(5000).default(''),
   rows: z.array(z.object({ memberId: Id, roleId: Id.nullable(), role: z.string().max(64).default(''), areaId: Id, from: Hm.default(''), to: Hm.default('') })).max(300),
+  absences: z.array(z.object({ memberId: Id, status: z.enum(['unexcused', 'excused']), reason: z.string().max(512).default('') })).max(300).default([]),
 })
 
 /** Event nachbearbeiten (AA-24, AA-25) */

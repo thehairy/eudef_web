@@ -238,6 +238,25 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(after.notes).toEqual(['Faktor 2 als Belohnung'])
   })
 
+  it('Nachbearbeitung: geslottete Person nachträglich als fehlend austragen', async () => {
+    const op = ids.op1!
+    const chef = viewer('chef', ['event.edit'])
+    const v = (await eventView(db, op, chef))!
+    expect(v.editData!.rows.some(r => r.memberId === ids.vorl)).toBe(true)
+    const all = v.editData!.rows.map(r => ({ memberId: r.memberId, roleId: r.roleId, role: r.role, areaId: r.areaId, from: r.from, to: r.to }))
+    const base = { start: v.editData!.start, end: v.editData!.end, factor: v.editData!.factor, offDutyCounted: false, extraTraining: v.editData!.extraTraining, notes: v.editData!.notes }
+    // Nur ausgetragene Teilnehmer können als fehlend markiert werden
+    await expectError(editEvent(db, chef, op, { ...base, rows: all, absences: [{ memberId: ids.vorl!, status: 'unexcused', reason: '' }] }), 400)
+    await editEvent(db, chef, op, { ...base, rows: all.filter(r => r.memberId !== ids.vorl), absences: [{ memberId: ids.vorl!, status: 'unexcused', reason: 'Nicht erschienen' }] })
+    const parts = await db.select().from(s.participation).where(and(eq(s.participation.operationId, op), eq(s.participation.memberId, ids.vorl!)))
+    expect(parts).toHaveLength(0)
+    const after = (await eventView(db, op, viewer('zeus')))!
+    expect(after.absences.find(a => a.memberId === ids.vorl)).toMatchObject({ status: 'unexcused', reason: 'Nicht erschienen' })
+    expect(after.edits[0]!.text).toContain('(fehlte: Unentschuldigt, „Nicht erschienen“)')
+    const rec = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.vorl!))
+    expect(rec.some(r => r.text.includes('nicht erschienen (Unentschuldigt'))).toBe(true)
+  })
+
   it('Offduty: keine Zeit; werten nur mit „Offduty-Zeiten werten“ (AA-14, AA-15, RE-06)', async () => {
     const r = await createMission(db, viewer('chef', ALL), input({ type: 'off_duty', title: `${tag} Offduty`, zeusIds: [ids.chef!] }))
     const day = new Date(Date.now() - 864e5).toISOString().slice(0, 10)

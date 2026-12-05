@@ -31,13 +31,13 @@ const e = reactive({
   offDutyCounted: props.data.offDutyCounted,
   extra: props.data.extraTraining.map(q => ({ ...q })),
   notes: props.data.notes,
-  rows: props.data.rows.map(r => ({ ...r, roleId: r.roleId ?? ('' as number | ''), removed: false })),
+  rows: props.data.rows.map(r => ({ ...r, roleId: r.roleId ?? ('' as number | ''), removed: false, orig: true, absent: '' as '' | 'unexcused' | 'excused', why: '' })),
 })
 const isOd = computed(() => props.type === 'off_duty')
 const c = computed(() => aarCredit(props.type, e.start, e.end, e.factor, e.offDutyCounted))
 const rowCredit = (r: { from: string, to: string }) => (props.type === 'training' ? 0 : (r.from || r.to) ? partCredit(e.start, e.end, r.from, r.to, c.value.factor) : c.value.operationCredit)
 const active = computed(() => e.rows.filter(r => !r.removed))
-const removed = computed(() => e.rows.filter(r => r.removed))
+const removed = computed(() => e.rows.filter(r => r.removed && r.orig))
 const areaName = (id: number) => props.data.areas.find(a => a.id === id)?.name ?? '—'
 
 function setRole(r: (typeof e.rows)[number], v: number | '') {
@@ -47,6 +47,12 @@ function setRole(r: (typeof e.rows)[number], v: number | '') {
     r.role = ro.name
     r.areaId = ro.areaId
   }
+}
+
+/* Austragen: Nachgetragene fallen ganz weg, bisherige Teilnehmer stehen unter „Ausgetragen“ (wahlweise als fehlend) */
+function removeRow(r: (typeof e.rows)[number]) {
+  if (r.orig) r.removed = true
+  else e.rows.splice(e.rows.indexOf(r), 1)
 }
 
 /* Nachtragen */
@@ -59,7 +65,7 @@ function addRow() {
     add.err = 'Mitglied und Rolle wählen.'
     return
   }
-  e.rows.push({ memberId: m.id, name: m.callsign, roleId: ro.id, role: ro.name, areaId: add.areaId || ro.areaId, from: '', to: '', credit: 0, removed: false })
+  e.rows.push({ memberId: m.id, name: m.callsign, roleId: ro.id, role: ro.name, areaId: add.areaId || ro.areaId, from: '', to: '', credit: 0, removed: false, orig: false, absent: '', why: '' })
   Object.assign(add, { memberId: '', roleId: '', areaId: '', err: '' })
 }
 
@@ -89,6 +95,7 @@ async function save() {
         extraTraining: e.extra,
         notes: e.notes,
         rows: active.value.map(r => ({ memberId: r.memberId, roleId: r.roleId || null, role: r.role, areaId: r.areaId, from: r.from, to: r.to })),
+        absences: removed.value.filter(r => r.orig && r.absent).map(r => ({ memberId: r.memberId, status: r.absent, reason: r.why })),
       },
     })
     toast.add({ title: res.changes ? 'Änderungen übernommen' : 'Keine Änderungen', color: 'success' })
@@ -397,7 +404,7 @@ async function save() {
                     :title="`${r.name} austragen`"
                     :aria-label="`${r.name} austragen`"
                     :data-testid="`edit-remove-${r.name}`"
-                    @click="r.removed = true"
+                    @click="removeRow(r)"
                   >
                     ×
                   </button>
@@ -406,22 +413,55 @@ async function save() {
             </tbody>
           </table>
         </div>
-        <p
+        <div
           v-if="removed.length"
-          class="m-0 flex flex-wrap items-center gap-1.5 text-[13px] text-danger-text"
+          class="flex flex-col gap-2 rounded-md border border-line p-3"
+          data-testid="edit-removed"
         >
-          Ausgetragen:
-          <button
+          <span class="text-[13px] text-danger-text">Ausgetragen – keine Einsatzzeit. Wer geslottet war und nicht erschienen ist, als fehlend markieren:</span>
+          <div
             v-for="r in removed"
             :key="r.memberId"
-            type="button"
-            class="cursor-pointer border-0 bg-transparent text-[12px] text-danger-text"
-            title="Wieder eintragen"
-            @click="r.removed = false"
+            class="flex flex-wrap items-center gap-2"
+            :data-testid="`edit-removed-${r.name}`"
           >
-            {{ r.name }} ↺
-          </button>
-        </p>
+            <span class="min-w-28 text-[13px] font-semibold">{{ r.name }}</span>
+            <EuInput
+              v-model="r.absent"
+              as="select"
+              size="s"
+              :aria-label="`${r.name}: fehlte?`"
+              :data-testid="`edit-absent-${r.name}`"
+            >
+              <option value="">
+                nur austragen
+              </option>
+              <option value="unexcused">
+                fehlte unentschuldigt
+              </option>
+              <option value="excused">
+                fehlte entschuldigt
+              </option>
+            </EuInput>
+            <EuInput
+              v-if="r.absent"
+              v-model="r.why"
+              size="s"
+              class="min-w-48 flex-1"
+              maxlength="512"
+              placeholder="Vermerk (optional)"
+              :aria-label="`Vermerk zum Fehlen von ${r.name}`"
+            />
+            <EuButton
+              size="s"
+              variant="ghost"
+              title="Wieder eintragen"
+              @click="r.removed = false; r.absent = ''; r.why = ''"
+            >
+              ↺ wieder eintragen
+            </EuButton>
+          </div>
+        </div>
         <div class="flex flex-wrap items-end gap-2">
           <EuField
             label="Nachtragen"
