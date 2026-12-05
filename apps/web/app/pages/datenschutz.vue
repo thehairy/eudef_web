@@ -2,8 +2,9 @@
 /*
  * Datenschutzerklärung nach Art. 13 und 14 DSGVO, abgeleitet aus dem, was die Website tatsächlich verarbeitet.
  * Ändert sich die Verarbeitung (z. B. Discord-Bot- oder TeamSpeak-Abgleich ab Phase 9/10), muss dieser Text mit.
- * Zusagen, die erst mit Phase 8 technisch umgesetzt werden: Löschfrist IP-Adressen (DS-02), Server-Logs (DS-11),
- * Bericht und Löschung über die Kontoseite (DS-03/04), Löschung 12 Monate nach dem Austritt (DS-12). Bis dahin laufen Anfragen per E-Mail oder Discord.
+ * Umsetzung der Zusagen (Phase 8): Löschfrist IP-Adressen und Ehemalige per Nitro-Task `privacy:retention` (DS-02, DS-12),
+ * Server-Logs per ops/Caddyfile (DS-11), Bericht und Löschauftrag auf der Kontoseite (DS-03/04),
+ * Aufbewahrung der Backups = BACKUP_KEEP_DAYS in ops/backup.sh (docs/betrieb.md).
  */
 useSeoMeta({ title: 'Datenschutz · EUDEF' })
 const { info, complete } = useLegal()
@@ -14,6 +15,8 @@ const RETENTION_AFTER_LEAVE = '12 Monate nach deinem Austritt löschen wir dein 
 const LOGIN_IP_DAYS = 90
 /** Tage, die Server-Logs des Reverse Proxys aufbewahrt werden (DS-11) */
 const SERVER_LOG_DAYS = 7
+/** Tage, die Datenbank-Backups aufbewahrt werden (Standard BACKUP_KEEP_DAYS in ops/backup.sh) */
+const BACKUP_DAYS = 14
 
 const cookies = [
   { name: 'eudef_session', purpose: 'Hält dich im Portal angemeldet. Enthält nur eine zufällige Kennung.', duration: 'Bis zum Schließen des Browsers, mit „Angemeldet bleiben“ 30 Tage ab der letzten Nutzung' },
@@ -148,13 +151,15 @@ const cookies = [
         placeholder="Frist und Vorgehen nach dem Austritt"
       />
       Auf deinen Wunsch löschen wir beides schon früher, innerhalb eines Monats; dann steht dort „Gelöschtes Mitglied“. Für IP-Adressen gelten die kürzeren Fristen aus den Abschnitten 3
-      und 6.
+      und 6. Sicherungskopien der Datenbank bewahren wir {{ BACKUP_DAYS }} Tage auf; gelöschte Daten verschwinden spätestens
+      dann auch daraus.
     </p>
 
     <h2>9. Deine Rechte</h2>
     <p>
       Du hast das Recht auf Auskunft (Art. 15 DSGVO), Berichtigung (Art. 16), Löschung (Art. 17), Einschränkung der Verarbeitung
-      (Art. 18) und Datenübertragbarkeit (Art. 20). Wende dich dafür an die Kompanieführung auf unserem Discord oder an
+      (Art. 18) und Datenübertragbarkeit (Art. 20). Als Mitglied lädst du alle Daten zu dir auf deiner Kontoseite unter
+      „Meine Daten“ herunter und beauftragst dort auch die Löschung. Ansonsten wende dich an die Kompanieführung auf unserem Discord oder an
       <LegalValue
         :value="info.email"
         placeholder="E-Mail-Adresse"

@@ -56,7 +56,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
   const master = await loadMaster(db)
   const cards = []
   for (const r of visible) {
-    const st = (await loadMissionState(db, r.id))!
+    const st = await loadMissionState(db, r.id)
+    // Gleichzeitig gelöscht: auslassen statt 500
+    if (!st) continue
     const ps = missionPending(st, master)
     const sl = await buildSlotting(db, st, master, [], now)
     const zeus = st.zeusIds.length ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.zeusIds[0]!)))[0]?.c ?? '' : ''

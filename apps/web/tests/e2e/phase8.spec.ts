@@ -79,7 +79,8 @@ test.describe('Phase 8: Dashboard und Datenschutz', () => {
     await expect(recRow.getByRole('alert')).toHaveText('Bitte eine Begründung angeben.')
     await recRow.getByTestId('drill-reject-reason').fill('Keine Begründung im Sinne der Dienstordnung')
     await recRow.getByTestId('drill-reject-go').click()
-    await expect(page.getByTestId('dash-drill-absences')).toHaveCount(0)
+    // Andere Tests können eigene offene Abmeldungen haben: nur die beiden eigenen müssen weg sein
+    await expect(page.getByTestId('dash-drill-absences').locator('li', { hasText: recruit.callsign })).toHaveCount(0)
     const decided = await withDb(db => db.select({ memberId: s.drillAbsenceRequest.memberId, status: s.drillAbsenceRequest.status, why: s.drillAbsenceRequest.decisionReason })
       .from(s.drillAbsenceRequest).where(eq(s.drillAbsenceRequest.missionId, ids.drill)))
     expect(decided.find(d => d.memberId === cadet.memberId)?.status).toBe('approved')

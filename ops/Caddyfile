@@ -1,0 +1,44 @@
+# Reverse Proxy mit automatischem TLS (Let's Encrypt) für den Root-Server.
+# Startet mit `docker compose --profile app up -d` (Dienst „caddy“). Domain kommt aus SITE_DOMAIN in .env.
+#
+# Zugriffsprotokoll: Die Datenschutzerklärung sagt 7 Tage zu (DS-11). Caddy rollt täglich und
+# behält höchstens 7 Tage; die IP wird zusätzlich auf /24 (IPv4) bzw. /48 (IPv6) gekürzt.
+
+{
+	email {$ACME_EMAIL}
+}
+
+{$SITE_DOMAIN} {
+	encode zstd gzip
+
+	reverse_proxy web:3000 {
+		health_uri /api/health
+		health_interval 30s
+	}
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+
+	log {
+		output file /data/logs/access.log {
+			roll_interval 24h
+			roll_keep_for 168h
+			roll_keep 7
+		}
+		format filter {
+			request>remote_ip ip_mask 24 48
+			request>client_ip ip_mask 24 48
+			request>headers>Cookie delete
+			request>headers>Authorization delete
+		}
+	}
+}
+
+# Alte Adresse ohne „www“ bzw. mit „www“ auf die Hauptdomain leiten
+www.{$SITE_DOMAIN} {
+	redir https://{$SITE_DOMAIN}{uri} permanent
+}
