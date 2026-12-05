@@ -10,13 +10,14 @@ const toast = useToast()
 const { data, refresh } = await useFetch('/api/admin/areas', { key: 'admin-areas' })
 
 interface DraftArea { key: number, id: number | null, code: string, name: string, color: string, usage: string, free: boolean, transfers: { to: number, factor: string }[] }
-const d = reactive<{ trainerFactor: string, areas: DraftArea[] }>({ trainerFactor: '0,5', areas: [] })
+const d = reactive<{ trainerFactor: string, areas: DraftArea[], removed: number[] }>({ trainerFactor: '0,5', areas: [], removed: [] })
 let seq = 0
 function load() {
   const x = data.value
   if (!x) return
   d.trainerFactor = String(x.trainerFactor).replace('.', ',')
   d.areas = x.areas.map(a => ({ key: a.id, id: a.id, code: a.code, name: a.name, color: a.color, usage: a.usage, free: a.free, transfers: a.transfers.map(t => ({ to: t.toAreaId, factor: String(t.factor).replace('.', ',') })) }))
+  d.removed = []
   seq = -1
 }
 watch(data, load, { immediate: true })
@@ -29,7 +30,7 @@ const issues = computed(() => areaIssues(draft.value.map(a => ({ ...a, id: a.id 
 const changed = computed(() => {
   const x = data.value
   if (!x) return false
-  return tf.value !== x.trainerFactor || JSON.stringify(draft.value) !== JSON.stringify(x.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers.map(t => ({ toAreaId: t.toAreaId, factor: t.factor })) })))
+  return tf.value !== x.trainerFactor || d.removed.length > 0 || JSON.stringify(draft.value) !== JSON.stringify(x.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers.map(t => ({ toAreaId: t.toAreaId, factor: t.factor })) })))
 })
 const label = (key: number) => {
   const a = d.areas.find(x => x.key === key)
@@ -47,6 +48,7 @@ function addRule(a: DraftArea, e: Event) {
   if (to && !a.transfers.some(t => t.to === to)) a.transfers.push({ to, factor: '1' })
 }
 function removeArea(a: DraftArea) {
+  if (a.id != null) d.removed.push(a.id)
   d.areas = d.areas.filter(x => x !== a)
   for (const x of d.areas) x.transfers = x.transfers.filter(t => t.to !== a.key)
 }
@@ -76,6 +78,7 @@ async function save() {
       body: {
         trainerFactor: tf.value,
         areas: d.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers.map(t => ({ toAreaId: pos.get(t.to)!, factor: num(t.factor) })) })),
+        removed: d.removed,
       },
     })
     toast.add({ title: 'Bereiche gespeichert. Gilt ab dem nächsten AAR bzw. der nächsten Nachbearbeitung; Stundenkonten rechnen sofort neu.', color: 'success' })

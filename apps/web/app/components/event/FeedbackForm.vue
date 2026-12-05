@@ -124,7 +124,7 @@ async function submit() {
       </EuLabel>
       <span class="text-[13px] text-ink-soft">
         <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.</template>
-        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du Feedback gegeben hast – 4 kurze Bewertungen, alles Weitere optional.</template>
+        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du Feedback gegeben hast – {{ asZeus ? 3 : 4 }} kurze Bewertungen, alles Weitere optional.</template>
         <template v-else>{{ asZeus ? 3 : 4 }} kurze Bewertungen, alles Weitere optional.</template>
         <template v-if="offDutyOff"> Offduty: Es werden keine Zeiten gutgeschrieben.</template>
       </span>

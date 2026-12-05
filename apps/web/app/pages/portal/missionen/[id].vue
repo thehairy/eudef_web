@@ -274,7 +274,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 >
                   DLC benötigt: {{ m.dlcs.map(d => d.name).join(', ') }}
                 </EuChip>
-                <EuChip v-if="m.status === 'published' && !m.running && m.gate.ok">
+                <EuChip
+                  v-if="m.over && !m.operationId && m.status === 'published'"
+                  variant="pending"
+                >
+                  AAR ausstehend
+                </EuChip>
+                <EuChip v-else-if="m.status === 'published' && !m.running && !m.over && m.gate.ok">
                   Anmeldung offen
                 </EuChip>
                 <EuChip

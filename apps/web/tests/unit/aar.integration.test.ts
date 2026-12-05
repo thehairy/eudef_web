@@ -288,10 +288,15 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(m!.d).toBe('2026-01-15')
   })
 
-  it('06.2 Bereiche: Bereich in Benutzung ist nicht löschbar (AD-25)', async () => {
+  it('06.2 Bereiche: Bereich in Benutzung ist nicht löschbar; nicht genannte Bereiche bleiben (AD-25)', async () => {
     const cur = await areasAdmin(db)
-    const keep = cur.areas.filter(a => a.id !== ids.areaMed)
-    await expectError(saveAreas(db, viewer('chef'), { trainerFactor: cur.trainerFactor, areas: keep.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers })) }), 409, 'in Benutzung')
+    const mine = cur.areas.filter(a => a.id === ids.areaInf)
+    await expectError(saveAreas(db, viewer('chef'), { trainerFactor: cur.trainerFactor, areas: mine.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color, transfers: a.transfers })), removed: [ids.areaMed!] }), 409, 'in Benutzung')
     expect((await areasAdmin(db)).areas.some(a => a.id === ids.areaMed)).toBe(true)
+    // Nur Infanterie genannt, umbenannt: Medizin und Führung bleiben samt ihren Weitergaben
+    await saveAreas(db, viewer('chef'), { trainerFactor: cur.trainerFactor, areas: mine.map(a => ({ id: a.id, code: a.code, name: `${a.name} neu`, color: a.color, transfers: [] })) })
+    const after = await areasAdmin(db)
+    expect(after.areas.find(a => a.id === ids.areaInf)!.name).toBe(`${tag} I neu`)
+    expect(after.areas.find(a => a.id === ids.areaLead)!.transfers).toEqual([{ toAreaId: ids.areaInf, factor: 1 }])
   })
 })

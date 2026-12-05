@@ -416,12 +416,26 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
                     v-else
                     class="truncate text-[13px] font-semibold"
                   >{{ t.name }}</span>
-                  <span
+                  <svg
                     v-if="t.held"
-                    class="text-[12px] text-gold-text"
-                    title="Stunden zurückgehalten, bis das Feedback abgegeben ist"
+                    class="size-3 shrink-0 text-gold-text"
+                    viewBox="0 0 12 12"
+                    fill="currentColor"
+                    role="img"
                     aria-label="Stunden zurückgehalten"
-                  >⏸</span>
+                  ><title>Stunden zurückgehalten, bis das Feedback abgegeben ist</title><rect
+                    x="2"
+                    y="1.5"
+                    width="3"
+                    height="9"
+                    rx="0.5"
+                  /><rect
+                    x="7"
+                    y="1.5"
+                    width="3"
+                    height="9"
+                    rx="0.5"
+                  /></svg>
                 </span>
                 <span
                   v-else

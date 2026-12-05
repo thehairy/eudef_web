@@ -11,6 +11,8 @@ const Body = z.object({
     color: z.string().max(7),
     transfers: z.array(z.object({ toAreaId: z.number().int(), factor: z.number() })).max(50),
   })).max(50),
+  /** Ausdrücklich gelöschte Bereiche; fehlende bleiben bestehen */
+  removed: z.array(z.number().int().positive()).max(50).default([]),
 })
 
 /** 06.2 Bereiche & Stundenverteilung speichern (AD-11, AD-25, AD-26) */

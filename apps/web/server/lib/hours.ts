@@ -192,18 +192,22 @@ export async function areasAdmin(db: Db) {
   }
 }
 
-export async function saveAreas(db: Database, actor: Actor, input: { trainerFactor: number, areas: AreaDraft[] }) {
+/**
+ * Speichert Bereiche und Weitergaben. Gelöscht wird nur, was in `removed` steht (nicht, was fehlt), damit ein
+ * gleichzeitig angelegter Bereich nicht verloren geht; Weitergaben der genannten Bereiche werden ersetzt.
+ */
+export async function saveAreas(db: Database, actor: Actor, input: { trainerFactor: number, areas: AreaDraft[], removed?: number[] }) {
   const issues = areaIssues(input.areas)
   if (issues.length) throw new ServiceError(issues.join(' '), 400)
   if (!(input.trainerFactor >= 0 && input.trainerFactor <= 2)) throw new ServiceError('Bitte einen Ausbilder-Faktor zwischen 0 und 2 angeben, z. B. 0,5.', 400)
   return db.transaction(async (tx: Tx) => {
     const cur = await areasAdmin(tx)
-    const keep = new Set(input.areas.filter(a => a.id != null).map(a => a.id!))
-    for (const a of cur.areas) {
-      if (keep.has(a.id)) continue
+    const removed = [...new Set(input.removed ?? [])].filter(id => !input.areas.some(a => a.id === id))
+    for (const id of removed) {
+      const a = cur.areas.find(x => x.id === id)
+      if (!a) continue
       if (!a.free) throw new ServiceError(`Bereich ${a.code} ist in Benutzung (${a.usage}) und kann nicht gelöscht werden.`, 409)
     }
-    const removed = cur.areas.filter(a => !keep.has(a.id)).map(a => a.id)
     if (removed.length) await tx.delete(s.area).where(inArray(s.area.id, removed))
     const idOf = new Map<number, number>()
     for (const [i, a] of input.areas.entries()) {
@@ -219,7 +223,8 @@ export async function saveAreas(db: Database, actor: Actor, input: { trainerFact
         idOf.set(-(i + 1), (res as { insertId: number }).insertId)
       }
     }
-    await tx.delete(s.areaTransfer)
+    const named = [...idOf.values()]
+    if (named.length) await tx.delete(s.areaTransfer).where(inArray(s.areaTransfer.fromAreaId, named))
     const rows = input.areas.flatMap((a, i) => {
       const from = a.id ?? idOf.get(-(i + 1))!
       return a.transfers.map(t => ({ fromAreaId: from, toAreaId: t.toAreaId < 0 ? idOf.get(t.toAreaId)! : t.toAreaId, factor: Math.round(t.factor * 1000) / 1000 }))
