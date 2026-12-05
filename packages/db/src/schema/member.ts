@@ -118,8 +118,13 @@ export const recordEntry = mysqlTable('record_entry', {
   /** Eingetragen von, wenn keine Person zugeordnet werden kann (Import) */
   byName: varchar({ length: 128 }).notNull().default(''),
   comment: text(),
+  /**
+   * Herkunft beim Import („Personalakten 2.0!03!A4“). NULL = im Portal angelegt.
+   * Der Import ersetzt nur Einträge mit Herkunft; Portal-Einträge bleiben stehen.
+   */
+  importRef: varchar({ length: 64 }),
   createdAt: createdAt(),
-}, t => [index('record_entry_member_date_idx').on(t.memberId, t.date)])
+}, t => [index('record_entry_member_date_idx').on(t.memberId, t.date), uniqueIndex('record_entry_import_ref_uq').on(t.importRef)])
 
 /** Korrekturprotokoll der Dienstakte (Demo `akteFix`) */
 export const recordFix = mysqlTable('record_fix', {

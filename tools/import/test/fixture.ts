@@ -150,6 +150,185 @@ export function buildMemberList(): ExcelJS.Workbook {
   return wb
 }
 
+const time = (h: number, m = 0) => new Date(Date.UTC(1899, 11, 30, h, m))
+const TEXT_FORMULA = (r: number) => `IFNA(IFS(OR(B${r}="Beförderung",B${r}="Degradierung")=TRUE,"zum",B${r}="Dienstposten","Bestellt zum",B${r}="Laufbahn","wechsel in die Laufbahn"),"")`
+
+/**
+ * Arbeitsmappe im Aufbau von „Personalakten 2.0“: Alpha (offen, viele Einträge), Delta (geschlossen),
+ * Bravo (offen, nur Vorlage), Echo (geschlossen, steht nicht in „Ausg. Spieler“). Charlie hat keine Akte.
+ */
+export function buildPersonnelFiles(): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook()
+  const overview = wb.addWorksheet('Übersicht')
+  overview.getRow(1).values = ['Nr.', 'Name', 'Letzte Änderung', 'Erstellt', 'Geschlossen']
+  overview.getRow(2).values = [1, 'Alpha', d('2025-01-02'), d('2020-01-01')]
+  overview.getRow(3).values = [2, 'Delta', d('2024-12-31'), d('2020-01-01'), d('2024-12-31')]
+  overview.getRow(4).values = [3, 'Bravo', time(0), d('2024-05-01')]
+  overview.getRow(5).values = [4, 'Echo', d('2024-11-01'), d('2024-01-01'), d('2024-11-01')]
+  overview.getRow(6).values = [5]
+
+  const header = ['Datum', 'Aktion', 'Text', 'Rang?', 'Bild', 'Eingetragen von', 'Kommentar', 'Sanktion']
+  const sheet = (name: string, rows: [Date | null, string | null, string | null, string | null, string | null, string | null, string | null][]) => {
+    const ws = wb.addWorksheet(name)
+    ws.getRow(1).values = header
+    rows.forEach(([date, action, target, by, comment, penalty, input], i) => {
+      const r = i + 2
+      ws.getCell(r, 1).value = date
+      ws.getCell(r, 2).value = action
+      // „Text“: Formel aus der Aktion, „Eintritt“ in Zeile 2 und Sonst.-Texte sind Eingaben
+      const shownText = action === 'Beförderung' || action === 'Degradierung' ? 'zum' : action === 'Dienstposten' ? 'Bestellt zum' : action === 'Laufbahn' ? 'wechsel in die Laufbahn' : ''
+      ws.getCell(r, 3).value = input ?? ref(TEXT_FORMULA(r), shownText)
+      ws.getCell(r, 4).value = target
+      ws.getCell(r, 5).value = ref(`IFNA(VLOOKUP(D${r},Daten!$A$2:$B$36,2,FALSE),"")`, '')
+      ws.getCell(r, 6).value = by
+      ws.getCell(r, 7).value = comment
+      ws.getCell(r, 8).value = penalty
+    })
+    for (let r = rows.length + 2; r <= rows.length + 4; r++) ws.getCell(r, 3).value = ref(TEXT_FORMULA(r), '')
+  }
+  sheet('Vorlage', [[null, null, null, null, null, null, 'Eintritt'], [null, 'Beförderung', 'Jäger', null, null, null, null]])
+  sheet('01', [
+    [d('2020-01-01'), null, null, 'Bravo', null, '.', 'Eintritt'],
+    [d('2020-02-01'), 'Beförderung', 'Jäger', 'Bravo', 'Erfundener Kommentar', null, null],
+    [d('2021-01-01'), 'Laufbahn', 'Truppführung', 'Bravo', null, null, null],
+    [d('2022-03-01'), 'Sanktion', null, 'Bravo', 'Erfundener Verstoß', 'Verwarnung', null],
+    [d('2022-05-01'), 'Sonst.', null, 'Unbekannt9', 'Erfundene Auszeichnung', null, null],
+    [d('2022-06-01'), 'Dienstposten', 'Reservist', 'Bravo', null, null, null],
+    [d('2022-07-01'), 'Sonst.', null, 'Bravo', 'Erfundener Austritt', null, 'Verlässt'],
+    [d('2023-01-01'), 'Sonst.', null, 'Bravo', null, null, 'Eintritt'],
+    [d('2024-06-15'), 'Beförderung', 'Unteroffizier', 'Bravo', null, null, null],
+    [null, 'Beförderung', 'Feldwebel', 'Bravo', null, null, null],
+  ])
+  sheet('02', [[d('2020-01-01'), null, null, 'Alpha', null, null, 'Eintritt']])
+  sheet('03', [[null, null, null, null, null, null, 'Eintritt'], [null, 'Beförderung', 'Jäger', null, null, null, null]])
+  sheet('04', [[d('2024-01-01'), null, null, 'Alpha', null, null, 'Eintritt']])
+  wb.addWorksheet('Daten').getCell('A1').value = 'Dropdown Rang'
+  return wb
+}
+
+/**
+ * Arbeitsmappe im Aufbau von „Operationen 24-26“: ein Wochenblatt im alten Layout (Operation Alt), eines im
+ * neuen Layout mit Teilnahmeübersicht (Operation Neu), ein ausgefallenes und ein Blatt, das kein Wochenblatt ist.
+ */
+export function buildWeeklySheets(): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook()
+
+  const alt = wb.addWorksheet('24KW52')
+  alt.getCell('D3').value = 'Operation „Alt“'
+  alt.getCell('D5').value = 'Stratis'
+  alt.getCell('D6').value = 'Ansprechparter: Ali'
+  alt.getCell('D7').value = 'Missionsbauer: Standardmission'
+  alt.getCell('D8').value = d('2024-12-28')
+  alt.getCell('D9').value = 'Uhrzeit:'
+  alt.mergeCells('E9:F9')
+  alt.getCell('E9').value = time(19)
+  alt.getCell('G9').value = time(0, 15)
+  alt.getCell('K3').value = 'Zeus und Zivis'
+  alt.getRow(4).values = [null, null, null, null, null, null, null, null, null, null, 'Rolle:', 'Buddy-Team', 'Benötigter Bereich', 'Stufe', 'Stufe des Spielers', 'Spieler', 'Kontrolle']
+  alt.getCell('K5').value = 'Hauptzeus'
+  alt.getCell('P5').value = 'alpha'
+  alt.getCell('Q5').value = { error: '#REF!' } as V
+  alt.getCell('R5').value = 'A'
+  alt.getCell('K6').value = 'Schütze'
+  alt.getCell('L6').value = 2
+  alt.getCell('P6').value = 'Delta'
+  alt.getCell('R6').value = 'A'
+  alt.getCell('K8').value = 'XXXX 1-1'
+  alt.getCell('K9').value = 'Rolle:'
+  alt.getCell('P9').value = 'Spieler'
+  alt.getCell('K10').value = 'Schütze'
+
+  const neu = wb.addWorksheet('25KW02')
+  neu.getCell('C1').value = 'Es kann sich eingetragen werden!'
+  neu.getCell('H1').value = 'Erfundene Beförderung: Bravo -> Uffz.'
+  neu.getCell('C3').value = 'Operation Neu'
+  neu.getCell('C5').value = 'KARTE: Altis'
+  neu.getCell('C6').value = 'Ansprechpartner: Alpha'
+  neu.getCell('C7').value = 'Missionsbauer:Bravo'
+  neu.getCell('C8').value = 'Fr:'
+  neu.getCell('D8').value = d('2025-01-10')
+  neu.getCell('D9').value = 'Uhrzeit:'
+  neu.getCell('E9').value = time(19)
+  neu.getCell('G9').value = time(23, 30)
+  neu.getCell('D10').value = '1st UP:'
+  neu.getCell('E10').value = new Date('2025-01-07T18:00:00.288Z')
+  neu.getCell('G12').value = 'Event Abgeschlossen'
+  neu.getCell('D14').value = 'Aktuell:'
+  neu.getCell('E14').value = new Date('2026-12-05T12:00:00Z')
+  neu.getCell('K3').value = 'Zeus und Zivis'
+  const head = ['Rolle:', 'Team', 'Bereich', '#', 'Benötigt', 'KI', 'Frei?', 'Stufe Spieler', 'Spieler', 'Rang', 'Check']
+  head.forEach((h, i) => {
+    neu.getCell(4, 11 + i).value = h
+    neu.getCell(18, 11 + i).value = h
+  })
+  neu.getCell('K5').value = 'Hauptzeus'
+  neu.getCell('S5').value = 'Alpha'
+  neu.getCell('V5').value = 'a'
+  neu.getCell('K6').value = 'Reporter'
+  neu.getCell('S6').value = '>20 Spieler'
+  neu.getCell('V6').value = 'V'
+  neu.getCell('K17').value = 'Alpha '
+  const slot = (r: number, role: string, team: number | null, player: string, mark: string) => {
+    neu.getCell(r, 11).value = role
+    neu.getCell(r, 12).value = team
+    neu.getCell(r, 13).value = ref('VLOOKUP(K19,Slotbezeichnung!A:B,2,FALSE)', '#REF!')
+    neu.getCell(r, 19).value = player
+    neu.getCell(r, 22).value = mark
+  }
+  slot(19, 'Sanitäter', 1, 'Bravo', 'a')
+  slot(20, 'Schütze', 1, 'Echo', 'u')
+  slot(21, 'Schütze', 2, 'Unbekannt7', 'e')
+  slot(22, 'Schütze', 2, '', '')
+  slot(23, 'Fallschirmjäger', null, 'BRAVO', 'n')
+  neu.getRow(18).getCell(2).value = 'Spielername'
+  neu.getRow(18).getCell(3).value = 'Status'
+  neu.getRow(18).getCell(4).value = 'Kommentar'
+  const resp: [string, string, string][] = [['Alpha', 'Ja', 'x'], ['Bravo', 'Abgemeldet', 'Erfundener Grund'], ['Charlie', 'Urlaub', ''], ['Testkonto', 'Nein', ''], ['Delta', 'Ja', ''], ['Alpha', 'Nein', ''], ['Unbekannt8', 'NE', ''], ['Ja: 2', 'Nein: 1', 'Später: 0']]
+  resp.forEach(([n, st, c], i) => {
+    neu.getCell(19 + i, 2).value = n
+    neu.getCell(19 + i, 3).value = st
+    neu.getCell(19 + i, 4).value = c
+  })
+
+  const weg = wb.addWorksheet('25KW01')
+  weg.getCell('C3').value = 'Operation Weg'
+  weg.getCell('C5').value = 'Malden'
+  weg.getCell('C6').value = 'Ansprechpartner: Alpha'
+  weg.getCell('C7').value = 'Missionsbauer: Alpha'
+  weg.getCell('D8').value = d('2025-01-03')
+  weg.getCell('G12').value = 'Event Ausgefallen - XB'
+
+  wb.addWorksheet('Vorlage')
+  return wb
+}
+
+/** Arbeitsmappe im Aufbau von „Missionsanmeldung_OEs“ (nur die Blätter für den Abgleich) */
+export function buildSignupWorkbook(): ExcelJS.Workbook {
+  const wb = new ExcelJS.Workbook()
+  const oes = wb.addWorksheet('OEs')
+  oes.mergeCells('B2:E2')
+  oes.getCell('B2').value = '1. Organisationseinheit'
+  oes.getRow(3).values = [null, 'Leiter 1. OE', 'Unteroffizier', 'Alpha']
+  oes.getRow(5).values = [null, 'Unteroffizier', null, 'Bravo']
+  oes.getRow(6).values = [null, 'Schütze', null, 'Geist']
+  oes.getCell('L2').value = 'Reserve'
+  oes.getCell('L3').value = 'KpChef'
+  oes.getCell('N3').value = 'Alpha'
+  oes.getCell('L5').value = 'Schütze'
+  oes.getCell('N5').value = 'Bravo'
+
+  const sl = wb.addWorksheet('Slotbezeichnung')
+  sl.getRow(1).values = ['Slotname', 'Trainingsbereich', 'Standard Stufe', 'Spaltenindex', 'Hinweise zur Verwendung']
+  sl.getRow(2).values = ['Zeus', 'Missionsunterstützung', 3, 1, 'Max 1/Mission']
+  sl.getRow(3).values = ['Sanitäter', 'Kern-Infanterie', 3, 2]
+  sl.getRow(4).values = ['Fallschirmjäger', 'Kern-Infanterie', 1, 3]
+
+  const live = wb.addWorksheet('Daten Liste 2.0')
+  live.getCell('A10').value = 'Name'
+  ;['Alpha', 'Bravo', 'Charlie', 'Foxtrot', 'Testkonto'].forEach((n, i) => live.getCell(11 + i, 1).value = n)
+  return wb
+}
+
 /** Arbeitsmappe wie nach dem Export: einmal schreiben und wieder lesen */
 export async function roundTrip(wb: ExcelJS.Workbook): Promise<ExcelJS.Workbook> {
   const buffer = await wb.xlsx.writeBuffer()

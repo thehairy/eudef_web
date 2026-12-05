@@ -2,7 +2,7 @@ import { sql } from 'drizzle-orm'
 import { check, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, eventType, factor, flag, fk, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
-import { mission } from './mission.ts'
+import { mission, SIGNUP_STATUS } from './mission.ts'
 import { rank } from './organisation.ts'
 import { area, role } from './role.ts'
 
@@ -28,8 +28,27 @@ export const operation = mysqlTable('operation', {
   durationHours: hours(),
   /** Offduty gewertet („Offduty-Zeiten werten“) */
   offDutyCounted: flag(),
+  /** Missionsbauer; Name, wenn kein Mitglied zugeordnet werden kann (Import) */
+  builderId: fk().references(() => member.id, { onDelete: 'set null' }),
+  builderName: varchar({ length: 64 }).notNull().default(''),
   createdAt: createdAt(),
 }, t => [index('operation_date_idx').on(t.date)])
+
+/**
+ * Rückmeldungen zu einem vergangenen Einsatz (Wochenblätter „Operationen 24-26“, Teilnahmeübersicht).
+ * Für Missionen aus dem Portal stehen sie in `signup`; beim Abschluss bleiben sie dort.
+ */
+export const operationSignup = mysqlTable('operation_signup', {
+  id: pk(),
+  operationId: fk().notNull().references(() => operation.id, { onDelete: 'cascade' }),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  displayName: varchar({ length: 64 }).notNull().default(''),
+  status: mysqlEnum(SIGNUP_STATUS).notNull(),
+  comment: varchar({ length: 512 }).notNull().default(''),
+}, t => [
+  uniqueIndex('operation_signup_operation_member_uq').on(t.operationId, t.memberId),
+  index('operation_signup_member_idx').on(t.memberId),
+])
 
 /** Zeus eines Einsatzes, Position 1 = Hauptzeus */
 export const operationZeus = mysqlTable('operation_zeus', {

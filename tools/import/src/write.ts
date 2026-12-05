@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, like, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, like, sql } from 'drizzle-orm'
 import type { Database } from '@eudef/db'
 import { schema as s } from '@eudef/db'
 import type { ImportPlan } from './resolve.ts'
@@ -30,14 +30,21 @@ const atNoonUtc = (day: string | null) => (day ? new Date(`${day}T12:00:00.000Z`
 /** Änderungen an bedingten Freigaben im Portal (06.2), die der Import überschreiben würde */
 export const RULE_ADMIN_ACTION = 'roles.rules.save'
 
+/** Akteneinträge, die zeigen, dass Laufbahn, Rang oder Eintritt im Portal gepflegt wurden */
+const MEMBER_EDIT_KINDS = ['EINTRITT', 'BEFÖRDERUNG', 'DEGRADIERUNG', 'LAUFBAHN', 'ENTLASSUNG', 'WIEDERAUFNAHME'] as const
+
 /**
  * @param opts.forceRules bedingte Freigaben auch dann aus der Matrix schreiben, wenn sie im Portal (06.2) geändert wurden.
  * Ohne bleiben sie in dem Fall unverändert (Zähler „Regeln (im Portal geändert, behalten)“).
+ * @param opts.forceMembers Laufbahn, Rang, Eintritt und letzte Beförderung auch bei Mitgliedern schreiben, deren Akte im Portal
+ * fortgeführt wurde (Akteneintrag ohne Import-Herkunft). Ohne bleiben diese Felder dort unverändert.
  */
-export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRules?: boolean } = {}): Promise<Record<string, number>> {
+export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRules?: boolean, forceMembers?: boolean } = {}): Promise<Record<string, number>> {
   return db.transaction(async (tx: Tx) => {
     const fromPortal = await tx.select({ n: sql<number>`count(*)` }).from(s.operation).where(isNotNull(s.operation.missionId))
     if (Number(fromPortal[0]?.n ?? 0) > 0) throw new Error('Es gibt Einsätze aus dem Portal. Der Import ersetzt die Historie und läuft deshalb nicht mehr.')
+    const portalAars = await tx.select({ n: sql<number>`count(*)` }).from(s.aar).where(isNotNull(s.aar.authorId))
+    if (Number(portalAars[0]?.n ?? 0) > 0) throw new Error('Es gibt AARs, die im Portal bearbeitet wurden. Der Import ersetzt die Historie und läuft deshalb nicht mehr.')
 
     const { master } = plan
 
@@ -88,18 +95,28 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
     }
     const orgUnitId = new Map((await tx.select().from(s.orgUnit)).map(o => [o.name, o.id]))
 
-    /* Mitglieder: Callsign ist der Schlüssel, die ID bleibt bei jedem Lauf gleich */
+    /* Mitglieder: Callsign ist der Schlüssel, die ID bleibt bei jedem Lauf gleich.
+       Wurde die Akte im Portal fortgeführt (Beförderung, Laufbahn … ohne Import-Herkunft), bleiben Laufbahn, Rang,
+       Eintritt und letzte Beförderung so, wie das Portal sie gesetzt hat. */
+    const edited = new Set((await tx.selectDistinct({ callsign: s.member.callsign }).from(s.recordEntry)
+      .innerJoin(s.member, eq(s.member.id, s.recordEntry.memberId))
+      .where(and(isNull(s.recordEntry.importRef), inArray(s.recordEntry.kind, [...MEMBER_EDIT_KINDS])))).map(r => r.callsign))
+    let keptMembers = 0
     for (const m of plan.members) {
       const values = {
         callsign: m.callsign,
         careerId: m.career ? careerId.get(m.career) ?? null : null,
         rankId: m.rank ? rankId(m.rank.track, m.rank.name) ?? null : null,
         orgUnitId: m.orgUnit ? orgUnitId.get(m.orgUnit) ?? null : null,
+        joinedOn: m.joinedOn,
         lastActiveOn: m.lastActiveOn,
         lastPromotionOn: m.lastPromotionOn,
       }
       const { callsign: _c, ...update } = values
-      await tx.insert(s.member).values(values).onDuplicateKeyUpdate({ set: update })
+      const keep = edited.has(m.callsign) && !opts.forceMembers
+      if (keep) keptMembers++
+      const { careerId: _ca, rankId: _r, joinedOn: _j, lastPromotionOn: _l, ...rest } = update
+      await tx.insert(s.member).values(values).onDuplicateKeyUpdate({ set: keep ? rest : update })
     }
     const callsigns = plan.members.map(m => m.callsign)
     const memberRows = callsigns.length ? await tx.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.callsign, callsigns)) : []
@@ -158,6 +175,61 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       if (unique.length) await tx.insert(s.trainingCredit).values(unique.map(c => ({ bookingId, memberId: idOf(c)! })))
     }
 
+    /* Wochenblätter: Uhrzeit, Missionsbauer, archivierte Besetzung (AAR), Rückmeldungen */
+    for (const w of plan.weeks) {
+      const operationId = opId.get(w.eventNo)
+      if (!operationId) continue
+      await tx.update(s.operation).set({
+        startsAt: w.startsAt,
+        endsAt: w.endsAt,
+        builderId: idOf(w.builderCallsign),
+        builderName: w.builderName,
+      }).where(eq(s.operation.id, operationId))
+      const [res] = await tx.insert(s.aar).values({ operationId, status: 'final', notes: w.notes.length ? w.notes : null, finalizedAt: w.endsAt ?? w.startsAt ?? undefined })
+      const aarId = (res as { insertId: number }).insertId
+      await insertMany(w.slots, part => tx.insert(s.aarSlot).values(part.map((x) => {
+        const role = x.roleSlug ? roleId.get(x.roleSlug) ?? null : null
+        const area = x.roleSlug ? master.roles.find(r => r.slug === x.roleSlug)?.area : undefined
+        return {
+          aarId,
+          groupName: x.groupName,
+          groupSort: x.groupSort,
+          roleId: role,
+          roleName: x.roleName,
+          areaId: area ? areaId.get(area) ?? null : null,
+          memberId: idOf(x.callsign),
+          displayName: x.displayName,
+          noShow: x.noShow,
+          buddyTeam: x.buddyTeam,
+          sort: x.sort,
+        }
+      })))
+      await insertMany(w.signups, part => tx.insert(s.operationSignup).values(part.map(x => ({ operationId, memberId: idOf(x.callsign), status: x.status, comment: x.comment }))))
+    }
+
+    /* Dienstakte: Einträge aus den Personalakten werden ersetzt, Einträge aus dem Portal bleiben.
+       Importierte Einträge mit Korrektur im Portal (record_fix) bleiben ebenfalls stehen. */
+    const fixed = new Set((await tx.selectDistinct({ ref: s.recordEntry.importRef }).from(s.recordFix)
+      .innerJoin(s.recordEntry, eq(s.recordEntry.id, s.recordFix.recordEntryId))
+      .where(isNotNull(s.recordEntry.importRef))).map(r => r.ref!))
+    let keptRecords = 0
+    if (plan.sources.personnelFiles) {
+      const imported = await tx.select({ id: s.recordEntry.id, ref: s.recordEntry.importRef }).from(s.recordEntry).where(isNotNull(s.recordEntry.importRef))
+      const drop = imported.filter(r => !fixed.has(r.ref!)).map(r => r.id)
+      for (const part of chunks(drop)) await tx.delete(s.recordEntry).where(inArray(s.recordEntry.id, part))
+      keptRecords = imported.length - drop.length
+      await insertMany(plan.records.filter(r => !fixed.has(r.importRef)), part => tx.insert(s.recordEntry).values(part.map(r => ({
+        memberId: idOf(r.callsign)!,
+        date: r.date,
+        kind: r.kind,
+        text: r.text,
+        comment: r.comment,
+        byId: idOf(r.byCallsign),
+        byName: r.byName,
+        importRef: r.importRef,
+      }))))
+    }
+
     await insertMany(plan.legacyHours, part => tx.insert(s.legacyHours).values(part.map(h => ({ memberId: idOf(h.callsign)!, areaId: areaId.get(h.area)!, hours: h.hours }))))
 
     await insertMany(plan.unlocks, part => tx.insert(s.unlock).values(part.map(u => ({
@@ -197,6 +269,10 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       Teilnahmen: plan.operations.reduce((n, o) => n + o.participations.length, 0),
       Ausbildungen: plan.trainings.length,
       Slotfreigaben: plan.unlocks.length,
+      ...(plan.sources.personnelFiles ? { Akteneinträge: plan.records.length - keptRecords } : {}),
+      ...(keptRecords ? { 'Akteneinträge mit Korrektur im Portal (behalten)': keptRecords } : {}),
+      ...(plan.sources.weeklySheets ? { 'Wochenblätter (AAR)': plan.weeks.length } : {}),
+      ...(keptMembers ? { 'Mitglieder mit Portal-Änderungen (Laufbahn/Rang/Eintritt behalten – mit --force-members überschreiben)': keptMembers } : {}),
       ...(keepRules ? { 'Regeln (im Portal geändert, behalten – mit --force-rules überschreiben)': 0 } : { Regeln: plan.unlockRules.length }),
     }
   })

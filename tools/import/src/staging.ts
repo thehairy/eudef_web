@@ -130,3 +130,84 @@ export interface AliasFile {
   /** Rollennamen der Sheets → Rollenname der Demo, wenn die Schreibweise abweicht */
   roles?: Record<string, string>
 }
+
+/* ---------- Personalakten 2.0 ---------- */
+
+/** Spalte „Aktion“ der Akte (leer = Eintritt in Zeile 2) */
+export type RecordAction = 'Eintritt' | 'Beförderung' | 'Degradierung' | 'Laufbahn' | 'Dienstposten' | 'Sanktion' | 'Entlassung' | 'Sonst.' | ''
+
+export interface StagedRecord {
+  date: Day | null
+  action: RecordAction | string
+  /** Angezeigter Wert der Spalte „Text“ (Formel aus der Aktion, z. B. „zum“, „Bestellt zum“) oder Eingabe („Verlässt“) */
+  text: string
+  /** „Rang?“: Rang, Laufbahn oder Dienstposten */
+  target: string
+  by: string
+  comment: string
+  /** Spalte „Sanktion“: verhängte Maßnahme */
+  penalty: string
+  origin: Origin
+}
+
+export interface StagedPersonnelFile {
+  /** Blattname „01“ … „66“ */
+  sheet: string
+  name: string
+  createdOn: Day | null
+  closedOn: Day | null
+  entries: StagedRecord[]
+  origin: Origin
+}
+
+export interface PersonnelFilesData { files: StagedPersonnelFile[], notes: string[] }
+
+/* ---------- Operationen 24-26 (Wochenblätter) ---------- */
+
+export interface StagedWeekSlot {
+  group: string
+  groupSort: number
+  role: string
+  buddyTeam: number | null
+  /** Spieler-Zelle wie eingetragen (Name oder Platzhalter wie „>21 Spieler“, „Bravo voll“) */
+  player: string
+  /** Kennzeichen rechts neben „Kontrolle“/„Check“ (A, V, E, N, U, W, X, Ü …), groß geschrieben */
+  mark: string
+  origin: Origin
+}
+
+export interface StagedWeekResponse { name: string, status: string, comment: string, origin: Origin }
+
+export interface StagedWeek {
+  sheet: string
+  title: string
+  mapName: string
+  date: Day | null
+  /** Uhrzeit „HH:MM“ (Europe/Berlin) */
+  start: string | null
+  end: string | null
+  contact: string
+  builder: string
+  /** Auswahl „Event Abgeschlossen“, „Event Ausgefallen - XB“ … (leer bei alten Blättern) */
+  state: string
+  /** Freitext oben rechts (Beförderungen, Hinweise zur Gutschrift) */
+  remarks: string[]
+  slots: StagedWeekSlot[]
+  responses: StagedWeekResponse[]
+  origin: Origin
+}
+
+export interface WeeklySheetsData { weeks: StagedWeek[], notes: string[] }
+
+/* ---------- Missionsanmeldung (nur Abgleich) ---------- */
+
+export interface StagedRosterUnit { name: string, lead: string, members: string[], origin: Origin }
+export interface StagedSlotName { role: string, area: string, hint: string, origin: Origin }
+
+export interface SignupWorkbookData {
+  units: StagedRosterUnit[]
+  slotNames: StagedSlotName[]
+  /** Namen aus „Daten Liste 2.0“ (liest die Live-Mitgliederliste) */
+  liveMembers: string[]
+  notes: string[]
+}

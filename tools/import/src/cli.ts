@@ -7,7 +7,12 @@
  *   pnpm data:import --missions    Nur Missions-Stammdaten (Katalog, Rollen, Vorlagen, Begrenzungen) aus dem Demo-Datenbestand
  *   pnpm data:verify               Wirksame Rechte aller Mitglieder in der Datenbank mit der Demo vergleichen
  *
+ * Optionale Quellen (neueste passende Datei in import-data/, sonst übersprungen): Personalakten*.xlsx (Dienstakte),
+ * Operationen*.xlsx (Wochenblätter: Uhrzeit, Missionsbauer, Besetzung, Rückmeldungen), Missionsanmeldung*.xlsx (nur Abgleich im Bericht).
+ *
  * Optionen: --dir <Ordner> (Standard: import-data im Repository), --member-list <xlsx>, --demo <html>,
+ * --personnel-files <xlsx>, --operations <xlsx>, --signup <xlsx>, --force-members (Laufbahn/Rang/Eintritt auch bei im Portal
+ * fortgeführten Akten überschreiben),
  * --demo-data <json> (Demo-Datenbestand.json aus dem EUDEF-Paket), --force-org (Rechte auch nach Änderungen im Portal überschreiben),
  * --demo-missions (mit --missions: auch die Demo-Missionen anlegen, nur für lokale Tests), --force-missions (Vorlagen/Katalog auch nach Änderungen im Portal überschreiben),
  * --force-rules (bedingte Freigaben aus der Rollen-Matrix auch nach Änderungen im Portal, 06.2, überschreiben)
@@ -24,6 +29,9 @@ import { buildPlan } from './resolve.ts'
 import { readDemo } from './sources/demo.ts'
 import { type DemoOrgData, readDemoData } from './sources/demo-data.ts'
 import { readMemberList } from './sources/member-list.ts'
+import { readPersonnelFiles } from './sources/personnel-files.ts'
+import { readSignupWorkbook } from './sources/signup-workbook.ts'
+import { readWeeklySheets } from './sources/weekly-sheets.ts'
 import type { AliasFile } from './staging.ts'
 import { writePlan } from './write.ts'
 import { readWorkbook } from './xlsx.ts'
@@ -44,6 +52,10 @@ const { values: args } = parseArgs({
     'demo-missions': { type: 'boolean', default: false },
     'force-missions': { type: 'boolean', default: false },
     'force-rules': { type: 'boolean', default: false },
+    'force-members': { type: 'boolean', default: false },
+    'personnel-files': { type: 'string' },
+    'operations': { type: 'string' },
+    'signup': { type: 'string' },
   },
 })
 
@@ -55,6 +67,17 @@ function newest(pattern: RegExp, what: string): string {
   const files = readdirSync(dir).filter(f => pattern.test(f)).map(f => join(dir, f))
   if (!files.length) throw new Error(`${what} nicht gefunden in ${dir} (erwartet: ${pattern}).`)
   return files.sort((a, b) => statSync(b).mtimeMs - statSync(a).mtimeMs)[0]!
+}
+
+/** Optionale Quelle: ausdrücklich angegeben oder neueste passende Datei, sonst null */
+function optional(arg: string | undefined, pattern: RegExp, what: string): string | null {
+  if (arg) return resolve(arg)
+  try {
+    return newest(pattern, what)
+  }
+  catch {
+    return null
+  }
 }
 
 /** Demo-Datenbestand (optional): ohne ihn bleiben Organisation und Rechte unverändert */
@@ -163,15 +186,37 @@ async function main() {
   const master = readDemo(readFileSync(demoPath, 'utf8'))
   console.log(`Lese ${basename(memberListPath)} …`)
   const list = readMemberList(await readWorkbook(memberListPath))
-  const plan = buildPlan(master, list, aliasData)
+  const filesPath = optional(args['personnel-files'], /^Personalakten.*\.xlsx$/i, 'Personalakten')
+  const opsPath = optional(args.operations, /^Operationen.*\.xlsx$/i, 'Operationen')
+  const signupPath = optional(args.signup, /^Missionsanmeldung.*\.xlsx$/i, 'Missionsanmeldung')
+  const read = async <T>(path: string | null, fn: (wb: Awaited<ReturnType<typeof readWorkbook>>) => T): Promise<T | null> => {
+    if (!path) return null
+    console.log(`Lese ${basename(path)} …`)
+    return fn(await readWorkbook(path))
+  }
+  const extra = {
+    personnelFiles: await read(filesPath, readPersonnelFiles),
+    weeklySheets: await read(opsPath, readWeeklySheets),
+    signupWorkbook: await read(signupPath, readSignupWorkbook),
+  }
+  const plan = buildPlan(master, list, aliasData, extra)
   const orgData = loadOrgData()
   const orgNotes = orgData ? checkOrgData(orgData.org, master.careers.map(c => c.name)) : null
 
   const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-')
   const reportPath = join(dir, `importbericht-${stamp}.md`)
-  writeFileSync(reportPath, renderReport(plan, { memberList: basename(memberListPath), demo: basename(demoPath), demoData: orgData?.file ?? null }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null))
+  writeFileSync(reportPath, renderReport(plan, {
+    memberList: basename(memberListPath),
+    demo: basename(demoPath),
+    demoData: orgData?.file ?? null,
+    personnelFiles: filesPath ? basename(filesPath) : null,
+    operations: opsPath ? basename(opsPath) : null,
+    signup: signupPath ? basename(signupPath) : null,
+  }, orgData && orgNotes ? { org: orgData.org, notes: orgNotes } : null))
   const blocking = isBlocking(plan)
   console.log(`${plan.members.length} Mitglieder, ${plan.operations.length} Einsätze, ${plan.trainings.length} Ausbildungen, ${plan.unlocks.length} Slotfreigaben.`)
+  if (plan.sources.personnelFiles) console.log(`${plan.records.length} Akteneinträge aus ${plan.fileFacts.length} Personalakten.`)
+  if (plan.sources.weeklySheets) console.log(`${plan.weeks.length} Wochenblätter zugeordnet, ${plan.weekUnknownNames.size} Namen dort ohne Zuordnung.`)
   console.log(`Unbekannte Namen: ${plan.issues.unknownNames.size}, Rollen: ${plan.issues.unknownRoles.size}, Hinweise: ${plan.issues.warnings.length}`)
   console.log(`Bericht: ${reportPath}`)
 
@@ -186,7 +231,7 @@ async function main() {
   }
   const { db, pool } = openDb()
   try {
-    const result = await writePlan(db, plan, { forceRules: args['force-rules'] })
+    const result = await writePlan(db, plan, { forceRules: args['force-rules'], forceMembers: args['force-members'] })
     console.log('Import abgeschlossen:', Object.entries(result).map(([k, v]) => `${k} ${v}`).join(', '))
   }
   finally {

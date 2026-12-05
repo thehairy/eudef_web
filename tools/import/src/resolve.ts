@@ -1,7 +1,8 @@
 import { deriveUnlock, formatLevels, parseLevels, type UnlockCode } from '@eudef/domain'
 import { nameKey, slug } from './parse.ts'
 import type { Day, EventType, UnlockLevel } from './parse.ts'
-import type { AliasFile, MasterData, MemberListData, Origin } from './staging.ts'
+import { checkSignupWorkbook, planPersonnelFiles, planWeeks, type HistoryContext, type PlannedFileFacts, type PlannedRecord, type PlannedWeek } from './resolve-history.ts'
+import type { AliasFile, MasterData, MemberListData, Origin, PersonnelFilesData, SignupWorkbookData, WeeklySheetsData } from './staging.ts'
 
 /**
  * Namensauflösung und Abgleich: macht aus der Zwischenform einen Importplan mit Callsigns, Rollen-Slugs
@@ -62,6 +63,8 @@ export interface PlannedMember {
   career: string | null
   rank: { track: string, name: string } | null
   orgUnit: string | null
+  /** Eintritt laut Personalakte (letzter Eintritt bzw. Wiedereintritt) */
+  joinedOn: Day | null
   lastActiveOn: Day | null
   lastPromotionOn: Day | null
   remark: string
@@ -114,6 +117,19 @@ export interface ImportPlan {
   unlockRules: PlannedUnlockRule[]
   unlockLog: { callsign: string, at: Day | null, data: Record<string, unknown> }[]
   aliases: { alias: string, callsign: string | null, note: string }[]
+  /** Dienstakte aus „Personalakten 2.0“ (leer ohne Datei) */
+  records: PlannedRecord[]
+  fileFacts: PlannedFileFacts[]
+  /** Wochenblätter aus „Operationen 24-26“ (leer ohne Datei) */
+  weeks: PlannedWeek[]
+  /** Namen aus Wochenblättern ohne Zuordnung: blockieren nicht, stehen als „Ehemaliges Mitglied“ */
+  weekUnknownNames: Map<string, Origin[]>
+  /** Kennzeichen der Slots: wie viele Slots, davon mit Teilnahme in „OPs 24“ */
+  markStats: Map<string, { slots: number, participated: number }>
+  /** Abgleich mit der Missionsanmeldung (nur Bericht) */
+  signupChecks: string[]
+  /** Welche Quellen gelesen wurden */
+  sources: { personnelFiles: boolean, weeklySheets: boolean, signupWorkbook: boolean }
   /** Bemerkungen, Hinweise der Leser und Zählwerte für den Bericht */
   notes: string[]
   counts: Record<string, number>
@@ -126,7 +142,13 @@ const push = (map: Map<string, Origin[]>, key: string, origin: Origin) => {
   map.set(key, list)
 }
 
-export function buildPlan(master: MasterData, list: MemberListData, file: AliasFile): ImportPlan {
+export interface ExtraSources {
+  personnelFiles?: PersonnelFilesData | null
+  weeklySheets?: WeeklySheetsData | null
+  signupWorkbook?: SignupWorkbookData | null
+}
+
+export function buildPlan(master: MasterData, list: MemberListData, file: AliasFile, sources: ExtraSources = {}): ImportPlan {
   const issues: Issues = { unknownNames: new Map(), unknownRoles: new Map(), unknownAreas: new Map(), unknownRanks: [], unknownCareers: [], formerNames: new Map(), warnings: [] }
   const notes = [...list.notes]
   const counts: Record<string, number> = {}
@@ -143,7 +165,9 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     }
     return true
   })
-  const resolver = new NameResolver(activeRows.map(m => m.name), list.formerNames, file)
+  // Namen geschlossener Personalakten gelten wie „Ausg. Spieler“ als ausgeschieden
+  const closedFiles = (sources.personnelFiles?.files ?? []).filter(f => f.closedOn).map(f => f.name)
+  const resolver = new NameResolver(activeRows.map(m => m.name), [...list.formerNames, ...closedFiles], file)
   for (const a of resolver.brokenAliases()) issues.warnings.push(`Alias zeigt auf kein aktives Mitglied: ${a}`)
 
   const person = (name: string, origin: Origin): PlannedPerson | null => {
@@ -214,6 +238,7 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
       career,
       rank,
       orgUnit: orgByMember.get(nameKey(m.name)) ?? null,
+      joinedOn: null,
       lastActiveOn: m.lastActiveOn,
       lastPromotionOn: m.lastPromotionOn,
       remark: m.remark,
@@ -368,5 +393,57 @@ export function buildPlan(master: MasterData, list: MemberListData, file: AliasF
     ...(file.ignore ?? []).map(alias => ({ alias, callsign: null, note: 'verworfen (Sperrliste)' })),
   ]
 
-  return { master, members, legacyHours, operations, trainings, unlocks, unlockRules, unlockLog, aliases, notes, counts, issues }
+  /* Personalakten, Wochenblätter, Missionsanmeldung */
+  const roleSlugOf = (name: string) => roleBySlug.get(slug(roleAliases.get(slug(name)) ?? name))?.slug ?? null
+  const ctx: HistoryContext = {
+    master,
+    callsigns: members.map(m => m.callsign),
+    lookup: (name) => {
+      const m = resolver.resolve(name)
+      return m.kind === 'member' ? { kind: 'member', callsign: m.callsign } : { kind: m.kind }
+    },
+    strict: (name, origin) => {
+      const m = resolver.resolve(name)
+      if (m.kind === 'unknown') push(issues.unknownNames, name, origin)
+      return m.kind === 'member' ? { kind: 'member', callsign: m.callsign } : { kind: m.kind }
+    },
+    roleSlug: roleSlugOf,
+    memberRank: new Map(activeRows.map(m => [m.name, { rank: m.rank || null, career: members.find(x => x.callsign === m.name)?.career ?? null, lastPromotionOn: m.lastPromotionOn }])),
+    count,
+    warn: t => issues.warnings.push(t),
+    note: t => notes.push(t),
+  }
+  const files = sources.personnelFiles ? planPersonnelFiles(ctx, sources.personnelFiles) : { records: [], facts: [] }
+  // Eintritt und letzte Beförderung aus der Akte; bei der Beförderung gilt das spätere Datum von Akte und Mitgliederliste
+  for (const f of files.facts) {
+    const m = members.find(x => x.callsign === f.callsign)
+    if (!m) continue
+    m.joinedOn = f.joinedOn
+    if (f.lastPromotionOn && (!m.lastPromotionOn || f.lastPromotionOn > m.lastPromotionOn)) m.lastPromotionOn = f.lastPromotionOn
+  }
+  const opRefs = operations.map(o => ({ eventNo: o.eventNo, date: o.date, title: o.title, participants: new Set(o.participations.flatMap(p => (p.callsign ? [p.callsign] : []))) }))
+  const weekPlan = sources.weeklySheets ? planWeeks(ctx, sources.weeklySheets, opRefs) : { weeks: [], unknownNames: new Map<string, Origin[]>(), markStats: new Map() }
+  const signupChecks = sources.signupWorkbook ? checkSignupWorkbook(ctx, sources.signupWorkbook, master.orgUnits) : []
+
+  return {
+    master,
+    members,
+    legacyHours,
+    operations,
+    trainings,
+    unlocks,
+    unlockRules,
+    unlockLog,
+    aliases,
+    records: files.records,
+    fileFacts: files.facts,
+    weeks: weekPlan.weeks,
+    weekUnknownNames: weekPlan.unknownNames,
+    markStats: weekPlan.markStats,
+    signupChecks,
+    sources: { personnelFiles: !!sources.personnelFiles, weeklySheets: !!sources.weeklySheets, signupWorkbook: !!sources.signupWorkbook },
+    notes,
+    counts,
+    issues,
+  }
 }
