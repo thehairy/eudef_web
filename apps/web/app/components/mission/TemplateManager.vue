@@ -472,6 +472,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           v-model="presets"
           :lists="lists"
           :only="gi"
+          standalone
           class="mt-3"
         />
       </div>

@@ -5,7 +5,7 @@
  * Einteilen, Bestätigen und Entfernen von Spielern wirken sofort.
  */
 import type { StoredGroup } from '@eudef/db'
-import { BUDDY_TEAMS, conditionLabel, slotKey } from '@eudef/domain'
+import { BUDDY_TEAMS, conditionLabel, rekeyGroup, slotKey } from '@eudef/domain'
 import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import { apiError } from '~/utils/format'
 
@@ -49,7 +49,7 @@ function addGroup(e: Event) {
   }
   let key = g.key
   for (let n = 2; used.has(key); n++) key = `${g.key}${n}`
-  groups.value.push({ ...g, key })
+  groups.value.push(rekeyGroup(g, key))
 }
 
 /* Spieler einteilen, bestätigen, entfernen (sofort) */

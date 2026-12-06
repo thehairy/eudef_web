@@ -194,8 +194,8 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | SR-14 | Bedingung „Spielerzahl gesamt ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
 | [x] | SR-15 | Bedingung „Anzahl in Gruppe ≥ n“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
 | [x] | SR-16 | Bedingung „Team(s) voll“ | 5 | V (`packages/domain/test/missions.test.ts`: Spielerzahl, Anzahl in Gruppe, Team voll) |
-| [x] | SR-17 | Bedingung „Slots besetzt“ | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
-| [x] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER) |
+| [x] | SR-17 | Bedingung „Slots besetzt“ | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER; Kombinierte Bedingungen), P (`apps/web/tests/e2e/missions-flow.spec.ts`: mehrere Bedingungen mit UND/ODER) |
+| [x] | SR-18 | Bedingungen kombiniert mit UND / ODER | 5 | V (`packages/domain/test/missions.test.ts`: Slots besetzt, UND / ODER; Kombinierte Bedingungen), P (`apps/web/tests/e2e/missions-flow.spec.ts`: mehrere Bedingungen mit UND/ODER) |
 | [x] | SR-19 | Gesperrter Slot zeigt den Grund | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Liste und Einsatzseite … gesperrter Slot) |
 | [x] | SR-20 | Slotten erst ab „Anmeldung (Slots) öffnet“ | 5 | V (`packages/domain/test/missions.test.ts`: Slotten erst ab „Anmeldung öffnet“) |
 | [x] | SR-21 | Wartezeit aus Sanktion verschiebt den eigenen Slot-Beginn | 7 | V (`packages/domain/test/sanctions.test.ts`: SR-21 Wartezeit verschiebt den eigenen Slot-Beginn) |

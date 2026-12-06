@@ -88,12 +88,18 @@ export function evaluateMission(groups: readonly GroupDef[], assignment: Assignm
   }
 }
 
-/** Beschriftung einer Slot-Bezeichnung „Alpha Sanitäter“ für Bedingungen */
+/**
+ * Beschriftung einer Slot-Bezeichnung „Alpha Sanitäter“ für Bedingungen. Kommt die Rolle im Team mehrfach vor,
+ * hängt die laufende Nummer dran („Alpha Truppführer 2“), damit zwei gleiche Slots unterscheidbar bleiben.
+ */
 export function slotKeyLabel(key: string, groups: readonly GroupDef[], roleName: (id: number) => string): string {
   const p = parseSlotKey(key)
   const g = p && groups.find(x => x.key === p.group)
   const s = g && g.slots[p!.index]
-  return s ? `${groupShortName(g!.name)} ${roleName(s.roleId)}` : `Slot ${key}`
+  if (!s) return `Slot ${key}`
+  const same = g!.slots.filter(x => x.roleId === s.roleId).length
+  const nr = same > 1 ? ` ${g!.slots.slice(0, p!.index + 1).filter(x => x.roleId === s.roleId).length}` : ''
+  return `${groupShortName(g!.name)} ${roleName(s.roleId)}${nr}`
 }
 
 /** Text der Bedingung, wie er am gesperrten Slot steht („wenn Alpha voll“, „ab 15 Spielern“) */
@@ -136,4 +142,123 @@ export function normalizeCondition(c: unknown): SlotCondition | null {
     case 'multi': return { k: 'multi', op: o.op === 'or' ? 'or' : 'and', parts: (Array.isArray(o.parts) ? o.parts : []).slice(0, 10).map(normalizeCondition).filter((x): x is SlotCondition => !!x) }
     default: return null
   }
+}
+
+/* ------------------------------------------------------------------ Bezüge auf Slots und Teams pflegen */
+
+type WithConditions = { key: string, slots: { condition: SlotCondition | null }[] }
+
+/**
+ * Bezüge einer Bedingung umschreiben. `slot`/`team` liefern den neuen Schlüssel oder null, wenn der Bezug wegfällt
+ * (Slot oder Team gelöscht): Er verschwindet dann aus der Liste. „Anzahl in Team“ behält den alten Schlüssel,
+ * damit die Bedingung nicht still zu „immer offen“ wird – der Editor meldet den fehlenden Bezug.
+ */
+export function mapConditionRefs(c: SlotCondition | null, slot: (key: string) => string | null, team: (key: string) => string | null = k => k): SlotCondition | null {
+  if (!c) return null
+  switch (c.k) {
+    case 'slots': return { k: 'slots', slots: c.slots.map(slot).filter((x): x is string => !!x) }
+    case 'full': return { k: 'full', teams: c.teams.map(team).filter((x): x is string => !!x) }
+    case 'count': return { k: 'count', group: team(c.group) ?? c.group, n: c.n }
+    case 'multi': return { k: 'multi', op: c.op, parts: c.parts.map(p => mapConditionRefs(p, slot, team)).filter((x): x is SlotCondition => !!x) }
+    default: return c
+  }
+}
+
+function remapAll(groups: readonly WithConditions[], slot: (key: string) => string | null, team?: (key: string) => string | null) {
+  for (const g of groups) {
+    for (const s of g.slots) {
+      if (s.condition) s.condition = mapConditionRefs(s.condition, slot, team)
+    }
+  }
+}
+
+/** Slot i ist an Position j gewandert (Tausch im Editor): Bezüge auf beide Positionen tauschen */
+export function swapSlotRefs(groups: readonly WithConditions[], groupKey: string, i: number, j: number): void {
+  const a = slotKey(groupKey, i)
+  const b = slotKey(groupKey, j)
+  remapAll(groups, k => (k === a ? b : k === b ? a : k))
+}
+
+/** Slot i wird gelöscht: Bezüge darauf entfallen, spätere Slots rücken eine Position vor. Vor dem Löschen aufrufen. */
+export function removeSlotRefs(groups: readonly WithConditions[], groupKey: string, i: number): void {
+  remapAll(groups, (k) => {
+    const p = parseSlotKey(k)
+    if (!p || p.group !== groupKey || p.index < i) return k
+    return p.index === i ? null : slotKey(groupKey, p.index - 1)
+  })
+}
+
+/** Team wird gelöscht: Bezüge auf seine Slots und auf das Team selbst entfallen. Vor dem Löschen aufrufen. */
+export function removeGroupRefs(groups: readonly WithConditions[], groupKey: string): void {
+  remapAll(groups, k => (parseSlotKey(k)?.group === groupKey ? null : k), k => (k === groupKey ? null : k))
+}
+
+/**
+ * Team bekommt einen neuen Schlüssel (Preset ein zweites Mal eingefügt): Bezüge innerhalb des Teams auf sich selbst
+ * mitziehen. Gibt eine Kopie zurück.
+ */
+export function rekeyGroup<G extends WithConditions>(g: G, key: string): G {
+  const old = g.key
+  if (old === key) return g
+  const slot = (k: string) => {
+    const p = parseSlotKey(k)
+    return p && p.group === old ? slotKey(key, p.index) : k
+  }
+  const team = (k: string) => (k === old ? key : k)
+  return { ...g, key, slots: g.slots.map(s => ({ ...s, condition: mapConditionRefs(s.condition, slot, team) })) }
+}
+
+/** Slots, die sicher besetzt sein müssen, damit die Bedingung erfüllt ist (UND: alle Teile, ODER: nur gemeinsame) */
+function requiredSlots(c: SlotCondition | null): Set<string> {
+  if (!c) return new Set()
+  if (c.k === 'slots') return new Set(c.slots)
+  if (c.k !== 'multi' || !c.parts.length) return new Set()
+  const sets = c.parts.map(requiredSlots)
+  if (c.op === 'and') return new Set(sets.flatMap(x => [...x]))
+  return new Set([...sets[0]!].filter(k => sets.every(x => x.has(k))))
+}
+
+/**
+ * Hinweise zur Bedingung eines Slots im Editor: leere Auswahl, fehlende oder ausgeschaltete Bezüge, Bezug auf sich
+ * selbst und gegenseitige Abhängigkeit (beide Slots warten aufeinander und öffnen nie).
+ */
+export function conditionProblems(c: SlotCondition | null, self: string, groups: readonly GroupDef[], roleName: (id: number) => string): string[] {
+  if (!c) return []
+  const out: string[] = []
+  const byKey = new Map(groups.map(g => [g.key, g]))
+  const slotOf = (k: string) => {
+    const p = parseSlotKey(k)
+    const g = p && byKey.get(p.group)
+    return g && g.slots[p!.index] ? { g, s: g.slots[p!.index]! } : null
+  }
+  const walk = (x: SlotCondition) => {
+    switch (x.k) {
+      case 'slots':
+        if (!x.slots.length) out.push('Noch kein Slot gewählt – der Slot bleibt gesperrt.')
+        for (const k of x.slots) {
+          const t = slotOf(k)
+          if (k === self) out.push('Der Slot wartet auf sich selbst und öffnet nie.')
+          else if (!t) out.push(`${k} gibt es nicht mehr – bitte neu wählen.`)
+          else if (t.g.mode === 'off') out.push(`${slotKeyLabel(k, groups, roleName)} liegt in einem ausgeschalteten Team und wird nie besetzt.`)
+        }
+        break
+      case 'full':
+        if (!x.teams.length) out.push('Noch kein Team gewählt – der Slot bleibt gesperrt.')
+        for (const k of x.teams) if (!byKey.has(k)) out.push(`Team „${k}“ gibt es nicht mehr.`)
+        break
+      case 'count':
+        if (!byKey.has(x.group)) out.push(`Team „${x.group}“ gibt es nicht mehr.`)
+        break
+      case 'multi':
+        if (!x.parts.length) out.push('Noch keine Bedingung in der Kombination.')
+        x.parts.forEach(walk)
+        break
+    }
+  }
+  walk(c)
+  for (const k of requiredSlots(c)) {
+    const t = slotOf(k)
+    if (k !== self && t && requiredSlots(t.s.condition).has(self)) out.push(`${slotKeyLabel(k, groups, roleName)} wartet seinerseits auf diesen Slot – keiner der beiden öffnet.`)
+  }
+  return [...new Set(out)]
 }

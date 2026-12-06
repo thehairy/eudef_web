@@ -5,7 +5,7 @@
  * Höchstgrenzen der Begrenzungen werden beim Hinzufügen angezeigt (ME-11).
  */
 import type { StoredGroup } from '@eudef/db'
-import { BUDDY_TEAMS, conditionLabel, GROUP_KIND_LABELS, groupCategory, maxBlockedAdd, SIDES, type SlotLimit, slotKey, squadLabel } from '@eudef/domain'
+import { BUDDY_TEAMS, conditionLabel, GROUP_KIND_LABELS, groupCategory, maxBlockedAdd, removeGroupRefs, removeSlotRefs, SIDES, type SlotLimit, slotKey, squadLabel, swapSlotRefs } from '@eudef/domain'
 import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import { apiError } from '~/utils/format'
 
@@ -29,6 +29,8 @@ const props = defineProps<{
   presets?: (StoredGroup & { own?: boolean })[]
   /** „Eigene Team-Vorlagen“: Gruppe bzw. Trupp als eigene Vorlage speichern */
   canOwn?: boolean
+  /** Presets: jedes Team steht für sich, Bedingungen beziehen sich nur auf Slots des eigenen Teams */
+  standalone?: boolean
   /** Feste Inhaber ausblenden (Assistent ohne „Feste Slots verwenden“): Werte bleiben, werden nur nicht gezeigt */
   hideFixed?: boolean
 }>()
@@ -39,6 +41,8 @@ const toast = useToast()
 const roles = computed(() => props.lists.roles.filter(r => !r.disabled).toSorted((a, b) => a.name.localeCompare(b.name, 'de')))
 const roleName = (id: number) => props.lists.roles.find(r => r.id === id)?.name ?? '?'
 const editing = ref<{ g: number, i: number } | null>(null)
+/** Teams, auf die sich Bedingungen beziehen dürfen (bei Presets nur das eigene) */
+const refGroups = (gi: number) => (props.standalone ? [groups.value[gi]!] : groups.value)
 defineExpose({ close: () => (editing.value = null) })
 
 function addSlot(gi: number) {
@@ -54,6 +58,7 @@ function addSlot(gi: number) {
   editing.value = { g: gi, i: g.slots.length - 1 }
 }
 function removeSlot(gi: number, i: number) {
+  removeSlotRefs(refGroups(gi), groups.value[gi]!.key, i)
   groups.value[gi]!.slots.splice(i, 1)
   editing.value = null
 }
@@ -62,9 +67,11 @@ function moveSlot(gi: number, i: number, d: number) {
   const j = i + d
   if (j < 0 || j >= s.length) return
   ;[s[i], s[j]] = [s[j]!, s[i]!]
+  swapSlotRefs(refGroups(gi), groups.value[gi]!.key, i, j)
   editing.value = { g: gi, i: j }
 }
 function removeGroup(gi: number) {
+  if (!props.standalone) removeGroupRefs(groups.value, groups.value[gi]!.key)
   groups.value.splice(gi, 1)
   editing.value = null
 }
@@ -126,21 +133,6 @@ async function saveOwn(g: StoredGroup, squadKey?: string) {
   }
 }
 
-type CondKind = '' | 'wb' | 'E' | 'total' | 'count' | 'full' | 'keep'
-function condKind(c: StoredGroup['slots'][number]['condition']): CondKind {
-  if (!c) return ''
-  return c.k === 'slots' || c.k === 'multi' ? 'keep' : c.k
-}
-function setCond(s: StoredGroup['slots'][number], k: CondKind, gKey: string) {
-  if (k === 'keep') return
-  const other = groups.value.find(g => g.key !== gKey)?.key ?? gKey
-  s.condition = k === '' ? null : k === 'total' ? { k, n: 14 } : k === 'count' ? { k, group: other, n: 3 } : k === 'full' ? { k, teams: [other] } : { k }
-}
-function toggleTeam(s: StoredGroup['slots'][number], key: string) {
-  if (s.condition?.k !== 'full') return
-  const t = s.condition.teams
-  s.condition.teams = t.includes(key) ? t.filter(x => x !== key) : [...t, key]
-}
 const dlcName = (id: number) => props.lists.dlcs.find(d => d.id === id)?.name ?? '?'
 function addDlc(s: StoredGroup['slots'][number], e: Event) {
   const el = e.target as HTMLSelectElement
@@ -159,7 +151,7 @@ function plainTile(g: StoredGroup, i: number): SlotTileData {
     role: roleName(s.roleId),
     note: s.note,
     state: s.condition ? 'lock' : 'free',
-    sub: s.condition ? conditionLabel(s.condition, groups.value, roleName) : '',
+    sub: s.condition ? conditionLabel(s.condition, props.standalone ? [g] : groups.value, roleName) : '',
     hours: '',
     dlcs: [],
     needDlcs: [],
@@ -473,82 +465,13 @@ function slotBlocks(g: StoredGroup) {
                         </option>
                       </EuInput>
                     </EuField>
-                    <EuField label="Bedingung">
-                      <EuInput
-                        as="select"
-                        size="s"
-                        :value="condKind(s.condition)"
-                        @change="(e: Event) => setCond(s, (e.target as HTMLSelectElement).value as CondKind, g.key)"
-                      >
-                        <option value="">
-                          immer offen
-                        </option>
-                        <option value="wb">
-                          bei Bedarf (Zeus gibt frei)
-                        </option>
-                        <option value="E">
-                          wenn Einsteigerslots belegt
-                        </option>
-                        <option value="total">
-                          ab n Spielern
-                        </option>
-                        <option value="count">
-                          ab n in Team
-                        </option>
-                        <option value="full">
-                          wenn Team(s) voll
-                        </option>
-                        <option
-                          v-if="condKind(s.condition) === 'keep'"
-                          value="keep"
-                        >
-                          {{ conditionLabel(s.condition, groups, roleName) }} (unverändert)
-                        </option>
-                      </EuInput>
-                    </EuField>
-                    <EuField
-                      v-if="s.condition?.k === 'total' || s.condition?.k === 'count'"
-                      label="Offen ab (Spieler)"
-                    >
-                      <EuInput
-                        size="s"
-                        type="number"
-                        min="1"
-                        :value="s.condition.n + 1"
-                        @change="(e: Event) => { if (s.condition && 'n' in s.condition) s.condition.n = Math.max(0, Number((e.target as HTMLInputElement).value) - 1) }"
-                      />
-                    </EuField>
-                    <EuField
-                      v-if="s.condition?.k === 'count'"
-                      label="in Team"
-                    >
-                      <EuInput
-                        v-model="s.condition.group"
-                        as="select"
-                        size="s"
-                      >
-                        <option
-                          v-for="o in groups"
-                          :key="o.key"
-                          :value="o.key"
-                        >
-                          {{ o.name }}
-                        </option>
-                      </EuInput>
-                    </EuField>
-                    <div
-                      v-if="s.condition?.k === 'full'"
-                      class="col-span-2 flex flex-wrap gap-3"
-                    >
-                      <EuCheckLabel
-                        v-for="o in groups.filter(x => x.key !== g.key)"
-                        :key="o.key"
-                        :model-value="s.condition.teams.includes(o.key)"
-                        @update:model-value="toggleTeam(s, o.key)"
-                      >
-                        {{ o.name }} voll
-                      </EuCheckLabel>
-                    </div>
+                    <MissionSlotConditionEditor
+                      v-model="s.condition"
+                      class="col-span-2"
+                      :groups="refGroups(gi)"
+                      :self="slotKey(g.key, i)"
+                      :role-name="roleName"
+                    />
                     <EuField
                       v-if="!hideFixed"
                       label="Fester Inhaber"
