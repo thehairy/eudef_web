@@ -1,7 +1,11 @@
 name: Deploy netcup Webhosting
 
-# Nur von Hand (Actions › „Deploy netcup Webhosting“ › Run workflow). Anleitung: docs/betrieb-netcup.md
+# Baut das Upload-Paket (pnpm netcup:bundle) und legt es als einzelnen Commit in den Branch deploy-netcup.
+# Plesk holt diesen Branch per Git ab (Websites & Domains › Git) und startet die Anwendung neu.
+# Läuft bei jedem Push auf netcup und von Hand. Anleitung: docs/betrieb-netcup.md
 on:
+  push:
+    branches: [netcup]
   workflow_dispatch:
 
 concurrency:
@@ -9,14 +13,13 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
-  deploy:
-    name: Paket bauen und hochladen
+  publish:
+    name: Paket bauen und nach deploy-netcup legen
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: netcup
     steps:
       - uses: actions/checkout@v7
 
@@ -33,19 +36,16 @@ jobs:
       - name: Paket bauen
         run: pnpm netcup:bundle
 
-      - name: SSH einrichten
+      - name: Nach deploy-netcup schieben
         env:
-          SSH_KEY: ${{ secrets.NETCUP_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.NETCUP_SSH_KNOWN_HOSTS }}
+          SRC_SHA: ${{ github.sha }}
         run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_ed25519 && chmod 600 ~/.ssh/id_ed25519
-          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-
-      - name: Hochladen und neu starten
-        env:
-          NETCUP_SSH: ${{ secrets.NETCUP_SSH }}
-          NETCUP_SSH_PORT: ${{ vars.NETCUP_SSH_PORT }}
-          NETCUP_BASE: ${{ vars.NETCUP_BASE }}
-          NETCUP_SITE_URL: ${{ vars.NETCUP_SITE_URL }}
-        run: ops/netcup/deploy.sh
+          cd dist/netcup/app
+          git init -q -b deploy-netcup
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Paket aus ${SRC_SHA::7} ($(cat VERSION))"
+          # Ein einziger Commit je Stand: der Branch wächst nicht mit jedem Deploy
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" deploy-netcup
+          echo "deploy-netcup = $(cat VERSION)" >> "$GITHUB_STEP_SUMMARY"

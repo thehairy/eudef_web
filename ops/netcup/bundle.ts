@@ -7,6 +7,7 @@
  *   db/src/migrate.mjs   Migrationen als eine Datei (drizzle-orm und mysql2 eingebaut), db/migrations/*.sql
  *   ops/backup.sh        Datenbank-Backup für einen Cronjob
  *   tmp/                 `touch tmp/restart.txt` startet die Anwendung neu
+ * Der Workflow „Deploy netcup Webhosting“ legt genau diesen Inhalt in den Branch deploy-netcup, den Plesk-Git abholt.
  * Anleitung: docs/betrieb-netcup.md
  */
 import { execFileSync } from 'node:child_process'
@@ -43,6 +44,8 @@ cpSync(join(root, 'ops', 'netcup', 'backup.sh'), join(out, 'ops', 'backup.sh'))
 chmodSync(join(out, 'ops', 'backup.sh'), 0o755)
 cpSync(join(root, 'ops', 'netcup', 'app.cjs'), join(out, 'app.cjs'))
 mkdirSync(join(out, 'tmp'), { recursive: true })
+// Leere Ordner kommen nicht in Git (Branch deploy-netcup für Plesk-Git)
+writeFileSync(join(out, 'tmp', '.gitkeep'), '')
 
 let commit = 'unbekannt'
 try {
