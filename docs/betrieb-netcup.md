@@ -126,9 +126,14 @@ Panel-Secrets ist es nicht nötig.
 - Die Node.js-Version bestimmt netcup (Plesk). Sicherheitsupdates kommen, wenn netcup sie bereitstellt.
 - Passenger startet die Website neu, wann es will; der erste Aufruf danach dauert einige Sekunden.
 - Der Discord-Bot läuft ohne Dauerverbindung über die REST-API im Minutentakt ([discord.md](discord.md)); Live-Ereignisse aus Discord (Gateway) gibt es hier nicht.
+- Der TeamSpeak-Abgleich braucht keine Dauerverbindung: Er verbindet sich bei jedem Takt per ServerQuery (TCP,
+  Port meist 10011), fragt ab, setzt Gruppen und trennt wieder. Voraussetzung: netcup lässt ausgehende Verbindungen
+  auf diesen Port zu. Prüfen im Adminpanel 06.7 mit „Verbindung testen“; „Keine Verbindung … (Zeitüberschreitung)“
+  heißt dann meist, dass der Port gesperrt ist (Webhosting) oder der TS-Hoster die IP nicht zulässt.
 
 ## Offene Annahmen (beim Einrichten prüfen)
 
+- Ob ausgehende TCP-Verbindungen zum TeamSpeak-Query-Port (10011) erlaubt sind (siehe oben, „Verbindung testen“).
 - Ob geplante Aufgaben jede Minute laufen dürfen (sonst kommt die Zufallsverteilung zum Missionsbeginn entsprechend später).
 - Ob „Nur lokale Verbindungen“ für den Webserver reicht, obwohl der Datenbankserver eine eigene Adresse hat.
 - Ob Plesk-Git den jedes Mal neu geschriebenen Branch `deploy-netcup` sauber abholt (er wird per Force-Push ersetzt,

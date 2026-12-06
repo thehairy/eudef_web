@@ -17,7 +17,7 @@ und je Recht. Neue Funktionen der Demo nach dem 04.12.2026 kommen hier dazu.
   9 Discord-Bot · 10 TeamSpeak.
 - Go-live erst, wenn kein Eintrag der Phasen 1 bis 8 mehr offen ist. Phase 9 und 10 folgen danach.
 
-Stand: 362 von 376 erledigt (370 davon zählen für den Go-live; offen für den Go-live: 7 Handprüfungen auf dem Server).
+Stand: 363 von 376 erledigt (370 davon zählen für den Go-live; offen für den Go-live: 7 Handprüfungen auf dem Server).
 
 | Phase | offen | erledigt |
 |---|---|---|
@@ -29,7 +29,7 @@ Stand: 362 von 376 erledigt (370 davon zählen für den Go-live; offen für den 
 | 7 Beförderungen, Akte, Sanktionen | 0 | 77 |
 | 8 Rest & Go-live | 7 | 45 |
 | 9 Discord-Bot | 5 | 0 |
-| 10 TeamSpeak | 2 | 0 |
+| 10 TeamSpeak | 1 | 1 |
 
 **Phase 8 gebaut** (05.12.2026, Branch `claude/project-thread-csznw8`): restliche Dashboard-Karten, DSGVO (Auskunft,
 Löschauftrag, Löschung durch Superuser mit Fundstellen und Protokoll, Löschfristen per Nitro-Task `privacy:retention`),
@@ -553,8 +553,8 @@ In der Demo nur angedeutet („die Anbindung folgt“). Kein Go-live-Kriterium; 
 | [ ] | AN-02 | DMs nach den Einstellungen im Konto: Missionen, mein Slot (auch „verdrängt“), Feedback, Beförderung & Akte | 9 | V |
 | [ ] | AN-03 | Missionsankündigungen und geänderte Slotlisten werden in Discord gepostet (bisher Vorschau, ME-22) | 9 | V |
 | [ ] | AN-04 | Discord-Rollen nach Rang, Laufbahn, Dienstposten und OE; täglicher Abgleich meldet Abweichungen ins Audit-Log | 9 | V |
-| [ ] | AN-05 | TeamSpeak-Identität im Konto verknüpfen | 10 | P |
-| [ ] | AN-06 | TeamSpeak-Servergruppen nach Rollen-Zuordnung per ServerQuery setzen | 10 | V |
+| [x] | AN-05 | TeamSpeak-Identität im Konto verknüpfen | 10 | P (`apps/web/tests/unit/teamspeak.integration.test.ts`: Verknüpfen nur mit dem richtigen Code; Online-Liste, Code per TS-Nachricht, 10 min gültig, 5 Versuche) |
+| [ ] | AN-06 | TeamSpeak-Servergruppen nach Rollen-Zuordnung per ServerQuery setzen | 10 | P gegen die Attrappe (`teamspeak.integration.test.ts`: Rang, alle Mitglieder, Beförderung, Entlassung, Trennen, gelöschte Zuordnung, Fehler je Konto); V am echten Nitrado-Server offen |
 
 ## Bewusst nicht übernommen
 

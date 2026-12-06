@@ -199,6 +199,8 @@ async function withdrawDeletion() {
           </div>
         </EuCard>
 
+        <TeamspeakLink v-if="!discharged" />
+
         <EuCard
           aria-label="Anmelde-Protokoll"
           data-testid="login-log"

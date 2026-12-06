@@ -7,7 +7,7 @@ export interface PermissionDefinition {
 
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
- * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog) und `promo.review` (06.12.2026, 03.3 Beförderungen). Reihenfolge = Anzeige in 06 Rechte.
+ * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage` und `promo.review` (06.12.2026, 03.3 Beförderungen). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -31,6 +31,7 @@ export const PERMISSIONS = [
   { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
   { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
   { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },
+  { key: 'teamspeak.manage', name: 'TeamSpeak verwalten', area: 'Adminpanel', description: 'Servergruppen den Rängen, Laufbahnen, Dienstposten und OEs zuordnen, In-Game-Channels festlegen, Verknüpfungen lösen und den Abgleich anstoßen. Zugangsdaten und An/Aus nur für Superuser.' },
   { key: 'person.career', name: 'Laufbahn, Dienstposten & OE ändern', area: 'Personal' },
   { key: 'member.onboard', name: 'Anwärter aufnehmen', area: 'Personal', description: 'Anwärter anlegen, die Aufnahme-Checkliste abhaken und in die Mannschaft übernehmen.' },
   { key: 'person.discord', name: 'Discord-Konten zuordnen', area: 'Personal', description: 'Anfragen bestätigen oder ablehnen, mit denen ein Discord-Konto einer Personalakte zugeordnet wird.' },

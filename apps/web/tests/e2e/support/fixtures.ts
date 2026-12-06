@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser'
 
 export interface Person {
   key: PersonKey
@@ -91,6 +91,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   onlooker: { key: 'onlooker', name: 'Beobachter', record: 'confirmed', onServer: true, memberRole: true },
   // nur discord.spec.ts: 06.8 Discord (Superuser)
   herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // nur teamspeak.spec.ts: richtet die Anbindung ein (Superuser) und verknüpft sich
+  tsadmin: { key: 'tsadmin', name: 'Funkmeister', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  tsuser: { key: 'tsuser', name: 'Lauscher', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
