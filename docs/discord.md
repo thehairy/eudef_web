@@ -15,7 +15,7 @@ Das klappt auf dem netcup Webhosting genauso wie auf dem Root-Server. Verzögeru
 | Abschluss | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | mit Archiv-Channel (z. B. #events): dort eine Zusammenfassung wie die erste Nachricht plus Status; danach wird der Missions-Channel **gelöscht** (auch ohne Archiv-Channel) |
 | Abschlussstatistik | mit dem veröffentlichten AAR (nur mit Archiv-Channel) | im selben Post wie die Zusammenfassung: Ergebnis, Dauer, Anwesende mit Rolle und gutgeschriebenen Stunden (anteilig markiert), Stunden gesamt, Fehlen, Zeus, AAR-Zusammenfassung. Kommt der AAR erst nach den 24 h, wird die Statistik als eigener Post nachgereicht (bis 7 Tage nach Veröffentlichung) |
 | Changelog | Knopf „Auf Discord posten“ in 07 Changelog | Changelog-Channel |
-| Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute |
+| Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute; die betroffene Person wird per @-Erwähnung gepingt (abschaltbar, nur bestätigt verknüpfte Konten) |
 
 Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen einstellen.
 

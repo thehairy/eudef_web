@@ -22,7 +22,7 @@ interface Form {
   memberRoleIds: string[]
   roleSync: boolean
   changelog: { enabled: boolean, channelId: string, pingRoleId: string }
-  personnel: { enabled: boolean, channelId: string, pingRoleId: string }
+  personnel: { enabled: boolean, channelId: string, pingRoleId: string, mentionMembers: boolean }
   missions: { enabled: boolean, categoryId: string, archiveChannelId: string, signupOpen: boolean, uptier: boolean, serverOpen: boolean, pingRoleId: string }
 }
 const form = ref<Form | null>(null)
@@ -389,6 +389,14 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 />
               </EuField>
             </div>
+            <EuCheckLabel
+              v-if="p[0] === 'personnel'"
+              v-model="form.personnel.mentionMembers"
+              class="pl-7"
+              data-testid="discord-mention-members"
+            >
+              <span>Betroffene Person erwähnen (@-Ping, nur mit bestätigt verknüpftem Discord-Konto)</span>
+            </EuCheckLabel>
           </div>
 
           <div class="flex flex-col gap-2">

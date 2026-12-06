@@ -91,7 +91,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     clientSecret: '',
     roleSync: true,
     changelog: { enabled: true, channelId: '500000000000000001', pingRoleId: '' },
-    personnel: { enabled: true, channelId: '500000000000000002', pingRoleId: '' },
+    personnel: { enabled: true, channelId: '500000000000000002', pingRoleId: '', mentionMembers: true },
     missions: { enabled: true, categoryId: '', archiveChannelId: '500000000000000003', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
     ...patch,
   })
@@ -221,10 +221,26 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const posts = dc.messages.slice(before)
     expect(posts).toHaveLength(1)
     expect(posts[0]!.channelId).toBe('500000000000000002')
-    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Gefreiter** befördert`)
-    expect(posts[0]!.body.content).toContain(`**${tag}-chef** wurde zum **${tag} Gefreiter** befördert`)
-    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Jäger** degradiert`)
-    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [] })
+    // Betroffene werden erwähnt (bestätigt verknüpfte Konten), sonst pingt die Nachricht niemanden
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Jäger** degradiert`)
+    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [], users: expect.arrayContaining([did(1), did(2)]) })
+    expect((posts[0]!.body.allowed_mentions as { users: string[] }).users).toHaveLength(2)
+
+    // Ohne Erwähnung und für nicht bestätigte Konten: nur der Rufname
+    await saveDiscordSettings(db, chef, settings({ personnel: { ...settings().personnel, mentionMembers: false } }), KEY)
+    await promote(db, chef, ids.muster!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    await promote(db, chef, ids.offen!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
+    const plain = dc.messages.at(-1)!
+    expect(plain.body.content).toContain(`**${tag}-muster** wurde zum`)
+    expect(plain.body.allowed_mentions).toEqual({ parse: [] })
+    await saveDiscordSettings(db, chef, settings(), KEY)
+    await promote(db, chef, ids.offen!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
+    await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
+    expect(dc.messages.at(-1)!.body.content).toContain(`**${tag}-offen** wurde zum`)
+    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: [] })
   })
 
   it('legt Missions-Channels an, postet Anmeldung und UPs zum Zeitpunkt und archiviert nach dem Ende', async () => {

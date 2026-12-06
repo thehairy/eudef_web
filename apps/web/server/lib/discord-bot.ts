@@ -117,6 +117,8 @@ export interface MessageInput {
   embeds?: Embed[]
   /** Rolle, die gepingt werden darf; sonst pingt die Nachricht niemanden */
   pingRoleId?: string
+  /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
+  mentionUserIds?: string[]
 }
 
 export function createTextChannel(cfg: BotConfig, guildId: string, input: { name: string, parentId?: string, topic?: string }, f?: Fetcher) {
@@ -149,7 +151,11 @@ export function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput
   return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, {
     ...(content ? { content } : {}),
     ...(msg.embeds?.length ? { embeds: msg.embeds.slice(0, 10) } : {}),
-    allowed_mentions: msg.pingRoleId ? { parse: [], roles: [msg.pingRoleId] } : { parse: [] },
+    allowed_mentions: {
+      parse: [],
+      ...(msg.pingRoleId ? { roles: [msg.pingRoleId] } : {}),
+      ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
+    },
   }, { fetcher: f })
 }
 

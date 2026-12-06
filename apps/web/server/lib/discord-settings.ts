@@ -33,7 +33,8 @@ export const DiscordSettingsInput = z.object({
   clientSecret: z.string().trim().max(200).nullable().optional(),
   roleSync: z.boolean(),
   changelog: Post,
-  personnel: Post,
+  /** Personalankündigung; mentionMembers: die beförderte bzw. degradierte Person per @-Erwähnung pingen */
+  personnel: Post.extend({ mentionMembers: z.boolean() }),
   missions: z.object({
     /** Für jede veröffentlichte Mission einen Text-Channel anlegen */
     enabled: z.boolean(),
@@ -70,7 +71,7 @@ export const DEFAULT_SETTINGS: DiscordSettingsStored = {
   clientSecretBox: null,
   roleSync: false,
   changelog: { ...OFF },
-  personnel: { ...OFF },
+  personnel: { ...OFF, mentionMembers: true },
   missions: { enabled: false, categoryId: '', archiveChannelId: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
 }
 
@@ -93,7 +94,7 @@ export function normalizeStored(value: unknown): DiscordSettingsStored {
     clientSecretBox: typeof v.clientSecretBox === 'string' && v.clientSecretBox ? v.clientSecretBox : null,
     roleSync: v.roleSync === true,
     changelog: post(v.changelog),
-    personnel: post(v.personnel),
+    personnel: { ...post(v.personnel), mentionMembers: (v.personnel as { mentionMembers?: unknown } | undefined)?.mentionMembers !== false },
     missions: {
       enabled: m.enabled === true,
       categoryId: str(m.categoryId),
