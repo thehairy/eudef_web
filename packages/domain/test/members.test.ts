@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  addDays, compareByRank, countByFilter, isOnLeave, leaveRangeText, leaveRequestError, matchesFilter, memberStatus,
+  addDays, compareByRank, countByFilter, isOnLeave, leaveEndPlan, leaveRangeText, leaveRequestError, matchesFilter, memberStatus,
   monthlyActivity, onboardingProgress, postRequirementIssues, rankOrderKeys, takeOverBlocker,
 } from '../src/members.ts'
 
@@ -136,5 +136,26 @@ describe('Aktivität je Monat (DO-04)', () => {
     expect(m[0]).toEqual({ month: '2026-01', count: 0 })
     expect(m[10]).toEqual({ month: '2026-11', count: 2 })
     expect(m[11]).toEqual({ month: '2026-12', count: 1 })
+  })
+})
+
+describe('leaveEndPlan', () => {
+  const today = '2026-12-10'
+  const approved = (fromOn: string | null, toOn: string | null) => ({ fromOn, toOn, status: 'approved' as const })
+  it('beendet laufenden Urlaub am Vortag der Rückkehr', () => {
+    expect(leaveEndPlan(approved('2026-12-01', '2026-12-20'), today, today)).toEqual({ kind: 'shorten', toOn: '2026-12-09' })
+    expect(leaveEndPlan(approved('2026-12-01', null), '2026-12-12', today)).toEqual({ kind: 'shorten', toOn: '2026-12-11' })
+    expect(leaveEndPlan(approved(null, null), today, today)).toEqual({ kind: 'shorten', toOn: '2026-12-09' })
+  })
+  it('nimmt Urlaub zurück, der bis zur Rückkehr nicht begonnen hat', () => {
+    expect(leaveEndPlan(approved('2026-12-15', '2026-12-20'), today, today)).toEqual({ kind: 'cancel' })
+    expect(leaveEndPlan(approved('2026-12-10', null), today, today)).toEqual({ kind: 'cancel' })
+    expect(leaveEndPlan(approved('2026-12-15', '2026-12-20'), '2026-12-15', today)).toEqual({ kind: 'cancel' })
+  })
+  it('lehnt Ungültiges ab', () => {
+    expect(leaveEndPlan({ fromOn: '2026-12-15', toOn: null, status: 'pending' }, today, today)).toMatchObject({ kind: 'error', message: expect.stringMatching('zurückziehen') })
+    expect(leaveEndPlan(approved('2026-12-01', '2026-12-05'), today, today)).toMatchObject({ kind: 'error', message: expect.stringMatching('vorbei') })
+    expect(leaveEndPlan(approved('2026-12-01', null), '2026-12-09', today)).toMatchObject({ kind: 'error', message: expect.stringMatching('Vergangenheit') })
+    expect(leaveEndPlan(approved('2026-12-01', '2026-12-20'), '2026-12-22', today)).toMatchObject({ kind: 'error', message: expect.stringMatching('nach dem geplanten Ende') })
   })
 })

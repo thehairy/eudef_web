@@ -189,6 +189,24 @@ export function leaveRequestError(input: { fromOn: string | null, toOn: string |
   return null
 }
 
+export type LeaveEndPlan
+  = | { kind: 'cancel' }
+    | { kind: 'shorten', toOn: string }
+    | { kind: 'error', message: string }
+
+/**
+ * Bestätigten Urlaub zurücknehmen oder vorzeitig beenden: `returnOn` ist der erste Tag, an dem die Person wieder da ist.
+ * Hat der Urlaub bis dahin nicht begonnen, entfällt er ganz (cancel); sonst endet er am Vortag (shorten).
+ * Nicht rückwirkend, damit vergangene Einsätze ihre Entschuldigung (E statt U) behalten.
+ */
+export function leaveEndPlan(l: LeavePeriod, returnOn: string, today: string): LeaveEndPlan {
+  if (l.status !== 'approved') return { kind: 'error', message: 'Nur bestätigter Urlaub lässt sich beenden; offene Anträge bitte zurückziehen.' }
+  if (l.toOn && l.toOn < today) return { kind: 'error', message: 'Dieser Urlaub ist bereits vorbei.' }
+  if (returnOn < today) return { kind: 'error', message: 'Die Rückkehr kann nicht in der Vergangenheit liegen.' }
+  if (l.toOn && returnOn > l.toOn) return { kind: 'error', message: 'Die Rückkehr liegt nach dem geplanten Ende.' }
+  return !l.fromOn || l.fromOn < returnOn ? { kind: 'shorten', toOn: addDays(returnOn, -1) } : { kind: 'cancel' }
+}
+
 /* ------------------------------------------------------------------ Aktivität */
 
 /** Einsätze je Monat für die letzten 12 Monate bis einschließlich `today` (DO-04), älteste zuerst */

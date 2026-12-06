@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, ENTRY_RANK, formatTechcheck, isTechcheckStep, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT,
+  CANDIDATE_CAREER, ENTRY_RANK, formatTechcheck, isTechcheckStep, leaveEndPlan, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT,
   takeOverBlocker, type TechcheckInput, techcheckIssues,
 } from '@eudef/domain'
 import { notifyMembers } from './notifications.ts'
@@ -336,6 +336,35 @@ export async function decideLeave(db: Db, actor: Actor, leaveId: number, approve
     }, now)
   })
   return l.memberId
+}
+
+/**
+ * Bestätigten Urlaub zurücknehmen (noch nicht begonnen) oder vorzeitig beenden (`returnOn` = wieder da ab).
+ * Die Person selbst oder wer Urlaub bearbeiten darf (person.leave); Eintrag in der Akte bleibt als Spur.
+ */
+export async function endLeave(db: Db, actor: Actor, leaveId: number, returnOn: string, opts: { manage: boolean }, now = new Date()) {
+  const [l] = await db.select().from(s.leave).where(eq(s.leave.id, leaveId)).limit(1)
+  if (!l || (l.memberId !== actor.id && !opts.manage)) throw new ServiceError('Diesen Urlaub gibt es nicht.', 404)
+  const plan = leaveEndPlan(l, returnOn, today(now))
+  if (plan.kind === 'error') throw new ServiceError(plan.message, 409)
+  const range = leaveRangeText(l, fmtDay)
+  const text = plan.kind === 'cancel'
+    ? `Urlaub ${range} zurückgenommen.`
+    : `Urlaub ${range} vorzeitig beendet, wieder da ab ${fmtDay(returnOn)}.`
+  await db.transaction(async (tx) => {
+    if (plan.kind === 'cancel') await tx.delete(s.leave).where(eq(s.leave.id, leaveId))
+    else await tx.update(s.leave).set({ toOn: plan.toOn }).where(eq(s.leave.id, leaveId))
+    await addRecord(tx, actor, { memberId: l.memberId, kind: 'SONSTIGES', date: today(now), text })
+    await audit(tx, actor, plan.kind === 'cancel' ? 'member.leave.cancel' : 'member.leave.end', l.memberId, { leaveId, returnOn })
+    if (l.memberId !== actor.id) {
+      await notifyMembers(tx, [l.memberId], {
+        title: plan.kind === 'cancel' ? 'Urlaub zurückgenommen' : 'Urlaub vorzeitig beendet',
+        body: `${actor.callsign} hat deinen Urlaub ${range} ${plan.kind === 'cancel' ? 'zurückgenommen' : `beendet, du bist wieder da ab ${fmtDay(returnOn)}`}.`,
+        link: '/portal/profil',
+      }, now)
+    }
+  })
+  return plan.kind
 }
 
 /* ------------------------------------------------------------------ Interne Notizen (DO-09) */
