@@ -86,7 +86,7 @@ button.slt{cursor:pointer}
 .nt-sym--vac{border:2px dashed #80D8F8;outline:0;background:rgba(128,216,248,.14);color:#80D8F8}
 .nt-sym svg{position:absolute;inset:0;width:100%;height:100%}.nt-sym--rk{background:var(--surface-300);outline-color:var(--line-strong);border-color:var(--line-strong)}
 .nt-ech{position:absolute;left:0;right:0;top:-15px;text-align:center;font-size:12px;line-height:12px;color:var(--ink);letter-spacing:2px;font-family:var(--font-mono)}
-.nt-tx{display:flex;flex-direction:column;min-width:0}
+.nt-tx{display:flex;flex-direction:column;min-width:0;hyphens:auto;overflow-wrap:break-word}
 .nt-l1{font-weight:600;font-size:13.5px;color:var(--ink);line-height:1.25}
 .nt-l2{font-size:12.5px;color:var(--ink-muted);line-height:1.3}
 .nt-btn{background:none;border:0;padding:0;text-align:inherit;cursor:pointer;font-family:inherit}
@@ -100,10 +100,13 @@ button.slt{cursor:pointer}
 .nt-cmd-l .nt-node,.nt-cmd-r .nt-node{position:relative}
 .nt-cmd-l .nt-node::after{content:"";position:absolute;right:-28px;width:28px;top:50%;border-top:2px solid var(--ln)}
 .nt-cmd-r .nt-node::before{content:"";position:absolute;left:-28px;width:28px;top:50%;border-top:2px solid var(--ln)}
-.nt-cols{display:flex;gap:28px;position:relative;padding-top:24px}
-.nt-cols::before{content:"";position:absolute;top:0;left:23px;right:calc((100% - 84px) / 4 - 23px);border-top:2px solid var(--ln)}
-.nt-col{flex:1 1 0;min-width:0;position:relative}
+.nt-cols{display:flex;gap:20px;position:relative;padding-top:24px}
+.nt-col{flex:1 1 0;min-width:200px;position:relative}
 .nt-col::before{content:"";position:absolute;left:23px;top:-24px;height:24px;border-left:2px solid var(--ln)}
+/* Sammelschiene aus Stücken je Spalte (Spalte + halbe Lücke), erste/letzte nur bis zur Zeichenmitte: stimmt bei jeder Spaltenzahl */
+.nt-col::after{content:"";position:absolute;top:-24px;left:-10px;right:-10px;border-top:2px solid var(--ln)}
+.nt-col:first-child::after{left:23px}
+.nt-col:last-child::after{right:calc(100% - 23px)}
 .nt-ul{list-style:none;margin:0;padding:0 0 0 34px;position:relative}
 .nt-ul>li{position:relative;padding:10px 0 0}
 .nt-ul>li::before{content:"";position:absolute;left:-11px;top:25px;width:11px;border-top:2px solid var(--ln)}
@@ -111,20 +114,19 @@ button.slt{cursor:pointer}
 .nt-ul>li:last-child::after{bottom:auto;height:26px}
 .nt-ul>li.vac::before{border-top-style:dashed}
 .nt-ul .nt-ul{padding-left:34px}
-@container (max-width: 1039px){
-.nt-top{align-items:flex-start;padding-bottom:0}
-.nt-top::after{left:32px}
-.nt-cmd{display:none}
-.nt-cmd-all{display:flex;flex-direction:column;gap:14px;padding-left:60px;align-self:stretch;position:relative;z-index:1}
-.nt-cmd-all .nt-node{position:relative}
-.nt-cmd-all .nt-node::before{content:"";position:absolute;left:-28px;width:28px;top:50%;border-top:2px solid var(--ln)}
-.nt-cols{flex-direction:column;gap:0;padding:0 0 0 60px}
-.nt-cols::before{display:none}
-.nt-col{padding-top:24px}
-.nt-col::before{left:-28px;top:39px;width:28px;height:0;border-left:0;border-top:2px solid var(--ln)}
-.nt-col::after{content:"";position:absolute;left:-28px;top:0;bottom:0;border-left:2px solid var(--ln)}
-.nt-col:last-child::after{bottom:auto;height:39px}
-}
+/* Untereinander am Stamm links: wenn die Spalten nicht nebeneinander passen (Klasse per JS, siehe organigramm.vue) */
+.nt--stack .nt-top{align-items:flex-start;padding-bottom:0}
+.nt--stack .nt-top::after{left:32px}
+.nt--stack .nt-cmd{display:none}
+.nt--stack .nt-cmd-all{display:flex;flex-direction:column;gap:14px;padding-left:60px;align-self:stretch;position:relative;z-index:1}
+.nt--stack .nt-cmd-all .nt-node{position:relative}
+.nt--stack .nt-cmd-all .nt-node::before{content:"";position:absolute;left:-28px;width:28px;top:50%;border-top:2px solid var(--ln)}
+.nt--stack .nt-cols{flex-direction:column;gap:0;padding:0 0 0 60px}
+.nt--stack .nt-col{padding-top:24px;min-width:0}
+.nt--stack .nt-col::before{left:-28px;top:39px;width:28px;height:0;border-left:0;border-top:2px solid var(--ln)}
+.nt--stack .nt-col::after{content:"";position:absolute;left:-28px;right:auto;top:0;bottom:0;border-left:2px solid var(--ln);border-top:0}
+.nt--stack .nt-col:first-child::after{left:-28px}
+.nt--stack .nt-col:last-child::after{bottom:auto;height:39px}
 
   /* Öffentliche Seiten (Main.dc.html, Login.dc.html) */
   .hero-flag{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:center;pointer-events:none}
