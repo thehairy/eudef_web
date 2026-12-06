@@ -46,6 +46,16 @@ type Row = NonNullable<typeof data.value>['roles'][number]
 const STATUS = (r: Row) => r.usage === 'template'
   ? 'IN VORLAGE'
   : r.usage === 'used' ? (r.disabled ? 'DEAKTIVIERT · in Missionen genutzt' : 'in Missionen genutzt') : 'nie genutzt'
+async function rename(r: Row, e: Event) {
+  const el = e.target as HTMLInputElement
+  const v = el.value.trim().replace(/\s+/g, ' ')
+  if (!v) {
+    el.value = r.name
+    return
+  }
+  if (v === r.name) return
+  if (!await send({ op: 'rename', id: r.id, name: v }, `„${r.name}“ heißt jetzt „${v}“.`, r.id)) el.value = r.name
+}
 const setBase = (r: Row, v: boolean) => send({ op: 'update', id: r.id, baseUnlock: v }, null, r.id)
 const setArea = (r: Row, v: unknown) => send({ op: 'update', id: r.id, areaId: Number(v) }, null, r.id)
 function setHint(r: Row, e: Event) {
@@ -112,9 +122,16 @@ async function add() {
                 data-testid="role-row"
               >
                 <td class="px-3.5 py-2">
-                  <div class="font-semibold text-ink">
-                    {{ r.name }}
-                  </div>
+                  <EuInput
+                    size="s"
+                    class="w-full min-w-48 font-semibold text-ink"
+                    :aria-label="`Name ${r.name}`"
+                    :value="r.name"
+                    :disabled="busy === r.id"
+                    maxlength="64"
+                    title="Umbenennen: Feld verlassen oder Enter"
+                    @change="rename(r, $event)"
+                  />
                   <div
                     class="mt-0.5 font-mono text-[10px] text-ink-dim"
                     :class="r.usage === 'template' ? 'tracking-[0.08em]' : ''"
@@ -217,7 +234,8 @@ async function add() {
             In einer Vorlage: weder löschbar noch deaktivierbar. Nie genutzt: löschbar. Schon in Missionen genutzt: nur
             deaktivierbar – sie verschwindet dann aus allen Auswahlen, bleibt aber in Profilen und alten Einsätzen.
             Grundfreigabe: jedes Mitglied darf die Rolle ohne eigene Slotfreigabe fest besetzen – solche Slots sind
-            Einsteigerslots.
+            Einsteigerslots. Umbenennen wirkt überall sofort (Vorlagen, Missionen, Freigaben); archivierte Einsätze
+            behalten den Namen von damals, und der Import setzt den neuen Namen nicht zurück.
           </p>
         </div>
       </EuCard>
@@ -225,6 +243,7 @@ async function add() {
       <MissionUnlockRules
         v-else-if="tab === 'regeln' && data"
         :roles="data.roles"
+        :areas="data.areas"
         :rules="data.rules"
         :version="data.rulesVersion"
         @saved="refresh()"

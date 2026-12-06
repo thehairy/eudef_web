@@ -84,12 +84,27 @@ async function roleById(db: Db, id: number) {
   return r
 }
 
-export async function addRole(db: Database, actor: Actor, name: string, areaId?: number | null) {
+/** Name säubern: Leerraum zusammenziehen, höchstens 64 Zeichen */
+function cleanName(name: string) {
   const nm = name.trim().replace(/\s+/g, ' ').slice(0, 64)
   if (!nm) throw new ServiceError('Bitte einen Namen angeben.', 400)
   const key = roleKey(nm)
   if (!key) throw new ServiceError('Der Name braucht mindestens einen Buchstaben oder eine Ziffer.', 400)
-  const [dupe] = await db.select({ name: s.role.name }).from(s.role).where(eq(s.role.slug, key))
+  return { nm, key }
+}
+
+/**
+ * Gibt es schon eine andere Rolle, deren Schlüssel oder heutiger Name auf denselben Schlüssel hinausläuft?
+ * Der Schlüssel (slug) bleibt beim Umbenennen gleich, damit der Import die Rolle wiederfindet – deshalb zählen beide.
+ */
+async function nameClash(db: Db, key: string, exceptId?: number) {
+  const all = await db.select({ id: s.role.id, name: s.role.name, slug: s.role.slug }).from(s.role)
+  return all.find(r => r.id !== exceptId && (r.slug === key || roleKey(r.name) === key))
+}
+
+export async function addRole(db: Database, actor: Actor, name: string, areaId?: number | null) {
+  const { nm, key } = cleanName(name)
+  const dupe = await nameClash(db, key)
   if (dupe) throw new ServiceError(`Die Rolle „${dupe.name}“ gibt es schon.`, 409)
   const [area] = areaId
     ? await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.id, areaId))
@@ -99,6 +114,21 @@ export async function addRole(db: Database, actor: Actor, name: string, areaId?:
   const id = (await db.insert(s.role).values({ name: nm, slug: key, areaId: area.id, sort: n }))[0].insertId
   await audit(db, actor, 'roles.add', id, { name: nm })
   return { id }
+}
+
+/**
+ * Rolle umbenennen. Der Schlüssel bleibt, damit Import und alte Einsätze sie weiter finden; Slots, Freigaben und
+ * Regeln hängen an der ID und zeigen sofort den neuen Namen. Archivierte AARs und Teilnahmen behalten den Namen
+ * von damals. `roles.rename` im audit_log schützt den Namen davor, dass `data:import` ihn zurücksetzt.
+ */
+export async function renameRole(db: Database, actor: Actor, id: number, name: string) {
+  const r = await roleById(db, id)
+  const { nm, key } = cleanName(name)
+  if (nm === r.name) return
+  const dupe = await nameClash(db, key, id)
+  if (dupe) throw new ServiceError(`Die Rolle „${dupe.name}“ gibt es schon.`, 409)
+  await db.update(s.role).set({ name: nm }).where(eq(s.role.id, id))
+  await audit(db, actor, 'roles.rename', id, { from: r.name, name: nm })
 }
 
 export interface RolePatch {

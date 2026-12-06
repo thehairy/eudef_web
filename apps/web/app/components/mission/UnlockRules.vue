@@ -2,14 +2,17 @@
 /**
  * 06.2 Reiter „Bedingte Freigaben“ (AD-10) wie in der Demo: „#n Wenn [Rolle] [Stufen] → dann [Rollen] mindestens [Stufe]“.
  * Die Bedingung ist eine Stufenliste (z. B. nur 2nd UP oder freigeschaltet); „mindestens“ ist eine Vorbelegung.
- * Änderungen werden gesammelt und mit „Regeln speichern“ übernommen.
+ * Änderungen werden gesammelt und mit „Regeln speichern“ übernommen. Die Regeln stehen nach dem Bereich ihrer
+ * Bedingungsrolle gruppiert, wie sie geladen wurden – damit eine Regel beim Bearbeiten nicht wegspringt. Neue Regeln
+ * stehen bis zum Speichern unten. Gespeichert wird in der angezeigten Reihenfolge, damit „Regel #n“ in Meldungen passt.
  */
 import { formatLevels, levelsAtLeast, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 interface Rule { ifRoleId: number, ifLevels: UnlockCode[], thenRoleIds: number[], thenLevel: UnlockCode }
 const props = defineProps<{
-  roles: { id: number, name: string, disabled: boolean }[]
+  roles: { id: number, name: string, disabled: boolean, areaId: number }[]
+  areas: { id: number, name: string, color: string }[]
   rules: Rule[]
   version: string
 }>()
@@ -17,9 +20,12 @@ const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 
 const draft = ref<Rule[]>([])
+/** Gruppe je Entwurfsregel (Bereich der Bedingungsrolle beim Laden, 'new' für neue), parallel zu `draft` */
+const groupKeys = ref<(number | 'new')[]>([])
 const base = ref('')
 function load() {
   draft.value = structuredClone(toRaw(props.rules)).map(r => ({ ...r, ifLevels: [...r.ifLevels], thenRoleIds: [...r.thenRoleIds] }))
+  groupKeys.value = draft.value.map(r => props.roles.find(x => x.id === r.ifRoleId)?.areaId ?? 0)
   base.value = JSON.stringify(draft.value)
 }
 watch(() => props.rules, load, { immediate: true })
@@ -27,6 +33,28 @@ const dirty = computed(() => JSON.stringify(draft.value) !== base.value)
 
 const active = computed(() => props.roles.filter(r => !r.disabled))
 const roleName = (id: number) => props.roles.find(r => r.id === id)?.name ?? 'Unbekannte Rolle'
+
+/** Rollen je Bereich für die Auswahllisten (Bereiche in ihrer Reihenfolge, Rollen ohne Bereich zuletzt) */
+function byArea<T extends { areaId: number }>(list: T[]) {
+  const out = props.areas.map(a => ({ key: a.id, name: a.name, items: list.filter(r => r.areaId === a.id) }))
+  const rest = list.filter(r => !props.areas.some(a => a.id === r.areaId))
+  if (rest.length) out.push({ key: 0, name: 'Ohne Bereich', items: rest })
+  return out.filter(g => g.items.length)
+}
+const roleGroups = computed(() => byArea(props.roles))
+const targetGroups = (r: Rule) => byArea(active.value.filter(x => x.id !== r.ifRoleId && !r.thenRoleIds.includes(x.id)))
+
+/** Regeln nach Bereich; `i` = Index im Entwurf, `n` = angezeigte Nummer */
+const ruleGroups = computed(() => {
+  const withArea = draft.value.map((r, i) => ({ r, i, key: groupKeys.value[i] ?? 'new' }))
+  const groups: { key: number | 'new', name: string, color: string | null, items: typeof withArea }[] = props.areas
+    .map(a => ({ key: a.id, name: a.name, color: a.color, items: withArea.filter(x => x.key === a.id) }))
+  const rest = withArea.filter(x => x.key !== 'new' && !props.areas.some(a => a.id === x.key))
+  if (rest.length) groups.push({ key: 0, name: 'Ohne Bereich', color: null, items: rest })
+  groups.push({ key: 'new', name: 'Neu – noch nicht gespeichert', color: null, items: withArea.filter(x => x.key === 'new') })
+  let n = 0
+  return groups.filter(g => g.items.length).map(g => ({ ...g, items: g.items.map(x => ({ ...x, n: ++n })) }))
+})
 const LEVELS: { code: UnlockCode, label: string }[] = [
   { code: 'X', label: 'Freigeschaltet' },
   { code: '1', label: 'Fest ab 1st UP' },
@@ -57,12 +85,17 @@ function addRule() {
   const first = active.value[0]
   if (!first) return
   draft.value.push({ ifRoleId: first.id, ifLevels: levelsAtLeast('1'), thenRoleIds: [], thenLevel: '2' })
+  groupKeys.value.push('new')
+}
+function removeRule(i: number) {
+  draft.value.splice(i, 1)
+  groupKeys.value.splice(i, 1)
 }
 const busy = ref(false)
 async function save() {
   busy.value = true
   try {
-    await $fetch('/api/admin/roles', { method: 'POST', body: { op: 'rules', rules: draft.value, version: props.version } })
+    await $fetch('/api/admin/roles', { method: 'POST', body: { op: 'rules', rules: ruleGroups.value.flatMap(g => g.items.map(x => x.r)), version: props.version } })
     toast.add({ title: 'Bedingte Freigaben gespeichert.', color: 'success' })
     emit('saved')
   }
@@ -101,126 +134,159 @@ async function save() {
     >
       Noch keine Regeln.
     </p>
-    <div
-      v-for="(r, i) in draft"
-      :key="i"
-      class="flex flex-col gap-2 border-b border-line px-5 py-3.5"
-      data-testid="unlock-rule"
+    <section
+      v-for="g in ruleGroups"
+      :key="g.key"
+      :aria-label="`Regeln für Bereich ${g.name}`"
+      data-testid="unlock-rule-group"
     >
-      <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
-        <span class="font-mono text-[11px] text-ink-dim">#{{ i + 1 }}</span>
-        Wenn
-        <EuInput
-          v-model.number="r.ifRoleId"
-          as="select"
-          class="w-50 max-w-full"
-          :aria-label="`Regel ${i + 1}: Bedingungsrolle`"
-        >
-          <option
-            v-for="ro in roles"
-            :key="ro.id"
-            :value="ro.id"
-          >
-            {{ ro.name }}{{ ro.disabled ? ' (deaktiviert)' : '' }}
-          </option>
-        </EuInput>
+      <div class="flex items-center gap-2 border-b border-line bg-surface-200 px-5 py-2">
         <span
-          role="group"
-          :aria-label="`Regel ${i + 1}: Stufen der Bedingung`"
-          class="flex gap-1"
+          v-if="g.color"
+          class="size-2 rounded-full"
+          :style="{ background: g.color }"
+        />
+        <EuLabel
+          as="h3"
+          class="m-0"
         >
-          <EuButton
-            v-for="l in LEVELS"
-            :key="l.code"
+          {{ g.name }}
+        </EuLabel>
+        <span class="font-mono text-[10px] text-ink-dim">{{ g.items.length }} {{ g.items.length === 1 ? 'Regel' : 'Regeln' }}</span>
+      </div>
+      <div
+        v-for="{ r, i, n } in g.items"
+        :key="i"
+        class="flex flex-col gap-2 border-b border-line px-5 py-3.5"
+        data-testid="unlock-rule"
+      >
+        <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
+          <span class="font-mono text-[11px] text-ink-dim">#{{ n }}</span>
+          Wenn
+          <EuInput
+            v-model.number="r.ifRoleId"
+            as="select"
+            class="w-50 max-w-full"
+            :aria-label="`Regel ${n}: Bedingungsrolle`"
+          >
+            <optgroup
+              v-for="rg in roleGroups"
+              :key="rg.key"
+              :label="rg.name"
+            >
+              <option
+                v-for="ro in rg.items"
+                :key="ro.id"
+                :value="ro.id"
+              >
+                {{ ro.name }}{{ ro.disabled ? ' (deaktiviert)' : '' }}
+              </option>
+            </optgroup>
+          </EuInput>
+          <span
+            role="group"
+            :aria-label="`Regel ${n}: Stufen der Bedingung`"
+            class="flex gap-1"
+          >
+            <EuButton
+              v-for="l in LEVELS"
+              :key="l.code"
+              size="s"
+              :aria-pressed="r.ifLevels.includes(l.code)"
+              @click="toggleLevel(r, l.code)"
+            >{{ l.label }}</EuButton>
+          </span>
+          <EuInput
+            as="select"
             size="s"
-            :aria-pressed="r.ifLevels.includes(l.code)"
-            @click="toggleLevel(r, l.code)"
-          >{{ l.label }}</EuButton>
-        </span>
-        <EuInput
-          as="select"
-          size="s"
-          class="w-36 max-w-full"
-          value=""
-          :aria-label="`Regel ${i + 1}: mindestens …`"
-          @change="setMin(r, $event)"
-        >
-          <option value="">
-            mindestens …
-          </option>
-          <option
-            v-for="l in LEVELS"
-            :key="l.code"
-            :value="l.code"
+            class="w-36 max-w-full"
+            value=""
+            :aria-label="`Regel ${n}: mindestens …`"
+            @change="setMin(r, $event)"
           >
-            {{ l.label }}
-          </option>
-        </EuInput>
+            <option value="">
+              mindestens …
+            </option>
+            <option
+              v-for="l in LEVELS"
+              :key="l.code"
+              :value="l.code"
+            >
+              {{ l.label }}
+            </option>
+          </EuInput>
+        </div>
+        <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
+          <span class="font-mono text-[11px] text-ink-dim">→</span>
+          dann
+          <span
+            v-for="t in r.thenRoleIds"
+            :key="t"
+            class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-300 py-1 pr-1 pl-2.5 text-[13px] text-ink"
+          >
+            {{ roleName(t) }}
+            <button
+              type="button"
+              class="cursor-pointer border-0 bg-transparent px-1 text-danger-text"
+              :aria-label="`${roleName(t)} aus Regel ${n} entfernen`"
+              @click="r.thenRoleIds = r.thenRoleIds.filter(x => x !== t)"
+            >×</button>
+          </span>
+          <EuInput
+            as="select"
+            class="w-50 max-w-full"
+            value=""
+            :aria-label="`Regel ${n}: Rolle hinzufügen`"
+            @change="addTarget(r, $event)"
+          >
+            <option value="">
+              + Rolle …
+            </option>
+            <optgroup
+              v-for="rg in targetGroups(r)"
+              :key="rg.key"
+              :label="rg.name"
+            >
+              <option
+                v-for="ro in rg.items"
+                :key="ro.id"
+                :value="ro.id"
+              >
+                {{ ro.name }}
+              </option>
+            </optgroup>
+          </EuInput>
+          mindestens
+          <EuInput
+            v-model="r.thenLevel"
+            as="select"
+            class="w-40 max-w-full"
+            :aria-label="`Regel ${n}: Zielstufe`"
+          >
+            <option
+              v-for="l in LEVELS"
+              :key="l.code"
+              :value="l.code"
+            >
+              {{ l.label }}
+            </option>
+          </EuInput>
+          <EuButton
+            size="icon"
+            variant="danger"
+            class="ml-auto"
+            :aria-label="`Regel ${n} entfernen`"
+            @click="removeRule(i)"
+          >
+            ×
+          </EuButton>
+        </div>
+        <p class="m-0 text-[12px] text-ink-muted">
+          Wenn {{ roleName(r.ifRoleId) }} {{ condText(r.ifLevels) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
+          mindestens {{ LEVELS.find(l => l.code === r.thenLevel)?.label }}.
+        </p>
       </div>
-      <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
-        <span class="font-mono text-[11px] text-ink-dim">→</span>
-        dann
-        <span
-          v-for="t in r.thenRoleIds"
-          :key="t"
-          class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-300 py-1 pr-1 pl-2.5 text-[13px] text-ink"
-        >
-          {{ roleName(t) }}
-          <button
-            type="button"
-            class="cursor-pointer border-0 bg-transparent px-1 text-danger-text"
-            :aria-label="`${roleName(t)} aus Regel ${i + 1} entfernen`"
-            @click="r.thenRoleIds = r.thenRoleIds.filter(x => x !== t)"
-          >×</button>
-        </span>
-        <EuInput
-          as="select"
-          class="w-50 max-w-full"
-          value=""
-          :aria-label="`Regel ${i + 1}: Rolle hinzufügen`"
-          @change="addTarget(r, $event)"
-        >
-          <option value="">
-            + Rolle …
-          </option>
-          <option
-            v-for="ro in active.filter(x => x.id !== r.ifRoleId && !r.thenRoleIds.includes(x.id))"
-            :key="ro.id"
-            :value="ro.id"
-          >
-            {{ ro.name }}
-          </option>
-        </EuInput>
-        mindestens
-        <EuInput
-          v-model="r.thenLevel"
-          as="select"
-          class="w-40 max-w-full"
-          :aria-label="`Regel ${i + 1}: Zielstufe`"
-        >
-          <option
-            v-for="l in LEVELS"
-            :key="l.code"
-            :value="l.code"
-          >
-            {{ l.label }}
-          </option>
-        </EuInput>
-        <EuButton
-          size="icon"
-          variant="danger"
-          class="ml-auto"
-          :aria-label="`Regel ${i + 1} entfernen`"
-          @click="draft.splice(i, 1)"
-        >
-          ×
-        </EuButton>
-      </div>
-      <p class="m-0 text-[12px] text-ink-muted">
-        Wenn {{ roleName(r.ifRoleId) }} {{ condText(r.ifLevels) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
-        mindestens {{ LEVELS.find(l => l.code === r.thenLevel)?.label }}.
-      </p>
-    </div>
+    </section>
     <div class="flex flex-wrap items-center gap-3 px-5 py-4">
       <EuButton
         variant="accent"

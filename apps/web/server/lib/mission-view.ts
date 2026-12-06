@@ -329,7 +329,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const leadOf = (gk: string) => {
     const g = st.groups.find(x => x.key === gk)
     if (!g) return ''
-    const i = g.slots.findIndex(x => /fhr|führ/i.test(master.roleName(x.roleId)))
+    const i = g.slots.findIndex(x => master.roleMatch(x.roleId, /fhr|führ/i))
     return i >= 0 ? nameOf(st.assignment[slotKey(g.key, i)]) : ''
   }
   const fmtTime = (d: Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(d)

@@ -34,6 +34,8 @@ const atNoonUtc = (day: string | null) => (day ? new Date(`${day}T12:00:00.000Z`
 export const RULE_ADMIN_ACTION = 'roles.rules.save'
 /** Änderungen an Bereichen und Weitergaben im Portal (06.2) */
 export const AREA_ADMIN_ACTION = 'areas.save'
+/** Im Portal umbenannte Rolle (06.2): der Import behält den neuen Namen */
+export const ROLE_RENAME_ACTION = 'roles.rename'
 
 /** Akteneinträge, die zeigen, dass Laufbahn, Rang oder Eintritt im Portal gepflegt wurden */
 const MEMBER_EDIT_KINDS = ['EINTRITT', 'BEFÖRDERUNG', 'DEGRADIERUNG', 'LAUFBAHN', 'ENTLASSUNG', 'WIEDERAUFNAHME'] as const
@@ -94,9 +96,14 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
     const rankRows = await tx.select({ id: s.rank.id, name: s.rank.name, trackId: s.rank.trackId }).from(s.rank)
     const rankId = (track: string, name: string) => rankRows.find(r => r.name === name && r.trackId === trackId.get(track))?.id
 
+    // Im Portal umbenannte Rollen behalten ihren Namen; der Schlüssel (slug) bleibt dabei der alte
+    const renamed = new Set((await tx.select({ slug: s.role.slug }).from(s.role)
+      .innerJoin(s.auditLog, and(eq(s.auditLog.entity, 'role'), eq(s.auditLog.entityId, sql`CAST(${s.role.id} AS CHAR)`)))
+      .where(and(eq(s.auditLog.action, ROLE_RENAME_ACTION), isNotNull(s.auditLog.actorId)))).map(r => r.slug))
     for (const r of master.roles) {
       const values = { name: r.name, slug: r.slug, areaId: areaId.get(r.area)!, hint: r.hint, sort: r.sort }
-      await tx.insert(s.role).values(values).onDuplicateKeyUpdate({ set: { name: values.name, areaId: values.areaId, hint: values.hint, sort: values.sort } })
+      const { name: _n, slug: _s, ...rest } = values
+      await tx.insert(s.role).values(values).onDuplicateKeyUpdate({ set: renamed.has(r.slug) ? rest : { name: values.name, ...rest } })
     }
     const roleId = new Map((await tx.select({ id: s.role.id, slug: s.role.slug }).from(s.role)).map(r => [r.slug, r.id]))
 
