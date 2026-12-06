@@ -15,7 +15,7 @@ import { applyRankAction, rankAdminData, removeInsignia, setInsignia } from '../
 import { deleteRecord, dischargeMember, fixRecord, logRecord, reinstateMember } from '../../server/lib/records.ts'
 import { applySanctionAction, sanctionAdminData } from '../../server/lib/sanction-admin.ts'
 import {
-  absenceRecordRows, addRecordEntry, decayOffenses, imposeOffense, matrixBox, matrixProposal, resetCounter, revokeOffense, sanctionBox, sanctionStates, syncAutoOffense,
+  absenceRecordRows, addRecordEntry, decayOffenses, imposeOffense, matrixBox, matrixFormData, matrixProposal, resetCounter, revokeOffense, sanctionBox, sanctionStates, syncAutoOffense,
 } from '../../server/lib/sanctions.ts'
 
 const url = process.env.DATABASE_URL
@@ -50,6 +50,8 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     ids.r0 = await rank('Schütze', 0)
     ids.r1 = await rank('Gefreiter', 1)
     ids.r2 = await rank('Obergefreiter', 2)
+    ids.track2 = await insertId(db.insert(s.rankTrack).values({ code: `${pc}T`.slice(0, 4), name: `${tag} Truppführer`, careerId: ids.career2, sort: 91 }))
+    ids.t0 = await insertId(db.insert(s.rank).values({ trackId: ids.track2, groupId: ids.group!, name: `${tag} Unteroffizier`, sort: 0 }))
     for (const k of PEOPLE) {
       ids[k] = await insertId(db.insert(s.member).values({ callsign: `${tag}-${k}`, careerId: ids.career, rankId: k === 'chef' ? ids.r2 : ids.r1, lastPromotionOn: day(-100), joinedOn: day(-200) }))
     }
@@ -85,8 +87,8 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     await db.delete(s.offense).where(like(s.offense.key, `${tag}%`))
     await db.delete(s.penalty).where(like(s.penalty.code, `${pc}%`))
     await db.delete(s.sanctionLevel).where(like(s.sanctionLevel.key, `${pc}%`))
-    await db.delete(s.rank).where(eq(s.rank.trackId, ids.track!))
-    await db.delete(s.rankTrack).where(eq(s.rankTrack.id, ids.track!))
+    await db.delete(s.rank).where(inArray(s.rank.trackId, [ids.track!, ids.track2!]))
+    await db.delete(s.rankTrack).where(inArray(s.rankTrack.id, [ids.track!, ids.track2!]))
     await db.delete(s.rankGroup).where(eq(s.rankGroup.id, ids.group!))
     await db.delete(s.career).where(like(s.career.name, `${tag}%`))
     await db.delete(s.role).where(like(s.role.slug, `${tag}-%`))
@@ -273,6 +275,25 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     await revokeOffense(db, chef, ids.muster!, r.recordId)
     expect((await member('muster')).rankId).toBe(ids.r0)
     expect((await records('muster')).some(x => x.text.includes('Degradierung nicht zurückgenommen'))).toBe(true)
+  })
+
+  it('Degradierung vom ersten Rang einer Laufbahn in die frühere Laufbahn mit Laufbahnwechsel, Rücknahme stellt beides her', async () => {
+    const chef = viewer('chef', CHEF)
+    await db.update(s.member).set({ rankId: ids.t0, careerId: ids.career2 }).where(eq(s.member.id, ids.probe!))
+    const form = await matrixFormData(db, chef, ids.probe!)
+    expect(form.lowerRanks.slice(0, 3)).toEqual([
+      { id: ids.r2, name: `${tag} Obergefreiter`, track: `${tag} Tabelle`, careerChange: true },
+      { id: ids.r1, name: `${tag} Gefreiter`, track: `${tag} Tabelle`, careerChange: true },
+      { id: ids.r0, name: `${tag} Schütze`, track: `${tag} Tabelle`, careerChange: true },
+    ])
+    const r = await imposeOffense(db, chef, ids.probe!, { offenseId: ids.off!, reason: '', penalties: [{ code: `${pc}E4`, rankId: ids.r2! }] })
+    expect(await member('probe')).toMatchObject({ rankId: ids.r2, careerId: ids.career })
+    expect((await records('probe')).some(x => x.kind === 'LAUFBAHN' && x.text.includes(`${tag} Truppführung → ${tag} Mannschaft`))).toBe(true)
+    // höherer Rang einer früheren Laufbahn ist kein niedrigerer Rang
+    await expectError(imposeOffense(db, chef, ids.probe!, { offenseId: ids.off!, reason: '', penalties: [{ code: `${pc}E4`, rankId: ids.t0! }] }), 400, 'kein niedrigerer Rang')
+    await revokeOffense(db, chef, ids.probe!, r.recordId)
+    expect(await member('probe')).toMatchObject({ rankId: ids.t0, careerId: ids.career2 })
+    await db.update(s.member).set({ rankId: ids.r1, careerId: ids.career }).where(eq(s.member.id, ids.probe!))
   })
 
   it('Automatisches Vergehen bei Fehlen im Manöver, zurück bei Entschuldigung (SA-10)', async () => {

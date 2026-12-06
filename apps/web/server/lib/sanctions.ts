@@ -12,7 +12,7 @@ import {
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster, loadMissionState, type MissionMaster } from './mission-data.ts'
-import { type Db, loadRanks, today } from './people.ts'
+import { type Db, loadRanks, type RankInfo, today } from './people.ts'
 import { promote } from './promotions.ts'
 import { dischargeMember, logRecord, reinstateMember } from './records.ts'
 
@@ -369,7 +369,7 @@ export async function imposeOffense(db: Db, v: SanctionViewer, memberId: number,
     if (eff === 'degrade') {
       const cur = m.rankId ? ranks.byId.get(m.rankId) : null
       const to = q.rankId ? ranks.byId.get(q.rankId) : null
-      if (!cur || !to || to.trackId !== cur.trackId || to.sort >= cur.sort) throw new ServiceError(`${q.code}: kein niedrigerer Rang.`, 400)
+      if (!cur || !to || !lowerRank(cur, to)) throw new ServiceError(`${q.code}: kein niedrigerer Rang.`, 400)
     }
   }
   const why = input.reason.trim().slice(0, 1024)
@@ -382,6 +382,20 @@ export async function imposeOffense(db: Db, v: SanctionViewer, memberId: number,
   await logRecord(db, memberId, 'SANKTION', `Matrix: ${p.offense.name} – Stufe ${p.stage} (+${p.add} Punkte): ${pens.map(x => penaltyText(x, names)).join('; ')}${why ? ` – ${why}` : ''} · durch ${v.callsign}`, v)
   await db.insert(s.auditLog).values({ actorId: v.id, action: 'offense.impose', entity: 'offense_record', entityId: String(recordId), data: { memberId, offense: p.offense.key, stage: p.stage } })
   return { recordId, stage: p.stage, message: await offenseMessageOf(db, memberId, recordId) }
+}
+
+/** Niedrigerer Rang für eine Degradierung: in derselben Rangtabelle darunter, sonst in einer früheren Laufbahn (Laufbahnwechsel) */
+function lowerRank(cur: RankInfo, to: RankInfo): boolean {
+  return to.trackId === cur.trackId ? to.sort < cur.sort : to.trackSort < cur.trackSort && to.key < cur.key
+}
+
+/** Laufbahnwechsel durch Degradierung bzw. deren Rücknahme, mit Akteneintrag LAUFBAHN */
+async function changeCareer(db: Db, actor: Actor | null, memberId: number, fromId: number | null, toId: number, why: string, by: string) {
+  const rows = await db.select({ id: s.career.id, name: s.career.name }).from(s.career)
+  const name = (id: number | null) => rows.find(c => c.id === id)?.name ?? '–'
+  await db.update(s.member).set({ careerId: toId }).where(eq(s.member.id, memberId))
+  await logRecord(db, memberId, 'LAUFBAHN', `Laufbahnwechsel: ${name(fromId)} → ${name(toId)} (${why}) · durch ${by}`, actor)
+  return true
 }
 
 /** Strafen anwenden und ihre Wirkungen für die Rücknahme merken (Demo `applyPens`) */
@@ -413,10 +427,12 @@ async function applyPenalties(db: Db, actor: Actor | null, byName: string, membe
       effects.expel = await dischargeMember(db, actor, memberId, `Sanktion ${q.code} – ${offName}`, { by: byName }, now)
     }
     if (eff === 'degrade' && q.rankId) {
-      const [mm] = await db.select({ rankId: s.member.rankId, lp: s.member.lastPromotionOn }).from(s.member).where(eq(s.member.id, memberId))
+      const [mm] = await db.select({ rankId: s.member.rankId, lp: s.member.lastPromotionOn, careerId: s.member.careerId }).from(s.member).where(eq(s.member.id, memberId))
       if (mm && mm.rankId !== q.rankId) {
         await promote(db, actor, memberId, { toRankId: q.rankId, kind: 'demotion', reason: `Sanktion ${q.code} – ${offName}`, by: byName, date: today(now) }, { skipChecks: true })
-        effects.degrade = { fromRankId: mm.rankId, toRankId: q.rankId, lastPromotionOn: mm.lp }
+        const toCareer = (await loadRanks(db)).byId.get(q.rankId)?.careerId ?? null
+        const career = toCareer != null && toCareer !== mm.careerId ? await changeCareer(db, actor, memberId, mm.careerId, toCareer, `Sanktion ${q.code} – ${offName}`, byName) : null
+        effects.degrade = { fromRankId: mm.rankId, toRankId: q.rankId, lastPromotionOn: mm.lp, ...(career ? { fromCareerId: mm.careerId, toCareerId: toCareer } : {}) }
       }
     }
     await db.insert(s.offenseRecordPenalty).values({ recordId, penaltyId: pen.id, params: { ...q } as Record<string, unknown>, effects })
@@ -449,7 +465,7 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
   await db.update(s.sanctionManual).set({ revokedAt: now }).where(and(eq(s.sanctionManual.offenseRecordId, recordId), isNull(s.sanctionManual.revokedAt)))
   await db.update(s.rankLock).set({ revokedAt: now }).where(and(eq(s.rankLock.offenseRecordId, recordId), isNull(s.rankLock.revokedAt)))
   for (const p of pens) {
-    const fx = (p.effects ?? {}) as { expel?: boolean, degrade?: { fromRankId: number | null, toRankId: number, lastPromotionOn: string | null } }
+    const fx = (p.effects ?? {}) as { expel?: boolean, degrade?: { fromRankId: number | null, toRankId: number, lastPromotionOn: string | null, fromCareerId?: number | null, toCareerId?: number } }
     if (fx.expel) await reinstateMember(db, actor, memberId, by)
     const dg = fx.degrade
     if (dg) {
@@ -459,6 +475,10 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
       if (mm?.rankId === dg.toRankId && dg.fromRankId) {
         await promote(db, actor, memberId, { toRankId: dg.fromRankId, kind: 'regular', reason: `Rücknahme Sanktion – ${offName}`, label: 'Rücknahme der Degradierung', by, date: today(now) }, { skipChecks: true })
         await db.update(s.member).set({ lastPromotionOn: dg.lastPromotionOn }).where(eq(s.member.id, memberId))
+        if (dg.toCareerId != null && dg.fromCareerId != null) {
+          const [now2] = await db.select({ careerId: s.member.careerId }).from(s.member).where(eq(s.member.id, memberId))
+          if (now2?.careerId === dg.toCareerId) await changeCareer(db, actor, memberId, dg.toCareerId, dg.fromCareerId, `Rücknahme Sanktion – ${offName}`, by)
+        }
       }
       else {
         await logRecord(db, memberId, 'SANKTION', `Degradierung nicht zurückgenommen: Rang wurde seitdem geändert (${name(dg.fromRankId)} → ${name(dg.toRankId)} → ${name(mm?.rankId)}) – bitte von Hand prüfen · durch ${by}`, actor, undefined, rec.operationId)
@@ -711,7 +731,12 @@ export async function matrixFormData(db: Db, v: SanctionViewer, memberId: number
   const [matrix, master, ranks, recs, { matrix: cfg }] = await Promise.all([loadMatrix(db), loadMaster(db), loadRanks(db), recordsOf(db, [memberId]), sanctionSettings(db)])
   const [m] = await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, memberId))
   const cur = m?.rankId ? ranks.byId.get(m.rankId) : null
-  const lower = cur ? [...ranks.byId.values()].filter(r => r.trackId === cur.trackId && r.sort < cur.sort).sort((a, b) => b.sort - a.sort).map(r => ({ id: r.id, name: r.name })) : []
+  // Erst dieselbe Rangtabelle, dann frühere Laufbahnen (nächste zuerst) mit Laufbahnwechsel
+  const lower = cur
+    ? [...ranks.byId.values()].filter(r => lowerRank(cur, r))
+        .sort((a, b) => Number(b.trackId === cur.trackId) - Number(a.trackId === cur.trackId) || b.trackSort - a.trackSort || b.sort - a.sort)
+        .map(r => ({ id: r.id, name: r.name, track: r.trackName, careerChange: r.careerId !== cur.careerId }))
+    : []
   const [upcoming, past] = await Promise.all([
     db.select({ id: s.mission.id, title: s.mission.title, startsAt: s.mission.startsAt }).from(s.mission)
       .where(and(eq(s.mission.status, 'published'), sql`${s.mission.startsAt} > ${now}`)).orderBy(asc(s.mission.startsAt)).limit(20),
