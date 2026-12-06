@@ -203,7 +203,7 @@ const rows = computed(() => {
     { key: 'sup', label: 'Unterstützung & Fahrzeuge · bei Bedarf', cls: 'grid-cols-[repeat(auto-fill,minmax(280px,1fr))]', groups: g.filter(x => x.category === 'sup') },
   ].filter(r => r.groups.length)
 })
-const occupants = computed(() => Object.fromEntries((m.value?.groups ?? []).flatMap(g => g.slots.filter(s => s.occupant).map(s => [s.key, { callsign: s.occupant!.callsign, fest: !!s.holder?.fest, zeusConfirmable: s.zeusConfirmable }]))))
+const occupants = computed(() => Object.fromEntries((m.value?.groups ?? []).flatMap(g => g.slots.filter(s => s.occupant).map(s => [s.key, { id: s.occupant!.id, callsign: s.occupant!.callsign, fest: !!s.holder?.fest, zeusConfirmable: s.zeusConfirmable }]))))
 /* Aufträge an Teileinheiten im Briefing: wie die Demo nur die Infanterie */
 const briefTeams = computed(() => (m.value?.groups ?? []).filter(g => g.mode !== 'off' && g.category === 'inf').map(g => ({ key: g.key, name: g.short })))
 const gateText = computed(() => {
