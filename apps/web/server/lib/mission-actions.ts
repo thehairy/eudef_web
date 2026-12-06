@@ -151,9 +151,21 @@ async function dlcGuard(c: Ctx, memberId: number, key: string | null, confirmed:
   await confirmDlcIds(c, memberId, miss)
 }
 
+/**
+ * Person aus ihrem Slot austragen. Verlässt der feste Inhaber seinen festen Slot (selbst, verdrängt, entfernt,
+ * Absage …), wird der Slot wieder ein normaler Slot: kein fester Inhaber, keine Reservierung.
+ */
 async function removeAssignment(c: Ctx, memberId: number) {
   await c.tx.delete(s.slotAssignment).where(and(eq(s.slotAssignment.missionId, c.st.m.id), eq(s.slotAssignment.memberId, memberId)))
-  for (const [k, m] of Object.entries(c.st.assignment)) if (m === memberId) delete c.st.assignment[k]
+  for (const [k, m] of Object.entries(c.st.assignment)) {
+    if (m !== memberId) continue
+    delete c.st.assignment[k]
+    const def = slotDefOf(c, k)
+    if (def?.id && def.fixedMemberId === memberId) {
+      await c.tx.update(s.slot).set({ fixedMemberId: null }).where(eq(s.slot.id, def.id))
+      def.fixedMemberId = null
+    }
+  }
 }
 
 async function insertAssignment(c: Ctx, key: string, memberId: number, opts: { by: number | null, zeus?: boolean, random?: boolean }) {
@@ -421,7 +433,7 @@ export async function autoAssignDue(db: Database, now = new Date(), rng: () => n
 
 /**
  * Fester Inhaber eines Slots dieser Mission setzen oder aufheben. Ein Mitglied ist höchstens auf einem Slot der
- * Mission fest: wird es woanders fest, verliert der alte Slot die Reservierung.
+ * Mission fest: wird es woanders fest, ist der alte Slot wieder normal.
  */
 async function setFixedHolder(c: Ctx, key: string, memberId: number | null) {
   const slotId = c.st.slotIdOf.get(key)!
@@ -486,8 +498,8 @@ export async function zeusConfirm(db: Database, v: Viewer, missionId: number, ke
 }
 
 /**
- * Slot freimachen: trägt die Person aus. Ist sie fester Inhaber dieses Slots, endet auch die Reservierung, sonst
- * bliebe der Slot für sie gesperrt. Ein freier, aber reservierter Slot verliert nur die Reservierung.
+ * Slot freimachen: trägt die Person aus (ein fester Slot wird dabei wieder normal). Ein freier Slot mit festem
+ * Inhaber (Altbestand, z. B. Inhaber beim Erstellen nicht einteilbar) verliert nur die Reservierung.
  */
 export async function zeusRemove(db: Database, v: Viewer, missionId: number, key: string, now = new Date()) {
   return withMission(db, missionId, async (c) => {
@@ -496,14 +508,14 @@ export async function zeusRemove(db: Database, v: Viewer, missionId: number, key
     const occ = c.st.assignment[key]
     const fixed = slotDefOf(c, key)?.fixedMemberId ?? null
     if (occ === undefined && fixed === null) throw new ServiceError('Der Slot ist frei.', 409)
-    if (fixed !== null && (occ === undefined || occ === fixed)) {
-      await setFixedHolder(c, key, null)
-      const names = await memberNames(c.tx, [fixed])
-      await missionLog(c, 'details', `Fester Slot ${slotLabel(c, key)} für ${names.get(fixed) ?? 'Ehemaliges Mitglied'} aufgehoben.`, v.id)
-    }
     if (occ !== undefined) {
       await removeAssignment(c, occ)
       await log(c, { action: 'zeus_remove', key, memberId: occ, actorId: v.id })
+    }
+    else {
+      await setFixedHolder(c, key, null)
+      const names = await memberNames(c.tx, [fixed!])
+      await missionLog(c, 'details', `Reservierung von ${slotLabel(c, key)} für ${names.get(fixed!) ?? 'Ehemaliges Mitglied'} aufgehoben.`, v.id)
     }
   }, now)
 }

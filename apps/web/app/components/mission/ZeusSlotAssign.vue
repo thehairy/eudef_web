@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
  * Besetzung eines Slots im Zeus-Modus: eine Stelle zum Einteilen. Der Haken „Fester Slot“ macht die Person zum festen
- * Inhaber (Slot bleibt für sie reserviert); ohne Haken wird ein bisheriger fester Inhaber aufgehoben. Alles wirkt sofort.
+ * Inhaber; ohne Haken ist der Slot ein normaler Slot. Geht der feste Inhaber runter, wird der Slot wieder normal.
+ * Alles wirkt sofort.
  */
 const props = defineProps<{
   members: { id: number, callsign: string }[]
@@ -111,7 +112,7 @@ watch(() => props.fixedId, v => (fixed.value = v !== null))
       v-if="!locked"
       class="m-0 text-[12px] text-ink-muted"
     >
-      Fester Slot: bleibt für die Person reserviert, auch wenn sie sich austrägt. Ohne Haken hebt „Einteilen“ eine bestehende Reservierung auf.
+      Fester Slot: Die Person sitzt fest und kann nicht verdrängt werden. Geht sie runter, ist es wieder ein normaler Slot.
     </p>
   </div>
 </template>

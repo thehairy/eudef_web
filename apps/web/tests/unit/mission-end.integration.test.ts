@@ -8,7 +8,7 @@ import { createDb, eq, inArray, like, schema as s, type StoredGroup } from '@eud
 import { aarDuration } from '@eudef/domain'
 import { type AarInput, aarForm, pendingAars, publishAar } from '../../server/lib/aar.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { endMission, previewSlotEdit, saveSlotEdit, takeSlot, type Viewer, zeusAssign, zeusRemove } from '../../server/lib/mission-actions.ts'
+import { endMission, leaveSlot, previewSlotEdit, saveSlotEdit, takeSlot, type Viewer, zeusAssign, zeusRemove } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { loadMaster, loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionPage } from '../../server/lib/mission-view.ts'
@@ -169,43 +169,43 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
   })
 
   // Vor „vergangene Mission“: danach blockiert der offene AAR neue Missionen des Zeus
-  it('Zeus-Modus: „Einteilen“ mit „Fester Slot“ setzt den festen Inhaber sofort, ohne Haken wird er aufgehoben', async () => {
+  it('Zeus-Modus: „Einteilen“ mit „Fester Slot“ setzt den festen Inhaber sofort; geht er runter, ist der Slot wieder normal', async () => {
     const id = await running('Einteilen')
     const zeus = viewer('zeus', ALL)
     const fixedOf = async (key: string) => {
       const st = (await loadMissionState(db, id))!
       return st.groups.flatMap(g => g.slots).find(x => x.id === st.slotIdOf.get(key))!.fixedMemberId
     }
-    // muster sitzt auf alpha:1 → gast fest einteilen verdrängt muster und reserviert den Slot
+    // muster sitzt auf alpha:1 → gast fest einteilen verdrängt muster, gast ist fester Inhaber
     await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
     let st = (await loadMissionState(db, id))!
     expect(st.assignment['alpha:1']).toBe(ids.gast)
     expect(Object.values(st.assignment)).not.toContain(ids.muster)
     expect(await fixedOf('alpha:1')).toBe(ids.gast)
-    // Fest auf einen anderen Slot: alter Slot verliert die Reservierung
+    // Fest auf einen anderen Slot: alter Slot ist wieder normal
     await zeusAssign(db, zeus, id, 'alpha:0', ids.gast!, { fixed: true })
     expect(await fixedOf('alpha:0')).toBe(ids.gast)
     expect(await fixedOf('alpha:1')).toBeNull()
-    // Anderer Spieler ohne Haken: Reservierung aufgehoben, Spieler sitzt
+    // Anderer Spieler ohne Haken: kein fester Inhaber mehr, Spieler sitzt
     await zeusAssign(db, zeus, id, 'alpha:0', ids.muster!, { fixed: false })
     st = (await loadMissionState(db, id))!
     expect(st.assignment['alpha:0']).toBe(ids.muster)
     expect(await fixedOf('alpha:0')).toBeNull()
-    // Ohne Angabe bleibt der feste Inhaber unverändert (bisheriges Verhalten)
+    // Fester Inhaber wird verdrängt (Einteilen ohne Angabe): Slot ist wieder normal
     await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
     await zeusAssign(db, zeus, id, 'alpha:1', ids.probe!)
-    expect(await fixedOf('alpha:1')).toBe(ids.gast)
-    // Entfernen auf einem freien, reservierten Slot hebt nur die Reservierung auf
-    await zeusRemove(db, zeus, id, 'alpha:1')
-    expect(await fixedOf('alpha:1')).toBe(ids.gast)
-    expect((await loadMissionState(db, id))!.assignment['alpha:1']).toBeUndefined()
+    expect(await fixedOf('alpha:1')).toBeNull()
+    // Fester Inhaber geht selbst runter: Slot ist wieder normal, andere können ihn nehmen
+    await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
+    await leaveSlot(db, viewer('gast'), id)
+    expect(await fixedOf('alpha:1')).toBeNull()
+    await takeSlot(db, viewer('probe'), id, 'alpha:1')
+    expect((await loadMissionState(db, id))!.assignment['alpha:1']).toBe(ids.probe)
+    // Entfernen des festen Inhabers: Slot ist wieder normal
+    await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
     await zeusRemove(db, zeus, id, 'alpha:1')
     expect(await fixedOf('alpha:1')).toBeNull()
     await expectError(zeusRemove(db, zeus, id, 'alpha:1'), 409, 'frei')
-    // Entfernen des festen Inhabers hebt auch die Reservierung auf
-    await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
-    await zeusRemove(db, zeus, id, 'alpha:1')
-    expect(await fixedOf('alpha:1')).toBeNull()
   })
 
   it('vergangene Mission: neuer „Fester Inhaber“ sitzt nach dem Speichern im Slot, Vorbesitzer wird verdrängt', async () => {

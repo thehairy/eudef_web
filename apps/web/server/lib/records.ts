@@ -37,6 +37,9 @@ export async function dischargeMember(db: Db, actor: Actor | null, memberId: num
   if (coming.length) {
     await db.delete(s.slotAssignment).where(and(eq(s.slotAssignment.memberId, memberId), inArray(s.slotAssignment.missionId, coming)))
     await db.delete(s.signup).where(and(eq(s.signup.memberId, memberId), inArray(s.signup.missionId, coming)))
+    // Feste Slots der Person werden wieder normale Slots
+    const groups = (await db.select({ id: s.slotGroup.id }).from(s.slotGroup).where(inArray(s.slotGroup.missionId, coming))).map(g => g.id)
+    if (groups.length) await db.update(s.slot).set({ fixedMemberId: null }).where(and(eq(s.slot.fixedMemberId, memberId), inArray(s.slot.groupId, groups)))
   }
   const by = opts.by ?? actor?.callsign ?? 'System'
   await logRecord(db, memberId, 'ENTLASSUNG', `Entlassung${why ? ` – ${why}` : ''} · durch ${by}`, actor, day)
