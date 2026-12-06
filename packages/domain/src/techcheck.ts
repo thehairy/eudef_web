@@ -45,7 +45,7 @@ export interface TechcheckInput {
   mods: Partial<Record<TechcheckModKey, boolean | null>>
   /** Prüfpunkte: true = ok, false = Problem, null = nicht geprüft */
   checks: Partial<Record<TechcheckCheckKey, boolean | null>>
-  /** Vorhandene Creator-DLCs (Namen) */
+  /** Vorhandene DLCs (Namen) */
   dlcs: string[]
   /** Frühere Einheiten / Clans */
   previousUnits: string

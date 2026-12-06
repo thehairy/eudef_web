@@ -239,7 +239,7 @@ async function copy() {
         v-if="setup.dlcs.length"
         class="flex flex-col gap-1.5"
       >
-        <span class="font-mono text-[10px] tracking-[0.1em] text-ink-muted">CREATOR-DLCs VORHANDEN</span>
+        <span class="font-mono text-[10px] tracking-[0.1em] text-ink-muted">DLCs VORHANDEN</span>
         <div
           role="group"
           aria-label="Vorhandene DLCs"
