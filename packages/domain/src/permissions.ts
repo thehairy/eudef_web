@@ -30,6 +30,7 @@ export const PERMISSIONS = [
   { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
   { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
   { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },
+  { key: 'teamspeak.manage', name: 'TeamSpeak verwalten', area: 'Adminpanel', description: 'Servergruppen den Rängen, Laufbahnen, Dienstposten und OEs zuordnen, In-Game-Channels festlegen, Verknüpfungen lösen und den Abgleich anstoßen. Zugangsdaten und An/Aus nur für Superuser.' },
   { key: 'person.career', name: 'Laufbahn, Dienstposten & OE ändern', area: 'Personal' },
   { key: 'member.onboard', name: 'Anwärter aufnehmen', area: 'Personal', description: 'Anwärter anlegen, die Aufnahme-Checkliste abhaken und in die Mannschaft übernehmen.' },
   { key: 'person.discord', name: 'Discord-Konten zuordnen', area: 'Personal', description: 'Anfragen bestätigen oder ablehnen, mit denen ein Discord-Konto einer Personalakte zugeordnet wird.' },

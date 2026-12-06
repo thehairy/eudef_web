@@ -13,6 +13,8 @@ import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
 import { decayOffenses } from './sanctions.ts'
+import type { TsEnvDefaults } from './teamspeak/config.ts'
+import { runTeamspeakSync } from './teamspeak/sync.ts'
 
 export interface JobContext {
   db: Database
@@ -20,6 +22,7 @@ export interface JobContext {
   discord: DiscordRuntime
   /** NUXT_PUBLIC_SITE_URL für Links in Discord-Posts */
   siteUrl: string
+  teamspeak: TsEnvDefaults
 }
 
 export interface JobDef {
@@ -91,6 +94,18 @@ export const JOBS: JobDef[] = [
         console.info(`[discord:missions] ${res.created} Channels angelegt, ${res.posted} Posts, ${res.archived} archiviert, ${res.errors.length} Fehler`)
       }
       if (res.errors.length && !res.created && !res.posted && !res.archived) throw new Error(res.errors.slice(0, 3).join(' | '))
+      return res
+    },
+  },
+  {
+    // AN-05/AN-06: Online-Stand und Servergruppen nach Rang usw. (ausgeschaltet = sofort fertig)
+    name: 'teamspeak:sync',
+    // Großzügig: Eine Wartung beim TS-Hoster soll das Portal nicht als gestört melden
+    staleAfterMs: HOUR,
+    leaseMs: 3 * MINUTE,
+    async run({ db, teamspeak }, now) {
+      const res = await runTeamspeakSync(db, teamspeak, now)
+      if (res.added || res.removed) console.info(`[teamspeak:sync] ${res.added} Gruppen gesetzt, ${res.removed} entzogen`)
       return res
     },
   },
