@@ -364,6 +364,22 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(ask).toContainText('wird dort dann gegen „Standard“ geprüft')
     await ask.getByRole('button', { name: 'Ja, löschen' }).click()
     await expect(page.getByTestId('teamset-select')).not.toContainText(`E2E-Wegwerfvorlage ${v}`)
+    // JSON-Export der offenen Vorlage und Re-Import als neue, ungespeicherte Vorlage
+    const exportName = (await page.getByRole('textbox', { name: 'Name der Vorlage' }).inputValue())
+    const [download] = await Promise.all([page.waitForEvent('download'), page.getByTestId('template-export').click()])
+    expect(download.suggestedFilename()).toMatch(/^slotvorlage-.+\.json$/)
+    const fileText = await (await download.createReadStream()).toArray().then(c => Buffer.concat(c).toString('utf8'))
+    const file = JSON.parse(fileText) as { format: string, version: number, name: string, groups: unknown[] }
+    expect(file).toMatchObject({ format: 'eudef-slotvorlage', version: 1, name: exportName })
+    expect(file.groups.length).toBeGreaterThan(0)
+    expect(fileText).not.toMatch(/"(id|roleId)"/)
+    await page.getByTestId('template-import-file').setInputFiles({ name: 'vorlage.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ ...file, name: `E2E-Import ${v}` })) })
+    await expect(page.getByTestId('teamset-select').locator('option:checked')).toContainText(`E2E-Import ${v} (ungespeichert)`)
+    await expect(page.getByTestId('template-team')).toHaveCount(file.groups.length)
+    await expect(page.getByTestId('template-save')).toBeVisible()
+    await page.getByTestId('template-import-file').setInputFiles({ name: 'kaputt.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"etwas"}') })
+    await expect(page.getByText('Das ist keine EUDEF-Slotvorlage.', { exact: true })).toBeVisible()
+    await page.getByTestId('teamset-select').selectOption({ index: 1 })
     // Presets (AD-05): leeres Preset anlegen, benennen, speichern, nach dem Neuladen wieder löschen
     await page.getByRole('tab', { name: 'Presets' }).click()
     await page.getByRole('combobox', { name: 'Preset hinzufügen' }).selectOption({ label: 'Leer' })
@@ -373,8 +389,10 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByText('Preset gespeichert.', { exact: true })).toBeVisible()
     await page.reload()
     await page.getByRole('tab', { name: 'Presets' }).click()
-    await expect(presetName).toHaveValue(`E2E-Preset ${v}`)
-    await page.getByRole('button', { name: 'Löschen', exact: true }).last().click()
+    // Desktop und Mobil legen parallel Presets für alle an: die eigene Zeile über den Namen suchen, nicht über .last()
+    const presetRow = page.getByTestId('preset-row').filter({ has: page.locator(`input[value="E2E-Preset ${v}"]`) })
+    await expect(presetRow).toHaveCount(1)
+    await presetRow.getByRole('button', { name: 'Löschen', exact: true }).click()
     await expect(page.getByText('Preset gelöscht.', { exact: true })).toBeVisible()
 
     // 06.2: Rolle anlegen, Hinweis und Grundfreigabe setzen, löschen
