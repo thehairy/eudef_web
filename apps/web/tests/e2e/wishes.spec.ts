@@ -35,7 +35,9 @@ test.describe('Feedback & Wünsche', () => {
     await login(admin, 'keeper', info)
     await admin.goto('/portal/admin/wuensche')
     await expect(admin.getByRole('heading', { name: 'Wünsche', level: 1 })).toBeVisible()
-    await expect(admin.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /Wünsche/ }).getByTestId('nav-count')).toBeVisible()
+    // Zähler neuer Wünsche am Bereich „Portal & Rechte“ (Navigation) und am Reiter „Wünsche“
+    await expect(admin.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /Portal & Rechte/ }).getByTestId('nav-count')).toBeVisible()
+    await expect(admin.getByTestId('admin-tab-wuensche').getByTestId('admin-tab-count')).toBeVisible()
     await admin.getByRole('searchbox', { name: 'Suchen' }).fill(title)
     const card = admin.getByTestId('admin-wish').filter({ hasText: title })
     await expect(card).toContainText(who('wisher', info).callsign)

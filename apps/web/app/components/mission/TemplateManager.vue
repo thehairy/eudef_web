@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /**
- * Slotvorlagen verwalten: 06.1 (für alle, mit Begrenzungen) und 02.1 Meine Vorlagen (eigene Team-Vorlagen und
+ * Slotvorlagen verwalten: Adminpanel → Missionen (Team-Vorlagen, Presets, Begrenzungen für alle) und 02.1 Meine Vorlagen (eigene Team-Vorlagen und
  * Presets). Team-Vorlagen mit Voreinstellung Aktiv / Bei Bedarf / Aus, Presets für einzelne Teams, Begrenzungen.
  */
 import type { StoredGroup } from '@eudef/db'
 import { checkLimits, GROUP_KIND_LABELS, type LimitScope, SCOPE_LABELS, SIDES } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ api: string, admin: boolean }>()
+type Tab = 'sets' | 'presets' | 'limits'
+/* `only`: nur dieser Teil, ohne eigene Reiter (im Adminpanel ist jeder Teil eine eigene Seite mit Reiter oben) */
+const props = defineProps<{ api: string, admin: boolean, only?: Tab }>()
 const toast = useToast()
 const { data, refresh, error } = await useFetch<{
   teamSets: { id: number, name: string, isStandard: boolean, groups: StoredGroup[] }[]
@@ -21,13 +23,12 @@ const { data, refresh, error } = await useFetch<{
   members: { id: number, callsign: string }[]
 }>(props.api, { key: props.api })
 
-type Tab = 'sets' | 'presets' | 'limits'
 const TABS = computed(() => [
   { key: 'sets' as Tab, label: 'Team-Vorlagen' },
   { key: 'presets' as Tab, label: 'Presets' },
   { key: 'limits' as Tab, label: 'Begrenzungen' },
 ])
-const tab = ref<Tab>('sets')
+const tab = ref<Tab>(props.only ?? 'sets')
 const lists = computed(() => ({ roles: data.value?.roles ?? [], areas: data.value?.areas ?? [], dlcs: data.value?.dlcs ?? [], members: data.value?.members ?? [], limits: data.value?.limits ?? [] }))
 const roleName = (id: number) => data.value?.roles.find(r => r.id === id)?.name ?? '?'
 const busy = ref(false)
@@ -160,6 +161,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
   </p>
   <div v-else>
     <EuTabs
+      v-if="!only"
       v-model="tab"
       :items="TABS"
       label="Vorlagen"

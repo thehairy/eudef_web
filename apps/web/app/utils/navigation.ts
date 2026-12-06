@@ -1,4 +1,4 @@
-import type { PermissionKey } from '@eudef/domain'
+import { ADMIN_GROUPS, adminGroupPermissions, type PermissionKey } from '@eudef/domain'
 
 export interface PortalNavItem {
   /** Kennziffer wie in der Funktionsdokumentation */
@@ -37,21 +37,12 @@ export const PORTAL_NAV: PortalNavItem[] = [
     no: '06',
     label: 'Adminpanel',
     to: '/portal/admin',
-    anyOf: ['slots.templates', 'catalog.edit', 'ranks.edit', 'sanctions.rules', 'org.edit', 'teamspeak.manage', 'landing.edit'],
+    anyOf: ADMIN_GROUPS.flatMap(g => adminGroupPermissions(g.key)),
     superuser: true,
     collapsible: true,
   },
-  { no: '06.1', label: 'Slotvorlagen', to: '/portal/admin/slotvorlagen', sub: true, anyOf: ['slots.templates'] },
-  { no: '06.2', label: 'Rollen & Bereiche', to: '/portal/admin/rollen', sub: true, anyOf: ['slots.templates'] },
-  { no: '06.3', label: 'Karten & Loadouts', to: '/portal/admin/katalog', sub: true, anyOf: ['catalog.edit'] },
-  { no: '06.4', label: 'Ränge & Beförderung', to: '/portal/admin/raenge', sub: true, anyOf: ['ranks.edit'] },
-  { no: '06.5', label: 'Sanktionen', to: '/portal/admin/sanktionen', sub: true, anyOf: ['sanctions.rules'] },
-  { no: '06.6', label: 'Organisation', to: '/portal/admin/organisation', sub: true, anyOf: ['org.edit'] },
-  { no: '06.7', label: 'TeamSpeak', to: '/portal/admin/teamspeak', sub: true, anyOf: ['teamspeak.manage'] },
-  { no: '06.8', label: 'Discord', to: '/portal/admin/discord', sub: true, superuser: true },
-  { no: '06.9', label: 'Wünsche', to: '/portal/admin/wuensche', sub: true, superuser: true },
-  { no: '06.10', label: 'Landingpage', to: '/portal/admin/landingpage', sub: true, anyOf: ['landing.edit'] },
-  { no: '06.11', label: 'Briefing-Vorlagen', to: '/portal/admin/briefing-vorlagen', sub: true, anyOf: ['slots.templates'] },
+  // Bereiche des Adminpanels; ihre Seiten stehen oben als Reiter (AdminTabs)
+  ...ADMIN_GROUPS.map(g => ({ no: g.no, label: g.label, to: `/portal/admin/${g.key}`, sub: true, anyOf: adminGroupPermissions(g.key), superuser: true })),
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
   { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
 ]

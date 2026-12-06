@@ -36,7 +36,8 @@ test.describe('06.10 Landingpage', () => {
       await login(page, 'herald', info)
       await page.goto('/portal/admin/landingpage')
       await expect(page.getByTestId('admin-landing')).toBeVisible()
-      await expect(page.getByRole('link', { name: '06.10 Landingpage' })).toBeVisible()
+      await expect(page.getByRole('link', { name: '06.4 Portal & Rechte' })).toBeVisible()
+      await expect(page.getByTestId('admin-tab-landingpage')).toHaveAttribute('aria-current', 'page')
       await expect(page.getByTestId('landing-state')).toHaveText(/Veröffentlicht/)
 
       // Häufige Fragen einfügen: leer → Fehler in der Prüfliste, Veröffentlichen gesperrt

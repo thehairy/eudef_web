@@ -4,13 +4,22 @@
  * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
  * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
  */
+import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
+
 const props = defineProps<{ title: string, crumb?: string, maxWidth?: number, noCountdown?: boolean }>()
 const width = computed(() => `${props.maxWidth ?? 2560}px`)
 const { short } = useNextMission()
-const crumb = computed(() => (props.crumb ?? props.title).toUpperCase())
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
 const route = useRoute()
+/* Seiten des Adminpanels: Reiter ihres Bereichs unter dem Titel, Pfad „ADMINPANEL / BEREICH“ */
+const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? route.path.split('/')[3] ?? '' : ''))
+const adminGroup = computed(() => adminGroupOf(adminPage.value))
+const crumb = computed(() => {
+  if (props.crumb) return props.crumb.toUpperCase()
+  const group = ADMIN_GROUPS.find(g => g.key === adminGroup.value)
+  return (group ? `Adminpanel / ${group.label}` : props.title).toUpperCase()
+})
 </script>
 
 <template>
@@ -74,6 +83,16 @@ const route = useRoute()
           <NotificationBell />
         </div>
       </div>
+    </div>
+    <div
+      v-if="adminGroup"
+      class="px-8 box-border"
+      :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
+    >
+      <AdminTabs
+        :group="adminGroup"
+        :current="adminPage"
+      />
     </div>
   </div>
   <div

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dossierAccess } from '../src/dossier.ts'
 import {
-  adminAreas, adminHome, groupPostsByPlace, OE_LEAD_DEFAULT_PERMISSIONS, POSTS_OE_LEAD, POSTS_WITHOUT_PLACE, oeLeadPostName, orgUnitDeleteBlocker, postDeleteBlocker, superuserRemoveBlocker,
+  ADMIN_AREAS, ADMIN_GROUPS, adminAreas, adminGroupOf, adminGroupPermissions, adminHome, groupPostsByPlace, OE_LEAD_DEFAULT_PERMISSIONS, POSTS_OE_LEAD, POSTS_WITHOUT_PLACE, oeLeadPostName, orgUnitDeleteBlocker, postDeleteBlocker, superuserRemoveBlocker,
 } from '../src/organisation.ts'
 import { isPermissionKey } from '../src/permissions.ts'
 
@@ -42,13 +42,30 @@ describe('Superuser (AD-02)', () => {
 })
 
 describe('Adminpanel (NV-04, NV-05)', () => {
-  it('Rechte nur für Superuser; „Adminpanel“ führt zum ersten erlaubten Unterpunkt', () => {
-    expect(adminHome([], true)).toBe('rechte')
+  it('Rechte nur für Superuser; „Adminpanel“ führt zur ersten erlaubten Seite', () => {
+    expect(adminHome([], true)).toBe('discord')
+    expect(adminHome(['slots.templates'], true)).toBe('slotvorlagen')
     expect(adminHome(['org.edit'], false)).toBe('organisation')
-    expect(adminHome(['ranks.edit', 'org.edit'], false)).toBe('raenge')
+    expect(adminHome(['ranks.edit', 'org.edit'], false)).toBe('organisation')
     expect(adminHome(['person.notes'], false)).toBeNull()
     expect(adminAreas(['org.edit'], false).map(a => a.key)).toEqual(['organisation'])
-    expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'rollen', 'briefing-vorlagen'])
+    expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'presets', 'begrenzungen', 'briefing-vorlagen', 'rollen'])
+    expect(adminAreas(['teamspeak.manage'], false).map(a => a.key)).toEqual(['teamspeak'])
+  })
+
+  it('Bereiche: Missionen, Personal, Verbindungen, Portal; ein Bereich führt zu seiner ersten erlaubten Seite', () => {
+    expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'personal', 'verbindungen', 'portal'])
+    expect(adminHome([], true, 'verbindungen')).toBe('discord')
+    expect(adminHome(['teamspeak.manage'], false, 'verbindungen')).toBe('teamspeak')
+    expect(adminHome(['teamspeak.manage'], false, 'portal')).toBeNull()
+    expect(adminHome([], true, 'portal')).toBe('rechte')
+    expect(adminGroupOf('briefing-vorlagen')).toBe('missionen')
+    expect(adminGroupOf('discord')).toBe('verbindungen')
+    expect(adminGroupOf('gibtsnicht')).toBeNull()
+    expect(adminGroupPermissions('verbindungen')).toEqual(['teamspeak.manage'])
+    expect(adminGroupPermissions('missionen')).toEqual(['slots.templates', 'catalog.edit'])
+    // jede Seite gehört zu genau einem bekannten Bereich
+    for (const a of ADMIN_AREAS) expect(ADMIN_GROUPS.map(g => g.key)).toContain(a.group)
   })
 })
 

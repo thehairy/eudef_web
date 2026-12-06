@@ -1,5 +1,5 @@
 <script setup lang="ts">
-/** 06.11 Briefing-Vorlagen: Textbausteine und Phasen-Vorlagen für alle im Briefing-Editor */
+/** Adminpanel → Missionen → Briefing-Vorlagen: Textbausteine und Phasen-Vorlagen für alle im Briefing-Editor */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Briefing-Vorlagen · EUDEF', robots: 'noindex' })
 </script>
