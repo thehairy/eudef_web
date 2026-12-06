@@ -1,3 +1,4 @@
+import { presenceOf } from '../../lib/presence'
 import { candidates, memberList, openClaims, openLeaveRequests, loadOrgUnits, orgUnitView } from '../../lib/people'
 
 /**
@@ -8,9 +9,12 @@ export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const db = useDb()
   const can = (k: Parameters<typeof auth.permissions.includes>[0]) => auth.permissions.includes(k)
-  const [rows, units] = await Promise.all([memberList(db), loadOrgUnits(db)])
+  const [rows, units, presence] = await Promise.all([memberList(db), loadOrgUnits(db), presenceOf(db)])
   return {
-    rows,
+    rows: rows.map((r) => {
+      const p = presence.get(r.id)
+      return { ...r, presence: p?.state ?? 'offline', lastSeenAt: p?.lastSeenAt ?? null, idleSince: p?.lastActiveAt ?? null }
+    }),
     orgUnits: units.map(u => orgUnitView(u)!),
     work: {
       onboard: can('member.onboard') ? { candidates: await candidates(db) } : null,

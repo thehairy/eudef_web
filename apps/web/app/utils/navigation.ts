@@ -37,7 +37,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
     no: '06',
     label: 'Adminpanel',
     to: '/portal/admin',
-    anyOf: ['slots.templates', 'catalog.edit', 'ranks.edit', 'sanctions.rules', 'org.edit', 'teamspeak.manage'],
+    anyOf: ['slots.templates', 'catalog.edit', 'ranks.edit', 'sanctions.rules', 'org.edit', 'teamspeak.manage', 'landing.edit'],
     superuser: true,
     collapsible: true,
   },
@@ -49,6 +49,8 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '06.6', label: 'Organisation', to: '/portal/admin/organisation', sub: true, anyOf: ['org.edit'] },
   { no: '06.7', label: 'TeamSpeak', to: '/portal/admin/teamspeak', sub: true, anyOf: ['teamspeak.manage'] },
   { no: '06.8', label: 'Discord', to: '/portal/admin/discord', sub: true, superuser: true },
+  { no: '06.9', label: 'Wünsche', to: '/portal/admin/wuensche', sub: true, superuser: true },
+  { no: '06.10', label: 'Landingpage', to: '/portal/admin/landingpage', sub: true, anyOf: ['landing.edit'] },
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
   { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
 ]

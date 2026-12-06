@@ -101,6 +101,7 @@ const server = createServer(async (req, res) => {
         { id: '900000000000000972', name: 'Events', type: 4, parent_id: null, position: 2 },
         { id: '900000000000000973', name: 'changelog', type: 0, parent_id: null, position: 3 },
         { id: '900000000000000974', name: 'personalankündigung', type: 0, parent_id: null, position: 4 },
+        { id: '900000000000000975', name: 'events', type: 0, parent_id: null, position: 5 },
       ])
     }
     if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}/members`) return json(res, 200, [])

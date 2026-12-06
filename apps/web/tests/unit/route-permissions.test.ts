@@ -64,6 +64,16 @@ describe('Rechte an den API-Routen', () => {
     }
   })
 
+  it('06.9 Wünsche (alle Einreichungen lesen, bearbeiten, löschen) nur für Superuser', () => {
+    const under = routes.filter(r => r.path.startsWith('admin/wishes/'))
+    expect(under.length).toBeGreaterThanOrEqual(4)
+    for (const r of under) {
+      expect(r.src, r.path).toContain('await requireSuperuser(event)')
+      const body = r.src.indexOf('readValidatedBody(')
+      if (body >= 0) expect(r.src.indexOf('requireSuperuser('), r.path).toBeLessThan(body)
+    }
+  })
+
   it('das Recht wird vor dem Lesen des Bodys geprüft', () => {
     for (const r of routes.filter(x => x.src.includes('requirePermission('))) {
       const check = r.src.indexOf('requirePermission(')

@@ -3,7 +3,7 @@
  * Kopf der öffentlichen Seiten wie in der Demo: Main.dc.html (Landingpage: Navigation, Discord, Member-Login)
  * bzw. Login.dc.html (nur „← Zur Startseite“). „Zum Portal“ statt „Member-Login“, wenn angemeldet.
  */
-defineProps<{ links?: boolean, sticky?: boolean }>()
+defineProps<{ links?: boolean, sticky?: boolean, menu?: { href: string, label: string }[] }>()
 const { me } = useAuth()
 const config = useRuntimeConfig()
 const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
@@ -42,22 +42,32 @@ const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
           aria-label="Hauptnavigation"
           class="text-[14px] flex flex-wrap font-medium gap-y-1 gap-x-7"
         >
-          <a
-            class="no-underline py-2.5 px-0"
-            href="#ueber"
-          >Über uns</a>
-          <a
-            class="no-underline py-2.5 px-0"
-            href="#einsaetze"
-          >Einsätze</a>
-          <a
-            class="no-underline py-2.5 px-0"
-            href="#technik"
-          >Modset &amp; Technik</a>
-          <a
-            class="no-underline py-2.5 px-0"
-            href="#lexikon"
-          >Lexikon</a>
+          <template v-if="menu">
+            <a
+              v-for="m in menu"
+              :key="m.href"
+              class="no-underline py-2.5 px-0"
+              :href="m.href"
+            >{{ m.label }}</a>
+          </template>
+          <template v-else>
+            <a
+              class="no-underline py-2.5 px-0"
+              href="#ueber"
+            >Über uns</a>
+            <a
+              class="no-underline py-2.5 px-0"
+              href="#einsaetze"
+            >Einsätze</a>
+            <a
+              class="no-underline py-2.5 px-0"
+              href="#technik"
+            >Modset &amp; Technik</a>
+            <a
+              class="no-underline py-2.5 px-0"
+              href="/portal/lexikon"
+            >Lexikon</a>
+          </template>
         </nav>
         <div class="flex flex-wrap gap-2.5">
           <EuButton
