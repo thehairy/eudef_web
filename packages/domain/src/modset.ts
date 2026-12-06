@@ -154,7 +154,7 @@ export function selectedWarnings(m: ModsetContent, sel: ModsetSelection): { name
 }
 
 /** Ältere gespeicherte Stände (Archiv) ohne neuere Felder lesbar machen */
-export function normalizeModsetContent(raw: Partial<ModsetContent> & { groups?: { name?: string, exactlyOne?: boolean, options?: Partial<ModsetOption>[] }[] }): ModsetContent {
+export function normalizeModsetContent(raw: Partial<Omit<ModsetContent, 'groups'>> & { groups?: { name?: string, exactlyOne?: boolean, options?: Partial<ModsetOption>[] }[] }): ModsetContent {
   const str = (x: unknown) => (typeof x === 'string' ? x : '')
   const refs = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((x: Partial<ModRef>) => ({ name: str(x?.name), workshopId: str(x?.workshopId) }))
   return {
