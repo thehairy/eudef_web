@@ -23,8 +23,8 @@ const details = ref<DetailsModel>(emptyDetails())
 const teamSetId = ref<number | null>(null)
 const groups = ref<StoredGroup[]>([])
 const limitsOverridden = ref(false)
-/** Feste Inhaber aus der Vorlage übernehmen – standardmäßig aus, damit eine Vorlage mit festen Slots für alles reicht */
-const useFixed = ref(false)
+/** Feste Inhaber aus der Vorlage übernehmen – standardmäßig an; ohne Haken startet die Mission ohne feste Besetzung */
+const useFixed = ref(true)
 const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
@@ -76,7 +76,6 @@ if (fromId.value) {
     groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
     setSig.value = JSON.stringify(groups.value)
     limitsOverridden.value = raw.limitsOverridden
-    useFixed.value = fixedCount.value > 0
     briefing.value = page.briefing.data
   }
 }

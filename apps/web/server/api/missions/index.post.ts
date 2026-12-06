@@ -7,7 +7,7 @@ const Body = DetailsSchema.extend({
   teamSetId: z.number().int().positive().nullable(),
   groups: GroupsSchema,
   limitsOverridden: z.boolean(),
-  useFixedHolders: z.boolean().default(false),
+  useFixedHolders: z.boolean().default(true),
   briefing: z.record(z.string(), z.unknown()).optional(),
 })
 
