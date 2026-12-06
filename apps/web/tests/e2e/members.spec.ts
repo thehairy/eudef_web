@@ -170,6 +170,15 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByText('Gespeichert und in der Dienstakte eingetragen.', { exact: true })).toBeVisible()
     await expect(role.getByRole('button', { name: 'E2E-Schütze: Freigeschaltet' })).toHaveAttribute('aria-pressed', 'true')
 
+    // Qualifikationen & Slots: Detailansicht je Bereich, nur zum Ansehen, mit Herkunft der wirksamen Stufe
+    await page.getByTestId('tab-qual').click()
+    await page.getByTestId('unlock-detail-toggle').click()
+    const detail = page.getByTestId('unlock-detail')
+    await expect(detail.getByRole('group', { name: 'Freigabe E2E-Schütze' }).getByLabel('E2E-Schütze: Freigeschaltet', { exact: true })).toHaveAttribute('data-mark', 'own')
+    await expect(detail.getByRole('group', { name: 'Freigabe E2E-Grundrolle' }).getByLabel('E2E-Grundrolle: Freigeschaltet (Grundfreigabe für alle)')).toHaveAttribute('data-mark', 'base')
+    await expect(detail.getByRole('button')).toHaveCount(0)
+    await page.getByTestId('tab-adm').click()
+
     const discord = page.getByTestId('admin-discord')
     await expect(discord).toContainText(who('soldier', info).discordId)
     await expect(discord).toContainText('bestätigt')

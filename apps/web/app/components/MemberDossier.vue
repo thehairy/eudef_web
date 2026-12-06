@@ -160,6 +160,8 @@ const ulGroups = computed(() => UL_GROUPS.map((g) => {
   return { ...g, roles, count: roles.length }
 }).filter(g => g.count))
 const ulNone = computed(() => allRoles.value.filter(r => !r.level).length)
+/** Detailansicht je Bereich wie in Verwaltung → Slotfreigaben, nur zum Ansehen */
+const ulDetail = ref(false)
 
 /* ---------- Stunden (DO-05, DO-08) und Feedback an die Person (DO-06) ---------- */
 const openArea = ref<number | null>(null)
@@ -1182,9 +1184,22 @@ async function unlinkDiscord() {
           <EuCardHead>
             <EuLabel class="text-ink-muted">
               SLOTFREIGABEN
-            </EuLabel><span class="text-ink-muted text-[12px]">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span>
+            </EuLabel><span class="flex flex-wrap items-center gap-3"><span class="text-ink-muted text-[12px]">{{ ulNone }} Rollen ohne Freigabe (nur durch den Zeus slotbar)</span><EuButton
+              size="s"
+              :aria-pressed="ulDetail"
+              data-testid="unlock-detail-toggle"
+              @click="ulDetail = !ulDetail"
+            >{{ ulDetail ? 'Übersicht' : 'Details je Bereich' }}</EuButton></span>
           </EuCardHead>
           <div
+            v-if="ulDetail"
+            id="unlock-detail"
+            class="px-5 pt-3.5 pb-4.5"
+          >
+            <DossierUnlockDetail :areas="d.areas" />
+          </div>
+          <div
+            v-else
             class="flex flex-col px-5 pt-3.5 pb-4.5 gap-3.5"
           >
             <div
