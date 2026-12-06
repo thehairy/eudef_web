@@ -25,6 +25,7 @@ describe('Rechte an den API-Routen', () => {
     ['catalog.edit', 'admin/catalog/'],
     ['modset.edit', 'admin/modset/'],
     ['changelog.edit', 'admin/changelog/'],
+    ['notify.send', 'admin/notifications/'],
     ['ranks.edit', 'admin/ranks/'],
     ['sanctions.rules', 'admin/sanctions/'],
   ])('%s schützt jede Route unter %s (RE-03, RE-15, RE-16, RE-18, RE-29)', (key, prefix) => {

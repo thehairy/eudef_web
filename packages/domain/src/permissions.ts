@@ -7,7 +7,8 @@ export interface PermissionDefinition {
 
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
- * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog). Reihenfolge = Anzeige in 06 Rechte.
+ * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog) und `notify.send` (06.12.2026,
+ * Benachrichtigungscenter). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -24,6 +25,7 @@ export const PERMISSIONS = [
   { key: 'promo.approve', name: 'Beförderungen aus AARs freigeben', area: 'Beförderungen', description: 'Vorgemerkte Beförderungen freigeben oder ablehnen.' },
   { key: 'modset.edit', name: 'Modset & optionale Mods bearbeiten', area: 'Technik', description: 'Kern-Mods, Creator DLCs, optionale Mods und Version des Modset-Presets.' },
   { key: 'changelog.edit', name: 'Changelog pflegen', area: 'Technik', description: 'Einträge im Changelog anlegen, ändern und löschen.' },
+  { key: 'notify.send', name: 'Benachrichtigungen versenden', area: 'Kommunikation', description: 'Ankündigungen und Systemnachrichten an alle Mitglieder schicken (auf Wunsch mit Pflicht zur Bestätigung), sehen, wer gelesen und bestätigt hat, Nachrichten zurückziehen und die Willkommensnachricht pflegen.' },
   { key: 'signup.offConfirm', name: 'Manöver-Abmeldungen einsehen & bestätigen', area: 'Missionen', description: 'Gründe von Abmeldungen vom Manöver sehen und die Abmeldungen bestätigen oder mit Begründung ablehnen. Wer die Funktion hat, meldet sich selbst und andere direkt bestätigt ab.' },
   { key: 'signup.reserve', name: 'Mitglieder auf Reserve setzen', area: 'Missionen', description: 'In der Teilnahmeübersicht einer Mission. Mitglieder selbst wählen nur Ja, Nein oder Später.' },
   { key: 'slots.templates', name: 'Slotvorlagen, Rollen & Bereiche bearbeiten', area: 'Adminpanel', description: 'Team-Vorlagen für neue Missionen, Begrenzungen (z. B. 1 Sanitäter pro Gruppe), Rollenkatalog und Bereiche.' },

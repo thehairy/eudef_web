@@ -85,6 +85,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur github.spec.ts: 07.1 GitHub-Changelog (Superuser) und ein Mitglied ohne Zugriff
   coder: { key: 'coder', name: 'Entwickler', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   bystander: { key: 'bystander', name: 'Zuschauer', record: 'confirmed', onServer: true, memberRole: true },
+  // nur notifications.spec.ts: versendet Benachrichtigungen; empfängt und bestätigt
+  herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, permissions: ['notify.send'] },
+  listener: { key: 'listener', name: 'Hörer', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

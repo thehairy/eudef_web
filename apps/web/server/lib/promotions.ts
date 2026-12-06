@@ -9,6 +9,7 @@ import {
 } from '@eudef/domain'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { notifyMembers } from './notifications.ts'
 import { logRecord } from './records.ts'
 import { type Db, loadRanks, type RankTable, today } from './people.ts'
 
@@ -172,6 +173,14 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   await logRecord(db, memberId, input.kind === 'demotion' ? 'DEGRADIERUNG' : 'BEFÖRDERUNG',
     promotionRecordText(input.kind, { from: from?.name ?? '—', to: to.name, reason, by: by ?? undefined, label: input.label }), actor, day)
   if (actor) await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.rank', entity: 'member', entityId: String(memberId), data: { from: from?.id ?? null, to: to.id, kind: input.kind } })
+  // Systemnachricht im Benachrichtigungscenter (nicht bei Entlassenen)
+  if (!m.dischargedOn) {
+    await notifyMembers(db, [memberId], {
+      title: input.kind === 'demotion' ? `Rangänderung: ${to.name}` : `Beförderung zum ${to.name}`,
+      body: `Dein Rang wurde geändert: ${from?.name ?? '—'} → ${to.name}. Details stehen in deiner Dienstakte.`,
+      link: '/portal/profil',
+    })
+  }
   return { from: from?.name ?? '—', to: to.name, fromRankId: from?.id ?? null }
 }
 
