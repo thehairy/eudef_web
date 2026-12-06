@@ -28,6 +28,8 @@ function isActive(to: string) {
   if (to === '/portal') return route.path === '/portal'
   // „Adminpanel“ ist wie in der Demo nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
   if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
+  // 07 Changelog nicht zusätzlich markieren, wenn 07.1 GitHub-Changelog offen ist
+  if (to === '/portal/changelog') return route.path.replace(/\/+$/, '') === '/portal/changelog'
   return route.path.startsWith(to)
 }
 </script>

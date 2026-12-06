@@ -51,6 +51,7 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    | `NUXT_CRON_SECRET` | langer Zufallswert (Git Bash: `openssl rand -hex 32`) |
    | `NUXT_DISCORD_CLIENT_SECRET` | aus dem Discord Developer Portal |
    | `NUXT_DISCORD_BOT_TOKEN` | optional |
+   | `NUXT_GITHUB_TOKEN` | optional, für 07.1 GitHub-Changelog: fine-grained Token nur mit „Contents: read“ auf das Repo (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist) |
 
    | Variable | Wert |
    |---|---|

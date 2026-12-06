@@ -1,6 +1,7 @@
 /**
  * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
+ * Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (Commits und Vergleich mit dem ausgerollten Zweig).
  * Start: node tests/e2e/support/discord-mock.ts
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -36,6 +37,18 @@ function memberBody(id: string) {
   return { roles: found.person.memberRole ? [MEMBER_ROLE_ID, '900000000000000951'] : ['900000000000000951'] }
 }
 
+/* Erfundene Commits für 07.1; c2 und c3 fehlen dem ausgerollten Zweig per SHA, c2 ist aber per Squash übernommen */
+const GH_COMMITS = [
+  ['c3'.padEnd(40, '3'), 'Testseite: neue Kachel (#3)\n\nKachel zeigt jetzt die Anzahl.\n\nCo-authored-by: Probe <probe@example.test>', '2026-12-06T15:00:00Z'],
+  ['c2'.padEnd(40, '2'), 'Musterliste sortierbar (#2)', '2026-12-05T12:30:00Z'],
+  ['c1'.padEnd(40, '1'), 'Erster Stand', '2026-12-04T09:00:00Z'],
+].map(([sha, message, date]) => ({
+  sha,
+  html_url: `https://github.com/muster/portal/commit/${sha}`,
+  commit: { message, author: { name: 'Muster', date }, committer: { date } },
+  author: { login: 'muster' },
+}))
+
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${MOCK_PORT}`)
 
@@ -70,6 +83,15 @@ const server = createServer(async (req, res) => {
     if (!u) return json(res, 401, { message: '401: Unauthorized' })
     const body = memberBody(u.id)
     return body ? json(res, 200, body) : json(res, 404, { message: 'Unknown Guild', code: 10004 })
+  }
+
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/commits') {
+    // Der ausgerollte Zweig hat c2 per Squash übernommen, c3 fehlt noch
+    if (url.searchParams.get('sha') === 'netcup') return json(res, 200, [{ ...GH_COMMITS[1]!, sha: 'd2'.padEnd(40, '2'), commit: { ...GH_COMMITS[1]!.commit, message: 'Musterliste sortierbar (#2) (#4)' } }])
+    return json(res, 200, url.searchParams.get('page') === '1' ? GH_COMMITS : [])
+  }
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/compare/netcup...main') {
+    return json(res, 200, { commits: GH_COMMITS.slice(0, 2) })
   }
 
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true })
