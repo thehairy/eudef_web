@@ -68,7 +68,13 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByText(/1\s*geslottet/)).toBeVisible()
     await expect(page.getByText(/gesperrt$/).first()).toBeVisible()
     await expect(page.getByTestId('slot-bravo:0')).toContainText('wenn Alpha voll')
-    await expect(page.getByText('SO FUNKTIONIERT DAS SLOTTING')).toBeVisible()
+    // Anleitung ist nicht dauerhaft da, sondern per Knopf an der Slotliste abrufbar
+    await expect(page.getByTestId('slot-help')).toBeHidden()
+    await page.getByTestId('slot-help-open').click()
+    await expect(page.getByTestId('slot-help')).toContainText('SO FUNKTIONIERT DAS SLOTTING')
+    await expect(page.getByTestId('slot-help')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('slot-help')).toBeHidden()
     // Details und Kommentar beim Überfahren (MI-17); Touch-Geräte ohne Hover zeigen nur das Kommentar-Symbol
     if (desktop(info)) {
       const tile = page.getByTestId('slot-alpha:0')

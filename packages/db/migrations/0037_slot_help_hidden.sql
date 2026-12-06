@@ -1,1 +1,0 @@
-ALTER TABLE `account_setting` ADD `slot_help_hidden` boolean DEFAULT false NOT NULL;

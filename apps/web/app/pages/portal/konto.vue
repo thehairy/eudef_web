@@ -10,7 +10,7 @@ import { downloadJson, safeFileName } from '~/utils/download'
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Konto & Datenschutz · EUDEF', robots: 'noindex' })
 
-type Settings = { notifyMissions: boolean, notifySlot: boolean, notifyFeedback: boolean, notifyPromotion: boolean, accent: 'blue' | 'olive' | 'amber' | 'red' | 'neon-green' | 'neon-pink' | 'neon-cyan', slotView: 'tiles' | 'list', slotHelpHidden: boolean }
+type Settings = { notifyMissions: boolean, notifySlot: boolean, notifyFeedback: boolean, notifyPromotion: boolean, accent: 'blue' | 'olive' | 'amber' | 'red' | 'neon-green' | 'neon-pink' | 'neon-cyan', slotView: 'tiles' | 'list' }
 
 const { me, refresh: refreshMe } = useAuth()
 const toast = useToast()
@@ -315,25 +315,6 @@ async function withdrawDeletion() {
                   class="min-h-9 border-line-strong bg-transparent text-[13px] font-normal text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-ink rounded-md px-3.5"
                   :aria-pressed="data.settings.slotView === v.value"
                   @click="save({ slotView: v.value })"
-                >
-                  {{ v.label }}
-                </EuButton>
-              </div>
-            </div>
-            <div>
-              <div
-                class="text-ink-muted text-[13px] mb-1.5"
-              >
-                „So funktioniert das Slotting“ auf der Einsatzseite
-              </div>
-              <div class="flex gap-2">
-                <EuButton
-                  v-for="v in [{ value: false, label: 'Anzeigen' }, { value: true, label: 'Ausblenden' }]"
-                  :key="v.label"
-                  class="min-h-9 border-line-strong bg-transparent text-[13px] font-normal text-ink aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-ink rounded-md px-3.5"
-                  :aria-pressed="data.settings.slotHelpHidden === v.value"
-                  data-testid="slot-help-setting"
-                  @click="save({ slotHelpHidden: v.value })"
                 >
                   {{ v.label }}
                 </EuButton>

@@ -13,8 +13,6 @@ export const accountSetting = mysqlTable('account_setting', {
   notifyPromotion: boolean().notNull().default(true),
   accent: mysqlEnum(['blue', 'olive', 'amber', 'red', 'neon-green', 'neon-pink', 'neon-cyan']).notNull().default('blue'),
   slotView: mysqlEnum(['tiles', 'list']).notNull().default('tiles'),
-  /** „So funktioniert das Slotting“ auf der Einsatzseite ausgeblendet */
-  slotHelpHidden: boolean().notNull().default(false),
 })
 
 /**

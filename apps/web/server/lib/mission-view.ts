@@ -404,7 +404,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const rej = await lastRejection(db, missionId)
   const [opOfMission] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
   const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
-  const [settings] = await db.select({ slotView: s.accountSetting.slotView, slotHelpHidden: s.accountSetting.slotHelpHidden }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
+  const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
 
   return {
     id: st.m.id,
@@ -479,7 +479,6 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       missingDlcs: missionDlcMissing.map(id => ({ id, name: dlcName(id) })),
       displaced: displaced ? { by: nameOf(displaced.actorId), slot: displaced.label, zeus: displaced.action === 'zeus_assign' } : null,
       slotView: settings?.slotView ?? 'tiles',
-      slotHelpHidden: settings?.slotHelpHidden ?? false,
       hours: noHours && st.m.type === 'training' && training
         ? `${hours.toString().replace('.', ',')} h Ausbildungszeit · ${master.areas.find(a => a.id === training.areaId)?.name ?? ''}`
         : myKey && !noHours ? groups.flatMap(g => g.slots).find(x => x.key === myKey)!.hours : '',

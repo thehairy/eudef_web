@@ -23,7 +23,7 @@ const TABS = [
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>(TABS.some(t => t.key === route.query.tab) ? route.query.tab as (typeof TABS)[number]['key'] : 'slots')
 /* Schublade rechts (Teilnehmer / Protokolle) und Aktionen-Menü im Kopf; Esc und Klick daneben schließen */
-const drawer = ref<'' | 'people' | 'log'>('')
+const drawer = ref<'' | 'people' | 'log' | 'help'>('')
 const actionsOpen = ref(false)
 const actionsEl = ref<HTMLElement | null>(null)
 function onDocClick(e: MouseEvent) {
@@ -231,15 +231,8 @@ const statusNotes = computed(() => {
   return !!(x.me.slotHolder || x.me.hours || dlcAsk.value || x.type === 'drill' || x.me.absence || x.me.displaced || gateText.value || canRandom.value)
 })
 
-/* „So funktioniert das Slotting“: einmal lesen, dann pro Person dauerhaft ausblenden; „?“ an der Slotliste zeigt sie wieder */
-const helpHidden = ref(false)
-const helpPeek = ref(false)
-watch(() => m.value?.me.slotHelpHidden, v => (helpHidden.value = !!v), { immediate: true })
-async function setHelpHidden(v: boolean) {
-  helpHidden.value = v
-  helpPeek.value = false
-  await $fetch('/api/account/settings', { method: 'PATCH', body: { slotHelpHidden: v } }).catch(() => {})
-}
+/* Überschriften der Anleitung (Texte im Template) */
+const HELP_TITLES = ['Slotfreigabe', 'Wann ein Slot fest ist', 'Ohne Freigabe eintragen', '„Ja“ ohne Slot', 'Gesperrte Slots', 'Feste Slots'] as const
 
 /* AAR veröffentlicht: im Reiter bleiben, dort erscheint jetzt der Einsatzbericht */
 async function aarPublished() {
@@ -828,67 +821,26 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
       </EuNotice>
 
       <template v-if="tab === 'slots'">
-        <!-- Einmal lesen, dann pro Person dauerhaft ausblenden (Kontoeinstellung); „?“ an der Slotliste holt sie zurück -->
-        <EuCard
-          v-if="!helpHidden || helpPeek"
-          class="mb-5"
-          data-testid="slot-help"
-        >
-          <template #head>
-            <EuLabel>SO FUNKTIONIERT DAS SLOTTING</EuLabel>
-          </template>
-          <template #aside>
-            <EuButton
-              v-if="!helpHidden"
-              size="s"
-              data-testid="slot-help-hide"
-              @click="setHelpHidden(true)"
-            >
-              Verstanden, nicht mehr anzeigen
-            </EuButton>
-            <span
-              v-else
-              class="flex gap-2"
-            >
-              <EuButton
-                size="s"
-                variant="ghost"
-                @click="setHelpHidden(false)"
-              >
-                Immer anzeigen
-              </EuButton>
-              <EuButton
-                size="s"
-                @click="helpPeek = false"
-              >
-                Schließen
-              </EuButton>
-            </span>
-          </template>
-          <ul class="m-0 flex flex-col gap-2 p-5 pl-9 text-[13px] text-ink-soft">
-            <li>Jedes Mitglied hat pro Rolle eine <strong class="text-ink">Slotfreigabe</strong>: freigeschaltet, fest ab 1st UP oder fest ab 2nd UP. Deine steht an jedem Slot.</li>
-            <li>Freigeschaltet: dein Slot ist sofort <strong class="text-ink">fest</strong>. Mit „1st UP“ bzw. „2nd UP“ wird er mit diesem UP fest – bis dahin kann übernehmen, wer schon fest wäre.</li>
-            <li>Ohne Freigabe kannst du dich trotzdem eintragen – der Slot zeigt dann deutlich <strong class="text-danger-text">OHNE FREIGABE</strong>, und das Slot-Protokoll vermerkt es. Der Zeus entfernt dich oder bestätigt dich – dann ist der Slot fest. Nur „verboten“ sperrt eine Rolle ganz.</li>
-            <li>„Ja“ ohne Slot: Du wirst vor Missionsbeginn zufällig auf einen freien Slot gesetzt, für den du eine Freigabe hast – oder du nimmst selbst einen zufälligen Slot.</li>
-            <li>Gesperrte Slots öffnen sich automatisch, sobald ihre Bedingung erfüllt ist („wenn Alpha voll“, „ab 15 Spielern“). „Voll“ zählt die Slots eines Teams ohne eigene Bedingung. „Bei Bedarf“ gibt der Zeus frei.</li>
-            <li><strong class="text-ink">Feste Slots</strong> sind für einen Inhaber reserviert und können nicht überschrieben werden. Meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei.</li>
-          </ul>
-        </EuCard>
         <div class="mb-4 flex flex-wrap items-end justify-between gap-3">
           <div class="flex flex-wrap items-center gap-3">
             <h2 class="m-0 font-display text-[28px] font-bold uppercase">
               Slotliste
             </h2>
             <span class="rounded-xs border border-line-strong px-2 py-1 font-mono text-[11px] tracking-[0.08em] text-ink-soft">UP-STAND: {{ m.upLabel }}</span>
-            <EuButton
-              v-if="helpHidden && !helpPeek"
-              size="s"
-              variant="ghost"
-              data-testid="slot-help-show"
-              @click="helpPeek = true"
+            <!-- Anleitung jederzeit abrufbar, ohne Platz in der Seite zu belegen -->
+            <button
+              type="button"
+              class="inline-flex cursor-pointer items-center gap-1.5 rounded-full border border-line-strong bg-transparent py-1 pl-1 pr-2.5 text-[12px] text-ink-soft hover:border-accent hover:text-ink"
+              :aria-expanded="drawer === 'help'"
+              data-testid="slot-help-open"
+              @click="drawer = 'help'"
             >
-              ? So funktioniert das Slotting
-            </EuButton>
+              <span
+                class="flex size-5 items-center justify-center rounded-full bg-surface-300 font-mono text-[11px] font-bold text-accent-text"
+                aria-hidden="true"
+              >?</span>
+              Anleitung
+            </button>
             <EuButton
               v-if="m.perms.manage && m.status !== 'rejected'"
               size="s"
@@ -1256,6 +1208,68 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             </tbody>
           </table>
         </div>
+      </aside>
+      <aside
+        v-show="drawer === 'help'"
+        class="fixed inset-y-0 right-0 z-50 flex w-[min(520px,100%)] flex-col gap-4 overflow-y-auto border-l border-line bg-surface-100 p-4"
+        aria-label="Anleitung zum Slotting"
+        data-testid="slot-help"
+      >
+        <div class="flex items-center justify-between gap-3">
+          <EuLabel>SO FUNKTIONIERT DAS SLOTTING</EuLabel>
+          <EuButton
+            size="s"
+            aria-label="Anleitung schließen"
+            @click="drawer = ''"
+          >
+            Schließen ✕
+          </EuButton>
+        </div>
+        <ol class="m-0 flex list-none flex-col gap-3 p-0 text-[14px] text-ink-soft">
+          <li
+            v-for="(h, n) in HELP_TITLES"
+            :key="h"
+            class="rounded-md border border-line bg-surface-200 px-4 py-3"
+          >
+            <strong class="mb-1 block font-display text-[15px] uppercase text-ink"><span class="mr-1.5 font-mono text-[12px] text-accent-text">{{ String(n + 1).padStart(2, '0') }}</span>{{ h }}</strong>
+            <p
+              v-if="n === 0"
+              class="m-0"
+            >
+              Jedes Mitglied hat pro Rolle eine <strong class="text-ink">Slotfreigabe</strong>: freigeschaltet, fest ab 1st UP oder fest ab 2nd UP. Deine steht an jedem Slot.
+            </p>
+            <p
+              v-else-if="n === 1"
+              class="m-0"
+            >
+              Freigeschaltet: dein Slot ist sofort <strong class="text-ink">fest</strong>. Mit „1st UP“ bzw. „2nd UP“ wird er mit diesem UP fest – bis dahin kann übernehmen, wer schon fest wäre.
+            </p>
+            <p
+              v-else-if="n === 2"
+              class="m-0"
+            >
+              Ohne Freigabe kannst du dich trotzdem eintragen – der Slot zeigt dann deutlich <strong class="text-danger-text">OHNE FREIGABE</strong>, und das Slot-Protokoll vermerkt es. Der Zeus entfernt dich oder bestätigt dich – dann ist der Slot fest. Nur „verboten“ sperrt eine Rolle ganz.
+            </p>
+            <p
+              v-else-if="n === 3"
+              class="m-0"
+            >
+              „Ja“ ohne Slot: Du wirst vor Missionsbeginn zufällig auf einen freien Slot gesetzt, für den du eine Freigabe hast – oder du nimmst selbst einen zufälligen Slot.
+            </p>
+            <p
+              v-else-if="n === 4"
+              class="m-0"
+            >
+              Gesperrte Slots öffnen sich automatisch, sobald ihre Bedingung erfüllt ist („wenn Alpha voll“, „ab 15 Spielern“). „Voll“ zählt die Slots eines Teams ohne eigene Bedingung. „Bei Bedarf“ gibt der Zeus frei.
+            </p>
+            <p
+              v-else-if="n === 5"
+              class="m-0"
+            >
+              <strong class="text-ink">Feste Slots</strong> sind für einen Inhaber reserviert und können nicht überschrieben werden. Meldet er sich ab (Nein, Reserve, Urlaub), wird der Slot frei.
+            </p>
+          </li>
+        </ol>
       </aside>
       <aside
         v-show="drawer === 'log'"
