@@ -1,0 +1,1 @@
+ALTER TABLE `discord_mission` ADD `stats_posted_at` datetime(3);

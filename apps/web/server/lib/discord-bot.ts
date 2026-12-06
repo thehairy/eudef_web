@@ -117,6 +117,8 @@ export interface MessageInput {
   embeds?: Embed[]
   /** Rolle, die gepingt werden darf; sonst pingt die Nachricht niemanden */
   pingRoleId?: string
+  /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
+  mentionUserIds?: string[]
 }
 
 export function createTextChannel(cfg: BotConfig, guildId: string, input: { name: string, parentId?: string, topic?: string }, f?: Fetcher) {
@@ -128,12 +130,15 @@ export function createTextChannel(cfg: BotConfig, guildId: string, input: { name
   }, { reason: 'EUDEF-Portal: Missions-Channel', fetcher: f })
 }
 
-/** Channel in eine andere Kategorie verschieben und deren Berechtigungen übernehmen (z. B. schreibgeschütztes Archiv) */
-export async function moveChannelToCategory(cfg: BotConfig, channelId: string, category: GuildChannel, f?: Fetcher) {
-  return botRequest<GuildChannel>(cfg, 'PATCH', `/channels/${channelId}`, {
-    parent_id: category.id,
-    permission_overwrites: category.permission_overwrites ?? [],
-  }, { reason: 'EUDEF-Portal: Mission archiviert', fetcher: f })
+/** Channel löschen; ein schon gelöschter Channel (404) gilt als erledigt */
+export async function deleteChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
+  try {
+    await botRequest<unknown>(cfg, 'DELETE', `/channels/${channelId}`, undefined, { reason: 'EUDEF-Portal: Mission abgeschlossen', fetcher: f })
+  }
+  catch (e) {
+    if (e instanceof DiscordHttpError && e.status === 404) return
+    throw e
+  }
 }
 
 export function getChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
@@ -146,7 +151,11 @@ export function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput
   return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, {
     ...(content ? { content } : {}),
     ...(msg.embeds?.length ? { embeds: msg.embeds.slice(0, 10) } : {}),
-    allowed_mentions: msg.pingRoleId ? { parse: [], roles: [msg.pingRoleId] } : { parse: [] },
+    allowed_mentions: {
+      parse: [],
+      ...(msg.pingRoleId ? { roles: [msg.pingRoleId] } : {}),
+      ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
+    },
   }, { fetcher: f })
 }
 
