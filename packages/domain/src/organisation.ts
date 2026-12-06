@@ -40,32 +40,59 @@ export function superuserRemoveBlocker(input: { superusers: readonly number[], t
   return null
 }
 
-/** Unterpunkte des Adminpanels mit ihrem Recht, in der Reihenfolge der Demo (NV-04) */
+/**
+ * Bereiche des Adminpanels: In der Navigation steht je Bereich ein Punkt (06.1 bis 06.4), die Seiten darin
+ * erscheinen oben als Reiter. Wunsch thehairy 06.12.2026: alles zu Missionen in einem Menü, externe Verbindungen
+ * (Discord, TeamSpeak) in einem anderen.
+ */
+export const ADMIN_GROUPS = [
+  { key: 'missionen', no: '06.1', label: 'Missionen' },
+  { key: 'personal', no: '06.2', label: 'Personal' },
+  { key: 'verbindungen', no: '06.3', label: 'Verbindungen' },
+  { key: 'portal', no: '06.4', label: 'Portal & Rechte' },
+] as const satisfies readonly { key: string, no: string, label: string }[]
+
+export type AdminGroupKey = (typeof ADMIN_GROUPS)[number]['key']
+
+/** Seiten des Adminpanels mit Bereich und Recht, in der Reihenfolge der Reiter */
 export const ADMIN_AREAS = [
-  { key: 'rechte', no: '06', label: 'Rechte', superuser: true },
-  { key: 'slotvorlagen', no: '06.1', label: 'Slotvorlagen', permission: 'slots.templates' },
-  { key: 'rollen', no: '06.2', label: 'Rollen & Bereiche', permission: 'slots.templates' },
-  { key: 'katalog', no: '06.3', label: 'Karten & Loadouts', permission: 'catalog.edit' },
-  { key: 'raenge', no: '06.4', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
-  { key: 'sanktionen', no: '06.5', label: 'Sanktionen', permission: 'sanctions.rules' },
-  { key: 'organisation', no: '06.6', label: 'Organisation', permission: 'org.edit' },
-  { key: 'teamspeak', no: '06.7', label: 'TeamSpeak', permission: 'teamspeak.manage' },
-  { key: 'discord', no: '06.8', label: 'Discord', superuser: true },
-  { key: 'wuensche', no: '06.9', label: 'Wünsche', superuser: true },
-  { key: 'landingpage', no: '06.10', label: 'Landingpage', permission: 'landing.edit' },
-  { key: 'briefing-vorlagen', no: '06.11', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
-] as const satisfies readonly { key: string, no: string, label: string, superuser?: true, permission?: PermissionKey }[]
+  { key: 'slotvorlagen', group: 'missionen', label: 'Team-Vorlagen', permission: 'slots.templates' },
+  { key: 'presets', group: 'missionen', label: 'Presets', permission: 'slots.templates' },
+  { key: 'begrenzungen', group: 'missionen', label: 'Begrenzungen', permission: 'slots.templates' },
+  { key: 'briefing-vorlagen', group: 'missionen', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
+  { key: 'rollen', group: 'missionen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
+  { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
+  { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
+  { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
+  { key: 'sanktionen', group: 'personal', label: 'Sanktionen', permission: 'sanctions.rules' },
+  { key: 'discord', group: 'verbindungen', label: 'Discord', superuser: true },
+  { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
+  { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
+  { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
+  { key: 'wuensche', group: 'portal', label: 'Wünsche', superuser: true },
+] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']
+type AdminArea = (typeof ADMIN_AREAS)[number]
 
-/** Sichtbare Unterpunkte des Adminpanels; „Rechte“ nur für Superuser (NV-05) */
-export function adminAreas(perms: readonly PermissionKey[], isSuperuser: boolean) {
-  return ADMIN_AREAS.filter(a => ('superuser' in a ? isSuperuser : perms.includes(a.permission)))
+/** Sichtbare Seiten des Adminpanels; „Rechte“, „Discord“, „Wünsche“ nur für Superuser (NV-05) */
+export function adminAreas(perms: readonly PermissionKey[], isSuperuser: boolean, group?: AdminGroupKey): AdminArea[] {
+  return ADMIN_AREAS.filter(a => (!group || a.group === group) && ('superuser' in a ? isSuperuser : perms.includes(a.permission)))
 }
 
-/** „Adminpanel“ führt zum ersten erlaubten Unterpunkt, oder null ohne jedes Recht darin (NV-04) */
-export function adminHome(perms: readonly PermissionKey[], isSuperuser: boolean): AdminAreaKey | null {
-  return adminAreas(perms, isSuperuser)[0]?.key ?? null
+/** Bereich einer Seite des Adminpanels anhand ihres Pfadsegments (z. B. „rollen“), sonst null */
+export function adminGroupOf(key: string): AdminGroupKey | null {
+  return ADMIN_AREAS.find(a => a.key === key)?.group ?? null
+}
+
+/** Rechte, mit denen ein Bereich sichtbar ist (für die Navigation); Superuser sehen jeden Bereich */
+export function adminGroupPermissions(group: AdminGroupKey): PermissionKey[] {
+  return [...new Set(ADMIN_AREAS.filter(a => a.group === group && 'permission' in a).map(a => (a as { permission: PermissionKey }).permission))]
+}
+
+/** „Adminpanel“ (oder ein Bereich) führt zur ersten erlaubten Seite, oder null ohne jedes Recht darin (NV-04) */
+export function adminHome(perms: readonly PermissionKey[], isSuperuser: boolean, group?: AdminGroupKey): AdminAreaKey | null {
+  return adminAreas(perms, isSuperuser, group)[0]?.key ?? null
 }
 
 /** Gruppe der Dienstposten, die keinem Bereich im Organigramm zugewiesen sind */

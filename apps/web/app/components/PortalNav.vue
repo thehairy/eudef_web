@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { Me } from '~/composables/useAuth'
+import { adminGroupOf } from '@eudef/domain'
 import { PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
 
 /* Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite. */
@@ -40,8 +41,8 @@ watch(() => route.path, () => {
   }
 }, { immediate: true })
 
-/* Zähler neuer Einträge in 06.9 Wünsche (nur Superuser); beim Seitenwechsel aufgefrischt */
-const WISHES_TO = '/portal/admin/wuensche'
+/* Zähler neuer Einträge in „Wünsche“ (Bereich „Portal & Rechte“, nur Superuser); beim Seitenwechsel aufgefrischt */
+const WISHES_TO = '/portal/admin/portal'
 const wishCount = useState('portal-wish-count', () => 0)
 async function loadWishCount() {
   if (!isMember.value || !member.value?.isSuperuser) return
@@ -63,8 +64,12 @@ const locked = computed(() => props.me.state === 'discharged')
 
 function isActive(to: string) {
   if (to === '/portal') return route.path === '/portal'
-  // „Adminpanel“ ist wie in der Demo nur bei 06 Rechte markiert; die Unterpunkte haben eigene Einträge
-  if (to === '/portal/admin') return route.path === '/portal/admin' || route.path.startsWith('/portal/admin/rechte')
+  // „Adminpanel“ selbst ist nicht markiert, sobald ein Bereich offen ist; der Bereich ist es für alle seine Reiter
+  if (to === '/portal/admin') return route.path.replace(/\/+$/, '') === '/portal/admin'
+  if (to.startsWith('/portal/admin/')) {
+    const seg = route.path.split('/')[3] ?? ''
+    return to === `/portal/admin/${adminGroupOf(seg) ?? seg}`
+  }
   // 07 Changelog nicht zusätzlich markieren, wenn 07.1 GitHub-Changelog offen ist
   if (to === '/portal/changelog') return route.path.replace(/\/+$/, '') === '/portal/changelog'
   return route.path.startsWith(to)

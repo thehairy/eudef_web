@@ -43,15 +43,24 @@ test.describe('Mitglieder & Organisation', () => {
     await reset('chief', info)
     await login(page, 'chief', info)
     // 06 Adminpanel ist standardmäßig eingeklappt (Unterpunkte ausgeblendet)
-    await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toHaveCount(0)
+    await expect(nav(page).getByRole('link', { name: '06.2 Personal' })).toHaveCount(0)
     await nav(page).getByTestId('nav-toggle-06').click()
     await expect(nav(page).getByTestId('nav-toggle-06')).toHaveAttribute('aria-expanded', 'true')
-    await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toBeVisible()
+    await expect(nav(page).getByRole('link', { name: '06.2 Personal' })).toBeVisible()
     await nav(page).getByRole('link', { name: '06 Adminpanel' }).click()
+    await expect(page).toHaveURL(/\/portal\/admin\/slotvorlagen$/)
+    await expect(page.getByRole('heading', { name: 'Team-Vorlagen' })).toBeVisible()
+    // Bereich „Portal & Rechte“ führt zur ersten Seite darin; die übrigen stehen oben als Reiter
+    await nav(page).getByRole('link', { name: '06.4 Portal & Rechte' }).click()
     await expect(page).toHaveURL(/\/portal\/admin\/rechte$/)
-    await expect(page.getByRole('heading', { name: 'Adminpanel · Berechtigungen' })).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Berechtigungen' })).toBeVisible()
+    await expect(nav(page).getByRole('link', { name: '06.4 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
+    await expect(page.getByTestId('admin-tab-rechte')).toHaveAttribute('aria-current', 'page')
+    await page.getByTestId('admin-tab-wuensche').click()
+    await expect(page).toHaveURL(/\/portal\/admin\/wuensche$/)
+    await expect(nav(page).getByRole('link', { name: '06.4 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
     // Innerhalb des Adminpanels bleibt die Gruppe offen
-    await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toBeVisible()
+    await expect(nav(page).getByRole('link', { name: '06.2 Personal' })).toBeVisible()
   })
 
   test('Mitgliederliste mit Suche und Filtern; Mein Profil öffnet das eigene Dossier (MG-01, MG-02, DO-01, DO-02)', async ({ page }, info) => {

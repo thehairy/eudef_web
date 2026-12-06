@@ -132,7 +132,6 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
 <template>
   <PortalPage
     title="Sanktionen"
-    crumb="06.5 ADMINPANEL"
   >
     <EuCard
       v-if="error"
