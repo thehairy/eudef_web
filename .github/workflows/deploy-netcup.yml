@@ -1,0 +1,51 @@
+name: Deploy netcup Webhosting
+
+# Baut das Upload-Paket (pnpm netcup:bundle) und legt es als einzelnen Commit in den Branch deploy-netcup.
+# Plesk holt diesen Branch per Git ab (Websites & Domains › Git) und startet die Anwendung neu.
+# Läuft bei jedem Push auf netcup und von Hand. Anleitung: docs/betrieb-netcup.md
+on:
+  push:
+    branches: [netcup]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-netcup
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    name: Paket bauen und nach deploy-netcup legen
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: Paket bauen
+        run: pnpm netcup:bundle
+
+      - name: Nach deploy-netcup schieben
+        env:
+          SRC_SHA: ${{ github.sha }}
+        run: |
+          cd dist/netcup/app
+          git init -q -b deploy-netcup
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -q -m "Paket aus ${SRC_SHA::7} ($(cat VERSION))"
+          # Ein einziger Commit je Stand: der Branch wächst nicht mit jedem Deploy
+          git push -q --force "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" deploy-netcup
+          echo "deploy-netcup = $(cat VERSION)" >> "$GITHUB_STEP_SUMMARY"

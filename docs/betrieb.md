@@ -36,7 +36,8 @@ mit `ops/restore.sh` zurückspielen und den alten Stand bauen (`git checkout <vo
 
 ## Hintergrund-Jobs
 
-Die Jobs laufen im Website-Prozess (Nitro-Tasks, `nuxt.config.ts` → `scheduledTasks`), Zeiten in UTC:
+Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche Jobs dran sind, steht in
+`apps/web/server/lib/jobs.ts`. Zeiten in UTC:
 
 | Job | Wann | Was |
 |---|---|---|
@@ -45,7 +46,10 @@ Die Jobs laufen im Website-Prozess (Nitro-Tasks, `nuxt.config.ts` → `scheduled
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 
-Es darf nur **ein** `web`-Container laufen, sonst laufen die Jobs doppelt.
+Lauf, Erfolg und Fehler stehen in der Tabelle `job_run`; eine Sperre dort verhindert doppelte Läufe, auch wenn mehrere
+Prozesse takten. Tagesjobs, die wegen eines Neustarts ihren Termin verpasst haben, holt der nächste Takt nach.
+
+Betrieb auf dem netcup Webhosting statt mit Docker: [betrieb-netcup.md](betrieb-netcup.md).
 
 ## Monitoring (GL-03)
 

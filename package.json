@@ -4,7 +4,7 @@
   "type": "module",
   "packageManager": "pnpm@12.26.0",
   "engines": {
-    "node": ">=26.0.0"
+    "node": ">=22.18.0"
   },
   "scripts": {
     "dev": "pnpm --filter @eudef/web dev",
@@ -24,11 +24,13 @@
     "db:studio": "pnpm --filter @eudef/db studio",
     "data:import": "pnpm --filter @eudef/import run import",
     "data:verify": "pnpm --filter @eudef/import run import --verify",
-    "accounts": "pnpm --filter @eudef/accounts run accounts"
+    "accounts": "pnpm --filter @eudef/accounts run accounts",
+    "netcup:bundle": "node ops/netcup/bundle.ts"
   },
   "devDependencies": {
     "@nuxt/eslint-config": "^1.17.0",
     "@types/node": "^26.6.11",
+    "esbuild": "0.28.2",
     "eslint": "^10.16.0",
     "typescript": "~6.0.3",
     "vitest": "^5.1.2"

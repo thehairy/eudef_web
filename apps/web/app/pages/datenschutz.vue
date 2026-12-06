@@ -2,8 +2,8 @@
 /*
  * Datenschutzerklärung nach Art. 13 und 14 DSGVO, abgeleitet aus dem, was die Website tatsächlich verarbeitet.
  * Ändert sich die Verarbeitung (z. B. Discord-Bot- oder TeamSpeak-Abgleich ab Phase 9/10), muss dieser Text mit.
- * Umsetzung der Zusagen (Phase 8): Löschfrist IP-Adressen und Ehemalige per Nitro-Task `privacy:retention` (DS-02, DS-12),
- * Server-Logs per ops/Caddyfile (DS-11), Bericht und Löschauftrag auf der Kontoseite (DS-03/04),
+ * Umsetzung der Zusagen (Phase 8): Löschfrist IP-Adressen und Ehemalige per Job `privacy:retention` (server/lib/jobs.ts, DS-02, DS-12),
+ * Server-Logs per ops/Caddyfile bzw. Log-Rotation des Webhostings, Dauer aus NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS (DS-11), Bericht und Löschauftrag auf der Kontoseite (DS-03/04),
  * Aufbewahrung der Backups = BACKUP_KEEP_DAYS in ops/backup.sh (docs/betrieb.md).
  */
 useSeoMeta({ title: 'Datenschutz · EUDEF' })
@@ -13,8 +13,6 @@ const { info, complete } = useLegal()
 const RETENTION_AFTER_LEAVE = '12 Monate nach deinem Austritt löschen wir dein Konto und deine Akte. In Besetzungen, AARs und Freitexten steht danach „Ehemaliges Mitglied“ statt deines Callsigns.'
 /** Tage, nach denen IP-Adressen im Anmelde-Protokoll gelöscht werden (DS-02) */
 const LOGIN_IP_DAYS = 90
-/** Tage, die Server-Logs des Reverse Proxys aufbewahrt werden (DS-11) */
-const SERVER_LOG_DAYS = 7
 /** Tage, die Datenbank-Backups aufbewahrt werden (Standard BACKUP_KEEP_DAYS in ops/backup.sh) */
 const BACKUP_DAYS = 14
 /** Tage, nach denen Terminanfragen von Anwärtern gelöscht werden (server/lib/interviews.ts INTERVIEW_RETENTION_DAYS) */
@@ -86,7 +84,7 @@ const cookies = [
       Bei jedem Aufruf verarbeitet der Server technisch notwendige Daten: IP-Adresse, Zeitpunkt, aufgerufene Adresse, Statuscode,
       übertragene Datenmenge und die Browser-Kennung. Das ist nötig, um die Seite auszuliefern und Angriffe zu erkennen und
       abzuwehren. Rechtsgrundlage ist unser berechtigtes Interesse an einem sicheren Betrieb (Art. 6 Abs. 1 lit. f DSGVO).
-      Server-Logs mit IP-Adressen werden nach {{ SERVER_LOG_DAYS }} Tagen gelöscht.
+      Server-Logs mit IP-Adressen werden nach {{ info.serverLogDays }} Tagen gelöscht.
     </p>
     <p>
       Auf der Startseite zeigen wir bei den nächsten Einsätzen das Callsign von Hauptzeus und Missionsbauer. Wir möchten damit

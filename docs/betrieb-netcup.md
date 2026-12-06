@@ -1,0 +1,135 @@
+# Betrieb auf dem netcup Webhosting
+
+Anleitung für ein netcup Webhosting-Paket mit Node.js (Webhosting 4000) und Plesk-Oberfläche. Node-Anwendungen laufen
+dort über Phusion Passenger: Passenger startet die Website beim ersten Aufruf und beendet sie im Leerlauf. Deshalb
+kommt der Takt der Hintergrund-Jobs zusätzlich von einer geplanten Aufgabe, und alles, was die Website sich merken muss,
+liegt in der Datenbank. Docker, Caddy und `ops/backup.sh` aus [betrieb.md](betrieb.md) gibt es hier nicht.
+
+Stand des Pakets (Dezember 2026, aus dem Panel): Node.js 26.14, MySQL 8.4.13 auf eigenem Datenbankserver, Plesk mit
+Node.js-Umgebung/Secrets, Git-Bereitstellung und geplanten Aufgaben vom Typ „URL abrufen“.
+Getestet sind die Anwendung auf MySQL 8.4 und MariaDB (auch mit Server in Ortszeit) und das Paket unter Passenger 6.2,
+lokal; auf dem echten Paket noch nicht.
+
+## Ablauf
+
+```
+Push auf netcup ──► GitHub Actions „Deploy netcup Webhosting“ ──► Branch deploy-netcup (fertiges Paket, ein Commit)
+                                                                       │
+Plesk › Git (Webhook oder „Jetzt abrufen“) ◄───────────────────────────┘
+   └─► /portal.eudef.eu/app  ──►  tmp/restart.txt  ──►  Passenger startet app.cjs: Migrationen, dann Website
+```
+
+Auf dem Server wird nichts gebaut und kein `npm install` ausgeführt: Der Branch `deploy-netcup` enthält das fertige
+Paket aus `pnpm netcup:bundle` (Nuxt-Build mit allen Abhängigkeiten, Migrationen als Einzeldatei, Startdatei `app.cjs`).
+
+## Einrichtung (einmalig)
+
+Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
+
+1. **SSL:** Websites & Domains › portal.eudef.eu › SSL/TLS-Zertifikate › Let's Encrypt, mit Weiterleitung HTTP → HTTPS.
+2. **Datenbank:** Datenbanken › Datenbank hinzufügen. Name und Benutzer notieren, Passwort über „Erstellen“ erzeugen.
+   Zugriffssteuerung **„Nur lokale Verbindungen zulassen“** (nicht „von beliebigem Host“). Falls die Website danach keine
+   Verbindung bekommt, „Remoteverbindungen zulassen von“ mit der IP des Webservers wählen.
+3. **GitHub:** einmal auf `netcup` pushen (oder Actions › „Deploy netcup Webhosting“ › Run workflow). Danach gibt es den
+   Branch `deploy-netcup`.
+4. **Git in Plesk:** portal.eudef.eu › Git › Repository hinzufügen:
+   - Remote-Repository, URL `https://github.com/thehairy/eudef_web.git`, Name z. B. `portal.git`.
+   - Bereitstellungsmodus „Automatisch“, Serverpfad **`/portal.eudef.eu/app`**.
+   - „Zusätzliche Bereitstellungsaktionen“ an: `mkdir -p tmp && touch tmp/restart.txt`
+   - Nach dem Anlegen in den Einstellungen des Repositorys den Branch **`deploy-netcup`** wählen und einmal abrufen.
+   - Für automatisches Abrufen die Webhook-URL aus Plesk in GitHub unter Settings › Webhooks eintragen (Content type
+     `application/json`, nur Push-Events). Ohne Webhook: in Plesk „Jetzt abrufen“ klicken.
+5. **Node.js** (portal.eudef.eu › Node.js › Dashboard):
+   - Node.js-Version 26.x, Anwendungsmodus `production`.
+   - Anwendungsstamm `/portal.eudef.eu/app`, Dokumentenstamm `/portal.eudef.eu/app/public`, Anwendungsstartdatei `app.cjs`.
+   - Kein „NPM install“.
+6. **Umgebung** (Node.js › Umgebung). Passwörter und Schlüssel unter **Secrets**, den Rest unter Umgebungsvariablen:
+
+   | Secret | Wert |
+   |---|---|
+   | `NUXT_DATABASE_URL` | `mysql://<benutzer>:<passwort>@<db-server>:3306/<datenbank>?allowPublicKeyRetrieval=true` (Server wie im Panel, z. B. `10.35.232.23`; Sonderzeichen im Passwort prozent-kodieren: `@` → `%40`, `:` → `%3A`, `/` → `%2F`, `?` → `%3F`) |
+   | `NUXT_CRON_SECRET` | langer Zufallswert (Git Bash: `openssl rand -hex 32`) |
+   | `NUXT_DISCORD_CLIENT_SECRET` | aus dem Discord Developer Portal |
+   | `NUXT_DISCORD_BOT_TOKEN` | optional |
+
+   | Variable | Wert |
+   |---|---|
+   | `NUXT_PUBLIC_SITE_URL` | `https://portal.eudef.eu` |
+   | `NUXT_DISCORD_CLIENT_ID`, `NUXT_DISCORD_GUILD_ID`, `NUXT_DISCORD_MEMBER_ROLE_IDS` | wie in `.env.example` |
+   | `NUXT_PUBLIC_LEGAL_*` | Impressum und Datenschutz (Name, Anschrift, E-Mail, `NUXT_PUBLIC_LEGAL_HOSTING_LOCATION`) |
+   | `NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS` | Tage, die Plesk die Zugriffsprotokolle aufbewahrt (siehe Datenschutz) |
+
+   `NUXT_SESSION_COOKIE_SECURE` weglassen. Keine leeren Variablen anlegen (eine leere Zuweisung überschreibt den Standard).
+   Statt der Panel-Werte geht auch eine Datei `/portal.eudef.eu/.env` (eine Ebene über `app/`); Werte aus dem Panel haben Vorrang.
+7. **Node.js aktivieren.** Der erste Aufruf von `https://portal.eudef.eu` spielt die Migrationen ein und dauert einige Sekunden.
+   Prüfen: `https://portal.eudef.eu/api/health` → `"status":"ok"`.
+8. **Takt der Jobs:** portal.eudef.eu › Geplante Aufgaben › Aufgabe hinzufügen:
+   - Aufgabentyp „URL abrufen“, URL `https://portal.eudef.eu/api/cron/tick?key=<NUXT_CRON_SECRET>`
+   - Ausführen: Cron-Stil `* * * * *`, Benachrichtigen „Nur Fehler“.
+   - Nach ein paar Minuten zeigt `/api/health` bei jedem Job ein `lastOk`.
+   Der Aufruf weckt die Website auch auf, falls Passenger sie beendet hatte.
+9. **Discord:** im Developer Portal unter OAuth2 › Redirects `https://portal.eudef.eu/auth/discord/callback` eintragen;
+   Login mit einem Mitglied und einem Gast testen.
+10. **Daten:** lokal importieren (`pnpm data:import`, `pnpm data:verify`), lokal einen Dump ziehen
+    (`docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --no-tablespaces --set-gtid-purged=OFF eudef' > eudef.sql`)
+    und in Plesk unter Datenbanken › Dump importieren (oder phpMyAdmin) einspielen. Der Dump ersetzt vorhandene Tabellen
+    (`DROP TABLE IF EXISTS`) und bringt den Migrationsstand mit. Beide Seiten sind MySQL 8.4, eine Umwandlung ist nicht nötig.
+    Danach Node.js › „App neu starten“.
+
+## Aktualisieren
+
+Auf `netcup` pushen (bzw. mergen). Der Workflow baut das Paket und schiebt es nach `deploy-netcup`, Plesk holt es per
+Webhook (oder „Jetzt abrufen“) und startet die Anwendung über `tmp/restart.txt` neu. Die Migrationen laufen beim Start;
+mehrere gleichzeitig startende Prozesse warten per Datenbank-Sperre aufeinander. Schlägt eine Migration fehl, startet die
+Website nicht (Fehlerseite, Log unter portal.eudef.eu › Protokolle).
+
+Vorher eine Datenbanksicherung ziehen (siehe Backup). Zurück zu einem älteren Stand: den Workflow von Hand auf einem
+älteren Commit starten (Run workflow › Branch/Tag) und die Sicherung einspielen, falls Migrationen dazwischen lagen.
+
+Falls die Bereitstellungsaktion den Neustart nicht auslöst: Node.js › Dashboard › „App neu starten“.
+
+## Hintergrund-Jobs
+
+Dieselben Jobs wie in [betrieb.md](betrieb.md#hintergrund-jobs). Den Takt geben die geplante Aufgabe und, solange die
+Website läuft, der Website-Prozess selbst; doppelte Läufe verhindert die Sperre in `job_run`. Tagesjobs (03:15 und
+03:30 UTC), die verpasst wurden, holt der nächste Takt nach. `/api/cron/tick` antwortet mit dem Ergebnis je Job (`ok`,
+`not-due`, `locked`, `error`) und HTTP 500, wenn ein Job fehlschlug, dann meldet Plesk den Fehler. Der Schlüssel geht
+als `?key=` oder als Header `Authorization: Bearer …`; ohne `NUXT_CRON_SECRET` gibt es den Endpunkt nicht.
+
+## Backup
+
+Plesk: portal.eudef.eu › Backup und Wiederherstellen (Datenbank einschließen), vor jedem Update und regelmäßig.
+Zusätzlich die automatischen netcup-Sicherungen. Die Aufbewahrung in der Datenschutzerklärung (14 Tage) muss zu dem
+passen, was dort tatsächlich aufbewahrt wird; bei Abweichung den Text anpassen lassen.
+`app/ops/backup.sh` (mysqldump per Cron) braucht SSH-Zugang und die Datenbank-URL in `/portal.eudef.eu/.env`; mit den
+Panel-Secrets ist es nicht nötig.
+
+## Datenschutz
+
+- **Zugriffsprotokolle (DS-11):** Plesk schreibt sie selbst, mit voller IP-Adresse; kürzen wie mit Caddy geht hier nicht.
+  Unter Protokolle › Log-Rotation die Aufbewahrung einstellen (z. B. 7 Tage) und denselben Wert als
+  `NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS` setzen; die Datenschutzerklärung nennt ihn.
+- **Cron-Schlüssel im Log:** Der Aufruf mit `?key=` steht im Zugriffsprotokoll. Der Schlüssel kann nur die fälligen Jobs
+  anstoßen; wer ihn hat, erreicht nichts, was nicht ohnehin jede Minute passiert.
+- **Auftragsverarbeitung:** AV-Vertrag mit netcup im CCP abschließen.
+- Alles Übrige wie in [betrieb.md](betrieb.md#datenschutz-im-betrieb).
+
+## Alternative ohne Plesk-Git: Upload per SSH
+
+`pnpm netcup:bundle`, dann `NETCUP_SSH=<benutzer>@<host> NETCUP_BASE=/portal.eudef.eu ops/netcup/deploy.sh`
+(lädt nach `app.new`, tauscht gegen `app`, `--rollback` stellt den vorigen Stand wieder her). Braucht SSH mit `tar`.
+
+## Grenzen gegenüber dem Root-Server
+
+- Die Node.js-Version bestimmt netcup (Plesk). Sicherheitsupdates kommen, wenn netcup sie bereitstellt.
+- Passenger startet die Website neu, wann es will; der erste Aufruf danach dauert einige Sekunden.
+- Discord-Bot und TeamSpeak-Sync (Phase 9/10) brauchen eine dauerhafte Verbindung und laufen hier nicht.
+
+## Offene Annahmen (beim Einrichten prüfen)
+
+- Ob geplante Aufgaben jede Minute laufen dürfen (sonst kommt die Zufallsverteilung zum Missionsbeginn entsprechend später).
+- Ob „Nur lokale Verbindungen“ für den Webserver reicht, obwohl der Datenbankserver eine eigene Adresse hat.
+- Ob Plesk-Git den jedes Mal neu geschriebenen Branch `deploy-netcup` sauber abholt (er wird per Force-Push ersetzt,
+  damit das Repo nicht wächst). Falls nicht: Repository in Plesk entfernen und neu hinzufügen, oder mir Bescheid geben.
+- In welchem Verzeichnis Plesk die zusätzliche Bereitstellungsaktion ausführt (erwartet: im Serverpfad). Falls `tmp/`
+  falsch landet, den absoluten Pfad `/portal.eudef.eu/app/tmp/restart.txt` verwenden.

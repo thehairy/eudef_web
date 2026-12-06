@@ -7,7 +7,7 @@ Website und Einsatz-Portal der **European Defence Force** (Arma 3 MilSim). Neuba
 
 | Bereich | Wahl |
 |---|---|
-| Laufzeit | Node.js 26 (LTS), pnpm 12 |
+| Laufzeit | Node.js 26 (LTS), pnpm 12; auf dem Webhosting reicht Node.js 22.18 |
 | Website | Nuxt 4.7, Vue 3, Nuxt UI 4, Tailwind CSS 4 |
 | Sprache | TypeScript 6, `strict` |
 | Datenbank | MySQL 8.4 LTS, Drizzle ORM 0.45, Migrationen mit drizzle-kit |
@@ -25,6 +25,7 @@ tools/import        Datenimport aus Demo und Google-Sheets-Exporten (Phase 2)
 tools/accounts      Discord-Zuordnungen per Kommandozeile (Notbehelf; im Alltag über 03 Mitglieder im Portal)
 docs/paritaet.md    Abnahmeliste: jede Funktion der Demo
 docs/betrieb.md     Betrieb auf dem Root-Server, Backup, Monitoring, Go-live
+docs/betrieb-netcup.md  Betrieb auf dem netcup Webhosting (Plesk/Passenger, MariaDB)
 ops/                Caddyfile, Backup- und Restore-Skript
 ```
 
