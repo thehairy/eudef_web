@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * 06 Adminpanel · Berechtigungen (nur Superuser, AD-01, AD-02), aufgebaut wie die Demo („06 ADMINPANEL: RECHTE“):
- * Matrix Funktion × Laufbahn bzw. × Dienstposten, Mitglied mit „direkt“ und „effektiv über“, Superuser, Übersicht,
+ * Laufbahnen & Dienstposten (links auswählen und anpinnen, rechts die Funktionen als Häkchenliste), Mitglied mit „direkt“ und „effektiv über“, Superuser, Übersicht,
  * unter „Funktionen“ Bezeichnung und Beschreibung jeder Funktion (Texte aus der DB, ein Import setzt sie zurück),
  * darunter immer das Änderungsprotokoll. Oben die DSGVO-Löschaufträge (AD-03).
  */
@@ -17,14 +17,13 @@ const toast = useToast()
 const { data, refresh, error } = await useFetch('/api/admin/rights')
 
 const TABS = [
-  { key: 'careers', label: 'Laufbahnen' },
-  { key: 'posts', label: 'Dienstposten' },
+  { key: 'targets', label: 'Laufbahnen & Dienstposten' },
   { key: 'members', label: 'Mitglieder' },
   { key: 'super', label: 'Superuser' },
   { key: 'overview', label: 'Übersicht' },
   { key: 'texts', label: 'Funktionen' },
 ] as const
-const tab = ref<(typeof TABS)[number]['key']>('careers')
+const tab = ref<(typeof TABS)[number]['key']>('targets')
 
 type Perm = NonNullable<typeof data.value>['permissions'][number]
 const groups = computed(() => {
@@ -36,39 +35,6 @@ const groups = computed(() => {
   }
   return out
 })
-const countText = (n: number) => `${n} ${n === 1 ? 'Mitglied' : 'Mitglieder'}`
-
-/* Matrix für Laufbahnen bzw. Dienstposten */
-const matrix = computed(() => {
-  const x = data.value
-  if (!x) return null
-  if (tab.value === 'careers') {
-    return { kind: 'career' as const, cols: x.careers.map(c => ({ id: c.id, name: c.name, keys: c.keys, sub: countText(x.members.filter(m => m.career === c.name).length) })) }
-  }
-  if (tab.value === 'posts') {
-    return { kind: 'post' as const, cols: x.posts.map(p => ({ id: p.id, name: p.name, keys: p.keys, sub: countText(x.members.filter(m => m.posts.includes(p.name)).length) })) }
-  }
-  return null
-})
-
-/* Bereiche der Matrix: standardmäßig eingeklappt, Zustand bleibt beim Wechsel Laufbahnen ↔ Dienstposten erhalten */
-const openAreas = ref<string[]>([])
-const isOpen = (area: string) => openAreas.value.includes(area)
-const allOpen = computed(() => groups.value.length > 0 && groups.value.every(g => isOpen(g.area)))
-function toggleArea(area: string) {
-  openAreas.value = isOpen(area) ? openAreas.value.filter(a => a !== area) : [...openAreas.value, area]
-}
-function setAllOpen(on: boolean) {
-  openAreas.value = on ? groups.value.map(g => g.area) : []
-}
-const areaCount = (perms: Perm[], keys: string[]) => perms.filter(p => keys.includes(p.key)).length
-function areaCountClass(perms: Perm[], keys: string[]) {
-  const n = areaCount(perms, keys)
-  return n === 0 ? 'text-ink-dim' : n === perms.length ? 'text-accent-text' : 'text-ink-soft'
-}
-/* Kopfzelle bleibt oben stehen; die Trennlinie als Schatten, weil Rahmen bei sticky-Zellen mit border-collapse wegscrollen */
-const headCell = 'sticky top-0 bg-surface-200 shadow-[inset_0_-1px_0_var(--color-line)]'
-
 const busy = ref<string | null>(null)
 async function send(key: string, body: Record<string, unknown>) {
   busy.value = key
@@ -85,6 +51,11 @@ async function send(key: string, body: Record<string, unknown>) {
 }
 function grant(target: Record<string, number>, permission: string, on: boolean) {
   return send(`grant-${permission}`, { type: 'grant', permission, target, on })
+}
+/* Mehrere Funktionen auf einmal („Alle“/„Keine“ je Bereich) */
+function grantMany(target: Record<string, number>, permissions: string[], on: boolean) {
+  if (permissions.length === 1) return grant(target, permissions[0]!, on)
+  return send('grant-many', { type: 'grantMany', permissions, target, on })
 }
 
 /* Funktionen: Bezeichnung und Beschreibung bearbeiten */
@@ -157,131 +128,15 @@ const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono
       />
 
       <!-- Laufbahnen / Dienstposten -->
-      <EuCard
-        v-if="matrix"
-        data-testid="rights-matrix"
-      >
-        <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2.5">
-          <span class="text-[13px] text-ink-muted">Bereiche anklicken zum Auf- und Zuklappen. Zahlen: zugewiesene Funktionen je Bereich.</span>
-          <span class="ml-auto flex gap-2">
-            <EuButton
-              size="s"
-              variant="ghost"
-              :disabled="allOpen"
-              data-testid="rights-expand-all"
-              @click="setAllOpen(true)"
-            >
-              Alle aufklappen
-            </EuButton>
-            <EuButton
-              size="s"
-              variant="ghost"
-              :disabled="!openAreas.length"
-              data-testid="rights-collapse-all"
-              @click="setAllOpen(false)"
-            >
-              Alle zuklappen
-            </EuButton>
-          </span>
-        </div>
-        <!-- eigene Scrollfläche: nur so bleiben Kopfzeile (oben) und Funktionsspalte (links) beim Scrollen stehen -->
-        <div
-          class="max-h-[calc(100dvh-2rem)] overflow-auto rounded-b-md"
-          data-testid="rights-matrix-scroll"
-        >
-          <table
-            class="text-[14px] w-full border-collapse min-w-[760px]"
-          >
-            <thead>
-              <tr class="text-left">
-                <th
-                  scope="col"
-                  :class="[headCell, 'left-0 z-30 min-w-[260px] px-4 py-3 font-mono text-[11px] font-medium tracking-[0.08em] text-ink-muted [vertical-align:bottom]']"
-                >
-                  FUNKTION
-                </th>
-                <th
-                  v-for="c in matrix.cols"
-                  :key="c.id"
-                  :class="[headCell, 'z-20 py-3 px-2 text-center [vertical-align:bottom] min-w-24']"
-                  scope="col"
-                >
-                  <span
-                    class="text-[13px] font-semibold block"
-                  >{{ c.name }}</span><span
-                    class="font-mono text-ink-dim text-[10px] block font-normal"
-                  >{{ c.sub }}</span>
-                </th>
-              </tr>
-            </thead>
-            <tbody
-              v-for="g in groups"
-              :key="g.area"
-            >
-              <tr
-                class="group cursor-pointer border-t border-t-line hover:bg-surface-300"
-                @click="toggleArea(g.area)"
-              >
-                <th
-                  scope="rowgroup"
-                  class="sticky left-0 z-10 bg-surface-200 p-0 text-left group-hover:bg-surface-300"
-                >
-                  <button
-                    type="button"
-                    class="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent px-4 py-3 text-left font-mono text-[11px] font-medium uppercase tracking-[0.12em] text-accent-text"
-                    :aria-expanded="isOpen(g.area)"
-                    :data-testid="`rights-area-${g.area}`"
-                    @click.stop="toggleArea(g.area)"
-                  >
-                    <span
-                      class="text-ink-muted"
-                      aria-hidden="true"
-                    >{{ isOpen(g.area) ? '▾' : '▸' }}</span>
-                    <span class="flex-1">{{ g.area }}</span>
-                    <span class="font-normal normal-case tracking-normal text-ink-dim">{{ g.perms.length }} {{ g.perms.length === 1 ? 'Funktion' : 'Funktionen' }}</span>
-                  </button>
-                </th>
-                <td
-                  v-for="c in matrix.cols"
-                  :key="c.id"
-                  class="px-2 py-3 text-center font-mono text-[11px]"
-                  :class="areaCountClass(g.perms, c.keys)"
-                >
-                  {{ areaCount(g.perms, c.keys) }}/{{ g.perms.length }}
-                </td>
-              </tr>
-              <tr
-                v-for="p in g.perms"
-                v-show="isOpen(g.area)"
-                :key="p.key"
-                class="border-t border-t-surface-300"
-              >
-                <th
-                  scope="row"
-                  class="font-medium py-2 px-4 text-left sticky left-0 bg-surface-200"
-                >
-                  <span class="block">{{ p.name }}</span><span
-                    v-if="p.description"
-                    class="text-ink-muted text-[12px] block font-normal"
-                  >{{ p.description }}</span>
-                </th>
-                <td
-                  v-for="c in matrix.cols"
-                  :key="c.id"
-                  class="py-1.5 px-2 text-center"
-                >
-                  <EuCheck
-                    :checked="c.keys.includes(p.key)"
-                    :aria-label="`${p.name} für ${c.name}`"
-                    :disabled="busy === `grant-${p.key}`"
-                    @change="grant(matrix.kind === 'career' ? { career: c.id } : { post: c.id }, p.key, ($event.target as HTMLInputElement).checked)"
-                  />
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </EuCard>
+      <RightsTargetEditor
+        v-if="tab === 'targets'"
+        :groups="groups"
+        :careers="data.careers"
+        :posts="data.posts"
+        :members="data.members"
+        :busy="busy"
+        @grant="grantMany"
+      />
 
       <!-- Mitglieder -->
       <EuCard

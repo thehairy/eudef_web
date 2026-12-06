@@ -134,7 +134,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     loadMaster(db),
   ])
   const unlockOf = new Map(unlocks.map(u => [u.roleId, u.level as UnlockCode]))
-  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules }
+  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: person.rankId }
   const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, base: boolean, lockedAll: boolean, locked: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
   for (const r of roles) {
     const derived = deriveUnlock(ctx, r.id)
@@ -155,7 +155,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       // Wirksame Stufe wie beim Slotten: eigene Freigabe, Grundfreigabe oder Regel
       level: derived.code === '-' ? null : derived.code,
       own,
-      rule: derived.rule ? unlockRuleText(derived.rule, master.roleName) : null,
+      rule: derived.rule ? unlockRuleText(derived.rule, master.roleName, master.rankName) : null,
     })
   }
 

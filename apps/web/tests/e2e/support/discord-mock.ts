@@ -2,7 +2,7 @@
  * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft) und ein paar
  * Bot-Endpunkte für 06.8 Discord (Bot, Server, Rollen, Channels; Bot-Token beliebig).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
- * Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig).
+ * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen). Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig).
  * Start: node tests/e2e/support/discord-mock.ts
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
@@ -135,6 +135,15 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/compare/netcup...main') {
     return json(res, 200, { commits: [ghCommit(ghSha(3), 'Merge pull request #3'), ghCommit(ghSha(2), 'Musterliste sortierbar (#2)')] })
+  }
+
+  // Steam-Attrappe für die vorgestellten Mods der Landingpage (900001 bekannt, alles andere „nicht gefunden“)
+  if (req.method === 'POST' && url.pathname === '/steam/ISteamRemoteStorage/GetPublishedFileDetails/v1/') {
+    const body = await readBody(req)
+    const ids = Array.from({ length: Number(body.get('itemcount') ?? 0) }, (_, i) => body.get(`publishedfileids[${i}]`) ?? '')
+    return json(res, 200, { response: { result: 1, resultcount: ids.length, publishedfiledetails: ids.map(id => id === '900001'
+      ? { publishedfileid: id, result: 1, title: 'E2E Kern Eins (Workshop)', description: '[h1]E2E Kern Eins[/h1][img]https://example.invalid/a.png[/img]Erfundene Beschreibung aus dem [b]Workshop[/b] für die Landingpage.' }
+      : { publishedfileid: id, result: 9 }) } })
   }
 
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true })

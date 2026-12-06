@@ -170,6 +170,15 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByText('Gespeichert und in der Dienstakte eingetragen.', { exact: true })).toBeVisible()
     await expect(role.getByRole('button', { name: 'E2E-Schütze: Freigeschaltet' })).toHaveAttribute('aria-pressed', 'true')
 
+    // Qualifikationen & Slots: Detailansicht je Bereich, nur zum Ansehen, mit Herkunft der wirksamen Stufe
+    await page.getByTestId('tab-qual').click()
+    await page.getByTestId('unlock-detail-toggle').click()
+    const detail = page.getByTestId('unlock-detail')
+    await expect(detail.getByRole('group', { name: 'Freigabe E2E-Schütze' }).getByLabel('E2E-Schütze: Freigeschaltet', { exact: true })).toHaveAttribute('data-mark', 'own')
+    await expect(detail.getByRole('group', { name: 'Freigabe E2E-Grundrolle' }).getByLabel('E2E-Grundrolle: Freigeschaltet (Grundfreigabe für alle)')).toHaveAttribute('data-mark', 'base')
+    await expect(detail.getByRole('button')).toHaveCount(0)
+    await page.getByTestId('tab-adm').click()
+
     const discord = page.getByTestId('admin-discord')
     await expect(discord).toContainText(who('soldier', info).discordId)
     await expect(discord).toContainText('bestätigt')
@@ -217,6 +226,60 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByTestId('superusers')).toContainText(who('chief', info).callsign)
   })
 
+  test('Rechte: Dienstposten suchen, anpinnen, Funktion und ganzen Bereich vergeben, vergleichen (AD-01)', async ({ page }, info) => {
+    const name = `E2E-Rechteposten-${suffix(info)}`
+    const cleanup = () => withDb(async (db) => {
+      const [old] = await db.select({ id: s.post.id }).from(s.post).where(eq(s.post.name, name))
+      if (!old) return
+      await db.delete(s.permissionGrant).where(eq(s.permissionGrant.postId, old.id))
+      await db.delete(s.post).where(eq(s.post.id, old.id))
+    })
+    await cleanup()
+    const postId = await withDb(async (db) => {
+      await db.insert(s.post).values({ name })
+      const [p] = await db.select({ id: s.post.id }).from(s.post).where(eq(s.post.name, name))
+      return p!.id
+    })
+    await reset('chief', info)
+    await login(page, 'chief', info)
+    try {
+      await page.goto('/portal/admin/rechte')
+      await page.evaluate(() => localStorage.removeItem('eudef.rights.targets'))
+      await page.reload()
+      await page.getByTestId('rights-target-search').fill(name)
+      await page.getByTestId(`rights-target-post-${postId}`).click()
+      await expect(page.getByTestId('rights-target-name')).toHaveText(name)
+
+      await page.getByTestId('target-perm-modset.edit').check()
+      await expect(page.getByTestId('grant-log')).toContainText(`Dienstposten ${name}: „`)
+      await page.getByTestId('rights-area-all-Personal').click()
+      await expect(page.getByTestId('rights-area-all-Personal')).toBeDisabled()
+      await expect(page.getByTestId('target-perm-person.notes')).toBeChecked()
+      await page.getByTestId('rights-area-none-Personal').click()
+      await expect(page.getByTestId('rights-area-none-Personal')).toBeDisabled()
+      await expect(page.getByTestId('target-perm-person.notes')).not.toBeChecked()
+
+      // Nur zugewiesene: übrig bleibt die eine vergebene Funktion
+      await page.getByTestId('rights-only-assigned').click()
+      await expect(page.getByTestId('target-perm-modset.edit')).toBeVisible()
+      await expect(page.getByTestId('target-perm-person.notes')).toHaveCount(0)
+
+      // Anpinnen: nach dem Neuladen oben unter „Angepinnt“ und wieder gewählt
+      await page.getByTestId(`rights-pin-post-${postId}`).click()
+      await page.reload()
+      await expect(page.getByTestId('rights-target-name')).toHaveText(name)
+      await expect(page.getByTestId(`rights-pin-post-${postId}`)).toHaveAttribute('aria-pressed', 'true')
+
+      // Vergleich zeigt den Stand des anderen Eintrags je Funktion
+      await page.getByTestId('rights-compare').selectOption({ label: 'E2E-V-Soldat' })
+      await expect(page.getByTestId('rights-matrix')).toContainText('E2E-V-Soldat')
+    }
+    finally {
+      await page.evaluate(() => localStorage.removeItem('eudef.rights.targets')).catch(() => {})
+      await cleanup()
+    }
+  })
+
   test('Rechte: Bezeichnung und Beschreibung einer Funktion im Adminpanel ändern', async ({ page }, info) => {
     // Der Funktionskatalog ist für alle gleich: nur der Desktop-Lauf ändert ihn und setzt ihn zurück
     test.skip(info.project.name !== 'chromium', 'Katalog nur im Desktop-Lauf ändern')
@@ -233,7 +296,7 @@ test.describe('Mitglieder & Organisation', () => {
       await page.getByTestId(`perm-desc-${key}`).fill('Beschreibung aus dem Browsertest.')
       await row.getByRole('button', { name: 'Speichern' }).click()
       await expect(page.getByTestId('grant-log')).toContainText('Funktion Changelog bearbeiten (E2E): Bezeichnung')
-      await page.getByTestId('rights-tab-careers').click()
+      await page.getByTestId('rights-tab-targets').click()
       await expect(page.getByTestId('rights-matrix')).toContainText('Beschreibung aus dem Browsertest.')
     }
     finally {

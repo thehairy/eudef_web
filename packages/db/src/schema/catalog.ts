@@ -1,4 +1,4 @@
-import { json, mediumtext, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
+import { json, mediumtext, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -62,6 +62,8 @@ export const modsetItem = mysqlTable('modset_item', {
   /** Nur DLC: Steam-App-ID; workshopId ist dann die Compat-Workshop-ID */
   steamAppId: varchar({ length: 32 }),
   compatName: varchar({ length: 255 }),
+  /** Kern-Mod auf der Landingpage vorstellen */
+  featured: flag(),
   sort: sortOrder(),
 })
 
@@ -80,9 +82,40 @@ export const modsetOption = mysqlTable('modset_option', {
   /** Ohne Workshop-ID für Spieler gesperrt */
   workshopId: varchar({ length: 32 }),
   description: text(),
+  /** Warnung, die Spieler immer sehen (z. B. nur für den Missionsbau); leer = keine */
+  warning: varchar({ length: 1000 }).notNull().default(''),
+  /** Standardmäßig aktiv: Spieler wählen die Mod selbst ab */
+  defaultOn: flag(),
+  /** Auf der Landingpage vorstellen */
+  featured: flag(),
   /** Abhängigkeiten und Compats, die automatisch mitkommen: [{ n, id }] */
   dependencies: json().$type<{ name: string, workshopId: string }[]>(),
   sort: sortOrder(),
+})
+
+/**
+ * Archiv der Modset-Versionen: je Version der letzte gespeicherte Stand (ganzes Modset als JSON wie `ModsetContent`).
+ * Die aktuelle Version steht zusätzlich in `modset`/`modset_item`/…; ältere bleiben hier zum Herunterladen.
+ */
+export const modsetVersion = mysqlTable('modset_version', {
+  id: pk(),
+  version: varchar({ length: 32 }).notNull(),
+  content: json().$type<Record<string, unknown>>().notNull(),
+  savedOn: day(),
+  savedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [uniqueIndex('modset_version_version_uq').on(t.version)])
+
+/** Zwischenspeicher für Titel und Beschreibung aus dem Steam Workshop (Landingpage), einmal am Tag erneuert */
+export const workshopInfo = mysqlTable('workshop_info', {
+  workshopId: varchar({ length: 32 }).primaryKey(),
+  title: varchar({ length: 255 }).notNull().default(''),
+  /** Beschreibung als Steam-BBCode, wie geliefert (gekürzt auf 20 000 Zeichen) */
+  description: text().notNull(),
+  /** false: Steam kennt die ID nicht oder sie ist privat */
+  found: flag(),
+  fetchedAt: instant().notNull(),
 })
 
 /** Changelog (Menü 07) */

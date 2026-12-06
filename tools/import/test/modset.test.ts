@@ -22,8 +22,8 @@ describe('Modset aus dem Demo-Datenbestand', () => {
         { name: 'DLC Zwei', appId: '9001', compatId: '101', compatName: 'Arma 3 Creator DLC: DLC Zwei - Compatibility Data for Non-Owners' },
       ],
       groups: [{ name: 'Komfort', exactlyOne: true, options: [
-        { name: 'Option X', workshopId: '400', description: 'Info', deps: [{ name: 'Abh. Y', workshopId: '500' }] },
-        { name: 'Ohne ID', workshopId: '', description: '', deps: [] },
+        { name: 'Option X', workshopId: '400', description: 'Info', warning: '', defaultOn: false, deps: [{ name: 'Abh. Y', workshopId: '500' }] },
+        { name: 'Ohne ID', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] },
       ] }],
     })
   })

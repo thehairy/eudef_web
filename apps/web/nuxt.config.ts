@@ -53,6 +53,10 @@ export default defineNuxtConfig({
      * 07.1 GitHub-Changelog (NUXT_GITHUB_*): Commits von `branch`; was `liveBranch` noch fehlt, ist „noch nicht live“.
      * Token optional (öffentliches Repo), hebt das Abfragelimit von 60 auf 5000 je Stunde.
      */
+    /** Steam Web API für die Workshop-Beschreibungen vorgestellter Mods (NUXT_STEAM_API_BASE nur für Tests) */
+    steam: {
+      apiBase: 'https://api.steampowered.com',
+    },
     github: {
       repo: 'thehairy/eudef_web',
       token: '',

@@ -6,8 +6,9 @@
  */
 import { createHash } from 'node:crypto'
 import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
-import { formatLevels, parseLevels, roleKey, type UnlockCode } from '@eudef/domain'
+import { formatLevels, type RankMode, roleKey, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { toUnlockRules } from './mission-data.ts'
 import type { Db } from './people.ts'
 
 export type RoleUsage = 'template' | 'used' | 'free'
@@ -34,22 +35,26 @@ export async function roleUsage(db: Db): Promise<Map<number, RoleUsage>> {
   return usage
 }
 
-type RuleRow = typeof s.unlockRule.$inferSelect
-type TargetRow = typeof s.unlockRuleTarget.$inferSelect
+/** Regeln für 06.2: Rang-Felder immer gesetzt */
+function toRuleList(...args: Parameters<typeof toUnlockRules>) {
+  return toUnlockRules(...args).map(r => ({ ...r, rankIds: [...(r.rankIds ?? [])], rankMode: r.rankMode ?? 'and' as RankMode }))
+}
 
-function toRuleList(rules: RuleRow[], targets: TargetRow[]) {
-  return rules.map(r => ({
-    id: r.id,
-    ifRoleId: r.ifRoleId,
-    ifLevels: parseLevels(r.ifLevels),
-    thenLevel: r.thenLevel as UnlockCode,
-    thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId),
-  }))
+async function loadRuleRows(db: Db, lock = false) {
+  const q = db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id))
+  const rules = lock ? await q.for('update') : await q
+  const [targets, ranks] = await Promise.all([db.select().from(s.unlockRuleTarget), db.select().from(s.unlockRuleRank)])
+  return toRuleList(rules, targets, ranks)
 }
 
 /** Stand der Regeln (ohne IDs) – damit zwei gleichzeitige Bearbeitungen sich nicht still überschreiben */
-export function rulesVersion(list: { ifRoleId: number, ifLevels: readonly UnlockCode[], thenLevel: UnlockCode, thenRoleIds: number[] }[]) {
-  const norm = list.map(r => [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)])
+export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[] }[]) {
+  const norm = list.map((r) => {
+    const base: unknown[] = [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)]
+    // Regeln ohne Rang ergeben denselben Stand wie vor der Rang-Bedingung
+    if (r.rankIds.length) base.push([...r.rankIds].sort((a, b) => a - b), r.rankMode)
+    return base
+  })
   return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
 }
 
@@ -77,15 +82,15 @@ export async function unlockStats(db: Db) {
 }
 
 export async function roleData(db: Db) {
-  const [roles, areas, usage, rules, targets, stats] = await Promise.all([
+  const [roles, areas, usage, list, stats, ranks] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select({ id: s.area.id, code: s.area.code, name: s.area.name, color: s.area.color }).from(s.area).orderBy(asc(s.area.sort)),
     roleUsage(db),
-    db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id)),
-    db.select().from(s.unlockRuleTarget),
+    loadRuleRows(db),
     unlockStats(db),
+    db.select({ id: s.rank.id, name: s.rank.name, trackId: s.rankTrack.id, track: s.rankTrack.name }).from(s.rank)
+      .innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId)).orderBy(asc(s.rankTrack.sort), asc(s.rankTrack.id), asc(s.rank.sort), asc(s.rank.id)),
   ])
-  const list = toRuleList(rules, targets)
   return {
     activeMembers: stats.active,
     rulesVersion: rulesVersion(list),
@@ -104,6 +109,8 @@ export async function roleData(db: Db) {
       granted: stats.byRole.get(r.id)?.granted ?? 0,
     })),
     areas,
+    /** Ränge für die Rang-Bedingung, nach Rangtabelle und Rangfolge */
+    ranks,
   }
 }
 
@@ -238,8 +245,13 @@ export async function deleteRole(db: Database, actor: Actor, id: number) {
 /* ------------------------------------------------------------------ Bedingte Freigaben (06.2, AD-10) */
 
 export interface RuleInput {
-  ifRoleId: number
+  /** null = nur Rang-Bedingung */
+  ifRoleId: number | null
   ifLevels: UnlockCode[]
+  /** Mitglied braucht einen dieser Ränge (leer = keine Rang-Bedingung) */
+  rankIds?: number[]
+  /** Verknüpfung Rolle/Rang, wenn beides gesetzt ist (Standard UND) */
+  rankMode?: RankMode
   thenRoleIds: number[]
   thenLevel: UnlockCode
 }
@@ -251,30 +263,34 @@ const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
  * (siehe deriveUnlock). Der Mitglieder-Import überschreibt sie danach nur noch mit --force-rules.
  */
 export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], version?: string) {
-  const roleIds = new Set((await db.select({ id: s.role.id }).from(s.role)).map(r => r.id))
+  const [roleRows, rankRows] = await Promise.all([db.select({ id: s.role.id }).from(s.role), db.select({ id: s.rank.id }).from(s.rank)])
+  const roleIds = new Set(roleRows.map(r => r.id))
+  const rankIdSet = new Set(rankRows.map(r => r.id))
   const clean = rules.map((r, i) => {
     const n = i + 1
-    if (!roleIds.has(r.ifRoleId)) throw new ServiceError(`Regel #${n}: Bedingungsrolle fehlt.`, 400)
-    const levels = r.ifLevels.filter(l => GRANT_LEVELS.includes(l))
-    if (!levels.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Stufe der Bedingung wählen.`, 400)
+    const rankIds = [...new Set(r.rankIds ?? [])]
+    if (rankIds.some(id => !rankIdSet.has(id))) throw new ServiceError(`Regel #${n}: Unbekannter Rang.`, 400)
+    if (r.ifRoleId === null && !rankIds.length) throw new ServiceError(`Regel #${n}: Bitte eine Bedingungsrolle oder mindestens einen Rang wählen.`, 400)
+    if (r.ifRoleId !== null && !roleIds.has(r.ifRoleId)) throw new ServiceError(`Regel #${n}: Bedingungsrolle fehlt.`, 400)
+    const levels = r.ifRoleId === null ? [] : r.ifLevels.filter(l => GRANT_LEVELS.includes(l))
+    if (r.ifRoleId !== null && !levels.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Stufe der Bedingung wählen.`, 400)
     const targets = [...new Set(r.thenRoleIds)].filter(id => roleIds.has(id) && id !== r.ifRoleId)
     if (!targets.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Folge-Rolle wählen.`, 400)
     const thenLevel = r.thenLevel
     if (thenLevel !== 'X' && thenLevel !== '1' && thenLevel !== '2') throw new ServiceError(`Regel #${n}: Unbekannte Zielstufe.`, 400)
-    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), thenLevel, targets }
+    const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
+    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets }
   })
   await db.transaction(async (tx) => {
-    if (version !== undefined) {
-      const cur = await tx.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id)).for('update')
-      const curTargets = await tx.select().from(s.unlockRuleTarget)
-      if (rulesVersion(toRuleList(cur, curTargets)) !== version) {
-        throw new ServiceError('Die Regeln wurden inzwischen von jemand anderem geändert. Bitte neu laden.', 409)
-      }
+    if (version !== undefined && rulesVersion(await loadRuleRows(tx, true)) !== version) {
+      throw new ServiceError('Die Regeln wurden inzwischen von jemand anderem geändert. Bitte neu laden.', 409)
     }
     await tx.delete(s.unlockRule)
     for (const [i, r] of clean.entries()) {
-      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, thenLevel: r.thenLevel, sort: i })
-      await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId: res[0].insertId, roleId })))
+      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, rankMode: r.rankMode, thenLevel: r.thenLevel, sort: i })
+      const ruleId = res[0].insertId
+      await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId, roleId })))
+      if (r.rankIds.length) await tx.insert(s.unlockRuleRank).values(r.rankIds.map(rankId => ({ ruleId, rankId })))
     }
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'roles.rules.save', entity: 'unlock_rule', entityId: null, data: { count: clean.length } })
   })

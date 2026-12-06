@@ -61,6 +61,7 @@ const facts = computed(() => {
     ['Zeus', x.zeus.map(z => z.callsign).join(', ') || '–'],
     ['Missionsbauer', x.builder?.callsign ?? '–'],
     ['Loadout', x.loadout?.name ?? '–'],
+    ['Modset', x.modsetVersion || 'aktuelle Version'],
     ...(x.dlcs.length ? [['DLC', x.dlcs.map(d => d.name).join(', ')]] : []),
     ...(x.training ? [['Ausbildung', `${x.training.area} · Ausbilder ${x.training.trainer || x.zeus[0]?.callsign || '–'}`]] : []),
     ...(x.training?.contents.length ? [['Inhalte', x.training.contents.join(' · ')]] : []),
@@ -89,6 +90,7 @@ async function openDetails() {
     mapId: x.map.id,
     mapName: x.map.id ? '' : x.map.name,
     loadoutId: x.loadout?.id ?? null,
+    modsetVersion: x.modsetVersion,
     dlcIds: x.dlcs.map(d => d.id),
     zeusIds: x.zeus.map(z => z.id),
     builderId: x.builder?.id ?? null,
@@ -375,7 +377,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 v-if="m.status !== 'ended' && m.status !== 'cancelled'"
                 variant="primary"
                 size="l"
-                to="/portal/modset"
+                :to="m.modsetVersion ? `/portal/modset?version=${encodeURIComponent(m.modsetVersion)}` : '/portal/modset'"
                 class="text-[14px]"
                 data-testid="mission-modset"
               >
@@ -390,7 +392,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   stroke-linejoin="round"
                   aria-hidden="true"
                 ><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>
-                Modset-Preset herunterladen
+                Modset-Preset herunterladen{{ m.modsetVersion ? ` (${m.modsetVersion})` : '' }}
               </EuButton>
               <MissionServerOpen
                 v-if="m.perms.manage && m.status === 'published'"
@@ -1060,6 +1062,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           v-else-if="tab === 'brief'"
           :mission-id="m.id"
           :can-edit="m.perms.manage"
+          :modset-version="m.modsetVersion"
           :data="m.briefing.data"
           :vars="m.briefing.vars"
           :open="m.briefing.open"
