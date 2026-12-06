@@ -33,7 +33,7 @@ test.describe('03.3 Beförderungen', () => {
 
     await row.getByTestId('promo-reject').click()
     await page.getByTestId('promo-reject-confirm').click()
-    await expect(page.getByText('Bitte eine Begründung angeben.')).toBeVisible()
+    await expect(page.getByText('Bitte eine Begründung angeben.').first()).toBeVisible()
     await page.getByTestId('promo-reject-reason').fill('Erst nach dem Führungsgespräch')
     await page.getByTestId('promo-reject-confirm').click()
     await expect(row).toHaveCount(0)
