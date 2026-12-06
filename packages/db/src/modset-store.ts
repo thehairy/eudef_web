@@ -1,7 +1,7 @@
 /**
  * Modset lesen und schreiben (05.1). Gemeinsam für Website und Import. Die Form entspricht `ModsetContent` aus @eudef/domain.
  */
-import { asc, eq } from 'drizzle-orm'
+import { asc, desc, eq } from 'drizzle-orm'
 import type { Database } from './client.ts'
 import * as s from './schema/index.ts'
 
@@ -17,7 +17,7 @@ export interface StoredModset {
   groups: {
     name: string
     exactlyOne: boolean
-    options: { name: string, workshopId: string, description: string, deps: { name: string, workshopId: string }[] }[]
+    options: { name: string, workshopId: string, description: string, warning: string, defaultOn: boolean, deps: { name: string, workshopId: string }[] }[]
   }[]
 }
 
@@ -48,6 +48,8 @@ export async function loadStoredModset(db: Db): Promise<(StoredModset & StoredMo
         name: o.name,
         workshopId: o.workshopId ?? '',
         description: o.description ?? '',
+        warning: o.warning,
+        defaultOn: o.defaultOn,
         deps: (o.dependencies ?? []).map(d => ({ name: d.name, workshopId: d.workshopId })),
       })),
     })),
@@ -57,8 +59,28 @@ export async function loadStoredModset(db: Db): Promise<(StoredModset & StoredMo
   }
 }
 
-/** Ersetzt das Modset vollständig; in einer Transaktion aufrufen */
+const contentOf = (m: StoredModset) => ({
+  version: m.version, coreName: m.coreName, additionalName: m.additionalName, core: m.core, dlcs: m.dlcs, groups: m.groups,
+}) as unknown as Record<string, unknown>
+
+/** Stand einer Version ins Archiv schreiben bzw. dort ersetzen (eine Zeile je Version) */
+async function archiveVersion(tx: Tx, m: StoredModset, meta: { updatedOn: string | null, updatedById: number | null }) {
+  const content = contentOf(m)
+  await tx.insert(s.modsetVersion).values({ version: m.version, content, savedOn: meta.updatedOn, savedById: meta.updatedById })
+    .onDuplicateKeyUpdate({ set: { content, savedOn: meta.updatedOn, savedById: meta.updatedById } })
+}
+
+/**
+ * Ersetzt das Modset vollständig; in einer Transaktion aufrufen. Die neue Version kommt ins Archiv (gleiche Version:
+ * Stand ersetzt). Fehlt die bisherige Version dort noch (Modset von vor dem Archiv), wird sie vorher gesichert.
+ */
 export async function saveStoredModset(tx: Tx, m: StoredModset, meta: { updatedOn: string | null, updatedById: number | null }) {
+  const old = await loadStoredModset(tx)
+  if (old && old.version !== m.version) {
+    const [had] = await tx.select({ id: s.modsetVersion.id }).from(s.modsetVersion).where(eq(s.modsetVersion.version, old.version))
+    if (!had) await archiveVersion(tx, old, { updatedOn: old.updatedOn, updatedById: old.updatedById })
+  }
+  await archiveVersion(tx, m, meta)
   await tx.delete(s.modsetOption)
   await tx.delete(s.modsetGroup)
   await tx.delete(s.modsetItem)
@@ -77,9 +99,31 @@ export async function saveStoredModset(tx: Tx, m: StoredModset, meta: { updatedO
         name: o.name,
         workshopId: o.workshopId || null,
         description: o.description || null,
+        warning: o.warning.slice(0, 1000),
+        defaultOn: o.defaultOn,
         dependencies: o.deps.map(x => ({ name: x.name, workshopId: x.workshopId })),
         sort: oi,
       })))
     }
   }
+}
+
+export interface StoredModsetVersion {
+  version: string
+  savedOn: string | null
+  savedBy: string | null
+}
+
+/** Archivierte Versionen, neueste zuerst (ohne Inhalt) */
+export async function listModsetVersions(db: Db): Promise<StoredModsetVersion[]> {
+  const rows = await db.select({ v: s.modsetVersion.version, on: s.modsetVersion.savedOn, by: s.member.callsign }).from(s.modsetVersion)
+    .leftJoin(s.member, eq(s.member.id, s.modsetVersion.savedById)).orderBy(desc(s.modsetVersion.createdAt), desc(s.modsetVersion.id))
+  return rows.map(r => ({ version: r.v, savedOn: r.on, savedBy: r.by ?? null }))
+}
+
+/** Gespeicherter Stand einer archivierten Version (JSON, mit `normalizeModsetContent` lesen) oder null */
+export async function loadModsetVersion(db: Db, version: string): Promise<(StoredModsetVersion & { content: Record<string, unknown> }) | null> {
+  const [r] = await db.select({ v: s.modsetVersion, by: s.member.callsign }).from(s.modsetVersion)
+    .leftJoin(s.member, eq(s.member.id, s.modsetVersion.savedById)).where(eq(s.modsetVersion.version, version))
+  return r ? { version: r.v.version, savedOn: r.v.savedOn, savedBy: r.by ?? null, content: r.v.content } : null
 }

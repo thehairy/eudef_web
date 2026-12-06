@@ -66,7 +66,7 @@ function renameDlc(i: number, name: string) {
   E.dlcs[i]!.compatName = compatNameFor(name.trim())
 }
 const addDlc = () => E.dlcs.push({ name: '', appId: '', compatId: '', compatName: '' })
-const addGroup = () => E.groups.push({ name: 'Neue Gruppe', exactlyOne: false, options: [{ name: '', workshopId: '', description: '', deps: [] }] })
+const addGroup = () => E.groups.push({ name: 'Neue Gruppe', exactlyOne: false, options: [{ name: '', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] }] })
 
 async function save() {
   busy.value = true
@@ -153,7 +153,7 @@ async function save() {
         </p>
         <p class="m-0 text-[12px] text-ink-muted">
           SemVer: Mod entfernt → Major · Mod neu → Minor · nur umbenannt → Hotfix. Kern-Mods und DLC-Kompatibilität zählen, optionale Mods nicht.
-          Eine von Hand eingetragene Version hat Vorrang.
+          Eine von Hand eingetragene Version hat Vorrang. Die bisherige Version bleibt unter „Versionen“ herunterladbar.
         </p>
       </div>
     </EuCard>
@@ -514,6 +514,27 @@ async function save() {
             >
               ×
             </EuButton>
+            <div class="flex basis-full flex-wrap items-center gap-x-4 gap-y-2 pl-0.5">
+              <EuCheckLabel
+                v-model="o.defaultOn"
+                data-testid="modset-option-default"
+              >
+                Standardmäßig aktiv{{ g.exactlyOne ? ' (Vorauswahl der Gruppe)' : '' }}
+              </EuCheckLabel>
+              <EuInput
+                v-model="o.warning"
+                size="s"
+                class="flex-[1_1_320px]"
+                :class="o.warning.trim() ? 'border-warn text-warn-text' : ''"
+                :aria-label="`Warnung ${o.name}`"
+                placeholder="Warnung (optional), z. B. „Nur für den Missionsbau – nicht auf dem Server laden“"
+                data-testid="modset-option-warning-input"
+              />
+            </div>
+            <span
+              v-if="g.exactlyOne && o.defaultOn && g.options.filter(x => x.defaultOn).length > 1"
+              class="basis-full text-[11px] text-warn-text"
+            >Nur eine Auswahl möglich: Vorausgewählt ist die erste Standard-Mod der Gruppe.</span>
             <span
               v-if="!o.workshopId.trim()"
               class="basis-full text-[11px] text-warn-text"
@@ -565,7 +586,7 @@ async function save() {
           <EuButton
             size="s"
             class="self-start"
-            @click="g.options.push({ name: '', workshopId: '', description: '', deps: [] })"
+            @click="g.options.push({ name: '', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] })"
           >
             + Mod in „{{ g.name }}“
           </EuButton>

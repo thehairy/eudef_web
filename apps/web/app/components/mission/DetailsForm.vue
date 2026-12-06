@@ -2,7 +2,7 @@
 /**
  * Eckdaten einer Mission, aufgebaut wie die Demo:
  * - `create` (Assistent, Schritt 1): Titel, Typ, Datum/Beginn/Ende, Anmeldung öffnet, Karte, Loadout, Hauptzeus,
- *   Missionsbauer, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
+ *   Missionsbauer, Modset-Version, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
  * - `edit` („Event-Details bearbeiten“): Titel, Art, Datum, Beginn, Ende, Anmeldung öffnet, Karte, Loadout, DLCs.
  *   Ein neues Datum verschiebt die UPs (leer = Standard: 3 bzw. 1 Tag vorher). Die Ausbildung kommt bei `edit`
  *   mit, im Assistenten als eigene Karte.
@@ -22,6 +22,8 @@ export interface DetailsModel {
   mapId: number | null
   mapName: string
   loadoutId: number | null
+  /** Leer = immer die aktuelle Modset-Version */
+  modsetVersion: string
   dlcIds: number[]
   zeusIds: number[]
   builderId: number | null
@@ -33,6 +35,7 @@ const props = withDefaults(defineProps<{
   lists: {
     maps: { id: number, name: string, biome?: string | null, image?: string | null }[]
     loadouts: { id: number, name: string }[]
+    modsetVersions?: { version: string, current: boolean }[]
     dlcs: { id: number, name: string }[]
     members: { id: number, callsign: string }[]
     areas: { id: number, code: string, name: string }[]
@@ -51,6 +54,7 @@ const mapChoice = computed({
     }
   },
 })
+const currentModset = computed(() => props.lists.modsetVersions?.find(v => v.current)?.version ?? '')
 const freeMap = computed(() => mapChoice.value === '__free' || (!model.value.mapId && !!model.value.mapName))
 const mainZeus = computed({
   get: () => model.value.zeusIds[0] ?? null,
@@ -210,6 +214,31 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           :value="l.id"
         >
           {{ l.name }}
+        </option>
+      </EuInput>
+    </EuField>
+
+    <EuField label="Modset-Version">
+      <EuInput
+        v-model="model.modsetVersion"
+        as="select"
+        data-testid="mission-modset-version"
+      >
+        <option value="">
+          Immer die aktuelle{{ currentModset ? ` (jetzt ${currentModset})` : '' }}
+        </option>
+        <option
+          v-for="v in lists.modsetVersions ?? []"
+          :key="v.version"
+          :value="v.version"
+        >
+          {{ v.version }}{{ v.current ? ' · aktuell' : '' }}
+        </option>
+        <option
+          v-if="model.modsetVersion && !(lists.modsetVersions ?? []).some(v => v.version === model.modsetVersion)"
+          :value="model.modsetVersion"
+        >
+          {{ model.modsetVersion }} (nicht mehr vorhanden)
         </option>
       </EuInput>
     </EuField>

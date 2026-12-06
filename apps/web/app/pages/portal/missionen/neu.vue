@@ -92,7 +92,7 @@ if (fromId.value) {
     details.value = {
       type: page.type, title: page.title, date: berlinDay(page.startsAt), start: berlinTime(page.startsAt), end: berlinTime(page.endsAt),
       up1: berlinLocal(page.ups[0]), up2: berlinLocal(page.ups[1]), signupOpensAt: berlinLocal(page.signupOpensAt),
-      mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, dlcIds: page.dlcs.map(d => d.id),
+      mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, modsetVersion: page.modsetVersion, dlcIds: page.dlcs.map(d => d.id),
       zeusIds: page.zeus.slice(0, 1).map(z => z.id), builderId: page.builder?.id ?? null,
       training: page.training ? { areaId: page.training.areaId, trainerId: page.training.trainerId, contents: [...page.training.contents] } : null,
     }

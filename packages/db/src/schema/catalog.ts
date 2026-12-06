@@ -1,4 +1,4 @@
-import { json, mediumtext, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
+import { json, mediumtext, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -80,10 +80,28 @@ export const modsetOption = mysqlTable('modset_option', {
   /** Ohne Workshop-ID für Spieler gesperrt */
   workshopId: varchar({ length: 32 }),
   description: text(),
+  /** Warnung, die Spieler immer sehen (z. B. nur für den Missionsbau); leer = keine */
+  warning: varchar({ length: 1000 }).notNull().default(''),
+  /** Standardmäßig aktiv: Spieler wählen die Mod selbst ab */
+  defaultOn: flag(),
   /** Abhängigkeiten und Compats, die automatisch mitkommen: [{ n, id }] */
   dependencies: json().$type<{ name: string, workshopId: string }[]>(),
   sort: sortOrder(),
 })
+
+/**
+ * Archiv der Modset-Versionen: je Version der letzte gespeicherte Stand (ganzes Modset als JSON wie `ModsetContent`).
+ * Die aktuelle Version steht zusätzlich in `modset`/`modset_item`/…; ältere bleiben hier zum Herunterladen.
+ */
+export const modsetVersion = mysqlTable('modset_version', {
+  id: pk(),
+  version: varchar({ length: 32 }).notNull(),
+  content: json().$type<Record<string, unknown>>().notNull(),
+  savedOn: day(),
+  savedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [uniqueIndex('modset_version_version_uq').on(t.version)])
 
 /** Changelog (Menü 07) */
 export const changelogEntry = mysqlTable('changelog_entry', {

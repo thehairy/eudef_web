@@ -4,8 +4,8 @@
  * Speichern ersetzt den Inhalt in einer Transaktion, setzt die Version nach SemVer (Hand-Version hat Vorrang)
  * und schreibt das Änderungsprotokoll der Rechte (06 Rechte › Übersicht) wie in der Demo.
  */
-import { loadStoredModset, saveStoredModset, schema as s, type Database } from '@eudef/db'
-import { berlinDate, compatNameFor, modsetIssues, type ModsetContent, nextModsetVersion, SEMVER_LABEL } from '@eudef/domain'
+import { count, eq, listModsetVersions, loadModsetVersion, loadStoredModset, saveStoredModset, schema as s, type Database } from '@eudef/db'
+import { berlinDate, compatNameFor, modsetIssues, type ModsetContent, nextModsetVersion, normalizeModsetContent, SEMVER_LABEL } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -28,6 +28,51 @@ export async function loadModset(db: Db): Promise<ModsetView> {
   return { ...rest, exists: true }
 }
 
+export interface ModsetVersionEntry {
+  version: string
+  savedOn: string | null
+  savedBy: string | null
+  current: boolean
+  /** Missionen, die diese Version fest eingetragen haben */
+  missions: number
+}
+
+/** Alle Versionen zum Herunterladen, aktuelle zuerst; die aktuelle steht immer drin (auch vor dem ersten Archiv-Eintrag) */
+export async function modsetVersions(db: Db): Promise<ModsetVersionEntry[]> {
+  const [cur, list, uses] = await Promise.all([
+    loadStoredModset(db),
+    listModsetVersions(db),
+    db.select({ v: s.mission.modsetVersion, n: count() }).from(s.mission).groupBy(s.mission.modsetVersion),
+  ])
+  const used = new Map(uses.map(u => [u.v, Number(u.n)]))
+  const out: ModsetVersionEntry[] = cur ? [{ version: cur.version, savedOn: cur.updatedOn, savedBy: cur.updatedBy, current: true, missions: used.get(cur.version) ?? 0 }] : []
+  for (const v of list) if (v.version !== cur?.version) out.push({ ...v, current: false, missions: used.get(v.version) ?? 0 })
+  return out
+}
+
+/** Modset in einer bestimmten Version: die aktuelle aus den Tabellen, ältere aus dem Archiv; null = unbekannt */
+export async function loadModsetAt(db: Db, version: string): Promise<ModsetView | null> {
+  const cur = await loadModset(db)
+  if (!version || version === cur.version) return cur
+  const v = await loadModsetVersion(db, version)
+  if (!v) return null
+  return { ...normalizeModsetContent(v.content), version: v.version, updatedOn: v.savedOn, updatedBy: v.savedBy, exists: true }
+}
+
+/** Archivierte (nicht aktuelle) Version löschen; nicht, solange Missionen sie verwenden */
+export async function deleteModsetVersion(db: Database, actor: Actor, version: string) {
+  return db.transaction(async (tx: Tx) => {
+    const cur = await loadStoredModset(tx)
+    if (cur?.version === version) throw new ServiceError('Die aktuelle Version lässt sich nicht löschen.', 409)
+    const [uses] = await tx.select({ n: count() }).from(s.mission).where(eq(s.mission.modsetVersion, version))
+    const n = Number(uses?.n ?? 0)
+    if (n) throw new ServiceError(`${version} ist bei ${n} ${n === 1 ? 'Mission' : 'Missionen'} eingetragen und bleibt deshalb.`, 409)
+    const res = await tx.delete(s.modsetVersion).where(eq(s.modsetVersion.version, version))
+    if (!res[0].affectedRows) throw new ServiceError('Version nicht gefunden.', 404)
+    await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'modset.version.delete', entity: 'modset', entityId: null, data: { version } })
+  })
+}
+
 /** Eingaben säubern: Leerraum weg, IDs ohne Leerzeichen, leerer Compat-Name wird zum Standardnamen */
 export function cleanModset(m: ModsetContent): ModsetContent {
   const t = (x: string) => x.trim()
@@ -40,7 +85,7 @@ export function cleanModset(m: ModsetContent): ModsetContent {
     groups: m.groups.map(g => ({
       name: t(g.name),
       exactlyOne: g.exactlyOne,
-      options: g.options.map(o => ({ name: t(o.name), workshopId: t(o.workshopId), description: t(o.description), deps: o.deps.map(x => ({ name: t(x.name), workshopId: t(x.workshopId) })) })),
+      options: g.options.map(o => ({ name: t(o.name), workshopId: t(o.workshopId), description: t(o.description), warning: t(o.warning), defaultOn: o.defaultOn, deps: o.deps.map(x => ({ name: t(x.name), workshopId: t(x.workshopId) })) })),
     })),
   }
 }
@@ -67,6 +112,9 @@ export async function saveModset(db: Database, actor: Actor, input: SaveModsetIn
     const v = nextModsetVersion(old, { ...next, version: next.version === input.baseVersion.trim() ? old.version : next.version })
     if (!v) throw new ServiceError(`Die Version „${old.version}“ ist keine SemVer-Version. Bitte von Hand setzen (z. B. v2.1.0).`)
     const saved = { ...next, version: v.version }
+    if (saved.version !== old.version && await loadModsetVersion(tx, saved.version)) {
+      throw new ServiceError(`Die Version ${saved.version} gibt es schon im Archiv. Bitte eine neue Versionsnummer setzen.`, 409)
+    }
     await saveStoredModset(tx, saved, { updatedOn: berlinDate(now), updatedById: actor.id })
     const optional = saved.groups.reduce((a, g) => a + g.options.length, 0)
     const reason = v.manual ? ' (von Hand)' : v.plan.kind ? ` (${SEMVER_LABEL[v.plan.kind]}: ${v.plan.why})` : ''

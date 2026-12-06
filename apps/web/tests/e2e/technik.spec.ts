@@ -143,6 +143,52 @@ test.describe('Lexikon, Modset und Changelog', () => {
     await expect(page.getByTestId('modset-stand')).toContainText(`Stand v${M + 1}.0.0`)
   })
 
+  test('Modset: Warnung je Mod, Version von Hand, ältere Version laden und löschen', async ({ page }, info) => {
+    test.skip(variantOf(info.project.name) !== 1, 'Modset gibt es nur einmal: nur im Desktop-Lauf ändern')
+    test.skip(!(await e2eModset()), 'lokale Datenbank hat ein echtes Modset')
+    await reset('techie', info)
+    await login(page, 'techie', info)
+    await page.goto('/portal/modset')
+    await page.evaluate(() => localStorage.removeItem('eudef.modset'))
+    await page.reload()
+    try {
+      await page.getByRole('button', { name: 'Modset bearbeiten' }).click()
+      const editor = page.getByTestId('modset-editor')
+      await editor.getByLabel('Warnung E2E Option Karte').fill('Nur für den Missionsbau – nicht auf dem Server laden.')
+      await editor.getByTestId('modset-version').fill('v1.5.0')
+      await editor.getByTestId('modset-save').click()
+      await expect(page.getByText('Modset gespeichert – Stand v1.5.0.')).toBeVisible()
+
+      // Warnung steht immer sichtbar an der Mod und, sobald gewählt, noch einmal am Preset
+      await expect(page.getByTestId('modset-option-warning')).toContainText('Nur für den Missionsbau')
+      await expect(page.getByTestId('preset-warnings')).toHaveCount(0)
+      await page.getByRole('checkbox', { name: 'E2E Option Karte' }).check()
+      await expect(page.getByTestId('preset-warnings')).toContainText('E2E Option Karte: Nur für den Missionsbau')
+
+      // Die vorige Version bleibt im Archiv und lässt sich laden
+      const versions = page.getByTestId('modset-versions')
+      await expect(versions).toContainText('v1.5.0')
+      await expect(versions).toContainText('v1.0.0')
+      await page.getByTestId('modset-version-select').selectOption('v1.0.0')
+      await expect(page).toHaveURL(/\?version=v1\.0\.0$/)
+      await expect(page.getByTestId('modset-archived')).toContainText('Aktuell ist v1.5.0')
+      await expect(page.getByTestId('preset-name')).toHaveText('E2E Additional v1.0.0')
+      await expect(page.getByTestId('modset-option-warning')).toHaveCount(0)
+      await expect(page.getByRole('button', { name: 'Modset bearbeiten' })).toHaveCount(0)
+
+      // Zurück zur aktuellen, ältere Version löschen
+      await page.getByRole('link', { name: 'Zur aktuellen Version' }).click()
+      await expect(page.getByTestId('preset-name')).toHaveText('E2E Additional v1.5.0')
+      await versions.getByRole('button', { name: 'v1.0.0 löschen' }).click()
+      await versions.getByRole('button', { name: 'Wirklich löschen' }).click()
+      await expect(page.getByText('Version v1.0.0 gelöscht.')).toBeVisible()
+      await expect(versions).not.toContainText('v1.0.0')
+    }
+    finally {
+      await e2eModset()
+    }
+  })
+
   test('Guides pflegen mit „Modset & optionale Mods bearbeiten“ (LX-02)', async ({ page }, info) => {
     test.skip(variantOf(info.project.name) !== 1, 'Guides gibt es nur einmal: nur im Desktop-Lauf ändern')
     await reset('techie', info)

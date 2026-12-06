@@ -7,7 +7,7 @@ import { createDb, eq, inArray, loadStoredModset, saveStoredModset, schema as s,
 import { addChangelog, deleteChangelog, loadChangelog, updateChangelog } from '../../server/lib/changelog.ts'
 import { DEFAULT_GUIDES, GUIDES_KEY, lexiconData, loadGuides, saveGuides } from '../../server/lib/lexicon.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { loadModset, saveModset } from '../../server/lib/modset.ts'
+import { deleteModsetVersion, loadModset, loadModsetAt, modsetVersions, saveModset } from '../../server/lib/modset.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -17,13 +17,14 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
   let actor = { id: 0, callsign: `${tag}-admin` }
   let before: Awaited<ReturnType<typeof loadStoredModset>> = null
   let guidesBefore: unknown = undefined
+  let versionsBefore: (typeof s.modsetVersion.$inferSelect)[] = []
   const changelogIds: number[] = []
 
   const sample = (): StoredModset => ({
     version: 'v1.0.0', coreName: `${tag} Core`, additionalName: `${tag} Additional`,
     core: [{ name: 'Kern A', workshopId: '200' }, { name: 'Kern B', workshopId: '300' }],
     dlcs: [{ name: 'DLC Eins', appId: '9000', compatId: '100', compatName: 'Compat Eins' }],
-    groups: [{ name: 'Komfort', exactlyOne: false, options: [{ name: 'Option X', workshopId: '400', description: 'Info', deps: [{ name: 'Abh. Y', workshopId: '500' }] }] }],
+    groups: [{ name: 'Komfort', exactlyOne: false, options: [{ name: 'Option X', workshopId: '400', description: 'Info', warning: '', defaultOn: false, deps: [{ name: 'Abh. Y', workshopId: '500' }] }] }],
   })
   const expectError = async (p: Promise<unknown>, status: number, text: string) => {
     const e = await p.then(() => null, (err: unknown) => err)
@@ -34,6 +35,8 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
 
   beforeAll(async () => {
     before = await loadStoredModset(db)
+    versionsBefore = await db.select().from(s.modsetVersion)
+    await db.delete(s.modsetVersion)
     const [g] = await db.select().from(s.setting).where(eq(s.setting.key, GUIDES_KEY))
     guidesBefore = g?.value
     const [res] = await db.insert(s.member).values({ callsign: actor.callsign })
@@ -50,6 +53,8 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
         await tx.delete(s.modsetItem)
         await tx.delete(s.modset)
       }
+      await tx.delete(s.modsetVersion)
+      if (versionsBefore.length) await tx.insert(s.modsetVersion).values(versionsBefore)
     })
     if (guidesBefore === undefined) await db.delete(s.setting).where(eq(s.setting.key, GUIDES_KEY))
     else await db.update(s.setting).set({ value: guidesBefore }).where(eq(s.setting.key, GUIDES_KEY))
@@ -81,6 +86,38 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
     expect((await saveModset(db, actor, onlyOptional)).version).toBe('v1.1.0')
     const manual = { ...cur, baseVersion: cur.version, version: 'v3.0.0' }
     expect((await saveModset(db, actor, manual)).version).toBe('v3.0.0')
+  })
+
+  it('archiviert jede Version: ältere bleiben ladbar, die aktuelle steht zuerst', async () => {
+    const list = await modsetVersions(db)
+    expect(list.map(v => [v.version, v.current])).toEqual([['v3.0.0', true], ['v1.1.0', false], ['v1.0.0', false]])
+    const old = await loadModsetAt(db, 'v1.0.0')
+    expect(old).toMatchObject({ version: 'v1.0.0', coreName: `${tag} Core`, exists: true })
+    expect(old!.core.map(c => c.workshopId)).toEqual(['200', '300'])
+    expect(await loadModsetAt(db, 'v9.9.9')).toBeNull()
+    expect((await loadModsetAt(db, ''))!.version).toBe('v3.0.0')
+  })
+
+  it('eine Hand-Version, die es im Archiv schon gibt, wird abgelehnt', async () => {
+    const cur = await loadModset(db)
+    await expectError(saveModset(db, actor, { ...cur, baseVersion: cur.version, version: 'v1.0.0' }), 409, 'gibt es schon im Archiv')
+  })
+
+  it('speichert Warnung und Standard je optionaler Mod, auch im Archiv', async () => {
+    const cur = await loadModset(db)
+    const groups = [{ name: 'Bau', exactlyOne: false, options: [{ name: 'Editor-Mod', workshopId: '700', description: '', warning: ' Nur für den Missionsbau. ', defaultOn: true, deps: [] }] }]
+    await saveModset(db, actor, { ...cur, baseVersion: cur.version, groups })
+    const opt = (await loadModset(db)).groups[0]!.options[0]!
+    expect(opt).toMatchObject({ warning: 'Nur für den Missionsbau.', defaultOn: true })
+    const arch = await db.select().from(s.modsetVersion).where(eq(s.modsetVersion.version, cur.version))
+    expect(JSON.stringify(arch[0]!.content)).toContain('Nur für den Missionsbau.')
+  })
+
+  it('löscht ältere Versionen, nicht die aktuelle', async () => {
+    await expectError(deleteModsetVersion(db, actor, 'v3.0.0'), 409, 'aktuelle Version')
+    await deleteModsetVersion(db, actor, 'v1.1.0')
+    expect((await modsetVersions(db)).map(v => v.version)).toEqual(['v3.0.0', 'v1.0.0'])
+    await expectError(deleteModsetVersion(db, actor, 'v1.1.0'), 404, 'nicht gefunden')
   })
 
   it('erkennt gleichzeitige Änderungen und lehnt unvollständige Einträge ab', async () => {

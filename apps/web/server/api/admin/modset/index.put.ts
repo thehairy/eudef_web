@@ -13,7 +13,7 @@ const Body = z.object({
   groups: z.array(z.object({
     name: z.string().max(128),
     exactlyOne: z.boolean(),
-    options: z.array(z.object({ name: z.string().max(255), workshopId: Id, description: z.string().max(2000), deps: z.array(Mod).max(30) })).max(100),
+    options: z.array(z.object({ name: z.string().max(255), workshopId: Id, description: z.string().max(2000), warning: z.string().max(1000).default(''), defaultOn: z.boolean().default(false), deps: z.array(Mod).max(30) })).max(100),
   })).max(50),
 })
 

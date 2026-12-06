@@ -169,10 +169,10 @@ export const E2E_MODSET: StoredModset = {
   ],
   groups: [
     { name: 'E2E Komfort', exactlyOne: false, options: [
-      { name: 'E2E Option Karte', workshopId: '900201', description: 'Kontrastreiche Karte.', deps: [{ name: 'E2E Abhängigkeit', workshopId: '900202' }] },
-      { name: 'E2E Option ohne ID', workshopId: '', description: '', deps: [] },
+      { name: 'E2E Option Karte', workshopId: '900201', description: 'Kontrastreiche Karte.', warning: '', defaultOn: false, deps: [{ name: 'E2E Abhängigkeit', workshopId: '900202' }] },
+      { name: 'E2E Option ohne ID', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] },
     ] },
-    { name: 'E2E Inventar', exactlyOne: true, options: [{ name: 'E2E Inventar A', workshopId: '900301', description: '', deps: [] }] },
+    { name: 'E2E Inventar', exactlyOne: true, options: [{ name: 'E2E Inventar A', workshopId: '900301', description: '', warning: '', defaultOn: false, deps: [] }] },
   ],
 }
 
@@ -180,7 +180,11 @@ export const E2E_MODSET: StoredModset = {
 export async function seedModset(db: Database): Promise<boolean> {
   const cur = await loadStoredModset(db)
   if (cur && !cur.coreName.startsWith('E2E')) return false
-  await db.transaction(tx => saveStoredModset(tx, E2E_MODSET, { updatedOn: '2026-12-01', updatedById: null }))
+  await db.transaction(async (tx) => {
+    /* Archiv mit zurücksetzen, sonst kollidieren Versionen aus früheren Läufen mit den erwarteten */
+    await tx.delete(s.modsetVersion)
+    await saveStoredModset(tx, E2E_MODSET, { updatedOn: '2026-12-01', updatedById: null })
+  })
   return true
 }
 
