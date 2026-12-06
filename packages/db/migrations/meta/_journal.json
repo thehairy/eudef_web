@@ -176,6 +176,13 @@
       "when": 1796579962875,
       "tag": "0025_role_locked_all",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1796582835474,
+      "tag": "0026_unlock_rule_rank",
+      "breakpoints": true
     }
   ]
 }

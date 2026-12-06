@@ -516,10 +516,16 @@ test.describe('Missionen (Ablauf)', () => {
       await expect(rule).toContainText(`Wenn E2E-Schütze mindestens Fest ab 1st UP, dann ${role} mindestens Fest ab 2nd UP.`)
       await rule.getByRole('button', { name: 'Fest ab 1st UP' }).click()
       await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet')
+      // Rang-Bedingung: „ab Rang“ nimmt höhere Ränge derselben Rangtabelle mit, ODER statt UND
+      await rule.getByRole('combobox', { name: `Regel ${n}: ab Rang …` }).selectOption({ label: 'E2E-Gefreiter' })
+      await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet und Rang E2E-Gefreiter oder E2E-Hauptmann')
+      await rule.getByRole('button', { name: 'Rang E2E-Hauptmann aus Regel' }).click()
+      await rule.getByRole('button', { name: 'ODER', exact: true }).click()
+      await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet oder Rang E2E-Gefreiter, dann')
       await page.getByTestId('rules-save').click()
       await expect(page.getByText('Bedingte Freigaben gespeichert.', { exact: true })).toBeVisible()
       await page.reload()
-      await expect(page.getByTestId('unlock-rule').filter({ hasText: `Wenn E2E-Schütze mindestens Freigeschaltet, dann ${role} mindestens Fest ab 2nd UP.` })).toHaveCount(1)
+      await expect(page.getByTestId('unlock-rule').filter({ hasText: `Wenn E2E-Schütze mindestens Freigeschaltet oder Rang E2E-Gefreiter, dann ${role} mindestens Fest ab 2nd UP.` })).toHaveCount(1)
       await page.getByRole('tab', { name: 'Rollen' }).click()
     }
     await row.getByRole('button', { name: `${role} löschen` }).click()
