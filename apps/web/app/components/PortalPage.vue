@@ -2,7 +2,7 @@
 /*
  * Seitenkopf und Inhaltsbereich wie in der Demo: „EUDEF / PFAD“, Titel in Rajdhani, rechts der Countdown
  * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
- * (nur für Freigeschaltete).
+ * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
  */
 const props = defineProps<{ title: string, crumb?: string, maxWidth?: number, noCountdown?: boolean }>()
 const width = computed(() => `${props.maxWidth ?? 2560}px`)
@@ -10,6 +10,7 @@ const { short } = useNextMission()
 const crumb = computed(() => (props.crumb ?? props.title).toUpperCase())
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
+const route = useRoute()
 </script>
 
 <template>
@@ -47,7 +48,31 @@ const isMember = computed(() => me.value?.state === 'member')
             data-testid="countdown"
           >{{ short }}</span>
         </div>
-        <NotificationBell v-if="isMember" />
+        <div
+          v-if="isMember"
+          class="flex items-center gap-2"
+        >
+          <NuxtLink
+            :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
+            class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text"
+            title="Feedback oder Wunsch zum Portal einreichen"
+            data-testid="feedback-button"
+          >
+            <svg
+              width="18"
+              height="18"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></svg>
+            <span>Feedback</span>
+          </NuxtLink>
+          <NotificationBell />
+        </div>
       </div>
     </div>
   </div>
