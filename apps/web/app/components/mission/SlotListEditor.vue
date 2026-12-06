@@ -29,6 +29,8 @@ const props = defineProps<{
   presets?: (StoredGroup & { own?: boolean })[]
   /** „Eigene Team-Vorlagen“: Gruppe bzw. Trupp als eigene Vorlage speichern */
   canOwn?: boolean
+  /** Feste Inhaber ausblenden (Assistent ohne „Feste Slots verwenden“): Werte bleiben, werden nur nicht gezeigt */
+  hideFixed?: boolean
 }>()
 const emit = defineEmits<{ presetSaved: [] }>()
 const toast = useToast()
@@ -162,9 +164,9 @@ function plainTile(g: StoredGroup, i: number): SlotTileData {
     dlcs: [],
     needDlcs: [],
     buddyTeam: s.buddyTeam ? { n: s.buddyTeam, label: '', color: BUDDY_TEAMS.find(b => b.n === s.buddyTeam)?.color ?? '' } : null,
-    occupant: s.fixedMemberId ? { id: s.fixedMemberId, callsign: props.lists.members.find(m => m.id === s.fixedMemberId)?.callsign ?? '?', rank: '', insignia: null } : null,
+    occupant: s.fixedMemberId && !props.hideFixed ? { id: s.fixedMemberId, callsign: props.lists.members.find(m => m.id === s.fixedMemberId)?.callsign ?? '?', rank: '', insignia: null } : null,
     mine: false,
-    holder: s.fixedMemberId ? { chip: '', fest: true, info: '' } : null,
+    holder: s.fixedMemberId && !props.hideFixed ? { chip: '', fest: true, info: '' } : null,
     noUnlock: false,
     conditionLost: false,
     myUnlock: { label: '', tone: 'muted' },
@@ -547,7 +549,10 @@ function slotBlocks(g: StoredGroup) {
                         {{ o.name }} voll
                       </EuCheckLabel>
                     </div>
-                    <EuField label="Fester Inhaber">
+                    <EuField
+                      v-if="!hideFixed"
+                      label="Fester Inhaber"
+                    >
                       <EuInput
                         as="select"
                         size="s"
