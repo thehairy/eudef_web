@@ -8,9 +8,9 @@ const at = (iso: string) => new Date(iso)
 const state = (p: Partial<JobState>): JobState => ({ lastRunAt: null, lastOkAt: null, lastError: null, ...p })
 
 describe('Takt der Hintergrund-Jobs', () => {
-  it('kennt die vier Jobs mit ihren Zeiten', () => {
+  it('kennt die Jobs mit ihren Zeiten', () => {
     expect(JOBS.map(j => [j.name, j.dailyAtUtc ?? 'Takt'])).toEqual([
-      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'],
+      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'],
     ])
   })
 

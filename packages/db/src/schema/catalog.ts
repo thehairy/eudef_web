@@ -1,5 +1,5 @@
 import { json, mediumtext, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, day, flag, fk, name, pk, sortOrder, updatedAt } from './_columns.ts'
+import { createdAt, day, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
 /* Kataloge, Modset, Changelog, Einstellungen. */
@@ -93,6 +93,8 @@ export const changelogEntry = mysqlTable('changelog_entry', {
   tags: json().$type<string[]>().notNull(),
   items: json().$type<string[]>().notNull(),
   createdAt: createdAt(),
+  /** Zuletzt in den Changelog-Channel auf Discord gepostet */
+  discordPostedAt: instant(),
 })
 
 /**

@@ -16,7 +16,7 @@ export default defineEventHandler(async (event) => {
     onServer: auth.discord?.onServer ?? false,
     hasMemberRole: auth.discord?.hasMemberRole ?? false,
     checkedAt: auth.discord?.checkedAt ?? null,
-    roleCheck: roleCheckEnabled(useDiscordConfig()),
+    roleCheck: roleCheckEnabled(await useDiscordConfig()),
   }
 
   // „Bist du das?“: Callsign, Rang, Laufbahn, Posten der gefundenen Akte
