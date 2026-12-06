@@ -1,0 +1,26 @@
+/**
+ * Live-Daten für Bausteine der Landingpage (06.10), die nicht schon eigene öffentliche Endpunkte haben:
+ * „Unsere Struktur“ (Stärke je Einheit) und „Gerade online“ (TeamSpeak). Nur Anzahlen, keine Namen.
+ */
+import { orgUnitTiles } from './org-chart.ts'
+import type { Db } from './people.ts'
+import type { TsEnvDefaults } from './teamspeak/config.ts'
+import { teamspeakPresence } from './teamspeak/presence.ts'
+
+export interface LandingLive {
+  org: { name: string, color: string, strength: number, active: number }[]
+  /** null = kein TeamSpeak-Abgleich oder Stand veraltet; dann blendet sich der Baustein aus */
+  online: { teamspeak: number, ingame: number | null } | null
+}
+
+export async function landingLive(db: Db, env: TsEnvDefaults, now = new Date()): Promise<LandingLive> {
+  const [tiles, presence] = await Promise.all([
+    orgUnitTiles(db, now).catch(() => []),
+    teamspeakPresence(db, env, now).catch(() => ({ enabled: false as const })),
+  ])
+  const org = tiles.filter(t => t.kind !== 'unassigned' && t.strength > 0).map(t => ({ name: t.name, color: t.color, strength: t.strength, active: t.active }))
+  const online = presence.enabled && presence.at && !presence.stale
+    ? { teamspeak: presence.ingame.length + presence.others.length, ingame: presence.ingameConfigured ? presence.ingame.length : null }
+    : null
+  return { org, online }
+}
