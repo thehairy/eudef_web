@@ -69,6 +69,13 @@ test.describe('Ausbildungscenter', () => {
     await second.getByRole('combobox', { name: 'Art der Bedingung' }).selectOption('milestone')
     await second.getByRole('combobox', { name: 'Meilenstein' }).selectOption({ label: ms })
     await expect(rule).toContainText(`Wenn mind. 10 h als E2E-Schütze und Meilenstein „${ms}“`)
+    // dritte Bedingung per ODER: (A und B) oder 500 h Einsatzzeit
+    await rule.getByTestId('tc-condition-add').click()
+    const third = rule.getByTestId('tc-condition').nth(2)
+    await third.getByRole('textbox', { name: 'Stunden' }).fill('500')
+    await third.getByRole('textbox', { name: 'Stunden' }).blur()
+    await third.getByTestId('tc-condition-join').click()
+    await expect(rule).toContainText(`Wenn (mind. 10 h als E2E-Schütze und Meilenstein „${ms}“) oder mind. 500 h Einsatzzeit in E2E-Bereich`)
     await shot(admin, 'ausbildungscenter')
     await admin.getByTestId('tc-save').click()
     await expect(admin.getByTestId('tc-save')).toHaveCount(0)

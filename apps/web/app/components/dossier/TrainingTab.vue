@@ -221,7 +221,7 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
         </EuLabel>
       </EuCardHead>
       <p class="m-0 border-b border-line px-5 py-3 text-[12px] leading-normal text-ink-muted">
-        Sind alle Bedingungen erfüllt, trägt das Portal die Freigabe ein, und sie bleibt – auch wenn später Stunden
+        Sind die Bedingungen erfüllt, trägt das Portal die Freigabe ein, und sie bleibt – auch wenn später Stunden
         abgezogen werden. Einsatzzeit im Bereich zählt alle Stunden des Bereichs, auch weitergegebene.
       </p>
       <p
@@ -280,6 +280,10 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
                   :key="i"
                   class="flex flex-col gap-1"
                 >
+                  <span
+                    v-if="p.or"
+                    class="pl-6 font-mono text-[10px] tracking-wider text-ink-dim"
+                  >ODER</span>
                   <span class="flex items-start gap-2 text-[13px]">
                     <span
                       class="w-4 shrink-0 font-mono"
