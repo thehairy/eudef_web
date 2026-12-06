@@ -1,11 +1,12 @@
 <script setup lang="ts">
 /*
- * 03.1 Organigramm (MG-12 bis MG-14): füllt sich aus den Dienstposten. Klick auf eine OE öffnet 03.2.
- * Aufbau als Baum: Führung oben, darunter je Abteilung eine Karte (ab 1024 px Breite nebeneinander an einer Sammelschiene,
- * schmaler untereinander an einem Stamm links). In der Karte hängen Einheiten und Posten an einer Baumlinie;
- * je Posten eine Zeile mit „Ist/Soll“ und den Inhabern als Chips, damit auch volle Bereiche kompakt bleiben.
+ * 03.1 Organigramm wie in der Demo (Baum mit NATO-Zeichen, MG-12 bis MG-14): füllt sich aus den Dienstposten.
+ * Führung oben links/rechts verteilt, darunter je Abteilung eine Spalte fester Breite an einer Sammelschiene,
+ * egal wie viele Abteilungen es gibt (die Schiene setzt sich aus den Spalten zusammen). Ist der Bereich schmal,
+ * hängt alles untereinander an einem Stamm links. Zoom (Knöpfe, Strg/⌘ + Mausrad), Verschieben mit der Maus,
+ * Ansicht „Ausführlich“ (ein Knoten je Person) oder „Kompakt“ (ein Knoten je Posten mit den Namen darunter).
  */
-import type { OrgHolder } from '~/components/org/Holders.vue'
+import type { OrgNodeView } from '~/components/OrgNode.vue'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Organigramm · EUDEF', robots: 'noindex' })
@@ -13,213 +14,284 @@ useSeoMeta({ title: 'Organigramm · EUDEF', robots: 'noindex' })
 const { data } = await useFetch('/api/org/chart')
 type Dept = NonNullable<typeof data.value>[number]
 type Slot = Dept['lead'][number]
+type Holder = Slot['holders'][number]
 
-interface PostView { key: string, title: string, target: number, holders: OrgHolder[] }
-interface Branch { key: string, name: string, posts: PostView[] }
+const view = useCookie<'full' | 'compact'>('eu-org-view', { default: () => 'full', maxAge: 60 * 60 * 24 * 365, sameSite: 'lax' })
+const compact = computed(() => view.value === 'compact')
 
-const postView = (sl: Slot, key: string): PostView => ({ key, title: sl.title || sl.post, target: sl.target, holders: sl.holders })
-const filled = (posts: PostView[]) => posts.reduce((n, p) => n + p.holders.length, 0)
-const open = (posts: PostView[]) => posts.reduce((n, p) => n + Math.max(0, p.target - p.holders.length), 0)
-const tally = (posts: PostView[]) => ({ filled: filled(posts), open: open(posts) })
+const node = (n: Partial<OrgNodeView> & Pick<OrgNodeView, 'key' | 'l1'>): OrgNodeView =>
+  ({ adm: true, inf: false, vac: false, insignia: null, rankName: '', ech: '', l2: '', to: null, kids: [], ...n })
+const label = (h: Holder) => `${h.rank?.abbr ?? ''} ${h.callsign}`.trim()
+const people = (hs: Holder[]) => hs.map(h => ({ id: h.id, label: label(h), rank: h.rank?.name ?? '' }))
+const summary = (ks: OrgNodeView[]) => compact.value
+  ? `${ks.length} Posten`
+  : `${ks.filter(x => !x.vac).length} besetzt · ${ks.filter(x => x.vac).length} vakant`
 
-const command = computed(() => {
-  const d = data.value?.find(x => x.kind === 'command')
-  if (!d) return null
-  // Wer mehrere Führungsposten hat, steht nur beim ersten (wie in der Demo)
+/* Knoten je Posten. Ausführlich: alle Inhaber, danach „vakant“ bis zur Soll-Stärke (Demo postNodes).
+   Kompakt: ein Knoten je Posten, Inhaber als Namen darunter. `unique`: wer schon oben steht, erscheint nicht noch einmal. */
+function postNodes(slots: Pick<Slot, 'title' | 'post' | 'target' | 'holders'>[], unique = false): OrgNodeView[] {
+  const out: OrgNodeView[] = []
   const seen = new Set<number>()
-  const posts = d.lead.map((sl, i) => {
-    const holders = sl.holders.filter(h => !seen.has(h.id) && seen.add(h.id))
-    return { ...postView(sl, `c${i}`), holders, target: Math.max(0, sl.target - (sl.holders.length - holders.length)) }
+  slots.forEach((sl, si) => {
+    const title = sl.title || sl.post
+    const holders = unique ? sl.holders.filter(h => !seen.has(h.id) && seen.add(h.id)) : sl.holders
+    const open = Math.max(0, sl.target - sl.holders.length)
+    if (compact.value) {
+      if (!holders.length && !open) return
+      out.push(node({
+        key: `p${si}`,
+        adm: !holders[0]?.rank?.insignia,
+        vac: !holders.length,
+        insignia: holders[0]?.rank?.insignia ?? null,
+        rankName: holders[0]?.rank?.name ?? '',
+        l1: title,
+        people: people(holders),
+        l2: open ? `${open > 1 ? `${open} × ` : ''}vakant` : '',
+        warn: open > 0,
+      }))
+      return
+    }
+    for (const h of holders) {
+      out.push(node({ key: `h${si}-${h.id}`, adm: !h.rank?.insignia, insignia: h.rank?.insignia ?? null, rankName: h.rank?.name ?? '', l1: label(h), l2: title, to: `/portal/mitglieder/${h.id}` }))
+    }
+    for (let k = 0; k < open; k++) out.push(node({ key: `v${si}-${k}`, vac: true, l1: 'vakant', l2: title }))
   })
-  return { name: d.name, echelon: d.echelon, posts }
-})
+  return out
+}
 
-const departments = computed(() => (data.value ?? []).filter(d => d.kind !== 'command').map((d) => {
-  const lead = d.lead.map((sl, i) => postView(sl, `l${d.id}-${i}`))
-  const branches: Branch[] = d.sections.map(sec => ({ key: `s${sec.id}`, name: sec.name, posts: sec.slots.map((sl, i) => postView(sl, `s${sec.id}-${i}`)) }))
-  const units = d.units.map(u => ({
-    ...u,
-    post: u.leadPost ? { key: `u${u.id}`, title: u.leadPost, target: 1, holders: u.lead } : null,
-  }))
-  const all = [...lead, ...branches.flatMap(b => b.posts), ...units.flatMap(u => (u.post ? [u.post] : []))]
-  return {
-    id: d.id,
-    oe: d.kind === 'oe',
-    code: d.staffCode || d.code,
-    name: d.name,
-    lead,
-    // Einheit ohne Namen: Posten hängen direkt an der Abteilung
-    loose: branches.filter(b => !b.name).flatMap(b => b.posts),
-    branches: branches.filter(b => b.name),
-    units,
-    tally: tally(all),
+const command = computed(() => data.value?.find(d => d.kind === 'command') ?? null)
+const cmdNodes = computed(() => (command.value ? postNodes(command.value.lead, true) : []))
+
+const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command').map((d) => {
+  let items = postNodes(d.lead)
+  for (const sec of d.sections) {
+    const ks = postNodes(sec.slots)
+    if (!sec.name) items = items.concat(ks)
+    else items.push(node({ key: `s${sec.id}`, l1: sec.name, l2: summary(ks), kids: ks }))
   }
+  for (const u of d.units) {
+    const strength = `${u.strength} ${u.strength === 1 ? 'Mitglied' : 'Mitglieder'}`
+    const vacantLead = !!u.leadPost && !u.lead.length
+    if (compact.value) {
+      items.push(node({ key: `u${u.id}`, adm: false, inf: true, ech: '•••', l1: u.name, to: `/portal/oes?oe=${u.id}`, people: people(u.lead), l2: vacantLead ? 'Leitung vakant' : strength, warn: vacantLead }))
+      continue
+    }
+    const lead = u.leadPost ? postNodes([{ title: u.leadPost, post: u.leadPost, target: 1, holders: u.lead }]) : []
+    items.push(node({ key: `u${u.id}`, adm: false, inf: true, ech: '•••', l1: u.name, l2: strength, to: `/portal/oes?oe=${u.id}`, kids: lead }))
+  }
+  const head = node({ key: `d${d.id}`, adm: d.kind !== 'oe', inf: d.kind === 'oe', l1: d.staffCode || d.code, l2: d.name })
+  return { id: d.id, head, items }
 }))
 
-const total = computed(() => tally([...(command.value?.posts ?? []), ...departments.value.flatMap(d => [...d.lead, ...d.loose, ...d.branches.flatMap(b => b.posts), ...d.units.flatMap(u => (u.post ? [u.post] : []))])]))
+/* ------------------------------------------------------------------ Zoom und Verschieben */
+const viewport = ref<HTMLElement>()
+const zoom = ref(1)
+const MIN = 0.4
+const MAX = 1.6
+const clamp = (z: number) => Math.round(Math.min(MAX, Math.max(MIN, z)) * 100) / 100
+function setZoom(z: number) {
+  const vp = viewport.value
+  if (!vp) return (zoom.value = clamp(z))
+  // Mitte des sichtbaren Ausschnitts festhalten
+  const cx = (vp.scrollLeft + vp.clientWidth / 2) / zoom.value
+  const cy = (vp.scrollTop + vp.clientHeight / 2) / zoom.value
+  zoom.value = clamp(z)
+  nextTick(() => {
+    vp.scrollLeft = cx * zoom.value - vp.clientWidth / 2
+    vp.scrollTop = cy * zoom.value - vp.clientHeight / 2
+  })
+}
+/*
+ * Breiter Baum braucht Spalten fester Breite (w-60 bzw. kompakt w-48, Lücke 28 px). Passt er selbst mit 45 % nicht
+ * in den Bereich (Tablet, Handy, sehr viele Abteilungen), hängt alles untereinander am Stamm (ohne Container-Query).
+ */
+const stacked = ref(false)
+const naturalWidth = () => Math.max(720, cols.value.length * ((compact.value ? 192 : 240) + 28) - 28 + 40)
+/** Einpassen: ganze Breite sichtbar, höchstens 100 % */
+function fit() {
+  const vp = viewport.value
+  if (!vp) return
+  const z = (vp.clientWidth - 2) / naturalWidth()
+  stacked.value = z < 0.45
+  zoom.value = stacked.value ? 1 : clamp(Math.min(1, z))
+  nextTick(() => (vp.scrollLeft = 0))
+}
+function wheel(e: WheelEvent) {
+  if (!e.ctrlKey && !e.metaKey) return
+  e.preventDefault()
+  setZoom(zoom.value * (e.deltaY < 0 ? 1.1 : 1 / 1.1))
+}
+let drag: { x: number, y: number, l: number, t: number } | null = null
+function down(e: PointerEvent) {
+  if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('a,button') || !viewport.value) return
+  drag = { x: e.clientX, y: e.clientY, l: viewport.value.scrollLeft, t: viewport.value.scrollTop }
+}
+function move(e: PointerEvent) {
+  if (!drag || !viewport.value) return
+  viewport.value.scrollLeft = drag.l - (e.clientX - drag.x)
+  viewport.value.scrollTop = drag.t - (e.clientY - drag.y)
+}
+const up = () => (drag = null)
+let ro: ResizeObserver | null = null
+let lastWidth = 0
+onMounted(() => {
+  nextTick(fit)
+  // Bei geänderter Breite (Fenster, Drehen) neu einpassen
+  ro = new ResizeObserver(() => {
+    const w = viewport.value?.clientWidth ?? 0
+    if (Math.abs(w - lastWidth) > 40) {
+      lastWidth = w
+      fit()
+    }
+  })
+  if (viewport.value) ro.observe(viewport.value)
+})
+onBeforeUnmount(() => ro?.disconnect())
+watch(view, () => nextTick(fit))
 
-/* Baumlinien: Ast (li) mit waagerechtem Abzweig (before) und senkrechtem Stamm (after), der letzte endet am Abzweig */
-const twig = 'relative pl-4 before:absolute before:left-0 before:top-2.5 before:w-3 before:border-t before:border-line-strong after:absolute after:left-0 after:top-0 after:-bottom-3 after:border-l after:border-line-strong last:after:bottom-auto last:after:h-2.5'
+/* ------------------------------------------------------------------ Linien */
+// Spalte: schmal Abzweig vom Stamm links, breit Stich nach oben und Schienenstück über Spalte + halbe Lücke (gap-7)
+const colCls = 'relative min-w-0 flex-none pt-6 before:absolute before:-left-7 before:top-[39px] before:w-7 before:border-t before:border-line-control after:absolute after:-left-7 after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[39px] @xl/org:pt-0 @xl/org:before:left-[23px] @xl/org:before:-top-6 @xl/org:before:h-6 @xl/org:before:w-0 @xl/org:before:border-l @xl/org:before:border-t-0 @xl/org:after:-left-3.5 @xl/org:after:-right-3.5 @xl/org:after:-top-6 @xl/org:after:bottom-auto @xl/org:after:h-0 @xl/org:after:border-l-0 @xl/org:after:border-t @xl/org:first:after:left-[23px] @xl/org:last:after:right-[calc(100%-23px)] @xl/org:last:after:h-0'
+// Ast im Baum einer Spalte: Abzweig auf Höhe der Zeichenmitte, senkrechte Linie bis zum nächsten Ast
+const ulCls = computed(() => ['m-0 list-none p-0', compact.value ? 'pl-[28px]' : 'pl-[34px]'])
+const liCls = computed(() => compact.value
+  ? 'relative pt-2 before:absolute before:-left-[11px] before:top-[19px] before:w-[11px] before:border-t before:border-line-control after:absolute after:-left-[11px] after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[20px]'
+  : 'relative pt-2.5 before:absolute before:-left-[11px] before:top-[25px] before:w-[11px] before:border-t before:border-line-control after:absolute after:-left-[11px] after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[26px]')
+// Führung: schmal untereinander rechts vom Stamm, breit abwechselnd links/rechts davon
+const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:top-1/2 before:w-7 before:border-t before:border-line-control',
+  k % 2 === 0 ? '@xl/org:justify-self-end @xl/org:before:left-auto @xl/org:before:-right-7 @xl/org:[&>div]:flex-row-reverse @xl/org:[&>div]:text-right' : '']
 </script>
 
 <template>
   <PortalPage title="Organigramm">
     <div class="flex flex-col gap-4.5">
-      <div class="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
-        <p class="m-0 max-w-[820px] text-[14px] text-ink-soft">
-          Das Organigramm füllt sich automatisch aus den <strong>Dienstposten</strong> im Profil (Verwaltung › Laufbahn &amp; Dienstposten). Je Posten steht die Besetzung als Ist/Soll; gestrichelt = vakant: Für diesen Posten ist eine Besetzung vorgesehen, aber niemand hat den Dienstposten.
-        </p>
-        <p
-          class="m-0 font-mono text-[11px] uppercase tracking-[0.12em] text-ink-dim"
-          data-testid="org-total"
+      <p class="m-0 max-w-[900px] text-[14px] text-ink-soft">
+        Das Organigramm füllt sich automatisch aus den <strong>Dienstposten</strong> im Profil (Verwaltung › Laufbahn &amp; Dienstposten). Gestrichelt = vakant: Für diesen Posten ist eine Besetzung vorgesehen, aber niemand hat den Dienstposten.
+      </p>
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <span class="flex items-center gap-1.5">
+          <EuLabel>ANSICHT</EuLabel>
+          <EuButton
+            size="s"
+            :aria-pressed="!compact"
+            @click="view = 'full'"
+          >▦ Ausführlich</EuButton>
+          <EuButton
+            size="s"
+            :aria-pressed="compact"
+            @click="view = 'compact'"
+          >☰ Kompakt</EuButton>
+        </span>
+        <span
+          class="flex items-center gap-1.5"
+          data-testid="org-zoom"
         >
-          <span class="text-ink">{{ total.filled }}</span> besetzt · <span class="text-[#80D8F8]">{{ total.open }}</span> vakant
-        </p>
+          <EuLabel>ZOOM</EuLabel>
+          <EuButton
+            size="s"
+            aria-label="Verkleinern"
+            :disabled="zoom <= MIN"
+            @click="setZoom(zoom - 0.1)"
+          >−</EuButton>
+          <EuButton
+            size="s"
+            class="min-w-16 font-mono"
+            title="Auf 100 % zurücksetzen"
+            @click="setZoom(1)"
+          >{{ Math.round(zoom * 100) }} %</EuButton>
+          <EuButton
+            size="s"
+            aria-label="Vergrößern"
+            :disabled="zoom >= MAX"
+            @click="setZoom(zoom + 0.1)"
+          >+</EuButton>
+          <EuButton
+            size="s"
+            @click="fit"
+          >Einpassen</EuButton>
+        </span>
       </div>
-
       <section
+        ref="viewport"
         aria-label="Organigramm"
-        class="@container min-w-0 rounded-md border border-line bg-surface-200 px-4 pb-6 pt-8 sm:px-6"
+        class="min-w-0 overflow-auto rounded-md border border-line bg-surface-200 md:max-h-[calc(100dvh-260px)] md:min-h-[420px]"
+        :class="!stacked && '@container/org'"
         data-testid="org-chart"
+        @wheel="wheel"
+        @pointerdown="down"
+        @pointermove="move"
+        @pointerup="up"
+        @pointerleave="up"
       >
-        <!-- Führung -->
         <div
-          v-if="command"
-          class="relative mx-auto max-w-[920px] rounded-md border border-line-strong bg-surface-100"
-          data-testid="org-command"
+          class="box-border px-5 pb-8 pt-7 @xl/org:w-max @xl/org:min-w-full"
+          :style="{ zoom }"
         >
-          <div class="flex items-center gap-4 border-b border-line px-5 pb-3.5 pt-6">
-            <OrgSymbol
-              kind="inf"
-              size="l"
-              :echelon="command.echelon"
-            />
-            <div class="min-w-0">
-              <h2 class="m-0 font-display text-[26px] font-bold uppercase leading-none">
-                {{ command.name }}
-              </h2>
-              <EuLabel>FÜHRUNG</EuLabel>
-            </div>
-          </div>
-          <div class="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-x-6 gap-y-4 px-5 py-4">
-            <OrgPost
-              v-for="p in command.posts"
-              :key="p.key"
-              :title="p.title"
-              :target="p.target"
-              :holders="p.holders"
-            />
-          </div>
-        </div>
-
-        <!-- Stamm von der Führung zu den Abteilungen -->
-        <div
-          v-if="command && departments.length"
-          class="ml-3 h-6 w-px bg-line-strong sm:ml-6 @5xl:mx-auto"
-          aria-hidden="true"
-        />
-
-        <!-- Abteilungen: schmal untereinander am Stamm, ab 1024 px Breite nebeneinander an der Sammelschiene -->
-        <ul
-          class="m-0 ml-3 flex list-none flex-col gap-4 p-0 pl-4 sm:ml-6 sm:pl-6 @5xl:ml-0 @5xl:grid @5xl:auto-cols-fr @5xl:grid-flow-col @5xl:items-start @5xl:gap-5 @5xl:pl-0 @5xl:pt-6"
-          :class="!command && 'ml-0 pl-0'"
-        >
-          <li
-            v-for="d in departments"
-            :key="d.id"
-            class="relative min-w-0 before:absolute before:-left-4 before:top-7 before:w-4 sm:before:-left-6 sm:before:w-6 before:border-t before:border-line-strong after:absolute after:-left-4 after:-top-4 sm:after:-left-6 after:-bottom-4 after:border-l after:border-line-strong first:after:top-0 last:after:bottom-auto last:after:h-11 only:after:h-7 @5xl:before:left-1/2 @5xl:before:-top-6 @5xl:before:h-6 @5xl:before:w-0 @5xl:before:border-l @5xl:before:border-t-0 @5xl:after:-left-2.5 @5xl:after:-right-2.5 @5xl:after:-top-6 @5xl:after:bottom-auto @5xl:after:h-0 @5xl:after:border-l-0 @5xl:after:border-t @5xl:first:after:-top-6 @5xl:first:after:left-1/2 @5xl:last:after:right-1/2 @5xl:last:after:h-0 @5xl:only:after:h-0"
-            :class="!command && 'before:hidden after:hidden'"
-            :data-testid="`org-dept-${d.id}`"
+          <!-- Führung -->
+          <div
+            v-if="command"
+            class="relative flex flex-col items-start gap-3.5 pt-4 @xl/org:items-center @xl/org:pb-6"
           >
-            <article class="rounded-md border border-line bg-surface-100">
-              <header class="flex items-center gap-3 border-b border-line px-4 py-3">
-                <OrgSymbol :kind="d.oe ? 'inf' : 'adm'" />
-                <div class="min-w-0 flex-1">
-                  <h3 class="m-0 text-[14.5px] font-semibold leading-tight">
-                    <span class="mr-1.5 font-mono text-[12px] tracking-[0.06em] text-ink-muted">{{ d.code }}</span>{{ d.name }}
-                  </h3>
-                  <p class="m-0 mt-0.5 font-mono text-[10.5px] uppercase tracking-[0.06em] text-ink-dim">
-                    {{ d.tally.filled }} besetzt<template v-if="d.tally.open">
-                      · <span class="text-[#80D8F8]">{{ d.tally.open }} vakant</span>
-                    </template>
-                  </p>
-                </div>
-              </header>
-
-              <div class="flex flex-col gap-3 px-4 py-3.5">
-                <OrgPost
-                  v-for="p in d.lead"
-                  :key="p.key"
-                  :title="p.title"
-                  :target="p.target"
-                  :holders="p.holders"
+            <div
+              class="absolute bottom-0 left-[32px] top-[58px] border-l border-line-control @xl/org:left-1/2"
+              aria-hidden="true"
+            />
+            <OrgNode
+              big
+              :node="node({ key: 'top', adm: false, inf: true, ech: command.echelon ?? '', l1: command.name })"
+            />
+            <ul class="relative z-1 m-0 grid w-full list-none gap-3.5 p-0 pl-[60px] @xl/org:max-w-[680px] @xl/org:grid-cols-2 @xl/org:gap-x-14 @xl/org:pl-0">
+              <li
+                v-for="(n, k) in cmdNodes"
+                :key="n.key"
+                :class="cmdCls(k)"
+              >
+                <OrgNode
+                  :node="n"
+                  :compact="compact"
                 />
-                <ul
-                  v-if="d.loose.length || d.branches.length || d.units.length"
-                  class="m-0 flex list-none flex-col gap-3 p-0 pl-1"
+              </li>
+            </ul>
+          </div>
+
+          <!-- Abteilungen -->
+          <ul class="relative m-0 flex list-none flex-col p-0 pl-[60px] @xl/org:flex-row @xl/org:justify-center @xl/org:gap-7 @xl/org:pl-0 @xl/org:pt-6">
+            <li
+              v-for="c in cols"
+              :key="c.id"
+              :class="[colCls, compact ? '@xl/org:w-48' : '@xl/org:w-60']"
+            >
+              <OrgNode :node="c.head" />
+              <ul :class="ulCls">
+                <li
+                  v-for="i in c.items"
+                  :key="i.key"
+                  :class="[liCls, i.vac && 'before:border-dashed']"
                 >
-                  <li
-                    v-for="p in d.loose"
-                    :key="p.key"
-                    :class="twig"
+                  <OrgNode
+                    :node="i"
+                    :compact="compact"
+                  />
+                  <ul
+                    v-if="i.kids.length"
+                    :class="ulCls"
                   >
-                    <OrgPost
-                      :title="p.title"
-                      :target="p.target"
-                      :holders="p.holders"
-                    />
-                  </li>
-                  <li
-                    v-for="b in d.branches"
-                    :key="b.key"
-                    :class="twig"
-                  >
-                    <div class="flex items-baseline justify-between gap-2">
-                      <span class="text-[13.5px] font-semibold leading-tight text-ink">{{ b.name }}</span>
-                    </div>
-                    <ul class="m-0 mt-2.5 flex list-none flex-col gap-3 p-0 pl-1">
-                      <li
-                        v-for="p in b.posts"
-                        :key="p.key"
-                        :class="twig"
-                      >
-                        <OrgPost
-                          :title="p.title"
-                          :target="p.target"
-                          :holders="p.holders"
-                        />
-                      </li>
-                    </ul>
-                  </li>
-                  <li
-                    v-for="u in d.units"
-                    :key="`u${u.id}`"
-                    :class="twig"
-                  >
-                    <div
-                      class="flex flex-col gap-1.5 border-l-[3px] pl-2.5"
-                      :style="{ borderColor: u.color }"
+                    <li
+                      v-for="k in i.kids"
+                      :key="k.key"
+                      :class="[liCls, k.vac && 'before:border-dashed']"
                     >
-                      <div class="flex items-baseline justify-between gap-2">
-                        <NuxtLink
-                          :to="`/portal/oes?oe=${u.id}`"
-                          class="text-[13.5px] font-semibold leading-tight text-ink no-underline hover:underline"
-                        >{{ u.name }}</NuxtLink>
-                        <span class="flex-none font-mono text-[10.5px] tracking-[0.06em] text-ink-dim">{{ u.strength }} {{ u.strength === 1 ? 'Mitglied' : 'Mitglieder' }}</span>
-                      </div>
-                      <OrgPost
-                        v-if="u.post"
-                        :title="u.post.title"
-                        :target="u.post.target"
-                        :holders="u.post.holders"
+                      <OrgNode
+                        :node="k"
+                        :compact="compact"
                       />
-                    </div>
-                  </li>
-                </ul>
-              </div>
-            </article>
-          </li>
-        </ul>
+                    </li>
+                  </ul>
+                </li>
+              </ul>
+            </li>
+          </ul>
+        </div>
       </section>
     </div>
   </PortalPage>
