@@ -197,13 +197,6 @@
       "when": 1796584092685,
       "tag": "0028_portal_wishes",
       "breakpoints": true
-    },
-    {
-      "idx": 29,
-      "version": "5",
-      "when": 1796585627445,
-      "tag": "0029_landing_page",
-      "breakpoints": true
     }
   ]
 }
