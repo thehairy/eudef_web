@@ -23,7 +23,7 @@ test.describe('Online-Status im Portal', () => {
 
     await login(page, 'lurker', info)
     await page.goto('/portal')
-    const card = page.getByTestId('dash-presence')
+    const card = page.getByTestId('dash-who')
     // Eigener Herzschlag beim Laden: man selbst erscheint grün
     await expect(card.locator('li[data-presence="online"]', { hasText: me.callsign })).toBeVisible()
     await expect(card.locator('li[data-presence="idle"]', { hasText: other.callsign })).toBeVisible()

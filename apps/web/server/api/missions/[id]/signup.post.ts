@@ -1,9 +1,9 @@
 import { z } from 'zod'
 import { setSignup } from '../../../lib/mission-actions'
 
-const Body = z.object({ status: z.enum(['yes', 'later', 'no']), comment: z.string().max(512).default(''), dlcConfirmed: z.boolean().optional() })
+const Body = z.object({ status: z.enum(['yes', 'later', 'no']), comment: z.string().max(512).optional(), dlcConfirmed: z.boolean().optional() })
 
-/** Eigene Rückmeldung Ja/Später/Nein mit Kommentar (MI-10, MI-11) */
+/** Eigene Rückmeldung Ja/Später/Nein mit Kommentar (MI-10, MI-11); ohne `comment` bleibt der bisherige (Dashboard) */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const body = await readValidatedBody(event, Body.parse)

@@ -121,7 +121,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | | ID | Funktion / Regel | Phase | Prüfung |
 |---|---|---|---|---|
 | [x] | DB-01 | Countdown bis zur nächsten Mission mit Karte, Art, Zeus und Event-Nummer | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
-| [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard) |
+| [x] | DB-02 | Eigene Anmeldungen | 8 | P (`apps/web/tests/e2e/missions.spec.ts`: Dashboard, Dashboard-Zeitachse mit Rückmeldung direkt vom Dashboard) |
 | [x] | DB-03 | Mitgliederzahlen (aktiv, Anwärter, Urlaub, inaktiv) und Belegung der nächsten Mission | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, Kachel „· n inaktiv“) |
 | [x] | DB-04 | Letzter AAR | 8 | P (`apps/web/tests/e2e/phase8.spec.ts`: Dashboard, letzter Einsatz; `apps/web/tests/unit/phase8.integration.test.ts`: Teilnehmerzahl) |
 | [x] | DB-05 | Karte „Feedback ausstehend – Stunden zurückgehalten“ für Teilnehmer mit offenem Pflicht-Feedback | 8 | P (`apps/web/tests/e2e/aar.spec.ts`: Feedback-Pflicht, Karte `dash-feedback`; gebaut in Phase 6) |
