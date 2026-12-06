@@ -230,13 +230,24 @@ function optionHint(o: { mine: boolean, busy: boolean, free: number }) {
         >
           <div class="flex flex-wrap items-center justify-between gap-2">
             <span class="text-[14px]"><strong>{{ fmtSlot(r.at) }}</strong> · {{ r.name }}<br><span class="text-[12px] text-ink-muted">Prüfer: {{ r.mine ? 'du' : r.interviewer }}<template v-if="r.note"> · „{{ r.note }}“</template></span></span>
-            <EuButton
-              size="s"
-              variant="danger"
-              @click="openReason('cancel', r.id)"
-            >
-              Absagen …
-            </EuButton>
+            <span class="flex flex-wrap gap-2">
+              <EuButton
+                size="s"
+                :to="r.memberId
+                  ? { path: `/portal/mitglieder/${r.memberId}`, query: { tab: 'notes', techcheck: '1' } }
+                  : { path: '/portal/mitglieder', query: { neu: '1', discord: r.discordId, name: r.name, techcheck: '1' } }"
+                :data-testid="`interview-techcheck-${r.id}`"
+              >
+                {{ r.memberId ? 'Techcheck erfassen' : 'Akte anlegen & Techcheck' }}
+              </EuButton>
+              <EuButton
+                size="s"
+                variant="danger"
+                @click="openReason('cancel', r.id)"
+              >
+                Absagen …
+              </EuButton>
+            </span>
           </div>
           <div
             v-if="cancelFor === r.id"

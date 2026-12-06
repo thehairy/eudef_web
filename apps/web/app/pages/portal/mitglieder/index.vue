@@ -17,6 +17,14 @@ const { data, refresh } = await useFetch('/api/members')
 /* Neue Mitglieder: Anwärter anlegen */
 const onbOpen = ref(false)
 const form = reactive({ callsign: '', discord: '', joinedOn: '', recruitedBy: '', orgUnitId: '' as string })
+/* Vom bestätigten Gesprächstermin (Techcheck): Formular mit Discord-ID und Namen vorbelegt öffnen */
+const route = useRoute()
+const fromInterview = route.query.techcheck === '1'
+if (route.query.neu === '1') {
+  onbOpen.value = true
+  if (typeof route.query.discord === 'string') form.discord = route.query.discord
+  if (typeof route.query.name === 'string') form.callsign = route.query.name
+}
 const creating = ref(false)
 const createError = ref('')
 async function createCandidate() {
@@ -32,7 +40,7 @@ async function createCandidate() {
       body: { ...form, joinedOn: form.joinedOn || null, orgUnitId: form.orgUnitId ? Number(form.orgUnitId) : null },
     })
     toast.add({ title: `${form.callsign} als Anwärter aufgenommen.`, color: 'success' })
-    await navigateTo(`/portal/mitglieder/${id}`)
+    await navigateTo(fromInterview ? { path: `/portal/mitglieder/${id}`, query: { tab: 'notes', techcheck: '1' } } : `/portal/mitglieder/${id}`)
   }
   catch (e) {
     createError.value = apiError(e).message
