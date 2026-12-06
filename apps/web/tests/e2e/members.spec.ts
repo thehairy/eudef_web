@@ -134,6 +134,11 @@ test.describe('Mitglieder & Organisation', () => {
   test('Verwaltung: Dienstposten mit Voraussetzung nur nach Bestätigung, Slotfreigabe, Discord (DO-16, DO-17, DO-22, DO-23)', async ({ page }, info) => {
     await reset('soldier', info)
     await reset('chief', info)
+    await withDb(async (db) => {
+      const [area] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E'))
+      await db.insert(s.role).values({ name: 'E2E-Grundrolle', slug: 'e2e-grundrolle', areaId: area!.id, baseUnlock: true })
+        .onDuplicateKeyUpdate({ set: { baseUnlock: true, disabled: false } })
+    })
     const { callsign } = who('soldier', info)
     await login(page, 'chief', info)
     await openDossier(page, callsign)
@@ -149,6 +154,10 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByTestId('dossier-posts')).toHaveText(/E2E-Zugführer/)
 
     const unlocks = page.getByTestId('admin-unlocks')
+    // Grundfreigabe (für jeden freigeschaltet) ist ohne eigene Freigabe als wirksame Stufe „Frei“ markiert
+    const base = unlocks.getByRole('group', { name: 'Freigabe E2E-Grundrolle' })
+    await expect(base.getByRole('button', { name: 'E2E-Grundrolle: Freigeschaltet (Grundfreigabe)' })).toHaveAttribute('data-base', 'true')
+    await expect(base.getByRole('button', { name: 'E2E-Grundrolle: Keine Freigabe' })).toHaveAttribute('aria-pressed', 'true')
     const role = unlocks.getByRole('group', { name: 'Freigabe E2E-Schütze' })
     await role.getByRole('button', { name: 'E2E-Schütze: Freigeschaltet' }).click()
     await unlocks.getByRole('button', { name: 'Freigaben speichern' }).click()

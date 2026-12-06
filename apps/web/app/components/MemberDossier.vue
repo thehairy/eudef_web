@@ -235,14 +235,19 @@ const ulChanged = computed(() => allRoles.value.filter(r => (ulDraft[r.id] ?? nu
 function isRuleSeg(r: { id: number, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
   return !!r.rule && seg.value === r.level && (ulDraft[r.id] ?? null) !== seg.value
 }
-/** „Keine Freigabe“ nicht hervorheben, wenn eine Regel die Rolle ohnehin freischaltet – dann zählt nur die lila Regelstufe */
-function isOwnSeg(r: { id: number, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
-  const draft = ulDraft[r.id] ?? null
-  return draft === seg.value && !(seg.value === null && !!r.rule && r.level !== null)
+/** Segment „Frei“ einer Rolle mit Grundfreigabe (für jedes Mitglied freigeschaltet), solange keine eigene Stufe gewählt ist */
+function isBaseSeg(r: { id: number, base: boolean }, seg: typeof SEG[number]) {
+  return r.base && seg.value === 'X' && (ulDraft[r.id] ?? null) === null
 }
-function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false) {
+/** „Keine Freigabe“ nicht hervorheben, wenn eine Regel oder die Grundfreigabe die Rolle ohnehin freischaltet – dann zählt nur die wirksame Stufe */
+function isOwnSeg(r: { id: number, base: boolean, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
+  const draft = ulDraft[r.id] ?? null
+  return draft === seg.value && !(seg.value === null && ((!!r.rule && r.level !== null) || r.base))
+}
+function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false, base = false) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
   if (on) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
+  if (base) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; border-style: dashed; font-weight: 700`
   if (rule) return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 700'
   return radius + 'z-index: 0; background: var(--surface-100); color: var(--ink-dim); border-color: var(--line-strong)'
 }
@@ -1765,7 +1770,7 @@ async function unlinkDiscord() {
             <div
               class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4"
             >
-              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span>
+              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span>
             </div>
             <div
               class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))]"
@@ -1788,9 +1793,12 @@ async function unlinkDiscord() {
                   :class="(ulDraft[r.id] ?? null) !== (r.own ?? null) ? 'bg-accent-soft' : ''"
                 >
                   <span
-                    :title="r.rule ? `${r.name}\n${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.` : r.name"
+                    :title="r.rule ? `${r.name}\n${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.` : r.base ? `${r.name}\nGrundfreigabe: für jedes Mitglied freigeschaltet. Eine eigene Stufe ersetzt sie.` : r.name"
                     class="flex-[1_1_auto] text-ink text-[13px] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
-                  >{{ r.name }}</span>
+                  >{{ r.name }}<span
+                    v-if="r.baseUnlock"
+                    class="font-mono text-ok-text text-[10px] ml-1.5"
+                  >ALLE</span></span>
                   <span
                     class="flex-none inline-flex"
                     role="group"
@@ -1800,11 +1808,12 @@ async function unlinkDiscord() {
                     :key="sg.label"
                     type="button"
                     :aria-pressed="(ulDraft[r.id] ?? null) === sg.value"
-                    :aria-label="`${r.name}: ${sg.title}${isRuleSeg(r, sg) ? ' (durch Regel)' : ''}`"
-                    :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : sg.title"
+                    :aria-label="`${r.name}: ${sg.title}${isRuleSeg(r, sg) ? ' (durch Regel)' : isBaseSeg(r, sg) ? ' (Grundfreigabe)' : ''}`"
+                    :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : isBaseSeg(r, sg) ? `${sg.title} durch Grundfreigabe (für alle)` : sg.title"
                     :data-rule="isRuleSeg(r, sg) || undefined"
+                    :data-base="isBaseSeg(r, sg) || undefined"
                     class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
-                    :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg))"
+                    :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg), isBaseSeg(r, sg))"
                     @click="ulDraft[r.id] = sg.value"
                   >{{ sg.label }}</button></span>
                 </div>
