@@ -202,6 +202,30 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByTestId('superusers')).toContainText(who('chief', info).callsign)
   })
 
+  test('Rechte: Bezeichnung und Beschreibung einer Funktion im Adminpanel ändern', async ({ page }, info) => {
+    // Der Funktionskatalog ist für alle gleich: nur der Desktop-Lauf ändert ihn und setzt ihn zurück
+    test.skip(info.project.name !== 'chromium', 'Katalog nur im Desktop-Lauf ändern')
+    const key = 'changelog.edit'
+    const [orig] = await withDb(db => db.select({ name: s.permission.name, description: s.permission.description }).from(s.permission).where(eq(s.permission.key, key)))
+    await reset('chief', info)
+    await login(page, 'chief', info)
+    try {
+      await page.goto('/portal/admin/rechte')
+      await page.getByTestId('rights-tab-texts').click()
+      const row = page.getByTestId(`perm-text-${key}`)
+      await expect(page.getByTestId(`perm-save-${key}`)).toBeDisabled()
+      await page.getByTestId(`perm-name-${key}`).fill('Changelog bearbeiten (E2E)')
+      await page.getByTestId(`perm-desc-${key}`).fill('Beschreibung aus dem Browsertest.')
+      await row.getByRole('button', { name: 'Speichern' }).click()
+      await expect(page.getByTestId('grant-log')).toContainText('Funktion Changelog bearbeiten (E2E): Bezeichnung')
+      await page.getByTestId('rights-tab-careers').click()
+      await expect(page.getByTestId('rights-matrix')).toContainText('Beschreibung aus dem Browsertest.')
+    }
+    finally {
+      await withDb(db => db.update(s.permission).set({ name: orig!.name, description: orig!.description }).where(eq(s.permission.key, key)))
+    }
+  })
+
   test('Organisation: neue OE mit Leiter-Posten, Organigramm und OE-Kachel filtern die Liste, OE löschen (AD-18, AD-19, MG-12 bis MG-17)', async ({ page }, info) => {
     const oe = `E2E-OE-${suffix(info)}`
     await withDb(async (db) => {

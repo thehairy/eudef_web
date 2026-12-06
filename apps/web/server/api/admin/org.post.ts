@@ -43,6 +43,7 @@ const Action = z.discriminatedUnion('type', [
   z.object({ type: z.literal('step.update'), id, text: z.string().max(255) }),
   z.object({ type: z.literal('step.move'), id, dir }),
   z.object({ type: z.literal('step.delete'), id }),
+  z.object({ type: z.literal('takeover.rank'), rankId: id.nullable() }),
 ])
 
 /** 06.6 Organisation ändern (AD-17 bis AD-22); wirkt sofort */

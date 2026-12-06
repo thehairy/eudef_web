@@ -4,6 +4,7 @@ import { variantOf } from './support/fixtures.ts'
 import { type AarMission, seedAarMission } from './support/aar-seed.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 import { openDb } from './support/seed.ts'
+import { zeusAssign } from '../../server/lib/mission-actions.ts'
 
 /**
  * Phase 6 im Browser: AAR-Formular, vergangenes Event mit Pflicht-Feedback, Feedback an Personen, Fehlen und
@@ -94,6 +95,22 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('event-result')).toHaveText(/Auftrag erfüllt/i)
     await expect(page.getByTestId('event-roster')).toContainText('NEUER SLOT')
     await expect(page.getByTestId(`absence-${med}`)).toContainText('Entschuldigt')
+  })
+
+  test('AAR-Entwurf übernimmt spätere Änderungen an der Slotliste', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Entwurf')
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/missionen/${m.id}?tab=aar`)
+    await page.getByTestId('aar-summary').fill('E2E-Entwurf')
+    const scout = name('scout', info)
+    await expect(page.getByTestId(`aar-row-${scout}`)).toHaveCount(0)
+    // Der Zeus teilt nach dem Anlegen des Entwurfs den Späher ein
+    await withDb(db => zeusAssign(db, { id: m.ids.marshal!, callsign: '', permissions: ['mission.manage'] }, m.id, 'alpha:2', m.ids.scout!))
+    await page.reload()
+    await expect(page.getByTestId('aar-summary')).toHaveValue('E2E-Entwurf')
+    await expect(page.getByTestId(`aar-row-${scout}`)).toBeVisible()
+    await expect(page.getByTestId(`aar-row-${scout}`)).not.toContainText('NACHGESLOTTET')
   })
 
   test('Abgebrochene Mission im AAR: Grund, Stundenregel „Nur Kern-Infanterie“, Kennzeichnung am Einsatz', async ({ page }, info) => {

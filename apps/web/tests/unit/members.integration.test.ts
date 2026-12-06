@@ -8,12 +8,12 @@ import { and, createDb, eq, inArray, like, or, schema as s } from '@eudef/db'
 import { loadDossier } from '../../server/lib/dossier.ts'
 import {
   type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, requestLeave, ServiceError, setOnboardingStep, setUnlock, setUnlocks,
-  takeOver, unlinkDiscord, updateAssignment,
+  TAKEOVER_RANK_KEY, takeOver, unlinkDiscord, updateAssignment,
 } from '../../server/lib/member-admin.ts'
 import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
 import { orgChart, orgUnitTiles } from '../../server/lib/org-chart.ts'
 import { loadPerson, memberList } from '../../server/lib/people.ts'
-import { rightsData, setGrant, setSuperuser } from '../../server/lib/rights.ts'
+import { rightsData, setGrant, setPermissionText, setSuperuser } from '../../server/lib/rights.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -26,6 +26,7 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
   const created: { members: number[], posts: number[], units: number[], steps: number[], departments: number[] } = { members: [], posts: [], units: [], steps: [], departments: [] }
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
   let actor: Actor
+  let takeoverBefore: unknown
 
   /** Datensatz holen oder anlegen; parallel laufende Tests dürfen denselben Namen anlegen */
   async function ensure(find: () => Promise<{ id: number }[]>, create: () => Promise<unknown>): Promise<number> {
@@ -54,6 +55,11 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     const group = await ensure(() => db.select({ id: s.rankGroup.id }).from(s.rankGroup).where(eq(s.rankGroup.key, 'itest')), () => db.insert(s.rankGroup).values({ key: 'itest', name: 'Test-Gruppe', color: '#888888' }))
     const track = await ensure(() => db.select({ id: s.rankTrack.id }).from(s.rankTrack).where(eq(s.rankTrack.careerId, ids.mainCareer!)), () => db.insert(s.rankTrack).values({ code: `T${tag.slice(-3)}`, name: 'Test-Mannschaft', careerId: ids.mainCareer! }))
     ids.schuetze = await ensure(() => db.select({ id: s.rank.id }).from(s.rank).where(and(eq(s.rank.trackId, track), eq(s.rank.name, 'Schütze'))), () => db.insert(s.rank).values({ trackId: track, groupId: group, name: 'Schütze', sort: 0 }))
+    ids.jaeger = await ensure(() => db.select({ id: s.rank.id }).from(s.rank).where(and(eq(s.rank.trackId, track), eq(s.rank.name, 'Jäger'))), () => db.insert(s.rank).values({ trackId: track, groupId: group, name: 'Jäger', sort: 1 }))
+    /* Eingestellten Übernahme-Rang der lokalen DB merken und für die Tests auf den Standard (Jäger) setzen */
+    const [tk] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, TAKEOVER_RANK_KEY))
+    takeoverBefore = tk?.value
+    await db.delete(s.setting).where(eq(s.setting.key, TAKEOVER_RANK_KEY))
     ids.highRank = await insertId(db.insert(s.rank).values({ trackId: track, groupId: group, name: `${tag} Oberst`, sort: 90 }))
 
     ids.unassigned = await ensure(() => db.select({ id: s.orgUnit.id }).from(s.orgUnit).where(eq(s.orgUnit.kind, 'unassigned')), () => db.insert(s.orgUnit).values({ kind: 'unassigned', name: 'Ohne Zuordnung', sort: 99 }))
@@ -74,6 +80,8 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
   })
 
   afterAll(async () => {
+    await db.delete(s.setting).where(eq(s.setting.key, TAKEOVER_RANK_KEY))
+    if (takeoverBefore !== undefined) await db.insert(s.setting).values({ key: TAKEOVER_RANK_KEY, value: takeoverBefore })
     const people = await db.select({ id: s.member.id }).from(s.member).where(like(s.member.callsign, `${tag}%`))
     const memberIds = [...new Set([...created.members, ...people.map(p => p.id)])]
     await db.delete(s.auditLog).where(or(inArray(s.auditLog.actorId, memberIds), and(eq(s.auditLog.entity, 'member'), inArray(s.auditLog.entityId, memberIds.map(String)))))
@@ -119,11 +127,21 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     await setOnboardingStep(db, actor, ids.candidate!, step, true) // doppelt abhaken schadet nicht
     await takeOver(db, actor, ids.candidate!)
     const p = await loadPerson(db, ids.candidate!)
-    expect(p).toMatchObject({ career: 'Mannschaft', rankId: ids.schuetze })
+    expect(p).toMatchObject({ career: 'Mannschaft', rankId: ids.jaeger })
     const [rec] = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.candidate!), eq(s.recordEntry.kind, 'LAUFBAHN')))
     expect(rec!.text).toContain('In die Mannschaft übernommen')
+    expect(rec!.text).toContain('Rang Jäger')
     await expectError(takeOver(db, actor, ids.candidate!), 409, 'Nur Anwärter')
     await expectError(setOnboardingStep(db, actor, ids.candidate!, step, false), 409)
+  })
+
+  it('Rang nach der Übernahme ist einstellbar, Standard Jäger (AD-22)', async () => {
+    expect((await orgAdminData(db)).takeoverRank).toMatchObject({ id: ids.jaeger, name: 'Jäger', configured: false })
+    await applyOrgAction(db, actor, { type: 'takeover.rank', rankId: ids.highRank! })
+    expect((await orgAdminData(db)).takeoverRank).toMatchObject({ id: ids.highRank, configured: true })
+    await expectError(applyOrgAction(db, actor, { type: 'takeover.rank', rankId: 999_999_999 }), 404)
+    await applyOrgAction(db, actor, { type: 'takeover.rank', rankId: null })
+    expect((await orgAdminData(db)).takeoverRank).toMatchObject({ id: ids.jaeger, configured: false })
   })
 
   it('Urlaub: Antrag braucht Beginn; Bestätigung setzt Status und schreibt die Akte (MG-05, MG-06)', async () => {
@@ -241,6 +259,37 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(data.superusers.map(x => x.id)).toContain(ids.admin)
     expect(data.superusers.map(x => x.id)).not.toContain(ids.plain)
     await db.update(s.member).set({ isSuperuser: false }).where(eq(s.member.id, ids.admin!))
+  })
+
+  it('Rechte: Bezeichnung und Beschreibung kommen aus der DB und sind im Adminpanel änderbar', async () => {
+    const key = 'changelog.edit'
+    const [orig] = await db.select({ name: s.permission.name, description: s.permission.description }).from(s.permission).where(eq(s.permission.key, key))
+    try {
+      // Direkt in der DB geändert: die Rechte-Seite zeigt es (ohne Import)
+      await db.update(s.permission).set({ description: `${tag} direkt in der DB` }).where(eq(s.permission.key, key))
+      let perm = (await rightsData(db)).permissions.find(p => p.key === key)!
+      expect(perm.description).toBe(`${tag} direkt in der DB`)
+
+      await setPermissionText(db, actor, { permission: key, name: `  ${tag} Changelog  `, description: `${tag} neue Beschreibung` })
+      const data = await rightsData(db)
+      perm = data.permissions.find(p => p.key === key)!
+      expect(perm).toMatchObject({ name: `${tag} Changelog`, description: `${tag} neue Beschreibung` })
+      expect(data.log.find(l => l.actor === `${tag}-Admin`)!.text).toBe(`Funktion ${tag} Changelog: Bezeichnung „${orig!.name}“ → „${tag} Changelog“, Beschreibung geändert`)
+
+      // Ohne Änderung kein Protokolleintrag; leere Beschreibung wird NULL
+      const before = (await rightsData(db)).log.length
+      await setPermissionText(db, actor, { permission: key, name: `${tag} Changelog`, description: `${tag} neue Beschreibung` })
+      expect((await rightsData(db)).log.length).toBe(before)
+      await setPermissionText(db, actor, { permission: key, name: `${tag} Changelog`, description: ' ' })
+      expect((await db.select({ d: s.permission.description }).from(s.permission).where(eq(s.permission.key, key)))[0]!.d).toBeNull()
+
+      await expectError(setPermissionText(db, actor, { permission: key, name: '   ', description: '' }), 400, 'leer')
+      await expectError(setPermissionText(db, actor, { permission: 'gibt.es.nicht', name: 'x', description: '' }), 400)
+      await expectError(setPermissionText(db, actor, { permission: key, name: 'x'.repeat(129), description: '' }), 400)
+    }
+    finally {
+      await db.update(s.permission).set({ name: orig!.name, description: orig!.description }).where(eq(s.permission.key, key))
+    }
   })
 
   it('Organisation: neue OE bringt Leiter-Posten samt Rechten, Umbenennen benennt mit, Löschen nur leer (AD-18, AD-19, MG-17)', async () => {

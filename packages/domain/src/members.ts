@@ -7,8 +7,10 @@
 export const CANDIDATE_CAREER = 'Anwärter'
 /** Laufbahn der Reservisten (feste Laufbahn ohne Manöver-Pflicht) */
 export const RESERVE_CAREER = 'Reservist'
-/** Rang, mit dem Anwärter angelegt und in die Mannschaft übernommen werden */
+/** Rang, mit dem Anwärter angelegt werden */
 export const ENTRY_RANK = 'Schütze'
+/** Rang nach der Übernahme in die Mannschaft, solange in 06.6 Organisation kein anderer eingestellt ist */
+export const TAKEOVER_RANK_DEFAULT = 'Jäger'
 /** Ohne Einsatz in so vielen Tagen gilt ein Mitglied als inaktiv (MG-03) */
 export const INACTIVE_AFTER_DAYS = 45
 
@@ -92,13 +94,24 @@ export interface RankOrderInput {
 }
 
 /**
- * Rangfolge wie in der Demo: zuerst die Ranggruppe, innerhalb der Gruppe die Position über alle Rangtabellen
- * (Tabellen in ihrer Reihenfolge hintereinander). Höherer Wert = höherer Rang (ZR-05).
+ * Rangfolge (ZR-05): zuerst die Ranggruppe, innerhalb der Gruppe die Position über alle Rangtabellen
+ * (Tabellen in ihrer Reihenfolge hintereinander). Höherer Wert = höherer Rang.
+ *
+ * Innerhalb einer Rangtabelle gilt der Beförderungsweg: Ein Rang steht nie unter einem Rang, der in derselben
+ * Tabelle vor ihm kommt. Trägt ein späterer Rang eine niedrigere Ranggruppe (z. B. ein Mannschaftsrang nach
+ * den Truppführer-Rängen), zählt für die Rangfolge die höchste Gruppe davor; Farbe und Chip bleiben unverändert.
+ * (Die Demo sortierte hier nur nach der eigenen Gruppe und stellte solche Ränge zu tief.)
  */
 export function rankOrderKeys(ranks: readonly RankOrderInput[]): Map<number, number> {
   const sorted = [...ranks].sort((a, b) => a.trackSort - b.trackSort || a.sort - b.sort || a.id - b.id)
   const keys = new Map<number, number>()
-  sorted.forEach((r, position) => keys.set(r.id, r.groupSort * 1000 + position))
+  let track: number | null = null
+  let group = 0
+  sorted.forEach((r, position) => {
+    group = r.trackSort === track ? Math.max(group, r.groupSort) : r.groupSort
+    track = r.trackSort
+    keys.set(r.id, group * 1000 + position)
+  })
   return keys
 }
 

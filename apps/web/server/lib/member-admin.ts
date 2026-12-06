@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, ENTRY_RANK, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, takeOverBlocker,
+  CANDIDATE_CAREER, ENTRY_RANK, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT, takeOverBlocker,
 } from '@eudef/domain'
 import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 
@@ -60,15 +60,53 @@ async function careerIdByName(db: Db, name: string): Promise<number> {
   return c.id
 }
 
-/** Rang „Schütze“: in der Rangtabelle der Laufbahn, sonst in der ersten Tabelle, die ihn führt (Mannschaften) */
-async function entryRankId(db: Db, careerId: number): Promise<number> {
+/** Rang nach Namen: in der Rangtabelle der Laufbahn, sonst in der ersten Tabelle, die ihn führt (Mannschaften) */
+async function rankByName(db: Db, careerId: number, name: string): Promise<{ id: number, name: string } | null> {
   const rows = await db.select({ id: s.rank.id, careerId: s.rankTrack.careerId }).from(s.rank)
     .innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId))
-    .where(eq(s.rank.name, ENTRY_RANK))
+    .where(eq(s.rank.name, name))
     .orderBy(s.rankTrack.sort)
   const pick = rows.find(r => r.careerId === careerId) ?? rows[0]
+  return pick ? { id: pick.id, name } : null
+}
+
+/** Rang „Schütze“, mit dem Anwärter angelegt werden */
+async function entryRankId(db: Db, careerId: number): Promise<number> {
+  const pick = await rankByName(db, careerId, ENTRY_RANK)
   if (!pick) throw new ServiceError(`Der Rang „${ENTRY_RANK}“ fehlt in den Stammdaten.`, 500)
   return pick.id
+}
+
+/** Einstellung (Tabelle setting): Rang-ID nach der Übernahme in die Mannschaft; fehlt sie, gilt TAKEOVER_RANK_DEFAULT */
+export const TAKEOVER_RANK_KEY = 'takeoverRankId'
+
+/**
+ * Rang nach der Übernahme in die Mannschaft: eingestellter Rang (06.6 Organisation), sonst „Jäger“,
+ * sonst – wenn die Stammdaten keinen Jäger führen – der Eintrittsrang.
+ */
+export async function takeoverRank(db: Db): Promise<{ id: number, name: string, configured: boolean }> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, TAKEOVER_RANK_KEY)).limit(1)
+  const configuredId = typeof row?.value === 'number' ? row.value : null
+  if (configuredId) {
+    const [r] = await db.select({ id: s.rank.id, name: s.rank.name }).from(s.rank).where(eq(s.rank.id, configuredId)).limit(1)
+    if (r) return { ...r, configured: true }
+  }
+  const careerId = await careerIdByName(db, MAIN_CAREER)
+  const pick = await rankByName(db, careerId, TAKEOVER_RANK_DEFAULT) ?? await rankByName(db, careerId, ENTRY_RANK)
+  if (!pick) throw new ServiceError(`Der Rang „${TAKEOVER_RANK_DEFAULT}“ fehlt in den Stammdaten.`, 500)
+  return { ...pick, configured: false }
+}
+
+/** Rang nach der Übernahme festlegen (06.6); null = zurück auf den Standard */
+export async function setTakeoverRank(db: Db, actor: Actor, rankId: number | null) {
+  if (rankId === null) {
+    await db.delete(s.setting).where(eq(s.setting.key, TAKEOVER_RANK_KEY))
+    return
+  }
+  const [r] = await db.select({ id: s.rank.id }).from(s.rank).where(eq(s.rank.id, rankId)).limit(1)
+  if (!r) throw new ServiceError('Diesen Rang gibt es nicht.', 404)
+  await db.insert(s.setting).values({ key: TAKEOVER_RANK_KEY, value: rankId, updatedById: actor.id })
+    .onDuplicateKeyUpdate({ set: { value: rankId, updatedById: actor.id } })
 }
 
 /* ------------------------------------------------------------------ Discord */
@@ -242,19 +280,19 @@ export async function setOnboardingStep(db: Db, actor: Actor, memberId: number, 
   }
 }
 
-/** „In die Mannschaft übernehmen“: Laufbahn Mannschaft, Rang Schütze, Akteneintrag Laufbahn (MG-09) */
+/** „In die Mannschaft übernehmen“: Laufbahn Mannschaft, Rang nach takeoverRank (Standard Jäger), Akteneintrag Laufbahn (MG-09) */
 export async function takeOver(db: Db, actor: Actor, memberId: number, now = new Date()) {
   const person = await loadPerson(db, memberId)
   if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
   const blocker = takeOverBlocker(person, await candidateProgress(db, memberId))
   if (blocker) throw new ServiceError(blocker, 409)
   const careerId = await careerIdByName(db, MAIN_CAREER)
-  const rankId = await entryRankId(db, careerId)
+  const rank = await takeoverRank(db)
   const day = today(now)
   await db.transaction(async (tx) => {
-    await tx.update(s.member).set({ careerId, rankId, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+    await tx.update(s.member).set({ careerId, rankId: rank.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
     await tx.update(s.onboarding).set({ completedAt: now }).where(eq(s.onboarding.memberId, memberId))
-    await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${ENTRY_RANK}.` })
+    await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${rank.name}.` })
     await audit(tx, actor, 'member.takeover', memberId)
   })
 }

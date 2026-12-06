@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "7951dde7-f96d-490e-bba4-b0ad0621edb8",
-  "prevId": "a6cc17ab-8d85-444b-bdca-b7de9ccd8ef5",
+  "id": "a1480449-0f04-4e9a-91f2-89190b1b61f1",
+  "prevId": "19e0853d-0954-4d4b-b328-c55ada2ee0b4",
   "tables": {
     "account_setting": {
       "name": "account_setting",
@@ -48,7 +48,7 @@
         },
         "accent": {
           "name": "accent",
-          "type": "enum('blue','olive','amber')",
+          "type": "enum('blue','olive','amber','red','neon-green','neon-pink','neon-cyan')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,

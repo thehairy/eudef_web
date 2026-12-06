@@ -52,6 +52,7 @@ function initDraft() {
     const saved = import.meta.client ? localStorage.getItem(draftKey.value) : null
     if (saved) {
       Object.assign(d, JSON.parse(saved) as Draft)
+      syncPlanned()
       return
     }
   }
@@ -62,6 +63,27 @@ function initDraft() {
   d.abortReason = x.end.reason
   d.abortHours = x.end.hours
   d.rows = x.planned.map(p => ({ memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }))
+}
+/**
+ * Entwurf an die aktuelle Slotliste anpassen: Wer inzwischen umgeslottet, neu eingeteilt oder ausgetragen wurde,
+ * steht so im AAR wie in der Slotliste. Eigene Eingaben (Anwesenheit, Kommen/Gehen, Bereich) bleiben erhalten,
+ * solange die Person noch auf demselben Slot steht (ein Umsetzen im AAR gilt dann als überholt); Nachgeslottete
+ * aus dem AAR bleiben stehen.
+ */
+function syncPlanned() {
+  const x = f.value
+  if (!x) return
+  const old = new Map(d.rows.filter(r => r.planned).map(r => [r.memberId, r]))
+  const planned: Row[] = x.planned.map((p) => {
+    const o = old.get(p.memberId)
+    if (o && o.slotId === p.slotId) return o
+    return { memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }
+  })
+  const plannedIds = new Set(planned.map(r => r.memberId))
+  const taken = new Set(planned.filter(r => r.present && r.slotId != null).map(r => r.slotId!))
+  // Im AAR Nachgeslottete behalten, außer sie sind jetzt regulär geslottet oder ihr Slot ist inzwischen belegt
+  const late = d.rows.filter(r => !r.planned && !plannedIds.has(r.memberId) && (r.slotId == null || !taken.has(r.slotId)))
+  d.rows = [...planned, ...late]
 }
 onMounted(initDraft)
 watch(f, initDraft)
