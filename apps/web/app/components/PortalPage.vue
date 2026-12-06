@@ -3,6 +3,7 @@
  * Seitenkopf und Inhaltsbereich wie in der Demo: „EUDEF / PFAD“, Titel in Rajdhani, rechts der Countdown
  * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
  * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
+ * Unter 900px wandern Pfad, Titel, Feedback und Glocke per Teleport in die Kopfleiste des Layouts, der Countdown in den Streifen darunter.
  */
 import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
 
@@ -11,6 +12,16 @@ const width = computed(() => `${props.maxWidth ?? 2560}px`)
 const { short } = useNextMission()
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
+/* Unter 900px wandern Feedback und Glocke in die Kopfleiste des Layouts (neben den Menüknopf) */
+const narrow = ref(false)
+let mq: MediaQueryList | null = null
+const onMq = () => (narrow.value = !!mq?.matches)
+onMounted(() => {
+  mq = window.matchMedia('(max-width: 899px)')
+  onMq()
+  mq.addEventListener('change', onMq)
+})
+onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
 const route = useRoute()
 /* Seiten des Adminpanels: Reiter ihres Bereichs unter dem Titel, Pfad „ADMINPANEL / BEREICH“ */
 const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? route.path.split('/')[3] ?? '' : ''))
@@ -23,13 +34,16 @@ const crumb = computed(() => {
 </script>
 
 <template>
-  <div class="border-b border-line">
+  <div
+    class="border-b border-line"
+    :class="adminGroup ? '' : 'max-[899px]:hidden'"
+  >
     <div
-      class="flex flex-wrap items-center gap-3 py-4 px-4 sm:py-4.5 sm:px-8 box-border my-0 mx-auto justify-between"
+      class="flex flex-wrap items-center gap-3 py-4.5 px-8 box-border my-0 mx-auto justify-between max-[899px]:hidden"
 
       :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
     >
-      <div>
+      <div v-if="!narrow">
         <EuLabel
           as="p"
           class="m-0"
@@ -37,7 +51,7 @@ const crumb = computed(() => {
           EUDEF / {{ crumb }}
         </EuLabel>
         <h1
-          class="font-display font-bold uppercase mx-0 mt-0.5 mb-0 text-[26px] sm:text-[32px] leading-[1.1] [overflow-wrap:anywhere] hyphens-auto"
+          class="font-display font-bold uppercase mx-0 mt-0.5 mb-0 text-[32px] leading-[1.1] [overflow-wrap:anywhere] hyphens-auto"
         >
           {{ title }}
         </h1>
@@ -47,7 +61,7 @@ const crumb = computed(() => {
         class="flex flex-wrap items-center gap-x-5 gap-y-2"
       >
         <div
-          v-if="!noCountdown"
+          v-if="!noCountdown && !narrow"
           class="font-mono text-ink-muted text-[12px] flex items-center gap-2.5"
         >
           <span>Nächster Einsatz in</span>
@@ -61,26 +75,32 @@ const crumb = computed(() => {
           v-if="isMember"
           class="flex items-center gap-2"
         >
-          <NuxtLink
-            :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
-            class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text"
-            title="Feedback oder Wunsch zum Portal einreichen"
-            data-testid="feedback-button"
+          <Teleport
+            defer
+            to="#mobile-actions"
+            :disabled="!narrow"
           >
-            <svg
-              width="18"
-              height="18"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              stroke-width="2"
-              stroke-linecap="round"
-              stroke-linejoin="round"
-              aria-hidden="true"
-            ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></svg>
-            <span class="max-sm:sr-only">Feedback</span>
-          </NuxtLink>
-          <NotificationBell />
+            <NuxtLink
+              :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
+              class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0"
+              title="Feedback oder Wunsch zum Portal einreichen"
+              data-testid="feedback-button"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></svg>
+              <span class="max-[899px]:sr-only">Feedback</span>
+            </NuxtLink>
+            <NotificationBell />
+          </Teleport>
         </div>
       </div>
     </div>
@@ -95,6 +115,40 @@ const crumb = computed(() => {
       />
     </div>
   </div>
+  <!-- Handy: Pfad und Titel in der Kopfleiste des Layouts, darunter ein Streifen mit dem Countdown -->
+  <Teleport
+    defer
+    to="#mobile-title"
+    :disabled="!narrow"
+  >
+    <template v-if="narrow">
+      <p class="m-0 truncate font-mono text-[10px] tracking-[0.08em] text-ink-dim">
+        {{ crumb }}
+      </p>
+      <h1
+        class="m-0 truncate font-display text-[21px] leading-[1.05] font-bold tracking-[0.02em] uppercase"
+        :title="title"
+      >
+        {{ title }}
+      </h1>
+    </template>
+  </Teleport>
+  <Teleport
+    defer
+    to="#mobile-strip"
+    :disabled="!narrow"
+  >
+    <div
+      v-if="narrow && !noCountdown"
+      class="flex h-7.5 items-center justify-between gap-3 border-b border-line bg-bg px-3.5 font-mono text-[11px] text-ink-muted"
+    >
+      <span>Nächster Einsatz in</span>
+      <span
+        class="font-medium text-accent-text"
+        data-testid="countdown"
+      >{{ short }}</span>
+    </div>
+  </Teleport>
   <div
     class="px-4 pt-5 pb-12 sm:px-8 sm:pt-7 sm:pb-16 box-border w-full"
 

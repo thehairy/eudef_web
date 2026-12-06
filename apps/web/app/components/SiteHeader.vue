@@ -9,8 +9,9 @@ const config = useRuntimeConfig()
 const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
 /* Auf dem Handy (unter 768px) sind Navigation und Knöpfe hinter einem Menüknopf eingeklappt */
 const menuOpen = ref(false)
-const route = useRoute()
-watch(() => route.fullPath, () => {
+/* currentRoute des Routers ändert sich zusammen mit der Adresse; useRoute() erst, wenn die neue Seite geladen ist */
+const router = useRouter()
+watch(() => router.currentRoute.value.fullPath, () => {
   menuOpen.value = false
 })
 /* Sprungmarken (#einsaetze) wechseln die Seite nicht: Menü beim Tipp auf einen Link schließen */
