@@ -6,6 +6,7 @@
  *   Nur verknüpfte Konten (external_identity) werden angefasst, nur verwaltete Rollen gesetzt oder entfernt.
  * - Missionen: veröffentlichte Mission → eigener Text-Channel; „Anmeldung offen“, 1st/2nd UP zum Zeitpunkt;
  *   nach dem Ende (AAR, Absage oder 24 h nach Ende) Zusammenfassung in den Archiv-Channel (falls gesetzt), Channel löschen.
+ *   Mit veröffentlichtem AAR kommt die Abschlussstatistik dazu (discord-stats.ts), bei spätem AAR als eigener Post.
  * - Posts auf Knopfdruck (Changelog, „Server offen“) und die Personalankündigung gehen über die Outbox (outbox.ts).
  */
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@eudef/db'
@@ -15,6 +16,7 @@ import {
   addMemberRole, type BotConfig, channelName, createTextChannel, deleteChannel, DiscordRateLimited, discordTime, type Embed, type Fetcher,
   guildMembers, postMessage, removeMemberRole,
 } from './discord-bot.ts'
+import { loadMissionStats, statsEmbed } from './discord-stats.ts'
 import type { Db } from './people.ts'
 import { desiredExternalIds, diffRoles, loadMappings, managedExternalIds } from './role-sync.ts'
 
@@ -25,6 +27,8 @@ export const MAX_ROLE_CHANGES_PER_RUN = 60
 const UP_LATE_MS = 2 * HOUR
 /** Spätestens so lange nach dem Ende wird der Missions-Channel abgeschlossen (gelöscht), auch ohne AAR */
 export const ARCHIVE_AFTER_MS = 24 * HOUR
+/** Kommt der AAR erst nach dem Abschluss, wird die Abschlussstatistik bis so lange nach Veröffentlichung nachgereicht */
+export const LATE_STATS_MS = 7 * 24 * HOUR
 /** „Server offen“ höchstens alle 5 Minuten */
 export const SERVER_OPEN_COOLDOWN_MS = 5 * 60_000
 
@@ -135,6 +139,8 @@ export interface MissionSyncResult {
   created: number
   posted: number
   archived: number
+  /** Gepostete Abschlussstatistiken */
+  stats: number
   errors: string[]
 }
 
@@ -169,7 +175,7 @@ export function archiveSummary(m: Parameters<typeof missionIntro>[0] & { status:
  * schlägt einer fehl, wird er beim nächsten Takt wiederholt.
  */
 export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: string, now = new Date(), f?: Fetcher): Promise<MissionSyncResult> {
-  const res: MissionSyncResult = { created: 0, posted: 0, archived: 0, errors: [] }
+  const res: MissionSyncResult = { created: 0, posted: 0, archived: 0, stats: 0, errors: [] }
   const cfg = botConfigOf(rt)
   const ms = rt.settings.missions
   const guildId = rt.config.guildId
@@ -251,15 +257,42 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   const dueUps = due.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, due.map(x => x.m.id))) : []
   for (const { m, channelId } of due) {
     await step(`Abschluss „${m.title}“`, async () => {
+      let statsAt: Date | null = null
       if (ms.archiveChannelId) {
         const mups = dueUps.filter(u => u.missionId === m.id).sort((a, b) => a.stage - b.stage)
-        await postMessage(cfg, ms.archiveChannelId, { embeds: [archiveSummary(m, mups, siteUrl)] }, f)
+        const stats = m.status === 'cancelled' ? null : await loadMissionStats(db, m.id)
+        await postMessage(cfg, ms.archiveChannelId, { embeds: [archiveSummary(m, mups, siteUrl), ...(stats ? [statsEmbed(stats, siteUrl)] : [])] }, f)
         res.posted++
+        if (stats) {
+          statsAt = now
+          res.stats++
+        }
       }
       await deleteChannel(cfg, channelId!, f)
-      await db.update(s.discordMission).set({ archivedAt: now }).where(eq(s.discordMission.missionId, m.id))
+      await db.update(s.discordMission).set({ archivedAt: now, ...(statsAt ? { statsPostedAt: statsAt } : {}) }).where(eq(s.discordMission.missionId, m.id))
       res.archived++
     })
+  }
+
+  // 5) AAR erst nach dem Abschluss veröffentlicht (z. B. nach den 24 h): Abschlussstatistik nachreichen
+  if (ms.archiveChannelId) {
+    const late = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title }).from(s.discordMission)
+      .innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
+      .innerJoin(s.operation, eq(s.operation.missionId, s.mission.id))
+      .innerJoin(s.aar, eq(s.aar.operationId, s.operation.id))
+      .where(and(isNotNull(s.discordMission.archivedAt), isNull(s.discordMission.statsPostedAt), eq(s.aar.status, 'final'),
+        gt(s.aar.finalizedAt, new Date(now.getTime() - LATE_STATS_MS))))
+    for (const { missionId, title } of late) {
+      await step(`Abschlussstatistik „${title}“`, async () => {
+        const stats = await loadMissionStats(db, missionId)
+        if (stats) {
+          await postMessage(cfg, ms.archiveChannelId, { embeds: [statsEmbed(stats, siteUrl)] }, f)
+          res.posted++
+          res.stats++
+        }
+        await db.update(s.discordMission).set({ statsPostedAt: now }).where(eq(s.discordMission.missionId, missionId))
+      })
+    }
   }
   return res
 }

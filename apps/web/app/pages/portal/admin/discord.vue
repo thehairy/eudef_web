@@ -444,7 +444,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 Knopf „Server offen“
               </EuCheckLabel>
             </div>
-            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv-Channel gewählt, landet dort vorher eine Zusammenfassung mit denselben Angaben.</span>
+            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv-Channel gewählt, landet dort vorher eine Zusammenfassung mit denselben Angaben und, sobald der AAR steht, eine Abschlussstatistik (Anwesende, Stunden, Fehlen).</span>
           </div>
         </div>
       </EuCard>

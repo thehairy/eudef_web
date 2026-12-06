@@ -18,8 +18,10 @@ export const discordMission = mysqlTable('discord_mission', {
   up2PostedAt: instant(),
   /** Zuletzt „Server offen“ (Zeus-Knopf); sperrt Wiederholungen für ein paar Minuten */
   serverOpenAt: instant(),
-  /** In die Archiv-Kategorie („Events“) verschoben */
+  /** Abgeschlossen: Zusammenfassung im Archiv-Channel (falls gesetzt), Missions-Channel gelöscht */
   archivedAt: instant(),
+  /** Abschlussstatistik aus dem AAR gepostet (mit dem Abschluss oder, bei spätem AAR, danach) */
+  statsPostedAt: instant(),
 })
 
 /**
