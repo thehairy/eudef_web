@@ -125,6 +125,23 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     expect((await bySlug(first!.slug)).name).toBe(first!.name)
   })
 
+  it('Rolle, die im Portal (06.2) für alle gesperrt ist, bekommt keine Einzelverbote; Freigaben bleiben Ausnahmen', async () => {
+    const ban = plan.unlocks.find(u => u.level === 'N')!
+    const [role] = await db.select().from(s.role).where(eq(s.role.slug, ban.roleSlug))
+    await db.update(s.role).set({ lockedAll: true }).where(eq(s.role.id, role!.id))
+    try {
+      const res = await writePlan(db, plan)
+      const expected = plan.unlocks.filter(u => u.roleSlug === ban.roleSlug && u.level !== 'N').length
+      const rows = await db.select().from(s.unlock).where(eq(s.unlock.roleId, role!.id))
+      expect(rows.map(r => r.level).filter(l => l === 'N')).toEqual([])
+      expect(rows).toHaveLength(expected)
+      expect(res['Einzelverbote übersprungen (Rolle für alle gesperrt)']).toBe(plan.unlocks.filter(u => u.roleSlug === ban.roleSlug && u.level === 'N').length)
+    }
+    finally {
+      await db.update(s.role).set({ lockedAll: false }).where(eq(s.role.id, role!.id))
+    }
+  })
+
   it('Weitergaben kommen aus der Mitgliederliste; im Portal (06.2) gepflegte bleiben ohne --force-areas erhalten', async () => {
     const transfers = async () => (await db.select({ from: s.area.code, factor: s.areaTransfer.factor }).from(s.areaTransfer)
       .innerJoin(s.area, eq(s.area.id, s.areaTransfer.fromAreaId))).map(t => [t.from, t.factor]).sort()

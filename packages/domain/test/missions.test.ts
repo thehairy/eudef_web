@@ -74,6 +74,23 @@ describe('Slotfreigaben (SR-01 bis SR-06, SR-09, SR-10)', () => {
     expect(deriveUnlock(c([[11, '2']]), 12)).toMatchObject({ code: '1', rule: { id: 2 } })
   })
 
+  it('für alle gesperrte Rolle: ohne eigene Freigabe verboten, eigene Freigabe ist die Ausnahme', () => {
+    const c = (own: [number, UnlockCode][]): UnlockContext => ({
+      own: new Map(own),
+      baseRoleIds: new Set([1]),
+      lockedRoleIds: new Set([1, 2]),
+      rules: [{ id: 1, ifRoleId: 5, ifLevels: ['X'], thenRoleIds: [2], thenLevel: 'X' }],
+    })
+    // Grundfreigabe und Regel öffnen eine gesperrte Rolle nicht
+    expect(deriveUnlock(c([]), 1).code).toBe('N')
+    expect(deriveUnlock(c([[5, 'X']]), 2)).toEqual({ code: 'N', rule: null })
+    // eigene Stufe zählt, und Regeln heben sie dann normal an
+    expect(deriveUnlock(c([[2, '2']]), 2).code).toBe('2')
+    expect(deriveUnlock(c([[2, '2'], [5, 'X']]), 2)).toMatchObject({ code: 'X', rule: { id: 1 } })
+    // ohne Sperre wieder wie vorher
+    expect(deriveUnlock({ ...c([]), lockedRoleIds: new Set() }, 1).code).toBe('X')
+  })
+
   it('Stufenlisten lesen, schreiben und als Text', () => {
     expect(levelsAtLeast('1')).toEqual(['X', '1'])
     expect(parseLevels('2, X,?')).toEqual(['2', 'X'])
