@@ -1040,7 +1040,7 @@ async function unlinkDiscord() {
         <DossierRecords
           :member-id="memberId"
           :records="d.records"
-          :self="d.access.self"
+          :self="d.access.ownLocked"
           :admin="d.access.admin"
           @changed="refresh"
         />
@@ -1344,7 +1344,7 @@ async function unlinkDiscord() {
         data-testid="admin"
       >
         <DossierRankForm
-          v-if="d.rankAdmin && !d.access.self"
+          v-if="d.rankAdmin && !d.access.ownLocked"
           :member-id="memberId"
           :admin="d.rankAdmin"
           :next-rank-id="d.promotion?.nextRankId ?? null"

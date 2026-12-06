@@ -11,5 +11,5 @@ const Body = z.object({
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'person.recordsEdit')
   const body = await readValidatedBody(event, Body.parse)
-  return runService(() => fixRecord(useDb(), actorOf(auth), idParam(event), idParam(event, 'recordId'), body as Parameters<typeof fixRecord>[4]))
+  return runService(() => fixRecord(useDb(), viewerOf(auth), idParam(event), idParam(event, 'recordId'), body as Parameters<typeof fixRecord>[4]))
 })

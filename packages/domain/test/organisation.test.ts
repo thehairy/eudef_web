@@ -81,6 +81,13 @@ describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => 
   it('bei sich selbst keine Akteneinträge und Sanktionen, auch mit Recht', () => {
     const own = dossierAccess(['person.records', 'person.sanction', 'person.career'], true)
     expect(own.can).toMatchObject({ records: false, sanction: false, career: true })
+    expect(own.ownLocked).toBe(true)
+  })
+
+  it('Superuser dürfen die eigene Dienstakte bearbeiten', () => {
+    const own = dossierAccess(['person.records', 'person.sanction'], true, true)
+    expect(own.can).toMatchObject({ records: true, sanction: true })
+    expect(own).toMatchObject({ self: true, ownLocked: false })
   })
 
   it('Feedback mit Namen und Abmeldegründe nur mit Recht', () => {

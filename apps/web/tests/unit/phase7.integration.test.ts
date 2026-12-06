@@ -159,6 +159,14 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     await expectError(addRecordEntry(db, self, ids.probe!, { kind: 'SONSTIGES', date: day(0), text: 'x' }), 403)
     await expectError(resetCounter(db, self, ids.probe!, false), 403)
     await expectError(addRecordEntry(db, viewer('chef', ['person.sanctions']), ids.probe!, { kind: 'SONSTIGES', date: day(0), text: 'x' }), 403)
+    // Superuser dürfen die eigene Dienstakte trotzdem bearbeiten
+    const su = { ...self, isSuperuser: true }
+    await fixRecord(db, su, ids.probe!, own.id, { text: 'selbst korrigiert' })
+    expect((await records('probe')).find(r => r.id === own.id)!.text).toBe('selbst korrigiert')
+    await addRecordEntry(db, su, ids.probe!, { kind: 'SONSTIGES', date: day(0), text: 'selbst eingetragen' })
+    expect((await records('probe')).some(r => r.text.startsWith('selbst eingetragen'))).toBe(true)
+    await deleteRecord(db, su, ids.probe!, own.id)
+    expect((await records('probe')).some(r => r.id === own.id)).toBe(false)
   })
 
   it('Entlassung trägt aus kommenden Missionen aus, Wiederaufnahme hebt sie auf; Missionsleitung schlägt Beförderungen vor (MG-10, MG-11, DO-20, GR-05, RE-26)', async () => {
