@@ -129,6 +129,12 @@ const cookies = [
       anderen Geräten abmelden. Rechtsgrundlage ist unser berechtigtes Interesse am Schutz der Konten (Art. 6 Abs. 1 lit. f DSGVO).
       IP-Adressen werden nach {{ LOGIN_IP_DAYS }} Tagen gelöscht, abgelaufene Sitzungen ebenfalls.
     </p>
+    <p>
+      Für den Online-Status im Portal (grün online, gelb abwesend, grau offline) meldet sich ein geöffnetes Portal-Fenster einmal
+      je Minute. Gespeichert werden nur zwei Zeitpunkte: wann das Fenster zuletzt offen war und wann zuletzt Maus, Tastatur oder
+      Touch benutzt wurden; was du dabei tust, wird nicht erfasst. Den Status sehen nur angemeldete Mitglieder. Die Zeitpunkte
+      werden bei jeder Meldung überschrieben, es entsteht kein Verlauf; sie werden mit deiner Akte gelöscht.
+    </p>
 
     <h2>7. Daten im Einsatzportal</h2>
     <p>

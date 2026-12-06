@@ -3,7 +3,7 @@
  * 03 Mitglieder, aufgebaut wie die Demo (Panel.dc.html, „03 MITGLIEDER: LISTE“):
  * „Neue Mitglieder“ (MG-04), Urlaubsanträge (MG-05), Discord-Zuordnungen (MG-07), Filter, Suche, Liste (MG-01, MG-02).
  */
-import { countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter } from '@eudef/domain'
+import { countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter, type PresenceState } from '@eudef/domain'
 import { apiError, chip, fmtDay } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -13,6 +13,14 @@ const toast = useToast()
 const { me } = useAuth()
 const myId = computed(() => (me.value && me.value.state === 'member' ? me.value.member?.id : null))
 const { data, refresh } = await useFetch('/api/members')
+/* Online-Status: Stand der Liste, jede Minute aufgefrischt (wer im Portal-Stand fehlt, ist offline) */
+const { byId: live, data: liveData } = usePortalPresence()
+function presence(p: { id: number, presence: PresenceState, idleSince: string | Date | null }) {
+  if (!liveData.value) return { state: p.presence, idleSince: p.idleSince }
+  const l = live.value.get(p.id)
+  return { state: l?.state ?? 'offline', idleSince: l?.lastActiveAt ?? p.idleSince }
+}
+const onlineCount = computed(() => liveData.value?.members.length ?? rows.value.filter(r => r.presence !== 'offline').length)
 
 /* Neue Mitglieder: Anwärter anlegen */
 const onbOpen = ref(false)
@@ -90,9 +98,11 @@ function claimInfo(matchId: number | null) {
 const filter = ref<MemberFilter>('all')
 const query = ref('')
 const counts = computed(() => countByFilter(rows.value.map(r => r.status)))
+const onlyOnline = ref(false)
 const shown = computed(() => {
   const q = query.value.trim().toLowerCase()
   return rows.value.filter(r => matchesFilter(r.status, filter.value)
+    && (!onlyOnline.value || presence(r).state !== 'offline')
     && (!q || [r.callsign, r.rank?.name, r.orgUnit?.short].some(v => v?.toLowerCase().includes(q))))
 })
 const allCount = computed(() => rows.value.length)
@@ -344,6 +354,18 @@ const allCount = computed(() => rows.value.length)
           >
             {{ f.label }}<span class="ml-2 font-mono font-normal text-ink-muted">{{ counts[f.key] }}</span>
           </EuButton>
+          <EuButton
+            :aria-pressed="onlyOnline"
+            data-testid="filter-online"
+            title="Nur wer gerade im Portal ist (online oder abwesend)"
+            class="min-h-10 gap-2 border-line bg-transparent px-3.5 text-[13px] text-ink-soft aria-pressed:border-accent aria-pressed:bg-surface-300 aria-pressed:text-ink"
+            @click="onlyOnline = !onlyOnline"
+          >
+            <PresenceDot
+              state="online"
+              aria-hidden="true"
+            />Im Portal<span class="ml-0.5 font-mono font-normal text-ink-muted">{{ onlineCount }}</span>
+          </EuButton>
         </div>
         <label class="flex items-center gap-2 text-[13px] text-ink-muted">Suchen
           <EuInput
@@ -389,11 +411,18 @@ const allCount = computed(() => rows.value.length)
               :class="p.id === myId ? 'bg-accent-soft' : ''"
               data-testid="member-row"
             >
-              <td class="px-5 py-1.5">
-                <NuxtLink
-                  :to="`/portal/mitglieder/${p.id}`"
-                  class="inline-flex min-h-9 items-center text-[14px] font-semibold text-ink underline decoration-line-strong underline-offset-4"
-                >{{ p.callsign }}</NuxtLink>
+              <td class="py-1.5 pl-5 pr-3">
+                <span class="inline-flex items-center gap-2.5">
+                  <PresenceDot
+                    :state="presence(p).state"
+                    :idle-since="presence(p).idleSince"
+                    :last-seen-at="p.lastSeenAt"
+                  />
+                  <NuxtLink
+                    :to="`/portal/mitglieder/${p.id}`"
+                    class="inline-flex min-h-9 items-center text-[14px] font-semibold text-ink underline decoration-line-strong underline-offset-4"
+                  >{{ p.callsign }}</NuxtLink>
+                </span>
               </td>
               <td class="px-3 py-2 text-ink-soft">
                 <EuRankBadge :rank="p.rank" />
@@ -433,7 +462,7 @@ const allCount = computed(() => rows.value.length)
         </p>
       </EuCard>
       <p class="m-0 text-[13px] text-ink-dim">
-        Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
+        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
       </p>
     </div>
   </PortalPage>

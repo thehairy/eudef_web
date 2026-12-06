@@ -12,6 +12,16 @@ export function fmtWhen(value: string | Date | null | undefined): string {
   return value ? `${dateTime.format(new Date(value))} Uhr` : '–'
 }
 
+/** Kurz und relativ: "gerade eben", "vor 12 Min.", "vor 3 Std.", danach Datum mit Uhrzeit */
+export function fmtAgo(value: string | Date | null | undefined, now: number = Date.now()): string {
+  if (!value) return '–'
+  const min = Math.floor((now - new Date(value).getTime()) / 60_000)
+  if (min < 1) return 'gerade eben'
+  if (min < 60) return `vor ${min} Min.`
+  if (min < 24 * 60) return `vor ${Math.floor(min / 60)} Std.`
+  return fmtWhen(value)
+}
+
 const slotFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 /** Gesprächstermin: "Fr. 04.12., 16:30 Uhr" */
 export function fmtSlot(value: string | Date): string {
