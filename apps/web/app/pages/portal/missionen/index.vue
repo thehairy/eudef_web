@@ -47,6 +47,7 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
           <EuMapArt
             :name="m.map"
             :biome="m.biome"
+            :image="m.image"
             :width="640"
             :height="170"
             class="h-[86px]"
@@ -155,6 +156,7 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
                 <EuMapArt
                   :name="p.map"
                   :biome="p.biome"
+                  :image="p.image"
                   :width="96"
                   :height="36"
                   class="h-4.5 w-12 rounded-xs"

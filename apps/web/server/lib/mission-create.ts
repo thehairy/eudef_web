@@ -10,6 +10,7 @@ import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
 import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
+import { sortByName } from './mission-admin.ts'
 import type { Db } from './people.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -63,7 +64,7 @@ export async function wizardData(db: Db, v: Viewer) {
   const presets = await loadPresets(db, null)
   const ownPresets = ownSlots ? await loadPresets(db, v.id) : []
   return {
-    maps: maps.map(m => ({ id: m.id, name: m.name, biome: m.biome })),
+    maps: sortByName(maps).map(m => ({ id: m.id, name: m.name, biome: m.biome, image: m.image })),
     loadouts: loadouts.map(l => ({ id: l.id, name: l.name })),
     dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
     radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault })),

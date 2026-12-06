@@ -6,6 +6,7 @@
 import { and, asc, count, eq, isNull, loadPresets, loadSlotList, ne, saveSlotList, savePreset, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import { BIOMES, guessBiome, type LimitScope } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { sniffImage } from './briefing-attachments.ts'
 import { sanitizeGroups } from './mission-actions.ts'
 import { loadMaster } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -149,6 +150,12 @@ export async function saveLimits(db: Database, actor: Actor, limits: LimitInput[
 
 /* ------------------------------------------------------------------ Katalog */
 
+const byName = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+/** Karten alphabetisch (Katalog und Kartenauswahl), Zahlen natürlich sortiert */
+export const sortByName = <T extends { name: string }>(list: T[]) => [...list].sort((a, b) => byName.compare(a.name, b.name))
+
+export const MAP_IMAGE_MAX_BYTES = 3 * 1024 * 1024
+
 export type CatalogKind = 'map' | 'loadout' | 'dlc' | 'radio'
 
 export async function catalogData(db: Db) {
@@ -164,7 +171,7 @@ export async function catalogData(db: Db) {
   ])
   const used = (list: { id: number | null, n: number }[], id: number) => Number(list.find(x => x.id === id)?.n ?? 0)
   return {
-    maps: maps.map(m => ({ id: m.id, name: m.name, biome: m.biome, used: used(mapUse, m.id) })),
+    maps: sortByName(maps).map(m => ({ id: m.id, name: m.name, biome: m.biome, image: m.image, used: used(mapUse, m.id) })),
     loadouts: loadouts.map(l => ({ id: l.id, name: l.name, used: used(loadoutUse, l.id) })),
     dlcs: dlcs.map(d => ({ id: d.id, name: d.name, used: used(dlcUse, d.id) + used(slotDlcUse, d.id) })),
     radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault, used: 0 })),
@@ -191,6 +198,42 @@ export async function addCatalogEntry(db: Database, actor: Actor, kind: CatalogK
   }
   await audit(db, actor, `catalog.${kind}.add`, `catalog_${kind}`, id, { name: nm })
   return { id }
+}
+
+/** Namen ändern (06.3); Missionen verweisen per ID und zeigen danach den neuen Namen */
+export async function renameCatalogEntry(db: Database, actor: Actor, kind: CatalogKind, id: number, name: string) {
+  const nm = name.trim().slice(0, kind === 'loadout' ? 128 : 64)
+  if (!nm) throw new ServiceError('Bitte einen Namen angeben.', 400)
+  const t = TABLE[kind]
+  const [cur] = await db.select({ id: t.id, name: t.name }).from(t).where(eq(t.id, id))
+  if (!cur) throw new ServiceError('Eintrag nicht gefunden.', 404)
+  if (cur.name === nm) return
+  const [dupe] = await db.select({ id: t.id }).from(t).where(and(eq(t.name, nm), ne(t.id, id)))
+  if (dupe) throw new ServiceError(`„${nm}“ gibt es schon.`, 409)
+  await db.update(t).set({ name: nm }).where(eq(t.id, id))
+  await audit(db, actor, `catalog.${kind}.rename`, `catalog_${kind}`, id, { from: cur.name, to: nm })
+}
+
+/** Kartenbild hochladen (PNG, JPG, WebP bis 3 MB); ersetzt das erzeugte Motiv überall, wo die Karte erscheint */
+export async function setMapImage(db: Database, actor: Actor, id: number, base64: string) {
+  const buf = Buffer.from(base64, 'base64')
+  if (!buf.length) throw new ServiceError('Bitte ein Bild wählen.', 400)
+  if (buf.length > MAP_IMAGE_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 3 MB.', 400)
+  const mime = sniffImage(buf)
+  if (!mime) throw new ServiceError('Bitte ein Bild wählen (PNG, JPG oder WebP).', 400)
+  const [m] = await db.select({ id: s.catalogMap.id }).from(s.catalogMap).where(eq(s.catalogMap.id, id))
+  if (!m) throw new ServiceError('Karte nicht gefunden.', 404)
+  const data = buf.toString('base64')
+  await db.insert(s.catalogMapImage).values({ mapId: id, mime, data }).onDuplicateKeyUpdate({ set: { mime, data } })
+  await db.update(s.catalogMap).set({ image: `/api/maps/${id}/image?v=${Date.now().toString(36)}` }).where(eq(s.catalogMap.id, id))
+  await audit(db, actor, 'catalog.map.image', 'catalog_map', id, { mime, bytes: buf.length })
+}
+
+export async function removeMapImage(db: Database, actor: Actor, id: number) {
+  await db.delete(s.catalogMapImage).where(eq(s.catalogMapImage.mapId, id))
+  const res = await db.update(s.catalogMap).set({ image: null }).where(eq(s.catalogMap.id, id))
+  if (!res[0].affectedRows) throw new ServiceError('Karte nicht gefunden.', 404)
+  await audit(db, actor, 'catalog.map.image.remove', 'catalog_map', id, {})
 }
 
 export async function updateMapBiome(db: Database, actor: Actor, id: number, biome: string) {

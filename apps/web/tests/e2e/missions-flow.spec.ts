@@ -505,21 +505,37 @@ test.describe('Missionen (Ablauf)', () => {
 
     // 06.3: Karte mit Gelände, Loadout
     await page.goto('/portal/admin/katalog')
-    await expect(page.getByTestId('catalog-map').filter({ hasText: 'E2E-Karte' })).toBeVisible()
-    // AD-12: Karte mit Gelände und Loadout anlegen und wieder entfernen; Funkgeräte mit Standard
+    await expect(page.getByRole('textbox', { name: 'Name E2E-Karte', exact: true })).toBeVisible()
+    // AD-12: Karte mit Gelände und Loadout anlegen, umbenennen, Bild hochladen und wieder entfernen; Funkgeräte mit Standard
     const map = `E2E-Wegwerfkarte ${v}`
     await page.getByRole('textbox', { name: 'Neue Karte' }).fill(map)
     await page.getByRole('combobox', { name: 'Gelände', exact: true }).selectOption({ index: 1 })
     await page.getByRole('button', { name: '+ Karte' }).click()
-    const mapRow = page.getByTestId('catalog-map').filter({ hasText: map })
-    await expect(mapRow.getByRole('combobox', { name: `Gelände ${map}` })).not.toHaveValue('')
-    await mapRow.getByRole('button', { name: `${map} entfernen` }).click()
+    await expect(page.getByRole('combobox', { name: `Gelände ${map}` })).not.toHaveValue('')
+    const renamed = `${map} neu`
+    await page.getByRole('textbox', { name: `Name ${map}`, exact: true }).fill(renamed)
+    await page.getByRole('textbox', { name: `Name ${map}`, exact: true }).press('Enter')
+    await expect(page.getByRole('textbox', { name: `Name ${renamed}`, exact: true })).toHaveValue(renamed)
+    const mapRow = page.getByTestId('catalog-map').filter({ has: page.getByRole('textbox', { name: `Name ${renamed}`, exact: true }) })
+    // 1×1-PNG als Kartenbild
+    const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    const chooser = page.waitForEvent('filechooser')
+    await mapRow.getByRole('button', { name: `Bild für ${renamed} hochladen` }).click()
+    await (await chooser).setFiles({ name: 'karte.png', mimeType: 'image/png', buffer: png })
+    await expect(mapRow.locator('img')).toHaveAttribute('src', /\/api\/maps\/\d+\/image\?v=/)
+    const src = await mapRow.locator('img').getAttribute('src')
+    expect((await page.request.get(src!)).headers()['content-type']).toBe('image/png')
+    await mapRow.getByRole('button', { name: `Bild von ${renamed} entfernen` }).click()
+    await expect(mapRow.locator('img')).toHaveAttribute('src', /^data:image\/svg/)
+    await mapRow.getByRole('button', { name: `${renamed} entfernen` }).click()
     await expect(mapRow).toHaveCount(0)
     const loadout = `E2E-Loadout ${v}`
     await page.getByRole('textbox', { name: 'Neues Loadout' }).fill(loadout)
     await page.getByRole('button', { name: '+ Loadout' }).click()
-    await page.getByRole('button', { name: `${loadout} entfernen` }).click()
-    await expect(page.getByRole('button', { name: `${loadout} entfernen` })).toHaveCount(0)
+    await page.getByRole('textbox', { name: `Name ${loadout}`, exact: true }).fill(`${loadout} B`)
+    await page.getByRole('textbox', { name: `Name ${loadout}`, exact: true }).press('Enter')
+    await page.getByRole('button', { name: `${loadout} B entfernen` }).click()
+    await expect(page.getByRole('button', { name: `${loadout} B entfernen` })).toHaveCount(0)
     await expect(page.getByText('FUNKGERÄTE', { exact: true })).toBeVisible()
     await expect(page.getByText('Standard gilt für alle neuen Netze')).toBeVisible()
   })

@@ -37,7 +37,14 @@ test.describe('Missionen', () => {
 
     await page.getByTestId('mission-title').fill(title)
     await page.getByTestId('mission-date').fill(inDays(25))
-    await page.getByTestId('mission-map').selectOption({ label: E2E_MAP })
+    // Kartenauswahl mit Bild: alphabetisch, Freitext als letzte Option
+    await page.getByTestId('mission-map').click()
+    const names = await page.getByRole('listbox').getByRole('option').allInnerTexts()
+    const maps = names.slice(0, -1).map(n => n.replace('✓', '').trim())
+    expect(maps).toEqual([...maps].sort(new Intl.Collator('de', { numeric: true, sensitivity: 'base' }).compare))
+    expect(names.at(-1)).toContain('Andere Karte (Freitext)')
+    await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
+    await expect(page.getByTestId('mission-map')).toContainText(E2E_MAP)
     await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
     // Feste Inhaber aus der Vorlage nur auf Wunsch
     await expect(page.getByRole('checkbox', { name: 'Feste Slots verwenden' })).not.toBeChecked()
