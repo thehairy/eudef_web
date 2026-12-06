@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { hasDb, login, reset, who, actAs } from './support/login.ts'
+import { hasDb, login, openNav, reset, who, actAs } from './support/login.ts'
 
 test.describe('Zugang & Konto', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
@@ -33,6 +33,7 @@ test.describe('Zugang & Konto', () => {
     await expect(page.getByTestId('logged-in-as')).toContainText(callsign)
 
     // Beim nächsten Login fragt das Portal nicht mehr
+    await openNav(page)
     await page.getByRole('button', { name: 'Abmelden' }).click()
     await expect(page).toHaveURL(/\/$/)
     await login(page, 'found', info)
@@ -63,6 +64,7 @@ test.describe('Zugang & Konto', () => {
     await expect(steps).toHaveCount(4)
     await expect(page.getByRole('link', { name: 'Server beitreten' })).toBeVisible()
     // Nur das Profil, kein Portal
+    await openNav(page)
     const nav = page.getByRole('navigation', { name: 'Portal' })
     await expect(nav.getByRole('link', { name: 'Mein Profil' })).toBeVisible()
     await expect(nav.getByRole('link', { name: 'Missionen' })).toHaveCount(0)
@@ -134,6 +136,7 @@ test.describe('Zugang & Konto', () => {
     const { discordId } = await reset('active', info)
     await login(page, 'active', info)
     await expect(page).toHaveURL(/\/portal$/)
+    await openNav(page)
     await page.getByTestId('logged-in-as').getByRole('link', { name: 'Konto & Datenschutz' }).click()
     await expect(page).toHaveURL(/\/portal\/konto$/)
 
@@ -186,6 +189,7 @@ test.describe('Zugang & Konto', () => {
   test('Seitenleiste zeigt die Menüpunkte für alle, ohne Rechte keine Verwaltung (NV-01)', async ({ page }, info) => {
     await reset('active', info)
     await login(page, 'active', info)
+    await openNav(page)
     const nav = page.getByRole('navigation', { name: 'Portal' })
     for (const label of ['Dashboard', 'Missionen', 'Mitglieder', 'Organigramm', 'Mein Profil', 'Lexikon & Technik', 'Modset', 'Changelog']) {
       await expect(nav.getByRole('link', { name: new RegExp(`^[\\d.]+ ${label}$`) })).toBeVisible()

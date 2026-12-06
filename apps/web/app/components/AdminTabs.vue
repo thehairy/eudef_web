@@ -30,7 +30,7 @@ const wishCount = useState('portal-wish-count', () => 0)
       :to="`/portal/admin/${t.key}`"
       :aria-current="t.key === current ? 'page' : undefined"
       :data-testid="`admin-tab-${t.key}`"
-      class="-mb-px flex min-h-12 items-center gap-2 border-0 border-b-2 border-transparent px-4.5 text-[14px] font-semibold text-ink-muted no-underline hover:text-ink aria-[current=page]:border-accent aria-[current=page]:text-ink"
+      class="-mb-px flex min-h-12 items-center gap-2 border-0 border-b-2 border-transparent px-3 sm:px-4.5 text-[14px] font-semibold text-ink-muted no-underline hover:text-ink aria-[current=page]:border-accent aria-[current=page]:text-ink"
     >
       {{ t.label }}
       <span

@@ -7,6 +7,16 @@ defineProps<{ links?: boolean, sticky?: boolean, menu?: { href: string, label: s
 const { me } = useAuth()
 const config = useRuntimeConfig()
 const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
+/* Auf dem Handy (unter 768px) sind Navigation und Knöpfe hinter einem Menüknopf eingeklappt */
+const menuOpen = ref(false)
+const route = useRoute()
+watch(() => route.fullPath, () => {
+  menuOpen.value = false
+})
+/* Sprungmarken (#einsaetze) wechseln die Seite nicht: Menü beim Tipp auf einen Link schließen */
+function onMenuClick(e: MouseEvent) {
+  if ((e.target as HTMLElement).closest('a')) menuOpen.value = false
+}
 </script>
 
 <template>
@@ -15,7 +25,7 @@ const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
     :class="sticky ? 'sticky top-0 z-20 backdrop-blur-[8px]' : ''"
   >
     <div
-      class="flex flex-wrap items-center max-w-[1440px] my-0 mx-auto py-3.5 px-8 box-border justify-between gap-y-3 gap-x-8"
+      class="flex flex-wrap items-center max-w-[1440px] my-0 mx-auto py-3 px-4 sm:py-3.5 sm:px-8 box-border justify-between gap-y-3 gap-x-8"
     >
       <NuxtLink
         class="flex items-center gap-3 no-underline text-ink"
@@ -37,39 +47,70 @@ const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
           >European Defence Force</span>
         </span>
       </NuxtLink>
-      <template v-if="links">
+      <button
+        v-if="links"
+        type="button"
+        class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-control bg-bg text-ink hover:border-accent md:hidden"
+        :aria-expanded="menuOpen"
+        aria-controls="site-menu"
+        :aria-label="menuOpen ? 'Menü schließen' : 'Menü öffnen'"
+        data-testid="site-menu-toggle"
+        @click="menuOpen = !menuOpen"
+      >
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <template v-if="menuOpen"><path d="M18 6 6 18M6 6l12 12" /></template>
+          <template v-else><path d="M4 7h16M4 12h16M4 17h16" /></template>
+        </svg>
+      </button>
+      <div
+        v-if="links"
+        id="site-menu"
+        class="contents max-md:w-full max-md:flex-col max-md:gap-3 max-md:pb-2"
+        :class="menuOpen ? 'max-md:flex' : 'max-md:hidden'"
+        @click="onMenuClick"
+      >
         <nav
           aria-label="Hauptnavigation"
-          class="text-[14px] flex flex-wrap font-medium gap-y-1 gap-x-7"
+          class="text-[14px] flex flex-wrap font-medium gap-y-1 gap-x-7 max-md:flex-col max-md:gap-0"
         >
           <template v-if="menu">
             <a
               v-for="m in menu"
               :key="m.href"
-              class="no-underline py-2.5 px-0"
+              class="no-underline py-2.5 px-0 max-md:py-3 max-md:border-b max-md:border-line"
               :href="m.href"
             >{{ m.label }}</a>
           </template>
           <template v-else>
             <a
-              class="no-underline py-2.5 px-0"
+              class="no-underline py-2.5 px-0 max-md:py-3 max-md:border-b max-md:border-line"
               href="#ueber"
             >Über uns</a>
             <a
-              class="no-underline py-2.5 px-0"
+              class="no-underline py-2.5 px-0 max-md:py-3 max-md:border-b max-md:border-line"
               href="#einsaetze"
             >Einsätze</a>
             <a
-              class="no-underline py-2.5 px-0"
+              class="no-underline py-2.5 px-0 max-md:py-3 max-md:border-b max-md:border-line"
               href="#technik"
             >Modset &amp; Technik</a>
             <a
-              class="no-underline py-2.5 px-0"
+              class="no-underline py-2.5 px-0 max-md:py-3 max-md:border-b max-md:border-line"
               href="/portal/lexikon"
             >Lexikon</a>
           </template>
         </nav>
-        <div class="flex flex-wrap gap-2.5">
+        <div class="flex flex-wrap gap-2.5 max-md:flex-col max-md:[&>*]:w-full">
           <EuButton
             v-if="config.public.discordInvite"
             variant="primary"
@@ -114,7 +155,7 @@ const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
             {{ loggedIn ? 'Zum Portal' : 'Member-Login' }}
           </EuButton>
         </div>
-      </template>
+      </div>
       <NuxtLink
         v-else
         class="inline-flex items-center gap-2 min-h-11 text-[14px] font-medium no-underline"
