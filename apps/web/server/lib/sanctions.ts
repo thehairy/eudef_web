@@ -461,11 +461,11 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
         await db.update(s.member).set({ lastPromotionOn: dg.lastPromotionOn }).where(eq(s.member.id, memberId))
       }
       else {
-        await logRecord(db, memberId, 'SANKTION', `Degradierung nicht zurückgenommen: Rang wurde seitdem geändert (${name(dg.fromRankId)} → ${name(dg.toRankId)} → ${name(mm?.rankId)}) – bitte von Hand prüfen · durch ${by}`, actor)
+        await logRecord(db, memberId, 'SANKTION', `Degradierung nicht zurückgenommen: Rang wurde seitdem geändert (${name(dg.fromRankId)} → ${name(dg.toRankId)} → ${name(mm?.rankId)}) – bitte von Hand prüfen · durch ${by}`, actor, undefined, rec.operationId)
       }
     }
   }
-  await logRecord(db, memberId, 'SANKTION', `Sanktion zurückgenommen: ${offName} (Stufe ${rec.stage}) · durch ${by}`, actor)
+  await logRecord(db, memberId, 'SANKTION', `Sanktion zurückgenommen: ${offName} (Stufe ${rec.stage}) · durch ${by}`, actor, undefined, rec.operationId)
   if (actor) await db.insert(s.auditLog).values({ actorId: actor.id, action: 'offense.revoke', entity: 'offense_record', entityId: String(recordId), data: { memberId } })
 }
 
@@ -539,7 +539,7 @@ export async function syncAutoOffense(db: Db, operationId: number, memberId: num
   const recordId = (res as { insertId: number }).insertId
   await applyPenalties(db, null, SYSTEM, memberId, recordId, o.name, pens, now)
   const { names } = await penaltyNames(db)
-  await logRecord(db, memberId, 'SANKTION', `Matrix: ${o.name} – Stufe ${stage} (+${stagePoints(cfg, stage)} Punkte)${pens.length ? ` – ${pens.map(p => penaltyText(p, names)).join('; ')}` : ''} · automatisch`, null)
+  await logRecord(db, memberId, 'SANKTION', `Matrix: ${o.name} – Stufe ${stage} (+${stagePoints(cfg, stage)} Punkte)${pens.length ? ` – ${pens.map(p => penaltyText(p, names)).join('; ')}` : ''} · automatisch`, null, undefined, operationId)
 }
 
 /** Alle Fehlen eines Einsatzes abgleichen (nach dem AAR und der Nachbearbeitung) */
@@ -606,7 +606,7 @@ export async function decayOffenses(db: Db, now = new Date()) {
       if (r.revokedAt || r.decayedAt || gone == null) continue
       await db.update(s.offenseRecord).set({ decayedAt: new Date(gone) }).where(and(eq(s.offenseRecord.id, r.id), isNull(s.offenseRecord.decayedAt)))
       const name = matrix.offenses.find(o => o.id === r.offenseId)?.name ?? 'Vergehen'
-      await logRecord(db, memberId, 'SANKTION', `Sanktionspunkte abgebaut: ${name} (Stufe ${r.stage}) vom ${formatGermanDate(berlinDate(r.at))} · automatisch`, null, berlinDate(new Date(gone)))
+      await logRecord(db, memberId, 'SANKTION', `Sanktionspunkte abgebaut: ${name} (Stufe ${r.stage}) vom ${formatGermanDate(berlinDate(r.at))} · automatisch`, null, berlinDate(new Date(gone)), r.operationId)
       n++
     }
   }

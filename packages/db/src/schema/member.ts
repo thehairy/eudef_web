@@ -1,5 +1,6 @@
 import { type AnyMySqlColumn, index, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, instant, name, pk, updatedAt } from './_columns.ts'
+import { operation } from './operation.ts'
 import { career, onboardingStep, orgUnit, post, rank } from './organisation.ts'
 
 /* Mitglieder, Identitäten, Aufnahme, Dienstakte, Notizen, Urlaub. */
@@ -124,8 +125,14 @@ export const recordEntry = mysqlTable('record_entry', {
    * Der Import ersetzt nur Einträge mit Herkunft; Portal-Einträge bleiben stehen.
    */
   importRef: varchar({ length: 64 }),
+  /** Gehört zu diesem Event (Nachbearbeitung, automatische Sanktion); fällt mit dem Event weg */
+  operationId: fk().references((): AnyMySqlColumn => operation.id, { onDelete: 'cascade' }),
   createdAt: createdAt(),
-}, t => [index('record_entry_member_date_idx').on(t.memberId, t.date), uniqueIndex('record_entry_import_ref_uq').on(t.importRef)])
+}, t => [
+  index('record_entry_member_date_idx').on(t.memberId, t.date),
+  uniqueIndex('record_entry_import_ref_uq').on(t.importRef),
+  index('record_entry_operation_idx').on(t.operationId),
+])
 
 /** Korrekturprotokoll der Dienstakte (Demo `akteFix`) */
 export const recordFix = mysqlTable('record_fix', {

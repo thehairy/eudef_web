@@ -2,12 +2,14 @@
  * 01 Dashboard: Aufgaben-Karten, die nicht schon eine eigene Quelle haben (Markup aus Panel.dc.html, „01 DASHBOARD“).
  * Offene Genehmigungen (DB-08), eigene wartende und zurückgegebene Missionen (DB-07), Manöver-Abmeldungen zum
  * Bestätigen (DB-09, DB-16), offene Löschaufträge für Superuser (DB-13), Terminanfragen von Anwärtern und der letzte Einsatz mit AAR (DB-04).
+ * Dazu neues Feedback an die Person, bis sie es als gelesen markiert.
  * Jede Liste ist leer, wenn das Recht fehlt (DB-14); die Karten erscheinen nur mit Inhalt.
  */
 import { and, asc, count, desc, eq, gt, inArray, isNull, or, schema as s } from '@eudef/db'
 import { addMonths, berlinDate } from '@eudef/domain'
 import { openInterviewCount } from './interviews.ts'
 import { loadMaster, loadMissionState, memberNames, missionPending } from './mission-data.ts'
+import { unreadFeedback } from './feedback-admin.ts'
 import type { Db } from './people.ts'
 
 export interface DashboardViewer {
@@ -135,7 +137,10 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
       }
     : null
 
-  return { approvals, waiting, returned, absences, deletions, interviews, lastAar }
+  /* Erhaltenes Feedback: einmal zeigen, bis die Person es als gelesen markiert */
+  const feedback = (await unreadFeedback(db, v.memberId)).map(({ at, ...f }) => ({ ...f, date: shortDay(at) }))
+
+  return { approvals, waiting, returned, absences, deletions, interviews, lastAar, feedback }
 }
 
 export type DashboardTasks = Awaited<ReturnType<typeof dashboardTasks>>

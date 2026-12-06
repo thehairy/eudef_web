@@ -18,6 +18,7 @@ type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
 export interface Viewer extends Actor {
   permissions: readonly string[]
+  isSuperuser?: boolean
 }
 
 const hm = (d: Date | null) => d ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(d) : ''
@@ -209,6 +210,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
           seeWorst,
           outstanding: withNames ? participants.filter(id => !fbBy.has(id)).map(id => nameOf(id)).sort((a, b) => a.localeCompare(b, 'de')) : [],
           outstandingCount: participants.filter(id => !fbBy.has(id)).length,
+          /** Einzelne Abgaben zum Löschen (nur Superuser) */
+          entries: v.isSuperuser ? feedback.map(f => ({ id: f.id, name: nameOf(f.memberId), at: f.submittedAt })).sort((a, b) => a.name.localeCompare(b.name, 'de')) : [],
           texts: feedback.filter(f => f.commentGood || f.commentChange || f.commentOther || (withNames && f.bestReason)).map(f => ({
             who: withNames ? nameOf(f.memberId) : 'Anonym',
             good: f.commentGood ?? '',
@@ -298,7 +301,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     openRequests,
     feedback: fbView,
     edits: edits.map(e => ({ id: e.id, at: e.at, by: e.by ?? '', text: e.text })),
-    perms: { lead: rights.lead, edit: rights.edit, absences: canAbs, personFeedback: true, decideOff: v.permissions.includes('signup.offConfirm') || rights.lead },
+    perms: { lead: rights.lead, edit: rights.edit, absences: canAbs, personFeedback: true, decideOff: v.permissions.includes('signup.offConfirm') || rights.lead, delete: !!v.isSuperuser },
     editData,
     promoEdit,
     promotions: { list: promoRequests, notApprover: !canApprove, propose: promotionEventType(op.type) },
@@ -438,7 +441,7 @@ export async function setAbsence(db: Database, v: Viewer, operationId: number, i
       const bookings = await tx.select({ id: s.trainingBooking.id }).from(s.trainingBooking).where(eq(s.trainingBooking.operationId, operationId))
       if (bookings.length) await tx.delete(s.trainingCredit).where(and(eq(s.trainingCredit.memberId, input.memberId), inArray(s.trainingCredit.bookingId, bookings.map(b => b.id))))
       const credit = part.creditHours ?? (op.type === 'training' ? 0 : op.creditHours)
-      await tx.insert(s.recordEntry).values({ memberId: input.memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen: nicht erschienen (${ABSENCE_LABELS[input.status]}, −${fmtHours(credit)})`, byId: v.id, byName: v.callsign })
+      await tx.insert(s.recordEntry).values({ memberId: input.memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen: nicht erschienen (${ABSENCE_LABELS[input.status]}, −${fmtHours(credit)})`, byId: v.id, byName: v.callsign, operationId })
     }
     await tx.update(s.aarSlot).set({ noShow: true, absence: input.status }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, input.memberId)))
     await tx.insert(s.absence).values({ aarId, memberId: input.memberId, status: input.status, reason, kind: 'slot', roleId: part?.roleId ?? null, roleLabel: roleLabel.slice(0, 128), byId: v.id })
@@ -477,7 +480,7 @@ export async function attendAbsence(db: Database, v: Viewer, operationId: number
     for (const b of [...(full ? [full] : []), ...bookings.filter(x => x.kind === 'extra')]) await tx.insert(s.trainingCredit).values({ bookingId: b.id, memberId })
     const credit = op.type === 'training' ? 0 : op.creditHours
     const name = await nameOfId(tx, memberId)
-    await tx.insert(s.recordEntry).values({ memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(credit)})`, byId: v.id, byName: v.callsign })
+    await tx.insert(s.recordEntry).values({ memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(credit)})`, byId: v.id, byName: v.callsign, operationId })
     await editLog(tx, operationId, v, `Fehlen von ${name}: ${ABSENCE_LABELS[cur.status as AbsenceStatus]} → doch teilgenommen (${roleName}, +${fmtHours(credit)})`)
     await syncAutoOffense(tx, operationId, memberId)
   })
@@ -583,7 +586,7 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       if (!o) {
         await tx.insert(s.participation).values({ operationId, memberId: r.memberId, ...values })
         if (aar) await tx.delete(s.absence).where(and(eq(s.absence.aarId, aar.id), eq(s.absence.memberId, r.memberId)))
-        await tx.insert(s.recordEntry).values({ memberId: r.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(cr)})`, byId: v.id, byName: v.callsign })
+        await tx.insert(s.recordEntry).values({ memberId: r.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ nachgetragen als ${roleName} (+${fmtHours(cr)})`, byId: v.id, byName: v.callsign, operationId })
         log.push(`+ ${nameOf(r.memberId)} (${roleName})`)
         continue
       }
@@ -595,7 +598,7 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       if (ch.length) log.push(`${nameOf(r.memberId)}: ${ch.join(', ')}`)
       const before = type === 'training' ? 0 : oldCredit(o)
       const after = type === 'training' ? 0 : (values.creditHours ?? c.operationCredit)
-      if (before !== after) await tx.insert(s.recordEntry).values({ memberId: r.memberId, date: day, kind: 'SONSTIGES', text: `Einsatzzeit „${op.title}“ korrigiert: ${fmtHours(before)} → ${fmtHours(after)}`, byId: v.id, byName: v.callsign })
+      if (before !== after) await tx.insert(s.recordEntry).values({ memberId: r.memberId, date: day, kind: 'SONSTIGES', text: `Einsatzzeit „${op.title}“ korrigiert: ${fmtHours(before)} → ${fmtHours(after)}`, byId: v.id, byName: v.callsign, operationId })
     }
     const absences = input.absences ?? []
     for (const a of absences) {
@@ -615,11 +618,11 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
         if (cur) await tx.update(s.absence).set(values).where(eq(s.absence.id, cur.id))
         else await tx.insert(s.absence).values({ aarId: aar.id, memberId: o.memberId, ...values })
         await tx.update(s.aarSlot).set({ noShow: true, absence: a.status }).where(and(eq(s.aarSlot.aarId, aar.id), eq(s.aarSlot.memberId, o.memberId)))
-        await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen, nicht erschienen (${ABSENCE_LABELS[a.status]}, ${minus})`, byId: v.id, byName: v.callsign })
+        await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen, nicht erschienen (${ABSENCE_LABELS[a.status]}, ${minus})`, byId: v.id, byName: v.callsign, operationId })
         log.push(`− ${nameOf(o.memberId)} (fehlte: ${ABSENCE_LABELS[a.status]}${reason ? `, „${reason}“` : ''})`)
         continue
       }
-      await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (${minus})`, byId: v.id, byName: v.callsign })
+      await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (${minus})`, byId: v.id, byName: v.callsign, operationId })
       log.push(`− ${nameOf(o.memberId)}`)
     }
 

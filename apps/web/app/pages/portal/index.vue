@@ -6,6 +6,7 @@
  * Aufgaben-Karten in der Reihenfolge der Demo: Pflicht-Feedback (DB-05), offene Genehmigungen (DB-08),
  * zurückgegebene Missionen (DB-07), Löschaufträge (DB-13), AAR fällig (DB-06), eigene wartende Missionen (DB-07),
  * wiederholtes Fehlen (DB-10), Anwärter (DB-11), Manöver-Abmeldungen (DB-09, DB-16), Beförderungen (DB-12, DB-17).
+ * Neues Feedback an die Person steht oben, bis sie es als gelesen markiert.
  * Jede Karte nur, wenn es etwas zu tun gibt und das Recht vorliegt (DB-14). Unten der letzte Einsatz mit AAR (DB-04).
  * Ankündigungen folgen mit Phase 9.
  */
@@ -77,6 +78,11 @@ const stats = computed(() => {
           Feedback geben
         </EuButton>
       </EuNotice>
+      <DashboardNewFeedback
+        v-if="tasks"
+        :items="tasks.feedback"
+        @changed="refreshTasks()"
+      />
       <DashboardMissionTasks
         v-if="tasks"
         :data="tasks"

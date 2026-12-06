@@ -12,8 +12,9 @@ export type RecordKind = (typeof s.RECORD_KINDS)[number]
 /** Arten, die man beim Korrigieren wählen kann (Einsatz und Fehlen kommen aus den Events) */
 export const EDITABLE_RECORD_KINDS: RecordKind[] = ['EINTRITT', 'BEFÖRDERUNG', 'DEGRADIERUNG', 'LAUFBAHN', 'DIENSTPOSTEN', 'DISCORD', 'SANKTION', 'ENTLASSUNG', 'WIEDERAUFNAHME', 'QUALIFIKATION', 'KORREKTUR', 'SONSTIGES']
 
-export async function logRecord(db: Db, memberId: number, kind: RecordKind, text: string, by: Actor | { id: null, callsign: string } | null, date?: string) {
-  await db.insert(s.recordEntry).values({ memberId, date: date ?? today(), kind, text: text.slice(0, 4000), byId: by?.id ?? null, byName: by?.callsign ?? '' })
+/** Akteneintrag; `operationId` bindet ihn an ein Event, dann fällt er mit dem Löschen des Events weg */
+export async function logRecord(db: Db, memberId: number, kind: RecordKind, text: string, by: Actor | { id: null, callsign: string } | null, date?: string, operationId?: number | null) {
+  await db.insert(s.recordEntry).values({ memberId, date: date ?? today(), kind, text: text.slice(0, 4000), byId: by?.id ?? null, byName: by?.callsign ?? '', operationId: operationId ?? null })
 }
 
 async function requireMember(db: Db, memberId: number) {

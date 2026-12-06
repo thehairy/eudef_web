@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "a1480449-0f04-4e9a-91f2-89190b1b61f1",
-  "prevId": "19e0853d-0954-4d4b-b328-c55ada2ee0b4",
+  "id": "951c957b-88ec-4cec-a01d-c65f6d58b96c",
+  "prevId": "a1515fed-0fcc-4199-b3d7-d9f082755f81",
   "tables": {
     "account_setting": {
       "name": "account_setting",
@@ -1643,6 +1643,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "''"
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -3020,6 +3027,13 @@
           "notNull": false,
           "autoincrement": false
         },
+        "operation_id": {
+          "name": "operation_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "datetime(3)",
@@ -3044,6 +3058,13 @@
             "import_ref"
           ],
           "isUnique": true
+        },
+        "record_entry_operation_idx": {
+          "name": "record_entry_operation_idx",
+          "columns": [
+            "operation_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
@@ -3071,6 +3092,19 @@
             "id"
           ],
           "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "record_entry_operation_id_operation_id_fk": {
+          "name": "record_entry_operation_id_operation_id_fk",
+          "tableFrom": "record_entry",
+          "tableTo": "operation",
+          "columnsFrom": [
+            "operation_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
