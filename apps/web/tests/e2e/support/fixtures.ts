@@ -82,6 +82,8 @@ export const PEOPLE: Record<PersonKey, Person> = {
   applicant: { key: 'applicant', name: 'Prüfling', record: null, onServer: true, memberRole: false },
   // nur past.spec.ts: liest „Vergangene Einsätze & AAR“
   veteran: { key: 'veteran', name: 'Rückblicker', record: 'confirmed', onServer: true, memberRole: true },
+  // nur discord.spec.ts: 06.8 Discord (Superuser)
+  herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
