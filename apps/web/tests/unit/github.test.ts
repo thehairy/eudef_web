@@ -43,7 +43,9 @@ describe('PR-Beschreibung', () => {
 
   it('entfernt verschachtelte und offene HTML-Kommentare vollständig', () => {
     expect(stripComments('a<!-<!-- x -->- y -->b')).toBe('ab')
-    expect(stripComments('a <!-- offen')).toBe('a  offen')
+    expect(stripComments('a <!-- offen')).toBe('a ')
+    expect(stripComments('a<!-- x --!>b<!--y-->c')).toBe('abc')
+    expect(stripComments('ohne')).toBe('ohne')
   })
 
   it('findet PR-Nummern nur in Klammern', () => {

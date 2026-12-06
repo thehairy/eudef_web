@@ -88,17 +88,36 @@ export function plainInline(text: string): string {
 }
 
 /**
- * HTML-Kommentare entfernen, bis keiner mehr da ist; ein übrig gebliebenes „<!--“ fällt ebenfalls weg.
- * Ausgegeben wird ohnehin nur als Text (kein v-html), das hält die Beschreibung trotzdem sauber.
+ * HTML-Kommentare entfernen: von jedem „<!--“ bis zum nächsten „-->“ bzw. „--!>“, ein offener Kommentar bis zum Ende.
+ * Zeichenweise statt per Regex, damit nichts Verschachteltes übrig bleibt. Ausgegeben wird ohnehin nur als Text.
  */
 export function stripComments(text: string): string {
-  let prev: string
-  let out = text
-  do {
-    prev = out
-    out = out.replace(/<!--[\s\S]*?-->/g, '')
-  } while (out !== prev)
-  return out.replace(/<!--|-->/g, '')
+  // Wiederholen, bis nichts mehr wegfällt: aus „<!-<!-- x -->- y -->“ entsteht sonst ein neuer Kommentar
+  let cur = text
+  for (;;) {
+    const next = stripOnce(cur)
+    if (next === cur) return next
+    cur = next
+  }
+}
+
+function stripOnce(text: string): string {
+  let out = ''
+  let i = 0
+  while (i < text.length) {
+    const start = text.indexOf('<!--', i)
+    if (start < 0) {
+      out += text.slice(i)
+      break
+    }
+    out += text.slice(i, start)
+    const rest = start + 4
+    const ends = [text.indexOf('-->', rest), text.indexOf('--!>', rest)].filter(x => x >= 0)
+    if (!ends.length) break
+    const end = Math.min(...ends)
+    i = end + (text.startsWith('--!>', end) ? 4 : 3)
+  }
+  return out
 }
 
 /** PR-Beschreibung (Markdown) in Überschriften, Listenpunkte und Absätze, ohne Zuordnungszeilen und HTML-Kommentare */
