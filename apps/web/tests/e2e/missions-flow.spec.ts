@@ -263,7 +263,7 @@ test.describe('Missionen (Ablauf)', () => {
     }
   })
 
-  test('Manöver: Abmelden mit Grund, ohne Grund unentschuldigt, Bestätigen, alle Mitglieder (MI-13, MI-21, MI-22, SR-28)', async ({ page, browser }, info) => {
+  test('Manöver: Teilnahme anderer ändern (Nein mit Grund, Entfernen), ohne Grund unentschuldigt, Bestätigen, alle Mitglieder (MI-13, MI-21, MI-22, SR-28)', async ({ page, browser }, info) => {
     await people(info)
     await reset('private', info)
     const m = await seed(info, 'Manöver', { type: 'drill' })
@@ -288,12 +288,21 @@ test.describe('Missionen (Ablauf)', () => {
     const row = table.getByRole('row').filter({ hasText: priv })
     await expect(row).toBeVisible()
     // Verwaltung meldet „Flieger“ mit Grund ab → sofort bestätigt (Recht „Manöver-Abmeldungen bestätigen“)
-    await row.getByRole('button', { name: 'Abmelden' }).click()
-    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${priv}` }).fill('E2E-Schicht')
+    await row.getByRole('button', { name: `Teilnahme von ${priv} ändern` }).click()
+    // Auswahl in einer eigenen Zeile unter der Person, über die ganze Tabellenbreite
+    await table.getByRole('group', { name: `Neue Teilnahme von ${priv}` }).getByRole('button', { name: 'Nein' }).click()
+    await table.getByRole('textbox', { name: `Grund oder Kommentar für ${priv}` }).fill('E2E-Schicht')
     // Enter statt „OK“: auf dem Handy liegt die Zeile am unteren Rand des quer scrollenden Tabellencontainers
-    await row.getByRole('textbox', { name: `Grund der Abmeldung von ${priv}` }).press('Enter')
+    await table.getByRole('textbox', { name: `Grund oder Kommentar für ${priv}` }).press('Enter')
     await box.getByRole('button', { name: /^Rückmeldungen/ }).click()
-    await expect(table.getByRole('row').filter({ hasText: priv })).toContainText('Abmeldung bestätigt')
+    const privRow = table.getByRole('row').filter({ hasText: priv })
+    await expect(privRow).toContainText('Abmeldung bestätigt')
+    // Anmeldung wieder entfernen → zurück zu „ohne Rückmeldung“
+    await privRow.getByRole('button', { name: `Teilnahme von ${priv} ändern` }).click()
+    const edit = table.getByRole('group', { name: `Neue Teilnahme von ${priv}` })
+    await edit.getByRole('button', { name: 'Entfernen' }).click()
+    await edit.locator('xpath=..').getByRole('button', { name: 'OK' }).click()
+    await expect(table).not.toContainText(priv)
     await ctx.close()
 
     // Kadett trägt einen Grund nach → offen, Verwaltung lehnt mit Begründung ab
