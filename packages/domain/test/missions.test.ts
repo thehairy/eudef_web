@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  approvalIssues, briefingVars, checkLimits, conditionLabel, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
+  approvalIssues, briefingVars, checkLimits, conditionLabel, conditionProblems, mapConditionRefs, rekeyGroup, removeGroupRefs, removeSlotRefs, swapSlotRefs, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
   evaluateMission, firmness, formatLevels, freeSlotsFor, levelsAtLeast, parseLevels, unlockRuleText, type GroupDef, hoursText, mapArtUrl, maxBlocked, missionDates, missionRequiredErrors,
   nextEventNo, openPlaceholders, pendingState, pickRandom, resolvePlaceholders, reviewLogItems, slotGate, type SlotDef, type SlotLimit,
   Slotting, type SlottingInput, type UnlockCode, type UnlockContext, varMap,
@@ -224,6 +224,62 @@ describe('Bedingungen (SR-11 bis SR-19)', () => {
     expect(conditionLabel(bravo.slots[1]!.condition, groups, roleName)).toBe('ab 3 Spielern')
     expect(conditionLabel(bravo.slots[2]!.condition, groups, roleName)).toBe('ab 2 in Alpha')
     expect(conditionLabel({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:0'] }, { k: 'E' }] }, groups, roleName)).toBe('wenn Alpha GrpFhr. besetzt ODER Einsteigerslots belegt')
+  })
+})
+
+describe('Kombinierte Bedingungen und Bezüge auf Slots', () => {
+  /* Beispiel: Gruppenführer nur, wenn beide Truppführer besetzt sind – oder wenn der Zugführer und sein Funker da sind */
+  const lead = group('zug', [slot(3), slot(2)])
+  const alpha = group('alpha', [
+    slot(3, { condition: { k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:2'] }, { k: 'slots', slots: ['zug:0', 'zug:1'] }] } }),
+    slot(4),
+    slot(4),
+    slot(1),
+  ])
+  const base = (id: number) => id === 1
+  const fresh = () => [structuredClone(lead), structuredClone(alpha)]
+
+  it('(A UND B) ODER (C UND D) öffnet erst, wenn eine Paarung vollständig ist', () => {
+    const open = (a: Record<string, number>) => evaluateMission([lead, alpha], a, base).open('alpha', 0)
+    expect(open({})).toBe(false)
+    expect(open({ 'alpha:1': 1 })).toBe(false)
+    expect(open({ 'alpha:1': 1, 'alpha:2': 2 })).toBe(true)
+    expect(open({ 'alpha:1': 1, 'zug:0': 2 })).toBe(false)
+    expect(open({ 'zug:0': 1, 'zug:1': 2 })).toBe(true)
+  })
+
+  it('gleiche Rollen im Team werden durchnummeriert', () => {
+    expect(conditionLabel(alpha.slots[0]!.condition, [lead, alpha], roleName)).toBe('wenn Alpha MG-Schütze 1 & Alpha MG-Schütze 2 besetzt ODER Zug GrpFhr. & Zug Sanitäter besetzt')
+  })
+
+  it('Verschieben und Löschen von Slots zieht die Bezüge mit', () => {
+    const gs = fresh()
+    swapSlotRefs(gs, 'alpha', 2, 3)
+    expect(gs[1]!.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:3'] }, { k: 'slots', slots: ['zug:0', 'zug:1'] }] })
+    const gr = fresh()
+    removeSlotRefs(gr, 'zug', 0)
+    expect(gr[1]!.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:2'] }, { k: 'slots', slots: ['zug:0'] }] })
+    const gt = fresh()
+    removeGroupRefs(gt, 'zug')
+    expect(gt[1]!.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:2'] }, { k: 'slots', slots: [] }] })
+  })
+
+  it('Team mit neuem Schlüssel nimmt Bezüge auf sich selbst mit, fremde bleiben', () => {
+    const g = rekeyGroup(alpha, 'alpha2')
+    expect(g.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha2:1', 'alpha2:2'] }, { k: 'slots', slots: ['zug:0', 'zug:1'] }] })
+    expect(alpha.slots[0]!.condition).toMatchObject({ parts: [{ slots: ['alpha:1', 'alpha:2'] }, {}] })
+    expect(mapConditionRefs({ k: 'count', group: 'alpha', n: 2 }, k => k, () => null)).toEqual({ k: 'count', group: 'alpha', n: 2 })
+  })
+
+  it('Hinweise: leere Auswahl, fehlender Slot, auf sich selbst, gegenseitiges Warten', () => {
+    const gs = [lead, alpha]
+    expect(conditionProblems(alpha.slots[0]!.condition, 'alpha:0', gs, roleName)).toEqual([])
+    expect(conditionProblems({ k: 'slots', slots: [] }, 'alpha:3', gs, roleName)).toEqual(['Noch kein Slot gewählt – der Slot bleibt gesperrt.'])
+    expect(conditionProblems({ k: 'slots', slots: ['alpha:9', 'alpha:3'] }, 'alpha:3', gs, roleName)).toEqual(['alpha:9 gibt es nicht mehr – bitte neu wählen.', 'Der Slot wartet auf sich selbst und öffnet nie.'])
+    const loop = [group('a', [slot(1, { condition: { k: 'slots', slots: ['a:1'] } }), slot(1, { condition: { k: 'multi', op: 'and', parts: [{ k: 'slots', slots: ['a:0'] }, { k: 'total', n: 3 }] } })])]
+    expect(conditionProblems(loop[0]!.slots[0]!.condition, 'a:0', loop, roleName)).toEqual(['A Schütze 2 wartet seinerseits auf diesen Slot – keiner der beiden öffnet.'])
+    // Bei ODER gibt es einen Ausweg, also keine Warnung
+    expect(conditionProblems({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['a:1'] }, { k: 'total', n: 3 }] }, 'a:0', loop, roleName)).toEqual([])
   })
 })
 

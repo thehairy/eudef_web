@@ -146,6 +146,37 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByTestId('my-slot')).toContainText('noch kein Slot')
   })
 
+  test('Zeus-Modus: mehrere Bedingungen mit UND/ODER und Bezug auf bestimmte Slots; Bezüge wandern beim Löschen mit', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Bedingungen')
+    await login(page, 'admin', info)
+    await openMission(page, m)
+    await page.getByTestId('zeus-toggle').click()
+    await page.getByTestId('slot-bravo:0').click()
+    const cond = page.getByTestId('slot-editor').getByTestId('slot-condition')
+    // Bisherige Bedingung „Alpha voll“ wird erster Teil der Kombination
+    await cond.getByRole('combobox', { name: 'Bedingung', exact: true }).selectOption('multi')
+    await expect(cond.getByTestId('cond-part')).toHaveCount(1)
+    await cond.getByRole('button', { name: 'ODER – eine reicht' }).click()
+    await cond.getByRole('button', { name: '+ Bedingung' }).click()
+    const part = cond.getByTestId('cond-part').nth(1)
+    await expect(cond.getByTestId('cond-problems')).toContainText('Noch kein Slot gewählt')
+    await part.getByRole('combobox', { name: 'Slot hinzufügen' }).selectOption('alpha:0')
+    await part.getByRole('combobox', { name: 'Slot hinzufügen' }).selectOption('alpha:1')
+    await expect(part.getByTestId('cond-slot-chip')).toHaveCount(2)
+    await expect(cond).toContainText('wenn Alpha voll ODER Alpha E2E-Schütze 1 & Alpha E2E-Schütze 2 besetzt')
+    await expect(cond.getByTestId('cond-problems')).toHaveCount(0)
+    // Zweiten Alpha-Slot entfernen: der Bezug darauf fällt weg
+    await page.getByTestId('slot-alpha:1').click()
+    await page.getByTestId('slot-editor').getByRole('button', { name: 'Slot löschen' }).click()
+    await expect(page.getByTestId('slot-bravo:0')).toContainText('wenn Alpha voll ODER Alpha E2E-Schütze besetzt')
+    await page.getByRole('button', { name: 'Prüfen & speichern' }).click()
+    await page.getByTestId('zeus-review').getByRole('button', { name: /^Speichern/ }).click()
+    await expect(page.getByTestId('zeus-review')).toHaveCount(0)
+    await page.reload()
+    await expect(page.getByTestId('slot-bravo:0')).toContainText('wenn Alpha voll ODER Alpha E2E-Schütze besetzt')
+  })
+
   test('Zeus-Modus: Spieler einteilen, Teams sortieren, Slot-Editor, Gruppe und Trupp als eigene Vorlage; Meine Vorlagen nur mit Recht (SR-32, ME-08, ME-09, ME-27, ME-28, NV-03, ME-22)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Zeus')

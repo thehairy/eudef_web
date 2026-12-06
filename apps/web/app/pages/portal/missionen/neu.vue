@@ -5,7 +5,7 @@
  * „Mission veröffentlichen“. Mit ?von=<id> wird eine abgelehnte Mission überarbeitet und erneut eingereicht.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, SIDES } from '@eudef/domain'
+import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, rekeyGroup, SIDES } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -89,7 +89,8 @@ function addGroup(e: Event) {
   const used = new Set(groups.value.map(x => x.key))
   let key = g.key
   for (let n = 2; used.has(key); n++) key = `${g.key}${n}`
-  groups.value.push({ ...g, id: undefined, key, slots: g.slots.map(s => ({ ...s, id: undefined })) })
+  // Bezüge der Bedingungen auf Slots des eigenen Teams ziehen mit, wenn der Schlüssel wechselt
+  groups.value.push(rekeyGroup({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }, key))
 }
 const roleName = (id: number) => lists.value?.roles.find(r => r.id === id)?.name ?? '?'
 const active = computed(() => groups.value.filter(g => g.mode !== 'off'))
