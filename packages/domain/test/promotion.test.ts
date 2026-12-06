@@ -40,6 +40,13 @@ describe('Stand der Beförderung (ZR-07, ZR-11, ZR-17)', () => {
     expect(i.reqs.map(r => r.short)).toEqual(['+KI 12,3/40', 'ΣKI 0/100', 'Fhr 0/5', 'ZgF 0/2', 'MSupp 0/1', 'T 59/35', '✎ Lehrgang GrpFhr'])
     expect(i.status).toBe('arbeit')
   })
+  it('Kürzel und Namen der Bereiche kommen aus 06.2 (umbenannte Bereiche)', () => {
+    const labels = { ki: { code: 'KInf', name: 'Infanterie' }, lead: { code: 'Füh', name: 'Führung' }, platoonLead: { code: 'Zug', name: 'Zugführung' }, missionSupport: { code: 'Zeus', name: 'Zeus' } }
+    const i = promotionInfo({ ...base, next: row({ kiTotalHours: 100, leadHours: 5, platoonLeadHours: 2, missionSupportHours: 1 }), hours: hours({ step: 12.34 }), lastPromotionOn: '2027-01-01', labels })
+    expect(i.reqs.map(r => r.short)).toEqual(['+KInf 12,3/40', 'ΣKInf 0/100', 'Füh 0/5', 'Zug 0/2', 'Zeus 0/1', 'T 59/35'])
+    expect(i.reqs.map(r => r.tag)).toEqual(['+KInf', 'ΣKInf', 'Füh', 'Zug', 'Zeus', 'T'])
+    expect(i.reqs[0]!.label).toBe('Infanterie seit letzter Beförderung (h)')
+  })
   it('ZR-11: fällig, bald, Ernennung, prüfen, Endrang mit frühestem und regulärem Datum', () => {
     const lp = '2027-01-01'
     expect(promotionInfo({ ...base, next: row(), hours: hours({ step: 40 }), lastPromotionOn: lp })).toMatchObject({ status: 'faellig', earliest: '2027-02-05', regular: '2027-03-12' })

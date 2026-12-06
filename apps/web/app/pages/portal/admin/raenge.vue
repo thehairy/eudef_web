@@ -4,6 +4,7 @@
  * Ø Missionsdauer, Berechnung, Ranggruppen-Reihenfolge, je Laufbahn die Ränge mit Voraussetzungen, Faktor, festen Tagen,
  * Ernennung, Funktion, Bemerkung, Zusatzanforderung und Abzeichen. Jede Änderung wird beim Verlassen des Feldes gespeichert.
  */
+import { DEFAULT_PROMOTION_AREA_LABELS } from '@eudef/domain'
 import { apiError, chip } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -13,6 +14,11 @@ const toast = useToast()
 const { data, refresh, error } = await useFetch('/api/admin/ranks')
 type Data = NonNullable<typeof data.value>
 type Rank = Data['tracks'][number]['ranks'][number]
+/* Kürzel der Bereiche aus 06.2 (Rollen & Bereiche) */
+const reqFields = computed(() => {
+  const L = data.value?.labels ?? DEFAULT_PROMOTION_AREA_LABELS
+  return [['kiHours', `+${L.ki.code} (h)`], ['kiTotalHours', `Σ${L.ki.code} (h)`], ['leadHours', `${L.lead.code} (h)`], ['platoonLeadHours', `${L.platoonLead.code} (h)`], ['missionSupportHours', `${L.missionSupport.code} (h)`]] as const
+})
 
 const busy = ref(false)
 async function send(action: Record<string, unknown>, done?: string) {
@@ -127,7 +133,7 @@ async function addRank() {
       data-testid="admin-ranks"
     >
       <p class="m-0 max-w-225 text-[14px] text-ink-soft">
-        Hier werden die Ränge je Laufbahn gepflegt. Die Mindest- und Regulärzeit bis zur nächsten Beförderung berechnet das Portal selbst aus den benötigten Stunden Kern-Infanterie und dem Mittelwert der Missionsdauer.
+        Hier werden die Ränge je Laufbahn gepflegt. Die Mindest- und Regulärzeit bis zur nächsten Beförderung berechnet das Portal selbst aus den benötigten Stunden {{ data.labels.ki.name }} und dem Mittelwert der Missionsdauer.
       </p>
       <div class="flex flex-wrap items-stretch gap-5">
         <EuCard
@@ -146,7 +152,7 @@ async function addRank() {
           class="flex min-w-0 flex-[1_1_420px] flex-col gap-2 px-5 py-4 text-[14px] text-ink-soft"
         >
           <EuLabel>BERECHNUNG</EuLabel>
-          <span><strong class="text-ink">Reguläre Zeit</strong> = benötigte Kern-Infanterie seit der letzten Beförderung ÷ Ø Missionsdauer × 7 Tage</span>
+          <span><strong class="text-ink">Reguläre Zeit</strong> = benötigte {{ data.labels.ki.name }} seit der letzten Beförderung ÷ Ø Missionsdauer × 7 Tage</span>
           <span><strong class="text-ink">Mindestzeit</strong> = Reguläre Zeit × Faktor · beides auf ganze Tage gerundet</span>
           <span class="text-[13px] text-ink-muted">Ohne Faktor („/“) wird der Rang unabhängig von Mindest- und Regulärzeit vergeben, z. B. Anwärter-Ränge. Feste Tage ersetzen die Formel für diesen Rang.</span>
         </EuCard>
@@ -235,7 +241,7 @@ async function addRank() {
                 :style="chip(groupOf(r.groupId)?.color ?? '#5F6879')"
               >{{ groupOf(r.groupId)?.name }}</span></span>
               <span class="grid flex-[0_1_290px] grid-cols-[repeat(4,minmax(60px,auto))] gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-soft">
-                <span>+KI {{ de(r.kiHours) }}</span><span>ΣKI {{ de(r.kiTotalHours) }}</span><span>Fhr {{ de(r.leadHours) }}</span><span>Faktor {{ r.minTimeFactor == null ? '/' : de(r.minTimeFactor) }}</span>
+                <span>+{{ data.labels.ki.code }} {{ de(r.kiHours) }}</span><span>Σ{{ data.labels.ki.code }} {{ de(r.kiTotalHours) }}</span><span>{{ data.labels.lead.code }} {{ de(r.leadHours) }}</span><span>Faktor {{ r.minTimeFactor == null ? '/' : de(r.minTimeFactor) }}</span>
               </span>
               <span class="flex flex-[0_0_140px] flex-col gap-0.5 font-mono text-[13px]">{{ r.days }}<span
                 v-if="r.fixed"
@@ -352,7 +358,7 @@ async function addRank() {
               </div>
               <div class="flex flex-wrap items-end gap-2.5">
                 <EuField
-                  v-for="[k, l] in ([['kiHours', '+KI (h)'], ['kiTotalHours', 'ΣKI (h)'], ['leadHours', 'Führung (h)'], ['platoonLeadHours', 'Zugführung (h)'], ['missionSupportHours', 'Miss.-Supp. (h)']] as const)"
+                  v-for="[k, l] in reqFields"
                   :key="k"
                   :label="l"
                   size="s"

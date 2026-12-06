@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  type AreaInfo, berlinDate, careerReadiness, type CareerRuleInput, distributeHours, missionStats, type NextRankRow, type PromotionHours,
+  type AreaInfo, berlinDate, DEFAULT_PROMOTION_AREA_LABELS, type PromotionAreaKey, type PromotionAreaLabels, careerReadiness, type CareerRuleInput, distributeHours, missionStats, type NextRankRow, type PromotionHours,
   type PromotionInfo, promotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type RankLockState, rankLockState,
 } from '@eudef/domain'
 import { announcePromotion } from './discord-announce.ts'
@@ -21,13 +21,43 @@ export async function missionAverage(db: Db) {
   return missionStats(rows.map(r => ({ type: r.type, durationHours: r.durationHours == null ? null : Number(r.durationHours), offDutyCounted: r.offDutyCounted })))
 }
 
-/** Bereiche der Voraussetzungen: KI, Führung, Zugführung, Missionsunterstützung (Kürzel, sonst Position wie in der Demo) */
-export function promotionAreas(areas: readonly (AreaInfo & { code: string })[]) {
-  const by = (code: string, idx: number) => areas.find(a => a.code.toLowerCase() === code.toLowerCase())?.id ?? areas[idx]?.id ?? null
-  return { ki: by('KI', 0), lead: by('Fhr', 2), platoonLead: by('ZgF', 3), missionSupport: by('MSupp', 8) }
+/** Setting mit den IDs der Bereiche der Voraussetzungen; wird beim Speichern in 06.2 festgehalten, damit ein neues Kürzel die Zuordnung nicht verliert */
+export const PROMOTION_AREAS_SETTING = 'promotionAreas'
+
+export type PromotionAreas = Record<PromotionAreaKey, number | null>
+
+/**
+ * Bereiche der Voraussetzungen: KI, Führung, Zugführung, Missionsunterstützung. Zuerst die festgehaltene Zuordnung
+ * (`pinned`, siehe PROMOTION_AREAS_SETTING), dann das Kürzel aus der Demo, zuletzt die Position wie in der Demo.
+ */
+export function promotionAreas(areas: readonly (AreaInfo & { code: string })[], pinned?: Partial<Record<PromotionAreaKey, number | null>> | null): PromotionAreas {
+  const by = (key: PromotionAreaKey, code: string, idx: number) => {
+    const p = pinned?.[key]
+    if (p != null && areas.some(a => a.id === p)) return p
+    return areas.find(a => a.code.toLowerCase() === code.toLowerCase())?.id ?? areas[idx]?.id ?? null
+  }
+  return { ki: by('ki', 'KI', 0), lead: by('lead', 'Fhr', 2), platoonLead: by('platoonLead', 'ZgF', 3), missionSupport: by('missionSupport', 'MSupp', 8) }
 }
 
-export type PromotionAreas = ReturnType<typeof promotionAreas>
+/** Kürzel und Namen der Bereiche der Voraussetzungen, wie in 06.2 gepflegt */
+export function promotionAreaLabels(areas: readonly (AreaInfo & { code: string, name: string })[], ids: PromotionAreas): PromotionAreaLabels {
+  const of = (key: PromotionAreaKey) => {
+    const a = areas.find(x => x.id === ids[key])
+    return a ? { code: a.code, name: a.name } : DEFAULT_PROMOTION_AREA_LABELS[key]
+  }
+  return { ki: of('ki'), lead: of('lead'), platoonLead: of('platoonLead'), missionSupport: of('missionSupport') }
+}
+
+/** Nur die Bezeichnungen (06.4 Ränge, 05 Lexikon), ohne die übrigen Stammdaten */
+export async function loadPromotionAreaLabels(db: Db): Promise<PromotionAreaLabels> {
+  const [areas, pinned] = await Promise.all([
+    db.select({ id: s.area.id, code: s.area.code, name: s.area.name }).from(s.area).orderBy(asc(s.area.sort)),
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, PROMOTION_AREAS_SETTING)),
+  ])
+  const list = areas.map(a => ({ ...a, transfers: [] }))
+  const p = pinned[0]?.value
+  return promotionAreaLabels(list, promotionAreas(list, p && typeof p === 'object' ? p as Partial<PromotionAreas> : null))
+}
 
 async function rankRows(db: Db) {
   const rows = await db.select().from(s.rank)
@@ -83,7 +113,8 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
     rankLocksOf(db, memberIds),
     missionAverage(db),
   ])
-  const areas = promotionAreas(master.areas)
+  const areas = promotionAreas(master.areas, master.promotionAreaIds)
+  const labels = promotionAreaLabels(master.areas, areas)
   const parts = memberIds.length
     ? await db.select({
         memberId: s.participation.memberId,
@@ -125,18 +156,18 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
       lock: rankLockState(locks.filter(l => l.memberId === p.id).map(l => ({ until: l.until.getTime(), noEarly: l.noEarly, lastPromotionOn: l.lastPromotionOn, revoked: !!l.revokedAt })), p.lastPromotionOn, now.getTime()),
     })
   }
-  return { inputs: out, avg: avg.avg, areas, master }
+  return { inputs: out, avg: avg.avg, areas, labels, master }
 }
 
-export function evaluatePromotion(input: PromotionInput, avg: number, now = new Date()): PromotionInfo & { rank: string, track: string, nextRankId: number | null } {
-  const info = promotionInfo({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)) })
+export function evaluatePromotion(input: PromotionInput, avg: number, now = new Date(), labels?: PromotionAreaLabels): PromotionInfo & { rank: string, track: string, nextRankId: number | null } {
+  const info = promotionInfo({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)), labels })
   return { ...info, rank: input.rank, track: input.track, nextRankId: input.nextRankId }
 }
 
 export async function promotionInfoOf(db: Db, memberId: number, now = new Date()) {
-  const { inputs, avg } = await promotionInputs(db, [memberId], now)
+  const { inputs, avg, labels } = await promotionInputs(db, [memberId], now)
   const i = inputs.get(memberId)
-  return i ? evaluatePromotion(i, avg, now) : null
+  return i ? evaluatePromotion(i, avg, now, labels) : null
 }
 
 /* ------------------------------------------------------------------ Rang ändern (ZR-14, ZR-16) */

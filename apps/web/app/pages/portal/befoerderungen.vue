@@ -5,6 +5,7 @@
  * mit Anforderungen, was noch fehlt, frühestem und regulärem Datum. „Vormerken“ = Ja (wie in der Verwaltung
  * des Profils), „Ablehnen“ = Nein mit Pflicht-Begründung, sichtbar bis zur nächsten Beförderung.
  */
+import { DEFAULT_PROMOTION_AREA_LABELS, promotionReqTags } from '@eudef/domain'
 import { apiError, fmtDay } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -13,6 +14,9 @@ useSeoMeta({ title: 'Beförderungen · EUDEF', robots: 'noindex' })
 const toast = useToast()
 const { data, refresh, error } = await useFetch('/api/promotions/overview')
 type Row = NonNullable<typeof data.value>['rows'][number]
+/* Kürzel und Namen der Bereiche aus 06.2 */
+const L = computed(() => data.value?.labels ?? DEFAULT_PROMOTION_AREA_LABELS)
+const tags = computed(() => promotionReqTags(L.value))
 
 const ACTIONABLE = ['faellig', 'ernennung', 'pruefen']
 const PRIO: Record<string, number> = { faellig: 0, ernennung: 1, pruefen: 2, bald: 3, arbeit: 4, ende: 5 }
@@ -362,8 +366,8 @@ function reject(r: Row) {
         </p>
       </EuCard>
       <p class="m-0 text-[13px] text-ink-dim">
-        Kürzel: <span class="font-mono">+KI</span> Spielzeit seit letzter Beförderung · <span class="font-mono">ΣKI</span> Spielzeit gesamt ·
-        <span class="font-mono">Fhr / ZgF / MSupp</span> Stunden Führung, Zugführung, Missionsunterstützung · <span class="font-mono">T</span> Tage seit letzter Beförderung.
+        Kürzel: <span class="font-mono">{{ tags.step }}</span> {{ L.ki.name }} seit letzter Beförderung · <span class="font-mono">{{ tags.total }}</span> {{ L.ki.name }} gesamt ·
+        <span class="font-mono">{{ tags.lead }} / {{ tags.platoonLead }} / {{ tags.missionSupport }}</span> Stunden {{ L.lead.name }}, {{ L.platoonLead.name }}, {{ L.missionSupport.name }} · <span class="font-mono">T</span> Tage seit letzter Beförderung.
         Grün = erfüllt, grau = offen, gelb = von Hand prüfen. Eine Ablehnung gilt bis zur nächsten Beförderung oder bis jemand sie aufhebt.
         Außer der Reihe befördern oder degradieren geht weiter über die Verwaltung im Profil.
       </p>

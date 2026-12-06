@@ -311,7 +311,6 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           :type="ev.type"
           :data="ev.editData"
           :credit0="ev.type === 'training' ? ev.trainingHours : ev.credit"
-          :promo="ev.promoEdit"
           @saved="editing = false; refresh()"
           @cancel="editing = false"
         />

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { clearRejection, missingParts, planFromOverview, promotionOverview, rejectFromOverview, withdrawFromOverview } from '../../server/lib/promotion-overview.ts'
-import { promote } from '../../server/lib/promotions.ts'
+import { loadPromotionAreaLabels, promote } from '../../server/lib/promotions.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -71,7 +71,8 @@ describe.skipIf(!url)('03.3 Beförderungen gegen MySQL', () => {
     expect(ready).toMatchObject({ status: 'faellig', next: { id: ids.r1 }, plan: null, rejection: null })
     const work = await row('arbeit')
     expect(work).toMatchObject({ status: 'arbeit', next: { id: ids.r2 } })
-    expect(work!.missing).toEqual(['+KI 10 h'])
+    /* Kürzel aus 06.2: in der gemeinsamen Test-DB nicht zwingend „KI“ */
+    expect(work!.missing).toEqual([`+${(await loadPromotionAreaLabels(db)).ki.code} 10 h`])
     expect(await row('anwaerter')).toBeUndefined()
   })
 

@@ -30,13 +30,18 @@ export const role = mysqlTable('role', {
   hint: varchar({ length: 255 }).notNull().default(''),
   /** Grundfreigabe: ohne eigene Freigabe fest besetzbar (Einsteigerslot) */
   baseUnlock: flag(),
+  /**
+   * Für alle gesperrt: ohne eigene Freigabe (X/1st/2nd) wirkt die Rolle wie verboten – auch Grundfreigabe und
+   * bedingte Freigaben öffnen sie nicht. Eigene Freigaben sind die Ausnahmen. Schließt die Grundfreigabe aus.
+   */
+  lockedAll: flag(),
   disabled: flag(),
   sort: sortOrder(),
 })
 
 /**
  * Slotfreigabe je Mitglied und Rolle (Demo `unlock`). Keine Zeile = nur durch den Zeus slotbar,
- * außer die Rolle hat die Grundfreigabe. `source` merkt sich die Herkunft beim Import
+ * außer die Rolle hat die Grundfreigabe; bei einer für alle gesperrten Rolle heißt keine Zeile „verboten“. `source` merkt sich die Herkunft beim Import
  * (z. B. 'NE' = im Skilltree „nicht existent“, vorerst wie verboten).
  */
 export const unlock = mysqlTable('unlock', {

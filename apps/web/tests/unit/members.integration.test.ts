@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, or, schema as s } from '@eudef/db'
 import { loadDossier } from '../../server/lib/dossier.ts'
 import {
-  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, recordTechcheck, requestLeave, ServiceError, setOnboardingStep, setUnlock,
+  type Actor, createCandidate, decideClaim, decideLeave, endLeave, linkDiscord, recordTechcheck, requestLeave, ServiceError, setOnboardingStep, setUnlock,
   setUnlocks, TAKEOVER_RANK_KEY, takeOver, unlinkDiscord, updateAssignment,
 } from '../../server/lib/member-admin.ts'
 import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
@@ -194,6 +194,31 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(recs.at(-1)!.text).toBe('Urlaub ab 01.12.2026 (bis auf Weiteres) bestätigt (Prüfungsphase).')
     await expectError(decideLeave(db, actor, leave, false), 409)
     await db.delete(s.leave).where(eq(s.leave.id, leave))
+  })
+
+  it('Urlaub: laufenden vorzeitig beenden, künftigen zurücknehmen; nur selbst oder mit person.leave', async () => {
+    const now = new Date('2026-12-10T12:00:00Z')
+    const self: Actor = { id: ids.plain!, callsign: 'Selbst' }
+    const running = await requestLeave(db, ids.plain!, { fromOn: '2026-12-01', toOn: '2026-12-20', reason: '' })
+    await expectError(endLeave(db, self, running, '2026-12-10', { manage: false }, now), 409, 'zurückziehen')
+    await decideLeave(db, actor, running, true)
+    await expectError(endLeave(db, { id: 999_999_999, callsign: 'Fremd' }, running, '2026-12-10', { manage: false }, now), 404)
+    await expectError(endLeave(db, self, running, '2026-12-09', { manage: false }, now), 409, 'Vergangenheit')
+    expect(await endLeave(db, self, running, '2026-12-10', { manage: false }, now)).toBe('shorten')
+    const [row] = await db.select().from(s.leave).where(eq(s.leave.id, running))
+    expect(row!.toOn).toBe('2026-12-09')
+    expect((await loadPerson(db, ids.plain!, { today: '2026-12-10' }))!.status).not.toBe('Urlaub')
+
+    const future = await requestLeave(db, ids.plain!, { fromOn: '2026-12-24', toOn: null, reason: '' })
+    await decideLeave(db, actor, future, true)
+    expect(await endLeave(db, actor, future, '2026-12-10', { manage: true }, now)).toBe('cancel')
+    expect(await db.select().from(s.leave).where(eq(s.leave.id, future))).toEqual([])
+    const recs = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.plain!), eq(s.recordEntry.kind, 'SONSTIGES')))
+    expect(recs.map(r => r.text)).toEqual(expect.arrayContaining([
+      'Urlaub 01.12.2026 – 20.12.2026 vorzeitig beendet, wieder da ab 10.12.2026.',
+      'Urlaub ab 24.12.2026 (bis auf Weiteres) zurückgenommen.',
+    ]))
+    await db.delete(s.leave).where(eq(s.leave.id, running))
   })
 
   it('Laufbahn, Posten und OE in einem Schritt; fehlende Voraussetzung nur mit Bestätigung (DO-16, DO-23)', async () => {

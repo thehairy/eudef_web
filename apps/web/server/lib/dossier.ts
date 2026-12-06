@@ -134,8 +134,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     loadMaster(db),
   ])
   const unlockOf = new Map(unlocks.map(u => [u.roleId, u.level as UnlockCode]))
-  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, rules: master.rules }
-  const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, base: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
+  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules }
+  const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, base: boolean, lockedAll: boolean, locked: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
   for (const r of roles) {
     const derived = deriveUnlock(ctx, r.id)
     const own = unlockOf.get(r.id) ?? null
@@ -149,6 +149,9 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       baseUnlock: r.baseUnlock,
       // Wirksame Stufe stammt aus der Grundfreigabe (für alle freigeschaltet, keine eigene Freigabe)
       base: !own && master.baseRoleIds.has(r.id),
+      lockedAll: master.lockedRoleIds.has(r.id),
+      // Wirksames „verboten“ stammt aus der Sperre der Rolle (keine eigene Freigabe als Ausnahme)
+      locked: !own && master.lockedRoleIds.has(r.id),
       // Wirksame Stufe wie beim Slotten: eigene Freigabe, Grundfreigabe oder Regel
       level: derived.code === '-' ? null : derived.code,
       own,
@@ -223,8 +226,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   }
 
   /* Beförderungsstand (ZR-07, ZR-11), Vormerkung im Kopf (DO-24) */
-  const { inputs: pIn, avg } = await promotionInputs(db, [memberId], now, ranks)
-  const pInfo = pIn.get(memberId) ? evaluatePromotion(pIn.get(memberId)!, avg, now) : null
+  const { inputs: pIn, avg, labels: pLabels } = await promotionInputs(db, [memberId], now, ranks)
+  const pInfo = pIn.get(memberId) ? evaluatePromotion(pIn.get(memberId)!, avg, now, pLabels) : null
   const promotion = pInfo ? { ...pInfo, chip: promotionChip(pInfo) } : null
   const [plans, requests] = await Promise.all([promotionPlans(db, { memberId }), promotionRequests(db, { pendingOnly: true })])
   const myReq = requests.find(r => r.memberId === memberId)
@@ -262,6 +265,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       discharge: person.dischargedOn ? { on: person.dischargedOn, by: dischargedBy, canReinstate: perms.includes('person.records') && !access.ownLocked } : null,
     },
     promotion,
+    /** Kürzel und Namen der Bereiche der Beförderungsvoraussetzungen (06.2) */
+    promotionLabels: pLabels,
     sanctions,
     matrix,
     matrixOn,

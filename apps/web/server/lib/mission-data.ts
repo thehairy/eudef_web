@@ -22,6 +22,8 @@ export interface RoleInfo {
   areaId: number
   hint: string
   baseUnlock: boolean
+  /** Für alle gesperrt: nur eigene Freigaben (Ausnahmen) öffnen die Rolle */
+  lockedAll: boolean
   disabled: boolean
   sort: number
 }
@@ -39,14 +41,18 @@ export interface MissionMaster {
   limits: SlotLimit[]
   dlcs: Map<number, string>
   baseRoleIds: Set<number>
+  /** Für alle gesperrte Rollen (ohne eigene Freigabe verboten) */
+  lockedRoleIds: Set<number>
   roleName: (id: number) => string
   /** Name und Schlüssel, für Erkennungen wie „Hauptzeus“ oder „Führer“, die auch nach dem Umbenennen greifen sollen */
   roleMatch: (id: number, re: RegExp) => boolean
   areaName: (id: number) => string
+  /** Festgehaltene Bereiche der Beförderungsvoraussetzungen (Setting promotionAreas), sonst null */
+  promotionAreaIds: Partial<Record<'ki' | 'lead' | 'platoonLead' | 'missionSupport', number | null>> | null
 }
 
 export async function loadMaster(db: Db): Promise<MissionMaster> {
-  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs] = await Promise.all([
+  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs, pinned] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select().from(s.area).orderBy(asc(s.area.sort)),
     db.select().from(s.areaTransfer),
@@ -55,8 +61,9 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     db.select().from(s.slotLimit).orderBy(asc(s.slotLimit.sort)),
     db.select().from(s.slotLimitRole),
     db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, 'promotionAreas')),
   ])
-  const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, slug: r.slug, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, disabled: r.disabled, sort: r.sort }))
+  const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, slug: r.slug, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, lockedAll: r.lockedAll, disabled: r.disabled, sort: r.sort }))
   const roleMap = new Map(roleList.map(r => [r.id, r]))
   const areaRows: AreaRow[] = areas.map(a => ({
     id: a.id,
@@ -73,10 +80,12 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     rules: rules.map(r => ({ id: r.id, ifRoleId: r.ifRoleId, ifLevels: parseLevels(r.ifLevels), thenLevel: r.thenLevel as UnlockCode, thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId) })),
     limits: limits.map(l => ({ id: l.id, scope: l.scope, perRole: l.perRole, min: l.min, max: l.max, note: l.note, roleIds: limitRoles.filter(x => x.limitId === l.id).map(x => x.roleId) })),
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
-    baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.disabled).map(r => r.id)),
+    baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.lockedAll && !r.disabled).map(r => r.id)),
+    lockedRoleIds: new Set(roleList.filter(r => r.lockedAll).map(r => r.id)),
     roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
     roleMatch: (id, re) => [roleMap.get(id)?.name, roleMap.get(id)?.slug].some(x => x !== undefined && re.test(x)),
     areaName: id => areaMap.get(id)?.code ?? '–',
+    promotionAreaIds: pinned[0]?.value && typeof pinned[0].value === 'object' ? pinned[0].value as MissionMaster['promotionAreaIds'] : null,
   }
 }
 
@@ -100,7 +109,7 @@ export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: 
     const k = `${memberId}:${roleId}`
     let c = cache.get(k)
     if (!c) {
-      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, rules: master.rules, adjust: adjust.get(memberId) }
+      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, adjust: adjust.get(memberId) }
       c = deriveUnlock(ctx, roleId).code
       cache.set(k, c)
     }

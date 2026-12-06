@@ -4,7 +4,7 @@
  * Der Server liefert nur, was der Betrachter sehen darf; die Reiter folgen denselben Regeln (dossierAccess in @eudef/domain).
  * Beförderungsstand, Dienstakte mit Korrektur, Sanktionen, Matrix und die Formulare der Verwaltung liegen in components/dossier.
  */
-import { fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
+import { berlinDate, fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
 import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
@@ -102,6 +102,27 @@ function leaveStatus(l: { status: string, toOn: string | null }) {
   if (l.status === 'approved') return { label: 'BESTÄTIGT', variant: 'ok' } as const
   if (l.status === 'rejected') return { label: 'ABGELEHNT', variant: 'danger' } as const
   return { label: 'OFFEN', variant: 'pending' } as const
+}
+
+/* Bestätigten Urlaub zurücknehmen (noch nicht begonnen) oder vorzeitig beenden; Server prüft dieselben Regeln (leaveEndPlan) */
+const leaveToday = berlinDate(new Date())
+const endingLeave = ref<number | null>(null)
+const leaveReturnOn = ref(leaveToday)
+const leaveEndable = (l: { status: string, toOn: string | null }) => l.status === 'approved' && (!l.toOn || l.toOn >= leaveToday)
+const leaveStarted = (l: { fromOn: string | null }) => !l.fromOn || l.fromOn < leaveToday
+function startEndLeave(id: number) {
+  endingLeave.value = id
+  leaveReturnOn.value = leaveToday
+}
+async function endLeave(l: { id: number, fromOn: string | null }) {
+  const returnOn = leaveStarted(l) ? leaveReturnOn.value : leaveToday
+  let result = ''
+  const ok = await act(`leave-${l.id}`, async () => {
+    result = (await $fetch(`/api/leave/${l.id}/end`, { method: 'POST', body: { returnOn } })).result
+  })
+  if (!ok) return
+  endingLeave.value = null
+  toast.add({ title: result === 'cancel' ? 'Urlaub zurückgenommen.' : 'Urlaub beendet.', color: 'success' })
 }
 
 /* Urlaub beantragen (eigenes Profil, MG-06) */
@@ -250,10 +271,14 @@ function isRuleSeg(r: { id: number, level: string | null, rule: string | null },
 function isBaseSeg(r: { id: number, base: boolean }, seg: typeof SEG[number]) {
   return r.base && seg.value === 'X' && (ulDraft[r.id] ?? null) === null
 }
-/** „Keine Freigabe“ nicht hervorheben, wenn eine Regel oder die Grundfreigabe die Rolle ohnehin freischaltet – dann zählt nur die wirksame Stufe */
-function isOwnSeg(r: { id: number, base: boolean, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
+/** Segment „✕“ einer für alle gesperrten Rolle, solange keine eigene Stufe (Ausnahme) gewählt ist */
+function isLockSeg(r: { id: number, lockedAll: boolean }, seg: typeof SEG[number]) {
+  return r.lockedAll && seg.value === 'N' && (ulDraft[r.id] ?? null) === null
+}
+/** „Keine Freigabe“ nicht hervorheben, wenn eine Regel, die Grundfreigabe oder die Sperre für alle ohnehin die wirksame Stufe bestimmt */
+function isOwnSeg(r: { id: number, base: boolean, lockedAll: boolean, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
   const draft = ulDraft[r.id] ?? null
-  return draft === seg.value && !(seg.value === null && ((!!r.rule && r.level !== null) || r.base))
+  return draft === seg.value && !(seg.value === null && ((!!r.rule && r.level !== null) || r.base || r.lockedAll))
 }
 function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false, base = false) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
@@ -699,22 +724,67 @@ async function unlinkDiscord() {
               <div
                 v-for="l in d.overview.leaves"
                 :key="l.id"
-                class="text-[14px] flex items-center gap-2.5 justify-between"
+                class="flex flex-col gap-2"
               >
-                <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
-                <span class="flex items-center gap-2">
-                  <EuButton
-                    v-if="d.access.self && l.status === 'pending'"
-                    size="s"
+                <div class="text-[14px] flex items-center gap-2.5 justify-between">
+                  <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
+                  <span class="flex items-center gap-2">
+                    <EuButton
+                      v-if="d.access.self && l.status === 'pending'"
+                      size="s"
 
-                    :disabled="busy === `leave-${l.id}`"
-                    @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
-                  >Zurückziehen</EuButton>
-                  <EuChip
-                    size="s"
-                    :variant="leaveStatus(l).variant"
-                  >{{ leaveStatus(l).label }}</EuChip>
-                </span>
+                      :disabled="busy === `leave-${l.id}`"
+                      @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
+                    >Zurückziehen</EuButton>
+                    <EuButton
+                      v-else-if="leaveEndable(l) && endingLeave !== l.id"
+                      size="s"
+                      :data-testid="`leave-end-${l.id}`"
+                      @click="startEndLeave(l.id)"
+                    >{{ leaveStarted(l) ? 'Vorzeitig beenden' : 'Zurücknehmen' }}</EuButton>
+                    <EuChip
+                      size="s"
+                      :variant="leaveStatus(l).variant"
+                    >{{ leaveStatus(l).label }}</EuChip>
+                  </span>
+                </div>
+                <div
+                  v-if="endingLeave === l.id"
+                  class="flex flex-wrap items-end gap-2.5 rounded-sm border border-line px-3 py-2.5"
+                  :data-testid="`leave-end-form-${l.id}`"
+                >
+                  <EuField
+                    v-if="leaveStarted(l)"
+                    class="flex-[1_1_150px]"
+                  >
+                    Wieder da ab<EuInput
+                      v-model="leaveReturnOn"
+                      type="date"
+                      name="returnOn"
+                      :min="leaveToday"
+                      :max="l.toOn ?? undefined"
+                    />
+                  </EuField>
+                  <p
+                    v-else
+                    class="text-[13px] text-ink-muted m-0 flex-[1_1_150px]"
+                  >
+                    Der Urlaub hat noch nicht begonnen und wird ganz zurückgenommen.
+                  </p>
+                  <span class="flex gap-2">
+                    <EuButton
+                      size="s"
+                      variant="primary"
+                      :disabled="busy === `leave-${l.id}` || !leaveReturnOn"
+                      @click="endLeave(l)"
+                    >{{ leaveStarted(l) ? 'Beenden' : 'Zurücknehmen' }}</EuButton>
+                    <EuButton
+                      size="s"
+                      variant="ghost"
+                      @click="endingLeave = null"
+                    >Abbrechen</EuButton>
+                  </span>
+                </div>
               </div>
               <p
                 v-if="!d.overview.leaves.length"
@@ -1519,7 +1589,7 @@ async function unlinkDiscord() {
                 </EuButton>
               </div>
               <p class="m-0 text-[12px] text-ink-muted">
-                Ab diesem Tag zählen „+KI seit letzter Beförderung“ und die Mindesttage.
+                Ab diesem Tag zählen „+{{ d.promotionLabels.ki.code }} seit letzter Beförderung“ und die Mindesttage.
               </p>
             </div>
           </div>
@@ -1806,7 +1876,7 @@ async function unlinkDiscord() {
             <div
               class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4"
             >
-              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span>
+              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span><span><strong class="text-danger-text border border-dashed border-danger-text rounded-sm px-1">✕</strong> für alle gesperrt – eigene Stufe = Ausnahme</span>
             </div>
             <div
               class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))]"
@@ -1829,10 +1899,13 @@ async function unlinkDiscord() {
                   :class="(ulDraft[r.id] ?? null) !== (r.own ?? null) ? 'bg-accent-soft' : ''"
                 >
                   <span
-                    :title="r.rule ? `${r.name}\n${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.` : r.base ? `${r.name}\nGrundfreigabe: für jedes Mitglied freigeschaltet. Eine eigene Stufe ersetzt sie.` : r.name"
+                    :title="r.lockedAll ? `${r.name}\nFür alle gesperrt. Eine eigene Stufe (Frei, 1st, 2nd) gibt die Rolle nur für diese Person frei.` : r.rule ? `${r.name}\n${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.` : r.base ? `${r.name}\nGrundfreigabe: für jedes Mitglied freigeschaltet. Eine eigene Stufe ersetzt sie.` : r.name"
                     class="flex-[1_1_auto] text-ink text-[13px] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
                   >{{ r.name }}<span
-                    v-if="r.baseUnlock"
+                    v-if="r.lockedAll"
+                    class="font-mono text-danger-text text-[10px] ml-1.5"
+                  >GESPERRT</span><span
+                    v-else-if="r.baseUnlock"
                     class="font-mono text-ok-text text-[10px] ml-1.5"
                   >ALLE</span></span>
                   <span
@@ -1844,12 +1917,13 @@ async function unlinkDiscord() {
                     :key="sg.label"
                     type="button"
                     :aria-pressed="(ulDraft[r.id] ?? null) === sg.value"
-                    :aria-label="`${r.name}: ${sg.title}${isRuleSeg(r, sg) ? ' (durch Regel)' : isBaseSeg(r, sg) ? ' (Grundfreigabe)' : ''}`"
-                    :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : isBaseSeg(r, sg) ? `${sg.title} durch Grundfreigabe (für alle)` : sg.title"
+                    :aria-label="`${r.name}: ${sg.title}${isRuleSeg(r, sg) ? ' (durch Regel)' : isBaseSeg(r, sg) ? ' (Grundfreigabe)' : isLockSeg(r, sg) ? ' (für alle gesperrt)' : ''}`"
+                    :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : isBaseSeg(r, sg) ? `${sg.title} durch Grundfreigabe (für alle)` : isLockSeg(r, sg) ? `${sg.title}: Rolle für alle gesperrt` : sg.title"
                     :data-rule="isRuleSeg(r, sg) || undefined"
                     :data-base="isBaseSeg(r, sg) || undefined"
+                    :data-locked="isLockSeg(r, sg) || undefined"
                     class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
-                    :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg), isBaseSeg(r, sg))"
+                    :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg), isBaseSeg(r, sg) || isLockSeg(r, sg))"
                     @click="ulDraft[r.id] = sg.value"
                   >{{ sg.label }}</button></span>
                 </div>

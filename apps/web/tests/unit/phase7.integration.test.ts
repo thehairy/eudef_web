@@ -125,7 +125,7 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     expect((await records('probe')).find(r => r.kind === 'BEFÖRDERUNG')!.text).toContain(`ausgesprochen bei „Probe“ durch ${tag}-zeus`)
   })
 
-  it('Vorschlag aus dem AAR freigeben oder ablehnen (ZR-13, RE-10, RE-11)', async () => {
+  it('Ältere Vorschläge aus dem AAR freigeben oder ablehnen (ZR-13, RE-11)', async () => {
     const opId = await insertId(db.insert(s.operation).values({ type: 'main_event', title: `${tag} Einsatz`, date: day(-1) }))
     const req = await requestPromotion(db, viewer('zeus'), opId, ids.neu!, ids.r2!)
     expect(req).toBeTypeOf('number')
@@ -180,9 +180,12 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     }
     const m = await createMission(db, viewer('chef', CHEF), input)
     ids.mission = m.id
-    // GR-05: Wer die Mission leitet, darf Beförderungen auch ohne „promo.propose“ vorschlagen und aussprechen
-    expect((await aarForm(db, m.id, viewer('zeus')))!).toMatchObject({ canPropose: true, canPronounce: true })
-    expect((await aarForm(db, m.id, viewer('muster')))?.canPropose ?? false).toBe(false)
+    // GR-05: Wer die Mission leitet, darf vorgemerkte Beförderungen auch ohne „promo.propose“ aussprechen; Vorschlagen im AAR gibt es nicht mehr
+    const zeusForm = (await aarForm(db, m.id, viewer('zeus')))!
+    expect(zeusForm).toMatchObject({ canPronounce: true })
+    expect(zeusForm).not.toHaveProperty('canPropose')
+    expect(zeusForm).not.toHaveProperty('promo')
+    expect((await aarForm(db, m.id, viewer('muster')))?.canPronounce ?? false).toBe(false)
     await takeSlot(db, viewer('neu'), m.id, 'alpha:0')
     await addRecordEntry(db, viewer('chef', CHEF), ids.neu!, { kind: 'ENTLASSUNG', date: day(0), text: 'Inaktivität' })
     expect((await member('neu')).dischargedOn).toBe(day(0))
