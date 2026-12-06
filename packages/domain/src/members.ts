@@ -7,8 +7,10 @@
 export const CANDIDATE_CAREER = 'Anwärter'
 /** Laufbahn der Reservisten (feste Laufbahn ohne Manöver-Pflicht) */
 export const RESERVE_CAREER = 'Reservist'
-/** Rang, mit dem Anwärter angelegt und in die Mannschaft übernommen werden */
+/** Rang, mit dem Anwärter angelegt werden */
 export const ENTRY_RANK = 'Schütze'
+/** Rang nach der Übernahme in die Mannschaft, solange in 06.6 Organisation kein anderer eingestellt ist */
+export const TAKEOVER_RANK_DEFAULT = 'Jäger'
 /** Ohne Einsatz in so vielen Tagen gilt ein Mitglied als inaktiv (MG-03) */
 export const INACTIVE_AFTER_DAYS = 45
 

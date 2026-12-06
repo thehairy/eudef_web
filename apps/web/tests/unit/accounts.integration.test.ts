@@ -156,6 +156,8 @@ describe.skipIf(!url)('Konten und Sitzungen gegen MySQL', () => {
     expect(await loadSettings(db, ids.member!)).toMatchObject({ accent: 'blue', notifySlot: true })
     await saveSettings(db, ids.member!, { accent: 'olive', notifySlot: false })
     expect(await loadSettings(db, ids.member!)).toMatchObject({ accent: 'olive', notifySlot: false, notifyMissions: true, slotView: 'tiles' })
+    await saveSettings(db, ids.member!, { accent: 'neon-pink' })
+    expect((await loadSettings(db, ids.member!)).accent).toBe('neon-pink')
   })
 
   it('Landingpage: nächste veröffentlichte Missionen mit Belegung der freigegebenen Slots', async () => {

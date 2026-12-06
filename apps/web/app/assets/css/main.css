@@ -69,6 +69,31 @@
   --accent-soft: rgb(217 119 6 / 0.18);
 }
 
+:root[data-accent="red"] {
+  --accent: var(--accent-red);
+  --accent-text: var(--accent-red-text);
+  --accent-soft: rgb(229 72 77 / 0.18);
+}
+
+/* Neon: Akzent leuchtet als Text, Fläche etwas schwächer, damit Chips nicht überstrahlen */
+:root[data-accent="neon-green"] {
+  --accent: var(--accent-neon-green);
+  --accent-text: var(--accent-neon-green);
+  --accent-soft: rgb(57 255 20 / 0.14);
+}
+
+:root[data-accent="neon-pink"] {
+  --accent: var(--accent-neon-pink);
+  --accent-text: var(--accent-neon-pink-text);
+  --accent-soft: rgb(255 43 214 / 0.16);
+}
+
+:root[data-accent="neon-cyan"] {
+  --accent: var(--accent-neon-cyan);
+  --accent-text: var(--accent-neon-cyan);
+  --accent-soft: rgb(0 229 255 / 0.14);
+}
+
 @layer base {
   html {
     background: var(--bg);
