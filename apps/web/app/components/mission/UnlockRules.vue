@@ -4,7 +4,7 @@
  * Die Bedingung ist eine Stufenliste (z. B. nur 2nd UP oder freigeschaltet); „mindestens“ ist eine Vorbelegung.
  * Änderungen werden gesammelt und mit „Regeln speichern“ übernommen. Die Regeln stehen nach dem Bereich ihrer
  * Bedingungsrolle gruppiert, wie sie geladen wurden – damit eine Regel beim Bearbeiten nicht wegspringt. Neue Regeln
- * stehen bis zum Speichern unten. Gespeichert wird in der angezeigten Reihenfolge, damit „Regel #n“ in Meldungen passt.
+ * stehen bis zum Speichern unten. Innerhalb eines Bereichs lassen sich Regeln mit ↑/↓ umsortieren. Gespeichert wird in der angezeigten Reihenfolge, damit „Regel #n“ in Meldungen passt.
  */
 import { formatLevels, levelsAtLeast, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -87,6 +87,19 @@ function addRule() {
   draft.value.push({ ifRoleId: first.id, ifLevels: levelsAtLeast('1'), thenRoleIds: [], thenLevel: '2' })
   groupKeys.value.push('new')
 }
+/** Regel innerhalb ihrer Gruppe um eine Stelle verschieben (tauscht mit der Nachbarregel derselben Gruppe) */
+function moveRule(i: number, dir: -1 | 1) {
+  const g = ruleGroups.value.find(x => x.items.some(y => y.i === i))
+  if (!g) return
+  const pos = g.items.findIndex(y => y.i === i)
+  const other = g.items[pos + dir]
+  if (!other) return
+  const j = other.i
+  const d = draft.value
+  ;[d[i], d[j]] = [d[j]!, d[i]!]
+  const k = groupKeys.value
+  ;[k[i], k[j]] = [k[j]!, k[i]!]
+}
 function removeRule(i: number) {
   draft.value.splice(i, 1)
   groupKeys.value.splice(i, 1)
@@ -134,159 +147,192 @@ async function save() {
     >
       Noch keine Regeln.
     </p>
-    <section
-      v-for="g in ruleGroups"
-      :key="g.key"
-      :aria-label="`Regeln für Bereich ${g.name}`"
-      data-testid="unlock-rule-group"
+    <div
+      v-if="ruleGroups.length"
+      class="flex flex-col gap-4 border-b border-line px-5 py-4"
     >
-      <div class="flex items-center gap-2 border-b border-line bg-surface-200 px-5 py-2">
-        <span
-          v-if="g.color"
-          class="size-2 rounded-full"
-          :style="{ background: g.color }"
-        />
-        <EuLabel
-          as="h3"
-          class="m-0"
-        >
-          {{ g.name }}
-        </EuLabel>
-        <span class="font-mono text-[10px] text-ink-dim">{{ g.items.length }} {{ g.items.length === 1 ? 'Regel' : 'Regeln' }}</span>
-      </div>
-      <div
-        v-for="{ r, i, n } in g.items"
-        :key="i"
-        class="flex flex-col gap-2 border-b border-line px-5 py-3.5"
-        data-testid="unlock-rule"
+      <section
+        v-for="g in ruleGroups"
+        :key="g.key"
+        :aria-label="`Regeln für Bereich ${g.name}`"
+        class="overflow-hidden rounded-md border border-l-4"
+        :class="g.color ? '' : 'border-dashed border-line'"
+        :style="g.color ? { borderColor: g.color } : undefined"
+        data-testid="unlock-rule-group"
       >
-        <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
-          <span class="font-mono text-[11px] text-ink-dim">#{{ n }}</span>
-          Wenn
-          <EuInput
-            v-model.number="r.ifRoleId"
-            as="select"
-            class="w-50 max-w-full"
-            :aria-label="`Regel ${n}: Bedingungsrolle`"
-          >
-            <optgroup
-              v-for="rg in roleGroups"
-              :key="rg.key"
-              :label="rg.name"
-            >
-              <option
-                v-for="ro in rg.items"
-                :key="ro.id"
-                :value="ro.id"
-              >
-                {{ ro.name }}{{ ro.disabled ? ' (deaktiviert)' : '' }}
-              </option>
-            </optgroup>
-          </EuInput>
+        <div
+          class="flex items-center gap-2 border-b px-4 py-2"
+          :class="g.color ? '' : 'border-line bg-surface-200'"
+          :style="g.color ? { borderColor: g.color, background: `color-mix(in srgb, ${g.color} 18%, transparent)` } : undefined"
+        >
           <span
-            role="group"
-            :aria-label="`Regel ${n}: Stufen der Bedingung`"
-            class="flex gap-1"
+            v-if="g.color"
+            class="size-2.5 rounded-full"
+            :style="{ background: g.color }"
+          />
+          <EuLabel
+            as="h3"
+            class="m-0"
           >
-            <EuButton
-              v-for="l in LEVELS"
-              :key="l.code"
+            {{ g.name }}
+          </EuLabel>
+          <span class="font-mono text-[10px] text-ink-dim">{{ g.items.length }} {{ g.items.length === 1 ? 'Regel' : 'Regeln' }}</span>
+        </div>
+        <div
+          v-for="({ r, i, n }, idx) in g.items"
+          :key="i"
+          class="flex flex-col gap-2 border-b border-line px-4 py-3.5 last:border-b-0"
+          data-testid="unlock-rule"
+        >
+          <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
+            <span class="font-mono text-[11px] text-ink-dim">#{{ n }}</span>
+            Wenn
+            <EuInput
+              v-model.number="r.ifRoleId"
+              as="select"
+              class="w-50 max-w-full"
+              :aria-label="`Regel ${n}: Bedingungsrolle`"
+            >
+              <optgroup
+                v-for="rg in roleGroups"
+                :key="rg.key"
+                :label="rg.name"
+              >
+                <option
+                  v-for="ro in rg.items"
+                  :key="ro.id"
+                  :value="ro.id"
+                >
+                  {{ ro.name }}{{ ro.disabled ? ' (deaktiviert)' : '' }}
+                </option>
+              </optgroup>
+            </EuInput>
+            <span
+              role="group"
+              :aria-label="`Regel ${n}: Stufen der Bedingung`"
+              class="flex gap-1"
+            >
+              <EuButton
+                v-for="l in LEVELS"
+                :key="l.code"
+                size="s"
+                :aria-pressed="r.ifLevels.includes(l.code)"
+                @click="toggleLevel(r, l.code)"
+              >{{ l.label }}</EuButton>
+            </span>
+            <EuInput
+              as="select"
               size="s"
-              :aria-pressed="r.ifLevels.includes(l.code)"
-              @click="toggleLevel(r, l.code)"
-            >{{ l.label }}</EuButton>
-          </span>
-          <EuInput
-            as="select"
-            size="s"
-            class="w-36 max-w-full"
-            value=""
-            :aria-label="`Regel ${n}: mindestens …`"
-            @change="setMin(r, $event)"
-          >
-            <option value="">
-              mindestens …
-            </option>
-            <option
-              v-for="l in LEVELS"
-              :key="l.code"
-              :value="l.code"
+              class="w-36 max-w-full"
+              value=""
+              :aria-label="`Regel ${n}: mindestens …`"
+              @change="setMin(r, $event)"
             >
-              {{ l.label }}
-            </option>
-          </EuInput>
-        </div>
-        <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
-          <span class="font-mono text-[11px] text-ink-dim">→</span>
-          dann
-          <span
-            v-for="t in r.thenRoleIds"
-            :key="t"
-            class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-300 py-1 pr-1 pl-2.5 text-[13px] text-ink"
-          >
-            {{ roleName(t) }}
-            <button
-              type="button"
-              class="cursor-pointer border-0 bg-transparent px-1 text-danger-text"
-              :aria-label="`${roleName(t)} aus Regel ${n} entfernen`"
-              @click="r.thenRoleIds = r.thenRoleIds.filter(x => x !== t)"
-            >×</button>
-          </span>
-          <EuInput
-            as="select"
-            class="w-50 max-w-full"
-            value=""
-            :aria-label="`Regel ${n}: Rolle hinzufügen`"
-            @change="addTarget(r, $event)"
-          >
-            <option value="">
-              + Rolle …
-            </option>
-            <optgroup
-              v-for="rg in targetGroups(r)"
-              :key="rg.key"
-              :label="rg.name"
+              <option value="">
+                mindestens …
+              </option>
+              <option
+                v-for="l in LEVELS"
+                :key="l.code"
+                :value="l.code"
+              >
+                {{ l.label }}
+              </option>
+            </EuInput>
+          </div>
+          <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
+            <span class="font-mono text-[11px] text-ink-dim">→</span>
+            dann
+            <span
+              v-for="t in r.thenRoleIds"
+              :key="t"
+              class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-300 py-1 pr-1 pl-2.5 text-[13px] text-ink"
+            >
+              {{ roleName(t) }}
+              <button
+                type="button"
+                class="cursor-pointer border-0 bg-transparent px-1 text-danger-text"
+                :aria-label="`${roleName(t)} aus Regel ${n} entfernen`"
+                @click="r.thenRoleIds = r.thenRoleIds.filter(x => x !== t)"
+              >×</button>
+            </span>
+            <EuInput
+              as="select"
+              class="w-50 max-w-full"
+              value=""
+              :aria-label="`Regel ${n}: Rolle hinzufügen`"
+              @change="addTarget(r, $event)"
+            >
+              <option value="">
+                + Rolle …
+              </option>
+              <optgroup
+                v-for="rg in targetGroups(r)"
+                :key="rg.key"
+                :label="rg.name"
+              >
+                <option
+                  v-for="ro in rg.items"
+                  :key="ro.id"
+                  :value="ro.id"
+                >
+                  {{ ro.name }}
+                </option>
+              </optgroup>
+            </EuInput>
+            mindestens
+            <EuInput
+              v-model="r.thenLevel"
+              as="select"
+              class="w-40 max-w-full"
+              :aria-label="`Regel ${n}: Zielstufe`"
             >
               <option
-                v-for="ro in rg.items"
-                :key="ro.id"
-                :value="ro.id"
+                v-for="l in LEVELS"
+                :key="l.code"
+                :value="l.code"
               >
-                {{ ro.name }}
+                {{ l.label }}
               </option>
-            </optgroup>
-          </EuInput>
-          mindestens
-          <EuInput
-            v-model="r.thenLevel"
-            as="select"
-            class="w-40 max-w-full"
-            :aria-label="`Regel ${n}: Zielstufe`"
-          >
-            <option
-              v-for="l in LEVELS"
-              :key="l.code"
-              :value="l.code"
+            </EuInput>
+            <span class="ml-auto flex gap-1">
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :disabled="idx === 0"
+                :aria-label="`Regel ${n} nach oben`"
+                title="Nach oben"
+                @click="moveRule(i, -1)"
+              >
+                ↑
+              </EuButton>
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :disabled="idx === g.items.length - 1"
+                :aria-label="`Regel ${n} nach unten`"
+                title="Nach unten"
+                @click="moveRule(i, 1)"
+              >
+                ↓
+              </EuButton>
+            </span>
+            <EuButton
+              size="icon"
+              variant="danger"
+              :aria-label="`Regel ${n} entfernen`"
+              @click="removeRule(i)"
             >
-              {{ l.label }}
-            </option>
-          </EuInput>
-          <EuButton
-            size="icon"
-            variant="danger"
-            class="ml-auto"
-            :aria-label="`Regel ${n} entfernen`"
-            @click="removeRule(i)"
-          >
-            ×
-          </EuButton>
+              ×
+            </EuButton>
+          </div>
+          <p class="m-0 text-[12px] text-ink-muted">
+            Wenn {{ roleName(r.ifRoleId) }} {{ condText(r.ifLevels) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
+            mindestens {{ LEVELS.find(l => l.code === r.thenLevel)?.label }}.
+          </p>
         </div>
-        <p class="m-0 text-[12px] text-ink-muted">
-          Wenn {{ roleName(r.ifRoleId) }} {{ condText(r.ifLevels) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
-          mindestens {{ LEVELS.find(l => l.code === r.thenLevel)?.label }}.
-        </p>
-      </div>
-    </section>
+      </section>
+    </div>
     <div class="flex flex-wrap items-center gap-3 px-5 py-4">
       <EuButton
         variant="accent"
