@@ -40,6 +40,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '06.6', label: 'Organisation', to: '/portal/admin/organisation', sub: true, anyOf: ['org.edit'] },
   { no: '06.8', label: 'Discord', to: '/portal/admin/discord', sub: true, superuser: true },
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
+  { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

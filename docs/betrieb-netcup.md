@@ -52,6 +52,7 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    | `NUXT_DISCORD_CLIENT_SECRET` | aus dem Discord Developer Portal |
    | `NUXT_DISCORD_BOT_TOKEN` | optional (auch im Adminpanel 06.8 Discord möglich) |
    | `NUXT_SECRET_KEY` | langer Zufallswert, mind. 32 Zeichen (`openssl rand -base64 48`); verschlüsselt Token und Secrets aus dem Adminpanel |
+   | `NUXT_GITHUB_TOKEN` | optional, für 07.1 GitHub-Changelog: fine-grained Token nur mit „Contents: read“ auf das Repo (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist) |
 
    | Variable | Wert |
    |---|---|
