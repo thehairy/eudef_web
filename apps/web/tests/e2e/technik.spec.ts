@@ -33,7 +33,7 @@ test.describe('Lexikon, Modset und Changelog', () => {
     await page.goto('/portal/lexikon')
     await expect(page.getByRole('heading', { name: 'Lexikon & Technik' })).toBeVisible()
     await expect(page.getByTestId('lex-teamspeak')).toContainText('ts.example.invalid')
-    await expect(page.getByTestId('lex-teamspeak')).toContainText('Fr & Sa 16:30–18:00 Uhr')
+    await expect(page.getByTestId('lex-teamspeak')).toContainText('Anwärter buchen ihn in ihrem Profil')
     await expect(page.getByTestId('lex-server')).toContainText('GAMESERVER')
     await expect(page.getByText('MODPACK-SYNC IN 5 SCHRITTEN')).toBeVisible()
     await expect(page.getByText('Preset laden, Spiel starten, Server per Direktverbindung beitreten.')).toBeVisible()

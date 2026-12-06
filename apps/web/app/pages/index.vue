@@ -48,7 +48,7 @@ const facts = [
 const concept = [
   { title: 'Erfahrene Gemeinschaft', text: 'Gegründet im November 2023 aus zwei etablierten Clans, die seit 2020 bzw. 2021 bestehen. Strukturierte Gruppen und Trupps bei 20–25 aktiven Mitgliedern.' },
   { title: 'Dynamisches MilSim', text: 'Eigene Missionen aus dem 3DEN-Editor, live gesteuert durch einen eventleitenden Zeus. Realistischer Simulationsgrad gepaart mit echtem Spielspaß.' },
-  { title: 'Unkomplizierter Einstieg', text: 'Keine Bewerbungsschreiben. Erstes Gespräch & Techcheck auf Discord oder Fr/Sa von 16:30–18:00 Uhr auf dem TeamSpeak. Erstmal mitspielen, danach entscheiden.' },
+  { title: 'Unkomplizierter Einstieg', text: 'Keine Bewerbungsschreiben. Erstes Gespräch & Techcheck auf dem TeamSpeak – den Termin wählst du nach dem Discord-Login selbst. Erstmal mitspielen, danach entscheiden.' },
   { title: 'Anfänger & Veteranen', text: 'Umfangreiches eigenes Lexikon mit Guides zu ACE, ACRE und Performance-Optimierung – für einen reibungslosen Start.', link: { to: '/portal/lexikon', label: 'Zum Lexikon →' }, id: 'lexikon' },
 ]
 
@@ -493,10 +493,14 @@ onMounted(() => {
             as="p"
             class="mx-0 mt-0 mb-3.5"
           >
-            SPRECHZEITEN
+            KENNENLERNEN &amp; TECHCHECK
           </EuLabel>
           <p class="text-[14px] m-0">
-            Fr &amp; Sa · 16:30–18:00 Uhr<br><span class="text-ink-muted">Kennenlernen &amp; Techcheck auf dem TeamSpeak</span>
+            <NuxtLink
+              to="/login"
+              class="text-ink underline underline-offset-3"
+              data-testid="footer-booking"
+            >Termin buchen</NuxtLink><br><span class="text-ink-muted">Nach dem Discord-Login Wunschtermine wählen, Gespräch auf dem TeamSpeak</span>
           </p>
         </div>
         <nav aria-label="Footer">
