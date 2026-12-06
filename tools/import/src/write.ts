@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, isNull, like, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, like, notInArray, sql } from 'drizzle-orm'
 import type { Database } from '@eudef/db'
 import { schema as s } from '@eudef/db'
 import type { ImportPlan } from './resolve.ts'
@@ -150,6 +150,8 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
     await tx.delete(s.operation)
     await tx.delete(s.legacyHours)
     await tx.delete(s.unlock)
+    // Vom Ausbildungscenter vergebene Freigaben sind mit weg → beim nächsten Abgleich im Portal neu vergeben
+    await tx.delete(s.unlockGrant)
     await tx.delete(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))
 
     await insertMany(plan.operations, part => tx.insert(s.operation).values(part.map(o => ({
@@ -286,7 +288,9 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       .where(and(eq(s.auditLog.action, RULE_ADMIN_ACTION), isNotNull(s.auditLog.actorId)))
     const keepRules = Number(ruleEdits[0]?.n ?? 0) > 0 && !opts.forceRules
     if (!keepRules) {
-      await tx.delete(s.unlockRule)
+      // Regeln aus dem Ausbildungscenter (mit Stunden-/Meilenstein-Bedingung) kennt die Mitgliederliste nicht → behalten
+      const training = (await tx.selectDistinct({ id: s.unlockRuleCondition.ruleId }).from(s.unlockRuleCondition)).map(r => r.id)
+      await tx.delete(s.unlockRule).where(training.length ? notInArray(s.unlockRule.id, training) : undefined)
       for (const [i, r] of plan.unlockRules.entries()) {
         const res = await tx.insert(s.unlockRule).values({ ifRoleId: roleId.get(r.ifRoleSlug)!, ifLevels: r.ifLevels, thenLevel: r.thenLevel, sort: i })
         await tx.insert(s.unlockRuleTarget).values(r.thenRoleSlugs.map(sl => ({ ruleId: res[0].insertId, roleId: roleId.get(sl)! })))

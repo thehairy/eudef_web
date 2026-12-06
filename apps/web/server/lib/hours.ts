@@ -8,6 +8,7 @@ import { trainerFactor } from './aar.ts'
 import { PROMOTION_AREAS_SETTING, promotionAreas } from './promotions.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
+import { dropRulesUsing } from './milestones.ts'
 import type { Db } from './people.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -222,7 +223,11 @@ export async function saveAreas(db: Database, actor: Actor, input: { trainerFact
       if (!a) continue
       if (!a.free) throw new ServiceError(`Bereich ${a.code} ist in Benutzung (${a.usage}) und kann nicht gelöscht werden.`, 409)
     }
-    if (removed.length) await tx.delete(s.area).where(inArray(s.area.id, removed))
+    if (removed.length) {
+      // Regeln mit Bedingung auf diese Bereiche oder ihre Meilensteine ganz entfernen (sonst würden sie lockerer)
+      await dropRulesUsing(tx, { areaIds: removed })
+      await tx.delete(s.area).where(inArray(s.area.id, removed))
+    }
     const idOf = new Map<number, number>()
     for (const [i, a] of input.areas.entries()) {
       const values = { code: a.code.trim().slice(0, 16), name: a.name.trim().slice(0, 64), color: /^#[0-9a-f]{6}$/i.test(a.color) ? a.color : '#9AA3B2', sort: i }

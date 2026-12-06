@@ -5,7 +5,7 @@ import type { PermissionKey } from './permissions.ts'
  * Der Server liefert nur, was hier erlaubt ist; die Oberfläche blendet nach denselben Regeln aus.
  */
 
-export type DossierTab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw' | 'adm'
+export type DossierTab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'ausb' | 'notes' | 'anw' | 'adm'
 
 export interface DossierAccess {
   /** Eigenes Dossier */
@@ -27,6 +27,8 @@ export interface DossierAccess {
     notes: boolean
     leaveDecide: boolean
     onboard: boolean
+    /** Meilensteine abhaken (Reiter Ausbildungen); nicht bei sich selbst, außer Superuser */
+    milestones: boolean
   }
   /** Sichtbarkeit sensibler Inhalte (DS-09) */
   see: {
@@ -61,7 +63,7 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean, su
   const admin = PERSON_RIGHTS.some(has) || SANCTION_LEVEL_RIGHTS.some(has)
   const tabs: DossierTab[] = ['ov', 'ops', 'fb']
   if (has('person.sanctions')) tabs.push('akte')
-  tabs.push('qual')
+  tabs.push('qual', 'ausb')
   if (has('person.notes')) tabs.push('notes')
   // Anwesenheit für Gesprächstermine mit Anwärtern: nur im eigenen Profil
   if (self && has('member.onboard')) tabs.push('anw')
@@ -82,6 +84,7 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean, su
       notes: has('person.notes'),
       leaveDecide: has('person.leave'),
       onboard: has('member.onboard'),
+      milestones: has('training.milestones') && !ownLocked,
     },
     see: {
       sanctions: has('person.sanctions'),

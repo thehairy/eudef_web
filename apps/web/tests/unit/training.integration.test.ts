@@ -1,0 +1,113 @@
+/**
+ * Ausbildungscenter gegen eine echte MySQL: Meilensteine pflegen, Regeln mit Stunden-/Meilenstein-Bedingungen speichern,
+ * einmalige Vergabe (bleibt bei Abzug, kommt nach Senken von Hand nicht wieder), Akteneintrag, Löschschutz.
+ * Ohne DATABASE_URL übersprungen. Nur erfundene Namen mit Lauf-Präfix.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { and, createDb, eq, like, schema as s } from '@eudef/db'
+import { ServiceError } from '../../server/lib/member-admin.ts'
+import { addMilestone, deleteMilestone, milestoneList } from '../../server/lib/milestones.ts'
+import { addRole, deleteRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
+import { applyTrainingGrants, memberTraining, setMemberMilestone } from '../../server/lib/training.ts'
+
+const url = process.env.DATABASE_URL
+
+describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
+  const { db, pool } = createDb({ url: url ?? '', connectionLimit: 4 })
+  const tag = `t${Date.now().toString(36)}`
+  const ids: Record<string, number> = {}
+  const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
+  const actor = () => ({ id: ids.admin!, callsign: `${tag}-admin` })
+  const level = async (roleId: number) => (await db.select().from(s.unlock).where(and(eq(s.unlock.memberId, ids.muster!), eq(s.unlock.roleId, roleId))))[0]?.level ?? null
+  let savedRules: Awaited<ReturnType<typeof roleData>>['rules'] = []
+
+  beforeAll(async () => {
+    savedRules = (await roleData(db)).rules
+    ids.area = await insertId(db.insert(s.area).values({ code: `A${tag}`.slice(0, 16), name: `${tag} Infanterie`, color: '#888888' }))
+    ids.admin = await insertId(db.insert(s.member).values({ callsign: `${tag}-admin` }))
+    ids.muster = await insertId(db.insert(s.member).values({ callsign: `${tag}-muster` }))
+    ids.schuetze = (await addRole(db, actor(), `${tag} Schütze`, ids.area)).id
+    ids.grenadier = (await addRole(db, actor(), `${tag} Grenadier`, ids.area)).id
+    ids.spaeher = (await addRole(db, actor(), `${tag} Späher`, ids.area)).id
+    ids.op = await insertId(db.insert(s.operation).values({ type: 'main_event', title: `${tag} Einsatz`, date: '2025-01-10', creditHours: 12 }))
+    await db.insert(s.participation).values({ operationId: ids.op, memberId: ids.muster, roleId: ids.schuetze, roleName: 'Schütze', areaId: ids.area })
+  })
+
+  afterAll(async () => {
+    await saveRules(db, actor(), savedRules.map(({ id: _id, ...r }) => r))
+    await db.delete(s.operation).where(like(s.operation.title, `${tag}%`))
+    await db.delete(s.auditLog).where(eq(s.auditLog.actorId, ids.admin!))
+    await db.delete(s.member).where(like(s.member.callsign, `${tag}-%`))
+    await db.delete(s.role).where(like(s.role.name, `${tag}%`))
+    await db.delete(s.area).where(like(s.area.name, `${tag}%`))
+    await pool.end()
+  })
+
+  it('Meilensteine anlegen, doppelt abgelehnt, Reihenfolge', async () => {
+    ids.ms1 = (await addMilestone(db, actor(), ids.area!, 'Abschluss Stufe I')).id
+    ids.ms2 = (await addMilestone(db, actor(), ids.area!, 'Abschluss Stufe II')).id
+    await expect(addMilestone(db, actor(), ids.area!, 'abschluss stufe i')).rejects.toBeInstanceOf(ServiceError)
+    const list = (await milestoneList(db)).filter(m => m.areaId === ids.area)
+    expect(list.map(m => m.name)).toEqual(['Abschluss Stufe I', 'Abschluss Stufe II'])
+  })
+
+  it('Regel speichern; vergibt erst, wenn alle Bedingungen erfüllt sind, mit Akteneintrag', async () => {
+    const rules = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    await saveRules(db, actor(), [...rules, {
+      ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [ids.grenadier!], thenLevel: 'X',
+      conditions: [{ kind: 'roleHours', roleId: ids.schuetze!, hours: 10 }, { kind: 'milestone', milestoneId: ids.ms2! }],
+    }])
+    const saved = (await roleData(db)).rules.find(r => r.thenRoleIds.includes(ids.grenadier!))
+    expect(saved?.conditions).toHaveLength(2)
+
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(0)
+    expect(await level(ids.grenadier!)).toBeNull()
+
+    const res = await setMemberMilestone(db, actor(), ids.muster!, ids.ms2!, { achieved: true, date: '2025-01-11', note: 'gut' })
+    expect(res).toEqual({ changed: true, granted: 1 })
+    expect(await level(ids.grenadier!)).toBe('X')
+    const records = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.muster!))
+    expect(records.map(r => r.text).join('\n')).toContain('Meilenstein erreicht: Abschluss Stufe II')
+    expect(records.map(r => r.text).join('\n')).toContain('Slotfreigabe aus dem Ausbildungscenter')
+  })
+
+  it('bleibt bei Stundenabzug und Zurücknehmen; nach Senken von Hand keine erneute Vergabe', async () => {
+    await db.update(s.participation).set({ creditHours: 0 }).where(eq(s.participation.operationId, ids.op!))
+    await setMemberMilestone(db, actor(), ids.muster!, ids.ms2!, { achieved: false })
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(0)
+    expect(await level(ids.grenadier!)).toBe('X')
+
+    await db.update(s.participation).set({ creditHours: null }).where(eq(s.participation.operationId, ids.op!))
+    await setMemberMilestone(db, actor(), ids.muster!, ids.ms2!, { achieved: true })
+    await db.update(s.unlock).set({ level: '2' }).where(and(eq(s.unlock.memberId, ids.muster!), eq(s.unlock.roleId, ids.grenadier!)))
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(0)
+    expect(await level(ids.grenadier!)).toBe('2')
+  })
+
+  it('Profil-Reiter: Stand und Fortschritt', async () => {
+    const t = await memberTraining(db, ids.muster!, false)
+    const area = t!.areas.find(a => a.id === ids.area)!
+    expect(area.milestones.map(m => !!m.achieved)).toEqual([false, true])
+    expect(area.operationHours).toBe(12)
+    const goal = t!.goals.find(g => g.roleId === ids.grenadier)!
+    expect(goal.status).toBe('granted')
+    expect(goal.parts.map(p => [p.have, p.need, p.met])).toEqual([[12, 10, true], [null, null, true]])
+  })
+
+  it('Löschen: Meilenstein nur mit Bestätigung, Regeln mit ihm fallen weg; Rolle löscht Regeln mit Stunden auf sie', async () => {
+    const e = await deleteMilestone(db, actor(), ids.ms2!).then(() => null, (err: unknown) => err)
+    expect((e as ServiceError).status).toBe(409)
+    expect((e as ServiceError).confirm).toHaveLength(2)
+    await deleteMilestone(db, actor(), ids.ms2!, true)
+    expect((await roleData(db)).rules.some(r => r.thenRoleIds.includes(ids.grenadier!))).toBe(false)
+    expect(await level(ids.grenadier!)).toBe('2')
+
+    const rules = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    await saveRules(db, actor(), [...rules, {
+      ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [ids.grenadier!], thenLevel: 'X',
+      conditions: [{ kind: 'roleHours', roleId: ids.spaeher!, hours: 5 }],
+    }])
+    await deleteRole(db, actor(), ids.spaeher!)
+    expect((await roleData(db)).rules.some(r => r.thenRoleIds.includes(ids.grenadier!))).toBe(false)
+  })
+})
