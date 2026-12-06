@@ -53,8 +53,17 @@ export function unitsOf(groups: readonly GroupDef[], scope: LimitScope): Unit[] 
   return out
 }
 
-/** Alle Verstöße einer Slotliste gegen die Begrenzungen. Aktive Gruppen („Aus“ zählt nicht) übergibt der Aufrufer. */
-export function checkLimits(groups: readonly GroupDef[], limits: readonly SlotLimit[], roleName: (id: number) => string): LimitViolation[] {
+/** Für Ausbildungsgruppen gelten keine Begrenzungen: sie zählen weder mit, noch werden sie geprüft. */
+export function limitsApply(g: Pick<GroupDef, 'kind'>): boolean {
+  return g.kind !== 'ausbildung'
+}
+
+/**
+ * Alle Verstöße einer Slotliste gegen die Begrenzungen. Aktive Gruppen („Aus“ zählt nicht) übergibt der Aufrufer;
+ * Ausbildungsgruppen werden hier ausgelassen.
+ */
+export function checkLimits(all: readonly GroupDef[], limits: readonly SlotLimit[], roleName: (id: number) => string): LimitViolation[] {
+  const groups = all.filter(limitsApply)
   const out: LimitViolation[] = []
   for (const r of limits) {
     if (!r.roleIds.length || (r.min === null && r.max === null)) continue
@@ -77,6 +86,7 @@ export function checkLimits(groups: readonly GroupDef[], limits: readonly SlotLi
  * Dann ist sie im Editor nicht wählbar (ME-11). Bestehende Überschreitungen sperren nicht zusätzlich.
  */
 export function maxBlocked(groups: readonly GroupDef[], gi: number, si: number, roleId: number, limits: readonly SlotLimit[], roleName: (id: number) => string): LimitViolation | null {
+  if (groups[gi] && !limitsApply(groups[gi])) return null
   const before = new Set(checkLimits(groups, limits, roleName).filter(v => v.max).map(v => v.key))
   const sim = groups.map((g, j) => j !== gi ? g : { ...g, slots: g.slots.map((s, k) => k === si ? { ...s, roleId } : s) })
   return checkLimits(sim, limits, roleName).find(v => v.max && !before.has(v.key) && v.roleIds.includes(roleId)) ?? null
@@ -84,6 +94,7 @@ export function maxBlocked(groups: readonly GroupDef[], gi: number, si: number, 
 
 /** Neue Slots: würde ein zusätzlicher Slot mit dieser Rolle in Gruppe gi ein Maximum überschreiten? */
 export function maxBlockedAdd(groups: readonly GroupDef[], gi: number, slot: SlotDef, limits: readonly SlotLimit[], roleName: (id: number) => string): LimitViolation | null {
+  if (groups[gi] && !limitsApply(groups[gi])) return null
   const sim = groups.map((g, j) => j !== gi ? g : { ...g, slots: [...g.slots, slot] })
   return maxBlocked(sim, gi, sim[gi]!.slots.length - 1, slot.roleId, limits, roleName)
 }

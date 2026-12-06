@@ -1,0 +1,1 @@
+ALTER TABLE `slot_group` MODIFY COLUMN `kind` enum('fuehrung','gruppe','unterstuetzung','trupp','ausbildung') NOT NULL;

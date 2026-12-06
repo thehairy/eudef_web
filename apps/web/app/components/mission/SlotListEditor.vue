@@ -33,13 +33,14 @@ const props = defineProps<{
 const emit = defineEmits<{ presetSaved: [] }>()
 const toast = useToast()
 
-const roles = computed(() => props.lists.roles.filter(r => !r.disabled))
+/** Wählbare Rollen alphabetisch (deutsche Sortierung) */
+const roles = computed(() => props.lists.roles.filter(r => !r.disabled).toSorted((a, b) => a.name.localeCompare(b.name, 'de')))
 const roleName = (id: number) => props.lists.roles.find(r => r.id === id)?.name ?? '?'
 const editing = ref<{ g: number, i: number } | null>(null)
 defineExpose({ close: () => (editing.value = null) })
 
 function addSlot(gi: number) {
-  const r = roles.value[0]
+  const r = props.lists.roles.find(x => !x.disabled)
   if (!r) return
   const g = groups.value[gi]!
   const slot = { roleId: r.id, areaId: r.areaId, condition: null, squadKey: '', fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [] }
@@ -138,8 +139,12 @@ function toggleTeam(s: StoredGroup['slots'][number], key: string) {
   const t = s.condition.teams
   s.condition.teams = t.includes(key) ? t.filter(x => x !== key) : [...t, key]
 }
-function toggleDlc(s: StoredGroup['slots'][number], id: number) {
-  s.dlcIds = s.dlcIds.includes(id) ? s.dlcIds.filter(x => x !== id) : [...s.dlcIds, id]
+const dlcName = (id: number) => props.lists.dlcs.find(d => d.id === id)?.name ?? '?'
+function addDlc(s: StoredGroup['slots'][number], e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value)
+  el.value = ''
+  if (id && !s.dlcIds.includes(id)) s.dlcIds = [...s.dlcIds, id]
 }
 function setRole(s: StoredGroup['slots'][number], id: number) {
   s.roleId = id
@@ -571,22 +576,57 @@ function slotBlocks(g: StoredGroup) {
                     <div
                       v-if="lists?.dlcs.length"
                       class="col-span-2"
+                      role="group"
+                      :aria-labelledby="`slot-dlc-${gi}-${i}`"
                     >
                       <EuLabel
+                        :id="`slot-dlc-${gi}-${i}`"
                         as="p"
                         class="m-0 mb-1.5"
                       >
                         DLC für diesen Slot
                       </EuLabel>
-                      <div class="flex flex-wrap gap-x-3 gap-y-1.5">
-                        <EuCheckLabel
-                          v-for="d in lists.dlcs"
-                          :key="d.id"
-                          :model-value="s.dlcIds.includes(d.id)"
-                          @update:model-value="toggleDlc(s, d.id)"
+                      <div
+                        class="flex flex-wrap items-center gap-2"
+                        data-testid="slot-dlcs"
+                      >
+                        <span
+                          v-if="!s.dlcIds.length"
+                          class="text-[13px] text-ink-muted"
+                        >keine</span>
+                        <span
+                          v-for="id in s.dlcIds"
+                          :key="id"
+                          class="inline-flex min-h-9 items-center gap-2.5 rounded-sm border border-line-control bg-bg px-2.5 font-mono text-[12px] text-rule-text"
                         >
-                          {{ d.name }}
-                        </EuCheckLabel>
+                          {{ dlcName(id) }}
+                          <button
+                            type="button"
+                            class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text"
+                            :aria-label="`${dlcName(id)} entfernen`"
+                            @click="s.dlcIds = s.dlcIds.filter(x => x !== id)"
+                          >×</button>
+                        </span>
+                        <EuInput
+                          v-if="lists.dlcs.some(x => !s.dlcIds.includes(x.id))"
+                          value=""
+                          as="select"
+                          size="s"
+                          class="w-48 max-w-full"
+                          aria-label="DLC hinzufügen"
+                          @change="addDlc(s, $event)"
+                        >
+                          <option value="">
+                            + DLC hinzufügen …
+                          </option>
+                          <option
+                            v-for="d in lists.dlcs.filter(x => !s.dlcIds.includes(x.id))"
+                            :key="d.id"
+                            :value="String(d.id)"
+                          >
+                            {{ d.name }}
+                          </option>
+                        </EuInput>
                       </div>
                     </div>
                   </div>

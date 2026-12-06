@@ -24,7 +24,8 @@ export const teamSet = mysqlTable('team_set', {
   createdAt: createdAt(),
 })
 
-export const GROUP_KINDS = ['fuehrung', 'gruppe', 'unterstuetzung', 'trupp'] as const
+/** „ausbildung“: Ausbildungsgruppe, für die keine Begrenzungen gelten */
+export const GROUP_KINDS = ['fuehrung', 'gruppe', 'unterstuetzung', 'trupp', 'ausbildung'] as const
 
 /** Team bzw. Gruppe (Demo `groups[]`, `presets.groups/trupps`) */
 export const slotGroup = mysqlTable('slot_group', {
