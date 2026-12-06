@@ -18,7 +18,7 @@ export const GroupSchema = z.object({
   id: z.number().int().positive().optional(),
   key: z.string().max(32),
   name: z.string().max(128),
-  kind: z.enum(['fuehrung', 'gruppe', 'unterstuetzung', 'trupp']),
+  kind: z.enum(['fuehrung', 'gruppe', 'unterstuetzung', 'trupp', 'ausbildung']),
   side: z.string().max(16),
   mode: z.enum(['on', 'on_demand', 'off']),
   isOpen: z.boolean(),

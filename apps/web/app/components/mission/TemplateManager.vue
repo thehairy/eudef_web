@@ -25,7 +25,7 @@ type Tab = 'sets' | 'presets' | 'limits'
 const TABS = computed(() => [
   { key: 'sets' as Tab, label: 'Team-Vorlagen' },
   { key: 'presets' as Tab, label: 'Presets' },
-  ...(props.admin ? [{ key: 'limits' as Tab, label: 'Begrenzungen' }] : []),
+  { key: 'limits' as Tab, label: 'Begrenzungen' },
 ])
 const tab = ref<Tab>('sets')
 const lists = computed(() => ({ roles: data.value?.roles ?? [], areas: data.value?.areas ?? [], dlcs: data.value?.dlcs ?? [], members: data.value?.members ?? [], limits: data.value?.limits ?? [] }))
@@ -102,7 +102,15 @@ async function saveSet() {
   const r = await send({ op: 'saveSet', id: setId.value, name: name.value, groups: groups.value }, 'Vorlage gespeichert.')
   if (r?.id) loadSet(r.id)
 }
-const limitState = computed(() => (data.value && props.admin ? checkLimits(groups.value.filter(g => g.mode !== 'off'), data.value.limits, roleName) : []))
+/* Verstöße der bearbeiteten Vorlage, in 06.1 wie in 02.1 („Aus“ zählt nicht, Ausbildung ist ausgenommen) */
+const limitState = computed(() => (data.value ? checkLimits(groups.value.filter(g => g.mode !== 'off'), data.value.limits, roleName) : []))
+const sortedRoles = computed(() => (data.value?.roles ?? []).toSorted((a, b) => a.name.localeCompare(b.name, 'de')))
+/** Begrenzung als Satz für die Nur-Lese-Ansicht in 02.1 */
+function limitText(l: Limit): string {
+  const who = l.roleIds.map(roleName).join(' / ') || '—'
+  const range = l.min !== null && l.max !== null ? (l.min === l.max ? `genau ${l.min}` : `${l.min}–${l.max}`) : l.max !== null ? `max. ${l.max}` : `mind. ${l.min}`
+  return `${who}: ${range} ${SCOPE_LABELS[l.scope]}${l.perRole && l.roleIds.length > 1 ? ' (je Rolle)' : ''}`
+}
 const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v: 'off', l: 'Aus' }] as const
 
 /* Presets */
@@ -261,11 +269,28 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
       <EuCardHead>
         <EuLabel>TEAM-VORLAGEN</EuLabel>
         <span
-          v-if="admin"
           class="font-mono text-[11px]"
           :class="limitState.length ? 'text-gold-text' : 'text-accent-text'"
+          data-testid="limit-summary"
         >{{ limitState.length ? `${limitState.length} Begrenzung(en) verletzt` : '✓ alle Begrenzungen eingehalten' }}</span>
       </EuCardHead>
+      <div
+        v-if="limitState.length"
+        class="flex flex-col gap-1.5 border-b border-line px-5 py-3.5"
+        data-testid="limit-violations"
+      >
+        <EuNotice
+          v-for="w in limitState"
+          :key="`${w.key}|${w.max}`"
+          :variant="w.max ? 'danger' : 'warn'"
+        >
+          {{ w.max ? '✕' : '!' }} {{ w.text }}
+        </EuNotice>
+        <p class="m-0 text-[12px] text-ink-muted">
+          Speichern geht trotzdem. Beim Missionsbau mit dieser Vorlage werden die Verstöße erneut angezeigt.
+          Teams der Art „Ausbildung“ zählen nicht mit.
+        </p>
+      </div>
       <div
         v-for="(g, gi) in groups"
         :key="gi"
@@ -450,11 +475,42 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
       </div>
     </EuCard>
 
+    <!-- Begrenzungen (02.1: nur lesen) -->
+    <EuCard v-else-if="!admin">
+      <p class="m-0 border-b border-line p-5 text-[13px] text-ink-soft">
+        Diese Begrenzungen gelten beim Missionsbau für alle Slotlisten. Rollen über dem Maximum sind dort gesperrt, fehlende Mindestzahlen werden angezeigt.
+        Teams der Art „Ausbildung“ sind ausgenommen.
+      </p>
+      <p
+        v-if="!(data?.limits.length)"
+        class="m-0 p-5 text-[13px] text-ink-muted"
+      >
+        Keine Begrenzungen festgelegt.
+      </p>
+      <ul
+        v-else
+        class="m-0 list-none p-0"
+      >
+        <li
+          v-for="l in data?.limits ?? []"
+          :key="l.id"
+          class="border-b border-line px-5 py-3 text-[14px] text-ink last:border-b-0"
+          data-testid="limit-readonly"
+        >
+          {{ limitText(l) }}
+          <span
+            v-if="l.note"
+            class="block text-[12px] text-ink-muted"
+          >{{ l.note }}</span>
+        </li>
+      </ul>
+    </EuCard>
+
     <!-- Begrenzungen -->
     <EuCard v-else>
       <p class="m-0 border-b border-line p-5 text-[13px] text-ink-soft">
         Begrenzungen gelten überall, wo Slots bearbeitet werden: Rollen über dem Maximum sind gesperrt, fehlende Mindestzahlen werden angezeigt.
-        „Je Rolle“ zählt jede Rolle einzeln, sonst alle zusammen.
+        „Je Rolle“ zählt jede Rolle einzeln, sonst alle zusammen. Teams der Art „Ausbildung“ sind ausgenommen.
       </p>
       <div
         v-for="(l, li) in limits"
@@ -490,7 +546,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               + Rolle …
             </option>
             <option
-              v-for="r in data?.roles ?? []"
+              v-for="r in sortedRoles"
               :key="r.id"
               :value="r.id"
             >

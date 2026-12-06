@@ -113,6 +113,13 @@
       "when": 1796516916976,
       "tag": "0015_interview_appointments",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1796518789040,
+      "tag": "0016_group_kind_training",
+      "breakpoints": true
     }
   ]
 }

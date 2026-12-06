@@ -114,7 +114,7 @@ export async function writeMissionData(db: Database, json: string, opts: { force
         })
       }
       const mode = str(g.mode) === 'wb' ? 'on_demand' : str(g.mode) === 'off' ? 'off' : 'on'
-      const kind = (['fuehrung', 'gruppe', 'unterstuetzung', 'trupp'].includes(str(g.kind)) ? str(g.kind) : KIND_BY_ID[id] ?? 'gruppe') as StoredGroup['kind']
+      const kind = (['fuehrung', 'gruppe', 'unterstuetzung', 'trupp', 'ausbildung'].includes(str(g.kind)) ? str(g.kind) : KIND_BY_ID[id] ?? 'gruppe') as StoredGroup['kind']
       return { key: id, name: str(g.name) || 'Team', kind, side: str(g.side), mode, isOpen: g.open === true, note: str(g.note), squads, slots }
     }
 

@@ -491,7 +491,7 @@ export function sanitizeGroups(raw: readonly StoredGroup[], master: MissionMaste
       id: g.id,
       key,
       name: g.name.trim().slice(0, 128) || 'Team',
-      kind: (['fuehrung', 'gruppe', 'unterstuetzung', 'trupp'] as const).includes(g.kind) ? g.kind : 'gruppe',
+      kind: (['fuehrung', 'gruppe', 'unterstuetzung', 'trupp', 'ausbildung'] as const).includes(g.kind) ? g.kind : 'gruppe',
       side: ['', 'BLUFOR', 'OPFOR', 'INDFOR', 'ZIVIL'].includes(g.side) ? g.side : '',
       mode: (['on', 'on_demand', 'off'] as const).includes(g.mode) ? g.mode : 'on',
       isOpen: !!g.isOpen,

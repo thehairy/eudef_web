@@ -194,6 +194,16 @@ test.describe('Missionen (Ablauf)', () => {
     for (const f of ['Rolle', 'Bereich', 'Trupp', 'Buddyteam', 'Bedingung', 'Fester Inhaber']) await expect(editor.getByRole('combobox', { name: f, exact: true })).toBeVisible()
     await expect(editor.getByRole('textbox', { name: 'Kommentar', exact: true })).toHaveValue('E2E-Slotkommentar')
     await expect(editor.getByText('DLC für diesen Slot')).toBeVisible()
+    // DLCs als Chips mit „+ DLC hinzufügen“ wie bei „Event-Details bearbeiten“
+    const dlcPick = editor.getByRole('combobox', { name: 'DLC hinzufügen' })
+    const dlcName = (await dlcPick.locator('option').nth(1).textContent())!.trim()
+    await dlcPick.selectOption({ label: dlcName })
+    await expect(editor.getByRole('button', { name: `${dlcName} entfernen` })).toBeVisible()
+    await editor.getByRole('button', { name: `${dlcName} entfernen` }).click()
+    await expect(editor.getByRole('button', { name: `${dlcName} entfernen` })).toHaveCount(0)
+    // Rollenauswahl alphabetisch
+    const roleOpts = (await editor.getByRole('combobox', { name: 'Rolle', exact: true }).locator('option').allTextContents()).map(t => t.trim())
+    expect(roleOpts).toEqual(roleOpts.toSorted((a, b) => a.localeCompare(b, 'de')))
     await page.getByTestId('slot-editor').getByRole('combobox', { name: 'Rolle', exact: true }).selectOption({ label: 'E2E-Hauptzeus' })
 
     // Teams sortieren: Bravo vor Alpha
@@ -222,6 +232,12 @@ test.describe('Missionen (Ablauf)', () => {
     await page.goto('/portal/vorlagen')
     await page.getByRole('tab', { name: 'Presets' }).click()
     await expect(page.getByRole('textbox', { name: 'Name des Presets' }).first()).toHaveValue('Alpha')
+    // Begrenzungen auch unter Meine Vorlagen: Prüfung der Team-Vorlage und Nur-Lese-Liste
+    await page.getByRole('tab', { name: 'Team-Vorlagen' }).click()
+    await expect(page.getByTestId('limit-summary')).toBeVisible()
+    await page.getByRole('tab', { name: 'Begrenzungen' }).click()
+    await expect(page.getByText('Diese Begrenzungen gelten beim Missionsbau')).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Begrenzungen speichern' })).toHaveCount(0)
 
     if (desktop(info)) {
       await expect(page.getByRole('link', { name: /Meine Vorlagen/ })).toBeVisible()
@@ -386,6 +402,8 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('combobox', { name: 'Neue Team-Vorlage', exact: true }).selectOption({ label: 'Kopie von E2E-Vorlage' })
     // erst prüfen, dass wirklich eine neue (ungespeicherte) Vorlage offen ist – sonst würde eine bestehende umbenannt
     await expect(page.getByTestId('teamset-select').locator('option:checked')).toContainText('(ungespeichert)')
+    await expect(page.getByTestId('limit-summary')).toBeVisible()
+    await expect(page.getByTestId('template-team').first().getByRole('combobox', { name: 'Art' }).locator('option', { hasText: 'Ausbildung' })).toBeAttached()
     await page.getByRole('textbox', { name: 'Name der Vorlage' }).fill(`E2E-Wegwerfvorlage ${v}`)
     await page.getByTestId('template-save').click()
     await expect(page.getByText('Vorlage gespeichert.', { exact: true })).toBeVisible()

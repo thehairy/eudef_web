@@ -7,7 +7,8 @@
 /** Freigabestufe eines Mitglieds für eine Rolle: X frei · 1 fest ab 1st UP · 2 fest ab 2nd UP · - keine · N verboten */
 export type UnlockCode = 'X' | '1' | '2' | '-' | 'N'
 
-export type GroupKind = 'fuehrung' | 'gruppe' | 'unterstuetzung' | 'trupp'
+/** „ausbildung“: Ausbildungsgruppe, für die keine Begrenzungen gelten */
+export type GroupKind = 'fuehrung' | 'gruppe' | 'unterstuetzung' | 'trupp' | 'ausbildung'
 export type GroupMode = 'on' | 'on_demand' | 'off'
 export type Side = '' | 'BLUFOR' | 'OPFOR' | 'INDFOR' | 'ZIVIL'
 
@@ -108,6 +109,7 @@ export const GROUP_KIND_LABELS: Record<GroupKind, string> = {
   gruppe: 'Gruppe',
   trupp: 'Trupp (<5)',
   unterstuetzung: 'Unterstützung',
+  ausbildung: 'Ausbildung',
 }
 
 /** Buddyteams: 1 Weiß, 2 Grün (V), 3 Gelb (A), 4 Rot (A), 5 Blau (V) */
