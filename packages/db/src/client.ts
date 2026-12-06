@@ -44,16 +44,18 @@ export function parseDatabaseUrl(url: string) {
   return options
 }
 
-/** Beschreibung der URL für Logs, ohne Passwort: Benutzer, Host, Datenbank, Länge des Passworts */
+/**
+ * Beschreibung der URL für Logs: Benutzer, Host, Port, Datenbank und Namen der Optionen.
+ * Liest das Passwort bewusst gar nicht (auch nicht seine Länge), damit nichts davon im Log landet.
+ */
 export function describeDatabaseUrl(url: string): string {
   try {
-    const o = parseDatabaseUrl(url)
-    const pw = String(o.password ?? '')
-    const extra = Object.keys(o).filter(k => !['host', 'port', 'database', 'user', 'password'].includes(k))
-    return `${String(o.user)}@${String(o.host)}:${String(o.port)}/${String(o.database)} (Passwort: ${pw.length} Zeichen${extra.length ? `, Optionen: ${extra.join(', ')}` : ''})`
+    const u = new URL(cleanUrl(url))
+    const options = [...u.searchParams.keys()]
+    return `${decodeLenient(u.username)}@${u.hostname}:${u.port || 3306}/${decodeLenient(u.pathname.slice(1))}${options.length ? ` (Optionen: ${options.join(', ')})` : ''}`
   }
-  catch (e) {
-    return `keine gültige URL (${e instanceof Error ? e.message : String(e)}, ${url.length} Zeichen, beginnt mit „${url.slice(0, 8)}“)`
+  catch {
+    return `keine gültige URL (${url.length} Zeichen)`
   }
 }
 
