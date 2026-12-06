@@ -278,6 +278,7 @@ const stats = computed(() => {
           </p>
         </EuCard>
 
+        <DashboardPortalPresence />
         <DashboardTeamspeakPresence />
       </div>
 

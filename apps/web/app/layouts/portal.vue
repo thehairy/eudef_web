@@ -4,6 +4,8 @@
  * Seitenkopf und Innenabstand liefert <PortalPage>. Die Middleware sorgt dafür, dass hier nur Angemeldete landen.
  */
 const { me } = useAuth()
+/* Online-Status (grün/gelb/grau) in Mitgliederliste und Dashboard */
+usePresenceHeartbeat()
 </script>
 
 <template>

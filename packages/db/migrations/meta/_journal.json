@@ -211,6 +211,13 @@
       "when": 1796586428239,
       "tag": "0030_landing_page",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1796587294225,
+      "tag": "0031_member_presence",
+      "breakpoints": true
     }
   ]
 }

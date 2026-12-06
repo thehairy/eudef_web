@@ -62,6 +62,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const accounts = discordIds.length ? await db.select().from(s.discordAccount).where(inArray(s.discordAccount.discordId, discordIds)) : []
   const logins = await db.select().from(s.loginLog).where(eq(s.loginLog.memberId, memberId)).orderBy(desc(s.loginLog.at))
   const sessions = await db.select().from(s.session).where(eq(s.session.memberId, memberId)).orderBy(desc(s.session.lastSeenAt))
+  const [presence] = await db.select().from(s.memberPresence).where(eq(s.memberPresence.memberId, memberId))
   add('Konto & Anmeldung', [
     ['Callsign', m.callsign],
     ...ids.map((i): [string, string] => [`${i.provider === 'discord' ? 'Discord' : 'TeamSpeak'}-Verknüpfung`, `${i.displayName || '—'} · ID ${i.externalId} · seit ${ts(i.linkedAt)}${i.via ? ` (${i.via})` : ''}${i.confirmedAt ? '' : ' · unbestätigt'}`]),
@@ -69,6 +70,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     ['E-Mail-Adresse', 'wird nicht erhoben'],
     ['Avatar', 'von Discord, nicht gespeichert'],
     ...sessions.map((x): [string, string] => [`Sitzung seit ${ts(x.createdAt)}`, `${x.device || 'unbekanntes Gerät'}${x.ip ? ` · IP ${x.ip}` : ''} · zuletzt ${ts(x.lastSeenAt)}${x.revokedAt ? ' · beendet' : x.expiresAt < now ? ' · abgelaufen' : ''}`]),
+    ...(presence ? [['Online-Status', `zuletzt im Portal ${ts(presence.lastSeenAt)} · letzte Eingabe ${presence.lastActiveAt ? ts(presence.lastActiveAt) : '—'}`] as [string, string]] : []),
     ...logins.map((l): [string, string] => [`Anmeldung ${ts(l.at)}`, `${l.device || 'unbekanntes Gerät'}${l.ip ? ` · IP ${l.ip}` : ''}`]),
   ], 'Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse. IP-Adressen werden nach 90 Tagen gelöscht.')
 

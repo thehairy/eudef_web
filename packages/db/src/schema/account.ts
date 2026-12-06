@@ -82,3 +82,15 @@ export const deletionLog = mysqlTable('deletion_log', {
   /** Anzahl ersetzter Freitext-Stellen */
   replacedTexts: smallint({ unsigned: true }).notNull().default(0),
 })
+
+/**
+ * Online-Status im Portal (grün/gelb/grau wie bei Discord, Regeln in @eudef/domain presence.ts).
+ * Eine Zeile je Mitglied, der Browser meldet sich jede Minute. Nur zwei Zeitpunkte, kein Verlauf.
+ */
+export const memberPresence = mysqlTable('member_presence', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  /** Letzter Herzschlag eines offenen Portal-Fensters */
+  lastSeenAt: instant().notNull(),
+  /** Letzte Eingabe (Maus, Tastatur, Touch) */
+  lastActiveAt: instant(),
+})
