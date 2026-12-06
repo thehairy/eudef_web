@@ -6,9 +6,9 @@
  * - `edit` („Event-Details bearbeiten“): Titel, Art, Datum, Beginn, Ende, Anmeldung öffnet, Karte, Loadout, DLCs.
  *   Ein neues Datum verschiebt die UPs (leer = Standard: 3 bzw. 1 Tag vorher). Die Ausbildung kommt bei `edit`
  *   mit, im Assistenten als eigene Karte.
- * 1st/2nd UP stehen nur in der Zusammenfassung.
+ * 1st/2nd UP stehen nur in der Zusammenfassung. Unten der „Ablauf des Abends“ für die Gastansicht (Standard oder eigener).
  */
-import { dlcWarning, EVENT_TYPES, type EventType } from '@eudef/domain'
+import { dlcWarning, EVENT_TYPES, type EventType, type ScheduleStep } from '@eudef/domain'
 
 export interface DetailsModel {
   type: EventType
@@ -28,6 +28,8 @@ export interface DetailsModel {
   zeusIds: number[]
   builderId: number | null
   training: { areaId: number, trainerId: number | null, contents: string[] } | null
+  /** Eigener Ablauf des Abends; null = Standard aus der Landingpage */
+  schedule: ScheduleStep[] | null
 }
 
 const model = defineModel<DetailsModel>({ required: true })
@@ -39,6 +41,8 @@ const props = withDefaults(defineProps<{
     dlcs: { id: number, name: string }[]
     members: { id: number, callsign: string }[]
     areas: { id: number, code: string, name: string }[]
+    /** Standard-Ablauf des Abends aus der Landingpage */
+    scheduleDefault?: ScheduleStep[]
   }
   variant?: 'create' | 'edit'
 }>(), { variant: 'create' })
@@ -337,6 +341,15 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       </EuNotice>
       <span class="text-[12px] text-ink-dim">Jeder muss bei der Zusage bestätigen, dass er sie besitzt. DLCs nur für einzelne Slots stellst du im Slot ein.</span>
     </div>
+
+    <MissionScheduleField
+      v-model="model.schedule"
+      :defaults="lists.scheduleDefault ?? []"
+      :start="model.start"
+      :end="model.end"
+      class="border-t border-line pt-4"
+      :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : 'col-span-2 max-md:col-span-1'"
+    />
 
     <MissionTrainingFields
       v-if="variant === 'edit' && model.type === 'training' && model.training"

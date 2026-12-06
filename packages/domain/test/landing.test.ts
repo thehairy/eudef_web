@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   defaultLandingPage, LANDING_BLOCK_TYPES, LANDING_BLOCKS, LANDING_MAX_BLOCKS, landingImageIds, landingIssues, landingSpec, newLandingBlock,
-  normalizeLandingPage, safeLandingHref, visibleLandingBlocks, youtubeId, type LandingPage,
+  normalizeLandingPage, parseLandingOffset, safeLandingHref, visibleLandingBlocks, youtubeId, type LandingPage,
 } from '../src/landing.ts'
 
 const TODAY = '2026-12-06'
@@ -175,5 +175,47 @@ describe('Hilfen', () => {
     g.items = [{ img: '8', alt: 'a' }, { img: '7', alt: 'b' }]
     p.blocks.push(g)
     expect(landingImageIds(p).sort()).toEqual([7, 8])
+  })
+})
+
+describe('Gastansicht: Ablauf des Abends und Rufnamen', () => {
+  it('Zeitpunkte relativ zu Beginn oder Ende', () => {
+    expect(parseLandingOffset('-30')).toEqual({ anchor: 'start', minutes: -30 })
+    expect(parseLandingOffset('0')).toEqual({ anchor: 'start', minutes: 0 })
+    expect(parseLandingOffset('+15')).toEqual({ anchor: 'start', minutes: 15 })
+    expect(parseLandingOffset('Ende')).toEqual({ anchor: 'end', minutes: 0 })
+    expect(parseLandingOffset('ende + 10')).toEqual({ anchor: 'end', minutes: 10 })
+    for (const bad of ['', '19:00', 'bald', '-900', 'Ende10x']) expect(parseLandingOffset(bad)).toBeNull()
+  })
+
+  it('Standard: Rufnamen an, Joinen 30 Minuten vor Beginn, Briefing zum Beginn', () => {
+    const b = page().blocks.find(x => x.type === 'missions')!
+    expect(b.f.names).toBe('an')
+    expect(b.items.slice(0, 2)).toEqual([
+      expect.objectContaining({ at: '-30', title: 'Joinen' }),
+      expect.objectContaining({ at: '0', title: 'Briefing' }),
+    ])
+  })
+
+  it('Auswahl nur mit erlaubtem Wert, unbekannter Zeitpunkt ist ein Fehler', () => {
+    const p = page()
+    const b = p.blocks.find(x => x.type === 'missions')!
+    b.f.names = 'vielleicht'
+    expect(normalizeLandingPage(p).blocks.find(x => x.type === 'missions')!.f.names).toBe('an')
+    b.f.names = 'aus'
+    b.items[0]!.at = 'gleich'
+    const n = normalizeLandingPage(p)
+    expect(n.blocks.find(x => x.type === 'missions')!.f.names).toBe('aus')
+    expect(landingIssues(n, TODAY).filter(i => i.level === 'error').map(i => i.text).join()).toMatch(/Zeitpunkt \(Nr\. 1\) „gleich“/)
+  })
+
+  it('alte Seiten ohne Ablauf bleiben gültig', () => {
+    const p = page()
+    const b = p.blocks.find(x => x.type === 'missions')!
+    b.items = []
+    delete (b.f as Record<string, string | undefined>).names
+    const n = normalizeLandingPage(p)
+    expect(n.blocks.find(x => x.type === 'missions')!.items).toEqual([])
+    expect(landingIssues(n, TODAY)).toEqual([])
   })
 })

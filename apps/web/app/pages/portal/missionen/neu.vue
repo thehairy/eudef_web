@@ -95,6 +95,7 @@ if (fromId.value) {
       mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, modsetVersion: page.modsetVersion, dlcIds: page.dlcs.map(d => d.id),
       zeusIds: page.zeus.slice(0, 1).map(z => z.id), builderId: page.builder?.id ?? null,
       training: page.training ? { areaId: page.training.areaId, trainerId: page.training.trainerId, contents: [...page.training.contents] } : null,
+      schedule: page.schedule ? page.schedule.map(s => ({ ...s })) : null,
     }
     teamSetId.value = page.teamSetId
     groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
