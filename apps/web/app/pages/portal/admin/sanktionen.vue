@@ -141,7 +141,7 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
     </EuCard>
     <div
       v-else-if="data"
-      class="grid gap-5 lg:grid-cols-2"
+      class="grid grid-cols-1 gap-5 lg:grid-cols-2"
       data-testid="admin-sanctions"
     >
       <p class="m-0 max-w-275 text-[14px] text-ink-soft lg:col-span-2">

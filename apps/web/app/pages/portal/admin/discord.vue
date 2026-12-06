@@ -23,8 +23,23 @@ interface Form {
   roleSync: boolean
   changelog: { enabled: boolean, channelId: string, pingRoleId: string }
   personnel: { enabled: boolean, channelId: string, pingRoleId: string, mentionMembers: boolean }
-  missions: { enabled: boolean, categoryId: string, archiveChannelId: string, signupOpen: boolean, uptier: boolean, serverOpen: boolean, pingRoleId: string }
+  missions: {
+    enabled: boolean
+    categoryId: string
+    placement: 'top' | 'bottom' | 'below'
+    placementAnchorId: string
+    archiveChannelId: string
+    archiveTagDone: string
+    archiveTagCancelled: string
+    signupOpen: boolean
+    uptier: boolean
+    serverOpen: boolean
+    pingRoleId: string
+  }
 }
+type Tab = 'settings' | 'messages'
+const TABS: { key: Tab, label: string }[] = [{ key: 'settings', label: 'Einstellungen' }, { key: 'messages', label: 'Nachrichten' }]
+const tab = ref<Tab>('settings')
 const form = ref<Form | null>(null)
 const botToken = ref('')
 const clientSecret = ref('')
@@ -56,6 +71,8 @@ async function save() {
     })
     toast.add({ title: 'Discord-Einstellungen gespeichert.', color: 'success' })
     await refresh()
+    // Andere Server-ID gespeichert: Auswahllisten passen nicht mehr, also neu laden
+    if (guild.value && form.value.guildId && guild.value.guild.id !== form.value.guildId) await test()
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
@@ -71,8 +88,9 @@ const SOURCE_TEXT = { panel: 'gesetzt (Adminpanel)', env: 'aus der Umgebung', no
 type Guild = Awaited<ReturnType<typeof loadGuild>>
 const guild = ref<Guild | null>(null)
 const testing = ref(false)
+/** Mit den Werten aus dem Formular, auch ungespeichert: so lädt der Test genau den Server aus dem Feld */
 function loadGuild() {
-  return $fetch('/api/admin/discord/guild')
+  return $fetch('/api/admin/discord/guild', { method: 'POST', body: { guildId: form.value?.guildId ?? '', botToken: clear.botToken ? '' : botToken.value } })
 }
 async function test() {
   testing.value = true
@@ -91,6 +109,18 @@ async function test() {
 const roleOptions = computed(() => guild.value?.roles.map(r => ({ id: r.id, name: r.name })) ?? null)
 const channelOptions = computed(() => guild.value?.channels.map(c => ({ id: c.id, name: `#${c.name}`, hint: c.category })) ?? null)
 const categoryOptions = computed(() => guild.value?.categories.map(c => ({ id: c.id, name: c.name })) ?? null)
+/** Archiv: Text-Channels und Foren (ein Forum bekommt je Mission einen neuen Beitrag) */
+const archiveOptions = computed(() => guild.value
+  ? [...guild.value.forums.map(c => ({ id: c.id, name: `Forum: ${c.name}`, hint: c.category })), ...(channelOptions.value ?? [])]
+  : null)
+const archiveForum = computed(() => guild.value?.forums.find(f => f.id === form.value?.missions.archiveChannelId) ?? null)
+const archiveTagOptions = computed(() => archiveForum.value?.tags ?? null)
+/** Anker für „unter Channel …“: nur Channels der gewählten Kategorie */
+const anchorOptions = computed(() => guild.value
+  ? [...guild.value.channels, ...guild.value.forums].filter(c => c.parentId === form.value?.missions.categoryId).map(c => ({ id: c.id, name: `#${c.name}` }))
+  : null)
+/** Geladene Listen gehören zu einem anderen Server als im Feld */
+const guildMismatch = computed(() => !!guild.value && !!form.value?.guildId && guild.value.guild.id !== form.value.guildId)
 const roleName = (id: string) => guild.value?.roles.find(r => r.id === id)?.name ?? id
 
 /* Freischalt-Rollen als Liste */
@@ -177,9 +207,22 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
     >
       Nur Superuser.
     </EuCard>
+    <EuTabs
+      v-else-if="data && form"
+      v-model="tab"
+      :items="TABS"
+      label="Discord"
+      testid-prefix="discord-tab-"
+      class="mb-5"
+    />
+    <DiscordMessageBuilder
+      v-if="data && form && tab === 'messages'"
+      :channel-options="channelOptions"
+      :role-name="roleName"
+    />
     <div
       v-else-if="data && form"
-      class="grid gap-5 lg:grid-cols-2"
+      class="grid grid-cols-1 gap-5 lg:grid-cols-2"
       data-testid="admin-discord"
     >
       <p class="m-0 max-w-275 text-[14px] text-ink-soft lg:col-span-2">
@@ -336,8 +379,15 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
             <span
               v-else
               class="text-[12px] text-ink-dim"
-            >Lädt Rollen und Channels vom Server in die Auswahllisten (vorher speichern).</span>
+            >Lädt Rollen und Channels des Servers aus dem Feld oben in die Auswahllisten, auch ohne vorher zu speichern.</span>
           </div>
+          <EuNotice
+            v-if="guildMismatch"
+            variant="warn"
+            title="Anderer Server im Feld"
+          >
+            Die Auswahllisten stammen von „{{ guild!.guild.name }}“. Für die neue Server-ID erneut „Verbindung testen“.
+          </EuNotice>
         </div>
       </EuCard>
 
@@ -418,16 +468,74 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 />
               </EuField>
               <EuField
-                label="Archiv-Channel (z. B. #events)"
+                label="Position in der Kategorie"
+                size="s"
+              >
+                <EuInput
+                  v-model="form.missions.placement"
+                  as="select"
+                  size="s"
+                  aria-label="Position in der Kategorie"
+                  data-testid="discord-placement"
+                >
+                  <option value="top">
+                    ganz oben
+                  </option>
+                  <option value="bottom">
+                    ganz unten
+                  </option>
+                  <option value="below">
+                    unter einem Channel …
+                  </option>
+                </EuInput>
+              </EuField>
+              <EuField
+                v-if="form.missions.placement === 'below'"
+                label="Unter diesem Channel"
+                size="s"
+              >
+                <DiscordIdPicker
+                  v-model="form.missions.placementAnchorId"
+                  :options="anchorOptions"
+                  empty="— Channel wählen —"
+                  label="Unter diesem Channel"
+                />
+              </EuField>
+              <EuField
+                label="Archiv (Channel oder Forum, z. B. #events)"
                 size="s"
               >
                 <DiscordIdPicker
                   v-model="form.missions.archiveChannelId"
-                  :options="channelOptions"
+                  :options="archiveOptions"
                   empty="— keine Zusammenfassung —"
                   label="Archiv-Channel"
                 />
               </EuField>
+              <template v-if="archiveForum">
+                <EuField
+                  label="Forum-Tag: abgeschlossen (optional)"
+                  size="s"
+                >
+                  <DiscordIdPicker
+                    v-model="form.missions.archiveTagDone"
+                    :options="archiveTagOptions"
+                    empty="— ohne Tag —"
+                    label="Forum-Tag abgeschlossen"
+                  />
+                </EuField>
+                <EuField
+                  label="Forum-Tag: abgesagt (optional)"
+                  size="s"
+                >
+                  <DiscordIdPicker
+                    v-model="form.missions.archiveTagCancelled"
+                    :options="archiveTagOptions"
+                    empty="— ohne Tag —"
+                    label="Forum-Tag abgesagt"
+                  />
+                </EuField>
+              </template>
               <EuField
                 label="Ping (optional)"
                 size="s"
@@ -451,7 +559,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 Knopf „Server offen“
               </EuCheckLabel>
             </div>
-            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv-Channel gewählt, landet dort vorher eine Zusammenfassung mit denselben Angaben und, sobald der AAR steht, eine Abschlussstatistik (Anwesende, Stunden, Fehlen).</span>
+            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv gewählt, landet dort vorher eine Zusammenfassung (im Forum als neuer Beitrag je Mission) und, sobald der AAR steht, eine Abschlussstatistik (Anwesende, Stunden, Fehlen). Wie die Nachrichten aussehen, steht im Reiter „Nachrichten“. Zum Einsortieren braucht der Bot das Recht „Kanäle verwalten“.</span>
           </div>
         </div>
       </EuCard>

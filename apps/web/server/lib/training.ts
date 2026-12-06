@@ -175,13 +175,14 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
     const status = unlockRank(done.get(roleId) ?? '-') >= need
       ? 'granted' as const
       : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
-    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | null }[] = []
+    /* `or` = ODER zur vorigen Bedingung (UND bindet stärker); der Rollen-/Rang-Teil gilt immer zusätzlich (UND) */
+    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | null, or: boolean, base: boolean }[] = []
     if (r.ifRoleId !== null || r.rankIds?.length) {
-      parts.push({ text: unlockConditionText({ ...r, conditions: [] }, labels), have: null, need: null, met: ruleBaseMet(ctx, r), unit: null })
+      parts.push({ text: unlockConditionText({ ...r, conditions: [] }, labels), have: null, need: null, met: ruleBaseMet(ctx, r), unit: null, or: false, base: true })
     }
-    for (const c of r.conditions ?? []) {
+    for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
-      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : 'h' })
+      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : 'h', or: ci > 0 && !!c.or, base: false })
     }
     return {
       ruleId: r.id,

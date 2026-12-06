@@ -59,6 +59,7 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     }])
     const saved = (await roleData(db)).rules.find(r => r.thenRoleIds.includes(ids.grenadier!))
     expect(saved?.conditions).toHaveLength(2)
+    expect(saved?.conditions.some(c => c.or)).toBe(false)
 
     expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(0)
     expect(await level(ids.grenadier!)).toBeNull()
@@ -84,10 +85,25 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     expect(await level(ids.grenadier!)).toBe('2')
   })
 
+  it('ODER-Verknüpfung wird gespeichert und geladen', async () => {
+    const rules = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    await saveRules(db, actor(), [...rules, {
+      ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [ids.spaeher!], thenLevel: '2',
+      // „or“ an der ersten Bedingung wird beim Speichern verworfen
+      conditions: [{ kind: 'milestone', milestoneId: ids.ms1!, or: true }, { kind: 'roleHours', roleId: ids.schuetze!, hours: 500, or: true }],
+    }])
+    const saved = (await roleData(db)).rules.find(r => r.thenRoleIds.includes(ids.spaeher!))!
+    expect(saved.conditions.map(c => !!c.or)).toEqual([false, true])
+    await setMemberMilestone(db, actor(), ids.muster!, ids.ms1!, { achieved: true, date: '2025-01-12' })
+    expect(await level(ids.spaeher!)).toBe('2')
+    const goal = (await memberTraining(db, ids.muster!, false))!.goals.find(g => g.roleId === ids.spaeher)!
+    expect(goal.parts.map(p => [p.or, p.met])).toEqual([[false, true], [true, false]])
+  })
+
   it('Profil-Reiter: Stand und Fortschritt', async () => {
     const t = await memberTraining(db, ids.muster!, false)
     const area = t!.areas.find(a => a.id === ids.area)!
-    expect(area.milestones.map(m => !!m.achieved)).toEqual([false, true])
+    expect(area.milestones.map(m => !!m.achieved)).toEqual([true, true])
     expect(area.operationHours).toBe(12)
     const goal = t!.goals.find(g => g.roleId === ids.grenadier)!
     expect(goal.status).toBe('granted')

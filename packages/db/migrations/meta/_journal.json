@@ -239,6 +239,20 @@
       "when": 1796591757467,
       "tag": "0034_training_center",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1796593772846,
+      "tag": "0035_training_condition_or",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1796594636293,
+      "tag": "0036_discord_messages",
+      "breakpoints": true
     }
   ]
 }

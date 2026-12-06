@@ -25,7 +25,7 @@ const crumb = computed(() => {
 <template>
   <div class="border-b border-line">
     <div
-      class="flex flex-wrap items-center gap-3 py-4.5 px-8 box-border my-0 mx-auto justify-between"
+      class="flex flex-wrap items-center gap-3 py-4 px-4 sm:py-4.5 sm:px-8 box-border my-0 mx-auto justify-between"
 
       :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
     >
@@ -37,14 +37,14 @@ const crumb = computed(() => {
           EUDEF / {{ crumb }}
         </EuLabel>
         <h1
-          class="font-display font-bold uppercase mx-0 mt-0.5 mb-0 text-[32px] leading-[1.1]"
+          class="font-display font-bold uppercase mx-0 mt-0.5 mb-0 text-[26px] sm:text-[32px] leading-[1.1] [overflow-wrap:anywhere] hyphens-auto"
         >
           {{ title }}
         </h1>
       </div>
       <div
         v-if="!noCountdown || isMember"
-        class="flex items-center gap-5"
+        class="flex flex-wrap items-center gap-x-5 gap-y-2"
       >
         <div
           v-if="!noCountdown"
@@ -78,7 +78,7 @@ const crumb = computed(() => {
               stroke-linejoin="round"
               aria-hidden="true"
             ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></svg>
-            <span>Feedback</span>
+            <span class="max-sm:sr-only">Feedback</span>
           </NuxtLink>
           <NotificationBell />
         </div>
@@ -86,7 +86,7 @@ const crumb = computed(() => {
     </div>
     <div
       v-if="adminGroup"
-      class="px-8 box-border"
+      class="px-4 sm:px-8 box-border"
       :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
     >
       <AdminTabs
@@ -96,7 +96,7 @@ const crumb = computed(() => {
     </div>
   </div>
   <div
-    class="px-8 pt-7 pb-16 box-border w-full"
+    class="px-4 pt-5 pb-12 sm:px-8 sm:pt-7 sm:pb-16 box-border w-full"
 
     :style="{ maxWidth: width, margin: maxWidth ? '0' : '0 auto' }"
   >

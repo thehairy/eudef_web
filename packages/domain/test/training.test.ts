@@ -55,6 +55,24 @@ describe('Ausbildungscenter-Regeln', () => {
     expect(pendingGrants(ctx([], [a, b]), progress({ ms: [9] }), new Map()).map(g => [g.level, g.rule.id])).toEqual([['X', 2]])
   })
 
+  it('ODER: UND bindet stärker – (A und B) oder C', () => {
+    const r = rule({ conditions: [
+      { kind: 'roleHours', roleId: 1, hours: 20 },
+      { kind: 'milestone', milestoneId: 9 },
+      { kind: 'milestone', milestoneId: 8, or: true },
+    ] })
+    expect(pendingGrants(ctx([], [r]), progress({ role: [[1, 25]] }), new Map())).toEqual([])
+    expect(pendingGrants(ctx([], [r]), progress({ role: [[1, 25]], ms: [9] }), new Map())).toHaveLength(1)
+    expect(pendingGrants(ctx([], [r]), progress({ ms: [8] }), new Map())).toHaveLength(1)
+    // „oder“ an der ersten Bedingung zählt nicht
+    const first = rule({ conditions: [{ kind: 'milestone', milestoneId: 9, or: true }, { kind: 'milestone', milestoneId: 8 }] })
+    expect(pendingGrants(ctx([], [first]), progress({ ms: [8] }), new Map())).toEqual([])
+    const labels = { role: (id: number) => `R${id}`, milestone: (id: number) => `M${id}` }
+    expect(unlockRuleText(r, labels)).toBe('Wenn (mind. 20 h als R1 und Meilenstein „M9“) oder Meilenstein „M8“, dann R2 mindestens Freigeschaltet')
+    expect(unlockRuleText({ ...r, rankIds: [7] }, { ...labels, rank: (id: number) => `Rang${id}` }))
+      .toBe('Wenn Rang Rang7 und ((mind. 20 h als R1 und Meilenstein „M9“) oder Meilenstein „M8“), dann R2 mindestens Freigeschaltet')
+  })
+
   it('Texte', () => {
     const labels = { role: (id: number) => `R${id}`, area: (id: number) => `B${id}`, milestone: (id: number) => `M${id}`, rank: (id: number) => `Rang${id}` }
     expect(ruleConditionText({ kind: 'areaHours', areaId: 3, type: 'training', hours: 6.5 }, labels)).toBe('mind. 6,5 h Ausbildungszeit in B3')

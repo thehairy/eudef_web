@@ -4,18 +4,21 @@
  *
  * - Rollen: Rang, Laufbahn, Dienstposten, OE und „alle Mitglieder“ → Discord-Rollen laut `role_mapping` (target 'discord').
  *   Nur verknüpfte Konten (external_identity) werden angefasst, nur verwaltete Rollen gesetzt oder entfernt.
- * - Missionen: veröffentlichte Mission → eigener Text-Channel; „Anmeldung offen“, 1st/2nd UP zum Zeitpunkt;
- *   nach dem Ende (AAR, Absage oder 24 h nach Ende) Zusammenfassung in den Archiv-Channel (falls gesetzt), Channel löschen.
+ * - Missionen: veröffentlichte Mission → eigener Text-Channel (oben, unten oder unter einem Channel der Kategorie) mit
+ *   selbst gestalteter erster Nachricht (Components V2, discord-messages.ts), die bei Änderungen bearbeitet wird;
+ *   „Anmeldung offen“, 1st/2nd UP zum Zeitpunkt; nach dem Ende (AAR, Absage oder 24 h nach Ende) Zusammenfassung in den
+ *   Archiv-Channel bzw. als neuer Beitrag im Archiv-Forum (falls gesetzt), Channel löschen.
  *   Mit veröffentlichtem AAR kommt die Abschlussstatistik dazu (discord-stats.ts), bei spätem AAR als eigener Post.
  * - Posts auf Knopfdruck (Changelog, „Server offen“) und die Personalankündigung gehen über die Outbox (outbox.ts).
  */
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@eudef/db'
-import { eventTypeLabel } from '@eudef/domain'
+import { missionMessageVars } from '@eudef/domain'
 import type { DiscordRuntime } from './discord-settings.ts'
 import {
-  addMemberRole, type BotConfig, channelName, createTextChannel, deleteChannel, DiscordRateLimited, discordTime, type Embed, type Fetcher,
-  guildMembers, postMessage, removeMemberRole,
+  addMemberRole, type BotConfig, type ChannelPlacement, channelName, createTextChannel, deleteChannel, DiscordRateLimited, editMessage, type Fetcher,
+  getChannel, guildMembers, isForum, placeChannel, postMessage, removeMemberRole, startForumThread,
 } from './discord-bot.ts'
+import { hashMessage, loadMessageTemplates, loadMissionMessageRows, messageInput, renderFor } from './discord-messages.ts'
 import { loadMissionStats, statsEmbed } from './discord-stats.ts'
 import type { Db } from './people.ts'
 import { desiredExternalIds, diffRoles, loadMappings, managedExternalIds } from './role-sync.ts'
@@ -33,6 +36,8 @@ export const LATE_STATS_MS = 7 * 24 * HOUR
 export const SERVER_OPEN_COOLDOWN_MS = 5 * 60_000
 
 export const EUDEF_COLOR = 0x8DB8E8
+/** introHash für Missions-Channels, die vor den eigenen Nachrichten-Vorlagen angelegt wurden (Migration 0036) */
+export const LEGACY_INTRO = 'legacy'
 
 export function botConfigOf(rt: DiscordRuntime): BotConfig {
   return { apiBase: rt.config.apiBase, botToken: rt.config.botToken }
@@ -138,6 +143,8 @@ async function saveState(db: Db, discordId: string, roles: string[]) {
 export interface MissionSyncResult {
   created: number
   posted: number
+  /** Bearbeitete erste Nachrichten (Mission oder Vorlage geändert) */
+  edited: number
   archived: number
   /** Gepostete Abschlussstatistiken */
   stats: number
@@ -149,25 +156,16 @@ function missionUrl(siteUrl: string, missionId: number): string {
 }
 
 const fmtDayShort = (d: Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit' }).format(d).replace('.', '-').replace(/\.$/, '')
+const fmtDate = (d: Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' }).format(d)
 
-/** Erste Nachricht im Missions-Channel */
-export function missionIntro(m: { id: number, title: string, type: string, startsAt: Date, endsAt: Date, mapName: string, signupOpensAt: Date | null }, ups: { stage: number, at: Date }[], siteUrl: string): Embed {
-  const url = missionUrl(siteUrl, m.id)
-  const fields = [
-    { name: 'Beginn', value: discordTime(m.startsAt), inline: true },
-    { name: 'Ende', value: discordTime(m.endsAt, 't'), inline: true },
-    ...(m.mapName ? [{ name: 'Karte', value: m.mapName, inline: true }] : []),
-    ...ups.map(u => ({ name: u.stage === 1 ? '1st UP' : '2nd UP', value: discordTime(u.at, 'f'), inline: true })),
-    ...(m.signupOpensAt ? [{ name: 'Anmeldung ab', value: discordTime(m.signupOpensAt, 'f'), inline: true }] : []),
-  ]
-  return { title: m.title, url: url || undefined, description: `${eventTypeLabel(m.type as never)}${url ? `\nAnmeldung und Briefing im Portal: ${url}` : ''}`, color: EUDEF_COLOR, fields }
+/** Name des Forenbeitrags im Archiv: Datum und Titel */
+export function archiveThreadName(m: { title: string, startsAt: Date }): string {
+  return `${fmtDate(m.startsAt)} · ${m.title}`.slice(0, 100)
 }
 
-/** Zusammenfassung im Archiv-Channel: dieselben Angaben wie die erste Nachricht im Missions-Channel, dazu der Ausgang */
-export function archiveSummary(m: Parameters<typeof missionIntro>[0] & { status: string }, ups: { stage: number, at: Date }[], siteUrl: string): Embed {
-  const e = missionIntro(m, ups, siteUrl)
-  const outcome = m.status === 'cancelled' ? 'Abgesagt' : m.status === 'ended' ? 'Abgeschlossen (AAR geschrieben)' : 'Beendet'
-  return { ...e, color: m.status === 'cancelled' ? 0x8A8F98 : e.color, fields: [{ name: 'Status', value: outcome, inline: true }, ...(e.fields ?? []).filter(x => x.name !== 'Anmeldung ab')] }
+export function placementOf(ms: DiscordRuntime['settings']['missions']): ChannelPlacement {
+  if (ms.placement === 'below' && ms.placementAnchorId) return { mode: 'below', anchorId: ms.placementAnchorId }
+  return { mode: ms.placement === 'bottom' ? 'bottom' : 'top' }
 }
 
 /**
@@ -175,7 +173,7 @@ export function archiveSummary(m: Parameters<typeof missionIntro>[0] & { status:
  * schlägt einer fehl, wird er beim nächsten Takt wiederholt.
  */
 export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: string, now = new Date(), f?: Fetcher): Promise<MissionSyncResult> {
-  const res: MissionSyncResult = { created: 0, posted: 0, archived: 0, stats: 0, errors: [] }
+  const res: MissionSyncResult = { created: 0, posted: 0, edited: 0, archived: 0, stats: 0, errors: [] }
   const cfg = botConfigOf(rt)
   const ms = rt.settings.missions
   const guildId = rt.config.guildId
@@ -193,6 +191,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
       res.errors.push(`${label}: ${(e as Error).message}`)
     }
   }
+  const templates = await loadMessageTemplates(db)
 
   // 1) Channels für veröffentlichte, noch nicht beendete Missionen
   const open = await db.select({ m: s.mission, d: s.discordMission }).from(s.mission)
@@ -201,6 +200,8 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   const ids = open.map(o => o.m.id)
   const ups = ids.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, ids)) : []
   const upsOf = (id: number) => ups.filter(u => u.missionId === id).sort((a, b) => a.stage - b.stage)
+  const rows = await loadMissionMessageRows(db, ids)
+  const introOf = (id: number) => renderFor(templates.mission, missionMessageVars(messageInput(rows.get(id)!, upsOf(id)), siteUrl))
 
   for (const { m, d } of open) {
     let channelId = d?.channelId ?? null
@@ -215,12 +216,35 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
           .onDuplicateKeyUpdate({ set: { channelId: ch.id, createdAt: now } })
         channelId = ch.id
         res.created++
-        await postMessage(cfg, ch.id, { embeds: [missionIntro(m, upsOf(m.id), siteUrl)] }, f)
-        res.posted++
       })
+      if (channelId && ms.categoryId) {
+        const chId = channelId
+        // Einsortieren darf scheitern (z. B. fehlendes Recht), der Channel ist trotzdem nutzbar
+        await step(`Channel einsortieren „${m.title}“`, () => placeChannel(cfg, guildId, chId, ms.categoryId, placementOf(ms), f))
+      }
     }
     if (!channelId) continue
     const chId = channelId
+
+    // Erste Nachricht: senden bzw. bearbeiten, wenn sich Mission oder Vorlage geändert haben
+    const intro = introOf(m.id)
+    const hash = hashMessage(intro)
+    // Missions-Channels aus der Zeit vor den eigenen Vorlagen tragen introHash 'legacy': ihre Nachricht kennen wir nicht
+    if (!d?.introMessageId && d?.introHash !== LEGACY_INTRO) {
+      await step(`Erste Nachricht „${m.title}“`, async () => {
+        const msg = await postMessage(cfg, chId, { components: intro }, f)
+        await db.update(s.discordMission).set({ introMessageId: msg.id, introHash: hash }).where(eq(s.discordMission.missionId, m.id))
+        res.posted++
+      })
+    }
+    else if (d?.introMessageId && d.introHash !== hash) {
+      const messageId = d.introMessageId
+      await step(`Erste Nachricht bearbeiten „${m.title}“`, async () => {
+        await editMessage(cfg, chId, messageId, { components: intro }, f)
+        await db.update(s.discordMission).set({ introHash: hash }).where(eq(s.discordMission.missionId, m.id))
+        res.edited++
+      })
+    }
 
     // 2) Anmeldung offen
     if (ms.signupOpen && !d?.signupPostedAt && (!m.signupOpensAt || m.signupOpensAt <= now)) {
@@ -248,22 +272,45 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
     }
   }
 
+  // Archiv-Ziel einmal je Takt nachsehen: Text-Channel (Post) oder Forum (neuer Beitrag je Mission)
+  let archiveIsForum: boolean | null = null
+  const archiveForum = async () => {
+    if (archiveIsForum === null) archiveIsForum = isForum((await getChannel(cfg, ms.archiveChannelId, f)).type)
+    return archiveIsForum
+  }
+
   // 4) Abschluss: AAR geschrieben (ended), abgesagt (auch vor dem Ende) oder 24 h nach Ende.
-  //    Mit Archiv-Channel: dort eine Zusammenfassung wie die erste Nachricht posten. Dann den Missions-Channel löschen.
-  const done = await db.select({ m: s.mission, channelId: s.discordMission.channelId })
+  //    Mit Archiv: dort eine Zusammenfassung nach der Archiv-Vorlage posten (im Forum als neuer Beitrag). Dann den Missions-Channel löschen.
+  const done = await db.select({ m: s.mission, channelId: s.discordMission.channelId, threadId: s.discordMission.archiveThreadId })
     .from(s.discordMission).innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
     .where(and(isNotNull(s.discordMission.channelId), isNull(s.discordMission.archivedAt), or(lte(s.mission.endsAt, now), eq(s.mission.status, 'cancelled'))))
   const due = done.filter(x => x.m.status === 'ended' || x.m.status === 'cancelled' || now.getTime() - x.m.endsAt.getTime() >= ARCHIVE_AFTER_MS)
-  const dueUps = due.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, due.map(x => x.m.id))) : []
-  for (const { m, channelId } of due) {
+  const dueIds = due.map(x => x.m.id)
+  const dueUps = dueIds.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, dueIds)) : []
+  const dueRows = await loadMissionMessageRows(db, dueIds)
+  for (const { m, channelId, threadId: knownThread } of due) {
     await step(`Abschluss „${m.title}“`, async () => {
       let statsAt: Date | null = null
       if (ms.archiveChannelId) {
         const mups = dueUps.filter(u => u.missionId === m.id).sort((a, b) => a.stage - b.stage)
+        const summary = renderFor(templates.archive, missionMessageVars(messageInput(dueRows.get(m.id)!, mups, true), siteUrl))
         const stats = m.status === 'cancelled' ? null : await loadMissionStats(db, m.id)
-        await postMessage(cfg, ms.archiveChannelId, { embeds: [archiveSummary(m, mups, siteUrl), ...(stats ? [statsEmbed(stats, siteUrl)] : [])] }, f)
-        res.posted++
+        let target = ms.archiveChannelId
+        if (knownThread) target = knownThread // Beitrag steht schon, ein Schritt danach war gescheitert
+        else if (await archiveForum()) {
+          const tag = m.status === 'cancelled' ? ms.archiveTagCancelled : ms.archiveTagDone
+          const thread = await startForumThread(cfg, ms.archiveChannelId, { name: archiveThreadName(m), message: { components: summary }, tagIds: tag ? [tag] : [] }, f)
+          target = thread.id
+          // Beitrag sofort merken: Scheitert danach etwas, entsteht beim nächsten Takt kein zweiter
+          await db.update(s.discordMission).set({ archiveThreadId: thread.id }).where(eq(s.discordMission.missionId, m.id))
+          res.posted++
+        }
+        else {
+          await postMessage(cfg, target, { components: summary }, f)
+          res.posted++
+        }
         if (stats) {
+          await postMessage(cfg, target, { embeds: [statsEmbed(stats, siteUrl)] }, f)
           statsAt = now
           res.stats++
         }
@@ -274,19 +321,20 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
     })
   }
 
-  // 5) AAR erst nach dem Abschluss veröffentlicht (z. B. nach den 24 h): Abschlussstatistik nachreichen
+  // 5) AAR erst nach dem Abschluss veröffentlicht (z. B. nach den 24 h): Abschlussstatistik nachreichen,
+  //    im Forum in den Beitrag der Mission
   if (ms.archiveChannelId) {
-    const late = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title }).from(s.discordMission)
+    const late = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title, threadId: s.discordMission.archiveThreadId }).from(s.discordMission)
       .innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
       .innerJoin(s.operation, eq(s.operation.missionId, s.mission.id))
       .innerJoin(s.aar, eq(s.aar.operationId, s.operation.id))
       .where(and(isNotNull(s.discordMission.archivedAt), isNull(s.discordMission.statsPostedAt), eq(s.aar.status, 'final'),
         gt(s.aar.finalizedAt, new Date(now.getTime() - LATE_STATS_MS))))
-    for (const { missionId, title } of late) {
+    for (const { missionId, title, threadId } of late) {
       await step(`Abschlussstatistik „${title}“`, async () => {
         const stats = await loadMissionStats(db, missionId)
         if (stats) {
-          await postMessage(cfg, ms.archiveChannelId, { embeds: [statsEmbed(stats, siteUrl)] }, f)
+          await postMessage(cfg, threadId ?? ms.archiveChannelId, { embeds: [statsEmbed(stats, siteUrl)] }, f)
           res.posted++
           res.stats++
         }

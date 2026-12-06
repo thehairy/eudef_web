@@ -1,4 +1,4 @@
-import type { BrowserContext, Page, TestInfo } from '@playwright/test'
+import { type BrowserContext, expect, type Page, type TestInfo } from '@playwright/test'
 import { callsignOf, discordIdOf, type PersonKey, variantOf } from './fixtures.ts'
 import { openDb, resetPerson } from './seed.ts'
 
@@ -33,4 +33,17 @@ export async function login(page: Page, key: PersonKey, info: TestInfo, opts: { 
   if (opts.remember === false) await remember.click()
   await page.getByRole('link', { name: 'Mit Discord anmelden' }).click()
   await page.waitForURL(url => !url.pathname.startsWith('/auth/'))
+}
+
+/**
+ * Auf schmalen Bildschirmen (Handy-Lauf) ist die Portal-Navigation eingeklappt und schließt sich bei jedem Seitenwechsel:
+ * vor dem Zugriff auf Menüpunkte den Menüknopf drücken. Ab 900 px gibt es keinen Knopf und es passiert nichts.
+ */
+export async function openNav(page: Page) {
+  if ((page.viewportSize()?.width ?? 1280) >= 900) return
+  const toggle = page.getByTestId('menu-toggle')
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 })
+  }).toPass()
 }
