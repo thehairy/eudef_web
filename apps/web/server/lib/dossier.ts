@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
+  CANDIDATE_CAREER, deriveUnlock, dossierAccess, groupPostsByPlace, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
   type UnlockContext, unlockRuleText,
 } from '@eudef/domain'
 import { personFeedbackOf } from './event.ts'
@@ -29,7 +29,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   const ranks = await loadRanks(db)
   const person = await loadPerson(db, memberId, { ranks, today: day })
   if (!person) return null
-  const access = dossierAccess(viewer.permissions, viewer.memberId === memberId)
+  const access = dossierAccess(viewer.permissions, viewer.memberId === memberId, !!viewer.isSuperuser)
   const [units, ops, staffOf] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId), staffBadges(db)])
   const unit = person.orgUnitId ? units.find(u => u.id === person.orgUnitId) : units.find(u => u.kind === 'unassigned')
   const rank = person.rankId ? ranks.byId.get(person.rankId) : null
@@ -119,7 +119,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     records = {
       list,
       fixes: fixes.map(f => ({ id: f.id, at: f.at, text: f.text, by: f.by ?? '' })),
-      canFix: viewer.permissions.includes('person.recordsEdit') && !access.self,
+      canFix: viewer.permissions.includes('person.recordsEdit') && !access.ownLocked,
       kinds: EDITABLE_RECORD_KINDS,
     }
   }
@@ -172,19 +172,28 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   /* Verwaltung (DO-10, DO-16, DO-23) */
   let admin = null
   if (access.admin) {
-    const [careers, posts] = await Promise.all([
+    const [careers, posts, departments, sections, slots] = await Promise.all([
       db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort)),
       loadPosts(db),
+      db.select().from(s.orgDepartment).orderBy(asc(s.orgDepartment.sort), asc(s.orgDepartment.id)),
+      db.select().from(s.orgSection).orderBy(asc(s.orgSection.sort), asc(s.orgSection.id)),
+      db.select({ postId: s.orgPostSlot.postId, departmentId: s.orgPostSlot.departmentId, sectionId: s.orgPostSlot.sectionId }).from(s.orgPostSlot),
     ])
+    const postViews = posts.map((p) => {
+      const min = p.minRankId ? ranks.byId.get(p.minRankId) : null
+      return { id: p.id, name: p.name, minRank: min ? { key: min.key, name: min.name } : null, careers: p.careers }
+    })
     admin = {
       careerId: person.careerId,
       postIds: person.postIds,
       orgUnitId: person.orgUnitId,
       rankKey: person.rankKey,
       careers,
-      posts: posts.map((p) => {
-        const min = p.minRankId ? ranks.byId.get(p.minRankId) : null
-        return { id: p.id, name: p.name, minRank: min ? { key: min.key, name: min.name } : null, careers: p.careers }
+      /* Auswahl gruppiert nach Bereich im Organigramm, je Gruppe alphabetisch */
+      postGroups: groupPostsByPlace(postViews, {
+        departments: departments.map(d => ({ ...d, sections: sections.filter(x => x.departmentId === d.id) })),
+        slots,
+        oeLeadPostIds: units.map(u => u.leadPostId),
       }),
       orgUnits: units.map(u => ({ id: u.id, name: u.name, kind: u.kind })),
     }
@@ -219,14 +228,14 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
 
   /* Sanktionen (DO-25, DO-26): Box für Verwaltung; die Person selbst sieht laufende Sanktionen */
   const perms = viewer.permissions
-  const canSanction = (perms.includes('person.sanction')) && !access.self
+  const canSanction = (perms.includes('person.sanction')) && !access.ownLocked
   const box = await sanctionBox(db, memberId, now)
   const sanctions = access.see.sanctions || (access.self && box.active.length)
     ? { ...box, seeAll: access.see.sanctions, canReset: canSanction && (box.countValue > 0 || box.active.length > 0), selfActive: access.self && box.active.length > 0 }
     : null
-  const matrix = access.see.sanctions ? { ...(await matrixBox(db, { id: viewer.memberId, callsign: '', permissions: perms }, memberId, now)), canDismiss: perms.includes('person.records') && !access.self && !person.dischargedOn } : null
+  const matrix = access.see.sanctions ? { ...(await matrixBox(db, { id: viewer.memberId, callsign: '', permissions: perms, isSuperuser: !!viewer.isSuperuser }, memberId, now)), canDismiss: perms.includes('person.records') && !access.ownLocked && !person.dischargedOn } : null
   const zeusAny = (await db.select({ id: s.missionZeus.missionId }).from(s.missionZeus).where(eq(s.missionZeus.memberId, viewer.memberId)).limit(1)).length > 0
-  const matrixOn = access.admin && !access.self && (sanctionLevelOf(perms) > 0 || zeusAny)
+  const matrixOn = access.admin && !access.ownLocked && (sanctionLevelOf(perms) > 0 || zeusAny)
 
   /* Wechselbereit (06.6) für Laufbahn-Verwaltung */
   const ready = perms.includes('person.career') || perms.includes('org.edit') ? (await careerReadyMap(db, [memberId], now)).get(memberId) ?? [] : []
@@ -237,13 +246,13 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       ...header,
       plan: headPlan,
       careerReady: ready.map(r => r.name),
-      discharge: person.dischargedOn ? { on: person.dischargedOn, by: dischargedBy, canReinstate: perms.includes('person.records') && !access.self } : null,
+      discharge: person.dischargedOn ? { on: person.dischargedOn, by: dischargedBy, canReinstate: perms.includes('person.records') && !access.ownLocked } : null,
     },
     promotion,
     sanctions,
     matrix,
     matrixOn,
-    recordForm: !access.self && (perms.includes('person.records') || perms.includes('person.sanction'))
+    recordForm: !access.ownLocked && (perms.includes('person.records') || perms.includes('person.sanction'))
       ? { records: perms.includes('person.records'), effects: perms.includes('person.sanction') }
       : null,
     rankAdmin: access.can.rank

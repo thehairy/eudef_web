@@ -16,7 +16,8 @@ function goBack() {
 }
 const { data, refresh, error } = await useFetch(() => `/api/members/${props.memberId}`)
 
-type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'adm'
+type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw' | 'adm'
+const route = useRoute()
 const tab = ref<Tab>('ov')
 watch(() => props.memberId, () => (tab.value = 'ov'))
 
@@ -73,10 +74,15 @@ const tabs = computed(() => {
     akte: 'Dienstakte',
     qual: 'Qualifikationen & Slots',
     notes: `Interne Notizen (${x.notes?.length ?? 0})`,
+    anw: 'Anwesenheit',
     adm: 'Verwaltung',
   }
   return (x.access.tabs as Tab[]).map(t => ({ key: t, label: label[t] }))
 })
+/* Direkt auf einen Reiter springen, z. B. /portal/profil?tab=anw vom Dashboard */
+watch(() => [route.query.tab, d.value?.access.tabs] as const, ([q, list]) => {
+  if (typeof q === 'string' && (list as string[] | undefined)?.includes(q)) tab.value = q as Tab
+}, { immediate: true })
 
 /* ---------- Übersicht ---------- */
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -1040,7 +1046,7 @@ async function unlinkDiscord() {
         <DossierRecords
           :member-id="memberId"
           :records="d.records"
-          :self="d.access.self"
+          :self="d.access.ownLocked"
           :admin="d.access.admin"
           @changed="refresh"
         />
@@ -1337,6 +1343,11 @@ async function unlinkDiscord() {
         </div>
       </EuCard>
 
+      <!-- Anwesenheit für Gesprächstermine mit Anwärtern (nur eigenes Profil) -->
+      <DossierInterviewTab
+        v-else-if="tab === 'anw' && d.access.self"
+      />
+
       <!-- Verwaltung (DO-10) -->
       <div
         v-else-if="tab === 'adm' && d.access.admin"
@@ -1344,7 +1355,7 @@ async function unlinkDiscord() {
         data-testid="admin"
       >
         <DossierRankForm
-          v-if="d.rankAdmin && !d.access.self"
+          v-if="d.rankAdmin && !d.access.ownLocked"
           :member-id="memberId"
           :admin="d.rankAdmin"
           :next-rank-id="d.promotion?.nextRankId ?? null"
@@ -1631,22 +1642,34 @@ async function unlinkDiscord() {
                 >
                   Dienstposten (mehrere möglich)
                 </legend>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="p in d.admin.posts"
-                    :key="p.id"
-                    type="button"
-                    :aria-pressed="assign.postIds.includes(p.id)"
-                    :data-testid="`post-${p.name}`"
-                    class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
-                    @click="togglePost(p.id)"
+                <div
+                  v-for="g in d.admin.postGroups"
+                  :key="g.label"
+                  class="flex flex-col gap-1 pt-1"
+                >
+                  <EuLabel
+                    as="p"
+                    class="m-0 uppercase"
                   >
-                    <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
-                    <span
-                      v-if="assign.postIds.includes(p.id) && postIssues(p).length"
-                      class="text-warn-text text-[10px] font-medium"
-                    >Voraussetzung: {{ postIssues(p).join(', ') }}</span>
-                  </button>
+                    {{ g.label }}
+                  </EuLabel>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="p in g.posts"
+                      :key="p.id"
+                      type="button"
+                      :aria-pressed="assign.postIds.includes(p.id)"
+                      :data-testid="`post-${p.name}`"
+                      class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
+                      @click="togglePost(p.id)"
+                    >
+                      <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
+                      <span
+                        v-if="assign.postIds.includes(p.id) && postIssues(p).length"
+                        class="text-warn-text text-[10px] font-medium"
+                      >Voraussetzung: {{ postIssues(p).join(', ') }}</span>
+                    </button>
+                  </div>
                 </div>
                 <p class="text-ink-muted text-[12px] m-0">
                   Dienstposten mit Einheit (z. B. B1 · Verwaltung) setzen das Mitglied automatisch ins Organigramm. Fehlen Voraussetzungen, kann trotzdem vergeben werden (mit Bestätigung).

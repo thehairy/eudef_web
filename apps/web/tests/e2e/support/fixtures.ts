@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant'
 
 export interface Person {
   key: PersonKey
@@ -77,6 +77,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // Event und Feedback löschen, neues Feedback auf dem Dashboard
   curator: { key: 'curator', name: 'Archivar', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   praised: { key: 'praised', name: 'Gelobter', record: 'confirmed', onServer: true, memberRole: true },
+  // nur interviews.spec.ts: Prüfer mit Anwesenheit und ein Anwärter ohne Akte
+  examiner: { key: 'examiner', name: 'Prüfer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['member.onboard'] },
+  applicant: { key: 'applicant', name: 'Prüfling', record: null, onServer: true, memberRole: false },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

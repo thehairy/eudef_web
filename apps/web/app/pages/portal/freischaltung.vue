@@ -3,6 +3,8 @@
  * Profil „nicht freigeschaltet“, Markup aus EUDEF-Paket/1-Demo/Boards/Gast.dc.html.
  * Nie Inhalte von Mitgliedern andeuten: Der Bereich bleibt leer, bis er offen ist.
  */
+import { fmtSlot } from '~/utils/format'
+
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Mein Profil · EUDEF', robots: 'noindex' })
 
@@ -65,6 +67,15 @@ async function requestClaim() {
   }
 }
 
+/* Gesprächstermin für Kennenlernen & Techcheck */
+const { data: interview, refresh: refreshInterview } = await useFetch('/api/interviews/mine')
+const interviewText = computed(() => {
+  const r = interview.value?.request
+  if (r?.active && r.status === 'scheduled' && r.scheduledAt) return `Dein Termin: ${fmtSlot(r.scheduledAt)} auf dem TeamSpeak.`
+  if (r?.active) return 'Wunschtermine angefragt, ein Prüfer meldet sich.'
+  return 'Wähle unten Wunschtermine, ein Prüfer bestätigt einen davon. Das Gespräch läuft auf dem TeamSpeak.'
+})
+
 const steps = computed(() => [
   { title: 'Discord-Konto verbunden', text: 'Erledigt.', done: true },
   {
@@ -73,7 +84,7 @@ const steps = computed(() => [
     done: !!discord.value?.onServer,
     join: !discord.value?.onServer,
   },
-  { title: 'Kennenlernen & Techcheck', text: 'Auf Discord oder Fr/Sa von 16:30–18:00 Uhr auf dem TeamSpeak.', done: !!discord.value?.hasMemberRole },
+  { title: 'Kennenlernen & Techcheck', text: interviewText.value, done: !!discord.value?.hasMemberRole },
   { title: 'Mitglieder-Rolle auf Discord', text: 'Danach ist das Portal für dich offen.', done: !!discord.value?.hasMemberRole },
 ])
 </script>
@@ -238,6 +249,13 @@ const steps = computed(() => [
           </ol>
         </EuCard>
       </div>
+
+      <!-- Termin für Kennenlernen & Techcheck -->
+      <InterviewRequestCard
+        v-if="interview && !discord?.hasMemberRole"
+        :data="interview"
+        @changed="refreshInterview"
+      />
 
       <!-- Schon Mitglied -->
       <EuCard

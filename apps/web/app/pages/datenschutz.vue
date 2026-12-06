@@ -17,6 +17,8 @@ const LOGIN_IP_DAYS = 90
 const SERVER_LOG_DAYS = 7
 /** Tage, die Datenbank-Backups aufbewahrt werden (Standard BACKUP_KEEP_DAYS in ops/backup.sh) */
 const BACKUP_DAYS = 14
+/** Tage, nach denen Terminanfragen von Anwärtern gelöscht werden (server/lib/interviews.ts INTERVIEW_RETENTION_DAYS) */
+const INTERVIEW_RETENTION_DAYS = 90
 
 const cookies = [
   { name: 'eudef_session', purpose: 'Hält dich im Portal angemeldet. Enthält nur eine zufällige Kennung.', duration: 'Bis zum Schließen des Browsers, mit „Angemeldet bleiben“ 30 Tage ab der letzten Nutzung' },
@@ -137,6 +139,12 @@ const cookies = [
       Beförderungen, Sanktionen, Abmeldungen und Urlaub. Ein Teil davon stammt aus unserer bisherigen Mitgliederverwaltung und
       wurde beim Start des Portals übernommen. Wir verarbeiten diese Daten, um den Spielbetrieb zu organisieren
       (Art. 6 Abs. 1 lit. b DSGVO).
+    </p>
+    <p>
+      Bist du noch nicht freigeschaltet, kannst du Wunschtermine für das Kennenlernen und den Techcheck anfragen. Dafür speichern
+      wir deine Discord-ID, deinen Anzeigenamen, die gewählten Termine und deinen Hinweis. Sehen können das nur Mitglieder, die
+      Anwärter aufnehmen dürfen. Über Bestätigung oder Absage informieren wir dich zusätzlich per Discord-Direktnachricht. Die
+      Anfrage löschen wir {{ INTERVIEW_RETENTION_DAYS }} Tage nach dem Termin bzw. der letzten Änderung (Art. 6 Abs. 1 lit. b DSGVO).
     </p>
     <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie

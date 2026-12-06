@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { dossierAccess } from '../src/dossier.ts'
 import {
-  adminAreas, adminHome, OE_LEAD_DEFAULT_PERMISSIONS, oeLeadPostName, orgUnitDeleteBlocker, postDeleteBlocker, superuserRemoveBlocker,
+  adminAreas, adminHome, groupPostsByPlace, OE_LEAD_DEFAULT_PERMISSIONS, POSTS_OE_LEAD, POSTS_WITHOUT_PLACE, oeLeadPostName, orgUnitDeleteBlocker, postDeleteBlocker, superuserRemoveBlocker,
 } from '../src/organisation.ts'
 import { isPermissionKey } from '../src/permissions.ts'
 
@@ -81,10 +81,52 @@ describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => 
   it('bei sich selbst keine Akteneinträge und Sanktionen, auch mit Recht', () => {
     const own = dossierAccess(['person.records', 'person.sanction', 'person.career'], true)
     expect(own.can).toMatchObject({ records: false, sanction: false, career: true })
+    expect(own.ownLocked).toBe(true)
+  })
+
+  it('Superuser dürfen die eigene Dienstakte bearbeiten', () => {
+    const own = dossierAccess(['person.records', 'person.sanction'], true, true)
+    expect(own.can).toMatchObject({ records: true, sanction: true })
+    expect(own).toMatchObject({ self: true, ownLocked: false })
   })
 
   it('Feedback mit Namen und Abmeldegründe nur mit Recht', () => {
     expect(dossierAccess(['feedback.view'], false).see).toMatchObject({ personFeedback: true, feedbackNames: true })
     expect(dossierAccess(['signup.offConfirm'], false).see.absenceReasons).toBe(true)
+  })
+})
+
+describe('Dienstposten-Auswahl im Profil nach Bereich', () => {
+  const places = {
+    departments: [
+      { id: 1, kind: 'command' as const, name: 'Führung', code: 'I', staffCode: '', sections: [{ id: 10, name: 'Stab' }] },
+      { id: 2, kind: 'staff' as const, name: 'Personal', code: 'B1', staffCode: 'S1', sections: [{ id: 20, name: 'Verwaltung' }, { id: 21, name: 'Leer' }] },
+      { id: 3, kind: 'oe' as const, name: 'Züge / OEs', code: '', staffCode: '', sections: [] },
+    ],
+    slots: [
+      { postId: 1, departmentId: 1, sectionId: null },
+      { postId: 2, departmentId: null, sectionId: 20 },
+      { postId: 3, departmentId: null, sectionId: 20 },
+      { postId: 4, departmentId: 2, sectionId: null },
+    ],
+    oeLeadPostIds: [6, null],
+  }
+  const posts = [
+    { id: 3, name: 'Zeugwart' }, { id: 2, name: 'Archivar' }, { id: 1, name: 'Kompanieführer' },
+    { id: 4, name: 'Leiter S1' }, { id: 5, name: 'Pressewart' }, { id: 7, name: 'ausbilder' }, { id: 6, name: 'Leiter 1. OE' },
+  ]
+
+  it('gruppiert in Organigramm-Reihenfolge, alphabetisch je Gruppe, Rest zuletzt', () => {
+    expect(groupPostsByPlace(posts, places).map(g => [g.label, g.posts.map(p => p.name)])).toEqual([
+      ['Führung · Kommandantur', ['Kompanieführer']],
+      ['S1 · Leitung', ['Leiter S1']],
+      ['S1 · Verwaltung', ['Archivar', 'Zeugwart']],
+      [POSTS_OE_LEAD, ['Leiter 1. OE']],
+      [POSTS_WITHOUT_PLACE, ['ausbilder', 'Pressewart']],
+    ])
+  })
+
+  it('ohne Organigramm landet alles in einer Gruppe', () => {
+    expect(groupPostsByPlace(posts, { departments: [], slots: [], oeLeadPostIds: [] }).map(g => g.label)).toEqual([POSTS_WITHOUT_PLACE])
   })
 })

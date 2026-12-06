@@ -19,6 +19,8 @@ export class ServiceError extends Error {
 export interface Actor {
   id: number
   callsign: string
+  /** Superuser dürfen auch die eigene Dienstakte bearbeiten */
+  isSuperuser?: boolean
 }
 
 type RecordKind = (typeof s.RECORD_KINDS)[number]

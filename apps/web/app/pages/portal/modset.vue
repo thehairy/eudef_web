@@ -380,7 +380,7 @@ function depTitle(deps: { name: string }[]) {
             <ol class="m-0 flex list-decimal flex-col gap-1.5 pt-3 pr-5 pb-4 pl-10 text-[13px] text-ink-soft">
               <li>Datei auf das Launcher-Fenster ziehen – oder Mods › Preset › Import.</li>
               <li>Fehlende Mods im Steam Workshop abonnieren, Download abwarten.</li>
-              <li>Preset laden und starten. Probleme? Techcheck Fr/Sa 16:30–18:00 Uhr.</li>
+              <li>Preset laden und starten. Probleme? Neue Spieler buchen einen Techcheck-Termin in ihrem Profil, Mitglieder fragen einen Prüfer auf Discord.</li>
             </ol>
           </EuCard>
         </aside>

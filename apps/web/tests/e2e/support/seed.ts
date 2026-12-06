@@ -48,6 +48,7 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.discordClaim).where(eq(s.discordClaim.discordId, discordId))
   await db.delete(s.discordAccount).where(eq(s.discordAccount.discordId, discordId))
   await db.delete(s.externalIdentity).where(and(eq(s.externalIdentity.provider, 'discord'), eq(s.externalIdentity.externalId, discordId)))
+  await db.delete(s.interviewRequest).where(eq(s.interviewRequest.discordId, discordId))
   // Personen ohne Akte: eine evtl. alte Akte gleichen Namens entfernen
   const [existing] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.callsign, callsign))
   if (!person.record) {
@@ -87,6 +88,9 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
   // Phase 8: Löschaufträge
   await db.delete(s.deletionRequest).where(eq(s.deletionRequest.memberId, memberId))
+  // Gesprächstermine
+  await db.delete(s.interviewAvailability).where(eq(s.interviewAvailability.memberId, memberId))
+  await db.delete(s.interviewBlock).where(eq(s.interviewBlock.memberId, memberId))
   for (const key of person.permissions ?? []) {
     const [perm] = await db.select({ id: s.permission.id }).from(s.permission).where(eq(s.permission.key, key))
     const permissionId = perm?.id ?? await id(db.insert(s.permission).values({ key, name: key, area: 'E2E' }))
