@@ -56,7 +56,36 @@ async function rename(r: Row, e: Event) {
   if (v === r.name) return
   if (!await send({ op: 'rename', id: r.id, name: v }, `„${r.name}“ heißt jetzt „${v}“.`, r.id)) el.value = r.name
 }
-const setBase = (r: Row, v: boolean) => send({ op: 'update', id: r.id, baseUnlock: v }, null, r.id)
+/** Freigabe für alle: normal (eigene Freigaben), Grundfreigabe (alle frei) oder für alle gesperrt (nur Ausnahmen) */
+type Access = 'normal' | 'base' | 'locked'
+const accessOf = (r: Row): Access => (r.lockedAll ? 'locked' : r.baseUnlock ? 'base' : 'normal')
+function setAccess(r: Row, v: string) {
+  const ok = v === 'locked'
+    ? `„${r.name}“ ist für alle gesperrt. Eigene Freigaben im Profil sind die Ausnahmen.`
+    : r.lockedAll ? `Sperre für „${r.name}“ aufgehoben.` : null
+  return send({ op: 'update', id: r.id, baseUnlock: v === 'base', lockedAll: v === 'locked' }, ok, r.id)
+}
+
+/* Einzelverbote erkennen: Rollen, die bei vielen aktiven Mitgliedern einzeln verboten sind (oder trotz Sperre noch
+   Einzelverbote haben), lassen sich mit einem Klick in eine Sperre für alle umwandeln. */
+const BAN_SHARE = 0.5
+const banHints = computed(() => (data.value?.roles ?? []).filter(r => r.banned > 0
+  && (r.lockedAll || (r.banned >= 2 && r.banned >= (data.value?.activeMembers ?? 0) * BAN_SHARE))))
+const unlisted = (r: Row) => Math.max(0, (data.value?.activeMembers ?? 0) - r.banned - r.granted)
+async function lockAll(r: Row) {
+  busy.value = r.id
+  try {
+    const res = await $fetch<{ removed: number }>('/api/admin/roles', { method: 'POST', body: { op: 'lockAll', id: r.id } })
+    toast.add({ title: `„${r.name}“ ist für alle gesperrt, ${res.removed} Einzelverbot(e) entfernt.`, color: 'success' })
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = null
+    await refresh()
+  }
+}
 const setArea = (r: Row, v: unknown) => send({ op: 'update', id: r.id, areaId: Number(v) }, null, r.id)
 function setHint(r: Row, e: Event) {
   const v = (e.target as HTMLInputElement).value
@@ -93,6 +122,46 @@ async function add() {
         class="mb-5"
       />
 
+      <EuNotice
+        v-if="tab === 'rollen' && banHints.length"
+        as="div"
+        variant="warn"
+        title="Einzelverbote erkannt"
+        class="mb-4"
+        data-testid="ban-hints"
+      >
+        <p class="mt-0 mb-2 text-ink-soft">
+          Diese Rollen sind bei vielen Mitgliedern einzeln verboten. <b class="text-ink">Umwandeln</b> sperrt die Rolle für
+          alle und löscht die Einzelverbote. Wer die Rolle selbst freigegeben hat (Frei, 1st, 2nd), behält das als Ausnahme.
+          Hebst du die Sperre später auf, darf sie wieder jeder nach seinen eigenen Freigaben spielen.
+        </p>
+        <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+          <li
+            v-for="r in banHints"
+            :key="r.id"
+            class="flex flex-wrap items-center gap-x-3 gap-y-1"
+            data-testid="ban-hint"
+          >
+            <b class="min-w-48 text-ink">{{ r.name }}</b>
+            <span class="text-[12px] text-ink-soft">
+              <template v-if="r.lockedAll">schon gesperrt, noch {{ r.banned }} überflüssige Einzelverbote</template>
+              <template v-else>
+                verboten bei {{ r.banned }} von {{ data.activeMembers }} aktiven · {{ r.granted }} mit Freigabe (bleiben Ausnahme)<template v-if="unlisted(r)"> · {{ unlisted(r) }} ohne Eintrag (wären danach auch gesperrt)</template>
+              </template>
+            </span>
+            <EuButton
+              size="s"
+              variant="secondary"
+              class="ml-auto"
+              :disabled="busy === r.id"
+              @click="lockAll(r)"
+            >
+              {{ r.lockedAll ? 'Einzelverbote entfernen' : 'Umwandeln' }}
+            </EuButton>
+          </li>
+        </ul>
+      </EuNotice>
+
       <EuCard v-if="tab === 'rollen'">
         <div class="overflow-x-auto">
           <table class="w-full border-collapse text-[13px]">
@@ -102,7 +171,7 @@ async function add() {
                   Rolle
                 </th>
                 <th class="px-3 py-2.5 font-medium">
-                  Grundfreigabe
+                  Für alle
                 </th>
                 <th class="px-3 py-2.5 font-medium">
                   Bereich (Stunden)
@@ -140,13 +209,37 @@ async function add() {
                   </div>
                 </td>
                 <td class="px-3 py-2">
-                  <EuCheckLabel
-                    :model-value="r.baseUnlock"
+                  <EuInput
+                    as="select"
+                    size="s"
+                    class="w-52"
+                    :aria-label="`Freigabe für alle ${r.name}`"
+                    :value="accessOf(r)"
                     :disabled="busy === r.id"
-                    @update:model-value="setBase(r, $event)"
+                    data-testid="role-access"
+                    @change="setAccess(r, ($event.target as HTMLSelectElement).value)"
                   >
-                    für alle
-                  </EuCheckLabel>
+                    <option value="normal">
+                      eigene Freigaben
+                    </option>
+                    <option value="base">
+                      Grundfreigabe (alle)
+                    </option>
+                    <option value="locked">
+                      gesperrt (Ausnahmen)
+                    </option>
+                  </EuInput>
+                  <div
+                    v-if="r.lockedAll || r.banned"
+                    class="mt-0.5 font-mono text-[10px] text-ink-dim"
+                  >
+                    <span
+                      v-if="r.lockedAll"
+                      class="text-danger-text"
+                    >{{ r.granted }} {{ r.granted === 1 ? 'AUSNAHME' : 'AUSNAHMEN' }}</span>
+                    <span v-if="r.lockedAll && r.banned"> · </span>
+                    <span v-if="r.banned">✕ einzeln bei {{ r.banned }}</span>
+                  </div>
                 </td>
                 <td class="px-3 py-2">
                   <EuInput
@@ -234,7 +327,9 @@ async function add() {
             In einer Vorlage: weder löschbar noch deaktivierbar. Nie genutzt: löschbar. Schon in Missionen genutzt: nur
             deaktivierbar – sie verschwindet dann aus allen Auswahlen, bleibt aber in Profilen und alten Einsätzen.
             Grundfreigabe: jedes Mitglied darf die Rolle ohne eigene Slotfreigabe fest besetzen – solche Slots sind
-            Einsteigerslots. Umbenennen wirkt überall sofort (Vorlagen, Missionen, Freigaben); archivierte Einsätze
+            Einsteigerslots. Gesperrt: niemand darf die Rolle spielen, außer wer im Profil eine eigene Freigabe hat (Ausnahme);
+            Grundfreigabe und bedingte Freigaben öffnen sie nicht. Sperre aufheben: wieder jeder nach seinen eigenen
+            Freigaben. Umbenennen wirkt überall sofort (Vorlagen, Missionen, Freigaben); archivierte Einsätze
             behalten den Namen von damals, und der Import setzt den neuen Namen nicht zurück.
           </p>
         </div>

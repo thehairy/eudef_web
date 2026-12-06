@@ -5,7 +5,7 @@
  * `data:import --missions` sie nicht still überschreibt.
  */
 import { createHash } from 'node:crypto'
-import { asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
+import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
 import { formatLevels, parseLevels, roleKey, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
@@ -53,16 +53,41 @@ export function rulesVersion(list: { ifRoleId: number, ifLevels: readonly Unlock
   return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
 }
 
+/**
+ * Wie viele aktive Mitglieder (nicht entlassen) eine Rolle einzeln verboten bzw. selbst freigegeben haben.
+ * Grundlage für den Hinweis „Einzelverbote erkannt“: Rollen, die bei vielen einzeln verboten sind, lassen sich in eine
+ * Sperre für alle umwandeln.
+ */
+export async function unlockStats(db: Db) {
+  const [rows, active] = await Promise.all([
+    db.select({ roleId: s.unlock.roleId, level: s.unlock.level, n: count() }).from(s.unlock)
+      .innerJoin(s.member, eq(s.member.id, s.unlock.memberId))
+      .where(isNull(s.member.dischargedOn))
+      .groupBy(s.unlock.roleId, s.unlock.level),
+    db.select({ n: count() }).from(s.member).where(isNull(s.member.dischargedOn)),
+  ])
+  const byRole = new Map<number, { banned: number, granted: number }>()
+  for (const r of rows) {
+    const e = byRole.get(r.roleId) ?? { banned: 0, granted: 0 }
+    if (r.level === 'N') e.banned += Number(r.n)
+    else e.granted += Number(r.n)
+    byRole.set(r.roleId, e)
+  }
+  return { active: Number(active[0]?.n ?? 0), byRole }
+}
+
 export async function roleData(db: Db) {
-  const [roles, areas, usage, rules, targets] = await Promise.all([
+  const [roles, areas, usage, rules, targets, stats] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select({ id: s.area.id, code: s.area.code, name: s.area.name, color: s.area.color }).from(s.area).orderBy(asc(s.area.sort)),
     roleUsage(db),
     db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id)),
     db.select().from(s.unlockRuleTarget),
+    unlockStats(db),
   ])
   const list = toRuleList(rules, targets)
   return {
+    activeMembers: stats.active,
     rulesVersion: rulesVersion(list),
     rules: list,
     roles: roles.map(r => ({
@@ -71,8 +96,12 @@ export async function roleData(db: Db) {
       areaId: r.areaId,
       hint: r.hint,
       baseUnlock: r.baseUnlock,
+      lockedAll: r.lockedAll,
       disabled: r.disabled,
       usage: usage.get(r.id) ?? 'free' as RoleUsage,
+      /** Aktive Mitglieder mit Einzelverbot bzw. eigener Freigabe (bei Sperre: die Ausnahmen) */
+      banned: stats.byRole.get(r.id)?.banned ?? 0,
+      granted: stats.byRole.get(r.id)?.granted ?? 0,
     })),
     areas,
   }
@@ -135,6 +164,7 @@ export interface RolePatch {
   areaId?: number
   hint?: string
   baseUnlock?: boolean
+  lockedAll?: boolean
 }
 
 export async function updateRole(db: Database, actor: Actor, id: number, patch: RolePatch) {
@@ -147,9 +177,31 @@ export async function updateRole(db: Database, actor: Actor, id: number, patch: 
   }
   if (patch.hint !== undefined && patch.hint.trim() !== r.hint) set.hint = patch.hint.trim().slice(0, 255)
   if (patch.baseUnlock !== undefined && patch.baseUnlock !== r.baseUnlock) set.baseUnlock = patch.baseUnlock
+  if (patch.lockedAll !== undefined && patch.lockedAll !== r.lockedAll) set.lockedAll = patch.lockedAll
+  // Grundfreigabe und Sperre für alle schließen sich aus: wer das eine einschaltet, schaltet das andere ab
+  if (set.lockedAll && r.baseUnlock) set.baseUnlock = false
+  if (set.baseUnlock && r.lockedAll) set.lockedAll = false
   if (!Object.keys(set).length) return
   await db.update(s.role).set(set).where(eq(s.role.id, id))
   await audit(db, actor, 'roles.update', id, { name: r.name, ...set })
+}
+
+/**
+ * Einzelverbote in eine Sperre für alle umwandeln: Rolle sperren (Grundfreigabe aus) und alle Einzelverbote („✕“)
+ * dieser Rolle löschen – auch die entlassener Mitglieder, damit beim Aufheben der Sperre niemand mehr verboten bleibt.
+ * Eigene Freigaben (X/1st/2nd) bleiben und sind die Ausnahmen. Ist die Rolle schon gesperrt, räumt das nur die
+ * überflüssigen Einzelverbote weg. Die gelöschten Verbote stehen mit Mitglieds-IDs im audit_log (`roles.lockAll`).
+ */
+export async function lockRoleForAll(db: Database, actor: Actor, id: number) {
+  const r = await roleById(db, id)
+  return db.transaction(async (tx) => {
+    const bans = await tx.select({ memberId: s.unlock.memberId, source: s.unlock.source }).from(s.unlock)
+      .where(and(eq(s.unlock.roleId, id), eq(s.unlock.level, 'N')))
+    if (!r.lockedAll || r.baseUnlock) await tx.update(s.role).set({ lockedAll: true, baseUnlock: false }).where(eq(s.role.id, id))
+    if (bans.length) await tx.delete(s.unlock).where(and(eq(s.unlock.roleId, id), eq(s.unlock.level, 'N')))
+    await audit(tx, actor, 'roles.lockAll', id, { name: r.name, wasLocked: r.lockedAll, removed: bans.length, bans: bans.map(b => [b.memberId, b.source]) })
+    return { removed: bans.length }
+  })
 }
 
 /** Nur Rollen, die schon genutzt wurden (aber in keiner gemeinsamen Vorlage stehen), lassen sich (de)aktivieren */

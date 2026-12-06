@@ -479,11 +479,17 @@ test.describe('Missionen (Ablauf)', () => {
     await row.getByRole('textbox', { name: `Hinweis ${role}` }).press('Tab')
     await saved
     saved = posted()
-    await row.getByText('für alle').click()
+    await row.getByRole('combobox', { name: `Freigabe für alle ${role}` }).selectOption('base')
     await saved
     await page.reload()
     await expect(row.getByRole('textbox', { name: `Hinweis ${role}` })).toHaveValue('Max 1/Gruppe')
-    await expect(row.getByRole('checkbox')).toBeChecked()
+    await expect(row.getByRole('combobox', { name: `Freigabe für alle ${role}` })).toHaveValue('base')
+    // Für alle sperren schaltet die Grundfreigabe ab
+    saved = posted()
+    await row.getByRole('combobox', { name: `Freigabe für alle ${role}` }).selectOption('locked')
+    await saved
+    await expect(page.getByText(`„${role}“ ist für alle gesperrt. Eigene Freigaben im Profil sind die Ausnahmen.`, { exact: true })).toBeVisible()
+    await expect(row).toContainText('0 AUSNAHMEN')
     await expect(roleRow('E2E-Schütze')).toContainText('IN VORLAGE')
     // Umbenennen und wieder zurück
     await row.getByRole('textbox', { name: `Name ${role}` }).fill(`${role} B`)
