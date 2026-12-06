@@ -16,6 +16,8 @@ const { me, refresh } = useAuth()
 // „Zum Portal“ statt „Member-Login“, wenn angemeldet; die Seite bleibt ohne Datenbank benutzbar
 await useAsyncData('landing:me', () => refresh().catch(() => null))
 const { data: missions } = await useFetch('/api/public/missions', { default: () => [] })
+// Im Modset-Editor für die Landingpage markierte Mods, Beschreibung aus dem Steam Workshop (vom Server geholt)
+const { data: featured } = await useFetch('/api/public/featured-mods', { default: () => [] })
 
 const loggedIn = computed(() => !!me.value && me.value.state !== 'anonymous')
 
@@ -58,8 +60,10 @@ const tech = [
   { code: 'SYN', text: 'Modset-Preset & Sync-Anleitung im Panel' },
 ]
 
-// Abgeglichen mit Modset v2.0.0 (Demo-Datenbestand, 01.12.2026); vollständige Liste im Lexikon
-const coreMods = ['ACE', 'ACRE', 'RHS', 'CUP', 'NIArms', 'KAT Medical', 'EUFOR Mod']
+// Ohne markierte Mods im Modset: Liste wie in der Demo (abgeglichen mit Modset v2.0.0, 01.12.2026)
+const DEMO_MODS = ['ACE', 'ACRE', 'RHS', 'CUP', 'NIArms', 'KAT Medical', 'EUFOR Mod']
+const coreMods = computed(() => (featured.value.length ? featured.value.map(f => f.name) : DEMO_MODS))
+const WORKSHOP = 'https://steamcommunity.com/sharedfiles/filedetails/?id='
 
 // Hero-Video sicher stumm starten (manche Browser übernehmen muted/autoplay nicht aus dem Markup)
 const flag = ref<HTMLVideoElement | null>(null)
@@ -410,7 +414,7 @@ onMounted(() => {
             <p
               class="font-mono text-ink-dim text-[12px] mx-0 mt-0 mb-4.5 tracking-[0.12em]"
             >
-              KERN-MODS
+              {{ featured.length ? 'UNSERE MODS' : 'KERN-MODS' }}
             </p>
             <div class="flex flex-wrap gap-2.5">
               <span
@@ -427,6 +431,33 @@ onMounted(() => {
             </p>
           </EuCard>
         </div>
+        <ul
+          v-if="featured.length"
+          class="mx-0 mt-10 mb-0 grid list-none grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-4 p-0"
+          data-testid="landing-featured-mods"
+        >
+          <li
+            v-for="f in featured"
+            :key="f.workshopId"
+            class="flex flex-col gap-2.5 rounded-md border border-line bg-surface-200 px-5 py-4.5"
+          >
+            <h3 class="m-0 font-display text-[22px] leading-[1.1] font-bold uppercase">
+              {{ f.name }}
+            </h3>
+            <p
+              v-if="f.summary"
+              class="m-0 flex-1 text-[14px] text-ink-muted"
+            >
+              {{ f.summary }}
+            </p>
+            <a
+              :href="WORKSHOP + f.workshopId"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="self-start font-mono text-[12px] tracking-[0.06em] text-accent-text no-underline"
+            >STEAM WORKSHOP ↗</a>
+          </li>
+        </ul>
       </section>
     </main>
 

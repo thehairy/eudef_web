@@ -20,6 +20,8 @@ const props = defineProps<{
   stand?: string
   /** Wie viele UPs schon veröffentlicht sind (0–2) */
   upsPassed?: number
+  /** Fest eingetragene Modset-Version; leer = aktuelle */
+  modsetVersion?: string
   /** Entwurf im Assistenten: immer im Bearbeiten-Modus, Änderungen gehen per `update` nach außen */
   draft?: boolean
   /** Lagekarte / Operationsskizze (ME-33) */
@@ -851,10 +853,10 @@ function insertVar(name: string) {
           <EuButton
             variant="ghost"
             size="s"
-            to="/portal/modset"
+            :to="modsetVersion ? `/portal/modset?version=${encodeURIComponent(modsetVersion)}` : '/portal/modset'"
             class="mx-4 my-2 self-start text-[14px] font-normal"
           >
-            Modset-Preset (HTML) →
+            Modset-Preset (HTML){{ modsetVersion ? ` ${modsetVersion}` : '' }} →
           </EuButton>
         </EuCard>
       </template>
