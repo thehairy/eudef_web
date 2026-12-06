@@ -226,7 +226,7 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     const full = await loadDossier(db, { memberId: ids.admin!, permissions: ['person.sanctions', 'person.notes', 'person.career', 'person.discord', 'person.leave'] }, ids.plain!)
     expect(full!.records!.list.length).toBeGreaterThan(0)
     expect(full!.notes).toEqual([])
-    expect(full!.admin!.posts.find(p => p.id === ids.post)).toMatchObject({ minRank: { name: `${tag} Oberst` }, careers: [`${tag} Zugführung`] })
+    expect(full!.admin!.postGroups.flatMap(g => g.posts).find(p => p.id === ids.post)).toMatchObject({ minRank: { name: `${tag} Oberst` }, careers: [`${tag} Zugführung`] })
     expect(full!.discord).toMatchObject({ linked: true, confirmed: true })
     expect(full!.header.orgUnit).toMatchObject({ short: `${tag} 7. OE` })
 
