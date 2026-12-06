@@ -79,8 +79,8 @@ function slotLabelOf(st: MissionState, key: string, roleName: (id: number) => st
 
 /** Beförderungsstand der Mitglieder; der Client rechnet die Gutschrift dieser Mission ein (AA-12) */
 async function aarPromotionData(db: Db, memberIds: number[], now: Date) {
-  const { inputs, avg, areas } = await promotionInputs(db, memberIds, now)
-  return { avg, today: berlinDate(now), areas, inputs: [...inputs.values()].filter(i => i.next) }
+  const { inputs, avg, areas, labels } = await promotionInputs(db, memberIds, now)
+  return { avg, today: berlinDate(now), areas, labels, inputs: [...inputs.values()].filter(i => i.next) }
 }
 
 /** Daten für das AAR-Formular (AA-26): Personen, Rollen, Bereiche, Manöver-Pflichtige, vorgemerkte Beförderungen */
@@ -121,7 +121,7 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
       reason: st.m.abortReason,
       hours: st.m.abortHours,
       options: abortHoursFor(st.m.type as EventType).map(x => ({ key: x.key, label: x.label, hint: x.hint })),
-      kiAreaId: promotionAreas(master.areas).ki,
+      kiAreaId: promotionAreas(master.areas, master.promotionAreaIds).ki,
     },
     trainerFactor: await trainerFactor(db),
     trainerId: st.m.type === 'training'
@@ -205,7 +205,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
     if (abort && !abortOpts.length) abort.hours = 'none'
     const c = aarCredit(type, input.start, input.end, input.factor, false, abort?.hours ?? null)
     /* „Nur Kern-Infanterie“: alle Teilnehmer im Bereich KI statt im Slot-Bereich */
-    const kiArea = abort?.hours === 'core_inf' ? promotionAreas(master.areas).ki : null
+    const kiArea = abort?.hours === 'core_inf' ? promotionAreas(master.areas, master.promotionAreaIds).ki : null
     const tf = await trainerFactor(tx)
 
     /* Besetzung prüfen */

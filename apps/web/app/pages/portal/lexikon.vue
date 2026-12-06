@@ -340,7 +340,7 @@ const isExternal = (url: string) => url.startsWith('https://')
           <span class="text-[12px] text-ink-dim">Jede Ranggruppe steht über der links davon.</span>
         </div>
         <p class="m-0 px-5 pt-3 text-[14px] text-ink-soft">
-          Beförderungszeiten: <strong class="text-ink">Regulär</strong> = benötigte Kern-Infanterie (+KI) ÷ Ø Missionsdauer × 7 Tage,
+          Beförderungszeiten: <strong class="text-ink">Regulär</strong> = benötigte {{ data.labels.ki.name }} (+{{ data.labels.ki.code }}) ÷ Ø Missionsdauer × 7 Tage,
           <strong class="text-ink">Mindestens</strong> = Regulär × Faktor. Ø Missionsdauer aktuell
           <strong
             class="text-ink"
@@ -369,19 +369,19 @@ const isExternal = (url: string) => url.startsWith('https://')
                     scope="col"
                     class="p-1.5 font-medium"
                   >
-                    +KI
+                    +{{ data.labels.ki.code }}
                   </th>
                   <th
                     scope="col"
                     class="p-1.5 font-medium"
                   >
-                    ΣKI
+                    Σ{{ data.labels.ki.code }}
                   </th>
                   <th
                     scope="col"
                     class="p-1.5 font-medium"
                   >
-                    FHR
+                    {{ data.labels.lead.code.toUpperCase() }}
                   </th>
                   <th
                     scope="col"

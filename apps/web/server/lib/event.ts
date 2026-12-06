@@ -259,12 +259,12 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     .map(q => ({ ...q, canDecide: canApprove && q.status === 'pending' }))
   let promoEdit = null
   if (editData && promotionEventType(op.type) && v.permissions.includes('promo.propose')) {
-    const { inputs, avg } = await promotionInputs(db, editData.rows.map(r => r.memberId), now, ranks)
+    const { inputs, avg, labels } = await promotionInputs(db, editData.rows.map(r => r.memberId), now, ranks)
     const label: Record<string, string> = { faellig: 'fällig', ernennung: 'Ernennung möglich', pruefen: 'prüfen', arbeit: 'Voraussetzungen noch offen', ende: 'Endrang' }
     promoEdit = {
       ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName })),
       info: Object.fromEntries([...inputs.values()].map((i) => {
-        const e = evaluatePromotion(i, avg, now)
+        const e = evaluatePromotion(i, avg, now, labels)
         const st = e.status === 'bald' ? `ab ${e.earliest ? e.earliest.split('-').reverse().join('.') : '—'}` : label[e.status]
         return [i.memberId, { rank: i.rank, nextRankId: e.nextRankId, hint: e.next ? `Regulär nächster Rang: ${e.next} (${st})` : 'Endrang erreicht.' }]
       })),

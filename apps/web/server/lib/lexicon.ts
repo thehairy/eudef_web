@@ -7,13 +7,14 @@ import { missionStats, rankDays, rankDaysText } from '@eudef/domain'
 import { z } from 'zod'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
+import { loadPromotionAreaLabels } from './promotions.ts'
 
 /** Stundenzahl wie in der Demo: höchstens zwei Nachkommastellen, Komma */
 export const fmtHours = (n: number) => (Math.round(n * 100) / 100).toString().replace('.', ',')
 const fmtFactor = (f: number) => String(f).replace('.', ',')
 
 export async function lexiconData(db: Db) {
-  const [areas, transfers, groups, tracks, ranks, ops, guides] = await Promise.all([
+  const [areas, transfers, groups, tracks, ranks, ops, guides, labels] = await Promise.all([
     db.select().from(s.area).orderBy(asc(s.area.sort), asc(s.area.id)),
     db.select().from(s.areaTransfer),
     db.select().from(s.rankGroup).orderBy(asc(s.rankGroup.sort), asc(s.rankGroup.id)),
@@ -22,6 +23,7 @@ export async function lexiconData(db: Db) {
     db.select().from(s.rank).orderBy(asc(s.rank.sort), asc(s.rank.id)),
     db.select({ type: s.operation.type, durationHours: s.operation.durationHours, offDutyCounted: s.operation.offDutyCounted }).from(s.operation),
     loadGuides(db),
+    loadPromotionAreaLabels(db),
   ])
   const stats = missionStats(ops)
   const areaName = new Map(areas.map(a => [a.id, a.name]))
@@ -36,6 +38,8 @@ export async function lexiconData(db: Db) {
         rules: out.length ? `gibt weiter: ${out.map(t => `${areaName.get(t.toAreaId)} × ${fmtFactor(t.factor)}`).join(', ')}` : 'keine Weitergabe',
       }
     }),
+    /** Kürzel und Namen der Bereiche der Beförderungsvoraussetzungen aus 06.2 */
+    labels,
     rankGroups: groups.map(g => ({ name: g.name, color: g.color })),
     stats: {
       avgText: `${fmtHours(stats.avg)} h`,
@@ -46,7 +50,7 @@ export async function lexiconData(db: Db) {
       career: `Laufbahn ${t.career}`,
       rows: ranks.filter(r => r.trackId === t.id).map((r) => {
         const g = groupOf.get(r.groupId)
-        const sub = [r.func, r.note, r.extraRequirement, r.platoonLeadHours ? `ZgF ${fmtHours(r.platoonLeadHours)} h` : '', r.missionSupportHours ? `MSupp ${fmtHours(r.missionSupportHours)} h` : '']
+        const sub = [r.func, r.note, r.extraRequirement, r.platoonLeadHours ? `${labels.platoonLead.code} ${fmtHours(r.platoonLeadHours)} h` : '', r.missionSupportHours ? `${labels.missionSupport.code} ${fmtHours(r.missionSupportHours)} h` : '']
           .filter(Boolean).join(' · ')
         return {
           id: r.id,

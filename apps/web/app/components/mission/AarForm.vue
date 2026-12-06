@@ -308,6 +308,7 @@ const dueHere = computed(() => {
       avgMissionHours: P.avg,
       lock: inp.lock,
       dayOf,
+      labels: P.labels,
     })
     if (info.status === 'faellig' || info.status === 'pruefen') out.push({ memberId: r.memberId, from: inp.rank, to: info.next ?? '—' })
   }
@@ -1094,7 +1095,7 @@ async function publish() {
               Wer die ganze Zeit da war, erhält <strong
                 class="text-ink"
                 data-testid="aar-credit"
-              >{{ fmtHours(credit.credit) }}</strong> {{ creditKind }}, {{ abortRule === 'core_inf' ? 'im Bereich Kern-Infanterie (statt im Slot-Bereich)' : 'im Bereich seines Slots (z. B. Sanitäter → Medizin)' }}. Endet die Mission nach Mitternacht, zählt das Ende zum nächsten Tag.
+              >{{ fmtHours(credit.credit) }}</strong> {{ creditKind }}, {{ abortRule === 'core_inf' ? `im Bereich ${areaName(f?.end.kiAreaId)} (statt im Slot-Bereich)` : 'im Bereich seines Slots (z. B. Sanitäter → Medizin)' }}. Endet die Mission nach Mitternacht, zählt das Ende zum nächsten Tag.
             </p>
             <div class="flex flex-col gap-1.5">
               <EuLabel>ANTEILIG</EuLabel>

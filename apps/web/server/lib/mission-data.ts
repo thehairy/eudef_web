@@ -43,10 +43,12 @@ export interface MissionMaster {
   /** Name und Schlüssel, für Erkennungen wie „Hauptzeus“ oder „Führer“, die auch nach dem Umbenennen greifen sollen */
   roleMatch: (id: number, re: RegExp) => boolean
   areaName: (id: number) => string
+  /** Festgehaltene Bereiche der Beförderungsvoraussetzungen (Setting promotionAreas), sonst null */
+  promotionAreaIds: Partial<Record<'ki' | 'lead' | 'platoonLead' | 'missionSupport', number | null>> | null
 }
 
 export async function loadMaster(db: Db): Promise<MissionMaster> {
-  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs] = await Promise.all([
+  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs, pinned] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select().from(s.area).orderBy(asc(s.area.sort)),
     db.select().from(s.areaTransfer),
@@ -55,6 +57,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     db.select().from(s.slotLimit).orderBy(asc(s.slotLimit.sort)),
     db.select().from(s.slotLimitRole),
     db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, 'promotionAreas')),
   ])
   const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, slug: r.slug, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, disabled: r.disabled, sort: r.sort }))
   const roleMap = new Map(roleList.map(r => [r.id, r]))
@@ -77,6 +80,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
     roleMatch: (id, re) => [roleMap.get(id)?.name, roleMap.get(id)?.slug].some(x => x !== undefined && re.test(x)),
     areaName: id => areaMap.get(id)?.code ?? '–',
+    promotionAreaIds: pinned[0]?.value && typeof pinned[0].value === 'object' ? pinned[0].value as MissionMaster['promotionAreaIds'] : null,
   }
 }
 

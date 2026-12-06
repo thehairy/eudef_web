@@ -37,6 +37,25 @@ export interface PromotionHours {
   missionSupport: number
 }
 
+/** Die vier Bereiche der Beförderungsvoraussetzungen (Spalten der Rangtabelle) */
+export type PromotionAreaKey = 'ki' | 'lead' | 'platoonLead' | 'missionSupport'
+
+/** Kürzel und Name der Bereiche, wie sie in 06.2 Bereiche gepflegt sind */
+export type PromotionAreaLabels = Record<PromotionAreaKey, { code: string, name: string }>
+
+/** Bezeichnungen aus der Demo; nur, wenn ein Bereich fehlt */
+export const DEFAULT_PROMOTION_AREA_LABELS: PromotionAreaLabels = {
+  ki: { code: 'KI', name: 'Kern-Infanterie' },
+  lead: { code: 'Fhr', name: 'Führung allgemein' },
+  platoonLead: { code: 'ZgF', name: 'Zugführung' },
+  missionSupport: { code: 'MSupp', name: 'Missionsunterstützung' },
+}
+
+/** Kurzbezeichnungen der Voraussetzungen: „+KI“, „ΣKI“, „Fhr“, „ZgF“, „MSupp“ – mit den Kürzeln aus 06.2 */
+export function promotionReqTags(labels: PromotionAreaLabels = DEFAULT_PROMOTION_AREA_LABELS) {
+  return { step: `+${labels.ki.code}`, total: `Σ${labels.ki.code}`, lead: labels.lead.code, platoonLead: labels.platoonLead.code, missionSupport: labels.missionSupport.code }
+}
+
 export interface RankLockInput {
   until: number
   noEarly: boolean
@@ -66,6 +85,8 @@ export function rankLockState(locks: readonly RankLockInput[], lastPromotionOn: 
 
 export interface PromotionRequirement {
   short: string
+  /** Kürzel ohne Werte („+KI“, „T“) */
+  tag?: string
   label: string
   met: boolean
   manual: boolean
@@ -111,6 +132,8 @@ export function promotionInfo(input: {
   lock: RankLockState
   /** ms → ISO-Tag (Europe/Berlin) */
   dayOf: (ms: number) => string
+  /** Kürzel und Namen der Bereiche aus 06.2 */
+  labels?: PromotionAreaLabels
 }): PromotionInfo {
   const { next: nx, hours: h, lock } = input
   const lockedUntil = lock.until ? input.dayOf(lock.until) : null
@@ -121,6 +144,7 @@ export function promotionInfo(input: {
   const R = (short: string, label: string, have: number | null, need: number, unit: 'h' | 'd') => {
     reqs.push({
       short: `${short} ${have == null ? '—' : unit === 'h' ? de(have) : have}/${String(need).replace('.', ',')}`,
+      tag: short,
       label,
       met: have != null && have >= need,
       manual: false,
@@ -130,11 +154,13 @@ export function promotionInfo(input: {
       ...(unit === 'd' ? { days: true } : {}),
     })
   }
-  if (nx.kiHours) R('+KI', 'Spielzeit seit letzter Beförderung (h)', h.step, nx.kiHours, 'h')
-  if (nx.kiTotalHours) R('ΣKI', 'Spielzeit gesamt (h)', h.ki, nx.kiTotalHours, 'h')
-  if (nx.leadHours) R('Fhr', 'Führung allgemein (h)', h.lead, nx.leadHours, 'h')
-  if (nx.platoonLeadHours) R('ZgF', 'Zugführung (h)', h.platoonLead, nx.platoonLeadHours, 'h')
-  if (nx.missionSupportHours) R('MSupp', 'Missionsunterstützung (h)', h.missionSupport, nx.missionSupportHours, 'h')
+  const L = input.labels ?? DEFAULT_PROMOTION_AREA_LABELS
+  const tag = promotionReqTags(L)
+  if (nx.kiHours) R(tag.step, `${L.ki.name} seit letzter Beförderung (h)`, h.step, nx.kiHours, 'h')
+  if (nx.kiTotalHours) R(tag.total, `${L.ki.name} gesamt (h)`, h.ki, nx.kiTotalHours, 'h')
+  if (nx.leadHours) R(tag.lead, `${L.lead.name} (h)`, h.lead, nx.leadHours, 'h')
+  if (nx.platoonLeadHours) R(tag.platoonLead, `${L.platoonLead.name} (h)`, h.platoonLead, nx.platoonLeadHours, 'h')
+  if (nx.missionSupportHours) R(tag.missionSupport, `${L.missionSupport.name} (h)`, h.missionSupport, nx.missionSupportHours, 'h')
   const dMin = dd ? (lock.noEarly && dd.reg != null ? dd.reg : dd.min) : null
   if (dMin) R('T', lock.noEarly ? 'Tage seit letzter Beförderung (Sanktion: nur reguläre Zeit)' : 'Tage seit letzter Beförderung', days, dMin, 'd')
   if (lockedUntil) reqs.push({ short: `🔒 bis ${fmtDay(lockedUntil)}`, label: `Rangsperre (Sanktion) bis ${fmtDay(lockedUntil)}`, met: false, manual: false })
