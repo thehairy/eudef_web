@@ -5,7 +5,8 @@
  */
 import { and, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, ENTRY_RANK, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT, takeOverBlocker,
+  CANDIDATE_CAREER, ENTRY_RANK, formatTechcheck, isTechcheckStep, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT,
+  takeOverBlocker, type TechcheckInput, techcheckIssues,
 } from '@eudef/domain'
 import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 
@@ -343,6 +344,52 @@ export async function addNote(db: Db, actor: Actor, memberId: number, text: stri
 export async function deleteNote(db: Db, memberId: number, noteId: number) {
   const [res] = await db.delete(s.note).where(and(eq(s.note.id, noteId), eq(s.note.memberId, memberId)))
   if (res.affectedRows === 0) throw new ServiceError('Diese Notiz gibt es nicht.', 404)
+}
+
+/* ------------------------------------------------------------------ Techcheck mit Anwärtern */
+
+export interface TechcheckOptions {
+  /** Aufnahme-Punkt „Techcheck“ abhaken (nur Anwärter, nur mit „Anwärter aufnehmen“, nur bei „bestanden“) */
+  completeStep: boolean
+  /** „gefunden über“ als „Geworben von“ übernehmen, wenn dort noch nichts steht */
+  takeRecruiter: boolean
+}
+
+/**
+ * Techcheck als interne Notiz speichern. Den Text baut der Server aus den Feldern (gleicher Aufbau wie die
+ * bisherige Discord-Notiz). `canOnboard` = Recht „Anwärter aufnehmen“ für die Nebenwirkungen auf die Aufnahme.
+ */
+export async function recordTechcheck(db: Db, actor: Actor, memberId: number, input: TechcheckInput, opts: TechcheckOptions & { canOnboard: boolean }) {
+  const person = await loadPerson(db, memberId)
+  if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  const issues = techcheckIssues(input)
+  if (issues.length) throw new ServiceError(issues[0]!)
+  const candidate = person.career === CANDIDATE_CAREER
+  if ((opts.completeStep || opts.takeRecruiter) && candidate && !opts.canOnboard) {
+    throw new ServiceError('Für Änderungen an der Aufnahme fehlt dir das Recht „Anwärter aufnehmen“.', 403)
+  }
+  const text = formatTechcheck(person.callsign, input)
+  const step = opts.completeStep && candidate && input.result === 'passed'
+    ? (await db.select({ id: s.onboardingStep.id, text: s.onboardingStep.text }).from(s.onboardingStep)).find(x => isTechcheckStep(x.text)) ?? null
+    : null
+  const recruiter = opts.takeRecruiter && candidate ? input.foundVia.trim().slice(0, 128) : ''
+  return db.transaction(async (tx) => {
+    const [res] = await tx.insert(s.note).values({ memberId, byId: actor.id, text })
+    let stepDone = false
+    if (step) {
+      await tx.insert(s.onboardingProgress).values({ memberId, stepId: step.id, doneOn: input.day, doneById: actor.id })
+        .onDuplicateKeyUpdate({ set: { doneOn: sql`${s.onboardingProgress.doneOn}` } })
+      stepDone = true
+    }
+    let recruiterSet = false
+    if (recruiter) {
+      const [r] = await tx.update(s.onboarding).set({ recruitedBy: recruiter })
+        .where(and(eq(s.onboarding.memberId, memberId), eq(s.onboarding.recruitedBy, '')))
+      recruiterSet = r.affectedRows > 0
+    }
+    await audit(tx, actor, 'member.techcheck', memberId, { noteId: res.insertId, result: input.result, stepDone, recruiterSet })
+    return { noteId: res.insertId, text, stepDone, recruiterSet }
+  })
 }
 
 /* ------------------------------------------------------------------ Laufbahn, Dienstposten, OE (DO-16, DO-23) */
