@@ -11,7 +11,7 @@ import {
 import { type Actor, ServiceError } from './member-admin.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import {
-  buildSlotting, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
+  buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -252,20 +252,47 @@ export async function setReserve(db: Database, v: Viewer, missionId: number, mem
   }, now)
 }
 
-/** Jemanden vom Manöver abmelden (Zeus/Missionsbauer/Verwaltung), Grund Pflicht */
-export async function signOff(db: Database, v: Viewer, missionId: number, memberId: number, reason: string, now = new Date()) {
+export type ParticipationStatus = 'yes' | 'later' | 'no' | 'remove'
+
+const PART_LABEL: Record<ParticipationStatus, string> = { yes: 'Ja', later: 'Später', no: 'Nein', remove: 'Anmeldung entfernt' }
+
+/**
+ * Teilnahme eines anderen Mitglieds ändern (Leitung bzw. „Missionen erstellen“): Ja, Später, Nein oder die
+ * Anmeldung ganz entfernen. Nein und Entfernen tragen aus dem Slot aus. Bei Manövern wird ein Nein mit Grund
+ * zur Abmeldung (mit „Abmeldungen bestätigen“ gleich bestätigt), ohne Grund gilt das Fehlen als unentschuldigt
+ * – wie bei der eigenen Absage. Entfernen löscht auch eine Abmeldung: das Mitglied steht wieder ohne Rückmeldung da.
+ */
+export async function editParticipation(db: Database, v: Viewer, missionId: number, memberId: number, input: { status: ParticipationStatus, comment: string }, now = new Date()) {
   return withMission(db, missionId, async (c) => {
-    requireManage(c, v)
-    if (c.st.m.type !== 'drill') throw new ServiceError('Abmelden mit Grund gibt es nur bei Manövern.', 400)
-    const why = reason.trim().slice(0, 512)
-    if (!why) throw new ServiceError('Bitte einen Grund angeben.', 400)
-    await c.tx.insert(s.signup).values({ missionId, memberId, status: 'no', comment: why }).onDuplicateKeyUpdate({ set: { status: 'no', comment: why } })
-    const slot = Object.entries(c.st.assignment).find(([, m]) => m === memberId)?.[0]
-    if (slot) {
+    if (!canEditParticipation(c.st, { memberId: v.id, permissions: v.permissions })) {
+      throw new ServiceError('Teilnahmen ändern dürfen Zeus, Missionsbauer und alle mit „Missionen erstellen“.', 403)
+    }
+    requireOpenMission(c)
+    const [m] = await c.tx.select({ callsign: s.member.callsign, discharged: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
+    if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
+    if (m.discharged && input.status !== 'no' && input.status !== 'remove') throw new ServiceError('Das Mitglied ist ausgeschieden.', 409)
+    const comment = input.comment.trim().slice(0, 512)
+    const cur = c.st.signups.get(memberId)
+    if (input.status === 'remove' && !cur) throw new ServiceError('Das Mitglied hat keine Rückmeldung.', 409)
+    const slot = Object.entries(c.st.assignment).find(([, x]) => x === memberId)?.[0]
+    if (slot && (input.status === 'no' || input.status === 'remove')) {
       await removeAssignment(c, memberId)
       await log(c, { action: 'zeus_remove', key: slot, memberId, actorId: v.id })
     }
-    await upsertAbsence(c, memberId, why, v)
+    const liable = drillLiable(c.st.m.type, await isDrillExempt(c, memberId))
+    const dropAbsence = () => c.tx.delete(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, missionId), eq(s.drillAbsenceRequest.memberId, memberId)))
+    if (input.status === 'remove') {
+      await c.tx.delete(s.signup).where(and(eq(s.signup.missionId, missionId), eq(s.signup.memberId, memberId)))
+      await dropAbsence()
+    }
+    else {
+      await c.tx.insert(s.signup).values({ missionId, memberId, status: input.status, comment })
+        .onDuplicateKeyUpdate({ set: { status: input.status, comment } })
+      if (input.status === 'no' && liable && comment) await upsertAbsence(c, memberId, comment, v)
+      else if (liable) await dropAbsence()
+    }
+    const before = cur ? PART_LABEL[cur.status as ParticipationStatus] ?? (cur.status === 'reserve' ? 'Reserve' : cur.status) : 'ohne Rückmeldung'
+    await missionLog(c, 'details', `${v.callsign} hat die Teilnahme von ${m.callsign} geändert: ${before} → ${PART_LABEL[input.status]}${comment && input.status !== 'remove' ? ` („${comment}“)` : ''}.`, v.id)
   }, now)
 }
 

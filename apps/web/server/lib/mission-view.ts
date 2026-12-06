@@ -9,7 +9,7 @@ import {
   slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
 } from '@eudef/domain'
 import {
-  buildSlotting, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
+  buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
 } from './mission-data.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
@@ -403,6 +403,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       manageAll: v.permissions.includes('mission.manage'),
       reserve: v.permissions.includes('signup.reserve'),
       offConfirm: v.permissions.includes('signup.offConfirm'),
+      /** Teilnahmen anderer ändern oder Anmeldungen entfernen (nur solange die Mission veröffentlicht ist) */
+      participation: canEditParticipation(st, v) && st.m.status === 'published',
       editDetails: manage || (st.m.status === 'ended' && v.permissions.includes('event.edit')),
       end: manage && canEndEarly(st.m, now),
       ownTemplates: v.permissions.includes('slots.own'),

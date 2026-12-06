@@ -169,13 +169,30 @@ const tableRows = computed(() => {
   const open = (m.value?.noResponseList ?? []).map(x => ({ id: x.id, callsign: x.callsign, status: 'open' as const, comment: '', slot: '', absence: null, noReason: false }))
   return [...p, ...open]
 })
-const offFor = ref<number | null>(null)
-const offWhy = ref('')
-async function signOff(memberId: number) {
-  if (!offWhy.value.trim()) return toast.add({ title: 'Bitte einen Grund angeben.', color: 'error' })
-  if (await call('signoff', { memberId, reason: offWhy.value }, 'Abgemeldet.')) {
-    offFor.value = null
-    offWhy.value = ''
+/* Teilnahme anderer ändern (Leitung, „Missionen erstellen“): Ja, Später, Nein oder Anmeldung entfernen */
+type PartStatus = 'yes' | 'later' | 'no' | 'remove'
+const PART_OPTIONS: { key: PartStatus, label: string }[] = [
+  { key: 'yes', label: 'Ja' },
+  { key: 'later', label: 'Später' },
+  { key: 'no', label: 'Nein' },
+  { key: 'remove', label: 'Entfernen' },
+]
+const editFor = ref<number | null>(null)
+const editStatus = ref<PartStatus>('no')
+const editWhy = ref('')
+function startEdit(p: { id: number, status: string, comment: string }) {
+  editFor.value = p.id
+  editStatus.value = p.status === 'yes' || p.status === 'later' ? 'no' : 'yes'
+  editWhy.value = p.status === 'no' ? p.comment : ''
+}
+async function saveEdit(memberId: number) {
+  const msg = editStatus.value === 'remove' ? 'Anmeldung entfernt.' : 'Teilnahme geändert.'
+  if (await call('participation', { memberId, status: editStatus.value, comment: editStatus.value === 'remove' ? '' : editWhy.value }, msg)) {
+    if (editStatus.value === 'no' && m.value?.type === 'drill' && !editWhy.value.trim()) {
+      toast.add({ title: 'Ohne Grund gilt das Fehlen als unentschuldigt.', color: 'warning' })
+    }
+    editFor.value = null
+    editWhy.value = ''
   }
 }
 
@@ -775,88 +792,123 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 </tr>
               </thead>
               <tbody>
-                <tr
+                <template
                   v-for="p in tableRows"
                   :key="p.id"
-                  class="border-t border-line align-top"
-                  :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
                 >
-                  <td class="px-4 py-1.5 font-semibold">
-                    {{ p.callsign }}<span
-                      v-if="p.comment"
-                      class="block text-[12px] font-normal text-ink-muted"
-                    >„{{ p.comment }}“</span><span
-                      v-if="p.noReason"
-                      class="block font-mono text-[10px] font-normal text-danger-text"
-                    >OHNE GRUND · UNENTSCHULDIGT</span>
-                  </td>
-                  <td class="p-2 py-1.5">
-                    <EuStatusChip
-                      :status="STATUS_LABEL[p.status] ?? 'Offen'"
-                      size="s"
-                    />
-                    <EuChip
-                      v-if="p.absence"
-                      size="s"
-                      :variant="p.absence.status === 'approved' ? 'ok' : p.absence.status === 'rejected' ? 'danger' : 'pending'"
-                      class="mt-1"
-                    >
-                      {{ p.absence.status === 'approved' ? 'Abmeldung bestätigt' : p.absence.status === 'rejected' ? 'Abmeldung abgelehnt' : 'Abmeldung offen' }}
-                    </EuChip>
-                  </td>
-                  <td class="py-1.5 pl-2 pr-4 text-[12px] text-ink-soft">
-                    {{ p.slot || '—' }}
-                    <span
-                      v-if="(m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open') || (m.perms.offConfirm && p.absence?.status === 'pending') || (m.type === 'drill' && m.perms.manage && p.status !== 'no' && p.status !== 'leave')"
-                      class="mt-1 flex flex-wrap gap-1"
-                    >
-                      <EuButton
-                        v-if="m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open'"
+                  <tr
+                    class="border-t border-line align-top"
+                    :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
+                  >
+                    <td class="px-4 py-1.5 font-semibold">
+                      {{ p.callsign }}<span
+                        v-if="p.comment"
+                        class="block text-[12px] font-normal text-ink-muted"
+                      >„{{ p.comment }}“</span><span
+                        v-if="p.noReason"
+                        class="block font-mono text-[10px] font-normal text-danger-text"
+                      >OHNE GRUND · UNENTSCHULDIGT</span>
+                    </td>
+                    <td class="p-2 py-1.5">
+                      <EuStatusChip
+                        :status="STATUS_LABEL[p.status] ?? 'Offen'"
                         size="s"
-                        variant="ghost"
-                        :disabled="busy"
-                        @click="call('reserve', { memberId: p.id, on: p.status !== 'reserve' })"
-                      >
-                        {{ p.status === 'reserve' ? 'Aufheben' : 'Reserve' }}
-                      </EuButton>
-                      <EuButton
-                        v-if="m.perms.offConfirm && p.absence?.status === 'pending'"
-                        size="s"
-                        variant="accent"
-                        :disabled="busy"
-                        @click="call('absence', { memberId: p.id, approve: true }, 'Abmeldung bestätigt.')"
-                      >
-                        Bestätigen
-                      </EuButton>
-                      <EuButton
-                        v-if="m.type === 'drill' && m.perms.manage && p.status !== 'no' && p.status !== 'leave'"
-                        size="s"
-                        variant="ghost"
-                        @click="offFor = p.id"
-                      >
-                        Abmelden
-                      </EuButton>
-                    </span>
-                    <span
-                      v-if="offFor === p.id"
-                      class="mt-1 flex gap-1"
-                    >
-                      <EuInput
-                        v-model="offWhy"
-                        size="s"
-                        class="w-36 min-w-0"
-                        placeholder="Grund"
-                        :aria-label="`Grund der Abmeldung von ${p.callsign}`"
-                        @keydown.enter="signOff(p.id)"
                       />
-                      <EuButton
+                      <EuChip
+                        v-if="p.absence"
                         size="s"
-                        variant="primary"
-                        @click="signOff(p.id)"
-                      >OK</EuButton>
-                    </span>
-                  </td>
-                </tr>
+                        :variant="p.absence.status === 'approved' ? 'ok' : p.absence.status === 'rejected' ? 'danger' : 'pending'"
+                        class="mt-1"
+                      >
+                        {{ p.absence.status === 'approved' ? 'Abmeldung bestätigt' : p.absence.status === 'rejected' ? 'Abmeldung abgelehnt' : 'Abmeldung offen' }}
+                      </EuChip>
+                    </td>
+                    <td class="py-1.5 pl-2 pr-4 text-[12px] text-ink-soft">
+                      {{ p.slot || '—' }}
+                      <span
+                        v-if="(m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open') || (m.perms.offConfirm && p.absence?.status === 'pending') || m.perms.participation"
+                        class="mt-1 flex flex-wrap gap-1"
+                      >
+                        <EuButton
+                          v-if="m.perms.reserve && p.status !== 'no' && p.status !== 'leave' && p.status !== 'open'"
+                          size="s"
+                          variant="ghost"
+                          :disabled="busy"
+                          @click="call('reserve', { memberId: p.id, on: p.status !== 'reserve' })"
+                        >
+                          {{ p.status === 'reserve' ? 'Aufheben' : 'Reserve' }}
+                        </EuButton>
+                        <EuButton
+                          v-if="m.perms.offConfirm && p.absence?.status === 'pending'"
+                          size="s"
+                          variant="accent"
+                          :disabled="busy"
+                          @click="call('absence', { memberId: p.id, approve: true }, 'Abmeldung bestätigt.')"
+                        >
+                          Bestätigen
+                        </EuButton>
+                        <EuButton
+                          v-if="m.perms.participation"
+                          size="s"
+                          variant="ghost"
+                          :aria-expanded="editFor === p.id"
+                          :aria-label="`Teilnahme von ${p.callsign} ändern`"
+                          @click="editFor === p.id ? (editFor = null) : startEdit(p)"
+                        >
+                          Ändern
+                        </EuButton>
+                      </span>
+                    </td>
+                  </tr>
+                  <tr
+                    v-if="editFor === p.id"
+                    :class="p.id === m.me.memberId ? 'bg-accent-soft' : ''"
+                  >
+                    <td
+                      colspan="3"
+                      class="px-4 pb-2.5 pt-0.5"
+                    >
+                      <span
+                        class="flex flex-wrap items-center gap-1.5"
+                        :data-testid="`participation-edit-${p.id}`"
+                      >
+                        <span
+                          role="group"
+                          :aria-label="`Neue Teilnahme von ${p.callsign}`"
+                          class="flex flex-wrap gap-1"
+                        >
+                          <EuButton
+                            v-for="o in PART_OPTIONS.filter(o => o.key !== 'remove' || (p.status !== 'open' && p.status !== 'leave'))"
+                            :key="o.key"
+                            size="s"
+                            :variant="o.key === 'remove' && editStatus === 'remove' ? 'danger' : undefined"
+                            :aria-pressed="editStatus === o.key"
+                            @click="editStatus = o.key"
+                          >
+                            {{ o.label }}
+                          </EuButton>
+                        </span>
+                        <span class="flex min-w-0 flex-1 basis-48 gap-1">
+                          <EuInput
+                            v-if="editStatus !== 'remove'"
+                            v-model="editWhy"
+                            size="s"
+                            class="min-w-0 flex-1"
+                            :placeholder="editStatus === 'no' ? 'Grund' : 'Kommentar'"
+                            :aria-label="`Grund oder Kommentar für ${p.callsign}`"
+                            @keydown.enter="saveEdit(p.id)"
+                          />
+                          <EuButton
+                            size="s"
+                            variant="primary"
+                            :disabled="busy"
+                            @click="saveEdit(p.id)"
+                          >OK</EuButton>
+                        </span>
+                      </span>
+                    </td>
+                  </tr>
+                </template>
               </tbody>
             </table>
           </div>

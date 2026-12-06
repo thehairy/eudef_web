@@ -228,6 +228,14 @@ export function canManageMission(st: Pick<MissionState, 'm' | 'zeusIds'>, viewer
   return viewer.permissions.includes('mission.manage') || st.zeusIds.includes(viewer.memberId) || st.m.builderId === viewer.memberId
 }
 
+/**
+ * Teilnahmen anderer ändern (Ja/Später/Nein, Anmeldung entfernen): Leitung der Mission und alle mit
+ * „Missionen erstellen“ – z. B. wenn jemand kurzfristig nicht an seinen PC kommt.
+ */
+export function canEditParticipation(st: Pick<MissionState, 'm' | 'zeusIds'>, viewer: { memberId: number, permissions: readonly string[] }): boolean {
+  return canManageMission(st, viewer) || viewer.permissions.includes('mission.create')
+}
+
 export async function lastRejection(db: Db, missionId: number) {
   const [r] = await db.select({ reason: s.missionRejection.reason, at: s.missionRejection.rejectedAt, by: s.member.callsign })
     .from(s.missionRejection).leftJoin(s.member, eq(s.member.id, s.missionRejection.rejectedById))

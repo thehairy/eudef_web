@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, isNull, like, loadSlotList, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
-  approveMission, autoAssign, autoAssignDue, decideAbsence, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
+  approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
   takeOverSlot, takeSlot, type Viewer, zeusAssign,
 } from '../../server/lib/mission-actions.ts'
 import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, templateData } from '../../server/lib/mission-admin.ts'
@@ -239,6 +239,34 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     // Gründe sehen nur Berechtigte
     expect(page.participants.find(p => p.id === ids.muster)!.comment).toBe('')
     expect(page.participants.find(p => p.id === ids.muster)!.absence?.status).toBe('approved')
+  })
+
+  it('Teilnahme anderer ändern: Nein trägt aus, Entfernen löscht die Anmeldung; nur Leitung und „Missionen erstellen“', async () => {
+    const r = await createMission(db, zeus, input({ type: 'drill', title: `${tag} Teilnahme`, groups: baseGroups().slice(0, 2) }))
+    await takeSlot(db, viewer('probe'), r.id, 'alpha:0')
+    // ohne Recht nicht, auch nicht mit „Abmeldungen bestätigen“
+    await expectError(editParticipation(db, viewer('neu', ['signup.offConfirm']), r.id, ids.probe!, { status: 'no', comment: '' }), 403, 'Missionen erstellen')
+    // „Missionen erstellen“ ohne Leitung dieser Mission darf; Nein mit Grund → Abmeldung (offen, da ohne Bestätigungsrecht)
+    const creator = viewer('ersatz', ['mission.create'])
+    await editParticipation(db, creator, r.id, ids.probe!, { status: 'no', comment: 'Kein Zugriff auf den PC' })
+    let st = (await loadMissionState(db, r.id))!
+    expect(Object.values(st.assignment)).not.toContain(ids.probe)
+    expect(st.signups.get(ids.probe!)).toMatchObject({ status: 'no', comment: 'Kein Zugriff auf den PC' })
+    const [req] = await db.select().from(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, r.id), eq(s.drillAbsenceRequest.memberId, ids.probe!)))
+    expect(req!.status).toBe('pending')
+    // Entfernen: keine Rückmeldung, keine Abmeldung mehr
+    await editParticipation(db, creator, r.id, ids.probe!, { status: 'remove', comment: '' })
+    st = (await loadMissionState(db, r.id))!
+    expect(st.signups.has(ids.probe!)).toBe(false)
+    expect(await db.select().from(s.drillAbsenceRequest).where(and(eq(s.drillAbsenceRequest.missionId, r.id), eq(s.drillAbsenceRequest.memberId, ids.probe!)))).toHaveLength(0)
+    await expectError(editParticipation(db, creator, r.id, ids.probe!, { status: 'remove', comment: '' }), 409, 'keine Rückmeldung')
+    // Jemanden ohne Rückmeldung auf Ja setzen (Zeus)
+    await editParticipation(db, zeus, r.id, ids.vorl!, { status: 'yes', comment: '' })
+    expect((await loadMissionState(db, r.id))!.signups.get(ids.vorl!)?.status).toBe('yes')
+    const page = (await missionPage(db, r.id, { memberId: ids.ersatz!, permissions: ['mission.create'] }))!
+    expect(page.perms.participation).toBe(true)
+    expect(page.missionLog.some(l => l.text.includes('Anmeldung entfernt'))).toBe(true)
+    expect((await missionPage(db, r.id, { memberId: ids.neu!, permissions: [] }))!.perms.participation).toBe(false)
   })
 
   it('Zufallsverteilung bevorzugt Slots, die sofort fest wären; Zeus teilt fest ein (MI-17, SR-23, ME-19)', async () => {
