@@ -18,7 +18,7 @@ export type ChangelogInput = z.infer<typeof ChangelogInput>
 /** Neueste zuerst: nach Datum, bei gleichem Datum der zuletzt angelegte oben */
 export async function loadChangelog(db: Db) {
   const rows = await db.select().from(s.changelogEntry).orderBy(desc(s.changelogEntry.date), desc(s.changelogEntry.id))
-  return rows.map(r => ({ id: r.id, date: r.date, title: r.title, tags: r.tags, items: r.items }))
+  return rows.map(r => ({ id: r.id, date: r.date, title: r.title, tags: r.tags, items: r.items, discordPostedAt: r.discordPostedAt?.toISOString() ?? null }))
 }
 
 const clean = (x: ChangelogInput): ChangelogInput => ({ ...x, tags: [...new Set(x.tags)], items: x.items.filter(Boolean) })

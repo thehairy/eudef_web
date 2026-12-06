@@ -85,6 +85,8 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur github.spec.ts: 07.1 GitHub-Changelog (Superuser) und ein Mitglied ohne Zugriff
   coder: { key: 'coder', name: 'Entwickler', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   bystander: { key: 'bystander', name: 'Zuschauer', record: 'confirmed', onServer: true, memberRole: true },
+  // nur discord.spec.ts: 06.8 Discord (Superuser)
+  herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

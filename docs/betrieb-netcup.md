@@ -50,7 +50,8 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    | `NUXT_DATABASE_URL` | `mysql://<benutzer>:<passwort>@<db-server>:3306/<datenbank>?allowPublicKeyRetrieval=true` (Server wie im Panel, z. B. `10.35.232.23`; Sonderzeichen im Passwort prozent-kodieren: `@` → `%40`, `:` → `%3A`, `/` → `%2F`, `?` → `%3F`) |
    | `NUXT_CRON_SECRET` | langer Zufallswert (Git Bash: `openssl rand -hex 32`) |
    | `NUXT_DISCORD_CLIENT_SECRET` | aus dem Discord Developer Portal |
-   | `NUXT_DISCORD_BOT_TOKEN` | optional |
+   | `NUXT_DISCORD_BOT_TOKEN` | optional (auch im Adminpanel 06.8 Discord möglich) |
+   | `NUXT_SECRET_KEY` | langer Zufallswert, mind. 32 Zeichen (`openssl rand -base64 48`); verschlüsselt Token und Secrets aus dem Adminpanel |
    | `NUXT_GITHUB_TOKEN` | optional, für 07.1 GitHub-Changelog: fine-grained Token nur mit „Contents: read“ auf das Repo (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist) |
 
    | Variable | Wert |
@@ -70,7 +71,7 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    - Nach ein paar Minuten zeigt `/api/health` bei jedem Job ein `lastOk`.
    Der Aufruf weckt die Website auch auf, falls Passenger sie beendet hatte.
 9. **Discord:** im Developer Portal unter OAuth2 › Redirects `https://portal.eudef.eu/auth/discord/callback` eintragen;
-   Login mit einem Mitglied und einem Gast testen.
+   Login mit einem Mitglied und einem Gast testen. Bot, Rollen-Abgleich und Ankündigungen: [discord.md](discord.md).
 10. **Daten:** lokal importieren (`pnpm data:import`, `pnpm data:verify`), lokal einen Dump ziehen
     (`docker compose exec mysql sh -c 'MYSQL_PWD="$MYSQL_ROOT_PASSWORD" mysqldump -uroot --single-transaction --no-tablespaces --set-gtid-purged=OFF eudef' > eudef.sql`)
     und in Plesk unter Datenbanken › Dump importieren (oder phpMyAdmin) einspielen. Der Dump ersetzt vorhandene Tabellen
@@ -124,7 +125,7 @@ Panel-Secrets ist es nicht nötig.
 
 - Die Node.js-Version bestimmt netcup (Plesk). Sicherheitsupdates kommen, wenn netcup sie bereitstellt.
 - Passenger startet die Website neu, wann es will; der erste Aufruf danach dauert einige Sekunden.
-- Discord-Bot und TeamSpeak-Sync (Phase 9/10) brauchen eine dauerhafte Verbindung und laufen hier nicht.
+- Der Discord-Bot läuft ohne Dauerverbindung über die REST-API im Minutentakt ([discord.md](discord.md)); Live-Ereignisse aus Discord (Gateway) gibt es hier nicht.
 
 ## Offene Annahmen (beim Einrichten prüfen)
 
