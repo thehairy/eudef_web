@@ -40,6 +40,24 @@ watch(() => route.path, () => {
   }
 }, { immediate: true })
 
+/* Zähler neuer Einträge in 06.9 Wünsche (nur Superuser); beim Seitenwechsel aufgefrischt */
+const WISHES_TO = '/portal/admin/wuensche'
+const wishCount = useState('portal-wish-count', () => 0)
+async function loadWishCount() {
+  if (!isMember.value || !member.value?.isSuperuser) return
+  try {
+    wishCount.value = (await $fetch<{ new: number }>('/api/admin/wishes/count')).new
+  }
+  catch {
+    // Zähler ist nur ein Hinweis
+  }
+}
+onMounted(loadWishCount)
+watch(() => route.path, () => void loadWishCount())
+function countOf(to: string, children: { to: string }[] = []) {
+  return [to, ...children.map(c => c.to)].includes(WISHES_TO) ? wishCount.value : 0
+}
+
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
 const locked = computed(() => props.me.state === 'discharged')
 
@@ -91,6 +109,7 @@ function isActive(to: string) {
         :label="group.item.label"
         :sub="group.item.sub"
         :active="isActive(group.item.to)"
+        :count="countOf(group.item.to)"
       />
       <template v-else>
         <div class="flex items-center gap-1">
@@ -100,6 +119,7 @@ function isActive(to: string) {
             :no="group.item.no"
             :label="group.item.label"
             :active="isActive(group.item.to)"
+            :count="isOpen(group.item.to) ? 0 : countOf(group.item.to, group.children)"
           />
           <button
             type="button"
@@ -138,6 +158,7 @@ function isActive(to: string) {
             :label="item.label"
             :sub="item.sub"
             :active="isActive(item.to)"
+            :count="countOf(item.to)"
           />
         </div>
       </template>

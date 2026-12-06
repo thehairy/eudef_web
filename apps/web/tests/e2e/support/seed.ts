@@ -69,6 +69,7 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   let memberId = existing?.id
   if (memberId) await db.update(s.member).set(values).where(eq(s.member.id, memberId))
   else memberId = await id(db.insert(s.member).values(values))
+  await db.delete(s.portalWish).where(eq(s.portalWish.memberId, memberId))
   await db.delete(s.memberPost).where(eq(s.memberPost.memberId, memberId))
   await db.delete(s.externalIdentity).where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'teamspeak')))
   await db.delete(s.tsVerification).where(eq(s.tsVerification.memberId, memberId))
