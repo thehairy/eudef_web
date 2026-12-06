@@ -44,7 +44,7 @@ const cls = computed(() => [
   taken.value && props.tile.noUnlock ? 'slt--nf' : '',
   taken.value ? 'slt--taken' : props.tile.state === 'lock' ? 'slt--lock' : 'slt--free',
   act.value === 'take' ? 'slt--take' : '',
-  props.tile.state === 'lock' || (props.zeus && !taken.value) ? 'slt--sub' : '',
+  !taken.value && (props.tile.state === 'lock' || props.zeus) ? 'slt--sub' : '',
   props.tile.note && !props.zeus ? 'slt--note' : '',
   props.tile.buddyTeam ? 'slt--bt' : '',
   props.tile.conditionLost ? 'slt--cl' : '',
@@ -53,7 +53,7 @@ const cls = computed(() => [
 ])
 const btVar = computed(() => (props.tile.buddyTeam ? { '--bt': props.tile.buddyTeam.color } : undefined))
 const showDetails = computed(() => !taken.value && props.tile.state === 'free' && !props.zeus)
-const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : props.tile.holder?.info ?? ''))
+const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : [props.tile.holder?.info, taken.value && props.tile.sub ? `Bedingung: ${props.tile.sub}` : ''].filter(Boolean).join(' · ')))
 const aria = computed(() => {
   const s = props.tile
   if (props.zeus) return `${s.role} bearbeiten`
@@ -181,7 +181,7 @@ function confirm() {
       class="slt-who slt-lv"
     >Austragen?</span>
     <span
-      v-if="tile.state === 'lock' || (zeus && !taken)"
+      v-if="!taken && (tile.state === 'lock' || zeus)"
       class="slt-sub"
     >{{ tile.state === 'lock' ? tile.sub : 'frei' }}</span>
     <template v-if="tile.note && !zeus">

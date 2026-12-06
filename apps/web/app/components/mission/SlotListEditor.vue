@@ -150,7 +150,8 @@ function plainTile(g: StoredGroup, i: number): SlotTileData {
     key: slotKey(g.key, i),
     role: roleName(s.roleId),
     note: s.note,
-    state: s.condition ? 'lock' : 'free',
+    // Fester Inhaber belegt die Kachel; die Bedingung stünde sonst über dem Namen
+    state: s.fixedMemberId ? 'taken' : s.condition ? 'lock' : 'free',
     sub: s.condition ? conditionLabel(s.condition, props.standalone ? [g] : groups.value, roleName) : '',
     hours: '',
     dlcs: [],
