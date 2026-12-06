@@ -1,5 +1,7 @@
 /**
- * 07.1 GitHub-Changelog: Commits des Portal-Repos über die GitHub-REST-API, ohne Zusatzbibliothek.
+ * 07.1 GitHub-Changelog: gemergte Pull Requests in den Entwicklungszweig über die GitHub-REST-API, ohne Zusatzbibliothek.
+ * Ein PR ist ein Eintrag, seine Commits lassen sich nachladen. So erscheinen Merge-Commits, „main übernehmen“-Commits
+ * und Deploy-PRs (main → netcup, die in einen anderen Zweig gehen) nicht als eigene Einträge.
  * Das Repo ist öffentlich, ein Token ist optional (hebt das Abfragelimit von 60 auf 5000 je Stunde).
  * Antworten werden 10 Minuten im Speicher gehalten; schlägt GitHub fehl, gilt der letzte Stand weiter.
  */
@@ -9,40 +11,52 @@ export interface GithubConfig {
   repo: string
   /** optional, nur Leserecht auf Inhalte nötig */
   token: string
-  /** Entwicklungszweig, dessen Commits gezeigt werden */
+  /** Entwicklungszweig: PRs in diesen Zweig sind Einträge */
   branch: string
   /** Zweig, der ausgerollt ist; leer = keine Markierung „noch nicht live“ */
   liveBranch: string
   apiBase: string
 }
 
-export interface CommitEntry {
-  sha: string
-  shortSha: string
-  url: string
-  /** erste Zeile ohne „(#12)“ */
+/** Absatz der PR-Beschreibung, ohne HTML: Überschrift, Listenpunkt oder Text */
+export interface BodyBlock {
+  kind: 'h' | 'li' | 'p'
+  text: string
+}
+
+export interface PullEntry {
+  number: number
   title: string
-  /** Rest der Nachricht ohne Trailer (Co-authored-by, Session-Links) */
-  body: string
-  pr: number | null
-  prUrl: string | null
+  url: string
   author: string
-  /** ISO-Zeitpunkt (Commit-Datum) */
-  date: string
-  /** false = auf dem Entwicklungszweig, aber noch nicht ausgerollt; null = unbekannt */
+  /** ISO-Zeitpunkt des Merges */
+  mergedAt: string
+  body: BodyBlock[]
+  /** false = gemergt, aber noch nicht ausgerollt; null = unbekannt */
   live: boolean | null
 }
 
-export interface CommitPage {
-  commits: CommitEntry[]
+export interface PullPage {
+  pulls: PullEntry[]
+  /** Treffer insgesamt (mit Suche) */
+  total: number
   hasMore: boolean
-  /** Commits auf dem Entwicklungszweig, die noch nicht ausgerollt sind; null = unbekannt */
+  /** gemergte PRs, die noch nicht ausgerollt sind; null = unbekannt */
   pendingCount: number | null
   /** Zeitpunkt der Abfrage bei GitHub */
   fetchedAt: string
   /** GitHub war nicht erreichbar, das ist der letzte bekannte Stand */
   stale: boolean
   repoUrl: string
+}
+
+export interface PullCommit {
+  sha: string
+  shortSha: string
+  url: string
+  title: string
+  author: string
+  date: string
 }
 
 export class GithubError extends Error {
@@ -54,32 +68,85 @@ export class GithubError extends Error {
 export const PER_PAGE = 30
 const TTL_MS = 10 * 60_000
 const TIMEOUT_MS = 10_000
+/** höchstens so viele Seiten à 100 PRs (1000 PRs) */
+const MAX_PULL_PAGES = 10
 
-const TRAILER = /^(?:co-authored-by|signed-off-by|claude-session|reviewed-by|generated with|🤖)\b|^https:\/\/claude\.ai\/code\/session_/i
+/* ---------- Texte ---------- */
 
-/** Zerlegt eine Commit-Nachricht in Titel, Text und PR-Nummer (Squash „Titel (#12)“ oder Merge „Merge pull request #12“). */
-export function parseCommitMessage(message: string): { title: string, body: string, pr: number | null } {
-  const lines = message.replace(/\r\n/g, '\n').split('\n')
-  let title = (lines.shift() ?? '').trim()
-  let rest = lines.filter(l => !TRAILER.test(l.trim()))
-  let pr: number | null = null
+/** Zeilen, die nur Zuordnung oder Werkzeug-Hinweise tragen */
+const NOISE = /^(?:co-authored-by|signed-off-by|claude-session|reviewed-by)\b|^(?:🤖\s*)?_?generated (?:with|by)\b|^_requested by\b|^https:\/\/claude\.ai\/code\/session_|^-{3,}$|^\*{3,}$/i
 
-  const merge = /^Merge pull request #(\d+)\b/.exec(title)
-  if (merge) {
-    pr = Number(merge[1])
-    while (rest.length && !rest[0]!.trim()) rest.shift()
-    title = (rest.shift() ?? title).trim()
+/** Markdown-Inline auf Text: Links, Fett/Kursiv, Code-Ticks */
+export function plainInline(text: string): string {
+  return text
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+    .replace(/(\*\*|__)(.+?)\1/g, '$2')
+    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*?)[*_](?=[\s).,:;!?]|$)/g, '$1$2')
+    .replace(/`([^`]+)`/g, '$1')
+    .trim()
+}
+
+/** PR-Beschreibung (Markdown) in Überschriften, Listenpunkte und Absätze, ohne Zuordnungszeilen und HTML-Kommentare */
+export function parseBody(markdown: string | null | undefined): BodyBlock[] {
+  const text = String(markdown ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '')
+  const blocks: BodyBlock[] = []
+  let para: string[] = []
+  let fence = false
+  const flush = () => {
+    if (para.length) blocks.push({ kind: 'p', text: plainInline(para.join(' ')) })
+    para = []
   }
-  else {
-    const squash = /\s*\(#(\d+)\)\s*$/.exec(title)
-    if (squash) {
-      pr = Number(squash[1])
-      title = title.slice(0, squash.index).trim()
+  for (const raw of text.split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('```')) {
+      flush()
+      fence = !fence
+      continue
+    }
+    if (fence) {
+      if (line) blocks.push({ kind: 'p', text: line })
+      continue
+    }
+    if (!line || NOISE.test(line)) {
+      flush()
+      continue
+    }
+    const h = /^#{1,6}\s+(.*)$/.exec(line)
+    const li = /^(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?(.*)$/.exec(line)
+    if (h) {
+      flush()
+      blocks.push({ kind: 'h', text: plainInline(h[1]!) })
+    }
+    else if (li) {
+      flush()
+      blocks.push({ kind: 'li', text: plainInline(li[1]!) })
+    }
+    else {
+      para.push(line)
     }
   }
-  rest = rest.map(l => l.trimEnd())
-  const body = rest.join('\n').replace(/\n{3,}/g, '\n\n').trim()
-  return { title, body, pr }
+  flush()
+  return blocks.filter(b => b.text)
+}
+
+/** PR-Nummern, die in Nachrichten als „(#12)“ vorkommen (Squash-Titel, auch mehrfach, und Commit-Listen im Text) */
+export function mentionedPrs(messages: readonly string[]): Set<number> {
+  const out = new Set<number>()
+  for (const m of messages) for (const x of m.matchAll(/\(#(\d+)\)/g)) out.add(Number(x[1]))
+  return out
+}
+
+/* ---------- GitHub ---------- */
+
+interface GhPull {
+  number: number
+  title: string
+  html_url: string
+  body: string | null
+  merged_at: string | null
+  merge_commit_sha: string | null
+  user: { login: string } | null
 }
 
 interface GhCommit {
@@ -87,6 +154,7 @@ interface GhCommit {
   html_url: string
   commit: { message: string, author: { name: string, date: string } | null, committer: { date: string } | null }
   author: { login: string } | null
+  parents?: { sha: string }[]
 }
 
 function headers(cfg: GithubConfig): Record<string, string> {
@@ -99,7 +167,7 @@ function headers(cfg: GithubConfig): Record<string, string> {
   return h
 }
 
-async function ghFetch(cfg: GithubConfig, path: string): Promise<Response> {
+async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -107,62 +175,46 @@ async function ghFetch(cfg: GithubConfig, path: string): Promise<Response> {
   catch {
     throw new GithubError('GitHub ist gerade nicht erreichbar.')
   }
-  if (res.ok) return res
+  if (res.ok) return await res.json() as T
   if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
     throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen oder NUXT_GITHUB_TOKEN setzen.', 503)
   }
-  if (res.status === 404) throw new GithubError(`Repo oder Zweig nicht gefunden (${cfg.repo}).`, 404)
+  if (res.status === 404) throw new GithubError(`Repo, Zweig oder PR nicht gefunden (${cfg.repo}).`, 404)
   throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
 }
 
-function toEntry(cfg: GithubConfig, c: GhCommit): Omit<CommitEntry, 'live'> {
-  const { title, body, pr } = parseCommitMessage(c.commit.message)
-  return {
-    sha: c.sha,
-    shortSha: c.sha.slice(0, 7),
-    url: c.html_url,
-    title,
-    body,
-    pr,
-    prUrl: pr ? `https://github.com/${cfg.repo}/pull/${pr}` : null,
-    author: c.author?.login ?? c.commit.author?.name ?? 'unbekannt',
-    date: c.commit.committer?.date ?? c.commit.author?.date ?? '',
-  }
+function checkRepo(cfg: GithubConfig) {
+  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new GithubError('NUXT_GITHUB_REPO ist nicht gesetzt (owner/name).', 500)
 }
 
-/** PR-Nummern, die in Nachrichten als „(#12)“ vorkommen (Squash-Titel, auch mehrfach, und Commit-Listen im Text) */
-export function mentionedPrs(messages: readonly string[]): Set<number> {
-  const out = new Set<number>()
-  for (const m of messages) for (const x of m.matchAll(/\(#(\d+)\)/g)) out.add(Number(x[1]))
-  return out
+/** Alle gemergten PRs in den Entwicklungszweig, zuletzt gemergte zuerst */
+async function fetchMergedPulls(cfg: GithubConfig): Promise<GhPull[]> {
+  const all: GhPull[] = []
+  for (let page = 1; page <= MAX_PULL_PAGES; page++) {
+    const q = new URLSearchParams({ state: 'closed', base: cfg.branch, sort: 'updated', direction: 'desc', per_page: '100', page: String(page) })
+    const list = await ghJson<GhPull[]>(cfg, `/pulls?${q}`)
+    all.push(...list)
+    if (list.length < 100) break
+  }
+  return all.filter(p => p.merged_at).sort((a, b) => b.merged_at!.localeCompare(a.merged_at!))
 }
 
 /**
- * Commits auf dem Entwicklungszweig, die noch nicht ausgerollt sind. main → netcup wird per Squash übernommen
- * („Titel (#50) (#53)“), die SHAs landen also nie auf dem ausgerollten Zweig. Deshalb gilt ein Commit als live,
- * wenn er dort erreichbar ist oder seine PR-Nummer in den letzten 100 Commits des ausgerollten Zweigs vorkommt.
+ * PR-Nummern, die gemergt, aber noch nicht ausgerollt sind. Live ist ein PR, wenn sein Merge-Commit vom ausgerollten
+ * Zweig erreichbar ist oder seine Nummer als „(#NN)“ in dessen letzten 100 Commits steht (frühere Squash-Übernahmen
+ * main → netcup wie „Titel (#50) (#53)“, bei denen die SHAs nie auf netcup landeten).
  */
-async function fetchPending(cfg: GithubConfig): Promise<Set<string> | null> {
-  if (!cfg.liveBranch || cfg.liveBranch === cfg.branch) return null
-  const cmp = await ghFetch(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
-  const ahead = (await cmp.json() as { commits?: GhCommit[] }).commits ?? []
-  if (!ahead.length) return new Set()
+async function fetchPendingPulls(cfg: GithubConfig, pulls: GhPull[]): Promise<number[]> {
+  const cmp = await ghJson<{ commits?: GhCommit[] }>(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
+  const ahead = new Set((cmp.commits ?? []).map(c => c.sha))
+  if (!ahead.size) return []
   const q = new URLSearchParams({ sha: cfg.liveBranch, per_page: '100' })
-  const live = await (await ghFetch(cfg, `/commits?${q}`)).json() as GhCommit[]
-  const prs = mentionedPrs(live.map(c => c.commit.message))
-  return new Set(ahead.filter((c) => {
-    const pr = parseCommitMessage(c.commit.message).pr
-    return pr === null || !prs.has(pr)
-  }).map(c => c.sha))
+  const live = await ghJson<GhCommit[]>(cfg, `/commits?${q}`)
+  const named = mentionedPrs(live.map(c => c.commit.message))
+  return pulls.filter(p => p.merge_commit_sha && ahead.has(p.merge_commit_sha) && !named.has(p.number)).map(p => p.number)
 }
 
-async function fetchCommits(cfg: GithubConfig, page: number): Promise<{ list: Omit<CommitEntry, 'live'>[], hasMore: boolean }> {
-  const q = new URLSearchParams({ sha: cfg.branch, per_page: String(PER_PAGE), page: String(page) })
-  const res = await ghFetch(cfg, `/commits?${q}`)
-  const list = (await res.json() as GhCommit[]).map(c => toEntry(cfg, c))
-  const link = res.headers.get('link') ?? ''
-  return { list, hasMore: /rel="next"/.test(link) }
-}
+/* ---------- Zwischenspeicher ---------- */
 
 interface Cached<T> { at: number, value: T }
 const cache = new Map<string, Cached<unknown>>()
@@ -186,27 +238,77 @@ export function clearGithubCache() {
   cache.clear()
 }
 
-export async function loadCommitPage(cfg: GithubConfig, page: number, now = Date.now()): Promise<CommitPage> {
-  if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new GithubError('NUXT_GITHUB_REPO ist nicht gesetzt (owner/name).', 500)
-  const base = `${cfg.repo}@${cfg.branch}`
-  const commits = await cached(`${base}#${page}`, () => fetchCommits(cfg, page), now)
-  // Die Markierung ist Zusatz: scheitert der Vergleich, bleibt die Liste trotzdem sichtbar
-  let pending: Set<string> | null = null
-  let pendingStale = false
-  try {
-    const p = await cached(`${base}<${cfg.liveBranch}`, async () => [...(await fetchPending(cfg)) ?? []], now)
-    pending = cfg.liveBranch && cfg.liveBranch !== cfg.branch ? new Set(p.value) : null
-    pendingStale = p.stale
-  }
-  catch {
-    pending = null
-  }
+/* ---------- Abfragen ---------- */
+
+function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null): PullEntry {
   return {
-    commits: commits.value.list.map(c => ({ ...c, live: pending ? !pending.has(c.sha) : null })),
-    hasMore: commits.value.hasMore,
+    number: p.number,
+    title: p.title.trim(),
+    url: p.html_url || `https://github.com/${cfg.repo}/pull/${p.number}`,
+    author: p.user?.login ?? 'unbekannt',
+    mergedAt: p.merged_at!,
+    body: parseBody(p.body),
+    live: pending ? !pending.has(p.number) : null,
+  }
+}
+
+function matches(e: PullEntry, q: string): boolean {
+  const hay = `#${e.number}\n${e.title}\n${e.author}\n${e.body.map(b => b.text).join('\n')}`.toLowerCase()
+  return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w))
+}
+
+/** Seite der gemergten PRs, optional gefiltert (alle Wörter müssen in Titel, Text, Nummer oder Autor vorkommen) */
+export async function loadPullPage(cfg: GithubConfig, page: number, query = '', now = Date.now()): Promise<PullPage> {
+  checkRepo(cfg)
+  const base = `${cfg.repo}@${cfg.branch}`
+  const pulls = await cached(`${base}:pulls`, () => fetchMergedPulls(cfg), now)
+  // Die Markierung ist Zusatz: scheitert der Abgleich, bleibt die Liste trotzdem sichtbar
+  let pending: Set<number> | null = null
+  let pendingStale = false
+  if (cfg.liveBranch && cfg.liveBranch !== cfg.branch) {
+    try {
+      const p = await cached(`${base}<${cfg.liveBranch}`, () => fetchPendingPulls(cfg, pulls.value), now)
+      pending = new Set(p.value)
+      pendingStale = p.stale
+    }
+    catch {
+      pending = null
+    }
+  }
+  const q = query.trim().toLowerCase()
+  const entries = pulls.value.map(p => toEntry(cfg, p, pending))
+  const hits = q ? entries.filter(e => matches(e, q)) : entries
+  const start = (page - 1) * PER_PAGE
+  return {
+    pulls: hits.slice(start, start + PER_PAGE),
+    total: hits.length,
+    hasMore: start + PER_PAGE < hits.length,
     pendingCount: pending ? pending.size : null,
-    fetchedAt: new Date(commits.at).toISOString(),
-    stale: commits.stale || pendingStale,
+    fetchedAt: new Date(pulls.at).toISOString(),
+    stale: pulls.stale || pendingStale,
     repoUrl: `https://github.com/${cfg.repo}`,
   }
+}
+
+/** Commits eines PRs ohne Merge-Commits („main übernehmen“, „Merge branch …“) und ohne doppelte Titel */
+export async function loadPullCommits(cfg: GithubConfig, number: number, now = Date.now()): Promise<PullCommit[]> {
+  checkRepo(cfg)
+  const r = await cached(`${cfg.repo}#${number}:commits`, () => ghJson<GhCommit[]>(cfg, `/pulls/${number}/commits?per_page=100`), now)
+  const seen = new Set<string>()
+  const out: PullCommit[] = []
+  for (const c of r.value) {
+    if ((c.parents?.length ?? 1) > 1) continue
+    const title = (c.commit.message.split('\n')[0] ?? '').trim()
+    if (seen.has(title)) continue
+    seen.add(title)
+    out.push({
+      sha: c.sha,
+      shortSha: c.sha.slice(0, 7),
+      url: c.html_url,
+      title,
+      author: c.author?.login ?? c.commit.author?.name ?? 'unbekannt',
+      date: c.commit.committer?.date ?? c.commit.author?.date ?? '',
+    })
+  }
+  return out
 }
