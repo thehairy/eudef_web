@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 06.5 Sanktionen (Recht „Sanktionsstaffel bearbeiten“, AD-16), aufgebaut wie die Demo: Wartezeit-Staffel, Regel für
+ * 06.5 Sanktionen (Recht „Sanktionsstaffel bearbeiten“, AD-16), aufgebaut wie die Demo: Wartezeit-Staffel, Stufen für
  * wiederholtes Fehlen in derselben Rolle, Sanktionsmatrix (Vergehen, Stufen, erlaubte und automatische Strafen),
  * Punkte & Abbau, Hinweis-Schwellen, Strafenkatalog und Ebenen. Gespeichert wird beim Verlassen eines Feldes.
  */
@@ -36,11 +36,27 @@ const num = (v: string, d: number) => {
 const de = (n: number) => String(n).replace('.', ',')
 
 /* ---------- Staffel und Rollenregel ---------- */
-function saveRules(patch: { stages?: Data['rules']['stages'], role?: Partial<Data['rules']['role']> }) {
+type RoleStage = Data['rules']['roleStages'][number]
+function saveRules(patch: { stages?: Data['rules']['stages'], roleStages?: RoleStage[] }) {
   if (!data.value) return
   const r = data.value.rules
-  return send({ type: 'rules.save', rules: { stages: patch.stages ?? r.stages, role: { ...r.role, ...patch.role } } })
+  return send({ type: 'rules.save', rules: { stages: patch.stages ?? r.stages, roleStages: patch.roleStages ?? r.roleStages } })
 }
+function setRoleStage(i: number, patch: Partial<RoleStage>) {
+  return saveRules({ roleStages: data.value!.rules.roleStages.map((x, j) => (j === i ? { ...x, ...patch } : x)) })
+}
+function addRoleStage() {
+  const rs = data.value!.rules.roleStages
+  const last = rs.at(-1)
+  return saveRules({ roleStages: [...rs, last ? { ...last, n: last.n + 1 } : { n: 2, block: true, blockDays: 30, down: true, downDays: 30, downMode: 'step', scope: 'role' }] })
+}
+const roleStageRange = (i: number) => {
+  const st = data.value!.rules.roleStages
+  const a = st[i]!.n
+  const b = st[i + 1]?.n
+  return b == null ? `das ${a}. und jedes weitere` : b - 1 === a ? `das ${a}.` : `das ${a}. bis ${b - 1}.`
+}
+const dupRoleN = (i: number) => data.value!.rules.roleStages.filter(x => x.n === data.value!.rules.roleStages[i]!.n).length > 1
 function setStage(i: number, k: 'n' | 'hours' | 'days', v: string) {
   const st = data.value!.rules.stages.map(x => ({ ...x }))
   st[i]![k] = k === 'hours' ? num(v, st[i]![k]) : Math.round(num(v, st[i]![k]))
@@ -240,68 +256,99 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
 
       <EuCard
         aria-label="Wiederholtes Fehlen in derselben Rolle"
-        label="AB 2× UNENTSCHULDIGT IN DERSELBEN ROLLE"
+        label="UNENTSCHULDIGTES FEHLEN IM SLOT · STUFEN JE ROLLE"
       >
-        <div class="flex flex-col gap-3.5 px-5 py-4">
-          <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+        <div
+          v-for="(rs, i) in data.rules.roleStages"
+          :key="i"
+          class="flex flex-col gap-2.5 border-b border-line px-5 py-3.5"
+          data-testid="sanc-role-stage"
+        >
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span class="font-mono text-[11px] tracking-[0.1em] text-accent-text">AB FEHLEN NR.</span>
+            <EuInput
+              size="s"
+              inputmode="numeric"
+              class="w-17.5"
+              aria-label="Ab Fehlen Nr. in der Rolle"
+              :value="rs.n"
+              @change="setRoleStage(i, { n: Math.max(1, Math.round(num(val($event), rs.n))) })"
+            />
+            <span class="text-[13px] text-ink-muted">
+              gilt für {{ roleStageRange(i) }} Fehlen<template v-if="dupRoleN(i)">
+                · <span class="text-warn-text">Nummer doppelt</span>
+              </template>
+            </span>
+            <EuButton
+              size="s"
+              variant="danger"
+              class="ml-auto"
+              aria-label="Stufe entfernen"
+              @click="saveRules({ roleStages: data.rules.roleStages.filter((_, j) => j !== i) })"
+            >
+              Entfernen
+            </EuButton>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
             <EuCheckLabel
-              :model-value="data.rules.role.block"
-              class="min-h-9.5 text-[14px] text-ink"
-              @update:model-value="saveRules({ role: { block: $event } })"
+              :model-value="rs.block"
+              class="min-w-61 text-[14px] text-ink"
+              @update:model-value="setRoleStage(i, { block: $event })"
             >
               Rollensperre
             </EuCheckLabel>
-            <EuField label="für Tage">
-              <EuInput
-                inputmode="numeric"
-                class="w-22.5"
-                :value="data.rules.role.blockDays"
-                @change="saveRules({ role: { blockDays: Math.round(num(val($event), data.rules.role.blockDays)) } })"
-              />
-            </EuField>
+            <EuInput
+              size="s"
+              inputmode="numeric"
+              class="w-17.5"
+              aria-label="Rollensperre Tage"
+              :value="rs.blockDays"
+              @change="setRoleStage(i, { blockDays: Math.round(num(val($event), rs.blockDays)) })"
+            />
+            <span class="text-[13px] text-ink-muted">Tage</span>
           </div>
-          <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
             <EuCheckLabel
-              :model-value="data.rules.role.down"
-              class="min-h-9.5 text-[14px] text-ink"
-              @update:model-value="saveRules({ role: { down: $event } })"
+              :model-value="rs.down"
+              class="min-w-61 text-[14px] text-ink"
+              @update:model-value="setRoleStage(i, { down: $event })"
             >
               Herabstufung der Slotfreigabe
             </EuCheckLabel>
-            <EuField label="für Tage">
-              <EuInput
-                inputmode="numeric"
-                class="w-22.5"
-                :value="data.rules.role.downDays"
-                @change="saveRules({ role: { downDays: Math.round(num(val($event), data.rules.role.downDays)) } })"
-              />
-            </EuField>
-            <EuField
-              label="Wie weit"
-              class="flex-[1_1_280px]"
-            >
-              <EuInput
-                as="select"
-                :value="data.rules.role.downMode"
-                @change="saveRules({ role: { downMode: val($event) as 'step' | 'revoke' } })"
-              >
-                <option value="step">
-                  Eine Stufe herab (Frei → 1st → 2nd → keine)
-                </option>
-                <option value="revoke">
-                  Freigabe ganz entziehen
-                </option>
-              </EuInput>
-            </EuField>
-          </div>
-          <EuField
-            label="Betrifft"
-            class="max-w-90"
-          >
+            <EuInput
+              size="s"
+              inputmode="numeric"
+              class="w-17.5"
+              aria-label="Herabstufung Tage"
+              :value="rs.downDays"
+              @change="setRoleStage(i, { downDays: Math.round(num(val($event), rs.downDays)) })"
+            />
+            <span class="text-[13px] text-ink-muted">Tage</span>
             <EuInput
               as="select"
-              :value="data.rules.role.scope"
-              @change="saveRules({ role: { scope: val($event) as 'role' | 'area' } })"
+              size="s"
+              class="w-45"
+              aria-label="Wie weit"
+              :value="rs.downMode"
+              @change="setRoleStage(i, { downMode: val($event) as 'step' | 'revoke' })"
+            >
+              <option value="step">
+                Eine Stufe herab
+              </option>
+              <option value="revoke">
+                Ganz entziehen
+              </option>
+            </EuInput>
+          </div>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
+            <span class="min-w-61 text-[14px] text-ink-soft">Betrifft</span>
+            <EuInput
+              as="select"
+              size="s"
+              class="w-auto"
+              aria-label="Betrifft"
+              :value="rs.scope"
+              @change="setRoleStage(i, { scope: val($event) as 'role' | 'area' })"
             >
               <option value="role">
                 Nur diese Rolle
@@ -310,8 +357,18 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
                 Alle Rollen des Bereichs
               </option>
             </EuInput>
-          </EuField>
-          <span class="text-[12px] text-ink-dim">Greift beim 2. unentschuldigten Fehlen in einer Rolle und startet bei jedem weiteren neu. Die Rolle kommt aus dem Slot, den die Person hatte (z. B. Sanitäter); Fehlen ohne Slot beim Manöver zählt nur für die Wartezeit. Gesperrte Rollen kann man nicht nehmen; der Zeus kann trotzdem einteilen.</span>
+          </div>
+        </div>
+        <div class="flex flex-col gap-2 px-5 pt-3 pb-4">
+          <EuButton
+            size="s"
+            variant="accent"
+            class="self-start"
+            @click="addRoleStage"
+          >
+            + Stufe
+          </EuButton>
+          <span class="text-[12px] text-ink-dim">Gezählt wird je Rolle; die Rolle kommt aus dem Slot, den die Person hatte (z. B. Sanitäter). Es gilt die höchste erreichte Stufe, nach der letzten bleibt es bei ihr, und jedes weitere Fehlen startet die Frist neu. Herabstufung: eine Stufe = Frei → 1st → 2nd → keine. Fehlen ohne Slot beim Manöver zählt nur für die Wartezeit. Ohne Stufe gibt es keine Rollen-Sanktion. Gesperrte Rollen kann man nicht nehmen; der Zeus kann trotzdem einteilen.</span>
         </div>
       </EuCard>
 

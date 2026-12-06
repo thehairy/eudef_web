@@ -22,14 +22,26 @@ export interface SanctionStage {
 
 export type DownMode = 'step' | 'revoke'
 
+/** Stufe bei wiederholtem Fehlen in derselben Rolle: ab dem n-ten Fehlen in der Rolle */
+export interface RoleStage {
+  n: number
+  block: boolean
+  blockDays: number
+  down: boolean
+  downDays: number
+  downMode: DownMode
+  scope: 'role' | 'area'
+}
+
 export interface SanctionRules {
   stages: SanctionStage[]
-  role: { block: boolean, blockDays: number, down: boolean, downDays: number, downMode: DownMode, scope: 'role' | 'area' }
+  /** Staffel für Fehlen im Slot (je Rolle); es gilt die höchste erreichte Stufe */
+  roleStages: RoleStage[]
 }
 
 export const DEFAULT_SANCTION_RULES: SanctionRules = {
   stages: [{ n: 1, hours: 2, days: 30 }, { n: 2, hours: 12, days: 30 }, { n: 3, hours: 24, days: 30 }],
-  role: { block: true, blockDays: 30, down: true, downDays: 30, downMode: 'step', scope: 'role' },
+  roleStages: [{ n: 2, block: true, blockDays: 30, down: true, downDays: 30, downMode: 'step', scope: 'role' }],
 }
 
 export interface MatrixConfig {
@@ -64,23 +76,33 @@ const num = (v: unknown, d: number, min = 0, max = 100000) => {
 }
 
 /** Gespeicherte Einstellung lesen (fehlende Werte = Standard) */
+function roleStageOf(v: unknown, n: number): RoleStage {
+  const r = (v && typeof v === 'object' ? v : {}) as Partial<RoleStage>
+  const d = DEFAULT_SANCTION_RULES.roleStages[0]!
+  return {
+    n: num(r.n, n, 1, 99),
+    block: typeof r.block === 'boolean' ? r.block : d.block,
+    blockDays: num(r.blockDays, d.blockDays, 0, 3650),
+    down: typeof r.down === 'boolean' ? r.down : d.down,
+    downDays: num(r.downDays, d.downDays, 0, 3650),
+    downMode: r.downMode === 'revoke' ? 'revoke' : 'step',
+    scope: r.scope === 'area' ? 'area' : 'role',
+  }
+}
+
+/** Gespeicherte Einstellung lesen (fehlende Werte = Standard; alte Einzelregel `role` = eine Stufe ab dem 2. Fehlen) */
 export function sanctionRulesOf(v: unknown): SanctionRules {
-  const o = (v && typeof v === 'object' ? v : {}) as Partial<SanctionRules>
-  const r = (o.role ?? {}) as Partial<SanctionRules['role']>
+  const o = (v && typeof v === 'object' ? v : {}) as Partial<SanctionRules> & { role?: unknown }
   const d = DEFAULT_SANCTION_RULES
   const stages = Array.isArray(o.stages)
     ? o.stages.map(x => ({ n: num(x?.n, 1, 1, 99), hours: num(x?.hours, 0, 0, 999), days: num(x?.days, 30, 0, 3650) }))
     : d.stages
+  const roleStages = Array.isArray(o.roleStages)
+    ? o.roleStages.map(x => roleStageOf(x, 2))
+    : o.role && typeof o.role === 'object' ? [roleStageOf({ ...o.role, n: 2 }, 2)] : d.roleStages.map(x => ({ ...x }))
   return {
     stages: stages.sort((a, b) => a.n - b.n),
-    role: {
-      block: r.block ?? d.role.block,
-      blockDays: num(r.blockDays, d.role.blockDays, 0, 3650),
-      down: r.down ?? d.role.down,
-      downDays: num(r.downDays, d.role.downDays, 0, 3650),
-      downMode: r.downMode === 'revoke' ? 'revoke' : 'step',
-      scope: r.scope === 'area' ? 'area' : 'role',
-    },
+    roleStages: roleStages.sort((a, b) => a.n - b.n),
   }
 }
 
@@ -170,11 +192,26 @@ export interface SanctionState {
   roleCounts: Map<number, number>
 }
 
+/** Höchste Stufe mit n ≤ Anzahl */
+function stageFor<T extends { n: number }>(list: readonly T[], n: number): T | null {
+  let best: T | null = null
+  for (const x of [...list].sort((a, b) => a.n - b.n)) if (x.n <= n) best = x
+  return best
+}
+
 /** Stufe der Staffel zum n-ten Fehlen: die höchste Stufe mit n ≤ Anzahl */
 export function sanctionStage(rules: SanctionRules, n: number): SanctionStage | null {
-  let best: SanctionStage | null = null
-  for (const x of [...rules.stages].sort((a, b) => a.n - b.n)) if (x.n <= n) best = x
-  return best
+  return stageFor(rules.stages, n)
+}
+
+/** Stufe beim n-ten Fehlen in derselben Rolle (null = noch keine Stufe erreicht) */
+export function roleSanctionStage(rules: SanctionRules, n: number): RoleStage | null {
+  return stageFor(rules.roleStages, n)
+}
+
+/** Ab wie vielen Fehlen in einer Rolle die erste Stufe mit Wirkung greift (null = nie) */
+export function firstRoleStageN(rules: SanctionRules): number | null {
+  return rules.roleStages.filter(x => x.block || x.down).map(x => x.n).sort((a, b) => a - b)[0] ?? null
 }
 
 /** Ende einer Dauer: Tage oder die nächsten n Events (Beginn des n-ten + 1 Minute); ohne genug Events Infinity */
@@ -227,13 +264,14 @@ export function sanctionWindows(input: {
     const kk = `${k}|${x.roleId}`
     const rn = (rcnt.get(kk) ?? 0) + 1
     rcnt.set(kk, rn)
-    if (rn < 2) continue
-    const area = R.role.scope === 'area' ? input.areaRoles(x.roleId) : null
+    const rs = roleSanctionStage(R, rn)
+    if (!rs || (!rs.block && !rs.down)) continue
+    const area = rs.scope === 'area' ? input.areaRoles(x.roleId) : null
     const roleIds = area ? area.ids : [x.roleId]
     const label = area ? `Bereich ${area.label}` : x.roleName
     const why = `${rn}× unentschuldigt als ${x.roleName} (zuletzt ${x.title})`
-    if (R.role.block) out.push({ kind: 'block', roleIds, label, s: x.at, e: endOf(x.at, x.at + R.role.blockDays * DAY), src: why })
-    if (R.role.down) out.push({ kind: 'down', mode: R.role.downMode, roleIds, label, s: x.at, e: endOf(x.at, x.at + R.role.downDays * DAY), src: why })
+    if (rs.block) out.push({ kind: 'block', roleIds, label, s: x.at, e: endOf(x.at, x.at + rs.blockDays * DAY), src: why })
+    if (rs.down) out.push({ kind: 'down', mode: rs.downMode, roleIds, label, s: x.at, e: endOf(x.at, x.at + rs.downDays * DAY), src: why })
   }
   for (const m of input.manual) {
     if (m.revoked) continue
@@ -305,6 +343,21 @@ export function sanctionedUnlock(code: UnlockCode, roleId: number, at: SanctionA
 export function nextStageText(rules: SanctionRules, count: number): string {
   const n = sanctionStage(rules, count + 1)
   return n && n.hours > 0 ? `Beim nächsten Fehlen: +${String(n.hours).replace('.', ',')} h Wartezeit für ${n.days} Tage` : 'Beim nächsten Fehlen: keine Wartezeit'
+}
+
+/** Wirkung einer Rollen-Stufe als Text („Rollensperre 30 Tage, Herabstufung um eine Stufe 30 Tage, ganzer Bereich“) */
+export function roleStageEffectText(st: RoleStage): string {
+  const ef: string[] = []
+  if (st.block) ef.push(`Rollensperre ${st.blockDays} Tage`)
+  if (st.down) ef.push(`${st.downMode === 'revoke' ? 'Freigabe entzogen' : 'Herabstufung um eine Stufe'} ${st.downDays} Tage`)
+  if (!ef.length) return 'keine Wirkung'
+  return `${ef.join(', ')}${st.scope === 'area' ? ' (ganzer Bereich)' : ''}`
+}
+
+/** Hinweis zur nächsten Stufe beim Fehlen im Slot: „Beim nächsten Fehlen in der Rolle: Rollensperre 30 Tage“ */
+export function nextRoleStageText(rules: SanctionRules, count: number): string {
+  const st = roleSanctionStage(rules, count + 1)
+  return `Beim nächsten Fehlen in dieser Rolle: ${st ? roleStageEffectText(st) : 'keine Wirkung'}`
 }
 
 /* ------------------------------------------------------------------ Sanktionsmatrix (SA-09 bis SA-24) */

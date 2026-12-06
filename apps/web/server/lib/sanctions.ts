@@ -7,7 +7,7 @@ import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db
 import {
   absenceAlert, absenceAlertOf, type AlertEvent, type AutoPenalty, autoPenaltyParams, berlinDate, berlinDateTimeToUtc, type DownMode, formatGermanDate,
   isPenaltyEffect, type ManualSanctionInput, matrixConfigOf, nextStageText, offenseDecay, offenseMessage, type OffenseRecordInput, offenseStage, ownDossierLocked,
-  type PenaltyEffect, type PenaltyParams, penaltyText, type PermissionKey, sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, type SanctionState,
+  type PenaltyEffect, type PenaltyParams, penaltyText, type PermissionKey, sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, firstRoleStageN, nextRoleStageText, type SanctionState,
   sanctionWindows, stagePoints, type UnexcusedAbsence, type UnlockCode,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -638,7 +638,8 @@ export async function sanctionBox(db: Db, memberId: number, now = new Date()) {
     until: Number.isFinite(w.e) ? `bis ${fmtD(w.e)}` : 'bis genügend Events stattgefunden haben',
     src: w.src,
   }))
-  const roles = [...S.state.roleCounts.entries()].map(([id, n]) => ({ role: master.roleName(id), n })).sort((a, b) => a.role.localeCompare(b.role, 'de'))
+  const first = firstRoleStageN(rules)
+  const roles = [...S.state.roleCounts.entries()].map(([id, n]) => ({ role: master.roleName(id), n, danger: first != null && n >= first, next: nextRoleStageText(rules, n) })).sort((a, b) => a.role.localeCompare(b.role, 'de'))
   const hist = [
     ...S.resets.map(r => ({ ts: r.at, text: `Zähler zurückgesetzt${r.lift ? ', laufende Sanktionen aufgehoben' : ''} · durch ${r.by}` })),
     ...S.manual.filter(m => !m.offenseRecordId).map((m) => {
