@@ -1,0 +1,53 @@
+import { d as defineEventHandler, i as assertMethod, u as useRuntimeConfig, c as createError, h as getHeader, j as getQuery, k as setHeader, l as setResponseStatus } from '../../../nitro/nitro.mjs';
+import { r as runDueJobs, u as useJobContext } from '../../../_/jobs.mjs';
+import { timingSafeEqual, createHash } from 'node:crypto';
+import 'unhead/server';
+import '../../../_/vue.mjs';
+import 'unhead/legacy';
+import 'unhead/plugins';
+import 'node:http';
+import 'node:https';
+import 'node:events';
+import 'node:buffer';
+import 'node:fs';
+import 'node:path';
+import 'node:url';
+import '@iconify/utils';
+import 'consola';
+import '../../../_/db.mjs';
+import 'drizzle-orm/mysql2';
+import 'mysql2/promise';
+import 'drizzle-orm';
+import 'drizzle-orm/mysql-core';
+import '../../../_/auth.mjs';
+import '../../../_/interviews.mjs';
+import '../../../_/member-admin.mjs';
+import '../../../_/people.mjs';
+import '../../../_/mission-actions.mjs';
+import '../../../_/aar.mjs';
+import '../../../_/rank-times.mjs';
+import '../../../_/records.mjs';
+import '../../../_/unlock.mjs';
+import '../../../_/briefing.mjs';
+import '../../../_/privacy.mjs';
+import '../../../_/privacy2.mjs';
+
+const digest = (v) => createHash("sha256").update(v).digest();
+const tick = defineEventHandler(async (event) => {
+  var _a, _b;
+  assertMethod(event, ["GET", "POST"]);
+  const secret = String((_a = useRuntimeConfig().cronSecret) != null ? _a : "");
+  if (!secret) throw createError({ statusCode: 404 });
+  const header = (_b = getHeader(event, "authorization")) != null ? _b : "";
+  const query = getQuery(event).key;
+  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : typeof query === "string" ? query.trim() : "";
+  if (!token || !timingSafeEqual(digest(token), digest(secret))) throw createError({ statusCode: 401 });
+  setHeader(event, "cache-control", "no-store");
+  const jobs = await runDueJobs(useJobContext());
+  const failed = jobs.filter((j) => j.status === "error");
+  if (failed.length) setResponseStatus(event, 500);
+  return { jobs: jobs.map((j) => ({ name: j.name, status: j.status, ...j.status === "error" ? { error: j.error } : {} })) };
+});
+
+export { tick as default };
+//# sourceMappingURL=tick.mjs.map

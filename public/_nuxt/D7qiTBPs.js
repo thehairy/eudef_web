@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Ir as e,Qn as t,Un as n,qn as r,ur as i,yt as a}from"#entry";var o=[`src`,`alt`,`loading`,`width`,`height`],s=Object.assign(t({__name:`MapArt`,props:{name:{},biome:{},image:{},width:{},height:{},alt:{}},setup(t){let s=t,c=n(()=>s.image||a(s.name||`Karte`,s.biome,s.width??640,s.height??160));return(n,a)=>(i(),r(`img`,{src:e(c),alt:t.alt??``,loading:t.image?`lazy`:void 0,class:`block w-full object-cover`,width:t.width??640,height:t.height??160},null,8,o))}}),{__name:`EuMapArt`});export{s as t};

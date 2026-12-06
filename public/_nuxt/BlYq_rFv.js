@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import"./BoIGozAS.js";import{Gn as e,Ir as t,Kn as n,Qn as r,Un as i,gn as a,pn as o,ur as s}from"#entry";import{t as c}from"./oIqC3nYX.js";var l=r({__name:`profil`,setup(r){a({title:`Mein Profil · EUDEF`,robots:`noindex`});let{me:l}=o(),u=i(()=>l.value&&`member`in l.value&&l.value.member?l.value.member.id:null);return(r,i)=>t(u)?(s(),e(c,{key:0,"member-id":t(u)},null,8,[`member-id`])):n(``,!0)}});export{l as default};
