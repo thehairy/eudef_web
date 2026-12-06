@@ -190,6 +190,13 @@
       "when": 1796583400903,
       "tag": "0027_unlock_rule_rank",
       "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1796584092685,
+      "tag": "0028_portal_wishes",
+      "breakpoints": true
     }
   ]
 }
