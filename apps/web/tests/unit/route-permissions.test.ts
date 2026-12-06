@@ -27,6 +27,7 @@ describe('Rechte an den API-Routen', () => {
     ['changelog.edit', 'admin/changelog/'],
     ['ranks.edit', 'admin/ranks/'],
     ['sanctions.rules', 'admin/sanctions/'],
+    ['teamspeak.manage', 'admin/teamspeak/'],
   ])('%s schützt jede Route unter %s (RE-03, RE-15, RE-16, RE-18, RE-29)', (key, prefix) => {
     const under = routes.filter(r => r.path.startsWith(prefix)).map(r => r.path).sort()
     expect(under.length).toBeGreaterThan(0)

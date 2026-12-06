@@ -4,7 +4,7 @@ import { type JobContext, jobHealthOf, loadJobStates } from '../lib/jobs'
 const startedAt = new Date()
 
 export function useJobContext(): JobContext {
-  return { db: useDb(), discord: useDiscordConfig() }
+  return { db: useDb(), discord: useDiscordConfig(), teamspeak: useTsEnv() }
 }
 
 /** Stand aller Jobs für /api/health, aus der Datenbank (gilt für alle Prozesse) */

@@ -44,6 +44,8 @@ export default defineConfig({
         NUXT_DISCORD_API_BASE: `${mock}/api`,
         NUXT_DISCORD_AUTHORIZE_URL: `${mock}/oauth2/authorize`,
         NUXT_SESSION_COOKIE_SECURE: 'false',
+        // Verschlüsselte Geheimnisse (TeamSpeak-Passwort aus dem Adminpanel); nur für Tests
+        NUXT_SECRET_KEY: 'e2e-schluessel-nur-fuer-tests-0123456789',
         NUXT_PUBLIC_DISCORD_INVITE: `${mock}/invite`,
         NUXT_PUBLIC_TEAMSPEAK_ADDRESS: 'ts.example.invalid',
       },

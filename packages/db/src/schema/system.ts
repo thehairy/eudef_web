@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { check, index, json, mysqlEnum, mysqlTable, smallint, text, varchar } from 'drizzle-orm/mysql-core'
+import { check, index, int, json, mysqlEnum, mysqlTable, smallint, text, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, fk, flag, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 import { career, orgUnit, post, rank } from './organisation.ts'
@@ -61,4 +61,33 @@ export const jobRun = mysqlTable('job_run', {
   lastError: text(),
   /** Gesperrt bis: ein zweiter Prozess überspringt den Job, solange die Sperre gilt */
   lockedUntil: instant(),
+})
+
+/**
+ * TeamSpeak-Abgleich je Client-UID: Datenbank-ID auf dem TS-Server und die Servergruppen, die der Abgleich zuletzt
+ * gesetzt hat. Bewusst ohne Fremdschlüssel auf `member`: Wird eine Verknüpfung gelöscht (Trennen, Entlassung,
+ * DSGVO-Löschung), bleibt die Zeile, bis der nächste Abgleich die Gruppen entzogen hat, und verschwindet dann.
+ * Die Verknüpfung selbst steht in `external_identity` (provider 'teamspeak').
+ */
+export const tsClient = mysqlTable('ts_client', {
+  uid: varchar({ length: 64 }).primaryKey(),
+  /** client_database_id auf dem virtuellen Server */
+  cldbid: int({ unsigned: true }).notNull(),
+  /** Servergruppen-IDs, die der Abgleich gesetzt hat */
+  applied: json().$type<string[]>().notNull(),
+  appliedAt: instant(),
+  lastError: text(),
+})
+
+/** Bestätigungscode für „TeamSpeak verknüpfen“: per Privatnachricht an den TS-Client geschickt, 10 Minuten gültig */
+export const tsVerification = mysqlTable('ts_verification', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  uid: varchar({ length: 64 }).notNull(),
+  cldbid: int({ unsigned: true }).notNull(),
+  nickname: varchar({ length: 128 }).notNull(),
+  /** SHA-256 des Codes */
+  codeHash: varchar({ length: 64 }).notNull(),
+  attempts: smallint({ unsigned: true }).notNull().default(0),
+  createdAt: createdAt(),
+  expiresAt: instant().notNull(),
 })
