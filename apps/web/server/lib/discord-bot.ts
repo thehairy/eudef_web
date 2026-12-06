@@ -128,12 +128,15 @@ export function createTextChannel(cfg: BotConfig, guildId: string, input: { name
   }, { reason: 'EUDEF-Portal: Missions-Channel', fetcher: f })
 }
 
-/** Channel in eine andere Kategorie verschieben und deren Berechtigungen übernehmen (z. B. schreibgeschütztes Archiv) */
-export async function moveChannelToCategory(cfg: BotConfig, channelId: string, category: GuildChannel, f?: Fetcher) {
-  return botRequest<GuildChannel>(cfg, 'PATCH', `/channels/${channelId}`, {
-    parent_id: category.id,
-    permission_overwrites: category.permission_overwrites ?? [],
-  }, { reason: 'EUDEF-Portal: Mission archiviert', fetcher: f })
+/** Channel löschen; ein schon gelöschter Channel (404) gilt als erledigt */
+export async function deleteChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
+  try {
+    await botRequest<unknown>(cfg, 'DELETE', `/channels/${channelId}`, undefined, { reason: 'EUDEF-Portal: Mission abgeschlossen', fetcher: f })
+  }
+  catch (e) {
+    if (e instanceof DiscordHttpError && e.status === 404) return
+    throw e
+  }
 }
 
 export function getChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {

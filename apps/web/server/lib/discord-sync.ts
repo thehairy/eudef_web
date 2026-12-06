@@ -5,15 +5,15 @@
  * - Rollen: Rang, Laufbahn, Dienstposten, OE und „alle Mitglieder“ → Discord-Rollen laut `role_mapping` (target 'discord').
  *   Nur verknüpfte Konten (external_identity) werden angefasst, nur verwaltete Rollen gesetzt oder entfernt.
  * - Missionen: veröffentlichte Mission → eigener Text-Channel; „Anmeldung offen“, 1st/2nd UP zum Zeitpunkt;
- *   nach dem Ende (AAR, Absage oder 24 h nach Ende) in die Archiv-Kategorie („Events“) verschieben.
+ *   nach dem Ende (AAR, Absage oder 24 h nach Ende) Zusammenfassung in den Archiv-Channel (falls gesetzt), Channel löschen.
  * - Posts auf Knopfdruck (Changelog, „Server offen“) und die Personalankündigung gehen über die Outbox (outbox.ts).
  */
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@eudef/db'
 import { eventTypeLabel } from '@eudef/domain'
 import type { DiscordRuntime } from './discord-settings.ts'
 import {
-  addMemberRole, type BotConfig, channelName, CHANNEL_CATEGORY, createTextChannel, DiscordRateLimited, discordTime, type Embed, type Fetcher,
-  getChannel, guildMembers, moveChannelToCategory, postMessage, removeMemberRole,
+  addMemberRole, type BotConfig, channelName, createTextChannel, deleteChannel, DiscordRateLimited, discordTime, type Embed, type Fetcher,
+  guildMembers, postMessage, removeMemberRole,
 } from './discord-bot.ts'
 import type { Db } from './people.ts'
 import { desiredExternalIds, diffRoles, loadMappings, managedExternalIds } from './role-sync.ts'
@@ -23,7 +23,7 @@ const HOUR = 3_600_000
 export const MAX_ROLE_CHANGES_PER_RUN = 60
 /** UPs, die länger als das her sind (z. B. nach einer Pause des Bots), werden nicht mehr gepostet */
 const UP_LATE_MS = 2 * HOUR
-/** Spätestens so lange nach dem Ende wird der Missions-Channel archiviert, auch ohne AAR */
+/** Spätestens so lange nach dem Ende wird der Missions-Channel abgeschlossen (gelöscht), auch ohne AAR */
 export const ARCHIVE_AFTER_MS = 24 * HOUR
 /** „Server offen“ höchstens alle 5 Minuten */
 export const SERVER_OPEN_COOLDOWN_MS = 5 * 60_000
@@ -157,6 +157,13 @@ export function missionIntro(m: { id: number, title: string, type: string, start
   return { title: m.title, url: url || undefined, description: `${eventTypeLabel(m.type as never)}${url ? `\nAnmeldung und Briefing im Portal: ${url}` : ''}`, color: EUDEF_COLOR, fields }
 }
 
+/** Zusammenfassung im Archiv-Channel: dieselben Angaben wie die erste Nachricht im Missions-Channel, dazu der Ausgang */
+export function archiveSummary(m: Parameters<typeof missionIntro>[0] & { status: string }, ups: { stage: number, at: Date }[], siteUrl: string): Embed {
+  const e = missionIntro(m, ups, siteUrl)
+  const outcome = m.status === 'cancelled' ? 'Abgesagt' : m.status === 'ended' ? 'Abgeschlossen (AAR geschrieben)' : 'Beendet'
+  return { ...e, color: m.status === 'cancelled' ? 0x8A8F98 : e.color, fields: [{ name: 'Status', value: outcome, inline: true }, ...(e.fields ?? []).filter(x => x.name !== 'Anmeldung ab')] }
+}
+
 /**
  * Ein Takt für die Missions-Channels. Jeder Schritt merkt sich seinen Erfolg in `discord_mission`;
  * schlägt einer fehl, wird er beim nächsten Takt wiederholt.
@@ -235,25 +242,24 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
     }
   }
 
-  // 4) Archivieren: AAR geschrieben (ended), abgesagt (auch vor dem Ende) oder 24 h nach Ende
-  if (ms.archiveCategoryId) {
-    const done = await db.select({ id: s.mission.id, title: s.mission.title, status: s.mission.status, endsAt: s.mission.endsAt, channelId: s.discordMission.channelId })
-      .from(s.discordMission).innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
-      .where(and(isNotNull(s.discordMission.channelId), isNull(s.discordMission.archivedAt), or(lte(s.mission.endsAt, now), eq(s.mission.status, 'cancelled'))))
-    const due = done.filter(x => x.status === 'ended' || x.status === 'cancelled' || now.getTime() - x.endsAt.getTime() >= ARCHIVE_AFTER_MS)
-    if (due.length) {
-      await step('Archiv-Kategorie', async () => {
-        const cat = await getChannel(cfg, ms.archiveCategoryId, f)
-        if (cat.type !== CHANNEL_CATEGORY) throw new Error('Die Archiv-ID ist keine Kategorie.')
-        for (const x of due) {
-          await step(`Archiv „${x.title}“`, async () => {
-            await moveChannelToCategory(cfg, x.channelId!, cat, f)
-            await db.update(s.discordMission).set({ archivedAt: now }).where(eq(s.discordMission.missionId, x.id))
-            res.archived++
-          })
-        }
-      })
-    }
+  // 4) Abschluss: AAR geschrieben (ended), abgesagt (auch vor dem Ende) oder 24 h nach Ende.
+  //    Mit Archiv-Channel: dort eine Zusammenfassung wie die erste Nachricht posten. Dann den Missions-Channel löschen.
+  const done = await db.select({ m: s.mission, channelId: s.discordMission.channelId })
+    .from(s.discordMission).innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
+    .where(and(isNotNull(s.discordMission.channelId), isNull(s.discordMission.archivedAt), or(lte(s.mission.endsAt, now), eq(s.mission.status, 'cancelled'))))
+  const due = done.filter(x => x.m.status === 'ended' || x.m.status === 'cancelled' || now.getTime() - x.m.endsAt.getTime() >= ARCHIVE_AFTER_MS)
+  const dueUps = due.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, due.map(x => x.m.id))) : []
+  for (const { m, channelId } of due) {
+    await step(`Abschluss „${m.title}“`, async () => {
+      if (ms.archiveChannelId) {
+        const mups = dueUps.filter(u => u.missionId === m.id).sort((a, b) => a.stage - b.stage)
+        await postMessage(cfg, ms.archiveChannelId, { embeds: [archiveSummary(m, mups, siteUrl)] }, f)
+        res.posted++
+      }
+      await deleteChannel(cfg, channelId!, f)
+      await db.update(s.discordMission).set({ archivedAt: now }).where(eq(s.discordMission.missionId, m.id))
+      res.archived++
+    })
   }
   return res
 }

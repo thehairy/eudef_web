@@ -23,7 +23,7 @@ interface Form {
   roleSync: boolean
   changelog: { enabled: boolean, channelId: string, pingRoleId: string }
   personnel: { enabled: boolean, channelId: string, pingRoleId: string }
-  missions: { enabled: boolean, categoryId: string, archiveCategoryId: string, signupOpen: boolean, uptier: boolean, serverOpen: boolean, pingRoleId: string }
+  missions: { enabled: boolean, categoryId: string, archiveChannelId: string, signupOpen: boolean, uptier: boolean, serverOpen: boolean, pingRoleId: string }
 }
 const form = ref<Form | null>(null)
 const botToken = ref('')
@@ -411,14 +411,14 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 />
               </EuField>
               <EuField
-                label="Archiv nach der Mission (z. B. „Events“)"
+                label="Archiv-Channel (z. B. #events)"
                 size="s"
               >
                 <DiscordIdPicker
-                  v-model="form.missions.archiveCategoryId"
-                  :options="categoryOptions"
-                  empty="— nicht archivieren —"
-                  label="Archiv-Kategorie"
+                  v-model="form.missions.archiveChannelId"
+                  :options="channelOptions"
+                  empty="— keine Zusammenfassung —"
+                  label="Archiv-Channel"
                 />
               </EuField>
               <EuField
@@ -444,7 +444,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 Knopf „Server offen“
               </EuCheckLabel>
             </div>
-            <span class="pl-7 text-[12px] text-ink-dim">Archiviert wird mit dem AAR, bei Absage oder spätestens 24 h nach Ende; der Channel übernimmt die Rechte der Archiv-Kategorie.</span>
+            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv-Channel gewählt, landet dort vorher eine Zusammenfassung mit denselben Angaben.</span>
           </div>
         </div>
       </EuCard>
