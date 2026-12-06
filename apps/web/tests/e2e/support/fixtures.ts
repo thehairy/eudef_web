@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper'
 
 export interface Person {
   key: PersonKey
@@ -97,6 +97,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur notifications.spec.ts: versendet Benachrichtigungen; empfängt und bestätigt
   crier: { key: 'crier', name: 'Ausrufer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['notify.send'] },
   listener: { key: 'listener', name: 'Hörer', record: 'confirmed', onServer: true, memberRole: true },
+  // nur wishes.spec.ts: reicht einen Wunsch ein; Superuser bearbeitet ihn
+  wisher: { key: 'wisher', name: 'Wünscher', record: 'confirmed', onServer: true, memberRole: true },
+  keeper: { key: 'keeper', name: 'Wunschwart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

@@ -10,6 +10,7 @@ import {
 } from '@eudef/domain'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { WISH_KIND_LABEL, WISH_STATUS_LABEL } from './portal-wishes.ts'
 
 const tsFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', dateStyle: 'medium', timeStyle: 'short' })
 const dFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric' })
@@ -213,6 +214,11 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     .where(eq(s.notificationReceipt.memberId, memberId)).orderBy(desc(s.notification.createdAt))
   add('Benachrichtigungen', received.map(r => [`${ts(r.at)} · ${r.title}`, [r.readAt ? `gelesen ${ts(r.readAt)}` : 'ungelesen', r.ackAt ? `bestätigt ${ts(r.ackAt)}` : ''].filter(Boolean).join(' · ')]))
 
+  /* Feedback & Wünsche zum Portal (eigene Einreichungen; die interne Notiz der Superuser gehört nicht dazu) */
+  const wishes = await db.select({ at: s.portalWish.createdAt, kind: s.portalWish.kind, title: s.portalWish.title, status: s.portalWish.status, reply: s.portalWish.reply })
+    .from(s.portalWish).where(eq(s.portalWish.memberId, memberId)).orderBy(desc(s.portalWish.createdAt))
+  add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], w.reply ? `Antwort: ${w.reply}` : ''].filter(Boolean).join(' · ')]))
+
   /* Einstellungen */
   const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')
@@ -333,6 +339,7 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.specialTime, cols: ['reason'], where: 'Besondere Zeiten' },
   { table: s.eventEdit, cols: ['text'], where: 'Änderungsprotokoll' },
   { table: s.notification, cols: ['title', 'body'], where: 'Benachrichtigungen' },
+  { table: s.portalWish, cols: ['title', 'body', 'reply', 'note'], where: 'Feedback & Wünsche' },
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
   { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
   { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },

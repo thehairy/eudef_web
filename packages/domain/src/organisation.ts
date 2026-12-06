@@ -51,6 +51,7 @@ export const ADMIN_AREAS = [
   { key: 'organisation', no: '06.6', label: 'Organisation', permission: 'org.edit' },
   { key: 'teamspeak', no: '06.7', label: 'TeamSpeak', permission: 'teamspeak.manage' },
   { key: 'discord', no: '06.8', label: 'Discord', superuser: true },
+  { key: 'wuensche', no: '06.9', label: 'Wünsche', superuser: true },
 ] as const satisfies readonly { key: string, no: string, label: string, superuser?: true, permission?: PermissionKey }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']
