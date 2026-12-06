@@ -9,7 +9,7 @@ import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Data
 import { formatLevels, type RankMode, roleKey, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { toUnlockRules } from './mission-data.ts'
-import type { Db } from './people.ts'
+import { type Db, loadRanks } from './people.ts'
 
 export type RoleUsage = 'template' | 'used' | 'free'
 
@@ -88,8 +88,7 @@ export async function roleData(db: Db) {
     roleUsage(db),
     loadRuleRows(db),
     unlockStats(db),
-    db.select({ id: s.rank.id, name: s.rank.name, trackId: s.rankTrack.id, track: s.rankTrack.name }).from(s.rank)
-      .innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId)).orderBy(asc(s.rankTrack.sort), asc(s.rankTrack.id), asc(s.rank.sort), asc(s.rank.id)),
+    loadRanks(db),
   ])
   return {
     activeMembers: stats.active,
@@ -109,8 +108,14 @@ export async function roleData(db: Db) {
       granted: stats.byRole.get(r.id)?.granted ?? 0,
     })),
     areas,
-    /** Ränge für die Rang-Bedingung, nach Rangtabelle und Rangfolge */
-    ranks,
+    /**
+     * Ränge für die Rang-Bedingung, nach Rangtabelle und Rangfolge. `key` = Rangfolge über alle Laufbahnen
+     * (wie beim Mindestrang eines Dienstpostens): „ab Rang …“ nimmt alle Ränge mit gleichem oder höherem Schlüssel.
+     */
+    ranks: ranks.list
+      .map(r => ({ id: r.id, name: r.name, key: r.key, trackId: r.trackId, track: r.trackName, trackSort: r.trackSort, sort: r.sort }))
+      .sort((a, b) => a.trackSort - b.trackSort || a.trackId - b.trackId || a.sort - b.sort || a.id - b.id)
+      .map(({ trackSort: _t, sort: _s, ...r }) => r),
   }
 }
 

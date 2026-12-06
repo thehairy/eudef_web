@@ -176,7 +176,10 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
       // ohne Rolle wird die Stufenliste geleert und der Modus auf UND gesetzt
       expect(rules[0]).toMatchObject({ ifRoleId: null, ifLevels: [], rankIds: [high], rankMode: 'and', thenRoleIds: [x] })
       expect(rules[1]).toMatchObject({ ifRoleId: ids.tpl, rankIds: [low, high].sort((p, q) => p - q), rankMode: 'and' })
-      expect((await roleData(db)).ranks.filter(r => r.trackId === track).map(r => r.id)).toEqual([low, high])
+      const ranks = (await roleData(db)).ranks.filter(r => r.trackId === track)
+      expect(ranks.map(r => r.id)).toEqual([low, high])
+      // Rangfolge über alle Laufbahnen für „ab Rang …“
+      expect(ranks[1]!.key).toBeGreaterThan(ranks[0]!.key)
       const codes = async () => {
         const f = await loadUnlockCodes(db, await loadMaster(db), [a, b, c])
         return [[f(a, x), f(b, x), f(c, x)], [f(a, y), f(b, y), f(c, y)]]

@@ -516,10 +516,18 @@ test.describe('Missionen (Ablauf)', () => {
       await expect(rule).toContainText(`Wenn E2E-Schütze mindestens Fest ab 1st UP, dann ${role} mindestens Fest ab 2nd UP.`)
       await rule.getByRole('button', { name: 'Fest ab 1st UP' }).click()
       await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet')
-      // Rang-Bedingung: „ab Rang“ nimmt höhere Ränge derselben Rangtabelle mit, ODER statt UND
+      // Rang-Bedingung: „ab Rang“ nimmt alle höheren Ränge mit (Rangfolge über alle Laufbahnen), ODER statt UND
       await rule.getByRole('combobox', { name: `Regel ${n}: ab Rang …` }).selectOption({ label: 'E2E-Gefreiter' })
-      await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet und Rang E2E-Gefreiter oder E2E-Hauptmann')
-      await rule.getByRole('button', { name: 'Rang E2E-Hauptmann aus Regel' }).click()
+      await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet und Rang E2E-Gefreiter oder')
+      await expect(rule.getByRole('button', { name: 'Rang E2E-Hauptmann aus Regel' })).toBeVisible()
+      // bis auf E2E-Gefreiter alle wieder entfernen
+      const others = rule.getByRole('button', { name: /^Rang .* aus Regel/ })
+      for (let left = await others.count(); left > 1; left--) {
+        const labels = await others.evaluateAll(els => els.map(e => e.getAttribute('aria-label') ?? ''))
+        const drop = labels.find(l => !l.startsWith('Rang E2E-Gefreiter '))
+        if (!drop) break
+        await rule.getByRole('button', { name: drop, exact: true }).click()
+      }
       await rule.getByRole('button', { name: 'ODER', exact: true }).click()
       await expect(rule).toContainText('Wenn E2E-Schütze mindestens Freigeschaltet oder Rang E2E-Gefreiter, dann')
       await page.getByTestId('rules-save').click()
