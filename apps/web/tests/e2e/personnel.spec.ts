@@ -6,7 +6,7 @@ import { openDb } from './support/seed.ts'
 
 /**
  * Phase 7 im Browser: Rang ändern und vormerken, Dienstakte korrigieren, Entlassung und Wiederaufnahme, Sanktion nach
- * Matrix mit Mitteilung und Rücknahme, Sanktion mit Wirkung, Beförderung im AAR vorschlagen und freigeben, Dashboard,
+ * Matrix mit Mitteilung und Rücknahme, Sanktion mit Wirkung, vorgemerkte Beförderung im AAR aussprechen, Dashboard,
  * 06.4 Ränge, 06.5 Sanktionen, 06.6 Wechselregeln. Eigene Personen „Kommandeur“, „Musketier“, „Kanonier“.
  */
 
@@ -124,7 +124,7 @@ test.describe('Beförderungen, Dienstakte und Sanktionen (Phase 7)', () => {
     await expect(page.getByTestId('sanction-box')).toContainText('Keine laufenden Sanktionen.')
   })
 
-  test('Beförderung im AAR vorschlagen, im Einsatz freigeben; Dashboard mit Vorschlägen, Vormerkungen und Fehl-Hinweis (AA-12, AA-13, AA-22, ZR-13, ZR-15)', async ({ page }, info) => {
+  test('Vorgemerkte Beförderung im AAR aussprechen (kein Vorschlagen mehr); Dashboard mit Vorschlägen, Vormerkungen und Fehl-Hinweis (AA-13, AA-22, ZR-15)', async ({ page }, info) => {
     const ids = await people(info)
     const variant = variantOf(info.project.name)
     const m = await withDb(db => seedPersonnelMission(db, variant, 'AAR'))
@@ -144,17 +144,15 @@ test.describe('Beförderungen, Dienstakte und Sanktionen (Phase 7)', () => {
     await expect(page.getByTestId('aar-form')).toBeVisible()
     await page.getByTestId('aar-result-fulfilled').click()
     await page.getByTestId('aar-summary').fill('E2E-Bericht Phase 7.')
-    const propose = page.getByTestId('aar-propose')
-    await propose.locator('li', { hasText: musk }).getByRole('button', { name: 'Vorschlagen' }).click()
-    await expect(propose.locator('li', { hasText: musk }).getByRole('button')).toHaveAttribute('aria-pressed', 'true')
-    await page.locator('li', { hasText: gunner }).getByRole('button', { name: 'Ausgesprochen?' }).click()
+    // Vorschlagen im AAR gibt es nicht mehr: nur vorgemerkte Beförderungen werden ausgesprochen
+    await expect(page.getByTestId('aar-propose')).toHaveCount(0)
+    const plans = page.getByTestId('aar-plans')
+    await expect(plans.locator('li', { hasText: musk })).toHaveCount(0)
+    await plans.locator('li', { hasText: gunner }).getByRole('button', { name: 'Ausgesprochen?' }).click()
     await page.getByTestId('aar-publish').click()
     await page.waitForURL(/\/portal\/einsaetze\/\d+/)
+    await expect(page.getByTestId('event-promotions')).toHaveCount(0)
 
-    const req = page.getByTestId('event-promotions').getByTestId('promo-request').filter({ hasText: musk })
-    await expect(req).toContainText('E2E-Hauptmann')
-    await req.getByTestId('promo-approve').click()
-    await expect(req).toContainText(/FREIGEGEBEN/i)
     await page.goto(`/portal/mitglieder/${ids.gunner}`)
     await page.getByTestId('tab-akte').click()
     await expect(page.getByTestId('record-row').filter({ hasText: 'ausgesprochen bei' })).toBeVisible()
@@ -166,6 +164,11 @@ test.describe('Beförderungen, Dienstakte und Sanktionen (Phase 7)', () => {
     })
     await page.goto(`/portal/mitglieder/${ids.musketeer}`)
     await page.getByTestId('tab-adm').click()
+    // Erst sofort befördern (früher über den freigegebenen AAR-Vorschlag), dann Degradierung vormerken
+    await pick(page, 'rank-select', 'E2E-Hauptmann')
+    await page.getByTestId('rank-form').getByRole('button', { name: 'Sofort' }).click()
+    await page.getByTestId('rank-submit').click()
+    await expect(page.getByTestId('rank-select').locator('option', { hasText: '(aktuell)' })).toContainText('E2E-Hauptmann')
     await pick(page, 'rank-select', 'E2E-Gefreiter')
     await page.getByTestId('rank-form').getByRole('button', { name: 'Degradierung' }).click()
     await page.getByTestId('rank-form').getByRole('button', { name: 'Vormerken' }).click()
