@@ -552,6 +552,8 @@ test.describe('Missionen (Ablauf)', () => {
     // und zwei gleichzeitige Läufe sich sonst gegenseitig (mit 409) aussperren
     if (info.project.name === 'chromium') {
       await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()
+      // Bereiche sind eingeklappt: aufklappen, damit die Nummerierung aller Regeln sichtbar ist
+      await page.getByTestId('unlock-rules-toggle-all').click()
       await page.getByRole('button', { name: '+ Regel' }).click()
       const rule = page.getByTestId('unlock-rule').last()
       const n = await page.getByTestId('unlock-rule').count()
@@ -577,6 +579,7 @@ test.describe('Missionen (Ablauf)', () => {
       await page.getByTestId('rules-save').click()
       await expect(page.getByText('Bedingte Freigaben gespeichert.', { exact: true })).toBeVisible()
       await page.reload()
+      await page.getByTestId('unlock-rules-toggle-all').click()
       await expect(page.getByTestId('unlock-rule').filter({ hasText: `Wenn E2E-Schütze mindestens Freigeschaltet oder Rang E2E-Gefreiter, dann ${role} mindestens Fest ab 2nd UP.` })).toHaveCount(1)
       await page.getByRole('tab', { name: 'Rollen' }).click()
     }
@@ -585,6 +588,7 @@ test.describe('Missionen (Ablauf)', () => {
     if (info.project.name === 'chromium') {
       // Regel, die nur auf die gelöschte Rolle zielte, fällt mit weg
       await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()
+      await page.getByTestId('unlock-rules-toggle-all').click()
       await expect(page.getByTestId('unlock-rule').filter({ hasText: `dann ${role}` })).toHaveCount(0)
     }
 

@@ -21,21 +21,37 @@ export interface UnlockRule {
   thenRoleIds: number[]
   thenLevel: UnlockCode
   /**
-   * Ausbildungscenter: zusätzliche Bedingungen (Stunden, Meilensteine), alle müssen erfüllt sein (UND), zusätzlich zur
-   * Rollen-/Rang-Bedingung, falls gesetzt. Regeln mit solchen Bedingungen werden nicht live berechnet: Sind sie einmal
+   * Ausbildungscenter: zusätzliche Bedingungen (Stunden, Meilensteine), verknüpft per UND bzw. ODER (`or` an einer
+   * Bedingung = ODER zur vorigen; UND bindet stärker), zusätzlich zur Rollen-/Rang-Bedingung (UND), falls gesetzt. Regeln mit solchen Bedingungen werden nicht live berechnet: Sind sie einmal
    * erfüllt, trägt das Portal die Freigabe als eigene Freigabe ein, und sie bleibt (siehe `pendingGrants`).
    */
   conditions?: readonly RuleCondition[]
 }
 
-/** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter */
-export type RuleCondition
+/** Art einer Bedingung aus dem Ausbildungscenter */
+export type RuleConditionKind
   /** Gutgeschriebene Einsatzstunden in genau dieser Rolle */
   = | { kind: 'roleHours', roleId: number, hours: number }
   /** Einsatz- oder Ausbildungszeit im Stundenkonto eines Bereichs */
     | { kind: 'areaHours', areaId: number, type: 'operation' | 'training', hours: number }
   /** Meilenstein erreicht (im Profil abgehakt) */
     | { kind: 'milestone', milestoneId: number }
+
+/** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter; `or` = mit der vorigen per ODER verknüpft */
+export type RuleCondition = RuleConditionKind & { or?: boolean }
+
+/**
+ * Bedingungen in UND-Gruppen, die untereinander per ODER verknüpft sind (UND bindet stärker):
+ * A und B oder C → [[A, B], [C]]. Das `or` der ersten Bedingung zählt nicht.
+ */
+export function conditionGroups<T extends { or?: boolean }>(list: readonly T[]): T[][] {
+  const out: T[][] = []
+  for (const [i, c] of list.entries()) {
+    if (i === 0 || c.or) out.push([c])
+    else out.at(-1)!.push(c)
+  }
+  return out
+}
 
 /** Regel mit Bedingungen aus dem Ausbildungscenter (wird einmalig vergeben statt live berechnet) */
 export const isGrantRule = (r: UnlockRule) => (r.conditions?.length ?? 0) > 0
@@ -176,11 +192,20 @@ export function unlockConditionText(r: UnlockRule, roleName: ((id: number) => st
   const role = r.ifRoleId === null ? '' : `${labels.role(r.ifRoleId)} ${conditionText(r.ifLevels)}`
   const rank = ranks.length ? rankConditionText(ranks, rn) : ''
   const head = role && rank ? `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}` : role || rank
-  const extra = (r.conditions ?? []).map(c => ruleConditionText(c, labels))
+  const extra = ruleConditionsText(r.conditions ?? [], labels)
   // Bei Rolle ODER Rang zusammen mit weiteren Bedingungen klammern, damit das UND eindeutig ist
-  const first = head && role && rank && r.rankMode === 'or' && extra.length ? `(${head})` : head
-  const parts = [first, ...extra].filter(Boolean)
+  const first = head && role && rank && r.rankMode === 'or' && extra ? `(${head})` : head
+  const groups = conditionGroups(r.conditions ?? []).length
+  const rest = first && groups > 1 ? `(${extra})` : extra
+  const parts = [first, rest].filter(Boolean)
   return parts.length ? parts.join(' und ') : 'keine Bedingung'
+}
+
+/** Ausbildungscenter-Bedingungen als Text: „A und B oder C“ wird „(A und B) oder C“ */
+export function ruleConditionsText(list: readonly RuleCondition[], labels: RuleLabels): string {
+  const groups = conditionGroups(list).map(g => g.map(c => ruleConditionText(c, labels)).join(' und '))
+  if (groups.length < 2) return groups[0] ?? ''
+  return conditionGroups(list).map((g, i) => (g.length > 1 ? `(${groups[i]})` : groups[i])).join(' oder ')
 }
 
 /** Text einer bedingten Freigabe wie in 06.2 */
@@ -221,7 +246,8 @@ export function ruleBaseMet(ctx: UnlockContext, r: UnlockRule): boolean {
 export function grantRuleMet(ctx: UnlockContext, r: UnlockRule, p: TrainingProgress): boolean {
   if (!isGrantRule(r)) return false
   if (!ruleMet(ctx, r, new Set())) return false
-  return (r.conditions ?? []).every(c => conditionProgress(c, p).met)
+  const groups = conditionGroups(r.conditions ?? [])
+  return groups.some(g => g.every(c => conditionProgress(c, p).met))
 }
 
 /**

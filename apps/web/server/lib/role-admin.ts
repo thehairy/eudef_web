@@ -258,9 +258,11 @@ export async function deleteRole(db: Database, actor: Actor, id: number) {
 /* ------------------------------------------------------------------ Bedingte Freigaben (06.2, AD-10) */
 
 function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.unlockRuleCondition.$inferInsert {
-  if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, sort }
-  if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, sort }
-  return { ruleId, kind: c.type === 'training' ? 'area_training' : 'area_operation', areaId: c.areaId, hours: c.hours, sort }
+  // Die erste Bedingung hat keine Vorgängerin: ihr ODER zählt nicht
+  const orBefore = sort > 0 && !!c.or
+  if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
+  if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
+  return { ruleId, kind: c.type === 'training' ? 'area_training' : 'area_operation', areaId: c.areaId, hours: c.hours, orBefore, sort }
 }
 
 export interface RuleInput {
@@ -300,7 +302,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const n = i + 1
     const rankIds = [...new Set(r.rankIds ?? [])]
     if (rankIds.some(id => !rankIdSet.has(id))) throw new ServiceError(`Regel #${n}: Unbekannter Rang.`, 400)
-    const conditions = (r.conditions ?? []).map((c) => {
+    const conditions = (r.conditions ?? []).map(({ or, ...rest }, ci) => (ci > 0 && or ? { ...rest, or: true } : rest) as RuleCondition).map((c) => {
       if (c.kind === 'milestone') {
         if (!msIds.has(c.milestoneId)) throw new ServiceError(`Regel #${n}: Unbekannter Meilenstein.`, 400)
         return c
