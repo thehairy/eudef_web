@@ -22,6 +22,7 @@ describe('Rechte an den API-Routen', () => {
     ['slots.own', 'own/'],
     ['slots.templates', 'admin/slots/'],
     ['slots.templates', 'admin/roles/'],
+    ['slots.templates', 'admin/briefing-templates/'],
     ['catalog.edit', 'admin/catalog/'],
     ['modset.edit', 'admin/modset/'],
     ['changelog.edit', 'admin/changelog/'],

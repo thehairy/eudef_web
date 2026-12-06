@@ -51,6 +51,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '06.8', label: 'Discord', to: '/portal/admin/discord', sub: true, superuser: true },
   { no: '06.9', label: 'Wünsche', to: '/portal/admin/wuensche', sub: true, superuser: true },
   { no: '06.10', label: 'Landingpage', to: '/portal/admin/landingpage', sub: true, anyOf: ['landing.edit'] },
+  { no: '06.11', label: 'Briefing-Vorlagen', to: '/portal/admin/briefing-vorlagen', sub: true, anyOf: ['slots.templates'] },
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
   { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
 ]

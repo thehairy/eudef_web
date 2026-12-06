@@ -15,5 +15,9 @@ useSeoMeta({ title: 'Meine Vorlagen · EUDEF', robots: 'noindex' })
       api="/api/own/templates"
       :admin="false"
     />
+    <h2 class="mt-8 mb-2 font-display text-[22px] font-bold uppercase">
+      Briefing-Bausteine
+    </h2>
+    <MissionBriefingTemplates scope="own" />
   </PortalPage>
 </template>

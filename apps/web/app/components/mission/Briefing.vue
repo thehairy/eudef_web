@@ -3,7 +3,7 @@
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
  * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33).
  */
-import { BRIEFING_BLOCKS, BRIEFING_PHASE_TEMPLATES, type Briefing, openPlaceholders, resolvePlaceholders, varMap } from '@eudef/domain'
+import { type Briefing, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 interface Net { key: string, net: string, radio: string, channel: string, lead: string }
@@ -88,6 +88,7 @@ const edit = ref<Briefing | null>(null)
 const varsOpen = ref(!props.draft)
 const busy = ref(false)
 function start() {
+  loadTemplates()
   edit.value = structuredClone(toRaw(props.data))
   edit.value.phasen ??= []
   edit.value.tasks ??= {}
@@ -121,10 +122,68 @@ function block(k: TextKey, text: string) {
   const cur = edit.value[k] ?? ''
   edit.value[k] = cur ? `${cur}\n${text}` : text
 }
-function phaseTemplate(name: string) {
-  if (!edit.value || !name) return
-  edit.value.phasen = (BRIEFING_PHASE_TEMPLATES[name] ?? []).map(([n, t, x]) => ({ name: n, trigger: t, text: x }))
+
+/*
+ * Textbausteine und Phasen-Vorlagen: für alle (Adminpanel) und eigene. Laden erst beim Bearbeiten;
+ * ohne Antwort gelten die Vorgaben, damit die Knöpfe nie leer sind.
+ */
+const tpl = ref<{ global: BriefingTemplates, own: BriefingTemplates, canEditGlobal: boolean }>({ global: defaultBriefingTemplates(), own: { blocks: [], phases: [] }, canEditGlobal: false })
+async function loadTemplates() {
+  try {
+    tpl.value = await $fetch('/api/briefing-templates')
+  }
+  catch {
+    // Vorgaben bleiben stehen
+  }
 }
+const blocksFor = (k: TextKey) => [
+  ...tpl.value.global.blocks.filter(b => b.field === k).map(b => ({ ...b, own: false })),
+  ...tpl.value.own.blocks.filter(b => b.field === k).map(b => ({ ...b, own: true })),
+]
+/**
+ * Phasen-Vorlage übernehmen. Der Wert kommt aus dem <select> selbst: Mit v-model sähe der Handler noch den alten
+ * Wert (EuInput setzt das Modell erst nach dem @change des Aufrufers), dann passierte beim ersten Mal nichts und
+ * danach erschien die vorher gewählte Vorlage.
+ */
+function phaseTemplate(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const [scope, idx] = el.value.split(':')
+  el.value = ''
+  if (!edit.value || !scope) return
+  const t = (scope === 'own' ? tpl.value.own : tpl.value.global).phases[Number(idx)]
+  if (t) edit.value.phasen = phasesFromTemplate(t)
+}
+
+/* Aktuelle Phasen als eigene Vorlage sichern */
+const phaseSaveName = ref<string | null>(null)
+async function savePhasesAsOwn() {
+  const name = phaseSaveName.value?.trim()
+  const phases = edit.value?.phasen?.filter(p => p.name.trim() || p.trigger.trim() || p.text.trim()) ?? []
+  if (!name || !phases.length) return
+  const own = structuredClone(toRaw(tpl.value.own))
+  const i = own.phases.findIndex(t => t.name === name)
+  const entry = { name, phases: phasesFromTemplate({ name, phases }) }
+  if (i >= 0) own.phases[i] = entry
+  else own.phases.push(entry)
+  try {
+    const r = await $fetch<{ templates: BriefingTemplates }>('/api/briefing-templates/own', { method: 'PUT', body: { templates: own } })
+    tpl.value = { ...tpl.value, own: r.templates }
+    phaseSaveName.value = null
+    toast.add({ title: `Phasen als eigene Vorlage „${name}“ gespeichert.`, color: 'success' })
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+}
+
+/* Bausteine verwalten (eigene / für alle) direkt im Editor */
+type TplTab = 'own' | 'global'
+const tplOpen = ref(false)
+const tplTab = ref<TplTab>('own')
+const TPL_TABS = computed<{ key: TplTab, label: string }[]>(() => [
+  { key: 'own', label: 'Meine Bausteine' },
+  ...(tpl.value.canEditGlobal ? [{ key: 'global' as const, label: 'Für alle' }] : []),
+])
 
 /** Hinweise für leere Felder (Ansicht) und Eingabehilfe (Bearbeiten), wie in der Demo */
 const HINT: Record<TextKey, string> = {
@@ -153,7 +212,6 @@ const SECTIONS: { n: string, title: string, fields: { k: TextKey, label: string 
   { n: '4', title: 'Einsatzunterstützung', fields: [{ k: 'sanitaet', label: 'Sanitätsdienst' }, { k: 'versorgung', label: 'Versorgung' }] },
   { n: '5', title: 'Führung & Fernmeldewesen', fields: [{ k: 'codes', label: 'Codewörter & Erkennung' }] },
 ]
-const phaseTpl = ref('')
 
 /* Bearbeiten | Vorschau; die Vorschau zeigt den ungespeicherten Stand */
 type EditTab = 'edit' | 'preview'
@@ -288,6 +346,39 @@ function insertVar(name: string) {
 
       <div
         v-if="edit && !preview"
+        class="flex flex-col gap-3"
+      >
+        <span>
+          <EuButton
+            size="s"
+            variant="ghost"
+            :aria-expanded="tplOpen"
+            data-testid="briefing-templates-toggle"
+            @click="tplOpen = !tplOpen"
+          >
+            {{ tplOpen ? '▾' : '▸' }} Textbausteine &amp; Phasen-Vorlagen verwalten
+          </EuButton>
+        </span>
+        <div
+          v-if="tplOpen"
+          class="flex flex-col gap-3 rounded-md border border-line bg-surface-200 p-4"
+        >
+          <EuTabs
+            v-model="tplTab"
+            :items="TPL_TABS"
+            label="Bausteine"
+            testid-prefix="briefing-templates-tab-"
+          />
+          <MissionBriefingTemplates
+            :key="tplTab"
+            :scope="tplTab"
+            @saved="loadTemplates"
+          />
+        </div>
+      </div>
+
+      <div
+        v-if="edit && !preview"
         class="flex flex-col gap-4"
         @focusin="onFocusIn"
       >
@@ -308,16 +399,18 @@ function insertVar(name: string) {
                   {{ f.label }}
                 </p>
                 <span
-                  v-if="edit && BRIEFING_BLOCKS[f.k]"
+                  v-if="edit && blocksFor(f.k).length"
                   class="flex flex-wrap gap-1.5"
                 >
                   <EuButton
-                    v-for="[l, t] in BRIEFING_BLOCKS[f.k]"
-                    :key="l"
+                    v-for="(x, bi) in blocksFor(f.k)"
+                    :key="bi"
                     size="s"
-                    @click="block(f.k, t)"
+                    :class="x.own ? 'border-dashed' : ''"
+                    :title="x.own ? 'Eigener Baustein' : undefined"
+                    @click="block(f.k, x.text)"
                   >
-                    + {{ l }}
+                    + {{ x.label }}
                   </EuButton>
                 </span>
               </div>
@@ -404,23 +497,73 @@ function insertVar(name: string) {
                       + Phase
                     </EuButton>
                     <EuInput
-                      v-model="phaseTpl"
                       as="select"
                       size="s"
+                      value=""
                       aria-label="Phasen-Vorlage"
-                      @change="phaseTemplate(phaseTpl); phaseTpl = ''"
+                      data-testid="briefing-phase-template"
+                      @change="phaseTemplate"
                     >
                       <option value="">
                         Vorlage übernehmen …
                       </option>
-                      <option
-                        v-for="n in Object.keys(BRIEFING_PHASE_TEMPLATES)"
-                        :key="n"
-                        :value="n"
+                      <optgroup
+                        v-if="tpl.global.phases.length"
+                        label="Für alle"
                       >
-                        {{ n }}
-                      </option>
+                        <option
+                          v-for="(t, ti) in tpl.global.phases"
+                          :key="ti"
+                          :value="`global:${ti}`"
+                        >
+                          {{ t.name }} ({{ t.phases.length }})
+                        </option>
+                      </optgroup>
+                      <optgroup
+                        v-if="tpl.own.phases.length"
+                        label="Meine"
+                      >
+                        <option
+                          v-for="(t, ti) in tpl.own.phases"
+                          :key="ti"
+                          :value="`own:${ti}`"
+                        >
+                          {{ t.name }} ({{ t.phases.length }})
+                        </option>
+                      </optgroup>
                     </EuInput>
+                    <EuButton
+                      v-if="phaseSaveName === null && edit.phasen!.length"
+                      size="s"
+                      variant="ghost"
+                      @click="phaseSaveName = ''"
+                    >
+                      Als eigene Vorlage sichern
+                    </EuButton>
+                    <span
+                      v-else-if="phaseSaveName !== null"
+                      class="flex flex-wrap gap-2"
+                    >
+                      <EuInput
+                        v-model="phaseSaveName"
+                        size="s"
+                        maxlength="60"
+                        placeholder="Name der Vorlage"
+                        aria-label="Name der eigenen Phasen-Vorlage"
+                        @keydown.enter.prevent="savePhasesAsOwn"
+                      />
+                      <EuButton
+                        size="s"
+                        variant="accent"
+                        :disabled="!phaseSaveName.trim()"
+                        @click="savePhasesAsOwn"
+                      >Sichern</EuButton>
+                      <EuButton
+                        size="s"
+                        variant="ghost"
+                        @click="phaseSaveName = null"
+                      >Abbrechen</EuButton>
+                    </span>
                   </div>
                 </template>
                 <ol

@@ -225,6 +225,13 @@
       "when": 1796588990837,
       "tag": "0032_mission_schedule",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1796590005210,
+      "tag": "0033_member_briefing_template",
+      "breakpoints": true
     }
   ]
 }
