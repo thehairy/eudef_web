@@ -8,6 +8,7 @@ import { rankDays } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
 import { missionAverage } from './promotions.ts'
+import { dropRoleMappingsOf } from './role-sync.ts'
 
 export const INSIGNIA_TYPES = ['image/png', 'image/webp', 'image/jpeg', 'image/svg+xml', 'image/gif'] as const
 export const INSIGNIA_MAX_BYTES = 1024 * 1024
@@ -149,7 +150,10 @@ async function runRank(db: Db, a: RankAction): Promise<{ id?: number }> {
       const [h] = await db.select({ n: count() }).from(s.member).where(eq(s.member.rankId, a.id))
       if ((h?.n ?? 0) > 0) throw new ServiceError(`Löschen erst möglich, wenn niemand diesen Rang trägt (${h!.n}).`)
       try {
-        await db.delete(s.rank).where(eq(s.rank.id, a.id))
+        await db.transaction(async (tx) => {
+          await dropRoleMappingsOf(tx, { rankIds: [a.id] })
+          await tx.delete(s.rank).where(eq(s.rank.id, a.id))
+        })
       }
       catch {
         throw new ServiceError('Der Rang wird noch verwendet (Beförderungen, Dienstposten oder Regeln).')

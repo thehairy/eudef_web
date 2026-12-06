@@ -6,16 +6,23 @@
  * Zeiten in UTC.
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
-import type { DiscordConfig } from './discord.ts'
+import type { DiscordRuntime } from './discord-settings.ts'
+import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
 import { purgeInterviewRequests } from './interviews.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
 import { decayOffenses } from './sanctions.ts'
+import type { TsEnvDefaults } from './teamspeak/config.ts'
+import { runTeamspeakSync } from './teamspeak/sync.ts'
 
 export interface JobContext {
   db: Database
-  discord: DiscordConfig
+  /** Wirksame Discord-Einstellungen (Adminpanel 06.8 vor Umgebung) */
+  discord: DiscordRuntime
+  /** NUXT_PUBLIC_SITE_URL für Links in Discord-Posts */
+  siteUrl: string
+  teamspeak: TsEnvDefaults
 }
 
 export interface JobDef {
@@ -58,7 +65,47 @@ export const JOBS: JobDef[] = [
     leaseMs: 5 * MINUTE,
     async run({ db, discord }, now) {
       const res = await processOutbox(db, discord, now)
-      if (res.sent || res.failed) console.info(`[discord:outbox] ${res.sent} DMs verschickt, ${res.failed} verworfen`)
+      if (res.sent || res.failed) console.info(`[discord:outbox] ${res.sent} Nachrichten verschickt, ${res.failed} verworfen`)
+      return res
+    },
+  },
+  {
+    // Discord-Rollen nach Rang, Laufbahn, Dienstposten und OE (role_mapping), nur mit Hauptschalter und „Rollen abgleichen“
+    name: 'discord:roles',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, discord }) {
+      if (!discord.botActive || !discord.settings.roleSync) return { skipped: true }
+      const res = await syncDiscordRoles(db, discord)
+      if (res.applied || res.errors.length) console.info(`[discord:roles] ${res.applied} Rollen geändert${res.truncated ? ' (Rest beim nächsten Takt)' : ''}, ${res.errors.length} Fehler`)
+      if (res.errors.length && !res.applied) throw new Error(res.errors.slice(0, 3).join(' | '))
+      return { applied: res.applied, truncated: res.truncated, errors: res.errors.length }
+    },
+  },
+  {
+    // Missions-Channels: anlegen, Anmeldung offen, 1st/2nd UP, Archiv
+    name: 'discord:missions',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, discord, siteUrl }, now) {
+      if (!discord.botActive || !discord.settings.missions.enabled) return { skipped: true }
+      const res = await syncDiscordMissions(db, discord, siteUrl, now)
+      if (res.created || res.posted || res.archived || res.errors.length) {
+        console.info(`[discord:missions] ${res.created} Channels angelegt, ${res.posted} Posts, ${res.archived} archiviert, ${res.errors.length} Fehler`)
+      }
+      if (res.errors.length && !res.created && !res.posted && !res.archived) throw new Error(res.errors.slice(0, 3).join(' | '))
+      return res
+    },
+  },
+  {
+    // AN-05/AN-06: Online-Stand und Servergruppen nach Rang usw. (ausgeschaltet = sofort fertig)
+    name: 'teamspeak:sync',
+    // Großzügig: Eine Wartung beim TS-Hoster soll das Portal nicht als gestört melden
+    staleAfterMs: HOUR,
+    leaseMs: 3 * MINUTE,
+    async run({ db, teamspeak }, now) {
+      const res = await runTeamspeakSync(db, teamspeak, now)
+      if (res.added || res.removed) console.info(`[teamspeak:sync] ${res.added} Gruppen gesetzt, ${res.removed} entzogen`)
       return res
     },
   },

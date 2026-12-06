@@ -29,7 +29,7 @@ test.describe('Benachrichtigungen', () => {
 
   test('versenden, an der Glocke sehen, lesen, Pflicht bestätigen, zurückziehen', async ({ browser }, info) => {
     const title = `E2E-Ankündigung ${info.project.name} ${Date.now().toString(36)}`
-    await reset('herald', info)
+    await reset('crier', info)
     await reset('listener', info)
 
     // Ohne notify.send kein Reiter „Versenden“
@@ -40,18 +40,18 @@ test.describe('Benachrichtigungen', () => {
     await expect(listener.getByTestId('notify-tab-send')).toHaveCount(0)
 
     // Herold schickt eine Ankündigung an alle
-    const herald = await browser.newPage()
-    await login(herald, 'herald', info)
-    await herald.goto('/portal')
-    await herald.getByTestId('notification-bell').click()
-    await herald.getByRole('link', { name: '+ Benachrichtigung senden' }).click()
-    const form = herald.getByTestId('notify-form')
+    const crier = await browser.newPage()
+    await login(crier, 'crier', info)
+    await crier.goto('/portal')
+    await crier.getByTestId('notification-bell').click()
+    await crier.getByRole('link', { name: '+ Benachrichtigung senden' }).click()
+    const form = crier.getByTestId('notify-form')
     await form.getByLabel('Titel').fill(title)
     await form.getByLabel('Text').fill('Zeile eins\nZeile zwei')
     await form.getByLabel('Link im Portal (optional)').fill('/portal/lexikon')
-    await herald.getByTestId('notify-send').click()
-    await herald.getByTestId('notify-send').click()
-    const sent = herald.getByTestId('notify-sent').filter({ hasText: title })
+    await crier.getByTestId('notify-send').click()
+    await crier.getByTestId('notify-send').click()
+    const sent = crier.getByTestId('notify-sent').filter({ hasText: title })
     await expect(sent).toBeVisible()
     await expect(sent).toContainText('Gelesen')
 
@@ -67,7 +67,7 @@ test.describe('Benachrichtigungen', () => {
     await expect(listener.getByTestId('notification-entry').filter({ hasText: title })).toContainText('Zeile zwei')
 
     // Herold sieht, dass der Hörer gelesen hat
-    await herald.reload()
+    await crier.reload()
     await sent.getByRole('button', { name: 'Wer fehlt noch?' }).click()
     await expect(sent.getByTestId('notify-outstanding')).not.toContainText(who('listener', info).callsign)
 

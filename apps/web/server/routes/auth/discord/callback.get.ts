@@ -12,7 +12,7 @@ export default defineEventHandler(async (event) => {
   const aborted = () => sendRedirect(event, '/login?status=abgebrochen', 302)
   if (!oauth || typeof query.code !== 'string' || query.error) return aborted()
 
-  const cfg = useDiscordConfig()
+  const cfg = await useDiscordConfig()
   const db = useDb()
   let user, guild
   try {

@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'herald' | 'tsadmin' | 'tsuser'
 
 export interface Person {
   key: PersonKey
@@ -85,8 +85,13 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur github.spec.ts: 07.1 GitHub-Changelog (Superuser) und ein Mitglied ohne Zugriff
   coder: { key: 'coder', name: 'Entwickler', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   bystander: { key: 'bystander', name: 'Zuschauer', record: 'confirmed', onServer: true, memberRole: true },
+  // nur discord.spec.ts: 06.8 Discord (Superuser)
+  herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // nur teamspeak.spec.ts: richtet die Anbindung ein (Superuser) und verknüpft sich
+  tsadmin: { key: 'tsadmin', name: 'Funkmeister', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  tsuser: { key: 'tsuser', name: 'Lauscher', record: 'confirmed', onServer: true, memberRole: true },
   // nur notifications.spec.ts: versendet Benachrichtigungen; empfängt und bestätigt
-  herald: { key: 'herald', name: 'Herold', record: 'confirmed', onServer: true, memberRole: true, permissions: ['notify.send'] },
+  crier: { key: 'crier', name: 'Ausrufer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['notify.send'] },
   listener: { key: 'listener', name: 'Hörer', record: 'confirmed', onServer: true, memberRole: true },
 }
 

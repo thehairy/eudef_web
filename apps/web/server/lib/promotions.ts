@@ -7,6 +7,7 @@ import {
   type AreaInfo, berlinDate, careerReadiness, type CareerRuleInput, distributeHours, missionStats, type NextRankRow, type PromotionHours,
   type PromotionInfo, promotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type RankLockState, rankLockState,
 } from '@eudef/domain'
+import { announcePromotion } from './discord-announce.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -154,7 +155,11 @@ export interface PromoteInput {
 }
 
 /** Rang setzen und neuen Stichtag, Akteneintrag; prüft Richtung und Begründung */
-export async function promote(db: Db, actor: Actor | null, memberId: number, input: PromoteInput, opts: { skipChecks?: boolean } = {}) {
+/**
+ * `announce`: Rangänderung in die Personalankündigung auf Discord stellen, wenn dort eingeschaltet: Beförderung oder
+ * Degradierung nach `kind`, 'revert' = Rücknahme einer Degradierung. Ohne Angabe keine Ankündigung (Import, Korrekturen).
+ */
+export async function promote(db: Db, actor: Actor | null, memberId: number, input: PromoteInput, opts: { skipChecks?: boolean, announce?: boolean | 'revert' } = {}) {
   const ranks = await loadRanks(db)
   const [m] = await db.select({ id: s.member.id, rankId: s.member.rankId, dischargedOn: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
   if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
@@ -180,6 +185,11 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
       body: `Dein Rang wurde geändert: ${from?.name ?? '—'} → ${to.name}. Details stehen in deiner Dienstakte.`,
       link: '/portal/profil',
     })
+  }
+  if (opts.announce && !m.dischargedOn) {
+    const [who] = await db.select({ callsign: s.member.callsign }).from(s.member).where(eq(s.member.id, memberId))
+    const kind = opts.announce === 'revert' ? 'revert' : input.kind === 'demotion' ? 'demotion' : 'promotion'
+    await announcePromotion(db, { memberId, callsign: who?.callsign ?? '—', from: from?.name ?? '—', to: to.name, kind })
   }
   return { from: from?.name ?? '—', to: to.name, fromRankId: from?.id ?? null }
 }
@@ -219,7 +229,7 @@ export async function pronouncePlan(db: Db, actor: Actor, planId: number, where:
     reason: `${q.reason ? `${q.reason} – ` : ''}vorgemerkt von ${q.by ?? '—'}, ausgesprochen ${where} durch ${actor.callsign}`,
     date: opts.date ?? today(now),
     by: null,
-  }, { skipChecks: true })
+  }, { skipChecks: true, announce: true })
   await db.update(s.promotionPlan).set({ status: 'pronounced', pronouncedAt: now, pronouncedById: actor.id, pronouncedOperationId: opts.operationId ?? null }).where(eq(s.promotionPlan.id, planId))
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'promotion.pronounce', entity: 'promotion_plan', entityId: String(planId), data: { where } })
   return res
@@ -251,7 +261,7 @@ export async function decidePromotion(db: Db, actor: Actor, requestId: number, a
       reason: `vorgeschlagen im AAR „${q.title ?? 'Einsatz'}“, freigegeben durch ${actor.callsign}${why ? ` – ${why}` : ''}`,
       date: today(now),
       by: null,
-    }, { skipChecks: true })
+    }, { skipChecks: true, announce: true })
   }
   await db.insert(s.auditLog).values({ actorId: actor.id, action: approve ? 'promotion.approve' : 'promotion.reject', entity: 'promotion_request', entityId: String(requestId), data: { reason: why } })
 }

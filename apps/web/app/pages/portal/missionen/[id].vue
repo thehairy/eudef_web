@@ -392,6 +392,10 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 ><path d="M12 3v12M7 10l5 5 5-5M4 20h16" /></svg>
                 Modset-Preset herunterladen
               </EuButton>
+              <MissionServerOpen
+                v-if="m.perms.manage && m.status === 'published'"
+                :mission-id="m.id"
+              />
               <EuButton
                 v-if="m.perms.end && !ending"
                 variant="warn"
