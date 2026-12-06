@@ -91,6 +91,49 @@ describe('Slotfreigaben (SR-01 bis SR-06, SR-09, SR-10)', () => {
     expect(deriveUnlock({ ...c([]), lockedRoleIds: new Set() }, 1).code).toBe('X')
   })
 
+  it('Rang-Bedingung: nur Rang, Rolle UND Rang, Rolle ODER Rang; einer der Ränge genügt', () => {
+    const c = (own: [number, UnlockCode][], rankId: number | null): UnlockContext => ({
+      own: new Map(own),
+      baseRoleIds: new Set(),
+      rankId,
+      rules: [
+        { id: 1, ifRoleId: null, ifLevels: [], rankIds: [100, 101], thenRoleIds: [20], thenLevel: 'X' },
+        { id: 2, ifRoleId: 5, ifLevels: ['X'], rankIds: [100], rankMode: 'and', thenRoleIds: [21], thenLevel: '1' },
+        { id: 3, ifRoleId: 5, ifLevels: ['X'], rankIds: [102], rankMode: 'or', thenRoleIds: [22], thenLevel: '2' },
+        // Ohne Rolle und ohne Rang (z. B. alle Ränge gelöscht) greift eine Regel nie
+        { id: 4, ifRoleId: null, ifLevels: [], rankIds: [], thenRoleIds: [23], thenLevel: 'X' },
+        // Rang allein reicht für Ketten: 20 per Rang frei → 24 per Rolle 20
+        { id: 5, ifRoleId: 20, ifLevels: ['X'], thenRoleIds: [24], thenLevel: '1' },
+      ],
+    })
+    expect(deriveUnlock(c([], 101), 20)).toMatchObject({ code: 'X', rule: { id: 1 } })
+    expect(deriveUnlock(c([], 102), 20).code).toBe('-')
+    expect(deriveUnlock(c([], null), 20).code).toBe('-')
+    // UND: beides nötig
+    expect(deriveUnlock(c([[5, 'X']], 100), 21).code).toBe('1')
+    expect(deriveUnlock(c([[5, 'X']], 101), 21).code).toBe('-')
+    expect(deriveUnlock(c([], 100), 21).code).toBe('-')
+    // ODER: eins genügt
+    expect(deriveUnlock(c([[5, 'X']], null), 22).code).toBe('2')
+    expect(deriveUnlock(c([], 102), 22).code).toBe('2')
+    expect(deriveUnlock(c([[5, '1']], 101), 22).code).toBe('-')
+    expect(deriveUnlock(c([], 100), 23).code).toBe('-')
+    expect(deriveUnlock(c([], 100), 24)).toMatchObject({ code: '1', rule: { id: 5 } })
+    // Verboten bleibt verboten
+    expect(deriveUnlock(c([[20, 'N']], 100), 20).code).toBe('N')
+  })
+
+  it('Rang-Bedingung ODER greift auch im Kreis, UND nicht', () => {
+    const c = (rankId: number | null, rankMode: 'and' | 'or'): UnlockContext => ({
+      own: new Map(),
+      baseRoleIds: new Set(),
+      rankId,
+      rules: [{ id: 1, ifRoleId: 7, ifLevels: ['X'], rankIds: [100], rankMode, thenRoleIds: [7], thenLevel: 'X' }],
+    })
+    expect(deriveUnlock(c(100, 'or'), 7).code).toBe('X')
+    expect(deriveUnlock(c(100, 'and'), 7).code).toBe('-')
+  })
+
   it('Stufenlisten lesen, schreiben und als Text', () => {
     expect(levelsAtLeast('1')).toEqual(['X', '1'])
     expect(parseLevels('2, X,?')).toEqual(['2', 'X'])
@@ -98,6 +141,10 @@ describe('Slotfreigaben (SR-01 bis SR-06, SR-09, SR-10)', () => {
     const name = (id: number) => `R${id}`
     expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['X', '1'], thenRoleIds: [2], thenLevel: '2' }, name)).toBe('Wenn R1 mindestens Fest ab 1st UP, dann R2 mindestens Fest ab 2nd UP')
     expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['2', 'X'], thenRoleIds: [2], thenLevel: '1' }, name)).toBe('Wenn R1 Fest ab 2nd UP oder Freigeschaltet, dann R2 mindestens Fest ab 1st UP')
+    const rank = (id: number) => `Rang${id}`
+    expect(unlockRuleText({ id: 1, ifRoleId: null, ifLevels: [], rankIds: [7, 8], thenRoleIds: [2], thenLevel: 'X' }, name, rank)).toBe('Wenn Rang Rang7 oder Rang8, dann R2 mindestens Freigeschaltet')
+    expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['X'], rankIds: [7], rankMode: 'and', thenRoleIds: [2], thenLevel: 'X' }, name, rank)).toBe('Wenn R1 mindestens Freigeschaltet und Rang Rang7, dann R2 mindestens Freigeschaltet')
+    expect(unlockRuleText({ id: 1, ifRoleId: 1, ifLevels: ['X'], rankIds: [7], rankMode: 'or', thenRoleIds: [2], thenLevel: 'X' }, name, rank)).toBe('Wenn R1 mindestens Freigeschaltet oder Rang Rang7, dann R2 mindestens Freigeschaltet')
   })
 
   it('freigeschaltet sofort fest; 1st/2nd UP vorläufig bis zum UP; ohne Freigabe nie fest', () => {

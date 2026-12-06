@@ -5,14 +5,18 @@
  * Änderungen werden gesammelt und mit „Regeln speichern“ übernommen. Die Regeln stehen nach dem Bereich ihrer
  * Bedingungsrolle gruppiert, wie sie geladen wurden – damit eine Regel beim Bearbeiten nicht wegspringt. Neue Regeln
  * stehen bis zum Speichern unten. Innerhalb eines Bereichs lassen sich Regeln mit ↑/↓ umsortieren. Gespeichert wird in der angezeigten Reihenfolge, damit „Regel #n“ in Meldungen passt.
+ * Zusätzlich kann eine Regel Ränge verlangen (einer davon genügt), verknüpft mit der Rolle per UND/ODER – oder nur den
+ * Rang („keine Rolle“). Solche Regeln stehen in der Gruppe „Nur Rang“.
  */
-import { formatLevels, levelsAtLeast, type UnlockCode } from '@eudef/domain'
+import { formatLevels, levelsAtLeast, type RankMode, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
-interface Rule { ifRoleId: number, ifLevels: UnlockCode[], thenRoleIds: number[], thenLevel: UnlockCode }
+interface Rule { ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: number[], rankMode: RankMode, thenRoleIds: number[], thenLevel: UnlockCode }
 const props = defineProps<{
   roles: { id: number, name: string, disabled: boolean, areaId: number }[]
   areas: { id: number, name: string, color: string }[]
+  /** Ränge nach Rangtabelle und Rangfolge */
+  ranks: { id: number, name: string, trackId: number, track: string }[]
   rules: Rule[]
   version: string
 }>()
@@ -20,12 +24,13 @@ const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 
 const draft = ref<Rule[]>([])
-/** Gruppe je Entwurfsregel (Bereich der Bedingungsrolle beim Laden, 'new' für neue), parallel zu `draft` */
-const groupKeys = ref<(number | 'new')[]>([])
+/** Gruppe je Entwurfsregel (Bereich der Bedingungsrolle beim Laden, 'rank' ohne Rolle, 'new' für neue), parallel zu `draft` */
+type GroupKey = number | 'rank' | 'new'
+const groupKeys = ref<GroupKey[]>([])
 const base = ref('')
 function load() {
-  draft.value = structuredClone(toRaw(props.rules)).map(r => ({ ...r, ifLevels: [...r.ifLevels], thenRoleIds: [...r.thenRoleIds] }))
-  groupKeys.value = draft.value.map(r => props.roles.find(x => x.id === r.ifRoleId)?.areaId ?? 0)
+  draft.value = structuredClone(toRaw(props.rules)).map(r => ({ ...r, ifLevels: [...r.ifLevels], rankIds: [...r.rankIds], thenRoleIds: [...r.thenRoleIds] }))
+  groupKeys.value = draft.value.map(r => r.ifRoleId === null ? 'rank' : props.roles.find(x => x.id === r.ifRoleId)?.areaId ?? 0)
   base.value = JSON.stringify(draft.value)
 }
 watch(() => props.rules, load, { immediate: true })
@@ -33,6 +38,52 @@ const dirty = computed(() => JSON.stringify(draft.value) !== base.value)
 
 const active = computed(() => props.roles.filter(r => !r.disabled))
 const roleName = (id: number) => props.roles.find(r => r.id === id)?.name ?? 'Unbekannte Rolle'
+
+/** Rangname, bei gleichnamigen Rängen mehrerer Rangtabellen mit Tabelle in Klammern (wie im Profil) */
+const rankLabels = computed(() => {
+  const count = new Map<string, number>()
+  for (const r of props.ranks) count.set(r.name, (count.get(r.name) ?? 0) + 1)
+  return new Map(props.ranks.map(r => [r.id, (count.get(r.name) ?? 0) > 1 ? `${r.name} (${r.track})` : r.name]))
+})
+const rankName = (id: number) => rankLabels.value.get(id) ?? 'Unbekannter Rang'
+/** Ränge je Rangtabelle für die Auswahllisten */
+const rankTracks = computed(() => {
+  const out: { id: number, name: string, items: typeof props.ranks }[] = []
+  for (const r of props.ranks) {
+    let t = out.find(x => x.id === r.trackId)
+    if (!t) out.push(t = { id: r.trackId, name: r.track, items: [] })
+    t.items.push(r)
+  }
+  return out
+})
+const rankGroups = (r: Rule) => rankTracks.value.map(t => ({ ...t, items: t.items.filter(x => !r.rankIds.includes(x.id)) })).filter(t => t.items.length)
+/** Ränge in Rangfolge (wie `ranks`), damit die Chips nicht in Klickreihenfolge stehen */
+function sortRanks(ids: number[]) {
+  const pos = new Map(props.ranks.map((r, i) => [r.id, i]))
+  return [...new Set(ids)].sort((a, b) => (pos.get(a) ?? 1e9) - (pos.get(b) ?? 1e9))
+}
+function addRank(r: Rule, e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value)
+  el.value = ''
+  if (id) r.rankIds = sortRanks([...r.rankIds, id])
+}
+/** „ab Rang …“: diesen und alle höheren Ränge derselben Rangtabelle */
+function addRanksFrom(r: Rule, e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = Number(el.value)
+  el.value = ''
+  const from = props.ranks.find(x => x.id === id)
+  if (!from) return
+  const track = props.ranks.filter(x => x.trackId === from.trackId)
+  r.rankIds = sortRanks([...r.rankIds, ...track.slice(track.indexOf(from)).map(x => x.id)])
+}
+/** Bedingungsrolle wählen; leer = nur Rang. Rolle wieder gewählt ohne Stufen → „mindestens 1st UP“ vorbelegen */
+function setRole(r: Rule, e: Event) {
+  const v = Number((e.target as HTMLSelectElement).value)
+  r.ifRoleId = v || null
+  if (r.ifRoleId !== null && !r.ifLevels.length) r.ifLevels = levelsAtLeast('1')
+}
 
 /** Rollen je Bereich für die Auswahllisten (Bereiche in ihrer Reihenfolge, Rollen ohne Bereich zuletzt) */
 function byArea<T extends { areaId: number }>(list: T[]) {
@@ -46,11 +97,12 @@ const targetGroups = (r: Rule) => byArea(active.value.filter(x => x.id !== r.ifR
 
 /** Regeln nach Bereich; `i` = Index im Entwurf, `n` = angezeigte Nummer */
 const ruleGroups = computed(() => {
-  const withArea = draft.value.map((r, i) => ({ r, i, key: groupKeys.value[i] ?? 'new' }))
-  const groups: { key: number | 'new', name: string, color: string | null, items: typeof withArea }[] = props.areas
+  const withArea = draft.value.map((r, i) => ({ r, i, key: groupKeys.value[i] ?? 'new' as GroupKey }))
+  const groups: { key: GroupKey, name: string, color: string | null, items: typeof withArea }[] = props.areas
     .map(a => ({ key: a.id, name: a.name, color: a.color, items: withArea.filter(x => x.key === a.id) }))
-  const rest = withArea.filter(x => x.key !== 'new' && !props.areas.some(a => a.id === x.key))
+  const rest = withArea.filter(x => typeof x.key === 'number' && !props.areas.some(a => a.id === x.key))
   if (rest.length) groups.push({ key: 0, name: 'Ohne Bereich', color: null, items: rest })
+  groups.push({ key: 'rank', name: 'Nur Rang', color: null, items: withArea.filter(x => x.key === 'rank') })
   groups.push({ key: 'new', name: 'Neu – noch nicht gespeichert', color: null, items: withArea.filter(x => x.key === 'new') })
   let n = 0
   return groups.filter(g => g.items.length).map(g => ({ ...g, items: g.items.map(x => ({ ...x, n: ++n })) }))
@@ -66,6 +118,13 @@ function condText(levels: UnlockCode[]) {
   const min = LEVELS.find(l => formatLevels(levelsAtLeast(l.code)) === f)
   if (min) return `mindestens ${min.label}`
   return levels.length ? `genau ${LEVELS.filter(l => levels.includes(l.code)).map(l => l.label).join(' oder ')}` : 'keine Stufe gewählt'
+}
+/** Bedingung als Satzteil: Rolle, Rang oder beides mit und/oder */
+function ruleCondText(r: Rule) {
+  const role = r.ifRoleId === null ? '' : `${roleName(r.ifRoleId)} ${condText(r.ifLevels)}`
+  const rank = r.rankIds.length ? `Rang ${r.rankIds.map(rankName).join(' oder ')}` : ''
+  if (role && rank) return `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}`
+  return role || rank || 'keine Bedingung gewählt'
 }
 function toggleLevel(r: Rule, c: UnlockCode) {
   r.ifLevels = r.ifLevels.includes(c) ? r.ifLevels.filter(x => x !== c) : [...r.ifLevels, c]
@@ -84,7 +143,7 @@ function addTarget(r: Rule, e: Event) {
 function addRule() {
   const first = active.value[0]
   if (!first) return
-  draft.value.push({ ifRoleId: first.id, ifLevels: levelsAtLeast('1'), thenRoleIds: [], thenLevel: '2' })
+  draft.value.push({ ifRoleId: first.id, ifLevels: levelsAtLeast('1'), rankIds: [], rankMode: 'and', thenRoleIds: [], thenLevel: '2' })
   groupKeys.value.push('new')
 }
 /** Regel innerhalb ihrer Gruppe um eine Stelle verschieben (tauscht mit der Nachbarregel derselben Gruppe) */
@@ -132,11 +191,12 @@ async function save() {
       </EuLabel>
       <p class="m-0 text-[14px] text-ink">
         Hat ein Mitglied die Bedingungsrolle in einer der gewählten Stufen, bekommt es die Folge-Rollen automatisch
-        mindestens in der Zielstufe.
+        mindestens in der Zielstufe. Optional zählt auch der Rang: einer der gewählten Ränge muss passen – zusätzlich
+        zur Rolle (UND), statt der Rolle (ODER) oder ganz ohne Rolle.
       </p>
       <p class="mt-1.5 mb-0 text-[12px] leading-normal text-ink-muted">
         Regeln heben nur an – eine höhere eigene Freigabe bleibt, „Verboten“ gewinnt immer. Sie werden live berechnet:
-        Fällt die Bedingung weg (Änderung, Herabstufung oder Rollensperre per Sanktion), fallen auch die abgeleiteten
+        Fällt die Bedingung weg (Änderung, Herabstufung, Degradierung oder Rollensperre per Sanktion), fallen auch die abgeleiteten
         Freigaben weg. Regeln können aufeinander aufbauen. Nach einer Änderung hier überschreibt der Import der
         Mitgliederliste die Regeln nur noch mit <code class="font-mono">--force-rules</code>.
       </p>
@@ -188,11 +248,15 @@ async function save() {
             <span class="font-mono text-[11px] text-ink-dim">#{{ n }}</span>
             Wenn
             <EuInput
-              v-model.number="r.ifRoleId"
               as="select"
               class="w-50 max-w-full"
+              :value="r.ifRoleId ?? ''"
               :aria-label="`Regel ${n}: Bedingungsrolle`"
+              @change="setRole(r, $event)"
             >
+              <option value="">
+                – keine Rolle (nur Rang) –
+              </option>
               <optgroup
                 v-for="rg in roleGroups"
                 :key="rg.key"
@@ -208,6 +272,7 @@ async function save() {
               </optgroup>
             </EuInput>
             <span
+              v-if="r.ifRoleId !== null"
               role="group"
               :aria-label="`Regel ${n}: Stufen der Bedingung`"
               class="flex gap-1"
@@ -221,6 +286,7 @@ async function save() {
               >{{ l.label }}</EuButton>
             </span>
             <EuInput
+              v-if="r.ifRoleId !== null"
               as="select"
               size="s"
               class="w-36 max-w-full"
@@ -238,6 +304,100 @@ async function save() {
               >
                 {{ l.label }}
               </option>
+            </EuInput>
+          </div>
+          <div
+            class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft"
+            data-testid="unlock-rule-ranks"
+          >
+            <span class="font-mono text-[11px] text-ink-dim">+</span>
+            <span
+              v-if="r.ifRoleId !== null && r.rankIds.length"
+              role="group"
+              :aria-label="`Regel ${n}: Rolle und Rang verknüpfen`"
+              class="flex gap-1"
+            >
+              <EuButton
+                size="s"
+                :aria-pressed="r.rankMode === 'and'"
+                title="Rolle und Rang müssen beide passen"
+                @click="r.rankMode = 'and'"
+              >UND</EuButton>
+              <EuButton
+                size="s"
+                :aria-pressed="r.rankMode === 'or'"
+                title="Rolle oder Rang genügt"
+                @click="r.rankMode = 'or'"
+              >ODER</EuButton>
+            </span>
+            {{ r.rankIds.length ? 'Rang' : r.ifRoleId === null ? 'Rang' : 'Rang (optional)' }}
+            <span
+              v-for="k in r.rankIds"
+              :key="k"
+              class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-300 py-1 pr-1 pl-2.5 text-[13px] text-ink"
+            >
+              {{ rankName(k) }}
+              <button
+                type="button"
+                class="cursor-pointer border-0 bg-transparent px-1 text-danger-text"
+                :aria-label="`Rang ${rankName(k)} aus Regel ${n} entfernen`"
+                @click="r.rankIds = r.rankIds.filter(x => x !== k)"
+              >×</button>
+            </span>
+            <span
+              v-if="r.rankIds.length > 1"
+              class="text-[12px] text-ink-muted"
+            >(einer davon genügt)</span>
+            <EuInput
+              as="select"
+              size="s"
+              class="w-44 max-w-full"
+              value=""
+              :aria-label="`Regel ${n}: Rang hinzufügen`"
+              @change="addRank(r, $event)"
+            >
+              <option value="">
+                + Rang …
+              </option>
+              <optgroup
+                v-for="t in rankGroups(r)"
+                :key="t.id"
+                :label="t.name"
+              >
+                <option
+                  v-for="k in t.items"
+                  :key="k.id"
+                  :value="k.id"
+                >
+                  {{ k.name }}
+                </option>
+              </optgroup>
+            </EuInput>
+            <EuInput
+              as="select"
+              size="s"
+              class="w-44 max-w-full"
+              value=""
+              :aria-label="`Regel ${n}: ab Rang …`"
+              title="Diesen und alle höheren Ränge derselben Rangtabelle hinzufügen"
+              @change="addRanksFrom(r, $event)"
+            >
+              <option value="">
+                ab Rang …
+              </option>
+              <optgroup
+                v-for="t in rankTracks"
+                :key="t.id"
+                :label="t.name"
+              >
+                <option
+                  v-for="k in t.items"
+                  :key="k.id"
+                  :value="k.id"
+                >
+                  {{ k.name }}
+                </option>
+              </optgroup>
             </EuInput>
           </div>
           <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
@@ -327,7 +487,7 @@ async function save() {
             </EuButton>
           </div>
           <p class="m-0 text-[12px] text-ink-muted">
-            Wenn {{ roleName(r.ifRoleId) }} {{ condText(r.ifLevels) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
+            Wenn {{ ruleCondText(r) }}, dann {{ r.thenRoleIds.map(roleName).join(', ') || '…' }}
             mindestens {{ LEVELS.find(l => l.code === r.thenLevel)?.label }}.
           </p>
         </div>
