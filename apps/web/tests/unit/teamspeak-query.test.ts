@@ -5,7 +5,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { diffRoles, rolesFor } from '../../server/lib/role-sync.ts'
 import { buildCommand, escapeValue, parseRows, TsQuery, TsQueryError, unescapeValue } from '../../server/lib/teamspeak/query.ts'
-import { channelTree, expandChannels, openSession } from '../../server/lib/teamspeak/session.ts'
+import { channelTree, expandChannels, openSession, sortTsGroups } from '../../server/lib/teamspeak/session.ts'
 import { defaultState, type FakeTs3, startFakeTs3 } from '../e2e/support/fake-ts3.ts'
 
 describe('ServerQuery-Protokoll', () => {
@@ -42,7 +42,8 @@ describe('ServerQuery gegen die Attrappe', () => {
     try {
       const clients = await s.clients()
       expect(clients).toEqual([expect.objectContaining({ clid: 5, cldbid: 50, uid: 'u-a=', nickname: 'Anton Test', cid: 3, groups: ['8'] })])
-      expect((await s.groups()).map(g => g.name)).not.toContain('Admin Server Query')
+      // TeamSpeak-Reihenfolge: sortid, bei Gleichstand Gruppen-ID; Query-Gruppen fehlen
+      expect((await s.groups()).map(g => g.name)).toEqual(['Server Admin', 'Jäger', 'Gefreiter', 'Mitglied', 'Guest'])
       expect(await s.groupsOf(50)).toEqual([])
       await s.addGroup('11', 50)
       await s.addGroup('11', 50) // doppelt: kein Fehler
@@ -92,5 +93,16 @@ describe('Channels und Rollen', () => {
   it('Diff fasst nur verwaltete und früher gesetzte Gruppen an', () => {
     // 6 = Admin (nicht verwaltet), 12 = früher gesetzt, Zuordnung inzwischen gelöscht
     expect(diffRoles(['6', '11', '12'], new Set(['10']), new Set(['10', '11']), ['12'])).toEqual({ add: ['10'], remove: ['11', '12'] })
+  })
+})
+
+describe('sortTsGroups', () => {
+  it('sortiert wie der TeamSpeak-Client: sortid aufsteigend, dann Gruppen-ID numerisch', () => {
+    const groups = [
+      { id: '20', name: 'B', sortId: 5 },
+      { id: '9', name: 'A', sortId: 5 },
+      { id: '100', name: 'C', sortId: 0 },
+    ]
+    expect(sortTsGroups(groups).map(g => g.id)).toEqual(['100', '9', '20'])
   })
 })
