@@ -1,6 +1,6 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
 import { variantOf } from './support/fixtures.ts'
-import { hasDb, login, reset, who } from './support/login.ts'
+import { hasDb, login, openNav, reset, who } from './support/login.ts'
 import { openDb, removeMembers } from './support/seed.ts'
 import { and, eq, schema as s } from '@eudef/db'
 
@@ -32,6 +32,7 @@ test.describe('Mitglieder & Organisation', () => {
   test('Navigation nach Rechten; Adminpanel führt zum ersten erlaubten Unterpunkt (NV-01, NV-02, NV-04, NV-05)', async ({ page }, info) => {
     await reset('soldier', info)
     await login(page, 'soldier', info)
+    await openNav(page)
     for (const label of ['Mitglieder', 'Organigramm', 'Organisationseinheiten', 'Mein Profil']) {
       await expect(nav(page).getByRole('link', { name: new RegExp(`^[\\d.]+ ${label}$`) })).toBeVisible()
     }
@@ -42,6 +43,7 @@ test.describe('Mitglieder & Organisation', () => {
     await page.context().clearCookies()
     await reset('chief', info)
     await login(page, 'chief', info)
+    await openNav(page)
     // 06 Adminpanel ist standardmäßig eingeklappt (Unterpunkte ausgeblendet)
     await expect(nav(page).getByRole('link', { name: '06.2 Personal' })).toHaveCount(0)
     await nav(page).getByTestId('nav-toggle-06').click()
@@ -51,13 +53,17 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page).toHaveURL(/\/portal\/admin\/slotvorlagen$/)
     await expect(page.getByRole('heading', { name: 'Team-Vorlagen' })).toBeVisible()
     // Bereich „Portal & Rechte“ führt zur ersten Seite darin; die übrigen stehen oben als Reiter
+    await openNav(page)
     await nav(page).getByRole('link', { name: '06.4 Portal & Rechte' }).click()
     await expect(page).toHaveURL(/\/portal\/admin\/rechte$/)
     await expect(page.getByRole('heading', { name: 'Berechtigungen' })).toBeVisible()
+    await openNav(page)
     await expect(nav(page).getByRole('link', { name: '06.4 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
+    await page.keyboard.press('Escape') // Handy: Menü wieder schließen
     await expect(page.getByTestId('admin-tab-rechte')).toHaveAttribute('aria-current', 'page')
     await page.getByTestId('admin-tab-wuensche').click()
     await expect(page).toHaveURL(/\/portal\/admin\/wuensche$/)
+    await openNav(page)
     await expect(nav(page).getByRole('link', { name: '06.4 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
     // Innerhalb des Adminpanels bleibt die Gruppe offen
     await expect(nav(page).getByRole('link', { name: '06.2 Personal' })).toBeVisible()
@@ -78,6 +84,7 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(page.getByTestId('member-row')).toHaveCount(1)
     await expect(page.getByTestId('member-row').getByTestId('status')).toHaveText('ENTLASSEN')
 
+    await openNav(page)
     await nav(page).getByRole('link', { name: '04 Mein Profil' }).click()
     await expect(page.getByTestId('dossier-callsign')).toHaveText(callsign)
     await expect(page.getByTestId('dossier-posts')).toHaveText('E2E-V-Soldat')

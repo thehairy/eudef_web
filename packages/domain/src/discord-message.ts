@@ -227,8 +227,15 @@ export function archiveStatusLabel(status: string): string {
   return status === 'cancelled' ? 'Abgesagt' : status === 'ended' ? 'Abgeschlossen (AAR geschrieben)' : 'Beendet'
 }
 
+/** Schrägstriche am Ende entfernen, ohne Regex (kein Rückverfolgen bei langen Eingaben) */
+function trimSlashes(s: string): string {
+  let end = s.length
+  while (end > 0 && s[end - 1] === '/') end--
+  return s.slice(0, end)
+}
+
 export function missionMessageVars(m: MessageMissionInput, siteUrl: string): MessageVars {
-  const site = siteUrl.replace(/\/+$/, '')
+  const site = trimSlashes(siteUrl)
   const upLabel = (stage: number) => (stage === 1 ? '1st UP' : stage === 2 ? '2nd UP' : `${stage}. UP`)
   const up = (stage: number) => {
     const u = m.ups.find(x => x.stage === stage)

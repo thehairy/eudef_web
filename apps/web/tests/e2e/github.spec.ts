@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 
 /**
  * 07.1 GitHub-Changelog: nur Superuser sehen Menüpunkt und Änderungen. Die PRs kommen aus der GitHub-Attrappe
@@ -12,6 +12,7 @@ test.describe('GitHub-Changelog', () => {
     await reset('coder', info)
     await login(page, 'coder', info)
     await page.goto('/portal/changelog')
+    await openNav(page)
     const nav = page.getByRole('navigation', { name: 'Portal-Navigation' })
     await nav.getByRole('link', { name: /GitHub-Changelog/ }).click()
     await expect(page).toHaveURL(/\/portal\/changelog\/github$/)

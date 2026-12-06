@@ -4,7 +4,7 @@
  * unter denen sie freigeschaltet werden. Meilensteine pflegt man hier; abgehakt werden sie im Profil (Reiter
  * „Ausbildungen“).
  */
-import { type RuleCondition, ruleConditionText, unlockRuleText, type UnlockCode } from '@eudef/domain'
+import { type RuleCondition, ruleConditionsText, unlockRuleText, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 interface Area { id: number, code: string, name: string, color: string }
@@ -101,7 +101,8 @@ function defaultCondition(kind: KindKey, targetRoleId: number): RuleCondition | 
 }
 function setKind(r: Rule, i: number, kind: KindKey, targetRoleId: number) {
   const c = defaultCondition(kind, targetRoleId)
-  if (c) r.conditions.splice(i, 1, c)
+  // Verknüpfung (UND/ODER) zur vorigen Bedingung bleibt
+  if (c) r.conditions.splice(i, 1, r.conditions[i]?.or ? { ...c, or: true } : c)
 }
 function addCondition(r: Rule, targetRoleId: number) {
   const c = defaultCondition('operation', targetRoleId)
@@ -432,7 +433,7 @@ async function remove(m: Milestone) {
                       {{ l.label }}
                     </option>
                   </EuInput>
-                  <span>, wenn alle Bedingungen erfüllt sind:</span>
+                  <span>, wenn die Bedingungen erfüllt sind:</span>
                   <EuButton
                     size="s"
                     variant="danger"
@@ -461,7 +462,21 @@ async function remove(m: Milestone) {
                   class="flex flex-wrap items-center gap-2"
                   data-testid="tc-condition"
                 >
-                  <span class="w-5 font-mono text-[11px] text-ink-dim">{{ ci === 0 ? '•' : 'UND' }}</span>
+                  <span
+                    v-if="ci === 0"
+                    class="w-14 text-center font-mono text-[11px] text-ink-dim"
+                  >WENN</span>
+                  <EuButton
+                    v-else
+                    size="s"
+                    class="w-14 font-mono text-[11px]"
+                    :aria-label="`Verknüpfung vor Bedingung ${ci + 1}: ${c.or ? 'ODER' : 'UND'} (umschalten)`"
+                    :aria-pressed="!!c.or"
+                    data-testid="tc-condition-join"
+                    @click="c.or = !c.or"
+                  >
+                    {{ c.or ? 'ODER' : 'UND' }}
+                  </EuButton>
                   <EuInput
                     as="select"
                     size="s"
@@ -569,7 +584,7 @@ async function remove(m: Milestone) {
                     + Bedingung
                   </EuButton>
                   <span class="text-[12px] text-ink-muted">
-                    {{ x.conditions.length ? `Wenn ${x.conditions.map(c => ruleConditionText(c, labels)).join(' und ')}` : 'Noch keine Bedingung.' }}
+                    {{ x.conditions.length ? `Wenn ${ruleConditionsText(x.conditions, labels)}` : 'Noch keine Bedingung.' }}
                   </span>
                 </div>
               </div>
@@ -617,8 +632,8 @@ async function remove(m: Milestone) {
       class="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface-100 px-5 py-4"
     >
       <span class="min-w-60 flex-1 text-[12px] text-ink-muted">
-        Regeln mit Bedingungen werden einmalig vergeben: Sind alle erfüllt, trägt das Portal die Freigabe als eigene
-        Freigabe ein, und sie bleibt.
+        Regeln mit Bedingungen werden einmalig vergeben: Sind sie erfüllt, trägt das Portal die Freigabe als eigene
+        Freigabe ein, und sie bleibt. UND bindet stärker als ODER: „A und B oder C“ heißt „(A und B) oder C“.
       </span>
       <template v-if="dirty">
         <EuButton @click="load">

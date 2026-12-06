@@ -1,5 +1,5 @@
 import { index, mysqlEnum, mysqlTable, primaryKey, text, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, day, fk, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
+import { createdAt, day, fk, flag, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
 import { area, role, unlockRule } from './role.ts'
 
@@ -28,9 +28,10 @@ export const memberMilestone = mysqlTable('member_milestone', {
 export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone'] as const
 
 /**
- * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter), alle Bedingungen einer Regel gelten mit UND:
+ * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter):
  * Stunden in einer Rolle (`roleId`, `hours`), Einsatz- bzw. Ausbildungszeit in einem Bereich (`areaId`, `hours`) oder
- * ein Meilenstein (`milestoneId`). Regeln mit solchen Bedingungen werden einmalig vergeben (unlock_grant).
+ * ein Meilenstein (`milestoneId`). Verknüpft per UND, mit `orBefore` per ODER. Regeln mit solchen Bedingungen werden
+ * einmalig vergeben (unlock_grant).
  */
 export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
   id: pk(),
@@ -41,6 +42,8 @@ export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
   areaId: fk().references(() => area.id),
   milestoneId: fk().references(() => milestone.id),
   hours: hours(),
+  /** Verknüpfung mit der vorigen Bedingung: ODER statt UND (UND bindet stärker: A und B oder C = (A und B) oder C) */
+  orBefore: flag(),
   sort: sortOrder(),
 }, t => [index('unlock_rule_condition_rule_idx').on(t.ruleId)])
 

@@ -78,7 +78,7 @@ function isActive(to: string) {
 
 <template>
   <NuxtLink
-    class="flex items-center gap-3 no-underline text-ink"
+    class="flex items-center gap-3 no-underline text-ink max-[899px]:hidden"
     :to="isMember ? '/portal' : '/'"
   >
     <img

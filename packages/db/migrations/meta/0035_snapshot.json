@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "584bd8cd-b62b-4d58-9e77-3c23bf05b055",
+  "id": "97da2769-be9d-4bb2-9916-f507800df867",
   "prevId": "7d8b86f7-dfae-4926-ba7d-e2cdc845c45c",
   "tables": {
     "account_setting": {
@@ -11754,27 +11754,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "intro_message_id": {
-          "name": "intro_message_id",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "intro_hash": {
-          "name": "intro_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "archive_thread_id": {
-          "name": "archive_thread_id",
-          "type": "varchar(32)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         }
       },
       "indexes": {},
@@ -12448,6 +12427,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "or_before": {
+          "name": "or_before",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         },
         "sort": {
           "name": "sort",

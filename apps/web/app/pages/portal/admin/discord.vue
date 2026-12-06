@@ -222,7 +222,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
     />
     <div
       v-else-if="data && form"
-      class="grid gap-5 lg:grid-cols-2"
+      class="grid grid-cols-1 gap-5 lg:grid-cols-2"
       data-testid="admin-discord"
     >
       <p class="m-0 max-w-275 text-[14px] text-ink-soft lg:col-span-2">
