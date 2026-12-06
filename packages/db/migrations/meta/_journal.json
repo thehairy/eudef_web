@@ -183,6 +183,13 @@
       "when": 1796582535272,
       "tag": "0026_modset_versions",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "5",
+      "when": 1796583400903,
+      "tag": "0027_unlock_rule_rank",
+      "breakpoints": true
     }
   ]
 }

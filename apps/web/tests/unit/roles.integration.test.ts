@@ -3,7 +3,7 @@
  * Grundfreigabe, Bereich, Hinweis und Umbenennen. Ohne DATABASE_URL übersprungen. Nur erfundene Rollen mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { and, createDb, eq, like, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
+import { and, createDb, eq, inArray, like, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { loadMaster, loadUnlockCodes } from '../../server/lib/mission-data.ts'
 import { deriveUnlock, type UnlockCode, type UnlockContext } from '@eudef/domain'
@@ -148,6 +148,61 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     finally {
       await saveRules(db, actor(), before)
       await db.delete(s.role).where(eq(s.role.id, c))
+    }
+  })
+
+  it('bedingte Freigaben mit Rang: nur Rang, Rolle UND/ODER Rang; wirkt mit dem aktuellen Rang der Akte', async () => {
+    const { rules: before } = await roleData(db)
+    const career = await insertId(db.insert(s.career).values({ name: `${tag} Laufbahn` }))
+    const track = await insertId(db.insert(s.rankTrack).values({ code: tag.slice(-4), name: `${tag} Tabelle`, careerId: career }))
+    const grp = await insertId(db.insert(s.rankGroup).values({ key: tag.slice(-16), name: `${tag} Gruppe`, color: '#888888' }))
+    const rk = async (name: string, sort: number) => insertId(db.insert(s.rank).values({ trackId: track, groupId: grp, name: `${tag} ${name}`, sort }))
+    const [low, high] = [await rk('Niedrig', 1), await rk('Hoch', 2)]
+    const x = (await addRole(db, actor(), `${tag} Rangziel`, ids.area)).id
+    const y = (await addRole(db, actor(), `${tag} Rangziel 2`, ids.area)).id
+    const m = async (n: string, rankId: number | null) => insertId(db.insert(s.member).values({ callsign: `${tag}-${n}`, rankId }))
+    const [a, b, c] = [await m('rang-hoch', high), await m('rang-niedrig', low), await m('rang-ohne', null)]
+    await db.insert(s.unlock).values({ memberId: b, roleId: ids.tpl!, level: 'X' })
+    try {
+      await expectError(saveRules(db, actor(), [{ ifRoleId: null, ifLevels: [], thenRoleIds: [x], thenLevel: 'X' }]), 400, 'Rang')
+      await expectError(saveRules(db, actor(), [{ ifRoleId: null, ifLevels: [], rankIds: [999999999], thenRoleIds: [x], thenLevel: 'X' }]), 400, 'Rang')
+      await saveRules(db, actor(), [
+        // nur Rang: „Hoch“ → x frei
+        { ifRoleId: null, ifLevels: ['X'], rankIds: [high, high], rankMode: 'or', thenRoleIds: [x], thenLevel: 'X' },
+        // Rolle UND Rang: tpl frei und „Niedrig“ oder „Hoch“ → y 1st UP
+        { ifRoleId: ids.tpl!, ifLevels: ['X'], rankIds: [low, high], thenRoleIds: [y], thenLevel: '1' },
+      ])
+      const { rules, rulesVersion: v } = await roleData(db)
+      // ohne Rolle wird die Stufenliste geleert und der Modus auf UND gesetzt
+      expect(rules[0]).toMatchObject({ ifRoleId: null, ifLevels: [], rankIds: [high], rankMode: 'and', thenRoleIds: [x] })
+      expect(rules[1]).toMatchObject({ ifRoleId: ids.tpl, rankIds: [low, high].sort((p, q) => p - q), rankMode: 'and' })
+      expect((await roleData(db)).ranks.filter(r => r.trackId === track).map(r => r.id)).toEqual([low, high])
+      const codes = async () => {
+        const f = await loadUnlockCodes(db, await loadMaster(db), [a, b, c])
+        return [[f(a, x), f(b, x), f(c, x)], [f(a, y), f(b, y), f(c, y)]]
+      }
+      expect(await codes()).toEqual([['X', '-', '-'], ['-', '1', '-']])
+      // ODER: Rolle genügt auch ohne Rang, Rang genügt auch ohne Rolle
+      await saveRules(db, actor(), [{ ...rules[1]!, rankIds: [high], rankMode: 'or' }], v)
+      expect(await codes()).toEqual([['-', '-', '-'], ['1', '1', '-']])
+      // Regeltext im Profil nennt den Rang
+      const master = await loadMaster(db)
+      expect(master.rankName(high)).toBe(`${tag} Hoch`)
+      // Rang gelöscht → Rang-Bedingung fällt weg, Rolle bleibt
+      await db.update(s.member).set({ rankId: low }).where(eq(s.member.id, a))
+      await db.delete(s.rank).where(eq(s.rank.id, high))
+      const after = (await roleData(db)).rules
+      expect(after[0]).toMatchObject({ ifRoleId: ids.tpl, rankIds: [] })
+      expect(await codes()).toEqual([['-', '-', '-'], ['-', '1', '-']])
+    }
+    finally {
+      await saveRules(db, actor(), before)
+      await db.delete(s.member).where(inArray(s.member.id, [a, b, c]))
+      await db.delete(s.role).where(inArray(s.role.id, [x, y]))
+      await db.delete(s.rank).where(eq(s.rank.trackId, track))
+      await db.delete(s.rankTrack).where(eq(s.rankTrack.id, track))
+      await db.delete(s.rankGroup).where(eq(s.rankGroup.id, grp))
+      await db.delete(s.career).where(eq(s.career.id, career))
     }
   })
 

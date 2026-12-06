@@ -339,6 +339,7 @@ async function add() {
         v-else-if="tab === 'regeln' && data"
         :roles="data.roles"
         :areas="data.areas"
+        :ranks="data.ranks"
         :rules="data.rules"
         :version="data.rulesVersion"
         @saved="refresh()"

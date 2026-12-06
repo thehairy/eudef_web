@@ -44,6 +44,8 @@ export interface MissionMaster {
   /** Für alle gesperrte Rollen (ohne eigene Freigabe verboten) */
   lockedRoleIds: Set<number>
   roleName: (id: number) => string
+  /** Rangname für Regeltexte; gleichnamige Ränge verschiedener Rangtabellen mit Tabelle in Klammern */
+  rankName: (id: number) => string
   /** Name und Schlüssel, für Erkennungen wie „Hauptzeus“ oder „Führer“, die auch nach dem Umbenennen greifen sollen */
   roleMatch: (id: number, re: RegExp) => boolean
   areaName: (id: number) => string
@@ -52,12 +54,14 @@ export interface MissionMaster {
 }
 
 export async function loadMaster(db: Db): Promise<MissionMaster> {
-  const [roles, areas, transfers, rules, targets, limits, limitRoles, dlcs, pinned] = await Promise.all([
+  const [roles, areas, transfers, rules, targets, ruleRanks, ranks, limits, limitRoles, dlcs, pinned] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select().from(s.area).orderBy(asc(s.area.sort)),
     db.select().from(s.areaTransfer),
     db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort)),
     db.select().from(s.unlockRuleTarget),
+    db.select().from(s.unlockRuleRank),
+    db.select({ id: s.rank.id, name: s.rank.name, track: s.rankTrack.name }).from(s.rank).innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId)),
     db.select().from(s.slotLimit).orderBy(asc(s.slotLimit.sort)),
     db.select().from(s.slotLimitRole),
     db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
@@ -77,16 +81,42 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     roles: roleMap,
     roleList,
     areas: areaRows,
-    rules: rules.map(r => ({ id: r.id, ifRoleId: r.ifRoleId, ifLevels: parseLevels(r.ifLevels), thenLevel: r.thenLevel as UnlockCode, thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId) })),
+    rules: toUnlockRules(rules, targets, ruleRanks),
     limits: limits.map(l => ({ id: l.id, scope: l.scope, perRole: l.perRole, min: l.min, max: l.max, note: l.note, roleIds: limitRoles.filter(x => x.limitId === l.id).map(x => x.roleId) })),
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
     baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.lockedAll && !r.disabled).map(r => r.id)),
     lockedRoleIds: new Set(roleList.filter(r => r.lockedAll).map(r => r.id)),
     roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
+    rankName: rankLabeler(ranks),
     roleMatch: (id, re) => [roleMap.get(id)?.name, roleMap.get(id)?.slug].some(x => x !== undefined && re.test(x)),
     areaName: id => areaMap.get(id)?.code ?? '–',
     promotionAreaIds: pinned[0]?.value && typeof pinned[0].value === 'object' ? pinned[0].value as MissionMaster['promotionAreaIds'] : null,
   }
+}
+
+/** Regeln aus den Tabellen unlock_rule, unlock_rule_target und unlock_rule_rank (Reihenfolge wie `rules`) */
+export function toUnlockRules(
+  rules: (typeof s.unlockRule.$inferSelect)[],
+  targets: (typeof s.unlockRuleTarget.$inferSelect)[],
+  ranks: (typeof s.unlockRuleRank.$inferSelect)[],
+): UnlockRule[] {
+  return rules.map(r => ({
+    id: r.id,
+    ifRoleId: r.ifRoleId,
+    ifLevels: r.ifRoleId === null ? [] : parseLevels(r.ifLevels),
+    rankIds: ranks.filter(x => x.ruleId === r.id).map(x => x.rankId).sort((a, b) => a - b),
+    rankMode: r.rankMode,
+    thenLevel: r.thenLevel as UnlockCode,
+    thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId),
+  }))
+}
+
+/** Rangname; ist er nicht eindeutig (z. B. „Hauptmann“ in zwei Rangtabellen), mit Rangtabelle in Klammern */
+export function rankLabeler(ranks: { id: number, name: string, track: string }[]) {
+  const count = new Map<string, number>()
+  for (const r of ranks) count.set(r.name, (count.get(r.name) ?? 0) + 1)
+  const label = new Map(ranks.map(r => [r.id, (count.get(r.name) ?? 0) > 1 ? `${r.name} (${r.track})` : r.name]))
+  return (id: number) => label.get(id) ?? 'Unbekannter Rang'
 }
 
 /**
@@ -95,10 +125,13 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
  */
 export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: number[], opts: { at?: Date } = {}): Promise<(memberId: number, roleId: number) => UnlockCode> {
   const ids = [...new Set(memberIds)]
-  const [rows, adjust] = await Promise.all([
+  const needRanks = master.rules.some(r => r.rankIds?.length)
+  const [rows, adjust, rankRows] = await Promise.all([
     ids.length ? db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)) : [],
     opts.at && ids.length ? sanctionAdjusters(db, ids, opts.at, master) : new Map<number, (roleId: number, code: UnlockCode) => UnlockCode>(),
+    needRanks && ids.length ? db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member).where(inArray(s.member.id, ids)) : [],
   ])
+  const rankOf = new Map(rankRows.map(r => [r.id, r.rankId]))
   const own = new Map<number, Map<number, UnlockCode>>()
   for (const r of rows) {
     if (!own.has(r.memberId)) own.set(r.memberId, new Map())
@@ -109,7 +142,7 @@ export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: 
     const k = `${memberId}:${roleId}`
     let c = cache.get(k)
     if (!c) {
-      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, adjust: adjust.get(memberId) }
+      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: rankOf.get(memberId) ?? null, adjust: adjust.get(memberId) }
       c = deriveUnlock(ctx, roleId).code
       cache.set(k, c)
     }

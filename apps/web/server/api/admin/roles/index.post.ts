@@ -13,8 +13,10 @@ const Body = z.discriminatedUnion('op', [
   z.object({
     op: z.literal('rules'),
     rules: z.array(z.object({
-      ifRoleId: Id,
+      ifRoleId: Id.nullable(),
       ifLevels: z.array(Level).max(3),
+      rankIds: z.array(Id).max(200).optional(),
+      rankMode: z.enum(['and', 'or']).optional(),
       thenRoleIds: z.array(Id).max(100),
       thenLevel: Level,
     })).max(500),
