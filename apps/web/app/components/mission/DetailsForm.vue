@@ -31,7 +31,7 @@ export interface DetailsModel {
 const model = defineModel<DetailsModel>({ required: true })
 const props = withDefaults(defineProps<{
   lists: {
-    maps: { id: number, name: string }[]
+    maps: { id: number, name: string, biome?: string | null, image?: string | null }[]
     loadouts: { id: number, name: string }[]
     dlcs: { id: number, name: string }[]
     members: { id: number, callsign: string }[]
@@ -40,6 +40,7 @@ const props = withDefaults(defineProps<{
   variant?: 'create' | 'edit'
 }>(), { variant: 'create' })
 
+const uid = useId()
 const mapChoice = computed({
   get: () => (model.value.mapId ? String(model.value.mapId) : model.value.mapName ? '__free' : ''),
   set: (v: string) => {
@@ -180,34 +181,21 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         type="datetime-local"
       />
     </EuField>
-    <EuField label="Karte">
-      <EuInput
+    <!-- Kein <label>: die Auswahlliste enthält eigene Bedienelemente -->
+    <div class="flex flex-col gap-1.5 text-[13px] text-ink-muted">
+      <span :id="`${uid}-map`">Karte</span>
+      <MissionMapPicker
         v-model="mapChoice"
-        as="select"
-        data-testid="mission-map"
-      >
-        <option value="">
-          Karte wählen …
-        </option>
-        <option
-          v-for="m in lists.maps"
-          :key="m.id"
-          :value="String(m.id)"
-        >
-          {{ m.name }}
-        </option>
-        <option value="__free">
-          Andere Karte (Freitext) …
-        </option>
-      </EuInput>
+        :maps="lists.maps"
+        :labelledby="`${uid}-map`"
+      />
       <EuInput
         v-if="freeMap"
         v-model="model.mapName"
-        class="mt-2"
         placeholder="Name der Karte"
         aria-label="Name der Karte"
       />
-    </EuField>
+    </div>
     <EuField :label="variant === 'edit' ? 'Loadout' : 'Loadout / Flagge'">
       <EuInput
         v-model.number="model.loadoutId"

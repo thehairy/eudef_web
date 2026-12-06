@@ -269,6 +269,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             <EuMapArt
               :name="m.map.name"
               :biome="m.map.biome"
+              :image="m.map.image"
               :width="1400"
               :height="200"
               class="h-[120px]"

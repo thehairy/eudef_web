@@ -46,6 +46,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     mapName: s.mission.mapName,
     map: s.catalogMap.name,
     biome: s.catalogMap.biome,
+    image: s.catalogMap.image,
     createdById: s.mission.createdById,
   }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
     // Vorbei und ohne AAR bleiben veröffentlichte Missionen sichtbar, bis der AAR steht (MI-05)
@@ -80,6 +81,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       running: now >= r.startsAt && now < r.endsAt,
       map: r.map ?? r.mapName,
       biome: r.biome ?? '',
+      image: r.image ?? null,
       zeus,
       slots: { filled: sl.ev.filled, total: sl.ev.filled + sl.ev.free },
       mine: !!myKey,
@@ -107,7 +109,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
         .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
         .where(and(inArray(s.operationZeus.operationId, past.map(p => p.id)), eq(s.operationZeus.position, 1)))
     : []
-  const biomes = new Map((await db.select({ name: s.catalogMap.name, biome: s.catalogMap.biome }).from(s.catalogMap)).map(m => [m.name, m.biome]))
+  const mapsByName = new Map((await db.select({ name: s.catalogMap.name, biome: s.catalogMap.biome, image: s.catalogMap.image }).from(s.catalogMap)).map(m => [m.name, m]))
   return {
     upcoming: cards.filter(c => c.status === 'published'),
     waiting: cards.filter(c => c.status !== 'published'),
@@ -115,7 +117,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       ...p,
       typeLabel: eventTypeLabel(p.type),
       typeColor: typeColor(p.type),
-      biome: biomes.get(p.map) ?? '',
+      biome: mapsByName.get(p.map)?.biome ?? '',
+      image: mapsByName.get(p.map)?.image ?? null,
       zeus: pastZeus.find(z => z.operationId === p.id)?.callsign ?? pastZeus.find(z => z.operationId === p.id)?.name ?? '',
     })),
     canCreate: v.permissions.includes('mission.create'),
@@ -381,7 +384,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     endOptions: abortHoursFor(st.m.type as EventType).map(x => ({ key: x.key, label: x.label, hint: x.hint })),
     operationId: opOfMission?.id ?? null,
     signupOpensAt: st.m.signupOpensAt,
-    map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '' },
+    map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
     dlcs: st.dlcIds.map(id => ({ id, name: dlcName(id) })),
     ups: st.ups,

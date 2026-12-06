@@ -184,6 +184,7 @@ const stats = computed(() => {
             <EuMapArt
               :name="next.map"
               :biome="next.biome"
+              :image="next.image"
               :width="800"
               :height="160"
               class="h-24"

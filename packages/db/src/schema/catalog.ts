@@ -1,4 +1,4 @@
-import { json, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
+import { json, mediumtext, mysqlEnum, mysqlTable, text, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -9,7 +9,17 @@ export const catalogMap = mysqlTable('catalog_map', {
   name: name(64).notNull().unique(),
   /** Biom bestimmt das Kartenmotiv: insel, tropen, wald, winter, steppe, wueste … */
   biome: varchar({ length: 16 }).notNull(),
+  /** Hochgeladenes Kartenbild: /api/maps/<id>/image?v=…; leer = erzeugtes Motiv nach Gelände */
+  image: varchar({ length: 255 }),
   sort: sortOrder(),
+})
+
+/** Kartenbild (06.3): PNG, JPG oder WebP bis 3 MB, Base64 wie `briefing_attachment` */
+export const catalogMapImage = mysqlTable('catalog_map_image', {
+  mapId: fk().primaryKey().references(() => catalogMap.id, { onDelete: 'cascade' }),
+  mime: varchar({ length: 32 }).notNull(),
+  data: mediumtext().notNull(),
+  updatedAt: updatedAt(),
 })
 
 export const catalogDlc = mysqlTable('catalog_dlc', {

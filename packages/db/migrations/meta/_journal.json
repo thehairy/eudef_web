@@ -120,6 +120,13 @@
       "when": 1796518789040,
       "tag": "0016_group_kind_training",
       "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1796520748353,
+      "tag": "0017_catalog_map_image",
+      "breakpoints": true
     }
   ]
 }
