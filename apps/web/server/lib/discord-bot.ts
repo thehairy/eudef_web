@@ -4,6 +4,7 @@
  * Im Developer Portal muss der „Server Members Intent“ an sein, sonst liefert die Mitgliederliste 403.
  * Die Bot-Rolle muss in der Rollenliste über allen Rollen stehen, die er vergeben soll.
  */
+import { DISCORD_FLAG_COMPONENTS_V2, type DcTopLevel } from '@eudef/domain'
 import { DiscordError } from './discord.ts'
 
 export interface BotConfig {
@@ -55,13 +56,30 @@ export async function botRequest<T>(cfg: BotConfig, method: string, path: string
 /* ------------------------------------------------------------------ Server, Rollen, Mitglieder */
 
 export interface GuildRole { id: string, name: string, position: number, managed: boolean, color: number }
-export interface GuildChannel { id: string, name: string, type: number, parent_id: string | null, position: number, permission_overwrites?: unknown[] }
+export interface GuildChannel {
+  id: string
+  name: string
+  type: number
+  parent_id: string | null
+  position: number
+  permission_overwrites?: unknown[]
+  /** Nur Foren: Tags, die ein Beitrag tragen kann */
+  available_tags?: { id: string, name: string }[]
+}
 export interface GuildMember { user?: { id: string }, roles: string[] }
 
 /** Channel-Arten laut Discord */
 export const CHANNEL_TEXT = 0
 export const CHANNEL_CATEGORY = 4
 export const CHANNEL_ANNOUNCEMENT = 5
+export const CHANNEL_FORUM = 15
+export const CHANNEL_MEDIA = 16
+/** Arten, die Discord innerhalb einer Kategorie gemeinsam über den Sprach-Channels sortiert */
+const TEXT_LIKE = new Set([CHANNEL_TEXT, CHANNEL_ANNOUNCEMENT, CHANNEL_FORUM, CHANNEL_MEDIA])
+
+export function isForum(type: number) {
+  return type === CHANNEL_FORUM || type === CHANNEL_MEDIA
+}
 
 export function botUser(cfg: BotConfig, f?: Fetcher) {
   return botRequest<{ id: string, username: string }>(cfg, 'GET', '/users/@me', undefined, { fetcher: f })
@@ -119,6 +137,28 @@ export interface MessageInput {
   pingRoleId?: string
   /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
   mentionUserIds?: string[]
+  /** Components V2 (selbst gestaltete Nachricht); schließt content und embeds aus, ein Ping steht dann als eigener Text davor */
+  components?: DcTopLevel[]
+}
+
+/** Nachrichtenkörper für Senden, Bearbeiten und Forenbeiträge */
+export function messageBody(msg: MessageInput) {
+  const allowed_mentions = {
+    parse: [],
+    ...(msg.pingRoleId ? { roles: [msg.pingRoleId] } : {}),
+    ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
+  }
+  if (msg.components?.length) {
+    const ping: DcTopLevel[] = msg.pingRoleId ? [{ type: 10, content: `<@&${msg.pingRoleId}>` }] : []
+    return { flags: DISCORD_FLAG_COMPONENTS_V2, components: [...ping, ...msg.components], allowed_mentions }
+  }
+  const ping = msg.pingRoleId ? `<@&${msg.pingRoleId}> ` : ''
+  const content = `${ping}${msg.content ?? ''}`.trim().slice(0, 2000)
+  return {
+    ...(content ? { content } : {}),
+    ...(msg.embeds?.length ? { embeds: msg.embeds.slice(0, 10) } : {}),
+    allowed_mentions,
+  }
 }
 
 export function createTextChannel(cfg: BotConfig, guildId: string, input: { name: string, parentId?: string, topic?: string }, f?: Fetcher) {
@@ -146,17 +186,56 @@ export function getChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
 }
 
 export function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput, f?: Fetcher) {
-  const ping = msg.pingRoleId ? `<@&${msg.pingRoleId}> ` : ''
-  const content = `${ping}${msg.content ?? ''}`.trim().slice(0, 2000)
-  return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, {
-    ...(content ? { content } : {}),
-    ...(msg.embeds?.length ? { embeds: msg.embeds.slice(0, 10) } : {}),
-    allowed_mentions: {
-      parse: [],
-      ...(msg.pingRoleId ? { roles: [msg.pingRoleId] } : {}),
-      ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
-    },
-  }, { fetcher: f })
+  return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, messageBody(msg), { fetcher: f })
+}
+
+/** Eigene Nachricht ersetzen. Eine alte Einbettung wird dabei zu Components V2 (content/embeds geleert). */
+export function editMessage(cfg: BotConfig, channelId: string, messageId: string, msg: MessageInput, f?: Fetcher) {
+  const body = messageBody(msg)
+  return botRequest<{ id: string }>(cfg, 'PATCH', `/channels/${channelId}/messages/${messageId}`,
+    msg.components?.length ? { content: '', embeds: [], ...body } : body, { fetcher: f })
+}
+
+/** Beitrag in einem Forum (oder Medien-Channel) anlegen; die Antwort ist der Thread, seine ID taugt als Channel für Folgeposts */
+export function startForumThread(cfg: BotConfig, forumId: string, input: { name: string, message: MessageInput, tagIds?: string[] }, f?: Fetcher) {
+  return botRequest<{ id: string }>(cfg, 'POST', `/channels/${forumId}/threads`, {
+    name: input.name.slice(0, 100) || 'Mission',
+    message: messageBody(input.message),
+    ...(input.tagIds?.length ? { applied_tags: input.tagIds.slice(0, 5) } : {}),
+  }, { reason: 'EUDEF-Portal: Missions-Archiv', fetcher: f })
+}
+
+/** Wohin ein neuer Channel in seiner Kategorie kommt */
+export type ChannelPlacement = { mode: 'top' } | { mode: 'bottom' } | { mode: 'below', anchorId: string }
+
+/**
+ * Reihenfolge der Text-Channels einer Kategorie nach dem Einfügen von `channelId`: oben, unten oder unter einem Channel.
+ * Liefert nur die Channels, deren Position sich ändert (Discord sortiert innerhalb der Kategorie nach Position, dann ID).
+ */
+export function placementPositions(channels: GuildChannel[], channelId: string, parentId: string, placement: ChannelPlacement) {
+  const siblings = channels.filter(c => c.parent_id === parentId && TEXT_LIKE.has(c.type) && c.id !== channelId)
+    .sort((a, b) => a.position - b.position || (BigInt(a.id) < BigInt(b.id) ? -1 : 1))
+  const me = channels.find(c => c.id === channelId) ?? { id: channelId, position: Number.MAX_SAFE_INTEGER }
+  let index = siblings.length
+  if (placement.mode === 'top') index = 0
+  if (placement.mode === 'below') {
+    const at = siblings.findIndex(c => c.id === placement.anchorId)
+    index = at < 0 ? 0 : at + 1
+  }
+  const order = [...siblings.slice(0, index), me, ...siblings.slice(index)]
+  const base = siblings.length ? Math.min(...siblings.map(c => c.position)) : 0
+  return order.map((c, i) => ({ id: c.id, position: base + i })).filter((p) => {
+    const before = p.id === channelId ? me.position : siblings.find(c => c.id === p.id)!.position
+    return before !== p.position
+  })
+}
+
+/** Channel in der Kategorie einsortieren (eine Anfrage für alle verschobenen Channels) */
+export async function placeChannel(cfg: BotConfig, guildId: string, channelId: string, parentId: string, placement: ChannelPlacement, f?: Fetcher) {
+  if (placement.mode === 'bottom') return
+  const positions = placementPositions(await guildChannels(cfg, guildId, f), channelId, parentId, placement)
+  if (!positions.length) return
+  await botRequest<void>(cfg, 'PATCH', `/guilds/${guildId}/channels`, positions, { reason: 'EUDEF-Portal: Missions-Channel einsortieren', fetcher: f })
 }
 
 /** Discord-Channelname: klein, Bindestriche, max. 100 Zeichen, Umlaute ausgeschrieben */

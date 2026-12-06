@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { placementPositions } from '../../server/lib/discord-bot.ts'
 import { buildAuthorizeUrl, type DiscordConfig, fetchGuildStatus, fetchUser, parseRoleIds, roleCheckEnabled } from '../../server/lib/discord.ts'
 
 const cfg: DiscordConfig = {
@@ -57,5 +58,20 @@ describe('Discord-OAuth', () => {
   it('andere Fehler brechen den Login ab', async () => {
     stubFetch(500, {})
     await expect(fetchGuildStatus(cfg, 't')).rejects.toThrow('nicht lesbar')
+  })
+})
+
+describe('Missions-Channel einsortieren', () => {
+  const ch = (id: string, position: number, parent = 'K', type = 0) => ({ id, name: id, type, parent_id: parent, position })
+  const channels = [ch('100', 5), ch('101', 6), ch('102', 2, 'X'), ch('103', 7, 'K', 2), ch('199', 9)]
+
+  it('oben: neuer Channel bekommt die kleinste Position, die anderen rücken nach', () => {
+    expect(placementPositions(channels, '199', 'K', { mode: 'top' })).toEqual([{ id: '199', position: 5 }, { id: '100', position: 6 }, { id: '101', position: 7 }])
+  })
+
+  it('unter einem Channel; unbekannter Anker = oben; unten ändert nichts', () => {
+    expect(placementPositions(channels, '199', 'K', { mode: 'below', anchorId: '100' })).toEqual([{ id: '199', position: 6 }, { id: '101', position: 7 }])
+    expect(placementPositions(channels, '199', 'K', { mode: 'below', anchorId: '555' })[0]).toEqual({ id: '199', position: 5 })
+    expect(placementPositions(channels, '199', 'K', { mode: 'bottom' })).toEqual([{ id: '199', position: 7 }])
   })
 })

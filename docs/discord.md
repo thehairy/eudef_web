@@ -8,12 +8,12 @@ Das klappt auf dem netcup Webhosting genauso wie auf dem Root-Server. Verzögeru
 | Funktion | Auslöser | Ziel |
 |---|---|---|
 | Rollen abgleichen | Job `discord:roles`, jede Minute | Rollen laut Zuordnung (Rang, Laufbahn, Dienstposten, OE, alle Mitglieder) |
-| Missions-Channel | Job `discord:missions`: Mission ist veröffentlicht | neuer Text-Channel in der Missions-Kategorie, erste Nachricht mit Zeiten und Link |
+| Missions-Channel | Job `discord:missions`: Mission ist veröffentlicht | neuer Text-Channel in der Missions-Kategorie (ganz oben, ganz unten oder unter einem gewählten Channel), erste Nachricht nach der Vorlage im Reiter „Nachrichten“. Ändern sich Mission oder Vorlage, bearbeitet der Bot diese Nachricht |
 | Anmeldung offen | `signupOpensAt` erreicht (oder sofort) | Missions-Channel |
 | 1st / 2nd UP | Zeitpunkt des UPs erreicht (älter als 2 h: wird nur vermerkt) | Missions-Channel |
 | Server offen | Knopf auf der Missionsseite (Zeus, Missionsbauer, „Alle Missionen verwalten“), höchstens alle 5 Minuten | Missions-Channel |
-| Abschluss | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | mit Archiv-Channel (z. B. #events): dort eine Zusammenfassung wie die erste Nachricht plus Status; danach wird der Missions-Channel **gelöscht** (auch ohne Archiv-Channel) |
-| Abschlussstatistik | mit dem veröffentlichten AAR (nur mit Archiv-Channel) | im selben Post wie die Zusammenfassung: Ergebnis, Dauer, Anwesende mit Rolle und gutgeschriebenen Stunden (anteilig markiert), Stunden gesamt, Fehlen, Zeus, AAR-Zusammenfassung. Kommt der AAR erst nach den 24 h, wird die Statistik als eigener Post nachgereicht (bis 7 Tage nach Veröffentlichung) |
+| Abschluss | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | mit Archiv (z. B. #events): Zusammenfassung nach der Archiv-Vorlage; ist das Archiv ein **Forum**, wird je Mission ein neuer Beitrag „Datum · Titel“ angelegt (optional mit Tag für abgeschlossen bzw. abgesagt). Danach wird der Missions-Channel **gelöscht** (auch ohne Archiv) |
+| Abschlussstatistik | mit dem veröffentlichten AAR (nur mit Archiv) | als eigene Nachricht direkt unter der Zusammenfassung (im Forum im Beitrag der Mission): Ergebnis, Dauer, Anwesende mit Rolle und gutgeschriebenen Stunden (anteilig markiert), Stunden gesamt, Fehlen, Zeus, AAR-Zusammenfassung. Kommt der AAR erst nach den 24 h, wird die Statistik als eigener Post nachgereicht (bis 7 Tage nach Veröffentlichung) |
 | Changelog | Knopf „Auf Discord posten“ in 07 Changelog | Changelog-Channel |
 | Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute; die betroffene Person wird per @-Erwähnung gepingt (abschaltbar, nur bestätigt verknüpfte Konten) |
 
@@ -32,9 +32,21 @@ Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen e
      Kanäle ansehen, Nachrichten senden, Links einbetten.
 3. **Discord-Server:** Die Rolle des Bots in der Rollenliste **über** alle Rollen ziehen, die er vergeben soll.
    Eine Kategorie für neue Missionen und einen Text-Channel fürs Archiv (z. B. #events, für Mitglieder schreibgeschützt) anlegen.
-4. **Adminpanel › 06.8 Discord** (nur Superuser): Server-ID, Bot-Token eintragen, speichern, „Verbindung testen“.
-   Danach stehen Rollen und Channels als Auswahl bereit. Funktionen einschalten, Channels wählen, speichern.
+4. **Adminpanel › 06.8 Discord** (nur Superuser): Server-ID, Bot-Token eintragen, „Verbindung testen“ (nimmt die Werte
+   aus den Feldern, auch ungespeichert). Danach stehen Rollen, Channels und Foren als Auswahl bereit. Funktionen einschalten, Channels wählen, speichern.
 5. **Rollen-Zuordnung** anlegen, mit „Vorschau Abgleich“ prüfen, dann „Rollen abgleichen“ einschalten.
+
+## Nachrichten gestalten (Reiter „Nachrichten“)
+
+Erste Nachricht im Missions-Channel und Archiv-Post sind Vorlagen im Format **Components V2** (wie auf
+[discord.builders](https://discord.builders)): Container mit Akzentfarbe, Text mit Markdown, Abschnitt mit Bild oder
+Link-Knopf, Bilder-Galerie, Trenner, Knopfzeilen. Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden je
+Mission gefüllt; eine Zeile, deren Platzhalter alle leer sind, fällt weg, ebenso Knöpfe und Bilder ohne gültige Adresse.
+JSON aus discord.builders lässt sich einfügen und wieder herauskopieren. Gespeicherte Vorlagen gelten ab dem nächsten
+Takt, auch für schon gepostete Missions-Nachrichten (außer Channels, die vor dieser Funktion angelegt wurden).
+
+Nur **Link-Knöpfe**: Knöpfe mit Aktion (z. B. „Anmelden“ direkt in Discord) bräuchten einen Interactions-Endpunkt, den der
+Bot ohne Gateway nicht hat. Kartenbilder (`{karte_bild}`) sind öffentlich abrufbar, damit Discord sie laden kann.
 
 ## Regeln und Grenzen
 

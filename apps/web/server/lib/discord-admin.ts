@@ -4,7 +4,7 @@
  */
 import { asc, desc, eq, inArray, schema as s } from '@eudef/db'
 import { z } from 'zod'
-import { CHANNEL_ANNOUNCEMENT, CHANNEL_CATEGORY, CHANNEL_TEXT, botUser, guildChannels, guildInfo, guildRoles, type Fetcher } from './discord-bot.ts'
+import { CHANNEL_ANNOUNCEMENT, CHANNEL_CATEGORY, CHANNEL_TEXT, botUser, isForum, guildChannels, guildInfo, guildRoles, type Fetcher } from './discord-bot.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { botConfigOf } from './discord-sync.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -74,20 +74,33 @@ export async function applyMapping(db: Db, actor: Actor, a: MappingAction) {
   }
 }
 
-/** Verbindung prüfen und Rollen/Channels des Servers für die Auswahllisten holen */
-export async function inspectGuild(rt: DiscordRuntime, f?: Fetcher) {
-  if (!rt.config.botToken) throw new ServiceError('Kein Bot-Token eingetragen.', 409)
-  if (!rt.config.guildId) throw new ServiceError('Keine Server-ID eingetragen.', 409)
-  const cfg = botConfigOf(rt)
+/**
+ * Verbindung prüfen und Rollen/Channels des Servers für die Auswahllisten holen.
+ * `override`: noch nicht gespeicherte Werte aus dem Formular (Server-ID, Bot-Token), damit „Verbindung testen“
+ * genau den Server lädt, der gerade im Feld steht.
+ */
+export async function inspectGuild(rt: DiscordRuntime, f?: Fetcher, override: { guildId?: string, botToken?: string } = {}) {
+  const botToken = override.botToken?.trim() || rt.config.botToken
+  const guildId = override.guildId?.trim() || rt.config.guildId
+  if (!botToken) throw new ServiceError('Kein Bot-Token eingetragen.', 409)
+  if (!guildId) throw new ServiceError('Keine Server-ID eingetragen.', 409)
+  const cfg = { ...botConfigOf(rt), botToken }
   try {
-    const [bot, guild, roles, channels] = await Promise.all([botUser(cfg, f), guildInfo(cfg, rt.config.guildId, f), guildRoles(cfg, rt.config.guildId, f), guildChannels(cfg, rt.config.guildId, f)])
+    const [bot, guild, roles, channels] = await Promise.all([botUser(cfg, f), guildInfo(cfg, guildId, f), guildRoles(cfg, guildId, f), guildChannels(cfg, guildId, f)])
+    const categoryName = (id: string | null) => channels.find(p => p.id === id)?.name ?? null
+    const categoryPos = (id: string | null) => channels.find(p => p.id === id)?.position ?? -1
+    // Reihenfolge wie in Discord: Kategorie, dann Position in der Kategorie
+    const sorted = [...channels].sort((a, b) => categoryPos(a.parent_id) - categoryPos(b.parent_id) || a.position - b.position)
     return {
       bot: { id: bot.id, name: bot.username },
       guild: { id: guild.id, name: guild.name },
       roles: roles.filter(r => !r.managed && r.id !== guild.id).sort((a, b) => b.position - a.position).map(r => ({ id: r.id, name: r.name, color: r.color ? `#${r.color.toString(16).padStart(6, '0')}` : null })),
       categories: channels.filter(c => c.type === CHANNEL_CATEGORY).sort((a, b) => a.position - b.position).map(c => ({ id: c.id, name: c.name })),
-      channels: channels.filter(c => c.type === CHANNEL_TEXT || c.type === CHANNEL_ANNOUNCEMENT).sort((a, b) => a.position - b.position)
-        .map(c => ({ id: c.id, name: c.name, category: channels.find(p => p.id === c.parent_id)?.name ?? null })),
+      channels: sorted.filter(c => c.type === CHANNEL_TEXT || c.type === CHANNEL_ANNOUNCEMENT)
+        .map(c => ({ id: c.id, name: c.name, category: categoryName(c.parent_id), parentId: c.parent_id })),
+      /** Foren (auch Medien-Channels) für das Archiv, mit ihren Tags */
+      forums: sorted.filter(c => isForum(c.type))
+        .map(c => ({ id: c.id, name: c.name, category: categoryName(c.parent_id), parentId: c.parent_id, tags: (c.available_tags ?? []).map(t => ({ id: t.id, name: t.name })) })),
     }
   }
   catch (e) {

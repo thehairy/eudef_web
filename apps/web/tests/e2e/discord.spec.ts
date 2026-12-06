@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { eq, inArray, schema } from '@eudef/db'
-import { variantOf } from './support/fixtures.ts'
+import { inArray, schema } from '@eudef/db'
+import { OTHER_GUILD_ID, variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
@@ -15,7 +15,7 @@ const url = () => (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
 async function cleanup() {
   const { db, pool } = openDb(url())
   try {
-    await db.delete(schema.setting).where(eq(schema.setting.key, 'discord'))
+    await db.delete(schema.setting).where(inArray(schema.setting.key, ['discord', 'discord.messages']))
     await db.delete(schema.roleMapping).where(inArray(schema.roleMapping.externalId, ['900000000000000961', '900000000000000962']))
   }
   finally {
@@ -49,12 +49,29 @@ test.describe('06.8 Discord', () => {
     await page.getByTestId('discord-test').click()
     await expect(page.getByText('Bot EUDEF-Bot · Server „EUDEF Testserver“')).toBeVisible()
 
+    // Andere Server-ID im Feld, ungespeichert: der Test lädt genau diesen Server
+    await page.getByTestId('discord-guild').fill(OTHER_GUILD_ID)
+    await expect(page.getByText('Anderer Server im Feld')).toBeVisible()
+    await page.getByTestId('discord-test').click()
+    await expect(page.getByText('Server „Zweiter Testserver“')).toBeVisible()
+    await expect(page.getByLabel('Changelog: Channel')).toContainText('#anderswo')
+    await page.getByTestId('discord-guild').fill('')
+    await page.getByTestId('discord-test').click()
+    await expect(page.getByText('Bot EUDEF-Bot · Server „EUDEF Testserver“')).toBeVisible()
+
     await page.getByTestId('discord-missions').locator('input').check()
     await page.getByLabel('Kategorie für neue Missionen').selectOption({ label: 'Missionen' })
-    await page.getByLabel('Archiv-Channel').selectOption({ label: '#events' })
+    await expect(page.getByTestId('discord-placement')).toHaveValue('top')
+    await page.getByTestId('discord-placement').selectOption('below')
+    await page.getByLabel('Unter diesem Channel').selectOption({ label: '#regeln' })
+    // Archiv als Forum: Tags werden wählbar
+    await page.getByLabel('Archiv-Channel').selectOption({ label: 'Forum: einsatzarchiv · Events' })
+    await page.getByLabel('Forum-Tag abgeschlossen').selectOption({ label: 'Abgeschlossen' })
     await page.getByLabel('Personalankündigung: Channel').selectOption({ label: '#personalankündigung' })
     await page.getByTestId('discord-save').click()
     await expect(page.getByText('Discord-Einstellungen gespeichert.').first()).toBeVisible()
+    const saved = await (await page.request.get('/api/admin/discord')).json() as { settings: { missions: Record<string, string> } }
+    expect(saved.settings.missions).toMatchObject({ placement: 'below', placementAnchorId: '900000000000000977', archiveChannelId: '900000000000000976', archiveTagDone: '900000000000000981' })
 
     await page.getByLabel('Quelle').selectOption({ label: 'OE' })
     await page.getByLabel('Eintrag im Portal').selectOption({ index: 1 })
@@ -67,6 +84,53 @@ test.describe('06.8 Discord', () => {
       await page.setViewportSize({ width: 1440, height: 1560 })
       await page.getByRole('region', { name: /Notifications/i }).waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {})
       await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/discord-admin.png` })
+    }
+    await cleanup()
+  })
+
+  test('Superuser gestaltet die Missions-Nachricht mit Vorschau und JSON', async ({ page }, info) => {
+    test.skip(variantOf(info.project.name) !== 1, 'Einstellung gibt es nur einmal: nur im Desktop-Lauf')
+    await cleanup()
+    await reset('herald', info)
+    await login(page, 'herald', info)
+    await page.goto('/portal/admin/discord')
+    await page.getByTestId('discord-tab-messages').click()
+    await expect(page.getByTestId('discord-messages')).toBeVisible()
+    const preview = page.getByTestId('discord-preview-message')
+    // Standard: Titel als Überschrift, Knopf zur Mission
+    await expect(preview.getByRole('link', { name: /Anmeldung & Briefing/ })).toBeVisible()
+
+    // Text ändern: Vorschau folgt sofort, Platzhalter per Klick an der Schreibmarke
+    const first = page.getByLabel('Text (Markdown)').first()
+    await first.fill('## Einsatz: ')
+    await page.getByRole('button', { name: '{titel}' }).click()
+    await expect(first).toHaveValue('## Einsatz: {titel}')
+    await expect(preview).toContainText('Einsatz: ')
+    await expect(preview).not.toContainText('{titel}')
+
+    // Knopf ergänzen und speichern
+    await page.getByTestId('dc-add-buttons-nested').first().click()
+    await page.getByTestId('dc-messages-save').click()
+    await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
+    const api = await (await page.request.get('/api/admin/discord/messages')).json() as { templates: { mission: { components: { content?: string }[] }[] } }
+    expect(api.templates.mission[0]!.components[0]!.content).toBe('## Einsatz: {titel}')
+
+    // JSON aus discord.builders übernehmen: Knöpfe mit Aktion gehen nicht und werden beim Speichern abgelehnt
+    await page.getByTestId('dc-json-toggle').click()
+    await page.getByTestId('dc-json').fill(JSON.stringify({ flags: 32768, components: [{ type: 17, accent_color: 0xFF0000, components: [{ type: 10, content: 'Aus dem Baukasten' }] }] }))
+    await page.getByTestId('dc-json-take').click()
+    await expect(preview).toContainText('Aus dem Baukasten')
+    await page.getByTestId('dc-json-toggle').click()
+    await page.getByTestId('dc-json').fill(JSON.stringify({ components: [{ type: 1, components: [{ type: 2, style: 1, custom_id: 'x', label: 'Aktion' }] }] }))
+    await page.getByTestId('dc-json-take').click()
+    await page.getByTestId('dc-messages-save').click()
+    await expect(page.getByText(/Nur Link-Knöpfe/).first()).toBeVisible()
+
+    if (process.env.SCREENSHOT_DIR) {
+      await page.getByRole('button', { name: 'Verwerfen' }).click()
+      await page.setViewportSize({ width: 1600, height: 1400 })
+      await page.getByRole('region', { name: /Notifications/i }).waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {})
+      await page.screenshot({ path: `${process.env.SCREENSHOT_DIR}/discord-messages.png`, fullPage: true })
     }
     await cleanup()
   })
