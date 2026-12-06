@@ -66,7 +66,7 @@ function renameDlc(i: number, name: string) {
   E.dlcs[i]!.compatName = compatNameFor(name.trim())
 }
 const addDlc = () => E.dlcs.push({ name: '', appId: '', compatId: '', compatName: '' })
-const addGroup = () => E.groups.push({ name: 'Neue Gruppe', exactlyOne: false, options: [{ name: '', workshopId: '', description: '', deps: [] }] })
+const addGroup = () => E.groups.push({ name: 'Neue Gruppe', exactlyOne: false, options: [{ name: '', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] }] })
 
 async function save() {
   busy.value = true
@@ -153,7 +153,7 @@ async function save() {
         </p>
         <p class="m-0 text-[12px] text-ink-muted">
           SemVer: Mod entfernt → Major · Mod neu → Minor · nur umbenannt → Hotfix. Kern-Mods und DLC-Kompatibilität zählen, optionale Mods nicht.
-          Eine von Hand eingetragene Version hat Vorrang.
+          Eine von Hand eingetragene Version hat Vorrang. Die bisherige Version bleibt unter „Versionen“ herunterladbar.
         </p>
       </div>
     </EuCard>
@@ -189,6 +189,7 @@ async function save() {
       <p class="m-0 border-b border-line px-5 py-2.5 text-[12px] text-ink-soft">
         <strong class="text-warn-text">Reihenfolge = Ladereihenfolge.</strong> Im Preset stehen zuerst die Kompatibilitätsdaten nicht gekaufter C-DLCs,
         dann die Kern-Mods in dieser Reihenfolge, dann gewählte optionale Mods. Gekaufte C-DLCs stehen in der DLC-Liste am Ende. Umsortieren erhöht die Hotfix-Version.
+        Mit „Landingpage“ markierte Mods stellt die Startseite vor, mit der Beschreibung aus dem Steam Workshop (Kern-Mods zuerst, dann optionale).
       </p>
       <div class="max-h-105 overflow-auto">
         <table class="w-full min-w-160 border-collapse text-[13px]">
@@ -211,6 +212,13 @@ async function save() {
                 class="px-3 py-2 font-medium"
               >
                 WORKSHOP-ID
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2 font-medium"
+                title="Auf der Landingpage vorstellen, mit Beschreibung aus dem Steam Workshop"
+              >
+                LANDINGPAGE
               </th>
               <th
                 scope="col"
@@ -245,6 +253,13 @@ async function save() {
                   inputmode="numeric"
                   class="w-32.5 font-mono"
                   :aria-label="`Workshop-ID ${c.name}`"
+                />
+              </td>
+              <td class="px-3 py-1 text-center">
+                <EuCheck
+                  :checked="!!c.featured"
+                  :aria-label="`${c.name} auf der Landingpage`"
+                  @change="c.featured = ($event.target as HTMLInputElement).checked"
                 />
               </td>
               <td class="px-5 py-1 text-right whitespace-nowrap">
@@ -514,6 +529,33 @@ async function save() {
             >
               ×
             </EuButton>
+            <div class="flex basis-full flex-wrap items-center gap-x-4 gap-y-2 pl-0.5">
+              <EuCheckLabel
+                v-model="o.defaultOn"
+                data-testid="modset-option-default"
+              >
+                Standardmäßig aktiv{{ g.exactlyOne ? ' (Vorauswahl der Gruppe)' : '' }}
+              </EuCheckLabel>
+              <EuCheckLabel
+                :model-value="!!o.featured"
+                @update:model-value="v => (o.featured = v)"
+              >
+                Auf der Landingpage
+              </EuCheckLabel>
+              <EuInput
+                v-model="o.warning"
+                size="s"
+                class="flex-[1_1_320px]"
+                :class="o.warning.trim() ? 'border-warn text-warn-text' : ''"
+                :aria-label="`Warnung ${o.name}`"
+                placeholder="Warnung (optional), z. B. „Nur für den Missionsbau – nicht auf dem Server laden“"
+                data-testid="modset-option-warning-input"
+              />
+            </div>
+            <span
+              v-if="g.exactlyOne && o.defaultOn && g.options.filter(x => x.defaultOn).length > 1"
+              class="basis-full text-[11px] text-warn-text"
+            >Nur eine Auswahl möglich: Vorausgewählt ist die erste Standard-Mod der Gruppe.</span>
             <span
               v-if="!o.workshopId.trim()"
               class="basis-full text-[11px] text-warn-text"
@@ -565,7 +607,7 @@ async function save() {
           <EuButton
             size="s"
             class="self-start"
-            @click="g.options.push({ name: '', workshopId: '', description: '', deps: [] })"
+            @click="g.options.push({ name: '', workshopId: '', description: '', warning: '', defaultOn: false, deps: [] })"
           >
             + Mod in „{{ g.name }}“
           </EuButton>

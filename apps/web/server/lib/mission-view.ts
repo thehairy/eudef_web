@@ -427,6 +427,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     signupOpensAt: st.m.signupOpensAt,
     map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
+    /** Fest eingetragene Modset-Version; leer = immer die aktuelle */
+    modsetVersion: st.m.modsetVersion,
     dlcs: st.dlcIds.map(id => ({ id, name: dlcName(id) })),
     ups: st.ups,
     upsPassed: ups,

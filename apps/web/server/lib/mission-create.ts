@@ -11,6 +11,7 @@ import { approvalContext, loadMaster } from './mission-data.ts'
 import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
 import { sortByName } from './mission-admin.ts'
+import { modsetVersions } from './modset.ts'
 import type { Db } from './people.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -30,6 +31,8 @@ export interface MissionDetailsInput {
   mapId: number | null
   mapName: string
   loadoutId: number | null
+  /** Modset-Version für die Mission; leer/fehlend = immer die aktuelle */
+  modsetVersion?: string
   dlcIds: number[]
   /** Reihenfolge: erster = Hauptzeus */
   zeusIds: number[]
@@ -62,10 +65,13 @@ export async function wizardData(db: Db, v: Viewer) {
   ])
   const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
   const presets = await loadPresets(db, null)
+  const versions = await modsetVersions(db)
   const ownPresets = ownSlots ? await loadPresets(db, v.id) : []
   return {
     maps: sortByName(maps).map(m => ({ id: m.id, name: m.name, biome: m.biome, image: m.image })),
     loadouts: loadouts.map(l => ({ id: l.id, name: l.name })),
+    /** Modset-Versionen zur Auswahl, aktuelle zuerst */
+    modsetVersions: versions.map(x => ({ version: x.version, current: x.current, savedOn: x.savedOn })),
     dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
     radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault })),
     roles: master.roleList,
@@ -94,6 +100,8 @@ function dates(i: MissionDetailsInput) {
 }
 
 async function validRefs(tx: Tx, i: MissionDetailsInput) {
+  const mv = i.modsetVersion?.trim() ?? ''
+  if (mv && !(await modsetVersions(tx)).some(x => x.version === mv)) throw new ServiceError(`Modset-Version ${mv} gibt es nicht (mehr).`, 400)
   if (!i.zeusIds.length) throw new ServiceError('Bitte einen Hauptzeus wählen.', 400)
   const ids = [...new Set([...i.zeusIds, ...(i.builderId ? [i.builderId] : []), ...(i.training?.trainerId ? [i.training.trainerId] : [])])]
   const found = await tx.select({ id: s.member.id }).from(s.member).where(inArray(s.member.id, ids))
@@ -161,6 +169,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         mapId: input.mapId,
         mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
         loadoutId: input.loadoutId,
+        modsetVersion: input.modsetVersion?.trim() ?? '',
         builderId: input.builderId,
         signupOpensAt: d.opens,
         publishedAt: status === 'published' ? now : null,
@@ -263,6 +272,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       mapId: input.mapId,
       mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
       loadoutId: input.loadoutId,
+      ...(input.modsetVersion !== undefined ? { modsetVersion: input.modsetVersion.trim() } : {}),
       builderId: input.builderId,
       signupOpensAt: d.opens,
     }).where(eq(s.mission.id, missionId))

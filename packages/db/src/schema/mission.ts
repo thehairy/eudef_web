@@ -32,6 +32,8 @@ export const mission = mysqlTable('mission', {
   /** Karte als Freitext, wenn sie nicht im Katalog steht */
   mapName: varchar({ length: 128 }).notNull().default(''),
   loadoutId: fk().references(() => catalogLoadout.id, { onDelete: 'set null' }),
+  /** Modset-Version für diese Mission (z. B. „v2.1.0“); leer = immer die aktuelle */
+  modsetVersion: varchar({ length: 32 }).notNull().default(''),
   builderId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */

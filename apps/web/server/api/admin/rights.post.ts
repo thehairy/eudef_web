@@ -9,6 +9,7 @@ const Target = z.union([
 
 const Body = z.discriminatedUnion('type', [
   z.object({ type: z.literal('grant'), permission: z.string().max(64), target: Target, on: z.boolean() }),
+  z.object({ type: z.literal('grantMany'), permissions: z.array(z.string().max(64)).min(1).max(100), target: Target, on: z.boolean() }),
   z.object({ type: z.literal('superuser'), memberId: z.number().int().positive(), on: z.boolean() }),
   z.object({ type: z.literal('text'), permission: z.string().max(64), name: z.string().max(PERMISSION_NAME_MAX + 64), description: z.string().max(PERMISSION_DESCRIPTION_MAX + 64) }),
 ])
@@ -22,6 +23,10 @@ export default defineEventHandler(async (event) => {
   await runService(async () => {
     switch (body.type) {
       case 'grant': return setGrant(db, actor, body)
+      // „Alle“/„Keine“ eines Bereichs: nacheinander, jede Änderung mit eigenem Protokolleintrag
+      case 'grantMany':
+        for (const permission of new Set(body.permissions)) await setGrant(db, actor, { permission, target: body.target, on: body.on })
+        return
       case 'superuser': return setSuperuser(db, actor, body.memberId, body.on)
       case 'text': return setPermissionText(db, actor, body)
     }

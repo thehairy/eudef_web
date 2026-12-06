@@ -30,6 +30,8 @@ export function readDemoModset(raw: unknown): { modset: StoredModset, updatedOn:
           name: str(o.n),
           workshopId: str(o.id),
           description: str(o.d),
+          warning: '',
+          defaultOn: false,
           deps: arr(o.sub).map(pair).filter(([n]) => n).map(([name = '', workshopId = '']) => ({ name, workshopId })),
         })),
       })),

@@ -41,6 +41,7 @@ export const DetailsSchema = z.object({
   mapId: z.number().int().positive().nullable(),
   mapName: z.string().max(128),
   loadoutId: z.number().int().positive().nullable(),
+  modsetVersion: z.string().max(32).optional(),
   dlcIds: z.array(z.number().int().positive()).max(30),
   zeusIds: z.array(z.number().int().positive()).max(10),
   builderId: z.number().int().positive().nullable(),

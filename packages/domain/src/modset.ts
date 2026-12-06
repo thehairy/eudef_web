@@ -8,6 +8,11 @@ export interface ModRef {
   workshopId: string
 }
 
+/** Kern-Mod; `featured` = auf der Landingpage vorgestellt (Beschreibung aus dem Steam Workshop) */
+export interface CoreMod extends ModRef {
+  featured?: boolean
+}
+
 /** Creator DLC: gekauft → DLC-Liste am Ende, nicht gekauft → Kompatibilitätsdaten ganz oben */
 export interface ModsetDlc {
   name: string
@@ -23,6 +28,12 @@ export interface ModsetOption {
   /** Leer = für Spieler gesperrt („Workshop-ID fehlt“) */
   workshopId: string
   description: string
+  /** Warnung, die Spieler immer sehen (z. B. „nur für den Missionsbau, nicht auf dem Server“); leer = keine */
+  warning: string
+  /** Standardmäßig aktiv: Spieler müssen die Mod selbst abwählen */
+  defaultOn: boolean
+  /** Auf der Landingpage vorgestellt */
+  featured?: boolean
   /** Abhängigkeiten und Compats, die automatisch mitkommen */
   deps: ModRef[]
 }
@@ -39,15 +50,20 @@ export interface ModsetContent {
   coreName: string
   additionalName: string
   /** Reihenfolge = Ladereihenfolge */
-  core: ModRef[]
+  core: CoreMod[]
   dlcs: ModsetDlc[]
   groups: ModsetGroup[]
 }
 
-/** Auswahl eines Mitglieds: gekaufte DLCs (Steam-App-ID) und gewählte optionale Mods (Workshop-ID) */
+/**
+ * Auswahl eines Mitglieds: gekaufte DLCs (Steam-App-ID), ausdrücklich gewählte optionale Mods (Workshop-ID) und
+ * abgewählte Standard-Mods. Standard-Mods sind aktiv, solange sie nicht in `off` stehen; so wirkt ein später
+ * gesetzter Standard auch bei Mitgliedern, die schon eine Auswahl gespeichert haben.
+ */
 export interface ModsetSelection {
   ownedDlcs: readonly string[]
   options: readonly string[]
+  off?: readonly string[]
 }
 
 export interface PresetMod extends ModRef {
@@ -78,18 +94,95 @@ export function compatNameFor(dlcName: string): string {
   return `Arma 3 Creator DLC: ${dlcName} - Compatibility Data for Non-Owners`
 }
 
-/** Gewählte Optionen einer Gruppe; bei „genau eine“ zählt nur die erste gewählte */
-function pickedOptions(group: ModsetGroup, chosen: ReadonlySet<string>): ModsetOption[] {
-  const on = group.options.filter(o => o.workshopId && chosen.has(o.workshopId))
-  return group.exactlyOne ? on.slice(0, 1) : on
+/**
+ * Aktive Optionen einer Gruppe: ausdrücklich gewählte und nicht abgewählte Standard-Mods. Bei „genau eine“ gewinnt
+ * eine ausdrücklich gewählte vor dem Standard, sonst die erste in der Reihenfolge der Gruppe.
+ */
+function pickedOptions(group: ModsetGroup, chosen: ReadonlySet<string>, off: ReadonlySet<string>): ModsetOption[] {
+  const avail = group.options.filter(o => o.workshopId)
+  const isDefault = (o: ModsetOption) => o.defaultOn && !off.has(o.workshopId)
+  if (group.exactlyOne) {
+    const explicit = avail.filter(o => chosen.has(o.workshopId))
+    return (explicit.length ? explicit : avail.filter(isDefault)).slice(0, 1)
+  }
+  return avail.filter(o => chosen.has(o.workshopId) || isDefault(o))
 }
 
-/** Bereinigt eine Auswahl: unbekannte IDs fallen weg, bei „genau eine“ bleibt höchstens eine je Gruppe */
+/**
+ * Bereinigt eine Auswahl: unbekannte IDs fallen weg, Standard-Mods werden eingerechnet, bei „genau eine“ bleibt
+ * höchstens eine je Gruppe. `options` ist danach die tatsächlich aktive Liste.
+ */
 export function normalizeSelection(m: ModsetContent, sel: ModsetSelection): ModsetSelection {
   const chosen = new Set(sel.options)
+  const off = new Set(sel.off ?? [])
+  const known = new Set(m.groups.flatMap(g => g.options.map(o => o.workshopId)).filter(Boolean))
   return {
     ownedDlcs: m.dlcs.filter(d => sel.ownedDlcs.includes(d.appId)).map(d => d.appId),
-    options: m.groups.flatMap(g => pickedOptions(g, chosen).map(o => o.workshopId)),
+    options: m.groups.flatMap(g => pickedOptions(g, chosen, off).map(o => o.workshopId)),
+    off: [...off].filter(id => known.has(id)),
+  }
+}
+
+const without = (xs: readonly string[], drop: ReadonlySet<string>) => xs.filter(x => !drop.has(x))
+
+/**
+ * Optionale Mod an- oder abwählen. Eine abgewählte Standard-Mod wird in `off` gemerkt; bei „genau eine“ ersetzt die
+ * Wahl alle anderen der Gruppe (auch den Standard). Arbeitet auf der gespeicherten, nicht der bereinigten Auswahl.
+ */
+export function toggleModsetOption(m: ModsetContent, sel: ModsetSelection, groupIndex: number, workshopId: string): ModsetSelection {
+  const g = m.groups[groupIndex]
+  const o = g?.options.find(x => x.workshopId === workshopId)
+  if (!g || !o || !workshopId) return sel
+  const off = sel.off ?? []
+  const only = new Set([workshopId])
+  if (g.exactlyOne) {
+    const inGroup = new Set(g.options.map(x => x.workshopId))
+    const otherDefaults = g.options.filter(x => x.defaultOn && x.workshopId && x.workshopId !== workshopId).map(x => x.workshopId)
+    return { ...sel, options: [...without(sel.options, inGroup), workshopId], off: [...new Set([...without(off, only), ...otherDefaults])] }
+  }
+  const on = normalizeSelection(m, sel).options.includes(workshopId)
+  if (on) return { ...sel, options: without(sel.options, only), off: o.defaultOn ? [...without(off, only), workshopId] : without(off, only) }
+  return { ...sel, options: [...without(sel.options, only), workshopId], off: without(off, only) }
+}
+
+/** „Ohne“ in einer Gruppe mit genau einer Auswahl: nichts gewählt, Standard abgewählt */
+export function clearModsetGroup(m: ModsetContent, sel: ModsetSelection, groupIndex: number): ModsetSelection {
+  const g = m.groups[groupIndex]
+  if (!g) return sel
+  const inGroup = new Set(g.options.map(x => x.workshopId))
+  const defaults = g.options.filter(x => x.defaultOn && x.workshopId).map(x => x.workshopId)
+  return { ...sel, options: without(sel.options, inGroup), off: [...new Set([...(sel.off ?? []), ...defaults])] }
+}
+
+/** Gewählte Mods mit Warnung (für den Hinweis am Preset) */
+export function selectedWarnings(m: ModsetContent, sel: ModsetSelection): { name: string, warning: string }[] {
+  const on = new Set(normalizeSelection(m, sel).options)
+  return m.groups.flatMap(g => g.options).filter(o => o.warning && on.has(o.workshopId)).map(o => ({ name: o.name, warning: o.warning }))
+}
+
+/** Ältere gespeicherte Stände (Archiv) ohne neuere Felder lesbar machen */
+export function normalizeModsetContent(raw: Partial<Omit<ModsetContent, 'groups'>> & { groups?: { name?: string, exactlyOne?: boolean, options?: Partial<ModsetOption>[] }[] }): ModsetContent {
+  const str = (x: unknown) => (typeof x === 'string' ? x : '')
+  const refs = (xs: unknown) => (Array.isArray(xs) ? xs : []).map((x: Partial<ModRef>) => ({ name: str(x?.name), workshopId: str(x?.workshopId) }))
+  return {
+    version: str(raw.version),
+    coreName: str(raw.coreName),
+    additionalName: str(raw.additionalName),
+    core: (Array.isArray(raw.core) ? raw.core : []).map((x: Partial<CoreMod>) => ({ name: str(x?.name), workshopId: str(x?.workshopId), featured: !!x?.featured })),
+    dlcs: (Array.isArray(raw.dlcs) ? raw.dlcs : []).map(d => ({ name: str(d?.name), appId: str(d?.appId), compatId: str(d?.compatId), compatName: str(d?.compatName) })),
+    groups: (Array.isArray(raw.groups) ? raw.groups : []).map(g => ({
+      name: str(g?.name),
+      exactlyOne: !!g?.exactlyOne,
+      options: (Array.isArray(g?.options) ? g.options : []).map(o => ({
+        name: str(o?.name),
+        workshopId: str(o?.workshopId),
+        description: str(o?.description),
+        warning: str(o?.warning),
+        defaultOn: !!o?.defaultOn,
+        featured: !!o?.featured,
+        deps: refs(o?.deps),
+      })),
+    })),
   }
 }
 
@@ -101,6 +194,7 @@ export function normalizeSelection(m: ModsetContent, sel: ModsetSelection): Mods
 export function buildPreset(m: ModsetContent, sel: ModsetSelection): Preset {
   const owned = new Set(sel.ownedDlcs)
   const chosen = new Set(sel.options)
+  const off = new Set(sel.off ?? [])
   const raw: PresetMod[] = []
   const dlcs: Preset['dlcs'] = []
   let compat = 0
@@ -114,7 +208,7 @@ export function buildPreset(m: ModsetContent, sel: ModsetSelection): Preset {
   for (const c of m.core) raw.push({ name: c.name, workshopId: c.workshopId })
   let optional = 0
   for (const g of m.groups) {
-    for (const o of pickedOptions(g, chosen)) {
+    for (const o of pickedOptions(g, chosen, off)) {
       raw.push({ name: o.name, workshopId: o.workshopId })
       optional++
       for (const x of o.deps) if (x.workshopId) raw.push({ name: x.name, workshopId: x.workshopId, dependencyOf: o.name })
@@ -213,8 +307,9 @@ export function presetFileVersion(text: string): string | null {
  * Kern-Mods aus einem Launcher-Preset übernehmen: Kompatibilitätsdaten der DLCs und optionale Mods (samt Abhängigkeiten)
  * werden erkannt und ausgelassen, die Reihenfolge der Datei bleibt.
  */
-export function coreFromPreset(m: Pick<ModsetContent, 'dlcs' | 'groups'>, text: string): { core: ModRef[], skipped: number, fileVersion: string | null } {
-  const rows = parsePreset(text)
+export function coreFromPreset(m: Pick<ModsetContent, 'dlcs' | 'groups'> & { core?: CoreMod[] }, text: string): { core: CoreMod[], skipped: number, fileVersion: string | null } {
+  const featured = new Set((m.core ?? []).filter(c => c.featured).map(c => c.workshopId))
+  const rows = parsePreset(text).map(r => (featured.has(r.workshopId) ? { ...r, featured: true } : r))
   const skip = new Set<string>()
   for (const d of m.dlcs) if (d.compatId) skip.add(d.compatId)
   for (const g of m.groups) for (const o of g.options) if (o.workshopId) skip.add(o.workshopId)
@@ -302,4 +397,26 @@ export function modsetIssues(m: ModsetContent): string[] {
     }
   }
   return bad
+}
+
+/** Auf der Landingpage vorgestellte Mods (Kern und optional) in Modset-Reihenfolge, je Workshop-ID einmal */
+export function featuredMods(m: Pick<ModsetContent, 'core' | 'groups'>): ModRef[] {
+  const all = [...m.core.filter(c => c.featured), ...m.groups.flatMap(g => g.options.filter(o => o.featured))]
+  const seen = new Set<string>()
+  return all.filter(x => x.workshopId && !seen.has(x.workshopId) && seen.add(x.workshopId)).map(x => ({ name: x.name, workshopId: x.workshopId }))
+}
+
+/**
+ * Workshop-Beschreibung (Steam-BBCode) als kurzer Fließtext für die Landingpage: Bilder, Videos, Code und Überschriften fallen weg,
+ * Links behalten ihren Text, Absätze werden zu Leerzeichen; gekürzt am Wortende mit „…“.
+ */
+export function workshopSummary(bbcode: string, max = 280): string {
+  let t = (bbcode || '').slice(0, 20000).replace(/\[(img|previewyoutube|code|noparse|h1|h2|h3)[^\]]*\][\s\S]*?\[\/\1\]/gi, ' ')
+  t = t.replace(/\[url=[^\]]*\]([\s\S]*?)\[\/url\]/gi, '$1')
+  t = t.replace(/\[\*\]/g, ' · ').replace(/\[\/?[a-z0-9]+(?:=[^\]]*)?\]/gi, ' ')
+  t = t.replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s·]+/, '').trim()
+  if (t.length <= max) return t
+  const cut = t.slice(0, max + 1)
+  const at = cut.lastIndexOf(' ')
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut.slice(0, max)).replace(/[\s,;:.·–-]+$/, '')} …`
 }

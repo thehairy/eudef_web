@@ -103,13 +103,10 @@ const taken = computed(() => new Set((data.value?.mappings ?? [])
   ?.groups.map(g => g.groupId) ?? []))
 const groupLabel = (id: string) => data.value?.groups.find(g => g.id === id)?.name ?? `#${id}`
 /* Auswahl wie bei den DLCs einer Mission: gewählte Gruppen als Pills, der Rest im Auswahlfeld */
-const freeGroups = computed(() => (data.value?.groups ?? []).filter(g => !taken.value.has(g.id) && !form.groupIds.includes(g.id)))
-function addGroup(e: Event) {
-  const el = e.target as HTMLSelectElement
-  const id = el.value
-  el.value = ''
-  if (id) toggleGroup(id, true)
-}
+/* Reihenfolge wie im TeamSpeak-Client (der Server liefert sie schon so), Suche im Feld */
+const freeGroups = computed(() => (data.value?.groups ?? [])
+  .filter(g => !taken.value.has(g.id) && !form.groupIds.includes(g.id))
+  .map(g => ({ value: g.id, label: g.name })))
 function toggleGroup(id: string, on: boolean) {
   form.groupIds = on ? [...form.groupIds, id] : form.groupIds.filter(g => g !== id)
 }
@@ -509,25 +506,14 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
                   @click="toggleGroup(id, false)"
                 >×</button>
               </span>
-              <EuInput
-                value=""
-                as="select"
-                class="w-52"
-                aria-label="Servergruppe hinzufügen"
-                data-testid="ts-map-group-add"
-                @change="addGroup"
-              >
-                <option value="">
-                  + Gruppe hinzufügen …
-                </option>
-                <option
-                  v-for="g in freeGroups"
-                  :key="g.id"
-                  :value="g.id"
-                >
-                  {{ g.name }}
-                </option>
-              </EuInput>
+              <EuSearchAdd
+                v-if="freeGroups.length"
+                :options="freeGroups"
+                label="Servergruppe hinzufügen"
+                placeholder="+ Gruppe suchen …"
+                testid="ts-map-group-add"
+                @add="toggleGroup(String($event), true)"
+              />
             </div>
             <EuInput
               v-else

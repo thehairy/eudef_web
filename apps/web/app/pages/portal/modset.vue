@@ -3,14 +3,24 @@
  * 05.1 Modset wie in der Demo (DS: ModsetConfigurator, PresetSummary): Creator DLCs als gekauft/nicht gekauft,
  * optionale Mods in Gruppen, rechts das Preset mit Download (.html wie aus dem Launcher). Die Auswahl merkt sich der
  * Browser. Mit „Modset & optionale Mods bearbeiten“ öffnet „Modset bearbeiten“ den Editor (DS: ModsetEditor).
+ * Ältere Versionen bleiben herunterladbar (`?version=v2.0.0`, z. B. vom Link einer Mission). Standard-Mods sind
+ * vorausgewählt, bis man sie abwählt; Mods mit Warnung zeigen sie immer und noch einmal am Preset.
  */
-import { buildPreset, formatGermanDate, type ModsetSelection, normalizeSelection, STORE_URL, WORKSHOP_URL } from '@eudef/domain'
+import {
+  buildPreset, clearModsetGroup, formatGermanDate, type ModsetSelection, normalizeSelection, selectedWarnings, STORE_URL, toggleModsetOption, WORKSHOP_URL,
+} from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Modset · EUDEF', robots: 'noindex' })
 
-const { data, error, refresh } = await useFetch('/api/modset')
+const route = useRoute()
+const wanted = computed(() => (typeof route.query.version === 'string' ? route.query.version : ''))
+const { data, error, refresh } = await useFetch('/api/modset', { query: computed(() => (wanted.value ? { version: wanted.value } : {})) })
+function pickVersion(v: string) {
+  editing.value = false
+  navigateTo({ query: v && v !== data.value?.current ? { version: v } : {} }, { replace: true })
+}
 
 /* Auswahl je Browser: gekaufte DLCs (App-ID) und gewählte optionale Mods (Workshop-ID) */
 const STORE_KEY = 'eudef.modset'
@@ -18,7 +28,9 @@ const sel = ref<ModsetSelection>({ ownedDlcs: [], options: [] })
 onMounted(() => {
   try {
     const raw = JSON.parse(localStorage.getItem(STORE_KEY) ?? 'null') as ModsetSelection | null
-    if (raw && Array.isArray(raw.ownedDlcs) && Array.isArray(raw.options)) sel.value = { ownedDlcs: raw.ownedDlcs.map(String), options: raw.options.map(String) }
+    if (raw && Array.isArray(raw.ownedDlcs) && Array.isArray(raw.options)) {
+      sel.value = { ownedDlcs: raw.ownedDlcs.map(String), options: raw.options.map(String), off: Array.isArray(raw.off) ? raw.off.map(String) : [] }
+    }
   }
   catch {
     /* kaputte Auswahl: neu anfangen */
@@ -38,19 +50,32 @@ function setOwned(appId: string, owned: boolean) {
   const rest = picked.value.ownedDlcs.filter(x => x !== appId)
   setSel({ ...picked.value, ownedDlcs: owned ? [...rest, appId] : rest })
 }
+/* Gespeichert wird die Auswahl selbst (nicht die bereinigte), damit Standard-Mods und andere Versionen sie nicht verwischen */
 function toggleOption(groupIndex: number, workshopId: string) {
-  const g = data.value!.groups[groupIndex]!
-  const inGroup = new Set(g.options.map(o => o.workshopId))
-  const cur = picked.value.options
-  const on = cur.includes(workshopId)
-  const next = g.exactlyOne
-    ? [...cur.filter(x => !inGroup.has(x)), workshopId]
-    : on ? cur.filter(x => x !== workshopId) : [...cur, workshopId]
-  setSel({ ...picked.value, options: next })
+  setSel(toggleModsetOption(data.value!, sel.value, groupIndex, workshopId))
 }
 function clearGroup(groupIndex: number) {
-  const inGroup = new Set(data.value!.groups[groupIndex]!.options.map(o => o.workshopId))
-  setSel({ ...picked.value, options: picked.value.options.filter(x => !inGroup.has(x)) })
+  setSel(clearModsetGroup(data.value!, sel.value, groupIndex))
+}
+const warnings = computed(() => (data.value ? selectedWarnings(data.value, sel.value) : []))
+const deleting = ref('')
+/* Löschen in zwei Schritten: erst fragen, dann „Wirklich löschen“ */
+const asking = ref('')
+async function deleteVersion(v: string) {
+  asking.value = ''
+  deleting.value = v
+  msg.value = ''
+  try {
+    await $fetch('/api/admin/modset/versions', { method: 'DELETE', query: { version: v } })
+    msg.value = `Version ${v} gelöscht.`
+    await refresh()
+  }
+  catch (e) {
+    msg.value = apiError(e).message
+  }
+  finally {
+    deleting.value = ''
+  }
 }
 
 const preset = computed(() => (data.value ? buildPreset(data.value, picked.value) : null))
@@ -68,7 +93,7 @@ const parts = computed(() => {
 const stand = computed(() => {
   const d = data.value
   if (!d?.exists) return 'Noch kein Modset hinterlegt.'
-  return `Stand ${d.version}${d.updatedOn ? ` · aktualisiert am ${formatGermanDate(d.updatedOn)}` : ''}${d.updatedBy ? ` von ${d.updatedBy}` : ''}`
+  return `${d.isCurrent ? 'Stand' : 'Archiv-Stand'} ${d.version}${d.updatedOn ? ` · aktualisiert am ${formatGermanDate(d.updatedOn)}` : ''}${d.updatedBy ? ` von ${d.updatedBy}` : ''}`
 })
 
 const info = ref<string | null>(null)
@@ -108,8 +133,31 @@ function depTitle(deps: { name: string }[]) {
             data-testid="modset-stand"
           >{{ stand }}</span>
         </div>
+        <EuField
+          v-if="data.versions.length > 1 && !editing"
+          label="Version"
+          size="s"
+          class="ml-auto"
+        >
+          <EuInput
+            as="select"
+            size="s"
+            class="font-mono"
+            :value="data.version"
+            data-testid="modset-version-select"
+            @change="(e: Event) => pickVersion((e.target as HTMLSelectElement).value)"
+          >
+            <option
+              v-for="v in data.versions"
+              :key="v.version"
+              :value="v.version"
+            >
+              {{ v.version }}{{ v.current ? ' · aktuell' : '' }}
+            </option>
+          </EuInput>
+        </EuField>
         <EuButton
-          v-if="data.canEdit && !editing"
+          v-if="data.canEdit && data.isCurrent && !editing"
           variant="accent"
           class="min-h-10 px-3.5 text-[13px]"
           @click="editing = true; msg = ''"
@@ -124,6 +172,19 @@ function depTitle(deps: { name: string }[]) {
       >
         {{ msg }}
       </p>
+
+      <EuNotice
+        v-if="!data.isCurrent"
+        variant="warn"
+        title="Ältere Version"
+        data-testid="modset-archived"
+      >
+        Du siehst {{ data.version }}. Aktuell ist {{ data.current }}. Lade diese Version nur für Missionen, die sie ausdrücklich verlangen.
+        <NuxtLink
+          to="/portal/modset"
+          class="ml-1 text-warn-text underline"
+        >Zur aktuellen Version</NuxtLink>
+      </EuNotice>
 
       <ModsetEditor
         v-if="editing"
@@ -226,6 +287,13 @@ function depTitle(deps: { name: string }[]) {
                         @change="toggleOption(gi, o.workshopId)"
                       >{{ o.name }}
                     </label>
+                    <EuChip
+                      v-if="o.defaultOn && o.workshopId"
+                      size="s"
+                      title="Standardmäßig ausgewählt – abwählen, wenn du sie nicht willst"
+                    >
+                      Standard
+                    </EuChip>
                     <span
                       v-if="!o.workshopId"
                       class="text-[11px] text-warn-text"
@@ -253,6 +321,18 @@ function depTitle(deps: { name: string }[]) {
                       i
                     </button>
                   </div>
+                  <EuNotice
+                    v-if="o.warning"
+                    variant="warn"
+                    class="mb-1.5 ml-7 flex items-start gap-2"
+                    data-testid="modset-option-warning"
+                  >
+                    <span
+                      aria-hidden="true"
+                      class="font-bold"
+                    >⚠</span>
+                    <span><strong class="font-semibold">Warnung:</strong> {{ o.warning }}</span>
+                  </EuNotice>
                   <p
                     v-if="info === `${gi}:${oi}`"
                     class="mt-0 mr-0 mb-1 ml-8 text-[13px] text-ink-soft"
@@ -307,6 +387,22 @@ function depTitle(deps: { name: string }[]) {
                   {{ preset.dlcs.length ? preset.dlcs.map(d => d.name).join(', ') : 'keine' }}
                 </dd>
               </dl>
+              <EuNotice
+                v-if="warnings.length"
+                variant="warn"
+                title="Achtung"
+                as="div"
+                data-testid="preset-warnings"
+              >
+                <ul class="m-0 flex list-none flex-col gap-1 p-0">
+                  <li
+                    v-for="w in warnings"
+                    :key="w.name"
+                  >
+                    <strong class="font-semibold">{{ w.name }}:</strong> {{ w.warning }}
+                  </li>
+                </ul>
+              </EuNotice>
               <EuButton
                 variant="primary"
                 size="l"
@@ -382,6 +478,72 @@ function depTitle(deps: { name: string }[]) {
               <li>Fehlende Mods im Steam Workshop abonnieren, Download abwarten.</li>
               <li>Preset laden und starten. Probleme? Neue Spieler buchen einen Techcheck-Termin in ihrem Profil, Mitglieder fragen einen Prüfer auf Discord.</li>
             </ol>
+          </EuCard>
+          <EuCard
+            v-if="data.versions.length"
+            label="VERSIONEN"
+            data-testid="modset-versions"
+          >
+            <ul class="m-0 flex list-none flex-col py-1.5">
+              <li
+                v-for="v in data.versions"
+                :key="v.version"
+                class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-5 py-2 text-[13px]"
+                :class="v.version === data.version ? 'bg-surface-200' : ''"
+              >
+                <NuxtLink
+                  :to="v.current ? '/portal/modset' : { query: { version: v.version } }"
+                  class="font-mono font-semibold no-underline"
+                >{{ v.version }}</NuxtLink>
+                <EuChip
+                  v-if="v.current"
+                  variant="ok"
+                  size="s"
+                >
+                  Aktuell
+                </EuChip>
+                <span class="text-[12px] text-ink-muted">
+                  {{ v.savedOn ? formatGermanDate(v.savedOn) : '' }}{{ v.savedBy ? ` · ${v.savedBy}` : '' }}{{ v.missions ? ` · ${v.missions} ${v.missions === 1 ? 'Mission' : 'Missionen'}` : '' }}
+                </span>
+                <template v-if="data.canEdit && !v.current && !v.missions">
+                  <EuButton
+                    v-if="asking !== v.version"
+                    size="s"
+                    variant="ghost"
+                    class="ml-auto min-h-8 px-2 text-[12px]"
+                    :aria-label="`${v.version} löschen`"
+                    @click="asking = v.version"
+                  >
+                    Löschen
+                  </EuButton>
+                  <span
+                    v-else
+                    class="ml-auto flex gap-1.5"
+                  >
+                    <EuButton
+                      size="s"
+                      variant="danger"
+                      class="min-h-8 px-2 text-[12px]"
+                      :disabled="deleting === v.version"
+                      @click="deleteVersion(v.version)"
+                    >
+                      Wirklich löschen
+                    </EuButton>
+                    <EuButton
+                      size="s"
+                      variant="ghost"
+                      class="min-h-8 px-2 text-[12px]"
+                      @click="asking = ''"
+                    >
+                      Nein
+                    </EuButton>
+                  </span>
+                </template>
+              </li>
+            </ul>
+            <p class="m-0 border-t border-line px-5 py-2.5 text-[12px] text-ink-muted">
+              Jede gespeicherte Version bleibt hier herunterladbar. Missionen können eine Version fest eintragen.
+            </p>
           </EuCard>
         </aside>
       </div>
