@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { applyTrainingGrants } from '../../../lib/training'
 import { addRole, deleteRole, lockRoleForAll, renameRole, saveRules, setRoleDisabled, updateRole } from '../../../lib/role-admin'
 
 const Id = z.number().int().positive()
@@ -19,6 +20,11 @@ const Body = z.discriminatedUnion('op', [
       rankMode: z.enum(['and', 'or']).optional(),
       thenRoleIds: z.array(Id).max(100),
       thenLevel: Level,
+      conditions: z.array(z.discriminatedUnion('kind', [
+        z.object({ kind: z.literal('roleHours'), roleId: Id, hours: z.number().positive().max(99999) }),
+        z.object({ kind: z.literal('areaHours'), areaId: Id, type: z.enum(['operation', 'training']), hours: z.number().positive().max(99999) }),
+        z.object({ kind: z.literal('milestone'), milestoneId: Id }),
+      ])).max(20).optional(),
     })).max(500),
     version: z.string().max(32).optional(),
   }),
@@ -38,7 +44,12 @@ export default defineEventHandler(async (event) => {
       case 'rename': return renameRole(db, actor, body.id, body.name)
       case 'disable': return setRoleDisabled(db, actor, body.id, body.disabled)
       case 'delete': return deleteRole(db, actor, body.id)
-      case 'rules': return saveRules(db, actor, body.rules, body.version)
+      case 'rules': {
+        await saveRules(db, actor, body.rules, body.version)
+        // Neue Ausbildungscenter-Regeln gleich anwenden, nicht erst beim nächsten Takt
+        const granted = await applyTrainingGrants(db, { actorId: actor.id })
+        return { ok: true, granted }
+      }
     }
   })) ?? { ok: true }
 })

@@ -7,12 +7,16 @@
  * stehen bis zum Speichern unten. Innerhalb eines Bereichs lassen sich Regeln mit ↑/↓ umsortieren. Gespeichert wird in der angezeigten Reihenfolge, damit „Regel #n“ in Meldungen passt.
  * Zusätzlich kann eine Regel Ränge verlangen (einer davon genügt), verknüpft mit der Rolle per UND/ODER – oder nur den
  * Rang („keine Rolle“). Solche Regeln stehen in der Gruppe „Nur Rang“.
+ * Stunden- und Meilenstein-Bedingungen bearbeitet man im Reiter „Ausbildungscenter“; hier stehen sie nur als Text und
+ * bleiben beim Speichern erhalten. Regeln ganz ohne Rolle und Rang stehen in der Gruppe „Nur Ausbildung“.
  */
-import { formatLevels, levelsAtLeast, type RankMode, type UnlockCode } from '@eudef/domain'
+import { formatLevels, levelsAtLeast, type RankMode, type RuleCondition, ruleConditionText, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
-interface Rule { ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: number[], rankMode: RankMode, thenRoleIds: number[], thenLevel: UnlockCode }
+interface Rule { ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: number[], rankMode: RankMode, thenRoleIds: number[], thenLevel: UnlockCode, conditions?: RuleCondition[] }
 const props = defineProps<{
+  /** Meilensteine für die Bedingungstexte */
+  milestones?: { id: number, name: string }[]
   roles: { id: number, name: string, disabled: boolean, areaId: number }[]
   areas: { id: number, name: string, color: string }[]
   /** Ränge nach Rangtabelle; `key` = Rangfolge über alle Laufbahnen (höher = höherer Rang) */
@@ -20,17 +24,19 @@ const props = defineProps<{
   rules: Rule[]
   version: string
 }>()
-const emit = defineEmits<{ saved: [] }>()
+const emit = defineEmits<{ saved: [], training: [] }>()
 const toast = useToast()
 
 const draft = ref<Rule[]>([])
 /** Gruppe je Entwurfsregel (Bereich der Bedingungsrolle beim Laden, 'rank' ohne Rolle, 'new' für neue), parallel zu `draft` */
-type GroupKey = number | 'rank' | 'new'
+type GroupKey = number | 'rank' | 'training' | 'new'
 const groupKeys = ref<GroupKey[]>([])
 const base = ref('')
 function load() {
   draft.value = structuredClone(toRaw(props.rules)).map(r => ({ ...r, ifLevels: [...r.ifLevels], rankIds: [...r.rankIds], thenRoleIds: [...r.thenRoleIds] }))
-  groupKeys.value = draft.value.map(r => r.ifRoleId === null ? 'rank' : props.roles.find(x => x.id === r.ifRoleId)?.areaId ?? 0)
+  groupKeys.value = draft.value.map(r => r.ifRoleId === null
+    ? (r.rankIds.length ? 'rank' : 'training')
+    : props.roles.find(x => x.id === r.ifRoleId)?.areaId ?? 0)
   base.value = JSON.stringify(draft.value)
 }
 watch(() => props.rules, load, { immediate: true })
@@ -102,6 +108,7 @@ const ruleGroups = computed(() => {
   const rest = withArea.filter(x => typeof x.key === 'number' && !props.areas.some(a => a.id === x.key))
   if (rest.length) groups.push({ key: 0, name: 'Ohne Bereich', color: null, items: rest })
   groups.push({ key: 'rank', name: 'Nur Rang', color: null, items: withArea.filter(x => x.key === 'rank') })
+  groups.push({ key: 'training', name: 'Nur Ausbildung (Stunden, Meilensteine)', color: null, items: withArea.filter(x => x.key === 'training') })
   groups.push({ key: 'new', name: 'Neu – noch nicht gespeichert', color: null, items: withArea.filter(x => x.key === 'new') })
   let n = 0
   return groups.filter(g => g.items.length).map(g => ({ ...g, items: g.items.map(x => ({ ...x, n: ++n })) }))
@@ -122,8 +129,16 @@ function condText(levels: UnlockCode[]) {
 function ruleCondText(r: Rule) {
   const role = r.ifRoleId === null ? '' : `${roleName(r.ifRoleId)} ${condText(r.ifLevels)}`
   const rank = r.rankIds.length ? `Rang ${r.rankIds.map(rankName).join(' oder ')}` : ''
-  if (role && rank) return `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}`
-  return role || rank || 'keine Bedingung gewählt'
+  const head = role && rank ? `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}` : role || rank
+  const extra = trainingText(r)
+  if (!extra) return head || 'keine Bedingung gewählt'
+  return head ? `${role && rank && r.rankMode === 'or' ? `(${head})` : head} und ${extra}` : extra
+}
+const areaName = (id: number) => props.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
+const milestoneName = (id: number) => props.milestones?.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
+/** Ausbildungscenter-Bedingungen als Text („mind. 20 h als …“ und …) */
+function trainingText(r: Rule) {
+  return (r.conditions ?? []).map(c => ruleConditionText(c, { role: roleName, area: areaName, milestone: milestoneName })).join(' und ')
 }
 function toggleLevel(r: Rule, c: UnlockCode) {
   r.ifLevels = r.ifLevels.includes(c) ? r.ifLevels.filter(x => x !== c) : [...r.ifLevels, c]
@@ -198,6 +213,8 @@ async function save() {
         Fällt die Bedingung weg (Änderung, Herabstufung, Degradierung oder Rollensperre per Sanktion), fallen auch die abgeleiteten
         Freigaben weg. Regeln können aufeinander aufbauen. Nach einer Änderung hier überschreibt der Import der
         Mitgliederliste die Regeln nur noch mit <code class="font-mono">--force-rules</code>.
+        Regeln mit Stunden oder Meilensteinen (Ausbildungscenter) werden dagegen einmalig vergeben: Ist die Bedingung
+        erfüllt, trägt das Portal die Freigabe als eigene Freigabe ein, und sie bleibt.
       </p>
     </div>
     <p
@@ -254,7 +271,7 @@ async function save() {
               @change="setRole(r, $event)"
             >
               <option value="">
-                – keine Rolle (nur Rang) –
+                {{ r.conditions?.length ? '– keine Rolle –' : '– keine Rolle (nur Rang) –' }}
               </option>
               <optgroup
                 v-for="rg in roleGroups"
@@ -398,6 +415,24 @@ async function save() {
                 </option>
               </optgroup>
             </EuInput>
+          </div>
+          <div
+            v-if="r.conditions?.length"
+            class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft"
+            data-testid="unlock-rule-training"
+          >
+            <span class="font-mono text-[11px] text-ink-dim">+</span>
+            <span>und {{ trainingText(r) }}</span>
+            <EuChip variant="rule">
+              EINMALIG VERGEBEN
+            </EuChip>
+            <EuButton
+              size="s"
+              variant="ghost"
+              @click="emit('training')"
+            >
+              Im Ausbildungscenter bearbeiten →
+            </EuButton>
           </div>
           <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
             <span class="font-mono text-[11px] text-ink-dim">→</span>

@@ -20,7 +20,25 @@ export interface UnlockRule {
   rankMode?: RankMode
   thenRoleIds: number[]
   thenLevel: UnlockCode
+  /**
+   * Ausbildungscenter: zusätzliche Bedingungen (Stunden, Meilensteine), alle müssen erfüllt sein (UND), zusätzlich zur
+   * Rollen-/Rang-Bedingung, falls gesetzt. Regeln mit solchen Bedingungen werden nicht live berechnet: Sind sie einmal
+   * erfüllt, trägt das Portal die Freigabe als eigene Freigabe ein, und sie bleibt (siehe `pendingGrants`).
+   */
+  conditions?: readonly RuleCondition[]
 }
+
+/** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter */
+export type RuleCondition
+  /** Gutgeschriebene Einsatzstunden in genau dieser Rolle */
+  = | { kind: 'roleHours', roleId: number, hours: number }
+  /** Einsatz- oder Ausbildungszeit im Stundenkonto eines Bereichs */
+    | { kind: 'areaHours', areaId: number, type: 'operation' | 'training', hours: number }
+  /** Meilenstein erreicht (im Profil abgehakt) */
+    | { kind: 'milestone', milestoneId: number }
+
+/** Regel mit Bedingungen aus dem Ausbildungscenter (wird einmalig vergeben statt live berechnet) */
+export const isGrantRule = (r: UnlockRule) => (r.conditions?.length ?? 0) > 0
 
 const RANK: Record<UnlockCode, number> = { 'X': 3, '1': 2, '2': 1, '-': 0, 'N': -1 }
 
@@ -98,7 +116,7 @@ export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlyS
   let rule: UnlockRule | null = null
   const next = new Set(seen).add(roleId)
   for (const r of ctx.rules) {
-    if (!r.thenRoleIds.includes(roleId) || unlockRank(r.thenLevel) <= unlockRank(code)) continue
+    if (isGrantRule(r) || !r.thenRoleIds.includes(roleId) || unlockRank(r.thenLevel) <= unlockRank(code)) continue
     if (ruleMet(ctx, r, next)) {
       code = r.thenLevel
       rule = r
@@ -111,11 +129,14 @@ export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlyS
   return { code, rule }
 }
 
-/** Ist die Bedingung einer Regel erfüllt? Rollen-Bedingung über die wirksame Stufe (auch über Ketten), Rang direkt. */
+/**
+ * Ist die Rollen-/Rang-Bedingung einer Regel erfüllt? Rollen-Bedingung über die wirksame Stufe (auch über Ketten), Rang
+ * direkt. Hat die Regel weder Rolle noch Rang, gilt das als erfüllt nur bei einer Regel mit Ausbildungscenter-Bedingungen.
+ */
 function ruleMet(ctx: UnlockContext, r: UnlockRule, seen: ReadonlySet<number>): boolean {
   const ranks = r.rankIds ?? []
   const rankOk = ranks.length ? ctx.rankId != null && ranks.includes(ctx.rankId) : null
-  if (r.ifRoleId === null) return rankOk === true
+  if (r.ifRoleId === null) return rankOk ?? isGrantRule(r)
   if (rankOk !== null) {
     if (r.rankMode === 'or' && rankOk) return true
     if (r.rankMode !== 'or' && !rankOk) return false
@@ -130,19 +151,100 @@ export function rankConditionText(rankIds: readonly number[], rankName: (id: num
   return `Rang ${rankIds.map(rankName).join(' oder ')}`
 }
 
-/** Bedingungsteil einer Regel („Rolle A mindestens …“, „Rang …“, „Rolle A … und Rang …“) */
-export function unlockConditionText(r: UnlockRule, roleName: (id: number) => string, rankName: (id: number) => string = () => 'Unbekannter Rang'): string {
+/** Namen für Regeltexte */
+export interface RuleLabels {
+  role: (id: number) => string
+  rank?: (id: number) => string
+  area?: (id: number) => string
+  milestone?: (id: number) => string
+}
+
+const fmtH = (h: number) => `${String(Math.round(h * 100) / 100).replace('.', ',')} h`
+
+/** Text einer Ausbildungscenter-Bedingung: „mind. 20 h als Schütze“, „mind. 6 h Ausbildungszeit in San“ */
+export function ruleConditionText(c: RuleCondition, labels: RuleLabels): string {
+  if (c.kind === 'roleHours') return `mind. ${fmtH(c.hours)} als ${labels.role(c.roleId)}`
+  if (c.kind === 'areaHours') return `mind. ${fmtH(c.hours)} ${c.type === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
+  return `Meilenstein „${labels.milestone?.(c.milestoneId) ?? 'Unbekannter Meilenstein'}“`
+}
+
+/** Bedingungsteil einer Regel („Rolle A mindestens …“, „Rang …“, „Rolle A … und Rang …“, „… und mind. 20 h als …“) */
+export function unlockConditionText(r: UnlockRule, roleName: ((id: number) => string) | RuleLabels, rankName: (id: number) => string = () => 'Unbekannter Rang'): string {
+  const labels: RuleLabels = typeof roleName === 'function' ? { role: roleName, rank: rankName } : roleName
+  const rn = labels.rank ?? rankName
   const ranks = r.rankIds ?? []
-  const role = r.ifRoleId === null ? '' : `${roleName(r.ifRoleId)} ${conditionText(r.ifLevels)}`
-  if (!ranks.length) return role || 'keine Bedingung'
-  const rank = rankConditionText(ranks, rankName)
-  if (!role) return rank
-  return `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}`
+  const role = r.ifRoleId === null ? '' : `${labels.role(r.ifRoleId)} ${conditionText(r.ifLevels)}`
+  const rank = ranks.length ? rankConditionText(ranks, rn) : ''
+  const head = role && rank ? `${role} ${r.rankMode === 'or' ? 'oder' : 'und'} ${rank}` : role || rank
+  const extra = (r.conditions ?? []).map(c => ruleConditionText(c, labels))
+  // Bei Rolle ODER Rang zusammen mit weiteren Bedingungen klammern, damit das UND eindeutig ist
+  const first = head && role && rank && r.rankMode === 'or' && extra.length ? `(${head})` : head
+  const parts = [first, ...extra].filter(Boolean)
+  return parts.length ? parts.join(' und ') : 'keine Bedingung'
 }
 
 /** Text einer bedingten Freigabe wie in 06.2 */
-export function unlockRuleText(r: UnlockRule, roleName: (id: number) => string, rankName?: (id: number) => string): string {
-  return `Wenn ${unlockConditionText(r, roleName, rankName)}, dann ${r.thenRoleIds.map(roleName).join(', ')} mindestens ${UNLOCK_LABELS[r.thenLevel]}`
+export function unlockRuleText(r: UnlockRule, roleName: ((id: number) => string) | RuleLabels, rankName?: (id: number) => string): string {
+  const labels: RuleLabels = typeof roleName === 'function' ? { role: roleName, rank: rankName } : roleName
+  return `Wenn ${unlockConditionText(r, labels)}, dann ${r.thenRoleIds.map(labels.role).join(', ')} mindestens ${UNLOCK_LABELS[r.thenLevel]}`
+}
+
+/* ------------------------------------------------------------------ Ausbildungscenter: einmalige Vergabe */
+
+/** Stand eines Mitglieds für die Ausbildungscenter-Bedingungen */
+export interface TrainingProgress {
+  /** Gutgeschriebene Einsatzstunden je Rolle (ohne zurückgehaltene) */
+  roleHours: ReadonlyMap<number, number>
+  /** Stundenkonto je Bereich */
+  areas: ReadonlyMap<number, { operation: number, training: number }>
+  /** Erreichte Meilensteine */
+  milestones: ReadonlySet<number>
+}
+
+/** Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1) */
+export function conditionProgress(c: RuleCondition, p: TrainingProgress): { have: number, need: number, met: boolean } {
+  if (c.kind === 'milestone') {
+    const ok = p.milestones.has(c.milestoneId)
+    return { have: ok ? 1 : 0, need: 1, met: ok }
+  }
+  const have = c.kind === 'roleHours' ? (p.roleHours.get(c.roleId) ?? 0) : (p.areas.get(c.areaId)?.[c.type] ?? 0)
+  const r = Math.round(have * 100) / 100
+  return { have: r, need: c.hours, met: r + 1e-9 >= c.hours }
+}
+
+/** Rollen-/Rang-Teil einer Regel erfüllt? (ohne Rolle und Rang bei Ausbildungscenter-Regeln immer) */
+export function ruleBaseMet(ctx: UnlockContext, r: UnlockRule): boolean {
+  return ruleMet(ctx, r, new Set())
+}
+
+/** Ist eine Regel mit Ausbildungscenter-Bedingungen erfüllt (Rolle/Rang live, dazu alle Bedingungen)? */
+export function grantRuleMet(ctx: UnlockContext, r: UnlockRule, p: TrainingProgress): boolean {
+  if (!isGrantRule(r)) return false
+  if (!ruleMet(ctx, r, new Set())) return false
+  return (r.conditions ?? []).every(c => conditionProgress(c, p).met)
+}
+
+/**
+ * Freigaben, die das Portal jetzt einmalig eintragen muss: je Zielrolle die höchste Stufe aus erfüllten Regeln mit
+ * Ausbildungscenter-Bedingungen. Nichts, wenn die Rolle verboten oder für alle gesperrt ist (ohne eigene Ausnahme),
+ * wenn eigene Freigabe oder Grundfreigabe schon mindestens so hoch sind oder wenn das Portal die Stufe schon einmal
+ * vergeben hat (`granted`; so bleibt eine später von Hand gesenkte Freigabe gesenkt).
+ */
+export function pendingGrants(ctx: UnlockContext, p: TrainingProgress, granted: ReadonlyMap<number, UnlockCode>): { roleId: number, level: UnlockCode, rule: UnlockRule }[] {
+  const out = new Map<number, { roleId: number, level: UnlockCode, rule: UnlockRule }>()
+  for (const r of ctx.rules) {
+    if (!grantRuleMet(ctx, r, p)) continue
+    for (const roleId of r.thenRoleIds) {
+      const raw = rawUnlock(ctx, roleId)
+      if (raw === 'N') continue
+      const need = unlockRank(r.thenLevel)
+      if (unlockRank(raw) >= need) continue
+      if (unlockRank(granted.get(roleId) ?? '-') >= need) continue
+      const prev = out.get(roleId)
+      if (!prev || unlockRank(prev.level) < need) out.set(roleId, { roleId, level: r.thenLevel, rule: r })
+    }
+  }
+  return [...out.values()]
 }
 
 /** „mindestens Fest ab 1st UP“, wenn die Liste eine Mindeststufe ist, sonst die Stufen einzeln */

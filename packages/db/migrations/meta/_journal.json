@@ -232,6 +232,13 @@
       "when": 1796590005210,
       "tag": "0033_member_briefing_template",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1796591757467,
+      "tag": "0034_training_center",
+      "breakpoints": true
     }
   ]
 }

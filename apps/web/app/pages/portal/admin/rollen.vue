@@ -1,17 +1,18 @@
 <script setup lang="ts">
 /*
  * 06.2 Rollen & Bereiche (wie die Demo): Reiter Rollen (Grundfreigabe, Bereich, Hinweis, Deaktivieren/Löschen),
- * Bedingte Freigaben und Bereiche & Stundenverteilung.
+ * Bedingte Freigaben, Ausbildungscenter (Meilensteine, Bedingungen je Rolle) und Bereiche & Stundenverteilung.
  */
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Rollen & Bereiche · EUDEF', robots: 'noindex' })
 
-type Tab = 'rollen' | 'regeln' | 'bereiche'
+type Tab = 'rollen' | 'regeln' | 'ausbildung' | 'bereiche'
 const TABS: { key: Tab, label: string }[] = [
   { key: 'rollen', label: 'Rollen' },
   { key: 'regeln', label: 'Bedingte Freigaben' },
+  { key: 'ausbildung', label: 'Ausbildungscenter' },
   { key: 'bereiche', label: 'Bereiche & Stundenverteilung' },
 ]
 const route = useRoute()
@@ -23,6 +24,8 @@ const tab = computed<Tab>({
 
 const toast = useToast()
 const { data, refresh, error } = await useFetch('/api/admin/roles')
+/* Meilensteine nur für die Bedingungstexte im Reiter „Bedingte Freigaben“ */
+const { data: milestones } = await useFetch('/api/admin/milestones')
 const busy = ref<number | 'add' | null>(null)
 async function send(body: Record<string, unknown>, ok: string | null, key: number | 'add') {
   busy.value = key
@@ -342,6 +345,19 @@ async function add() {
         :ranks="data.ranks"
         :rules="data.rules"
         :version="data.rulesVersion"
+        :milestones="milestones?.milestones"
+        @saved="refresh()"
+        @training="tab = 'ausbildung'"
+      />
+
+      <TrainingCenter
+        v-else-if="tab === 'ausbildung' && data"
+        :roles="data.roles"
+        :areas="data.areas"
+        :ranks="data.ranks"
+        :rules="data.rules"
+        :version="data.rulesVersion"
+        @edit-rules="tab = 'regeln'"
         @saved="refresh()"
       />
 

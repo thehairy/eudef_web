@@ -7,7 +7,7 @@ import { asc, desc, eq, inArray, loadSlotList, schema as s, type StoredGroup } f
 import {
   type ApprovalContext, approvalIssues, type AreaInfo, type Assignment, berlinDate, deriveUnlock, type GroupDef, isOnLeave,
   pendingState, type PendingState, type SignupStatus, type SlotLimit, slotKey, Slotting, type UnlockCode, type UnlockContext,
-  parseLevels, type UnlockRule, upsPassed,
+  parseLevels, type RuleCondition, type UnlockRule, upsPassed,
 } from '@eudef/domain'
 import type { Db } from './people.ts'
 import { sanctionAdjusters } from './sanctions.ts'
@@ -54,13 +54,14 @@ export interface MissionMaster {
 }
 
 export async function loadMaster(db: Db): Promise<MissionMaster> {
-  const [roles, areas, transfers, rules, targets, ruleRanks, ranks, limits, limitRoles, dlcs, pinned] = await Promise.all([
+  const [roles, areas, transfers, rules, targets, ruleRanks, ruleConds, ranks, limits, limitRoles, dlcs, pinned] = await Promise.all([
     db.select().from(s.role).orderBy(asc(s.role.sort), asc(s.role.name)),
     db.select().from(s.area).orderBy(asc(s.area.sort)),
     db.select().from(s.areaTransfer),
     db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort)),
     db.select().from(s.unlockRuleTarget),
     db.select().from(s.unlockRuleRank),
+    db.select().from(s.unlockRuleCondition).orderBy(asc(s.unlockRuleCondition.sort), asc(s.unlockRuleCondition.id)),
     db.select({ id: s.rank.id, name: s.rank.name, track: s.rankTrack.name }).from(s.rank).innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId)),
     db.select().from(s.slotLimit).orderBy(asc(s.slotLimit.sort)),
     db.select().from(s.slotLimitRole),
@@ -81,7 +82,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     roles: roleMap,
     roleList,
     areas: areaRows,
-    rules: toUnlockRules(rules, targets, ruleRanks),
+    rules: toUnlockRules(rules, targets, ruleRanks, ruleConds),
     limits: limits.map(l => ({ id: l.id, scope: l.scope, perRole: l.perRole, min: l.min, max: l.max, note: l.note, roleIds: limitRoles.filter(x => x.limitId === l.id).map(x => x.roleId) })),
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
     baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.lockedAll && !r.disabled).map(r => r.id)),
@@ -99,8 +100,10 @@ export function toUnlockRules(
   rules: (typeof s.unlockRule.$inferSelect)[],
   targets: (typeof s.unlockRuleTarget.$inferSelect)[],
   ranks: (typeof s.unlockRuleRank.$inferSelect)[],
+  conds: (typeof s.unlockRuleCondition.$inferSelect)[] = [],
 ): UnlockRule[] {
   return rules.map(r => ({
+    conditions: conds.filter(c => c.ruleId === r.id).map(toRuleCondition).filter(c => c !== null),
     id: r.id,
     ifRoleId: r.ifRoleId,
     ifLevels: r.ifRoleId === null ? [] : parseLevels(r.ifLevels),
@@ -109,6 +112,13 @@ export function toUnlockRules(
     thenLevel: r.thenLevel as UnlockCode,
     thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId),
   }))
+}
+
+/** Bedingung aus unlock_rule_condition; unvollständige Zeilen (sollte es nicht geben) fallen weg */
+export function toRuleCondition(c: typeof s.unlockRuleCondition.$inferSelect): RuleCondition | null {
+  if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0) }
+  if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId }
+  return c.areaId == null ? null : { kind: 'areaHours', areaId: c.areaId, type: c.kind === 'area_training' ? 'training' : 'operation', hours: Number(c.hours ?? 0) }
 }
 
 /** Rangname; ist er nicht eindeutig (z. B. „Hauptmann“ in zwei Rangtabellen), mit Rangtabelle in Klammern */
