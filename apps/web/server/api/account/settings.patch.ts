@@ -8,6 +8,7 @@ const Body = z.object({
   notifyPromotion: z.boolean(),
   accent: z.enum(ACCENTS),
   slotView: z.enum(SLOT_VIEWS),
+  slotHelpHidden: z.boolean(),
 }).partial().strict()
 
 /** Benachrichtigungen per Discord-DM (ZK-18) und Darstellung (ZK-19, ZK-20) */

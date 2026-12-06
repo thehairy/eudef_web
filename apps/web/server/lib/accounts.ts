@@ -351,6 +351,7 @@ export interface AccountSettings {
   notifyPromotion: boolean
   accent: (typeof ACCENTS)[number]
   slotView: (typeof SLOT_VIEWS)[number]
+  slotHelpHidden: boolean
 }
 
 export const DEFAULT_SETTINGS: AccountSettings = {
@@ -360,6 +361,7 @@ export const DEFAULT_SETTINGS: AccountSettings = {
   notifyPromotion: true,
   accent: 'blue',
   slotView: 'tiles',
+  slotHelpHidden: false,
 }
 
 export async function loadSettings(db: Database, memberId: number): Promise<AccountSettings> {

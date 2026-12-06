@@ -253,6 +253,13 @@
       "when": 1796594636293,
       "tag": "0036_discord_messages",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1796596711328,
+      "tag": "0037_slot_help_hidden",
+      "breakpoints": true
     }
   ]
 }

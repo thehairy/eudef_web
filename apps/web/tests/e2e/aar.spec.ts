@@ -90,7 +90,9 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('aar-summary')).toHaveValue('E2E-Bericht: Auftrag erfüllt.')
 
     await page.getByTestId('aar-publish').click()
-    await page.waitForURL(/\/portal\/einsaetze\/\d+$/)
+    // Nach dem Veröffentlichen bleibt man im AAR-Reiter, dort steht jetzt der Einsatzbericht
+    await expect(page.getByTestId('event-report-stats')).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/portal/missionen/${m.id}`))
     await expect(page.getByTestId('event-summary')).toContainText('E2E-Bericht: Auftrag erfüllt.')
     await expect(page.getByTestId('event-result')).toHaveText(/Auftrag erfüllt/i)
     await expect(page.getByTestId('event-roster')).toContainText('NEUER SLOT')
@@ -131,6 +133,9 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('aar-abort')).toContainText('Kern-Infanterie')
 
     await page.getByTestId('aar-publish').click()
+    await expect(page.getByTestId('event-aborted')).toBeVisible()
+    await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
+    await page.getByTestId('event-standalone').click()
     await page.waitForURL(/\/portal\/einsaetze\/\d+$/)
     await expect(page.getByTestId('event-aborted')).toBeVisible()
     await expect(page.getByRole('heading', { level: 1, name: /\(abgebrochen\)/ })).toBeVisible()

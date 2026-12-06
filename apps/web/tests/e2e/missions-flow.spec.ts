@@ -78,7 +78,10 @@ test.describe('Missionen (Ablauf)', () => {
       await expect(tile).toHaveAttribute('title', /\S/)
     }
     // ohne Recht kein „Event-Details bearbeiten“ (MI-09)
-    await expect(page.getByRole('button', { name: /Event-Details bearbeiten/ })).toHaveCount(0)
+    await page.getByTestId('mission-actions').click()
+    await expect(page.getByRole('menuitem', { name: /Gastansicht/ })).toBeVisible()
+    await expect(page.getByRole('menuitem', { name: /Event-Details bearbeiten/ })).toHaveCount(0)
+    await page.keyboard.press('Escape')
   })
 
   test('Zusagen mit DLC-Rückfrage, zufälliger Slot, „Ja“ ohne Slot und „Jetzt verteilen“ (SR-22, SR-24, MI-24)', async ({ page, browser }, info) => {
@@ -277,8 +280,9 @@ test.describe('Missionen (Ablauf)', () => {
     const zeus = await ctx.newPage()
     await login(zeus, 'admin', info)
     await openMission(zeus, m)
+    // Teilnehmer stehen in der Schublade, die die Statusleiste öffnet
+    await zeus.getByTestId('open-participants').click()
     const box = zeus.getByTestId('participants')
-    await box.getByRole('button', { name: 'Als Tabelle' }).click()
     const table = zeus.getByTestId('participants-table')
     await expect(table.getByRole('row').filter({ hasText: rookie })).toContainText('OHNE GRUND · UNENTSCHULDIGT')
     // Alle Mitglieder: auch ohne Rückmeldung
@@ -372,7 +376,8 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByTestId('briefing-view')).toContainText('Zweite')
 
     // „Event-Details bearbeiten“ mit Recht (MI-09)
-    await page.getByRole('button', { name: /Event-Details bearbeiten/ }).click()
+    await page.getByTestId('mission-actions').click()
+    await page.getByRole('menuitem', { name: /Event-Details bearbeiten/ }).click()
     await page.getByTestId('mission-title').fill(`${m.title} geändert`)
     await page.getByTestId('details-save').click()
     await expect(page.getByText('Event-Details gespeichert.', { exact: true })).toBeVisible()

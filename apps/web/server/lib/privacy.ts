@@ -234,6 +234,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     ['Benachrichtigungen', `Neue Missionen: ${onOff(set?.notifyMissions)}, Mein Slot: ${onOff(set?.notifySlot)}, Feedback: ${onOff(set?.notifyFeedback)}, Beförderung & Akte: ${onOff(set?.notifyPromotion)}`],
     ['Akzentfarbe', set?.accent ?? 'blue'],
     ['Slotliste', set?.slotView === 'list' ? 'Liste' : 'Kacheln'],
+    ['Slotting-Hilfe', set?.slotHelpHidden ? 'ausgeblendet' : 'eingeblendet'],
     ['Modset-Auswahl', 'nur in deinem Browser gespeichert, nicht auf dem Server'],
   ])
 
