@@ -23,6 +23,9 @@ const details = ref<DetailsModel>(emptyDetails())
 const teamSetId = ref<number | null>(null)
 const groups = ref<StoredGroup[]>([])
 const limitsOverridden = ref(false)
+/** Feste Inhaber aus der Vorlage übernehmen – standardmäßig aus, damit eine Vorlage mit festen Slots für alles reicht */
+const useFixed = ref(false)
+const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
 
@@ -73,6 +76,7 @@ if (fromId.value) {
     groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
     setSig.value = JSON.stringify(groups.value)
     limitsOverridden.value = raw.limitsOverridden
+    useFixed.value = fixedCount.value > 0
     briefing.value = page.briefing.data
   }
 }
@@ -120,7 +124,7 @@ async function publish() {
   try {
     const r = await $fetch('/api/missions', {
       method: 'POST',
-      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, briefing: briefing.value },
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value },
     })
     toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
     await navigateTo(`/portal/missionen/${r.id}`)
@@ -250,6 +254,23 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 Abbrechen
               </EuButton>
             </div>
+            <div class="rounded-md border border-line bg-surface-200 p-3">
+              <EuCheckLabel
+                v-model="useFixed"
+                data-testid="use-fixed"
+              >
+                <strong class="text-ink">Feste Slots verwenden</strong>
+              </EuCheckLabel>
+              <p class="m-0 mt-1 text-[12px] text-ink-soft">
+                <template v-if="fixedCount">
+                  {{ fixedCount === 1 ? 'Ein Slot hat' : `${fixedCount} Slots haben` }} einen festen Inhaber.
+                  {{ useFixed ? 'Sie werden beim Veröffentlichen fest eingeteilt.' : 'Ohne Haken startet die Mission ohne diese festen Inhaber; alle Slots sind frei.' }}
+                </template>
+                <template v-else>
+                  Diese Slotliste hat keine festen Inhaber.{{ useFixed ? ' Feste Inhaber lassen sich unter „Slots bearbeiten“ eintragen.' : '' }}
+                </template>
+              </p>
+            </div>
             <div
               v-if="canOverride"
               class="rounded-md border border-warn bg-warn-soft p-3"
@@ -328,6 +349,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 :only="gi"
                 :presets="lists.presets"
                 :can-own="lists.canOwn"
+                :hide-fixed="!useFixed"
                 class="mt-3"
                 @preset-saved="refreshLists()"
               />
@@ -427,7 +449,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               {{ errors.join(' ') }}
             </p>
             <p class="m-0 text-[12px] text-ink-muted">
-              Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet.
+              Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet, feste Inhaber nur mit „Feste Slots verwenden“.
             </p>
           </div>
         </EuCard>

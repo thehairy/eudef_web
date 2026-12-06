@@ -45,11 +45,31 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
   }
   for (const u of d.units) {
     const ks = u.leadPost ? postNodes([{ title: u.leadPost, post: u.leadPost, target: 1, holders: u.lead }]) : []
-    items.push({ key: `u${u.id}`, adm: false, inf: true, vac: false, insignia: null, rankName: '', ech: '•••', l1: u.name, l2: summary(ks), to: `/portal/oes?oe=${u.id}`, kids: ks })
+    items.push({ key: `u${u.id}`, adm: false, inf: true, vac: false, insignia: null, rankName: '', ech: '', l1: u.name, l2: summary(ks), to: `/portal/oes?oe=${u.id}`, kids: ks })
   }
   const head: OrgNodeView = { key: `d${d.id}`, adm: d.kind !== 'oe', inf: d.kind === 'oe', vac: false, insignia: null, rankName: '', ech: '', l1: d.staffCode || d.code, l2: d.name, to: null, kids: [] }
   return { id: d.id, head, items }
 }))
+
+/*
+ * Nebeneinander, wenn jede Spalte mindestens 200 px bekommt (Lücke 20 px wie in demo.css, Rand 2 × 20 px = px-5).
+ * Sonst alles untereinander am Stamm links (.nt--stack), statt Spalten zu quetschen oder abzuschneiden.
+ */
+const chartEl = ref<HTMLElement>()
+const stacked = ref(false)
+function layout() {
+  const w = chartEl.value?.clientWidth ?? 0
+  const n = cols.value.length
+  stacked.value = w > 0 && w - 40 < n * 200 + (n - 1) * 20
+}
+let ro: ResizeObserver | null = null
+onMounted(() => {
+  layout()
+  ro = new ResizeObserver(layout)
+  if (chartEl.value) ro.observe(chartEl.value)
+})
+onBeforeUnmount(() => ro?.disconnect())
+watch(() => cols.value.length, layout)
 </script>
 
 <template>
@@ -63,8 +83,10 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
         Das Organigramm füllt sich automatisch aus den <strong>Dienstposten</strong> im Profil (Verwaltung › Laufbahn &amp; Dienstposten). Gestrichelt = vakant: Für diesen Posten ist eine Besetzung vorgesehen, aber niemand hat den Dienstposten.
       </p>
       <section
+        ref="chartEl"
         aria-label="Organigramm"
-        class="nt bg-surface-200 border border-line rounded-md px-5 pt-7 pb-8 overflow-hidden min-w-0"
+        class="nt bg-surface-200 border border-line rounded-md px-5 pt-7 pb-8 overflow-x-auto min-w-0"
+        :class="stacked && 'nt--stack'"
 
         data-testid="org-chart"
       >

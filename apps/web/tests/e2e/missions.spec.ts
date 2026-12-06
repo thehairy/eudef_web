@@ -39,6 +39,8 @@ test.describe('Missionen', () => {
     await page.getByTestId('mission-date').fill(inDays(25))
     await page.getByTestId('mission-map').selectOption({ label: E2E_MAP })
     await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
+    // Feste Inhaber aus der Vorlage nur auf Wunsch
+    await expect(page.getByRole('checkbox', { name: 'Feste Slots verwenden' })).not.toBeChecked()
     await page.getByTestId('mission-publish').click()
 
     await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)

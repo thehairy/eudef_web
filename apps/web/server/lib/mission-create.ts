@@ -42,6 +42,8 @@ export interface MissionCreateInput extends MissionDetailsInput {
   teamSetId: number | null
   groups: StoredGroup[]
   limitsOverridden: boolean
+  /** Feste Inhaber aus der Slotliste übernehmen; sonst startet die Mission ohne feste Besetzung (Standard) */
+  useFixedHolders?: boolean
   briefing?: unknown
 }
 
@@ -121,8 +123,8 @@ async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
 
 /**
  * Mission anlegen bzw. abgelehnte Mission erneut einreichen. Ohne genehmigungspflichtige Punkte wird sie sofort
- * veröffentlicht, sonst wartet sie auf Genehmigung (Anmeldung gesperrt). Hauptzeus und feste Inhaber werden
- * gleich eingetragen.
+ * veröffentlicht, sonst wartet sie auf Genehmigung (Anmeldung gesperrt). Hauptzeus und – nur mit
+ * `useFixedHolders` – die festen Inhaber aus der Vorlage werden gleich eingetragen.
  */
 export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
   if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
@@ -143,7 +145,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
     return db.transaction(async (tx: Tx) => {
       await validRefs(tx, input)
       const master = await loadMaster(tx)
-      const groups = sanitizeGroups(input.groups, master)
+      const groups = sanitizeGroups(input.useFixedHolders ? input.groups : withoutFixedHolders(input.groups), master)
       if (!groups.some(g => g.slots.length)) throw new ServiceError('Die Slotliste ist leer.', 400)
       const ref = input.teamSetId ? await loadSlotList(tx, { teamSetId: input.teamSetId }) : null
       const ps = pendingState(approvalIssues(groups, input.limitsOverridden, ref, approvalContext(master)), null)
@@ -223,6 +225,11 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
       return { id, pending: ps.pending }
     })
   }
+}
+
+/** Slotliste ohne feste Inhaber: Vorlagen dürfen feste Besetzungen haben, Missionen starten standardmäßig ohne */
+export function withoutFixedHolders(groups: StoredGroup[]): StoredGroup[] {
+  return groups.map(g => ({ ...g, slots: g.slots.map(x => ({ ...x, fixedMemberId: null })) }))
 }
 
 /** ER_DUP_ENTRY auf mission.eventNo (auch verpackt als DrizzleQueryError.cause) */
