@@ -1,29 +1,22 @@
 <script setup lang="ts">
-/* Unterpunkte des Adminpanels, die mit späteren Ausbaustufen kommen (06.4, 06.5) */
-import { ADMIN_AREAS } from '@eudef/domain'
+/* Bereiche des Adminpanels (/portal/admin/missionen …) führen zur ersten erlaubten Seite darin; sonst „gibt es nicht“ */
+import { ADMIN_GROUPS, adminHome, type PermissionKey } from '@eudef/domain'
 
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
-const area = computed(() => ADMIN_AREAS.find(a => a.key === route.params.bereich))
-const LATER: Record<string, string> = {
-  raenge: 'Beförderung & Sanktionen',
-  sanktionen: 'Beförderung & Sanktionen',
-}
-/* Seitentitel wie in der Demo */
-const TITLE: Record<string, string> = {
-  raenge: 'Ränge & Beförderung',
-  sanktionen: 'Sanktionen',
-}
-useSeoMeta({ title: () => `${area.value?.label ?? 'Adminpanel'} · EUDEF`, robots: 'noindex' })
+const { me } = useAuth()
+const group = ADMIN_GROUPS.find(g => g.key === route.params.bereich)
+const member = me.value && 'member' in me.value ? me.value.member : null
+const home = group && member ? adminHome(member.permissions as PermissionKey[], member.isSuperuser, group.key) : null
+if (home) await navigateTo(`/portal/admin/${home}`, { replace: true })
+useSeoMeta({ title: `${group?.label ?? 'Adminpanel'} · EUDEF`, robots: 'noindex' })
 </script>
 
 <template>
-  <PortalPage :title="area ? (TITLE[area.key] ?? area.label) : 'Nicht gefunden'">
-    <p
-      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
-    >
-      <template v-if="area && LATER[area.key]">
-        Dieser Bereich folgt mit der Ausbaustufe „{{ LATER[area.key] }}“.
+  <PortalPage :title="group?.label ?? 'Nicht gefunden'">
+    <p class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted">
+      <template v-if="group">
+        Du hast keine Rechte für diesen Bereich des Adminpanels.
       </template>
       <template v-else>
         Diesen Bereich gibt es nicht.

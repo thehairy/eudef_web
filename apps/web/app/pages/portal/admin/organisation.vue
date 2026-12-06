@@ -671,7 +671,7 @@ async function addStep() {
         <EuCardHead class="flex-col items-start gap-1">
           <EuLabel class="text-ink-muted">
             LAUFBAHNEN · WECHSELREGELN
-          </EuLabel><span class="text-ink-muted text-[12px]">Wechselregeln sind nur ein Vorschlag: Wer alle gesetzten Bedingungen erfüllt und in einer Laufbahn weiter oben in der Liste ist, erscheint hier und im Dossier als „wechselbereit“ (die Reihenfolge ist also die Rangfolge der Laufbahnen). Gewechselt wird weiter im Dossier. Leere Felder zählen nicht. „Anwärter“ und „Reservist“ sind feste Laufbahnen (Aufnahme, Manöver-Pflicht). Welche Ränge zu einer Laufbahn gehören, steht unter 06.4 Ränge &amp; Beförderung.</span>
+          </EuLabel><span class="text-ink-muted text-[12px]">Wechselregeln sind nur ein Vorschlag: Wer alle gesetzten Bedingungen erfüllt und in einer Laufbahn weiter oben in der Liste ist, erscheint hier und im Dossier als „wechselbereit“ (die Reihenfolge ist also die Rangfolge der Laufbahnen). Gewechselt wird weiter im Dossier. Leere Felder zählen nicht. „Anwärter“ und „Reservist“ sind feste Laufbahnen (Aufnahme, Manöver-Pflicht). Welche Ränge zu einer Laufbahn gehören, steht im Reiter „Ränge &amp; Beförderung“.</span>
         </EuCardHead>
         <div class="row-grid">
           <div

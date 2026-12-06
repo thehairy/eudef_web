@@ -222,7 +222,6 @@ async function restore(id: number) {
 <template>
   <PortalPage
     title="Landingpage"
-    crumb="06.10 ADMINPANEL"
   >
     <EuCard
       v-if="error"

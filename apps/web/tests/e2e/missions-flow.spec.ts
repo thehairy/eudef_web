@@ -494,15 +494,15 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByTestId('template-import-file').setInputFiles({ name: 'kaputt.json', mimeType: 'application/json', buffer: Buffer.from('{"format":"etwas"}') })
     await expect(page.getByText('Das ist keine EUDEF-Slotvorlage.', { exact: true })).toBeVisible()
     await page.getByTestId('teamset-select').selectOption({ index: 1 })
-    // Presets (AD-05): leeres Preset anlegen, benennen, speichern, nach dem Neuladen wieder löschen
-    await page.getByRole('tab', { name: 'Presets' }).click()
+    // Presets (AD-05): eigener Reiter im Bereich Missionen; leeres Preset anlegen, benennen, speichern, nach dem Neuladen wieder löschen
+    await page.getByTestId('admin-tab-presets').click()
+    await expect(page).toHaveURL(/\/portal\/admin\/presets$/)
     await page.getByRole('combobox', { name: 'Preset hinzufügen' }).selectOption({ label: 'Leer' })
     const presetName = page.getByRole('textbox', { name: 'Name des Presets' }).last()
     await presetName.fill(`E2E-Preset ${v}`)
     await page.getByRole('button', { name: 'Speichern', exact: true }).last().click()
     await expect(page.getByText('Preset gespeichert.', { exact: true })).toBeVisible()
     await page.reload()
-    await page.getByRole('tab', { name: 'Presets' }).click()
     // Desktop und Mobil legen parallel Presets für alle an: die eigene Zeile über den Namen suchen, nicht über .last()
     const presetRow = page.getByTestId('preset-row').filter({ has: page.locator(`input[value="E2E-Preset ${v}"]`) })
     await expect(presetRow).toHaveCount(1)

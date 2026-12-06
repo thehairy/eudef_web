@@ -96,7 +96,6 @@ async function remove(w: Wish) {
 <template>
   <PortalPage
     title="Wünsche"
-    crumb="06.9 ADMINPANEL"
   >
     <EuCard
       v-if="error"
