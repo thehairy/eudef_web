@@ -176,6 +176,17 @@ const confirmDelete = ref<number | null>(null)
               >{{ t }}</span>
               <template v-if="data.canEdit">
                 <EuButton
+                  v-if="data.canPostDiscord"
+                  size="s"
+                  variant="discord"
+                  :disabled="busy"
+                  :title="c.discordPostedAt ? `Auf Discord gepostet am ${new Date(c.discordPostedAt).toLocaleString('de-DE', { dateStyle: 'short', timeStyle: 'short' })}` : 'In den Changelog-Channel auf Discord posten'"
+                  data-testid="changelog-discord"
+                  @click="send({ op: 'discord', id: c.id }, 'Wird in der nächsten Minute auf Discord gepostet.')"
+                >
+                  {{ c.discordPostedAt ? 'Erneut auf Discord' : 'Auf Discord posten' }}
+                </EuButton>
+                <EuButton
                   size="s"
                   variant="ghost"
                   :aria-label="`${c.title} bearbeiten`"

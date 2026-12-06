@@ -10,6 +10,7 @@ import { type Actor, ServiceError, setTakeoverRank, takeoverRank } from './membe
 import { careerReadyMap } from './promotions.ts'
 import { type Db, loadOrgUnits, loadPeople, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 import { dropGrantsOf, ensurePermissionCatalog } from './rights.ts'
+import { dropRoleMappingsOf } from './role-sync.ts'
 
 export async function orgAdminData(db: Db) {
   const ranks = await loadRanks(db)
@@ -297,6 +298,7 @@ async function run(db: Db, actor: Actor, a: OrgAction): Promise<{ id?: number }>
       const blocker = orgUnitDeleteBlocker({ kind: u.kind, memberCount: members.length })
       if (blocker) throw new ServiceError(blocker, 409)
       await db.transaction(async (tx) => {
+        await dropRoleMappingsOf(tx, { orgUnitIds: [a.id], postIds: u.leadPostId ? [u.leadPostId] : [] })
         await tx.delete(s.orgUnit).where(eq(s.orgUnit.id, a.id))
         if (u.leadPostId) {
           await dropGrantsOf(tx, { postIds: [u.leadPostId] })
@@ -360,6 +362,7 @@ async function run(db: Db, actor: Actor, a: OrgAction): Promise<{ id?: number }>
       if (blocker) throw new ServiceError(blocker, 409)
       await db.transaction(async (tx) => {
         await dropGrantsOf(tx, { postIds: [a.id] })
+        await dropRoleMappingsOf(tx, { postIds: [a.id] })
         await tx.delete(s.post).where(eq(s.post.id, a.id))
       })
       return {}
@@ -389,7 +392,10 @@ async function run(db: Db, actor: Actor, a: OrgAction): Promise<{ id?: number }>
       const [m] = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.careerId, a.id)).limit(1)
       const [t] = await db.select({ id: s.rankTrack.id }).from(s.rankTrack).where(eq(s.rankTrack.careerId, a.id)).limit(1)
       if (m || t) throw new ServiceError('Löschen geht nur, wenn niemand die Laufbahn hat und keine Rangtabelle an ihr hängt.')
-      await db.delete(s.career).where(eq(s.career.id, a.id))
+      await db.transaction(async (tx) => {
+        await dropRoleMappingsOf(tx, { careerIds: [a.id] })
+        await tx.delete(s.career).where(eq(s.career.id, a.id))
+      })
       return {}
     }
     case 'career.rule': {

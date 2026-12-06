@@ -2,6 +2,7 @@ import type { H3Event } from 'h3'
 import type { AccessState, PermissionKey } from '@eudef/domain'
 import { type AccessContext, findSession, loadAccess, loadMemberCard, loadPermissions, type MemberCard, type SessionRow, touchSession } from '../lib/accounts'
 import { type DiscordConfig, parseRoleIds, roleCheckEnabled } from '../lib/discord'
+import { type DiscordRuntime, loadDiscordRuntime } from '../lib/discord-settings'
 
 export const SESSION_COOKIE = 'eudef_session'
 
@@ -9,7 +10,8 @@ export interface Auth extends AccessContext {
   session: SessionRow
 }
 
-export function useDiscordConfig(): DiscordConfig {
+/** Discord-Werte aus der Umgebung (NUXT_DISCORD_*); gelten, solange im Adminpanel (06.8) nichts eingetragen ist */
+export function useEnvDiscordConfig(): DiscordConfig {
   const { discord } = useRuntimeConfig()
   return {
     clientId: String(discord.clientId ?? ''),
@@ -20,6 +22,16 @@ export function useDiscordConfig(): DiscordConfig {
     apiBase: String(discord.apiBase).replace(/\/+$/, ''),
     authorizeUrl: String(discord.authorizeUrl),
   }
+}
+
+/** Wirksame Discord-Konfiguration: Adminpanel vor Umgebung, Bot-Schalter und Funktionen (lib/discord-settings.ts) */
+export function useDiscordRuntime(): Promise<DiscordRuntime> {
+  return loadDiscordRuntime(useDb(), useEnvDiscordConfig(), useSecretKey())
+}
+
+/** Login und Freischaltung: wie bisher, aber mit den Werten aus dem Adminpanel */
+export async function useDiscordConfig(): Promise<DiscordConfig> {
+  return (await useDiscordRuntime()).config
 }
 
 function cookieSecure(): boolean {
@@ -59,7 +71,7 @@ export async function getAuth(event: H3Event): Promise<Auth | null> {
     const db = useDb()
     const session = await findSession(db, token)
     if (session) {
-      const access = await loadAccess(db, session.discordId, { roleCheck: roleCheckEnabled(useDiscordConfig()) })
+      const access = await loadAccess(db, session.discordId, { roleCheck: roleCheckEnabled(await useDiscordConfig()) })
       auth = { ...access, session }
       const extended = await touchSession(db, session)
       if (extended && session.persistent) setSessionCookie(event, token, extended)
