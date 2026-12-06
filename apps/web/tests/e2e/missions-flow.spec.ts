@@ -188,10 +188,22 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('combobox', { name: 'Spieler einteilen' }).selectOption({ label: rookie })
     await page.getByRole('button', { name: 'Einteilen' }).click()
     await expect(page.getByTestId('slot-editor')).toContainText(`Belegt von ${rookie}`)
+    // Fester Slot über dieselbe Stelle: Haken setzen und erneut einteilen, wirkt sofort
+    const assign = page.getByTestId('zeus-slot-assign')
+    await page.getByRole('combobox', { name: 'Spieler einteilen' }).selectOption({ label: rookie })
+    await assign.getByRole('checkbox').check()
+    await page.getByRole('button', { name: 'Einteilen' }).click()
+    await expect(assign).toContainText(`Belegt von ${rookie} · fester Slot`)
+    await page.getByRole('combobox', { name: 'Spieler einteilen' }).selectOption({ label: rookie })
+    await assign.getByRole('checkbox').uncheck()
+    await page.getByRole('button', { name: 'Einteilen' }).click()
+    await expect(assign).not.toContainText('fester Slot')
     // Rolle des besetzten Slots ändern → „Prüfen & speichern“ zeigt die Ankündigung für Discord (ME-22)
     // Felder des Slot-Editors (ME-08)
     const editor = page.getByTestId('slot-editor')
-    for (const f of ['Rolle', 'Bereich', 'Trupp', 'Buddyteam', 'Bedingung', 'Fester Inhaber']) await expect(editor.getByRole('combobox', { name: f, exact: true })).toBeVisible()
+    for (const f of ['Rolle', 'Bereich', 'Trupp', 'Buddyteam', 'Bedingung']) await expect(editor.getByRole('combobox', { name: f, exact: true })).toBeVisible()
+    // Fester Inhaber nur noch beim Einteilen, nicht im Strukturformular
+    await expect(editor.getByRole('combobox', { name: 'Fester Inhaber', exact: true })).toHaveCount(0)
     await expect(editor.getByRole('textbox', { name: 'Kommentar', exact: true })).toHaveValue('E2E-Slotkommentar')
     await expect(editor.getByText('DLC für diesen Slot')).toBeVisible()
     // DLCs als Chips mit „+ DLC hinzufügen“ wie bei „Event-Details bearbeiten“

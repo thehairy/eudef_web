@@ -2,14 +2,15 @@
 /**
  * Zeus-Modus (ME-19 bis ME-21): Slotliste der Mission bearbeiten. Struktur-Änderungen sammeln sich in einer
  * Arbeitskopie und werden über „Prüfen & speichern“ mit Rückblick auf betroffene Spieler gespeichert.
- * Einteilen, Bestätigen und Entfernen von Spielern wirken sofort.
+ * Einteilen (mit oder ohne „Fester Slot“), Bestätigen und Entfernen von Spielern wirken sofort; der feste Inhaber
+ * wird nur dort gesetzt, nicht mehr im Strukturformular des Slots.
  */
 import type { StoredGroup } from '@eudef/db'
 import { BUDDY_TEAMS, conditionLabel, rekeyGroup, slotKey } from '@eudef/domain'
 import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ missionId: number, manageAll: boolean, occupants: Record<string, { callsign: string, fest: boolean, zeusConfirmable: boolean }> }>()
+const props = defineProps<{ missionId: number, manageAll: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean }> }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
@@ -53,7 +54,6 @@ function addGroup(e: Event) {
 }
 
 /* Spieler einteilen, bestätigen, entfernen (sofort) */
-const assignPick = ref<number | null>(null)
 async function zeus(body: Record<string, unknown>) {
   busy.value = true
   try {
@@ -115,12 +115,13 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
   const s = g.slots[i]!
   const key = slotKey(g.key, i)
   const occ = !dirty.value || s.id ? props.occupants[key] ?? null : null
+  const reservedFor = s.fixedMemberId ? lists.value?.members.find(m => m.id === s.fixedMemberId)?.callsign ?? 'Ehemaliges Mitglied' : ''
   return {
     key,
     role: roleName(s.roleId),
     note: s.note,
-    state: occ ? 'taken' : s.condition ? 'lock' : 'free',
-    sub: s.condition ? conditionLabel(s.condition, groups.value, roleName) : '',
+    state: occ ? 'taken' : s.condition || reservedFor ? 'lock' : 'free',
+    sub: !occ && reservedFor ? `reserviert für ${reservedFor}` : s.condition ? conditionLabel(s.condition, groups.value, roleName) : '',
     hours: '',
     dlcs: [],
     needDlcs: [],
@@ -144,7 +145,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
       class="mb-4"
     >
       Zeus-Modus: Klick auf einen Slot öffnet die Bearbeitung. Struktur-Änderungen speicherst du gesammelt über „Prüfen &amp; speichern“;
-      betroffene Spieler werden vorher angezeigt. Einteilen, Bestätigen und Entfernen wirken sofort.
+      betroffene Spieler werden vorher angezeigt. Einteilen (auch als fester Slot), Bestätigen und Entfernen wirken sofort.
     </EuNotice>
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <EuInput
@@ -187,62 +188,21 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
       :tile-of="tileOf"
       :presets="lists.presets"
       :can-own="lists.canOwn"
+      hide-fixed
       @preset-saved="refreshLists()"
     >
       <template #actions="{ group: g, index: i, slotDef: s }">
-        <template v-if="!dirty || s.id">
-          <template v-if="occupants[slotKey(g.key, i)]">
-            <span class="text-[13px] text-ink-soft">Belegt von <strong class="text-ink">{{ occupants[slotKey(g.key, i)]!.callsign }}</strong></span>
-            <EuButton
-              v-if="occupants[slotKey(g.key, i)]!.zeusConfirmable"
-              size="s"
-              variant="accent"
-              :disabled="busy || dirty"
-              @click="zeus({ action: 'confirm', key: slotKey(g.key, i) })"
-            >
-              Bestätigen (fest)
-            </EuButton>
-            <EuButton
-              size="s"
-              variant="danger"
-              :disabled="busy || dirty"
-              @click="zeus({ action: 'remove', key: slotKey(g.key, i) })"
-            >
-              Entfernen
-            </EuButton>
-          </template>
-          <EuInput
-            v-model.number="assignPick"
-            as="select"
-            size="s"
-            class="w-48"
-            aria-label="Spieler einteilen"
-            :disabled="dirty"
-          >
-            <option :value="null">
-              Spieler einteilen …
-            </option>
-            <option
-              v-for="m in lists?.members ?? []"
-              :key="m.id"
-              :value="m.id"
-            >
-              {{ m.callsign }}
-            </option>
-          </EuInput>
-          <EuButton
-            size="s"
-            variant="accent"
-            :disabled="busy || dirty || !assignPick"
-            @click="zeus({ action: 'assign', key: slotKey(g.key, i), memberId: assignPick }); assignPick = null"
-          >
-            Einteilen
-          </EuButton>
-          <span
-            v-if="dirty"
-            class="text-[12px] text-ink-muted"
-          >Erst speichern, dann einteilen.</span>
-        </template>
+        <MissionZeusSlotAssign
+          :key="slotKey(g.key, i)"
+          :members="lists.members"
+          :occupant="!dirty || s.id ? occupants[slotKey(g.key, i)] ?? null : null"
+          :fixed-id="s.fixedMemberId"
+          :busy="busy"
+          :locked="dirty || !s.id"
+          @assign="(memberId: number, fixed: boolean) => zeus({ action: 'assign', key: slotKey(g.key, i), memberId, fixed })"
+          @confirm="zeus({ action: 'confirm', key: slotKey(g.key, i) })"
+          @remove="zeus({ action: 'remove', key: slotKey(g.key, i) })"
+        />
       </template>
     </MissionSlotListEditor>
 
