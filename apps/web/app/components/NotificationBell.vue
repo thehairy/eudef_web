@@ -4,6 +4,7 @@ import { fmtWhen } from '~/utils/format'
 
 /*
  * Glocke oben rechts im Seitenkopf: Zähler ungelesener Benachrichtigungen, Klick öffnet die letzten acht.
+ * Auf dem Handy (unter 900px) sitzt die Glocke in der Kopfleiste; das Fenster liegt dann fest unter der Leiste über die ganze Breite.
  * Ein Eintrag öffnet sein Ziel (Link oder das Benachrichtigungscenter) und gilt dann als gelesen.
  */
 const { me } = useAuth()
@@ -78,7 +79,7 @@ async function openItem(n: NotificationItem) {
       v-if="open"
       role="dialog"
       aria-label="Benachrichtigungen"
-      class="absolute top-full right-0 z-50 mt-2 flex max-h-[min(560px,80vh)] w-[min(400px,calc(100vw-32px))] flex-col rounded-md border border-line-strong bg-surface-100"
+      class="absolute top-full right-0 z-50 mt-2 flex max-h-[min(560px,80vh)] w-[min(400px,calc(100vw-32px))] flex-col rounded-md border border-line-strong bg-surface-100 max-[899px]:fixed max-[899px]:inset-x-2 max-[899px]:top-16 max-[899px]:mt-0 max-[899px]:w-auto max-[899px]:max-h-[calc(100dvh-72px)] max-[899px]:shadow-[0_12px_32px_rgba(0,0,0,0.6)]"
       data-testid="notification-panel"
     >
       <div class="flex items-center justify-between gap-3 border-b border-line px-4 py-2.5">
