@@ -7,8 +7,8 @@ export interface PermissionDefinition {
 
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
- * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog) und `notify.send` (06.12.2026,
- * Benachrichtigungscenter). Reihenfolge = Anzeige in 06 Rechte.
+ * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
+ * (06.12.2026, 03.3 Beförderungen) und `notify.send` (06.12.2026, Benachrichtigungscenter). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -22,6 +22,7 @@ export const PERMISSIONS = [
   { key: 'feedback.view', name: 'Feedback mit Namen einsehen', area: 'Missionen', description: 'Wer welches Missionsfeedback geschrieben hat und wer noch aussteht, und das Feedback, das Mitglieder einzelnen Personen gegeben haben. Ohne die Funktion ist die Auswertung anonym.' },
   { key: 'promo.direct', name: 'Ränge ändern & Beförderungen vormerken', area: 'Beförderungen', description: 'Befördern, außerordentlich befördern, degradieren – sofort oder vorgemerkt. Vorgemerkte spricht der Zeus bei einer Mission aus, oder man spricht sie im Reiter Beförderungen aus.' },
   { key: 'promo.propose', name: 'Beförderungen im AAR vorschlagen', area: 'Beförderungen', description: 'Nur bei Hauptevents und Manövern: fällige Beförderungen im AAR vorschlagen. Die Freigabe läuft weiter über „Beförderungen aus AARs freigeben“.' },
+  { key: 'promo.review', name: 'Beförderungsübersicht: vormerken & ablehnen', area: 'Beförderungen', description: 'Menü 03.3 Beförderungen: Stand aller Mitglieder einsehen, fällige Beförderungen zum nächsten Rang vormerken oder mit Begründung ablehnen. Vormerkungen spricht der Zeus bei einer Mission aus.' },
   { key: 'promo.approve', name: 'Beförderungen aus AARs freigeben', area: 'Beförderungen', description: 'Vorgemerkte Beförderungen freigeben oder ablehnen.' },
   { key: 'modset.edit', name: 'Modset & optionale Mods bearbeiten', area: 'Technik', description: 'Kern-Mods, Creator DLCs, optionale Mods und Version des Modset-Presets.' },
   { key: 'changelog.edit', name: 'Changelog pflegen', area: 'Technik', description: 'Einträge im Changelog anlegen, ändern und löschen.' },

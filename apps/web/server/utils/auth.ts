@@ -113,3 +113,10 @@ export async function requirePermission(event: H3Event, key: PermissionKey): Pro
   if (!auth.permissions.includes(key)) throw createError({ statusCode: 403, statusMessage: 'Fehlende Berechtigung' })
   return auth
 }
+
+/** Mindestens eine der Funktionen (z. B. 03.3 Beförderungen: Übersicht oder Ränge ändern) */
+export async function requireAnyPermission(event: H3Event, keys: readonly PermissionKey[]): Promise<MemberAuth> {
+  const auth = await requireMember(event)
+  if (!keys.some(k => auth.permissions.includes(k))) throw createError({ statusCode: 403, statusMessage: 'Fehlende Berechtigung' })
+  return auth
+}
