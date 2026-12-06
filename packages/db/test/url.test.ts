@@ -18,9 +18,9 @@ describe('Datenbank-URL', () => {
     expect(parseDatabaseUrl(' "mysql://u:p@h:3307/d" \n')).toMatchObject({ host: 'h', port: 3307, password: 'p' })
   })
 
-  it('beschreibt die URL ohne Passwort', () => {
+  it('beschreibt die URL ohne Passwort und ohne dessen Länge', () => {
     const d = describeDatabaseUrl('mysql://u:geheim@h:3306/d?allowPublicKeyRetrieval=true')
-    expect(d).toBe('u@h:3306/d (Passwort: 6 Zeichen, Optionen: allowPublicKeyRetrieval)')
+    expect(d).toBe('u@h:3306/d (Optionen: allowPublicKeyRetrieval)')
     expect(d).not.toContain('geheim')
     expect(describeDatabaseUrl('kaputt')).toContain('keine gültige URL')
   })
