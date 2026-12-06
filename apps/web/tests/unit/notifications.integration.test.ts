@@ -5,8 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
+import { ensurePermissionCatalog } from '../../server/lib/rights.ts'
 import {
-  acknowledge, deliverWelcome, loadInbox, loadWelcome, markRead, notifyMembers, outstanding, saveWelcome, sendToAll, sentList, WELCOME_KEY, withdraw,
+  acknowledge, previewAudience, deliverWelcome, loadInbox, loadWelcome, markRead, notifyMembers, outstanding, saveWelcome, sendMessage, sentList, WELCOME_KEY, withdraw,
 } from '../../server/lib/notifications.ts'
 
 const url = process.env.DATABASE_URL
@@ -17,6 +18,7 @@ describe.skipIf(!url)('Benachrichtigungen gegen MySQL', () => {
   const ids: Record<'chef' | 'muster' | 'probe' | 'weg' | 'neu', number> = { chef: 0, muster: 0, probe: 0, weg: 0, neu: 0 }
   const created: number[] = []
   let welcomeBefore: unknown
+  const org = { career: 0, post: 0, grant: 0 }
   const chef = () => ({ id: ids.chef, callsign: `${tag}-chef` })
   const me = (k: keyof typeof ids) => ({ id: ids[k], callsign: `${tag}-${k}` })
 
@@ -25,6 +27,13 @@ describe.skipIf(!url)('Benachrichtigungen gegen MySQL', () => {
       const [res] = await db.insert(s.member).values({ callsign: `${tag}-${k}`, dischargedOn: k === 'weg' ? '2026-01-01' : null })
       ids[k] = res.insertId
     }
+    await ensurePermissionCatalog(db)
+    org.career = (await db.insert(s.career).values({ name: `${tag}-Laufbahn` }))[0].insertId
+    org.post = (await db.insert(s.post).values({ name: `${tag}-Posten` }))[0].insertId
+    const [perm] = await db.select({ id: s.permission.id }).from(s.permission).where(eq(s.permission.key, 'person.hours'))
+    org.grant = (await db.insert(s.permissionGrant).values({ permissionId: perm!.id, postId: org.post }))[0].insertId
+    await db.update(s.member).set({ careerId: org.career }).where(inArray(s.member.id, [ids.muster, ids.weg]))
+    await db.insert(s.memberPost).values({ memberId: ids.probe, postId: org.post })
     const [w] = await db.select().from(s.setting).where(eq(s.setting.key, WELCOME_KEY))
     welcomeBefore = w?.value
   })
@@ -36,12 +45,16 @@ describe.skipIf(!url)('Benachrichtigungen gegen MySQL', () => {
     if (welcomeBefore === undefined) await db.delete(s.setting).where(eq(s.setting.key, WELCOME_KEY))
     else await db.update(s.setting).set({ value: welcomeBefore }).where(eq(s.setting.key, WELCOME_KEY))
     await db.delete(s.auditLog).where(eq(s.auditLog.actorId, ids.chef))
+    await db.delete(s.permissionGrant).where(eq(s.permissionGrant.id, org.grant))
+    await db.delete(s.memberPost).where(eq(s.memberPost.postId, org.post))
     await db.delete(s.member).where(inArray(s.member.id, Object.values(ids)))
+    await db.delete(s.post).where(eq(s.post.id, org.post))
+    await db.delete(s.career).where(eq(s.career.id, org.career))
     await pool.end()
   })
 
   it('Rundnachricht geht an alle aktiven, nicht an Entlassene', async () => {
-    const res = await sendToAll(db, chef(), { kind: 'announcement', title: `${tag} Dienstplan`, body: 'Text', requiresAck: true })
+    const res = await sendMessage(db, chef(), { kind: 'announcement', title: `${tag} Dienstplan`, body: 'Text', requiresAck: true })
     created.push(res.id)
     const [muster, weg] = await Promise.all([loadInbox(db, me('muster')), loadInbox(db, me('weg'))])
     expect(muster.items.map(i => i.title)).toContain(`${tag} Dienstplan`)
@@ -123,5 +136,37 @@ describe.skipIf(!url)('Benachrichtigungen gegen MySQL', () => {
     expect(inbox.pending.map(i => i.id)).toContain(w[0]!.id)
     await loadInbox(db, me('neu'))
     expect((await loadInbox(db, me('neu'))).items.filter(i => i.kind === 'welcome')).toHaveLength(1)
+  })
+
+  it('Auswahl: Laufbahn, Dienstposten, Personen und (nur System) Berechtigungen, ohne Entlassene', async () => {
+    const none = { careerIds: [], postIds: [], memberIds: [], permissions: [] }
+    const send = (kind: 'announcement' | 'system', audience: typeof none) => sendMessage(db, chef(), { kind, title: `${tag} An Auswahl`, body: 'x', audience })
+    const inboxHas = async (k: keyof typeof ids, id: number) => (await loadInbox(db, me(k))).items.some(i => i.id === id)
+
+    const a = await send('announcement', { ...none, careerIds: [org.career] })
+    created.push(a.id)
+    expect(a.recipients).toBe(1)
+    expect(await inboxHas('muster', a.id)).toBe(true)
+    expect(await inboxHas('weg', a.id)).toBe(false)
+    expect(await inboxHas('probe', a.id)).toBe(false)
+
+    const b = await send('announcement', { ...none, postIds: [org.post], memberIds: [ids.neu] })
+    created.push(b.id)
+    expect(b.recipients).toBe(2)
+    expect(await inboxHas('probe', b.id)).toBe(true)
+    expect(await inboxHas('neu', b.id)).toBe(true)
+    expect(await inboxHas('muster', b.id)).toBe(false)
+    expect((await sentList(db)).find(x => x.id === b.id)?.to).toEqual([`Posten ${tag}-Posten`, `${tag}-neu`])
+
+    await expect(send('announcement', { ...none, permissions: ['person.hours'] })).rejects.toBeInstanceOf(ServiceError)
+    await expect(send('system', none)).rejects.toBeInstanceOf(ServiceError)
+    await expect(send('system', { ...none, permissions: ['gibt.esnicht'] })).rejects.toBeInstanceOf(ServiceError)
+
+    // Berechtigung über den Dienstposten; Superuser haben sie auch
+    const c = await send('system', { ...none, permissions: ['person.hours'] })
+    created.push(c.id)
+    expect(await inboxHas('probe', c.id)).toBe(true)
+    expect(await inboxHas('muster', c.id)).toBe(false)
+    expect((await previewAudience(db, 'system', { ...none, permissions: ['person.hours'] })).recipients).toBeGreaterThanOrEqual(1)
   })
 })

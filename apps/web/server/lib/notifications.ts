@@ -1,15 +1,17 @@
 /**
  * Benachrichtigungscenter: Glocke im Portal-Kopf, Seite /portal/benachrichtigungen.
  *
- * - Ankündigungen und Systemnachrichten an alle schickt, wer „Benachrichtigungen versenden“ (notify.send) hat.
- *   Empfänger sind alle Mitglieder ohne Entlassung zum Zeitpunkt des Versands (je Person eine Zeile in
- *   `notification_receipt`); wer später dazukommt, sieht alte Ankündigungen nicht.
+ * - Ankündigungen und Systemnachrichten schickt, wer „Benachrichtigungen versenden“ (notify.send) hat: an alle oder an
+ *   eine Auswahl aus Laufbahnen, Dienstposten und Personen, Systemnachrichten auch an Inhaber bestimmter Berechtigungen
+ *   (Vereinigung). Empfänger sind die passenden Mitglieder ohne Entlassung zum Zeitpunkt des Versands (je Person eine
+ *   Zeile in `notification_receipt`); wer später dazukommt, sieht alte Ankündigungen nicht.
  * - Mit „Bestätigung nötig“ blendet das Portal die Nachricht über allem ein, bis die Person sie bestätigt.
  * - Die Willkommensnachricht ist eine Vorlage (Einstellung `notifications.welcome`). Sie geht an jede Person, die ihr
  *   Discord-Konto nach dem Einschalten bestätigt hat, beim ersten Öffnen des Portals; `{name}` wird zum Rufnamen.
  * - Automatische Systemnachrichten an einzelne Personen (z. B. Rangänderung, Urlaubsantrag) über `notifyMembers`.
  */
-import { and, count, desc, eq, inArray, isNotNull, isNull, schema as s, sql } from '@eudef/db'
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, schema as s, sql } from '@eudef/db'
+import { isPermissionKey } from '@eudef/domain'
 import { z } from 'zod'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
@@ -19,8 +21,19 @@ export const WELCOME_KEY = 'notifications.welcome'
 /** Interner Pfad im Portal; externe Adressen gehören in den Text */
 const Link = z.string().trim().max(255).refine(v => v === '' || /^\/portal(\/[\w\-/.?=&%#]*)?$/.test(v), 'Link muss mit /portal beginnen')
 
+const Ids = z.array(z.number().int().positive()).max(500).default([])
+/** Empfänger-Auswahl; null = an alle */
+export const Audience = z.object({
+  careerIds: Ids,
+  postIds: Ids,
+  memberIds: Ids,
+  permissions: z.array(z.string().max(64)).max(100).default([]),
+})
+export type Audience = z.infer<typeof Audience>
+
 export const SendInput = z.object({
   kind: z.enum(['announcement', 'system']),
+  audience: Audience.nullable().default(null),
   title: z.string().trim().min(1, 'Titel fehlt').max(160),
   body: z.string().trim().min(1, 'Text fehlt').max(5000),
   link: Link.default(''),
@@ -106,6 +119,70 @@ async function activeMemberIds(db: Db): Promise<number[]> {
   return rows.map(r => r.id)
 }
 
+/** Prüft die Auswahl: nicht leer, Berechtigungen nur bei Systemnachrichten und nur bekannte Schlüssel */
+function checkAudience(kind: 'announcement' | 'system', a: Audience) {
+  const size = a.careerIds.length + a.postIds.length + a.memberIds.length + a.permissions.length
+  if (!size) throw new ServiceError('Bitte Empfänger auswählen oder „An alle“ wählen.')
+  if (a.permissions.length && kind !== 'system') throw new ServiceError('Berechtigungen als Empfänger nur bei Systemnachrichten.')
+  const unknown = a.permissions.filter(k => !isPermissionKey(k))
+  if (unknown.length) throw new ServiceError(`Unbekannte Berechtigung: ${unknown.join(', ')}`)
+}
+
+/**
+ * Empfänger einer Auswahl: aktive Mitglieder mit einer der Laufbahnen, einem der Dienstposten, eine der Personen oder
+ * (wirksam) eine der Berechtigungen – Superuser haben alle, sonst über Laufbahn, Dienstposten oder direkte Vergabe.
+ */
+export async function resolveAudience(db: Db, audience: Audience | null): Promise<number[]> {
+  const active = await activeMemberIds(db)
+  if (!audience) return active
+  const activeSet = new Set(active)
+  const ids = new Set<number>(audience.memberIds)
+  const careerIds = new Set(audience.careerIds)
+  const postIds = new Set(audience.postIds)
+  if (audience.permissions.length) {
+    const grants = await db.select({ careerId: s.permissionGrant.careerId, postId: s.permissionGrant.postId, memberId: s.permissionGrant.memberId })
+      .from(s.permissionGrant).innerJoin(s.permission, eq(s.permission.id, s.permissionGrant.permissionId))
+      .where(inArray(s.permission.key, audience.permissions))
+    for (const g of grants) {
+      if (g.careerId) careerIds.add(g.careerId)
+      else if (g.postId) postIds.add(g.postId)
+      else if (g.memberId) ids.add(g.memberId)
+    }
+    for (const r of await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.isSuperuser, true))) ids.add(r.id)
+  }
+  if (careerIds.size) {
+    for (const r of await db.select({ id: s.member.id }).from(s.member).where(inArray(s.member.careerId, [...careerIds]))) ids.add(r.id)
+  }
+  if (postIds.size) {
+    for (const r of await db.select({ id: s.memberPost.memberId }).from(s.memberPost).where(inArray(s.memberPost.postId, [...postIds]))) ids.add(r.id)
+  }
+  return [...ids].filter(id => activeSet.has(id))
+}
+
+/** Auswahllisten für das Formular „Versenden“ */
+export async function audienceOptions(db: Db) {
+  const [careers, posts, members, permissions] = await Promise.all([
+    db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort), asc(s.career.name)),
+    db.select({ id: s.post.id, name: s.post.name }).from(s.post).orderBy(asc(s.post.sort), asc(s.post.id)),
+    db.select({ id: s.member.id, name: s.member.callsign }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign)),
+    db.select({ key: s.permission.key, name: s.permission.name }).from(s.permission).orderBy(asc(s.permission.name)),
+  ])
+  return { careers, posts, members, permissions: permissions.filter(p => isPermissionKey(p.key)) }
+}
+type Options = Awaited<ReturnType<typeof audienceOptions>>
+
+/** Lesbare Empfänger-Angabe, z. B. „Laufbahn Mannschaft · Recht Missionen erstellen“ */
+function audienceLabel(a: Audience | null, o: Options): string[] {
+  if (!a) return ['Alle']
+  const name = <T extends string | number>(list: { id?: number, key?: string, name: string }[], v: T) => list.find(x => (x.id ?? x.key) === v)?.name ?? '(gelöscht)'
+  return [
+    ...a.careerIds.map(id => `Laufbahn ${name(o.careers, id)}`),
+    ...a.postIds.map(id => `Posten ${name(o.posts, id)}`),
+    ...a.memberIds.map(id => name(o.members, id)),
+    ...a.permissions.map(k => `Recht ${name(o.permissions, k)}`),
+  ]
+}
+
 /* ------------------------------------------------------------------ Willkommensnachricht */
 
 async function loadStoredWelcome(db: Db): Promise<StoredWelcome> {
@@ -188,17 +265,25 @@ export async function acknowledge(db: Db, memberId: number, id: number, now = ne
 
 /* ------------------------------------------------------------------ Versenden und Auswerten (notify.send) */
 
-/** Ankündigung oder Systemnachricht an alle Mitglieder */
-export async function sendToAll(db: Db, actor: Actor, raw: SendInput, now = new Date()) {
+/** Ankündigung oder Systemnachricht an alle oder an eine Auswahl */
+export async function sendMessage(db: Db, actor: Actor, raw: SendInput, now = new Date()) {
   const input = SendInput.parse(raw)
-  const ids = await activeMemberIds(db)
+  if (input.audience) checkAudience(input.kind, input.audience)
+  const ids = await resolveAudience(db, input.audience)
   const id = await deliver(db, ids, { ...input, broadcast: true, createdById: actor.id }, now)
   if (!id) throw new ServiceError('Keine Empfänger gefunden.', 409)
+  if (input.audience) await db.update(s.notification).set({ audience: input.audience }).where(eq(s.notification.id, id))
   // Wer sendet, hat die eigene Nachricht gelesen und muss sie nicht noch bestätigen
   await db.update(s.notificationReceipt).set({ readAt: now, ackAt: input.requiresAck ? now : null })
     .where(and(eq(s.notificationReceipt.notificationId, id), eq(s.notificationReceipt.memberId, actor.id)))
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'notification.send', entity: 'notification', entityId: String(id), data: { kind: input.kind, recipients: ids.length, requiresAck: input.requiresAck } })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'notification.send', entity: 'notification', entityId: String(id), data: { kind: input.kind, recipients: ids.length, requiresAck: input.requiresAck, audience: input.audience } })
   return { id, recipients: ids.length }
+}
+
+/** Wie viele Personen eine Auswahl erreicht (Vorschau im Formular) */
+export async function previewAudience(db: Db, kind: 'announcement' | 'system', audience: Audience | null) {
+  if (audience) checkAudience(kind, audience)
+  return { recipients: (await resolveAudience(db, audience)).length }
 }
 
 /** Zurückziehen: verschwindet bei allen Empfängern, bleibt in der Liste der Absender mit Vermerk */
@@ -214,12 +299,19 @@ export async function sentList(db: Db, limit = 100) {
   const rows = await db.select({
     id: s.notification.id, kind: s.notification.kind, title: s.notification.title, body: s.notification.body, link: s.notification.link,
     requiresAck: s.notification.requiresAck, createdAt: s.notification.createdAt, withdrawnAt: s.notification.withdrawnAt, by: s.member.callsign,
+    audience: s.notification.audience,
     recipients: sql<number>`(SELECT COUNT(*) FROM notification_receipt r WHERE r.notification_id = ${s.notification.id})`.mapWith(Number),
     read: sql<number>`(SELECT COUNT(*) FROM notification_receipt r WHERE r.notification_id = ${s.notification.id} AND r.read_at IS NOT NULL)`.mapWith(Number),
     acked: sql<number>`(SELECT COUNT(*) FROM notification_receipt r WHERE r.notification_id = ${s.notification.id} AND r.ack_at IS NOT NULL)`.mapWith(Number),
   }).from(s.notification).leftJoin(s.member, eq(s.member.id, s.notification.createdById))
     .where(eq(s.notification.broadcast, true)).orderBy(desc(s.notification.createdAt), desc(s.notification.id)).limit(limit)
-  return rows.map(r => ({ ...r, by: r.by ?? null, createdAt: r.createdAt.toISOString(), withdrawnAt: r.withdrawnAt?.toISOString() ?? null }))
+  const o = await audienceOptions(db)
+  // Auch Entlassene mit Namen zeigen
+  const memberIds = [...new Set(rows.flatMap(r => r.audience?.memberIds ?? []))]
+  if (memberIds.length) o.members = await db.select({ id: s.member.id, name: s.member.callsign }).from(s.member).where(inArray(s.member.id, memberIds))
+  return rows.map(({ audience, ...r }) => ({
+    ...r, by: r.by ?? null, createdAt: r.createdAt.toISOString(), withdrawnAt: r.withdrawnAt?.toISOString() ?? null, to: audienceLabel(audience ?? null, o),
+  }))
 }
 
 /** Wer hat noch nicht gelesen bzw. bestätigt (Rufnamen, alphabetisch) */
