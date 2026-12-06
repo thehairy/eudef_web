@@ -18,6 +18,8 @@ import { encryptSecret, hasSecretKey, tryDecryptSecret } from './secret-box.ts'
 export const DISCORD_SETTING_KEY = 'discord'
 
 const Snowflake = z.string().trim().regex(/^(\d{5,32})?$/, 'Discord-IDs bestehen nur aus Ziffern')
+export const PLACEMENTS = ['top', 'bottom', 'below'] as const
+
 const SnowflakeList = z.array(z.string().trim().regex(/^\d{5,32}$/, 'Discord-IDs bestehen nur aus Ziffern')).max(20)
 
 /** Ein Ankündigungsziel: an/aus, Channel und optional eine Rolle zum Pingen (leer = kein Ping) */
@@ -40,11 +42,17 @@ export const DiscordSettingsInput = z.object({
     enabled: z.boolean(),
     /** Kategorie für neue Missions-Channels */
     categoryId: Snowflake,
+    /** Wo der neue Channel in der Kategorie landet: ganz oben, ganz unten oder unter einem bestimmten Channel */
+    placement: z.enum(PLACEMENTS).default('top'),
+    placementAnchorId: Snowflake.default(''),
     /**
-     * Text-Channel für die Zusammenfassung fertiger Missionen („Events“); leer = keine Zusammenfassung.
-     * Der Missions-Channel wird in beiden Fällen gelöscht.
+     * Text-Channel oder Forum für die Zusammenfassung fertiger Missionen („Events“); leer = keine Zusammenfassung.
+     * Bei einem Forum wird je Mission ein Beitrag angelegt. Der Missions-Channel wird in jedem Fall gelöscht.
      */
     archiveChannelId: Snowflake,
+    /** Nur Forum: Tags für abgeschlossene bzw. abgesagte Missionen (leer = ohne Tag) */
+    archiveTagDone: Snowflake.default(''),
+    archiveTagCancelled: Snowflake.default(''),
     signupOpen: z.boolean(),
     uptier: z.boolean(),
     serverOpen: z.boolean(),
@@ -72,7 +80,7 @@ export const DEFAULT_SETTINGS: DiscordSettingsStored = {
   roleSync: false,
   changelog: { ...OFF },
   personnel: { ...OFF, mentionMembers: true },
-  missions: { enabled: false, categoryId: '', archiveChannelId: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
+  missions: { enabled: false, categoryId: '', placement: 'top', placementAnchorId: '', archiveChannelId: '', archiveTagDone: '', archiveTagCancelled: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
 }
 
 /** Gespeicherten Wert lesen; fehlende oder kaputte Felder bekommen den Standard */
@@ -98,8 +106,13 @@ export function normalizeStored(value: unknown): DiscordSettingsStored {
     missions: {
       enabled: m.enabled === true,
       categoryId: str(m.categoryId),
+      // Neu: ohne Angabe ganz oben (so wollte es die Leitung; vorher landete der Channel unten)
+      placement: (PLACEMENTS as readonly string[]).includes(String(m.placement)) ? m.placement! : d.placement,
+      placementAnchorId: str(m.placementAnchorId),
       // Früher Archiv-Kategorie (archiveCategoryId): taugt nicht als Text-Channel, wird nicht übernommen
       archiveChannelId: str(m.archiveChannelId),
+      archiveTagDone: str(m.archiveTagDone),
+      archiveTagCancelled: str(m.archiveTagCancelled),
       signupOpen: m.signupOpen ?? d.signupOpen,
       uptier: m.uptier ?? d.uptier,
       serverOpen: m.serverOpen ?? d.serverOpen,

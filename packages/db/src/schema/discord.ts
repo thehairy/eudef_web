@@ -22,6 +22,12 @@ export const discordMission = mysqlTable('discord_mission', {
   archivedAt: instant(),
   /** Abschlussstatistik aus dem AAR gepostet (mit dem Abschluss oder, bei spätem AAR, danach) */
   statsPostedAt: instant(),
+  /** Erste Nachricht im Missions-Channel; wird bearbeitet, wenn sich Vorlage oder Mission ändern */
+  introMessageId: varchar({ length: 32 }),
+  /** Prüfsumme der zuletzt gesendeten ersten Nachricht */
+  introHash: varchar({ length: 64 }),
+  /** Archiv als Forum: Beitrag (Thread) zu dieser Mission, dort landet auch eine spät nachgereichte Statistik */
+  archiveThreadId: varchar({ length: 32 }),
 })
 
 /**

@@ -6,7 +6,7 @@
  * Start: node tests/e2e/support/discord-mock.ts
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
-import { GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, personOfDiscordId } from './fixtures.ts'
+import { GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
 
 function cookie(req: IncomingMessage, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -102,8 +102,18 @@ const server = createServer(async (req, res) => {
         { id: '900000000000000973', name: 'changelog', type: 0, parent_id: null, position: 3 },
         { id: '900000000000000974', name: 'personalankündigung', type: 0, parent_id: null, position: 4 },
         { id: '900000000000000975', name: 'events', type: 0, parent_id: null, position: 5 },
+        { id: '900000000000000976', name: 'einsatzarchiv', type: 15, parent_id: '900000000000000972', position: 6, available_tags: [{ id: '900000000000000981', name: 'Abgeschlossen' }, { id: '900000000000000982', name: 'Abgesagt' }] },
+        { id: '900000000000000977', name: 'regeln', type: 0, parent_id: '900000000000000971', position: 7 },
       ])
     }
+    // Zweiter Server: „Verbindung testen“ muss die Server-ID aus dem Feld nehmen, nicht die gespeicherte
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${OTHER_GUILD_ID}`) return json(res, 200, { id: OTHER_GUILD_ID, name: 'Zweiter Testserver' })
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${OTHER_GUILD_ID}/roles`) return json(res, 200, [{ id: OTHER_GUILD_ID, name: '@everyone', position: 0, managed: false, color: 0 }])
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${OTHER_GUILD_ID}/channels`) {
+      return json(res, 200, [{ id: '900000000000000991', name: 'anderswo', type: 0, parent_id: null, position: 1 }])
+    }
+    // Testnachricht aus dem Nachrichten-Editor
+    if (req.method === 'POST' && /^\/api\/channels\/\d+\/messages$/.test(url.pathname)) return json(res, 200, { id: '900000000000000999' })
     if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}/members`) return json(res, 200, [])
   }
 
