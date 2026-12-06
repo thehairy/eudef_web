@@ -46,7 +46,7 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.goto('/portal/missionen')
     await expect(page.getByTestId(`mission-card-${m.id}`).getByTestId('chip-aar-pending')).toBeVisible()
     await page.goto('/portal')
-    await expect(page.getByTestId('dash-aar').filter({ hasText: m.title })).toContainText(/Frist .* noch \d+ h/)
+    await expect(page.getByTestId('dash-aar').filter({ hasText: m.title })).toContainText(/Frist .* noch (\d+ h )?\d+ min/)
 
     await page.goto(`/portal/missionen/${m.id}?tab=aar`)
     const form = page.getByTestId('aar-form')
