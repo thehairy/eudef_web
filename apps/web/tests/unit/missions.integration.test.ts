@@ -333,6 +333,24 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     await deleteTeamSet(db, a, a.id, setId)
   })
 
+  it('feste Inhaber aus der Vorlage nur mit „Feste Slots verwenden“, Standard ohne', async () => {
+    const withHolder = () => {
+      const g = baseGroups()
+      g[1]!.slots[1]!.fixedMemberId = ids.muster!
+      return g
+    }
+    const off = await createMission(db, zeus, input({ title: `${tag} Ohne feste Slots`, groups: withHolder() }))
+    const a = (await loadMissionState(db, off.id))!
+    expect(a.groups.flatMap(g => g.slots).some(x => x.fixedMemberId)).toBe(false)
+    expect(a.assignment['alpha:1']).toBeUndefined()
+    expect(a.assignment['zeus:0']).toBe(ids.zeus)
+
+    const on = await createMission(db, zeus, input({ title: `${tag} Mit festen Slots`, groups: withHolder(), useFixedHolders: true }))
+    const b = (await loadMissionState(db, on.id))!
+    expect(b.groups.find(g => g.key === 'alpha')!.slots[1]!.fixedMemberId).toBe(ids.muster)
+    expect(b.assignment['alpha:1']).toBe(ids.muster)
+  })
+
   it('Katalog: genutzte Karte lässt sich nicht entfernen (06.3)', async () => {
     const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
     const { id: mapId } = await addCatalogEntry(db, actor, 'map', `${tag} Karte`, 'wald')
