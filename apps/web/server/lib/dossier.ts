@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, deriveUnlock, dossierAccess, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
+  CANDIDATE_CAREER, deriveUnlock, dossierAccess, groupPostsByPlace, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
   type UnlockContext, unlockRuleText,
 } from '@eudef/domain'
 import { personFeedbackOf } from './event.ts'
@@ -171,19 +171,28 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   /* Verwaltung (DO-10, DO-16, DO-23) */
   let admin = null
   if (access.admin) {
-    const [careers, posts] = await Promise.all([
+    const [careers, posts, departments, sections, slots] = await Promise.all([
       db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort)),
       loadPosts(db),
+      db.select().from(s.orgDepartment).orderBy(asc(s.orgDepartment.sort), asc(s.orgDepartment.id)),
+      db.select().from(s.orgSection).orderBy(asc(s.orgSection.sort), asc(s.orgSection.id)),
+      db.select({ postId: s.orgPostSlot.postId, departmentId: s.orgPostSlot.departmentId, sectionId: s.orgPostSlot.sectionId }).from(s.orgPostSlot),
     ])
+    const postViews = posts.map((p) => {
+      const min = p.minRankId ? ranks.byId.get(p.minRankId) : null
+      return { id: p.id, name: p.name, minRank: min ? { key: min.key, name: min.name } : null, careers: p.careers }
+    })
     admin = {
       careerId: person.careerId,
       postIds: person.postIds,
       orgUnitId: person.orgUnitId,
       rankKey: person.rankKey,
       careers,
-      posts: posts.map((p) => {
-        const min = p.minRankId ? ranks.byId.get(p.minRankId) : null
-        return { id: p.id, name: p.name, minRank: min ? { key: min.key, name: min.name } : null, careers: p.careers }
+      /* Auswahl gruppiert nach Bereich im Organigramm, je Gruppe alphabetisch */
+      postGroups: groupPostsByPlace(postViews, {
+        departments: departments.map(d => ({ ...d, sections: sections.filter(x => x.departmentId === d.id) })),
+        slots,
+        oeLeadPostIds: units.map(u => u.leadPostId),
       }),
       orgUnits: units.map(u => ({ id: u.id, name: u.name, kind: u.kind })),
     }

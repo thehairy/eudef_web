@@ -1594,22 +1594,34 @@ async function unlinkDiscord() {
                 >
                   Dienstposten (mehrere möglich)
                 </legend>
-                <div class="flex flex-wrap gap-1.5">
-                  <button
-                    v-for="p in d.admin.posts"
-                    :key="p.id"
-                    type="button"
-                    :aria-pressed="assign.postIds.includes(p.id)"
-                    :data-testid="`post-${p.name}`"
-                    class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
-                    @click="togglePost(p.id)"
+                <div
+                  v-for="g in d.admin.postGroups"
+                  :key="g.label"
+                  class="flex flex-col gap-1 pt-1"
+                >
+                  <EuLabel
+                    as="p"
+                    class="m-0 uppercase"
                   >
-                    <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
-                    <span
-                      v-if="assign.postIds.includes(p.id) && postIssues(p).length"
-                      class="text-warn-text text-[10px] font-medium"
-                    >Voraussetzung: {{ postIssues(p).join(', ') }}</span>
-                  </button>
+                    {{ g.label }}
+                  </EuLabel>
+                  <div class="flex flex-wrap gap-1.5">
+                    <button
+                      v-for="p in g.posts"
+                      :key="p.id"
+                      type="button"
+                      :aria-pressed="assign.postIds.includes(p.id)"
+                      :data-testid="`post-${p.name}`"
+                      class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
+                      @click="togglePost(p.id)"
+                    >
+                      <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
+                      <span
+                        v-if="assign.postIds.includes(p.id) && postIssues(p).length"
+                        class="text-warn-text text-[10px] font-medium"
+                      >Voraussetzung: {{ postIssues(p).join(', ') }}</span>
+                    </button>
+                  </div>
                 </div>
                 <p class="text-ink-muted text-[12px] m-0">
                   Dienstposten mit Einheit (z. B. B1 · Verwaltung) setzen das Mitglied automatisch ins Organigramm. Fehlen Voraussetzungen, kann trotzdem vergeben werden (mit Bestätigung).
