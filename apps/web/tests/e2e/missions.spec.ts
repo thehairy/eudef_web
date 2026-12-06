@@ -1,4 +1,5 @@
 import { expect, test, type TestInfo } from '@playwright/test'
+import { eq, schema } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 import { E2E_MAP, E2E_TEAM_SET, openDb, seedMission } from './support/seed.ts'
@@ -53,6 +54,50 @@ test.describe('Missionen', () => {
     await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
     await expect(page.getByRole('heading', { name: title })).toBeVisible()
     await expect(page.getByTestId('slot-zeus:0')).toContainText(callsign)
+  })
+
+  test('Mission erstellen: automatisch als Entwurf speichern, später fortsetzen, kopieren, löschen und veröffentlichen', async ({ page }, info) => {
+    await reset('leader', info)
+    const title = `E2E-Entwurf ${variantOf(info.project.name)}`
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    await db.delete(schema.mission).where(eq(schema.mission.title, `${title} Teil 1`)).finally(() => pool.end())
+    await login(page, 'leader', info)
+    await page.goto('/portal/missionen/neu')
+    await expect(page.getByTestId('draft-status')).toContainText('automatisch als Entwurf')
+    // Bloßes Öffnen legt keinen Entwurf an
+    await page.waitForTimeout(2000)
+    await expect(page).toHaveURL(/\/portal\/missionen\/neu$/)
+
+    await page.getByTestId('mission-title').fill(title)
+    await page.getByTestId('mission-date').fill(inDays(26))
+    await expect(page.getByTestId('draft-status')).toContainText('Entwurf gespeichert')
+    await expect(page).toHaveURL(/entwurf=\d+/)
+    // Letzte Änderung direkt vor dem Verlassen geht nicht verloren
+    await page.getByTestId('mission-title').fill(`${title} Teil 1`)
+    await page.getByRole('link', { name: '← Alle Missionen' }).click()
+
+    const row = page.getByTestId('mission-draft').filter({ hasText: `${title} Teil 1` })
+    await expect(row).toBeVisible()
+    await row.getByTestId('draft-copy').click()
+    const copy = page.getByTestId('mission-draft').filter({ hasText: `${title} Teil 1 (Kopie)` })
+    await expect(copy).toBeVisible()
+    await copy.getByTestId('draft-delete').click()
+    await copy.getByTestId('draft-delete-confirm').click()
+    await expect(copy).toHaveCount(0)
+
+    await row.getByRole('link', { name: 'Fortsetzen' }).click()
+    await expect(page.getByTestId('mission-title')).toHaveValue(`${title} Teil 1`)
+    await expect(page.getByTestId('mission-date')).toHaveValue(inDays(26))
+    await page.getByTestId('mission-map').click()
+    await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
+    await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
+    await page.getByTestId('mission-publish').click()
+    await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
+
+    // Veröffentlicht: Entwurf ist weg
+    await page.goto('/portal/missionen')
+    await expect(page.getByTestId('mission-create')).toBeVisible()
+    await expect(page.getByTestId('mission-drafts')).toHaveCount(0)
   })
 
   test('Zusagen, Slot nehmen, mit zwei Klicks austragen; Slot-Protokoll (MI-10, MI-14, MI-16, MI-19)', async ({ page }, info) => {

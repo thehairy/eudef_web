@@ -202,3 +202,20 @@ export const missionLog = mysqlTable('mission_log', {
   actorId: fk().references(() => member.id, { onDelete: 'set null' }),
   at: createdAt(),
 }, t => [index('mission_log_mission_at_idx').on(t.missionId, t.at)])
+
+/**
+ * Entwurf aus „Mission erstellen“: der ganze Assistenten-Stand als JSON, automatisch gespeichert.
+ * Nur für die Person, die ihn angelegt hat; wird beim Veröffentlichen bzw. Einreichen gelöscht.
+ * `title` und `day` sind Kopien aus `data` für die Übersicht.
+ */
+export const missionDraft = mysqlTable('mission_draft', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  title: name(255).notNull().default(''),
+  /** Geplanter Tag YYYY-MM-DD (Europe/Berlin), leer = noch offen */
+  day: varchar({ length: 10 }).notNull().default(''),
+  type: eventType().notNull(),
+  data: json().notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('mission_draft_member_idx').on(t.memberId)])

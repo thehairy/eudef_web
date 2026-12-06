@@ -91,6 +91,8 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   // Gesprächstermine
   await db.delete(s.interviewAvailability).where(eq(s.interviewAvailability.memberId, memberId))
   await db.delete(s.interviewBlock).where(eq(s.interviewBlock.memberId, memberId))
+  // Missionsentwürfe
+  await db.delete(s.missionDraft).where(eq(s.missionDraft.memberId, memberId))
   for (const key of person.permissions ?? []) {
     const [perm] = await db.select({ id: s.permission.id }).from(s.permission).where(eq(s.permission.key, key))
     const permissionId = perm?.id ?? await id(db.insert(s.permission).values({ key, name: key, area: 'E2E' }))
