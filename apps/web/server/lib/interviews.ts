@@ -119,6 +119,15 @@ async function callsigns(db: Db, ids: (number | null)[]): Promise<Map<number, st
   return new Map(rows.map(r => [r.id, r.callsign]))
 }
 
+/** Akten zu Discord-IDs (verknüpfte Konten) */
+async function aktenByDiscord(db: Db, discordIds: string[]): Promise<Map<string, number>> {
+  const list = [...new Set(discordIds)]
+  if (!list.length) return new Map()
+  const rows = await db.select({ discordId: s.externalIdentity.externalId, memberId: s.externalIdentity.memberId }).from(s.externalIdentity)
+    .where(and(eq(s.externalIdentity.provider, 'discord'), inArray(s.externalIdentity.externalId, list)))
+  return new Map(rows.map(r => [r.discordId, r.memberId]))
+}
+
 /** Freischaltungsseite: eigene Anfrage (aktuell oder kürzlich abgeschlossen) und freie Termine */
 export async function candidateView(db: Db, discordId: string, now = new Date()) {
   const [latest] = await db.select().from(s.interviewRequest).where(eq(s.interviewRequest.discordId, discordId)).orderBy(desc(s.interviewRequest.id)).limit(1)
@@ -209,7 +218,9 @@ export async function interviewerView(db: Db, viewerId: number, now = new Date()
       free: interviewers.filter(i => isAvailable(i, o, now)).length,
     })),
   }))
-  const scheduled = rows.filter(r => r.status === 'scheduled' && isActive(r, [], now))
+  const scheduledRows = rows.filter(r => r.status === 'scheduled' && isActive(r, [], now))
+  const akten = await aktenByDiscord(db, scheduledRows.map(r => r.discordId))
+  const scheduled = scheduledRows
     .sort((a, b) => a.scheduledAt!.getTime() - b.scheduledAt!.getTime())
     .map(r => ({
       id: r.id,
@@ -218,6 +229,10 @@ export async function interviewerView(db: Db, viewerId: number, now = new Date()
       at: r.scheduledAt!.toISOString(),
       interviewer: r.interviewerId ? names.get(r.interviewerId) ?? '—' : '—',
       mine: r.interviewerId === viewerId,
+      /** Discord-ID des Anwärters, um beim Techcheck die Akte anzulegen */
+      discordId: r.discordId,
+      /** Akte, die schon mit diesem Discord-Konto verknüpft ist (für den Techcheck) */
+      memberId: akten.get(r.discordId) ?? null,
     }))
   const closed = rows.filter(r => r.status === 'declined' || r.status === 'cancelled')
     .filter(r => now.getTime() - r.updatedAt.getTime() < CLOSED_VISIBLE_MS)

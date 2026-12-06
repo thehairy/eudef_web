@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, or, schema as s } from '@eudef/db'
 import { loadDossier } from '../../server/lib/dossier.ts'
 import {
-  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, requestLeave, ServiceError, setOnboardingStep, setUnlock, setUnlocks,
-  TAKEOVER_RANK_KEY, takeOver, unlinkDiscord, updateAssignment,
+  type Actor, createCandidate, decideClaim, decideLeave, linkDiscord, recordTechcheck, requestLeave, ServiceError, setOnboardingStep, setUnlock,
+  setUnlocks, TAKEOVER_RANK_KEY, takeOver, unlinkDiscord, updateAssignment,
 } from '../../server/lib/member-admin.ts'
 import { applyOrgAction, orgAdminData } from '../../server/lib/org-admin.ts'
 import { orgChart, orgUnitTiles } from '../../server/lib/org-chart.ts'
@@ -133,6 +133,45 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(rec!.text).toContain('Rang Jäger')
     await expectError(takeOver(db, actor, ids.candidate!), 409, 'Nur Anwärter')
     await expectError(setOnboardingStep(db, actor, ids.candidate!, step, false), 409)
+  })
+
+  it('Techcheck: interne Notiz im Aufbau der Discord-Notiz, Aufnahme-Punkt und „Geworben von“ nur auf Wunsch', async () => {
+    const step = await insertId(db.insert(s.onboardingStep).values({ text: `${tag} Techcheck` }))
+    created.steps.push(step)
+    const id = await createCandidate(db, actor, { callsign: `${tag}-Tech`, joinedOn: '2026-12-01' })
+    const input = {
+      day: '2026-12-05', birthYear: 2004, foundVia: 'Muster', experience: 'Wenig' as const, armaHours: null,
+      mods: { ace: false, kat: false, acre: true }, checks: { teamspeak: true, microphone: false }, dlcs: ['Testland'], previousUnits: '', remark: 'Headset tauschen',
+      result: 'passed' as const,
+    }
+    // Ohne „Anwärter aufnehmen“ keine Änderung an der Aufnahme
+    await expectError(recordTechcheck(db, actor, id, input, { completeStep: true, takeRecruiter: false, canOnboard: false }), 403)
+    await expectError(recordTechcheck(db, actor, id, { ...input, birthYear: 1800 }, { completeStep: false, takeRecruiter: false, canOnboard: true }), 400, 'Geburtsjahr')
+
+    const r = await recordTechcheck(db, actor, id, input, { completeStep: true, takeRecruiter: true, canOnboard: true })
+    expect(r).toMatchObject({ stepDone: true, recruiterSet: true })
+    expect(r.text).toBe([
+      `Techcheck: ${tag}-Tech`, '05.12.2026', 'GB: 2004 (ca. 22 J.)', 'gefunden über: Muster', 'Arma 3 Erfahrung: Wenig',
+      'ACE: nein', 'KAT: nein', 'ACRE: ja', 'Technik: TeamSpeak ok, Mikrofon Problem', 'DLCs: Testland', 'Ergebnis: bestanden', 'Bemerkung: Headset tauschen',
+    ].join('\n'))
+    const notes = await db.select().from(s.note).where(eq(s.note.memberId, id))
+    expect(notes.map(n => [n.text, n.byId])).toEqual([[r.text, ids.admin]])
+    const done = await db.select({ text: s.onboardingStep.text, doneOn: s.onboardingProgress.doneOn }).from(s.onboardingProgress)
+      .innerJoin(s.onboardingStep, eq(s.onboardingStep.id, s.onboardingProgress.stepId)).where(eq(s.onboardingProgress.memberId, id))
+    expect(done).toHaveLength(1)
+    expect(done[0]).toMatchObject({ doneOn: '2026-12-05' })
+    expect(done[0]!.text).toMatch(/techcheck/i)
+    const [ob] = await db.select().from(s.onboarding).where(eq(s.onboarding.memberId, id))
+    expect(ob!.recruitedBy).toBe('Muster')
+
+    // Zweiter Techcheck (z. B. Wiederholung): „Geworben von“ bleibt, ohne „bestanden“ kein Haken
+    const again = await recordTechcheck(db, actor, id, { ...input, foundVia: 'Anders', result: 'retry' }, { completeStep: true, takeRecruiter: true, canOnboard: true })
+    expect(again).toMatchObject({ stepDone: false, recruiterSet: false })
+    expect(again.text).toContain('Ergebnis: wiederholen')
+
+    const dossier = await loadDossier(db, { memberId: ids.admin!, permissions: ['person.notes', 'member.onboard'] }, id)
+    expect(dossier?.notes).toHaveLength(2)
+    expect(dossier?.techcheck).toMatchObject({ candidate: true, canOnboard: true, recruiterEmpty: false })
   })
 
   it('Rang nach der Übernahme ist einstellbar, Standard Jäger (AD-22)', async () => {

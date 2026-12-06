@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, schema as s } from '@eudef/db'
 import {
-  CANDIDATE_CAREER, deriveUnlock, dossierAccess, groupPostsByPlace, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
+  CANDIDATE_CAREER, deriveUnlock, dossierAccess, groupPostsByPlace, isTechcheckStep, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
   type UnlockContext, unlockRuleText,
 } from '@eudef/domain'
 import { personFeedbackOf } from './event.ts'
@@ -163,6 +163,17 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
         .where(eq(s.note.memberId, memberId)).orderBy(desc(s.note.at), desc(s.note.id))
     : null
 
+  /* Techcheck-Formular in den internen Notizen: DLC-Auswahl und was mit der Aufnahme passieren darf */
+  const techcheck = access.see.notes
+    ? {
+        dlcs: (await db.select({ name: s.catalogDlc.name }).from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort), asc(s.catalogDlc.name))).map(x => x.name),
+        candidate: !!onboarding,
+        canOnboard: !!onboarding && access.can.onboard,
+        stepOpen: !!onboarding?.steps.some(st => isTechcheckStep(st.text) && !st.doneOn),
+        recruiterEmpty: !!onboarding && !onboarding.recruitedBy,
+      }
+    : null
+
   /* Discord-Verbindung */
   let discord = null
   if (access.see.discord) {
@@ -278,6 +289,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     records,
     areas,
     notes,
+    techcheck,
     discord,
     admin,
   }

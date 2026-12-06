@@ -4,7 +4,7 @@
  * Der Server liefert nur, was der Betrachter sehen darf; die Reiter folgen denselben Regeln (dossierAccess in @eudef/domain).
  * Beförderungsstand, Dienstakte mit Korrektur, Sanktionen, Matrix und die Formulare der Verwaltung liegen in components/dossier.
  */
-import { fmtHours, postRequirementIssues } from '@eudef/domain'
+import { fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
 import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
@@ -177,6 +177,17 @@ async function addNote() {
   if (await act('note', () => $fetch(`/api/members/${props.memberId}/notes`, { method: 'POST', body: { text: noteText.value } }), 'Notiz gespeichert.')) noteText.value = ''
 }
 const deleteNote = (id: number) => act(`note-${id}`, () => $fetch(`/api/members/${props.memberId}/notes/${id}`, { method: 'DELETE' }))
+
+/* ---------- Techcheck (als interne Notiz) ---------- */
+const techOpen = ref(false)
+function openTechcheck() {
+  tab.value = 'notes'
+  techOpen.value = true
+}
+/* Vom bestätigten Gesprächstermin: ?tab=notes&techcheck=1 öffnet das Formular */
+watch(() => [route.query.techcheck, d.value?.techcheck] as const, ([q, setup]) => {
+  if (q === '1' && setup) openTechcheck()
+}, { immediate: true })
 
 /* ---------- Verwaltung: Laufbahn, Dienstposten, OE (DO-16, DO-23) ---------- */
 const assign = reactive({ careerId: '', orgUnitId: '', postIds: [] as number[], date: '', note: '' })
@@ -534,7 +545,13 @@ async function unlinkDiscord() {
               aria-hidden="true"
               :class="[STEP, stepClass(!!st.doneOn)]"
             >{{ st.doneOn ? '✓' : '' }}</span>
-            <span class="flex-[1_1_auto]">{{ st.text }}</span>
+            <span class="flex-[1_1_auto]">{{ st.text }}<button
+              v-if="!st.doneOn && d.techcheck && isTechcheckStep(st.text)"
+              type="button"
+              class="ml-2 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-accent-text underline"
+              data-testid="techcheck-step-open"
+              @click="openTechcheck"
+            >erfassen</button></span>
             <span class="font-mono text-ink-dim text-[11px]">{{ st.doneOn ? `${fmtDay(st.doneOn)}${st.by ? ` · ${st.by}` : ''}` : 'offen' }}</span>
           </li>
         </ul>
@@ -1303,8 +1320,27 @@ async function unlinkDiscord() {
             class="text-[#E8C468]"
           >
             INTERNE NOTIZEN
-          </EuLabel><span class="text-ink-muted text-[12px]">nur mit Berechtigung sichtbar</span>
+          </EuLabel>
+          <span class="flex flex-wrap items-center gap-3">
+            <span class="text-ink-muted text-[12px]">nur mit Berechtigung sichtbar</span>
+            <EuButton
+              v-if="d.techcheck && !techOpen"
+              size="s"
+              data-testid="techcheck-open"
+              @click="techOpen = true"
+            >
+              Techcheck erfassen
+            </EuButton>
+          </span>
         </EuCardHead>
+        <DossierTechcheckForm
+          v-if="techOpen && d.techcheck"
+          :member-id="memberId"
+          :name="d.header.callsign"
+          :setup="d.techcheck"
+          @saved="refresh()"
+          @close="techOpen = false"
+        />
         <ul
           class="m-0 list-none py-1.5 px-0"
         >
