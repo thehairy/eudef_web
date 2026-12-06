@@ -16,7 +16,7 @@ function goBack() {
 }
 const { data, refresh, error } = await useFetch(() => `/api/members/${props.memberId}`)
 
-type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw' | 'adm'
+type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'ausb' | 'notes' | 'anw' | 'adm'
 const route = useRoute()
 const tab = ref<Tab>('ov')
 watch(() => props.memberId, () => (tab.value = 'ov'))
@@ -73,6 +73,7 @@ const tabs = computed(() => {
     fb: `Feedback (${x.personFeedback?.length ?? 0})`,
     akte: 'Dienstakte',
     qual: 'Qualifikationen & Slots',
+    ausb: 'Ausbildungen',
     notes: `Interne Notizen (${x.notes?.length ?? 0})`,
     anw: 'Anwesenheit',
     adm: 'Verwaltung',
@@ -1477,6 +1478,13 @@ async function unlinkDiscord() {
           </div>
         </div>
       </EuCard>
+
+      <!-- Ausbildungen: Meilensteine und Freigaben aus dem Ausbildungscenter -->
+      <DossierTrainingTab
+        v-else-if="tab === 'ausb'"
+        :member-id="memberId"
+        @changed="refresh"
+      />
 
       <!-- Anwesenheit für Gesprächstermine mit Anwärtern (nur eigenes Profil) -->
       <DossierInterviewTab

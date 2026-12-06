@@ -42,6 +42,9 @@ const myMissions = computed(() => upcoming.value.map(m => ({
 })))
 
 const candidates = computed(() => data.value?.work.onboard?.candidates ?? [])
+/** Aufnahme-Liste ist standardmäßig eingeklappt, der Kopf zeigt Anzahl und wie viele bereit zur Übernahme sind */
+const candidatesOpen = ref(false)
+const readyCount = computed(() => candidates.value.filter(c => c.ready).length)
 const stats = computed(() => {
   const rows = data.value?.rows ?? []
   const count = (st: string) => rows.filter(r => r.status === st).length
@@ -121,14 +124,23 @@ const stats = computed(() => {
 
         data-testid="dash-candidates"
       >
-        <div
-          class="flex flex-wrap gap-2 justify-between"
+        <button
+          type="button"
+          class="flex flex-wrap items-center gap-2 justify-between w-full bg-transparent border-0 p-0 text-left cursor-pointer"
+          :aria-expanded="candidatesOpen"
+          aria-controls="dash-candidates-list"
+          data-testid="dash-candidates-toggle"
+          @click="candidatesOpen = !candidatesOpen"
         >
-          <EuLabel class="text-ink-muted">
-            ANWÄRTER IN AUFNAHME
-          </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter</span>
-        </div>
-        <ul class="list-none m-0 p-0 flex flex-col gap-1.5">
+          <EuLabel class="text-ink-muted flex items-center gap-1.5">
+            <span aria-hidden="true">{{ candidatesOpen ? '▾' : '▸' }}</span>ANWÄRTER IN AUFNAHME
+          </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter<template v-if="readyCount"> · {{ readyCount }} bereit zur Übernahme</template></span>
+        </button>
+        <ul
+          v-show="candidatesOpen"
+          id="dash-candidates-list"
+          class="list-none m-0 p-0 flex flex-col gap-1.5"
+        >
           <li
             v-for="an in candidates"
             :key="an.id"

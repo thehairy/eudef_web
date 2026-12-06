@@ -3,9 +3,9 @@ import { effectivePermissions, type GrantTable } from '../src/effective-permissi
 import { PERMISSION_KEYS, PERMISSIONS, SANCTION_LEVELS, isPermissionKey } from '../src/permissions.ts'
 
 describe('Rechte-Katalog', () => {
-  it('enthält die 34 Funktionen der Demo, changelog.edit, teamspeak.manage, promo.review, notify.send und landing.edit, ohne Doppelte', () => {
-    expect(PERMISSIONS).toHaveLength(39)
-    expect(new Set(PERMISSION_KEYS).size).toBe(39)
+  it('enthält die 34 Funktionen der Demo, changelog.edit, teamspeak.manage, promo.review, notify.send, landing.edit und training.milestones, ohne Doppelte', () => {
+    expect(PERMISSIONS).toHaveLength(40)
+    expect(new Set(PERMISSION_KEYS).size).toBe(40)
   })
 
   it('jede Sanktionsebene hat ihr Recht', () => {
@@ -29,7 +29,7 @@ const grants: GrantTable = {
 describe('Wirksame Rechte', () => {
   it('Superuser hat alle Funktionen', () => {
     const eff = effectivePermissions({ isSuperuser: true, career: 'Mannschaft', posts: [] }, grants)
-    expect(eff.size).toBe(39)
+    expect(eff.size).toBe(40)
     expect(eff.get('mission.approve')).toEqual([{ kind: 'superuser' }])
   })
 

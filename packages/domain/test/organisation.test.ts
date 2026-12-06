@@ -72,7 +72,7 @@ describe('Adminpanel (NV-04, NV-05)', () => {
 describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => {
   it('ohne Rechte: Übersicht, Einsätze, Feedback, Qualifikationen – keine Akte, keine Notizen, keine Verwaltung', () => {
     const a = dossierAccess([], false)
-    expect(a.tabs).toEqual(['ov', 'ops', 'fb', 'qual'])
+    expect(a.tabs).toEqual(['ov', 'ops', 'fb', 'qual', 'ausb'])
     expect(a.admin).toBe(false)
     expect(a.see).toMatchObject({ sanctions: false, notes: false, personFeedback: false, feedbackNames: false, absenceReasons: false, leave: false, discord: false })
   })

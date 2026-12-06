@@ -1,0 +1,56 @@
+import { index, mysqlEnum, mysqlTable, primaryKey, text, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, day, fk, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
+import { member } from './member.ts'
+import { area, role, unlockRule } from './role.ts'
+
+/* Ausbildungscenter (06.2): Meilensteine je Bereich, von Hand gepflegt und im Profil abgehakt. */
+
+/** Meilenstein eines Bereichs, z. B. „Abschluss Stufe II“ in der Kern-Infanterie. Reihenfolge = `sort`. */
+export const milestone = mysqlTable('milestone', {
+  id: pk(),
+  areaId: fk().notNull().references(() => area.id, { onDelete: 'cascade' }),
+  name: name(128).notNull(),
+  description: text(),
+  sort: sortOrder(),
+  createdAt: createdAt(),
+}, t => [index('milestone_area_idx').on(t.areaId)])
+
+/** Erreichter Meilenstein eines Mitglieds: wann, von wem abgehakt, Bemerkung */
+export const memberMilestone = mysqlTable('member_milestone', {
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  milestoneId: fk().notNull().references(() => milestone.id, { onDelete: 'cascade' }),
+  achievedOn: day().notNull(),
+  byId: fk().references(() => member.id, { onDelete: 'set null' }),
+  note: varchar({ length: 512 }).notNull().default(''),
+  createdAt: createdAt(),
+}, t => [primaryKey({ columns: [t.memberId, t.milestoneId] }), index('member_milestone_milestone_idx').on(t.milestoneId)])
+
+export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone'] as const
+
+/**
+ * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter), alle Bedingungen einer Regel gelten mit UND:
+ * Stunden in einer Rolle (`roleId`, `hours`), Einsatz- bzw. Ausbildungszeit in einem Bereich (`areaId`, `hours`) oder
+ * ein Meilenstein (`milestoneId`). Regeln mit solchen Bedingungen werden einmalig vergeben (unlock_grant).
+ */
+export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
+  id: pk(),
+  ruleId: fk().notNull().references(() => unlockRule.id, { onDelete: 'cascade' }),
+  kind: mysqlEnum(RULE_CONDITION_KINDS).notNull(),
+  /* Kein Cascade: fiele eine Bedingung still weg, würde die Regel lockerer. Löschen prüft die App vorher. */
+  roleId: fk().references(() => role.id),
+  areaId: fk().references(() => area.id),
+  milestoneId: fk().references(() => milestone.id),
+  hours: hours(),
+  sort: sortOrder(),
+}, t => [index('unlock_rule_condition_rule_idx').on(t.ruleId)])
+
+/**
+ * Vom Ausbildungscenter vergebene Freigabe: höchste Stufe, die das Portal einem Mitglied für eine Rolle schon einmal
+ * eingetragen hat. Verhindert, dass eine später von Hand gesenkte Freigabe beim nächsten Abgleich wiederkommt.
+ */
+export const unlockGrant = mysqlTable('unlock_grant', {
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  roleId: fk().notNull().references(() => role.id, { onDelete: 'cascade' }),
+  level: unlockLevel().notNull(),
+  at: instant().notNull(),
+}, t => [primaryKey({ columns: [t.memberId, t.roleId] })])

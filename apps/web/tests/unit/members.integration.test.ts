@@ -285,7 +285,7 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(plain!.admin).toBeNull()
     expect(plain!.discord).toBeNull()
     expect(plain!.overview.leaves).toEqual([])
-    expect(plain!.access.tabs).toEqual(['ov', 'ops', 'fb', 'qual'])
+    expect(plain!.access.tabs).toEqual(['ov', 'ops', 'fb', 'qual', 'ausb'])
 
     const full = await loadDossier(db, { memberId: ids.admin!, permissions: ['person.sanctions', 'person.notes', 'person.career', 'person.discord', 'person.leave'] }, ids.plain!)
     expect(full!.records!.list.length).toBeGreaterThan(0)

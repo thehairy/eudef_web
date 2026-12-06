@@ -36,7 +36,7 @@ export const LATE_STATS_MS = 7 * 24 * HOUR
 export const SERVER_OPEN_COOLDOWN_MS = 5 * 60_000
 
 export const EUDEF_COLOR = 0x8DB8E8
-/** introHash für Missions-Channels, die vor den eigenen Nachrichten-Vorlagen angelegt wurden (Migration 0034) */
+/** introHash für Missions-Channels, die vor den eigenen Nachrichten-Vorlagen angelegt wurden (Migration 0035) */
 export const LEGACY_INTRO = 'legacy'
 
 export function botConfigOf(rt: DiscordRuntime): BotConfig {

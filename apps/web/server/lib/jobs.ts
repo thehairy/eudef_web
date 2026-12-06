@@ -13,6 +13,7 @@ import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
 import { decayOffenses } from './sanctions.ts'
+import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
 
@@ -107,6 +108,17 @@ export const JOBS: JobDef[] = [
       const res = await runTeamspeakSync(db, teamspeak, now)
       if (res.added || res.removed) console.info(`[teamspeak:sync] ${res.added} Gruppen gesetzt, ${res.removed} entzogen`)
       return res
+    },
+  },
+  {
+    // Ausbildungscenter: erfüllte Regeln mit Stunden-/Meilenstein-Bedingung einmalig als eigene Freigabe eintragen
+    name: 'training:grants',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db }, now) {
+      const n = await applyTrainingGrants(db, {}, now)
+      if (n) console.info(`[training:grants] ${n} Freigabe(n) vergeben`)
+      return n
     },
   },
   {

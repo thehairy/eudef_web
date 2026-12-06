@@ -88,6 +88,8 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.leave).where(eq(s.leave.memberId, memberId))
   await db.delete(s.note).where(eq(s.note.memberId, memberId))
   await db.delete(s.unlock).where(eq(s.unlock.memberId, memberId))
+  await db.delete(s.unlockGrant).where(eq(s.unlockGrant.memberId, memberId))
+  await db.delete(s.memberMilestone).where(eq(s.memberMilestone.memberId, memberId))
   await db.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
   // Phase 8: Löschaufträge
   await db.delete(s.deletionRequest).where(eq(s.deletionRequest.memberId, memberId))

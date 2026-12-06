@@ -1,0 +1,256 @@
+/**
+ * Ausbildungscenter: Stand der Mitglieder (Stunden je Rolle und Bereich, Meilensteine) und die einmalige Vergabe von
+ * Freigaben aus Regeln mit Stunden- oder Meilenstein-Bedingung (Wunsch thehairy 06.12.2026: einmal vergeben, bleibt –
+ * auch wenn später Stunden abgezogen werden).
+ *
+ * Vergabe: trägt die Stufe als eigene Freigabe ein (`unlock.source = 'rule'`), merkt sie sich in `unlock_grant` und
+ * schreibt einen Akteneintrag QUALIFIKATION sowie eine Systemnachricht. Läuft im Minutentakt (Job `training:grants`)
+ * und sofort nach dem Abhaken eines Meilensteins bzw. dem Speichern der Regeln.
+ */
+import { and, asc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
+import {
+  berlinDate, conditionProgress, hoursHeld, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
+  UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank,
+} from '@eudef/domain'
+import { accountsOf } from './hours.ts'
+import { type Actor, ServiceError } from './member-admin.ts'
+import { notifyMembers } from './notifications.ts'
+import type { Db } from './people.ts'
+
+/** Gutgeschriebene Einsatzstunden je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback zurückgehalten werden) */
+async function roleHoursOf(db: Db, memberIds: number[]) {
+  const out = new Map<number, Map<number, number>>()
+  if (!memberIds.length) return out
+  const rows = await db.select({
+    memberId: s.participation.memberId,
+    roleId: s.participation.roleId,
+    credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
+    required: s.aar.feedbackRequired,
+    fb: s.missionFeedback.id,
+  }).from(s.participation)
+    .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
+    .leftJoin(s.aar, eq(s.aar.operationId, s.operation.id))
+    .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
+    .where(inArray(s.participation.memberId, memberIds))
+  for (const r of rows) {
+    if (r.memberId == null || r.roleId == null) continue
+    if (hoursHeld({ feedbackRequired: !!r.required, submitted: r.fb != null, credit: r.credit })) continue
+    let m = out.get(r.memberId)
+    if (!m) out.set(r.memberId, m = new Map())
+    m.set(r.roleId, (m.get(r.roleId) ?? 0) + r.credit)
+  }
+  return out
+}
+
+/** Erreichte Meilensteine mehrerer Mitglieder */
+async function milestonesOf(db: Db, memberIds: number[]) {
+  const out = new Map<number, Set<number>>()
+  if (!memberIds.length) return out
+  const rows = await db.select({ memberId: s.memberMilestone.memberId, id: s.memberMilestone.milestoneId }).from(s.memberMilestone)
+    .where(inArray(s.memberMilestone.memberId, memberIds))
+  for (const r of rows) {
+    let set = out.get(r.memberId)
+    if (!set) out.set(r.memberId, set = new Set())
+    set.add(r.id)
+  }
+  return out
+}
+
+/**
+ * Stand für die Ausbildungscenter-Bedingungen. Einsatzzeit im Bereich = Stundenkonto inkl. Altstunden, Weitergaben und
+ * besonderer Zeiten (Wunsch thehairy: alle Stunden im Bereich, egal woher); Ausbildungszeit = Ausbildungszeit des Kontos.
+ */
+export async function trainingProgress(db: Db, memberIds: number[]) {
+  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds), roleHoursOf(db, memberIds), milestonesOf(db, memberIds)])
+  const out = new Map<number, TrainingProgress>()
+  for (const id of memberIds) {
+    out.set(id, {
+      roleHours: roleHours.get(id) ?? new Map(),
+      areas: accounts.get(id) ?? new Map(),
+      milestones: milestones.get(id) ?? new Set(),
+    })
+  }
+  return { master, progress: out }
+}
+
+/**
+ * Freigaben vergeben, deren Ausbildungscenter-Regeln jetzt erfüllt sind. Ohne `memberIds` für alle aktiven Mitglieder.
+ * `actorId` = wer den Abgleich ausgelöst hat (Akteneintrag „eingetragen von“), sonst das Portal. Gibt die Zahl der
+ * vergebenen Freigaben zurück.
+ */
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null } = {}, now = new Date()): Promise<number> {
+  const [ruleCount] = await db.select({ n: sql<number>`count(distinct ${s.unlockRuleCondition.ruleId})`.mapWith(Number) }).from(s.unlockRuleCondition)
+  if (!ruleCount?.n) return 0
+  const members = await db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member)
+    .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn), opts.memberIds ? inArray(s.member.id, opts.memberIds.length ? opts.memberIds : [0]) : undefined))
+  if (!members.length) return 0
+  const ids = members.map(m => m.id)
+  const [{ master, progress }, own, granted, milestoneRows] = await Promise.all([
+    trainingProgress(db, ids),
+    db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)),
+    db.select().from(s.unlockGrant).where(inArray(s.unlockGrant.memberId, ids)),
+    db.select({ id: s.milestone.id, name: s.milestone.name }).from(s.milestone),
+  ])
+  if (!master.rules.some(isGrantRule)) return 0
+  const milestoneName = (id: number) => milestoneRows.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
+  const areaName = (id: number) => master.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
+  const labels = { role: master.roleName, rank: master.rankName, area: areaName, milestone: milestoneName }
+  let n = 0
+  for (const m of members) {
+    const ctx: UnlockContext = {
+      own: new Map(own.filter(u => u.memberId === m.id).map(u => [u.roleId, u.level as UnlockCode])),
+      baseRoleIds: master.baseRoleIds,
+      lockedRoleIds: master.lockedRoleIds,
+      rules: master.rules,
+      rankId: m.rankId,
+    }
+    const done = new Map(granted.filter(g => g.memberId === m.id).map(g => [g.roleId, g.level as UnlockCode]))
+    const list = pendingGrants(ctx, progress.get(m.id)!, done)
+    if (!list.length) continue
+    const lines: string[] = []
+    await db.transaction(async (tx) => {
+      for (const g of list) {
+        await tx.insert(s.unlock).values({ memberId: m.id, roleId: g.roleId, level: g.level as 'X' | '1' | '2', source: 'rule' })
+          .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', source: 'rule' } })
+        await tx.insert(s.unlockGrant).values({ memberId: m.id, roleId: g.roleId, level: g.level as 'X' | '1' | '2', at: now })
+          .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', at: now } })
+        lines.push(`${master.roleName(g.roleId)}: ${UNLOCK_LABELS[g.level]} (${unlockConditionText(g.rule, labels)})`)
+      }
+      await tx.insert(s.recordEntry).values({
+        memberId: m.id,
+        date: berlinDate(now),
+        kind: 'QUALIFIKATION',
+        text: `Slotfreigabe aus dem Ausbildungscenter: ${lines.join('; ')}`,
+        byId: opts.actorId ?? null,
+        byName: opts.actorId ? '' : 'Ausbildungscenter',
+      })
+      await tx.insert(s.auditLog).values({ actorId: opts.actorId ?? null, action: 'training.grant', entity: 'member', entityId: String(m.id), data: { grants: list.map(g => ({ roleId: g.roleId, level: g.level, ruleId: g.rule.id })) } })
+      await notifyMembers(tx, [m.id], {
+        title: list.length === 1 ? 'Neue Slotfreigabe' : 'Neue Slotfreigaben',
+        body: lines.join('\n'),
+        link: '/portal/profil?tab=ausb',
+      }, now)
+    })
+    n += list.length
+  }
+  return n
+}
+
+/* ------------------------------------------------------------------ Profil-Reiter „Ausbildungen“ */
+
+/**
+ * Meilensteine je Bereich mit Haken und der Fortschritt zu den Freigaben aus dem Ausbildungscenter.
+ * Sichtbar für alle, die das Profil öffnen dürfen; `canEdit` = Meilensteine abhaken.
+ */
+export async function memberTraining(db: Db, memberId: number, canEdit: boolean) {
+  const [person] = await db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member)
+    .where(and(eq(s.member.id, memberId), eq(s.member.kind, 'person'))).limit(1)
+  if (!person) return null
+  const [{ master, progress }, milestones, achieved, own, granted] = await Promise.all([
+    trainingProgress(db, [memberId]),
+    db.select().from(s.milestone).orderBy(asc(s.milestone.sort), asc(s.milestone.id)),
+    db.select({ id: s.memberMilestone.milestoneId, on: s.memberMilestone.achievedOn, note: s.memberMilestone.note, by: s.member.callsign })
+      .from(s.memberMilestone).leftJoin(s.member, eq(s.member.id, s.memberMilestone.byId)).where(eq(s.memberMilestone.memberId, memberId)),
+    db.select().from(s.unlock).where(eq(s.unlock.memberId, memberId)),
+    db.select().from(s.unlockGrant).where(eq(s.unlockGrant.memberId, memberId)),
+  ])
+  const p = progress.get(memberId)!
+  const msName = (id: number) => milestones.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
+  const areaName = (id: number) => master.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
+  const labels = { role: master.roleName, rank: master.rankName, area: areaName, milestone: msName }
+  const ctx: UnlockContext = {
+    own: new Map(own.map(u => [u.roleId, u.level as UnlockCode])),
+    baseRoleIds: master.baseRoleIds,
+    lockedRoleIds: master.lockedRoleIds,
+    rules: master.rules,
+    rankId: person.rankId,
+  }
+  const done = new Map(granted.map(g => [g.roleId, g.level as UnlockCode]))
+
+  /* Ziele: je Regel mit Ausbildungsbedingung und Zielrolle der Stand */
+  const goals = master.rules.filter(isGrantRule).flatMap(r => r.thenRoleIds.map((roleId) => {
+    const role = master.roles.get(roleId)
+    const raw = rawUnlock(ctx, roleId)
+    const need = unlockRank(r.thenLevel)
+    const status = unlockRank(done.get(roleId) ?? '-') >= need
+      ? 'granted' as const
+      : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
+    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | null }[] = []
+    if (r.ifRoleId !== null || r.rankIds?.length) {
+      parts.push({ text: unlockConditionText({ ...r, conditions: [] }, labels), have: null, need: null, met: ruleBaseMet(ctx, r), unit: null })
+    }
+    for (const c of r.conditions ?? []) {
+      const x = conditionProgress(c, p)
+      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : 'h' })
+    }
+    return {
+      ruleId: r.id,
+      roleId,
+      role: role?.name ?? 'Unbekannte Rolle',
+      areaId: role?.areaId ?? null,
+      level: r.thenLevel,
+      levelLabel: UNLOCK_LABELS[r.thenLevel],
+      status,
+      grantedAt: status === 'granted' ? granted.find(g => g.roleId === roleId)?.at ?? null : null,
+      parts,
+    }
+  })).filter(g => !master.roles.get(g.roleId)?.disabled)
+
+  return {
+    canEdit,
+    areas: master.areas.map(a => ({
+      id: a.id,
+      code: a.code,
+      name: a.name,
+      color: a.color,
+      milestones: milestones.filter(m => m.areaId === a.id).map((m) => {
+        const got = achieved.find(x => x.id === m.id)
+        return { id: m.id, name: m.name, description: m.description ?? '', achieved: got ? { on: got.on, by: got.by ?? '', note: got.note } : null }
+      }),
+      operationHours: p.areas.get(a.id)?.operation ?? 0,
+      trainingHours: p.areas.get(a.id)?.training ?? 0,
+    })),
+    goals,
+  }
+}
+
+/** Meilenstein abhaken oder zurücknehmen, mit Akteneintrag; Abhaken wendet danach gleich die Regeln an */
+export async function setMemberMilestone(db: Database, actor: Actor, memberId: number, milestoneId: number, input: { achieved: boolean, date?: string, note?: string }, now = new Date()) {
+  const [person] = await db.select({ id: s.member.id, dischargedOn: s.member.dischargedOn }).from(s.member)
+    .where(and(eq(s.member.id, memberId), eq(s.member.kind, 'person'))).limit(1)
+  if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
+  const [m] = await db.select({ id: s.milestone.id, name: s.milestone.name, areaId: s.milestone.areaId }).from(s.milestone).where(eq(s.milestone.id, milestoneId))
+  if (!m) throw new ServiceError('Meilenstein nicht gefunden.', 404)
+  const [area] = await db.select({ code: s.area.code }).from(s.area).where(eq(s.area.id, m.areaId))
+  const label = `${m.name} (${area?.code ?? '–'})`
+  const day = input.date ?? berlinDate(now)
+  if (!parseIsoDate(day)) throw new ServiceError('Ungültiges Datum.')
+  if (day > berlinDate(now)) throw new ServiceError('Das Datum liegt in der Zukunft.')
+  const note = (input.note ?? '').trim().slice(0, 512)
+  const changed = await db.transaction(async (tx) => {
+    const [cur] = await tx.select().from(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, memberId), eq(s.memberMilestone.milestoneId, milestoneId))).for('update')
+    if (input.achieved === !!cur) return false
+    if (input.achieved) {
+      await tx.insert(s.memberMilestone).values({ memberId, milestoneId, achievedOn: day, byId: actor.id, note })
+    }
+    else {
+      await tx.delete(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, memberId), eq(s.memberMilestone.milestoneId, milestoneId)))
+    }
+    await tx.insert(s.recordEntry).values({
+      memberId,
+      date: input.achieved ? day : berlinDate(now),
+      kind: 'QUALIFIKATION',
+      text: input.achieved ? `Meilenstein erreicht: ${label}` : `Meilenstein zurückgenommen: ${label}`,
+      byId: actor.id,
+      byName: actor.callsign,
+      comment: note || null,
+    })
+    await tx.insert(s.auditLog).values({ actorId: actor.id, action: input.achieved ? 'training.milestone' : 'training.milestoneRevoke', entity: 'member', entityId: String(memberId), data: { milestoneId, name: m.name, date: day, note } })
+    if (input.achieved) {
+      await notifyMembers(tx, [memberId], { title: 'Meilenstein erreicht', body: label, link: '/portal/profil?tab=ausb' }, now)
+    }
+    return true
+  })
+  const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id }, now) : 0
+  return { changed, granted }
+}
