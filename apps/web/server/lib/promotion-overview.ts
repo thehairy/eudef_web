@@ -19,7 +19,7 @@ const de = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 }
 /** „+KI 4,5 h“ bzw. „T 12 Tage“ für jede offene, messbare Anforderung */
 export function missingParts(reqs: readonly PromotionRequirement[]): string[] {
   return reqs.filter(q => !q.manual && !q.met && q.need != null).map((q) => {
-    const tag = q.short.split(' ')[0]
+    const tag = q.tag ?? q.short.split(' ')[0]
     if (q.have == null) return `${tag} ohne Stichtag`
     const gap = Math.max(0, q.need! - q.have)
     return q.unit === 'd' ? `${tag} ${Math.ceil(gap)} ${Math.ceil(gap) === 1 ? 'Tag' : 'Tage'}` : `${tag} ${de(Math.ceil(gap * 10) / 10)} h`
@@ -58,7 +58,7 @@ export async function promotionOverview(db: Db, now = new Date()) {
   const ranks = await loadRanks(db)
   const people = (await loadPeople(db, { today: today(now), ranks })).filter(p => !p.dischargedOn && p.career !== 'Anwärter')
   const ids = people.map(p => p.id)
-  const [{ inputs, avg }, plans, rejections, aar, units] = await Promise.all([
+  const [{ inputs, avg, labels }, plans, rejections, aar, units] = await Promise.all([
     promotionInputs(db, ids, now, ranks),
     promotionPlans(db),
     rejectionsOf(db, ids),
@@ -68,7 +68,7 @@ export async function promotionOverview(db: Db, now = new Date()) {
   const rows = people.flatMap((p) => {
     const input = inputs.get(p.id)
     if (!input) return []
-    const info = evaluatePromotion(input, avg, now)
+    const info = evaluatePromotion(input, avg, now, labels)
     const plan = plans.find(x => x.memberId === p.id)
     const rej = rejections.get(p.id)
     /* Ablehnung gilt nur für den Rang, um den es ging, und nur seit der letzten Beförderung */
@@ -95,7 +95,7 @@ export async function promotionOverview(db: Db, now = new Date()) {
       aarRequest: request ? { operationId: request.operationId, event: request.event, to: request.to, by: request.by } : null,
     }]
   })
-  return { rows, avgMissionHours: avg }
+  return { rows, avgMissionHours: avg, labels }
 }
 
 export type OverviewRow = Awaited<ReturnType<typeof promotionOverview>>['rows'][number]

@@ -1589,7 +1589,7 @@ async function unlinkDiscord() {
                 </EuButton>
               </div>
               <p class="m-0 text-[12px] text-ink-muted">
-                Ab diesem Tag zählen „+KI seit letzter Beförderung“ und die Mindesttage.
+                Ab diesem Tag zählen „+{{ d.promotionLabels.ki.code }} seit letzter Beförderung“ und die Mindesttage.
               </p>
             </div>
           </div>

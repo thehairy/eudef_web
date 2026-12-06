@@ -7,7 +7,7 @@ import { and, asc, count, eq, max, schema as s } from '@eudef/db'
 import { rankDays } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
-import { missionAverage } from './promotions.ts'
+import { loadPromotionAreaLabels, missionAverage } from './promotions.ts'
 import { dropRoleMappingsOf } from './role-sync.ts'
 
 export const INSIGNIA_TYPES = ['image/png', 'image/webp', 'image/jpeg', 'image/svg+xml', 'image/gif'] as const
@@ -16,18 +16,21 @@ export const INSIGNIA_MAX_BYTES = 1024 * 1024
 const fmtH = (n: number) => (Math.round(n * 10) / 10).toString().replace('.', ',')
 
 export async function rankAdminData(db: Db) {
-  const [ms, groups, tracks, ranks, holders, careers] = await Promise.all([
+  const [ms, groups, tracks, ranks, holders, careers, labels] = await Promise.all([
     missionAverage(db),
     db.select().from(s.rankGroup).orderBy(asc(s.rankGroup.sort), asc(s.rankGroup.id)),
     db.select().from(s.rankTrack).orderBy(asc(s.rankTrack.sort), asc(s.rankTrack.id)),
     db.select().from(s.rank).orderBy(asc(s.rank.sort), asc(s.rank.id)),
     db.select({ rankId: s.member.rankId, n: count() }).from(s.member).groupBy(s.member.rankId),
     db.select({ id: s.career.id, name: s.career.name }).from(s.career),
+    loadPromotionAreaLabels(db),
   ])
   const avg = ms.avg
   const heldBy = (id: number) => holders.find(h => h.rankId === id)?.n ?? 0
   return {
     avg,
+    /** Kürzel und Namen der Bereiche aus 06.2 */
+    labels,
     avgText: `${fmtH(avg)} h`,
     msText: `${ms.mainEvents} Hauptevents${ms.countedOffDuties ? ` + ${ms.countedOffDuties} gewertete Offduties` : ''}`,
     groups: groups.map(g => ({ id: g.id, name: g.name, color: g.color })),

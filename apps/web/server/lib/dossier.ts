@@ -226,8 +226,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   }
 
   /* Beförderungsstand (ZR-07, ZR-11), Vormerkung im Kopf (DO-24) */
-  const { inputs: pIn, avg } = await promotionInputs(db, [memberId], now, ranks)
-  const pInfo = pIn.get(memberId) ? evaluatePromotion(pIn.get(memberId)!, avg, now) : null
+  const { inputs: pIn, avg, labels: pLabels } = await promotionInputs(db, [memberId], now, ranks)
+  const pInfo = pIn.get(memberId) ? evaluatePromotion(pIn.get(memberId)!, avg, now, pLabels) : null
   const promotion = pInfo ? { ...pInfo, chip: promotionChip(pInfo) } : null
   const [plans, requests] = await Promise.all([promotionPlans(db, { memberId }), promotionRequests(db, { pendingOnly: true })])
   const myReq = requests.find(r => r.memberId === memberId)
@@ -265,6 +265,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       discharge: person.dischargedOn ? { on: person.dischargedOn, by: dischargedBy, canReinstate: perms.includes('person.records') && !access.ownLocked } : null,
     },
     promotion,
+    /** Kürzel und Namen der Bereiche der Beförderungsvoraussetzungen (06.2) */
+    promotionLabels: pLabels,
     sanctions,
     matrix,
     matrixOn,

@@ -5,6 +5,7 @@
 import { and, asc, eq, inArray, schema as s, sql, type Database } from '@eudef/db'
 import { type AreaDraft, areaIssues, fmtHours, hoursAccount, hoursHeld, parseIsoDate, trainerFactorOf } from '@eudef/domain'
 import { trainerFactor } from './aar.ts'
+import { PROMOTION_AREAS_SETTING, promotionAreas } from './promotions.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -183,6 +184,7 @@ export async function areasAdmin(db: Db) {
   const n = (list: { id: number | null, n: number }[], id: number) => list.find(x => x.id === id)?.n ?? 0
   return {
     trainerFactor: await trainerFactor(db),
+    promotionAreaIds: master.promotionAreaIds,
     areas: master.areas.map((a) => {
       const roles = n(roleUse, a.id)
       const slots = n(slotUse, a.id)
@@ -211,6 +213,9 @@ export async function saveAreas(db: Database, actor: Actor, input: { trainerFact
   if (!(input.trainerFactor >= 0 && input.trainerFactor <= 2)) throw new ServiceError('Bitte einen Ausbilder-Faktor zwischen 0 und 2 angeben, z. B. 0,5.', 400)
   return db.transaction(async (tx: Tx) => {
     const cur = await areasAdmin(tx)
+    /* Zuordnung der Beförderungsbereiche vor dem Speichern festhalten: Ein neues Kürzel (z. B. KI → KInf) ändert sie nicht */
+    const pin = promotionAreas(cur.areas, cur.promotionAreaIds)
+    await tx.insert(s.setting).values({ key: PROMOTION_AREAS_SETTING, value: pin, updatedById: actor.id }).onDuplicateKeyUpdate({ set: { value: pin, updatedById: actor.id } })
     const removed = [...new Set(input.removed ?? [])].filter(id => !input.areas.some(a => a.id === id))
     for (const id of removed) {
       const a = cur.areas.find(x => x.id === id)
