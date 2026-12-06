@@ -31,6 +31,11 @@ export default defineNuxtConfig({
     databaseUrl: 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true',
     /** NUXT_CRON_SECRET: Schlüssel für den Cron-Takt /api/cron/tick (Webhosting). Leer = Endpunkt aus. */
     cronSecret: '',
+    /**
+     * NUXT_SECRET_KEY: mindestens 32 Zeichen, z. B. `openssl rand -base64 48`. Verschlüsselt Geheimnisse, die im Adminpanel
+     * eingegeben werden (Bot-Token, Client-Secret, TeamSpeak-Passwort), siehe server/lib/secret-box.ts. Nie in die Datenbank.
+     */
+    secretKey: '',
     /** Discord-Login (NUXT_DISCORD_*), siehe .env.example */
     discord: {
       clientId: '',
@@ -54,6 +59,22 @@ export default defineNuxtConfig({
       branch: 'main',
       liveBranch: 'netcup',
       apiBase: 'https://api.github.com',
+    },
+    /**
+     * TeamSpeak-ServerQuery (NUXT_TEAMSPEAK_*). Nur Vorbelegung: Im Adminpanel 06.7 gespeicherte Werte gehen vor,
+     * und eingeschaltet wird die Anbindung nur dort (Superuser).
+     */
+    teamspeak: {
+      /** Adresse des TS-Servers ohne Port, z. B. ts42.nitrado.net */
+      host: '',
+      /** Raw-ServerQuery-Port, meist 10011 */
+      queryPort: 10011,
+      /** Sprachport des virtuellen Servers (wie in der TS-Adresse hinter dem Doppelpunkt) */
+      serverPort: 0,
+      queryUser: '',
+      queryPassword: '',
+      /** Name des Portals in der TS-Clientliste */
+      nickname: 'EUDEF-Portal',
     },
     session: {
       /** NUXT_SESSION_COOKIE_SECURE: nur für Tests über http auf false setzen */

@@ -10,6 +10,7 @@ import {
   requestInterview, saveAvailability, scheduleInterview,
 } from '../../server/lib/interviews.ts'
 import { type Actor, ServiceError } from '../../server/lib/member-admin.ts'
+import { DEFAULT_SETTINGS, resolveRuntime } from '../../server/lib/discord-settings.ts'
 import { processOutbox } from '../../server/lib/outbox.ts'
 import { dashboardTasks } from '../../server/lib/dashboard.ts'
 
@@ -165,14 +166,18 @@ describe.skipIf(!url)('Gesprächstermine gegen MySQL', () => {
     const fake = async (_c: unknown, id: string) => {
       sent.push(id)
     }
-    const none = await processOutbox(db, cfg, now, fake)
+    const rt = (c: typeof cfg) => resolveRuntime(DEFAULT_SETTINGS, c, '')
+    const none = await processOutbox(db, rt(cfg), now, { send: fake })
     expect(none.sent).toBe(0)
-    const res = await processOutbox(db, { ...cfg, botToken: 'x' }, now, fake)
+    // Hauptschalter aus: trotz Token nichts
+    const off = await processOutbox(db, { ...rt({ ...cfg, botToken: 'x' }), botActive: false }, now, { send: fake })
+    expect(off.sent).toBe(0)
+    const res = await processOutbox(db, rt({ ...cfg, botToken: 'x' }), now, { send: fake })
     expect(res.sent).toBeGreaterThan(0)
     expect(sent).toContain(did(10))
     // Ohne Token verfallen DMs nach einem Tag
     await db.insert(s.outbox).values({ kind: 'discord.dm', payload: { discordId: did(14), content: 'x' }, runAfter: now, createdAt: now })
-    const stale = await processOutbox(db, cfg, new Date(now.getTime() + 2 * 86_400_000), fake)
+    const stale = await processOutbox(db, rt(cfg), new Date(now.getTime() + 2 * 86_400_000), { send: fake })
     expect(stale.failed).toBeGreaterThanOrEqual(1)
   })
 

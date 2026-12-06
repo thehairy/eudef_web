@@ -277,6 +277,8 @@ const stats = computed(() => {
             Gerade steht keine Mission an.
           </p>
         </EuCard>
+
+        <DashboardTeamspeakPresence />
       </div>
 
       <EuStats

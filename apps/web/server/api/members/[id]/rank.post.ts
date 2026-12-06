@@ -20,7 +20,7 @@ export default defineEventHandler(async (event) => {
       const r = await planPromotion(db, actorOf(auth), id, body)
       return { text: `Vorgemerkt: ${r.to}. Der Zeus kann sie bei einer Mission aussprechen – oder du sprichst sie im Dashboard aus.` }
     }
-    const r = await db.transaction(tx => promote(tx, actorOf(auth), id, { toRankId: body.toRankId, kind: body.kind, reason: body.reason, date: body.date }))
+    const r = await db.transaction(tx => promote(tx, actorOf(auth), id, { toRankId: body.toRankId, kind: body.kind, reason: body.reason, date: body.date }, { announce: true }))
     return { text: `Rang geändert: ${r?.to ?? ''}. In der Dienstakte eingetragen.` }
   })
 })

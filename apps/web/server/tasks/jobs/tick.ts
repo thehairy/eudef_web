@@ -7,6 +7,6 @@ import { runDueJobs } from '../../lib/jobs'
 export default defineTask({
   meta: { name: 'jobs:tick', description: 'Fällige Hintergrund-Jobs ausführen' },
   async run() {
-    return { result: await runDueJobs(useJobContext()) }
+    return { result: await runDueJobs(await useJobContext()) }
   },
 })

@@ -3,8 +3,8 @@ import { type JobContext, jobHealthOf, loadJobStates } from '../lib/jobs'
 /** Start dieses Prozesses: Solange ein Job noch nie erfolgreich war, zählt die Überfälligkeit ab hier. */
 const startedAt = new Date()
 
-export function useJobContext(): JobContext {
-  return { db: useDb(), discord: useDiscordConfig() }
+export async function useJobContext(): Promise<JobContext> {
+  return { db: useDb(), discord: await useDiscordRuntime(), siteUrl: String(useRuntimeConfig().public.siteUrl ?? ''), teamspeak: useTsEnv() }
 }
 
 /** Stand aller Jobs für /api/health, aus der Datenbank (gilt für alle Prozesse) */

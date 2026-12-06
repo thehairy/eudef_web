@@ -207,6 +207,12 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const dels = await db.select().from(s.deletionRequest).where(eq(s.deletionRequest.memberId, memberId)).orderBy(desc(s.deletionRequest.requestedAt))
   add('Datenschutz-Aufträge', dels.map(r => [`Löschauftrag ${ts(r.requestedAt)}`, `${label(r.status)}${r.doneAt ? ` · ${ts(r.doneAt)}` : ''}`]))
 
+  /* Benachrichtigungscenter: erhaltene Nachrichten mit Lese- und Bestätigungszeit */
+  const received = await db.select({ title: s.notification.title, at: s.notification.createdAt, readAt: s.notificationReceipt.readAt, ackAt: s.notificationReceipt.ackAt })
+    .from(s.notificationReceipt).innerJoin(s.notification, eq(s.notification.id, s.notificationReceipt.notificationId))
+    .where(eq(s.notificationReceipt.memberId, memberId)).orderBy(desc(s.notification.createdAt))
+  add('Benachrichtigungen', received.map(r => [`${ts(r.at)} · ${r.title}`, [r.readAt ? `gelesen ${ts(r.readAt)}` : 'ungelesen', r.ackAt ? `bestätigt ${ts(r.ackAt)}` : ''].filter(Boolean).join(' · ')]))
+
   /* Einstellungen */
   const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')
@@ -326,6 +332,7 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.trainingBooking, cols: ['trainerName'], where: 'Ausbildungen' },
   { table: s.specialTime, cols: ['reason'], where: 'Besondere Zeiten' },
   { table: s.eventEdit, cols: ['text'], where: 'Änderungsprotokoll' },
+  { table: s.notification, cols: ['title', 'body'], where: 'Benachrichtigungen' },
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
   { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
   { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },
@@ -446,6 +453,11 @@ async function purgeMember(tx: Db, memberId: number, alias: string) {
     await tx.delete(s.discordAccount).where(inArray(s.discordAccount.discordId, discordIds))
   }
   await tx.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
+  // Persönliche Benachrichtigungen (Willkommen, Systemnachrichten) gehen mit; Rundnachrichten verlieren nur den Empfänger
+  const personal = (await tx.select({ id: s.notificationReceipt.notificationId }).from(s.notificationReceipt)
+    .innerJoin(s.notification, eq(s.notification.id, s.notificationReceipt.notificationId))
+    .where(and(eq(s.notificationReceipt.memberId, memberId), eq(s.notification.broadcast, false)))).map(r => r.id)
+  if (personal.length) await tx.delete(s.notification).where(inArray(s.notification.id, personal))
   await tx.delete(s.member).where(eq(s.member.id, memberId))
   return { replaced }
 }

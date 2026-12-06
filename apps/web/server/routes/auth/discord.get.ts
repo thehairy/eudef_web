@@ -6,7 +6,7 @@ import { buildAuthorizeUrl, isConfigured } from '../../lib/discord'
  * Query: bleiben=1 („Angemeldet bleiben“), redirect=/portal/… (Rücksprung), pruefen=1 („Freischaltung erneut prüfen“).
  */
 export default defineEventHandler(async (event) => {
-  const cfg = useDiscordConfig()
+  const cfg = await useDiscordConfig()
   if (!isConfigured(cfg)) return sendRedirect(event, '/login?status=nicht-eingerichtet', 302)
 
   const query = getQuery(event)

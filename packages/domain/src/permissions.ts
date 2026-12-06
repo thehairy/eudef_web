@@ -7,7 +7,8 @@ export interface PermissionDefinition {
 
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
- * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog). Reihenfolge = Anzeige in 06 Rechte.
+ * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
+ * (06.12.2026, 03.3 Beförderungen) und `notify.send` (06.12.2026, Benachrichtigungscenter). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -21,15 +22,18 @@ export const PERMISSIONS = [
   { key: 'feedback.view', name: 'Feedback mit Namen einsehen', area: 'Missionen', description: 'Wer welches Missionsfeedback geschrieben hat und wer noch aussteht, und das Feedback, das Mitglieder einzelnen Personen gegeben haben. Ohne die Funktion ist die Auswertung anonym.' },
   { key: 'promo.direct', name: 'Ränge ändern & Beförderungen vormerken', area: 'Beförderungen', description: 'Befördern, außerordentlich befördern, degradieren – sofort oder vorgemerkt. Vorgemerkte spricht der Zeus bei einer Mission aus, oder man spricht sie im Reiter Beförderungen aus.' },
   { key: 'promo.propose', name: 'Beförderungen im AAR vorschlagen', area: 'Beförderungen', description: 'Nur bei Hauptevents und Manövern: fällige Beförderungen im AAR vorschlagen. Die Freigabe läuft weiter über „Beförderungen aus AARs freigeben“.' },
+  { key: 'promo.review', name: 'Beförderungsübersicht: vormerken & ablehnen', area: 'Beförderungen', description: 'Menü 03.3 Beförderungen: Stand aller Mitglieder einsehen, fällige Beförderungen zum nächsten Rang vormerken oder mit Begründung ablehnen. Vormerkungen spricht der Zeus bei einer Mission aus.' },
   { key: 'promo.approve', name: 'Beförderungen aus AARs freigeben', area: 'Beförderungen', description: 'Vorgemerkte Beförderungen freigeben oder ablehnen.' },
   { key: 'modset.edit', name: 'Modset & optionale Mods bearbeiten', area: 'Technik', description: 'Kern-Mods, Creator DLCs, optionale Mods und Version des Modset-Presets.' },
   { key: 'changelog.edit', name: 'Changelog pflegen', area: 'Technik', description: 'Einträge im Changelog anlegen, ändern und löschen.' },
+  { key: 'notify.send', name: 'Benachrichtigungen versenden', area: 'Kommunikation', description: 'Ankündigungen und Systemnachrichten an alle Mitglieder schicken (auf Wunsch mit Pflicht zur Bestätigung), sehen, wer gelesen und bestätigt hat, Nachrichten zurückziehen und die Willkommensnachricht pflegen.' },
   { key: 'signup.offConfirm', name: 'Manöver-Abmeldungen einsehen & bestätigen', area: 'Missionen', description: 'Gründe von Abmeldungen vom Manöver sehen und die Abmeldungen bestätigen oder mit Begründung ablehnen. Wer die Funktion hat, meldet sich selbst und andere direkt bestätigt ab.' },
   { key: 'signup.reserve', name: 'Mitglieder auf Reserve setzen', area: 'Missionen', description: 'In der Teilnahmeübersicht einer Mission. Mitglieder selbst wählen nur Ja, Nein oder Später.' },
   { key: 'slots.templates', name: 'Slotvorlagen, Rollen & Bereiche bearbeiten', area: 'Adminpanel', description: 'Team-Vorlagen für neue Missionen, Begrenzungen (z. B. 1 Sanitäter pro Gruppe), Rollenkatalog und Bereiche.' },
   { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
   { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
   { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },
+  { key: 'teamspeak.manage', name: 'TeamSpeak verwalten', area: 'Adminpanel', description: 'Servergruppen den Rängen, Laufbahnen, Dienstposten und OEs zuordnen, In-Game-Channels festlegen, Verknüpfungen lösen und den Abgleich anstoßen. Zugangsdaten und An/Aus nur für Superuser.' },
   { key: 'person.career', name: 'Laufbahn, Dienstposten & OE ändern', area: 'Personal' },
   { key: 'member.onboard', name: 'Anwärter aufnehmen', area: 'Personal', description: 'Anwärter anlegen, die Aufnahme-Checkliste abhaken und in die Mannschaft übernehmen.' },
   { key: 'person.discord', name: 'Discord-Konten zuordnen', area: 'Personal', description: 'Anfragen bestätigen oder ablehnen, mit denen ein Discord-Konto einer Personalakte zugeordnet wird.' },
