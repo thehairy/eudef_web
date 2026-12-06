@@ -92,6 +92,14 @@ function addTeam() {
   groups.value.push({ key, name: 'Neues Team', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [] })
   open.value = groups.value.length - 1
 }
+/** JSON-Import: als neue, ungespeicherte Vorlage in den Editor */
+function importSet(f: { name: string, groups: StoredGroup[] }) {
+  setId.value = null
+  name.value = f.name
+  groups.value = f.groups
+  baseSig.value = ''
+  open.value = null
+}
 const delAsk = ref(false)
 watch(setId, () => (delAsk.value = false))
 async function deleteSet(id: number) {
@@ -121,6 +129,11 @@ function addPreset(from: string) {
   const src = from === '__empty' ? null : [...groups.value, ...(data.value?.sharedPresets ?? [])].find(g => g.key === from || String(g.id) === from)
   presets.value.push(src ? strip(src) : { key: 'preset', name: 'Neues Preset', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', squads: [], slots: [] })
   openPreset.value = presets.value.length - 1
+}
+/** JSON-Import: jedes Team der Datei als neues, ungespeichertes Preset */
+function importPresets(f: { groups: StoredGroup[] }) {
+  presets.value.push(...f.groups)
+  openPreset.value = null
 }
 /* Trupp-Presets zum Einfügen: eigene und (in 02.1) die für alle */
 const truppPresetList = computed(() => [
@@ -240,6 +253,12 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           >
             Vorlage löschen
           </EuButton>
+          <MissionTemplateFile
+            :lists="lists"
+            type="teamSet"
+            :current="{ name, groups }"
+            @import="importSet"
+          />
         </div>
         <div
           v-if="delAsk && current"
@@ -409,6 +428,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
         v-for="(g, gi) in presets"
         :key="gi"
         class="border-b border-line px-5 py-3.5"
+        data-testid="preset-row"
       >
         <div class="flex flex-wrap items-center gap-2">
           <EuInput
@@ -423,6 +443,13 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               :aria-pressed="openPreset === gi"
               @click="openPreset = openPreset === gi ? null : gi"
             >Slots bearbeiten</EuButton>
+            <MissionTemplateFile
+              :lists="lists"
+              type="preset"
+              :current="{ name: g.name, groups: [g] }"
+              export-label="JSON"
+              no-import
+            />
             <EuButton
               size="s"
               variant="primary"
@@ -448,7 +475,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           class="mt-3"
         />
       </div>
-      <div class="p-5">
+      <div class="flex flex-wrap items-center gap-3 p-5">
         <EuInput
           value=""
           as="select"
@@ -471,6 +498,12 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             Aus Team {{ g.name }}
           </option>
         </EuInput>
+        <MissionTemplateFile
+          :lists="lists"
+          type="preset"
+          import-label="Presets aus JSON …"
+          @import="importPresets"
+        />
       </div>
     </EuCard>
 
