@@ -149,6 +149,71 @@ export function radioNets(groups: readonly GroupDef[], b: Briefing, defaultRadio
   return base.map(n => ({ ...n, radio: b.radio?.[n.key] || defaultRadio, channel: b.nets?.[n.key] ?? '' }))
 }
 
+/*
+ * Textbausteine und Phasen-Vorlagen im Briefing-Editor. Es gibt einen Satz „für alle“ (Adminpanel, ohne Eintrag
+ * die Demo-Vorgaben unten) und je Mitglied einen eigenen Satz. Der Editor zeigt beide nebeneinander.
+ */
+export type BriefingTextField = typeof BRIEFING_TEXT_FIELDS[number]
+export interface BriefingBlockTemplate { field: BriefingTextField, label: string, text: string }
+export interface BriefingPhaseTemplate { name: string, phases: BriefingPhase[] }
+export interface BriefingTemplates { blocks: BriefingBlockTemplate[], phases: BriefingPhaseTemplate[] }
+
+/** Feldnamen für Verwaltung und Editor */
+export const BRIEFING_FIELD_LABELS: Record<BriefingTextField, string> = {
+  feind: 'Feindlage',
+  zivil: 'Zivile Lage',
+  gelaende: 'Gelände, Zeit & Wetter',
+  auftrag: 'Auftrag',
+  absicht: 'Absicht der Führung',
+  sanitaet: 'Sanitätsdienst',
+  versorgung: 'Versorgung',
+  codes: 'Codewörter & Erkennung',
+}
+
+export const BRIEFING_TEMPLATE_LIMITS = { blocks: 200, phaseTemplates: 50, phases: 20, label: 60 } as const
+
+const isField = (v: unknown): v is BriefingTextField => (BRIEFING_TEXT_FIELDS as readonly unknown[]).includes(v)
+
+/** Eingabe bereinigen: unbekannte Felder und leere Einträge fallen weg, Längen begrenzt */
+export function normalizeBriefingTemplates(v: unknown): BriefingTemplates {
+  const o = (v && typeof v === 'object' ? v : {}) as Record<string, unknown>
+  const L = BRIEFING_TEMPLATE_LIMITS
+  const blocks: BriefingBlockTemplate[] = []
+  for (const b of Array.isArray(o.blocks) ? o.blocks : []) {
+    const x = (b ?? {}) as Record<string, unknown>
+    const label = str(x.label, L.label).trim()
+    const text = str(x.text)
+    if (isField(x.field) && label && text.trim()) blocks.push({ field: x.field, label, text })
+    if (blocks.length >= L.blocks) break
+  }
+  const phases: BriefingPhaseTemplate[] = []
+  for (const t of Array.isArray(o.phases) ? o.phases : []) {
+    const x = (t ?? {}) as Record<string, unknown>
+    const name = str(x.name, L.label).trim()
+    const list = (Array.isArray(x.phases) ? x.phases : []).slice(0, L.phases).map((p) => {
+      const y = (p ?? {}) as Record<string, unknown>
+      return { name: str(y.name, 200), trigger: str(y.trigger, 200), text: str(y.text, 2000) }
+    }).filter(p => p.name.trim() || p.trigger.trim() || p.text.trim())
+    if (name && list.length) phases.push({ name, phases: list })
+    if (phases.length >= L.phaseTemplates) break
+  }
+  return { blocks, phases }
+}
+
+/** Vorgaben aus der Demo, solange im Adminpanel nichts gespeichert ist */
+export function defaultBriefingTemplates(): BriefingTemplates {
+  return {
+    blocks: Object.entries(BRIEFING_BLOCKS).filter(([f]) => isField(f))
+      .flatMap(([field, list]) => list.map(([label, text]) => ({ field: field as BriefingTextField, label, text }))),
+    phases: Object.entries(BRIEFING_PHASE_TEMPLATES).map(([name, list]) => ({ name, phases: list.map(([n, t, x]) => ({ name: n, trigger: t, text: x })) })),
+  }
+}
+
+/** Phasen einer Vorlage als neue Liste (Kopie, damit Bearbeiten die Vorlage nicht verändert) */
+export function phasesFromTemplate(t: BriefingPhaseTemplate | undefined): BriefingPhase[] {
+  return (t?.phases ?? []).map(p => ({ name: p.name, trigger: p.trigger, text: p.text }))
+}
+
 /** Textbausteine je Feld (Demo) */
 export const BRIEFING_BLOCKS: Record<string, [string, string][]> = {
   feind: [

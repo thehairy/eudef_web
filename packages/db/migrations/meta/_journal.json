@@ -218,6 +218,13 @@
       "when": 1796587294225,
       "tag": "0031_member_presence",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "5",
+      "when": 1796589022320,
+      "tag": "0032_member_briefing_template",
+      "breakpoints": true
     }
   ]
 }

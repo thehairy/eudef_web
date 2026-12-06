@@ -53,6 +53,7 @@ export const ADMIN_AREAS = [
   { key: 'discord', no: '06.8', label: 'Discord', superuser: true },
   { key: 'wuensche', no: '06.9', label: 'Wünsche', superuser: true },
   { key: 'landingpage', no: '06.10', label: 'Landingpage', permission: 'landing.edit' },
+  { key: 'briefing-vorlagen', no: '06.11', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
 ] as const satisfies readonly { key: string, no: string, label: string, superuser?: true, permission?: PermissionKey }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']

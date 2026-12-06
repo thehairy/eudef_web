@@ -1,5 +1,5 @@
-import { boolean, index, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, fk, instant, pk } from './_columns.ts'
+import { boolean, index, json, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, fk, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
 /* Konto, Sitzungen, Datenschutz. */
@@ -93,4 +93,14 @@ export const memberPresence = mysqlTable('member_presence', {
   lastSeenAt: instant().notNull(),
   /** Letzte Eingabe (Maus, Tastatur, Touch) */
   lastActiveAt: instant(),
+})
+
+/**
+ * Eigene Briefing-Textbausteine und Phasen-Vorlagen (Form `BriefingTemplates` in @eudef/domain). Nur für das
+ * Mitglied selbst sichtbar; die Vorlagen für alle liegen in `setting` unter `briefingTemplates`.
+ */
+export const memberBriefingTemplate = mysqlTable('member_briefing_template', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  value: json().notNull(),
+  updatedAt: updatedAt(),
 })

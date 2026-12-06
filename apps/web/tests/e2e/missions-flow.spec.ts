@@ -379,13 +379,57 @@ test.describe('Missionen (Ablauf)', () => {
     await expect(page.getByTestId('mission-heading')).toHaveText(`${m.title} geändert`)
   })
 
+  test('Briefing: Phasen-Vorlagen übernehmen die gewählte Vorlage, eigene Textbausteine und Phasen-Vorlagen anlegen (ME-24)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Bausteine')
+    await login(page, 'admin', info)
+    await page.request.put('/api/briefing-templates/own', { data: { templates: { blocks: [], phases: [] } } })
+    await openMission(page, m)
+    await page.getByRole('tab', { name: 'Briefing / OPORD' }).click()
+    await page.getByTestId('briefing-edit').click()
+
+    // Vorher: erste Auswahl tat nichts, die zweite übernahm die vorher gewählte Vorlage
+    const phase = page.getByRole('textbox', { name: 'Phase', exact: true })
+    const pick = page.getByTestId('briefing-phase-template')
+    await pick.selectOption({ label: 'Standard · 3 Phasen (3)' })
+    await expect(phase).toHaveCount(3)
+    await expect(phase.nth(0)).toHaveValue('Verlegen')
+    await expect(phase.nth(2)).toHaveValue('Ausweichen / Exfil')
+    await expect(pick).toHaveValue('')
+    await pick.selectOption({ label: 'Angriff · 4 Phasen (4)' })
+    await expect(phase).toHaveCount(4)
+    await expect(phase.nth(1)).toHaveValue('Bereitstellen')
+
+    await page.getByRole('button', { name: '+ Zivilisten anwesend' }).click()
+    await expect(page.getByRole('textbox', { name: 'Zivile Lage' })).toHaveValue(/Zivilbevölkerung in \[Ortschaft\]/)
+
+    // Eigener Baustein, nur für einen selbst
+    await page.getByTestId('briefing-templates-toggle').click()
+    const own = page.getByTestId('briefing-templates-own')
+    const zivil = own.getByTestId('briefing-tpl-field-zivil')
+    await zivil.getByRole('button', { name: '+ Baustein' }).click()
+    await zivil.getByRole('textbox', { name: 'Name des Bausteins' }).fill('E2E-Markt')
+    await zivil.getByRole('textbox', { name: 'Text des Bausteins' }).fill('Markttag in [Ortschaft].')
+    await page.getByTestId('briefing-templates-save-own').click()
+    await expect(page.getByText('Eigene Bausteine gespeichert.', { exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '+ E2E-Markt' }).click()
+    await expect(page.getByRole('textbox', { name: 'Zivile Lage' })).toHaveValue(/Markttag in \[Ortschaft\]\.$/)
+
+    // Aktuelle Phasen als eigene Vorlage
+    await page.getByRole('button', { name: 'Als eigene Vorlage sichern' }).click()
+    await page.getByRole('textbox', { name: 'Name der eigenen Phasen-Vorlage' }).fill('E2E-Raid')
+    await page.getByRole('button', { name: 'Sichern', exact: true }).click()
+    await expect(pick.locator('optgroup[label="Meine"] option')).toHaveText(['E2E-Raid (4)'])
+    await page.request.put('/api/briefing-templates/own', { data: { templates: { blocks: [], phases: [] } } })
+  })
+
   test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
     await people(info)
     await login(page, 'admin', info)
     await page.goto('/portal/missionen/neu')
     await page.getByRole('button', { name: 'Ausbildung' }).click()
     await expect(page.getByText('2 · AUSBILDUNG')).toBeVisible()
-    await expect(page.getByText('BRIEFING')).toBeVisible()
+    await expect(page.getByText(/BRIEFING \/ OPORD/)).toBeVisible()
     await expect(page.getByText('Slotlimits für diese Mission überschreiben')).toBeVisible()
 
     // Team ändern, dann Vorlage wechseln → Rückfrage

@@ -48,7 +48,7 @@ describe('Adminpanel (NV-04, NV-05)', () => {
     expect(adminHome(['ranks.edit', 'org.edit'], false)).toBe('raenge')
     expect(adminHome(['person.notes'], false)).toBeNull()
     expect(adminAreas(['org.edit'], false).map(a => a.key)).toEqual(['organisation'])
-    expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'rollen'])
+    expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'rollen', 'briefing-vorlagen'])
   })
 })
 
