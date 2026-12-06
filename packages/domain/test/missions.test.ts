@@ -267,6 +267,17 @@ describe('Begrenzungen und Genehmigung (ME-10 bis ME-18)', () => {
     expect(checkLimits([group('a', [slot(1), slot(1)])], per, roleName)).toHaveLength(1)
   })
 
+  it('Ausbildungsgruppen zählen nicht mit und werden nicht geprüft', () => {
+    const train = group('ausb', [slot(9), slot(9), slot(3)], { kind: 'ausbildung' })
+    // Mission: 1× Rolle 9 in Zeus + 2× in Ausbildung → zählt nur die eine
+    expect(checkLimits([...groups, train], limits, roleName)).toEqual(checkLimits(groups, limits, roleName))
+    // Mindestzahl „pro Gruppe“ gilt nicht für die Ausbildung, Maximum sperrt dort nichts
+    expect(checkLimits([{ ...train, kind: 'ausbildung' }], limits, roleName)).toHaveLength(0)
+    const one = group('ausb', [slot(9), slot(3)], { kind: 'ausbildung' })
+    expect(maxBlocked([one], 0, 1, 9, limits, roleName)).toBeNull()
+    expect(maxBlocked([{ ...one, kind: 'gruppe' }], 0, 1, 9, limits, roleName)?.text).toContain('max. 1 pro Mission')
+  })
+
   const ctx = { limits, roleName, areaName, stdArea: (r: number) => STD_AREA[r]! }
 
   it('ohne Abweichung automatisch genehmigt; Verstöße nur mit „Slotlimits überschreiben“', () => {
