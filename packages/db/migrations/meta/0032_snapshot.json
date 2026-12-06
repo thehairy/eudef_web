@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "df2ce3b8-e56f-4952-ba58-9e83a4199b84",
+  "id": "fdbd51b9-ba47-4b7c-a003-2b08052921ed",
   "prevId": "5b4b221a-a1d7-4622-aa8b-24142af299b1",
   "tables": {
     "account_setting": {
@@ -413,59 +413,6 @@
           "name": "login_log_id",
           "columns": [
             "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "member_briefing_template": {
-      "name": "member_briefing_template",
-      "columns": {
-        "member_id": {
-          "name": "member_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "value": {
-          "name": "value",
-          "type": "json",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CURRENT_TIMESTAMP(3))"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "member_briefing_template_member_id_member_id_fk": {
-          "name": "member_briefing_template_member_id_member_id_fk",
-          "tableFrom": "member_briefing_template",
-          "tableTo": "member",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "member_briefing_template_member_id": {
-          "name": "member_briefing_template_member_id",
-          "columns": [
-            "member_id"
           ]
         }
       },
@@ -4342,6 +4289,13 @@
         "signup_opens_at": {
           "name": "signup_opens_at",
           "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "schedule": {
+          "name": "schedule",
+          "type": "json",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false

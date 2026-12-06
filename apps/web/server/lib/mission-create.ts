@@ -4,7 +4,8 @@
  */
 import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  approvalIssues, type EventType, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, pendingState,
+  approvalIssues, type EventType, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
+  type ScheduleStep, scheduleErrors,
 } from '@eudef/domain'
 import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
@@ -12,6 +13,8 @@ import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
 import { sortByName } from './mission-admin.ts'
 import { modsetVersions } from './modset.ts'
+import { loadPublishedLanding } from './landing.ts'
+import { guestSettings } from './public-mission.ts'
 import type { Db } from './people.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -38,6 +41,8 @@ export interface MissionDetailsInput {
   zeusIds: number[]
   builderId: number | null
   training?: { areaId: number, trainerId: number | null, contents: string[] } | null
+  /** Eigener Ablauf des Abends; null = Standard aus der Landingpage, fehlend = unverändert (nur beim Bearbeiten) */
+  schedule?: ScheduleStep[] | null
 }
 
 export interface MissionCreateInput extends MissionDetailsInput {
@@ -84,6 +89,8 @@ export async function wizardData(db: Db, v: Viewer) {
     canOwn: ownSlots,
     /** Überfälliger eigener AAR sperrt das Erstellen (AA-03, MI-06) */
     aarBlock: await aarBlock(db, v.id),
+    /** Standard-Ablauf des Abends (Baustein „Nächste Einsätze“ der Landingpage), Vorlage für einen eigenen */
+    scheduleDefault: guestSettings((await loadPublishedLanding(db)).page).steps,
   }
 }
 
@@ -96,7 +103,11 @@ function dates(i: MissionDetailsInput) {
   if (d.up2 < d.up1) throw new ServiceError('Der 2nd UP muss nach dem 1st UP liegen.', 400)
   const opens = i.signupOpensAt ? new Date(i.signupOpensAt) : null
   if (opens && Number.isNaN(opens.getTime())) throw new ServiceError('„Anmeldung öffnet“ ist ungültig.', 400)
-  return { ...d, opens }
+  if (Array.isArray(i.schedule)) {
+    const bad = scheduleErrors(i.schedule.map(x => ({ at: String(x?.at ?? ''), title: String(x?.title ?? ''), text: String(x?.text ?? '') })))
+    if (bad.length) throw new ServiceError(bad.join(' '), 400)
+  }
+  return { ...d, opens, schedule: normalizeSchedule(i.schedule) }
 }
 
 async function validRefs(tx: Tx, i: MissionDetailsInput) {
@@ -172,6 +183,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         modsetVersion: input.modsetVersion?.trim() ?? '',
         builderId: input.builderId,
         signupOpensAt: d.opens,
+        schedule: d.schedule,
         publishedAt: status === 'published' ? now : null,
         limitsOverridden: input.limitsOverridden,
         sourceTeamSetId: input.teamSetId,
@@ -275,6 +287,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       ...(input.modsetVersion !== undefined ? { modsetVersion: input.modsetVersion.trim() } : {}),
       builderId: input.builderId,
       signupOpensAt: d.opens,
+      ...(input.schedule !== undefined ? { schedule: d.schedule } : {}),
     }).where(eq(s.mission.id, missionId))
     await writeDetails(tx, missionId, input)
     await writeUps(tx, missionId, d.up1, d.up2)

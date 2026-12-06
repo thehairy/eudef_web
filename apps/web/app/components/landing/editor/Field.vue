@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /*
  * Ein Eingabefeld des Landingpage-Editors (06.10) nach seiner Art: Text mit Zeichenzähler, mehrzeilig,
- * Anzahl, Link, Symbol oder Bild (Hochladen als PNG/JPG/WebP bis 3 MB, gespeichert wird nur die Bild-ID).
+ * Anzahl, Auswahl, Zeitpunkt zum Missionsbeginn, Link, Symbol oder Bild (Hochladen als PNG/JPG/WebP bis 3 MB, gespeichert wird nur die Bild-ID).
  */
-import { LANDING_ICONS, safeLandingHref, type LandingFieldSpec } from '@eudef/domain'
+import { LANDING_ICONS, parseLandingOffset, safeLandingHref, type LandingFieldSpec } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { landingImageUrl } from '~/utils/landing'
 
@@ -14,6 +14,7 @@ const toast = useToast()
 const kind = computed(() => props.spec.kind ?? 'text')
 const tooLong = computed(() => props.spec.max > 0 && model.value.length >= props.spec.max)
 const badUrl = computed(() => kind.value === 'url' && !!model.value.trim() && !safeLandingHref(model.value))
+const badOffset = computed(() => kind.value === 'offset' && !!model.value.trim() && !parseLandingOffset(model.value))
 
 const file = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
@@ -58,7 +59,7 @@ async function upload(e: Event) {
           aria-hidden="true"
         > *</span></span>
         <span
-          v-if="spec.max > 0 && kind !== 'count'"
+          v-if="spec.max > 0 && kind !== 'count' && kind !== 'offset'"
           class="font-mono text-[11px]"
           :class="tooLong ? 'text-warn-text' : 'text-ink-dim'"
         >{{ model.length }}/{{ spec.max }}</span>
@@ -122,6 +123,30 @@ async function upload(e: Event) {
       </option>
     </EuInput>
     <EuInput
+      v-else-if="kind === 'choice'"
+      v-model="model"
+      as="select"
+      size="s"
+      :data-testid="testid"
+    >
+      <option
+        v-for="o in spec.options ?? []"
+        :key="o.key"
+        :value="o.key"
+      >
+        {{ o.label }}
+      </option>
+    </EuInput>
+    <EuInput
+      v-else-if="kind === 'offset'"
+      v-model="model"
+      size="s"
+      :maxlength="spec.max"
+      class="w-32"
+      :aria-invalid="badOffset || undefined"
+      :data-testid="testid"
+    />
+    <EuInput
       v-else-if="kind === 'count'"
       v-model="model"
       size="s"
@@ -152,5 +177,9 @@ async function upload(e: Event) {
       v-if="badUrl"
       class="text-[12px] text-danger-text"
     >Nur https://…, /pfad oder #sprungmarke.</span>
+    <span
+      v-if="badOffset"
+      class="text-[12px] text-danger-text"
+    >Zum Beispiel -30, 0, +15, Ende oder Ende+10.</span>
   </EuField>
 </template>

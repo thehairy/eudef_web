@@ -38,6 +38,8 @@ export const mission = mysqlTable('mission', {
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */
   signupOpensAt: instant(),
+  /** Eigener „Ablauf des Abends“ (Schritte relativ zu Beginn/Ende); null = Standard aus der Landingpage (06.10) */
+  schedule: json().$type<{ at: string, title: string, text: string }[]>(),
   publishedAt: instant(),
   /** „Slotlimits überschreiben“ */
   limitsOverridden: flag(),

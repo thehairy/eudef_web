@@ -15,8 +15,8 @@ interface Rule { ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: numbe
 const props = defineProps<{
   roles: { id: number, name: string, disabled: boolean, areaId: number }[]
   areas: { id: number, name: string, color: string }[]
-  /** Ränge nach Rangtabelle und Rangfolge */
-  ranks: { id: number, name: string, trackId: number, track: string }[]
+  /** Ränge nach Rangtabelle; `key` = Rangfolge über alle Laufbahnen (höher = höherer Rang) */
+  ranks: { id: number, name: string, key: number, trackId: number, track: string }[]
   rules: Rule[]
   version: string
 }>()
@@ -57,10 +57,10 @@ const rankTracks = computed(() => {
   return out
 })
 const rankGroups = (r: Rule) => rankTracks.value.map(t => ({ ...t, items: t.items.filter(x => !r.rankIds.includes(x.id)) })).filter(t => t.items.length)
-/** Ränge in Rangfolge (wie `ranks`), damit die Chips nicht in Klickreihenfolge stehen */
+/** Ränge in Rangfolge über alle Laufbahnen, damit die Chips nicht in Klickreihenfolge stehen */
 function sortRanks(ids: number[]) {
-  const pos = new Map(props.ranks.map((r, i) => [r.id, i]))
-  return [...new Set(ids)].sort((a, b) => (pos.get(a) ?? 1e9) - (pos.get(b) ?? 1e9))
+  const key = new Map(props.ranks.map(r => [r.id, r.key]))
+  return [...new Set(ids)].sort((a, b) => (key.get(a) ?? 1e9) - (key.get(b) ?? 1e9))
 }
 function addRank(r: Rule, e: Event) {
   const el = e.target as HTMLSelectElement
@@ -68,15 +68,14 @@ function addRank(r: Rule, e: Event) {
   el.value = ''
   if (id) r.rankIds = sortRanks([...r.rankIds, id])
 }
-/** „ab Rang …“: diesen und alle höheren Ränge derselben Rangtabelle */
+/** „ab Rang …“: diesen und alle höheren Ränge, auch aus höheren Laufbahnen (Rangfolge wie beim Mindestrang) */
 function addRanksFrom(r: Rule, e: Event) {
   const el = e.target as HTMLSelectElement
   const id = Number(el.value)
   el.value = ''
   const from = props.ranks.find(x => x.id === id)
   if (!from) return
-  const track = props.ranks.filter(x => x.trackId === from.trackId)
-  r.rankIds = sortRanks([...r.rankIds, ...track.slice(track.indexOf(from)).map(x => x.id)])
+  r.rankIds = sortRanks([...r.rankIds, ...props.ranks.filter(x => x.key >= from.key).map(x => x.id)])
 }
 /** Bedingungsrolle wählen; leer = nur Rang. Rolle wieder gewählt ohne Stufen → „mindestens 1st UP“ vorbelegen */
 function setRole(r: Rule, e: Event) {
@@ -379,7 +378,7 @@ async function save() {
               class="w-44 max-w-full"
               value=""
               :aria-label="`Regel ${n}: ab Rang …`"
-              title="Diesen und alle höheren Ränge derselben Rangtabelle hinzufügen"
+              title="Diesen und alle höheren Ränge hinzufügen, auch aus höheren Laufbahnen"
               @change="addRanksFrom(r, $event)"
             >
               <option value="">
