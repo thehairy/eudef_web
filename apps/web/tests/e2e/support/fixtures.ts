@@ -94,6 +94,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur teamspeak.spec.ts: richtet die Anbindung ein (Superuser) und verknüpft sich
   tsadmin: { key: 'tsadmin', name: 'Funkmeister', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   tsuser: { key: 'tsuser', name: 'Lauscher', record: 'confirmed', onServer: true, memberRole: true },
+  // nur notifications.spec.ts: versendet Benachrichtigungen; empfängt und bestätigt
+  crier: { key: 'crier', name: 'Ausrufer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['notify.send'] },
+  listener: { key: 'listener', name: 'Hörer', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

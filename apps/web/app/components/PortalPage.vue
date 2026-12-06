@@ -1,12 +1,15 @@
 <script setup lang="ts">
 /*
  * Seitenkopf und Inhaltsbereich wie in der Demo: „EUDEF / PFAD“, Titel in Rajdhani, rechts der Countdown
- * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht).
+ * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
+ * (nur für Freigeschaltete).
  */
 const props = defineProps<{ title: string, crumb?: string, maxWidth?: number, noCountdown?: boolean }>()
 const width = computed(() => `${props.maxWidth ?? 2560}px`)
 const { short } = useNextMission()
 const crumb = computed(() => (props.crumb ?? props.title).toUpperCase())
+const { me } = useAuth()
+const isMember = computed(() => me.value?.state === 'member')
 </script>
 
 <template>
@@ -30,15 +33,21 @@ const crumb = computed(() => (props.crumb ?? props.title).toUpperCase())
         </h1>
       </div>
       <div
-        v-if="!noCountdown"
-        class="font-mono text-ink-muted text-[12px] flex items-center gap-2.5"
+        v-if="!noCountdown || isMember"
+        class="flex items-center gap-5"
       >
-        <span>Nächster Einsatz in</span>
-        <span
-          class="text-accent-text font-medium"
+        <div
+          v-if="!noCountdown"
+          class="font-mono text-ink-muted text-[12px] flex items-center gap-2.5"
+        >
+          <span>Nächster Einsatz in</span>
+          <span
+            class="text-accent-text font-medium"
 
-          data-testid="countdown"
-        >{{ short }}</span>
+            data-testid="countdown"
+          >{{ short }}</span>
+        </div>
+        <NotificationBell v-if="isMember" />
       </div>
     </div>
   </div>

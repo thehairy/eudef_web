@@ -8,6 +8,7 @@ import {
   CANDIDATE_CAREER, ENTRY_RANK, formatTechcheck, isTechcheckStep, leaveRangeText, leaveRequestError, oeShortName, onboardingProgress, TAKEOVER_RANK_DEFAULT,
   takeOverBlocker, type TechcheckInput, techcheckIssues,
 } from '@eudef/domain'
+import { notifyMembers } from './notifications.ts'
 import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 
 /** Fachlicher Fehler mit HTTP-Status; `confirm` = Hinweise, die man mit einer Bestätigung übergehen darf */
@@ -328,6 +329,11 @@ export async function decideLeave(db: Db, actor: Actor, leaveId: number, approve
       text: `Urlaub ${range} ${approve ? 'bestätigt' : 'abgelehnt'}${l.reason ? ` (${l.reason})` : ''}.`,
     })
     await audit(tx, actor, approve ? 'member.leave.approve' : 'member.leave.reject', l.memberId, { leaveId })
+    await notifyMembers(tx, [l.memberId], {
+      title: approve ? 'Urlaub bestätigt' : 'Urlaub abgelehnt',
+      body: `Dein Urlaubsantrag ${range} wurde von ${actor.callsign} ${approve ? 'bestätigt' : 'abgelehnt'}.`,
+      link: '/portal/profil',
+    }, now)
   })
   return l.memberId
 }

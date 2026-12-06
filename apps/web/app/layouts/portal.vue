@@ -23,5 +23,6 @@ const { me } = useAuth()
     >
       <slot />
     </main>
+    <NotificationAckGate />
   </div>
 </template>
