@@ -3,8 +3,8 @@
  * 03.1 Organigramm wie in der Demo (Baum mit NATO-Zeichen, MG-12 bis MG-14): füllt sich aus den Dienstposten.
  * Führung oben links/rechts verteilt, darunter je Abteilung eine Spalte fester Breite an einer Sammelschiene,
  * egal wie viele Abteilungen es gibt (die Schiene setzt sich aus den Spalten zusammen). Ist der Bereich schmal,
- * hängt alles untereinander an einem Stamm links. Zoom (Knöpfe, Strg/⌘ + Mausrad), Verschieben mit der Maus,
- * Ansicht „Ausführlich“ (ein Knoten je Person) oder „Kompakt“ (ein Knoten je Posten mit den Namen darunter).
+ * hängt alles untereinander an einem Stamm links. Zoom (Knöpfe, Strg/⌘ + Mausrad, Touchpad), Verschieben mit der Maus,
+ * Ansicht „Ausführlich“ oder „Kompakt“ (gleicher Baum, kleinere Zeichen, Schrift und Abstände).
  */
 import type { OrgNodeView } from '~/components/OrgNode.vue'
 
@@ -22,13 +22,10 @@ const compact = computed(() => view.value === 'compact')
 const node = (n: Partial<OrgNodeView> & Pick<OrgNodeView, 'key' | 'l1'>): OrgNodeView =>
   ({ adm: true, inf: false, vac: false, insignia: null, rankName: '', ech: '', l2: '', to: null, kids: [], ...n })
 const label = (h: Holder) => `${h.rank?.abbr ?? ''} ${h.callsign}`.trim()
-const people = (hs: Holder[]) => hs.map(h => ({ id: h.id, label: label(h), rank: h.rank?.name ?? '' }))
-const summary = (ks: OrgNodeView[]) => compact.value
-  ? `${ks.length} Posten`
-  : `${ks.filter(x => !x.vac).length} besetzt · ${ks.filter(x => x.vac).length} vakant`
+const summary = (ks: OrgNodeView[]) => `${ks.filter(x => !x.vac).length} besetzt · ${ks.filter(x => x.vac).length} vakant`
 
-/* Knoten je Posten. Ausführlich: alle Inhaber, danach „vakant“ bis zur Soll-Stärke (Demo postNodes).
-   Kompakt: ein Knoten je Posten, Inhaber als Namen darunter. `unique`: wer schon oben steht, erscheint nicht noch einmal. */
+/* Knoten je Posten: alle Inhaber, danach „vakant“ bis zur Soll-Stärke (Demo postNodes).
+   `unique`: wer schon oben steht, erscheint nicht noch einmal. */
 function postNodes(slots: Pick<Slot, 'title' | 'post' | 'target' | 'holders'>[], unique = false): OrgNodeView[] {
   const out: OrgNodeView[] = []
   const seen = new Set<number>()
@@ -36,21 +33,6 @@ function postNodes(slots: Pick<Slot, 'title' | 'post' | 'target' | 'holders'>[],
     const title = sl.title || sl.post
     const holders = unique ? sl.holders.filter(h => !seen.has(h.id) && seen.add(h.id)) : sl.holders
     const open = Math.max(0, sl.target - sl.holders.length)
-    if (compact.value) {
-      if (!holders.length && !open) return
-      out.push(node({
-        key: `p${si}`,
-        adm: !holders[0]?.rank?.insignia,
-        vac: !holders.length,
-        insignia: holders[0]?.rank?.insignia ?? null,
-        rankName: holders[0]?.rank?.name ?? '',
-        l1: title,
-        people: people(holders),
-        l2: open ? `${open > 1 ? `${open} × ` : ''}vakant` : '',
-        warn: open > 0,
-      }))
-      return
-    }
     for (const h of holders) {
       out.push(node({ key: `h${si}-${h.id}`, adm: !h.rank?.insignia, insignia: h.rank?.insignia ?? null, rankName: h.rank?.name ?? '', l1: label(h), l2: title, to: `/portal/mitglieder/${h.id}` }))
     }
@@ -71,11 +53,6 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
   }
   for (const u of d.units) {
     const strength = `${u.strength} ${u.strength === 1 ? 'Mitglied' : 'Mitglieder'}`
-    const vacantLead = !!u.leadPost && !u.lead.length
-    if (compact.value) {
-      items.push(node({ key: `u${u.id}`, adm: false, inf: true, ech: '•••', l1: u.name, to: `/portal/oes?oe=${u.id}`, people: people(u.lead), l2: vacantLead ? 'Leitung vakant' : strength, warn: vacantLead }))
-      continue
-    }
     const lead = u.leadPost ? postNodes([{ title: u.leadPost, post: u.leadPost, target: 1, holders: u.lead }]) : []
     items.push(node({ key: `u${u.id}`, adm: false, inf: true, ech: '•••', l1: u.name, l2: strength, to: `/portal/oes?oe=${u.id}`, kids: lead }))
   }
@@ -85,28 +62,36 @@ const cols = computed(() => (data.value ?? []).filter(d => d.kind !== 'command')
 
 /* ------------------------------------------------------------------ Zoom und Verschieben */
 const viewport = ref<HTMLElement>()
+const chart = ref<HTMLElement>()
 const zoom = ref(1)
 const MIN = 0.4
 const MAX = 1.6
-const clamp = (z: number) => Math.round(Math.min(MAX, Math.max(MIN, z)) * 100) / 100
-function setZoom(z: number) {
+const clamp = (z: number) => Math.min(MAX, Math.max(MIN, z))
+/**
+ * Zoom auf `z`; der Punkt (ax, ay) im sichtbaren Ausschnitt (Standard: Mitte) bleibt, wo er ist.
+ * Zeichnet sofort (Stil direkt am Element) und setzt die Scroll-Position im selben Frame, damit nichts springt.
+ */
+function setZoom(z: number, ax?: number, ay?: number) {
   const vp = viewport.value
-  if (!vp) return (zoom.value = clamp(z))
-  // Mitte des sichtbaren Ausschnitts festhalten
-  const cx = (vp.scrollLeft + vp.clientWidth / 2) / zoom.value
-  const cy = (vp.scrollTop + vp.clientHeight / 2) / zoom.value
-  zoom.value = clamp(z)
-  nextTick(() => {
-    vp.scrollLeft = cx * zoom.value - vp.clientWidth / 2
-    vp.scrollTop = cy * zoom.value - vp.clientHeight / 2
-  })
+  const el = chart.value
+  const next = clamp(z)
+  if (!vp || !el) return (zoom.value = next)
+  const x = ax ?? vp.clientWidth / 2
+  const y = ay ?? vp.clientHeight / 2
+  const cx = (vp.scrollLeft + x) / zoom.value
+  const cy = (vp.scrollTop + y) / zoom.value
+  el.style.zoom = String(next)
+  zoom.value = next
+  vp.scrollLeft = cx * next - x
+  vp.scrollTop = cy * next - y
 }
+const step = (dir: 1 | -1) => setZoom(Math.round((zoom.value + dir * 0.1) * 10) / 10)
 /*
- * Breiter Baum braucht Spalten fester Breite (w-60 bzw. kompakt w-48, Lücke 28 px). Passt er selbst mit 45 % nicht
+ * Breiter Baum braucht Spalten fester Breite (w-60 bzw. kompakt w-52, Lücke 28 px). Passt er selbst mit 45 % nicht
  * in den Bereich (Tablet, Handy, sehr viele Abteilungen), hängt alles untereinander am Stamm (ohne Container-Query).
  */
 const stacked = ref(false)
-const naturalWidth = () => Math.max(720, cols.value.length * ((compact.value ? 192 : 240) + 28) - 28 + 40)
+const naturalWidth = () => Math.max(720, cols.value.length * ((compact.value ? 208 : 240) + 28) - 28 + 40)
 /** Einpassen: ganze Breite sichtbar, höchstens 100 % */
 function fit() {
   const vp = viewport.value
@@ -114,24 +99,52 @@ function fit() {
   const z = (vp.clientWidth - 2) / naturalWidth()
   stacked.value = z < 0.45
   zoom.value = stacked.value ? 1 : clamp(Math.min(1, z))
+  if (chart.value) chart.value.style.zoom = String(zoom.value)
   nextTick(() => (vp.scrollLeft = 0))
 }
+/* Strg/⌘ + Mausrad bzw. Zwei-Finger-Zoom am Touchpad: stufenlos zur Mausposition, höchstens einmal je Frame */
+let pending = 0
+let frame = 0
 function wheel(e: WheelEvent) {
   if (!e.ctrlKey && !e.metaKey) return
   e.preventDefault()
-  setZoom(zoom.value * (e.deltaY < 0 ? 1.1 : 1 / 1.1))
+  pending += e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY
+  const rect = viewport.value!.getBoundingClientRect()
+  const ax = e.clientX - rect.left
+  const ay = e.clientY - rect.top
+  cancelAnimationFrame(frame)
+  frame = requestAnimationFrame(() => {
+    setZoom(zoom.value * Math.exp(-pending * 0.0015), ax, ay)
+    pending = 0
+  })
 }
-let drag: { x: number, y: number, l: number, t: number } | null = null
+/* Verschieben mit gedrückter Maustaste (nur Maus, nicht auf Links); kein Markieren von Text dabei */
+const dragging = ref(false)
+let drag: { x: number, y: number, l: number, t: number, id: number } | null = null
 function down(e: PointerEvent) {
-  if (e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('a,button') || !viewport.value) return
-  drag = { x: e.clientX, y: e.clientY, l: viewport.value.scrollLeft, t: viewport.value.scrollTop }
+  const vp = viewport.value
+  if (stacked.value || e.pointerType !== 'mouse' || e.button !== 0 || (e.target as HTMLElement).closest('a,button') || !vp) return
+  e.preventDefault()
+  drag = { x: e.clientX, y: e.clientY, l: vp.scrollLeft, t: vp.scrollTop, id: e.pointerId }
 }
 function move(e: PointerEvent) {
-  if (!drag || !viewport.value) return
-  viewport.value.scrollLeft = drag.l - (e.clientX - drag.x)
-  viewport.value.scrollTop = drag.t - (e.clientY - drag.y)
+  const vp = viewport.value
+  if (!drag || !vp) return
+  const dx = e.clientX - drag.x
+  const dy = e.clientY - drag.y
+  if (!dragging.value && Math.hypot(dx, dy) < 4) return
+  if (!dragging.value) {
+    dragging.value = true
+    vp.setPointerCapture(drag.id)
+  }
+  vp.scrollLeft = drag.l - dx
+  vp.scrollTop = drag.t - dy
 }
-const up = () => (drag = null)
+function up() {
+  if (drag && viewport.value?.hasPointerCapture(drag.id)) viewport.value.releasePointerCapture(drag.id)
+  drag = null
+  dragging.value = false
+}
 let ro: ResizeObserver | null = null
 let lastWidth = 0
 onMounted(() => {
@@ -152,10 +165,12 @@ watch(view, () => nextTick(fit))
 /* ------------------------------------------------------------------ Linien */
 // Spalte: schmal Abzweig vom Stamm links, breit Stich nach oben und Schienenstück über Spalte + halbe Lücke (gap-7)
 const colCls = 'relative min-w-0 flex-none pt-6 before:absolute before:-left-7 before:top-[39px] before:w-7 before:border-t before:border-line-control after:absolute after:-left-7 after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[39px] @xl/org:pt-0 @xl/org:before:left-[23px] @xl/org:before:-top-6 @xl/org:before:h-6 @xl/org:before:w-0 @xl/org:before:border-l @xl/org:before:border-t-0 @xl/org:after:-left-3.5 @xl/org:after:-right-3.5 @xl/org:after:-top-6 @xl/org:after:bottom-auto @xl/org:after:h-0 @xl/org:after:border-l-0 @xl/org:after:border-t @xl/org:first:after:left-[23px] @xl/org:last:after:right-[calc(100%-23px)] @xl/org:last:after:h-0'
-// Ast im Baum einer Spalte: Abzweig auf Höhe der Zeichenmitte, senkrechte Linie bis zum nächsten Ast
+// Ast im Baum einer Spalte: Abzweig auf Höhe der Zeichenmitte, senkrechte Linie bis zum nächsten Ast.
+// Die Linie unter dem Abteilungskopf (immer volle Größe) liegt bei 23 px, unter kompakten Knoten bei 17 px.
+const ulTop = 'm-0 list-none p-0 pl-[34px]'
 const ulCls = computed(() => ['m-0 list-none p-0', compact.value ? 'pl-[28px]' : 'pl-[34px]'])
 const liCls = computed(() => compact.value
-  ? 'relative pt-2 before:absolute before:-left-[11px] before:top-[19px] before:w-[11px] before:border-t before:border-line-control after:absolute after:-left-[11px] after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[20px]'
+  ? 'relative pt-1.5 before:absolute before:-left-[11px] before:top-[17px] before:w-[11px] before:border-t before:border-line-control after:absolute after:-left-[11px] after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[18px]'
   : 'relative pt-2.5 before:absolute before:-left-[11px] before:top-[25px] before:w-[11px] before:border-t before:border-line-control after:absolute after:-left-[11px] after:top-0 after:bottom-0 after:border-l after:border-line-control last:after:bottom-auto last:after:h-[26px]')
 // Führung: schmal untereinander rechts vom Stamm, breit abwechselnd links/rechts davon
 const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:top-1/2 before:w-7 before:border-t before:border-line-control',
@@ -191,7 +206,7 @@ const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:t
             size="s"
             aria-label="Verkleinern"
             :disabled="zoom <= MIN"
-            @click="setZoom(zoom - 0.1)"
+            @click="step(-1)"
           >−</EuButton>
           <EuButton
             size="s"
@@ -203,7 +218,7 @@ const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:t
             size="s"
             aria-label="Vergrößern"
             :disabled="zoom >= MAX"
-            @click="setZoom(zoom + 0.1)"
+            @click="step(1)"
           >+</EuButton>
           <EuButton
             size="s"
@@ -215,15 +230,16 @@ const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:t
         ref="viewport"
         aria-label="Organigramm"
         class="min-w-0 overflow-auto rounded-md border border-line bg-surface-200 md:max-h-[calc(100dvh-260px)] md:min-h-[420px]"
-        :class="!stacked && '@container/org'"
+        :class="[!stacked && '@container/org cursor-grab', dragging && 'cursor-grabbing select-none']"
         data-testid="org-chart"
         @wheel="wheel"
         @pointerdown="down"
         @pointermove="move"
         @pointerup="up"
-        @pointerleave="up"
+        @pointercancel="up"
       >
         <div
+          ref="chart"
           class="box-border px-5 pb-8 pt-7 @xl/org:w-max @xl/org:min-w-full"
           :style="{ zoom }"
         >
@@ -259,10 +275,10 @@ const cmdCls = (k: number) => ['relative before:absolute before:-left-7 before:t
             <li
               v-for="c in cols"
               :key="c.id"
-              :class="[colCls, compact ? '@xl/org:w-48' : '@xl/org:w-60']"
+              :class="[colCls, compact ? '@xl/org:w-52' : '@xl/org:w-60']"
             >
               <OrgNode :node="c.head" />
-              <ul :class="ulCls">
+              <ul :class="ulTop">
                 <li
                   v-for="i in c.items"
                   :key="i.key"

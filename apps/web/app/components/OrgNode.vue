@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * Knoten im Organigramm wie in der Demo: taktisches Zeichen (NATO, befreundet) bzw. Rangabzeichen, zwei Zeilen Text.
- * `compact` = kleineres Zeichen und kleinere Schrift für die kompakte Ansicht.
+ * `compact` = gleicher Knoten, nur kleineres Zeichen und kleinere Schrift (kompakte Ansicht).
  */
 export interface OrgNodeView {
   key: string
@@ -16,14 +16,12 @@ export interface OrgNodeView {
   ech: string
   l1: string
   l2: string
-  /** Kompakt: Inhaber als Links in der zweiten Zeile (vor l2) */
-  people?: { id: number, label: string, rank: string }[]
-  /** Zweite Zeile hervorheben (Kompakt: „1 vakant“) */
-  warn?: boolean
   to: string | null
   kids: OrgNodeView[]
 }
 defineProps<{ node: OrgNodeView, compact?: boolean, big?: boolean }>()
+/** Umbruch nur zwischen Wörtern, nicht am Bindestrich eines Rufnamens („Syn-|Jaguar“) */
+const words = (t: string) => t.split(' ')
 </script>
 
 <template>
@@ -74,25 +72,28 @@ defineProps<{ node: OrgNodeView, compact?: boolean, big?: boolean }>()
         :to="node.to"
         :title="node.rankName || undefined"
         class="font-semibold leading-tight text-ink no-underline hover:underline"
-        :class="big ? 'font-display text-[24px]' : compact ? 'text-[12.5px]' : 'text-[13.5px]'"
-      >{{ node.l1 }}</NuxtLink>
+        :class="big ? 'font-display text-[24px]' : compact ? 'text-[12px]' : 'text-[13.5px]'"
+      >
+        <template
+          v-for="(w, i) in words(node.l1)"
+          :key="i"
+        >{{ i ? ' ' : '' }}<span class="whitespace-nowrap">{{ w }}</span></template>
+      </NuxtLink>
       <span
         v-else
         class="font-semibold leading-tight text-ink"
-        :class="[big ? 'font-display text-[24px]' : compact ? 'text-[12.5px]' : 'text-[13.5px]', node.vac && 'text-[#80D8F8]']"
-      >{{ node.l1 }}</span>
+        :class="[big ? 'font-display text-[24px]' : compact ? 'text-[12px]' : 'text-[13.5px]', node.vac && 'text-[#80D8F8]']"
+      >
+        <template
+          v-for="(w, i) in words(node.l1)"
+          :key="i"
+        >{{ i ? ' ' : '' }}<span class="whitespace-nowrap">{{ w }}</span></template>
+      </span>
       <span
-        v-if="node.l2 || node.people?.length"
+        v-if="node.l2"
         class="leading-snug text-ink-muted"
-        :class="compact ? 'text-[11.5px]' : 'text-[12.5px]'"
-      ><template
-        v-for="(p, i) in node.people"
-        :key="p.id"
-      ><template v-if="i">, </template><NuxtLink
-        :to="`/portal/mitglieder/${p.id}`"
-        :title="p.rank || undefined"
-        class="whitespace-nowrap text-ink-soft no-underline hover:text-ink hover:underline"
-      >{{ p.label }}</NuxtLink></template><template v-if="node.people?.length && node.l2"> · </template><span :class="node.warn && 'text-[#80D8F8]'">{{ node.l2 }}</span></span>
+        :class="compact ? 'text-[11px]' : 'text-[12.5px]'"
+      >{{ node.l2 }}</span>
     </span>
   </div>
 </template>
