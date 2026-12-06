@@ -418,7 +418,8 @@ test.describe('Missionen (Ablauf)', () => {
     await page.goto('/portal/admin/rollen')
     await page.getByRole('textbox', { name: 'Neue Rolle' }).fill(role)
     await page.getByRole('button', { name: '+ Rolle' }).click()
-    const row = page.getByTestId('role-row').filter({ hasText: role })
+    const roleRow = (name: string) => page.getByTestId('role-row').filter({ has: page.getByRole('textbox', { name: `Name ${name}`, exact: true }) })
+    const row = roleRow(role)
     await expect(row).toContainText('nie genutzt')
     await row.getByRole('textbox', { name: `Hinweis ${role}` }).fill('Max 1/Gruppe')
     const posted = () => page.waitForResponse(r => r.url().endsWith('/api/admin/roles') && r.request().method() === 'POST')
@@ -431,7 +432,20 @@ test.describe('Missionen (Ablauf)', () => {
     await page.reload()
     await expect(row.getByRole('textbox', { name: `Hinweis ${role}` })).toHaveValue('Max 1/Gruppe')
     await expect(row.getByRole('checkbox')).toBeChecked()
-    await expect(page.getByTestId('role-row').filter({ hasText: 'E2E-Schütze' })).toContainText('IN VORLAGE')
+    await expect(roleRow('E2E-Schütze')).toContainText('IN VORLAGE')
+    // Umbenennen und wieder zurück
+    await row.getByRole('textbox', { name: `Name ${role}` }).fill(`${role} B`)
+    saved = posted()
+    await row.getByRole('textbox', { name: `Name ${role}` }).press('Enter')
+    await saved
+    await expect(page.getByText(`„${role}“ heißt jetzt „${role} B“.`, { exact: true })).toBeVisible()
+    await page.reload()
+    await expect(roleRow(`${role} B`)).toContainText('nie genutzt')
+    await roleRow(`${role} B`).getByRole('textbox', { name: `Name ${role} B` }).fill(role)
+    saved = posted()
+    await roleRow(`${role} B`).getByRole('textbox', { name: `Name ${role} B` }).press('Enter')
+    await saved
+    await expect(row).toHaveCount(1)
     // Bedingte Freigaben (AD-10): Regel anlegen, speichern; nur Desktop, weil alle Regeln auf einmal gespeichert werden
     // und zwei gleichzeitige Läufe sich sonst gegenseitig (mit 409) aussperren
     if (info.project.name === 'chromium') {
@@ -451,7 +465,7 @@ test.describe('Missionen (Ablauf)', () => {
       await page.getByRole('tab', { name: 'Rollen' }).click()
     }
     await row.getByRole('button', { name: `${role} löschen` }).click()
-    await expect(page.getByTestId('role-row').filter({ hasText: role })).toHaveCount(0)
+    await expect(roleRow(role)).toHaveCount(0)
     if (info.project.name === 'chromium') {
       // Regel, die nur auf die gelöschte Rolle zielte, fällt mit weg
       await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()

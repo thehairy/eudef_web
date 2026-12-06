@@ -1,12 +1,12 @@
 /**
  * 06.2 Rollen gegen eine echte MySQL: Nutzung (Vorlage / genutzt / nie genutzt), Löschen, Deaktivieren,
- * Grundfreigabe, Bereich und Hinweis. Ohne DATABASE_URL übersprungen. Nur erfundene Rollen mit Lauf-Präfix.
+ * Grundfreigabe, Bereich, Hinweis und Umbenennen. Ohne DATABASE_URL übersprungen. Nur erfundene Rollen mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, like, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { deriveUnlock, type UnlockCode, type UnlockContext } from '@eudef/domain'
-import { addRole, deleteRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
+import { addRole, deleteRole, renameRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -92,6 +92,29 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     const log = await db.select({ action: s.auditLog.action }).from(s.auditLog)
       .where(and(eq(s.auditLog.actorId, ids.admin!), like(s.auditLog.action, 'roles.%')))
     expect(new Set(log.map(l => l.action))).toEqual(new Set(['roles.add', 'roles.update', 'roles.disable', 'roles.enable', 'roles.delete']))
+  })
+
+  it('umbenennen: Schlüssel bleibt, Name gilt überall; Kollisionen mit Name oder altem Schlüssel abgelehnt', async () => {
+    const id = (await addRole(db, actor(), `${tag} Alter Name`, ids.area)).id
+    const [before] = await db.select().from(s.role).where(eq(s.role.id, id))
+    await renameRole(db, actor(), id, `  ${tag}   Neuer  Name `)
+    const [after] = await db.select().from(s.role).where(eq(s.role.id, id))
+    expect(after).toMatchObject({ name: `${tag} Neuer Name`, slug: before!.slug })
+    expect((await row(id)).name).toBe(`${tag} Neuer Name`)
+    // gleicher Name wie eine andere Rolle (auch in anderer Schreibweise) → abgelehnt
+    await expectError(renameRole(db, actor(), id, `${tag} ZIEL`), 409, 'gibt es schon')
+    // neue Rolle mit dem alten Namen würde beim Import mit der umbenannten Rolle verschmelzen → abgelehnt
+    await expectError(addRole(db, actor(), `${tag} Alter Name`), 409, `${tag} Neuer Name`)
+    await expectError(addRole(db, actor(), `${tag} neuer name`), 409, 'gibt es schon')
+    await expectError(renameRole(db, actor(), id, ' - '), 400)
+    // zurück auf den alten Namen ist erlaubt (eigener Schlüssel)
+    await renameRole(db, actor(), id, `${tag} Alter Name`)
+    expect((await row(id)).name).toBe(`${tag} Alter Name`)
+    const log = await db.select({ data: s.auditLog.data }).from(s.auditLog)
+      .where(and(eq(s.auditLog.actorId, ids.admin!), eq(s.auditLog.action, 'roles.rename'), eq(s.auditLog.entityId, String(id))))
+    expect(log).toHaveLength(2)
+    expect(log[0]!.data).toMatchObject({ from: `${tag} Alter Name`, name: `${tag} Neuer Name` })
+    await deleteRole(db, actor(), id)
   })
 
   it('bedingte Freigaben speichern (mit Schutz vor gleichzeitiger Bearbeitung): Ketten wirken live, „verboten“ gewinnt, Herabstufung nimmt Folgefreigaben (AD-10, SR-31)', async () => {

@@ -13,7 +13,7 @@ import { readPersonnelFiles } from '../src/sources/personnel-files.ts'
 import { readWeeklySheets } from '../src/sources/weekly-sheets.ts'
 import { ORG_IMPORT_LOG, verifyPermissions, writeOrg } from '../src/org.ts'
 import type { DemoOrgData } from '../src/sources/demo-data.ts'
-import { AREA_ADMIN_ACTION, REMARK_PREFIX, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
+import { AREA_ADMIN_ACTION, REMARK_PREFIX, ROLE_RENAME_ACTION, RULE_ADMIN_ACTION, UNLOCK_LOG_ACTION, writePlan } from '../src/write.ts'
 import { ALIASES, buildMemberList, buildPersonnelFiles, buildWeeklySheets, DEMO_HTML, roundTrip } from './fixture.ts'
 
 const url = process.env.IMPORT_TEST_DATABASE_URL
@@ -30,6 +30,7 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     await db.delete(s.auditLog).where(eq(s.auditLog.action, UNLOCK_LOG_ACTION))
     await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
     await db.delete(s.auditLog).where(eq(s.auditLog.action, AREA_ADMIN_ACTION))
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, ROLE_RENAME_ACTION))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, ORG_IMPORT_LOG))
     await db.delete(s.grantLog).where(eq(s.grantLog.text, 'ImportTest: Änderung im Portal'))
     const ids = (await members()).map(m => m.id)
@@ -104,6 +105,24 @@ describe.skipIf(!url)('Import in MySQL', async () => {
     expect(forced.Regeln).toBe(2)
     expect(await db.select().from(s.unlockRule)).toHaveLength(2)
     await db.delete(s.auditLog).where(eq(s.auditLog.action, RULE_ADMIN_ACTION))
+  })
+
+  it('im Portal (06.2) umbenannte Rolle behält ihren Namen, andere Rollen bekommen den Namen aus dem Import', async () => {
+    await writePlan(db, plan)
+    const [first, second] = plan.master.roles
+    const bySlug = async (slug: string) => (await db.select().from(s.role).where(eq(s.role.slug, slug)))[0]!
+    const a = await bySlug(first!.slug)
+    const b = await bySlug(second!.slug)
+    const [actor] = await members()
+    await db.update(s.role).set({ name: 'Umbenannt im Portal' }).where(eq(s.role.id, a.id))
+    await db.update(s.role).set({ name: 'Ohne Protokoll' }).where(eq(s.role.id, b.id))
+    await db.insert(s.auditLog).values({ actorId: actor!.id, action: ROLE_RENAME_ACTION, entity: 'role', entityId: String(a.id), data: {} })
+    await writePlan(db, plan)
+    expect((await bySlug(first!.slug))).toMatchObject({ id: a.id, name: 'Umbenannt im Portal' })
+    expect((await bySlug(second!.slug)).name).toBe(second!.name)
+    await db.delete(s.auditLog).where(eq(s.auditLog.action, ROLE_RENAME_ACTION))
+    await writePlan(db, plan)
+    expect((await bySlug(first!.slug)).name).toBe(first!.name)
   })
 
   it('Weitergaben kommen aus der Mitgliederliste; im Portal (06.2) gepflegte bleiben ohne --force-areas erhalten', async () => {

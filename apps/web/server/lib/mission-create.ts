@@ -210,7 +210,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         await tx.insert(s.signup).values({ missionId: id, memberId, status: 'yes', comment: '' }).onDuplicateKeyUpdate({ set: { status: 'yes' } })
       }
       const saved = await loadSlotList(tx, { missionId: id })
-      const hz = saved.flatMap(g => g.slots).find(x => /hauptzeus/i.test(master.roleName(x.roleId)) && !x.fixedMemberId)
+      const hz = saved.flatMap(g => g.slots).find(x => master.roleMatch(x.roleId, /hauptzeus/i) && !x.fixedMemberId)
       if (hz?.id) await place(hz.id, input.zeusIds[0]!)
       for (const g of saved) for (const x of g.slots) if (x.fixedMemberId && x.id) await place(x.id, x.fixedMemberId)
 

@@ -17,6 +17,8 @@ import { sanctionAdjusters } from './sanctions.ts'
 export interface RoleInfo {
   id: number
   name: string
+  /** Schlüssel aus dem ursprünglichen Namen; bleibt beim Umbenennen gleich */
+  slug: string
   areaId: number
   hint: string
   baseUnlock: boolean
@@ -38,6 +40,8 @@ export interface MissionMaster {
   dlcs: Map<number, string>
   baseRoleIds: Set<number>
   roleName: (id: number) => string
+  /** Name und Schlüssel, für Erkennungen wie „Hauptzeus“ oder „Führer“, die auch nach dem Umbenennen greifen sollen */
+  roleMatch: (id: number, re: RegExp) => boolean
   areaName: (id: number) => string
 }
 
@@ -52,7 +56,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     db.select().from(s.slotLimitRole),
     db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
   ])
-  const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, disabled: r.disabled, sort: r.sort }))
+  const roleList: RoleInfo[] = roles.map(r => ({ id: r.id, name: r.name, slug: r.slug, areaId: r.areaId, hint: r.hint, baseUnlock: r.baseUnlock, disabled: r.disabled, sort: r.sort }))
   const roleMap = new Map(roleList.map(r => [r.id, r]))
   const areaRows: AreaRow[] = areas.map(a => ({
     id: a.id,
@@ -71,6 +75,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
     baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.disabled).map(r => r.id)),
     roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
+    roleMatch: (id, re) => [roleMap.get(id)?.name, roleMap.get(id)?.slug].some(x => x !== undefined && re.test(x)),
     areaName: id => areaMap.get(id)?.code ?? '–',
   }
 }
@@ -169,8 +174,8 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
   /* Weitere Zeus setzt man nicht in den Eckdaten, sondern als feste Besetzung eines Zeus-Slots (wie in der Demo) */
   const fixedOnZeus = groups.flatMap(g => g.slots).filter(x => x.fixedMemberId)
   const zeusRoleIds = fixedOnZeus.length
-    ? new Set((await db.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, [...new Set(fixedOnZeus.map(x => x.roleId))])))
-        .filter(r => /zeus/i.test(r.name)).map(r => r.id))
+    ? new Set((await db.select({ id: s.role.id, name: s.role.name, slug: s.role.slug }).from(s.role).where(inArray(s.role.id, [...new Set(fixedOnZeus.map(x => x.roleId))])))
+        .filter(r => /zeus/i.test(r.name) || /zeus/i.test(r.slug)).map(r => r.id))
     : new Set<number>()
   const zeusIds = [...new Set([...zeus.map(z => z.memberId), ...fixedOnZeus.filter(x => zeusRoleIds.has(x.roleId)).map(x => x.fixedMemberId!)])]
   const day = berlinDate(m.startsAt)
