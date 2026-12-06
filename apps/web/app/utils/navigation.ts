@@ -39,6 +39,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '06.5', label: 'Sanktionen', to: '/portal/admin/sanktionen', sub: true, anyOf: ['sanctions.rules'] },
   { no: '06.6', label: 'Organisation', to: '/portal/admin/organisation', sub: true, anyOf: ['org.edit'] },
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
+  { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

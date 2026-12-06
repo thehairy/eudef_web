@@ -6,7 +6,7 @@ export const MOCK_PORT = 3999
 export const GUILD_ID = '900000000000000900'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander'
 
 export interface Person {
   key: PersonKey
@@ -82,6 +82,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   applicant: { key: 'applicant', name: 'Prüfling', record: null, onServer: true, memberRole: false },
   // nur past.spec.ts: liest „Vergangene Einsätze & AAR“
   veteran: { key: 'veteran', name: 'Rückblicker', record: 'confirmed', onServer: true, memberRole: true },
+  // nur github.spec.ts: 07.1 GitHub-Changelog (Superuser) und ein Mitglied ohne Zugriff
+  coder: { key: 'coder', name: 'Entwickler', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  bystander: { key: 'bystander', name: 'Zuschauer', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
