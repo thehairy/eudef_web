@@ -2,6 +2,8 @@ import { drizzle } from 'drizzle-orm/mysql2'
 import mysql from 'mysql2/promise'
 import * as schema from './schema/index.ts'
 
+export const SESSION_UTC = 'SET time_zone = \'+00:00\''
+
 export interface DbOptions {
   url: string
   /** Größe des Verbindungspools. Für die Website reichen wenige Verbindungen. */
@@ -11,6 +13,8 @@ export interface DbOptions {
 /**
  * Erzeugt Pool und Drizzle-Instanz. Zeitpunkte gehen als UTC über die Leitung
  * (timezone 'Z'), die Umrechnung nach Europe/Berlin macht die Anwendung.
+ * Jede Verbindung stellt ihre Sitzung auf UTC, damit `CURRENT_TIMESTAMP` (Standardwerte von createdAt/updatedAt)
+ * auch dann UTC schreibt, wenn der Datenbankserver in Ortszeit läuft – auf Shared Hosting lässt sich das nicht global setzen.
  */
 export function createDb({ url, connectionLimit = 10 }: DbOptions) {
   const pool = mysql.createPool({
@@ -19,6 +23,12 @@ export function createDb({ url, connectionLimit = 10 }: DbOptions) {
     timezone: 'Z',
     dateStrings: ['DATE'],
     charset: 'utf8mb4_0900_ai_ci',
+  })
+  pool.pool.on('connection', (conn) => {
+    // Läuft vor der ersten Abfrage dieser Verbindung (mysql2 arbeitet Abfragen je Verbindung der Reihe nach ab)
+    conn.query(SESSION_UTC, (err: Error | null) => {
+      if (err) console.error('[db] Zeitzone der Sitzung nicht gesetzt:', err)
+    })
   })
   const db = drizzle(pool, { schema, mode: 'default', casing: 'snake_case' })
   // Deadlocks bei gleichzeitigen Transaktionen rollt MySQL vollständig zurück; die Doku empfiehlt Wiederholen.

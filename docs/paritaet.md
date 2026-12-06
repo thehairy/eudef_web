@@ -540,7 +540,7 @@ Aus dem Migrationsplan, nicht aus der Demo. Ohne diese Punkte kein Umstieg.
 |---|---|---|---|---|
 | [ ] | GL-01 | Letzter Import aus der Original-Mitgliederliste und den Sheets; Probelauf meldet keine unbekannten Namen | 8 | H – Ablauf in `docs/betrieb.md` (Go-live-Checkliste 1) |
 | [ ] | GL-02 | Tägliches Datenbank-Backup außer Haus; Wiederherstellung einmal geprobt | 8 | H – vorbereitet: `ops/backup.sh`/`ops/restore.sh` (lokal mit Probe-Datenbank geprüft), Cron und rclone in `docs/betrieb.md`; Einrichtung auf dem Server offen |
-| [ ] | GL-03 | Monitoring: Health-Check, Fehlermeldungen und Worker-Jobs werden überwacht | 8 | H – vorbereitet: `/api/health` meldet Datenbank und Job-Lebenszeichen, 503 bei Ausfall oder überfälligem Job (`apps/web/tests/unit/heartbeat.test.ts`, `smoke.spec.ts`); externer Monitor offen |
+| [ ] | GL-03 | Monitoring: Health-Check, Fehlermeldungen und Worker-Jobs werden überwacht | 8 | H – vorbereitet: `/api/health` meldet Datenbank und Job-Lebenszeichen, 503 bei Ausfall oder überfälligem Job (`apps/web/tests/unit/jobs.test.ts`, `jobs.integration.test.ts`, `smoke.spec.ts`); externer Monitor offen |
 | [ ] | GL-04 | Umstieg: Domain zeigt auf das Portal, bisherige Landingpage abgelöst, Discord-App auf die echte Domain umgestellt | 8 | H – Ablauf in `docs/betrieb.md` (Go-live-Checkliste 3 und 6); 301-Weiterleitungen der Forum-Adressen stehen |
 
 ## Anbindungen Discord-Bot & TeamSpeak

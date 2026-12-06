@@ -429,7 +429,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
 
 /**
  * MI-25: Zum Missionsbeginn verteilt das Portal alle „Ja“ ohne Slot zufällig auf Slots mit Freigabe – einmal je
- * Mission, ohne Klick (Nitro-Task `missions:autoassign`, jede Minute). Erledigt = audit_log `mission.autoassign`.
+ * Mission, ohne Klick (Job `missions:autoassign` im Minutentakt, server/lib/jobs.ts). Erledigt = audit_log `mission.autoassign`.
  */
 export async function autoAssignDue(db: Database, now = new Date(), rng: () => number = Math.random) {
   const due = await db.select({ id: s.mission.id }).from(s.mission)

@@ -64,6 +64,8 @@ services:
       NUXT_PUBLIC_LEGAL_EMAIL: ${NUXT_PUBLIC_LEGAL_EMAIL:-}
       NUXT_PUBLIC_LEGAL_PHONE: ${NUXT_PUBLIC_LEGAL_PHONE:-}
       NUXT_PUBLIC_LEGAL_HOSTING_LOCATION: ${NUXT_PUBLIC_LEGAL_HOSTING_LOCATION:-}
+      # Caddy behält das Zugriffsprotokoll 7 Tage (ops/Caddyfile)
+      NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS: 7
       PORT: 3000
     ports:
       - "127.0.0.1:3000:3000"
