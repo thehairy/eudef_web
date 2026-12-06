@@ -49,3 +49,16 @@ export const roleMapping = mysqlTable('role_mapping', {
 }, t => [
   check('role_mapping_source_chk', sql`(${t.rankId} IS NOT NULL) + (${t.careerId} IS NOT NULL) + (${t.postId} IS NOT NULL) + (${t.orgUnitId} IS NOT NULL) + ${t.isMemberRole} = 1`),
 ])
+
+/**
+ * Hintergrund-Jobs (Takt jede Minute, apps/web/server/lib/jobs.ts): letzter Lauf, letzter Erfolg und eine Sperre.
+ * Liegt in der Datenbank, weil auf dem Webhosting (Passenger) Prozesse kommen und gehen und mehrere gleichzeitig laufen können.
+ */
+export const jobRun = mysqlTable('job_run', {
+  name: varchar({ length: 64 }).primaryKey(),
+  lastRunAt: instant(),
+  lastOkAt: instant(),
+  lastError: text(),
+  /** Gesperrt bis: ein zweiter Prozess überspringt den Job, solange die Sperre gilt */
+  lockedUntil: instant(),
+})

@@ -1,0 +1,186 @@
+/**
+ * Hintergrund-Jobs mit einem gemeinsamen Takt (jede Minute). Den Takt gibt entweder der Nitro-Task `jobs:tick`
+ * im Website-Prozess (Docker/Root-Server) oder ein Cronjob über `/api/cron/tick` (Webhosting mit Passenger, wo der
+ * Prozess im Leerlauf beendet wird). Beides darf gleichzeitig laufen: Eine Sperre in `job_run` verhindert doppelte Läufe,
+ * und Tagesjobs laufen nur, wenn ihr Termin seit dem letzten Erfolg verstrichen ist.
+ * Zeiten in UTC.
+ */
+import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
+import type { DiscordConfig } from './discord.ts'
+import { purgeInterviewRequests } from './interviews.ts'
+import { autoAssignDue } from './mission-actions.ts'
+import { processOutbox } from './outbox.ts'
+import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
+import { decayOffenses } from './sanctions.ts'
+
+export interface JobContext {
+  db: Database
+  discord: DiscordConfig
+}
+
+export interface JobDef {
+  name: string
+  /** Tagesjob: Uhrzeit in UTC als 'HH:MM'. Ohne Angabe läuft der Job bei jedem Takt. */
+  dailyAtUtc?: string
+  /** So lange ohne Erfolg, dann meldet /api/health „degraded“ */
+  staleAfterMs: number
+  /** So lange hält ein Lauf die Sperre; stirbt der Prozess mitten im Lauf, ist der Job danach wieder frei */
+  leaseMs: number
+  run: (ctx: JobContext, now: Date) => Promise<unknown>
+}
+
+export interface JobState {
+  lastRunAt: Date | null
+  lastOkAt: Date | null
+  lastError: string | null
+}
+
+const MINUTE = 60_000
+const HOUR = 60 * MINUTE
+/** Ein fehlgeschlagener Tagesjob wird frühestens nach dieser Zeit erneut versucht */
+export const DAILY_RETRY_MS = 10 * MINUTE
+
+export const JOBS: JobDef[] = [
+  {
+    // MI-25: „Ja“ ohne Slot zum Missionsbeginn verteilen
+    name: 'missions:autoassign',
+    staleAfterMs: 5 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db }, now) {
+      const result = await autoAssignDue(db, now)
+      for (const r of result) console.info(`[missions:autoassign] Mission ${r.missionId}: ${r.placed} verteilt, ${r.left} ohne passenden Slot`)
+      return result
+    },
+  },
+  {
+    name: 'discord:outbox',
+    staleAfterMs: 5 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, discord }, now) {
+      const res = await processOutbox(db, discord, now)
+      if (res.sent || res.failed) console.info(`[discord:outbox] ${res.sent} DMs verschickt, ${res.failed} verworfen`)
+      return res
+    },
+  },
+  {
+    // SA-15: Punkteabbau der Sanktionsmatrix, je abgebautem Vergehen ein Akteneintrag
+    name: 'sanctions:decay',
+    dailyAtUtc: '03:15',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 30 * MINUTE,
+    async run({ db }, now) {
+      const n = await decayOffenses(db, now)
+      if (n) console.info(`[sanctions:decay] ${n} Vergehen vollständig abgebaut`)
+      return n
+    },
+  },
+  {
+    // Löschfristen aus der Datenschutzerklärung: IP-Adressen nach 90 Tagen, abgelaufene Sitzungen (DS-02),
+    // Konto und Akte 12 Monate nach dem Austritt (DS-12), Terminanfragen von Anwärtern nach 90 Tagen
+    name: 'privacy:retention',
+    dailyAtUtc: '03:30',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 30 * MINUTE,
+    async run({ db }, now) {
+      const ips = await purgeIpAddresses(db, now)
+      const former = await purgeFormerMembers(db, now)
+      const interviews = await purgeInterviewRequests(db, now)
+      if (ips.loginIps || ips.sessions || ips.sessionIps || former || interviews) {
+        console.info(`[privacy:retention] ${ips.loginIps} Login-IPs, ${ips.sessions} Sitzungen, ${ips.sessionIps} Sitzungs-IPs, ${former} Ehemalige, ${interviews} Terminanfragen gelöscht`)
+      }
+      return { ...ips, former, interviews }
+    },
+  },
+]
+
+/** Der letzte Termin eines Tagesjobs, der nicht nach `now` liegt */
+export function lastSlot(dailyAtUtc: string, now: Date): Date {
+  const [h, m] = dailyAtUtc.split(':').map(Number)
+  const slot = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), h, m))
+  if (slot > now) slot.setUTCDate(slot.getUTCDate() - 1)
+  return slot
+}
+
+/** Ist der Job bei diesem Takt dran? Takt-Jobs immer, Tagesjobs, wenn ihr Termin seit dem letzten Erfolg verstrichen ist. */
+export function isDue(job: JobDef, state: JobState | undefined, now: Date): boolean {
+  if (!job.dailyAtUtc) return true
+  const slot = lastSlot(job.dailyAtUtc, now)
+  if (state?.lastOkAt && state.lastOkAt >= slot) return false
+  // Nach einem Fehler nicht bei jedem Takt neu versuchen
+  if (state?.lastRunAt && state.lastRunAt >= slot && now.getTime() - state.lastRunAt.getTime() < DAILY_RETRY_MS) return false
+  return true
+}
+
+export interface JobHealth {
+  name: string
+  lastOk: string | null
+  lastError: string | null
+  stale: boolean
+}
+
+/** „stale“, wenn seit dem letzten Erfolg (ohne Erfolg: seit `since`, z. B. dem Prozessstart) zu viel Zeit verging */
+export function jobHealthOf(states: Map<string, JobState>, now: Date, since: Date): JobHealth[] {
+  return JOBS.map((job) => {
+    const st = states.get(job.name)
+    const from = st?.lastOkAt ?? since
+    return {
+      name: job.name,
+      lastOk: st?.lastOkAt?.toISOString() ?? null,
+      lastError: st?.lastError ?? null,
+      stale: now.getTime() - from.getTime() > job.staleAfterMs,
+    }
+  })
+}
+
+export async function loadJobStates(db: Database): Promise<Map<string, JobState>> {
+  const rows = await db.select().from(s.jobRun)
+  return new Map(rows.map(r => [r.name, { lastRunAt: r.lastRunAt, lastOkAt: r.lastOkAt, lastError: r.lastError }]))
+}
+
+/** Sperre für einen Lauf holen. true = dieser Prozess darf den Job jetzt ausführen. */
+export async function acquireJob(db: Database, name: string, now: Date, leaseMs: number): Promise<boolean> {
+  await db.insert(s.jobRun).ignore().values({ name })
+  const [res] = await db.update(s.jobRun)
+    .set({ lockedUntil: new Date(now.getTime() + leaseMs), lastRunAt: now })
+    .where(and(eq(s.jobRun.name, name), or(isNull(s.jobRun.lockedUntil), lt(s.jobRun.lockedUntil, now))))
+  return res.affectedRows === 1
+}
+
+export async function finishJob(db: Database, name: string, error: string | null, now = new Date()) {
+  await db.update(s.jobRun)
+    .set(error ? { lastError: error.slice(0, 2000), lockedUntil: null } : { lastOkAt: now, lastError: null, lockedUntil: null })
+    .where(eq(s.jobRun.name, name))
+}
+
+export type JobOutcome
+  = | { name: string, status: 'ok', result: unknown }
+    | { name: string, status: 'error', error: string }
+    | { name: string, status: 'not-due' | 'locked' }
+
+/** Ein Takt: alle fälligen Jobs nacheinander. Ein Fehler stoppt die übrigen Jobs nicht. */
+export async function runDueJobs(ctx: JobContext, now = new Date(), jobs: JobDef[] = JOBS): Promise<JobOutcome[]> {
+  const states = await loadJobStates(ctx.db)
+  const out: JobOutcome[] = []
+  for (const job of jobs) {
+    if (!isDue(job, states.get(job.name), now)) {
+      out.push({ name: job.name, status: 'not-due' })
+      continue
+    }
+    if (!await acquireJob(ctx.db, job.name, now, job.leaseMs)) {
+      out.push({ name: job.name, status: 'locked' })
+      continue
+    }
+    try {
+      const result = await job.run(ctx, now)
+      await finishJob(ctx.db, job.name, null)
+      out.push({ name: job.name, status: 'ok', result })
+    }
+    catch (e) {
+      const error = e instanceof Error ? e.message : String(e)
+      console.error(`[${job.name}] fehlgeschlagen:`, e)
+      await finishJob(ctx.db, job.name, error).catch(err => console.error(`[${job.name}] Ergebnis nicht gespeichert:`, err))
+      out.push({ name: job.name, status: 'error', error })
+    }
+  }
+  return out
+}

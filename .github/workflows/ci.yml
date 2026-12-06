@@ -91,6 +91,55 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
+  mariadb:
+    # Webhosting (netcup): MariaDB statt MySQL, Server in Ortszeit, Node 22 statt 26. Ohne Browser-Tests.
+    name: Tests mit MariaDB, Berliner Zeit und Node 22
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef
+      NUXT_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef
+      IMPORT_TEST_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef
+
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          TZ: Europe/Berlin
+          MARIADB_DATABASE: eudef
+          MARIADB_USER: eudef
+          MARIADB_PASSWORD: eudef
+          MARIADB_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrationen einspielen (MariaDB 10.11)
+        run: pnpm db:migrate
+
+      - name: Unit- und Schema-Tests
+        run: pnpm test
+
+      - name: Webhosting-Paket baut
+        run: pnpm netcup:bundle
+
   docker:
     name: Docker-Image baut
     runs-on: ubuntu-latest

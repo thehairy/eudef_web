@@ -29,6 +29,8 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** NUXT_DATABASE_URL */
     databaseUrl: 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true',
+    /** NUXT_CRON_SECRET: Schlüssel für den Cron-Takt /api/cron/tick (Webhosting). Leer = Endpunkt aus. */
+    cronSecret: '',
     /** Discord-Login (NUXT_DISCORD_*), siehe .env.example */
     discord: {
       clientId: '',
@@ -78,6 +80,11 @@ export default defineNuxtConfig({
         register: '',
         /** Standort des Rechenzentrums; genauer z. B. „Nürnberg, Deutschland“ */
         hostingLocation: 'Deutschland',
+        /**
+         * NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS: Aufbewahrung der Zugriffsprotokolle mit IP. Root-Server: ops/Caddyfile (7 Tage).
+         * Webhosting: so, wie die Log-Rotation in Plesk/WCP eingestellt ist (docs/betrieb-netcup.md).
+         */
+        serverLogDays: '7',
       },
     },
   },
@@ -99,9 +106,12 @@ export default defineNuxtConfig({
 
   nitro: {
     preset: 'node-server',
-    /** Hintergrund-Jobs (server/tasks): Zufallsverteilung zum Missionsbeginn (MI-25), Punkteabbau der Sanktionsmatrix (SA-15) */
+    /**
+     * Hintergrund-Jobs: ein Takt jede Minute (server/tasks/jobs/tick.ts), die Jobs und ihre Zeiten stehen in server/lib/jobs.ts.
+     * Auf dem Webhosting gibt zusätzlich ein Cronjob den Takt über /api/cron/tick (docs/betrieb-netcup.md).
+     */
     experimental: { tasks: true },
-    scheduledTasks: { '* * * * *': ['missions:autoassign', 'discord:outbox'], '15 3 * * *': ['sanctions:decay'], '30 3 * * *': ['privacy:retention'] },
+    scheduledTasks: { '* * * * *': ['jobs:tick'] },
   },
 
   typescript: {

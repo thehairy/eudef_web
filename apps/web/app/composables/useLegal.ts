@@ -12,6 +12,8 @@ export interface LegalInfo {
   phone: string
   register: string
   hostingLocation: string
+  /** Tage, nach denen Server-Logs mit IP-Adressen gelöscht werden (DS-11); hängt vom Hosting ab */
+  serverLogDays: string
 }
 
 /** Pflichtangaben: fehlt eine, zeigen die Seiten den Entwurfs-Hinweis */
@@ -29,6 +31,7 @@ export function legalFromConfig(raw: Partial<Record<keyof LegalInfo, unknown>> |
     phone: v('phone'),
     register: v('register'),
     hostingLocation: v('hostingLocation') || 'Deutschland',
+    serverLogDays: /^\d+$/.test(v('serverLogDays')) ? v('serverLogDays') : '7',
   }
 }
 
