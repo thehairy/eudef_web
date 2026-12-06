@@ -92,3 +92,14 @@ export function diffRoles(current: Iterable<string>, desired: ReadonlySet<string
   const remove = [...have].filter(id => scope.has(id) && !desired.has(id)).sort()
   return { add, remove }
 }
+
+/**
+ * Zuordnungen einer Quelle entfernen, bevor Rang, Laufbahn, Dienstposten oder OE gelöscht werden
+ * (role_mapping hat wegen des CHECK keine ON-DELETE-Aktion). Gilt für Discord und TeamSpeak.
+ */
+export async function dropRoleMappingsOf(db: Db, of: { rankIds?: number[], careerIds?: number[], postIds?: number[], orgUnitIds?: number[] }) {
+  if (of.rankIds?.length) await db.delete(s.roleMapping).where(inArray(s.roleMapping.rankId, of.rankIds))
+  if (of.careerIds?.length) await db.delete(s.roleMapping).where(inArray(s.roleMapping.careerId, of.careerIds))
+  if (of.postIds?.length) await db.delete(s.roleMapping).where(inArray(s.roleMapping.postId, of.postIds))
+  if (of.orgUnitIds?.length) await db.delete(s.roleMapping).where(inArray(s.roleMapping.orgUnitId, of.orgUnitIds))
+}
