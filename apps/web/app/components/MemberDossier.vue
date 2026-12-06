@@ -16,7 +16,8 @@ function goBack() {
 }
 const { data, refresh, error } = await useFetch(() => `/api/members/${props.memberId}`)
 
-type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'adm'
+type Tab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw' | 'adm'
+const route = useRoute()
 const tab = ref<Tab>('ov')
 watch(() => props.memberId, () => (tab.value = 'ov'))
 
@@ -73,10 +74,15 @@ const tabs = computed(() => {
     akte: 'Dienstakte',
     qual: 'Qualifikationen & Slots',
     notes: `Interne Notizen (${x.notes?.length ?? 0})`,
+    anw: 'Anwesenheit',
     adm: 'Verwaltung',
   }
   return (x.access.tabs as Tab[]).map(t => ({ key: t, label: label[t] }))
 })
+/* Direkt auf einen Reiter springen, z. B. /portal/profil?tab=anw vom Dashboard */
+watch(() => [route.query.tab, d.value?.access.tabs] as const, ([q, list]) => {
+  if (typeof q === 'string' && (list as string[] | undefined)?.includes(q)) tab.value = q as Tab
+}, { immediate: true })
 
 /* ---------- Übersicht ---------- */
 const MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez']
@@ -1336,6 +1342,11 @@ async function unlinkDiscord() {
           </div>
         </div>
       </EuCard>
+
+      <!-- Anwesenheit für Gesprächstermine mit Anwärtern (nur eigenes Profil) -->
+      <DossierInterviewTab
+        v-else-if="tab === 'anw' && d.access.self"
+      />
 
       <!-- Verwaltung (DO-10) -->
       <div

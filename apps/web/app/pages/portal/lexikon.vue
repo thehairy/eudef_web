@@ -36,7 +36,7 @@ const STEPS = [
   'Arma-3-Launcher → Mods → Preset → Import, Datei auswählen.',
   'Fehlende Mods im Steam Workshop abonnieren, Download abwarten.',
   'Preset laden, Spiel starten, Server per Direktverbindung beitreten.',
-  'Probleme? Techcheck Fr/Sa 16:30–18:00 Uhr im TeamSpeak.',
+  'Probleme? Neue Spieler buchen einen Techcheck-Termin in ihrem Profil, Mitglieder fragen einen Prüfer auf Discord.',
 ]
 
 const TIME_KINDS = [
@@ -94,7 +94,7 @@ const isExternal = (url: string) => url.startsWith('https://')
         >
           <EuLabel>TEAMSPEAK</EuLabel>
           <code class="font-mono text-[18px]">{{ ts || '–' }}</code>
-          <span class="text-[13px] text-ink-muted">Sprechzeiten Fr &amp; Sa 16:30–18:00 Uhr</span>
+          <span class="text-[13px] text-ink-muted">Kennenlernen &amp; Techcheck nach Termin – Anwärter buchen ihn in ihrem Profil</span>
           <EuButton
             v-if="ts"
             size="s"

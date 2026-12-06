@@ -5,7 +5,7 @@ import type { PermissionKey } from './permissions.ts'
  * Der Server liefert nur, was hier erlaubt ist; die Oberfläche blendet nach denselben Regeln aus.
  */
 
-export type DossierTab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'adm'
+export type DossierTab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw' | 'adm'
 
 export interface DossierAccess {
   /** Eigenes Dossier */
@@ -60,6 +60,8 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean): D
   if (has('person.sanctions')) tabs.push('akte')
   tabs.push('qual')
   if (has('person.notes')) tabs.push('notes')
+  // Anwesenheit für Gesprächstermine mit Anwärtern: nur im eigenen Profil
+  if (self && has('member.onboard')) tabs.push('anw')
   if (admin) tabs.push('adm')
   return {
     self,
