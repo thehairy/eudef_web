@@ -9,9 +9,11 @@ import { fileURLToPath } from 'node:url'
 import { styleText } from 'node:util'
 import { sql } from 'drizzle-orm'
 import { migrate } from 'drizzle-orm/mysql2/migrator'
-import { createDb } from './client.ts'
+import { createDb, describeDatabaseUrl } from './client.ts'
 
+const source = process.env.DATABASE_URL ? 'DATABASE_URL' : process.env.NUXT_DATABASE_URL ? 'NUXT_DATABASE_URL' : 'Standard (lokal)'
 const url = process.env.DATABASE_URL || process.env.NUXT_DATABASE_URL || 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true'
+console.log(`  Datenbank aus ${source}: ${describeDatabaseUrl(url)}`)
 
 // Eine Verbindung: Sperre und Migration laufen in derselben Sitzung
 const { db, pool } = createDb({ url, connectionLimit: 1 })

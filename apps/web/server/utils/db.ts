@@ -1,4 +1,4 @@
-import { createDb, type Database } from '@eudef/db'
+import { createDb, type Database, describeDatabaseUrl } from '@eudef/db'
 
 let instance: Database | undefined
 
@@ -6,6 +6,8 @@ let instance: Database | undefined
 export function useDb(): Database {
   if (!instance) {
     const { databaseUrl } = useRuntimeConfig()
+    // Ohne Passwort im Log; hilft, wenn das Hosting-Panel eine andere URL liefert als gedacht
+    console.info(`[db] ${describeDatabaseUrl(String(databaseUrl))}`)
     instance = createDb({ url: databaseUrl }).db
   }
   return instance

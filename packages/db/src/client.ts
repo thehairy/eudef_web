@@ -4,6 +4,59 @@ import * as schema from './schema/index.ts'
 
 export const SESSION_UTC = 'SET time_zone = \'+00:00\''
 
+/** Prozent-Kodierung auflösen; ein einzelnes `%` ohne zwei Hex-Zeichen bleibt stehen statt URIError zu werfen. */
+function decodeLenient(v: string): string {
+  try {
+    return decodeURIComponent(v)
+  }
+  catch {
+    return v.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(Number.parseInt(h, 16)))
+  }
+}
+
+/** Leerzeichen und umschließende Anführungszeichen entfernen (z. B. aus einem Hosting-Panel kopiert) */
+function cleanUrl(url: string): string {
+  return url.trim().replace(/^(['"])(.*)\1$/, '$2')
+}
+
+/**
+ * Datenbank-URL (mysql://benutzer:passwort@host:port/datenbank?option=wert) in mysql2-Optionen zerlegen.
+ * Wie mysql2 selbst, aber ohne Absturz bei einem `%` im Passwort, das nicht prozent-kodiert wurde.
+ */
+export function parseDatabaseUrl(url: string) {
+  const u = new URL(cleanUrl(url))
+  const options: Record<string, unknown> = {
+    host: decodeLenient(u.hostname.startsWith('[') ? u.hostname.slice(1, -1) : u.hostname),
+    port: u.port ? Number.parseInt(u.port, 10) : 3306,
+    database: decodeLenient(u.pathname.slice(1)),
+    user: decodeLenient(u.username),
+    password: decodeLenient(u.password),
+  }
+  for (const [key, value] of u.searchParams) {
+    if (key in options) continue
+    try {
+      options[key] = JSON.parse(value)
+    }
+    catch {
+      options[key] = value
+    }
+  }
+  return options
+}
+
+/** Beschreibung der URL für Logs, ohne Passwort: Benutzer, Host, Datenbank, Länge des Passworts */
+export function describeDatabaseUrl(url: string): string {
+  try {
+    const o = parseDatabaseUrl(url)
+    const pw = String(o.password ?? '')
+    const extra = Object.keys(o).filter(k => !['host', 'port', 'database', 'user', 'password'].includes(k))
+    return `${String(o.user)}@${String(o.host)}:${String(o.port)}/${String(o.database)} (Passwort: ${pw.length} Zeichen${extra.length ? `, Optionen: ${extra.join(', ')}` : ''})`
+  }
+  catch (e) {
+    return `keine gültige URL (${e instanceof Error ? e.message : String(e)}, ${url.length} Zeichen, beginnt mit „${url.slice(0, 8)}“)`
+  }
+}
+
 export interface DbOptions {
   url: string
   /** Größe des Verbindungspools. Für die Website reichen wenige Verbindungen. */
@@ -18,7 +71,8 @@ export interface DbOptions {
  */
 export function createDb({ url, connectionLimit = 10 }: DbOptions) {
   const pool = mysql.createPool({
-    uri: url,
+    // Leere URL: Optionen von mysql2 (Tests, die ohne Datenbank übersprungen werden, legen den Pool trotzdem an)
+    ...(url ? parseDatabaseUrl(url) : {}),
     connectionLimit,
     timezone: 'Z',
     dateStrings: ['DATE'],
