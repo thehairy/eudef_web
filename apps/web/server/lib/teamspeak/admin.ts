@@ -60,8 +60,7 @@ export async function tsAdminData(db: Db, env: TsEnvDefaults) {
     serverOnline: snap?.clients.length ?? null,
     groups: (snap?.groups ?? []).map(g => ({ id: g.id, name: g.name })),
     channels: snap ? channelTree(snap.channels).map(c => ({ id: c.id, name: c.name, depth: c.depth })) : [],
-    mappings: mappings.map(m => ({ id: m.id, groupId: m.externalId, groupName: groupName.get(m.externalId) ?? null, ...label(m) }))
-      .sort((a, b) => a.source.localeCompare(b.source) || a.name.localeCompare(b.name, 'de')),
+    mappings: groupMappings(mappings.map(m => ({ id: m.id, groupId: m.externalId, groupName: groupName.get(m.externalId) ?? null, sourceId: m.rankId ?? m.careerId ?? m.postId ?? m.orgUnitId, ...label(m) }))),
     sources: { rank: rankOptions, career: careers, post: posts, orgUnit: units },
     links: links.map((l) => {
       const st = states.get(l.uid)
@@ -76,32 +75,52 @@ export async function tsAdminData(db: Db, env: TsEnvDefaults) {
   }
 }
 
+/** Eine Zeile je Quelle mit allen ihren Servergruppen (Rang → mehrere Gruppen) */
+export function groupMappings<T extends { id: number, groupId: string, groupName: string | null, source: MappingSource, sourceId: number | null, name: string }>(rows: T[]) {
+  const out = new Map<string, { key: string, source: MappingSource, sourceId: number | null, name: string, groups: { mappingId: number, groupId: string, groupName: string | null }[] }>()
+  for (const r of rows) {
+    const key = `${r.source}:${r.sourceId ?? ''}`
+    const row = out.get(key) ?? { key, source: r.source, sourceId: r.sourceId, name: r.name, groups: [] }
+    row.groups.push({ mappingId: r.id, groupId: r.groupId, groupName: r.groupName })
+    out.set(key, row)
+  }
+  const rank: Record<MappingSource, number> = { member: 0, rank: 1, career: 2, post: 3, orgUnit: 4 }
+  return [...out.values()]
+    .map(r => ({ ...r, groups: r.groups.sort((a, b) => (a.groupName ?? a.groupId).localeCompare(b.groupName ?? b.groupId, 'de')) }))
+    .sort((a, b) => rank[a.source] - rank[b.source] || a.name.localeCompare(b.name, 'de'))
+}
+
 export interface MappingInput {
   source: MappingSource
   sourceId: number | null
-  groupId: string
+  /** Eine oder mehrere Servergruppen für dieselbe Quelle */
+  groupIds: string[]
 }
 
+/** Servergruppen einer Quelle zuordnen; schon vorhandene Paare werden übersprungen */
 export async function addTsMapping(db: Db, actor: { id: number }, input: MappingInput) {
-  const groupId = input.groupId.trim()
-  if (!/^\d{1,10}$/.test(groupId)) throw new ServiceError('Bitte eine Servergruppe wählen.')
+  const groupIds = [...new Set(input.groupIds.map(g => g.trim()))]
+  if (!groupIds.length || groupIds.some(g => !/^\d{1,10}$/.test(g))) throw new ServiceError('Bitte mindestens eine Servergruppe wählen.')
   if (input.source !== 'member' && !input.sourceId) throw new ServiceError('Bitte die Quelle wählen.')
-  const col = { rank: 'rankId', career: 'careerId', post: 'postId', orgUnit: 'orgUnitId', member: null }[input.source]
-  const values = { target: 'teamspeak' as const, externalId: groupId, isMemberRole: input.source === 'member', ...(col ? { [col]: input.sourceId } : {}) }
-  const existing = await loadMappings(db, 'teamspeak')
-  const dup = existing.some(m => m.externalId === groupId && (input.source === 'member'
-    ? m.isMemberRole
-    : (m as unknown as Record<string, number | null>)[col!] === input.sourceId))
-  if (dup) throw new ServiceError('Diese Zuordnung gibt es schon.', 409)
+  const col = ({ rank: 'rankId', career: 'careerId', post: 'postId', orgUnit: 'orgUnitId', member: null } as const)[input.source]
+  const existing = (await loadMappings(db, 'teamspeak'))
+    .filter(m => (col ? m[col] === input.sourceId : m.isMemberRole))
+    .map(m => m.externalId)
+  const fresh = groupIds.filter(g => !existing.includes(g))
+  if (!fresh.length) throw new ServiceError(groupIds.length === 1 ? 'Diese Zuordnung gibt es schon.' : 'Diese Zuordnungen gibt es schon.', 409)
   try {
-    const [res] = await db.insert(s.roleMapping).values(values)
-    await db.insert(s.auditLog).values({ actorId: actor.id, action: 'teamspeak.mapping.add', entity: 'role_mapping', entityId: String(res.insertId), data: { ...input } })
-    return { id: res.insertId }
+    await db.transaction(async (tx) => {
+      for (const groupId of fresh) {
+        await tx.insert(s.roleMapping).values({ target: 'teamspeak', externalId: groupId, isMemberRole: input.source === 'member', ...(col ? { [col]: input.sourceId } : {}) })
+      }
+      await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'teamspeak.mapping.add', entity: 'role_mapping', data: { source: input.source, sourceId: input.sourceId, groupIds: fresh } })
+    })
   }
   catch (e) {
     if (e instanceof Error && /foreign key/i.test(e.message)) throw new ServiceError('Diese Quelle gibt es nicht (mehr).', 404)
     throw e
   }
+  return { added: fresh.length, skipped: groupIds.length - fresh.length }
 }
 
 export async function deleteTsMapping(db: Db, actor: { id: number }, id: number) {

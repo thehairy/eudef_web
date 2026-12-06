@@ -114,13 +114,21 @@ describe.skipIf(!url)('TeamSpeak-Abgleich gegen MySQL', { timeout: 30_000 }, () 
   })
 
   it('setzt Gruppen nach Rang und „alle Mitglieder“, lässt fremde Gruppen in Ruhe', async () => {
-    ids.m1 = (await addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank1!, groupId: '40' })).id
-    ids.m2 = (await addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank2!, groupId: '41' })).id
-    ids.mAll = (await addTsMapping(db, { id: ids.admin! }, { source: 'member', sourceId: null, groupId: '10' })).id
-    await expectError(addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank1!, groupId: '40' }), 409)
+    // Mehrere Gruppen für einen Rang in einem Schritt
+    expect(await addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank1!, groupIds: ['40', '12'] })).toEqual({ added: 2, skipped: 0 })
+    await addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank2!, groupIds: ['41'] })
+    await addTsMapping(db, { id: ids.admin! }, { source: 'member', sourceId: null, groupIds: ['10'] })
+    await expectError(addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank1!, groupIds: ['40', '12'] }), 409)
+    expect(await addTsMapping(db, { id: ids.admin! }, { source: 'rank', sourceId: ids.rank1!, groupIds: ['40', '6'] })).toEqual({ added: 1, skipped: 1 })
+    const all = (await tsAdminData(db, env)).mappings
+    const r1 = all.find(m => m.source === 'rank' && m.sourceId === ids.rank1)!
+    expect(r1.groups.map(g => g.groupId).sort()).toEqual(['12', '40', '6'])
+    // Admin wieder raus: der Abgleich soll sie im Folgenden nicht verwalten
+    await deleteTsMapping(db, { id: ids.admin! }, r1.groups.find(g => g.groupId === '6')!.mappingId)
+    ids.mAll = all.find(m => m.source === 'member')!.groups[0]!.mappingId
     const res = await runTeamspeakSync(db, env, at(4))
-    expect(res).toMatchObject({ status: 'ok', online: 2, added: 2, removed: 0, errors: 0 })
-    expect(groupsOf(101)).toEqual(['10', '40', '6', '8'])
+    expect(res).toMatchObject({ status: 'ok', online: 2, added: 3, removed: 0, errors: 0 })
+    expect(groupsOf(101)).toEqual(['10', '12', '40', '6', '8'])
     // B ist nicht verknüpft: keine Änderung
     expect(groupsOf(102)).toEqual([])
   })
@@ -168,7 +176,7 @@ describe.skipIf(!url)('TeamSpeak-Abgleich gegen MySQL', { timeout: 30_000 }, () 
   it('Trennen entzieht die Gruppen und räumt den Sync-Zustand auf', async () => {
     await link(ids.b!, 2, at(10))
     await runTeamspeakSync(db, env, at(10))
-    expect(groupsOf(102)).toEqual(['40'])
+    expect(groupsOf(102)).toEqual(['12', '40'])
     await unlinkTeamspeak(db, ids.b!, ids.b!)
     await runTeamspeakSync(db, env, at(11))
     expect(groupsOf(102)).toEqual([])
@@ -187,7 +195,7 @@ describe.skipIf(!url)('TeamSpeak-Abgleich gegen MySQL', { timeout: 30_000 }, () 
     expect(st!.lastError).toContain('insufficient client permissions')
     delete fake.state.failOn.servergroupdelclient
     await runTeamspeakSync(db, env, at(13))
-    expect(groupsOf(101)).toEqual(['40', '6', '8'])
+    expect(groupsOf(101)).toEqual(['12', '40', '6', '8'])
   })
 
   it('„Ränge nach Namen zuordnen“ findet gleichnamige Gruppen', async () => {

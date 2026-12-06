@@ -81,10 +81,37 @@ const SOURCES = [
 ] as const
 type Source = (typeof SOURCES)[number]['value']
 const SOURCE_LABEL = Object.fromEntries(SOURCES.map(s => [s.value, s.label])) as Record<Source, string>
-const form = reactive<{ source: Source, sourceId: number | null, groupId: string }>({ source: 'rank', sourceId: null, groupId: '' })
+const form = reactive<{ source: Source, sourceId: number | null, groupIds: string[] }>({ source: 'rank', sourceId: null, groupIds: [] })
+/* Ohne bekannte Gruppen (noch kein Abgleich): IDs von Hand, kommagetrennt */
+const manualIds = computed({
+  get: () => form.groupIds.join(', '),
+  set: (v: string) => {
+    form.groupIds = String(v).split(/[\s,;]+/).filter(Boolean)
+  },
+})
+let keepSource = false
 watch(() => form.source, () => {
+  if (keepSource) return
   form.sourceId = null
 })
+watch(() => [form.source, form.sourceId], () => {
+  form.groupIds = []
+})
+/* Gruppen, die die gewählte Quelle schon hat: nicht noch einmal anbieten */
+const taken = computed(() => new Set((data.value?.mappings ?? [])
+  .find(m => m.source === form.source && (form.source === 'member' || m.sourceId === form.sourceId))
+  ?.groups.map(g => g.groupId) ?? []))
+function toggleGroup(id: string, on: boolean) {
+  form.groupIds = on ? [...form.groupIds, id] : form.groupIds.filter(g => g !== id)
+}
+async function editSource(source: Source, sourceId: number | null) {
+  keepSource = true
+  form.source = source
+  await nextTick()
+  form.sourceId = sourceId
+  keepSource = false
+  document.getElementById('ts-map-form')?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+}
 const sourceOptions = computed(() => {
   if (!data.value || form.source === 'member') return []
   return (data.value.sources[form.source] as { id: number, name: string, group?: string }[])
@@ -95,9 +122,9 @@ const rankGroups = computed(() => {
   return [...out]
 })
 function addMapping() {
-  return call('map', () => $fetch('/api/admin/teamspeak/mappings', { method: 'POST', body: { source: form.source, sourceId: form.source === 'member' ? null : form.sourceId, groupId: String(form.groupId) } }), () => {
-    form.sourceId = null
-    return 'Zuordnung angelegt.'
+  return call('map', () => $fetch('/api/admin/teamspeak/mappings', { method: 'POST', body: { source: form.source, sourceId: form.source === 'member' ? null : form.sourceId, groupIds: form.groupIds } }), (r) => {
+    form.groupIds = []
+    return r.added === 1 ? 'Gruppe zugeordnet.' : `${r.added} Gruppen zugeordnet.`
   })
 }
 const removeMapping = (id: number) => call(`map-${id}`, () => $fetch(`/api/admin/teamspeak/mappings/${id}`, { method: 'DELETE' }), () => 'Zuordnung gelöscht.')
@@ -327,7 +354,7 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
                   Quelle
                 </th>
                 <th class="px-3 py-2.5 font-medium">
-                  Servergruppe
+                  Servergruppen
                 </th>
                 <th class="px-3.5 py-2.5" />
               </tr>
@@ -335,31 +362,42 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
             <tbody>
               <tr
                 v-for="m in data.mappings"
-                :key="m.id"
-                class="border-t border-line"
+                :key="m.key"
+                class="border-t border-line align-top"
                 data-testid="ts-mapping-row"
               >
-                <td class="px-3.5 py-2">
+                <td class="px-3.5 py-2.5">
                   <span class="mr-2 font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase">{{ SOURCE_LABEL[m.source] }}</span>{{ m.source === 'member' ? '' : m.name }}
                 </td>
                 <td class="px-3 py-2">
-                  <template v-if="m.groupName">
-                    {{ m.groupName }}
-                  </template>
-                  <span
-                    v-else
-                    class="text-warn-text"
-                  >Gruppe #{{ m.groupId }} {{ data.groups.length ? '(gibt es nicht mehr)' : '' }}</span>
+                  <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                    <li
+                      v-for="g in m.groups"
+                      :key="g.mappingId"
+                      class="inline-flex items-center gap-1 rounded-sm border py-0.5 pr-0.5 pl-2 text-[13px]"
+                      :class="g.groupName ? 'border-line-strong' : 'border-warn text-warn-text'"
+                      data-testid="ts-mapping-group"
+                    >
+                      {{ g.groupName ?? `Gruppe #${g.groupId}${data.groups.length ? ' (gibt es nicht mehr)' : ''}` }}
+                      <button
+                        type="button"
+                        class="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border-0 bg-transparent text-[15px] text-danger-text hover:bg-danger-soft disabled:opacity-50"
+                        :aria-label="`${g.groupName ?? g.groupId} von ${m.name} entfernen`"
+                        :disabled="busy === `map-${g.mappingId}`"
+                        @click="removeMapping(g.mappingId)"
+                      >
+                        ×
+                      </button>
+                    </li>
+                  </ul>
                 </td>
                 <td class="px-3.5 py-2 text-right">
                   <EuButton
-                    size="icon"
-                    variant="danger"
-                    :aria-label="`Zuordnung ${m.name} löschen`"
-                    :disabled="busy === `map-${m.id}`"
-                    @click="removeMapping(m.id)"
+                    size="s"
+                    :aria-label="`Gruppen zu ${m.name} hinzufügen`"
+                    @click="editSource(m.source, m.sourceId)"
                   >
-                    ×
+                    + Gruppen
                   </EuButton>
                 </td>
               </tr>
@@ -375,6 +413,7 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
           </table>
         </div>
         <form
+          id="ts-map-form"
           class="flex flex-wrap items-end gap-2 border-t border-line px-3.5 py-3.5"
           @submit.prevent="addMapping"
         >
@@ -436,48 +475,45 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
               </template>
             </EuInput>
           </EuField>
-          <EuField label="Servergruppe">
-            <EuInput
+          <div class="flex min-w-64 flex-[1_1_320px] flex-col gap-1.5 text-[13px] text-ink-muted">
+            <span>Servergruppen<span v-if="form.groupIds.length"> · {{ form.groupIds.length }} gewählt</span></span>
+            <div
               v-if="data.groups.length"
-              v-model="form.groupId"
-              as="select"
-              class="w-64"
-              data-testid="ts-map-group"
+              class="flex max-h-44 flex-wrap content-start gap-x-4 gap-y-1 overflow-y-auto rounded-md border border-line-control bg-bg px-2.5 py-2"
+              role="group"
+              aria-label="Servergruppen"
+              data-testid="ts-map-groups"
             >
-              <option
-                value=""
-                disabled
-              >
-                – wählen –
-              </option>
-              <option
+              <EuCheckLabel
                 v-for="g in data.groups"
                 :key="g.id"
-                :value="g.id"
+                :model-value="taken.has(g.id) || form.groupIds.includes(g.id)"
+                :disabled="taken.has(g.id)"
+                :title="taken.has(g.id) ? 'schon zugeordnet' : undefined"
+                @update:model-value="toggleGroup(g.id, $event)"
               >
-                {{ g.name }} (#{{ g.id }})
-              </option>
-            </EuInput>
+                {{ g.name }} <span class="font-mono text-[11px] text-ink-dim">#{{ g.id }}</span>
+              </EuCheckLabel>
+            </div>
             <EuInput
               v-else
-              v-model="form.groupId"
-              class="w-40"
-              inputmode="numeric"
-              placeholder="Gruppen-ID"
-              data-testid="ts-map-group"
+              v-model="manualIds"
+              class="w-64"
+              placeholder="Gruppen-IDs, z. B. 11, 12"
+              data-testid="ts-map-group-ids"
             />
-          </EuField>
+          </div>
           <EuButton
             type="submit"
             variant="accent"
-            :disabled="busy === 'map' || !form.groupId || (form.source !== 'member' && !form.sourceId)"
+            :disabled="busy === 'map' || !form.groupIds.length || (form.source !== 'member' && !form.sourceId)"
             data-testid="ts-map-add"
           >
             + Zuordnung
           </EuButton>
         </form>
         <p class="m-0 border-t border-line px-3.5 py-3 text-[12px] leading-normal text-ink-muted">
-          Mehrere Quellen dürfen auf dieselbe Gruppe zeigen. Beförderung, Degradierung, Laufbahn-, Posten- und OE-Wechsel
+          Eine Quelle kann mehrere Gruppen bekommen (z. B. Rang-Gruppe und Mannschafts-Gruppe), und mehrere Quellen dürfen auf dieselbe Gruppe zeigen. Beförderung, Degradierung, Laufbahn-, Posten- und OE-Wechsel
           greifen beim nächsten Abgleich (höchstens eine Minute). Entlassene und getrennte Konten verlieren alle hier
           zugeordneten Gruppen. Wird eine Zuordnung gelöscht, entzieht der Abgleich die Gruppe denen, denen er sie gegeben
           hat. Die Liste der Gruppen kommt aus dem letzten Abgleich.
