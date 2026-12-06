@@ -101,6 +101,15 @@ watch(() => [form.source, form.sourceId], () => {
 const taken = computed(() => new Set((data.value?.mappings ?? [])
   .find(m => m.source === form.source && (form.source === 'member' || m.sourceId === form.sourceId))
   ?.groups.map(g => g.groupId) ?? []))
+const groupLabel = (id: string) => data.value?.groups.find(g => g.id === id)?.name ?? `#${id}`
+/* Auswahl wie bei den DLCs einer Mission: gewählte Gruppen als Pills, der Rest im Auswahlfeld */
+const freeGroups = computed(() => (data.value?.groups ?? []).filter(g => !taken.value.has(g.id) && !form.groupIds.includes(g.id)))
+function addGroup(e: Event) {
+  const el = e.target as HTMLSelectElement
+  const id = el.value
+  el.value = ''
+  if (id) toggleGroup(id, true)
+}
 function toggleGroup(id: string, on: boolean) {
   form.groupIds = on ? [...form.groupIds, id] : form.groupIds.filter(g => g !== id)
 }
@@ -374,14 +383,14 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
                     <li
                       v-for="g in m.groups"
                       :key="g.mappingId"
-                      class="inline-flex items-center gap-1 rounded-sm border py-0.5 pr-0.5 pl-2 text-[13px]"
-                      :class="g.groupName ? 'border-line-strong' : 'border-warn text-warn-text'"
+                      class="inline-flex min-h-8 items-center gap-2.5 rounded-sm border bg-bg px-2.5 font-mono text-[12px]"
+                      :class="g.groupName ? 'border-line-control text-rule-text' : 'border-warn text-warn-text'"
                       data-testid="ts-mapping-group"
                     >
                       {{ g.groupName ?? `Gruppe #${g.groupId}${data.groups.length ? ' (gibt es nicht mehr)' : ''}` }}
                       <button
                         type="button"
-                        class="inline-flex size-6 cursor-pointer items-center justify-center rounded-xs border-0 bg-transparent text-[15px] text-danger-text hover:bg-danger-soft disabled:opacity-50"
+                        class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text disabled:opacity-50"
                         :aria-label="`${g.groupName ?? g.groupId} von ${m.name} entfernen`"
                         :disabled="busy === `map-${g.mappingId}`"
                         @click="removeMapping(g.mappingId)"
@@ -475,25 +484,50 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
               </template>
             </EuInput>
           </EuField>
-          <div class="flex min-w-64 flex-[1_1_320px] flex-col gap-1.5 text-[13px] text-ink-muted">
-            <span>Servergruppen<span v-if="form.groupIds.length"> · {{ form.groupIds.length }} gewählt</span></span>
+          <div
+            class="flex min-w-64 flex-[1_1_320px] flex-col gap-1.5 text-[13px] text-ink-muted"
+            role="group"
+            aria-labelledby="ts-map-groups-label"
+          >
+            <span id="ts-map-groups-label">Servergruppen</span>
             <div
               v-if="data.groups.length"
-              class="flex max-h-44 flex-wrap content-start gap-x-4 gap-y-1 overflow-y-auto rounded-md border border-line-control bg-bg px-2.5 py-2"
-              role="group"
-              aria-label="Servergruppen"
+              class="flex flex-wrap items-center gap-2"
               data-testid="ts-map-groups"
             >
-              <EuCheckLabel
-                v-for="g in data.groups"
-                :key="g.id"
-                :model-value="taken.has(g.id) || form.groupIds.includes(g.id)"
-                :disabled="taken.has(g.id)"
-                :title="taken.has(g.id) ? 'schon zugeordnet' : undefined"
-                @update:model-value="toggleGroup(g.id, $event)"
+              <span
+                v-for="id in form.groupIds"
+                :key="id"
+                class="inline-flex min-h-9 items-center gap-2.5 rounded-sm border border-line-control bg-bg px-2.5 font-mono text-[12px] text-rule-text"
+                data-testid="ts-map-pill"
               >
-                {{ g.name }} <span class="font-mono text-[11px] text-ink-dim">#{{ g.id }}</span>
-              </EuCheckLabel>
+                {{ groupLabel(id) }}
+                <button
+                  type="button"
+                  class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text"
+                  :aria-label="`${groupLabel(id)} entfernen`"
+                  @click="toggleGroup(id, false)"
+                >×</button>
+              </span>
+              <EuInput
+                value=""
+                as="select"
+                class="w-52"
+                aria-label="Servergruppe hinzufügen"
+                data-testid="ts-map-group-add"
+                @change="addGroup"
+              >
+                <option value="">
+                  + Gruppe hinzufügen …
+                </option>
+                <option
+                  v-for="g in freeGroups"
+                  :key="g.id"
+                  :value="g.id"
+                >
+                  {{ g.name }}
+                </option>
+              </EuInput>
             </div>
             <EuInput
               v-else
