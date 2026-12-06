@@ -131,7 +131,7 @@ export async function runTeamspeakSync(db: Db, env: TsEnvDefaults, now = new Dat
       const values = { cldbid, applied: error ? applied : [...want].sort(), appliedAt: error ? state?.appliedAt ?? null : now, lastError: error }
       await db.insert(s.tsClient).values({ uid, ...values }).onDuplicateKeyUpdate({ set: values })
     }
-    if (errors) console.warn(`[teamspeak:sync] ${errors} Konten nicht abgeglichen (siehe Adminpanel 06.7)`)
+    if (errors) console.warn(`[teamspeak:sync] ${errors} Konten nicht abgeglichen (siehe Adminpanel → Verbindungen → TeamSpeak)`)
     return { status: 'ok', online: clients.length, added, removed, errors, pending }
   }
   finally {

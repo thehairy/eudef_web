@@ -170,7 +170,6 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
 <template>
   <PortalPage
     title="Discord"
-    crumb="06.8 ADMINPANEL"
   >
     <EuCard
       v-if="error"

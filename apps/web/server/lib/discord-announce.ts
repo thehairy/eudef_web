@@ -42,7 +42,7 @@ export function changelogEmbed(e: { date: string, title: string, tags: string[],
 export async function postChangelog(db: Db, actor: Actor, id: number, siteUrl: string, now = new Date()) {
   const st = await loadStoredSettings(db)
   if (!st.enabled) throw new ServiceError('Discord ist im Adminpanel ausgeschaltet.', 409)
-  if (!st.changelog.enabled || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind unter 06.8 Discord nicht eingerichtet.', 409)
+  if (!st.changelog.enabled || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
   const [e] = await db.select().from(s.changelogEntry).where(eq(s.changelogEntry.id, id))
   if (!e) throw new ServiceError('Eintrag nicht gefunden.', 404)
   await enqueuePost(db, {
@@ -57,7 +57,7 @@ export async function postChangelog(db: Db, actor: Actor, id: number, siteUrl: s
 /** „Server offen, ihr könnt joinen“ in den Missions-Channel */
 export async function announceServerOpen(db: Db, viewer: Actor & { permissions: readonly string[] }, missionId: number, note: string, now = new Date()) {
   const st = await loadStoredSettings(db)
-  if (!st.enabled || !st.missions.enabled || !st.missions.serverOpen) throw new ServiceError('„Server offen“ ist unter 06.8 Discord nicht eingeschaltet.', 409)
+  if (!st.enabled || !st.missions.enabled || !st.missions.serverOpen) throw new ServiceError('„Server offen“ ist im Adminpanel unter Verbindungen → Discord nicht eingeschaltet.', 409)
   const ms = await loadMissionState(db, missionId)
   if (!ms) throw new ServiceError('Mission nicht gefunden.', 404)
   if (!canManageMission(ms, { memberId: viewer.id, permissions: viewer.permissions })) throw new ServiceError('Das dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)

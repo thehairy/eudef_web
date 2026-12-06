@@ -103,7 +103,7 @@ const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono
 </script>
 
 <template>
-  <PortalPage title="Adminpanel · Berechtigungen">
+  <PortalPage title="Berechtigungen">
     <p
       v-if="!isSuperuser || error"
       class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"

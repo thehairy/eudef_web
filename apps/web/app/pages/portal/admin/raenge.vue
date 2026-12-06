@@ -119,7 +119,6 @@ async function addRank() {
 <template>
   <PortalPage
     title="Ränge & Beförderung"
-    crumb="06.4 ADMINPANEL"
   >
     <EuCard
       v-if="error"
