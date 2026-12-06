@@ -11,7 +11,7 @@ import { trainerFactor } from './aar.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
-import { evaluatePromotion, promotionInputs, promotionRequests, requestPromotion } from './promotions.ts'
+import { promotionRequests } from './promotions.ts'
 import { syncAutoOffense } from './sanctions.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -257,19 +257,6 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
   const promoRequests = (await promotionRequests(db, { operationId }))
     .filter(q => canApprove || v.permissions.includes('promo.direct') || rights.lead || q.memberId === v.id)
     .map(q => ({ ...q, canDecide: canApprove && q.status === 'pending' }))
-  let promoEdit = null
-  if (editData && promotionEventType(op.type) && v.permissions.includes('promo.propose')) {
-    const { inputs, avg } = await promotionInputs(db, editData.rows.map(r => r.memberId), now, ranks)
-    const label: Record<string, string> = { faellig: 'fällig', ernennung: 'Ernennung möglich', pruefen: 'prüfen', arbeit: 'Voraussetzungen noch offen', ende: 'Endrang' }
-    promoEdit = {
-      ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName })),
-      info: Object.fromEntries([...inputs.values()].map((i) => {
-        const e = evaluatePromotion(i, avg, now)
-        const st = e.status === 'bald' ? `ab ${e.earliest ? e.earliest.split('-').reverse().join('.') : '—'}` : label[e.status]
-        return [i.memberId, { rank: i.rank, nextRankId: e.nextRankId, hint: e.next ? `Regulär nächster Rang: ${e.next} (${st})` : 'Endrang erreicht.' }]
-      })),
-    }
-  }
   return {
     id: op.id,
     viewerId: v.id,
@@ -303,7 +290,6 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     edits: edits.map(e => ({ id: e.id, at: e.at, by: e.by ?? '', text: e.text })),
     perms: { lead: rights.lead, edit: rights.edit, absences: canAbs, personFeedback: true, decideOff: v.permissions.includes('signup.offConfirm') || rights.lead, delete: !!v.isSuperuser },
     editData,
-    promoEdit,
     promotions: { list: promoRequests, notApprover: !canApprove, propose: promotionEventType(op.type) },
     memberOptions: canAbs ? (await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))) : [],
   }
@@ -521,8 +507,6 @@ export interface EventEditInput {
   rows: { memberId: number, roleId: number | null, role: string, areaId: number, from: string, to: string }[]
   /** Ausgetragene Teilnehmer, die gefehlt haben (statt nur auszutragen): Fehlen wird im selben Schritt erfasst */
   absences?: { memberId: number, status: 'unexcused' | 'excused', reason: string }[]
-  /** Beförderungen vorschlagen (nur Hauptevent/Manöver, „Beförderungen im AAR vorschlagen“) */
-  promos?: { memberId: number, toRankId: number }[]
 }
 
 export async function editEvent(db: Database, v: Viewer, operationId: number, input: EventEditInput, now = new Date()) {
@@ -661,16 +645,6 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
     if (aar) {
       if (notes.join('|') !== (aar.notes ?? []).join('|')) log.push('Vermerke geändert')
       await tx.update(s.aar).set({ notes, creditStart: win.startsAt, creditEnd: win.endsAt, creditFactor: (isOd && !counted) || c.factor === 0 ? 1 : c.factor, extraTraining: hasExtra && newExtra.length ? newExtra : null }).where(eq(s.aar.id, aar.id))
-    }
-    /* Beförderungen vorschlagen (ZR-13): Freigabe über „Beförderungen aus AARs freigeben“ */
-    if (input.promos?.length && v.permissions.includes('promo.propose') && promotionEventType(type)) {
-      for (const pr of input.promos) {
-        if (!ids.includes(pr.memberId)) continue
-        if (await requestPromotion(tx, v, operationId, pr.memberId, pr.toRankId)) {
-          const [rk] = await tx.select({ name: s.rank.name }).from(s.rank).where(eq(s.rank.id, pr.toRankId))
-          log.push(`Beförderung vorgeschlagen ${nameOf(pr.memberId)} → ${rk?.name ?? '—'}`)
-        }
-      }
     }
     /* Fehlen geändert (nachgetragen, aufgehoben): automatische Matrix-Einträge abgleichen */
     const touched = [...absences.map(a => a.memberId), ...input.rows.filter(r => !byId.has(r.memberId)).map(r => r.memberId)]
