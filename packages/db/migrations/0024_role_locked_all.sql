@@ -1,1 +1,0 @@
-ALTER TABLE `role` ADD `locked_all` boolean DEFAULT false NOT NULL;
