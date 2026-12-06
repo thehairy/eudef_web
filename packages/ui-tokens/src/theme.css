@@ -22,6 +22,12 @@
   --on-discord: #ffffff; /* Text und Symbol auf `discord`, 4,6:1. */
   --accent-olive: #6b8e23; /* Alternativer Akzent (Olivgrün) aus dem ersten Entwurf – nur als Theme-Variante, nie neben accent. */
   --accent-olive-text: #9cbf4a; /* Text-Variante zu accent-olive. */
+  --accent-red: #e5484d; /* Alternativer Akzent (Signalrot) – nur als Theme-Variante, nie neben accent. 4,8:1 mit on-accent. Wirkt nah an danger: Gefahr-Hinweise tragen deshalb immer Text. */
+  --accent-red-text: #ff8a8f; /* Text-Variante zu accent-red, 7,8:1 auf surface-200. */
+  --accent-neon-green: #39ff14; /* Alternativer Akzent (Neongrün) – nur als Theme-Variante. 13,9:1 mit on-accent; auch als Textfarbe nutzbar. */
+  --accent-neon-pink: #ff2bd6; /* Alternativer Akzent (Neonpink) – nur als Theme-Variante. 5,9:1 mit on-accent. */
+  --accent-neon-pink-text: #ff6ae2; /* Text-Variante zu accent-neon-pink, 7,0:1 auf surface-200. */
+  --accent-neon-cyan: #00e5ff; /* Alternativer Akzent (Neoncyan) – nur als Theme-Variante. 12,3:1 mit on-accent; auch als Textfarbe nutzbar. */
   --warn: #d97706; /* Amber für Rahmen von Warn-Badges (DLC benötigt). 5,5:1 auf surface-200. */
   --warn-text: #f59e0b; /* Warn-Text: ‚FEST AB 1st UP‘, Reserve, Anwärter, ‚ZUR FREIGABE‘, ‚FEEDBACK AUSSTEHEND‘, fehlende Minima in der Warnliste, ‚Bei Bedarf‘-Hinweise. */
   --warn-soft: rgba(217, 119, 6, 0.16); /* Fläche hinter warn-text (Reserve-Chip, Verdrängt-Hinweis). */
@@ -85,6 +91,12 @@
   --color-on-discord: var(--on-discord);
   --color-accent-olive: var(--accent-olive);
   --color-accent-olive-text: var(--accent-olive-text);
+  --color-accent-red: var(--accent-red);
+  --color-accent-red-text: var(--accent-red-text);
+  --color-accent-neon-green: var(--accent-neon-green);
+  --color-accent-neon-pink: var(--accent-neon-pink);
+  --color-accent-neon-pink-text: var(--accent-neon-pink-text);
+  --color-accent-neon-cyan: var(--accent-neon-cyan);
   --color-warn: var(--warn);
   --color-warn-text: var(--warn-text);
   --color-warn-soft: var(--warn-soft);

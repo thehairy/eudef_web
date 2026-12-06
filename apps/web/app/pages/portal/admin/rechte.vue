@@ -2,6 +2,7 @@
 /*
  * 06 Adminpanel · Berechtigungen (nur Superuser, AD-01, AD-02), aufgebaut wie die Demo („06 ADMINPANEL: RECHTE“):
  * Matrix Funktion × Laufbahn bzw. × Dienstposten, Mitglied mit „direkt“ und „effektiv über“, Superuser, Übersicht,
+ * unter „Funktionen“ Bezeichnung und Beschreibung jeder Funktion (Texte aus der DB, ein Import setzt sie zurück),
  * darunter immer das Änderungsprotokoll. Oben die DSGVO-Löschaufträge (AD-03).
  */
 import { apiError, fmtDay } from '~/utils/format'
@@ -21,6 +22,7 @@ const TABS = [
   { key: 'members', label: 'Mitglieder' },
   { key: 'super', label: 'Superuser' },
   { key: 'overview', label: 'Übersicht' },
+  { key: 'texts', label: 'Funktionen' },
 ] as const
 const tab = ref<(typeof TABS)[number]['key']>('careers')
 
@@ -65,6 +67,18 @@ async function send(key: string, body: Record<string, unknown>) {
 }
 function grant(target: Record<string, number>, permission: string, on: boolean) {
   return send(`grant-${permission}`, { type: 'grant', permission, target, on })
+}
+
+/* Funktionen: Bezeichnung und Beschreibung bearbeiten */
+const drafts = reactive<Record<string, { name: string, description: string }>>({})
+watch(data, (x) => {
+  for (const p of x?.permissions ?? []) drafts[p.key] = { name: p.name, description: p.description }
+}, { immediate: true })
+const dirty = (p: Perm) => !!drafts[p.key] && (drafts[p.key]!.name.trim() !== p.name || drafts[p.key]!.description.trim() !== p.description)
+function saveText(p: Perm) {
+  const d = drafts[p.key]
+  if (!d) return
+  return send(`text-${p.key}`, { type: 'text', permission: p.key, name: d.name, description: d.description })
 }
 
 /* Mitglied */
@@ -366,6 +380,62 @@ const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono
           >
             Dich selbst kannst du nicht entfernen, und es bleibt immer mindestens ein Superuser.
           </p>
+        </div>
+      </EuCard>
+
+      <!-- Funktionen: Texte -->
+      <EuCard
+        v-else-if="tab === 'texts'"
+        data-testid="perm-texts"
+      >
+        <EuCardHead>
+          <p class="m-0 max-w-[900px] text-[13px] text-ink-soft">
+            Bezeichnung und Beschreibung jeder Funktion. Änderungen gelten sofort und stehen im Protokoll. Ein erneuter Datenimport setzt die Texte auf den Stand im Code zurück.
+          </p>
+        </EuCardHead>
+        <div
+          v-for="g in groups"
+          :key="g.area"
+        >
+          <h3 :class="[groupHead, 'm-0']">
+            {{ g.area }}
+          </h3>
+          <form
+            v-for="p in g.perms"
+            :key="p.key"
+            class="grid grid-cols-1 items-start gap-3 border-t border-t-surface-300 px-4 py-3 md:grid-cols-[minmax(200px,280px)_minmax(0,1fr)_auto]"
+            :data-testid="`perm-text-${p.key}`"
+            @submit.prevent="saveText(p)"
+          >
+            <EuField v-if="drafts[p.key]">
+              Bezeichnung<EuInput
+                v-model="drafts[p.key]!.name"
+                size="s"
+                maxlength="128"
+                required
+                :data-testid="`perm-name-${p.key}`"
+              />
+            </EuField>
+            <EuField v-if="drafts[p.key]">
+              Beschreibung<EuInput
+                v-model="drafts[p.key]!.description"
+                as="textarea"
+                rows="2"
+                maxlength="2000"
+                :data-testid="`perm-desc-${p.key}`"
+              />
+            </EuField>
+            <EuButton
+              type="submit"
+              size="s"
+              variant="primary"
+              class="md:mt-5"
+              :disabled="!dirty(p) || busy === `text-${p.key}`"
+              :data-testid="`perm-save-${p.key}`"
+            >
+              Speichern
+            </EuButton>
+          </form>
         </div>
       </EuCard>
 

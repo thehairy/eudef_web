@@ -9,6 +9,7 @@ import {
 } from '@eudef/domain'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
+import { takeoverRank } from './member-admin.ts'
 import { careerReadyMap, evaluatePromotion, promotionInputs, promotionPlans, promotionRequests } from './promotions.ts'
 import { EDITABLE_RECORD_KINDS } from './records.ts'
 import { absenceRecordRows, matrixBox, sanctionBox } from './sanctions.ts'
@@ -94,6 +95,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       }),
       ...progress,
       canEdit: access.can.onboard,
+      takeoverRank: (await takeoverRank(db).catch(() => null))?.name ?? null,
     }
   }
 

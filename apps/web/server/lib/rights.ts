@@ -9,7 +9,9 @@ import { type Db, loadPeople, loadRanks } from './people.ts'
 
 /**
  * Füllt die Tabelle `permission` aus @eudef/domain PERMISSIONS, falls Funktionen fehlen
- * (frische Datenbank ohne Import). Der Import macht dasselbe.
+ * (frische Datenbank ohne Import). Vorhandene Bezeichnungen und Beschreibungen bleiben unangetastet:
+ * Die Datenbank ist die Quelle der Texte, der Code liefert nur den Startwert. Erst ein Import
+ * (`syncPermissionCatalog`) setzt sie wieder auf den Stand im Code.
  */
 export async function ensurePermissionCatalog(db: Db) {
   const rows = await db.select({ key: s.permission.key }).from(s.permission)
@@ -19,6 +21,14 @@ export async function ensurePermissionCatalog(db: Db) {
     await db.insert(s.permission).values({ key: p.key, name: p.name, area: p.area, description: 'description' in p ? p.description : null, sort })
       .onDuplicateKeyUpdate({ set: { name: p.name } })
   }
+}
+
+/** Funktionen in Katalog-Reihenfolge mit den Texten aus der Datenbank; nur Schlüssel, die der Code kennt */
+async function permissionRows(db: Db) {
+  await ensurePermissionCatalog(db)
+  const rows = await db.select({ key: s.permission.key, name: s.permission.name, area: s.permission.area, description: s.permission.description })
+    .from(s.permission).orderBy(asc(s.permission.sort), asc(s.permission.id))
+  return rows.filter(r => isPermissionKey(r.key)).map(r => ({ ...r, description: r.description ?? '' }))
 }
 
 export type GrantTarget = { career: number } | { post: number } | { member: number }
@@ -43,7 +53,8 @@ function sourceText(src: GrantSource): string {
 
 export async function rightsData(db: Db) {
   const ranks = await loadRanks(db)
-  const [grants, careers, posts, people, log] = await Promise.all([
+  const [permissions, grants, careers, posts, people, log] = await Promise.all([
+    permissionRows(db),
     grantRows(db),
     db.select({ id: s.career.id, name: s.career.name }).from(s.career).orderBy(asc(s.career.sort)),
     db.select({ id: s.post.id, name: s.post.name }).from(s.post).orderBy(asc(s.post.sort), asc(s.post.id)),
@@ -74,13 +85,13 @@ export async function rightsData(db: Db) {
     }
   })
   return {
-    permissions: PERMISSIONS.map(p => ({ key: p.key, name: p.name, area: p.area, description: 'description' in p ? p.description : '' })),
+    permissions,
     careers: careers.map(c => ({ ...c, keys: byCareer[c.name] ?? [] })),
     posts: posts.map(p => ({ ...p, keys: byPost[p.name] ?? [] })),
     members,
     superusers: members.filter(m => m.isSuperuser).map(m => ({ id: m.id, callsign: m.callsign })),
     /** Übersicht: je Funktion, wer sie hat und worüber */
-    overview: PERMISSIONS.map(p => ({
+    overview: permissions.map(p => ({
       key: p.key,
       holders: members.filter(m => m.effective[p.key]).map(m => ({ id: m.id, callsign: m.callsign, via: m.effective[p.key]! })),
     })),
@@ -89,6 +100,38 @@ export async function rightsData(db: Db) {
 }
 
 export type RightsData = Awaited<ReturnType<typeof rightsData>>
+
+export const PERMISSION_NAME_MAX = 128
+export const PERMISSION_DESCRIPTION_MAX = 2000
+
+/**
+ * Bezeichnung und Beschreibung einer Funktion im Adminpanel ändern; landet im Protokoll.
+ * Bereich, Schlüssel und Reihenfolge bleiben Sache des Codes. Ein Import setzt die Texte zurück.
+ */
+export async function setPermissionText(db: Db, actor: Actor, input: { permission: string, name: string, description: string }) {
+  if (!isPermissionKey(input.permission)) throw new ServiceError('Unbekannte Funktion.')
+  const name = input.name.trim()
+  const description = input.description.trim()
+  if (!name) throw new ServiceError('Die Bezeichnung darf nicht leer sein.')
+  if (name.length > PERMISSION_NAME_MAX) throw new ServiceError(`Die Bezeichnung darf höchstens ${PERMISSION_NAME_MAX} Zeichen haben.`)
+  if (description.length > PERMISSION_DESCRIPTION_MAX) throw new ServiceError(`Die Beschreibung darf höchstens ${PERMISSION_DESCRIPTION_MAX} Zeichen haben.`)
+  await ensurePermissionCatalog(db)
+  const [perm] = await db.select({ id: s.permission.id, name: s.permission.name, description: s.permission.description })
+    .from(s.permission).where(eq(s.permission.key, input.permission)).limit(1)
+  if (!perm) throw new ServiceError('Die Funktion fehlt in der Datenbank. Bitte den Import einmal laufen lassen.', 500)
+  const changed: string[] = []
+  if (name !== perm.name) changed.push(`Bezeichnung „${perm.name}“ → „${name}“`)
+  if (description !== (perm.description ?? '')) changed.push('Beschreibung geändert')
+  if (!changed.length) return
+  await db.transaction(async (tx) => {
+    await tx.update(s.permission).set({ name, description: description || null }).where(eq(s.permission.id, perm.id))
+    await tx.insert(s.grantLog).values({
+      actorId: actor.id,
+      text: `Funktion ${name}: ${changed.join(', ')}`.slice(0, 512),
+      data: { permission: input.permission, before: { name: perm.name, description: perm.description }, after: { name, description: description || null } },
+    })
+  })
+}
 
 /** Funktion einer Laufbahn, einem Dienstposten oder einem Mitglied geben oder nehmen; landet im Protokoll */
 export async function setGrant(db: Db, actor: Actor, input: { permission: string, target: GrantTarget, on: boolean }) {

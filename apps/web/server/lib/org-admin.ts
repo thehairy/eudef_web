@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, max, schema as s } from '@eudef/db'
 import {
   compareByRank, OE_LEAD_DEFAULT_PERMISSIONS, oeLeadPostName, oeShortName, orgUnitDeleteBlocker, postDeleteBlocker,
 } from '@eudef/domain'
-import { type Actor, ServiceError } from './member-admin.ts'
+import { type Actor, ServiceError, setTakeoverRank, takeoverRank } from './member-admin.ts'
 import { careerReadyMap } from './promotions.ts'
 import { type Db, loadOrgUnits, loadPeople, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 import { dropGrantsOf, ensurePermissionCatalog } from './rights.ts'
@@ -25,11 +25,12 @@ export async function orgAdminData(db: Db) {
   ])
   const current = people.filter(p => !p.dischargedOn).sort(compareByRank)
   /* Wechselregeln und Wechselbereite (06.6, AD-21, ZR-06) */
-  const [rules, ready, areas, tracks] = await Promise.all([
+  const [rules, ready, areas, tracks, takeover] = await Promise.all([
     db.select().from(s.careerRule),
     careerReadyMap(db, current.map(p => p.id)),
     db.select({ id: s.area.id, name: s.area.name }).from(s.area).orderBy(asc(s.area.sort), asc(s.area.id)),
     db.select({ careerId: s.rankTrack.careerId }).from(s.rankTrack),
+    takeoverRank(db).catch(() => null),
   ])
   const unassigned = units.find(u => u.kind === 'unassigned')
   const oeLeadPosts = new Set(units.map(u => u.leadPostId).filter(Boolean))
@@ -78,6 +79,8 @@ export async function orgAdminData(db: Db) {
     areas,
     people: current.map(p => ({ id: p.id, callsign: p.callsign, career: p.career, rankId: p.rankId })),
     steps,
+    /* Rang nach der Übernahme in die Mannschaft (AD-22); configured=false: Standard „Jäger“ */
+    takeoverRank: takeover,
   }
 }
 
@@ -112,6 +115,7 @@ export type OrgAction
     | { type: 'step.update', id: number, text: string }
     | { type: 'step.move', id: number, dir: -1 | 1 }
     | { type: 'step.delete', id: number }
+    | { type: 'takeover.rank', rankId: number | null }
 
 const nonEmpty = (v: string, what: string) => {
   const t = v.trim()
@@ -418,6 +422,9 @@ async function run(db: Db, actor: Actor, a: OrgAction): Promise<{ id?: number }>
     }
     case 'step.delete':
       await db.delete(s.onboardingStep).where(eq(s.onboardingStep.id, a.id))
+      return {}
+    case 'takeover.rank':
+      await setTakeoverRank(db, actor, a.rankId)
       return {}
   }
 }
