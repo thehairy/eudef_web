@@ -80,15 +80,21 @@ test.describe('TeamSpeak-Anbindung', () => {
 
     // Rang → zwei Servergruppen in einem Schritt, In-Game-Channel „Einsatz“ samt Unterchannels
     await page.getByTestId('ts-map-source-id').selectOption({ label: 'E2E-Gefreiter' })
-    const groups = page.getByTestId('ts-map-groups')
-    await groups.getByRole('checkbox', { name: /^Jäger/ }).check()
-    await groups.getByRole('checkbox', { name: /^Mitglied/ }).check()
+    const add = page.getByTestId('ts-map-group-add')
+    await add.selectOption({ label: 'Jäger' })
+    await add.selectOption({ label: 'Gefreiter' })
+    await page.getByRole('button', { name: 'Gefreiter entfernen' }).click()
+    await add.selectOption({ label: 'Mitglied' })
+    await expect(page.getByTestId('ts-map-pill')).toHaveText([/Jäger/, /Mitglied/])
+    if (SHOTS) await page.getByTestId('ts-mappings').screenshot({ path: `${SHOTS}/zuordnung-auswahl.png` })
     await page.getByTestId('ts-map-add').click()
     await expect(toast(page, '2 Gruppen zugeordnet.')).toBeVisible()
     await expect(page.getByTestId('ts-mapping-row')).toHaveCount(1)
     await expect(page.getByTestId('ts-mapping-row').getByTestId('ts-mapping-group')).toHaveText(['Jäger', 'Mitglied'].map(n => new RegExp(n)))
-    // Schon zugeordnete Gruppen sind für diesen Rang gesperrt
-    await expect(groups.getByRole('checkbox', { name: /Jäger/ })).toBeDisabled()
+    // Schon zugeordnete Gruppen stehen für diesen Rang nicht mehr zur Auswahl
+    await expect(add.locator('option', { hasText: 'Jäger' })).toHaveCount(0)
+    await expect(add.locator('option', { hasText: 'Gefreiter' })).toHaveCount(1)
+    if (SHOTS) await page.getByTestId('ts-mappings').screenshot({ path: `${SHOTS}/zuordnung-gespeichert.png` })
     await page.getByTestId('ts-channel').filter({ hasText: 'Einsatz' }).click()
     await page.getByTestId('ts-save-channels').click()
     await expect(toast(page, 'In-Game-Channels gespeichert.')).toBeVisible()

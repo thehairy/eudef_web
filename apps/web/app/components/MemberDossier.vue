@@ -4,7 +4,7 @@
  * Der Server liefert nur, was der Betrachter sehen darf; die Reiter folgen denselben Regeln (dossierAccess in @eudef/domain).
  * Beförderungsstand, Dienstakte mit Korrektur, Sanktionen, Matrix und die Formulare der Verwaltung liegen in components/dossier.
  */
-import { fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
+import { berlinDate, fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
 import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
@@ -102,6 +102,27 @@ function leaveStatus(l: { status: string, toOn: string | null }) {
   if (l.status === 'approved') return { label: 'BESTÄTIGT', variant: 'ok' } as const
   if (l.status === 'rejected') return { label: 'ABGELEHNT', variant: 'danger' } as const
   return { label: 'OFFEN', variant: 'pending' } as const
+}
+
+/* Bestätigten Urlaub zurücknehmen (noch nicht begonnen) oder vorzeitig beenden; Server prüft dieselben Regeln (leaveEndPlan) */
+const leaveToday = berlinDate(new Date())
+const endingLeave = ref<number | null>(null)
+const leaveReturnOn = ref(leaveToday)
+const leaveEndable = (l: { status: string, toOn: string | null }) => l.status === 'approved' && (!l.toOn || l.toOn >= leaveToday)
+const leaveStarted = (l: { fromOn: string | null }) => !l.fromOn || l.fromOn < leaveToday
+function startEndLeave(id: number) {
+  endingLeave.value = id
+  leaveReturnOn.value = leaveToday
+}
+async function endLeave(l: { id: number, fromOn: string | null }) {
+  const returnOn = leaveStarted(l) ? leaveReturnOn.value : leaveToday
+  let result = ''
+  const ok = await act(`leave-${l.id}`, async () => {
+    result = (await $fetch(`/api/leave/${l.id}/end`, { method: 'POST', body: { returnOn } })).result
+  })
+  if (!ok) return
+  endingLeave.value = null
+  toast.add({ title: result === 'cancel' ? 'Urlaub zurückgenommen.' : 'Urlaub beendet.', color: 'success' })
 }
 
 /* Urlaub beantragen (eigenes Profil, MG-06) */
@@ -703,22 +724,67 @@ async function unlinkDiscord() {
               <div
                 v-for="l in d.overview.leaves"
                 :key="l.id"
-                class="text-[14px] flex items-center gap-2.5 justify-between"
+                class="flex flex-col gap-2"
               >
-                <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
-                <span class="flex items-center gap-2">
-                  <EuButton
-                    v-if="d.access.self && l.status === 'pending'"
-                    size="s"
+                <div class="text-[14px] flex items-center gap-2.5 justify-between">
+                  <span><span class="font-mono text-[13px]">{{ leaveRange(l) }}</span><br><span class="text-ink-muted text-[12px]">{{ l.reason }}</span></span>
+                  <span class="flex items-center gap-2">
+                    <EuButton
+                      v-if="d.access.self && l.status === 'pending'"
+                      size="s"
 
-                    :disabled="busy === `leave-${l.id}`"
-                    @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
-                  >Zurückziehen</EuButton>
-                  <EuChip
-                    size="s"
-                    :variant="leaveStatus(l).variant"
-                  >{{ leaveStatus(l).label }}</EuChip>
-                </span>
+                      :disabled="busy === `leave-${l.id}`"
+                      @click="act(`leave-${l.id}`, () => $fetch(`/api/leave/${l.id}`, { method: 'DELETE' }), 'Antrag zurückgezogen.')"
+                    >Zurückziehen</EuButton>
+                    <EuButton
+                      v-else-if="leaveEndable(l) && endingLeave !== l.id"
+                      size="s"
+                      :data-testid="`leave-end-${l.id}`"
+                      @click="startEndLeave(l.id)"
+                    >{{ leaveStarted(l) ? 'Vorzeitig beenden' : 'Zurücknehmen' }}</EuButton>
+                    <EuChip
+                      size="s"
+                      :variant="leaveStatus(l).variant"
+                    >{{ leaveStatus(l).label }}</EuChip>
+                  </span>
+                </div>
+                <div
+                  v-if="endingLeave === l.id"
+                  class="flex flex-wrap items-end gap-2.5 rounded-sm border border-line px-3 py-2.5"
+                  :data-testid="`leave-end-form-${l.id}`"
+                >
+                  <EuField
+                    v-if="leaveStarted(l)"
+                    class="flex-[1_1_150px]"
+                  >
+                    Wieder da ab<EuInput
+                      v-model="leaveReturnOn"
+                      type="date"
+                      name="returnOn"
+                      :min="leaveToday"
+                      :max="l.toOn ?? undefined"
+                    />
+                  </EuField>
+                  <p
+                    v-else
+                    class="text-[13px] text-ink-muted m-0 flex-[1_1_150px]"
+                  >
+                    Der Urlaub hat noch nicht begonnen und wird ganz zurückgenommen.
+                  </p>
+                  <span class="flex gap-2">
+                    <EuButton
+                      size="s"
+                      variant="primary"
+                      :disabled="busy === `leave-${l.id}` || !leaveReturnOn"
+                      @click="endLeave(l)"
+                    >{{ leaveStarted(l) ? 'Beenden' : 'Zurücknehmen' }}</EuButton>
+                    <EuButton
+                      size="s"
+                      variant="ghost"
+                      @click="endingLeave = null"
+                    >Abbrechen</EuButton>
+                  </span>
+                </div>
               </div>
               <p
                 v-if="!d.overview.leaves.length"
