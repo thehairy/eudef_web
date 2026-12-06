@@ -1,7 +1,7 @@
 import { expect, test, type TestInfo } from '@playwright/test'
 import { eq, schema } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
-import { hasDb, login, reset, who } from './support/login.ts'
+import { hasDb, login, openNav, reset, who } from './support/login.ts'
 import { E2E_MAP, E2E_TEAM_SET, openDb, seedMission } from './support/seed.ts'
 
 /** Mission für diesen Test frisch anlegen (räumt ältere E2E-Missionen der Variante weg) */
@@ -152,8 +152,10 @@ test.describe('Missionen', () => {
     await expect(page.getByTestId('my-signups')).toBeVisible()
     // Mission entsteht, während das Portal offen ist; ein Seitenwechsel im Portal genügt
     const m = await freshMission(info)
+    await openNav(page)
     await page.locator('aside').getByRole('link', { name: /^(02\s*)?Missionen$/ }).click()
     await expect(page).toHaveURL(/\/portal\/missionen$/)
+    await openNav(page)
     await page.locator('aside').getByRole('link', { name: /^(01\s*)?Dashboard$/ }).click()
     const row = page.getByTestId(`my-signup-${m.id}`)
     await expect(row).toContainText(m.title)
@@ -167,6 +169,7 @@ test.describe('Missionen', () => {
     await expect(page.getByTestId('participants')).toContainText(callsign)
     await page.getByTestId('slot-alpha:0').click()
     await expect(page.getByTestId('slot-alpha:0')).toContainText(callsign)
+    await openNav(page)
     await page.locator('aside').getByRole('link', { name: /^(01\s*)?Dashboard$/ }).click()
     await expect(row.getByTestId('status')).toHaveText('JA')
     await expect(row).toContainText('E2E-Schütze')

@@ -17,7 +17,7 @@ const model = defineModel<T>({ required: true })
       role="tab"
       :aria-selected="model === t.key"
       :data-testid="testidPrefix ? `${testidPrefix}${t.key}` : undefined"
-      class="-mb-px min-h-12 cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-4.5 text-[14px] font-semibold text-ink-muted aria-selected:border-accent aria-selected:text-ink"
+      class="-mb-px min-h-12 cursor-pointer border-0 border-b-2 border-transparent bg-transparent px-3 sm:px-4.5 text-[14px] font-semibold text-ink-muted aria-selected:border-accent aria-selected:text-ink"
       @click="model = t.key"
     >
       <span
