@@ -42,10 +42,16 @@ test.describe('Mitglieder & Organisation', () => {
     await page.context().clearCookies()
     await reset('chief', info)
     await login(page, 'chief', info)
+    // 06 Adminpanel ist standardmäßig eingeklappt (Unterpunkte ausgeblendet)
+    await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toHaveCount(0)
+    await nav(page).getByTestId('nav-toggle-06').click()
+    await expect(nav(page).getByTestId('nav-toggle-06')).toHaveAttribute('aria-expanded', 'true')
     await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toBeVisible()
     await nav(page).getByRole('link', { name: '06 Adminpanel' }).click()
     await expect(page).toHaveURL(/\/portal\/admin\/rechte$/)
     await expect(page.getByRole('heading', { name: 'Adminpanel · Berechtigungen' })).toBeVisible()
+    // Innerhalb des Adminpanels bleibt die Gruppe offen
+    await expect(nav(page).getByRole('link', { name: '06.6 Organisation' })).toBeVisible()
   })
 
   test('Mitgliederliste mit Suche und Filtern; Mein Profil öffnet das eigene Dossier (MG-01, MG-02, DO-01, DO-02)', async ({ page }, info) => {

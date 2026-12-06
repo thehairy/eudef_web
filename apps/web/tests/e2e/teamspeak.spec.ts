@@ -78,11 +78,17 @@ test.describe('TeamSpeak-Anbindung', () => {
     await expect(toast(page, /Abgleich fertig/)).toBeVisible()
     await expect(page.getByTestId('ts-channel')).toHaveCount(5)
 
-    // Rang → Servergruppe „Jäger“, In-Game-Channel „Einsatz“ samt Unterchannels
+    // Rang → zwei Servergruppen in einem Schritt, In-Game-Channel „Einsatz“ samt Unterchannels
     await page.getByTestId('ts-map-source-id').selectOption({ label: 'E2E-Gefreiter' })
-    await page.getByTestId('ts-map-group').selectOption({ label: 'Jäger (#11)' })
+    const groups = page.getByTestId('ts-map-groups')
+    await groups.getByRole('checkbox', { name: /^Jäger/ }).check()
+    await groups.getByRole('checkbox', { name: /^Mitglied/ }).check()
     await page.getByTestId('ts-map-add').click()
-    await expect(page.getByTestId('ts-mapping-row')).toContainText(['E2E-Gefreiter'])
+    await expect(toast(page, '2 Gruppen zugeordnet.')).toBeVisible()
+    await expect(page.getByTestId('ts-mapping-row')).toHaveCount(1)
+    await expect(page.getByTestId('ts-mapping-row').getByTestId('ts-mapping-group')).toHaveText(['Jäger', 'Mitglied'].map(n => new RegExp(n)))
+    // Schon zugeordnete Gruppen sind für diesen Rang gesperrt
+    await expect(groups.getByRole('checkbox', { name: /Jäger/ })).toBeDisabled()
     await page.getByTestId('ts-channel').filter({ hasText: 'Einsatz' }).click()
     await page.getByTestId('ts-save-channels').click()
     await expect(toast(page, 'In-Game-Channels gespeichert.')).toBeVisible()
@@ -115,7 +121,7 @@ test.describe('TeamSpeak-Anbindung', () => {
     await admin.getByTestId('ts-sync').click()
     // Der Takt im Website-Prozess kann schneller gewesen sein; entscheidend ist die Gruppe auf dem TS
     await expect(toast(admin, /Abgleich fertig|läuft gerade/)).toBeVisible()
-    await expect.poll(() => [...fake!.state.membership.get(301) ?? []]).toContain('11')
+    await expect.poll(() => [...fake!.state.membership.get(301) ?? []].sort()).toEqual(['10', '11'])
     await expect(admin.getByTestId('ts-link-row')).toContainText([who('tsuser', info).callsign])
     await admin.close()
 

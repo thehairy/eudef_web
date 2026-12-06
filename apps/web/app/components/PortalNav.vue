@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Me } from '~/composables/useAuth'
-import { PORTAL_NAV, visibleNav } from '~/utils/navigation'
+import { PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
 
 /* Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite. */
 const props = defineProps<{ me: Exclude<Me, { state: 'anonymous' }> }>()
@@ -20,6 +20,25 @@ const items = computed(() => {
   if (props.me.state === 'discharged') return []
   return [{ no: '04', label: 'Mein Profil', to: '/portal/freischaltung' }]
 })
+
+/* Einklappbare Gruppen (06 Adminpanel): standardmäßig zu, offen solange man sich darin bewegt.
+   Der Zustand gilt für die Sitzung im Tab (useState), nach dem Neuladen wieder eingeklappt. */
+const groups = computed(() => groupNav(items.value))
+const openGroups = useState<string[]>('portal-nav-open', () => [])
+function inGroup(to: string) {
+  return route.path === to || route.path.startsWith(`${to}/`)
+}
+function isOpen(to: string) {
+  return openGroups.value.includes(to)
+}
+function toggle(to: string) {
+  openGroups.value = isOpen(to) ? openGroups.value.filter(t => t !== to) : [...openGroups.value, to]
+}
+watch(() => route.path, () => {
+  for (const g of groups.value) {
+    if (g.children.length && inGroup(g.item.to) && !isOpen(g.item.to)) openGroups.value = [...openGroups.value, g.item.to]
+  }
+}, { immediate: true })
 
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
 const locked = computed(() => props.me.state === 'discharged')
@@ -61,15 +80,68 @@ function isActive(to: string) {
     aria-label="Portal-Navigation"
     class="flex flex-col gap-1"
   >
-    <EuNavItem
-      v-for="item in items"
-      :key="item.to"
-      :to="item.to"
-      :no="item.no"
-      :label="item.label"
-      :sub="item.sub"
-      :active="isActive(item.to)"
-    />
+    <template
+      v-for="group in groups"
+      :key="group.item.to"
+    >
+      <EuNavItem
+        v-if="!group.children.length"
+        :to="group.item.to"
+        :no="group.item.no"
+        :label="group.item.label"
+        :sub="group.item.sub"
+        :active="isActive(group.item.to)"
+      />
+      <template v-else>
+        <div class="flex items-center gap-1">
+          <EuNavItem
+            class="flex-1"
+            :to="group.item.to"
+            :no="group.item.no"
+            :label="group.item.label"
+            :active="isActive(group.item.to)"
+          />
+          <button
+            type="button"
+            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-ink-muted hover:border-line hover:bg-surface-200 hover:text-ink"
+            :aria-expanded="isOpen(group.item.to)"
+            :aria-controls="`nav-group-${group.item.no}`"
+            :aria-label="`${group.item.label}: Unterpunkte ${isOpen(group.item.to) ? 'einklappen' : 'ausklappen'}`"
+            :data-testid="`nav-toggle-${group.item.no}`"
+            @click="toggle(group.item.to)"
+          >
+            <svg
+              width="16"
+              height="16"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+              class="transition-transform duration-150"
+              :class="isOpen(group.item.to) ? 'rotate-180' : ''"
+            ><path d="M6 9l6 6 6-6" /></svg>
+          </button>
+        </div>
+        <div
+          v-show="isOpen(group.item.to)"
+          :id="`nav-group-${group.item.no}`"
+          class="flex flex-col gap-1"
+        >
+          <EuNavItem
+            v-for="item in group.children"
+            :key="item.to"
+            :to="item.to"
+            :no="item.no"
+            :label="item.label"
+            :sub="item.sub"
+            :active="isActive(item.to)"
+          />
+        </div>
+      </template>
+    </template>
   </nav>
 
   <div

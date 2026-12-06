@@ -11,6 +11,13 @@ export interface PortalNavItem {
   anyOf?: PermissionKey[]
   /** Nur Superuser */
   superuser?: boolean
+  /** Unterpunkte (die folgenden sub-Einträge) ein- und ausklappbar, standardmäßig eingeklappt */
+  collapsible?: boolean
+}
+
+export interface PortalNavGroup {
+  item: PortalNavItem
+  children: PortalNavItem[]
 }
 
 /** Navigation im Portal laut Funktionsdokumentation (Stand 04.12.2026). Ausgeblendet, nicht deaktiviert. */
@@ -32,6 +39,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
     to: '/portal/admin',
     anyOf: ['slots.templates', 'catalog.edit', 'ranks.edit', 'sanctions.rules', 'org.edit', 'teamspeak.manage'],
     superuser: true,
+    collapsible: true,
   },
   { no: '06.1', label: 'Slotvorlagen', to: '/portal/admin/slotvorlagen', sub: true, anyOf: ['slots.templates'] },
   { no: '06.2', label: 'Rollen & Bereiche', to: '/portal/admin/rollen', sub: true, anyOf: ['slots.templates'] },
@@ -52,4 +60,15 @@ export function visibleNav(items: PortalNavItem[], can: (key: PermissionKey) => 
     if (item.superuser && isSuperuser) return true
     return (item.anyOf ?? []).some(can)
   })
+}
+
+/** Fasst einklappbare Punkte mit ihren direkt folgenden Unterpunkten zusammen; alle anderen bleiben einzeln. */
+export function groupNav(items: PortalNavItem[]): PortalNavGroup[] {
+  const groups: PortalNavGroup[] = []
+  for (const item of items) {
+    const last = groups.at(-1)
+    if (item.sub && last?.item.collapsible) last.children.push(item)
+    else groups.push({ item, children: [] })
+  }
+  return groups
 }
