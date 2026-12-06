@@ -41,6 +41,10 @@ describe('Erreichbare Portalseiten', () => {
   it('Mitglieder: alles außer Sperr- und Freischaltungsseite', () => {
     expect(canOpenPortalPath('member', '/portal')).toBe(true)
     expect(canOpenPortalPath('member', '/portal/konto')).toBe(true)
+    // Schrägstriche am Ende zählen nicht, auch viele (ohne Regex, CodeQL js/polynomial-redos)
+    expect(canOpenPortalPath('discharged', '/portal/konto///')).toBe(true)
+    expect(canOpenPortalPath('member', `/portal/gesperrt${'/'.repeat(50_000)}`)).toBe(false)
+    expect(canOpenPortalPath('guest', '/portal/freischaltung/')).toBe(true)
     expect(canOpenPortalPath('member', '/portal/gesperrt')).toBe(false)
     expect(canOpenPortalPath('member', '/portal/freischaltung/')).toBe(false)
   })
