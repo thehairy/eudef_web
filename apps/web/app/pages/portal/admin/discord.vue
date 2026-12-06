@@ -358,7 +358,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
           </div>
 
           <div
-            v-for="p in ([['changelog', 'Changelog', 'Einträge auf Knopfdruck aus 07 Changelog'], ['personnel', 'Personalankündigung', 'Beförderungen, gesammelt je Minute (nach der Mission ein Post)']] as const)"
+            v-for="p in ([['changelog', 'Changelog', 'Einträge auf Knopfdruck aus 07 Changelog'], ['personnel', 'Personalankündigung', 'Beförderungen und Degradierungen, gesammelt je Minute (nach der Mission ein Post)']] as const)"
             :key="p[0]"
             class="flex flex-col gap-2"
           >

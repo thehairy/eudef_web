@@ -14,7 +14,7 @@ Das klappt auf dem netcup Webhosting genauso wie auf dem Root-Server. Verzögeru
 | Server offen | Knopf auf der Missionsseite (Zeus, Missionsbauer, „Alle Missionen verwalten“), höchstens alle 5 Minuten | Missions-Channel |
 | Archiv | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | Channel wandert in die Archiv-Kategorie („Events“) und übernimmt deren Rechte |
 | Changelog | Knopf „Auf Discord posten“ in 07 Changelog | Changelog-Channel |
-| Personalankündigung | Beförderung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag); keine Degradierungen, keine Sanktions-Rücknahmen | ein gesammelter Post je Minute |
+| Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute |
 
 Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen einstellen.
 

@@ -155,10 +155,10 @@ export interface PromoteInput {
 
 /** Rang setzen und neuen Stichtag, Akteneintrag; prüft Richtung und Begründung */
 /**
- * `announce`: Beförderung (nicht Degradierung) in die Personalankündigung auf Discord stellen, wenn dort eingeschaltet.
- * Aus bei Sanktions-Rücknahmen und Korrekturen.
+ * `announce`: Rangänderung in die Personalankündigung auf Discord stellen, wenn dort eingeschaltet: Beförderung oder
+ * Degradierung nach `kind`, 'revert' = Rücknahme einer Degradierung. Ohne Angabe keine Ankündigung (Import, Korrekturen).
  */
-export async function promote(db: Db, actor: Actor | null, memberId: number, input: PromoteInput, opts: { skipChecks?: boolean, announce?: boolean } = {}) {
+export async function promote(db: Db, actor: Actor | null, memberId: number, input: PromoteInput, opts: { skipChecks?: boolean, announce?: boolean | 'revert' } = {}) {
   const ranks = await loadRanks(db)
   const [m] = await db.select({ id: s.member.id, rankId: s.member.rankId, dischargedOn: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
   if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
@@ -177,9 +177,10 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   await logRecord(db, memberId, input.kind === 'demotion' ? 'DEGRADIERUNG' : 'BEFÖRDERUNG',
     promotionRecordText(input.kind, { from: from?.name ?? '—', to: to.name, reason, by: by ?? undefined, label: input.label }), actor, day)
   if (actor) await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.rank', entity: 'member', entityId: String(memberId), data: { from: from?.id ?? null, to: to.id, kind: input.kind } })
-  if (opts.announce && input.kind !== 'demotion' && !m.dischargedOn) {
+  if (opts.announce && !m.dischargedOn) {
     const [who] = await db.select({ callsign: s.member.callsign }).from(s.member).where(eq(s.member.id, memberId))
-    await announcePromotion(db, { memberId, callsign: who?.callsign ?? '—', from: from?.name ?? '—', to: to.name })
+    const kind = opts.announce === 'revert' ? 'revert' : input.kind === 'demotion' ? 'demotion' : 'promotion'
+    await announcePromotion(db, { memberId, callsign: who?.callsign ?? '—', from: from?.name ?? '—', to: to.name, kind })
   }
   return { from: from?.name ?? '—', to: to.name, fromRankId: from?.id ?? null }
 }

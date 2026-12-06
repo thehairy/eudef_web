@@ -195,17 +195,18 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(dc.members.get(did(2))!.has(ROLE.foreign)).toBe(true)
   })
 
-  it('sammelt Beförderungen zu einer Personalankündigung, Degradierungen nicht', async () => {
+  it('sammelt Beförderungen und Degradierungen zu einer Personalankündigung', async () => {
     await promote(db, chef, ids.chef!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
     await promote(db, chef, ids.muster!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
     const before = dc.messages.length
     const res = await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
-    expect(res.sent).toBe(2)
+    expect(res.sent).toBe(3)
     const posts = dc.messages.slice(before)
     expect(posts).toHaveLength(1)
     expect(posts[0]!.channelId).toBe('500000000000000002')
-    expect(posts[0]!.body.content).toContain(`${tag}-muster`)
-    expect(posts[0]!.body.content).toContain(`${tag}-chef`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-chef** wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Jäger** degradiert`)
     expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [] })
   })
 

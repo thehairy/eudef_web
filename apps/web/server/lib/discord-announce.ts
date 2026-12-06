@@ -1,7 +1,8 @@
 /**
  * Ankündigungen auf Discord, die aus einer Aktion im Portal entstehen. Sie gehen über die Outbox (outbox.ts),
  * damit ein Discord-Ausfall die Aktion im Portal nie scheitern lässt.
- * - Personalankündigung: bei Beförderung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag)
+ * - Personalankündigung: Beförderungen und Degradierungen (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag,
+ *   Sanktion mit Degradierung und deren Rücknahme)
  * - Changelog: Eintrag auf Knopfdruck in den Changelog-Channel
  * - „Server offen“: Knopf für Zeus und Missionsleitung, Post in den Missions-Channel
  */
@@ -13,7 +14,7 @@ import { canManageMission, loadMissionState } from './mission-data.ts'
 import { enqueuePost, type PersonnelPayload } from './outbox.ts'
 import type { Db } from './people.ts'
 
-/** Beförderung vormerken, wenn Bot und Personalankündigung an sind; sonst nichts (kein Nachholen beim Einschalten) */
+/** Rangänderung vormerken, wenn Bot und Personalankündigung an sind; sonst nichts (kein Nachholen beim Einschalten) */
 export async function announcePromotion(db: Db, p: PersonnelPayload, now = new Date()) {
   const st = await loadStoredSettings(db)
   if (!st.enabled || !st.personnel.enabled) return false

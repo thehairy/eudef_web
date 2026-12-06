@@ -32,10 +32,14 @@ export interface PersonnelPayload {
   callsign: string
   from: string
   to: string
+  /** Fehlt bei Aufträgen von vor der Einführung der Degradierungen: dann Beförderung */
+  kind?: 'promotion' | 'demotion' | 'revert'
 }
 
 /** Zeile der Personalankündigung */
 export function personnelLine(p: PersonnelPayload): string {
+  if (p.kind === 'demotion') return `• **${p.callsign}** wurde zum **${p.to}** degradiert (bisher ${p.from}).`
+  if (p.kind === 'revert') return `• Degradierung von **${p.callsign}** zurückgenommen: wieder **${p.to}** (bisher ${p.from}).`
   return `• **${p.callsign}** wurde zum **${p.to}** befördert (bisher ${p.from}).`
 }
 
