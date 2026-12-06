@@ -385,7 +385,7 @@ test.describe('Missionen (Ablauf)', () => {
     await page.goto('/portal/missionen/neu')
     await page.getByRole('button', { name: 'Ausbildung' }).click()
     await expect(page.getByText('2 · AUSBILDUNG')).toBeVisible()
-    await expect(page.getByText('BRIEFING')).toBeVisible()
+    await expect(page.getByText('4 · BRIEFING / OPORD', { exact: false })).toBeVisible()
     await expect(page.getByText('Slotlimits für diese Mission überschreiben')).toBeVisible()
 
     // Team ändern, dann Vorlage wechseln → Rückfrage

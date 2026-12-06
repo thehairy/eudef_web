@@ -30,7 +30,7 @@ export function localToIso(v: string): string | null {
 }
 
 export function emptyDetails(): DetailsModel {
-  return { type: 'main_event', title: '', date: '', start: '19:00', end: '23:00', up1: '', up2: '', signupOpensAt: '', mapId: null, mapName: '', loadoutId: null, modsetVersion: '', dlcIds: [], zeusIds: [], builderId: null, training: null }
+  return { type: 'main_event', title: '', date: '', start: '19:00', end: '23:00', up1: '', up2: '', signupOpensAt: '', mapId: null, mapName: '', loadoutId: null, modsetVersion: '', dlcIds: [], zeusIds: [], builderId: null, training: null, schedule: null }
 }
 
 export function detailsBody(m: DetailsModel) {

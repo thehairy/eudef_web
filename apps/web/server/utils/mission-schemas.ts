@@ -46,4 +46,6 @@ export const DetailsSchema = z.object({
   zeusIds: z.array(z.number().int().positive()).max(10),
   builderId: z.number().int().positive().nullable(),
   training: z.object({ areaId: z.number().int().positive(), trainerId: z.number().int().positive().nullable(), contents: z.array(z.string().max(200)).max(50) }).nullable().optional(),
+  /** Eigener Ablauf des Abends; null = Standard */
+  schedule: z.array(z.object({ at: z.string().max(12), title: z.string().max(30), text: z.string().max(90) })).max(8).nullable().optional(),
 })

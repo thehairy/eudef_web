@@ -95,6 +95,20 @@ async function openDetails() {
     zeusIds: x.zeus.map(z => z.id),
     builderId: x.builder?.id ?? null,
     training: x.training ? { areaId: x.training.areaId, trainerId: x.training.trainerId, contents: [...x.training.contents] } : null,
+    schedule: x.schedule ? x.schedule.map(s => ({ ...s })) : null,
+  }
+}
+/* Gastansicht (/einsatz/<id>): Link zum Teilen, z. B. auf Discord */
+const guestCopied = ref(false)
+async function copyGuestLink() {
+  if (!m.value) return
+  try {
+    await navigator.clipboard.writeText(new URL(`/einsatz/${m.value.id}`, window.location.origin).toString())
+    guestCopied.value = true
+    setTimeout(() => (guestCopied.value = false), 2000)
+  }
+  catch {
+    toast.add({ title: 'Kopieren ging nicht. Der Link ist /einsatz/' + m.value.id, color: 'error' })
   }
 }
 async function saveDetails() {
@@ -406,6 +420,25 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               >
                 ■ Mission beenden
               </EuButton>
+              <div
+                v-if="m.status === 'published'"
+                class="flex flex-wrap gap-2"
+              >
+                <EuButton
+                  class="flex-1"
+                  :to="`/einsatz/${m.id}`"
+                  data-testid="guest-view"
+                >
+                  Gastansicht
+                </EuButton>
+                <EuButton
+                  class="flex-1"
+                  data-testid="guest-link-copy"
+                  @click="copyGuestLink"
+                >
+                  {{ guestCopied ? '✓ Link kopiert' : 'Link für Gäste kopieren' }}
+                </EuButton>
+              </div>
               <EuButton
                 v-if="m.perms.editDetails && !details"
                 data-testid="details-edit"

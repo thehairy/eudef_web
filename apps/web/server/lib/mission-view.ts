@@ -5,7 +5,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, schema as s } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, briefingVars, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
-  hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
+  hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
 } from '@eudef/domain'
 import {
@@ -425,6 +425,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     endOptions: abortHoursFor(st.m.type as EventType).map(x => ({ key: x.key, label: x.label, hint: x.hint })),
     operationId: opOfMission?.id ?? null,
     signupOpensAt: st.m.signupOpensAt,
+    /** Eigener Ablauf des Abends; null = Standard aus der Landingpage */
+    schedule: normalizeSchedule(st.m.schedule),
     map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
     /** Fest eingetragene Modset-Version; leer = immer die aktuelle */

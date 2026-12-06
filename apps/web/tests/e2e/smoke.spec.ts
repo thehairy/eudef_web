@@ -27,10 +27,11 @@ test('Nächste Einsätze live aus dem Portal', async ({ page }) => {
   await expect(card).toContainText('HAUPTEVENT')
   await expect(card).toContainText('Tanoa')
   await expect(card).toContainText('1 / 2 belegt')
-  // DLC-Hinweis; „Zum Briefing & Slotten“ führt ohne Anmeldung über den Login (LP-05)
+  // DLC-Hinweis; Gäste kommen über „Einsatz ansehen“ zur Gastansicht (Mitglieder: „Zum Briefing & Slotten“)
   await expect(card).toContainText(`${E2E_LANDING_DLC.toUpperCase()} NÖTIG`)
-  await card.getByRole('link', { name: 'Zum Briefing & Slotten' }).click()
-  await expect(page).toHaveURL(/\/login/)
+  await card.getByRole('link', { name: 'Einsatz ansehen' }).click()
+  await expect(page).toHaveURL(/\/einsatz\/\d+$/)
+  await expect(page.getByTestId('guest-title')).toHaveText(E2E_MISSION)
 })
 
 test('Impressum und Datenschutz sind erreichbar', async ({ page }) => {
