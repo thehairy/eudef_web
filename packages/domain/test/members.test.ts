@@ -75,6 +75,21 @@ describe('Rangfolge (ZR-05)', () => {
     expect(keys.get(2)!).toBeGreaterThan(keys.get(1)!)
   })
 
+  it('Rang mit niedrigerer Gruppe weiter oben in derselben Tabelle steht nicht unter seinen Vorgängern', () => {
+    const track = [
+      { id: 1, groupSort: 0, trackSort: 0, sort: 0 }, // Gefreiter (Mannschaften)
+      { id: 2, groupSort: 1, trackSort: 0, sort: 1 }, // Obergefreiter (Truppführer)
+      { id: 3, groupSort: 1, trackSort: 0, sort: 2 }, // Oberstabsgefreiter (Truppführer)
+      { id: 4, groupSort: 0, trackSort: 0, sort: 3 }, // Korporal (Mannschaften)
+      { id: 5, groupSort: 0, trackSort: 0, sort: 4 }, // Stabskorporal (Mannschaften)
+      { id: 6, groupSort: 1, trackSort: 1, sort: 0 }, // Unteroffizier (Truppführer, zweite Tabelle)
+      { id: 7, groupSort: 5, trackSort: 2, sort: 0 }, // Hauptmann (Kompanieführung)
+    ]
+    const k = rankOrderKeys(track)
+    const order = [...track].sort((a, b) => k.get(a.id)! - k.get(b.id)!).map(r => r.id)
+    expect(order).toEqual([1, 2, 3, 4, 5, 6, 7])
+  })
+
   it('sortiert höchsten Rang zuerst, dann nach Callsign', () => {
     const list = [
       { callsign: 'Bravo', rankKey: keys.get(1)! },
