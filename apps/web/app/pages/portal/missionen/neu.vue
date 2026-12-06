@@ -3,6 +3,8 @@
  * Mission erstellen (ME-01 bis ME-12), aufgebaut wie die Demo: 1 Eckdaten, 2 Slotliste aus Team-Vorlage und
  * Presets (Modus je Team, Slots bearbeiten, Slotlimits überschreiben), 3 Briefing, 4 Zusammenfassung mit
  * „Mission veröffentlichen“. Mit ?von=<id> wird eine abgelehnte Mission überarbeitet und erneut eingereicht.
+ * Neue Missionen werden beim Bearbeiten automatisch als Entwurf gespeichert (?entwurf=<id>), auch beim Verlassen der
+ * Seite; die Entwürfe stehen unter „Missionen“ und werden beim Veröffentlichen gelöscht.
  */
 import type { StoredGroup } from '@eudef/db'
 import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, rekeyGroup, SIDES } from '@eudef/domain'
@@ -30,10 +32,13 @@ const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
 
 const setSig = ref('')
-function useSet(id: number | null) {
+const setGroups = (id: number | null) => {
   const t = lists.value?.teamSets.find(x => x.id === id)
-  teamSetId.value = t?.id ?? null
-  groups.value = t ? (structuredClone(toRaw(t.groups)) as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) })) : []
+  return t ? (structuredClone(toRaw(t.groups)) as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) })) : []
+}
+function useSet(id: number | null) {
+  teamSetId.value = lists.value?.teamSets.find(x => x.id === id)?.id ?? null
+  groups.value = setGroups(id)
   setSig.value = JSON.stringify(groups.value)
   srcAsk.value = null
 }
@@ -53,7 +58,26 @@ function pickSet(e: Event) {
   }
   useSet(id)
 }
-if (lists.value && !fromId.value) {
+/* Entwurf fortsetzen (?entwurf=<id>); bei überarbeiteten abgelehnten Missionen gibt es keine Entwürfe */
+const draftId = ref<number | null>(fromId.value ? null : Number(route.query.entwurf) || null)
+const draftMissing = ref(false)
+interface DraftState { details: DetailsModel, teamSetId: number | null, groups: StoredGroup[], limitsOverridden: boolean, useFixed: boolean, briefing: Briefing }
+const draft = draftId.value ? await $fetch(`/api/mission-drafts/${draftId.value}`).catch(() => null) : null
+if (draftId.value && !draft) {
+  draftId.value = null
+  draftMissing.value = true
+}
+if (draft && lists.value) {
+  const d = draft.data as unknown as DraftState
+  details.value = { ...emptyDetails(), ...d.details }
+  teamSetId.value = d.teamSetId ?? null
+  groups.value = d.groups ?? []
+  setSig.value = JSON.stringify(setGroups(teamSetId.value))
+  limitsOverridden.value = d.limitsOverridden ?? false
+  useFixed.value = d.useFixed ?? true
+  briefing.value = d.briefing ?? {}
+}
+else if (lists.value && !fromId.value) {
   useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets[0]?.id ?? null)
   if (myId.value) details.value.zeusIds = [myId.value]
   details.value.builderId = myId.value
@@ -78,6 +102,87 @@ if (fromId.value) {
     limitsOverridden.value = raw.limitsOverridden
     briefing.value = page.briefing.data
   }
+}
+
+/* Automatisch als Entwurf speichern: 1,5 s nach der letzten Änderung, sofort beim Verlassen der Seite */
+const draftState = (): DraftState => ({ details: details.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixed: useFixed.value, briefing: briefing.value })
+let savedSig = JSON.stringify(draftState())
+const draftSaving = ref(false)
+const draftSavedAt = ref<Date | null>(draft ? new Date(draft.updatedAt) : null)
+const draftError = ref('')
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let draftRun: Promise<void> | null = null
+let published = false
+async function saveDraft() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  if (fromId.value || published) return
+  if (draftRun) await draftRun
+  const sig = JSON.stringify(draftState())
+  if (sig === savedSig) return
+  draftSaving.value = true
+  draftRun = (async () => {
+    try {
+      const data = JSON.parse(sig) as DraftState
+      const r = draftId.value
+        ? await $fetch(`/api/mission-drafts/${draftId.value}`, { method: 'PUT', body: { data } })
+        : await $fetch('/api/mission-drafts', { method: 'POST', body: { data } })
+      savedSig = sig
+      draftError.value = ''
+      draftSavedAt.value = new Date(r.updatedAt)
+      if (!draftId.value) {
+        draftId.value = r.id
+        if (route.path === '/portal/missionen/neu') await navigateTo({ query: { ...route.query, entwurf: String(r.id) } }, { replace: true })
+      }
+    }
+    catch (e) {
+      draftError.value = apiError(e).message
+    }
+    finally {
+      draftSaving.value = false
+      draftRun = null
+    }
+  })()
+  await draftRun
+}
+if (!fromId.value) {
+  watch([details, teamSetId, groups, limitsOverridden, useFixed, briefing], () => {
+    if (draftTimer) clearTimeout(draftTimer)
+    draftTimer = setTimeout(saveDraft, 1500)
+  }, { deep: true })
+  onBeforeRouteLeave(() => {
+    void saveDraft()
+  })
+  /* Tab schließen oder neu laden: letzte Änderung per keepalive hinterherschicken */
+  const flush = () => {
+    if (published || !draftTimer) return
+    const sig = JSON.stringify(draftState())
+    if (sig === savedSig) return
+    const body = JSON.stringify({ data: JSON.parse(sig) })
+    void fetch(draftId.value ? `/api/mission-drafts/${draftId.value}` : '/api/mission-drafts', { method: draftId.value ? 'PUT' : 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'same-origin' })
+  }
+  onMounted(() => {
+    window.addEventListener('pagehide', flush)
+    // Was die Formulare beim Aufbau selbst setzen, ist noch keine Änderung: bloßes Öffnen legt keinen Entwurf an
+    void nextTick(() => {
+      if (!draftTimer) return
+      clearTimeout(draftTimer)
+      draftTimer = null
+      if (!draftId.value) savedSig = JSON.stringify(draftState())
+    })
+  })
+  onBeforeUnmount(() => window.removeEventListener('pagehide', flush))
+}
+const draftTime = computed(() => (draftSavedAt.value ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(draftSavedAt.value) : ''))
+const discardAsk = ref(false)
+async function discardDraft() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  published = true
+  if (draftRun) await draftRun
+  if (draftId.value) await $fetch(`/api/mission-drafts/${draftId.value}`, { method: 'DELETE' }).catch(() => null)
+  toast.add({ title: 'Entwurf gelöscht.', color: 'success' })
+  await navigateTo('/portal/missionen')
 }
 
 /* Slotliste */
@@ -120,11 +225,15 @@ const errors = computed(() => [
 const busy = ref(false)
 async function publish() {
   busy.value = true
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  if (draftRun) await draftRun
   try {
     const r = await $fetch('/api/missions', {
       method: 'POST',
-      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value },
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value },
     })
+    published = true
     toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
     await navigateTo(`/portal/missionen/${r.id}`)
   }
@@ -163,6 +272,14 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
     >
       ← Alle Missionen
     </EuButton>
+    <EuNotice
+      v-if="draftMissing"
+      variant="warn"
+      class="mb-5"
+      data-testid="draft-missing"
+    >
+      Diesen Entwurf gibt es nicht mehr (veröffentlicht oder gelöscht). Du startest eine neue Mission.
+    </EuNotice>
     <EuNotice
       v-if="lists?.aarBlock"
       variant="danger"
@@ -447,6 +564,55 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             >
               {{ errors.join(' ') }}
             </p>
+            <div
+              v-if="!fromId"
+              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line pt-3 text-[12px]"
+              data-testid="draft-status"
+            >
+              <span
+                v-if="draftError"
+                class="text-danger-text"
+              >Entwurf nicht gespeichert: {{ draftError }}</span>
+              <span
+                v-else-if="draftSaving"
+                class="text-ink-muted"
+              >Entwurf wird gespeichert …</span>
+              <span
+                v-else-if="draftId"
+                class="text-ink-soft"
+              >✓ Entwurf gespeichert{{ draftTime ? ` · ${draftTime}` : '' }}</span>
+              <span
+                v-else
+                class="text-ink-muted"
+              >Wird beim Bearbeiten automatisch als Entwurf gespeichert.</span>
+              <template v-if="draftId">
+                <EuButton
+                  v-if="!discardAsk"
+                  size="s"
+                  variant="ghost"
+                  class="ml-auto"
+                  data-testid="draft-discard"
+                  @click="discardAsk = true"
+                >
+                  Entwurf löschen
+                </EuButton>
+                <span
+                  v-else
+                  class="ml-auto flex gap-1.5"
+                >
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    data-testid="draft-discard-confirm"
+                    @click="discardDraft"
+                  >Löschen</EuButton>
+                  <EuButton
+                    size="s"
+                    @click="discardAsk = false"
+                  >Abbrechen</EuButton>
+                </span>
+              </template>
+            </div>
             <p class="m-0 text-[12px] text-ink-muted">
               Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet, feste Inhaber nur mit „Feste Slots verwenden“.
             </p>

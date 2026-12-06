@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import type { StoredGroup } from '@eudef/db'
 import { createMission } from '../../lib/mission-create'
+import { deleteDraft } from '../../lib/mission-drafts'
 
 const Body = DetailsSchema.extend({
   missionId: z.number().int().positive().nullable().optional(),
@@ -9,11 +10,16 @@ const Body = DetailsSchema.extend({
   limitsOverridden: z.boolean(),
   useFixedHolders: z.boolean().default(true),
   briefing: z.record(z.string(), z.unknown()).optional(),
+  /** Entwurf, aus dem die Mission stammt; wird nach dem Anlegen gelöscht */
+  draftId: z.number().int().positive().nullable().optional(),
 })
 
-/** Neue Mission (ME-01 ff.) oder abgelehnte erneut einreichen */
+/** Neue Mission (ME-01 ff.) oder abgelehnte erneut einreichen; ein mitgegebener eigener Entwurf wird danach gelöscht */
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'mission.create')
   const body = await readValidatedBody(event, Body.parse)
-  return runService(() => createMission(useDb(), viewerOf(auth), { ...body, groups: body.groups as StoredGroup[] }))
+  const { draftId, ...input } = body
+  const r = await runService(() => createMission(useDb(), viewerOf(auth), { ...input, groups: input.groups as StoredGroup[] }))
+  if (draftId) await deleteDraft(useDb(), auth.memberId, draftId)
+  return r
 })

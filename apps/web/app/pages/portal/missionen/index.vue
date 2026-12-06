@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /*
  * 02 Missionen (MI-01 bis MI-04): anstehende Einsätze als Karten mit Kartenmotiv, wartende bzw. abgelehnte
- * eigene Missionen (mit „AAR ausstehend“), darunter vergangene Einsätze mit Link zum Einsatz und AAR.
+ * eigene Missionen (mit „AAR ausstehend“), eigene Entwürfe, darunter vergangene Einsätze mit Link zum Einsatz und AAR.
  */
-import { fmtDay } from '~/utils/format'
+import { apiError, fmtDay } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Missionen · EUDEF', robots: 'noindex' })
@@ -12,6 +12,29 @@ const { data } = await useFetch('/api/missions')
 const dateFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 const day = (d: string | Date) => dateFmt.format(new Date(d)).replace(',', '')
 const weekday = (d: string) => new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(new Date(`${d}T12:00:00Z`))
+const toast = useToast()
+
+/* Eigene Entwürfe aus „Mission erstellen“ (automatisch gespeichert) */
+const { data: drafts, refresh: refreshDrafts } = await useFetch('/api/mission-drafts', { key: 'mission-drafts', immediate: !!data.value?.canCreate, default: () => [] })
+const editedFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const deleteAsk = ref<number | null>(null)
+const draftBusy = ref(false)
+async function draftAction(id: number, action: 'copy' | 'delete') {
+  draftBusy.value = true
+  try {
+    if (action === 'copy') await $fetch('/api/mission-drafts', { method: 'POST', body: { copyOf: id } })
+    else await $fetch(`/api/mission-drafts/${id}`, { method: 'DELETE' })
+    toast.add({ title: action === 'copy' ? 'Entwurf kopiert.' : 'Entwurf gelöscht.', color: 'success' })
+    deleteAsk.value = null
+    await refreshDrafts()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    draftBusy.value = false
+  }
+}
 const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.upcoming ?? [])].sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt)))
 </script>
 
@@ -112,6 +135,79 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
         </NuxtLink>
       </li>
     </ul>
+
+    <template v-if="drafts.length">
+      <SectionTitle title="Meine Entwürfe" />
+      <EuCard
+        class="mb-10"
+        data-testid="mission-drafts"
+      >
+        <ul class="m-0 list-none p-0">
+          <li
+            v-for="d in drafts"
+            :key="d.id"
+            class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3 text-[14px] last:border-b-0"
+            data-testid="mission-draft"
+          >
+            <span class="w-28 shrink-0 whitespace-nowrap font-mono text-[12px] text-ink-soft">
+              <template v-if="d.day">{{ weekday(d.day) }} {{ fmtDay(d.day) }}</template>
+              <span
+                v-else
+                class="text-ink-muted"
+              >Termin offen</span>
+            </span>
+            <span class="flex min-w-0 flex-[1_1_220px] flex-wrap items-center gap-2">
+              <NuxtLink
+                :to="`/portal/missionen/neu?entwurf=${d.id}`"
+                class="min-w-0 font-semibold text-ink no-underline hover:underline"
+                :class="d.title ? '' : 'italic text-ink-muted'"
+              >{{ d.title || 'Ohne Titel' }}</NuxtLink>
+              <EuTypeChip
+                :type="d.type"
+                size="s"
+              />
+            </span>
+            <span class="whitespace-nowrap font-mono text-[12px] text-ink-muted">
+              bearbeitet {{ editedFmt.format(new Date(d.updatedAt)).replace(',', ' ·') }}
+            </span>
+            <span class="ml-auto flex flex-wrap gap-1.5">
+              <template v-if="deleteAsk !== d.id">
+                <EuButton
+                  size="s"
+                  variant="primary"
+                  :to="`/portal/missionen/neu?entwurf=${d.id}`"
+                >Fortsetzen</EuButton>
+                <EuButton
+                  size="s"
+                  :disabled="draftBusy"
+                  data-testid="draft-copy"
+                  @click="draftAction(d.id, 'copy')"
+                >Kopieren</EuButton>
+                <EuButton
+                  size="s"
+                  variant="ghost"
+                  data-testid="draft-delete"
+                  @click="deleteAsk = d.id"
+                >Löschen</EuButton>
+              </template>
+              <template v-else>
+                <EuButton
+                  size="s"
+                  variant="danger"
+                  :disabled="draftBusy"
+                  data-testid="draft-delete-confirm"
+                  @click="draftAction(d.id, 'delete')"
+                >Entwurf löschen</EuButton>
+                <EuButton
+                  size="s"
+                  @click="deleteAsk = null"
+                >Abbrechen</EuButton>
+              </template>
+            </span>
+          </li>
+        </ul>
+      </EuCard>
+    </template>
 
     <SectionTitle title="Vergangene Einsätze & AAR" />
     <EuCard>
