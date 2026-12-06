@@ -3,7 +3,7 @@
  * Wiederaufnahme. Korrekturen ändern keine Ränge, Laufbahnen oder Stunden.
  */
 import { and, eq, gt, inArray, schema as s } from '@eudef/db'
-import { formatGermanDate, parseIsoDate } from '@eudef/domain'
+import { formatGermanDate, ownDossierLocked, parseIsoDate } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, today } from './people.ts'
 
@@ -64,7 +64,7 @@ export interface RecordFixInput {
 
 /** Eintrag korrigieren: Datum, Art, Text. Korrekturprotokoll mit altem und neuem Stand. */
 export async function fixRecord(db: Db, actor: Actor, memberId: number, recordId: number, input: RecordFixInput) {
-  if (actor.id === memberId) throw new ServiceError('Die eigene Dienstakte kann man nicht korrigieren.', 403)
+  if (ownDossierLocked(actor.id === memberId, actor.isSuperuser)) throw new ServiceError('Die eigene Dienstakte kann man nicht korrigieren.', 403)
   const [r] = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.id, recordId), eq(s.recordEntry.memberId, memberId)))
   if (!r) throw new ServiceError('Eintrag nicht gefunden.', 404)
   const date = input.date ?? r.date
@@ -84,7 +84,7 @@ export async function fixRecord(db: Db, actor: Actor, memberId: number, recordId
 }
 
 export async function deleteRecord(db: Db, actor: Actor, memberId: number, recordId: number) {
-  if (actor.id === memberId) throw new ServiceError('Die eigene Dienstakte kann man nicht korrigieren.', 403)
+  if (ownDossierLocked(actor.id === memberId, actor.isSuperuser)) throw new ServiceError('Die eigene Dienstakte kann man nicht korrigieren.', 403)
   const [r] = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.id, recordId), eq(s.recordEntry.memberId, memberId)))
   if (!r) throw new ServiceError('Eintrag nicht gefunden.', 404)
   await db.insert(s.recordFix).values({ memberId, recordEntryId: null, byId: actor.id, text: `Eintrag gelöscht: ${formatGermanDate(r.date)} · ${r.kind} · „${r.text}“`.slice(0, 4000) })

@@ -10,6 +10,8 @@ export type DossierTab = 'ov' | 'ops' | 'fb' | 'akte' | 'qual' | 'notes' | 'anw'
 export interface DossierAccess {
   /** Eigenes Dossier */
   self: boolean
+  /** Eigene Dienstakte gesperrt (eigenes Dossier, kein Superuser) */
+  ownLocked: boolean
   tabs: DossierTab[]
   /** Reiter Verwaltung (DO-10) */
   admin: boolean
@@ -51,9 +53,10 @@ const SANCTION_LEVEL_RIGHTS: PermissionKey[] = ['sanc.kpf', 'sanc.stv', 'sanc.ze
  * Regeln der Demo (vmBase/vmProfile):
  * - Verwaltung, wenn mindestens ein Personal-Recht oder eine Sanktionsebene.
  * - Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person (DO-09).
- * - Bei sich selbst gehen Akteneinträge und Sanktionen nicht, auch mit Recht (DO-14).
+ * - Bei sich selbst gehen Akteneinträge und Sanktionen nicht, auch mit Recht (DO-14). Ausnahme: Superuser.
  */
-export function dossierAccess(perms: readonly PermissionKey[], self: boolean): DossierAccess {
+export function dossierAccess(perms: readonly PermissionKey[], self: boolean, superuser = false): DossierAccess {
+  const ownLocked = ownDossierLocked(self, superuser)
   const has = (k: PermissionKey) => perms.includes(k)
   const admin = PERSON_RIGHTS.some(has) || SANCTION_LEVEL_RIGHTS.some(has)
   const tabs: DossierTab[] = ['ov', 'ops', 'fb']
@@ -65,6 +68,7 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean): D
   if (admin) tabs.push('adm')
   return {
     self,
+    ownLocked,
     tabs,
     admin,
     can: {
@@ -73,8 +77,8 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean): D
       discord: has('person.discord'),
       rank: has('promo.direct'),
       hours: has('person.hours'),
-      records: has('person.records') && !self,
-      sanction: (has('person.sanction') || SANCTION_LEVEL_RIGHTS.some(has)) && !self,
+      records: has('person.records') && !ownLocked,
+      sanction: (has('person.sanction') || SANCTION_LEVEL_RIGHTS.some(has)) && !ownLocked,
       notes: has('person.notes'),
       leaveDecide: has('person.leave'),
       onboard: has('member.onboard'),
@@ -89,4 +93,9 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean): D
       discord: self || has('person.discord'),
     },
   }
+}
+
+/** Die eigene Dienstakte (Einträge, Korrekturen, Sanktionen, Entlassung) ist gesperrt – außer für Superuser */
+export function ownDossierLocked(self: boolean, superuser = false): boolean {
+  return self && !superuser
 }

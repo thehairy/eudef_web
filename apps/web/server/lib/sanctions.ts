@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
   absenceAlert, absenceAlertOf, type AlertEvent, type AutoPenalty, autoPenaltyParams, berlinDate, berlinDateTimeToUtc, type DownMode, formatGermanDate,
-  isPenaltyEffect, type ManualSanctionInput, matrixConfigOf, nextStageText, offenseDecay, offenseMessage, type OffenseRecordInput, offenseStage,
+  isPenaltyEffect, type ManualSanctionInput, matrixConfigOf, nextStageText, offenseDecay, offenseMessage, type OffenseRecordInput, offenseStage, ownDossierLocked,
   type PenaltyEffect, type PenaltyParams, penaltyText, type PermissionKey, sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, type SanctionState,
   sanctionWindows, stagePoints, type UnexcusedAbsence, type UnlockCode,
 } from '@eudef/domain'
@@ -241,7 +241,7 @@ const fmtNum = (n: number) => String(n).replace('.', ',')
  * gilt sofort, zählt nicht als unentschuldigtes Fehlen. Entlassung trägt aus kommenden Missionen aus.
  */
 export async function addRecordEntry(db: Db, v: SanctionViewer, memberId: number, input: RecordEntryInput, now = new Date()) {
-  if (v.id === memberId) throw new ServiceError('In die eigene Dienstakte kann man nichts eintragen.', 403)
+  if (ownDossierLocked(v.id === memberId, v.isSuperuser)) throw new ServiceError('In die eigene Dienstakte kann man nichts eintragen.', 403)
   const P = perms(v)
   const text = input.text.trim()
   if (!text) throw new ServiceError('Bitte einen Text eingeben.', 400)
@@ -278,7 +278,7 @@ export async function addRecordEntry(db: Db, v: SanctionViewer, memberId: number
 
 /** Zähler für unentschuldigtes Fehlen zurücksetzen (SA-03), optional laufende Sanktionen aufheben (auch manuelle) */
 export async function resetCounter(db: Db, v: SanctionViewer, memberId: number, lift: boolean, now = new Date()) {
-  if (v.id === memberId) throw new ServiceError('Den eigenen Zähler kann man nicht zurücksetzen.', 403)
+  if (ownDossierLocked(v.id === memberId, v.isSuperuser)) throw new ServiceError('Den eigenen Zähler kann man nicht zurücksetzen.', 403)
   if (!perms(v).includes('person.sanction')) throw new ServiceError('Keine Berechtigung.', 403)
   await db.insert(s.sanctionReset).values({ memberId, byId: v.id, lift, at: now })
   await logRecord(db, memberId, 'SANKTION', `Zähler für unentschuldigtes Fehlen zurückgesetzt${lift ? ' – laufende Sanktionen aufgehoben' : ''} · durch ${v.callsign}`, v)
@@ -346,7 +346,7 @@ export async function matrixProposal(db: Db, v: SanctionViewer, memberId: number
 
 /** Vergehen nach Matrix verhängen (DO-19, SA-17): Stufe schlägt das Portal vor, Ebene prüft der Server */
 export async function imposeOffense(db: Db, v: SanctionViewer, memberId: number, input: ImposeInput, now = new Date()) {
-  if (v.id === memberId) throw new ServiceError('Sich selbst kann man nicht sanktionieren.', 403)
+  if (ownDossierLocked(v.id === memberId, v.isSuperuser)) throw new ServiceError('Sich selbst kann man nicht sanktionieren.', 403)
   const [m] = await db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, memberId))
   if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
   const p = await matrixProposal(db, v, memberId, input.offenseId, input, now)
@@ -433,7 +433,7 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
   const offName = o?.name ?? 'Sanktion'
   if (!opts.system) {
     if (!v) throw new ServiceError('Keine Berechtigung.', 403)
-    if (v.id === memberId) throw new ServiceError('Eine eigene Sanktion kann niemand selbst zurücknehmen.', 403)
+    if (ownDossierLocked(v.id === memberId, v.isSuperuser)) throw new ServiceError('Eine eigene Sanktion kann niemand selbst zurücknehmen.', 403)
     if (rec.imported) throw new ServiceError('Importierte Einträge kann man nicht zurücknehmen.', 409)
     const need = o?.stages[rec.stage - 1]?.level ?? 4
     if (sanctionLevelOf(perms(v), await isZeusOf(db, v.id, rec)) < need) throw new ServiceError('Für die Rücknahme braucht es mindestens die Ebene dieser Stufe.', 403)
@@ -671,7 +671,7 @@ export async function matrixBox(db: Db, v: SanctionViewer, memberId: number, now
         .innerJoin(s.penalty, eq(s.penalty.id, s.offenseRecordPenalty.penaltyId)).where(inArray(s.offenseRecordPenalty.recordId, recs.map(r => r.id)))
     : []
   const zeusOf = new Map<string, boolean>()
-  const self = v.id === memberId
+  const self = ownDossierLocked(v.id === memberId, v.isSuperuser)
   const rows = []
   for (const r of [...recs].sort((a, b) => b.at.getTime() - a.at.getTime() || b.id - a.id)) {
     const o = matrix.offenses.find(x => x.id === r.offenseId)
