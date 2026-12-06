@@ -87,9 +87,23 @@ export function plainInline(text: string): string {
     .trim()
 }
 
+/**
+ * HTML-Kommentare entfernen, bis keiner mehr da ist; ein übrig gebliebenes „<!--“ fällt ebenfalls weg.
+ * Ausgegeben wird ohnehin nur als Text (kein v-html), das hält die Beschreibung trotzdem sauber.
+ */
+export function stripComments(text: string): string {
+  let prev: string
+  let out = text
+  do {
+    prev = out
+    out = out.replace(/<!--[\s\S]*?-->/g, '')
+  } while (out !== prev)
+  return out.replace(/<!--|-->/g, '')
+}
+
 /** PR-Beschreibung (Markdown) in Überschriften, Listenpunkte und Absätze, ohne Zuordnungszeilen und HTML-Kommentare */
 export function parseBody(markdown: string | null | undefined): BodyBlock[] {
-  const text = String(markdown ?? '').replace(/\r\n/g, '\n').replace(/<!--[\s\S]*?-->/g, '')
+  const text = stripComments(String(markdown ?? '').replace(/\r\n/g, '\n'))
   const blocks: BodyBlock[] = []
   let para: string[] = []
   let fence = false

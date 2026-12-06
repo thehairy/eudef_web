@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearGithubCache, type GithubConfig, loadPullCommits, loadPullPage, mentionedPrs, parseBody } from '../../server/lib/github.ts'
+import { clearGithubCache, stripComments, type GithubConfig, loadPullCommits, loadPullPage, mentionedPrs, parseBody } from '../../server/lib/github.ts'
 
 const cfg: GithubConfig = { repo: 'muster/portal', token: '', branch: 'main', liveBranch: 'live', apiBase: 'https://gh.test' }
 
@@ -39,6 +39,11 @@ describe('PR-Beschreibung', () => {
       { kind: 'li', text: 'Punkt zwei' },
     ])
     expect(parseBody(null)).toEqual([])
+  })
+
+  it('entfernt verschachtelte und offene HTML-Kommentare vollständig', () => {
+    expect(stripComments('a<!-<!-- x -->- y -->b')).toBe('ab')
+    expect(stripComments('a <!-- offen')).toBe('a  offen')
   })
 
   it('findet PR-Nummern nur in Klammern', () => {
