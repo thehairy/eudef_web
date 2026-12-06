@@ -8,6 +8,11 @@ export interface ModRef {
   workshopId: string
 }
 
+/** Kern-Mod; `featured` = auf der Landingpage vorgestellt (Beschreibung aus dem Steam Workshop) */
+export interface CoreMod extends ModRef {
+  featured?: boolean
+}
+
 /** Creator DLC: gekauft → DLC-Liste am Ende, nicht gekauft → Kompatibilitätsdaten ganz oben */
 export interface ModsetDlc {
   name: string
@@ -27,6 +32,8 @@ export interface ModsetOption {
   warning: string
   /** Standardmäßig aktiv: Spieler müssen die Mod selbst abwählen */
   defaultOn: boolean
+  /** Auf der Landingpage vorgestellt */
+  featured?: boolean
   /** Abhängigkeiten und Compats, die automatisch mitkommen */
   deps: ModRef[]
 }
@@ -43,7 +50,7 @@ export interface ModsetContent {
   coreName: string
   additionalName: string
   /** Reihenfolge = Ladereihenfolge */
-  core: ModRef[]
+  core: CoreMod[]
   dlcs: ModsetDlc[]
   groups: ModsetGroup[]
 }
@@ -161,7 +168,7 @@ export function normalizeModsetContent(raw: Partial<Omit<ModsetContent, 'groups'
     version: str(raw.version),
     coreName: str(raw.coreName),
     additionalName: str(raw.additionalName),
-    core: refs(raw.core),
+    core: (Array.isArray(raw.core) ? raw.core : []).map((x: Partial<CoreMod>) => ({ name: str(x?.name), workshopId: str(x?.workshopId), featured: !!x?.featured })),
     dlcs: (Array.isArray(raw.dlcs) ? raw.dlcs : []).map(d => ({ name: str(d?.name), appId: str(d?.appId), compatId: str(d?.compatId), compatName: str(d?.compatName) })),
     groups: (Array.isArray(raw.groups) ? raw.groups : []).map(g => ({
       name: str(g?.name),
@@ -172,6 +179,7 @@ export function normalizeModsetContent(raw: Partial<Omit<ModsetContent, 'groups'
         description: str(o?.description),
         warning: str(o?.warning),
         defaultOn: !!o?.defaultOn,
+        featured: !!o?.featured,
         deps: refs(o?.deps),
       })),
     })),
@@ -299,8 +307,9 @@ export function presetFileVersion(text: string): string | null {
  * Kern-Mods aus einem Launcher-Preset übernehmen: Kompatibilitätsdaten der DLCs und optionale Mods (samt Abhängigkeiten)
  * werden erkannt und ausgelassen, die Reihenfolge der Datei bleibt.
  */
-export function coreFromPreset(m: Pick<ModsetContent, 'dlcs' | 'groups'>, text: string): { core: ModRef[], skipped: number, fileVersion: string | null } {
-  const rows = parsePreset(text)
+export function coreFromPreset(m: Pick<ModsetContent, 'dlcs' | 'groups'> & { core?: CoreMod[] }, text: string): { core: CoreMod[], skipped: number, fileVersion: string | null } {
+  const featured = new Set((m.core ?? []).filter(c => c.featured).map(c => c.workshopId))
+  const rows = parsePreset(text).map(r => (featured.has(r.workshopId) ? { ...r, featured: true } : r))
   const skip = new Set<string>()
   for (const d of m.dlcs) if (d.compatId) skip.add(d.compatId)
   for (const g of m.groups) for (const o of g.options) if (o.workshopId) skip.add(o.workshopId)
@@ -388,4 +397,26 @@ export function modsetIssues(m: ModsetContent): string[] {
     }
   }
   return bad
+}
+
+/** Auf der Landingpage vorgestellte Mods (Kern und optional) in Modset-Reihenfolge, je Workshop-ID einmal */
+export function featuredMods(m: Pick<ModsetContent, 'core' | 'groups'>): ModRef[] {
+  const all = [...m.core.filter(c => c.featured), ...m.groups.flatMap(g => g.options.filter(o => o.featured))]
+  const seen = new Set<string>()
+  return all.filter(x => x.workshopId && !seen.has(x.workshopId) && seen.add(x.workshopId)).map(x => ({ name: x.name, workshopId: x.workshopId }))
+}
+
+/**
+ * Workshop-Beschreibung (Steam-BBCode) als kurzer Fließtext für die Landingpage: Bilder, Videos, Code und Überschriften fallen weg,
+ * Links behalten ihren Text, Absätze werden zu Leerzeichen; gekürzt am Wortende mit „…“.
+ */
+export function workshopSummary(bbcode: string, max = 280): string {
+  let t = (bbcode || '').slice(0, 20000).replace(/\[(img|previewyoutube|code|noparse|h1|h2|h3)[^\]]*\][\s\S]*?\[\/\1\]/gi, ' ')
+  t = t.replace(/\[url=[^\]]*\]([\s\S]*?)\[\/url\]/gi, '$1')
+  t = t.replace(/\[\*\]/g, ' · ').replace(/\[\/?[a-z0-9]+(?:=[^\]]*)?\]/gi, ' ')
+  t = t.replace(/https?:\/\/\S+/g, ' ').replace(/\s+/g, ' ').replace(/^[\s·]+/, '').trim()
+  if (t.length <= max) return t
+  const cut = t.slice(0, max + 1)
+  const at = cut.lastIndexOf(' ')
+  return `${(at > max * 0.6 ? cut.slice(0, at) : cut.slice(0, max)).replace(/[\s,;:.·–-]+$/, '')} …`
 }

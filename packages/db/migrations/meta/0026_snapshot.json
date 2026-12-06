@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "baf43e98-1d37-4760-b75d-7da665aa0c5b",
+  "id": "cae94fb5-7c48-4b6f-aaeb-41bda73b6c74",
   "prevId": "1beae1ac-c966-4fe7-808e-97bc24dfa169",
   "tables": {
     "account_setting": {
@@ -1046,6 +1046,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "featured": {
+          "name": "featured",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
         "sort": {
           "name": "sort",
           "type": "smallint unsigned",
@@ -1116,6 +1124,14 @@
         },
         "default_on": {
           "name": "default_on",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "featured": {
+          "name": "featured",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -1309,6 +1325,60 @@
           "name": "setting_key",
           "columns": [
             "key"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "workshop_info": {
+      "name": "workshop_info",
+      "columns": {
+        "workshop_id": {
+          "name": "workshop_id",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "description": {
+          "name": "description",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "found": {
+          "name": "found",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "fetched_at": {
+          "name": "fetched_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "workshop_info_workshop_id": {
+          "name": "workshop_info_workshop_id",
+          "columns": [
+            "workshop_id"
           ]
         }
       },

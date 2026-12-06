@@ -62,6 +62,8 @@ export const modsetItem = mysqlTable('modset_item', {
   /** Nur DLC: Steam-App-ID; workshopId ist dann die Compat-Workshop-ID */
   steamAppId: varchar({ length: 32 }),
   compatName: varchar({ length: 255 }),
+  /** Kern-Mod auf der Landingpage vorstellen */
+  featured: flag(),
   sort: sortOrder(),
 })
 
@@ -84,6 +86,8 @@ export const modsetOption = mysqlTable('modset_option', {
   warning: varchar({ length: 1000 }).notNull().default(''),
   /** Standardmäßig aktiv: Spieler wählen die Mod selbst ab */
   defaultOn: flag(),
+  /** Auf der Landingpage vorstellen */
+  featured: flag(),
   /** Abhängigkeiten und Compats, die automatisch mitkommen: [{ n, id }] */
   dependencies: json().$type<{ name: string, workshopId: string }[]>(),
   sort: sortOrder(),
@@ -102,6 +106,17 @@ export const modsetVersion = mysqlTable('modset_version', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, t => [uniqueIndex('modset_version_version_uq').on(t.version)])
+
+/** Zwischenspeicher für Titel und Beschreibung aus dem Steam Workshop (Landingpage), einmal am Tag erneuert */
+export const workshopInfo = mysqlTable('workshop_info', {
+  workshopId: varchar({ length: 32 }).primaryKey(),
+  title: varchar({ length: 255 }).notNull().default(''),
+  /** Beschreibung als Steam-BBCode, wie geliefert (gekürzt auf 20 000 Zeichen) */
+  description: text().notNull(),
+  /** false: Steam kennt die ID nicht oder sie ist privat */
+  found: flag(),
+  fetchedAt: instant().notNull(),
+})
 
 /** Changelog (Menü 07) */
 export const changelogEntry = mysqlTable('changelog_entry', {

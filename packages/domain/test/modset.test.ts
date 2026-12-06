@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   buildPreset, clearModsetGroup, coreFromPreset, modsetIssues, type ModsetContent, nextModsetVersion, normalizeModsetContent, normalizeSelection, parsePreset,
-  presetFileVersion, presetHtml, selectedWarnings, semverPlan, toggleModsetOption,
+  featuredMods, presetFileVersion, presetHtml, selectedWarnings, semverPlan, toggleModsetOption, workshopSummary,
 } from '../src/modset.ts'
 import { missionStats, rankDays, rankDaysText } from '../src/rank-times.ts'
 
@@ -128,7 +128,31 @@ describe('Standard-Mods und Warnungen', () => {
 
   it('liest ältere Archiv-Stände ohne Warnung/Standard', () => {
     const old = normalizeModsetContent({ version: 'v1.0.0', coreName: 'C', additionalName: 'A', core: [], dlcs: [], groups: [{ name: 'G', exactlyOne: false, options: [{ name: 'O', workshopId: '1', description: 'D' }] }] })
-    expect(old.groups[0]!.options[0]).toEqual({ name: 'O', workshopId: '1', description: 'D', warning: '', defaultOn: false, deps: [] })
+    expect(old.groups[0]!.options[0]).toEqual({ name: 'O', workshopId: '1', description: 'D', warning: '', defaultOn: false, featured: false, deps: [] })
+  })
+})
+
+describe('Vorgestellte Mods für die Landingpage', () => {
+  it('nimmt markierte Kern-Mods, dann markierte optionale, je ID einmal', () => {
+    const m = base()
+    m.core[1]!.featured = true
+    m.groups[1]!.options[0]!.featured = true
+    m.groups[0]!.options[1]!.featured = true // ohne Workshop-ID: fällt weg
+    expect(featuredMods(m)).toEqual([{ name: 'Kern B', workshopId: '300' }, { name: 'Inv 1', workshopId: '600' }])
+  })
+
+  it('übernimmt die Markierung beim Einlesen eines Launcher-Presets', () => {
+    const m = { ...base(), core: [{ name: 'Kern A', workshopId: '200', featured: true }] }
+    const r = coreFromPreset(m, presetHtml('X v1', [{ name: 'Kern A', workshopId: '200' }, { name: 'Neu', workshopId: '700' }], []))
+    expect(r.core).toEqual([{ name: 'Kern A', workshopId: '200', featured: true }, { name: 'Neu', workshopId: '700' }])
+  })
+
+  it('macht aus Steam-BBCode kurzen Fließtext ohne Bilder und Links', () => {
+    const text = '[h1]Titel[/h1]\n[img]https://example.invalid/a.png[/img]Ein [b]fetter[/b] Satz mit [url=https://example.invalid]Link[/url].\n[list][*]Eins[*]Zwei[/list] https://example.invalid/x'
+    expect(workshopSummary(text)).toBe('Ein fetter Satz mit Link. · Eins · Zwei')
+    const long = workshopSummary('Wort '.repeat(100), 40)
+    expect(long.endsWith(' …')).toBe(true)
+    expect(long.length).toBeLessThanOrEqual(42)
   })
 })
 

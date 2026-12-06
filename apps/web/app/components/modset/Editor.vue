@@ -189,6 +189,7 @@ async function save() {
       <p class="m-0 border-b border-line px-5 py-2.5 text-[12px] text-ink-soft">
         <strong class="text-warn-text">Reihenfolge = Ladereihenfolge.</strong> Im Preset stehen zuerst die Kompatibilitätsdaten nicht gekaufter C-DLCs,
         dann die Kern-Mods in dieser Reihenfolge, dann gewählte optionale Mods. Gekaufte C-DLCs stehen in der DLC-Liste am Ende. Umsortieren erhöht die Hotfix-Version.
+        Mit „Landingpage“ markierte Mods stellt die Startseite vor, mit der Beschreibung aus dem Steam Workshop (Kern-Mods zuerst, dann optionale).
       </p>
       <div class="max-h-105 overflow-auto">
         <table class="w-full min-w-160 border-collapse text-[13px]">
@@ -211,6 +212,13 @@ async function save() {
                 class="px-3 py-2 font-medium"
               >
                 WORKSHOP-ID
+              </th>
+              <th
+                scope="col"
+                class="px-3 py-2 font-medium"
+                title="Auf der Landingpage vorstellen, mit Beschreibung aus dem Steam Workshop"
+              >
+                LANDINGPAGE
               </th>
               <th
                 scope="col"
@@ -245,6 +253,13 @@ async function save() {
                   inputmode="numeric"
                   class="w-32.5 font-mono"
                   :aria-label="`Workshop-ID ${c.name}`"
+                />
+              </td>
+              <td class="px-3 py-1 text-center">
+                <EuCheck
+                  :checked="!!c.featured"
+                  :aria-label="`${c.name} auf der Landingpage`"
+                  @change="c.featured = ($event.target as HTMLInputElement).checked"
                 />
               </td>
               <td class="px-5 py-1 text-right whitespace-nowrap">
@@ -520,6 +535,12 @@ async function save() {
                 data-testid="modset-option-default"
               >
                 Standardmäßig aktiv{{ g.exactlyOne ? ' (Vorauswahl der Gruppe)' : '' }}
+              </EuCheckLabel>
+              <EuCheckLabel
+                :model-value="!!o.featured"
+                @update:model-value="v => (o.featured = v)"
+              >
+                Auf der Landingpage
               </EuCheckLabel>
               <EuInput
                 v-model="o.warning"

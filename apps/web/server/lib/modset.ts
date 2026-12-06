@@ -8,6 +8,7 @@ import { count, eq, listModsetVersions, loadModsetVersion, loadStoredModset, sav
 import { berlinDate, compatNameFor, modsetIssues, type ModsetContent, nextModsetVersion, normalizeModsetContent, SEMVER_LABEL } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { invalidateFeaturedMods } from './workshop.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -80,12 +81,12 @@ export function cleanModset(m: ModsetContent): ModsetContent {
     version: t(m.version),
     coreName: t(m.coreName),
     additionalName: t(m.additionalName),
-    core: m.core.map(c => ({ name: t(c.name), workshopId: t(c.workshopId) })),
+    core: m.core.map(c => ({ name: t(c.name), workshopId: t(c.workshopId), featured: !!c.featured })),
     dlcs: m.dlcs.map(d => ({ name: t(d.name), appId: t(d.appId), compatId: t(d.compatId), compatName: t(d.compatName) || (t(d.compatId) ? compatNameFor(t(d.name)) : '') })),
     groups: m.groups.map(g => ({
       name: t(g.name),
       exactlyOne: g.exactlyOne,
-      options: g.options.map(o => ({ name: t(o.name), workshopId: t(o.workshopId), description: t(o.description), warning: t(o.warning), defaultOn: o.defaultOn, deps: o.deps.map(x => ({ name: t(x.name), workshopId: t(x.workshopId) })) })),
+      options: g.options.map(o => ({ name: t(o.name), workshopId: t(o.workshopId), description: t(o.description), warning: t(o.warning), defaultOn: o.defaultOn, featured: !!o.featured, deps: o.deps.map(x => ({ name: t(x.name), workshopId: t(x.workshopId) })) })),
     })),
   }
 }
@@ -103,7 +104,7 @@ export async function saveModset(db: Database, actor: Actor, input: SaveModsetIn
   const next = cleanModset(input)
   const bad = modsetIssues(next)
   if (bad.length) throw new ServiceError(`Bitte prüfen: ${bad.slice(0, 4).join(', ')}${bad.length > 4 ? ' …' : ''} – Name und Workshop-/App-ID (nur Ziffern) nötig.`)
-  return db.transaction(async (tx: Tx) => {
+  const result = await db.transaction(async (tx: Tx) => {
     const old = await loadModset(tx)
     if (old.exists && old.version !== input.baseVersion.trim()) {
       throw new ServiceError(`Das Modset wurde inzwischen geändert (jetzt ${old.version}). Bitte neu laden und die Änderungen erneut eintragen.`, 409)
@@ -123,4 +124,6 @@ export async function saveModset(db: Database, actor: Actor, input: SaveModsetIn
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'modset.save', entity: 'modset', entityId: null, data: { from: old.version, to: saved.version, kind: v.manual ? 'manual' : v.plan.kind } })
     return { version: saved.version, from: old.version }
   })
+  invalidateFeaturedMods()
+  return result
 }

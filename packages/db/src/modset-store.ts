@@ -12,12 +12,12 @@ export interface StoredModset {
   version: string
   coreName: string
   additionalName: string
-  core: { name: string, workshopId: string }[]
+  core: { name: string, workshopId: string, featured?: boolean }[]
   dlcs: { name: string, appId: string, compatId: string, compatName: string }[]
   groups: {
     name: string
     exactlyOne: boolean
-    options: { name: string, workshopId: string, description: string, warning: string, defaultOn: boolean, deps: { name: string, workshopId: string }[] }[]
+    options: { name: string, workshopId: string, description: string, warning: string, defaultOn: boolean, featured?: boolean, deps: { name: string, workshopId: string }[] }[]
   }[]
 }
 
@@ -39,7 +39,7 @@ export async function loadStoredModset(db: Db): Promise<(StoredModset & StoredMo
     version: head.m.version,
     coreName: head.m.coreName,
     additionalName: head.m.additionalName,
-    core: items.filter(i => i.kind === 'core').map(i => ({ name: i.name, workshopId: i.workshopId ?? '' })),
+    core: items.filter(i => i.kind === 'core').map(i => ({ name: i.name, workshopId: i.workshopId ?? '', featured: i.featured })),
     dlcs: items.filter(i => i.kind === 'dlc').map(i => ({ name: i.name, appId: i.steamAppId ?? '', compatId: i.workshopId ?? '', compatName: i.compatName ?? '' })),
     groups: groups.map(g => ({
       name: g.name,
@@ -50,6 +50,7 @@ export async function loadStoredModset(db: Db): Promise<(StoredModset & StoredMo
         description: o.description ?? '',
         warning: o.warning,
         defaultOn: o.defaultOn,
+        featured: o.featured,
         deps: (o.dependencies ?? []).map(d => ({ name: d.name, workshopId: d.workshopId })),
       })),
     })),
@@ -87,7 +88,7 @@ export async function saveStoredModset(tx: Tx, m: StoredModset, meta: { updatedO
   await tx.delete(s.modset)
   await tx.insert(s.modset).values({ version: m.version, coreName: m.coreName, additionalName: m.additionalName, updatedOn: meta.updatedOn, updatedById: meta.updatedById })
   const items = [
-    ...m.core.map((c, i) => ({ kind: 'core' as const, name: c.name, workshopId: c.workshopId, sort: i })),
+    ...m.core.map((c, i) => ({ kind: 'core' as const, name: c.name, workshopId: c.workshopId, featured: !!c.featured, sort: i })),
     ...m.dlcs.map((d, i) => ({ kind: 'dlc' as const, name: d.name, steamAppId: d.appId, workshopId: d.compatId || null, compatName: d.compatName || null, sort: i })),
   ]
   if (items.length) await tx.insert(s.modsetItem).values(items)
@@ -101,6 +102,7 @@ export async function saveStoredModset(tx: Tx, m: StoredModset, meta: { updatedO
         description: o.description || null,
         warning: o.warning.slice(0, 1000),
         defaultOn: o.defaultOn,
+        featured: !!o.featured,
         dependencies: o.deps.map(x => ({ name: x.name, workshopId: x.workshopId })),
         sort: oi,
       })))

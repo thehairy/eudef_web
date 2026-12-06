@@ -143,7 +143,7 @@ test.describe('Lexikon, Modset und Changelog', () => {
     await expect(page.getByTestId('modset-stand')).toContainText(`Stand v${M + 1}.0.0`)
   })
 
-  test('Modset: Warnung je Mod, Version von Hand, ältere Version laden und löschen', async ({ page }, info) => {
+  test('Modset: Warnung je Mod, Version von Hand, ältere Version laden und löschen, Mods auf der Landingpage', async ({ page }, info) => {
     test.skip(variantOf(info.project.name) !== 1, 'Modset gibt es nur einmal: nur im Desktop-Lauf ändern')
     test.skip(!(await e2eModset()), 'lokale Datenbank hat ein echtes Modset')
     await reset('techie', info)
@@ -155,6 +155,7 @@ test.describe('Lexikon, Modset und Changelog', () => {
       await page.getByRole('button', { name: 'Modset bearbeiten' }).click()
       const editor = page.getByTestId('modset-editor')
       await editor.getByLabel('Warnung E2E Option Karte').fill('Nur für den Missionsbau – nicht auf dem Server laden.')
+      await editor.getByLabel('E2E Kern Eins auf der Landingpage').check()
       await editor.getByTestId('modset-version').fill('v1.5.0')
       await editor.getByTestId('modset-save').click()
       await expect(page.getByText('Modset gespeichert – Stand v1.5.0.')).toBeVisible()
@@ -183,6 +184,14 @@ test.describe('Lexikon, Modset und Changelog', () => {
       await versions.getByRole('button', { name: 'Wirklich löschen' }).click()
       await expect(page.getByText('Version v1.0.0 gelöscht.')).toBeVisible()
       await expect(versions).not.toContainText('v1.0.0')
+
+      // Markierte Mod erscheint auf der Landingpage mit der Beschreibung aus dem Workshop (Steam-Attrappe), ohne Bild-BBCode
+      await page.goto('/')
+      const featured = page.getByTestId('landing-featured-mods')
+      await expect(featured).toContainText('E2E Kern Eins')
+      await expect(featured).toContainText('Erfundene Beschreibung aus dem Workshop für die Landingpage.')
+      await expect(featured).not.toContainText('example.invalid')
+      await expect(featured.getByRole('link', { name: 'STEAM WORKSHOP ↗' })).toHaveAttribute('href', /id=900001$/)
     }
     finally {
       await e2eModset()
