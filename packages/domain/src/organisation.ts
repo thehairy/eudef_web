@@ -62,3 +62,45 @@ export function adminAreas(perms: readonly PermissionKey[], isSuperuser: boolean
 export function adminHome(perms: readonly PermissionKey[], isSuperuser: boolean): AdminAreaKey | null {
   return adminAreas(perms, isSuperuser)[0]?.key ?? null
 }
+
+/** Gruppe der Dienstposten, die keinem Bereich im Organigramm zugewiesen sind */
+export const POSTS_WITHOUT_PLACE = 'Nicht im Organigramm'
+/** Gruppe der Leiter-Posten der OEs */
+export const POSTS_OE_LEAD = 'OE-Leitung'
+
+export interface PostPlaces {
+  /** Abteilungen in Organigramm-Reihenfolge, Einheiten ebenso */
+  departments: readonly { id: number, kind: 'command' | 'staff' | 'oe', name: string, code: string, staffCode: string, sections: readonly { id: number, name: string }[] }[]
+  /** Platz eines Dienstpostens im Organigramm (org_post_slot) */
+  slots: readonly { postId: number, departmentId: number | null, sectionId: number | null }[]
+  /** Leiter-Posten der OEs */
+  oeLeadPostIds: readonly (number | null)[]
+}
+
+/**
+ * Dienstposten für die Auswahl im Profil: gruppiert nach ihrem Bereich im Organigramm (Reihenfolge wie dort,
+ * Beschriftung wie im Adminpanel, z. B. „B1 · Verwaltung“), danach die OE-Leitungen, zuletzt alles ohne Bereich.
+ * Innerhalb einer Gruppe alphabetisch. Leere Gruppen entfallen.
+ */
+export function groupPostsByPlace<P extends { id: number, name: string }>(posts: readonly P[], places: PostPlaces): { label: string, posts: P[] }[] {
+  const groups: { key: string, label: string, posts: P[] }[] = []
+  for (const d of places.departments) {
+    if (d.kind === 'oe') continue
+    const short = d.staffCode || d.code || d.name
+    groups.push({ key: `d${d.id}`, label: d.kind === 'command' ? `${d.name} · Kommandantur` : `${short} · Leitung`, posts: [] })
+    for (const sec of d.sections) groups.push({ key: `s${sec.id}`, label: `${short} · ${sec.name || '(ohne Namen)'}`, posts: [] })
+  }
+  const oeLead = { key: 'oe', label: POSTS_OE_LEAD, posts: [] as P[] }
+  const rest = { key: 'none', label: POSTS_WITHOUT_PLACE, posts: [] as P[] }
+  groups.push(oeLead, rest)
+  const byKey = new Map(groups.map(g => [g.key, g]))
+  const oeLeads = new Set(places.oeLeadPostIds)
+  for (const p of posts) {
+    const slot = places.slots.find(sl => sl.postId === p.id)
+    const key = slot?.sectionId ? `s${slot.sectionId}` : slot?.departmentId ? `d${slot.departmentId}` : null
+    const target = (key ? byKey.get(key) : undefined) ?? (oeLeads.has(p.id) ? oeLead : rest)
+    target.posts.push(p)
+  }
+  const collator = new Intl.Collator('de', { numeric: true, sensitivity: 'base' })
+  return groups.filter(g => g.posts.length).map(g => ({ label: g.label, posts: g.posts.sort((a, b) => collator.compare(a.name, b.name)) }))
+}
