@@ -41,7 +41,6 @@ function toggle(id: string) {
       >
         {{ mod.name }}
       </button>
-      <span class="font-mono text-[15px] font-medium py-2.25 px-3.75 border-2 border-accent rounded-sm text-accent-text bg-bg">EUDEF-Mods</span>
     </div>
     <div
       v-else
@@ -52,7 +51,6 @@ function toggle(id: string) {
         :key="mod"
         class="font-mono text-[15px] font-medium py-2.5 px-4 border border-line-strong rounded-sm bg-bg"
       >{{ mod }}</span>
-      <span class="font-mono text-[15px] font-medium py-2.25 px-3.75 border-2 border-accent rounded-sm text-accent-text bg-bg">EUDEF-Mods</span>
     </div>
     <div
       v-if="current"
