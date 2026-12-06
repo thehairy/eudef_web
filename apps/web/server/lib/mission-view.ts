@@ -2,7 +2,7 @@
  * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
  * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNull, or, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, schema as s } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, briefingVars, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
@@ -94,7 +94,43 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
     })
   }
-  const past = await db.select({
+  const past = await pastOperations(db, { limit: PAST_PAGE })
+  return {
+    upcoming: cards.filter(c => c.status === 'published'),
+    waiting: cards.filter(c => c.status !== 'published'),
+    past: past.items,
+    pastTotal: past.total,
+    canCreate: v.permissions.includes('mission.create'),
+  }
+}
+
+/** Seitengröße der Liste „Vergangene Einsätze & AAR“ */
+export const PAST_PAGE = 30
+
+/**
+ * Vergangene Einsätze (Events mit AAR), neueste zuerst, seitenweise. `q` sucht in Titel, Karte, Event-Nummer und
+ * Hauptzeus. `total` zählt alle Treffer, damit die Liste „x von y“ zeigen und weiter nachladen kann.
+ */
+export async function pastOperations(db: Db, opts: { offset?: number, limit?: number, q?: string } = {}) {
+  const offset = Math.max(0, Math.floor(opts.offset ?? 0))
+  const limit = Math.min(200, Math.max(1, Math.floor(opts.limit ?? PAST_PAGE)))
+  const q = (opts.q ?? '').trim().slice(0, 100)
+  let where
+  if (q) {
+    const pat = `%${q.replace(/[\\%_]/g, m => `\\${m}`)}%`
+    const no = /^#?(\d{1,9})$/.exec(q)
+    const zeusHit = db.select({ id: s.operationZeus.operationId }).from(s.operationZeus)
+      .leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
+      .where(and(eq(s.operationZeus.position, 1), or(like(s.operationZeus.displayName, pat), like(s.member.callsign, pat))))
+    where = or(
+      like(s.operation.title, pat),
+      like(s.operation.mapName, pat),
+      inArray(s.operation.id, zeusHit),
+      ...(no ? [eq(s.operation.eventNo, Number(no[1]))] : []),
+    )
+  }
+  const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(s.operation).where(where)
+  const rows = await db.select({
     id: s.operation.id,
     eventNo: s.operation.eventNo,
     type: s.operation.type,
@@ -103,25 +139,30 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     map: s.operation.mapName,
     participants: count(s.participation.memberId),
   }).from(s.operation).leftJoin(s.participation, eq(s.participation.operationId, s.operation.id))
-    .groupBy(s.operation.id).orderBy(desc(s.operation.date)).limit(30)
-  const pastZeus = past.length
+    .where(where)
+    .groupBy(s.operation.id).orderBy(desc(s.operation.date), desc(s.operation.id)).limit(limit).offset(offset)
+  const zeus = rows.length
     ? await db.select({ operationId: s.operationZeus.operationId, name: s.operationZeus.displayName, callsign: s.member.callsign })
         .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
-        .where(and(inArray(s.operationZeus.operationId, past.map(p => p.id)), eq(s.operationZeus.position, 1)))
+        .where(and(inArray(s.operationZeus.operationId, rows.map(p => p.id)), eq(s.operationZeus.position, 1)))
     : []
-  const mapsByName = new Map((await db.select({ name: s.catalogMap.name, biome: s.catalogMap.biome, image: s.catalogMap.image }).from(s.catalogMap)).map(m => [m.name, m]))
+  const maps = rows.length
+    ? new Map((await db.select({ name: s.catalogMap.name, biome: s.catalogMap.biome, image: s.catalogMap.image }).from(s.catalogMap)
+        .where(inArray(s.catalogMap.name, [...new Set(rows.map(p => p.map))]))).map(m => [m.name, m]))
+    : new Map<string, { biome: string | null, image: string | null }>()
   return {
-    upcoming: cards.filter(c => c.status === 'published'),
-    waiting: cards.filter(c => c.status !== 'published'),
-    past: past.map(p => ({
-      ...p,
-      typeLabel: eventTypeLabel(p.type),
-      typeColor: typeColor(p.type),
-      biome: mapsByName.get(p.map)?.biome ?? '',
-      image: mapsByName.get(p.map)?.image ?? null,
-      zeus: pastZeus.find(z => z.operationId === p.id)?.callsign ?? pastZeus.find(z => z.operationId === p.id)?.name ?? '',
-    })),
-    canCreate: v.permissions.includes('mission.create'),
+    total: Number(total),
+    items: rows.map((p) => {
+      const z = zeus.find(x => x.operationId === p.id)
+      return {
+        ...p,
+        typeLabel: eventTypeLabel(p.type),
+        typeColor: typeColor(p.type),
+        biome: maps.get(p.map)?.biome ?? '',
+        image: maps.get(p.map)?.image ?? null,
+        zeus: z?.callsign ?? z?.name ?? '',
+      }
+    }),
   }
 }
 
