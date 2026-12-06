@@ -21,7 +21,7 @@ export interface FakeTs3State {
   serverPort: number
   serverName: string
   channels: { cid: number, pid: number, name: string, order: number }[]
-  groups: { sgid: string, name: string, type?: number }[]
+  groups: { sgid: string, name: string, type?: number, sortid?: number }[]
   clients: FakeClient[]
   /** cldbid → Servergruppen */
   membership: Map<number, Set<string>>
@@ -53,11 +53,12 @@ export function defaultState(): FakeTs3State {
       { cid: 5, pid: 0, name: 'AFK', order: 2 },
     ],
     groups: [
-      { sgid: '6', name: 'Server Admin' },
-      { sgid: '8', name: 'Guest' },
-      { sgid: '10', name: 'Mitglied' },
-      { sgid: '11', name: 'Jäger' },
-      { sgid: '12', name: 'Gefreiter' },
+      // sortid absichtlich gegen ID- und Namensreihenfolge (wie im TS-Client sortiert)
+      { sgid: '6', name: 'Server Admin', sortid: 1 },
+      { sgid: '8', name: 'Guest', sortid: 90 },
+      { sgid: '10', name: 'Mitglied', sortid: 30 },
+      { sgid: '11', name: 'Jäger', sortid: 20 },
+      { sgid: '12', name: 'Gefreiter', sortid: 20 },
       { sgid: '2', name: 'Admin Server Query', type: 2 },
     ],
     clients: [],
@@ -163,7 +164,7 @@ export async function startFakeTs3(state: FakeTs3State = defaultState(), port = 
             ok(state.channels.map(c => row({ cid: c.cid, pid: c.pid, channel_order: c.order, channel_name: c.name, total_clients: 0 })).join('|'))
             break
           case 'servergrouplist':
-            ok(state.groups.map(g => row({ sgid: g.sgid, name: g.name, type: g.type ?? 1 })).join('|'))
+            ok(state.groups.map(g => row({ sgid: g.sgid, name: g.name, type: g.type ?? 1, sortid: g.sortid ?? 0 })).join('|'))
             break
           case 'servergroupsbyclientid': {
             const set = state.membership.get(Number(p.cldbid))

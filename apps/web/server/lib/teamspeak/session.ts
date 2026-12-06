@@ -28,6 +28,14 @@ export interface TsGroup {
   name: string
 }
 
+/**
+ * Reihenfolge wie im TeamSpeak-Client: aufsteigend nach sortid,
+ * bei gleicher sortid nach Gruppen-ID.
+ */
+export function sortTsGroups<T extends { id: string, sortId: number }>(groups: T[]): T[] {
+  return [...groups].sort((a, b) => a.sortId - b.sortId || Number(a.id) - Number(b.id))
+}
+
 /** Für Tests austauschbar */
 export type Connector = (cfg: TsConfig) => Promise<TsSession>
 
@@ -87,7 +95,8 @@ export async function openSession(cfg: TsConfig): Promise<TsSession> {
     async groups() {
       const rows = await q.send('servergrouplist')
       // type 1 = normale Gruppen; 0 = Vorlagen, 2 = ServerQuery-Gruppen
-      return rows.filter(r => r.type === '1').map(r => ({ id: r.sgid ?? '', name: r.name ?? '' })).filter(g => g.id)
+      const list = rows.filter(r => r.type === '1' && r.sgid).map(r => ({ id: r.sgid!, name: r.name ?? '', sortId: num(r.sortid) }))
+      return sortTsGroups(list).map(({ id, name }) => ({ id, name }))
     },
     async groupsOf(cldbid) {
       const rows = await q.send('servergroupsbyclientid', { cldbid })
