@@ -231,11 +231,15 @@ watch(allRoles, (roles) => {
   for (const r of roles) ulDraft[r.id] = r.own as Level
 }, { immediate: true })
 const ulChanged = computed(() => allRoles.value.filter(r => (ulDraft[r.id] ?? null) !== (r.own ?? null)))
-function segStyle(i: number, seg: typeof SEG[number], on: boolean) {
+/** Segment, das eine Regel freischaltet (wirksame Stufe aus der Regel), solange nicht genau diese Stufe selbst gewählt ist */
+function isRuleSeg(r: { id: number, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
+  return !!r.rule && seg.value === r.level && (ulDraft[r.id] ?? null) !== seg.value
+}
+function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
-  return radius + (on
-    ? `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
-    : 'z-index: 0; background: var(--surface-100); color: var(--ink-dim); border-color: var(--line-strong)')
+  if (on) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
+  if (rule) return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 700'
+  return radius + 'z-index: 0; background: var(--surface-100); color: var(--ink-dim); border-color: var(--line-strong)'
 }
 async function saveUnlocks() {
   const changes = ulChanged.value.map(r => ({ roleId: r.id, level: ulDraft[r.id] ?? null }))
@@ -1756,7 +1760,7 @@ async function unlinkDiscord() {
             <div
               class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4"
             >
-              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span>
+              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span>
             </div>
             <div
               class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))]"
@@ -1778,14 +1782,10 @@ async function unlinkDiscord() {
                   class="flex items-center gap-2 border-t border-t-[#1B1F27] px-3 py-1.25"
                   :class="(ulDraft[r.id] ?? null) !== (r.own ?? null) ? 'bg-accent-soft' : ''"
                 >
-                  <span class="flex flex-[1_1_auto] min-w-0 items-baseline gap-1.5"><span
-                    :title="r.name"
-                    class="text-ink text-[13px] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
-                  >{{ r.name }}</span><span
-                    v-if="r.rule"
-                    :title="`${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.`"
-                    class="flex-none font-mono text-rule-text text-[10px] whitespace-nowrap"
-                  >REGEL {{ SEG.find(x => x.value === r.level)?.label }}</span></span>
+                  <span
+                    :title="r.rule ? `${r.name}\n${r.rule}. Eine eigene Freigabe bleibt auch, wenn die Bedingung wegfällt.` : r.name"
+                    class="flex-[1_1_auto] text-ink text-[13px] min-w-0 whitespace-nowrap overflow-hidden text-ellipsis"
+                  >{{ r.name }}</span>
                   <span
                     class="flex-none inline-flex"
                     role="group"
@@ -1795,10 +1795,11 @@ async function unlinkDiscord() {
                     :key="sg.label"
                     type="button"
                     :aria-pressed="(ulDraft[r.id] ?? null) === sg.value"
-                    :aria-label="`${r.name}: ${sg.title}`"
-                    :title="sg.title"
+                    :aria-label="`${r.name}: ${sg.title}${isRuleSeg(r, sg) ? ' (durch Regel)' : ''}`"
+                    :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : sg.title"
+                    :data-rule="isRuleSeg(r, sg) || undefined"
                     class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
-                    :style="segStyle(i, sg, (ulDraft[r.id] ?? null) === sg.value)"
+                    :style="segStyle(i, sg, (ulDraft[r.id] ?? null) === sg.value, isRuleSeg(r, sg))"
                     @click="ulDraft[r.id] = sg.value"
                   >{{ sg.label }}</button></span>
                 </div>
