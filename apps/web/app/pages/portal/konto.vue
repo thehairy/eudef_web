@@ -10,7 +10,7 @@ import { downloadJson, safeFileName } from '~/utils/download'
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Konto & Datenschutz · EUDEF', robots: 'noindex' })
 
-type Settings = { notifyMissions: boolean, notifySlot: boolean, notifyFeedback: boolean, notifyPromotion: boolean, accent: 'blue' | 'olive' | 'amber', slotView: 'tiles' | 'list' }
+type Settings = { notifyMissions: boolean, notifySlot: boolean, notifyFeedback: boolean, notifyPromotion: boolean, accent: 'blue' | 'olive' | 'amber' | 'red' | 'neon-green' | 'neon-pink' | 'neon-cyan', slotView: 'tiles' | 'list' }
 
 const { me, refresh: refreshMe } = useAuth()
 const toast = useToast()
@@ -67,6 +67,10 @@ const accents = [
   { value: 'blue', label: 'Blau', swatch: 'var(--accent-blue)' },
   { value: 'olive', label: 'Oliv', swatch: '#6B8E23' },
   { value: 'amber', label: 'Orange', swatch: '#D97706' },
+  { value: 'red', label: 'Rot', swatch: 'var(--accent-red)' },
+  { value: 'neon-green', label: 'Neongrün', swatch: 'var(--accent-neon-green)' },
+  { value: 'neon-pink', label: 'Neonpink', swatch: 'var(--accent-neon-pink)' },
+  { value: 'neon-cyan', label: 'Neoncyan', swatch: 'var(--accent-neon-cyan)' },
 ] as const
 
 const slotViews = [

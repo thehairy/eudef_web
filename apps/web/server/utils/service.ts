@@ -38,6 +38,6 @@ export async function requireSuperuser(event: H3Event): Promise<MemberAuth> {
 }
 
 /** Handelnde Person mit wirksamen Rechten (Missionen) */
-export function viewerOf(auth: MemberAuth): Actor & { permissions: readonly string[] } {
-  return { id: auth.memberId, callsign: auth.card.callsign, permissions: auth.permissions }
+export function viewerOf(auth: MemberAuth): Actor & { permissions: readonly string[], isSuperuser: boolean } {
+  return { id: auth.memberId, callsign: auth.card.callsign, permissions: auth.permissions, isSuperuser: auth.card.isSuperuser }
 }

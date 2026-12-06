@@ -341,7 +341,7 @@ export async function requestClaim(db: Database, input: { discordId: string, dis
 
 /* ------------------------------------------------------------------ Kontoseite */
 
-export const ACCENTS = ['blue', 'olive', 'amber'] as const
+export const ACCENTS = ['blue', 'olive', 'amber', 'red', 'neon-green', 'neon-pink', 'neon-cyan'] as const
 export const SLOT_VIEWS = ['tiles', 'list'] as const
 
 export interface AccountSettings {

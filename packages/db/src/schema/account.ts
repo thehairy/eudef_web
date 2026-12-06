@@ -11,7 +11,7 @@ export const accountSetting = mysqlTable('account_setting', {
   notifySlot: boolean().notNull().default(true),
   notifyFeedback: boolean().notNull().default(true),
   notifyPromotion: boolean().notNull().default(true),
-  accent: mysqlEnum(['blue', 'olive', 'amber']).notNull().default('blue'),
+  accent: mysqlEnum(['blue', 'olive', 'amber', 'red', 'neon-green', 'neon-pink', 'neon-cyan']).notNull().default('blue'),
   slotView: mysqlEnum(['tiles', 'list']).notNull().default('tiles'),
 })
 

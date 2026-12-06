@@ -5,7 +5,7 @@
  * Besetzung wie die Slotliste (Status, zurückgehaltene Stunden, Feedback an Personen) und Fehlen.
  */
 import { fmtHours } from '@eudef/domain'
-import { fmtDay, fmtWhen } from '~/utils/format'
+import { apiError, fmtDay, fmtWhen } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
@@ -41,6 +41,24 @@ const tileCls = (t: Tile) => (!t.filled
     : 'border-line bg-surface-100')
 const RATING_LABELS: [string, string][] = [['mission', 'Mission'], ['zeus', 'Zeus'], ['team', 'Team'], ['lead', 'Teamleitung']]
 const fmtAvg = (n: number | null | undefined) => (n == null ? '–' : n.toFixed(1).replace('.', ','))
+const toast = useToast()
+const fbDel = ref<number | null>(null)
+const fbBusy = ref(false)
+async function deleteFeedback(feedbackId: number) {
+  fbBusy.value = true
+  try {
+    await $fetch(`/api/events/${id.value}/feedback/${feedbackId}`, { method: 'DELETE' })
+    toast.add({ title: 'Feedback gelöscht.', color: 'success' })
+    fbDel.value = null
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    fbBusy.value = false
+  }
+}
 const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(t => t.member && !t.absent).map(t => t.member!.id))
 </script>
 
@@ -212,6 +230,54 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
               </ul>
             </div>
           </div>
+          <div
+            v-if="ev.feedback.results.entries.length"
+            class="border-t border-line pt-3"
+            data-testid="feedback-entries"
+          >
+            <EuLabel
+              as="p"
+              class="m-0 mb-2"
+            >
+              ABGABEN · SUPERUSER
+            </EuLabel>
+            <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+              <li
+                v-for="f in ev.feedback.results.entries"
+                :key="f.id"
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
+              >
+                <strong>{{ f.name }}</strong><span class="font-mono text-[12px] text-ink-muted">{{ fmtWhen(f.at) }}</span>
+                <EuButton
+                  v-if="fbDel !== f.id"
+                  variant="danger"
+                  size="s"
+                  class="ml-auto"
+                  data-testid="feedback-delete"
+                  @click="fbDel = f.id"
+                >
+                  Löschen
+                </EuButton>
+                <span
+                  v-else
+                  class="ml-auto flex flex-wrap items-center gap-2"
+                >
+                  <span class="text-[12px] text-ink-muted">{{ ev.feedback.required ? 'Zurückgehaltene Zeit wird wieder zurückgehalten, bis neu abgegeben ist.' : '' }}</span>
+                  <EuButton
+                    size="s"
+                    @click="fbDel = null"
+                  >Abbrechen</EuButton>
+                  <EuButton
+                    variant="danger"
+                    size="s"
+                    :disabled="fbBusy"
+                    data-testid="feedback-delete-confirm"
+                    @click="deleteFeedback(f.id)"
+                  >Endgültig löschen</EuButton>
+                </span>
+              </li>
+            </ul>
+          </div>
           <ul
             v-if="ev.feedback.results.texts.length"
             class="m-0 flex list-none flex-col gap-2.5 p-0"
@@ -261,6 +327,11 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           </div>
         </EuCard>
       </template>
+      <EventDeleteBox
+        v-if="ev.perms.delete"
+        :impact-url="`/api/events/${ev.id}/delete-impact`"
+        :delete-url="`/api/events/${ev.id}`"
+      />
       <EuCard
         v-if="ev.promotions.list.length"
         aria-label="Beförderungsvorschläge"

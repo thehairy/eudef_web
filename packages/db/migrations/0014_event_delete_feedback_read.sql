@@ -1,0 +1,8 @@
+ALTER TABLE `person_feedback` ADD `read_at` datetime(3);--> statement-breakpoint
+ALTER TABLE `record_entry` ADD `operation_id` int unsigned;--> statement-breakpoint
+ALTER TABLE `record_entry` ADD CONSTRAINT `record_entry_operation_id_operation_id_fk` FOREIGN KEY (`operation_id`) REFERENCES `operation`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+CREATE INDEX `record_entry_operation_idx` ON `record_entry` (`operation_id`);--> statement-breakpoint
+UPDATE `person_feedback` SET `read_at` = `at` WHERE `read_at` IS NULL;--> statement-breakpoint
+UPDATE `record_entry` r JOIN `operation` o ON o.`date` = r.`date` AND (LOCATE(CONCAT('Teilnahme an „', o.`title`, '“'), r.`text`) = 1 OR LOCATE(CONCAT('Einsatzzeit „', o.`title`, '“ korrigiert'), r.`text`) = 1) SET r.`operation_id` = o.`id` WHERE r.`import_ref` IS NULL AND r.`kind` = 'SONSTIGES' AND r.`operation_id` IS NULL;--> statement-breakpoint
+UPDATE `record_entry` r JOIN `offense_record` x ON x.`member_id` = r.`member_id` AND x.`operation_id` IS NOT NULL AND x.`by_id` IS NULL AND x.`by_name` = 'System (Matrix)' AND ABS(TIMESTAMPDIFF(SECOND, x.`at`, r.`created_at`)) <= 5 SET r.`operation_id` = x.`operation_id` WHERE r.`kind` = 'SANKTION' AND r.`text` LIKE 'Matrix: %· automatisch' AND r.`operation_id` IS NULL;--> statement-breakpoint
+UPDATE `record_entry` r JOIN `offense_record` x ON x.`member_id` = r.`member_id` AND x.`operation_id` IS NOT NULL AND x.`by_id` IS NULL AND x.`by_name` = 'System (Matrix)' AND x.`revoked_at` IS NOT NULL AND ABS(TIMESTAMPDIFF(SECOND, x.`revoked_at`, r.`created_at`)) <= 5 SET r.`operation_id` = x.`operation_id` WHERE r.`kind` = 'SANKTION' AND r.`text` LIKE 'Sanktion zurückgenommen: %· durch System' AND r.`operation_id` IS NULL;

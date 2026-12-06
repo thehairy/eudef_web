@@ -25,6 +25,7 @@ function gateDate(d: Date) {
 export interface ViewerInfo {
   memberId: number
   permissions: readonly string[]
+  isSuperuser?: boolean
 }
 
 const typeColor = (t: string) => EVENT_TYPES.find(x => x.key === t)?.color ?? '#7C8595'
@@ -403,6 +404,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       end: manage && canEndEarly(st.m, now),
       ownTemplates: v.permissions.includes('slots.own'),
       resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
+      /** Mission samt Einsatz löschen (nur Superuser) */
+      deleteEvent: !!v.isSuperuser,
     },
     gate: { ok: gate.ok && st.m.status === 'published', why: gate.why ?? null, until: gate.until ?? null, text: gateText(gate, gateDate) },
     approval: {
