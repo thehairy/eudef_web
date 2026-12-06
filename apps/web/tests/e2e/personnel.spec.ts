@@ -206,6 +206,14 @@ test.describe('Beförderungen, Dienstakte und Sanktionen (Phase 7)', () => {
 
     await page.goto('/portal/admin/sanktionen')
     await expect(page.getByTestId('sanc-stage').first()).toBeVisible()
+    // Fehlen im Slot: Stufen hinzufügen und wieder entfernen
+    const roleStages = page.getByTestId('sanc-role-stage')
+    const before = await roleStages.count()
+    await page.locator('[aria-label="Wiederholtes Fehlen in derselben Rolle"]').getByRole('button', { name: '+ Stufe' }).click()
+    await expect(roleStages).toHaveCount(before + 1)
+    await expect(roleStages.last()).toContainText('jedes weitere Fehlen')
+    await roleStages.last().getByRole('button', { name: 'Stufe entfernen' }).click()
+    await expect(roleStages).toHaveCount(before)
     await page.getByTestId('admin-matrix').getByRole('button', { name: E2E_OFFENSE }).click()
     const stage = page.getByTestId('matrix-stage-edit').first()
     const min = stage.getByLabel('Min', { exact: true })

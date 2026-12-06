@@ -23,6 +23,8 @@ export interface RankInfo {
   key: number
   trackId: number
   trackName: string
+  /** Reihenfolge der Rangtabelle (Laufbahn) */
+  trackSort: number
   careerId: number
   group: string
   groupColor: string
@@ -69,7 +71,7 @@ export async function loadRanks(db: Db) {
     .innerJoin(s.rankGroup, eq(s.rankGroup.id, s.rank.groupId))
   const keys = rankOrderKeys(rows)
   const byId = new Map<number, RankInfo>(rows.map(r => [r.id, {
-    id: r.id, name: r.name, abbr: r.abbr, key: keys.get(r.id)!, trackId: r.trackId, trackName: r.trackName, careerId: r.careerId,
+    id: r.id, name: r.name, abbr: r.abbr, key: keys.get(r.id)!, trackId: r.trackId, trackName: r.trackName, trackSort: r.trackSort, careerId: r.careerId,
     group: r.group, groupColor: r.groupColor, insignia: insigniaOf(r), sort: r.sort,
   }]))
   /** Nächster Rang in derselben Rangtabelle */

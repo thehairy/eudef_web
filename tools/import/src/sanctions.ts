@@ -59,7 +59,7 @@ export function readDemoSanctions(json: string): DemoSanctionData | null {
     })),
     settings: {
       sancRules: d.sancRules
-        ? { stages: arr(sr.stages).map(obj).map(x => ({ n: Number(x.n), hours: Number(x.h ?? x.hours), days: Number(x.days) })), role: obj(sr.role) }
+        ? { stages: arr(sr.stages).map(obj).map(x => ({ n: Number(x.n), hours: Number(x.h ?? x.hours), days: Number(x.days) })), roleStages: Array.isArray(sr.roleStages) ? sr.roleStages : sr.role ? [{ ...obj(sr.role), n: 2 }] : undefined }
         : null,
       mxCfg: d.mxCfg
         ? { points: arr(cfg.pts ?? cfg.points).map(Number), limit: cfg.limit, decayDays: cfg.decayDays, stageDays: cfg.stageDays, escalation: cfg.esc ?? cfg.escalation }

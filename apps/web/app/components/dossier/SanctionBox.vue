@@ -78,7 +78,8 @@ async function reset() {
             v-for="r in box.roles"
             :key="r.role"
             size="s"
-            :variant="r.n >= 2 ? 'danger' : 'muted'"
+            :variant="r.danger ? 'danger' : 'muted'"
+            :title="r.next"
           >
             {{ r.role }} · {{ r.n }}×
           </EuChip>

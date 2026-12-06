@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   absenceAlert, type AlertEvent, autoPenaltyParams, DEFAULT_ABSENCE_ALERT, DEFAULT_MATRIX_CONFIG, DEFAULT_SANCTION_RULES, deriveUnlock, downCode,
   durationEnd, matrixConfigOf, nextStageText, offenseDecay, offenseMessage, offenseStage, type OffenseRecordInput, penaltyText,
-  sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, sanctionStage, sanctionWindows, slotGate, type UnexcusedAbsence,
+  firstRoleStageN, nextRoleStageText, sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, sanctionStage, sanctionWindows, slotGate, type UnexcusedAbsence,
   type UnlockCode, type UnlockContext,
 } from '../src/index.ts'
 
@@ -44,13 +44,42 @@ describe('Staffel bei unentschuldigtem Fehlen (SA-01 bis SA-07)', () => {
   it('SA-05: Herabstufung um eine Stufe oder ganz, nur die Rolle oder der ganze Bereich', () => {
     expect(['X', '1', '2', '-', 'N'].map(c => downCode(c as UnlockCode, 'step'))).toEqual(['1', '2', '-', '-', 'N'])
     expect(downCode('X', 'revoke')).toBe('-')
-    const rules = sanctionRulesOf({ ...DEFAULT_SANCTION_RULES, role: { ...DEFAULT_SANCTION_RULES.role, block: false, scope: 'area', downMode: 'revoke' } })
+    const rules = sanctionRulesOf({ stages: DEFAULT_SANCTION_RULES.stages, roleStages: [{ ...DEFAULT_SANCTION_RULES.roleStages[0], block: false, scope: 'area', downMode: 'revoke' }] })
     const st = win({ rules, absences: [abs(0, 2), abs(1, 2)] })
     const at = sanctionAt(st.list, T0 + 2 * DAY)
     expect([...at.down.keys()]).toEqual([2, 4])
     expect(at.block.size).toBe(0)
     expect(sanctionedUnlock('X', 4, at)).toBe('-')
     expect(st.list.find(w => w.kind === 'down')?.label).toBe('Bereich Medizin')
+  })
+  it('Stufen für Fehlen im Slot: beliebig viele, höchste erreichte gilt, eigene Wirkung je Stufe', () => {
+    const rules = sanctionRulesOf({
+      stages: [],
+      roleStages: [
+        { n: 3, block: true, blockDays: 60, down: true, downDays: 60, downMode: 'revoke', scope: 'area' },
+        { n: 1, block: false, down: false },
+        { n: 2, block: false, down: true, downDays: 10, downMode: 'step', scope: 'role' },
+      ],
+    })
+    expect(rules.roleStages.map(x => x.n)).toEqual([1, 2, 3])
+    expect(firstRoleStageN(rules)).toBe(2)
+    const st = win({ rules, absences: [abs(0, 2), abs(1, 2), abs(2, 2), abs(3, 2)] })
+    // 1. Fehlen: Stufe ohne Wirkung; 2.: Herabstufung 10 Tage nur die Rolle; ab 3.: Sperre + Entzug, ganzer Bereich
+    expect(st.list.map(w => [w.kind, w.s, w.e, w.mode ?? null, w.roleIds])).toEqual([
+      ['down', T0 + DAY, T0 + 11 * DAY, 'step', [2]],
+      ['block', T0 + 2 * DAY, T0 + 62 * DAY, null, [2, 4]],
+      ['down', T0 + 2 * DAY, T0 + 62 * DAY, 'revoke', [2, 4]],
+      ['block', T0 + 3 * DAY, T0 + 63 * DAY, null, [2, 4]],
+      ['down', T0 + 3 * DAY, T0 + 63 * DAY, 'revoke', [2, 4]],
+    ])
+    expect(nextRoleStageText(rules, 1)).toBe('Beim nächsten Fehlen in dieser Rolle: Herabstufung um eine Stufe 10 Tage')
+    expect(nextRoleStageText(rules, 5)).toBe('Beim nächsten Fehlen in dieser Rolle: Rollensperre 60 Tage, Freigabe entzogen 60 Tage (ganzer Bereich)')
+    expect(win({ rules: sanctionRulesOf({ stages: [], roleStages: [] }), absences: [abs(0, 2), abs(1, 2)] }).list).toEqual([])
+  })
+  it('alte Einzelregel „role“ wird zu einer Stufe ab dem 2. Fehlen', () => {
+    const r = sanctionRulesOf({ stages: [], role: { block: false, blockDays: 5, down: true, downDays: 7, downMode: 'revoke', scope: 'area' } })
+    expect(r.roleStages).toEqual([{ n: 2, block: false, blockDays: 5, down: true, downDays: 7, downMode: 'revoke', scope: 'area' }])
+    expect(sanctionRulesOf(null).roleStages).toEqual(DEFAULT_SANCTION_RULES.roleStages)
   })
   it('DO-27: Sanktion mit Wirkung gilt sofort und zählt nicht als Fehlen; Event-Sperre für n Events', () => {
     const starts = [T0 + 2 * DAY, T0 + 5 * DAY, T0 + 9 * DAY]

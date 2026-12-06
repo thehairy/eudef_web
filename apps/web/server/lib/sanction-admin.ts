@@ -60,6 +60,7 @@ async function runSanction(db: Db, actor: Actor, a: SanctionAction): Promise<{ i
     case 'rules.save': {
       const r = sanctionRulesOf(a.rules)
       if (new Set(r.stages.map(x => x.n)).size !== r.stages.length) throw new ServiceError('Jede Fehlen-Nummer darf nur einmal vorkommen.')
+      if (new Set(r.roleStages.map(x => x.n)).size !== r.roleStages.length) throw new ServiceError('Jede Fehlen-Nummer im Slot darf nur einmal vorkommen.')
       await saveSetting(db, actor.id, SETTING_RULES, r)
       return {}
     }

@@ -20,11 +20,22 @@ interface FormData {
   missions: { value: string, label: string }[]
   areas: { id: number, name: string }[]
   roles: { id: number, name: string }[]
-  lowerRanks: { id: number, name: string }[]
+  lowerRanks: { id: number, name: string, track: string, careerChange: boolean }[]
 }
 interface Proposal { stage: number, cfg: Stage, points: number, add: number, limit: number, may: boolean }
 
 const data = ref<FormData | null>(null)
+/** Niedrigere Ränge nach Rangtabelle gruppiert; andere Laufbahnen mit Hinweis auf den Wechsel */
+const rankGroups = computed(() => {
+  const out: { label: string, ranks: FormData['lowerRanks'] }[] = []
+  for (const r of data.value?.lowerRanks ?? []) {
+    const label = r.careerChange ? `${r.track} (Laufbahnwechsel)` : r.track
+    const g = out.find(x => x.label === label)
+    if (g) g.ranks.push(r)
+    else out.push({ label, ranks: [r] })
+  }
+  return out
+})
 const prop = ref<Proposal | null>(null)
 const f = reactive({ off: '', ref: '', why: '' })
 interface PenDraft { on: boolean, hours: string, areaId: string, dur: string, mode: 'days' | 'events', weeks: string, noEarly: boolean, roleIds: number[], rankId: string }
@@ -346,11 +357,20 @@ async function submit() {
                     v-model="pens[code].rankId"
                     as="select"
                     size="s"
+                  ><optgroup
+                    v-for="g in rankGroups"
+                    :key="g.label"
+                    :label="g.label"
                   ><option
-                    v-for="r in data.lowerRanks"
+                    v-for="r in g.ranks"
                     :key="r.id"
                     :value="String(r.id)"
-                  >{{ r.name }}</option></EuInput></EuField>
+                  >{{ r.name }}</option></optgroup></EuInput></EuField>
+                  <span
+                    v-if="penOf(code)?.effect === 'degrade' && data.lowerRanks.find(r => String(r.id) === pens[code]!.rankId)?.careerChange"
+                    class="text-[12px] text-warn-text"
+                    data-testid="degrade-career-change"
+                  >Mit Laufbahnwechsel nach {{ data.lowerRanks.find(r => String(r.id) === pens[code]!.rankId)?.track }}.</span>
                   <span
                     v-if="penOf(code)?.effect === 'expel'"
                     class="text-[12px] text-danger-text"

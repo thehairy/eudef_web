@@ -10,10 +10,11 @@ const Action = z.discriminatedUnion('type', [
     type: z.literal('rules.save'),
     rules: z.object({
       stages: z.array(z.object({ n: z.number().int().min(1).max(99), hours: n(999), days: z.number().int().min(0).max(3650) })).min(1).max(20),
-      role: z.object({
+      roleStages: z.array(z.object({
+        n: z.number().int().min(1).max(99),
         block: z.boolean(), blockDays: z.number().int().min(0).max(3650), down: z.boolean(), downDays: z.number().int().min(0).max(3650),
         downMode: z.enum(['step', 'revoke']), scope: z.enum(['role', 'area']),
-      }),
+      })).max(20),
     }),
   }),
   z.object({
