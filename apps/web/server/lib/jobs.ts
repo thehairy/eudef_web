@@ -91,7 +91,7 @@ export const JOBS: JobDef[] = [
       if (!discord.botActive || !discord.settings.missions.enabled) return { skipped: true }
       const res = await syncDiscordMissions(db, discord, siteUrl, now)
       if (res.created || res.posted || res.archived || res.errors.length) {
-        console.info(`[discord:missions] ${res.created} Channels angelegt, ${res.posted} Posts, ${res.archived} archiviert, ${res.errors.length} Fehler`)
+        console.info(`[discord:missions] ${res.created} Channels angelegt, ${res.posted} Posts, ${res.archived} archiviert, ${res.stats} Abschlussstatistiken, ${res.errors.length} Fehler`)
       }
       if (res.errors.length && !res.created && !res.posted && !res.archived) throw new Error(res.errors.slice(0, 3).join(' | '))
       return res

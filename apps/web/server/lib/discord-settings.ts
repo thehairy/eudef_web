@@ -33,14 +33,18 @@ export const DiscordSettingsInput = z.object({
   clientSecret: z.string().trim().max(200).nullable().optional(),
   roleSync: z.boolean(),
   changelog: Post,
-  personnel: Post,
+  /** Personalankündigung; mentionMembers: die beförderte bzw. degradierte Person per @-Erwähnung pingen */
+  personnel: Post.extend({ mentionMembers: z.boolean() }),
   missions: z.object({
     /** Für jede veröffentlichte Mission einen Text-Channel anlegen */
     enabled: z.boolean(),
     /** Kategorie für neue Missions-Channels */
     categoryId: Snowflake,
-    /** Kategorie, in die fertige Missionen verschoben werden („Events“); leer = Channel bleibt stehen */
-    archiveCategoryId: Snowflake,
+    /**
+     * Text-Channel für die Zusammenfassung fertiger Missionen („Events“); leer = keine Zusammenfassung.
+     * Der Missions-Channel wird in beiden Fällen gelöscht.
+     */
+    archiveChannelId: Snowflake,
     signupOpen: z.boolean(),
     uptier: z.boolean(),
     serverOpen: z.boolean(),
@@ -67,8 +71,8 @@ export const DEFAULT_SETTINGS: DiscordSettingsStored = {
   clientSecretBox: null,
   roleSync: false,
   changelog: { ...OFF },
-  personnel: { ...OFF },
-  missions: { enabled: false, categoryId: '', archiveCategoryId: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
+  personnel: { ...OFF, mentionMembers: true },
+  missions: { enabled: false, categoryId: '', archiveChannelId: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
 }
 
 /** Gespeicherten Wert lesen; fehlende oder kaputte Felder bekommen den Standard */
@@ -90,11 +94,12 @@ export function normalizeStored(value: unknown): DiscordSettingsStored {
     clientSecretBox: typeof v.clientSecretBox === 'string' && v.clientSecretBox ? v.clientSecretBox : null,
     roleSync: v.roleSync === true,
     changelog: post(v.changelog),
-    personnel: post(v.personnel),
+    personnel: { ...post(v.personnel), mentionMembers: (v.personnel as { mentionMembers?: unknown } | undefined)?.mentionMembers !== false },
     missions: {
       enabled: m.enabled === true,
       categoryId: str(m.categoryId),
-      archiveCategoryId: str(m.archiveCategoryId),
+      // Früher Archiv-Kategorie (archiveCategoryId): taugt nicht als Text-Channel, wird nicht übernommen
+      archiveChannelId: str(m.archiveChannelId),
       signupOpen: m.signupOpen ?? d.signupOpen,
       uptier: m.uptier ?? d.uptier,
       serverOpen: m.serverOpen ?? d.serverOpen,

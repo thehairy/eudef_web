@@ -7,7 +7,7 @@
  *
  * Bot aus (Hauptschalter) oder ohne Token: Aufträge bleiben liegen und verfallen nach einem Tag.
  */
-import { and, asc, eq, inArray, lte, schema as s } from '@eudef/db'
+import { and, asc, eq, inArray, isNotNull, lte, schema as s } from '@eudef/db'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { type Fetcher, type MessageInput, postMessage } from './discord-bot.ts'
 import { type DiscordConfig, sendDirectMessage } from './discord.ts'
@@ -37,14 +37,24 @@ export interface PersonnelPayload {
 }
 
 /** Zeile der Personalankündigung */
-export function personnelLine(p: PersonnelPayload): string {
-  if (p.kind === 'demotion') return `• **${p.callsign}** wurde zum **${p.to}** degradiert (bisher ${p.from}).`
-  if (p.kind === 'revert') return `• Degradierung von **${p.callsign}** zurückgenommen: wieder **${p.to}** (bisher ${p.from}).`
-  return `• **${p.callsign}** wurde zum **${p.to}** befördert (bisher ${p.from}).`
+export function personnelLine(p: PersonnelPayload, discordId?: string): string {
+  const who = `**${p.callsign}**${discordId ? ` (<@${discordId}>)` : ''}`
+  if (p.kind === 'demotion') return `• ${who} wurde zum **${p.to}** degradiert (bisher ${p.from}).`
+  if (p.kind === 'revert') return `• Degradierung von ${who} zurückgenommen: wieder **${p.to}** (bisher ${p.from}).`
+  return `• ${who} wurde zum **${p.to}** befördert (bisher ${p.from}).`
 }
 
-export function personnelMessage(items: PersonnelPayload[]): string {
-  return [`**Personalankündigung**`, ...items.map(personnelLine)].join('\n').slice(0, 2000)
+/** discordIds: Mitglied → Discord-ID der Personen, die erwähnt werden sollen */
+export function personnelMessage(items: PersonnelPayload[], discordIds: Map<number, string> = new Map()): string {
+  return [`**Personalankündigung**`, ...items.map(p => personnelLine(p, discordIds.get(p.memberId)))].join('\n').slice(0, 2000)
+}
+
+/** Bestätigt verknüpfte Discord-Konten der Mitglieder */
+async function confirmedDiscordIds(db: Db, memberIds: number[]): Promise<Map<number, string>> {
+  if (!memberIds.length) return new Map()
+  const rows = await db.select({ memberId: s.externalIdentity.memberId, discordId: s.externalIdentity.externalId }).from(s.externalIdentity)
+    .where(and(eq(s.externalIdentity.provider, 'discord'), isNotNull(s.externalIdentity.confirmedAt), inArray(s.externalIdentity.memberId, [...new Set(memberIds)])))
+  return new Map(rows.map(r => [r.memberId, r.discordId]))
 }
 
 export async function enqueuePost(db: Db, payload: PostPayload, now = new Date()) {
@@ -134,7 +144,12 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
     else {
       const items = personnel.map(r => r.payload as unknown as PersonnelPayload)
       try {
-        await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, target.channelId, { content: personnelMessage(items), pingRoleId: target.pingRoleId || undefined }, deps.fetcher)
+        const ids = target.mentionMembers ? await confirmedDiscordIds(db, items.map(i => i.memberId)) : new Map<number, string>()
+        await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, target.channelId, {
+          content: personnelMessage(items, ids),
+          pingRoleId: target.pingRoleId || undefined,
+          mentionUserIds: [...ids.values()],
+        }, deps.fetcher)
         await done(personnel.map(r => r.id))
         sent += personnel.length
       }

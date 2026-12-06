@@ -12,9 +12,10 @@ Das klappt auf dem netcup Webhosting genauso wie auf dem Root-Server. Verzögeru
 | Anmeldung offen | `signupOpensAt` erreicht (oder sofort) | Missions-Channel |
 | 1st / 2nd UP | Zeitpunkt des UPs erreicht (älter als 2 h: wird nur vermerkt) | Missions-Channel |
 | Server offen | Knopf auf der Missionsseite (Zeus, Missionsbauer, „Alle Missionen verwalten“), höchstens alle 5 Minuten | Missions-Channel |
-| Archiv | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | Channel wandert in die Archiv-Kategorie („Events“) und übernimmt deren Rechte |
+| Abschluss | AAR geschrieben, Mission abgesagt oder 24 h nach Ende | mit Archiv-Channel (z. B. #events): dort eine Zusammenfassung wie die erste Nachricht plus Status; danach wird der Missions-Channel **gelöscht** (auch ohne Archiv-Channel) |
+| Abschlussstatistik | mit dem veröffentlichten AAR (nur mit Archiv-Channel) | im selben Post wie die Zusammenfassung: Ergebnis, Dauer, Anwesende mit Rolle und gutgeschriebenen Stunden (anteilig markiert), Stunden gesamt, Fehlen, Zeus, AAR-Zusammenfassung. Kommt der AAR erst nach den 24 h, wird die Statistik als eigener Post nachgereicht (bis 7 Tage nach Veröffentlichung) |
 | Changelog | Knopf „Auf Discord posten“ in 07 Changelog | Changelog-Channel |
-| Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute |
+| Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute; die betroffene Person wird per @-Erwähnung gepingt (abschaltbar, nur bestätigt verknüpfte Konten) |
 
 Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen einstellen.
 
@@ -30,7 +31,7 @@ Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen e
    - Bot auf den Server einladen (OAuth2 › URL Generator, Scope `bot`) mit den Rechten: Rollen verwalten, Kanäle verwalten,
      Kanäle ansehen, Nachrichten senden, Links einbetten.
 3. **Discord-Server:** Die Rolle des Bots in der Rollenliste **über** alle Rollen ziehen, die er vergeben soll.
-   Kategorien für neue Missionen und für das Archiv („Events“) anlegen; die Archiv-Kategorie schreibgeschützt einstellen.
+   Eine Kategorie für neue Missionen und einen Text-Channel fürs Archiv (z. B. #events, für Mitglieder schreibgeschützt) anlegen.
 4. **Adminpanel › 06.8 Discord** (nur Superuser): Server-ID, Bot-Token eintragen, speichern, „Verbindung testen“.
    Danach stehen Rollen und Channels als Auswahl bereit. Funktionen einschalten, Channels wählen, speichern.
 5. **Rollen-Zuordnung** anlegen, mit „Vorschau Abgleich“ prüfen, dann „Rollen abgleichen“ einschalten.
@@ -45,4 +46,5 @@ Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen e
 - Hauptschalter aus: kein Abgleich, keine Posts, keine DMs. Der Login mit Discord bleibt davon unberührt.
 - Panel vor Umgebung: Leere Felder im Panel nehmen die Werte aus `NUXT_DISCORD_*`. Ohne gespeicherte Einstellung ist der
   Hauptschalter an und alle neuen Funktionen sind aus; die DMs der Gesprächstermine laufen also weiter wie bisher.
-- Wird eine Mission gelöscht, bleibt ihr Channel auf Discord stehen.
+- Wird eine Mission im Portal gelöscht, bleibt ihr Channel auf Discord stehen (von Hand löschen).
+- Gelöschte Missions-Channels lassen sich nicht wiederherstellen; was dort geschrieben wurde, ist weg.

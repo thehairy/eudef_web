@@ -25,7 +25,6 @@ function fakeDiscord() {
   const messages: { channelId: string, body: { content?: string, embeds?: { title?: string }[], allowed_mentions?: unknown } }[] = []
   let seq = 1000
   const calls: string[] = []
-  channels.set('800000000000000001', { id: '800000000000000001', name: 'events', type: 4, parent_id: null, permission_overwrites: [{ id: GUILD, type: 0, deny: '2048', allow: '0' }] })
   const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
   const fetcher: Fetcher = async (input, init) => {
     const u = new URL(String(input))
@@ -56,7 +55,10 @@ function fakeDiscord() {
     if ((m = path.match(/^\/channels\/(\d+)$/))) {
       const ch = channels.get(m[1]!)
       if (!ch) return json(404, { code: 10003, message: 'Unknown Channel' })
-      if (method === 'PATCH') Object.assign(ch, { parent_id: body.parent_id, permission_overwrites: body.permission_overwrites })
+      if (method === 'DELETE') {
+        channels.delete(ch.id)
+        return json(200, ch)
+      }
       return json(200, ch)
     }
     return json(404, { message: `unbekannt ${method} ${path}` })
@@ -89,10 +91,22 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     clientSecret: '',
     roleSync: true,
     changelog: { enabled: true, channelId: '500000000000000001', pingRoleId: '' },
-    personnel: { enabled: true, channelId: '500000000000000002', pingRoleId: '' },
-    missions: { enabled: true, categoryId: '', archiveCategoryId: '800000000000000001', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
+    personnel: { enabled: true, channelId: '500000000000000002', pingRoleId: '', mentionMembers: true },
+    missions: { enabled: true, categoryId: '', archiveChannelId: '500000000000000003', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
     ...patch,
   })
+  /** Veröffentlichter AAR wie aus aar.ts: Einsatz, Teilnahmen (eine anteilig), Zeus, Fehlen */
+  const publishFakeAar = async (missionId: number, title: string, finalizedAt: Date) => {
+    const opId = await insertId(db.insert(s.operation).values({ missionId, type: 'main_event', title, date: '2031-03-01', mapName: 'Altis', creditHours: 3, durationHours: 3 }))
+    await db.insert(s.participation).values([
+      { operationId: opId, memberId: ids.chef!, roleName: 'Gruppenführer', areaId: ids.area! },
+      { operationId: opId, memberId: ids.muster!, roleName: 'Sanitäter', areaId: ids.area!, creditHours: 1.5, partial: true },
+    ])
+    await db.insert(s.operationZeus).values({ operationId: opId, position: 1, memberId: ids.chef!, displayName: `${tag}-chef` })
+    const aarId = await insertId(db.insert(s.aar).values({ operationId: opId, status: 'final', result: 'fulfilled', summary: 'Ziel genommen.', creditFactor: 1, finalizedAt, authorId: ids.chef! }))
+    await db.insert(s.absence).values({ aarId, memberId: ids.offen!, status: 'unexcused', kind: 'slot' })
+    await db.update(s.mission).set({ status: 'ended' }).where(eq(s.mission.id, missionId))
+  }
   const runtime = async () => resolveRuntime(await loadStoredSettings(db), env, KEY)
 
   beforeAll(async () => {
@@ -104,6 +118,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     ids.r1 = await insertId(db.insert(s.rank).values({ trackId: ids.track, groupId: ids.group, name: `${tag} Jäger`, sort: 0 }))
     ids.r2 = await insertId(db.insert(s.rank).values({ trackId: ids.track, groupId: ids.group, name: `${tag} Gefreiter`, sort: 1 }))
     ids.oe = await insertId(db.insert(s.orgUnit).values({ name: `${tag} 1. OE`, sort: 95 }))
+    ids.area = await insertId(db.insert(s.area).values({ code: tag.slice(0, 16), name: `${tag} Infanterie`, color: '#777777', sort: 95 }))
     const person = async (k: string, extra: Partial<typeof s.member.$inferInsert> = {}) => {
       ids[k] = await insertId(db.insert(s.member).values({ callsign: `${tag}-${k}`, careerId: ids.career, rankId: ids.r1, ...extra }))
     }
@@ -129,6 +144,8 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await db.delete(s.roleMapping).where(inArray(s.roleMapping.externalId, Object.values(ROLE)))
     await db.delete(s.discordRoleState).where(inArray(s.discordRoleState.discordId, [1, 2, 3, 4].map(did)))
     await db.delete(s.outbox).where(inArray(s.outbox.kind, ['discord.post', 'discord.personnel']))
+    await db.delete(s.operation).where(like(s.operation.title, `${tag}%`))
+    await db.delete(s.area).where(eq(s.area.id, ids.area!))
     if (missions.length) await db.delete(s.mission).where(inArray(s.mission.id, missions))
     // Channels der Attrappe, auch für fremde veröffentlichte Missionen aus anderen Tests
     await db.delete(s.discordMission).where(like(s.discordMission.channelId, '7%'))
@@ -204,10 +221,26 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const posts = dc.messages.slice(before)
     expect(posts).toHaveLength(1)
     expect(posts[0]!.channelId).toBe('500000000000000002')
-    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Gefreiter** befördert`)
-    expect(posts[0]!.body.content).toContain(`**${tag}-chef** wurde zum **${tag} Gefreiter** befördert`)
-    expect(posts[0]!.body.content).toContain(`**${tag}-muster** wurde zum **${tag} Jäger** degradiert`)
-    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [] })
+    // Betroffene werden erwähnt (bestätigt verknüpfte Konten), sonst pingt die Nachricht niemanden
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Jäger** degradiert`)
+    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [], users: expect.arrayContaining([did(1), did(2)]) })
+    expect((posts[0]!.body.allowed_mentions as { users: string[] }).users).toHaveLength(2)
+
+    // Ohne Erwähnung und für nicht bestätigte Konten: nur der Rufname
+    await saveDiscordSettings(db, chef, settings({ personnel: { ...settings().personnel, mentionMembers: false } }), KEY)
+    await promote(db, chef, ids.muster!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    await promote(db, chef, ids.offen!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
+    const plain = dc.messages.at(-1)!
+    expect(plain.body.content).toContain(`**${tag}-muster** wurde zum`)
+    expect(plain.body.allowed_mentions).toEqual({ parse: [] })
+    await saveDiscordSettings(db, chef, settings(), KEY)
+    await promote(db, chef, ids.offen!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
+    await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
+    expect(dc.messages.at(-1)!.body.content).toContain(`**${tag}-offen** wurde zum`)
+    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: [] })
   })
 
   it('legt Missions-Channels an, postet Anmeldung und UPs zum Zeitpunkt und archiviert nach dem Ende', async () => {
@@ -246,12 +279,77 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await processOutbox(db, rt, t, { fetcher: dc.fetcher })
     expect(postsIn(d.channelId!).at(-1)!.body.content).toContain('Server ist offen')
 
-    // 24 h nach Ende ohne AAR: Archiv-Kategorie mit deren Rechten; 2nd UP liegt zu lange zurück und wird nur vermerkt
+    // 24 h nach Ende ohne AAR: Zusammenfassung in den Archiv-Channel, Missions-Channel gelöscht;
+    // 2nd UP liegt zu lange zurück und wird nur vermerkt
     await syncDiscordMissions(db, rt, '', new Date(endsAt.getTime() + ARCHIVE_AFTER_MS + 1000), dc.fetcher)
-    const ch = dc.channels.get(d.channelId!)!
-    expect(ch.parent_id).toBe('800000000000000001')
-    expect(ch.permission_overwrites).toEqual([{ id: GUILD, type: 0, deny: '2048', allow: '0' }])
+    expect(dc.channels.has(d.channelId!)).toBe(false)
+    const summary = postsIn('500000000000000003').at(-1)!.body.embeds![0]!
+    expect(summary.title).toBe(`${tag} Unternehmen Probe`)
+    expect(JSON.stringify(summary)).toContain('1st UP')
     expect((await mine())!.archivedAt).toBeTruthy()
+    // Nichts doppelt beim nächsten Takt
+    const n = dc.messages.length
+    await syncDiscordMissions(db, rt, '', new Date(endsAt.getTime() + ARCHIVE_AFTER_MS + 120_000), dc.fetcher)
+    expect(dc.messages.filter(m => m.channelId === '500000000000000003')).toHaveLength(postsIn('500000000000000003').length)
+    expect(dc.messages.length).toBeGreaterThanOrEqual(n)
+
+    // AAR kommt erst danach: Abschlussstatistik wird als eigener Post nachgereicht, nur einmal
+    const late = new Date(endsAt.getTime() + ARCHIVE_AFTER_MS + 3_600_000)
+    await publishFakeAar(id, `${tag} Unternehmen Probe`, late)
+    const r = await syncDiscordMissions(db, rt, 'https://portal.example', new Date(late.getTime() + 60_000), dc.fetcher)
+    expect(r.stats).toBe(1)
+    const stats = postsIn('500000000000000003').at(-1)!.body.embeds![0]! as { title: string, description: string, fields: { name: string, value: string }[] }
+    expect(stats.title).toBe(`Abschlussstatistik: ${tag} Unternehmen Probe`)
+    expect(stats.description).toContain(`**${tag}-chef** · Gruppenführer · 3 h`)
+    expect(stats.description).toContain(`**${tag}-muster** · Sanitäter · 1,5 h (anteilig)`)
+    const field = (name: string) => stats.fields.find(f => f.name === name)?.value
+    expect(field('Ergebnis')).toBe('Auftrag erfüllt')
+    expect(field('Anwesend')).toBe('2')
+    expect(field('Stunden gesamt')).toBe('4,5 h Einsatz')
+    expect(field('Fehlen')).toContain('1 unentschuldigt')
+    expect(field('Zeus')).toBe(`${tag}-chef`)
+    expect(field('Zusammenfassung')).toBe('Ziel genommen.')
+    expect((await mine())!.statsPostedAt).toBeTruthy()
+    const r2 = await syncDiscordMissions(db, rt, '', new Date(late.getTime() + 120_000), dc.fetcher)
+    expect(r2.stats).toBe(0)
+  })
+
+  it('mit AAR vor Ablauf der 24 h: Zusammenfassung und Abschlussstatistik in einem Post', async () => {
+    const startsAt = new Date('2031-05-01T19:00:00Z')
+    const endsAt = new Date('2031-05-01T22:00:00Z')
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Abschluss`, startsAt, endsAt }))
+    missions.push(id)
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-05-01T18:00:00Z'), dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    const t = new Date('2031-05-01T23:00:00Z')
+    await publishFakeAar(id, `${tag} Unternehmen Abschluss`, t)
+    const r = await syncDiscordMissions(db, rt, '', new Date(t.getTime() + 60_000), dc.fetcher)
+    expect(r.stats).toBe(1)
+    expect(dc.channels.has(d!.channelId!)).toBe(false)
+    const post = dc.messages.filter(m => m.channelId === '500000000000000003').at(-1)!
+    expect(post.body.embeds!.map(e => e.title)).toEqual([`${tag} Unternehmen Abschluss`, `Abschlussstatistik: ${tag} Unternehmen Abschluss`])
+    expect(JSON.stringify(post.body.embeds![0])).toContain('Abgeschlossen (AAR geschrieben)')
+    // Kein zweiter Post als „verspätet“
+    const r2 = await syncDiscordMissions(db, rt, '', new Date(t.getTime() + 120_000), dc.fetcher)
+    expect(r2.stats).toBe(0)
+  })
+
+  it('ohne Archiv-Channel: Missions-Channel nach Absage nur löschen', async () => {
+    const id = await insertId(db.insert(s.mission).values({ type: 'drill', status: 'published', title: `${tag} Manöver`, startsAt: new Date('2031-04-01T19:00:00Z'), endsAt: new Date('2031-04-01T21:00:00Z') }))
+    missions.push(id)
+    await saveDiscordSettings(db, chef, settings({ missions: { ...settings().missions, archiveChannelId: '' } }), KEY)
+    const rt = await runtime()
+    const t0 = new Date('2031-03-20T12:00:00Z')
+    await syncDiscordMissions(db, rt, '', t0, dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    expect(dc.channels.has(d!.channelId!)).toBe(true)
+    await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
+    const before = dc.messages.filter(m => m.channelId === '500000000000000003').length
+    await syncDiscordMissions(db, rt, '', new Date(t0.getTime() + 60_000), dc.fetcher)
+    expect(dc.channels.has(d!.channelId!)).toBe(false)
+    expect(dc.messages.filter(m => m.channelId === '500000000000000003')).toHaveLength(before)
+    await saveDiscordSettings(db, chef, settings(), KEY)
   })
 
   it('postet Changelog-Einträge auf Knopfdruck in den Changelog-Channel', async () => {

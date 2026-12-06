@@ -49,7 +49,7 @@ test.describe('06.8 Discord', () => {
 
     await page.getByTestId('discord-missions').locator('input').check()
     await page.getByLabel('Kategorie für neue Missionen').selectOption({ label: 'Missionen' })
-    await page.getByLabel('Archiv-Kategorie').selectOption({ label: 'Events' })
+    await page.getByLabel('Archiv-Channel').selectOption({ label: '#events' })
     await page.getByLabel('Personalankündigung: Channel').selectOption({ label: '#personalankündigung' })
     await page.getByTestId('discord-save').click()
     await expect(page.getByText('Discord-Einstellungen gespeichert.').first()).toBeVisible()
