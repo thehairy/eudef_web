@@ -8,7 +8,7 @@ export interface PermissionDefinition {
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
  * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
- * (06.12.2026, 03.3 Beförderungen) und `notify.send` (06.12.2026, Benachrichtigungscenter). Reihenfolge = Anzeige in 06 Rechte.
+ * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) und `landing.edit` (06.12.2026, Landingpage-Baukasten). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -33,6 +33,7 @@ export const PERMISSIONS = [
   { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
   { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
   { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },
+  { key: 'landing.edit', name: 'Landingpage bearbeiten', area: 'Adminpanel', description: 'Die öffentliche Startseite im Baukasten (06.10) ändern: Bausteine einfügen, sortieren, Inhalt, Layout und Sichtbarkeit einstellen, Bilder hochladen, veröffentlichen und frühere Versionen wiederherstellen.' },
   { key: 'teamspeak.manage', name: 'TeamSpeak verwalten', area: 'Adminpanel', description: 'Servergruppen den Rängen, Laufbahnen, Dienstposten und OEs zuordnen, In-Game-Channels festlegen, Verknüpfungen lösen und den Abgleich anstoßen. Zugangsdaten und An/Aus nur für Superuser.' },
   { key: 'person.career', name: 'Laufbahn, Dienstposten & OE ändern', area: 'Personal' },
   { key: 'member.onboard', name: 'Anwärter aufnehmen', area: 'Personal', description: 'Anwärter anlegen, die Aufnahme-Checkliste abhaken und in die Mannschaft übernehmen.' },
