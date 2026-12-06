@@ -300,7 +300,7 @@ const missionHref = computed(() => `/portal/missionen/${mission.value.id}`)
               class="flex flex-wrap justify-between gap-3"
               :class="teamspeak ? 'border-b border-line pb-2.5' : ''"
             >
-              <span>Creator DLC</span>
+              <span>DLCs</span>
               <span
                 v-if="mission.dlcs.length"
                 class="font-mono text-[13px] text-warn-text"
@@ -308,7 +308,7 @@ const missionHref = computed(() => `/portal/missionen/${mission.value.id}`)
               <span
                 v-else
                 class="text-[13px] text-ink-muted"
-              >für diesen Einsatz keins</span>
+              >für diesen Einsatz keine</span>
             </li>
             <li
               v-if="teamspeak"
