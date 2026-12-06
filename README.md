@@ -167,6 +167,7 @@ Portal schon gespeichert (05.1 „Modset bearbeiten“), bleibt es mit Hinweis u
 
 Lexikon & Technik (05): TeamSpeak und Gameserver kommen aus `NUXT_PUBLIC_TEAMSPEAK_ADDRESS`,
 `NUXT_PUBLIC_GAMESERVER_ADDRESS` (mit Port) und `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (Discord-Kanal mit dem Passwort).
+Der Skilltree (05.2) bettet `NUXT_PUBLIC_SKILLTREE_URL` (Standard `https://lms.eudef.eu`) als iFrame ein.
 Die Guides pflegt im Portal, wer „Modset & optionale Mods bearbeiten“ hat; den Changelog (07) pflegen Superuser.
 
 Bedingte Freigaben: Der Mitglieder-Import macht aus den Spaltenformeln der Rollen-Matrix Regeln. Wurden die Regeln im
