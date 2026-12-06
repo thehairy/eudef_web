@@ -45,6 +45,14 @@ describe('Rechte an den API-Routen', () => {
     for (const p of paths) expect(guarded(key), p).toContain(p)
   })
 
+  it('03.3 Beförderungen: Lesen mit Übersicht, Ränge ändern oder Freigabe; Entscheiden nur mit Übersicht oder Ränge ändern', () => {
+    const get = routes.find(r => r.path === 'promotions/overview/index.get.ts')!
+    const post = routes.find(r => r.path === 'promotions/overview/[id].post.ts')!
+    expect(get.src).toContain(`requireAnyPermission(event, ['promo.review', 'promo.direct', 'promo.approve'])`)
+    expect(post.src).toContain(`requireAnyPermission(event, ['promo.review', 'promo.direct'])`)
+    expect(post.src.indexOf('requireAnyPermission(')).toBeLessThan(post.src.indexOf('readValidatedBody('))
+  })
+
   it('06.8 Discord (Zugangsdaten, Hauptschalter, Zuordnungen) nur für Superuser', () => {
     const under = routes.filter(r => r.path.startsWith('admin/discord/'))
     expect(under.length).toBeGreaterThanOrEqual(4)

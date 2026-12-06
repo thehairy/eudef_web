@@ -21,6 +21,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '03', label: 'Mitglieder', to: '/portal/mitglieder' },
   { no: '03.1', label: 'Organigramm', to: '/portal/organigramm', sub: true },
   { no: '03.2', label: 'Organisationseinheiten', to: '/portal/oes', sub: true },
+  { no: '03.3', label: 'Beförderungen', to: '/portal/befoerderungen', sub: true, anyOf: ['promo.review', 'promo.direct', 'promo.approve'] },
   { no: '04', label: 'Mein Profil', to: '/portal/profil' },
   { no: '05', label: 'Lexikon & Technik', to: '/portal/lexikon' },
   { no: '05.1', label: 'Modset', to: '/portal/modset', sub: true },
