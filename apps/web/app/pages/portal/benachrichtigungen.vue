@@ -2,8 +2,9 @@
 /*
  * Benachrichtigungscenter: alle eigenen Benachrichtigungen (Ankündigungen, Systemnachrichten, Willkommen).
  * Beim Öffnen gelten alle als gelesen; was neu war, bleibt in dieser Ansicht markiert.
- * Mit „Benachrichtigungen versenden“ (notify.send) zusätzlich der Reiter „Versenden“: an alle schicken,
- * Lese- und Bestätigungsstand, Zurückziehen, Willkommensnachricht.
+ * Mit „Benachrichtigungen versenden“ (notify.send) zusätzlich der Reiter „Versenden“: an alle oder an eine Auswahl
+ * (Laufbahnen, Dienstposten, Personen, bei Systemnachrichten auch Berechtigungen) schicken, Lese- und
+ * Bestätigungsstand, Zurückziehen, Willkommensnachricht.
  */
 import { NOTIFICATION_KIND_LABEL, type NotificationItem } from '~/composables/useNotifications'
 import { apiError, fmtWhen } from '~/utils/format'
@@ -69,13 +70,20 @@ interface Sent {
   createdAt: string
   withdrawnAt: string | null
   by: string | null
+  to: string[]
   recipients: number
   read: number
   acked: number
 }
+interface Options {
+  careers: { id: number, name: string }[]
+  posts: { id: number, name: string }[]
+  members: { id: number, name: string }[]
+  permissions: { key: string, name: string }[]
+}
 interface Welcome { enabled: boolean, title: string, body: string, requiresAck: boolean, since: string | null }
 
-const admin = ref<{ sent: Sent[], welcome: Welcome } | null>(null)
+const admin = ref<{ sent: Sent[], welcome: Welcome, options: Options } | null>(null)
 async function loadAdmin() {
   try {
     const res = await $fetch('/api/admin/notifications')
@@ -93,9 +101,53 @@ onMounted(() => {
   if (tab.value === 'send' && !admin.value) void loadAdmin()
 })
 
-const emptyDraft = () => ({ kind: 'announcement' as 'announcement' | 'system', title: '', body: '', link: '', requiresAck: false })
+const emptyDraft = () => ({
+  kind: 'announcement' as 'announcement' | 'system', title: '', body: '', link: '', requiresAck: false,
+  toAll: true, careerIds: [] as number[], postIds: [] as number[], memberIds: [] as number[], permissions: [] as string[],
+})
 const draft = ref(emptyDraft())
+const opts = computed(() => {
+  const o = admin.value?.options
+  return {
+    careers: (o?.careers ?? []).map(x => ({ value: x.id, label: x.name })),
+    posts: (o?.posts ?? []).map(x => ({ value: x.id, label: x.name })),
+    members: (o?.members ?? []).map(x => ({ value: x.id, label: x.name })),
+    permissions: (o?.permissions ?? []).map(x => ({ value: x.key, label: x.name })),
+  }
+})
+// Berechtigungen als Empfänger gibt es nur bei Systemnachrichten
+watch(() => draft.value.kind, (k) => {
+  if (k !== 'system') draft.value.permissions = []
+})
+const audience = computed(() => {
+  const d = draft.value
+  return d.toAll ? null : { careerIds: d.careerIds, postIds: d.postIds, memberIds: d.memberIds, permissions: d.kind === 'system' ? d.permissions : [] }
+})
+const audienceEmpty = computed(() => {
+  const a = audience.value
+  return !!a && !(a.careerIds.length + a.postIds.length + a.memberIds.length + a.permissions.length)
+})
+/* Vorschau: wie viele Personen die Auswahl erreicht */
+const reach = ref<number | null>(null)
+let reachTimer: ReturnType<typeof setTimeout> | undefined
+watch([audience, () => draft.value.kind, tab], () => {
+  clearTimeout(reachTimer)
+  if (tab.value !== 'send' || audienceEmpty.value) {
+    reach.value = audienceEmpty.value ? 0 : reach.value
+    return
+  }
+  reachTimer = setTimeout(async () => {
+    try {
+      const r = await $fetch<{ recipients: number }>('/api/admin/notifications', { method: 'POST', body: { op: 'preview', kind: draft.value.kind, audience: audience.value } })
+      reach.value = r.recipients
+    }
+    catch {
+      reach.value = null
+    }
+  }, 250)
+}, { deep: true, immediate: true })
 const confirmSend = ref(false)
+watch(audience, () => (confirmSend.value = false), { deep: true })
 const busy = ref(false)
 
 async function post(body: Record<string, unknown>) {
@@ -118,9 +170,10 @@ async function send() {
     return
   }
   confirmSend.value = false
-  const res = await post({ op: 'send', message: draft.value })
+  const d = draft.value
+  const res = await post({ op: 'send', message: { kind: d.kind, title: d.title, body: d.body, link: d.link, requiresAck: d.requiresAck, audience: audience.value } })
   if (!res) return
-  toast.add({ title: `An ${res.recipients} Mitglieder gesendet.`, color: 'success' })
+  toast.add({ title: `An ${res.recipients} ${res.recipients === 1 ? 'Person' : 'Personen'} gesendet.`, color: 'success' })
   draft.value = emptyDraft()
   await Promise.all([loadAdmin(), refreshInbox(), refreshBell()])
 }
@@ -252,7 +305,7 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
       <template v-else-if="tab === 'send'">
         <div class="grid grid-cols-1 items-start gap-5 2xl:grid-cols-2">
           <div class="flex flex-col gap-5">
-            <EuCard label="NEUE BENACHRICHTIGUNG AN ALLE">
+            <EuCard label="NEUE BENACHRICHTIGUNG">
               <form
                 class="flex flex-col gap-3 px-5 py-4"
                 data-testid="notify-form"
@@ -286,6 +339,80 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
                     />
                   </EuField>
                 </div>
+                <div
+                  class="flex flex-col gap-3 rounded-md border border-line p-3.5"
+                  data-testid="notify-audience"
+                >
+                  <div
+                    class="flex flex-wrap items-center gap-2"
+                    role="radiogroup"
+                    aria-label="Empfänger"
+                  >
+                    <span class="mr-2 text-[13px] text-ink-muted">Empfänger</span>
+                    <EuButton
+                      size="s"
+                      :aria-pressed="draft.toAll"
+                      data-testid="notify-to-all"
+                      @click="draft.toAll = true"
+                    >
+                      An alle
+                    </EuButton>
+                    <EuButton
+                      size="s"
+                      :aria-pressed="!draft.toAll"
+                      data-testid="notify-to-select"
+                      @click="draft.toAll = false"
+                    >
+                      Auswahl
+                    </EuButton>
+                    <span
+                      v-if="reach !== null"
+                      class="ml-auto font-mono text-[12px]"
+                      :class="reach ? 'text-ink-muted' : 'text-warn-text'"
+                      data-testid="notify-reach"
+                    >{{ reach }} {{ reach === 1 ? 'Person' : 'Personen' }}</span>
+                  </div>
+                  <template v-if="!draft.toAll">
+                    <EuChipSelect
+                      v-model="draft.careerIds"
+                      label="Laufbahnen"
+                      add="Laufbahn hinzufügen"
+                      empty="keine"
+                      :options="opts.careers"
+                      testid="notify-careers"
+                    />
+                    <EuChipSelect
+                      v-model="draft.postIds"
+                      label="Dienstposten"
+                      add="Dienstposten hinzufügen"
+                      empty="keine"
+                      :options="opts.posts"
+                      testid="notify-posts"
+                    />
+                    <EuChipSelect
+                      v-model="draft.memberIds"
+                      label="Personen"
+                      add="Person hinzufügen"
+                      empty="keine"
+                      :options="opts.members"
+                      testid="notify-members"
+                    />
+                    <EuChipSelect
+                      v-if="draft.kind === 'system'"
+                      v-model="draft.permissions"
+                      label="Berechtigungen (wer sie wirksam hat, auch über Laufbahn oder Posten)"
+                      add="Berechtigung hinzufügen"
+                      empty="keine"
+                      :options="opts.permissions"
+                      testid="notify-permissions"
+                    />
+                    <p class="m-0 text-[12px] text-ink-dim">
+                      Erreicht alle, auf die mindestens eine Auswahl zutrifft.<template v-if="draft.kind !== 'system'">
+                        Berechtigungen als Empfänger gibt es bei Systemnachrichten.
+                      </template>
+                    </p>
+                  </template>
+                </div>
                 <EuField label="Text">
                   <EuInput
                     v-model="draft.body"
@@ -315,7 +442,7 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
                   <span
                     v-if="confirmSend"
                     class="text-[13px] text-warn-text"
-                  >Geht sofort an alle Mitglieder.</span>
+                  >Geht sofort an {{ draft.toAll ? 'alle Mitglieder' : `${reach ?? '?'} ${reach === 1 ? 'Person' : 'Personen'}` }}.</span>
                   <EuButton
                     v-if="confirmSend"
                     variant="ghost"
@@ -326,10 +453,10 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
                   <EuButton
                     variant="primary"
                     type="submit"
-                    :disabled="busy"
+                    :disabled="busy || audienceEmpty || reach === 0"
                     data-testid="notify-send"
                   >
-                    {{ confirmSend ? 'Wirklich an alle senden' : 'An alle senden' }}
+                    {{ confirmSend ? 'Wirklich senden' : draft.toAll ? 'An alle senden' : 'An Auswahl senden' }}
                   </EuButton>
                 </div>
               </form>
@@ -430,6 +557,12 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
                 </div>
                 <p class="m-0 text-[15px] font-semibold">
                   {{ m.title }}
+                </p>
+                <p
+                  class="m-0 text-[12px] text-ink-muted"
+                  data-testid="notify-sent-to"
+                >
+                  An: {{ m.to.join(' · ') }}
                 </p>
                 <p class="m-0 line-clamp-3 text-[13px] whitespace-pre-line text-ink-muted">
                   {{ m.body }}
