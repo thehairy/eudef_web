@@ -6,9 +6,10 @@
  */
 import { createHash } from 'node:crypto'
 import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
-import { formatLevels, type RankMode, roleKey, type UnlockCode } from '@eudef/domain'
+import { formatLevels, type RankMode, roleKey, type RuleCondition, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { toUnlockRules } from './mission-data.ts'
+import { dropRulesUsing } from './milestones.ts'
 import { type Db, loadRanks } from './people.ts'
 
 export type RoleUsage = 'template' | 'used' | 'free'
@@ -37,22 +38,27 @@ export async function roleUsage(db: Db): Promise<Map<number, RoleUsage>> {
 
 /** Regeln für 06.2: Rang-Felder immer gesetzt */
 function toRuleList(...args: Parameters<typeof toUnlockRules>) {
-  return toUnlockRules(...args).map(r => ({ ...r, rankIds: [...(r.rankIds ?? [])], rankMode: r.rankMode ?? 'and' as RankMode }))
+  return toUnlockRules(...args).map(r => ({ ...r, rankIds: [...(r.rankIds ?? [])], rankMode: r.rankMode ?? 'and' as RankMode, conditions: [...(r.conditions ?? [])] }))
 }
 
 async function loadRuleRows(db: Db, lock = false) {
   const q = db.select().from(s.unlockRule).orderBy(asc(s.unlockRule.sort), asc(s.unlockRule.id))
   const rules = lock ? await q.for('update') : await q
-  const [targets, ranks] = await Promise.all([db.select().from(s.unlockRuleTarget), db.select().from(s.unlockRuleRank)])
-  return toRuleList(rules, targets, ranks)
+  const [targets, ranks, conds] = await Promise.all([
+    db.select().from(s.unlockRuleTarget),
+    db.select().from(s.unlockRuleRank),
+    db.select().from(s.unlockRuleCondition).orderBy(asc(s.unlockRuleCondition.sort), asc(s.unlockRuleCondition.id)),
+  ])
+  return toRuleList(rules, targets, ranks, conds)
 }
 
 /** Stand der Regeln (ohne IDs) – damit zwei gleichzeitige Bearbeitungen sich nicht still überschreiben */
-export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[] }[]) {
+export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[], conditions?: readonly RuleCondition[] }[]) {
   const norm = list.map((r) => {
     const base: unknown[] = [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)]
     // Regeln ohne Rang ergeben denselben Stand wie vor der Rang-Bedingung
     if (r.rankIds.length) base.push([...r.rankIds].sort((a, b) => a - b), r.rankMode)
+    if (r.conditions?.length) base.push(r.conditions)
     return base
   })
   return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
@@ -236,6 +242,8 @@ export async function deleteRole(db: Database, actor: Actor, id: number) {
   await db.transaction(async (tx) => {
     // Regeln, die nur noch auf diese Rolle zielten, wären leer → mit entfernen
     const targets = await tx.select({ ruleId: s.unlockRuleTarget.ruleId }).from(s.unlockRuleTarget).where(eq(s.unlockRuleTarget.roleId, id))
+    // Regeln mit Stunden-Bedingung auf diese Rolle ganz entfernen (wie bei der Bedingungsrolle)
+    await dropRulesUsing(tx, { roleIds: [id] })
     await tx.delete(s.role).where(eq(s.role.id, id))
     if (targets.length) {
       const left = await tx.select({ ruleId: s.unlockRuleTarget.ruleId }).from(s.unlockRuleTarget)
@@ -249,6 +257,12 @@ export async function deleteRole(db: Database, actor: Actor, id: number) {
 
 /* ------------------------------------------------------------------ Bedingte Freigaben (06.2, AD-10) */
 
+function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.unlockRuleCondition.$inferInsert {
+  if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, sort }
+  if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, sort }
+  return { ruleId, kind: c.type === 'training' ? 'area_training' : 'area_operation', areaId: c.areaId, hours: c.hours, sort }
+}
+
 export interface RuleInput {
   /** null = nur Rang-Bedingung */
   ifRoleId: number | null
@@ -259,7 +273,11 @@ export interface RuleInput {
   rankMode?: RankMode
   thenRoleIds: number[]
   thenLevel: UnlockCode
+  /** Ausbildungscenter: Stunden- und Meilenstein-Bedingungen (alle UND) */
+  conditions?: RuleCondition[]
 }
+
+const MAX_HOURS = 99999
 
 const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
 
@@ -268,14 +286,35 @@ const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
  * (siehe deriveUnlock). Der Mitglieder-Import überschreibt sie danach nur noch mit --force-rules.
  */
 export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], version?: string) {
-  const [roleRows, rankRows] = await Promise.all([db.select({ id: s.role.id }).from(s.role), db.select({ id: s.rank.id }).from(s.rank)])
+  const [roleRows, rankRows, areaRows, msRows] = await Promise.all([
+    db.select({ id: s.role.id }).from(s.role),
+    db.select({ id: s.rank.id }).from(s.rank),
+    db.select({ id: s.area.id }).from(s.area),
+    db.select({ id: s.milestone.id }).from(s.milestone),
+  ])
   const roleIds = new Set(roleRows.map(r => r.id))
   const rankIdSet = new Set(rankRows.map(r => r.id))
+  const areaIds = new Set(areaRows.map(r => r.id))
+  const msIds = new Set(msRows.map(r => r.id))
   const clean = rules.map((r, i) => {
     const n = i + 1
     const rankIds = [...new Set(r.rankIds ?? [])]
     if (rankIds.some(id => !rankIdSet.has(id))) throw new ServiceError(`Regel #${n}: Unbekannter Rang.`, 400)
-    if (r.ifRoleId === null && !rankIds.length) throw new ServiceError(`Regel #${n}: Bitte eine Bedingungsrolle oder mindestens einen Rang wählen.`, 400)
+    const conditions = (r.conditions ?? []).map((c) => {
+      if (c.kind === 'milestone') {
+        if (!msIds.has(c.milestoneId)) throw new ServiceError(`Regel #${n}: Unbekannter Meilenstein.`, 400)
+        return c
+      }
+      if (!(c.hours > 0 && c.hours <= MAX_HOURS)) throw new ServiceError(`Regel #${n}: Bitte eine Stundenzahl über 0 angeben.`, 400)
+      const hours = Math.round(c.hours * 100) / 100
+      if (c.kind === 'roleHours') {
+        if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei den Stunden.`, 400)
+        return { ...c, hours }
+      }
+      if (!areaIds.has(c.areaId)) throw new ServiceError(`Regel #${n}: Unbekannter Bereich bei den Stunden.`, 400)
+      return { ...c, hours }
+    })
+    if (r.ifRoleId === null && !rankIds.length && !conditions.length) throw new ServiceError(`Regel #${n}: Bitte eine Bedingungsrolle, einen Rang oder eine Ausbildungsbedingung wählen.`, 400)
     if (r.ifRoleId !== null && !roleIds.has(r.ifRoleId)) throw new ServiceError(`Regel #${n}: Bedingungsrolle fehlt.`, 400)
     const levels = r.ifRoleId === null ? [] : r.ifLevels.filter(l => GRANT_LEVELS.includes(l))
     if (r.ifRoleId !== null && !levels.length) throw new ServiceError(`Regel #${n}: Bitte mindestens eine Stufe der Bedingung wählen.`, 400)
@@ -284,7 +323,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const thenLevel = r.thenLevel
     if (thenLevel !== 'X' && thenLevel !== '1' && thenLevel !== '2') throw new ServiceError(`Regel #${n}: Unbekannte Zielstufe.`, 400)
     const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
-    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets }
+    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions }
   })
   await db.transaction(async (tx) => {
     if (version !== undefined && rulesVersion(await loadRuleRows(tx, true)) !== version) {
@@ -296,6 +335,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
       const ruleId = res[0].insertId
       await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId, roleId })))
       if (r.rankIds.length) await tx.insert(s.unlockRuleRank).values(r.rankIds.map(rankId => ({ ruleId, rankId })))
+      if (r.conditions.length) await tx.insert(s.unlockRuleCondition).values(r.conditions.map((c, sort) => conditionRow(ruleId, c, sort)))
     }
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'roles.rules.save', entity: 'unlock_rule', entityId: null, data: { count: clean.length } })
   })

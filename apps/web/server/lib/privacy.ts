@@ -168,6 +168,12 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const unlocks = await db.select().from(s.unlock).where(eq(s.unlock.memberId, memberId))
   add('Slotfreigaben', unlocks.map(u => [roles.get(u.roleId) ?? `Rolle ${u.roleId}`, `${u.level}${u.source ? ` (${u.source})` : ''}`]))
 
+  /* Meilensteine (Ausbildungscenter) */
+  const ms = await db.select({ name: s.milestone.name, on: s.memberMilestone.achievedOn, note: s.memberMilestone.note, by: s.memberMilestone.byId })
+    .from(s.memberMilestone).innerJoin(s.milestone, eq(s.milestone.id, s.memberMilestone.milestoneId)).where(eq(s.memberMilestone.memberId, memberId))
+  const msBy = await names(ms.map(m => m.by))
+  add('Meilensteine', ms.map(m => [`${dd(m.on)} · ${m.name}`, `abgehakt von ${msBy.get(m.by ?? 0) ?? '—'}${m.note ? ` · ${m.note}` : ''}`]))
+
   /* Kommende Missionen */
   const mine = await db.select({ id: s.mission.id, title: s.mission.title, startsAt: s.mission.startsAt, status: s.signup.status, comment: s.signup.comment })
     .from(s.signup).innerJoin(s.mission, eq(s.mission.id, s.signup.missionId)).where(eq(s.signup.memberId, memberId))
