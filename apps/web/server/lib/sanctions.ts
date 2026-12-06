@@ -429,7 +429,7 @@ async function applyPenalties(db: Db, actor: Actor | null, byName: string, membe
     if (eff === 'degrade' && q.rankId) {
       const [mm] = await db.select({ rankId: s.member.rankId, lp: s.member.lastPromotionOn, careerId: s.member.careerId }).from(s.member).where(eq(s.member.id, memberId))
       if (mm && mm.rankId !== q.rankId) {
-        await promote(db, actor, memberId, { toRankId: q.rankId, kind: 'demotion', reason: `Sanktion ${q.code} – ${offName}`, by: byName, date: today(now) }, { skipChecks: true })
+        await promote(db, actor, memberId, { toRankId: q.rankId, kind: 'demotion', reason: `Sanktion ${q.code} – ${offName}`, by: byName, date: today(now) }, { skipChecks: true, announce: true })
         const toCareer = (await loadRanks(db)).byId.get(q.rankId)?.careerId ?? null
         const career = toCareer != null && toCareer !== mm.careerId ? await changeCareer(db, actor, memberId, mm.careerId, toCareer, `Sanktion ${q.code} – ${offName}`, byName) : null
         effects.degrade = { fromRankId: mm.rankId, toRankId: q.rankId, lastPromotionOn: mm.lp, ...(career ? { fromCareerId: mm.careerId, toCareerId: toCareer } : {}) }
@@ -473,7 +473,7 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
       const ranks = await loadRanks(db)
       const name = (id: number | null | undefined) => (id ? ranks.byId.get(id)?.name ?? '—' : '—')
       if (mm?.rankId === dg.toRankId && dg.fromRankId) {
-        await promote(db, actor, memberId, { toRankId: dg.fromRankId, kind: 'regular', reason: `Rücknahme Sanktion – ${offName}`, label: 'Rücknahme der Degradierung', by, date: today(now) }, { skipChecks: true })
+        await promote(db, actor, memberId, { toRankId: dg.fromRankId, kind: 'regular', reason: `Rücknahme Sanktion – ${offName}`, label: 'Rücknahme der Degradierung', by, date: today(now) }, { skipChecks: true, announce: 'revert' })
         await db.update(s.member).set({ lastPromotionOn: dg.lastPromotionOn }).where(eq(s.member.id, memberId))
         if (dg.toCareerId != null && dg.fromCareerId != null) {
           const [now2] = await db.select({ careerId: s.member.careerId }).from(s.member).where(eq(s.member.id, memberId))

@@ -45,6 +45,16 @@ describe('Rechte an den API-Routen', () => {
     for (const p of paths) expect(guarded(key), p).toContain(p)
   })
 
+  it('06.8 Discord (Zugangsdaten, Hauptschalter, Zuordnungen) nur für Superuser', () => {
+    const under = routes.filter(r => r.path.startsWith('admin/discord/'))
+    expect(under.length).toBeGreaterThanOrEqual(4)
+    for (const r of under) {
+      expect(r.src, r.path).toContain('await requireSuperuser(event)')
+      const body = r.src.indexOf('readValidatedBody(')
+      if (body >= 0) expect(r.src.indexOf('requireSuperuser('), r.path).toBeLessThan(body)
+    }
+  })
+
   it('das Recht wird vor dem Lesen des Bodys geprüft', () => {
     for (const r of routes.filter(x => x.src.includes('requirePermission('))) {
       const check = r.src.indexOf('requirePermission(')

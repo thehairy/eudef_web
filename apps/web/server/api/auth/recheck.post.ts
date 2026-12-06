@@ -7,7 +7,7 @@ import { DiscordError, fetchGuildStatusByBot } from '../../lib/discord'
  */
 export default defineEventHandler(async (event) => {
   const auth = await requireAuth(event, ['locked', 'guest', 'claim_pending'])
-  const cfg = useDiscordConfig()
+  const cfg = await useDiscordConfig()
   if (!cfg.botToken || !cfg.guildId) {
     return { relogin: '/auth/discord?pruefen=1' }
   }

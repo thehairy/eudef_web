@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "0038f92e-f7d1-4357-8257-10e545bfed7b",
+  "id": "52835507-02f2-4e06-8cae-c9ccb58bb984",
   "prevId": "18d30c4e-0b09-452a-afbf-cbf7a2ea812f",
   "tables": {
     "account_setting": {
@@ -851,6 +851,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "discord_posted_at": {
+          "name": "discord_posted_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {},
@@ -10947,128 +10954,74 @@
         }
       }
     },
-    "ts_client": {
-      "name": "ts_client",
+    "discord_mission": {
+      "name": "discord_mission",
       "columns": {
-        "uid": {
-          "name": "uid",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cldbid": {
-          "name": "cldbid",
+        "mission_id": {
+          "name": "mission_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "applied": {
-          "name": "applied",
-          "type": "json",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "applied_at": {
-          "name": "applied_at",
-          "type": "datetime(3)",
+        "channel_id": {
+          "name": "channel_id",
+          "type": "varchar(32)",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "last_error": {
-          "name": "last_error",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "ts_client_uid": {
-          "name": "ts_client_uid",
-          "columns": [
-            "uid"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "ts_verification": {
-      "name": "ts_verification",
-      "columns": {
-        "member_id": {
-          "name": "member_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "uid": {
-          "name": "uid",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cldbid": {
-          "name": "cldbid",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "nickname": {
-          "name": "nickname",
-          "type": "varchar(128)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "code_hash": {
-          "name": "code_hash",
-          "type": "varchar(64)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "smallint unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": 0
         },
         "created_at": {
           "name": "created_at",
           "type": "datetime(3)",
           "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CURRENT_TIMESTAMP(3))"
+          "notNull": false,
+          "autoincrement": false
         },
-        "expires_at": {
-          "name": "expires_at",
+        "signup_posted_at": {
+          "name": "signup_posted_at",
           "type": "datetime(3)",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "up1_posted_at": {
+          "name": "up1_posted_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "up2_posted_at": {
+          "name": "up2_posted_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "server_open_at": {
+          "name": "server_open_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
           "autoincrement": false
         }
       },
       "indexes": {},
       "foreignKeys": {
-        "ts_verification_member_id_member_id_fk": {
-          "name": "ts_verification_member_id_member_id_fk",
-          "tableFrom": "ts_verification",
-          "tableTo": "member",
+        "discord_mission_mission_id_mission_id_fk": {
+          "name": "discord_mission_mission_id_mission_id_fk",
+          "tableFrom": "discord_mission",
+          "tableTo": "mission",
           "columnsFrom": [
-            "member_id"
+            "mission_id"
           ],
           "columnsTo": [
             "id"
@@ -11078,10 +11031,49 @@
         }
       },
       "compositePrimaryKeys": {
-        "ts_verification_member_id": {
-          "name": "ts_verification_member_id",
+        "discord_mission_mission_id": {
+          "name": "discord_mission_mission_id",
           "columns": [
-            "member_id"
+            "mission_id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "discord_role_state": {
+      "name": "discord_role_state",
+      "columns": {
+        "discord_id": {
+          "name": "discord_id",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "roles": {
+          "name": "roles",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "discord_role_state_discord_id": {
+          "name": "discord_role_state_discord_id",
+          "columns": [
+            "discord_id"
           ]
         }
       },

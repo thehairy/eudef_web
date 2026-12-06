@@ -1,5 +1,6 @@
 /**
- * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft).
+ * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft) und ein paar
+ * Bot-Endpunkte für 06.8 Discord (Bot, Server, Rollen, Channels; Bot-Token beliebig).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
  * Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (Commits und Vergleich mit dem ausgerollten Zweig).
  * Start: node tests/e2e/support/discord-mock.ts
@@ -71,6 +72,30 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'POST' && url.pathname === '/api/oauth2/token/revoke') return json(res, 200, {})
+
+  // Bot-Endpunkte (06.8 Discord: Verbindung testen)
+  if (/^Bot \S+$/.test(req.headers.authorization ?? '')) {
+    if (req.method === 'GET' && url.pathname === '/api/users/@me') return json(res, 200, { id: '900000000000000990', username: 'EUDEF-Bot' })
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}`) return json(res, 200, { id: GUILD_ID, name: 'EUDEF Testserver' })
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}/roles`) {
+      return json(res, 200, [
+        { id: GUILD_ID, name: '@everyone', position: 0, managed: false, color: 0 },
+        { id: MEMBER_ROLE_ID, name: 'Mitglied', position: 1, managed: false, color: 0x8DB8E8 },
+        { id: '900000000000000961', name: 'Gefreiter', position: 2, managed: false, color: 0 },
+        { id: '900000000000000962', name: '1. OE', position: 3, managed: false, color: 0xE0A43A },
+        { id: '900000000000000969', name: 'EUDEF-Bot', position: 9, managed: true, color: 0 },
+      ])
+    }
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}/channels`) {
+      return json(res, 200, [
+        { id: '900000000000000971', name: 'Missionen', type: 4, parent_id: null, position: 1 },
+        { id: '900000000000000972', name: 'Events', type: 4, parent_id: null, position: 2 },
+        { id: '900000000000000973', name: 'changelog', type: 0, parent_id: null, position: 3 },
+        { id: '900000000000000974', name: 'personalankündigung', type: 0, parent_id: null, position: 4 },
+      ])
+    }
+    if (req.method === 'GET' && url.pathname === `/api/guilds/${GUILD_ID}/members`) return json(res, 200, [])
+  }
 
   if (req.method === 'GET' && url.pathname === '/api/users/@me') {
     const u = userFromToken(req)
