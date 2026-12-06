@@ -46,8 +46,8 @@ test.describe('Missionen', () => {
     await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
     await expect(page.getByTestId('mission-map')).toContainText(E2E_MAP)
     await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
-    // Feste Inhaber aus der Vorlage nur auf Wunsch
-    await expect(page.getByRole('checkbox', { name: 'Feste Slots verwenden' })).not.toBeChecked()
+    // Feste Inhaber aus der Vorlage standardmäßig übernehmen
+    await expect(page.getByRole('checkbox', { name: 'Feste Slots verwenden' })).toBeChecked()
     await page.getByTestId('mission-publish').click()
 
     await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
