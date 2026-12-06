@@ -109,5 +109,5 @@ export function formatTechcheck(name: string, input: TechcheckInput): string {
 
 /** Der Punkt der Aufnahme-Checkliste, der zum Techcheck gehört (Demo: „Techcheck“) */
 export function isTechcheckStep(text: string): boolean {
-  return /tech\s*-?\s*check/i.test(text)
+  return /tech[\s-]*check/i.test(text)
 }
