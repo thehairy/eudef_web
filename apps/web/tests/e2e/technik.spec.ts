@@ -188,10 +188,17 @@ test.describe('Lexikon, Modset und Changelog', () => {
       // Markierte Mod erscheint auf der Landingpage mit der Beschreibung aus dem Workshop (Steam-Attrappe), ohne Bild-BBCode
       await page.goto('/')
       const featured = page.getByTestId('landing-featured-mods')
-      await expect(featured).toContainText('E2E Kern Eins')
-      await expect(featured).toContainText('Erfundene Beschreibung aus dem Workshop für die Landingpage.')
-      await expect(featured).not.toContainText('example.invalid')
-      await expect(featured.getByRole('link', { name: 'STEAM WORKSHOP ↗' })).toHaveAttribute('href', /id=900001$/)
+      // Mods als Chips; ein Klick zeigt Beschreibung und Workshop-Link darunter in derselben Box
+      const chip = featured.getByRole('button', { name: 'E2E Kern Eins' })
+      await expect(chip).toHaveAttribute('aria-expanded', 'false')
+      await expect(page.getByTestId('landing-mod-info')).toHaveCount(0)
+      await chip.click()
+      await expect(chip).toHaveAttribute('aria-expanded', 'true')
+      const info = featured.getByTestId('landing-mod-info')
+      await expect(info).toContainText('Erfundene Beschreibung aus dem Workshop für die Landingpage.')
+      await expect(info).not.toContainText('example.invalid')
+      await expect(info.getByRole('link', { name: 'STEAM WORKSHOP ↗' })).toHaveAttribute('href', /id=900001$/)
+      await expect(featured.locator('img')).toHaveCount(0)
     }
     finally {
       await e2eModset()
