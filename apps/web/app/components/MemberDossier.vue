@@ -235,6 +235,11 @@ const ulChanged = computed(() => allRoles.value.filter(r => (ulDraft[r.id] ?? nu
 function isRuleSeg(r: { id: number, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
   return !!r.rule && seg.value === r.level && (ulDraft[r.id] ?? null) !== seg.value
 }
+/** „Keine Freigabe“ nicht hervorheben, wenn eine Regel die Rolle ohnehin freischaltet – dann zählt nur die lila Regelstufe */
+function isOwnSeg(r: { id: number, level: string | null, rule: string | null }, seg: typeof SEG[number]) {
+  const draft = ulDraft[r.id] ?? null
+  return draft === seg.value && !(seg.value === null && !!r.rule && r.level !== null)
+}
 function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
   if (on) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
@@ -1799,7 +1804,7 @@ async function unlinkDiscord() {
                     :title="isRuleSeg(r, sg) ? `${sg.title} durch Regel: ${r.rule}` : sg.title"
                     :data-rule="isRuleSeg(r, sg) || undefined"
                     class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
-                    :style="segStyle(i, sg, (ulDraft[r.id] ?? null) === sg.value, isRuleSeg(r, sg))"
+                    :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg))"
                     @click="ulDraft[r.id] = sg.value"
                   >{{ sg.label }}</button></span>
                 </div>
