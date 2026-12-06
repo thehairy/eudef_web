@@ -5,8 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, like, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
+import { loadMaster, loadUnlockCodes } from '../../server/lib/mission-data.ts'
 import { deriveUnlock, type UnlockCode, type UnlockContext } from '@eudef/domain'
-import { addRole, deleteRole, renameRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
+import { addRole, deleteRole, lockRoleForAll, renameRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -51,7 +52,7 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
   afterAll(async () => {
     await db.delete(s.teamSet).where(like(s.teamSet.name, `${tag}%`))
     await db.delete(s.auditLog).where(eq(s.auditLog.actorId, ids.admin!))
-    await db.delete(s.member).where(eq(s.member.id, ids.admin!))
+    await db.delete(s.member).where(like(s.member.callsign, `${tag}-%`))
     await db.delete(s.role).where(like(s.role.name, `${tag}%`))
     await db.delete(s.area).where(like(s.area.name, `${tag}%`))
     await pool.end()
@@ -147,6 +148,53 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     finally {
       await saveRules(db, actor(), before)
       await db.delete(s.role).where(eq(s.role.id, c))
+    }
+  })
+
+  it('Einzelverbote in Sperre für alle umwandeln: Ausnahmen bleiben, Aufheben gibt die Rolle wieder frei', async () => {
+    const id = (await addRole(db, actor(), `${tag} Gesperrt`, ids.area)).id
+    const m = async (n: string) => insertId(db.insert(s.member).values({ callsign: `${tag}-${n}` }))
+    const [a, b, c, d] = [await m('a'), await m('b'), await m('c'), await m('d')]
+    await db.insert(s.member).values({ callsign: `${tag}-weg`, dischargedOn: '2026-01-01' })
+    await db.insert(s.unlock).values([
+      { memberId: a, roleId: id, level: 'N', source: 'NE' },
+      { memberId: b, roleId: id, level: 'N', source: null },
+      { memberId: c, roleId: id, level: '1', source: null },
+    ])
+    try {
+      const before = await row(id)
+      expect(before).toMatchObject({ lockedAll: false, banned: 2, granted: 1 })
+      await updateRole(db, actor(), id, { baseUnlock: true })
+      const codes = async () => {
+        const f = await loadUnlockCodes(db, await loadMaster(db), [a, c, d])
+        return [f(a, id), f(c, id), f(d, id)]
+      }
+      expect(await codes()).toEqual(['N', '1', 'X'])
+
+      expect(await lockRoleForAll(db, actor(), id)).toEqual({ removed: 2 })
+      expect(await row(id)).toMatchObject({ lockedAll: true, baseUnlock: false, banned: 0, granted: 1 })
+      expect(await db.select().from(s.unlock).where(eq(s.unlock.roleId, id))).toHaveLength(1)
+      // gesperrt: ohne eigene Freigabe verboten (auch d ohne Eintrag), c ist die Ausnahme
+      expect(await codes()).toEqual(['N', '1', 'N'])
+      // nochmal: nichts mehr zu entfernen
+      expect(await lockRoleForAll(db, actor(), id)).toEqual({ removed: 0 })
+
+      // Sperre aufheben: wieder jeder nach seinen eigenen Freigaben, niemand bleibt einzeln verboten
+      await updateRole(db, actor(), id, { lockedAll: false })
+      expect(await codes()).toEqual(['-', '1', '-'])
+      // Grundfreigabe und Sperre schließen sich aus
+      await updateRole(db, actor(), id, { lockedAll: true })
+      await updateRole(db, actor(), id, { baseUnlock: true })
+      expect(await row(id)).toMatchObject({ lockedAll: false, baseUnlock: true })
+      await updateRole(db, actor(), id, { lockedAll: true })
+      expect(await row(id)).toMatchObject({ lockedAll: true, baseUnlock: false })
+
+      const [log] = await db.select({ data: s.auditLog.data }).from(s.auditLog)
+        .where(and(eq(s.auditLog.actorId, ids.admin!), eq(s.auditLog.action, 'roles.lockAll'), eq(s.auditLog.entityId, String(id))))
+      expect(log!.data).toMatchObject({ removed: 2, wasLocked: false })
+    }
+    finally {
+      await db.delete(s.role).where(eq(s.role.id, id))
     }
   })
 })

@@ -270,7 +270,11 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
 
     await insertMany(plan.legacyHours, part => tx.insert(s.legacyHours).values(part.map(h => ({ memberId: idOf(h.callsign)!, areaId: areaId.get(h.area)!, hours: h.hours }))))
 
-    await insertMany(plan.unlocks, part => tx.insert(s.unlock).values(part.map(u => ({
+    /* Für alle gesperrte Rollen (06.2): Einzelverbote sind dort überflüssig und würden nach dem Aufheben der Sperre
+       wieder greifen – deshalb nur Freigaben (Ausnahmen) übernehmen */
+    const lockedSlugs = new Set((await tx.select({ slug: s.role.slug }).from(s.role).where(eq(s.role.lockedAll, true))).map(r => r.slug))
+    const unlocks = plan.unlocks.filter(u => !(u.level === 'N' && lockedSlugs.has(u.roleSlug)))
+    await insertMany(unlocks, part => tx.insert(s.unlock).values(part.map(u => ({
       memberId: idOf(u.callsign)!,
       roleId: roleId.get(u.roleSlug)!,
       level: u.level,
@@ -306,7 +310,8 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
       Einsätze: plan.operations.length,
       Teilnahmen: plan.operations.reduce((n, o) => n + o.participations.length, 0),
       Ausbildungen: plan.trainings.length,
-      Slotfreigaben: plan.unlocks.length,
+      Slotfreigaben: unlocks.length,
+      ...(unlocks.length < plan.unlocks.length ? { 'Einzelverbote übersprungen (Rolle für alle gesperrt)': plan.unlocks.length - unlocks.length } : {}),
       ...(plan.sources.personnelFiles ? { Akteneinträge: plan.records.length - keptRecords } : {}),
       ...(keptRecords ? { 'Akteneinträge mit Korrektur im Portal (behalten)': keptRecords } : {}),
       ...(plan.sources.weeklySheets ? { 'Wochenblätter (AAR)': plan.weeks.length, 'Fehlen (E/U)': absences } : {}),

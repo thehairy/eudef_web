@@ -10,6 +10,7 @@ import { aarBlock, type AarInput, aarForm, pendingAars, publishAar, trainerFacto
 import {
   attendAbsence, deleteAbsence, editEvent, eventView, givePersonFeedback, heldParticipations, pendingFeedback, personFeedbackOf, setAbsence, submitFeedback,
 } from '../../server/lib/event.ts'
+import { PROMOTION_AREAS_SETTING } from '../../server/lib/promotions.ts'
 import { accountsOf, addSpecialTime, memberHours, saveAreas, setPromotionDate, areasAdmin } from '../../server/lib/hours.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
@@ -80,6 +81,8 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
 
   afterAll(async () => {
     const members = PEOPLE.map(k => ids[k]!)
+    /* saveAreas hält die Beförderungsbereiche fest; nicht auf Test-Bereichen stehen lassen */
+    await db.delete(s.setting).where(eq(s.setting.key, PROMOTION_AREAS_SETTING))
     await db.delete(s.operation).where(like(s.operation.title, `${tag}%`))
     await db.delete(s.mission).where(like(s.mission.title, `${tag}%`))
     await db.delete(s.trainingBooking).where(like(s.trainingBooking.title, `${tag}%`))

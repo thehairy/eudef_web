@@ -57,6 +57,11 @@ export interface UnlockContext {
   own: ReadonlyMap<number, UnlockCode>
   /** Rollen mit Grundfreigabe (Einsteigerslots): ohne eigene Freigabe wie X */
   baseRoleIds: ReadonlySet<number>
+  /**
+   * Für alle gesperrte Rollen: ohne eigene Freigabe verboten. Grundfreigabe und bedingte Freigaben öffnen sie nicht;
+   * nur eine eigene Stufe (X/1st/2nd) gilt als Ausnahme und wird dann ganz normal weitergerechnet.
+   */
+  lockedRoleIds?: ReadonlySet<number>
   rules: readonly UnlockRule[]
   /** Sanktionen zum Missionsbeginn (Rollensperre, Herabstufung, Uptiering-Sperre), wirken auch auf Bedingungsrollen */
   adjust?: (roleId: number, code: UnlockCode) => UnlockCode
@@ -66,12 +71,14 @@ export interface UnlockContext {
 export function rawUnlock(ctx: UnlockContext, roleId: number): UnlockCode {
   const own = ctx.own.get(roleId)
   if (own) return own
+  if (ctx.lockedRoleIds?.has(roleId)) return 'N'
   return ctx.baseRoleIds.has(roleId) ? 'X' : '-'
 }
 
 /**
  * Wirksame Freigabe inkl. bedingter Freigaben (live berechnet, auch über Ketten).
- * „Verboten“ bleibt verboten, auch wenn eine Regel greifen würde. `rule` = die Regel, die die Stufe angehoben hat.
+ * „Verboten“ bleibt verboten, auch wenn eine Regel greifen würde – das gilt auch für eine für alle gesperrte Rolle ohne
+ * eigene Freigabe. `rule` = die Regel, die die Stufe angehoben hat.
  */
 export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlySet<number> = new Set()): { code: UnlockCode, rule: UnlockRule | null } {
   let code = rawUnlock(ctx, roleId)
