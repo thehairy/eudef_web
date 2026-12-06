@@ -16,7 +16,7 @@ export function useNextMission(opts: { poll?: number } = {}) {
     key: 'portal-missions',
     immediate: member,
     dedupe: 'defer',
-    default: () => ({ upcoming: [], waiting: [], past: [], canCreate: false }),
+    default: () => ({ upcoming: [], waiting: [], past: [], pastTotal: 0, canCreate: false }),
   })
   const now = useState<number | null>('countdown-now', () => null)
   let timer: ReturnType<typeof setInterval> | undefined

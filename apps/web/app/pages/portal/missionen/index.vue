@@ -35,6 +35,35 @@ async function draftAction(id: number, action: 'copy' | 'delete') {
     draftBusy.value = false
   }
 }
+/* Vergangene Einsätze: erste Seite kommt mit /api/missions, weitere Seiten und Suche über /api/missions/past */
+type PastRow = NonNullable<typeof data.value>['past'][number]
+const past = ref<PastRow[]>(data.value?.past ?? [])
+const pastTotal = ref(data.value?.pastTotal ?? 0)
+const pastQuery = ref('')
+const pastBusy = ref(false)
+let pastSeq = 0
+async function loadPast(reset: boolean) {
+  const seq = ++pastSeq
+  pastBusy.value = true
+  try {
+    const r = await $fetch('/api/missions/past', { query: { offset: reset ? 0 : past.value.length, q: pastQuery.value.trim() || undefined } })
+    if (seq !== pastSeq) return
+    past.value = reset ? r.items : [...past.value, ...r.items.filter(i => !past.value.some(p => p.id === i.id))]
+    pastTotal.value = r.total
+  }
+  catch (e) {
+    if (seq === pastSeq) toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    if (seq === pastSeq) pastBusy.value = false
+  }
+}
+let pastTimer: ReturnType<typeof setTimeout> | undefined
+watch(pastQuery, () => {
+  clearTimeout(pastTimer)
+  pastTimer = setTimeout(() => loadPast(true), 300)
+})
+onBeforeUnmount(() => clearTimeout(pastTimer))
 const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.upcoming ?? [])].sort((a, b) => +new Date(a.startsAt) - +new Date(b.startsAt)))
 </script>
 
@@ -209,74 +238,104 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
       </EuCard>
     </template>
 
-    <SectionTitle title="Vergangene Einsätze & AAR" />
+    <SectionTitle title="Vergangene Einsätze & AAR">
+      <label class="flex items-center gap-2 text-[13px] text-ink-muted">Suchen
+        <EuInput
+          v-model="pastQuery"
+          type="search"
+          placeholder="Titel, Karte, Zeus oder #Nr."
+          class="w-[240px] max-w-full px-3"
+          data-testid="past-search"
+        />
+      </label>
+    </SectionTitle>
     <EuCard>
-      <table class="w-full border-collapse text-[14px]">
-        <thead>
-          <tr class="text-left">
-            <th
-              v-for="h in ['Datum', 'Einsatz', 'Karte', 'Zeus', 'Teiln.']"
-              :key="h"
-              class="border-b border-line px-5 py-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
+      <div class="overflow-x-auto">
+        <table class="w-full min-w-[720px] border-collapse text-[14px]">
+          <thead>
+            <tr class="text-left">
+              <th
+                v-for="h in ['Datum', 'Einsatz', 'Karte', 'Zeus', 'Teiln.']"
+                :key="h"
+                class="border-b border-line px-5 py-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
+              >
+                {{ h }}
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr
+              v-for="p in past"
+              :key="p.id"
+              class="border-b border-line last:border-b-0"
             >
-              {{ h }}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr
-            v-for="p in data?.past ?? []"
-            :key="p.id"
-            class="border-b border-line last:border-b-0"
-          >
-            <td class="whitespace-nowrap px-5 py-3 font-mono text-[12px] text-ink-soft">
-              {{ weekday(p.date) }} {{ fmtDay(p.date) }}
-            </td>
-            <td class="px-5 py-3">
-              <span
-                v-if="p.eventNo"
-                class="mr-2 font-mono text-[12px] text-ink-soft"
-              >#{{ p.eventNo }}</span>
-              <NuxtLink
-                :to="`/portal/einsaetze/${p.id}`"
-                class="mr-2 font-semibold text-ink no-underline hover:underline"
-                :data-testid="`past-${p.id}`"
-              >{{ p.title }}</NuxtLink>
-              <EuTypeChip
-                :type="p.type"
-                size="s"
-              />
-            </td>
-            <td class="px-5 py-3">
-              <span class="flex items-center gap-2.5">
-                <EuMapArt
-                  :name="p.map"
-                  :biome="p.biome"
-                  :image="p.image"
-                  :width="96"
-                  :height="36"
-                  class="h-4.5 w-12 rounded-xs"
+              <td class="whitespace-nowrap px-5 py-3 font-mono text-[12px] text-ink-soft">
+                {{ weekday(p.date) }} {{ fmtDay(p.date) }}
+              </td>
+              <td class="px-5 py-3">
+                <span
+                  v-if="p.eventNo"
+                  class="mr-2 font-mono text-[12px] text-ink-soft"
+                >#{{ p.eventNo }}</span>
+                <NuxtLink
+                  :to="`/portal/einsaetze/${p.id}`"
+                  class="mr-2 font-semibold text-ink no-underline hover:underline"
+                  :data-testid="`past-${p.id}`"
+                >{{ p.title }}</NuxtLink>
+                <EuTypeChip
+                  :type="p.type"
+                  size="s"
                 />
-                {{ p.map || '–' }}
-              </span>
-            </td>
-            <td class="px-5 py-3 text-ink-soft">
-              {{ p.zeus || '–' }}
-            </td>
-            <td class="px-5 py-3 font-mono">
-              {{ p.participants }}
-            </td>
-          </tr>
-          <tr v-if="!data?.past.length">
-            <td
-              colspan="5"
-              class="px-5 py-4 text-ink-muted"
-            >
-              Noch keine vergangenen Einsätze.
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              </td>
+              <td class="px-5 py-3">
+                <span class="flex items-center gap-2.5">
+                  <EuMapArt
+                    :name="p.map"
+                    :biome="p.biome"
+                    :image="p.image"
+                    :width="96"
+                    :height="36"
+                    class="h-4.5 w-12 rounded-xs"
+                  />
+                  {{ p.map || '–' }}
+                </span>
+              </td>
+              <td class="px-5 py-3 text-ink-soft">
+                {{ p.zeus || '–' }}
+              </td>
+              <td class="px-5 py-3 font-mono">
+                {{ p.participants }}
+              </td>
+            </tr>
+            <tr v-if="!past.length">
+              <td
+                colspan="5"
+                class="px-5 py-4 text-ink-muted"
+              >
+                {{ pastQuery.trim() ? 'Kein vergangener Einsatz passt zur Suche.' : 'Noch keine vergangenen Einsätze.' }}
+              </td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <div
+        v-if="past.length"
+        class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3"
+      >
+        <span
+          class="font-mono text-[12px] text-ink-muted"
+          data-testid="past-count"
+        >{{ past.length }} von {{ pastTotal }} angezeigt</span>
+        <EuButton
+          v-if="past.length < pastTotal"
+          size="s"
+          :disabled="pastBusy"
+          data-testid="past-more"
+          @click="loadPast(false)"
+        >
+          {{ pastBusy ? 'Lädt …' : `Weitere ${Math.min(30, pastTotal - past.length)} laden` }}
+        </EuButton>
+      </div>
     </EuCard>
   </PortalPage>
 </template>
