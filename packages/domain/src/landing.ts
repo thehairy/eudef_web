@@ -9,7 +9,7 @@
 
 /* ------------------------------------------------------------------ Katalog */
 
-export type LandingFieldKind = 'text' | 'multi' | 'count' | 'img' | 'url' | 'icon'
+export type LandingFieldKind = 'text' | 'multi' | 'count' | 'img' | 'url' | 'icon' | 'choice' | 'offset'
 
 export interface LandingFieldSpec {
   key: string
@@ -21,6 +21,8 @@ export interface LandingFieldSpec {
   hint?: string
   /** Nur in diesen Layout-Varianten sichtbar und geprüft */
   variants?: readonly string[]
+  /** Bei `choice`: die erlaubten Werte, der erste ist der Standard */
+  options?: readonly { key: string, label: string }[]
 }
 
 export interface LandingListSpec {
@@ -210,10 +212,17 @@ export const LANDING_BLOCKS = {
   },
   missions: {
     name: 'Nächste Einsätze', group: 'Live aus dem Portal', desc: 'Kommende Missionen',
-    live: 'Missionen kommen aus dem Einsatzportal: nur veröffentlichte, mit Termin, Karte, Zeus und Belegung.',
+    live: 'Missionen kommen aus dem Einsatzportal: nur veröffentlichte, mit Termin, Karte, Zeus und Belegung. Gäste kommen über „Einsatz ansehen“ zur Gastansicht der Mission; Rufnamen und Ablauf dafür stellst du hier ein.',
     variants: [{ key: 'karten', label: 'Karten' }, { key: 'liste', label: 'Liste', desc: 'Kompakte Zeilen' }],
     fields: [eyebrow, heading(), { key: 'count', label: 'Anzahl', max: 6, kind: 'count' },
-      { key: 'empty', label: 'Text ohne Missionen', max: 240, kind: 'multi', hint: 'Erscheint, wenn gerade keine Mission veröffentlicht ist.' }],
+      { key: 'empty', label: 'Text ohne Missionen', max: 240, kind: 'multi', hint: 'Erscheint, wenn gerade keine Mission veröffentlicht ist.' },
+      { key: 'names', label: 'Rufnamen in der Gastansicht', max: 0, kind: 'choice', options: [{ key: 'an', label: 'Zeigen' }, { key: 'aus', label: 'Ausblenden (nur Anzahlen)' }],
+        hint: 'Gäste sehen je Mission eine eigene Seite mit Aufstellung und Auszug aus dem Briefing. Ausgeblendet erscheinen dort weder Rufnamen noch Zeus.' }],
+    list: { label: 'Ablauf des Abends (Standard für alle Missionen)', add: 'Schritt', min: 0, max: 8, fields: [
+      { key: 'at', label: 'Zeitpunkt', max: 12, kind: 'offset', required: true, hint: 'Minuten zum Missionsbeginn (-30, 0, +15) oder „Ende“ bzw. „Ende+10“. Je Mission in den Eckdaten änderbar.' },
+      { key: 'title', label: 'Titel', max: 30, required: true },
+      { key: 'text', label: 'Text', max: 90 },
+    ] },
   },
   modset: {
     name: 'Technik & Mods', group: 'Live aus dem Portal', desc: 'Server, Modset, hervorgehobene Mods',
@@ -307,6 +316,8 @@ function fieldValue(spec: LandingFieldSpec, v: unknown): string {
     }
     case 'img': return typeof v === 'string' && IMG_RE.test(v) ? v : ''
     case 'icon': return LANDING_ICONS.some(i => i.key === v) ? String(v) : ''
+    case 'choice': return spec.options?.some(o => o.key === v) ? String(v) : spec.options?.[0]?.key ?? ''
+    case 'offset': return str(v, spec.max).replace(/\s+/g, '')
     default: return str(v, spec.max)
   }
 }
@@ -324,7 +335,7 @@ export function newLandingBlockId(taken: Iterable<string>, rand: () => number = 
 export function newLandingBlock(type: LandingBlockType, taken: Iterable<string>, rand?: () => number): LandingBlock {
   const spec = landingSpec(type)
   const f: Record<string, string> = {}
-  for (const field of spec.fields) f[field.key] = field.kind === 'count' ? '3' : ''
+  for (const field of spec.fields) f[field.key] = field.kind === 'count' ? '3' : field.kind === 'choice' ? field.options?.[0]?.key ?? '' : ''
   const items = spec.list ? Array.from({ length: spec.list.min }, () => emptyItem(spec.list!)) : []
   return { id: newLandingBlockId(taken, rand), type, on: true, variant: spec.variants[0]!.key, bg: 'std', aud: 'all', from: '', to: '', menu: '', f, items }
 }
@@ -414,6 +425,18 @@ export function safeLandingHref(v: string): string | null {
   }
 }
 
+/**
+ * Zeitpunkt eines Schritts im „Ablauf des Abends“: Minuten relativ zum Missionsbeginn („-30“, „0“, „+15“)
+ * oder zum Ende („Ende“, „Ende+10“, „Ende-5“). Höchstens 12 Stunden Abstand.
+ */
+export function parseLandingOffset(v: string): { anchor: 'start' | 'end', minutes: number } | null {
+  const m = /^(ende)?([+-]?\d{1,3})?$/i.exec(v.replace(/\s+/g, ''))
+  if (!m || (!m[1] && m[2] === undefined)) return null
+  const minutes = Number(m[2] ?? 0)
+  if (Math.abs(minutes) > 720) return null
+  return { anchor: m[1] ? 'end' : 'start', minutes }
+}
+
 /** YouTube-Video-ID aus youtube.com/watch?v=…, youtu.be/…, youtube.com/embed/… oder /shorts/… */
 export function youtubeId(v: string): string | null {
   let u: URL
@@ -476,6 +499,7 @@ export function landingIssues(page: LandingPage, today: string): LandingIssue[] 
       }
       if (!v) return
       if (field.kind === 'url' && !safeLandingHref(v)) err(`${field.label}${where} ist kein erlaubter Link (nur https://…, /… oder #…).`)
+      if (field.kind === 'offset' && !parseLandingOffset(v)) err(`${field.label}${where} „${v}“ verstehe ich nicht (z. B. -30, 0, +15, Ende oder Ende+10).`)
       if (PLACEHOLDER_RE.test(v)) warn(`Platzhalter in „${field.label}“${where}.`)
     }
     for (const field of landingFields(b)) checkField(field, b.f[field.key] ?? '')
@@ -551,7 +575,13 @@ export function defaultLandingPage(): LandingPage {
       block({ id: 'einsaetze', type: 'missions', variant: 'karten', menu: 'Einsätze', f: {
         eyebrow: '01 / NÄCHSTE EINSÄTZE', title: 'Live aus dem Einsatzportal', count: '3',
         empty: 'Gerade ist keine Mission veröffentlicht. Gespielt wird freitags und samstags ab 19:00 Uhr – schau auf unserem Discord vorbei.',
-      } }),
+        names: 'an',
+      }, items: [
+        { at: '-30', title: 'Joinen', text: 'Auf TeamSpeak und den Server, Funk einstellen.' },
+        { at: '0', title: 'Briefing', text: 'Zugführung erklärt Lage und Auftrag.' },
+        { at: '+30', title: 'Einsatz', text: 'Die Mission läuft, live gesteuert vom Zeus.' },
+        { at: 'Ende', title: 'AAR', text: 'Nachbesprechung und Feedback.' },
+      ] }),
       block({ id: 'ueber', type: 'cards', variant: 'raster', menu: 'Über uns', f: { eyebrow: '02 / ÜBER EUDEF', title: 'Unser Konzept' }, items: [
         { icon: 'people', title: 'Erfahrene Gemeinschaft', text: 'Gegründet im November 2023 aus zwei etablierten Clans, die seit 2020 bzw. 2021 bestehen. Strukturierte Gruppen und Trupps bei 20–25 aktiven Mitgliedern.', href: '', linkLabel: '' },
         { icon: 'target', title: 'Dynamisches MilSim', text: 'Eigene Missionen aus dem 3DEN-Editor, live gesteuert durch einen eventleitenden Zeus. Realistischer Simulationsgrad gepaart mit echtem Spielspaß.', href: '', linkLabel: '' },

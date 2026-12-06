@@ -15,6 +15,11 @@ function when(value: string | Date) {
 const pct = (m: LandingMission) => (m.slots.total ? Math.round(m.slots.taken / m.slots.total * 100) : 0)
 const shown = computed(() => props.missions.slice(0, Math.max(1, Number(props.block.f.count) || 3)))
 const typeLabel = (t: string) => (TYPE_LABEL[t] ?? t).toUpperCase()
+/* Mitglieder gehen zur Mission (Briefing & Slotten), alle anderen zur Gastansicht */
+const { me } = useAuth()
+const member = computed(() => me.value?.state === 'member')
+const href = (m: LandingMission) => (member.value ? `/portal/missionen/${m.id}` : `/einsatz/${m.id}`)
+const cta = computed(() => (member.value ? 'Zum Briefing & Slotten' : 'Einsatz ansehen'))
 </script>
 
 <template>
@@ -68,9 +73,9 @@ const typeLabel = (t: string) => (TYPE_LABEL[t] ?? t).toUpperCase()
           <EuButton
             variant="accent"
             class="flex"
-            :to="`/portal/missionen/${m.id}`"
+            :to="href(m)"
           >
-            Zum Briefing &amp; Slotten
+            {{ cta }}
           </EuButton>
         </div>
       </EuCard>
@@ -94,9 +99,9 @@ const typeLabel = (t: string) => (TYPE_LABEL[t] ?? t).toUpperCase()
           <EuButton
             variant="accent"
             size="s"
-            :to="`/portal/missionen/${m.id}`"
+            :to="href(m)"
           >
-            Zum Briefing &amp; Slotten
+            {{ cta }}
           </EuButton>
         </article>
       </li>
