@@ -55,12 +55,19 @@ export function accessHome(state: AccessState): string {
   }
 }
 
+/** Schrägstriche am Ende entfernen, ohne Regex (kein Rückverfolgen bei langen Pfaden aus der Anfrage) */
+function trimTrailingSlashes(s: string): string {
+  let end = s.length
+  while (end > 0 && s[end - 1] === '/') end--
+  return s.slice(0, end)
+}
+
 /**
  * Darf eine Person mit diesem Zustand die Portalseite `path` öffnen?
  * Entlassene erreichen ihre Kontoseite („Meine Daten & Löschung“), sonst nur die Sperrseite.
  */
 export function canOpenPortalPath(state: AccessState, path: string): boolean {
-  const p = path.replace(/\/+$/, '') || '/'
+  const p = trimTrailingSlashes(path) || '/'
   switch (state) {
     case 'member': return p !== '/portal/gesperrt' && p !== '/portal/freischaltung'
     case 'discharged': return p === '/portal/gesperrt' || p === '/portal/konto'
