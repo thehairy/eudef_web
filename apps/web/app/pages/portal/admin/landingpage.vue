@@ -22,17 +22,14 @@ const { data, refresh, error } = await useFetch('/api/admin/landing')
 /* ---------- Arbeitsstand ---------- */
 const page = ref<LandingPage | null>(null)
 const published = ref('')
-let loading = true
+// Neu geladener Stand vom Server ist schon gespeichert: der nächste Lauf des Autosave-Watchers entfällt
+let fresh = false
 function load() {
   if (!data.value) return
-  loading = true
+  fresh = true
   page.value = normalizeLandingPage(JSON.parse(JSON.stringify(data.value.draft)))
   published.value = JSON.stringify(normalizeLandingPage(data.value.published))
-  nextTick(() => {
-    loading = false
-  })
 }
-watch(data, load, { immediate: true })
 
 const blocks = computed(() => page.value?.blocks ?? [])
 const today = computed(() => data.value?.today ?? '')
@@ -66,10 +63,15 @@ async function saveNow() {
   await run
 }
 watch(page, () => {
-  if (loading) return
+  if (fresh) {
+    fresh = false
+    return
+  }
   if (timer) clearTimeout(timer)
   timer = setTimeout(saveNow, 800)
 }, { deep: true })
+// Erst nach dem Autosave-Watcher registrieren, damit dieser das Laden sieht und überspringt
+watch(data, load, { immediate: true })
 onBeforeUnmount(() => {
   if (timer) saveNow()
 })
@@ -159,7 +161,8 @@ const confirmDiscard = ref(false)
 async function publish() {
   busy.value = true
   try {
-    await saveNow()
+    // Nur speichern, was noch aussteht (ein wiederhergestellter Entwurf behält so seinen Vermerk)
+    if (timer) await saveNow()
     await pending
     await $fetch('/api/admin/landing/publish', { method: 'POST' })
     toast.add({ title: 'Landingpage veröffentlicht.', color: 'success' })
