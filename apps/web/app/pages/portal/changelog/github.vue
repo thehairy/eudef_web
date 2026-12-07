@@ -259,7 +259,7 @@ async function openCommits(n: number, ev: Event) {
             </li>
             <li
               class="px-5 py-3"
-              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-dashed border-b-line' : 'border-b border-line last:border-b-0']"
+              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-b-surface-300' : 'border-b border-line last:border-b-0']"
               data-testid="github-open-pull"
             >
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
@@ -350,7 +350,7 @@ async function openCommits(n: number, ev: Event) {
             </li>
             <li
               class="px-5 py-3"
-              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-dashed border-b-line' : 'border-b border-line last:border-b-0']"
+              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-b-surface-300' : 'border-b border-line last:border-b-0']"
               data-testid="github-pull"
             >
               <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
