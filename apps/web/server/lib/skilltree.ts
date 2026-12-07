@@ -47,7 +47,7 @@ export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
 
 /** Benutzernamen vergleicht SkillTree ohne Groß/Klein; wir speichern sie klein und ohne Leerraum */
 export const normalizeUsername = (raw: string) => raw.trim().toLowerCase()
-const USERNAME = /^[a-z0-9._@-]{1,128}$/
+const USERNAME = /^[a-z0-9._@+-]{1,128}$/
 
 export async function loadStoredSkilltree(db: Db): Promise<StoredSkilltree> {
   const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, SKILLTREE_SETTING_KEY)).limit(1)
@@ -224,7 +224,7 @@ export async function requestSkilltreeLink(db: Db, env: SkilltreeEnv, memberId: 
   const cfg = await loadSkilltree(db, env)
   if (!isReady(cfg)) throw new ServiceError('Die Skilltree-Anbindung ist noch nicht eingerichtet.', 409)
   const username = normalizeUsername(rawUsername)
-  if (!USERNAME.test(username)) throw new ServiceError('Bitte gib deinen Benutzernamen aus dem Skilltree ein (ohne Leerzeichen).', 400)
+  if (!USERNAME.test(username)) throw new ServiceError('Bitte gib die E-Mail-Adresse ein, mit der du dich im Skilltree anmeldest (ohne Leerzeichen).', 400)
   const [mine] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
   if (mine?.confirmedAt) throw new ServiceError('Dein Konto ist schon verknüpft. Löse die Verknüpfung zuerst.', 409)
   const [taken] = await db.select({ memberId: s.skilltreeLink.memberId }).from(s.skilltreeLink)
