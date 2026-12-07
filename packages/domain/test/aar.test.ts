@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   aarAbsentees, aarCredit, aarDeadline, aarDefaultEnd, abortHoursFor, abortHoursLabel, canEndEarly, endInstant, aarDueState, aarWindow, areaIssues, attendanceInstant, distributeHours, type DrillCandidate,
-  factorOf, factorValid, feedbackEditable, feedbackEditUntil, feedbackSummary, hoursAccount, hoursHeld, missingRatings, partCredit,
+  factorOf, factorValid, feedbackEditable, feedbackEditUntil, hoursAccount, hoursHeld, partCredit,
   trainerFactorOf,
 } from '../src/index.ts'
 
@@ -129,25 +129,10 @@ describe('Pflicht-Feedback (AA-16, FB-02, FB-04 bis FB-06)', () => {
     expect(hoursHeld({ feedbackRequired: false, submitted: false, credit: 4 })).toBe(false)
     expect(hoursHeld({ feedbackRequired: true, submitted: false, credit: 0 })).toBe(false)
   })
-  it('FB-02: vier Pflichtbewertungen 1–5, „Zeus“ entfällt für den Zeus', () => {
-    expect(missingRatings({ mission: 3, zeus: null, team: 6, lead: 1 }, false)).toEqual(['Zeus', 'Team'])
-    expect(missingRatings({ mission: 3, zeus: null, team: 4, lead: 1 }, true)).toEqual([])
-  })
   it('FB-05: eigenes Feedback 7 Tage bis 23:59 Uhr bearbeitbar', () => {
     expect(feedbackEditUntil('2026-11-21').toISOString()).toBe('2026-11-28T22:59:59.999Z')
     expect(feedbackEditable('2026-11-21', new Date('2026-11-28T22:59:00Z'))).toBe(true)
     expect(feedbackEditable('2026-11-21', new Date('2026-11-28T23:00:00Z'))).toBe(false)
-  })
-  it('FB-06: Durchschnitte, Anzahl und Stimmen', () => {
-    const s = feedbackSummary([
-      { ratingMission: 4, ratingZeus: 5, ratingTeam: 3, ratingLead: 4, bestMemberId: 7, worstMemberId: null },
-      { ratingMission: 5, ratingZeus: null, ratingTeam: 4, ratingLead: 4, bestMemberId: 7, worstMemberId: 8 },
-      { ratingMission: 3, ratingZeus: 4, ratingTeam: 4, ratingLead: 5, bestMemberId: 9, worstMemberId: null },
-    ])
-    expect(s.count).toBe(3)
-    expect(s.avg).toEqual({ mission: 4, zeus: 4.5, team: 3.7, lead: 4.3 })
-    expect(s.best).toEqual([{ memberId: 7, n: 2 }, { memberId: 9, n: 1 }])
-    expect(s.worst).toEqual([{ memberId: 8, n: 1 }])
   })
 })
 

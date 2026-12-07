@@ -41,6 +41,7 @@ test.describe('Jahresrückblick', () => {
       await db.delete(s.operation).where(like(s.operation.title, `${prefix} %`))
       await db.delete(s.personFeedback).where(eq(s.personFeedback.toMemberId, me.memberId!))
       const [area] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E'))
+      const q = Object.fromEntries((await db.select({ id: s.aarQuestion.id, key: s.aarQuestion.key }).from(s.aarQuestion)).filter(x => x.key).map(x => [x.key!, x.id]))
       const maps = ['E2E-Takistan', 'E2E-Altis', 'E2E-Livonia']
       const days = Math.max(1, Math.min(6, Math.floor((now.getTime() - Date.UTC(year, 0, 1)) / 864e5)))
       for (let i = 0; i < 6; i++) {
@@ -52,7 +53,14 @@ test.describe('Jahresrückblick', () => {
         const [{ insertId: aarId }] = await db.insert(s.aar).values({ operationId: opId, status: 'final', summary: i === 3 ? 'Alpha hat den Pass bei Nacht genommen und den Konvoi gerettet.' : 'Ruhiger Einsatz.', finalizedAt: ends })
         await db.insert(s.aarTimeline).values([{ aarId, time: '20:10', text: 'Abmarsch', sort: 0 }, { aarId, time: '21:40', text: 'Ziel erreicht', sort: 1 }])
         await db.insert(s.aarSlot).values([me, mate].map((p, k) => ({ aarId, groupName: 'Alpha 1', groupSide: i === 4 ? 'OPFOR' : 'West', squadKey: 'A', roleName: 'E2E-Grenadier', memberId: p.memberId!, sort: k + 1 })))
-        await db.insert(s.missionFeedback).values([me, mate, chief].map(p => ({ aarId, memberId: p.memberId!, ratingMission: i === 3 ? 5 : 4, ratingZeus: 4, ratingTeam: 4, ratingLead: 4, bestMemberId: p.memberId === me.memberId ? mate.memberId : me.memberId })))
+        for (const p of [me, mate, chief]) {
+          const [{ insertId: feedbackId }] = await db.insert(s.missionFeedback).values({ aarId, memberId: p.memberId! })
+          await db.insert(s.aarAnswer).values([
+            { feedbackId, questionId: q.mission!, value: i === 3 ? 5 : 4 },
+            { feedbackId, questionId: q.zeus!, targetMemberId: chief.memberId!, value: 4 },
+            { feedbackId, questionId: q.best!, pickMemberId: p.memberId === me.memberId ? mate.memberId! : me.memberId! },
+          ])
+        }
       }
       await db.insert(s.personFeedback).values({ toMemberId: me.memberId!, fromMemberId: mate.memberId!, kind: 'praise', text: 'Hat unter Feuer den Funk sauber gehalten.' })
     }

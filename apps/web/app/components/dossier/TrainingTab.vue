@@ -301,7 +301,7 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
                     <span
                       v-if="p.need !== null"
                       class="ml-auto shrink-0 font-mono text-[11px] text-ink-muted"
-                    >{{ fmtH(p.have) }} / {{ fmtH(p.need) }}</span>
+                    >{{ p.unit === 'x' ? `${p.have} / ${p.need} Einsätze` : `${fmtH(p.have)} / ${fmtH(p.need)}` }}</span>
                   </span>
                   <EuProgress
                     v-if="p.need !== null && g.status === 'open'"

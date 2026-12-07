@@ -8,7 +8,7 @@ export interface PermissionDefinition {
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
  * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
- * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) und `status.manage` (07.12.2026, Serverstatus). Reihenfolge = Anzeige in 06 Rechte.
+ * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) und `aar.questions` (07.12.2026, AAR-Fragenkatalog). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -31,6 +31,7 @@ export const PERMISSIONS = [
   { key: 'signup.offConfirm', name: 'Manöver-Abmeldungen einsehen & bestätigen', area: 'Missionen', description: 'Gründe von Abmeldungen vom Manöver sehen und die Abmeldungen bestätigen oder mit Begründung ablehnen. Wer die Funktion hat, meldet sich selbst und andere direkt bestätigt ab.' },
   { key: 'signup.reserve', name: 'Mitglieder auf Reserve setzen', area: 'Missionen', description: 'In der Teilnahmeübersicht einer Mission. Mitglieder selbst wählen nur Ja, Nein oder Später.' },
   { key: 'slots.templates', name: 'Slotvorlagen, Rollen & Bereiche bearbeiten', area: 'Adminpanel', description: 'Team-Vorlagen für neue Missionen, Begrenzungen (z. B. 1 Sanitäter pro Gruppe), Rollenkatalog und Bereiche.' },
+  { key: 'aar.questions', name: 'AAR-Fragen bearbeiten', area: 'Adminpanel', description: 'Fragen des Feedbackbogens nach dem AAR unter Adminpanel › Missionen › AAR-Fragen anlegen, ändern, sortieren und deaktivieren: Typ, Pflicht, Hinweis, für wen und bei welchen Events sie erscheinen.' },
   { key: 'catalog.edit', name: 'Karten, Loadouts & Funkgeräte pflegen', area: 'Adminpanel', description: 'Auswahllisten für die Missionserstellung.' },
   { key: 'org.edit', name: 'Organisation bearbeiten', area: 'Adminpanel', description: 'Organigramm, OEs, Dienstposten (Einheit, Soll-Stärke, Voraussetzungen), Laufbahnen mit Wechselregeln und die Aufnahme-Checkliste.' },
   { key: 'ranks.edit', name: 'Ränge & Beförderungsordnung bearbeiten', area: 'Adminpanel', description: 'Ränge anlegen und ändern: benötigte Stunden, Faktor für die Mindestzeit, feste Tage, Ranggruppe und Reihenfolge.' },

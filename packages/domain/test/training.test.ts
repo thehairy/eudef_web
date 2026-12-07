@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { deriveUnlock, pendingGrants, ruleConditionText, type TrainingProgress, type UnlockCode, type UnlockContext, type UnlockRule, unlockRuleText } from '../src/index.ts'
+import { conditionProgress, deriveUnlock, pendingGrants, ruleConditionText, type TrainingProgress, type UnlockCode, type UnlockContext, type UnlockRule, unlockRuleText } from '../src/index.ts'
 
 /* Ausbildungscenter: Regeln mit Stunden-/Meilenstein-Bedingungen werden einmalig vergeben, nicht live berechnet */
 const ctx = (own: [number, UnlockCode][] = [], rules: UnlockRule[] = [], extra: Partial<UnlockContext> = {}): UnlockContext => ({
@@ -24,6 +24,14 @@ describe('Ausbildungscenter-Regeln', () => {
 
   it('wirkt nicht live (deriveUnlock ignoriert sie)', () => {
     expect(deriveUnlock(ctx([], [grenadier]), 2).code).toBe('-')
+  })
+
+  it('Einsätze in einer Rolle (Anzahl)', () => {
+    const c = { kind: 'roleEvents', roleId: 3, count: 2 } as const
+    expect(conditionProgress(c, progress())).toEqual({ have: 0, need: 2, met: false })
+    expect(conditionProgress(c, { ...progress(), roleEvents: new Map([[3, 2]]) })).toEqual({ have: 2, need: 2, met: true })
+    expect(ruleConditionText(c, { role: () => 'Grenadier' })).toBe('mind. 2 Einsätze als Grenadier')
+    expect(ruleConditionText({ ...c, count: 1 }, { role: () => 'Grenadier' })).toBe('mind. 1 Einsatz als Grenadier')
   })
 
   it('Einsatz- und Ausbildungszeit im Bereich', () => {

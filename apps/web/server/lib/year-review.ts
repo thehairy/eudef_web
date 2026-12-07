@@ -16,6 +16,7 @@ import {
   normalizeYearReviewSettings, pct, PLAYER_TYPES, playerType, sideLabel, toBerlin, yearBounds, YEAR_REVIEW_SETTING,
   type YearReviewChapter, type YearReviewDesign, type YearReviewSettings, yearReviewVisible,
 } from '@eudef/domain'
+import { keyedAnswers } from './aar-questions.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, loadRanks, today } from './people.ts'
 
@@ -98,10 +99,7 @@ async function loadYear(db: Db, year: number) {
       ? db.select({ aarId: s.aarSlot.aarId, memberId: s.aarSlot.memberId, group: s.aarSlot.groupName, groupSort: s.aarSlot.groupSort, side: s.aarSlot.groupSide, squad: s.aarSlot.squadKey, sort: s.aarSlot.sort, noShow: s.aarSlot.noShow })
           .from(s.aarSlot).where(inArray(s.aarSlot.aarId, aarIds))
       : none<{ aarId: number, memberId: number | null, group: string, groupSort: number, side: string, squad: string, sort: number, noShow: boolean }>(),
-    aarIds.length
-      ? db.select({ aarId: s.missionFeedback.aarId, memberId: s.missionFeedback.memberId, mission: s.missionFeedback.ratingMission, zeus: s.missionFeedback.ratingZeus, best: s.missionFeedback.bestMemberId, asZeus: s.missionFeedback.asZeus })
-          .from(s.missionFeedback).where(inArray(s.missionFeedback.aarId, aarIds))
-      : none<{ aarId: number, memberId: number | null, mission: number, zeus: number | null, best: number | null, asZeus: boolean }>(),
+    yearFeedback(db, aarIds),
     db.select({ to: s.personFeedback.toMemberId, text: s.personFeedback.text, at: s.personFeedback.at }).from(s.personFeedback)
       .where(and(eq(s.personFeedback.kind, 'praise'), gte(s.personFeedback.at, yearStart), lte(s.personFeedback.at, yearEnd))),
     db.select({ memberId: s.trainingCredit.memberId, hours: s.trainingBooking.hours, title: s.trainingBooking.title, kind: s.trainingBooking.kind })
@@ -211,6 +209,31 @@ function averagesOf(y: YearData) {
   return a
 }
 
+/** Abgegebene Bögen je AAR: Missionsnote, Zeus-Noten (Ziel leer = alte Note für alle Zeus), bester Spieler */
+async function yearFeedback(db: Db, aarIds: number[]) {
+  const [heads, rows] = await Promise.all([
+    aarIds.length ? db.select({ id: s.missionFeedback.id, aarId: s.missionFeedback.aarId, memberId: s.missionFeedback.memberId, asZeus: s.missionFeedback.asZeus }).from(s.missionFeedback).where(inArray(s.missionFeedback.aarId, aarIds)) : [],
+    keyedAnswers(db, aarIds, ['mission', 'zeus', 'best']),
+  ])
+  return heads.map((f) => {
+    const mine = rows.filter(r => r.feedbackId === f.id)
+    return {
+      aarId: f.aarId,
+      memberId: f.memberId,
+      asZeus: f.asZeus,
+      mission: mine.find(r => r.key === 'mission')?.value ?? null,
+      zeus: mine.filter(r => r.key === 'zeus' && r.value != null).map(r => ({ targetId: r.targetId, value: r.value! })),
+      best: mine.find(r => r.key === 'best')?.memberId ?? null,
+    }
+  })
+}
+
+/** Noten, die die Bögen eines AAR einem Zeus gegeben haben (nicht von ihm selbst) */
+function zeusScores(y: YearData, aarId: number, zeusId: number): number[] {
+  return y.feedback.filter(f => f.aarId === aarId && f.memberId !== zeusId)
+    .flatMap(f => f.zeus.filter(z => z.targetId === zeusId || z.targetId == null).map(z => z.value))
+}
+
 /** Note eines Zeus über alle Feedbacks zu seinen Einsätzen (nur Hauptzeus und weitere Zeus gleich gewertet) */
 function zeusRatings(y: YearData) {
   const byZeus = new Map<number, number[]>()
@@ -218,7 +241,7 @@ function zeusRatings(y: YearData) {
     if (!z.memberId) continue
     const aar = y.aarByOp.get(z.operationId)
     if (!aar) continue
-    const rs = y.feedback.filter(f => f.aarId === aar.id && f.zeus != null && !f.asZeus).map(f => f.zeus!)
+    const rs = zeusScores(y, aar.id, z.memberId)
     if (rs.length) byZeus.set(z.memberId, [...(byZeus.get(z.memberId) ?? []), ...rs])
   }
   return byZeus
@@ -305,7 +328,7 @@ export async function buildYearReview(db: Db, memberId: number, opts: YearReview
   /* Bester Einsatz: höchste Ø Missionsbewertung bei mindestens drei Bewertungen */
   const ratingOf = (opId: number) => {
     const aar = y.aarByOp.get(opId)
-    const rs = aar ? y.feedback.filter(f => f.aarId === aar.id).map(f => f.mission) : []
+    const rs = aar ? y.feedback.filter(f => f.aarId === aar.id).map(f => f.mission).filter((x): x is number => x != null) : []
     return rs.length >= 3 ? average(rs) : null
   }
   const rated = myOps.map(x => ({ ...x, rating: ratingOf(x.o.id) })).filter(x => x.rating != null)
@@ -335,7 +358,7 @@ export async function buildYearReview(db: Db, memberId: number, opts: YearReview
 
   /* Beurteilungen */
   const myAarIds = new Set(myOps.map(x => y.aarByOp.get(x.o.id)?.id).filter((v): v is number => v != null))
-  const myRatings = y.feedback.filter(f => myAarIds.has(f.aarId)).map(f => f.mission)
+  const myRatings = y.feedback.filter(f => myAarIds.has(f.aarId)).map(f => f.mission).filter((x): x is number => x != null)
   const praiseTexts = ch.praise ? y.praise.filter(p => p.to === memberId).sort((a, b) => b.text.length - a.text.length).map(p => p.text.trim()).filter(t => t.length >= 8 && t.length <= 180).slice(0, 4) : []
 
   /* Laufbahn */
@@ -364,7 +387,7 @@ export async function buildYearReview(db: Db, memberId: number, opts: YearReview
       built: y.ops.filter(o => o.builderId === memberId).length,
       list: opsZ.slice(-6).reverse().map((o) => {
         const aar = y.aarByOp.get(o.id)
-        const rs = aar ? y.feedback.filter(f => f.aarId === aar.id && f.zeus != null && !f.asZeus).map(f => f.zeus!) : []
+        const rs = aar ? zeusScores(y, aar.id, memberId) : []
         return { title: o.title, map: o.map, players: y.parts.filter(p => p.operationId === o.id).length, rating: rs.length ? average(rs) : null }
       }),
     }

@@ -37,7 +37,7 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     const aar = await insertId(db.insert(s.aar).values({ operationId: op, status: 'final', feedbackRequired: true }))
     await db.insert(s.participation).values({ operationId: op, memberId: ids.muster!, roleName: 'Schütze', areaId: ids.area! })
     await db.insert(s.absence).values({ aarId: aar, memberId: ids.probe!, status: 'unexcused', kind: 'drill' })
-    const fb = await insertId(db.insert(s.missionFeedback).values({ aarId: aar, memberId: ids.muster!, ratingMission: 4, ratingTeam: 4, ratingLead: 4 }))
+    const fb = await insertId(db.insert(s.missionFeedback).values({ aarId: aar, memberId: ids.muster! }))
     await db.insert(s.personFeedback).values({ toMemberId: ids.probe!, fromMemberId: ids.muster!, kind: 'criticism', text: `${tag} zum Event`, aarId: aar, missionTitle: title })
     await db.insert(s.recordEntry).values({ memberId: ids.muster!, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${title}“ nachgetragen`, operationId: op })
     const booking = await insertId(db.insert(s.trainingBooking).values({ title: `${tag} Ausbildung`, kind: 'extra', areaId: ids.area!, hours: 2, date: day, operationId: op }))

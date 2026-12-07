@@ -52,7 +52,13 @@ describe.skipIf(!url)('Phase 8: Dashboard und Datenschutz gegen MySQL', () => {
       { operationId: ids.op, memberId: ids.muster, roleName: 'Schütze', areaId: ids.area },
       { operationId: ids.op, memberId: ids.probe, roleName: 'Schütze', areaId: ids.area },
     ])
-    await db.insert(s.missionFeedback).values({ aarId: ids.aar, memberId: ids.muster, ratingMission: 4, ratingTeam: 4, ratingLead: 5, commentGood: 'Gutes Briefing' })
+    const [fbRes] = await db.insert(s.missionFeedback).values({ aarId: ids.aar, memberId: ids.muster })
+    const [good] = await db.select({ id: s.aarQuestion.id }).from(s.aarQuestion).where(eq(s.aarQuestion.key, 'good'))
+    const [mission] = await db.select({ id: s.aarQuestion.id }).from(s.aarQuestion).where(eq(s.aarQuestion.key, 'mission'))
+    await db.insert(s.aarAnswer).values([
+      { feedbackId: fbRes.insertId, questionId: mission!.id, value: 4, label: 'Mission insgesamt' },
+      { feedbackId: fbRes.insertId, questionId: good!.id, text: 'Gutes Briefing', label: 'Was lief gut?' },
+    ])
     await db.insert(s.personFeedback).values([
       { toMemberId: ids.muster, fromMemberId: ids.probe, kind: 'praise', text: 'Starke Funkdisziplin' },
       { toMemberId: ids.probe, fromMemberId: ids.muster, kind: 'praise', text: 'Sauber gesichert' },
@@ -132,6 +138,7 @@ describe.skipIf(!url)('Phase 8: Dashboard und Datenschutz gegen MySQL', () => {
     expect(text).toContain(`${tag} Einsatz`)
     const fb = r.sections.find(x => x.title === 'Feedback')!
     expect(fb.rows.map(x => x.k).join('|')).toContain('Feedback an dich')
+    expect(fb.rows.find(x => x.k.startsWith('Missionsfeedback'))!.v).toContain('Mission insgesamt 4/5 · Was lief gut? Gutes Briefing')
     const got = fb.rows.find(x => x.v.includes('Starke Funkdisziplin'))!
     expect(got.k).toMatch(/^Feedback an dich/)
     expect(JSON.stringify(got)).not.toContain(cs('probe'))

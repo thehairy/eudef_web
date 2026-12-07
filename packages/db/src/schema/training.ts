@@ -1,4 +1,4 @@
-import { index, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, mysqlEnum, mysqlTable, primaryKey, smallint, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, flag, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
 import { area, role, unlockRule } from './role.ts'
@@ -34,12 +34,12 @@ export const memberMilestone = mysqlTable('member_milestone', {
   createdAt: createdAt(),
 }, t => [primaryKey({ columns: [t.memberId, t.milestoneId] }), index('member_milestone_milestone_idx').on(t.milestoneId)])
 
-export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone'] as const
+export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events'] as const
 
 /**
  * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter):
  * Stunden in einer Rolle (`roleId`, `hours`), Einsatz- bzw. Ausbildungszeit in einem Bereich (`areaId`, `hours`) oder
- * ein Meilenstein (`milestoneId`). Verknüpft per UND, mit `orBefore` per ODER. Regeln mit solchen Bedingungen werden
+ * ein Meilenstein (`milestoneId`) oder eine Anzahl Einsätze in einer Rolle (`role_events`: `roleId`, Anzahl in `hours`). Verknüpft per UND, mit `orBefore` per ODER. Regeln mit solchen Bedingungen werden
  * einmalig vergeben (unlock_grant).
  */
 export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
@@ -80,3 +80,49 @@ export const skilltreeLink = mysqlTable('skilltree_link', {
   confirmedAt: instant(),
   confirmedById: fk().references(() => member.id, { onDelete: 'set null' }),
 }, t => [uniqueIndex('skilltree_link_username_uq').on(t.username)])
+
+/**
+ * Skilltree Phase 4: Skilltree-Meldung eines Bereichs. Das Portal meldet den LMS-Skill (Projekt + Skill-ID) einmal je
+ * Mitglied mit bestätigter Verknüpfung, sobald die Bedingungen erfüllt sind (Job `skilltree:reports`). Wer die
+ * Bedingungen beim Anlegen bzw. Ändern schon erfüllt, wird als Altbestand vermerkt und nicht gemeldet
+ * (Entscheidung thehairy 07.12.2026: nur ab jetzt).
+ */
+export const skilltreeReport = mysqlTable('skilltree_report', {
+  id: pk(),
+  areaId: fk().notNull().references(() => area.id, { onDelete: 'cascade' }),
+  lmsProjectId: varchar({ length: 128 }).notNull(),
+  lmsSkillId: varchar({ length: 128 }).notNull(),
+  /** Name im LMS zum Anzeigen (Stand beim Zuordnen) */
+  lmsName: varchar({ length: 256 }).notNull().default(''),
+  sort: sortOrder(),
+  createdAt: createdAt(),
+}, t => [index('skilltree_report_area_idx').on(t.areaId)])
+
+/** Bedingung einer Skilltree-Meldung; Aufbau wie `unlock_rule_condition` (Anzahl Einsätze steht in `hours`) */
+export const skilltreeReportCondition = mysqlTable('skilltree_report_condition', {
+  id: pk(),
+  reportId: fk().notNull().references(() => skilltreeReport.id, { onDelete: 'cascade' }),
+  kind: mysqlEnum(RULE_CONDITION_KINDS).notNull(),
+  /* Kein Cascade (wie bei den Regeln): Löschen von Rolle/Bereich/Meilenstein entfernt die ganze Meldung */
+  roleId: fk().references(() => role.id),
+  areaId: fk().references(() => area.id),
+  milestoneId: fk().references(() => milestone.id),
+  hours: hours(),
+  orBefore: flag(),
+  sort: sortOrder(),
+}, t => [index('skilltree_report_condition_report_idx').on(t.reportId)])
+
+export const SKILLTREE_SENT_STATUS = ['ok', 'approval', 'error'] as const
+
+/**
+ * Stand einer Skilltree-Meldung je Mitglied: `ok` = angerechnet bzw. vom LMS angenommen, `approval` = wartet im LMS auf Genehmigung, `error` = fehlgeschlagen, neuer Versuch ab `nextTryAt`.
+ */
+export const skilltreeReportSent = mysqlTable('skilltree_report_sent', {
+  reportId: fk().notNull().references(() => skilltreeReport.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  status: mysqlEnum(SKILLTREE_SENT_STATUS).notNull(),
+  at: instant().notNull(),
+  detail: varchar({ length: 512 }).notNull().default(''),
+  tries: smallint({ unsigned: true }).notNull().default(0),
+  nextTryAt: instant(),
+}, t => [primaryKey({ columns: [t.reportId, t.memberId] }), index('skilltree_report_sent_member_idx').on(t.memberId)])

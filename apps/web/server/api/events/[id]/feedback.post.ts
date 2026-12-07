@@ -1,22 +1,16 @@
 import { z } from 'zod'
 import { submitFeedback } from '../../../lib/event'
 
-const Rating = z.number().int().min(1).max(5).nullable()
-const Body = z.object({
-  mission: Rating,
-  zeus: Rating,
-  team: Rating,
-  lead: Rating,
-  best: z.number().int().positive().nullable().default(null),
-  bestWhy: z.string().max(512).default(''),
-  worst: z.number().int().positive().nullable().default(null),
-  worstWhy: z.string().max(512).default(''),
-  good: z.string().max(2000).default(''),
-  change: z.string().max(2000).default(''),
-  other: z.string().max(2000).default(''),
+const Answer = z.object({
+  questionId: z.number().int().positive(),
+  targetId: z.number().int().positive().nullable().default(null),
+  value: z.number().int().min(0).max(100).nullable().default(null),
+  text: z.string().max(2000).default(''),
+  memberId: z.number().int().positive().nullable().default(null),
 })
+const Body = z.object({ answers: z.array(Answer).max(500) })
 
-/** Pflicht-Feedback abgeben oder bearbeiten (FB-02 bis FB-05) */
+/** Feedbackbogen abgeben oder bearbeiten (FB-02 bis FB-05); Fragen aus dem AAR-Fragenkatalog */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const body = await readValidatedBody(event, Body.parse)
