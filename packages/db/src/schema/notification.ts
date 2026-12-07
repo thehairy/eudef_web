@@ -1,4 +1,4 @@
-import { boolean, index, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { boolean, index, json, mysqlEnum, mysqlTable, primaryKey, smallint, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, fk, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -51,4 +51,29 @@ export const notificationReceipt = mysqlTable('notification_receipt', {
 }, t => [
   primaryKey({ columns: [t.notificationId, t.memberId] }),
   index('notification_receipt_member_idx').on(t.memberId, t.readAt),
+])
+
+/**
+ * Web-Push: ein Abo je Gerät bzw. Browser (Service Worker), angelegt im Konto unter „Push-Benachrichtigungen“.
+ * Jede Benachrichtigung aus der Glocke geht zusätzlich als Push an alle Abos der Empfänger (Job push:send).
+ * Der Push-Dienst (Google, Apple, Mozilla, Microsoft) bekommt nur verschlüsselte Inhalte.
+ */
+export const pushSubscription = mysqlTable('push_subscription', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Adresse beim Push-Dienst; über den Hash eindeutig, weil sie für einen Index zu lang werden kann */
+  endpoint: text().notNull(),
+  endpointHash: varchar({ length: 64 }).notNull(),
+  /** Schlüssel des Browsers (base64url) */
+  p256dh: varchar({ length: 128 }).notNull(),
+  auth: varchar({ length: 64 }).notNull(),
+  /** Gerätebezeichnung für die Liste im Konto, z. B. „iPhone · Safari“ */
+  label: varchar({ length: 80 }).notNull().default(''),
+  createdAt: createdAt(),
+  lastSuccessAt: instant(),
+  /** Fehlversuche in Folge; ab 5 wird das Abo gelöscht (abgelaufene Abos löscht schon die Antwort 404/410) */
+  failures: smallint({ unsigned: true }).notNull().default(0),
+}, t => [
+  uniqueIndex('push_subscription_endpoint_uq').on(t.endpointHash),
+  index('push_subscription_member_idx').on(t.memberId),
 ])

@@ -9,12 +9,14 @@
  * - Die Willkommensnachricht ist eine Vorlage (Einstellung `notifications.welcome`). Sie geht an jede Person, die ihr
  *   Discord-Konto nach dem Einschalten bestätigt hat, beim ersten Öffnen des Portals; `{name}` wird zum Rufnamen.
  * - Automatische Systemnachrichten an einzelne Personen (z. B. Rangänderung, Urlaubsantrag) über `notifyMembers`.
+ * - Jede Nachricht geht zusätzlich als Web-Push an die Geräte, auf denen die Empfänger Push eingeschaltet haben (push.ts).
  */
 import { and, asc, count, desc, eq, inArray, isNotNull, isNull, schema as s, sql } from '@eudef/db'
 import { isPermissionKey } from '@eudef/domain'
 import { z } from 'zod'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { enqueuePush } from './push.ts'
 
 export const WELCOME_KEY = 'notifications.welcome'
 
@@ -98,6 +100,8 @@ async function deliver(db: Db, memberIds: readonly number[], msg: Deliver, now: 
   for (let i = 0; i < ids.length; i += 500) {
     await db.insert(s.notificationReceipt).values(ids.slice(i, i + 500).map(memberId => ({ notificationId: id, memberId })))
   }
+  // Zusätzlich als Push auf die Geräte der Empfänger (Portal als App, server/lib/push.ts)
+  await enqueuePush(db, id, ids, now)
   return id
 }
 

@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher'
 
 export interface Person {
   key: PersonKey
@@ -111,6 +111,8 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur changelog.spec.ts: Eingang + 07.1 (Superuser mit Changelog-Recht) und ein Leser, dessen Besuch niemand anders verschiebt
   scribe: { key: 'scribe', name: 'Schreiber', record: 'confirmed', onServer: true, memberRole: true, superuser: true, permissions: ['changelog.edit'] },
   newsreader: { key: 'newsreader', name: 'Neugieriger', record: 'confirmed', onServer: true, memberRole: true },
+  // nur pwa.spec.ts: Portal als App, Push-Geräte im Konto
+  pusher: { key: 'pusher', name: 'Melder', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

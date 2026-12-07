@@ -1,0 +1,57 @@
+import { expect, test } from '@playwright/test'
+import { eq, schema as s } from '@eudef/db'
+import { hasDb, login, reset } from './support/login.ts'
+import { openDb } from './support/seed.ts'
+
+/*
+ * Portal als App (PWA): Manifest, Service Worker und die Karte „App & Push“ im Konto. Ein echtes Push-Abo braucht den
+ * Push-Dienst des Browsers (Google), den es im Test nicht gibt; das Abo wird deshalb direkt über die API angelegt.
+ */
+test.describe('Portal als App', () => {
+  test('Manifest, Symbole und Service Worker', async ({ page, request }) => {
+    await page.goto('/')
+    const href = await page.locator('link[rel="manifest"]').getAttribute('href')
+    expect(href).toBe('/manifest.webmanifest')
+    const manifest = await (await request.get(href!)).json() as { start_url: string, display: string, icons: { src: string, purpose: string }[] }
+    expect(manifest).toMatchObject({ start_url: '/portal', display: 'standalone' })
+    expect(manifest.icons.some(i => i.purpose === 'maskable')).toBe(true)
+    for (const icon of [...manifest.icons.map(i => i.src), '/apple-touch-icon.png', '/icons/badge-96.png', '/offline.html']) {
+      expect((await request.get(icon)).status(), icon).toBe(200)
+    }
+    expect(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content')).toBe('yes')
+    const scope = await page.evaluate(async () => (await navigator.serviceWorker.ready).scope)
+    expect(scope).toMatch(/\/$/)
+  })
+
+  test('Konto: Push-Karte mit Geräteliste, Gerät entfernen', async ({ page }, info) => {
+    test.skip(!hasDb, 'braucht DATABASE_URL')
+    const me = await reset('pusher', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.delete(s.pushSubscription).where(eq(s.pushSubscription.memberId, me.memberId!))
+    }
+    finally {
+      await pool.end()
+    }
+    await login(page, 'pusher', info)
+    await page.goto('/portal/konto')
+    const card = page.getByTestId('push-settings')
+    await expect(card).toBeVisible()
+    await expect(card).toContainText('Push-Benachrichtigungen')
+    await expect(card.getByTestId('push-toggle')).toHaveText('Aus')
+
+    // Abo eines anderen Geräts (wie es der Browser beim Einschalten schickt)
+    const res = await page.request.post('/api/push/subscribe', {
+      data: { endpoint: `https://fcm.googleapis.com/fcm/send/e2e-${info.project.name}`, keys: { p256dh: 'BPx1234567890abcdefghijklmnopqrstuvwxyz_-', auth: 'auth-1234567890' } },
+    })
+    expect(res.ok()).toBe(true)
+    const bad = await page.request.post('/api/push/subscribe', { data: { endpoint: 'https://127.0.0.1/x', keys: { p256dh: 'abc', auth: 'abc' } } })
+    expect(bad.status()).toBe(400)
+
+    await page.reload()
+    const devices = card.getByTestId('push-devices')
+    await expect(devices).toContainText('Push an auf 1 Gerät')
+    await devices.getByRole('button', { name: 'Entfernen' }).click()
+    await expect(devices).toBeHidden()
+  })
+})

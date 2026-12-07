@@ -8,7 +8,20 @@ export default defineNuxtConfig({
     head: {
       htmlAttrs: { lang: 'de' },
       title: 'EUDEF · European Defence Force',
-      link: [{ rel: 'icon', type: 'image/png', href: '/favicon.png' }],
+      link: [
+        { rel: 'icon', type: 'image/png', href: '/favicon.png' },
+        /* Portal als App (PWA): Manifest, Symbol für den Home-Bildschirm (iOS), Service Worker in plugins/pwa.client.ts */
+        { rel: 'manifest', href: '/manifest.webmanifest' },
+        { rel: 'apple-touch-icon', href: '/apple-touch-icon.png' },
+      ],
+      meta: [
+        { name: 'theme-color', content: '#0b0d10' },
+        { name: 'mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-capable', content: 'yes' },
+        { name: 'apple-mobile-web-app-title', content: 'EUDEF' },
+        /* Statusleiste schwarz statt durchscheinend: Das Layout muss so keine Notch-Abstände (safe-area) kennen */
+        { name: 'apple-mobile-web-app-status-bar-style', content: 'black' },
+      ],
     },
   },
 
@@ -129,6 +142,8 @@ export default defineNuxtConfig({
 
   /** SSR nur für die öffentliche Seite; das Portal hinter dem Login rendert im Browser. */
   routeRules: {
+    /* Service Worker immer frisch prüfen, sonst kommen Änderungen erst nach bis zu 24 Stunden an */
+    '/sw.js': { headers: { 'cache-control': 'no-cache' } },
     '/portal': { ssr: false },
     '/portal/**': { ssr: false },
     '/login': { ssr: false },
