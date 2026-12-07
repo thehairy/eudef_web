@@ -19,6 +19,8 @@ import { runWishShipTick } from './portal-wishes.ts'
 import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
+import { pruneStatus, runStatusCheck } from './status/engine.ts'
+import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
@@ -34,6 +36,8 @@ export interface JobContext {
   secretKey?: string
   /** 07 Changelog: Eingang aus GitHub, „sobald live“ */
   github: GithubConfig
+  /** 05.3 Serverstatus: Vorbelegung von Gameserver- und Skilltree-Adresse */
+  status?: StatusEnv
 }
 
 export interface JobDef {
@@ -143,6 +147,17 @@ export const JOBS: JobDef[] = [
     },
   },
   {
+    // 05.3 Serverstatus: TeamSpeak, Gameserver, Skilltree und Portal prüfen; Ausfall nach 3 Fehlversuchen, Discord und Glocke
+    name: 'status:check',
+    staleAfterMs: 10 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    async run({ db, teamspeak, siteUrl, status }, now) {
+      const res = await runStatusCheck(db, status ?? { gameserverAddress: '', skilltreeUrl: '' }, teamspeak, siteUrl, now)
+      if (res.posted) console.info(`[status:check] ${res.posted} Meldungen auf Discord`)
+      return res
+    },
+  },
+  {
     // Ausbildungscenter: erfüllte Regeln mit Stunden-/Meilenstein-Bedingung einmalig als eigene Freigabe eintragen
     name: 'training:grants',
     staleAfterMs: 15 * MINUTE,
@@ -214,6 +229,18 @@ export const JOBS: JobDef[] = [
       const n = await purgeGalleryTrash(db, now)
       if (n) console.info(`[gallery:trash] ${n} Bilder endgültig gelöscht`)
       return n
+    },
+  },
+  {
+    // Serverstatus: Messwerte nach 35 Tagen, Meldungen nach einem Jahr
+    name: 'status:prune',
+    dailyAtUtc: '04:00',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneStatus(db, now)
+      if (res.samples || res.notices) console.info(`[status:prune] ${res.samples} Messwerte, ${res.notices} Meldungen gelöscht`)
+      return res
     },
   },
 ]

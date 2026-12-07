@@ -145,6 +145,7 @@ const head = computed(() => {
     :sub="clock"
     tone="now"
   >
+    <StatusAlert />
     <div
       class="overflow-hidden rounded-md border-2 border-accent bg-surface-200"
       data-testid="dash-now"
@@ -396,6 +397,7 @@ const head = computed(() => {
           <DashboardWhoIsHere />
         </div>
       </div>
+      <StatusStrip />
     </div>
   </DashboardTimelineRow>
 </template>
