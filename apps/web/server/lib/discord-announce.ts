@@ -3,11 +3,11 @@
  * damit ein Discord-Ausfall die Aktion im Portal nie scheitern lässt.
  * - Personalankündigung: Beförderungen und Degradierungen (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag,
  *   Sanktion mit Degradierung und deren Rücknahme)
- * - Changelog: Eintrag auf Knopfdruck in den Changelog-Channel
+ * - Changelog: siehe changelog.ts (Post beim Veröffentlichen oder auf Knopfdruck)
  * - „Server offen“: Knopf für Zeus und Missionsleitung, Post in den Missions-Channel
  */
 import { eq, schema as s } from '@eudef/db'
-import { EUDEF_COLOR, SERVER_OPEN_COOLDOWN_MS } from './discord-sync.ts'
+import { SERVER_OPEN_COOLDOWN_MS } from './discord-sync.ts'
 import { loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMissionState } from './mission-data.ts'
@@ -20,38 +20,6 @@ export async function announcePromotion(db: Db, p: PersonnelPayload, now = new D
   if (!st.enabled || !st.personnel.enabled) return false
   await db.insert(s.outbox).values({ kind: 'discord.personnel', payload: p as unknown as Record<string, unknown>, runAfter: now, createdAt: now })
   return true
-}
-
-const fmtDate = (iso: string) => {
-  const [y, m, d] = iso.split('-')
-  return `${d}.${m}.${y}`
-}
-
-/** Changelog-Eintrag als Discord-Embed */
-export function changelogEmbed(e: { date: string, title: string, tags: string[], items: string[] }, siteUrl: string) {
-  const list = e.items.map(i => `• ${i}`).join('\n')
-  return {
-    title: e.title.slice(0, 256),
-    description: list.length > 4000 ? `${list.slice(0, 3990)}\n…` : list,
-    color: EUDEF_COLOR,
-    url: siteUrl ? `${siteUrl.replace(/\/+$/, '')}/portal/changelog` : undefined,
-    footer: { text: [fmtDate(e.date), ...e.tags].join(' · ').slice(0, 2048) },
-  }
-}
-
-export async function postChangelog(db: Db, actor: Actor, id: number, siteUrl: string, now = new Date()) {
-  const st = await loadStoredSettings(db)
-  if (!st.enabled) throw new ServiceError('Discord ist im Adminpanel ausgeschaltet.', 409)
-  if (!st.changelog.enabled || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
-  const [e] = await db.select().from(s.changelogEntry).where(eq(s.changelogEntry.id, id))
-  if (!e) throw new ServiceError('Eintrag nicht gefunden.', 404)
-  await enqueuePost(db, {
-    target: 'changelog',
-    message: { embeds: [changelogEmbed(e, siteUrl)], pingRoleId: st.changelog.pingRoleId || undefined },
-    changelogId: id,
-  }, now)
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'changelog.discord', entity: 'changelog', entityId: String(id), data: { title: e.title } })
-  return { queued: true }
 }
 
 /** „Server offen, ihr könnt joinen“ in den Missions-Channel */

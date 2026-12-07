@@ -36,6 +36,39 @@ export interface PullEntry {
   live: boolean | null
 }
 
+/** Offener PR in den Entwicklungszweig: Entwurf = „In Arbeit“, sonst „Im Test“ */
+export interface OpenPullEntry {
+  number: number
+  title: string
+  url: string
+  author: string
+  createdAt: string
+  updatedAt: string
+  draft: boolean
+  body: BodyBlock[]
+}
+
+/** Alle gemergten PRs mit Live-Abgleich (Grundlage für 07.1 und den Changelog-Eingang) */
+export interface PullList {
+  entries: PullEntry[]
+  pendingCount: number | null
+  /** Zeitpunkt des letzten Commits im ausgerollten Zweig (letzter Deploy); null = unbekannt */
+  liveSince: string | null
+  fetchedAt: string
+  stale: boolean
+  repoUrl: string
+  /** Seite auf GitHub, um den Deploy-PR (Entwicklungszweig → ausgerollter Zweig) anzulegen; null ohne ausgerollten Zweig */
+  deployUrl: string | null
+}
+
+/** Umfang eines PRs und seine neuen Migrationen */
+export interface PullInfo {
+  additions: number
+  deletions: number
+  changedFiles: number
+  migrations: string[]
+}
+
 export interface PullPage {
   pulls: PullEntry[]
   /** Treffer insgesamt (mit Suche) */
@@ -180,6 +213,20 @@ interface GhPull {
   merged_at: string | null
   merge_commit_sha: string | null
   user: { login: string } | null
+  created_at?: string
+  updated_at?: string
+  draft?: boolean
+}
+
+interface GhPullDetail {
+  additions: number
+  deletions: number
+  changed_files: number
+}
+
+interface GhFile {
+  filename: string
+  status: string
 }
 
 interface GhCommit {
@@ -237,14 +284,43 @@ async function fetchMergedPulls(cfg: GithubConfig): Promise<GhPull[]> {
  * Zweig erreichbar ist oder seine Nummer als „(#NN)“ in dessen letzten 100 Commits steht (frühere Squash-Übernahmen
  * main → netcup wie „Titel (#50) (#53)“, bei denen die SHAs nie auf netcup landeten).
  */
-async function fetchPendingPulls(cfg: GithubConfig, pulls: GhPull[]): Promise<number[]> {
-  const cmp = await ghJson<{ commits?: GhCommit[] }>(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
-  const ahead = new Set((cmp.commits ?? []).map(c => c.sha))
-  if (!ahead.size) return []
+async function fetchPendingPulls(cfg: GithubConfig, pulls: GhPull[]): Promise<{ pending: number[], liveSince: string | null }> {
   const q = new URLSearchParams({ sha: cfg.liveBranch, per_page: '100' })
   const live = await ghJson<GhCommit[]>(cfg, `/commits?${q}`)
+  const liveSince = live[0]?.commit.committer?.date ?? live[0]?.commit.author?.date ?? null
+  const cmp = await ghJson<{ commits?: GhCommit[] }>(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
+  const ahead = new Set((cmp.commits ?? []).map(c => c.sha))
+  if (!ahead.size) return { pending: [], liveSince }
   const named = mentionedPrs(live.map(c => c.commit.message))
-  return pulls.filter(p => p.merge_commit_sha && ahead.has(p.merge_commit_sha) && !named.has(p.number)).map(p => p.number)
+  return { pending: pulls.filter(p => p.merge_commit_sha && ahead.has(p.merge_commit_sha) && !named.has(p.number)).map(p => p.number), liveSince }
+}
+
+/** Offene PRs in den Entwicklungszweig (Deploy-PRs gehen in den ausgerollten Zweig und erscheinen hier nicht) */
+async function fetchOpenPulls(cfg: GithubConfig): Promise<GhPull[]> {
+  const q = new URLSearchParams({ state: 'open', base: cfg.branch, sort: 'updated', direction: 'desc', per_page: '100' })
+  return ghJson<GhPull[]>(cfg, `/pulls?${q}`)
+}
+
+/** Neue Migrationen eines PRs aus seinen Dateien: packages/db/migrations/0037_name.sql → „0037_name“ */
+export function migrationsOf(files: readonly { filename: string, status: string }[]): string[] {
+  const out: string[] = []
+  for (const f of files) {
+    if (f.status !== 'added') continue
+    const slash = f.filename.lastIndexOf('/')
+    const dir = f.filename.slice(0, slash + 1)
+    const file = f.filename.slice(slash + 1)
+    if (!dir.endsWith('migrations/') || !file.endsWith('.sql') || !/^\d{4}_/.test(file)) continue
+    out.push(file.slice(0, -4))
+  }
+  return out.sort()
+}
+
+/** Umfang und neue Migrationen eines gemergten PRs (zwei Abfragen; ändert sich nach dem Merge nicht mehr) */
+export async function fetchPullInfo(cfg: GithubConfig, number: number): Promise<PullInfo> {
+  checkRepo(cfg)
+  const d = await ghJson<GhPullDetail>(cfg, `/pulls/${number}`)
+  const files = await ghJson<GhFile[]>(cfg, `/pulls/${number}/files?per_page=100`)
+  return { additions: d.additions ?? 0, deletions: d.deletions ?? 0, changedFiles: d.changed_files ?? files.length, migrations: migrationsOf(files) }
 }
 
 /* ---------- Zwischenspeicher ---------- */
@@ -285,41 +361,81 @@ function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null): Pul
   }
 }
 
-function matches(e: PullEntry, q: string): boolean {
+function matches(e: Pick<PullEntry, 'number' | 'title' | 'author' | 'body'>, q: string): boolean {
   const hay = `#${e.number}\n${e.title}\n${e.author}\n${e.body.map(b => b.text).join('\n')}`.toLowerCase()
   return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w))
 }
 
-/** Seite der gemergten PRs, optional gefiltert (alle Wörter müssen in Titel, Text, Nummer oder Autor vorkommen) */
-export async function loadPullPage(cfg: GithubConfig, page: number, query = '', now = Date.now()): Promise<PullPage> {
+/** Alle gemergten PRs mit „noch nicht live“ und letztem Deploy */
+export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise<PullList> {
   checkRepo(cfg)
   const base = `${cfg.repo}@${cfg.branch}`
   const pulls = await cached(`${base}:pulls`, () => fetchMergedPulls(cfg), now)
   // Die Markierung ist Zusatz: scheitert der Abgleich, bleibt die Liste trotzdem sichtbar
   let pending: Set<number> | null = null
+  let liveSince: string | null = null
   let pendingStale = false
-  if (cfg.liveBranch && cfg.liveBranch !== cfg.branch) {
+  const deploys = Boolean(cfg.liveBranch && cfg.liveBranch !== cfg.branch)
+  if (deploys) {
     try {
       const p = await cached(`${base}<${cfg.liveBranch}`, () => fetchPendingPulls(cfg, pulls.value), now)
-      pending = new Set(p.value)
+      pending = new Set(p.value.pending)
+      liveSince = p.value.liveSince
       pendingStale = p.stale
     }
     catch {
       pending = null
     }
   }
+  return {
+    entries: pulls.value.map(p => toEntry(cfg, p, pending)),
+    pendingCount: pending ? pending.size : null,
+    liveSince,
+    fetchedAt: new Date(pulls.at).toISOString(),
+    stale: pulls.stale || pendingStale,
+    repoUrl: `https://github.com/${cfg.repo}`,
+    deployUrl: deploys ? `https://github.com/${cfg.repo}/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}?expand=1` : null,
+  }
+}
+
+/** Offene PRs in den Entwicklungszweig, zuletzt geänderte zuerst */
+export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promise<{ pulls: OpenPullEntry[], stale: boolean }> {
+  checkRepo(cfg)
+  const r = await cached(`${cfg.repo}@${cfg.branch}:open`, () => fetchOpenPulls(cfg), now)
+  return {
+    stale: r.stale,
+    pulls: r.value.map(p => ({
+      number: p.number,
+      title: p.title.trim(),
+      url: p.html_url || `https://github.com/${cfg.repo}/pull/${p.number}`,
+      author: p.user?.login ?? 'unbekannt',
+      createdAt: p.created_at ?? '',
+      updatedAt: p.updated_at ?? p.created_at ?? '',
+      draft: Boolean(p.draft),
+      body: parseBody(p.body),
+    })),
+  }
+}
+
+/** Trifft die Suche (alle Wörter in Titel, Text, Nummer oder Autor)? */
+export function matchesPull(e: { number: number, title: string, author: string, body: BodyBlock[] }, q: string): boolean {
+  return matches(e, q.trim().toLowerCase())
+}
+
+/** Seite der gemergten PRs, optional gefiltert (Suche und Zusatzbedingung) */
+export async function loadPullPage(cfg: GithubConfig, page: number, query = '', now = Date.now(), filter?: (e: PullEntry) => boolean): Promise<PullPage> {
+  const list = await loadPullList(cfg, now)
   const q = query.trim().toLowerCase()
-  const entries = pulls.value.map(p => toEntry(cfg, p, pending))
-  const hits = q ? entries.filter(e => matches(e, q)) : entries
+  const hits = list.entries.filter(e => (!q || matches(e, q)) && (!filter || filter(e)))
   const start = (page - 1) * PER_PAGE
   return {
     pulls: hits.slice(start, start + PER_PAGE),
     total: hits.length,
     hasMore: start + PER_PAGE < hits.length,
-    pendingCount: pending ? pending.size : null,
-    fetchedAt: new Date(pulls.at).toISOString(),
-    stale: pulls.stale || pendingStale,
-    repoUrl: `https://github.com/${cfg.repo}`,
+    pendingCount: list.pendingCount,
+    fetchedAt: list.fetchedAt,
+    stale: list.stale,
+    repoUrl: list.repoUrl,
   }
 }
 

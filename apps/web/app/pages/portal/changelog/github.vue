@@ -3,7 +3,9 @@
  * 07.1 GitHub-Changelog, nur für Superuser: je gemergtem Pull Request ein Eintrag, zuletzt gemergte oben, nach Tagen
  * gruppiert. Je PR Titel, Nummer, Autor und Uhrzeit, aufklappbar die Beschreibung und die einzelnen Commits.
  * Deploy-PRs (main → netcup) und Merge-Commits erscheinen nicht. Was gemergt, aber noch nicht ausgerollt ist,
- * trägt „NOCH NICHT LIVE“.
+ * trägt „NOCH NICHT LIVE“. Oben der letzte Deploy und offene PRs in den Entwicklungszweig („In Arbeit“ = Entwurf,
+ * „Im Test“ = bereit zur Prüfung). Je PR Umfang und neue Migrationen (mit NUXT_GITHUB_TOKEN) und der Stand im Changelog;
+ * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an.
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
@@ -19,7 +21,30 @@ watch(search, (v) => {
   timer = setTimeout(() => (q.value = v.trim()), 300)
 })
 
-const { data, error, pending } = await useFetch('/api/github/pulls', { query: { q } })
+const filter = ref<'all' | 'pending' | 'migration' | 'nochangelog'>('all')
+const FILTERS = [
+  { key: 'all', label: 'Alle' },
+  { key: 'pending', label: 'Noch nicht live' },
+  { key: 'migration', label: 'Mit Migration' },
+  { key: 'nochangelog', label: 'Nicht im Changelog' },
+] as const
+const { data, error, pending, refresh } = await useFetch('/api/github/pulls', { query: { q, filter } })
+const toast = useToast()
+const taking = ref<number | null>(null)
+async function take(n: number) {
+  taking.value = n
+  try {
+    await $fetch(`/api/github/pulls/${n}/take`, { method: 'POST' })
+    toast.add({ title: `#${n} steht jetzt im neuesten Changelog-Entwurf.`, color: 'success' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    taking.value = null
+  }
+}
 type PullEntry = NonNullable<typeof data.value>['pulls'][number]
 
 const extra = ref<PullEntry[]>([])
@@ -38,7 +63,7 @@ async function loadMore() {
   loading.value = true
   moreError.value = ''
   try {
-    const next = await $fetch('/api/github/pulls', { query: { page: page.value + 1, q: q.value } })
+    const next = await $fetch('/api/github/pulls', { query: { page: page.value + 1, q: q.value, filter: filter.value } })
     page.value += 1
     extra.value.push(...next.pulls)
     hasMore.value = next.hasMore
@@ -103,21 +128,35 @@ async function openCommits(n: number, ev: Event) {
         <p class="m-0 text-[14px] text-ink-soft">
           Jede Änderung am Portal-Code als Pull Request, wie sie auf GitHub steht – die zuletzt übernommenen oben. Nur für Superuser sichtbar.
         </p>
-        <EuButton
-          :href="data.repoUrl"
-          target="_blank"
-          rel="noopener"
-          size="s"
-        >
-          Repo auf GitHub ↗
-        </EuButton>
+        <div class="flex flex-wrap gap-2">
+          <EuButton
+            v-if="data.deployUrl && data.pendingCount"
+            :href="data.deployUrl"
+            target="_blank"
+            rel="noopener"
+            size="s"
+            data-testid="github-deploy"
+          >
+            Deploy-PR anlegen ↗
+          </EuButton>
+          <EuButton
+            :href="data.repoUrl"
+            target="_blank"
+            rel="noopener"
+            size="s"
+          >
+            Repo auf GitHub ↗
+          </EuButton>
+        </div>
       </div>
 
-      <EuStats min="200px">
+      <EuStats min="180px">
         <EuStat
-          :label="q ? 'TREFFER' : 'ÄNDERUNGEN'"
-          :value="data.total"
-          sub="gemergte Pull Requests"
+          v-if="data.liveSince"
+          label="LIVE SEIT"
+          :value="fmtWhen(data.liveSince)"
+          sub="letzter Deploy"
+          data-testid="github-live-since"
         />
         <EuStat
           v-if="data.pendingCount !== null"
@@ -127,11 +166,28 @@ async function openCommits(n: number, ev: Event) {
           data-testid="github-pending"
         />
         <EuStat
+          label="NICHT IM CHANGELOG"
+          :value="data.notInChangelog"
+          sub="offen im Eingang"
+          data-testid="github-not-in-changelog"
+        />
+        <EuStat
+          :label="q ? 'TREFFER' : 'DIESE WOCHE'"
+          :value="q ? data.total : data.weekCount"
+          :sub="q ? 'gemergte Pull Requests' : 'gemergte Pull Requests'"
+        />
+        <EuStat
           label="STAND"
           :value="fmtSlotTime(data.fetchedAt)"
           :sub="data.stale ? 'GitHub nicht erreichbar, letzter Stand' : 'wird alle 10 Minuten aktualisiert'"
         />
       </EuStats>
+      <p
+        v-if="!data.hasToken"
+        class="m-0 text-[12px] text-ink-dim"
+      >
+        Ohne NUXT_GITHUB_TOKEN lädt das Portal Umfang (+/−, Dateien) und Migrationen gedrosselt nach: ein PR alle 10 Minuten, damit das Abfragelimit von GitHub reicht. Mit Token geht es sofort.
+      </p>
 
       <EuNotice
         v-if="data.stale"
@@ -140,14 +196,98 @@ async function openCommits(n: number, ev: Event) {
         GitHub war gerade nicht erreichbar. Angezeigt wird der Stand von {{ fmtWhen(data.fetchedAt) }}.
       </EuNotice>
 
-      <EuField label="Suche">
-        <EuInput
-          v-model="search"
-          type="search"
-          placeholder="Titel, Beschreibung, PR-Nummer, Autor …"
-          data-testid="github-search"
-        />
-      </EuField>
+      <div class="flex flex-wrap items-end gap-3">
+        <div
+          class="flex flex-wrap gap-2"
+          role="group"
+          aria-label="Filter"
+        >
+          <EuButton
+            v-for="f in FILTERS"
+            :key="f.key"
+            size="s"
+            :aria-pressed="filter === f.key"
+            :data-testid="`github-filter-${f.key}`"
+            @click="filter = f.key"
+          >
+            {{ f.label }}
+          </EuButton>
+        </div>
+        <EuField
+          label="Suche"
+          class="ml-auto w-full max-w-[340px]"
+        >
+          <EuInput
+            v-model="search"
+            type="search"
+            placeholder="Titel, Beschreibung, PR-Nummer, Autor …"
+            data-testid="github-search"
+          />
+        </EuField>
+      </div>
+
+      <section
+        v-if="data.open.length"
+        class="rounded-md border border-line bg-surface-200"
+        data-testid="github-open"
+      >
+        <h2 class="m-0 flex flex-wrap items-baseline gap-3 border-b border-line px-5 py-3 font-mono text-[12px] font-normal tracking-[0.06em] text-warn-text">
+          IN ARBEIT / IM TEST
+          <span class="text-ink-dim">{{ data.open.length }} offene PRs in main, noch nicht gemergt</span>
+        </h2>
+        <ul class="m-0 flex list-none flex-col p-0">
+          <li
+            v-for="o in data.open"
+            :key="o.number"
+            class="border-b border-line px-5 py-3 last:border-b-0"
+            data-testid="github-open-pull"
+          >
+            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+              <span class="text-[15px] font-semibold text-ink">{{ o.title }}</span>
+              <EuChip
+                :variant="o.draft ? 'dim' : 'pending'"
+                size="s"
+              >
+                {{ o.draft ? 'In Arbeit' : 'Im Test' }}
+              </EuChip>
+              <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
+                <a
+                  :href="o.url"
+                  target="_blank"
+                  rel="noopener"
+                  class="text-accent-text no-underline hover:underline"
+                >#{{ o.number }}</a>
+                <span>{{ o.author }}</span>
+                <span v-if="o.updatedAt">geändert {{ fmtWhen(o.updatedAt) }}</span>
+              </span>
+            </div>
+            <details
+              v-if="o.body.length"
+              class="mt-1.5 text-[13px] text-ink-soft"
+            >
+              <summary class="cursor-pointer text-ink-muted select-none">
+                Beschreibung
+              </summary>
+              <div class="mt-2 flex flex-col gap-1.5 leading-normal">
+                <p
+                  v-for="(b, bi) in o.body"
+                  :key="bi"
+                  class="m-0"
+                  :class="b.kind === 'h' ? 'mt-1 font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase' : b.kind === 'li' ? 'pl-4 -indent-3' : ''"
+                >
+                  {{ b.kind === 'li' ? '• ' : '' }}{{ b.text }}
+                </p>
+              </div>
+            </details>
+          </li>
+        </ul>
+      </section>
+      <p
+        v-else-if="data.openError"
+        class="m-0 text-[13px] text-ink-muted"
+      >
+        Offene PRs: {{ data.openError }}
+      </p>
 
       <p
         v-if="!days.length"
@@ -182,6 +322,16 @@ async function openCommits(n: number, ev: Event) {
               >
                 Noch nicht live
               </EuChip>
+              <EuChip
+                v-for="m in p.info?.migrations ?? []"
+                :key="m"
+                variant="danger"
+                size="s"
+                :title="`Neue Migration ${m}`"
+                data-testid="github-migration"
+              >
+                DB {{ m.slice(0, 4) }}
+              </EuChip>
               <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
                 <a
                   :href="p.url"
@@ -192,6 +342,42 @@ async function openCommits(n: number, ev: Event) {
                 <span>{{ p.author }}</span>
                 <span>{{ fmtSlotTime(p.mergedAt) }}</span>
               </span>
+            </div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-ink-muted">
+              <span
+                v-if="p.info"
+                class="font-mono"
+                data-testid="github-size"
+              ><span class="text-ok-text">+{{ p.info.additions }}</span> <span class="text-danger-text">−{{ p.info.deletions }}</span> · {{ p.info.changedFiles }} Dateien</span>
+              <span class="flex-1" />
+              <NuxtLink
+                v-if="p.changelog?.status === 'taken' && p.changelog.entryId"
+                :to="`/portal/changelog/redaktion?id=${p.changelog.entryId}`"
+                class="no-underline"
+                data-testid="github-in-changelog"
+              >
+                <EuChip
+                  variant="ok"
+                  size="s"
+                >
+                  {{ p.changelog.edition ? `Im Changelog · ${p.changelog.edition}` : 'Im Changelog-Entwurf' }}
+                </EuChip>
+              </NuxtLink>
+              <EuChip
+                v-else-if="p.changelog?.status === 'internal'"
+                size="s"
+              >
+                Intern
+              </EuChip>
+              <EuButton
+                v-else
+                size="s"
+                :disabled="taking === p.number"
+                data-testid="github-take"
+                @click="take(p.number)"
+              >
+                In Entwurf übernehmen
+              </EuButton>
             </div>
             <div class="mt-1.5 flex flex-col gap-1.5 text-[13px] text-ink-soft">
               <details v-if="p.body.length">

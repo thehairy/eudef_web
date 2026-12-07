@@ -50,6 +50,8 @@ export default defineConfig({
         NUXT_GITHUB_API_BASE: `${mock}/github`,
         NUXT_STEAM_API_BASE: `${mock}/steam`,
         NUXT_GITHUB_REPO: 'muster/portal',
+        // Nur, damit Umfang und Migrationen je PR geladen werden; die Attrappe prüft ihn nicht
+        NUXT_GITHUB_TOKEN: 'e2e-token',
       },
     },
   ],

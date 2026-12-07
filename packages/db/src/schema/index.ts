@@ -5,6 +5,7 @@
 export * from './_columns.ts'
 export * from './account.ts'
 export * from './catalog.ts'
+export * from './changelog.ts'
 export * from './feedback.ts'
 export * from './interview.ts'
 export * from './member.ts'

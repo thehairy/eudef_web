@@ -45,6 +45,7 @@ Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche J
 | `discord:outbox` | jede Minute | Discord-Nachrichten aus der Outbox: DMs (Gesprächstermine), Changelog-Posts, „Server offen“, Personalankündigung; braucht ein Bot-Token und den Hauptschalter (06.8 Discord), sonst verfallen Aufträge nach einem Tag |
 | `discord:roles` | jede Minute | Discord-Rollen nach Rang, Laufbahn, Dienstposten und OE abgleichen ([discord.md](discord.md)), nur wenn eingeschaltet |
 | `discord:missions` | jede Minute | Missions-Channels anlegen, „Anmeldung offen“ und UPs posten, nach dem Ende archivieren, nur wenn eingeschaltet |
+| `changelog:tick` | jede Minute | Changelog: geplante und „sobald live“ wartende Ausgaben veröffentlichen, gemergte PRs in den Eingang der Redaktion holen (07.2), PR-Umfang/Migrationen nachladen (mit `NUXT_GITHUB_TOKEN` 10 PRs je Minute, ohne gedrosselt 1 PR alle 10 Minuten), ungenutzte Changelog-Bilder nach einem Tag löschen |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 
