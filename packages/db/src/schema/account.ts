@@ -93,6 +93,10 @@ export const memberPresence = mysqlTable('member_presence', {
   lastSeenAt: instant().notNull(),
   /** Letzte Eingabe (Maus, Tastatur, Touch) */
   lastActiveAt: instant(),
+  /** Letzter Aufruf des Dashboards (Rückblick „seit deinem letzten Besuch“) */
+  dashboardSeenAt: instant(),
+  /** Beginn des Rückblicks im laufenden Besuch; bleibt beim Neuladen stehen */
+  dashboardSince: instant(),
 })
 
 /**

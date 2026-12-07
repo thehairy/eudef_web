@@ -1,4 +1,4 @@
-import { dashboardTasks } from '../lib/dashboard'
+import { dashboardTasks } from '../../lib/dashboard'
 
 /** 01 Dashboard: Aufgaben-Karten nach Recht (DB-04, DB-07 bis DB-09, DB-13, DB-14) */
 export default defineEventHandler(async (event) => {

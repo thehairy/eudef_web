@@ -1,5 +1,5 @@
 import { expect, test, type TestInfo } from '@playwright/test'
-import { eq, schema } from '@eudef/db'
+import { and, eq, schema } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { hasDb, login, openNav, reset, who } from './support/login.ts'
 import { E2E_MAP, E2E_TEAM_SET, openDb, seedMission } from './support/seed.ts'
@@ -173,5 +173,51 @@ test.describe('Missionen', () => {
     await page.locator('aside').getByRole('link', { name: /^(01\s*)?Dashboard$/ }).click()
     await expect(row.getByTestId('status')).toHaveText('JA')
     await expect(row).toContainText('E2E-Schütze')
+  })
+  test('Dashboard-Zeitachse: Rückblick, Woche und Rückmeldung direkt vom Dashboard, Kommentar bleibt (DB-02)', async ({ page }, info) => {
+    const { memberId } = await reset('trooper', info)
+    const m = await freshMission(info)
+    // In zwei Tagen, damit die Mission im Wochenstreifen steht; frisch veröffentlicht für den Rückblick
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      const start = new Date(Date.now() + 2 * 864e5)
+      await db.update(schema.mission).set({ startsAt: start, endsAt: new Date(start.getTime() + 3 * 3600_000), publishedAt: new Date() }).where(eq(schema.mission.id, m.id))
+    }
+    finally {
+      await pool.end()
+    }
+    await login(page, 'trooper', info)
+    await page.goto('/portal')
+    await expect(page.getByTestId('dash-recap-items')).toBeHidden()
+    // Rückblick ist standardmäßig eingeklappt; Klick erst nach dem Hydrieren wirksam
+    await expect(async () => {
+      if (await page.getByTestId('dash-recap-toggle').getAttribute('aria-expanded') !== 'true') await page.getByTestId('dash-recap-toggle').click()
+      await expect(page.getByTestId('dash-recap-toggle')).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 })
+    }).toPass()
+    await expect(page.getByTestId('dash-recap-items')).toContainText(`Neue Mission: ${m.title}`)
+    await page.getByTestId(`ahead-ev-${m.id}`).click()
+    const card = page.getByTestId('next-mission')
+    await expect(card).toContainText(m.title)
+    const row = page.getByTestId(`my-signup-${m.id}`)
+
+    await card.getByTestId('dash-signup-no').click()
+    await page.getByTestId('dash-signup-no-form').getByRole('textbox').fill('Spätdienst')
+    await page.getByTestId('dash-signup-no-form').getByRole('button', { name: 'Absagen' }).click()
+    await expect(row.getByTestId('status')).toHaveText('NEIN')
+    await expect(card.getByTestId('dash-signup-no')).toHaveAttribute('aria-pressed', 'true')
+
+    await card.getByTestId('dash-signup-yes').click()
+    await expect(row.getByTestId('status')).toHaveText('JA')
+    await expect(page.getByTestId(`ahead-ev-${m.id}`)).toContainText('JA')
+    // Ohne Kommentar vom Dashboard bleibt der bisherige stehen
+    const check = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      const [sg] = await check.db.select({ status: schema.signup.status, comment: schema.signup.comment }).from(schema.signup)
+        .where(and(eq(schema.signup.missionId, m.id), eq(schema.signup.memberId, memberId!)))
+      expect(sg).toEqual({ status: 'yes', comment: 'Spätdienst' })
+    }
+    finally {
+      await check.pool.end()
+    }
   })
 })

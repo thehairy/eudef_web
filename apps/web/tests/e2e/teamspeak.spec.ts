@@ -148,13 +148,14 @@ test.describe('TeamSpeak-Anbindung', () => {
     await page.reload()
     if (SHOTS) await page.getByTestId('teamspeak-link').screenshot({ path: `${SHOTS}/konto-verknuepft.png` })
 
-    // Dashboard: Rufname statt TS-Name, im Einsatz (Unterchannel von „Einsatz“)
+    // Dashboard „Wer ist da“: Rufname statt TS-Name, im Einsatz (Unterchannel von „Einsatz“), Unverknüpfte als Gast
     await page.goto('/portal')
-    const dash = page.getByTestId('dash-teamspeak')
-    await expect(dash).toContainText('3 online')
-    await expect(dash.getByTestId('ts-ingame')).toContainText(who('tsuser', info).callsign)
-    await expect(dash.getByTestId('ts-others')).toContainText('Gast Probe')
-    await expect(dash.getByTestId('ts-others')).toContainText('ABWESEND')
+    const dash = page.getByTestId('dash-who')
+    await expect(dash).toContainText('3 auf dem TS')
+    await expect(dash.getByTestId('who-ingame')).toContainText(who('tsuser', info).callsign)
+    await expect(dash.getByTestId('who-ingame').locator('li[data-ts="ingame"]')).toHaveCount(1)
+    await expect(dash.getByTestId('who-ts')).toContainText('Gast Probe')
+    await expect(dash.getByTestId('who-ts').locator('li[data-ts="away"]')).toContainText('ABWESEND')
     if (SHOTS) await dash.screenshot({ path: `${SHOTS}/dashboard.png` })
 
     // Trennen

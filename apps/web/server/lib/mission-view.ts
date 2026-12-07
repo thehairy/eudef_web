@@ -48,6 +48,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     biome: s.catalogMap.biome,
     image: s.catalogMap.image,
     createdById: s.mission.createdById,
+    modsetVersion: s.mission.modsetVersion,
+    signupOpensAt: s.mission.signupOpensAt,
   }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
     // Vorbei und ohne AAR bleiben veröffentlichte Missionen sichtbar, bis der AAR steht (MI-05)
     .where(or(eq(s.mission.status, 'published'), and(gte(s.mission.endsAt, new Date(now.getTime() - 7 * 864e5)), inArray(s.mission.status, ['pending_approval', 'rejected']))))
@@ -91,6 +93,10 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       pending: r.status === 'pending_approval' || ps.pending,
       /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
       aarPending: r.status === 'published' && now >= r.endsAt,
+      /** Modset-Version der Mission, leer = die aktuelle (Dashboard „Bereitschaft“) */
+      modsetVersion: r.modsetVersion,
+      /** Anmeldung öffnet (Dashboard „Fristen“), null = sofort offen */
+      signupOpensAt: r.signupOpensAt,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
     })
   }
