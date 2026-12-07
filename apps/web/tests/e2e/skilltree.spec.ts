@@ -55,7 +55,6 @@ test.describe('Skilltree-Anbindung', () => {
     // Secret kommt nie zurück in den Browser
     await admin.reload()
     await expect(admin.getByTestId('st-project-secret')).toHaveValue('')
-    await admin.close()
 
     // 2. Mitglied: Verknüpfung im Konto anfragen
     const learner = await browser.newPage()
@@ -85,6 +84,10 @@ test.describe('Skilltree-Anbindung', () => {
     await shot(mentor, '3-adminpanel-anfrage')
     await row.getByTestId('st-confirm').click()
     await expect(mentor.getByTestId('st-link-row').filter({ hasText: who('learner', info).callsign })).toBeVisible()
+    // Im Profil anderer sehen Ausbilder den Fortschritt, aber nicht den Login (E-Mail) – das dürfen nur Superuser
+    await mentor.goto(`/portal/mitglieder/${learnerId}?tab=ausb`)
+    await expect(mentor.getByTestId('skilltree-level')).toHaveText('2')
+    await expect(mentor.getByTestId('skilltree-progress')).not.toContainText(username)
     await mentor.close()
 
     // 4. Mitglied: Fortschritt im Profil
@@ -99,6 +102,9 @@ test.describe('Skilltree-Anbindung', () => {
     await shot(learner, '4-profil-ausbildungen')
     await learner.goto('/portal/konto')
     await expect(learner.getByTestId('skilltree-link-state')).toHaveText('verknüpft')
+    await admin.goto(`/portal/mitglieder/${learnerId}?tab=ausb`)
+    await expect(admin.getByTestId('skilltree-progress')).toContainText(`Konto ${username}`)
+    await admin.close()
     await learner.close()
   })
 })
