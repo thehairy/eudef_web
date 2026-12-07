@@ -65,12 +65,12 @@ const BADGES_SHOWN = 6
       </EuNotice>
       <div
         v-else
-        class="flex flex-col gap-4 px-5 py-4"
+        class="flex flex-col gap-4 px-5 py-4 md:grid md:grid-cols-[fit-content(16rem)_auto_minmax(10rem,1fr)_auto_auto_auto] md:gap-x-4"
       >
         <section
           v-for="p in st.projects"
           :key="p.projectId"
-          class="flex flex-col gap-3 rounded-md border border-l-4 border-line bg-surface-100 px-4 py-3"
+          class="flex flex-col gap-3 rounded-md border border-l-4 border-line bg-surface-100 px-4 py-3 md:col-span-full md:grid md:grid-cols-subgrid md:gap-x-4"
           :style="p.color ? { borderLeftColor: p.color } : undefined"
           :aria-label="`Skilltree ${p.name}`"
           data-testid="skilltree-project"
@@ -78,13 +78,13 @@ const BADGES_SHOWN = 6
           <!-- Kompakte Zeile, per Klick aufklappbar (Wunsch 07.12.2026) -->
           <button
             type="button"
-            class="flex w-full cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border-0 bg-transparent p-0 text-left"
+            class="grid w-full cursor-pointer grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-2 border-0 bg-transparent p-0 text-left md:col-span-full md:grid-cols-subgrid"
             :aria-expanded="open.has(p.projectId)"
             :aria-controls="`skilltree-body-${p.projectId}`"
             data-testid="skilltree-project-toggle"
             @click="toggle(p.projectId)"
           >
-            <span class="flex min-w-40 items-center gap-2 text-[14px] text-ink">
+            <span class="flex min-w-0 items-center gap-2 text-[14px] text-ink">
               <span
                 class="w-3 font-mono text-[11px] text-ink-dim"
                 aria-hidden="true"
@@ -94,10 +94,10 @@ const BADGES_SHOWN = 6
                 class="size-2.5 rounded-full"
                 :style="{ background: p.color }"
               />
-              {{ p.name }}
+              <span class="truncate">{{ p.name }}</span>
             </span>
             <template v-if="!p.error">
-              <span class="flex items-baseline gap-1">
+              <span class="flex items-baseline gap-1 tabular-nums">
                 <span class="font-mono text-[11px] tracking-[0.12em] text-ink-dim">LEVEL</span>
                 <span
                   class="font-display text-[20px] leading-none font-bold text-ink"
@@ -108,45 +108,52 @@ const BADGES_SHOWN = 6
                   class="font-display text-[13px] font-semibold text-ink-dim"
                 >/ {{ p.totalLevels }}</span>
               </span>
-              <span class="flex min-w-48 flex-1 flex-col gap-1">
+              <span class="col-span-2 flex min-w-0 flex-col gap-1 md:col-span-1">
                 <EuProgress :percent="pct(p)" />
                 <span class="font-mono text-[11px] text-ink-dim">{{ fmt(p.points) }} / {{ fmt(p.totalPoints) }} Punkte · {{ pct(p) }} %</span>
               </span>
-              <span class="flex flex-wrap items-center gap-1.5">
-                <EuChip
-                  v-if="p.badges?.length"
-                  size="s"
-                  :variant="p.badges.some(b => b.achieved) ? 'ok' : 'dim'"
-                  :title="`${p.badges.filter(b => b.achieved).length} von ${p.badges.length} Abzeichen erreicht`"
-                >
-                  {{ p.badges.filter(b => b.achieved).length }}/{{ p.badges.length }} Abzeichen
-                </EuChip>
-                <EuChip
-                  v-if="p.pending?.length"
-                  size="s"
-                  variant="pending"
-                  data-testid="skilltree-pending-count"
-                >
-                  {{ p.pending.length }} offen
-                </EuChip>
-                <EuChip
-                  v-if="p.rank"
-                  size="s"
-                  data-testid="skilltree-rank"
-                >
-                  Platz {{ p.rank.position }} / {{ p.rank.of }}
-                </EuChip>
+              <!-- md+: gemeinsames Raster (subgrid) → Level, Balken und Chips stehen in allen Projekten bündig -->
+              <span class="col-span-2 flex flex-wrap gap-1.5 empty:hidden md:contents">
+                <span class="flex empty:hidden md:justify-end md:empty:flex">
+                  <EuChip
+                    v-if="p.badges?.length"
+                    size="s"
+                    :variant="p.badges.some(b => b.achieved) ? 'ok' : 'dim'"
+                    :title="`${p.badges.filter(b => b.achieved).length} von ${p.badges.length} Abzeichen erreicht`"
+                  >
+                    {{ p.badges.filter(b => b.achieved).length }}/{{ p.badges.length }} Abzeichen
+                  </EuChip>
+                </span>
+                <span class="flex empty:hidden md:justify-end md:empty:flex">
+                  <EuChip
+                    v-if="p.pending?.length"
+                    size="s"
+                    variant="pending"
+                    data-testid="skilltree-pending-count"
+                  >
+                    {{ p.pending.length }} offen
+                  </EuChip>
+                </span>
+                <span class="flex empty:hidden md:justify-end md:empty:flex">
+                  <EuChip
+                    v-if="p.rank"
+                    size="s"
+                    data-testid="skilltree-rank"
+                  >
+                    Platz {{ p.rank.position }} / {{ p.rank.of }}
+                  </EuChip>
+                </span>
               </span>
             </template>
           </button>
           <span
             v-if="p.error"
-            class="text-[12px] text-warn-text"
+            class="text-[12px] text-warn-text md:col-span-full"
           >{{ p.error }}</span>
           <div
             v-else-if="open.has(p.projectId)"
             :id="`skilltree-body-${p.projectId}`"
-            class="grid gap-x-6 gap-y-4 border-t border-line pt-3 md:grid-cols-2"
+            class="grid gap-x-6 gap-y-4 border-t border-line pt-3 md:col-span-full md:grid-cols-2"
             data-testid="skilltree-project-body"
           >
             <!-- Themen -->
