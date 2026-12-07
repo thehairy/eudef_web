@@ -173,7 +173,10 @@ export function changelogPlainText(text: string): string {
 
 /** Für Discord: Formatierung bleibt (Discord kennt sie), Portal-Links werden absolut */
 export function changelogDiscordText(text: string, siteUrl: string): string {
-  const base = siteUrl.replace(/\/+$/, '')
+  // Schrägstriche am Ende ohne Regex abschneiden (kein Backtracking bei langen „////“-Folgen)
+  let end = siteUrl.length
+  while (end > 0 && siteUrl[end - 1] === '/') end--
+  const base = siteUrl.slice(0, end)
   return parseChangelogInline(text).map((t) => {
     if (t.kind === 'bold') return `**${t.text}**`
     if (t.kind === 'italic') return `*${t.text}*`
