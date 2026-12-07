@@ -1,6 +1,7 @@
 import { index, mysqlEnum, mysqlTable, primaryKey, smallint, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, flag, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
+import { mission } from './mission.ts'
 import { area, role, unlockRule } from './role.ts'
 
 /* Ausbildungscenter (06.2): Meilensteine je Bereich, von Hand gepflegt und im Profil abgehakt. */
@@ -83,9 +84,8 @@ export const skilltreeLink = mysqlTable('skilltree_link', {
 
 /**
  * Skilltree Phase 4: Skilltree-Meldung eines Bereichs. Das Portal meldet den LMS-Skill (Projekt + Skill-ID) einmal je
- * Mitglied mit bestätigter Verknüpfung, sobald die Bedingungen erfüllt sind (Job `skilltree:reports`). Wer die
- * Bedingungen beim Anlegen bzw. Ändern schon erfüllt, wird als Altbestand vermerkt und nicht gemeldet
- * (Entscheidung thehairy 07.12.2026: nur ab jetzt).
+ * Mitglied mit bestätigter Verknüpfung, sobald die Bedingungen erfüllt sind (Job `skilltree:reports`), auch wer sie
+ * beim Anlegen schon erfüllt (Entscheidung thehairy 07.12.2026).
  */
 export const skilltreeReport = mysqlTable('skilltree_report', {
   id: pk(),
@@ -126,3 +126,36 @@ export const skilltreeReportSent = mysqlTable('skilltree_report_sent', {
   tries: smallint({ unsigned: true }).notNull().default(0),
   nextTryAt: instant(),
 }, t => [primaryKey({ columns: [t.reportId, t.memberId] }), index('skilltree_report_sent_member_idx').on(t.memberId)])
+
+/**
+ * Skilltree Phase 4: LMS-Skills einer Ausbildungsmission. Der Ausbilder (Recht „Meilensteine vergeben“) hakt nach dem
+ * AAR je Teilnehmer „bestanden“ ab; das Portal meldet den Skill dann mit dem Missionsdatum (Wunsch thehairy 07.12.2026).
+ * Hängt an der Mission, nicht an `mission_training`: das wird beim Bearbeiten neu geschrieben.
+ */
+export const missionSkill = mysqlTable('mission_skill', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  lmsProjectId: varchar({ length: 128 }).notNull(),
+  lmsSkillId: varchar({ length: 128 }).notNull(),
+  /** Name im LMS zum Anzeigen (Stand beim Zuordnen) */
+  lmsName: varchar({ length: 256 }).notNull().default(''),
+  sort: sortOrder(),
+}, t => [uniqueIndex('mission_skill_uq').on(t.missionId, t.lmsProjectId, t.lmsSkillId)])
+
+export const MISSION_PASS_STATUS = ['pending', 'ok', 'approval', 'error'] as const
+
+/**
+ * „Bestanden“ je Skill und Teilnehmer. `pending` = noch nicht gemeldet (z. B. ohne bestätigte Verknüpfung), sonst wie
+ * `skilltree_report_sent`. Zurücknehmen geht nur, solange nichts ans LMS gegangen ist.
+ */
+export const missionSkillPass = mysqlTable('mission_skill_pass', {
+  skillId: fk().notNull().references(() => missionSkill.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  byId: fk().references(() => member.id, { onDelete: 'set null' }),
+  passedAt: instant().notNull(),
+  status: mysqlEnum(MISSION_PASS_STATUS).notNull().default('pending'),
+  detail: varchar({ length: 512 }).notNull().default(''),
+  tries: smallint({ unsigned: true }).notNull().default(0),
+  nextTryAt: instant(),
+  reportedAt: instant(),
+}, t => [primaryKey({ columns: [t.skillId, t.memberId] }), index('mission_skill_pass_member_idx').on(t.memberId)])
