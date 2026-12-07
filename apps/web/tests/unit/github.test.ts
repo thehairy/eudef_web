@@ -154,3 +154,13 @@ describe('Commits eines PRs', () => {
     expect((await loadPullCommits(cfg, 3)).map(c => [c.shortSha, c.title])).toEqual([['aaaaaaa', 'Kachel anlegen'], ['ddddddd', 'Anzahl ergänzen']])
   })
 })
+
+describe('PR-Angaben drosseln', () => {
+  it('mit Token 10 je Takt, ohne Token 1 PR alle 10 Minuten', async () => {
+    const { infoBudget } = await import('../../server/lib/changelog-github.ts')
+    expect(infoBudget({ ...cfg, token: 'geheim' }, new Date('2026-12-07T10:03:00Z'))).toBe(10)
+    expect(infoBudget(cfg, new Date('2026-12-07T10:00:00Z'))).toBe(1)
+    expect(infoBudget(cfg, new Date('2026-12-07T10:20:00Z'))).toBe(1)
+    expect(infoBudget(cfg, new Date('2026-12-07T10:03:00Z'))).toBe(0)
+  })
+})

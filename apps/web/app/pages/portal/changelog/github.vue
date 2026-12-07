@@ -186,7 +186,7 @@ async function openCommits(n: number, ev: Event) {
         v-if="!data.hasToken"
         class="m-0 text-[12px] text-ink-dim"
       >
-        Umfang (+/−, Dateien) und Migrationen erscheinen nur mit NUXT_GITHUB_TOKEN (ohne Token reicht das Abfragelimit von GitHub nicht).
+        Ohne NUXT_GITHUB_TOKEN lädt das Portal Umfang (+/−, Dateien) und Migrationen gedrosselt nach: ein PR alle 10 Minuten, damit das Abfragelimit von GitHub reicht. Mit Token geht es sofort.
       </p>
 
       <EuNotice

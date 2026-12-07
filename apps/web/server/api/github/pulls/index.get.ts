@@ -35,7 +35,7 @@ export default defineEventHandler(async (event) => {
     const hits = list.entries.filter(e => (!q || matchesPull(e, q)) && keep(e))
     const start = (page - 1) * PER_PAGE
     const pulls = hits.slice(start, start + PER_PAGE)
-    // Angaben der sichtbaren PRs sofort nachladen (nur mit Token, höchstens 5 je Aufruf; den Rest holt der Minutentakt)
+    // Angaben der sichtbaren PRs sofort nachladen (nur mit Token, höchstens 5 je Aufruf; den Rest holt der Minutentakt, ohne Token gedrosselt)
     if (cfg.token) {
       try {
         if (await fillPullInfos(db, cfg, pulls.map(p => p.number), 5)) {

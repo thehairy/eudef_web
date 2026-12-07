@@ -1,7 +1,8 @@
 /**
  * Brücke zwischen 07 Changelog und GitHub: „sobald live“, Eingang im Minutentakt und die gespeicherten Angaben je PR
- * (Umfang, neue Migrationen) für 07.1. Die Angaben holt der Takt nur mit NUXT_GITHUB_TOKEN (zwei Abfragen je PR;
- * ohne Token reicht das Limit von 60 Abfragen je Stunde dafür nicht).
+ * (Umfang, neue Migrationen) für 07.1. Je PR sind das zwei Abfragen: mit NUXT_GITHUB_TOKEN (5.000 je Stunde) bis zu
+ * 10 PRs je Takt, ohne Token gedrosselt 1 PR alle 10 Minuten (12 der 60 Abfragen je Stunde und IP), damit die
+ * PR-Liste selbst nie am Limit scheitert.
  */
 import { inArray, schema as s } from '@eudef/db'
 import { publishDueChangelog, purgeChangelogImages, syncChangelogInbox } from './changelog.ts'
@@ -10,6 +11,14 @@ import type { Db } from './people.ts'
 
 /** So viele PRs je Takt nachschlagen (mit Token) */
 export const INFO_BUDGET = 10
+/** Ohne Token: alle so viele Minuten ein PR */
+export const INFO_SLOW_EVERY_MIN = 10
+
+/** Wie viele PRs dieser Takt nachschlagen darf */
+export function infoBudget(cfg: GithubConfig, now: Date): number {
+  if (cfg.token) return INFO_BUDGET
+  return now.getUTCMinutes() % INFO_SLOW_EVERY_MIN === 0 ? 1 : 0
+}
 
 export function githubReady(cfg: GithubConfig): boolean {
   return /^[\w.-]+\/[\w.-]+$/.test(cfg.repo)
@@ -31,8 +40,8 @@ export async function loadPullInfos(db: Db, numbers: readonly number[]): Promise
 }
 
 /** Fehlende Angaben nachladen, neueste PRs zuerst; Fehler beenden nur diesen Durchgang */
-export async function fillPullInfos(db: Db, cfg: GithubConfig, numbers: readonly number[], budget = INFO_BUDGET) {
-  if (!cfg.token || budget <= 0) return 0
+export async function fillPullInfos(db: Db, cfg: GithubConfig, numbers: readonly number[], budget: number) {
+  if (budget <= 0) return 0
   const have = await loadPullInfos(db, numbers)
   let n = 0
   for (const num of numbers) {
@@ -54,7 +63,7 @@ export async function runChangelogTick(db: Db, cfg: GithubConfig, siteUrl: strin
     try {
       list = await loadPullList(cfg, now.getTime())
       inbox = await syncChangelogInbox(db, list.entries, now)
-      infos = await fillPullInfos(db, cfg, list.entries.map(e => e.number))
+      infos = await fillPullInfos(db, cfg, list.entries.map(e => e.number), infoBudget(cfg, now))
     }
     catch (e) {
       console.warn(`[changelog:tick] GitHub: ${(e as Error).message}`)
