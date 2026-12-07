@@ -240,6 +240,21 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     .from(s.pushSubscription).where(eq(s.pushSubscription.memberId, memberId)).orderBy(s.pushSubscription.createdAt)
   add('Push-Benachrichtigungen', pushSubs.map(p => [`${p.label || 'Gerät'} · seit ${ts(p.at)}`, `${new URL(p.endpoint).host}${p.ok ? ` · zuletzt erreicht ${ts(p.ok)}` : ''}`]))
 
+  /* Missions-Bingo: mitspielen, eigene Felder, Felder über dich, eigene Meldungen */
+  const [bingoMe] = await db.select().from(s.bingoPlayer).where(eq(s.bingoPlayer.memberId, memberId))
+  const bingoFields = await db.select({ text: s.bingoField.text, subjectId: s.bingoField.subjectId, createdById: s.bingoField.createdById, at: s.bingoField.createdAt })
+    .from(s.bingoField).where(or(eq(s.bingoField.createdById, memberId), eq(s.bingoField.subjectId, memberId)))
+  const bingoReports = await db.select({ ref: s.bingoReport.ref, at: s.bingoReport.at, title: s.mission.title })
+    .from(s.bingoReport).innerJoin(s.mission, eq(s.mission.id, s.bingoReport.missionId)).where(eq(s.bingoReport.reportedById, memberId)).orderBy(desc(s.bingoReport.at))
+  const bingoCards = await db.select({ title: s.mission.title, at: s.bingoCard.dealtAt }).from(s.bingoCard)
+    .innerJoin(s.mission, eq(s.mission.id, s.bingoCard.missionId)).where(eq(s.bingoCard.memberId, memberId)).orderBy(desc(s.bingoCard.dealtAt))
+  add('Missions-Bingo', [
+    ...(bingoMe ? [['Mitspielen', `an seit ${ts(bingoMe.joinedAt)} · Glocke bei Bingo: ${bingoMe.notify ? 'an' : 'aus'}`] as [string, string]] : []),
+    ...bingoFields.map((f): [string, string] => [`${ts(f.at)} · ${f.text}`, [f.createdById === memberId ? 'von dir vorgeschlagen' : '', f.subjectId === memberId ? 'Feld über dich' : ''].filter(Boolean).join(' · ')]),
+    ...bingoCards.map((c): [string, string] => [`${ts(c.at)} · Karte`, c.title]),
+    ...bingoReports.map((r): [string, string] => [`${ts(r.at)} · Meldung`, `${r.title} (${r.ref})`]),
+  ])
+
   /* Einstellungen */
   const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')
@@ -371,6 +386,7 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.trainingBooking, cols: ['trainerName'], where: 'Ausbildungen' },
   { table: s.specialTime, cols: ['reason'], where: 'Besondere Zeiten' },
   { table: s.eventEdit, cols: ['text'], where: 'Änderungsprotokoll' },
+  { table: s.bingoField, cols: ['text'], where: 'Missions-Bingo (Feldpool)' },
   { table: s.notification, cols: ['title', 'body'], where: 'Benachrichtigungen' },
   { table: s.portalWish, cols: ['title', 'body', 'reply', 'note'], where: 'Feedback & Wünsche' },
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },

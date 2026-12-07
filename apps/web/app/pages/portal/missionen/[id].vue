@@ -21,15 +21,18 @@ const ALL_TABS = [
   { key: 'brief', label: 'Briefing / OPORD', num: '02' },
   { key: 'aar', label: 'After Action Report', num: '03' },
   { key: 'bilder', label: 'Bilder', num: '04' },
+  { key: 'bingo', label: 'Bingo', num: '05' },
 ] as const
 type TabKey = (typeof ALL_TABS)[number]['key']
-/* „04 Bilder“ (Einsatz-Galerie) ab Missionsbeginn, nicht bei Absage */
+/* „04 Bilder“ (Einsatz-Galerie) ab Missionsbeginn, nicht bei Absage; „05 Bingo“ nur mit eingeschaltetem Modul,
+ * Bingo im Konto an und „Ja“ oder Slot (server/lib/bingo.ts) */
 const galleryTab = computed(() => !!m.value && ['published', 'ended'].includes(m.value.status) && (m.value.running || m.value.over))
-const TABS = computed(() => ALL_TABS.filter(t => t.key !== 'bilder' || galleryTab.value))
+const TABS = computed(() => ALL_TABS.filter(t => (t.key !== 'bilder' || galleryTab.value) && (t.key !== 'bingo' || !!m.value?.bingo)))
 const tabOf = (q: unknown): TabKey => (ALL_TABS.some(t => t.key === q) ? q as TabKey : 'slots')
 const tab = ref<TabKey>(tabOf(route.query.tab))
 // Links wie „Alle Bilder →“ im Einsatzbericht wechseln den Reiter auf derselben Seite
 watch(() => route.query.tab, q => (tab.value = tabOf(q)))
+watch(TABS, list => !list.some(t => t.key === tab.value) && (tab.value = 'slots'), { immediate: true })
 /* Schublade rechts (Teilnehmer / Protokolle) und Aktionen-Menü im Kopf; Esc und Klick daneben schließen */
 const drawer = ref<'' | 'people' | 'log' | 'help'>('')
 const actionsOpen = ref(false)
@@ -992,6 +995,10 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         @saved="refresh"
       />
 
+      <MissionBingo
+        v-else-if="tab === 'bingo'"
+        :mission-id="m.id"
+      />
       <MissionGallery
         v-else-if="tab === 'bilder'"
         :mission-id="m.id"

@@ -274,6 +274,8 @@ async function withdrawDeletion() {
 
         <PushSettings v-if="!discharged" />
 
+        <BingoAccountCard v-if="!discharged" />
+
         <EuCard
           v-if="!discharged"
           aria-label="Darstellung"

@@ -37,6 +37,8 @@ export const DiscordSettingsInput = z.object({
   changelog: Post,
   /** Personalankündigung; mentionMembers: die beförderte bzw. degradierte Person per @-Erwähnung pingen */
   personnel: Post.extend({ mentionMembers: z.boolean() }),
+  /** Missions-Bingo: Ergebnis jeder Runde nach dem Einsatz (Standard aus) */
+  bingo: Post.default({ enabled: false, channelId: '', pingRoleId: '' }),
   missions: z.object({
     /** Für jede veröffentlichte Mission einen Text-Channel anlegen */
     enabled: z.boolean(),
@@ -80,6 +82,7 @@ export const DEFAULT_SETTINGS: DiscordSettingsStored = {
   roleSync: false,
   changelog: { ...OFF },
   personnel: { ...OFF, mentionMembers: true },
+  bingo: { ...OFF },
   missions: { enabled: false, categoryId: '', placement: 'top', placementAnchorId: '', archiveChannelId: '', archiveTagDone: '', archiveTagCancelled: '', signupOpen: true, uptier: true, serverOpen: true, pingRoleId: '' },
 }
 
@@ -103,6 +106,7 @@ export function normalizeStored(value: unknown): DiscordSettingsStored {
     roleSync: v.roleSync === true,
     changelog: post(v.changelog),
     personnel: { ...post(v.personnel), mentionMembers: (v.personnel as { mentionMembers?: unknown } | undefined)?.mentionMembers !== false },
+    bingo: post(v.bingo),
     missions: {
       enabled: m.enabled === true,
       categoryId: str(m.categoryId),

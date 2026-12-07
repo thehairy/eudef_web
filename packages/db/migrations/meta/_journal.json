@@ -295,6 +295,13 @@
       "when": 1796644056442,
       "tag": "0042_galerie",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "5",
+      "when": 1796648169215,
+      "tag": "0043_mission_bingo",
+      "breakpoints": true
     }
   ]
 }
