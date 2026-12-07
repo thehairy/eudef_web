@@ -53,8 +53,10 @@ describe('Adminpanel (NV-04, NV-05)', () => {
     expect(adminAreas(['teamspeak.manage'], false).map(a => a.key)).toEqual(['teamspeak'])
   })
 
-  it('Bereiche: Missionen, Personal, Verbindungen, Portal; ein Bereich führt zu seiner ersten erlaubten Seite', () => {
-    expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'personal', 'verbindungen', 'portal'])
+  it('Bereiche: Missionen, Rollen & Bereiche, Personal, Verbindungen, Portal; ein Bereich führt zu seiner ersten erlaubten Seite', () => {
+    expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'rollen', 'personal', 'verbindungen', 'portal'])
+    expect(adminGroupOf('rollen')).toBe('rollen')
+    expect(adminHome(['slots.templates'], false, 'rollen')).toBe('rollen')
     expect(adminHome([], true, 'verbindungen')).toBe('discord')
     expect(adminHome(['teamspeak.manage'], false, 'verbindungen')).toBe('teamspeak')
     expect(adminHome(['teamspeak.manage'], false, 'portal')).toBeNull()

@@ -47,9 +47,11 @@ export function superuserRemoveBlocker(input: { superusers: readonly number[], t
  */
 export const ADMIN_GROUPS = [
   { key: 'missionen', no: '06.1', label: 'Missionen' },
-  { key: 'personal', no: '06.2', label: 'Personal' },
-  { key: 'verbindungen', no: '06.3', label: 'Verbindungen' },
-  { key: 'portal', no: '06.4', label: 'Portal & Rechte' },
+  /* Eigener Menüpunkt (Wunsch thehairy 07.12.2026); Schlüssel = Seite, damit der Link direkt auf die Seite führt */
+  { key: 'rollen', no: '06.2', label: 'Rollen & Bereiche' },
+  { key: 'personal', no: '06.3', label: 'Personal' },
+  { key: 'verbindungen', no: '06.4', label: 'Verbindungen' },
+  { key: 'portal', no: '06.5', label: 'Portal & Rechte' },
 ] as const satisfies readonly { key: string, no: string, label: string }[]
 
 export type AdminGroupKey = (typeof ADMIN_GROUPS)[number]['key']
@@ -60,7 +62,7 @@ export const ADMIN_AREAS = [
   { key: 'presets', group: 'missionen', label: 'Presets', permission: 'slots.templates' },
   { key: 'begrenzungen', group: 'missionen', label: 'Begrenzungen', permission: 'slots.templates' },
   { key: 'briefing-vorlagen', group: 'missionen', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
-  { key: 'rollen', group: 'missionen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
+  { key: 'rollen', group: 'rollen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
   { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
