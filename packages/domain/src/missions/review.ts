@@ -10,6 +10,18 @@ export interface ReviewItem {
   label: string
   occupant: number | null
   change?: string
+  /** Für die Anzeige nach Teams: Schlüssel und Kurzname des Teams, Rollenname, eingetragener Spieler */
+  groupKey: string
+  group: string
+  role: string
+  who: string
+}
+
+/** Eine der „weiteren Änderungen“, dem Team zugeordnet (Freigabe, Trupp, Reihenfolge, Team-Einstellungen) */
+export interface ReviewNote {
+  groupKey: string
+  group: string
+  text: string
 }
 
 export interface EditReview {
@@ -20,6 +32,8 @@ export interface EditReview {
   added: ReviewItem[]
   /** Weitere Änderungen (Freigabe, Trupp, Reihenfolge, Bedingung) */
   other: number
+  /** Dieselben weiteren Änderungen einzeln, je Team */
+  notes: ReviewNote[]
   /** Betroffene Spieler (Mitglieds-IDs) */
   affected: number[]
   /** Text für die Discord-Ankündigung, leer ohne Betroffene */
@@ -53,6 +67,12 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
   const changed: ReviewItem[] = []
   const added: ReviewItem[] = []
   let other = 0
+  const notes: ReviewNote[] = []
+  const note = (g: GroupDef, text: string) => notes.push({ groupKey: g.key, group: groupShortName(g.name), text })
+  const item = (g: GroupDef, roleId: number, occ: number | null, text: string, change?: string): ReviewItem => ({
+    label: lbl(g, roleId), occupant: occ, text, ...(change ? { change } : {}),
+    groupKey: g.key, group: groupShortName(g.name), role: ctx.roleName(roleId), who: occ !== null ? ctx.memberName(occ) : '',
+  })
 
   for (const [id, o] of B) {
     const os = o.g.slots[o.i]!
@@ -60,34 +80,70 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
     const label = lbl(o.g, os.roleId)
     const who = o.occ !== null ? ctx.memberName(o.occ) : ''
     if (!n) {
-      deleted.push({ label, occupant: o.occ, text: label + (o.occ !== null ? ` – ${who} wird ausgetragen und muss sich neu slotten` : ' (frei)') })
+      deleted.push(item(o.g, os.roleId, o.occ, label + (o.occ !== null ? ` – ${who} wird ausgetragen und muss sich neu slotten` : ' (frei)')))
       continue
     }
     const ns = n.g.slots[n.i]!
     if (o.occ !== null && n.g.mode === 'off') {
-      switchedOff.push({ label, occupant: o.occ, text: `${label} – Gruppe ausgeschaltet, ${who} wird ausgetragen und muss sich neu slotten` })
+      switchedOff.push(item(o.g, os.roleId, o.occ, `${label} – Gruppe ausgeschaltet, ${who} wird ausgetragen und muss sich neu slotten`))
       continue
     }
     const ch: string[] = []
     if (os.roleId !== ns.roleId) ch.push(`Rolle ${ctx.roleName(os.roleId)} → ${ctx.roleName(ns.roleId)}`)
     if (os.areaId !== ns.areaId) ch.push(`Bereich ${ctx.areaName(os.areaId)} → ${ctx.areaName(ns.areaId)}`)
     const moved = n.g.key !== o.g.key
-    if (ch.length && o.occ !== null) changed.push({ label, occupant: o.occ, change: ch.join(', '), text: `${label}: ${ch.join(', ')} – ${who} bleibt eingetragen` })
-    else if (ch.length || moved || JSON.stringify(os.condition) !== JSON.stringify(ns.condition) || os.squadKey !== ns.squadKey
-      || os.fixedMemberId !== ns.fixedMemberId || os.note !== ns.note || os.buddyTeam !== ns.buddyTeam || os.dlcIds.join() !== ns.dlcIds.join()) other++
+    if (ch.length && o.occ !== null) {
+      changed.push(item(o.g, os.roleId, o.occ, `${label}: ${ch.join(', ')} – ${who} bleibt eingetragen`, ch.join(', ')))
+      continue
+    }
+    const what = [
+      ...ch,
+      ...(moved ? [`verschoben nach ${groupShortName(n.g.name)}`] : []),
+      ...(JSON.stringify(os.condition) !== JSON.stringify(ns.condition) ? ['Bedingung'] : []),
+      ...(os.squadKey !== ns.squadKey ? ['Trupp'] : []),
+      ...(os.fixedMemberId !== ns.fixedMemberId ? ['fester Inhaber'] : []),
+      ...(os.note !== ns.note ? ['Kommentar'] : []),
+      ...(os.buddyTeam !== ns.buddyTeam ? ['Buddyteam'] : []),
+      ...(os.dlcIds.join() !== ns.dlcIds.join() ? ['DLC'] : []),
+    ]
+    if (what.length) {
+      other++
+      note(n.g, `${ctx.roleName(ns.roleId)}: ${what.join(', ')}`)
+    }
   }
   for (const g of next) {
     const bg = base.find(x => x.key === g.key)
     if (bg) {
       const cur = g.slots.map(s => s.id).filter(id => id && B.has(id))
       const old = bg.slots.map(s => s.id).filter(id => id && N.has(id))
-      if (cur.join() !== old.join()) other++
-      if (bg.name !== g.name || bg.note !== g.note || bg.side !== g.side || bg.mode !== g.mode || JSON.stringify(bg.squads) !== JSON.stringify(g.squads)) other++
+      if (cur.join() !== old.join()) {
+        other++
+        note(g, 'Reihenfolge der Slots')
+      }
+      const team = [
+        ...(bg.name !== g.name ? [`Name (vorher ${groupShortName(bg.name)})`] : []),
+        ...(bg.note !== g.note ? ['Hinweis'] : []),
+        ...(bg.side !== g.side ? [`Seite ${bg.side} → ${g.side}`] : []),
+        ...(bg.mode !== g.mode ? ['Freigabe des Teams'] : []),
+        ...(JSON.stringify(bg.squads) !== JSON.stringify(g.squads) ? ['Trupps'] : []),
+      ]
+      if (team.length) {
+        other++
+        note(g, `Team: ${team.join(', ')}`)
+      }
     }
-    else other++
-    for (const s of g.slots) if (!s.id || !B.has(s.id)) added.push({ label: lbl(g, s.roleId), occupant: null, text: lbl(g, s.roleId) })
+    else {
+      other++
+      note(g, 'Team neu angelegt')
+    }
+    for (const s of g.slots) if (!s.id || !B.has(s.id)) added.push(item(g, s.roleId, null, lbl(g, s.roleId)))
   }
-  for (const g of base) if (!next.some(x => x.key === g.key) && !g.slots.length) other++
+  for (const g of base) {
+    if (!next.some(x => x.key === g.key) && !g.slots.length) {
+      other++
+      note(g, 'Team entfernt')
+    }
+  }
 
   const lines = [
     ...changed.map(c => `• ${c.label}: ${c.change} (betrifft @${ctx.memberName(c.occupant!)})`),
@@ -101,6 +157,7 @@ export function editReview(base: readonly GroupDef[], baseAssignment: Assignment
     changed,
     added,
     other,
+    notes,
     affected,
     announcement: lines.length ? `📢 ${ctx.heading} – Änderung an besetzten Slots\n${lines.join('\n')}` : '',
   }
