@@ -239,6 +239,9 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     // Feedback abgeben, damit die Zeit zählt
     await login(page, 'grenadier', info)
     await page.goto(`/portal/einsaetze/${m.operationId}`)
+    // Bogen ist standardmäßig eingeklappt
+    await expect(page.getByTestId('fb-submit')).toHaveCount(0)
+    await page.getByTestId('feedback-open').click()
     await rateAll(page, 5)
     await page.getByTestId('fb-submit').click()
     await expect(page.getByTestId('feedback-done')).toBeVisible()
