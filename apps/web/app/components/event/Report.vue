@@ -414,6 +414,42 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       </ul>
     </EuCard>
 
+    <!-- Einsatz-Galerie: die drei meistgewählten Bilder, alle im Reiter „04 Bilder“ der Einsatzseite -->
+    <EuCard
+      v-if="ev.gallery?.total && ev.missionId"
+      label="BILDER VOM EINSATZ"
+      data-testid="event-gallery"
+    >
+      <template #aside>
+        <NuxtLink
+          :to="`/portal/missionen/${ev.missionId}?tab=bilder`"
+          class="font-mono text-[12px] text-accent-text no-underline hover:underline"
+        >
+          Alle {{ ev.gallery.total }} Bilder →
+        </NuxtLink>
+      </template>
+      <div class="grid gap-3 p-4 sm:grid-cols-3">
+        <NuxtLink
+          v-for="g in ev.gallery.images"
+          :key="g.id"
+          :to="`/portal/missionen/${ev.missionId}?tab=bilder&bild=${g.id}`"
+          class="flex flex-col overflow-hidden rounded-sm border border-line bg-surface-200 text-ink no-underline hover:border-line-strong"
+          data-testid="event-gallery-image"
+        >
+          <img
+            :src="g.thumb"
+            :alt="g.title || 'Bild ohne Titel'"
+            class="block aspect-video w-full object-cover"
+            loading="lazy"
+          >
+          <span class="flex flex-col px-3 py-2">
+            <strong class="truncate text-[14px]">{{ g.title || 'Ohne Titel' }}</strong>
+            <span class="text-[12px] text-ink-muted">{{ g.by ? `von ${g.by} · ` : '' }}{{ g.votes }} {{ g.votes === 1 ? 'Stimme' : 'Stimmen' }}</span>
+          </span>
+        </NuxtLink>
+      </div>
+    </EuCard>
+
     <!-- Zusammenfassung -->
     <div class="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_380px]">
       <EuCard label="ZUSAMMENFASSUNG · HAUPTZEUS">

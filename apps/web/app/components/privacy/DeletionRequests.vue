@@ -94,6 +94,11 @@ const refText = (n: number) => `${n} ${n === 1 ? 'Fundstelle' : 'Fundstellen'} i
           class="text-[13px]"
           :class="r.overdue ? 'text-danger-text' : r.soon ? 'text-gold-text' : 'text-ink-muted'"
         >{{ r.due }}</span>
+        <span
+          v-if="r.galleryImages"
+          class="text-[13px] text-ink-muted"
+          data-testid="deletion-gallery"
+        >{{ r.keepGallery ? `${r.galleryImages} Galerie-Bilder bleiben anonym (Einwilligung)` : `${r.galleryImages} Galerie-Bilder werden mitgelöscht` }}</span>
         <span class="ml-auto flex flex-wrap gap-2">
           <EuButton
             size="s"

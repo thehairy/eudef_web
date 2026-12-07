@@ -9,6 +9,7 @@ import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
 import { runChangelogTick } from './changelog-github.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
+import { purgeGalleryTrash } from './gallery.ts'
 import { purgeInterviewRequests } from './interviews.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
@@ -177,6 +178,18 @@ export const JOBS: JobDef[] = [
         console.info(`[privacy:retention] ${ips.loginIps} Login-IPs, ${ips.sessions} Sitzungen, ${ips.sessionIps} Sitzungs-IPs, ${former} Ehemalige, ${interviews} Terminanfragen gelöscht`)
       }
       return { ...ips, former, interviews }
+    },
+  },
+  {
+    // Einsatz-Galerie: von der Moderation gelöschte Bilder nach den eingestellten Tagen (Standard 7) endgültig entfernen
+    name: 'gallery:trash',
+    dailyAtUtc: '03:45',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const n = await purgeGalleryTrash(db, now)
+      if (n) console.info(`[gallery:trash] ${n} Bilder endgültig gelöscht`)
+      return n
     },
   },
 ]

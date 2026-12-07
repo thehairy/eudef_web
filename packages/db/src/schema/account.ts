@@ -1,5 +1,5 @@
 import { boolean, index, json, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, fk, instant, pk, updatedAt } from './_columns.ts'
+import { createdAt, flag, fk, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
 /* Konto, Sitzungen, Datenschutz. */
@@ -69,6 +69,8 @@ export const deletionRequest = mysqlTable('deletion_request', {
   status: mysqlEnum(['open', 'withdrawn', 'done']).notNull().default('open'),
   doneAt: instant(),
   doneById: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Einwilligung: eigene Galerie-Bilder der Einheit anonym überlassen (sonst werden sie mitgelöscht) */
+  keepGallery: flag(),
 })
 
 /** Durchgeführte Löschung (Demo `delLog`): nur der Platzhalter, nie der Name */

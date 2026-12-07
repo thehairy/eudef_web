@@ -240,6 +240,12 @@ export const LANDING_BLOCKS = {
     variants: [{ key: 'karten', label: 'Karten' }, { key: 'leiste', label: 'Leiste' }],
     fields: [eyebrow, heading(), intro],
   },
+  weekly: {
+    name: 'Bild der Woche', group: 'Live aus dem Portal', desc: 'Meistgewähltes Bild der Einsatz-Galerie',
+    live: 'Das Bild der letzten Woche aus der Einsatz-Galerie. Es erscheint nur, wenn es im Adminpanel unter Portal & Rechte → Galerie für die Startseite freigegeben ist (Standard aus); sonst oder ohne Stimmen blendet sich der Baustein aus.',
+    variants: [{ key: 'breit', label: 'Breit' }],
+    fields: [eyebrow, heading(false)],
+  },
   online: {
     name: 'Gerade online', group: 'Live aus dem Portal', desc: 'TeamSpeak-Zähler',
     live: 'Anzahl auf dem TeamSpeak und im Einsatz aus dem letzten Abgleich, ohne Namen. Ohne TeamSpeak-Abgleich blendet sich der Baustein aus.',

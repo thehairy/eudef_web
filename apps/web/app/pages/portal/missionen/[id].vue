@@ -16,12 +16,20 @@ const toast = useToast()
 const { data: m, refresh, error } = await useFetch(() => `/api/missions/${id.value}`, { key: `mission-${id.value}` })
 useSeoMeta({ title: () => `${m.value?.title ?? 'Mission'} · EUDEF`, robots: 'noindex' })
 
-const TABS = [
+const ALL_TABS = [
   { key: 'slots', label: 'Slots & Anmeldung', num: '01' },
   { key: 'brief', label: 'Briefing / OPORD', num: '02' },
   { key: 'aar', label: 'After Action Report', num: '03' },
+  { key: 'bilder', label: 'Bilder', num: '04' },
 ] as const
-const tab = ref<(typeof TABS)[number]['key']>(TABS.some(t => t.key === route.query.tab) ? route.query.tab as (typeof TABS)[number]['key'] : 'slots')
+type TabKey = (typeof ALL_TABS)[number]['key']
+/* „04 Bilder“ (Einsatz-Galerie) ab Missionsbeginn, nicht bei Absage */
+const galleryTab = computed(() => !!m.value && ['published', 'ended'].includes(m.value.status) && (m.value.running || m.value.over))
+const TABS = computed(() => ALL_TABS.filter(t => t.key !== 'bilder' || galleryTab.value))
+const tabOf = (q: unknown): TabKey => (ALL_TABS.some(t => t.key === q) ? q as TabKey : 'slots')
+const tab = ref<TabKey>(tabOf(route.query.tab))
+// Links wie „Alle Bilder →“ im Einsatzbericht wechseln den Reiter auf derselben Seite
+watch(() => route.query.tab, q => (tab.value = tabOf(q)))
 /* Schublade rechts (Teilnehmer / Protokolle) und Aktionen-Menü im Kopf; Esc und Klick daneben schließen */
 const drawer = ref<'' | 'people' | 'log' | 'help'>('')
 const actionsOpen = ref(false)
@@ -982,6 +990,11 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         :stand="['vor 1st UP', '1st UP', '2nd UP'][m.upsPassed] ?? ''"
         :ups-passed="m.upsPassed"
         @saved="refresh"
+      />
+
+      <MissionGallery
+        v-else-if="tab === 'bilder'"
+        :mission-id="m.id"
       />
 
       <template v-else>
