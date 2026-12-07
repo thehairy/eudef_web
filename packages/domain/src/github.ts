@@ -35,10 +35,14 @@ export const PORTAL_REPO_THEME = { theme: 'Portal', color: 'blau' as GithubTheme
  * GitHub erlaubt in Namen Buchstaben, Ziffern, „-“, „_“ und „.“.
  */
 export function parseGithubRepo(input: string): string | null {
-  let v = input.trim()
+  let v = input.trim().slice(0, 300)
   const link = /^(?:https?:\/\/)?(?:www\.)?github\.com\/([^/\s]+)\/([^/\s#?]+)/i.exec(v)
   if (link) v = `${link[1]}/${link[2]}`
-  v = v.replace(/\.git$/i, '').replace(/\/+$/, '')
+  // Schrägstriche am Ende ohne Regex abschneiden (ein /\/+$/ ist bei vielen „/“ quadratisch langsam)
+  let end = v.length
+  while (end > 0 && v[end - 1] === '/') end--
+  v = v.slice(0, end)
+  if (v.toLowerCase().endsWith('.git')) v = v.slice(0, -4)
   if (!/^[\w.-]{1,39}\/[\w.-]{1,100}$/.test(v)) return null
   if (v.split('/').some(p => p === '.' || p === '..')) return null
   return v

@@ -7,6 +7,8 @@ describe('Entwicklerportal › GitHub', () => {
     expect(parseGithubRepo(' https://github.com/muster/server-skripte ')).toBe('muster/server-skripte')
     expect(parseGithubRepo('https://github.com/muster/mods.git')).toBe('muster/mods')
     expect(parseGithubRepo('github.com/muster/mods/tree/main/src')).toBe('muster/mods')
+    expect(parseGithubRepo('muster/mods//')).toBe('muster/mods')
+    expect(parseGithubRepo(`muster/mods${'/'.repeat(50_000)}`)).toBe('muster/mods')
     expect(parseGithubRepo('muster')).toBeNull()
     expect(parseGithubRepo('muster/../x')).toBeNull()
     expect(parseGithubRepo('mus ter/mods')).toBeNull()
