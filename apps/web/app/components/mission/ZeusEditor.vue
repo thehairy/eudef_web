@@ -73,6 +73,8 @@ async function zeus(body: Record<string, unknown>) {
 type Review = { fixedMoves?: string[], review: { deleted: { text: string }[], switchedOff: { text: string }[], changed: { text: string }[], added: { text: string }[], other: number, announcement: string }, limitErrors: string[], needsApproval: boolean, approvalIssues: string[] }
 const review = ref<Review | null>(null)
 const announce = ref(true)
+/* Wer nach dem Prüfen weiter ändert, muss neu prüfen: sonst passt der Rückblick nicht mehr zum Stand */
+watch([groups, limitsOverridden], () => (review.value = null), { deep: true })
 async function check() {
   busy.value = true
   try {
@@ -208,133 +210,135 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
 
     <div
       v-if="dirty"
-      class="sticky bottom-0 z-10 mt-4 flex flex-wrap items-center gap-3 rounded-md border border-accent bg-surface-300 p-3"
+      class="sticky bottom-0 z-10 mt-4 flex max-h-[80vh] flex-col rounded-md border border-accent bg-surface-300"
       data-testid="zeus-savebar"
     >
-      <span class="text-[13px] font-semibold">Ungespeicherte Änderungen an der Slotliste</span>
-      <span class="ml-auto flex gap-2">
-        <EuButton
-          size="s"
-          variant="ghost"
-          @click="discard"
-        >Verwerfen</EuButton>
-        <EuButton
-          size="s"
-          variant="primary"
-          :disabled="busy"
-          @click="check"
-        >Prüfen &amp; speichern</EuButton>
-      </span>
-    </div>
-
-    <EuCard
-      v-if="review"
-      label="Änderungen prüfen"
-      class="mt-4"
-      data-testid="zeus-review"
-    >
-      <div class="flex flex-col gap-3 p-4 text-[13px]">
-        <EuNotice
-          v-if="review.limitErrors.length"
-          variant="danger"
-        >
-          Begrenzung überschritten: {{ review.limitErrors.join('; ') }}
-        </EuNotice>
-        <EuNotice
-          v-if="review.needsApproval"
-          variant="warn"
-          title="Braucht Genehmigung"
-        >
-          {{ review.approvalIssues.join(' · ') }} – bis zur Genehmigung sind Anmeldung und Slotten gesperrt.
-        </EuNotice>
-        <div v-if="review.review.deleted.length">
-          <EuLabel>Gelöscht</EuLabel>
-          <ul class="m-0 mt-1 pl-5 text-danger-text">
-            <li
-              v-for="(x, n) in review.review.deleted"
-              :key="n"
-            >
-              {{ x.text }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="review.review.switchedOff.length">
-          <EuLabel>Gruppe ausgeschaltet (besetzt)</EuLabel>
-          <ul class="m-0 mt-1 pl-5 text-danger-text">
-            <li
-              v-for="(x, n) in review.review.switchedOff"
-              :key="n"
-            >
-              {{ x.text }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="review.review.changed.length">
-          <EuLabel>Geändert (besetzt)</EuLabel>
-          <ul class="m-0 mt-1 pl-5 text-gold-text">
-            <li
-              v-for="(x, n) in review.review.changed"
-              :key="n"
-            >
-              {{ x.text }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="review.fixedMoves?.length">
-          <EuLabel>Feste Inhaber</EuLabel>
-          <ul
-            class="m-0 mt-1 pl-5 text-gold-text"
-            data-testid="zeus-review-fixed"
-          >
-            <li
-              v-for="(x, n) in review.fixedMoves"
-              :key="n"
-            >
-              {{ x }}
-            </li>
-          </ul>
-        </div>
-        <div v-if="review.review.added.length">
-          <EuLabel>Neu</EuLabel>
-          <ul class="m-0 mt-1 pl-5">
-            <li
-              v-for="(x, n) in review.review.added"
-              :key="n"
-            >
-              {{ x.text }}
-            </li>
-          </ul>
-        </div>
-        <p
-          v-if="review.review.other"
-          class="m-0 text-ink-muted"
-        >
-          {{ review.review.other }} weitere Änderung{{ review.review.other === 1 ? '' : 'en' }} (Freigabe, Trupp oder Reihenfolge)
-        </p>
-        <template v-if="review.review.announcement">
-          <pre class="m-0 whitespace-pre-wrap rounded-sm border border-line bg-bg p-3 font-mono text-[12px] text-ink-soft">{{ review.review.announcement }}</pre>
-          <EuCheckLabel v-model="announce">
-            Im Discord ankündigen (bis zum Discord-Bot nur im Missionsverlauf)
-          </EuCheckLabel>
-        </template>
-        <div class="flex gap-2">
+      <div class="flex flex-wrap items-center gap-3 p-3">
+        <span class="text-[13px] font-semibold">{{ review ? 'Änderungen prüfen' : 'Ungespeicherte Änderungen an der Slotliste' }}</span>
+        <span class="ml-auto flex gap-2">
           <EuButton
+            size="s"
+            variant="ghost"
+            @click="discard"
+          >Verwerfen</EuButton>
+          <EuButton
+            v-if="!review"
+            size="s"
             variant="primary"
-            size="s"
-            :disabled="busy || review.limitErrors.length > 0"
-            data-testid="zeus-save"
-            @click="save"
+            :disabled="busy"
+            @click="check"
+          >Prüfen &amp; speichern</EuButton>
+        </span>
+      </div>
+      <!-- Rückblick direkt in der mitlaufenden Leiste: unter einer langen Slotliste wäre er nicht zu sehen -->
+      <div
+        v-if="review"
+        class="min-h-0 overflow-y-auto border-t border-line"
+        data-testid="zeus-review"
+      >
+        <div class="flex flex-col gap-3 p-4 text-[13px]">
+          <EuNotice
+            v-if="review.limitErrors.length"
+            variant="danger"
           >
-            {{ review.review.announcement && announce ? 'Speichern & im Discord ankündigen' : 'Speichern' }}
-          </EuButton>
-          <EuButton
-            size="s"
-            @click="review = null"
+            Begrenzung überschritten: {{ review.limitErrors.join('; ') }}
+          </EuNotice>
+          <EuNotice
+            v-if="review.needsApproval"
+            variant="warn"
+            title="Braucht Genehmigung"
           >
-            Zurück
-          </EuButton>
+            {{ review.approvalIssues.join(' · ') }} – bis zur Genehmigung sind Anmeldung und Slotten gesperrt.
+          </EuNotice>
+          <div v-if="review.review.deleted.length">
+            <EuLabel>Gelöscht</EuLabel>
+            <ul class="m-0 mt-1 pl-5 text-danger-text">
+              <li
+                v-for="(x, n) in review.review.deleted"
+                :key="n"
+              >
+                {{ x.text }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="review.review.switchedOff.length">
+            <EuLabel>Gruppe ausgeschaltet (besetzt)</EuLabel>
+            <ul class="m-0 mt-1 pl-5 text-danger-text">
+              <li
+                v-for="(x, n) in review.review.switchedOff"
+                :key="n"
+              >
+                {{ x.text }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="review.review.changed.length">
+            <EuLabel>Geändert (besetzt)</EuLabel>
+            <ul class="m-0 mt-1 pl-5 text-gold-text">
+              <li
+                v-for="(x, n) in review.review.changed"
+                :key="n"
+              >
+                {{ x.text }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="review.fixedMoves?.length">
+            <EuLabel>Feste Inhaber</EuLabel>
+            <ul
+              class="m-0 mt-1 pl-5 text-gold-text"
+              data-testid="zeus-review-fixed"
+            >
+              <li
+                v-for="(x, n) in review.fixedMoves"
+                :key="n"
+              >
+                {{ x }}
+              </li>
+            </ul>
+          </div>
+          <div v-if="review.review.added.length">
+            <EuLabel>Neu</EuLabel>
+            <ul class="m-0 mt-1 pl-5">
+              <li
+                v-for="(x, n) in review.review.added"
+                :key="n"
+              >
+                {{ x.text }}
+              </li>
+            </ul>
+          </div>
+          <p
+            v-if="review.review.other"
+            class="m-0 text-ink-muted"
+          >
+            {{ review.review.other }} weitere Änderung{{ review.review.other === 1 ? '' : 'en' }} (Freigabe, Trupp oder Reihenfolge)
+          </p>
+          <template v-if="review.review.announcement">
+            <pre class="m-0 whitespace-pre-wrap rounded-sm border border-line bg-bg p-3 font-mono text-[12px] text-ink-soft">{{ review.review.announcement }}</pre>
+            <EuCheckLabel v-model="announce">
+              Im Discord ankündigen (bis zum Discord-Bot nur im Missionsverlauf)
+            </EuCheckLabel>
+          </template>
+          <div class="flex gap-2">
+            <EuButton
+              variant="primary"
+              size="s"
+              :disabled="busy || review.limitErrors.length > 0"
+              data-testid="zeus-save"
+              @click="save"
+            >
+              {{ review.review.announcement && announce ? 'Speichern & im Discord ankündigen' : 'Speichern' }}
+            </EuButton>
+            <EuButton
+              size="s"
+              @click="review = null"
+            >
+              Zurück
+            </EuButton>
+          </div>
         </div>
       </div>
-    </EuCard>
+    </div>
   </div>
 </template>
