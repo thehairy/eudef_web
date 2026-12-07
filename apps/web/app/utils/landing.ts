@@ -19,6 +19,7 @@ export interface LandingFeaturedMod { name: string, workshopId: string, summary:
 export interface LandingLiveData {
   org: { name: string, color: string, strength: number, active: number }[]
   online: { teamspeak: number, ingame: number | null } | null
+  weekly?: { id: number, weekNo: number, title: string, mission: string, by: string | null, image: string } | null
 }
 
 /** Live-Daten, die die Bausteine brauchen; jede Quelle kann leer sein */
@@ -37,6 +38,7 @@ export const paragraphs = (text: string | undefined) => (text ?? '').split(/\n\s
 export function landingBlockEmpty(b: LandingBlock, src: LandingSources): boolean {
   if (b.type === 'org') return src.live.org.length === 0
   if (b.type === 'online') return src.live.online === null
+  if (b.type === 'weekly') return !src.live.weekly
   return false
 }
 

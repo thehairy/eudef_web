@@ -9,6 +9,7 @@
  */
 import { and, eq, gte, inArray, isNull, ne, schema as s, sql } from '@eudef/db'
 import { addDays, berlinDate, recapWindow } from '@eudef/domain'
+import { lastWeekPick } from './gallery.ts'
 import { type Db, loadRanks } from './people.ts'
 
 export type RecapKind = 'promotion' | 'join' | 'aar' | 'mission' | 'milestone' | 'modset' | 'changelog'
@@ -82,6 +83,8 @@ export async function dashboardRecap(db: Db, memberId: number, now = new Date())
     freshCount: fresh.length,
     items: [...fresh, ...older],
     me: await ownNumbers(db, memberId, now),
+    /** Einsatz-Galerie: Bild der letzten Woche (meiste Stimmen) */
+    galleryWeek: await lastWeekPick(db, now),
   }
 }
 

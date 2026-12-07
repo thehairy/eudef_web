@@ -169,6 +169,18 @@ const cookies = [
       diese Wahl im Speicher deines Browsers ab; „Zustimmung zurücknehmen“ unter der Karte löscht sie wieder.
     </p>
     <p>
+      In der Einsatz-Galerie können Teilnehmer eines Einsatzes Screenshots hochladen, andere Teilnehmer darauf markieren, einmal
+      pro Woche für ein Bild stimmen und Bilder melden. Dein Browser verkleinert jedes Bild vor dem Hochladen; dabei fallen
+      eingebettete Kamera- und Ortsdaten (EXIF) weg. Gespeichert werden das Bild, Titel, Phase, wer es hochgeladen hat, wer
+      markiert ist, die Stimmen und Meldungen. Die Bilder sehen nur angemeldete Mitglieder. Das Bild der Woche erscheint auf der
+      öffentlichen Startseite nur, wenn die Einheit das im Adminpanel einschaltet, und dann wahlweise ohne oder mit dem
+      Rufnamen des Uploaders. Markierungen kannst du jederzeit selbst entfernen, eigene Bilder jederzeit löschen. Moderatoren
+      können Bilder mit Grund löschen; sie liegen dann standardmäßig 7 Tage im Papierkorb und werden danach endgültig gelöscht.
+      Rechtsgrundlage ist unser berechtigtes Interesse an einem gemeinsamen Erinnerungsalbum der Einheit (Art. 6 Abs. 1 lit. f
+      DSGVO). Wird dein Konto gelöscht, löschen wir deine Uploads mit, außer du willigst im Löschantrag ausdrücklich ein, sie der
+      Einheit anonym zu überlassen; Markierungen, Stimmen und Meldungen fallen in jedem Fall weg.
+    </p>
+    <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
       nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) und, wenn du Push einschaltest, dem Push-Dienst deines Browsers
       gibt es keine Empfänger; PLANOPS erhält Daten nur direkt von deinem Browser, wenn du die Live-Karte lädst. Wir selbst
