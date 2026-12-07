@@ -61,7 +61,7 @@ test.describe('Entwicklerportal › Deploy', () => {
     await expect(dialog.getByTestId('deploy-submit')).toBeDisabled()
     await dialog.getByTestId('deploy-backup').check()
     await dialog.getByTestId('deploy-submit').click()
-    await expect(page.getByText('Gemergt. Der Workflow baut jetzt das Paket', { exact: false })).toBeVisible()
+    await expect(page.getByText('Gemergt. Der Workflow baut jetzt das Paket', { exact: false }).first()).toBeVisible()
     await expect(dialog).toHaveCount(0)
   })
 
