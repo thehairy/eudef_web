@@ -13,6 +13,7 @@ import { purgeInterviewRequests } from './interviews.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
+import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
 import { applyTrainingGrants } from './training.ts'
@@ -26,6 +27,8 @@ export interface JobContext {
   /** NUXT_PUBLIC_SITE_URL für Links in Discord-Posts */
   siteUrl: string
   teamspeak: TsEnvDefaults
+  /** NUXT_SECRET_KEY, entschlüsselt u. a. den privaten Push-Schlüssel */
+  secretKey?: string
   /** 07 Changelog: Eingang aus GitHub, „sobald live“ */
   github: GithubConfig
 }
@@ -71,6 +74,17 @@ export const JOBS: JobDef[] = [
     async run({ db, discord }, now) {
       const res = await processOutbox(db, discord, now)
       if (res.sent || res.failed) console.info(`[discord:outbox] ${res.sent} Nachrichten verschickt, ${res.failed} verworfen`)
+      return res
+    },
+  },
+  {
+    // Glocken-Benachrichtigungen als Web-Push auf die Geräte (server/lib/push.ts); direkt nach dem Anlegen zusätzlich angestoßen
+    name: 'push:send',
+    staleAfterMs: 5 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    async run({ db, secretKey, siteUrl }, now) {
+      const res = await processPushQueue(db, { secretKey: secretKey ?? '', siteUrl }, now)
+      if (res.sent || res.removed || res.errors) console.info(`[push:send] ${res.sent} zugestellt, ${res.removed} abgelaufene Abos gelöscht, ${res.errors} Fehler`)
       return res
     },
   },

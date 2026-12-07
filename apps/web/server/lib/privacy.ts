@@ -227,6 +227,11 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     .from(s.portalWish).where(eq(s.portalWish.memberId, memberId)).orderBy(desc(s.portalWish.createdAt))
   add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], w.reply ? `Antwort: ${w.reply}` : ''].filter(Boolean).join(' · ')]))
 
+  /* Push-Benachrichtigungen: Abos je Gerät (Adresse beim Push-Dienst nur gekürzt) */
+  const pushSubs = await db.select({ label: s.pushSubscription.label, endpoint: s.pushSubscription.endpoint, at: s.pushSubscription.createdAt, ok: s.pushSubscription.lastSuccessAt })
+    .from(s.pushSubscription).where(eq(s.pushSubscription.memberId, memberId)).orderBy(s.pushSubscription.createdAt)
+  add('Push-Benachrichtigungen', pushSubs.map(p => [`${p.label || 'Gerät'} · seit ${ts(p.at)}`, `${new URL(p.endpoint).host}${p.ok ? ` · zuletzt erreicht ${ts(p.ok)}` : ''}`]))
+
   /* Einstellungen */
   const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')

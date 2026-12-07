@@ -8,6 +8,8 @@
 const { me } = useAuth()
 /* Online-Status (grün/gelb/grau) in Mitgliederliste und Dashboard */
 usePresenceHeartbeat()
+/* Push-Abo dieses Geräts beim Server auffrischen (Portal als App, Konto → „App & Push“) */
+const pwa = usePwa()
 
 /* currentRoute des Routers ändert sich zusammen mit der Adresse; useRoute() erst, wenn die neue Seite geladen ist */
 const router = useRouter()
@@ -32,6 +34,7 @@ watch(menuOpen, (open) => {
   if (import.meta.client) document.documentElement.classList.toggle('overflow-hidden', open)
 })
 onMounted(() => {
+  if (me.value?.state === 'member') void pwa.sync()
   window.addEventListener('keydown', onKey)
   wide?.addEventListener('change', onWide)
 })
