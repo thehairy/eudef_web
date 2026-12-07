@@ -178,7 +178,7 @@ async function progressFor(cfg: SkilltreeConfig, memberId: number, username: str
 
 /**
  * Profil › Ausbildungen: Skilltree-Fortschritt eines Mitglieds. `showUsername` nur für die Person selbst und für
- * Ausbilder (der Benutzername ist ein Login-Name im LMS).
+ * Superuser (der Login im LMS ist die E-Mail-Adresse).
  */
 export async function memberSkilltree(db: Db, env: SkilltreeEnv, memberId: number, opts: { showUsername: boolean, isSelf: boolean }, fetcher: Fetcher = fetch, now = Date.now()) {
   const cfg = await loadSkilltree(db, env)
