@@ -1,0 +1,367 @@
+import type { EventType } from './event.ts'
+
+/*
+ * AAR-Fragenkatalog (Schritt 1 des neuen AAR, Wunsch 07.12.2026): Statt eines festen Feedbackbogens pflegt die
+ * Führung Fragen mit Typ, Ziel und Bedingungen im Adminpanel. Hier liegt die reine Logik: welche Fragen eine Person
+ * sieht, Prüfung der Antworten und die anonyme Auswertung.
+ */
+
+export const AAR_QUESTION_TYPES = ['scale', 'yesno', 'choice', 'percent', 'text', 'person'] as const
+export type AarQuestionType = (typeof AAR_QUESTION_TYPES)[number]
+
+export const AAR_QUESTION_TYPE_LABELS: Record<AarQuestionType, string> = {
+  scale: 'Skala 1–5',
+  yesno: 'Ja / Nein',
+  choice: 'Auswahl',
+  percent: 'Prozent (0–100)',
+  text: 'Freitext',
+  person: 'Person wählen (+ Begründung)',
+}
+
+/** Abschnitte des Bogens, in dieser Reihenfolge angezeigt */
+export const AAR_SECTIONS = [
+  { key: 'mission', label: 'Bewertung der Mission' },
+  { key: 'story', label: 'Story & Hintergrund' },
+  { key: 'training', label: 'Ausbildung' },
+  { key: 'players', label: 'Spieler' },
+  { key: 'lead', label: 'Führung' },
+  { key: 'role', label: 'Eigene Rolle' },
+  { key: 'equipment', label: 'Ausrüstung' },
+  { key: 'comments', label: 'Kommentare' },
+] as const
+export type AarSection = (typeof AAR_SECTIONS)[number]['key']
+export const AAR_SECTION_KEYS = AAR_SECTIONS.map(x => x.key) as unknown as readonly [AarSection, ...AarSection[]]
+
+/** Worauf sich eine Frage bezieht: einmal je Bogen oder einmal je Zeus des Events (ohne einen selbst) */
+export const AAR_TARGETS = ['none', 'each_zeus'] as const
+export type AarTarget = (typeof AAR_TARGETS)[number]
+export const AAR_TARGET_LABELS: Record<AarTarget, string> = {
+  none: 'Einmal je Bogen',
+  each_zeus: 'Je Zeus einzeln',
+}
+
+/** Wer die Frage beantwortet */
+export const AAR_RESPONDENTS = ['all', 'participant', 'zeus'] as const
+export type AarRespondent = (typeof AAR_RESPONDENTS)[number]
+export const AAR_RESPONDENT_LABELS: Record<AarRespondent, string> = {
+  all: 'Alle',
+  participant: 'Nur Teilnehmer (nicht Zeus)',
+  zeus: 'Nur Zeus',
+}
+
+export interface AarConditions {
+  /** Eventarten, leer = alle */
+  eventTypes: EventType[]
+  respondent: AarRespondent
+  /** Rolle oder Bereich des eigenen Slots; beide leer = egal, sonst reicht eine Übereinstimmung */
+  roleIds: number[]
+  areaIds: number[]
+  /** Nur zeigen, wenn eine andere Frage so beantwortet wurde (Ja/Nein: 1/0, Auswahl: Text der Option) */
+  ifAnswer: { questionId: number, values: (number | string)[] } | null
+}
+
+export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null }
+
+export interface AarQuestion {
+  id: number
+  /** Fester Schlüssel der mitgelieferten Fragen (mission, zeus, best, …), sonst null */
+  key: string | null
+  section: AarSection
+  label: string
+  /** Erklärung hinter dem „i“ */
+  hint: string
+  type: AarQuestionType
+  target: AarTarget
+  required: boolean
+  /** Erscheint in der missionsübergreifenden Statistik */
+  inStats: boolean
+  /** Auswertung nur mit Recht „Schlechtester Spieler einsehen“ (feedback.worst) */
+  restricted: boolean
+  options: string[]
+  conditions: AarConditions
+  sort: number
+  active: boolean
+}
+
+/** Wer den Bogen ausfüllt und in welchem Event */
+export interface AarRespondentContext {
+  respondentId: number
+  eventType: EventType
+  isZeus: boolean
+  isParticipant: boolean
+  roleId: number | null
+  areaId: number | null
+  zeus: readonly { id: number, name: string }[]
+}
+
+export interface AarFormTarget { id: number | null, name: string }
+export interface AarFormItem { question: AarQuestion, targets: AarFormTarget[] }
+
+export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): boolean {
+  if (!q.active) return false
+  const c = q.conditions
+  if (c.eventTypes.length && !c.eventTypes.includes(ctx.eventType)) return false
+  if (c.respondent === 'zeus' && !ctx.isZeus) return false
+  if (c.respondent === 'participant' && (ctx.isZeus || !ctx.isParticipant)) return false
+  if (c.roleIds.length || c.areaIds.length) {
+    const hit = (ctx.roleId != null && c.roleIds.includes(ctx.roleId)) || (ctx.areaId != null && c.areaIds.includes(ctx.areaId))
+    if (!hit) return false
+  }
+  return true
+}
+
+function sectionIndex(s: AarSection) {
+  return AAR_SECTION_KEYS.indexOf(s)
+}
+
+export function sortQuestions<T extends Pick<AarQuestion, 'section' | 'sort' | 'id'>>(qs: readonly T[]): T[] {
+  return [...qs].sort((a, b) => sectionIndex(a.section) - sectionIndex(b.section) || a.sort - b.sort || a.id - b.id)
+}
+
+/** Fragen, die eine Person sieht, mit ihren Zielen. Fragen je Zeus ohne andere Zeus entfallen. */
+export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentContext): AarFormItem[] {
+  const out: AarFormItem[] = []
+  for (const q of sortQuestions(questions)) {
+    if (!questionApplies(q, ctx)) continue
+    if (q.target === 'each_zeus') {
+      const targets = ctx.zeus.filter(z => z.id !== ctx.respondentId).map(z => ({ id: z.id, name: z.name }))
+      if (targets.length) out.push({ question: q, targets })
+    }
+    else {
+      out.push({ question: q, targets: [{ id: null, name: '' }] })
+    }
+  }
+  return out
+}
+
+/** Eine Antwort: Zahl (Skala, Ja=1/Nein=0, Prozent), Text (Freitext, Auswahl, Begründung) oder gewählte Person */
+export interface AarAnswer {
+  questionId: number
+  targetId: number | null
+  value: number | null
+  text: string
+  memberId: number | null
+}
+
+const targetKey = (questionId: number, targetId: number | null) => `${questionId}:${targetId ?? ''}`
+
+/** Ist die Folgefrage sichtbar? (Bedingung „wenn Frage X so beantwortet wurde“) */
+export function conditionMet(q: AarQuestion, answers: readonly AarAnswer[], questions: readonly AarQuestion[]): boolean {
+  const c = q.conditions.ifAnswer
+  if (!c) return true
+  const parent = questions.find(x => x.id === c.questionId)
+  if (!parent) return true
+  const a = answers.find(x => x.questionId === c.questionId && x.targetId == null)
+  if (!a) return false
+  const v = parent.type === 'choice' ? a.text : a.value
+  return v != null && c.values.includes(v)
+}
+
+export function isAnswered(q: AarQuestion, a: AarAnswer | undefined): boolean {
+  if (!a) return false
+  switch (q.type) {
+    case 'scale': return a.value != null && Number.isInteger(a.value) && a.value >= 1 && a.value <= 5
+    case 'yesno': return a.value === 0 || a.value === 1
+    case 'percent': return a.value != null && Number.isInteger(a.value) && a.value >= 0 && a.value <= 100
+    case 'choice': return !!a.text && q.options.includes(a.text)
+    case 'text': return !!a.text.trim()
+    case 'person': return a.memberId != null
+  }
+}
+
+/** Anzeigename einer Frage mit Ziel: „Zeus · Muster“ */
+export function answerLabel(q: Pick<AarQuestion, 'label'>, target: AarFormTarget): string {
+  return target.id != null && target.name ? `${q.label} · ${target.name}` : q.label
+}
+
+export interface AarCheck {
+  /** Fehlende Pflichtangaben (Anzeigenamen) */
+  missing: string[]
+  /** Ungültige Werte */
+  invalid: string[]
+  /** Bereinigte Antworten: nur sichtbare Fragen, nur beantwortete */
+  answers: AarAnswer[]
+}
+
+/**
+ * Prüft einen Bogen: unbekannte oder unsichtbare Fragen fallen weg, Pflichtfragen müssen beantwortet sein,
+ * Werte müssen zum Typ passen. Gewählte Personen müssen in `people` stehen (Teilnehmer ohne einen selbst).
+ */
+export function checkAnswers(form: readonly AarFormItem[], input: readonly AarAnswer[], people: ReadonlySet<number>): AarCheck {
+  const byKey = new Map(input.map(a => [targetKey(a.questionId, a.targetId), a]))
+  const questions = form.map(f => f.question)
+  const out: AarAnswer[] = []
+  const missing: string[] = []
+  const invalid: string[] = []
+  for (const { question: q, targets } of form) {
+    for (const t of targets) {
+      const raw = byKey.get(targetKey(q.id, t.id))
+      const a: AarAnswer | undefined = raw && {
+        questionId: q.id,
+        targetId: t.id,
+        value: q.type === 'scale' || q.type === 'yesno' || q.type === 'percent' ? raw.value : null,
+        text: q.type === 'text' || q.type === 'choice' || q.type === 'person' ? (raw.text ?? '').trim().slice(0, 2000) : '',
+        memberId: q.type === 'person' ? raw.memberId : null,
+      }
+      if (!a) continue
+      const answered = isAnswered(q, a)
+      /* Etwas eingegeben, das nicht passt (z. B. 7 auf einer Skala); eine Begründung ohne Person zählt als leer */
+      const filled = a.value != null || a.memberId != null || (q.type !== 'person' && !!a.text)
+      if (!answered && filled) invalid.push(answerLabel(q, t))
+      else if (answered && q.type === 'person' && !people.has(a.memberId!)) invalid.push(answerLabel(q, t))
+      else if (answered) out.push(a)
+    }
+  }
+  /* Folgefragen erst nach allen Antworten prüfen, Ketten in Reihenfolge des Bogens */
+  const visible = new Set<number>()
+  for (const { question: q } of form) {
+    const parentOk = !q.conditions.ifAnswer || visible.has(q.conditions.ifAnswer.questionId) || !questions.some(x => x.id === q.conditions.ifAnswer!.questionId)
+    if (parentOk && conditionMet(q, out, questions)) visible.add(q.id)
+  }
+  const kept = out.filter(a => visible.has(a.questionId))
+  for (const { question: q, targets } of form) {
+    if (!q.required || !visible.has(q.id)) continue
+    for (const t of targets) {
+      if (!kept.some(a => a.questionId === q.id && a.targetId === t.id)) missing.push(answerLabel(q, t))
+    }
+  }
+  return { missing, invalid: [...new Set(invalid)], answers: kept }
+}
+
+/* ------------------------------------------------------------------ Auswertung */
+
+export interface StoredAnswer extends AarAnswer {
+  feedbackId: number
+  /** Wer den Bogen abgegeben hat (null = gelöschtes Mitglied) */
+  authorId: number | null
+}
+
+export interface AarQuestionResult {
+  questionId: number
+  key: string | null
+  section: AarSection
+  label: string
+  type: AarQuestionType
+  restricted: boolean
+  count: number
+  /** Skala/Prozent: Mittelwert (eine Nachkommastelle) */
+  avg: number | null
+  /** Je Ziel (Fragen je Zeus), sonst leer */
+  byTarget: { targetId: number | null, avg: number | null, count: number }[]
+  /** Ja/Nein und Auswahl: Stimmen je Antwort */
+  counts: { label: string, n: number }[]
+  /** Person: Stimmen je gewählter Person */
+  votes: { memberId: number, n: number }[]
+  /** Freitexte und Begründungen */
+  texts: { authorId: number | null, memberId: number | null, text: string }[]
+}
+
+const avg1 = (xs: readonly number[]) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : null
+
+/** Anonyme Auswertung je Frage; Fragen ohne Antworten fehlen, außer sie sind aktiv */
+export function summarizeAnswers(questions: readonly AarQuestion[], answers: readonly StoredAnswer[]): AarQuestionResult[] {
+  const out: AarQuestionResult[] = []
+  for (const q of sortQuestions(questions)) {
+    const mine = answers.filter(a => a.questionId === q.id)
+    if (!mine.length) continue
+    const nums = mine.map(a => a.value).filter((v): v is number => v != null)
+    const res: AarQuestionResult = {
+      questionId: q.id,
+      key: q.key,
+      section: q.section,
+      label: q.label,
+      type: q.type,
+      restricted: q.restricted,
+      count: mine.length,
+      avg: q.type === 'scale' || q.type === 'percent' ? avg1(nums) : null,
+      byTarget: [],
+      counts: [],
+      votes: [],
+      texts: [],
+    }
+    if (q.target !== 'none' && (q.type === 'scale' || q.type === 'percent')) {
+      const ids = [...new Set(mine.map(a => a.targetId))]
+      res.byTarget = ids.map((id) => {
+        const vs = mine.filter(a => a.targetId === id).map(a => a.value).filter((v): v is number => v != null)
+        return { targetId: id, avg: avg1(vs), count: vs.length }
+      }).sort((a, b) => (a.targetId ?? 0) - (b.targetId ?? 0))
+    }
+    if (q.type === 'yesno') {
+      res.counts = [{ label: 'Ja', n: mine.filter(a => a.value === 1).length }, { label: 'Nein', n: mine.filter(a => a.value === 0).length }]
+    }
+    if (q.type === 'choice') {
+      const labels = [...q.options, ...new Set(mine.map(a => a.text).filter(t => !q.options.includes(t)))]
+      res.counts = labels.map(label => ({ label, n: mine.filter(a => a.text === label).length })).filter(c => c.n || q.options.includes(c.label))
+    }
+    if (q.type === 'person') {
+      const m = new Map<number, number>()
+      for (const a of mine) if (a.memberId != null) m.set(a.memberId, (m.get(a.memberId) ?? 0) + 1)
+      res.votes = [...m.entries()].map(([memberId, n]) => ({ memberId, n })).sort((a, b) => b.n - a.n || a.memberId - b.memberId)
+    }
+    if (q.type === 'text' || q.type === 'person') {
+      res.texts = mine.filter(a => a.text).map(a => ({ authorId: a.authorId, memberId: a.memberId, text: a.text }))
+    }
+    out.push(res)
+  }
+  return out
+}
+
+/* ------------------------------------------------------------------ Editor */
+
+export interface AarQuestionInput {
+  section: AarSection
+  label: string
+  hint: string
+  type: AarQuestionType
+  target: AarTarget
+  required: boolean
+  inStats: boolean
+  restricted: boolean
+  options: string[]
+  conditions: AarConditions
+  active: boolean
+}
+
+/** Prüft eine Frage aus dem Editor. Liefert den ersten Fehler oder null. */
+export function aarQuestionError(q: AarQuestionInput, ctx: { selfId: number | null, questions: readonly Pick<AarQuestion, 'id' | 'type' | 'options' | 'conditions'>[], hasAnswers: boolean, oldType: AarQuestionType | null }): string | null {
+  if (!q.label.trim()) return 'Bitte einen Fragetext eingeben.'
+  if (q.label.trim().length > 255) return 'Der Fragetext ist zu lang (höchstens 255 Zeichen).'
+  if (q.hint.length > 1000) return 'Der Hinweis ist zu lang (höchstens 1000 Zeichen).'
+  if (ctx.hasAnswers && ctx.oldType && ctx.oldType !== q.type) return 'Zu dieser Frage gibt es schon Antworten – der Typ lässt sich nicht mehr ändern. Lege dafür eine neue Frage an.'
+  if (q.type === 'choice') {
+    const opts = q.options.map(o => o.trim()).filter(Boolean)
+    if (opts.length < 2) return 'Eine Auswahl braucht mindestens zwei Optionen.'
+    if (new Set(opts).size !== opts.length) return 'Jede Option nur einmal.'
+    if (opts.some(o => o.length > 120)) return 'Optionen höchstens 120 Zeichen.'
+  }
+  if (q.target === 'each_zeus' && q.type === 'person') return '„Person wählen“ geht nicht je Zeus.'
+  const c = q.conditions.ifAnswer
+  if (c) {
+    if (c.questionId === ctx.selfId) return 'Eine Frage kann nicht von sich selbst abhängen.'
+    const parent = ctx.questions.find(x => x.id === c.questionId)
+    if (!parent) return 'Die Frage, von der diese abhängt, gibt es nicht.'
+    if (parent.type !== 'yesno' && parent.type !== 'choice') return 'Abhängig machen geht nur von Ja/Nein- oder Auswahl-Fragen.'
+    if (!c.values.length) return 'Bitte mindestens eine Antwort wählen, bei der die Frage erscheint.'
+    /* Keine Kreise */
+    let cur: number | null = c.questionId
+    const seen = new Set<number>()
+    while (cur != null) {
+      if (cur === ctx.selfId || seen.has(cur)) return 'Die Abhängigkeit würde einen Kreis bilden.'
+      seen.add(cur)
+      cur = ctx.questions.find(x => x.id === cur)?.conditions.ifAnswer?.questionId ?? null
+    }
+  }
+  return null
+}
+
+/** Text einer Antwort für Export und Akte */
+export function answerText(q: Pick<AarQuestion, 'type'>, a: Pick<AarAnswer, 'value' | 'text' | 'memberId'>, nameOf: (id: number) => string): string {
+  switch (q.type) {
+    case 'scale': return a.value != null ? `${a.value}/5` : '–'
+    case 'percent': return a.value != null ? `${a.value} %` : '–'
+    case 'yesno': return a.value === 1 ? 'Ja' : a.value === 0 ? 'Nein' : '–'
+    case 'choice':
+    case 'text': return a.text || '–'
+    case 'person': return a.memberId != null ? `${nameOf(a.memberId)}${a.text ? ` (${a.text})` : ''}` : '–'
+  }
+}

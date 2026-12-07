@@ -1,30 +1,33 @@
 <script setup lang="ts">
 /*
- * Pflicht-Feedback nach dem AAR (FB-01 bis FB-05): 4 Bewertungen 1–5 (der Zeus bewertet sich nicht selbst),
- * optional bester und schlechtester Spieler mit Begründung und drei Kommentare. Bis zur Abgabe wird die
- * Einsatzzeit zurückgehalten; das eigene Feedback ist 7 Tage lang bis 23:59 Uhr bearbeitbar.
+ * Feedbackbogen nach dem AAR (FB-01 bis FB-05): Die Fragen kommen aus dem AAR-Fragenkatalog (Adminpanel › Missionen ›
+ * AAR-Fragen) und hängen von Eventart, Zeus/Teilnehmer, Rolle oder Bereich ab. Folgefragen erscheinen erst, wenn die
+ * Frage davor passend beantwortet ist. Bis zur Abgabe wird die Einsatzzeit zurückgehalten; der Bogen ist 7 Tage lang
+ * bis 23:59 Uhr bearbeitbar. Ein unfertiger Bogen bleibt im Browser gespeichert.
  */
-import { fmtHours } from '@eudef/domain'
+import { AAR_SECTIONS, type AarAnswer, type AarQuestionType, type AarSection, fmtHours } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
+export interface FormQuestion {
+  id: number
+  key: string | null
+  section: AarSection
+  label: string
+  hint: string
+  type: AarQuestionType
+  required: boolean
+  options: string[]
+  ifAnswer: { questionId: number, values: (number | string)[] } | null
+  targets: { id: number | null, name: string }[]
+}
 export interface MyFeedback {
   at: string | Date
   editedAt: string | Date | null
-  mission: number
-  zeus: number | null
-  team: number
-  lead: number
-  best: number | null
-  bestWhy: string
-  worst: number | null
-  worstWhy: string
-  good: string
-  change: string
-  other: string
+  answers: AarAnswer[]
 }
 const props = defineProps<{
   operationId: number
-  asZeus: boolean
+  form: FormQuestion[]
   submitted: MyFeedback | null
   editable: boolean
   editUntil: string | Date
@@ -35,47 +38,120 @@ const props = defineProps<{
 const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 
-const RATINGS = computed(() => [
-  { key: 'mission', label: 'Mission insgesamt' },
-  ...(props.asZeus ? [] : [{ key: 'zeus', label: 'Zeus' }]),
-  { key: 'team', label: 'Eigenes Team' },
-  { key: 'lead', label: 'Teamleitung' },
-] as const)
-type Key = 'mission' | 'zeus' | 'team' | 'lead'
+/* Eingaben je Frage und Ziel: Schlüssel „Frage:Ziel“ */
+type Entry = { value: number | null, text: string, memberId: number | '' }
+const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
+const blankEntry = (): Entry => ({ value: null, text: '', memberId: '' })
+const fx = reactive<Record<string, Entry>>({})
+const draftKey = computed(() => `eudef-aar-feedback-${props.operationId}`)
 
-const blank = () => ({ mission: null as number | null, zeus: null as number | null, team: null as number | null, lead: null as number | null, best: '' as number | '', bestWhy: '', worst: '' as number | '', worstWhy: '', good: '', change: '', other: '' })
-const fx = reactive(blank())
-const open = ref(!props.submitted)
-const more = ref(false)
-const msg = ref('')
-function load() {
-  const s = props.submitted
-  Object.assign(fx, blank())
-  if (s) {
-    Object.assign(fx, { mission: s.mission, zeus: s.zeus, team: s.team, lead: s.lead, best: s.best ?? '', bestWhy: s.bestWhy, worst: s.worst ?? '', worstWhy: s.worstWhy, good: s.good, change: s.change, other: s.other })
-    more.value = !!(s.good || s.change || s.other)
+function fill(answers: readonly AarAnswer[]) {
+  for (const k of Object.keys(fx)) delete fx[k]
+  for (const q of props.form) for (const t of q.targets) fx[keyOf(q.id, t.id)] = blankEntry()
+  for (const a of answers) {
+    const e = fx[keyOf(a.questionId, a.targetId)]
+    if (e) Object.assign(e, { value: a.value, text: a.text ?? '', memberId: a.memberId ?? '' })
   }
 }
+function load() {
+  if (props.submitted) return fill(props.submitted.answers)
+  fill([])
+  if (!import.meta.client) return
+  try {
+    const raw = localStorage.getItem(draftKey.value)
+    if (raw) fill(JSON.parse(raw) as AarAnswer[])
+  }
+  catch {
+    /* Entwurf unlesbar: leer anfangen */
+  }
+}
+const open = ref(!props.submitted)
+const msg = ref('')
 load()
-watch(() => props.submitted, () => {
+onMounted(() => {
+  if (!props.submitted) load()
+})
+watch(() => [props.submitted, props.form], () => {
   load()
   open.value = !props.submitted
 })
 
+function answers(): AarAnswer[] {
+  const out: AarAnswer[] = []
+  for (const q of props.form) {
+    for (const t of q.targets) {
+      const e = fx[keyOf(q.id, t.id)]
+      if (!e) continue
+      if (e.value == null && !e.text.trim() && e.memberId === '') continue
+      out.push({ questionId: q.id, targetId: t.id, value: e.value, text: e.text, memberId: e.memberId === '' ? null : Number(e.memberId) })
+    }
+  }
+  return out
+}
+
+/* Unfertigen Bogen im Browser merken (nur vor der ersten Abgabe) */
+watch(fx, () => {
+  if (props.submitted || !import.meta.client) return
+  try {
+    localStorage.setItem(draftKey.value, JSON.stringify(answers()))
+  }
+  catch {
+    /* Speicher voll oder gesperrt: ohne Entwurf weiter */
+  }
+}, { deep: true })
+
+/* Sichtbarkeit von Folgefragen (dieselbe Regel wie auf dem Server) */
+const visible = computed(() => {
+  const ids = new Set<number>()
+  for (const q of props.form) {
+    const c = q.ifAnswer
+    if (!c) {
+      ids.add(q.id)
+      continue
+    }
+    const parent = props.form.find(x => x.id === c.questionId)
+    if (!parent) {
+      ids.add(q.id)
+      continue
+    }
+    if (!ids.has(parent.id)) continue
+    const e = fx[keyOf(parent.id, null)]
+    const v = parent.type === 'choice' ? e?.text : e?.value
+    if (v != null && v !== '' && c.values.includes(v)) ids.add(q.id)
+  }
+  return ids
+})
+
+const sections = computed(() => AAR_SECTIONS
+  .map(s => ({ ...s, questions: props.form.filter(q => q.section === s.key && visible.value.has(q.id)) }))
+  .filter(s => s.questions.length))
+
+const answered = (q: FormQuestion, t: { id: number | null }) => {
+  const e = fx[keyOf(q.id, t.id)]
+  if (!e) return false
+  if (q.type === 'text' || q.type === 'choice') return !!e.text.trim()
+  if (q.type === 'person') return e.memberId !== ''
+  return e.value != null
+}
+const missing = computed(() => props.form
+  .filter(q => q.required && visible.value.has(q.id))
+  .flatMap(q => q.targets.filter(t => !answered(q, t)).map(t => (t.id != null ? `${q.label} · ${t.name}` : q.label))))
+const requiredCount = computed(() => props.form.filter(q => q.required && visible.value.has(q.id)).reduce((n, q) => n + q.targets.length, 0))
+
+const hintOpen = ref<number | null>(null)
+const tid = (q: FormQuestion, t: { id: number | null }) => `fb-${q.key ?? `q${q.id}`}${t.id != null ? `-${t.id}` : ''}`
+
 const busy = ref(false)
 async function submit() {
-  const miss = RATINGS.value.filter(r => fx[r.key as Key] == null).map(r => r.label)
-  if (miss.length) {
-    msg.value = `Bitte noch bewerten: ${miss.join(', ')}.`
+  if (missing.value.length) {
+    msg.value = `Bitte noch ausfüllen: ${missing.value.join(', ')}.`
     return
   }
   msg.value = ''
   busy.value = true
   try {
-    await $fetch(`/api/events/${props.operationId}/feedback`, {
-      method: 'POST',
-      body: { ...fx, zeus: props.asZeus ? null : fx.zeus, best: fx.best || null, worst: fx.worst || null },
-    })
+    await $fetch(`/api/events/${props.operationId}/feedback`, { method: 'POST', body: { answers: answers() } })
+    if (import.meta.client) localStorage.removeItem(draftKey.value)
     toast.add({ title: props.submitted ? 'Feedback geändert' : (props.heldHours ? `Danke! ${fmtHours(props.heldHours)} gutgeschrieben.` : 'Danke für dein Feedback!'), color: 'success' })
     emit('saved')
   }
@@ -85,6 +161,10 @@ async function submit() {
   finally {
     busy.value = false
   }
+}
+function cancel() {
+  load()
+  open.value = false
 }
 </script>
 
@@ -112,7 +192,7 @@ async function submit() {
     </div>
   </EuCard>
 
-  <!-- Formular -->
+  <!-- Bogen -->
   <section
     v-else
     class="rounded-md border border-gold-line bg-surface-200"
@@ -124,8 +204,8 @@ async function submit() {
       </EuLabel>
       <span class="text-[13px] text-ink-soft">
         <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.</template>
-        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du Feedback gegeben hast – {{ asZeus ? 3 : 4 }} kurze Bewertungen, alles Weitere optional.</template>
-        <template v-else>{{ asZeus ? 3 : 4 }} kurze Bewertungen, alles Weitere optional.</template>
+        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du den Bogen abgegeben hast – {{ requiredCount }} Pflichtangaben.</template>
+        <template v-else>{{ requiredCount }} Pflichtangaben.</template>
         <template v-if="offDutyOff"> Offduty: Es werden keine Zeiten gutgeschrieben.</template>
       </span>
       <EuButton
@@ -133,135 +213,199 @@ async function submit() {
         size="s"
         variant="ghost"
         class="ml-auto"
-        @click="open = false"
+        @click="cancel"
       >
         Abbrechen
       </EuButton>
     </div>
-    <div class="flex flex-col gap-4 p-5">
-      <div class="flex flex-wrap gap-x-10 gap-y-3">
-        <div
-          v-for="r in RATINGS"
-          :key="r.key"
-          class="flex flex-col gap-1.5"
+    <div class="flex flex-col gap-6 p-5">
+      <p
+        v-if="!form.length"
+        class="m-0 text-[13px] text-ink-muted"
+      >
+        Für dich gibt es bei diesem Event keine Fragen. Gib den Bogen trotzdem ab, damit deine Zeit gutgeschrieben wird.
+      </p>
+      <div
+        v-for="s in sections"
+        :key="s.key"
+        class="flex flex-col gap-4"
+        :data-testid="`fb-section-${s.key}`"
+      >
+        <EuLabel
+          as="h3"
+          class="m-0 border-b border-line pb-1.5"
         >
-          <span class="text-[13px] text-ink-muted">{{ r.label }}</span>
-          <span
-            class="flex gap-1.5"
-            role="group"
-            :aria-label="r.label"
+          {{ s.label.toUpperCase() }}
+        </EuLabel>
+        <div class="flex flex-wrap gap-x-10 gap-y-5">
+          <div
+            v-for="q in s.questions"
+            :key="q.id"
+            class="flex flex-col gap-2"
+            :class="q.type === 'text' || q.hint && hintOpen === q.id ? 'w-full' : q.type === 'person' ? 'w-full sm:w-[400px]' : ''"
+            :data-testid="`fb-q-${q.key ?? q.id}`"
           >
-            <EuButton
-              v-for="n in 5"
-              :key="n"
-              size="icon"
-              :aria-pressed="fx[r.key as Key] === n"
-              :data-testid="`fb-${r.key}-${n}`"
-              @click="fx[r.key as Key] = n"
+            <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
+              <span>{{ q.label }}</span>
+              <span
+                v-if="!q.required"
+                class="text-[12px] text-ink-dim"
+              >(optional)</span>
+              <button
+                v-if="q.hint"
+                type="button"
+                class="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent font-mono text-[11px] text-ink-muted hover:text-ink"
+                :aria-expanded="hintOpen === q.id"
+                :aria-label="`Hinweis zu ${q.label}`"
+                @click="hintOpen = hintOpen === q.id ? null : q.id"
+              >
+                i
+              </button>
+            </div>
+            <p
+              v-if="q.hint && hintOpen === q.id"
+              class="m-0 max-w-[720px] rounded-md bg-surface-100 px-3 py-2 text-[13px] text-ink-muted"
             >
-              {{ n }}
-            </EuButton>
-          </span>
+              {{ q.hint }}
+            </p>
+            <div class="flex flex-wrap gap-x-8 gap-y-3">
+              <div
+                v-for="t in q.targets"
+                :key="t.id ?? 0"
+                class="flex flex-col gap-1.5"
+                :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+              >
+                <span
+                  v-if="t.id != null"
+                  class="text-[13px] text-ink-muted"
+                >{{ t.name }}</span>
+
+                <!-- Skala 1–5 -->
+                <span
+                  v-if="q.type === 'scale'"
+                  class="flex gap-1.5"
+                  role="group"
+                  :aria-label="t.id != null ? `${q.label} ${t.name}` : q.label"
+                >
+                  <EuButton
+                    v-for="n in 5"
+                    :key="n"
+                    size="icon"
+                    :aria-pressed="fx[keyOf(q.id, t.id)]?.value === n"
+                    :data-testid="`${tid(q, t)}-${n}`"
+                    @click="fx[keyOf(q.id, t.id)]!.value = n"
+                  >
+                    {{ n }}
+                  </EuButton>
+                </span>
+
+                <!-- Ja / Nein -->
+                <span
+                  v-else-if="q.type === 'yesno'"
+                  class="flex gap-1.5"
+                  role="group"
+                  :aria-label="q.label"
+                >
+                  <EuButton
+                    v-for="[v, l] in ([[1, 'Ja'], [0, 'Nein']] as const)"
+                    :key="v"
+                    size="s"
+                    :aria-pressed="fx[keyOf(q.id, t.id)]?.value === v"
+                    :data-testid="`${tid(q, t)}-${v ? 'ja' : 'nein'}`"
+                    @click="fx[keyOf(q.id, t.id)]!.value = v"
+                  >
+                    {{ l }}
+                  </EuButton>
+                </span>
+
+                <!-- Auswahl -->
+                <EuInput
+                  v-else-if="q.type === 'choice'"
+                  v-model="fx[keyOf(q.id, t.id)]!.text"
+                  as="select"
+                  class="max-w-[360px]"
+                  :aria-label="q.label"
+                  :data-testid="tid(q, t)"
+                >
+                  <option value="">
+                    —
+                  </option>
+                  <option
+                    v-for="o in q.options"
+                    :key="o"
+                    :value="o"
+                  >
+                    {{ o }}
+                  </option>
+                </EuInput>
+
+                <!-- Prozent -->
+                <span
+                  v-else-if="q.type === 'percent'"
+                  class="flex items-center gap-2"
+                >
+                  <EuInput
+                    :value="fx[keyOf(q.id, t.id)]?.value ?? ''"
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="5"
+                    class="w-24"
+                    :aria-label="q.label"
+                    :data-testid="tid(q, t)"
+                    @change="(e: Event) => { const v = (e.target as HTMLInputElement).value; fx[keyOf(q.id, t.id)]!.value = v === '' ? null : Math.max(0, Math.min(100, Math.round(Number(v)))) }"
+                  />
+                  <span class="text-[14px] text-ink-muted">%</span>
+                </span>
+
+                <!-- Freitext -->
+                <EuInput
+                  v-else-if="q.type === 'text'"
+                  v-model="fx[keyOf(q.id, t.id)]!.text"
+                  as="textarea"
+                  rows="2"
+                  :aria-label="q.label"
+                  :data-testid="tid(q, t)"
+                />
+
+                <!-- Person + Begründung -->
+                <div
+                  v-else-if="q.type === 'person'"
+                  class="flex flex-col gap-2"
+                >
+                  <EuInput
+                    v-model="fx[keyOf(q.id, t.id)]!.memberId"
+                    as="select"
+                    :aria-label="q.label"
+                    :data-testid="tid(q, t)"
+                  >
+                    <option value="">
+                      —
+                    </option>
+                    <option
+                      v-for="o in others"
+                      :key="o.id"
+                      :value="o.id"
+                    >
+                      {{ o.callsign }}
+                    </option>
+                  </EuInput>
+                  <EuInput
+                    v-if="fx[keyOf(q.id, t.id)]?.memberId !== ''"
+                    v-model="fx[keyOf(q.id, t.id)]!.text"
+                    placeholder="Warum? (optional)"
+                    :aria-label="`${q.label}: Begründung`"
+                    :data-testid="`${tid(q, t)}-why`"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
       <p class="m-0 text-[12px] text-ink-dim">
-        1 = schlecht · 5 = sehr gut. Feedback zu einzelnen Personen gibst du unten in der Besetzung über „Feedback“.
+        Skalen: 1 = schlecht · 5 = sehr gut. Feedback zu einzelnen Personen gibst du unten in der Besetzung über „Feedback“.
       </p>
-      <div class="grid gap-3 sm:grid-cols-2">
-        <div class="flex flex-col gap-2">
-          <EuField>
-            <template #label>
-              <span>Bester Spieler <span class="text-[12px] text-ink-dim">(optional)</span></span>
-            </template>
-            <EuInput
-              v-model="fx.best"
-              as="select"
-              data-testid="fb-best"
-            >
-              <option value="">
-                —
-              </option>
-              <option
-                v-for="o in others"
-                :key="o.id"
-                :value="o.id"
-              >
-                {{ o.callsign }}
-              </option>
-            </EuInput>
-          </EuField>
-          <EuInput
-            v-if="fx.best"
-            v-model="fx.bestWhy"
-            placeholder="Warum? (optional)"
-          />
-        </div>
-        <div class="flex flex-col gap-2">
-          <EuField>
-            <template #label>
-              <span>Schlechtester Spieler <span class="text-[12px] text-ink-dim">(optional)</span></span>
-            </template>
-            <EuInput
-              v-model="fx.worst"
-              as="select"
-              data-testid="fb-worst"
-            >
-              <option value="">
-                —
-              </option>
-              <option
-                v-for="o in others"
-                :key="o.id"
-                :value="o.id"
-              >
-                {{ o.callsign }}
-              </option>
-            </EuInput>
-          </EuField>
-          <EuInput
-            v-if="fx.worst"
-            v-model="fx.worstWhy"
-            placeholder="Warum? (optional)"
-          />
-        </div>
-      </div>
-      <EuButton
-        v-if="!more"
-        size="s"
-        variant="ghost"
-        class="self-start"
-        data-testid="fb-more"
-        @click="more = true"
-      >
-        + Kommentar hinzufügen (optional)
-      </EuButton>
-      <div
-        v-else
-        class="grid gap-3 md:grid-cols-3"
-      >
-        <EuField label="Was lief gut?">
-          <EuInput
-            v-model="fx.good"
-            as="textarea"
-            rows="2"
-            data-testid="fb-good"
-          />
-        </EuField>
-        <EuField label="Was sollten wir ändern?">
-          <EuInput
-            v-model="fx.change"
-            as="textarea"
-            rows="2"
-          />
-        </EuField>
-        <EuField label="Sonstiges">
-          <EuInput
-            v-model="fx.other"
-            as="textarea"
-            rows="2"
-          />
-        </EuField>
-      </div>
       <p
         v-if="msg"
         class="m-0 text-[13px] text-gold-text"

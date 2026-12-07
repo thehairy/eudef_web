@@ -5,7 +5,7 @@
  */
 import { and, asc, desc, eq, getTableConfig, inArray, isNotNull, lt, lte, or, schema as s, sql, type Database } from '@eudef/db'
 import {
-  berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
+  answerText, berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
   replaceNameDeep, snippetAround, wishKey,
 } from '@eudef/domain'
 import { galleryPrivacyRows, purgeMemberGallery, uploadCount } from './gallery.ts'
@@ -138,19 +138,22 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   ])
 
   /* Feedback */
-  const given = await db.select({ date: s.operation.date, title: s.operation.title, f: s.missionFeedback })
+  const given = await db.select({ id: s.missionFeedback.id, date: s.operation.date, title: s.operation.title })
     .from(s.missionFeedback).innerJoin(s.aar, eq(s.aar.id, s.missionFeedback.aarId)).innerJoin(s.operation, eq(s.operation.id, s.aar.operationId))
     .where(eq(s.missionFeedback.memberId, memberId)).orderBy(desc(s.operation.date))
+  const givenAnswers = given.length
+    ? await db.select({ feedbackId: s.aarAnswer.feedbackId, type: s.aarQuestion.type, label: s.aarAnswer.label, target: s.aarAnswer.targetMemberId, value: s.aarAnswer.value, text: s.aarAnswer.text, memberId: s.aarAnswer.pickMemberId })
+        .from(s.aarAnswer).innerJoin(s.aarQuestion, eq(s.aarQuestion.id, s.aarAnswer.questionId))
+        .where(inArray(s.aarAnswer.feedbackId, given.map(g => g.id))).orderBy(asc(s.aarAnswer.id))
+    : []
   const pfGiven = await db.select({ at: s.personFeedback.at, to: s.member.callsign, kind: s.personFeedback.kind, text: s.personFeedback.text })
     .from(s.personFeedback).innerJoin(s.member, eq(s.member.id, s.personFeedback.toMemberId)).where(eq(s.personFeedback.fromMemberId, memberId))
   const pfGot = await db.select().from(s.personFeedback).where(eq(s.personFeedback.toMemberId, memberId)).orderBy(desc(s.personFeedback.at))
-  const pick = await names(given.flatMap(g => [g.f.bestMemberId, g.f.worstMemberId]))
+  const pick = await names(givenAnswers.flatMap(a => [a.target, a.memberId]))
   add('Feedback', [
-    ...given.map(({ date, title, f }): [string, string] => [`Missionsfeedback ${dd(date)}`, [
-      title, `Mission ${f.ratingMission}`, `Zeus ${f.ratingZeus ?? '–'}`, `Team ${f.ratingTeam}`, `Teamleitung ${f.ratingLead}`,
-      f.bestMemberId ? `bester Spieler ${pick.get(f.bestMemberId) ?? '—'}${f.bestReason ? ` (${f.bestReason})` : ''}` : '',
-      f.worstMemberId ? `schlechtester Spieler ${pick.get(f.worstMemberId) ?? '—'}${f.worstReason ? ` (${f.worstReason})` : ''}` : '',
-      [f.commentGood, f.commentChange, f.commentOther].filter(Boolean).join(' / '),
+    ...given.map(({ id, date, title }): [string, string] => [`Missionsfeedback ${dd(date)}`, [
+      title,
+      ...givenAnswers.filter(a => a.feedbackId === id).map(a => `${a.label}${a.target ? ` (${pick.get(a.target) ?? '—'})` : ''} ${answerText(a, { value: a.value, text: a.text ?? '', memberId: a.memberId }, id => pick.get(id) ?? '—')}`),
     ].filter(Boolean).join(' · ')]),
     ...pfGiven.map((x): [string, string] => [`Feedback an ${x.to} · ${ts(x.at)}`, `${x.kind === 'praise' ? 'Lob' : 'Kritik'}: ${x.text}`]),
     ...pfGot.map((x): [string, string] => [`Feedback an dich · ${ts(x.at)}`, `${x.kind === 'praise' ? 'Lob' : 'Kritik'}${x.missionTitle ? ` (${x.missionTitle})` : ''}: ${x.text}`]),
@@ -364,7 +367,7 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.recordFix, cols: ['text'], where: 'Korrekturprotokoll der Akte' },
   { table: s.note, cols: ['text'], where: 'Interne Notizen' },
   { table: s.personFeedback, cols: ['text'], where: 'Feedback an Personen' },
-  { table: s.missionFeedback, cols: ['bestReason', 'worstReason', 'commentGood', 'commentChange', 'commentOther'], where: 'Missionsfeedback' },
+  { table: s.aarAnswer, cols: ['text'], where: 'Missionsfeedback' },
   { table: s.absence, cols: ['reason', 'roleLabel'], where: 'Fehlen' },
   { table: s.member, cols: ['dischargeReason'], where: 'Entlassungen' },
   { table: s.onboarding, cols: ['recruitedBy'], where: 'Aufnahme' },
