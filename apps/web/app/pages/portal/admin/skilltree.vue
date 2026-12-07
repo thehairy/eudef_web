@@ -44,6 +44,13 @@ function addProject() {
   form.projects.push({ projectId: '', name: '', areaId: null, secret: '', clearSecret: false, secretState: 'missing' })
 }
 const removeProject = (i: number) => form.projects.splice(i, 1)
+/** Reihenfolge = Reihenfolge im Profil, in der Lernansicht und im Ausbildungscenter (wirkt nach „Speichern“) */
+function moveProject(i: number, dir: -1 | 1) {
+  const j = i + dir
+  if (j < 0 || j >= form.projects.length) return
+  const [p] = form.projects.splice(i, 1)
+  form.projects.splice(j, 0, p!)
+}
 const SECRET_STATE: Record<ProjectRow['secretState'], string> = {
   stored: 'gespeichert (verschlüsselt)',
   unreadable: 'nicht lesbar – NUXT_SECRET_KEY geändert? Bitte neu eingeben.',
@@ -147,7 +154,8 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
               <EuLabel>PROJEKTE</EuLabel>
               <p class="m-0 text-[12px] text-ink-dim">
                 Projekt-ID und Client-Secret stehen im Skilltree unter Projekt → Access → Trusted Client
-                Properties. Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.
+                Properties. Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt. Die Reihenfolge (↑/↓) gilt im Profil,
+                in der Lernansicht und im Ausbildungscenter.
               </p>
               <div
                 v-for="(p, i) in form.projects"
@@ -209,6 +217,22 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
                   </EuInput>
                 </EuField>
                 <div class="flex flex-wrap items-end gap-3">
+                  <span class="flex gap-1">
+                    <EuButton
+                      size="s"
+                      :disabled="i === 0"
+                      :aria-label="`${p.name || p.projectId || 'Projekt'} nach oben`"
+                      data-testid="st-project-up"
+                      @click="moveProject(i, -1)"
+                    >↑</EuButton>
+                    <EuButton
+                      size="s"
+                      :disabled="i === form.projects.length - 1"
+                      :aria-label="`${p.name || p.projectId || 'Projekt'} nach unten`"
+                      data-testid="st-project-down"
+                      @click="moveProject(i, 1)"
+                    >↓</EuButton>
+                  </span>
                   <EuCheckLabel
                     v-if="p.secretState !== 'missing'"
                     v-model="p.clearSecret"

@@ -146,7 +146,7 @@ export async function startFakeTs3(state: FakeTs3State = defaultState(), port = 
             ok()
             break
           case 'serverinfo':
-            ok(row({ virtualserver_name: state.serverName, virtualserver_port: state.serverPort }))
+            ok(row({ virtualserver_name: state.serverName, virtualserver_port: state.serverPort, virtualserver_clientsonline: state.clients.length + 1, virtualserver_queryclientsonline: 1, virtualserver_maxclients: 64, virtualserver_uptime: 3600 * 50, virtualserver_version: '3.13.7 [Build: 1655727713]' }))
             break
           case 'clientlist': {
             const rows = [

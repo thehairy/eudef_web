@@ -71,6 +71,8 @@ describe('Funkplan: Vorschlag, Netze, Funkzettel', () => {
     const gf = slotRadioCard(groups, plan, 'alpha', 0)!
     expect(gf.entries.map(e => `${e.device} ${e.display}`)).toEqual(['PRC-152 211.0 MHz', 'PRC-117F 305.0 MHz'])
     expect(gf.reportsTo).toBe('Foxtrott')
+    expect(gf.squads.map(e => e.display)).toEqual(['211.1 MHz', '211.2 MHz'])
+    expect(slotRadioCard(groups, plan, 'alpha', 1)!.squads).toEqual([])
     expect(slotRadioCard(groups, plan, 'alpha', 1)!.entries.map(e => e.display)).toEqual(['211.1 MHz', '211.0 MHz'])
     expect(slotRadioCard(groups, plan, 'alpha', 2)!.entries.map(e => e.display)).toEqual(['211.1 MHz'])
     expect(slotRadioCard(groups, plan, 'zeus', 0)!).toMatchObject({ call: 'Hotel', entries: [{ display: '305.0 MHz' }] })

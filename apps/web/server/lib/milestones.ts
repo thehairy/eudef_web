@@ -21,7 +21,16 @@ export async function milestoneList(db: Db) {
   const n = new Map(achieved.map(a => [a.id, Number(a.n)]))
   const used = await db.select({ id: s.unlockRuleCondition.milestoneId, n: count() }).from(s.unlockRuleCondition).groupBy(s.unlockRuleCondition.milestoneId)
   const u = new Map(used.map(x => [x.id, Number(x.n)]))
-  return rows.map(m => ({ id: m.id, areaId: m.areaId, name: m.name, description: m.description ?? '', sort: m.sort, achieved: n.get(m.id) ?? 0, rules: u.get(m.id) ?? 0 }))
+  return rows.map(m => ({
+    id: m.id,
+    areaId: m.areaId,
+    name: m.name,
+    description: m.description ?? '',
+    sort: m.sort,
+    achieved: n.get(m.id) ?? 0,
+    rules: u.get(m.id) ?? 0,
+    lms: m.lmsProjectId && m.lmsKind && m.lmsRef ? { projectId: m.lmsProjectId, kind: m.lmsKind, ref: m.lmsRef, name: m.lmsName ?? m.lmsRef } : null,
+  }))
 }
 
 async function milestoneById(db: Db, id: number) {

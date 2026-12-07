@@ -19,6 +19,10 @@ import { runWishShipTick } from './portal-wishes.ts'
 import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
+import type { SkilltreeEnv } from './skilltree.ts'
+import { runSkilltreeMilestones } from './skilltree-milestones.ts'
+import { pruneStatus, runStatusCheck } from './status/engine.ts'
+import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
@@ -34,12 +38,18 @@ export interface JobContext {
   secretKey?: string
   /** 07 Changelog: Eingang aus GitHub, „sobald live“ */
   github: GithubConfig
+  /** Skilltree (LMS): Adresse aus der Umgebung + Schlüssel für die Projekt-Secrets */
+  skilltree?: SkilltreeEnv
+  /** 05.3 Serverstatus: Vorbelegung von Gameserver- und Skilltree-Adresse */
+  status?: StatusEnv
 }
 
 export interface JobDef {
   name: string
   /** Tagesjob: Uhrzeit in UTC als 'HH:MM'. Ohne Angabe läuft der Job bei jedem Takt. */
   dailyAtUtc?: string
+  /** Takt-Job, aber höchstens so oft (Abstand seit dem letzten Lauf) */
+  everyMs?: number
   /** So lange ohne Erfolg, dann meldet /api/health „degraded“ */
   staleAfterMs: number
   /** So lange hält ein Lauf die Sperre; stirbt der Prozess mitten im Lauf, ist der Job danach wieder frei */
@@ -143,6 +153,17 @@ export const JOBS: JobDef[] = [
     },
   },
   {
+    // 05.3 Serverstatus: TeamSpeak, Gameserver, Skilltree und Portal prüfen; Ausfall nach 3 Fehlversuchen, Discord und Glocke
+    name: 'status:check',
+    staleAfterMs: 10 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    async run({ db, teamspeak, siteUrl, status }, now) {
+      const res = await runStatusCheck(db, status ?? { gameserverAddress: '', skilltreeUrl: '' }, teamspeak, siteUrl, now)
+      if (res.posted) console.info(`[status:check] ${res.posted} Meldungen auf Discord`)
+      return res
+    },
+  },
+  {
     // Ausbildungscenter: erfüllte Regeln mit Stunden-/Meilenstein-Bedingung einmalig als eigene Freigabe eintragen
     name: 'training:grants',
     staleAfterMs: 15 * MINUTE,
@@ -151,6 +172,19 @@ export const JOBS: JobDef[] = [
       const n = await applyTrainingGrants(db, {}, now)
       if (n) console.info(`[training:grants] ${n} Freigabe(n) vergeben`)
       return n
+    },
+  },
+  {
+    // Skilltree Phase 3: im LMS erreichte Abzeichen/Skills haken zugeordnete Meilensteine ab
+    name: 'skilltree:milestones',
+    everyMs: 15 * MINUTE,
+    staleAfterMs: 2 * HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db, skilltree }, now) {
+      if (!skilltree) return null
+      const res = await runSkilltreeMilestones(db, skilltree, fetch, now)
+      if (res.awarded) console.info(`[skilltree:milestones] ${res.awarded} Meilenstein(e) bei ${res.members} Mitglied(ern), ${res.granted} Freigabe(n)`)
+      return res
     },
   },
   {
@@ -216,6 +250,18 @@ export const JOBS: JobDef[] = [
       return n
     },
   },
+  {
+    // Serverstatus: Messwerte nach 35 Tagen, Meldungen nach einem Jahr
+    name: 'status:prune',
+    dailyAtUtc: '04:00',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneStatus(db, now)
+      if (res.samples || res.notices) console.info(`[status:prune] ${res.samples} Messwerte, ${res.notices} Meldungen gelöscht`)
+      return res
+    },
+  },
 ]
 
 /** Der letzte Termin eines Tagesjobs, der nicht nach `now` liegt */
@@ -228,7 +274,7 @@ export function lastSlot(dailyAtUtc: string, now: Date): Date {
 
 /** Ist der Job bei diesem Takt dran? Takt-Jobs immer, Tagesjobs, wenn ihr Termin seit dem letzten Erfolg verstrichen ist. */
 export function isDue(job: JobDef, state: JobState | undefined, now: Date): boolean {
-  if (!job.dailyAtUtc) return true
+  if (!job.dailyAtUtc) return !job.everyMs || !state?.lastRunAt || now.getTime() - state.lastRunAt.getTime() >= job.everyMs
   const slot = lastSlot(job.dailyAtUtc, now)
   if (state?.lastOkAt && state.lastOkAt >= slot) return false
   // Nach einem Fehler nicht bei jedem Takt neu versuchen

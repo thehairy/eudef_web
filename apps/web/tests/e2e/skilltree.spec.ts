@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { eq, schema as s } from '@eudef/db'
+import { eq, like, schema as s } from '@eudef/db'
 import { MOCK_PORT } from './support/fixtures.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 import { openDb } from './support/seed.ts'
@@ -26,6 +26,8 @@ test.describe('Skilltree-Anbindung', () => {
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       await db.delete(s.setting).where(eq(s.setting.key, 'skilltree'))
+      // Reste eines abgebrochenen Laufs (Phase-3-Meilenstein)
+      await db.delete(s.milestone).where(like(s.milestone.name, 'E2E-Funklehrgang-%'))
       await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.username, username))
       await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, learnerId!))
     }
@@ -45,6 +47,14 @@ test.describe('Skilltree-Anbindung', () => {
     await project.getByTestId('st-project-id').fill('e2e-grundausbildung')
     await project.getByTestId('st-project-name').fill('Grundausbildung')
     await project.getByTestId('st-project-secret').fill('e2e-geheim')
+    // zweites Projekt anlegen und nach oben sortieren, dann wieder entfernen
+    await admin.getByTestId('st-project-add').click()
+    const second = admin.getByTestId('st-project').nth(1)
+    await second.getByTestId('st-project-id').fill('e2e-zweitprojekt')
+    await second.getByTestId('st-project-up').click()
+    await expect(admin.getByTestId('st-project').first().getByTestId('st-project-id')).toHaveValue('e2e-zweitprojekt')
+    await expect(admin.getByTestId('st-project').first().getByTestId('st-project-up')).toBeDisabled()
+    await admin.getByTestId('st-project').first().getByRole('button', { name: 'Entfernen' }).click()
     await admin.getByTestId('st-save').click()
     await expect(admin.getByTestId('st-state')).toHaveText('An')
     await admin.getByTestId('st-test-user').fill(username)
@@ -102,6 +112,12 @@ test.describe('Skilltree-Anbindung', () => {
     await expect(prog.getByTestId('skilltree-level')).toHaveText('2')
     await expect(prog).toContainText('450 / 1.200 Punkte · 38 %')
     await expect(prog.getByTestId('skilltree-rank')).toHaveText('Platz 2 / 12')
+    await expect(prog.getByTestId('skilltree-pending-count')).toHaveText('1 offen')
+    // kompakt: Details erst nach dem Aufklappen
+    await expect(prog.getByTestId('skilltree-project-body')).toHaveCount(0)
+    await shot(learner, '4a-profil-kompakt')
+    await prog.getByTestId('skilltree-project-toggle').click()
+    await expect(prog.getByTestId('skilltree-project-toggle')).toHaveAttribute('aria-expanded', 'true')
     await expect(prog.getByTestId('skilltree-subjects')).toContainText('Funk')
     await expect(prog.getByTestId('skilltree-subjects')).toContainText('2 / 3 Skills · 60 %')
     await expect(prog.getByTestId('skilltree-badges')).toContainText('ABZEICHEN · 1 / 2')
@@ -116,15 +132,59 @@ test.describe('Skilltree-Anbindung', () => {
     await expect(learner.getByTestId('skilltree-frame')).toBeVisible()
     await learner.getByTestId('skilltree-tab-lernen').click()
     await expect(learner).toHaveURL(/tab=lernen/)
-    const frame = learner.getByTestId('skilltree-display-host').locator('iframe')
+    // erst Platzhalter, dann die fertig aufgebaute Ansicht (Höhe der Attrappe: 900 px)
+    const host = learner.getByTestId('skilltree-display-host')
+    await expect(host).toHaveAttribute('data-ready', 'true')
+    await expect(learner.getByTestId('skilltree-display-loading')).toHaveCount(0)
+    expect((await host.boundingBox())?.height).toBeGreaterThanOrEqual(900)
+    const frame = host.locator('iframe')
     await expect(frame).toHaveAttribute('src', /\/skilltree\/static\/clientPortal\/index\.html/)
     await expect(learner.frameLocator('[data-testid="skilltree-display-host"] iframe').getByRole('heading')).toHaveText('E2E Lernansicht')
     await shot(learner, '5-lernansicht')
+    // Reiterwechsel baut nichts neu auf
+    await learner.getByTestId('skilltree-tab-lms').click()
+    await learner.getByTestId('skilltree-tab-lernen').click()
+    await expect(host).toHaveAttribute('data-ready', 'true')
+    await expect(host.locator('iframe')).toHaveCount(1)
     const token = await learner.request.get('/api/account/skilltree/token?project=e2e-grundausbildung')
     expect(token.status()).toBe(200)
     expect(token.headers()['cache-control']).toBe('no-store')
     expect(await token.json()).toEqual({ access_token: `st-${username}` })
     expect((await learner.request.get('/api/account/skilltree/token?project=gibt-es-nicht')).status()).toBe(404)
+
+    // 6. Phase 3: Meilenstein im Ausbildungscenter an einen Skill hängen, abgleichen → im Profil abgehakt
+    const ms = `E2E-Funklehrgang-${Date.now().toString(36)}`
+    await admin.goto('/portal/admin/rollen?tab=ausbildung')
+    const area = admin.getByTestId('tc-area').filter({ hasText: 'E2E-Bereich' })
+    await area.getByTestId('tc-area-toggle').click()
+    await area.getByTestId('tc-milestone-new').fill(ms)
+    await area.getByTestId('tc-milestone-add').click()
+    const msRow = area.getByTestId('tc-milestone').filter({ has: admin.getByRole('textbox', { name: `Name von ${ms}` }) })
+    await msRow.getByTestId('tc-milestone-lms').click()
+    const editor = msRow.getByTestId('tc-lms-editor')
+    await expect(editor.getByTestId('tc-lms-project')).toHaveValue('e2e-grundausbildung')
+    await editor.getByTestId('tc-lms-pick').selectOption('skill|sitrep')
+    await editor.getByTestId('tc-lms-save').click()
+    await expect(msRow.getByTestId('tc-milestone-lms')).toHaveText('Skilltree: SITREP')
+    await shot(admin, '6-ausbildungscenter-skilltree')
+    await area.getByTestId('tc-lms-sync').click()
+    await expect(admin.locator('[data-slot="title"]', { hasText: /Abgleich fertig: [1-9]\d* Meilenstein/ })).toBeVisible()
+    await learner.goto('/portal/profil?tab=ausb')
+    const got = learner.getByTestId('training-milestone').filter({ hasText: ms })
+    await expect(got).toContainText('erreicht 20.11.2026')
+    await expect(got).toContainText('Skilltree: SITREP')
+    await expect(got.getByTestId('training-milestone-lms')).toBeVisible()
+    await got.scrollIntoViewIfNeeded()
+    await shot(learner, '7-profil-meilenstein')
+    {
+      const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+      try {
+        await db.delete(s.milestone).where(eq(s.milestone.name, ms))
+      }
+      finally {
+        await pool.end()
+      }
+    }
     await learner.goto('/portal/konto')
     await expect(learner.getByTestId('skilltree-link-state')).toHaveText('verknüpft')
     await admin.goto(`/portal/mitglieder/${learnerId}?tab=ausb`)

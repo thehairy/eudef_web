@@ -132,15 +132,21 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
             <label class="flex items-start gap-3">
               <EuCheck
                 :checked="!!m.achieved"
-                :disabled="!data.canEdit || busy"
-                :aria-label="m.achieved ? `${m.name} zurücknehmen` : `${m.name} abhaken`"
-                @click.prevent="data.canEdit && open(m)"
+                :disabled="!data.canEdit || busy || !!m.lms"
+                :aria-label="m.lms ? `${m.name} (kommt aus dem Skilltree)` : m.achieved ? `${m.name} zurücknehmen` : `${m.name} abhaken`"
+                @click.prevent="data.canEdit && !m.lms && open(m)"
               />
               <span class="min-w-0 flex-1">
                 <span
                   class="block text-[14px]"
                   :class="m.achieved ? 'text-ink' : 'text-ink-soft'"
-                >{{ m.name }}</span>
+                >{{ m.name }}<EuChip
+                  v-if="m.lms"
+                  variant="dim"
+                  class="ml-2 align-middle"
+                  :title="`Hakt der Skilltree ab: ${m.lms.kind === 'badge' ? 'Abzeichen' : 'Skill'} „${m.lms.name}“`"
+                  data-testid="training-milestone-lms"
+                >SKILLTREE</EuChip></span>
                 <span
                   v-if="m.description"
                   class="block text-[12px] text-ink-muted"

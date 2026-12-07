@@ -113,6 +113,8 @@ export class GithubError extends Error {
 
 export const PER_PAGE = 30
 const TTL_MS = 10 * 60_000
+/** Manuelles Aktualisieren holt frühestens nach so vielen ms neu, damit wiederholtes Klicken das Abfragelimit nicht aufbraucht */
+export const MIN_REFRESH_MS = 30_000
 const TIMEOUT_MS = 10_000
 /** höchstens so viele Seiten à 100 PRs (1000 PRs) */
 const MAX_PULL_PAGES = 10
@@ -429,10 +431,13 @@ export async function fetchPullInfo(cfg: GithubConfig, number: number): Promise<
 interface Cached<T> { at: number, value: T }
 const cache = new Map<string, Cached<unknown>>()
 
-/** Wert aus dem Speicher, sonst frisch; bei Fehler der letzte Stand (stale), sonst der Fehler. */
-async function cached<T>(key: string, load: () => Promise<T>, now: number): Promise<{ value: T, at: number, stale: boolean }> {
+/**
+ * Wert aus dem Speicher, sonst frisch; bei Fehler der letzte Stand (stale), sonst der Fehler.
+ * `force` (manuelles Aktualisieren) übergeht die 10 Minuten, nicht aber MIN_REFRESH_MS.
+ */
+async function cached<T>(key: string, load: () => Promise<T>, now: number, force = false): Promise<{ value: T, at: number, stale: boolean }> {
   const hit = cache.get(key) as Cached<T> | undefined
-  if (hit && now - hit.at < TTL_MS) return { value: hit.value, at: hit.at, stale: false }
+  if (hit && now - hit.at < (force ? MIN_REFRESH_MS : TTL_MS)) return { value: hit.value, at: hit.at, stale: false }
   try {
     const value = await load()
     cache.set(key, { at: now, value })
@@ -447,6 +452,13 @@ async function cached<T>(key: string, load: () => Promise<T>, now: number): Prom
 export function clearGithubCache() {
   cache.clear()
   stackPullCache.clear()
+}
+
+/** Commits aller PRs des Repos vergessen (manuelles Aktualisieren: offene PRs bekommen neue Commits) */
+export function dropCommitCache(cfg: GithubConfig) {
+  for (const key of cache.keys()) {
+    if (key.startsWith(`${cfg.repo}#`) && key.endsWith(':commits')) cache.delete(key)
+  }
 }
 
 /* ---------- Abfragen ---------- */
@@ -469,11 +481,11 @@ function matches(e: Pick<PullEntry, 'number' | 'title' | 'author' | 'body'>, q: 
   return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w))
 }
 
-/** Alle gemergten PRs mit „noch nicht live“ und letztem Deploy */
-export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise<PullList> {
+/** Alle gemergten PRs mit „noch nicht live“ und letztem Deploy; `force` = manuell aktualisieren (siehe cached) */
+export async function loadPullList(cfg: GithubConfig, now = Date.now(), force = false): Promise<PullList> {
   checkRepo(cfg)
   const base = `${cfg.repo}@${cfg.branch}`
-  const snap = await cached(`${base}:pulls`, () => fetchSnapshot(cfg), now)
+  const snap = await cached(`${base}:pulls`, () => fetchSnapshot(cfg), now, force)
   const pulls = { ...snap, value: snap.value.merged }
   const places = new Map(snap.value.places)
   // Die Markierung ist Zusatz: scheitert der Abgleich, bleibt die Liste trotzdem sichtbar
@@ -483,7 +495,7 @@ export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise
   const deploys = Boolean(cfg.liveBranch && cfg.liveBranch !== cfg.branch)
   if (deploys) {
     try {
-      const p = await cached(`${base}<${cfg.liveBranch}`, () => fetchPendingPulls(cfg, pulls.value), now)
+      const p = await cached(`${base}<${cfg.liveBranch}`, () => fetchPendingPulls(cfg, pulls.value), now, force)
       pending = new Set(p.value.pending)
       liveSince = p.value.liveSince
       pendingStale = p.stale

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stackRows } from '../../app/utils/github-stacks.ts'
-import { carriedStackPulls, clearGithubCache, fetchPullInfo, stripComments, type GithubConfig, loadOpenPulls, loadPullCommits, loadPullList, loadPullPage, mentionedPrs, migrationsOf, parseBody } from '../../server/lib/github.ts'
+import { carriedStackPulls, clearGithubCache, dropCommitCache, fetchPullInfo, stripComments, type GithubConfig, loadOpenPulls, loadPullCommits, loadPullList, loadPullPage, mentionedPrs, migrationsOf, parseBody } from '../../server/lib/github.ts'
 
 const cfg: GithubConfig = { repo: 'muster/portal', token: '', branch: 'main', liveBranch: 'live', apiBase: 'https://gh.test' }
 
@@ -91,6 +91,28 @@ describe('Gemergte PRs laden', () => {
     const page = await loadPullPage(cfg, 1, '', 11 * 60_000)
     expect(page.stale).toBe(true)
     expect(page.pulls[0]!.number).toBe(1)
+  })
+
+  it('manuell aktualisieren übergeht die 10 Minuten, aber nicht die 30-Sekunden-Sperre', async () => {
+    stub([pull(1, '2026-12-04T09:00:00Z')], [])
+    await loadPullList(cfg, 0)
+    stub([pull(2, '2026-12-05T09:00:00Z'), pull(1, '2026-12-04T09:00:00Z')], [2])
+    const early = await loadPullList(cfg, 20_000, true)
+    expect(early.entries.map(e => e.number)).toEqual([1])
+    const fresh = await loadPullList(cfg, 40_000, true)
+    expect(fresh.entries.map(e => e.number)).toEqual([2, 1])
+    expect(fresh.pendingCount).toBe(1)
+    expect(fresh.fetchedAt).toBe(new Date(40_000).toISOString())
+    expect((await loadOpenPulls(cfg, 41_000)).pulls).toEqual([])
+  })
+
+  it('manuell aktualisieren lädt die Commits eines PRs neu', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json([commit('a'.repeat(40), 'Erster')])))
+    expect(await loadPullCommits(cfg, 7, 0)).toHaveLength(1)
+    vi.stubGlobal('fetch', vi.fn(async () => json([commit('a'.repeat(40), 'Erster'), commit('b'.repeat(40), 'Zweiter')])))
+    expect(await loadPullCommits(cfg, 7, 1000)).toHaveLength(1)
+    dropCommitCache(cfg)
+    expect(await loadPullCommits(cfg, 7, 2000)).toHaveLength(2)
   })
 
   it('meldet das Abfragelimit verständlich, wenn nichts vorliegt', async () => {

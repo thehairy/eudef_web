@@ -93,6 +93,7 @@ const isExternal = (url: string) => url.startsWith('https://')
           data-testid="lex-teamspeak"
         >
           <EuLabel>TEAMSPEAK</EuLabel>
+          <StatusTileLine service="teamspeak" />
           <code class="font-mono text-[18px]">{{ ts || '–' }}</code>
           <span class="text-[13px] text-ink-muted">Kennenlernen &amp; Techcheck nach Termin – Anwärter buchen ihn in ihrem Profil</span>
           <EuButton
@@ -110,6 +111,7 @@ const isExternal = (url: string) => url.startsWith('https://')
           data-testid="lex-server"
         >
           <EuLabel>GAMESERVER</EuLabel>
+          <StatusTileLine service="gameserver" />
           <code class="font-mono text-[18px]">{{ server || '–' }}</code>
           <span class="text-[13px] text-ink-muted">{{ channel ? `Passwort im Discord-Kanal ${channel}` : 'Passwort im Discord' }}</span>
           <EuButton

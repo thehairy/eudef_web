@@ -224,10 +224,19 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' })
     return res.end(req.method === 'OPTIONS' ? '' : JSON.stringify({ success: true }))
   }
-  // Die eingebettete Lernansicht: nur eine Platzhalterseite (ohne Postmate-Handshake)
+  // Die eingebettete Lernansicht: Platzhalterseite
   if (req.method === 'GET' && url.pathname === '/skilltree/static/clientPortal/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-    return res.end('<!doctype html><html><body style="background:#161920;color:#e8eaed;font:16px sans-serif"><h1>E2E Lernansicht</h1></body></html>')
+    // Postmate-Handshake wie die echte Ansicht; danach meldet sie ihre Höhe in Schritten, bis alles geladen ist
+    return res.end(`<!doctype html><html><body style="background:#161920;color:#e8eaed;font:16px sans-serif"><h1>E2E Lernansicht</h1>
+<script>
+const T = 'application/x-postmate-v1+json'
+addEventListener('message', (e) => {
+  if (!e.data || e.data.type !== T || e.data.postmate !== 'handshake') return
+  e.source.postMessage({ postmate: 'handshake-reply', type: T }, e.origin)
+  ;[300, 700, 900].forEach((h, i) => setTimeout(() => parent.postMessage({ postmate: 'emit', type: T, value: { name: 'height-changed', data: h } }, e.origin), 100 * (i + 1)))
+})
+</script></body></html>`)
   }
   if (req.method === 'POST' && url.pathname === '/skilltree/oauth/token') {
     const body = await readBody(req)
@@ -270,14 +279,16 @@ const server = createServer(async (req, res) => {
     }
     if (sub === '/subjects/funk/summary') {
       return json(res, 200, { skillsAchieved: 2, totalSkills: 3, skills: [
-        { skill: 'Funkdisziplin', points: 150, totalPoints: 150, achievedOn: '2026-11-18T19:30:00.000+00:00' },
-        { skill: 'SITREP', points: 150, totalPoints: 150, achievedOn: '2026-11-20T19:00:00.000+00:00' },
-        { skill: 'Relais', points: 0, totalPoints: 200, selfReporting: { type: 'Approval', requestedOn: Date.parse('2026-12-01T18:00:00Z') } },
+        { skillId: 'funkdisziplin', skill: 'Funkdisziplin', points: 150, totalPoints: 150, achievedOn: '2026-11-18T19:30:00.000+00:00' },
+        { skillId: 'sitrep', skill: 'SITREP', points: 150, totalPoints: 150, achievedOn: '2026-11-20T19:00:00.000+00:00' },
+        { skillId: 'relais', skill: 'Relais', points: 0, totalPoints: 200, selfReporting: { type: 'Approval', requestedOn: Date.parse('2026-12-01T18:00:00Z') } },
       ] })
     }
+    const one = sub.match(/^\/skills\/([^/]+)\/summary$/)
+    if (one) return json(res, 200, { skillId: one[1], achievedOn: one[1] === 'sitrep' ? '2026-11-20T19:00:00.000+00:00' : null })
     if (sub === '/subjects/sani/summary') {
       return json(res, 200, { skillsAchieved: 1, totalSkills: 4, skills: [
-        { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
+        { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skillId: 'tourniquet', skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
       ] })
     }
   }

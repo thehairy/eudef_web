@@ -184,6 +184,70 @@ function deleteQuestion(m: Milestone) {
   if (m.rules) parts.push(`mit ${m.rules} Regel(n)`)
   return `Wirklich löschen (${parts.join(', ')})?`
 }
+/* Skilltree (Phase 3): Meilenstein durch Abzeichen/Skill im LMS abschließen */
+interface Catalog { projectId: string, name: string, areaId: number | null, badges: { id: string, name: string }[], skills: { id: string, name: string, subject: string }[], error: string | null }
+const catalog = ref<Catalog[] | null>(null)
+const catalogBusy = ref(false)
+async function loadCatalog() {
+  if (catalog.value || catalogBusy.value) return
+  catalogBusy.value = true
+  try {
+    catalog.value = (await $fetch<{ projects: Catalog[] }>('/api/admin/skilltree/milestones/catalog')).projects
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    catalogBusy.value = false
+  }
+}
+/** offener Editor: Meilenstein-ID → Auswahl „projekt|badge|id“ */
+const lmsEdit = ref<{ id: number, project: string, pick: string } | null>(null)
+function openLms(m: Milestone, areaId: number) {
+  const first = m.lms?.projectId ?? ''
+  lmsEdit.value = { id: m.id, project: first, pick: m.lms ? `${m.lms.kind}|${m.lms.ref}` : '' }
+  void loadCatalog().then(() => {
+    // Projekt des Bereichs vorschlagen
+    if (lmsEdit.value && !lmsEdit.value.project) lmsEdit.value.project = (catalog.value?.find(p => p.areaId === areaId) ?? catalog.value?.[0])?.projectId ?? ''
+  })
+}
+const lmsProject = computed(() => catalog.value?.find(p => p.projectId === lmsEdit.value?.project) ?? null)
+async function saveLms(m: Milestone) {
+  const e = lmsEdit.value
+  const p = lmsProject.value
+  if (!e || !p || !e.pick) return
+  const [kind, ref] = e.pick.split('|') as ['badge' | 'skill', string]
+  const name = kind === 'badge' ? p.badges.find(b => b.id === ref)?.name : p.skills.find(k => k.id === ref)?.name
+  if (await send({ op: 'lms', id: m.id, lms: { projectId: p.projectId, kind, ref, name: name ?? ref } }, `„${m.name}“ wird jetzt vom Skilltree abgehakt.`, m.id)) lmsEdit.value = null
+}
+async function clearLms(m: Milestone) {
+  if (await send({ op: 'lms', id: m.id, lms: null }, `„${m.name}“ wird wieder von Hand abgehakt.`, m.id)) lmsEdit.value = null
+}
+const syncing = ref(false)
+async function syncLms() {
+  syncing.value = true
+  try {
+    const res = await $fetch<{ status: 'ok' | 'locked' | 'error', error?: string, result?: { checked: number, errors: number, awarded: number, granted: number } | null }>('/api/admin/skilltree/milestones/sync', { method: 'POST' })
+    if (res.status === 'locked') toast.add({ title: 'Der Abgleich läuft gerade schon.', color: 'warning' })
+    else if (res.status === 'error') toast.add({ title: 'Abgleich mit dem Skilltree fehlgeschlagen.', color: 'error' })
+    else {
+      const r = res.result
+      toast.add({
+        title: r ? `Abgleich fertig: ${r.awarded} Meilenstein(e) abgehakt${r.granted ? `, ${r.granted} Freigabe(n)` : ''}.${r.errors ? ` ${r.errors} Konto/Konten nicht abrufbar.` : ''}` : 'Skilltree ist nicht eingerichtet.',
+        color: r?.errors ? 'warning' : 'success',
+      })
+      await refresh()
+    }
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    syncing.value = false
+  }
+}
+const anyLms = computed(() => (data.value?.milestones ?? []).some(m => m.lms))
+
 /** Löschen in zwei Schritten, wenn Mitglieder den Meilenstein schon haben oder Regeln ihn nutzen */
 const confirmDelete = ref<number | null>(null)
 async function remove(m: Milestone) {
@@ -271,12 +335,24 @@ async function remove(m: Milestone) {
             class="flex flex-col gap-2 border-b border-line px-4 py-3.5"
             data-testid="tc-milestones"
           >
-            <EuLabel
-              as="h4"
-              class="m-0"
-            >
-              MEILENSTEINE
-            </EuLabel>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <EuLabel
+                as="h4"
+                class="m-0"
+              >
+                MEILENSTEINE
+              </EuLabel>
+              <EuButton
+                v-if="anyLms && g.milestones.some(m => m.lms)"
+                size="s"
+                variant="ghost"
+                :disabled="syncing"
+                data-testid="tc-lms-sync"
+                @click="syncLms"
+              >
+                {{ syncing ? 'Gleicht ab …' : '↻ Mit Skilltree abgleichen' }}
+              </EuButton>
+            </div>
             <p
               v-if="!g.milestones.length"
               class="m-0 text-[13px] text-ink-muted"
@@ -311,6 +387,16 @@ async function remove(m: Milestone) {
                 class="font-mono text-[11px] text-ink-muted"
                 :title="`${m.achieved} Mitglied(er) haben diesen Meilenstein erreicht`"
               >{{ m.achieved }} erreicht</span>
+              <EuButton
+                v-if="data?.skilltree"
+                size="s"
+                :variant="m.lms ? 'accent' : 'ghost'"
+                :title="m.lms ? `Abgeschlossen durch Skilltree: ${m.lms.kind === 'badge' ? 'Abzeichen' : 'Skill'} „${m.lms.name}“` : 'Durch ein Abzeichen oder einen Skill im Skilltree abschließen'"
+                data-testid="tc-milestone-lms"
+                @click="lmsEdit?.id === m.id ? (lmsEdit = null) : openLms(m, g.id)"
+              >
+                {{ m.lms ? `Skilltree: ${m.lms.name}` : 'Skilltree …' }}
+              </EuButton>
               <span class="flex gap-1">
                 <EuButton
                   size="s"
@@ -332,6 +418,99 @@ async function remove(m: Milestone) {
                   @click="remove(m)"
                 >{{ confirmDelete === m.id ? deleteQuestion(m) : 'Löschen' }}</EuButton>
               </span>
+              <div
+                v-if="lmsEdit?.id === m.id"
+                class="ml-8 flex w-full flex-wrap items-center gap-2 rounded-md border border-dashed border-line bg-surface-200 px-3 py-2"
+                data-testid="tc-lms-editor"
+              >
+                <span class="text-[13px] text-ink-soft">Abgeschlossen durch Skilltree:</span>
+                <span
+                  v-if="catalogBusy"
+                  class="text-[13px] text-ink-muted"
+                >Liste wird aus dem Skilltree geladen …</span>
+                <template v-else-if="catalog">
+                  <EuInput
+                    v-model="lmsEdit.project"
+                    as="select"
+                    size="s"
+                    class="w-48"
+                    aria-label="Skilltree-Projekt"
+                    data-testid="tc-lms-project"
+                    @change="lmsEdit.pick = ''"
+                  >
+                    <option
+                      v-for="p in catalog"
+                      :key="p.projectId"
+                      :value="p.projectId"
+                    >
+                      {{ p.name }}
+                    </option>
+                  </EuInput>
+                  <EuInput
+                    v-model="lmsEdit.pick"
+                    as="select"
+                    size="s"
+                    class="w-80 max-w-full"
+                    aria-label="Abzeichen oder Skill"
+                    data-testid="tc-lms-pick"
+                  >
+                    <option value="">
+                      – Abzeichen oder Skill wählen –
+                    </option>
+                    <optgroup
+                      v-if="lmsProject?.badges.length"
+                      label="Abzeichen"
+                    >
+                      <option
+                        v-for="b in lmsProject.badges"
+                        :key="b.id"
+                        :value="`badge|${b.id}`"
+                      >
+                        {{ b.name }}
+                      </option>
+                    </optgroup>
+                    <optgroup
+                      v-for="sub in [...new Set(lmsProject?.skills.map(k => k.subject))]"
+                      :key="sub"
+                      :label="`Skills · ${sub}`"
+                    >
+                      <option
+                        v-for="k in lmsProject?.skills.filter(x => x.subject === sub)"
+                        :key="k.id"
+                        :value="`skill|${k.id}`"
+                      >
+                        {{ k.name }}
+                      </option>
+                    </optgroup>
+                  </EuInput>
+                  <EuButton
+                    size="s"
+                    variant="accent"
+                    :disabled="!lmsEdit.pick || busy !== null"
+                    data-testid="tc-lms-save"
+                    @click="saveLms(m)"
+                  >
+                    Übernehmen
+                  </EuButton>
+                  <EuButton
+                    v-if="m.lms"
+                    size="s"
+                    variant="ghost"
+                    :disabled="busy !== null"
+                    data-testid="tc-lms-clear"
+                    @click="clearLms(m)"
+                  >
+                    Lösen (wieder von Hand)
+                  </EuButton>
+                  <span
+                    v-if="lmsProject?.error"
+                    class="text-[13px] text-warn-text"
+                  >{{ lmsProject.error }}</span>
+                </template>
+                <p class="m-0 w-full text-[12px] text-ink-muted">
+                  Sobald ein verknüpftes Mitglied das im Skilltree erreicht hat, hakt das Portal den Meilenstein ab (alle 15 Minuten, mit Datum aus dem Skilltree). Von Hand lässt er sich dann nicht mehr ändern.
+                </p>
+              </div>
             </div>
             <form
               class="flex flex-wrap items-center gap-2"
