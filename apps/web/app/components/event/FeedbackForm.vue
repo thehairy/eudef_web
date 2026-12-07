@@ -47,8 +47,16 @@ const toast = useToast()
 /* Eingaben je Frage und Ziel: Schlüssel „Frage:Ziel“ */
 type Entry = { value: number | null, text: string, memberId: number | '' }
 const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
-/** Frage je Person (z. B. jeder Zeus) mit kurzer Antwort: eigene Zeile, Name links, Antwort rechts. */
-const rowsPerTarget = (q: FormQuestion) => q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
+/** Frage je Person (z. B. jeder Zeus) mit kurzer Antwort */
+const perTarget = (q: FormQuestion) => q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
+type Target = FormQuestion['targets'][number]
+interface Cell { key: string, q: FormQuestion, targets: Target[], sub: string, first: boolean }
+/** Raster: Fragen je Person (z. B. jeder Zeus) werden je Person eine eigene Zelle „Zeus · Name“, bündig mit den übrigen */
+function cellsOf(qs: FormQuestion[]): Cell[] {
+  return qs.flatMap(q => perTarget(q)
+    ? q.targets.map((t, i) => ({ key: `${q.id}:${t.id}`, q, targets: [t], sub: t.name, first: i === 0 }))
+    : [{ key: String(q.id), q, targets: q.targets, sub: '', first: true }])
+}
 const blankEntry = (): Entry => ({ value: null, text: '', memberId: '' })
 const fx = reactive<Record<string, Entry>>({})
 const draftKey = computed(() => `eudef-aar-feedback-${props.operationId}`)
@@ -272,22 +280,25 @@ function cancel() {
         >
           {{ s.label.toUpperCase() }}
         </EuLabel>
-        <div class="flex flex-wrap gap-x-10 gap-y-5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(220px,1fr))] gap-x-8 gap-y-5">
           <div
-            v-for="q in s.questions"
-            :key="q.id"
+            v-for="{ key, q, targets, sub, first } in cellsOf(s.questions)"
+            :key="key"
             class="flex flex-col gap-2"
-            :class="q.type === 'text' || rowsPerTarget(q) || q.hint && hintOpen === q.id ? 'w-full' : q.type === 'person' ? 'w-full sm:w-[400px]' : ''"
-            :data-testid="`fb-q-${q.key ?? q.id}`"
+            :class="q.type === 'text' || q.type === 'person' || q.hint && hintOpen === q.id ? 'col-span-full' : ''"
+            :data-testid="first ? `fb-q-${q.key ?? q.id}` : undefined"
           >
             <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
-              <span>{{ q.label }}</span>
+              <span>{{ q.label }}<span
+                v-if="sub"
+                class="text-ink-muted"
+              > · {{ sub }}</span></span>
               <span
                 v-if="!q.required"
                 class="text-[12px] text-ink-dim"
               >(optional)</span>
               <button
-                v-if="q.hint"
+                v-if="q.hint && first"
                 type="button"
                 class="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent font-mono text-[11px] text-ink-muted hover:text-ink"
                 :aria-expanded="hintOpen === q.id"
@@ -303,20 +314,13 @@ function cancel() {
             >
               {{ q.hint }}
             </p>
-            <div :class="rowsPerTarget(q) ? 'flex flex-col gap-2' : 'flex flex-wrap gap-x-8 gap-y-3'">
+            <div class="flex flex-wrap gap-x-8 gap-y-3">
               <div
-                v-for="t in q.targets"
+                v-for="t in targets"
                 :key="t.id ?? 0"
-                class="flex gap-1.5"
-                :class="rowsPerTarget(q) ? 'flex-row flex-wrap items-center gap-x-4' : q.type === 'text' ? 'w-full max-w-[720px] flex-col' : q.type === 'person' ? 'w-full flex-col' : 'flex-col'"
+                class="flex flex-col gap-1.5"
+                :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
               >
-                <span
-                  v-if="t.id != null"
-                  class="text-[13px] text-ink-muted"
-                  :class="rowsPerTarget(q) ? 'w-40 truncate' : ''"
-                  :title="t.name"
-                >{{ t.name }}</span>
-
                 <!-- Skala 1–5 -->
                 <span
                   v-if="q.type === 'scale'"
