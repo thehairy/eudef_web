@@ -186,7 +186,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
         >
           + Text
         </EuButton>
-        <div class="grid gap-2 sm:grid-cols-[auto_1fr_1fr]">
+        <div class="grid gap-2 *:min-w-0 sm:grid-cols-[auto_1fr_1fr]">
           <DiscordSelect
             :model-value="b.accessory.type === 2 ? 'button' : 'image'"
             :options="ACCESSORY"
@@ -281,7 +281,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
         <div
           v-for="(btn, bi) in b.components"
           :key="bi"
-          class="grid gap-2 sm:grid-cols-[4rem_1fr_1.5fr_auto]"
+          class="grid gap-2 *:min-w-0 sm:grid-cols-[4rem_1fr_1.5fr_auto]"
         >
           <EuInput
             :model-value="btn.emoji?.name ?? ''"
