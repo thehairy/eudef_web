@@ -110,6 +110,9 @@ test.describe('06.8 Discord', () => {
 
     // Knopf ergänzen und speichern
     await page.getByTestId('dc-add-buttons-nested').first().click()
+    // Die Bausteine bleiben in ihrer Spalte: breite Eingabefelder ragten sonst über „Übernehmen“ im JSON-Kasten
+    const blocks = page.getByTestId('discord-messages').locator(':scope > :nth-child(2)')
+    expect(await blocks.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
     const api = await (await page.request.get('/api/admin/discord/messages')).json() as { templates: { mission: { components: { content?: string }[] }[] } }
