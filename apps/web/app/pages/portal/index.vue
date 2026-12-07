@@ -29,6 +29,19 @@ const left = (ms: number | null) => {
 }
 const aars = computed(() => todo.value?.aars ?? [])
 
+/* Jahresrückblick (Pop-up): Hinweis in „Wartet auf dich“, solange die Leitung ihn freigegeben hat; ?rueckblick öffnet direkt */
+const route = useRoute()
+const { data: review } = await useFetch('/api/year-review', { key: 'dash-year-review', lazy: true, server: false })
+const reviewOpen = ref(false)
+watch(review, (v) => {
+  if (v && route.query.rueckblick !== undefined) reviewOpen.value = true
+}, { immediate: true })
+const reviewTeaser = computed(() => {
+  const r = review.value?.review
+  if (!r) return ''
+  return `${r.totals.operations} ${r.totals.operations === 1 ? 'Einsatz' : 'Einsätze'}, ${fmtHours(r.totals.hours)}${r.comrades?.top[0] ? ' und ein Lieblingskamerad' : ''}. Sieh dir dein Jahr an.`
+})
+
 const candidates = computed(() => data.value?.work.onboard?.candidates ?? [])
 /** Aufnahme-Liste ist standardmäßig eingeklappt, der Kopf zeigt Anzahl und wie viele bereit zur Übernahme sind */
 const candidatesOpen = ref(false)
@@ -56,6 +69,26 @@ const stats = computed(() => {
         :stats="stats"
       />
       <DashboardNow :aars="aars">
+        <EuNotice
+          v-if="review"
+          variant="info"
+          class="flex flex-wrap items-center gap-3.5 border-dashed"
+          data-testid="dash-year-review"
+        >
+          <span class="font-mono text-[28px] font-bold leading-none text-accent-text">{{ review.review.year }}</span>
+          <span class="flex-[1_1_220px] text-[14px]">
+            <strong>Dein Jahr bei EUDEF ist da</strong>
+            <span class="block text-[12px] text-ink-muted">{{ reviewTeaser }}</span>
+          </span>
+          <EuButton
+            size="s"
+            variant="primary"
+            data-testid="dash-year-review-open"
+            @click="reviewOpen = true"
+          >
+            Ansehen
+          </EuButton>
+        </EuNotice>
         <EuNotice
           v-for="f in todo?.feedback ?? []"
           :key="`fb-${f.operationId}`"
@@ -167,5 +200,10 @@ const stats = computed(() => {
       </DashboardNow>
       <DashboardAhead :aars="aars" />
     </div>
+    <YearReviewDialog
+      v-if="review"
+      v-model:open="reviewOpen"
+      :payload="review"
+    />
   </PortalPage>
 </template>
