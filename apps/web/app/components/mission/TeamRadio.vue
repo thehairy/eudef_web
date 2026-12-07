@@ -4,7 +4,7 @@
  * Führer (Gerät 2), „Meldet an“ und je Trupp ein Shortrange-Netz. Zeus hat kein eigenes Netz und hört Longrange.
  */
 import type { StoredGroup } from '@eudef/db'
-import { groupShortName, isZeusGroup, type ListRadio, type RadioDevice, type RadioSetting, reportsToOf, ZEUS_CALL } from '@eudef/domain'
+import { addLongrangeNet, groupShortName, isZeusGroup, type ListRadio, type RadioDevice, type RadioSetting, reportsToOf, ZEUS_CALL } from '@eudef/domain'
 
 const props = defineProps<{ groups: StoredGroup[], index: number, list: ListRadio, devices: RadioDevice[] }>()
 const g = computed(() => props.groups[props.index]!)
@@ -17,6 +17,16 @@ function radio() {
   return g.value.radio
 }
 const sr = computed({ get: () => g.value.radio?.sr ?? null, set: (v: RadioSetting | null) => (radio().sr = v) })
+/* Netz direkt aus der Auswahl anlegen: sonst bleibt die Liste ohne Hinweis leer, solange die Vorlage kein Netz hat */
+const NEW_NET = '__new'
+function setLr(v: string) {
+  if (v === NEW_NET) {
+    const net = addLongrangeNet(props.list, props.devices)
+    radio().lr = net?.key ?? radio().lr
+    return
+  }
+  radio().lr = v || null
+}
 function setSquad(qi: number, v: RadioSetting | null | undefined) {
   g.value.squads[qi]!.radio = v ?? null
 }
@@ -50,7 +60,7 @@ function setSquad(qi: number, v: RadioSetting | null | undefined) {
           class="w-48"
           :model-value="g.radio?.lr ?? ''"
           :aria-label="`Longrange ${short}`"
-          @update:model-value="(v: unknown) => (radio().lr = (v as string) || null)"
+          @update:model-value="(v: unknown) => setLr(v as string)"
         >
           <option value="">
             – kein Longrange –
@@ -61,6 +71,12 @@ function setSquad(qi: number, v: RadioSetting | null | undefined) {
             :value="n.key"
           >
             {{ n.name }}
+          </option>
+          <option
+            v-if="list.nets.length < 8"
+            :value="NEW_NET"
+          >
+            + Neues Longrange-Netz
           </option>
         </EuInput>
         <span class="text-[12px] text-ink-muted">Meldet an</span>

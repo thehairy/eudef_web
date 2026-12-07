@@ -302,6 +302,13 @@
       "when": 1796648169215,
       "tag": "0043_mission_bingo",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "5",
+      "when": 1796653997946,
+      "tag": "0044_wish_tickets",
+      "breakpoints": true
     }
   ]
 }

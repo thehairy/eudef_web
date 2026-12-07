@@ -22,7 +22,16 @@ export interface GroupCardData {
   slots: (SlotTileData & { squadKey: string })[]
 }
 
-const props = defineProps<{ group: GroupCardData, list?: boolean, busy?: boolean, canOpen?: boolean }>()
+/** Funk an der Slotliste: Frequenz des Team-Netzes (Gruppenführung bzw. Führung), je Trupp und das Longrange-Netz der Führer */
+export interface GroupRadioLabels {
+  /** Zeus-Gruppe: hört die Longrange-Netze */
+  zeus: boolean
+  team: string
+  lr: { name: string, display: string } | null
+  squads: Record<string, string>
+}
+
+const props = defineProps<{ group: GroupCardData, radio?: GroupRadioLabels, list?: boolean, busy?: boolean, canOpen?: boolean }>()
 const emit = defineEmits<{ join: [key: string, dlc: boolean], take: [key: string, dlc: boolean], leave: [], open: [open: boolean] }>()
 
 const COLORS = { lead: '#E8C468', sup: '#9AA3B2', inf: 'var(--accent)' }
@@ -31,16 +40,19 @@ const pct = computed(() => (props.group.total ? Math.round(props.group.filled / 
 const sections = computed(() => {
   const g = props.group
   const hasSquads = g.squads.length > 0 || g.slots.some(s => s.squadKey)
-  const out: { key: string, label: string, note: string, slots: typeof g.slots }[] = []
+  const out: { key: string, label: string, note: string, freq: string, slots: typeof g.slots }[] = []
+  const r = props.radio
   const add = (key: string, label: string, note = '') => {
     const slots = g.slots.filter(s => s.squadKey === key)
-    if (slots.length) out.push({ key, label: hasSquads ? label : '', note, slots })
+    const freq = (key === 'L' || (!hasSquads && !key) ? r?.team : r?.squads[key]) ?? ''
+    if (slots.length) out.push({ key, label: hasSquads ? label : '', note, freq, slots })
   }
   add('L', 'Gruppenführung')
   for (const q of g.squads) add(q.key, squadLabel(g, q.key), q.note)
   const known = new Set(['L', ...g.squads.map(q => q.key)])
   const rest = g.slots.filter(s => !known.has(s.squadKey))
-  if (rest.length) out.push({ key: '_', label: hasSquads ? 'Weitere' : '', note: '', slots: rest })
+  // Ohne Trupps hängen alle Slots am Team-Netz
+  if (rest.length) out.push({ key: '_', label: hasSquads ? 'Weitere' : '', note: '', freq: hasSquads ? '' : r?.team ?? '', slots: rest })
   return out
 })
 const onDemand = computed(() => props.group.mode === 'on_demand')
@@ -76,6 +88,13 @@ const onDemand = computed(() => props.group.mode === 'on_demand')
         <span class="font-mono text-[12px] text-ink-soft">{{ group.filled }} / {{ group.total }}</span>
       </span>
     </header>
+    <p
+      v-if="radio?.lr || radio?.zeus"
+      class="m-0 mb-1.5 font-mono text-[11px] text-gold-text"
+      data-testid="group-radio-lr"
+    >
+      {{ radio.zeus ? 'Hotel · hört Longrange' : `Longrange · ${radio.lr!.name} · ${radio.lr!.display}` }}
+    </p>
     <div class="mb-3 h-0.5 w-14 bg-surface-300">
       <div
         class="h-full"
@@ -103,13 +122,19 @@ const onDemand = computed(() => props.group.mode === 'on_demand')
       :key="sec.key"
       class="mb-3 last:mb-0"
     >
-      <EuLabel
-        v-if="sec.label"
-        as="p"
-        class="m-0 mb-2"
+      <p
+        v-if="sec.label || sec.freq"
+        class="m-0 mb-2 flex flex-wrap items-baseline gap-x-2"
       >
-        {{ sec.label.toUpperCase() }}
-      </EuLabel>
+        <EuLabel v-if="sec.label">
+          {{ sec.label.toUpperCase() }}
+        </EuLabel>
+        <span
+          v-if="sec.freq"
+          class="font-mono text-[11px] text-accent-text"
+          data-testid="group-radio-freq"
+        >{{ sec.label ? '· ' : 'Funk · ' }}{{ sec.freq }}</span>
+      </p>
       <p
         v-if="sec.note"
         class="m-0 mb-2 text-[12px] text-ink-soft"

@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, getTableConfig, inArray, isNotNull, lt, lte, or, schema as s, sql, type Database } from '@eudef/db'
 import {
   berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
-  replaceNameDeep, snippetAround,
+  replaceNameDeep, snippetAround, wishKey,
 } from '@eudef/domain'
 import { galleryPrivacyRows, purgeMemberGallery, uploadCount } from './gallery.ts'
 import { ServiceError } from './member-admin.ts'
@@ -230,10 +230,14 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     .where(eq(s.notificationReceipt.memberId, memberId)).orderBy(desc(s.notification.createdAt))
   add('Benachrichtigungen', received.map(r => [`${ts(r.at)} · ${r.title}`, [r.readAt ? `gelesen ${ts(r.readAt)}` : 'ungelesen', r.ackAt ? `bestätigt ${ts(r.ackAt)}` : ''].filter(Boolean).join(' · ')]))
 
-  /* Feedback & Wünsche zum Portal (eigene Einreichungen; die interne Notiz der Superuser gehört nicht dazu) */
-  const wishes = await db.select({ at: s.portalWish.createdAt, kind: s.portalWish.kind, title: s.portalWish.title, status: s.portalWish.status, reply: s.portalWish.reply })
+  /* Feedback & Wünsche zum Portal (eigene Tickets mit öffentlichem Verlauf; interne Notizen der Superuser gehören nicht dazu) */
+  const wishes = await db.select({ id: s.portalWish.id, at: s.portalWish.createdAt, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status })
     .from(s.portalWish).where(eq(s.portalWish.memberId, memberId)).orderBy(desc(s.portalWish.createdAt))
-  add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], w.reply ? `Antwort: ${w.reply}` : ''].filter(Boolean).join(' · ')]))
+  const wishEntries = wishes.length
+    ? await db.select({ wishId: s.portalWishEntry.wishId, body: s.portalWishEntry.body, at: s.portalWishEntry.createdAt }).from(s.portalWishEntry)
+        .where(and(inArray(s.portalWishEntry.wishId, wishes.map(w => w.id)), eq(s.portalWishEntry.internal, false), eq(s.portalWishEntry.type, 'comment'))).orderBy(s.portalWishEntry.createdAt)
+    : []
+  add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${wishKey(w.kind, w.seq)} ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], ...wishEntries.filter(e => e.wishId === w.id).map(e => `${ts(e.at)}: ${e.body}`)].join(' · ')]))
 
   /* Push-Benachrichtigungen: Abos je Gerät (Adresse beim Push-Dienst nur gekürzt) */
   const pushSubs = await db.select({ label: s.pushSubscription.label, endpoint: s.pushSubscription.endpoint, at: s.pushSubscription.createdAt, ok: s.pushSubscription.lastSuccessAt })
@@ -388,7 +392,8 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.eventEdit, cols: ['text'], where: 'Änderungsprotokoll' },
   { table: s.bingoField, cols: ['text'], where: 'Missions-Bingo (Feldpool)' },
   { table: s.notification, cols: ['title', 'body'], where: 'Benachrichtigungen' },
-  { table: s.portalWish, cols: ['title', 'body', 'reply', 'note'], where: 'Feedback & Wünsche' },
+  { table: s.portalWish, cols: ['title', 'body'], where: 'Feedback & Wünsche' },
+  { table: s.portalWishEntry, cols: ['body'], where: 'Feedback & Wünsche (Verlauf)' },
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
   { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
   { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },
