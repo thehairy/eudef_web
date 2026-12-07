@@ -125,7 +125,8 @@ export function certificateExpiry(url: string, timeoutMs = 5000): Promise<Date |
       return resolve(null)
     }
     if (u.protocol !== 'https:') return resolve(null)
-    const sock = tlsConnect({ host: u.hostname, port: Number(u.port) || 443, servername: u.hostname, rejectUnauthorized: false })
+    // Normale Prüfung der Kette: Ein ungültiges oder abgelaufenes Zertifikat lässt schon den HTTPS-Abruf scheitern
+    const sock = tlsConnect({ host: u.hostname, port: Number(u.port) || 443, servername: u.hostname })
     const finish = (d: Date | null) => {
       sock.destroy()
       resolve(d)
