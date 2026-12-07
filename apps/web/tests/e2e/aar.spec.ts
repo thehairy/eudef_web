@@ -150,10 +150,12 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('aar-publish').click()
     await expect(page.getByTestId('event-aborted')).toBeVisible()
     await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
-    await page.getByTestId('event-standalone').click()
-    await page.waitForURL(/\/portal\/einsaetze\/\d+$/)
+    // Links auf /portal/einsaetze/<id> führen zur Einsatzseite der Mission (Reiter AAR), Navigation bleibt erhalten
+    const opId = await withDb(async db => (await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, m.id)))[0]!.id)
+    await page.goto(`/portal/einsaetze/${opId}`)
+    await page.waitForURL(u => u.pathname === `/portal/missionen/${m.id}` && u.searchParams.get('tab') === 'aar')
     await expect(page.getByTestId('event-aborted')).toBeVisible()
-    await expect(page.getByRole('heading', { level: 1, name: /\(abgebrochen\)/ })).toBeVisible()
+    await expect(page.getByTestId('tab-brief')).toBeVisible()
     await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
   })
 
