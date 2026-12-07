@@ -55,7 +55,7 @@ test.describe('Serverstatus', () => {
       await page.getByTestId('status-game-port').fill(String(fake.port))
       await page.getByTestId('status-public-toggle').locator('input').check()
       await page.getByTestId('status-settings-save').click()
-      await expect(page.getByText('Einstellungen gespeichert')).toBeVisible()
+      await expect(page.getByText('Einstellungen gespeichert').first()).toBeVisible()
       await page.getByTestId('status-check').click()
       await expect(page.getByTestId('status-services')).toContainText('Gameserver')
       await expect(page.getByTestId('status-services').locator('li', { hasText: 'Gameserver' })).toContainText('Betriebsbereit')
