@@ -650,6 +650,28 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       log.push(`− ${nameOf(o.memberId)}`)
     }
 
+    /* Zeus nachgeslottet oder ausgetragen: Zeus-Liste des Events abgleichen (Zeus = Rolle mit „Zeus“ im Namen, wie beim Erstellen) */
+    const zeusRole = (roleId: number | null, roleName: string) => {
+      const r = roleId ? master.roles.get(roleId) : undefined
+      return /zeus/i.test(r?.name ?? roleName) || /zeus/i.test(r?.slug ?? '')
+    }
+    const zeusNow = await tx.select({ memberId: s.operationZeus.memberId, position: s.operationZeus.position }).from(s.operationZeus).where(eq(s.operationZeus.operationId, operationId))
+    const zeusSet = new Set(zeusNow.map(z => z.memberId))
+    let zeusPos = Math.max(0, ...zeusNow.map(z => z.position))
+    for (const r of input.rows) {
+      if (zeusSet.has(r.memberId) || !zeusRole(r.roleId && master.roles.has(r.roleId) ? r.roleId : null, r.role)) continue
+      await tx.insert(s.operationZeus).values({ operationId, position: ++zeusPos, memberId: r.memberId, displayName: nameOf(r.memberId) })
+      zeusSet.add(r.memberId)
+      log.push(`${nameOf(r.memberId)} als Zeus eingetragen`)
+    }
+    for (const o of old) {
+      if (!o.memberId || !zeusSet.has(o.memberId) || !zeusRole(o.roleId, o.roleName)) continue
+      const row = input.rows.find(r => r.memberId === o.memberId)
+      if (row && zeusRole(row.roleId && master.roles.has(row.roleId) ? row.roleId : null, row.role)) continue
+      await tx.delete(s.operationZeus).where(and(eq(s.operationZeus.operationId, operationId), eq(s.operationZeus.memberId, o.memberId)))
+      log.push(`${nameOf(o.memberId)} nicht mehr Zeus`)
+    }
+
     /* Ausbildungszeit neu buchen (Ausbildung, Ausbilder, zusätzliche Zeit); Ausbilder-Faktor gilt ab jetzt (AD-26) */
     const hasExtra = type === 'drill' || type === 'training'
     const oldExtra = JSON.stringify(aar?.extraTraining ?? [])
