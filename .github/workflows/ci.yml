@@ -69,6 +69,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -93,15 +94,15 @@ jobs:
       - name: Unit- und Schema-Tests
         run: pnpm test
 
-  # Browser-Tests auf mehrere Runner verteilt; jeder Teil hat seine eigene Datenbank und baut selbst (~20 s)
+  # Browser-Tests auf 4 Runner verteilt; jeder Teil hat seine eigene Datenbank und baut selbst (~20 s)
   e2e:
-    name: Build und Browser-Tests (${{ matrix.shard }}/3)
+    name: Build und Browser-Tests (${{ matrix.shard }}/4)
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
+        shard: [1, 2, 3, 4]
 
     services:
       mysql:
@@ -114,6 +115,7 @@ jobs:
         ports:
           - 3306:3306
         options: >-
+          --tmpfs /var/lib/mysql
           --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
           --health-interval=5s
           --health-timeout=5s
@@ -158,7 +160,7 @@ jobs:
         run: pnpm --filter @eudef/web exec playwright install-deps chromium
 
       - name: Browser-Tests
-        run: pnpm test:e2e --shard=${{ matrix.shard }}/3
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
 
       - name: Playwright-Bericht
         if: failure()
