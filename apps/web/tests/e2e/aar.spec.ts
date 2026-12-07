@@ -157,19 +157,21 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
   })
 
-  test('Vergangenes Event: Feedback-Pflicht, Auswertung, Feedback an Personen, Dossier (FB-01, FB-03, FB-09, AA-23, AA-30, DO-05, DO-06)', async ({ page }, info) => {
+  test('Vergangenes Event: Feedbackbogen in der Testphase (nichts zurückgehalten), Auswertung, Feedback an Personen, Dossier (FB-01, FB-03, FB-09, AA-23, AA-30, DO-05, DO-06)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Feedback', true)
     await login(page, 'grenadier', info)
     await page.goto('/portal')
     const banner = page.getByTestId('dash-feedback').filter({ hasText: m.title })
-    await expect(banner).toContainText('3 h Einsatzzeit werden bis dahin zurückgehalten')
+    // Ausfüllpflicht ist standardmäßig aus (Testphase): Einladung ohne Zurückhaltung
+    await expect(banner).toContainText('Freiwillig, deine Zeit bekommst du so oder so')
     await banner.getByRole('link', { name: 'Feedback geben' }).click()
-    await expect(page.getByTestId('feedback-form')).toContainText('zurückgehalten')
+    await expect(page.getByTestId('feedback-status')).toContainText('Pflichtangaben')
+    await expect(page.getByTestId('feedback-status')).not.toContainText('zurückgehalten')
     await expect(page.getByTestId('event-summary')).toContainText('Brücke gehalten')
     await expect(page.getByTestId('event-result')).toHaveText(/Teilweise erfüllt/i)
-    // Zurückgehaltene Stunden in der Besetzung (Späher hat auch noch kein Feedback)
-    await expect(page.getByTestId(`tile-${name('scout', info)}`).getByLabel('Stunden zurückgehalten')).toBeVisible()
+    // Keine zurückgehaltenen Stunden in der Besetzung (Späher hat noch kein Feedback)
+    await expect(page.getByTestId(`tile-${name('scout', info)}`).getByLabel('Stunden zurückgehalten')).toHaveCount(0)
 
     await page.getByTestId('fb-submit').click()
     await expect(page.getByRole('alert')).toContainText('Bitte noch ausfüllen')
@@ -202,7 +204,7 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.context().clearCookies()
     await login(page, 'scout', info)
     await page.goto('/portal/profil')
-    await expect(page.getByTestId('dossier-held')).toContainText('3 h Einsatzzeit zurückgehalten')
+    await expect(page.getByTestId('dossier-held')).toHaveCount(0)
     await page.getByTestId('tab-fb').click()
     await expect(page.getByTestId('dossier-fb-row')).toContainText('E2E-Saubere Aufklärung')
     await expect(page.getByTestId('dossier-fb-row')).toContainText(name('grenadier', info))

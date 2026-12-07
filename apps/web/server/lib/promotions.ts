@@ -8,6 +8,7 @@ import {
   type PromotionInfo, promotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type RankLockState, rankLockState,
 } from '@eudef/domain'
 import { announcePromotion } from './discord-announce.ts'
+import { creditedParticipations } from './aar-credit.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -115,20 +116,7 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
   ])
   const areas = promotionAreas(master.areas, master.promotionAreaIds)
   const labels = promotionAreaLabels(master.areas, areas)
-  const parts = memberIds.length
-    ? await db.select({
-        memberId: s.participation.memberId,
-        areaId: s.participation.areaId,
-        date: s.operation.date,
-        credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
-        required: s.aar.feedbackRequired,
-        fb: s.missionFeedback.id,
-      }).from(s.participation)
-        .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
-        .leftJoin(s.aar, eq(s.aar.operationId, s.operation.id))
-        .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
-        .where(inArray(s.participation.memberId, memberIds))
-    : []
+  const parts = await creditedParticipations(db, memberIds, now)
   const out = new Map<number, PromotionInput>()
   for (const p of people) {
     const acc = accounts.get(p.id)
@@ -137,7 +125,7 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
     if (p.lastPromotionOn) {
       step = 0
       for (const x of parts.filter(y => y.memberId === p.id && y.date > p.lastPromotionOn!)) {
-        if (x.required && x.fb == null) continue
+        if (x.held) continue
         step += areas.ki != null ? distributeHours(master.areas, x.areaId, x.credit).get(areas.ki) ?? 0 : 0
       }
       step = Math.round(step * 100) / 100

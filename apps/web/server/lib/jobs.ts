@@ -6,6 +6,7 @@
  * Zeiten in UTC.
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
+import { runFeedbackReminders } from './aar-credit.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
@@ -162,6 +163,18 @@ export const JOBS: JobDef[] = [
       const res = await runStatusCheck(db, status ?? { gameserverAddress: '', skilltreeUrl: '' }, teamspeak, siteUrl, now)
       if (res.posted) console.info(`[status:check] ${res.posted} Meldungen auf Discord`)
       return res
+    },
+  },
+  {
+    // AAR-Zeitstaffel: Erinnerung 24 h vor jedem Stufenwechsel an alle mit offenem Feedbackbogen
+    name: 'aar:reminders',
+    everyMs: 15 * MINUTE,
+    staleAfterMs: 2 * HOUR,
+    leaseMs: 5 * MINUTE,
+    async run({ db }, now) {
+      const n = await runFeedbackReminders(db, now)
+      if (n) console.info(`[aar:reminders] ${n} Erinnerung(en)`)
+      return n
     },
   },
   {
