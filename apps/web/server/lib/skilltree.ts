@@ -167,13 +167,15 @@ const SkillRow = z.object({
   points: num,
   totalPoints: num,
   achievedOn: when,
-  selfReporting: z.object({ type: z.string().nullish(), requestedOn: when, rejectedOn: when }).nullish().catch(null),
+  selfReporting: z.object({ type: z.string().nullish(), requestedOn: when, rejectedOn: when, approved: z.boolean().nullish().catch(null) }).nullish().catch(null),
 })
 const SubjectDetail = z.object({
   skillsAchieved: num,
   totalSkills: num,
   skills: z.array(z.unknown()).catch([]).default([]),
 })
+/** Alle Punkte gesammelt = erreicht, auch wenn das LMS kein achievedOn mitliefert */
+const skillFull = (sk: { points: number, totalPoints: number }) => sk.totalPoints > 0 && sk.points >= sk.totalPoints
 function flattenSkills(list: unknown[]): z.infer<typeof SkillRow>[] {
   return list.flatMap((raw) => {
     const r = (raw ?? {}) as RawSkill
@@ -268,7 +270,10 @@ export async function fetchProjectProgress(cfg: SkilltreeConfig, project: Skillt
       if (row) Object.assign(row, { skillsAchieved: det.data.skillsAchieved, totalSkills: det.data.totalSkills })
       for (const sk of flattenSkills(det.data.skills)) {
         if (sk.achievedOn) recent.push({ name: sk.skill, subject: subject.subject, achievedOn: sk.achievedOn })
-        else if (sk.selfReporting?.requestedOn && !sk.selfReporting.rejectedOn) pending.push({ name: sk.skill, subject: subject.subject, requestedOn: sk.selfReporting.requestedOn })
+        // requestedOn bleibt im LMS auch nach der Genehmigung stehen → nur offen, wenn weder erreicht, voll noch genehmigt
+        else if (sk.selfReporting?.requestedOn && !sk.selfReporting.rejectedOn && !sk.selfReporting.approved && !skillFull(sk)) {
+          pending.push({ name: sk.skill, subject: subject.subject, requestedOn: sk.selfReporting.requestedOn })
+        }
       }
     })
     if (okDetails || recent.length) out.recent = recent.sort((a, b) => b.achievedOn.localeCompare(a.achievedOn)).slice(0, RECENT)
@@ -609,7 +614,7 @@ export async function skilltreeCatalog(db: Db, env: SkilltreeEnv, memberId: numb
 }
 
 /* /api/projects/<p>/skills/<skillId>/summary */
-const SingleSkill = z.object({ achievedOn: when })
+const SingleSkill = z.object({ achievedOn: when, points: num, totalPoints: num })
 
 /** Erreicht-Datum (ISO) eines Abzeichens oder Skills für einen Benutzer; null = noch nicht erreicht */
 async function achievedOn(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, items: { kind: 'badge' | 'skill', ref: string }[], fetcher: Fetcher): Promise<Map<string, string | null>> {
@@ -625,7 +630,8 @@ async function achievedOn(cfg: SkilltreeConfig, project: SkilltreeProject, usern
   }
   for (const i of items.filter(x => x.kind === 'skill')) {
     const sk = SingleSkill.safeParse(await getJson(fetcher, `${api}/skills/${encodeURIComponent(i.ref)}/summary`, token))
-    out.set(`skill:${i.ref}`, sk.success ? sk.data.achievedOn : null)
+    // volle Punkte ohne Datum (kommt im LMS vor) zählt als erreicht, Datum dann heute
+    out.set(`skill:${i.ref}`, !sk.success ? null : sk.data.achievedOn ?? (skillFull(sk.data) ? new Date().toISOString() : null))
   }
   return out
 }
