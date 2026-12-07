@@ -53,5 +53,7 @@ export function useNextMission(opts: { poll?: number } = {}) {
     const p = parts.value
     return [{ v: p ? pad(p.d) : '--', l: 'TAGE' }, { v: p ? pad(p.h) : '--', l: 'STD' }, { v: p ? pad(p.m) : '--', l: 'MIN' }, { v: p ? pad(p.s) : '--', l: 'SEK' }]
   })
-  return { upcoming, next, short, tiles, refresh }
+  /** Alle veröffentlichten inkl. laufender und vorbei ohne AAR (Dashboard „Jetzt“) */
+  const all = computed(() => data.value?.upcoming ?? [])
+  return { upcoming, next, short, tiles, refresh, all, now }
 }

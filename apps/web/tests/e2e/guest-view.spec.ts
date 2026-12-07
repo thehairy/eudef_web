@@ -79,6 +79,7 @@ test.describe('Gastansicht einer Mission', () => {
     const { m } = await seed(variant, 'Gastablauf')
     await login(page, 'admin', info)
     await page.goto(`/portal/missionen/${m.id}`)
+    await page.getByTestId('mission-actions').click()
     await expect(page.getByTestId('guest-view')).toHaveAttribute('href', `/einsatz/${m.id}`)
 
     await page.getByTestId('details-edit').click()

@@ -67,6 +67,11 @@ test.describe('Phase 8: Dashboard und Datenschutz', () => {
     await candToggle.click()
     await expect(candToggle).toHaveAttribute('aria-expanded', 'true')
     await expect(page.getByTestId('dash-candidates').getByRole('link', { name: recruit.callsign })).toBeVisible()
+    // Rückblick ist standardmäßig eingeklappt; Klick erst nach dem Hydrieren wirksam
+    await expect(async () => {
+      if (await page.getByTestId('dash-recap-toggle').getAttribute('aria-expanded') !== 'true') await page.getByTestId('dash-recap-toggle').click()
+      await expect(page.getByTestId('dash-recap-toggle')).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 })
+    }).toPass()
     await expect(page.getByTestId('dash-stats')).toContainText(/\d+ inaktiv/)
     await expect(page.getByTestId('dash-last-aar')).toContainText('LETZTER EINSATZ · AFTER ACTION REPORT')
     await expect(page.getByTestId('dash-last-aar').getByRole('link', { name: 'AAR öffnen →' })).toHaveAttribute('href', /\/portal\/einsaetze\/\d+$/)
