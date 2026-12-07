@@ -5,7 +5,8 @@
  * aus der Datei VERSION des Pakets (app.cjs → EUDEF_BUILD) und hält je Stand den ersten Start in deploy_run fest.
  * Daraus entstehen Lage und Schritte (Regeln in @eudef/domain/deploy). Mit Token fragt die Seite GitHub höchstens jede
  * Minute, ohne Token alle 10 Minuten. Anlegen und Mergen des Deploy-PRs braucht ein Token mit Schreibrecht; gemergt wird
- * nur per Merge-Commit (sonst laufen main und netcup auseinander) und nur über den Knopf, nie automatisch.
+ * nur per Merge-Commit (sonst laufen main und netcup auseinander) und nur über den Knopf, nie automatisch. Jeder
+ * Superuser kann sein eigenes Token hinterlegen (deploy-token.ts); das geht dann vor dem Token aus der Umgebung.
  */
 import { desc, schema as s, sql } from '@eudef/db'
 import {
@@ -31,6 +32,16 @@ export interface DeployConfig {
   token: string
   /** Link „Plesk öffnen“; leer = kein Knopf */
   pleskUrl: string
+  /** Eigenes Token der Person, die gerade schaut oder klickt (geht vor), mit ihrem GitHub-Konto */
+  own?: { token: string, login: string | null }
+}
+
+/** Womit Anlegen und Mergen laufen: eigenes Token, NUXT_DEPLOY_TOKEN, NUXT_GITHUB_TOKEN oder gar nicht */
+export type DeployTokenSource = 'own' | 'deploy' | 'portal' | null
+export function deployTokenSource(cfg: GithubConfig, d: DeployConfig): DeployTokenSource {
+  if (d.own?.token) return 'own'
+  if (d.token) return 'deploy'
+  return cfg.token ? 'portal' : null
 }
 
 /* ---------- eigener Stand ---------- */
@@ -211,6 +222,8 @@ export interface DeployState {
   /** offene PRs, die noch nicht im Entwicklungszweig sind */
   openPulls: number
   canWrite: boolean
+  /** Woher das Schreib-Token kommt; `ownLogin` = GitHub-Konto des eigenen Tokens */
+  writeToken: { source: DeployTokenSource, ownLogin: string | null }
   pleskUrl: string
   repoUrl: string
   fetchedAt: string
@@ -218,7 +231,7 @@ export interface DeployState {
 }
 
 function writeConfig(cfg: GithubConfig, d: DeployConfig): GithubConfig {
-  return { ...cfg, token: d.token || cfg.token }
+  return { ...cfg, token: d.own?.token || d.token || cfg.token }
 }
 
 async function appliedMigrations(db: Db): Promise<number | null> {
@@ -358,7 +371,8 @@ export async function loadDeployState(db: Db, cfg: GithubConfig, d: DeployConfig
     packageAt: sn.pkg?.at ?? null,
     history,
     openPulls,
-    canWrite: !!(d.token || cfg.token),
+    canWrite: deployTokenSource(cfg, d) !== null,
+    writeToken: { source: deployTokenSource(cfg, d), ownLogin: d.own?.token ? d.own.login : null },
     pleskUrl: d.pleskUrl,
     repoUrl: `https://github.com/${cfg.repo}`,
     fetchedAt: new Date(snap.at).toISOString(),
@@ -408,8 +422,8 @@ function dropDeployCache(cfg: GithubConfig) {
   dropGithubCache(`${cfg.repo}@`)
 }
 
-async function auditDeploy(db: Db, actor: Actor, action: string, number: number, data: Record<string, unknown>) {
-  await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'deploy', entityId: String(number), data })
+async function auditDeploy(db: Db, actor: Actor, action: string, number: number, data: Record<string, unknown>, token: { source: DeployTokenSource, login: string | null }) {
+  await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'deploy', entityId: String(number), data: { ...data, token: token.source, tokenLogin: token.login } })
 }
 
 export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: DeployConfig, raw: DeployAction, now = new Date()) {
@@ -418,6 +432,7 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
   dropDeployCache(cfg)
   const st = await loadDeployState(db, cfg, d, now.getTime())
   const write = writeConfig(cfg, d)
+  const used = { source: deployTokenSource(cfg, d), login: d.own?.token ? d.own.login : null }
   if (a.op === 'create') {
     if (st.open) throw new ServiceError(`Es ist schon ein Deploy-PR offen (#${st.open.number}).`, 409)
     if (!st.waiting) throw new ServiceError('Der Abgleich mit GitHub fehlt gerade. Bitte gleich erneut versuchen.', 503)
@@ -444,7 +459,7 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
       }
       notes = { entryId: id, count }
     }
-    await auditDeploy(db, actor, 'deploy.create', pr.number, { prs: st.waiting.map(w => w.number), migrations: st.migrations, backup: a.backup })
+    await auditDeploy(db, actor, 'deploy.create', pr.number, { prs: st.waiting.map(w => w.number), migrations: st.migrations, backup: a.backup }, used)
     dropDeployCache(cfg)
     return { number: pr.number, url: pr.html_url, notes }
   }
@@ -455,7 +470,7 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
   if (open.mergeable === false) throw new ServiceError('GitHub meldet einen Konflikt. Bitte auf GitHub lösen.', 409)
   if (st.migrations.length && !a.backup) throw new ServiceError(`Vor der Migration (${st.migrations.join(', ')}) bitte erst die Datenbank-Sicherung in Plesk anlegen und bestätigen.`, 400)
   const res = await ghWrite<{ merged?: boolean, sha?: string }>(write, 'PUT', `/pulls/${open.number}/merge`, { merge_method: 'merge', sha: open.headSha })
-  await auditDeploy(db, actor, 'deploy.merge', open.number, { sha: res.sha ?? null, migrations: st.migrations, backup: a.backup, force: a.force })
+  await auditDeploy(db, actor, 'deploy.merge', open.number, { sha: res.sha ?? null, migrations: st.migrations, backup: a.backup, force: a.force }, used)
   dropDeployCache(cfg)
   return { merged: res.merged !== false, sha: res.sha ?? null }
 }

@@ -168,3 +168,6 @@ export function personOfDiscordId(id: string): { person: Person, variant: 1 | 2 
   if (!key) return null
   return { person: PEOPLE[key], variant: Number(m[1]) as 1 | 2 }
 }
+
+/** Eigenes GitHub-Token in 02 Deploy (erfunden; die GitHub-Attrappe kennt es als Konto muster-dev) */
+export const E2E_OWN_GH_TOKEN = 'e2e-own-token-0123456789abcdef'

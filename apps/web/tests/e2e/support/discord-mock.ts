@@ -8,7 +8,7 @@
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
-import { GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
+import { E2E_OWN_GH_TOKEN, GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
 
 function cookie(req: IncomingMessage, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -264,7 +264,15 @@ const server = createServer(async (req, res) => {
     }] })
   }
   if (req.method === 'PUT' && url.pathname === '/github/repos/muster/portal/pulls/9/merge') {
-    return json(res, 200, { merged: true, sha: 'c9'.padEnd(40, '9'), message: 'Pull Request successfully merged' })
+    // Mit dem eigenen Token aus 02 Deploy (E2E_OWN_GH_TOKEN) ein anderer Merge-Commit, damit der Test sieht, welches Token lief
+    const own = req.headers.authorization === `Bearer ${E2E_OWN_GH_TOKEN}`
+    return json(res, 200, { merged: true, sha: (own ? 'c0' : 'c9').padEnd(40, own ? '0' : '9'), message: 'Pull Request successfully merged' })
+  }
+  // Wem gehört das Token? (02 Deploy, eigenes Token prüfen)
+  if (req.method === 'GET' && url.pathname === '/github/user') {
+    if (req.headers.authorization === `Bearer ${E2E_OWN_GH_TOKEN}`) return json(res, 200, { login: 'muster-dev' })
+    if (req.headers.authorization === 'Bearer e2e-token') return json(res, 200, { login: 'muster-bot' })
+    return json(res, 401, { message: 'Bad credentials' })
   }
   if (req.method === 'POST' && url.pathname === '/github/repos/muster/portal/pulls') {
     return json(res, 201, { number: 12, html_url: 'https://github.com/muster/portal/pull/12' })

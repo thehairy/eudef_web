@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { variantOf } from './support/fixtures.ts'
+import { E2E_OWN_GH_TOKEN, variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset } from './support/login.ts'
 
 /**
@@ -74,10 +74,53 @@ test.describe('Entwicklerportal › Deploy', () => {
     await expect(page.getByTestId('dev-todo').filter({ hasText: 'PR wartet auf den Deploy' })).toContainText('Deploy-PR #9 ist offen')
   })
 
+  test('Eigenes GitHub-Token: prüfen, verschlüsselt speichern, beim Mergen nutzen, entfernen', async ({ page }, info) => {
+    await reset('deployer', info)
+    await login(page, 'deployer', info)
+    await page.request.delete('/api/dev/deploy/token')
+    await page.goto('/entwickler/deploy')
+    const card = page.getByTestId('deploy-token')
+    await expect(card.getByTestId('deploy-token-state')).toHaveText('Keins hinterlegt')
+    await expect(card).toContainText('NUXT_GITHUB_TOKEN')
+
+    // Token, das GitHub nicht kennt, wird nicht gespeichert
+    await card.getByTestId('deploy-token-edit').click()
+    await card.getByTestId('deploy-token-input').fill('unbekannt-unbekannt-unbekannt')
+    await card.getByTestId('deploy-token-save').click()
+    await expect(page.getByText('GitHub kennt dieses Token nicht').first()).toBeVisible()
+    await expect(card.getByTestId('deploy-token-state')).toHaveText('Keins hinterlegt')
+
+    await card.getByTestId('deploy-token-input').fill(E2E_OWN_GH_TOKEN)
+    await card.getByTestId('deploy-token-save').click()
+    await expect(page.getByText('Token gespeichert (GitHub: muster-dev).').first()).toBeVisible()
+    await expect(card.getByTestId('deploy-token-state')).toContainText('muster-dev')
+    await expect(card).toContainText('mit deinem Token')
+
+    // Das Token kommt nie zurück in den Browser
+    const tokenInfo = await (await page.request.get('/api/dev/deploy/token')).text()
+    expect(tokenInfo).toContain('muster-dev')
+    expect(tokenInfo).not.toContain(E2E_OWN_GH_TOKEN)
+    const state = await (await page.request.get('/api/dev/deploy')).json() as { writeToken: { source: string, ownLogin: string } }
+    expect(state.writeToken).toEqual({ source: 'own', ownLogin: 'muster-dev' })
+
+    // Mergen läuft mit dem eigenen Token (die Attrappe antwortet dann mit einem anderen Merge-Commit)
+    const merged = await page.request.post('/api/dev/deploy', { data: { op: 'merge', number: 9, backup: true } })
+    expect(merged.status()).toBe(200)
+    expect((await merged.json() as { sha: string }).sha).toMatch(/^c0/)
+
+    await card.getByTestId('deploy-token-delete').click()
+    await expect(page.getByText('Eigenes Token entfernt.').first()).toBeVisible()
+    await expect(card.getByTestId('deploy-token-state')).toHaveText('Keins hinterlegt')
+    const after = await page.request.post('/api/dev/deploy', { data: { op: 'merge', number: 9, backup: true } })
+    expect((await after.json() as { sha: string }).sha).toMatch(/^c9/)
+  })
+
   test('Mitglieder ohne Superuser kommen nicht hinein', async ({ page }, info) => {
     await reset('deploywatcher', info)
     await login(page, 'deploywatcher', info)
     const res = await page.request.get('/api/dev/deploy')
     expect(res.status()).toBe(403)
+    expect((await page.request.get('/api/dev/deploy/token')).status()).toBe(403)
+    expect((await page.request.put('/api/dev/deploy/token', { data: { token: E2E_OWN_GH_TOKEN } })).status()).toBe(403)
   })
 })

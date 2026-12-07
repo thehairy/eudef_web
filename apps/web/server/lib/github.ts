@@ -288,12 +288,27 @@ export async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
 }
 
+/** Wem gehört das Token? (GET /user; Entwicklerportal › 02 Deploy, eigenes Token prüfen) */
+export async function ghTokenLogin(cfg: GithubConfig): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(`${cfg.apiBase}/user`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
+  }
+  catch {
+    throw new GithubError('GitHub ist gerade nicht erreichbar.')
+  }
+  if (res.status === 401) throw new GithubError('GitHub kennt dieses Token nicht (ungültig oder abgelaufen).', 400)
+  if (!res.ok) throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
+  const user = await res.json() as { login?: string }
+  return String(user.login ?? '')
+}
+
 /**
  * Schreibende Abfrage (Entwicklerportal › 02 Deploy: Deploy-PR anlegen, mergen). Fehler mit verständlicher Meldung:
  * fehlende Rechte des Tokens, oder was GitHub ablehnt (z. B. „Head branch was modified“).
  */
 export async function ghWrite<T>(cfg: GithubConfig, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
-  if (!cfg.token) throw new GithubError('Ohne GitHub-Token kann das Portal nichts auf GitHub ändern (NUXT_DEPLOY_TOKEN oder NUXT_GITHUB_TOKEN).', 400)
+  if (!cfg.token) throw new GithubError('Ohne GitHub-Token kann das Portal nichts auf GitHub ändern. In 02 Deploy ein eigenes Token hinterlegen.', 400)
   let res: Response
   try {
     res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, {
@@ -313,7 +328,7 @@ export async function ghWrite<T>(cfg: GithubConfig, method: 'POST' | 'PUT' | 'PA
     throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen.', 503)
   }
   if (res.status === 403 || res.status === 404) {
-    throw new GithubError('Das GitHub-Token darf das nicht. Nötig sind „Pull requests: Read and write“ und zum Mergen „Contents: Read and write“ (NUXT_DEPLOY_TOKEN).', 403)
+    throw new GithubError('Das GitHub-Token darf das nicht. Nötig sind „Pull requests: Read and write“ und zum Mergen „Contents: Read and write“.', 403)
   }
   const why = [data.message, ...(data.errors ?? []).map(e => e.message)].filter(Boolean).join(': ')
   throw new GithubError(`GitHub lehnt ab${why ? `: ${why}` : ` (Status ${res.status})`}.`, res.status === 422 ? 400 : 409)

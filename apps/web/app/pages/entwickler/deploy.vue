@@ -4,7 +4,7 @@
  * was auf den nächsten Deploy wartet (mit Migrationen und Stand im Changelog), womit das Portal gerade läuft und die
  * letzten Deploys. Deploy-PR anlegen und mergen nur auf Knopfdruck, gemergt immer per Merge-Commit.
  * Hängt der Deploy bei Plesk („Jetzt Pull“ vergessen), sagt die Seite das und was zu tun ist. Läuft gerade etwas,
- * fragt sie jede Minute neu.
+ * fragt sie jede Minute neu. Jeder Superuser kann sein eigenes GitHub-Token hinterlegen, mit dem er anlegt und mergt.
  */
 import { DEPLOY_IN_FLIGHT, deployDuration, deployWhen } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
@@ -153,7 +153,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
                 size="s"
                 variant="primary"
                 :disabled="!data.canWrite || data.open.checks === 'running' || data.open.mergeable === false"
-                :title="!data.canWrite ? 'Braucht ein GitHub-Token mit Schreibrecht (NUXT_DEPLOY_TOKEN)' : data.open.checks === 'running' ? 'Die Checks laufen noch' : undefined"
+                :title="!data.canWrite ? 'Braucht ein GitHub-Token mit Schreibrecht (unten „Dein GitHub-Token“)' : data.open.checks === 'running' ? 'Die Checks laufen noch' : undefined"
                 data-testid="deploy-merge"
                 @click="dialog = 'merge'"
               >
@@ -165,7 +165,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
               size="s"
               variant="primary"
               :disabled="!data.canWrite"
-              :title="!data.canWrite ? 'Braucht ein GitHub-Token mit Schreibrecht (NUXT_DEPLOY_TOKEN)' : undefined"
+              :title="!data.canWrite ? 'Braucht ein GitHub-Token mit Schreibrecht (unten „Dein GitHub-Token“)' : undefined"
               data-testid="deploy-create"
               @click="dialog = 'create'"
             >
@@ -230,9 +230,14 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
           v-if="!data.canWrite && (data.waiting?.length || data.open)"
           class="mx-5 mb-4.5"
         >
-          Ohne GitHub-Token mit Schreibrecht (NUXT_DEPLOY_TOKEN, sonst NUXT_GITHUB_TOKEN) geht Anlegen und Mergen nur auf GitHub.
+          Ohne GitHub-Token mit Schreibrecht geht Anlegen und Mergen nur auf GitHub. Unter „Dein GitHub-Token“ kannst du dein eigenes hinterlegen.
         </EuNotice>
       </EuCard>
+
+      <DevDeployToken
+        :source="data.writeToken.source"
+        @changed="refresh"
+      />
 
       <div class="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
         <EuCard data-testid="deploy-waiting">

@@ -1,5 +1,6 @@
 import type { H3Event } from 'h3'
 import type { DeployConfig } from '../lib/deploy'
+import { ownDeployToken } from '../lib/deploy-token'
 import { type GithubConfig, GithubError } from '../lib/github'
 
 /** GitHub-Einstellungen des Portal-Repos aus NUXT_GITHUB_* (Entwicklerportal › 03 GitHub, Changelog-Eingang) */
@@ -23,6 +24,12 @@ export function deployConfig(event?: H3Event): DeployConfig {
     token: String(d.token ?? ''),
     pleskUrl: /^https:\/\//.test(String(d.pleskUrl ?? '')) ? String(d.pleskUrl) : '',
   }
+}
+
+/** 02 Deploy für eine Person: mit ihrem eigenen Token, falls hinterlegt (geht vor NUXT_DEPLOY_TOKEN) */
+export async function deployConfigFor(event: H3Event, memberId: number): Promise<DeployConfig> {
+  const { token, info } = await ownDeployToken(useDb(), memberId, useSecretKey())
+  return { ...deployConfig(event), own: token ? { token, login: info.login } : undefined }
 }
 
 /** Fachliche GitHub-Fehler als HTTP-Antwort mit lesbarer Meldung */
