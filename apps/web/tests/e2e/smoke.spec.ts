@@ -49,7 +49,7 @@ test('Health-Check meldet Datenbank und Hintergrund-Jobs', async ({ request }) =
   const res = await request.get('/api/health')
   const body = await res.json()
   expect(['ok', 'error']).toContain(body.database)
-  expect(body.jobs.map((j: { name: string }) => j.name)).toEqual(['missions:autoassign', 'discord:outbox', 'push:send', 'discord:roles', 'discord:missions', 'bingo:tick', 'teamspeak:sync', 'training:grants', 'skilltree:milestones', 'changelog:tick', 'wishes:ship', 'sanctions:decay', 'privacy:retention', 'gallery:trash'])
+  expect(body.jobs.map((j: { name: string }) => j.name)).toEqual(['missions:autoassign', 'discord:outbox', 'push:send', 'discord:roles', 'discord:missions', 'bingo:tick', 'teamspeak:sync', 'status:check', 'training:grants', 'skilltree:milestones', 'changelog:tick', 'wishes:ship', 'sanctions:decay', 'privacy:retention', 'gallery:trash', 'status:prune'])
   // 503 nur bei Datenbankfehler oder überfälligem Job
   expect(res.ok()).toBe(body.status === 'ok')
   if (process.env.CI) expect(body.status).toBe('ok')

@@ -47,6 +47,8 @@ Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche J
 | `discord:missions` | jede Minute | Missions-Channels anlegen, „Anmeldung offen“ und UPs posten, nach dem Ende archivieren, nur wenn eingeschaltet |
 | `bingo:tick` | jede Minute | Missions-Bingo (nur mit eingeschaltetem Modul): Karten zum Missionsbeginn austeilen, automatische Felder setzen, beendete Runden abschließen und das Ergebnis posten, wenn unter Verbindungen → Discord „Missions-Bingo“ an ist (Standard aus) |
 | `changelog:tick` | jede Minute | Changelog: geplante und „sobald live“ wartende Ausgaben veröffentlichen, gemergte PRs in den Eingang der Redaktion holen (07.2), PR-Umfang/Migrationen nachladen (mit `NUXT_GITHUB_TOKEN` 10 PRs je Minute, ohne gedrosselt 1 PR alle 10 Minuten), ungenutzte Changelog-Bilder nach einem Tag löschen |
+| `status:check` | jede Minute | Serverstatus (05.3): TeamSpeak, Gameserver, Skilltree und Portal prüfen, Ausfall nach drei Fehlversuchen mit automatischer Störungsmeldung, Meldungen auf Discord posten ([Serverstatus](#serverstatus-053)) |
+| `status:prune` | täglich 04:00 | Messwerte des Serverstatus nach 35 Tagen, Meldungen nach einem Jahr löschen |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 
@@ -66,6 +68,34 @@ einem Neustart zählt die Startzeit). Die Antwort enthält keine personenbezogen
   `https://<domain>/api/health` alle 1–5 Minuten, Alarm per Discord-Webhook oder Mail bei Status ≠ 200.
 - Fehler der Jobs stehen zusätzlich im Log: `docker compose logs web | grep fehlgeschlagen`.
 - Container-Logs rollen bei 10 MB (3 Dateien). Sie enthalten keine IP-Adressen.
+
+## Serverstatus (05.3)
+
+Der Job `status:check` prüft jede Minute (einzeln abschaltbar unter Adminpanel › Verbindungen › Status, nur Superuser):
+
+| Dienst | Prüfung | Voraussetzung |
+|---|---|---|
+| TeamSpeak | eigene ServerQuery-Sitzung, `serverinfo` (Nutzer, Slots, Laufzeit, Version) | Zugangsdaten aus Verbindungen › TeamSpeak; ausgehend TCP 10011 |
+| Gameserver | Steam-Abfrage A2S per UDP (Name, Karte, Mission, Spieler, auf Wunsch Namen) | Adresse aus `NUXT_PUBLIC_GAMESERVER_ADDRESS` oder eigener Wert; Abfrage-Port = Spielport + 1 (2302 → 2303); **ausgehend UDP** |
+| Skilltree | HTTPS-Aufruf der Startseite, langsam ab 1500 ms (einstellbar), Zertifikat höchstens stündlich | Adresse aus Verbindungen › Skilltree oder eigener Wert |
+| Portal | Datenbank (`SELECT 1`) und die Minuten-Jobs | – |
+
+- Ein Dienst gilt erst nach **drei Fehlversuchen in Folge** als ausgefallen. Dann legt der Job eine Störungsmeldung an,
+  läutet die Glocke bei allen mit „Serverstatus: Meldungen schreiben“ (und Superusern) und postet – wenn unter Status
+  eingeschaltet und Discord eingerichtet ist – in den gewählten Channel. Die erste erfolgreiche Prüfung beendet die
+  Meldung („Wieder erreichbar nach …“) und postet auf Wunsch eine Entwarnung.
+- Während einer laufenden Wartungsmeldung zeigt der betroffene Dienst „Wartung“ statt „Ausfall“.
+- „Gameserver aus ohne Einsatz“: außerhalb des Fensters um veröffentlichte Missionen (Vorlauf einstellbar) gilt ein
+  nicht erreichbarer Gameserver als „Aus“, nicht als Ausfall.
+- Antwortet ein Dienst mit einem Anmeldefehler (z. B. falsches Query-Passwort), zeigt der Status „unbekannt“ statt
+  Ausfall – die Prüfung selbst ist dann kaputt, nicht der Dienst.
+- **Netcup Webhosting:** ob ausgehend UDP (A2S) und TCP 10011 erlaubt sind, ist ungeprüft. Nach dem Deploy unter
+  Verbindungen › Status „Jetzt prüfen“ drücken: steht beim Gameserver dauerhaft „Prüfung scheitert“ bzw. „Ausfall“, obwohl
+  der Server läuft, blockiert das Hosting den Weg.
+- Ist das ganze Portal weg, kann es das nicht selbst melden. Dafür den externen Monitor aus dem Abschnitt Monitoring
+  nutzen (`/api/health`).
+- Öffentliche Seite `/status` (Standard aus): nur Zustände, Verlauf und Meldungen, keine Adressen, Spielernamen oder
+  Verfasser.
 
 ## Backup und Wiederherstellung (GL-02)
 

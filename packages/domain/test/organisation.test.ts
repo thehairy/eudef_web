@@ -62,7 +62,7 @@ describe('Adminpanel (NV-04, NV-05)', () => {
     expect(adminGroupOf('briefing-vorlagen')).toBe('missionen')
     expect(adminGroupOf('discord')).toBe('verbindungen')
     expect(adminGroupOf('gibtsnicht')).toBeNull()
-    expect(adminGroupPermissions('verbindungen')).toEqual(['teamspeak.manage', 'training.milestones'])
+    expect(adminGroupPermissions('verbindungen')).toEqual(['teamspeak.manage', 'training.milestones', 'status.manage'])
     expect(adminGroupPermissions('missionen')).toEqual(['slots.templates', 'catalog.edit'])
     // jede Seite gehört zu genau einem bekannten Bereich
     for (const a of ADMIN_AREAS) expect(ADMIN_GROUPS.map(g => g.key)).toContain(a.group)

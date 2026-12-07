@@ -10,7 +10,7 @@ const state = (p: Partial<JobState>): JobState => ({ lastRunAt: null, lastOkAt: 
 describe('Takt der Hintergrund-Jobs', () => {
   it('kennt die Jobs mit ihren Zeiten', () => {
     expect(JOBS.map(j => [j.name, j.dailyAtUtc ?? 'Takt'])).toEqual([
-      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['push:send', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['bingo:tick', 'Takt'], ['teamspeak:sync', 'Takt'], ['training:grants', 'Takt'], ['skilltree:milestones', 'Takt'], ['changelog:tick', 'Takt'], ['wishes:ship', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'], ['gallery:trash', '03:45'],
+      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['push:send', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['bingo:tick', 'Takt'], ['teamspeak:sync', 'Takt'], ['status:check', 'Takt'], ['training:grants', 'Takt'], ['skilltree:milestones', 'Takt'], ['changelog:tick', 'Takt'], ['wishes:ship', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'], ['gallery:trash', '03:45'], ['status:prune', '04:00'],
     ])
   })
 
