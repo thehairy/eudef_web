@@ -57,6 +57,7 @@ export const DEV_NAV: PortalNavItem[] = [
   { no: '02', label: 'Deploy', to: '/entwickler/deploy' },
   { no: '03', label: 'GitHub', to: '/entwickler/github' },
   { no: '04', label: 'Jobs', to: '/entwickler/jobs' },
+  { no: '05', label: 'Fehlerprotokoll', to: '/entwickler/fehler' },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

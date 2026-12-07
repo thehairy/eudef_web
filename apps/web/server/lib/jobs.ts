@@ -12,6 +12,7 @@ import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
+import { pruneErrorEvents } from './errors-log.ts'
 import { purgeGalleryTrash } from './gallery.ts'
 import { purgeInterviewRequests } from './interviews.ts'
 import { type JobLogRow, recordTick, type TickSource, writeJobLog } from './job-log.ts'
@@ -288,6 +289,19 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await pruneStatus(db, now)
       if (res.samples || res.notices) console.info(`[status:prune] ${res.samples} Messwerte, ${res.notices} Meldungen gelöscht`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 05 Fehlerprotokoll: einzelne Vorkommen nach 30 Tagen löschen (Gruppen bleiben),
+    // „Nach Deploy erwartet“ nach 2 h Ruhe schließen (passiert sonst beim Öffnen der Seite)
+    name: 'errors:prune',
+    dailyAtUtc: '04:15',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneErrorEvents(db, now)
+      if (res.events || res.closed) console.info(`[errors:prune] ${res.events} Vorkommen gelöscht, ${res.closed} erwartete Gruppen geschlossen`)
       return res
     },
   },

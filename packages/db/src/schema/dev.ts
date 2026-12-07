@@ -1,5 +1,7 @@
-import { boolean, index, int, mysqlTable, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { flag, instant, pk } from './_columns.ts'
+import { boolean, char, index, int, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { fk, flag, instant, pk } from './_columns.ts'
+import { member } from './member.ts'
+import { portalWish } from './wish.ts'
 
 /*
  * Entwicklerportal (nur Superuser): was das Portal über seinen eigenen Betrieb festhält.
@@ -39,3 +41,71 @@ export const jobRunLog = mysqlTable('job_run_log', {
   /** Fehlermeldung, gekürzt */
   error: varchar({ length: 1000 }),
 }, t => [index('job_run_log_job').on(t.job, t.startedAt), index('job_run_log_started').on(t.startedAt)])
+
+/*
+ * 05 Fehlerprotokoll: Fehler des Portals selbst (Server: unbehandelt und 500er, Browser: Abstürze). Gleiche Ursache =
+ * eine Gruppe (Schlüssel aus bereinigter Meldung + oberster eigener Code-Zeile, Regeln in @eudef/domain/errors-log).
+ * error_group bleibt, error_event (einzelne Vorkommen) wird nach 30 Tagen gelöscht. Keine IP, kein Inhalt der Anfrage;
+ * Person nur als ID (für „N Personen“), von der Seite nur der Pfad, vom Browser nur Name, Version und System.
+ */
+export const ERROR_GROUP_SOURCES = ['server', 'browser'] as const
+export const ERROR_GROUP_STATES = ['open', 'expected', 'ticket', 'ignored', 'fixed'] as const
+
+export const errorGroup = mysqlTable('error_group', {
+  id: pk(),
+  /** SHA-256 (hex) des Gruppenschlüssels */
+  keyHash: char({ length: 64 }).notNull(),
+  source: mysqlEnum(ERROR_GROUP_SOURCES).notNull(),
+  /** Meldung (erste Zeile, bereinigt) des letzten Vorkommens */
+  title: varchar({ length: 300 }).notNull(),
+  /** „POST /api/missions/:id/aar → 500“ bzw. „Browser · /portal/missionen/:id“ */
+  location: varchar({ length: 255 }).notNull(),
+  /** oberste eigene Code-Zeile, z. B. server/lib/aar.ts:311 */
+  file: varchar({ length: 255 }),
+  /** Stacktrace des letzten Vorkommens (gekürzt) */
+  stack: text(),
+  /** Seite (nur Pfad) des letzten Vorkommens */
+  page: varchar({ length: 255 }),
+  firstSeenAt: instant().notNull(),
+  lastSeenAt: instant().notNull(),
+  /** alle Vorkommen (auch die, deren Einzeleintrag schon gelöscht ist) */
+  count: int({ unsigned: true }).notNull().default(0),
+  /** verschiedene angemeldete Personen */
+  people: int({ unsigned: true }).notNull().default(0),
+  state: mysqlEnum(ERROR_GROUP_STATES).notNull().default('open'),
+  stateChangedAt: instant(),
+  /** null = automatisch (wieder geöffnet, erwartet geschlossen) */
+  stateChangedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Stand (Commit), mit dem „behoben“ markiert wurde: kommt der Fehler in einem anderen Stand wieder, geht sie auf */
+  fixedRelease: varchar({ length: 40 }),
+  /** BUG-Ticket im Wünsche-Board */
+  wishId: fk().references(() => portalWish.id, { onDelete: 'set null' }),
+  /** Zähler beim Anlegen des Tickets („seit Ticket +N“) */
+  countAtTicket: int({ unsigned: true }),
+  firstRelease: varchar({ length: 40 }),
+  firstDeployNo: int({ unsigned: true }),
+  lastRelease: varchar({ length: 40 }),
+  lastDeployNo: int({ unsigned: true }),
+}, t => [
+  uniqueIndex('error_group_key_uq').on(t.keyHash),
+  index('error_group_state_idx').on(t.state, t.lastSeenAt),
+  index('error_group_last_idx').on(t.lastSeenAt),
+])
+
+export const errorEvent = mysqlTable('error_event', {
+  id: pk(),
+  groupId: fk().notNull().references(() => errorGroup.id, { onDelete: 'cascade' }),
+  at: instant().notNull(),
+  /** angemeldete Person; null = ohne Anmeldung oder ohne Anfrage (Job, Start) */
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  page: varchar({ length: 255 }),
+  /** „Firefox 146 · Windows“ */
+  browser: varchar({ length: 64 }),
+  /** Stand (Commit) des Servers beim Vorkommen */
+  releaseSha: varchar({ length: 40 }),
+  deployNo: int({ unsigned: true }),
+}, t => [
+  index('error_event_group_idx').on(t.groupId, t.at),
+  index('error_event_member_idx').on(t.groupId, t.memberId),
+  index('error_event_at_idx').on(t.at),
+])

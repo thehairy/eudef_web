@@ -1,6 +1,7 @@
 import { count, eq, schema as s } from '@eudef/db'
-import { loadDeploySummary } from '../../lib/deploy'
+import { buildInfo, loadDeploySummary } from '../../lib/deploy'
 import { loadJobsSummary } from '../../lib/dev-jobs'
+import { loadErrorSummary, loadFreshErrors, rememberDeployNo } from '../../lib/errors-log'
 import { loadDevChanges } from '../../lib/github-changes'
 import { loadRepoViews } from '../../lib/github-repos'
 
@@ -20,9 +21,14 @@ export default defineEventHandler(async (event) => {
     db.select({ n: count() }).from(s.githubChange).where(eq(s.githubChange.status, 'open')),
     loadJobsSummary(db),
   ])
+  // 05 Fehlerprotokoll: Kachel „Fehler 24 h“ und neue Fehler seit dem laufenden Stand
+  if (!('error' in deploy)) await rememberDeployNo(db, buildInfo().commit, deploy.liveNumber).catch(() => {})
+  const errors = await Promise.all([loadErrorSummary(db), loadFreshErrors(db)])
+    .then(([sum, fresh]) => ({ ...sum, freshGroups: fresh }), (e: Error) => ({ error: e.message }))
   const theme = new Map(repos.map(r => [r.key, r.theme]))
   return {
     deploy,
+    errors,
     github: {
       repos: repos.length,
       notInChangelog: (prOpen?.n ?? 0) + (chOpen?.n ?? 0),

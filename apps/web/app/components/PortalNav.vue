@@ -61,7 +61,8 @@ async function loadWishCount() {
 }
 onMounted(loadWishCount)
 watch(() => route.path, () => void loadWishCount())
-/* Entwicklerportal: Zähler aus dem Kurzstand (02 Deploy: wartende PRs, „!“ wenn ein Deploy hängt oder scheitert) */
+/* Entwicklerportal: Zähler aus dem Kurzstand (02 Deploy: wartende PRs, „!“ wenn ein Deploy hängt oder scheitert;
+   05 Fehlerprotokoll: offene Fehlergruppen) */
 const { data: devStatus, refresh: refreshDevStatus } = useDevStatus()
 watch(() => route.path, () => {
   if (dev.value) void refreshDevStatus()
@@ -70,6 +71,10 @@ function devCount(to: string): { count: number | string, tone: 'warn' | 'danger'
   // 04 Jobs: scheiternde Jobs, „!“ wenn der Takt nicht läuft
   const j = devStatus.value?.jobs
   if (to === '/entwickler/jobs') return j?.failing ? { count: j.failing, tone: 'danger' } : j?.tick === 'late' ? { count: '!', tone: 'danger' } : null
+  if (to === '/entwickler/fehler') {
+    const open = devStatus.value?.errors?.open ?? 0
+    return open ? { count: open, tone: 'danger' } : null
+  }
   const d = devStatus.value?.deploy
   if (!d || to !== '/entwickler/deploy') return null
   if (d.scene === 'stuck' || d.scene === 'failed') return { count: '!', tone: 'danger' }

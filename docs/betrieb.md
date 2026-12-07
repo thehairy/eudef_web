@@ -49,6 +49,7 @@ Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche J
 | `changelog:tick` | jede Minute | Changelog: geplante und „sobald live“ wartende Ausgaben veröffentlichen, gemergte PRs in den Eingang der Redaktion holen (07.2), PR-Umfang/Migrationen nachladen (mit `NUXT_GITHUB_TOKEN` 10 PRs je Minute, ohne gedrosselt 1 PR alle 10 Minuten), ungenutzte Changelog-Bilder nach einem Tag löschen |
 | `status:check` | jede Minute | Serverstatus (05.3): TeamSpeak, Gameserver, Skilltree und Portal prüfen, Ausfall nach drei Fehlversuchen mit automatischer Störungsmeldung, Meldungen auf Discord posten ([Serverstatus](#serverstatus-053)) |
 | `status:prune` | täglich 04:00 | Messwerte des Serverstatus nach 35 Tagen, Meldungen nach einem Jahr löschen |
+| `errors:prune` | täglich 04:15 | Fehlerprotokoll (Entwicklerportal 05): einzelne Vorkommen nach 30 Tagen löschen, Gruppen bleiben; „Nach Deploy erwartet“ nach 2 h Ruhe schließen |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 

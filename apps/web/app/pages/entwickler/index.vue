@@ -23,6 +23,13 @@ const deployError = computed(() => {
   return d && 'error' in d ? d.error : null
 })
 const deployChip = computed(() => devDeployChip(deploy.value))
+/* 05 Fehlerprotokoll */
+type ErrorSummary = Exclude<NonNullable<typeof data.value>['errors'], { error: string }>
+const errors = computed<ErrorSummary | null>(() => {
+  const e = data.value?.errors
+  return e && !('error' in e) ? e : null
+})
+const sinceLive = computed(() => (errors.value?.live.number ? `#${errors.value.live.number}` : 'dem Deploy'))
 const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const todos = computed<Todo[]>(() => {
   const g = data.value?.github
@@ -49,6 +56,14 @@ const todos = computed<Todo[]>(() => {
       const since = f.since ? ` Seit ${clock(f.since)}${f.count > 1 ? `, ${f.count} Fehlversuche` : ''}.` : ''
       out.push({ state: 'err', to: '/entwickler/jobs', title: `Job ${f.name} scheitert`, text: `${jobTruncate(f.error, 160)}${since} Nächster Versuch ${clock(f.next)}.` })
     }
+  }
+  const er = errors.value
+  if (er) {
+    for (const f of er.freshGroups) {
+      out.push({ state: 'err', to: `/entwickler/fehler?g=${f.id}`, title: `Neuer Fehler seit Deploy ${sinceLive.value}`, text: `${f.title} (${f.file ?? f.location}), ${f.count}× bei ${pl(f.people, 'Person', 'Personen')}.` })
+    }
+    const older = er.open - er.fresh
+    if (older > 0) out.push({ state: 'warn', to: '/entwickler/fehler', title: `${pl(older, 'offene Fehlergruppe', 'offene Fehlergruppen')}`, text: 'Ansehen und ein Ticket anlegen, ignorieren oder als behoben markieren.' })
   }
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
@@ -91,6 +106,13 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           :value="deploy?.waiting === null || !deploy ? '–' : deploy.waiting === 1 ? '1 PR' : `${deploy.waiting} PRs`"
           :state="deploy?.waiting ? 'warn' : 'ok'"
           :sub="!deploy ? '' : deploy.waiting ? (deploy.migrations.length ? `mit Migration ${deploy.migrations.map(m => m.slice(0, 4)).join(', ')}` : 'ohne Migration') : 'main ist live'"
+        />
+        <DevTile
+          to="/entwickler/fehler"
+          label="Fehler 24 h"
+          :value="errors ? errors.events24h : '–'"
+          :state="!errors ? 'warn' : errors.open ? 'err' : 'ok'"
+          :sub="!errors ? 'Fehlerprotokoll lässt sich nicht lesen' : errors.open ? `${pl(errors.open, 'offene Gruppe', 'offene Gruppen')}${errors.fresh ? `, ${errors.fresh} neu seit ${sinceLive}` : ''}` : 'keine offenen Gruppen'"
         />
         <DevTile
           to="/entwickler/github"
