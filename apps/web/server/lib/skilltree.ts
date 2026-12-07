@@ -1,7 +1,7 @@
 /**
  * Skilltree (LMS, SkillTree der NSA auf lms.eudef.eu), Stufe 1: Konto verknüpfen und Fortschritt anzeigen.
  *
- * - Einstellungen im setting-Key 'skilltree': An/Aus, Adresse, Projekte. Je Projekt Client-ID und Client-Secret aus
+ * - Einstellungen im setting-Key 'skilltree': An/Aus, Adresse, Projekte. Je Projekt das Client-Secret aus
  *   „Project → Access → Trusted Client Properties“; das Secret liegt verschlüsselt in der DB (secret-box) und geht nie
  *   an den Browser. Pflege nur Superuser.
  * - Verknüpfen: Das Mitglied trägt seinen Skilltree-Benutzernamen ein (skilltree_link, unbestätigt), jemand mit
@@ -24,7 +24,6 @@ const PROGRESS_TTL_MS = 5 * 60_000
 const StoredProject = z.object({
   projectId: z.string(),
   name: z.string().default(''),
-  clientId: z.string().default(''),
   /** Verschlüsselt; '' = nicht gesetzt */
   secretBox: z.string().default(''),
   areaId: z.number().int().positive().nullable().default(null),
@@ -36,7 +35,8 @@ const Stored = z.object({
 })
 export type StoredSkilltree = z.infer<typeof Stored>
 
-export interface SkilltreeProject { projectId: string, name: string, clientId: string, secret: string, areaId: number | null }
+/** Im Skilltree ist die Client-ID immer die Projekt-ID (AuthorizationServerConfig), ein Token gilt nur für sein Projekt. */
+export interface SkilltreeProject { projectId: string, name: string, secret: string, areaId: number | null }
 export interface SkilltreeConfig { enabled: boolean, url: string, projects: SkilltreeProject[] }
 
 /** Umgebung: Vorbelegung der Adresse (NUXT_PUBLIC_SKILLTREE_URL) und Schlüssel für Secrets */
@@ -64,7 +64,6 @@ export function effectiveSkilltree(stored: StoredSkilltree, env: SkilltreeEnv): 
     projects: stored.projects.map(p => ({
       projectId: p.projectId,
       name: p.name || p.projectId,
-      clientId: p.clientId || p.projectId,
       secret: p.secretBox ? tryDecryptSecret(env.secretKey, p.secretBox, `Skilltree-Secret ${p.projectId}`) : '',
       areaId: p.areaId,
     })),
@@ -76,7 +75,7 @@ export async function loadSkilltree(db: Db, env: SkilltreeEnv): Promise<Skilltre
 }
 
 /** Projekte, für die das Portal ein Token holen kann */
-const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret && p.clientId)
+const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret)
 const isReady = (cfg: SkilltreeConfig) => cfg.enabled && Boolean(cfg.url) && usable(cfg).length > 0
 
 /* ---------- Schnittstelle zum Skilltree ---------- */
@@ -105,7 +104,7 @@ export async function skilltreeToken(cfg: SkilltreeConfig, project: SkilltreePro
   const res = await call(fetcher, `${cfg.url}/oauth/token`, {
     method: 'POST',
     headers: {
-      'authorization': `Basic ${Buffer.from(`${project.clientId}:${project.secret}`).toString('base64')}`,
+      'authorization': `Basic ${Buffer.from(`${project.projectId}:${project.secret}`).toString('base64')}`,
       'content-type': 'application/x-www-form-urlencoded',
     },
     body: new URLSearchParams({ grant_type: 'client_credentials', proxy_user: username }).toString(),
@@ -256,7 +255,6 @@ export function publicSkilltreeSettings(stored: StoredSkilltree, env: SkilltreeE
     projects: stored.projects.map((p, i) => ({
       projectId: p.projectId,
       name: p.name,
-      clientId: p.clientId,
       areaId: p.areaId,
       secretState: !p.secretBox ? 'missing' as const : cfg.projects[i]!.secret ? 'stored' as const : 'unreadable' as const,
     })),
@@ -287,7 +285,7 @@ export async function skilltreeAdminData(db: Db, env: SkilltreeEnv) {
 export interface SkilltreeSettingsInput {
   enabled: boolean
   url: string
-  projects: { projectId: string, name: string, clientId: string, areaId: number | null, /** undefined = unverändert, '' = löschen */ secret?: string }[]
+  projects: { projectId: string, name: string, areaId: number | null, /** undefined = unverändert, '' = löschen */ secret?: string }[]
 }
 
 /** Nur Superuser: Adresse, Schalter, Projekte mit Secrets */
@@ -313,7 +311,7 @@ export async function saveSkilltreeSettings(db: Db, actor: { id: number, isSuper
         }
       }
     }
-    return { projectId: p.projectId.trim(), name: p.name.trim(), clientId: p.clientId.trim(), areaId: p.areaId, secretBox }
+    return { projectId: p.projectId.trim(), name: p.name.trim(), areaId: p.areaId, secretBox }
   })
   const next: StoredSkilltree = { enabled: input.enabled, url, projects }
   await db.insert(s.setting).values({ key: SKILLTREE_SETTING_KEY, value: next, updatedById: actor.id })

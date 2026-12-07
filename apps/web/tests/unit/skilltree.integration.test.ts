@@ -74,7 +74,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
   it('Einstellungen nur Superuser; Secret verschlüsselt, bleibt bei leerem Feld', async () => {
     await expect(saveSkilltreeSettings(db, { id: ids.trainer!, isSuperuser: false }, { enabled: true, url: '', projects: [] }, KEY)).rejects.toBeInstanceOf(ServiceError)
     await saveSkilltreeSettings(db, { id: ids.admin!, isSuperuser: true }, {
-      enabled: true, url: 'https://lms.example.invalid/', projects: [{ projectId: 'grund', name: 'Grundausbildung', clientId: '', areaId: null, secret: 'geheim-1' }],
+      enabled: true, url: 'https://lms.example.invalid/', projects: [{ projectId: 'grund', name: 'Grundausbildung', areaId: null, secret: 'geheim-1' }],
     }, KEY)
     const stored = await loadStoredSkilltree(db)
     expect(stored.url).toBe('https://lms.example.invalid')
@@ -82,7 +82,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     expect(JSON.stringify(stored)).not.toContain('geheim-1')
     // erneut speichern ohne Secret: bleibt
     await saveSkilltreeSettings(db, { id: ids.admin!, isSuperuser: true }, {
-      enabled: true, url: 'https://lms.example.invalid', projects: [{ projectId: 'grund', name: 'Grundausbildung', clientId: '', areaId: null }],
+      enabled: true, url: 'https://lms.example.invalid', projects: [{ projectId: 'grund', name: 'Grundausbildung', areaId: null }],
     }, KEY)
     const admin = await skilltreeAdminData(db, env)
     expect(admin.settings.projects[0]!.secretState).toBe('stored')

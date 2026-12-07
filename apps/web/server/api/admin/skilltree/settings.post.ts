@@ -7,7 +7,6 @@ const Body = z.object({
   projects: z.array(z.object({
     projectId: z.string().trim().min(1).max(128),
     name: z.string().trim().max(128),
-    clientId: z.string().trim().max(128),
     areaId: z.number().int().positive().nullable(),
     /** Fehlt = unverändert; '' = löschen */
     secret: z.string().max(512).optional(),

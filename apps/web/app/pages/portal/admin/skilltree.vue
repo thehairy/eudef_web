@@ -32,7 +32,7 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
 }
 
 /* Einstellungen (nur Superuser) */
-interface ProjectRow { projectId: string, name: string, clientId: string, areaId: number | null, secret: string, clearSecret: boolean, secretState: 'stored' | 'unreadable' | 'missing' }
+interface ProjectRow { projectId: string, name: string, areaId: number | null, secret: string, clearSecret: boolean, secretState: 'stored' | 'unreadable' | 'missing' }
 const form = reactive<{ enabled: boolean, url: string, projects: ProjectRow[] }>({ enabled: false, url: '', projects: [] })
 watch(() => data.value?.settings, (st) => {
   if (!st) return
@@ -41,7 +41,7 @@ watch(() => data.value?.settings, (st) => {
   form.projects = st.projects.map(p => ({ ...p, secret: '', clearSecret: false }))
 }, { immediate: true })
 function addProject() {
-  form.projects.push({ projectId: '', name: '', clientId: '', areaId: null, secret: '', clearSecret: false, secretState: 'missing' })
+  form.projects.push({ projectId: '', name: '', areaId: null, secret: '', clearSecret: false, secretState: 'missing' })
 }
 const removeProject = (i: number) => form.projects.splice(i, 1)
 const SECRET_STATE: Record<ProjectRow['secretState'], string> = {
@@ -56,7 +56,6 @@ function saveSettings() {
     projects: form.projects.filter(p => p.projectId.trim()).map(p => ({
       projectId: p.projectId,
       name: p.name,
-      clientId: p.clientId,
       areaId: p.areaId,
       ...(p.secret ? { secret: p.secret } : p.clearSecret ? { secret: '' } : {}),
     })),
@@ -147,7 +146,7 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
             <div class="flex flex-col gap-2">
               <EuLabel>PROJEKTE</EuLabel>
               <p class="m-0 text-[12px] text-ink-dim">
-                Projekt-ID, Client-ID und Client-Secret stehen im Skilltree unter Projekt → Access → Trusted Client
+                Projekt-ID und Client-Secret stehen im Skilltree unter Projekt → Access → Trusted Client
                 Properties. Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.
               </p>
               <div
@@ -172,17 +171,6 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
                     maxlength="128"
                     placeholder="z. B. Grundausbildung"
                     data-testid="st-project-name"
-                  />
-                </EuField>
-                <EuField
-                  label="Client-ID"
-                  hint="leer = Projekt-ID"
-                >
-                  <EuInput
-                    v-model="p.clientId"
-                    size="s"
-                    maxlength="128"
-                    autocomplete="off"
                   />
                 </EuField>
                 <EuField
