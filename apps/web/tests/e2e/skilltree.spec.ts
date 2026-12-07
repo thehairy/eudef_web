@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { eq, like, schema as s } from '@eudef/db'
+import { eq, inArray, like, schema as s } from '@eudef/db'
 import { MOCK_PORT } from './support/fixtures.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 import { openDb } from './support/seed.ts'
@@ -9,6 +9,15 @@ import { openDb } from './support/seed.ts'
  * die Verknüpfung im Konto an, ein Ausbilder sieht nach und bestätigt, danach zeigt das Profil Level und Punkte.
  * Mit SHOT_DIR entstehen dabei Screenshots.
  */
+/** Test-Meilensteine löschen; Skilltree-Meldungen mit Bedingung darauf zuerst (ihre Bedingung hält den Meilenstein) */
+async function dropE2eMilestones(db: ReturnType<typeof openDb>['db'], name = 'E2E-Funklehrgang-%') {
+  const ms = await db.select({ id: s.milestone.id }).from(s.milestone).where(like(s.milestone.name, name))
+  if (!ms.length) return
+  const conds = await db.select({ id: s.skilltreeReportCondition.reportId }).from(s.skilltreeReportCondition).where(inArray(s.skilltreeReportCondition.milestoneId, ms.map(m => m.id)))
+  if (conds.length) await db.delete(s.skilltreeReport).where(inArray(s.skilltreeReport.id, conds.map(c => c.id)))
+  await db.delete(s.milestone).where(inArray(s.milestone.id, ms.map(m => m.id)))
+}
+
 const shot = async (page: import('@playwright/test').Page, name: string) => {
   if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png`, fullPage: true })
 }
@@ -26,8 +35,8 @@ test.describe('Skilltree-Anbindung', () => {
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       await db.delete(s.setting).where(eq(s.setting.key, 'skilltree'))
-      // Reste eines abgebrochenen Laufs (Phase-3-Meilenstein)
-      await db.delete(s.milestone).where(like(s.milestone.name, 'E2E-Funklehrgang-%'))
+      // Reste eines abgebrochenen Laufs (Phase-3-Meilenstein, Phase-4-Meldung daran)
+      await dropE2eMilestones(db)
       await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.username, username))
       await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, learnerId!))
     }
@@ -188,6 +197,25 @@ test.describe('Skilltree-Anbindung', () => {
     await editor.getByTestId('tc-lms-save').click()
     await expect(msRow.getByTestId('tc-milestone-lms')).toHaveText('Skilltree: SITREP')
     await shot(admin, '6-ausbildungscenter-skilltree')
+    // Phase 4: Skilltree-Meldung „wenn Meilenstein“ – vor dem Abgleich anlegen, damit die Meldung erst danach fällig wird
+    await area.getByTestId('tc-report-add').click()
+    const rEd = area.getByTestId('tc-report-editor')
+    await expect(rEd.getByTestId('tc-report-project')).toHaveValue('e2e-grundausbildung')
+    await rEd.getByTestId('tc-report-skill').selectOption('funkdisziplin')
+    await rEd.getByTestId('tc-report-condition-kind').first().selectOption('milestone')
+    await rEd.getByRole('combobox', { name: 'Meilenstein' }).selectOption({ label: ms })
+    await rEd.getByTestId('tc-report-condition-add').click()
+    await rEd.getByTestId('tc-report-condition-join').click()
+    await rEd.getByTestId('tc-report-condition-kind').nth(1).selectOption('roleEvents')
+    await rEd.getByTestId('tc-report-condition-amount').last().fill('25')
+    await rEd.getByTestId('tc-report-condition-amount').last().blur()
+    await expect(rEd).toContainText(`Wenn Meilenstein „${ms}“ oder mind. 25 Einsätze als`)
+    await rEd.scrollIntoViewIfNeeded()
+    await shot(admin, '7b-skilltree-meldung-editor')
+    await rEd.getByTestId('tc-report-save').click()
+    await expect(admin.locator('[data-slot="title"]', { hasText: 'Skilltree-Meldung „Funkdisziplin“ gespeichert.' })).toBeVisible()
+    const report = area.getByTestId('tc-report').filter({ hasText: ms })
+    await expect(report.getByTestId('tc-report-counts')).toHaveText('0 gemeldet · 0 Genehmigung')
     await area.getByTestId('tc-lms-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: /Abgleich fertig: [1-9]\d* Meilenstein/ })).toBeVisible()
     await learner.goto('/portal/profil?tab=ausb')
@@ -197,10 +225,18 @@ test.describe('Skilltree-Anbindung', () => {
     await expect(got.getByTestId('training-milestone-lms')).toBeVisible()
     await got.scrollIntoViewIfNeeded()
     await shot(learner, '7-profil-meilenstein')
+    // Phase 4: jetzt erfüllt der Lernende die Meldung → einmal ins LMS (Attrappe verlangt XSRF wie 5.0)
+    await area.getByTestId('tc-reports-sync').click()
+    await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 1 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
+    await expect(report.getByTestId('tc-report-counts')).toHaveText('1 gemeldet · 0 Genehmigung')
+    await report.scrollIntoViewIfNeeded()
+    await shot(admin, '8-skilltree-meldung')
+    await area.getByTestId('tc-reports-sync').click()
+    await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 0 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
     {
       const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
       try {
-        await db.delete(s.milestone).where(eq(s.milestone.name, ms))
+        await dropE2eMilestones(db, ms)
       }
       finally {
         await pool.end()

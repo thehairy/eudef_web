@@ -48,7 +48,7 @@ async function fetchXsrf(cfg: SkilltreeConfig, fetcher: Fetcher): Promise<string
 
 const short = (t: string) => (t.length > 300 ? `${t.slice(0, 300)}…` : t)
 
-async function postOnce(cfg: SkilltreeConfig, project: SkilltreeProject, skillId: string, token: string, timestamp: number, fetcher: Fetcher, xsrf: string | null) {
+async function postOnce(cfg: SkilltreeConfig, project: SkilltreeProject, skillId: string, token: string, body: Record<string, unknown>, fetcher: Fetcher, xsrf: string | null) {
   const url = `${cfg.url}/api/projects/${encodeURIComponent(project.projectId)}/skills/${encodeURIComponent(skillId)}`
   const res = await call(fetcher, url, {
     method: 'POST',
@@ -57,7 +57,7 @@ async function postOnce(cfg: SkilltreeConfig, project: SkilltreeProject, skillId
       'content-type': 'application/json',
       ...(xsrf ? { 'x-xsrf-token': xsrf, 'cookie': `XSRF-TOKEN=${encodeURIComponent(xsrf)}` } : {}),
     },
-    body: JSON.stringify({ timestamp }),
+    body: JSON.stringify(body),
   })
   const text = await res.text().catch(() => '')
   let parsed: SkillEventResult | null = null
@@ -71,14 +71,20 @@ async function postOnce(cfg: SkilltreeConfig, project: SkilltreeProject, skillId
   return { status: res.status, ok: res.ok, text, parsed }
 }
 
+/** Höchstlänge der Begründung (approvalRequestedMsg); SkillTree begrenzt sie selbst, wir kürzen vorher */
+const MESSAGE_MAX = 250
+
 /**
- * Einen Skill für einen LMS-Benutzer melden. Liefert alle Versuche (für die Diagnose) und das Ergebnis des
- * erfolgreichen Versuchs. Wirft nur bei Token-/Netzfehlern.
+ * Einen Skill für einen LMS-Benutzer melden. `message` landet bei Skills mit Genehmigung als Begründung im LMS
+ * (approvalRequestedMsg), z. B. Name des Mitglieds und Grund. Liefert alle Versuche (für die Diagnose) und das
+ * Ergebnis des erfolgreichen Versuchs. Wirft nur bei Token-/Netzfehlern.
  */
-export async function reportSkilltreeSkill(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, skillId: string, timestamp: number, fetcher: Fetcher = fetch) {
+export async function reportSkilltreeSkill(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, skillId: string, timestamp: number, fetcher: Fetcher = fetch, opts: { message?: string } = {}) {
   const token = await skilltreeToken(cfg, project, username, fetcher)
+  const msg = opts.message?.trim()
+  const body = { timestamp, ...(msg ? { approvalRequestedMsg: msg.length > MESSAGE_MAX ? `${msg.slice(0, MESSAGE_MAX - 1)}…` : msg } : {}) }
   const attempts: ReportAttempt[] = []
-  let r = await postOnce(cfg, project, skillId, token, timestamp, fetcher, null)
+  let r = await postOnce(cfg, project, skillId, token, body, fetcher, null)
   attempts.push({ mode: 'plain', status: r.status, detail: short(r.text) })
   if (r.status === 403) {
     const xsrf = await fetchXsrf(cfg, fetcher)
@@ -86,7 +92,7 @@ export async function reportSkilltreeSkill(cfg: SkilltreeConfig, project: Skillt
       attempts.push({ mode: 'csrf', status: null, detail: 'Das LMS hat kein XSRF-TOKEN-Cookie gesetzt.' })
     }
     else {
-      r = await postOnce(cfg, project, skillId, token, timestamp, fetcher, xsrf)
+      r = await postOnce(cfg, project, skillId, token, body, fetcher, xsrf)
       attempts.push({ mode: 'csrf', status: r.status, detail: short(r.text) })
     }
   }
@@ -130,9 +136,13 @@ export async function testSkilltreeReport(db: Db, env: SkilltreeEnv, actorId: nu
   if (!username) throw new ServiceError('Bitte einen Benutzernamen angeben (oder das eigene Konto verknüpfen).', 400)
 
   forgetSkilltreeToken(cfg, project, username)
+  // Begründung wie bei echten Meldungen: Rufname des verknüpften Mitglieds, sonst der Benutzername
+  const [who] = await db.select({ callsign: s.member.callsign }).from(s.skilltreeLink)
+    .innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId)).where(eq(s.skilltreeLink.username, username))
+  const message = `EUDEF-Portal: ${who?.callsign ?? username} – Meldung testen (Adminpanel)`
   let report: Awaited<ReturnType<typeof reportSkilltreeSkill>>
   try {
-    report = await reportSkilltreeSkill(cfg, project, username, input.skillId, Date.now(), fetcher)
+    report = await reportSkilltreeSkill(cfg, project, username, input.skillId, Date.now(), fetcher, { message })
   }
   catch (e) {
     return { username, ok: false, mode: null, result: null, attempts: [{ mode: 'plain' as const, status: null, detail: e instanceof Error ? e.message : 'Fehler' }], after: null }

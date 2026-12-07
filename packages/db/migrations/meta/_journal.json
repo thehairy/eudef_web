@@ -323,6 +323,13 @@
       "when": 1796657956992,
       "tag": "0046_skilltree_milestones",
       "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "5",
+      "when": 1796662657169,
+      "tag": "0047_skilltree_reports",
+      "breakpoints": true
     }
   ]
 }
