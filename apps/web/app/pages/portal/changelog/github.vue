@@ -5,10 +5,11 @@
  * Deploy-PRs (main → netcup) und Merge-Commits erscheinen nicht. Was gemergt, aber noch nicht ausgerollt ist,
  * trägt „NOCH NICHT LIVE“. Oben der letzte Deploy und offene PRs in den Entwicklungszweig („In Arbeit“ = Entwurf,
  * „Im Test“ = bereit zur Prüfung). Je PR Umfang und neue Migrationen (mit NUXT_GITHUB_TOKEN) und der Stand im Changelog;
- * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an.
+ * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an. Gestapelte PRs tragen „STACK 2/3“.
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
+import { stackRows } from '~/utils/github-stacks'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'GitHub-Changelog · EUDEF', robots: 'noindex' })
@@ -88,8 +89,16 @@ const days = computed(() => {
     if (last?.day === day) last.pulls.push(p)
     else groups.push({ day, pulls: [p] })
   }
-  return groups
+  // Gestapelte PRs eines Tages als Block, oberster PR zuerst
+  return groups.map(g => ({ day: g.day, rows: stackRows(g.pulls) }))
 })
+const openRows = computed(() => stackRows(data.value?.open ?? []))
+
+/* Stack-Block: Kopfzeile und linke Akzentkante, letzte Zeile schließt den Block mit normaler Trennlinie */
+const STACK_ROW = 'border-l-2 border-l-accent bg-surface-300/40 pl-[18px]'
+function stackHead(h: { number: number, size: number, shown: number }) {
+  return h.shown < h.size ? `Stack #${h.number} · ${h.shown} von ${h.size} PRs` : `Stack #${h.number} · ${h.size} PRs`
+}
 
 /* Commits je PR erst beim Aufklappen laden */
 interface PullCommit { sha: string, shortSha: string, url: string, title: string, author: string, date: string }
@@ -233,53 +242,73 @@ async function openCommits(n: number, ev: Event) {
       >
         <h2 class="m-0 flex flex-wrap items-baseline gap-3 border-b border-line px-5 py-3 font-mono text-[12px] font-normal tracking-[0.06em] text-warn-text">
           IN ARBEIT / IM TEST
-          <span class="text-ink-dim">{{ data.open.length }} offene PRs in main, noch nicht gemergt</span>
+          <span class="text-ink-dim">{{ data.open.length }} offene PRs, noch nicht in main gemergt</span>
         </h2>
         <ul class="m-0 flex list-none flex-col p-0">
-          <li
-            v-for="o in data.open"
+          <template
+            v-for="{ pull: o, head, inStack, last } in openRows"
             :key="o.number"
-            class="border-b border-line px-5 py-3 last:border-b-0"
-            data-testid="github-open-pull"
           >
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-              <span class="text-[15px] font-semibold text-ink">{{ o.title }}</span>
-              <EuChip
-                :variant="o.draft ? 'dim' : 'pending'"
-                size="s"
-              >
-                {{ o.draft ? 'In Arbeit' : 'Im Test' }}
-              </EuChip>
-              <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
-                <a
-                  :href="o.url"
-                  target="_blank"
-                  rel="noopener"
-                  class="text-accent-text no-underline hover:underline"
-                >#{{ o.number }}</a>
-                <span>{{ o.author }}</span>
-                <span v-if="o.updatedAt">geändert {{ fmtWhen(o.updatedAt) }}</span>
-              </span>
-            </div>
-            <details
-              v-if="o.body.length"
-              class="mt-1.5 text-[13px] text-ink-soft"
+            <li
+              v-if="head"
+              :class="STACK_ROW"
+              class="px-5 pt-3 pb-0 font-mono text-[11px] tracking-[0.08em] text-accent-text uppercase"
+              data-testid="github-stack-head"
             >
-              <summary class="cursor-pointer text-ink-muted select-none">
-                Beschreibung
-              </summary>
-              <div class="mt-2 flex flex-col gap-1.5 leading-normal">
-                <p
-                  v-for="(b, bi) in o.body"
-                  :key="bi"
-                  class="m-0"
-                  :class="b.kind === 'h' ? 'mt-1 font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase' : b.kind === 'li' ? 'pl-4 -indent-3' : ''"
+              {{ stackHead(head) }}
+            </li>
+            <li
+              class="px-5 py-3"
+              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-b-surface-300' : 'border-b border-line last:border-b-0']"
+              data-testid="github-open-pull"
+            >
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+                <span class="text-[15px] font-semibold text-ink">{{ o.title }}</span>
+                <EuChip
+                  :variant="o.draft ? 'dim' : 'pending'"
+                  size="s"
                 >
-                  {{ b.kind === 'li' ? '• ' : '' }}{{ b.text }}
-                </p>
+                  {{ o.draft ? 'In Arbeit' : 'Im Test' }}
+                </EuChip>
+                <EuChip
+                  v-if="o.stack"
+                  size="s"
+                  :title="`Gestapelter PR: Teil ${o.stack.position} von ${o.stack.size} in Stack #${o.stack.number}`"
+                  data-testid="github-stack"
+                >
+                  Stack {{ o.stack.position }}/{{ o.stack.size }}
+                </EuChip>
+                <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
+                  <a
+                    :href="o.url"
+                    target="_blank"
+                    rel="noopener"
+                    class="text-accent-text no-underline hover:underline"
+                  >#{{ o.number }}</a>
+                  <span>{{ o.author }}</span>
+                  <span v-if="o.updatedAt">geändert {{ fmtWhen(o.updatedAt) }}</span>
+                </span>
               </div>
-            </details>
-          </li>
+              <details
+                v-if="o.body.length"
+                class="mt-1.5 text-[13px] text-ink-soft"
+              >
+                <summary class="cursor-pointer text-ink-muted select-none">
+                  Beschreibung
+                </summary>
+                <div class="mt-2 flex flex-col gap-1.5 leading-normal">
+                  <p
+                    v-for="(b, bi) in o.body"
+                    :key="bi"
+                    class="m-0"
+                    :class="b.kind === 'h' ? 'mt-1 font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase' : b.kind === 'li' ? 'pl-4 -indent-3' : ''"
+                  >
+                    {{ b.kind === 'li' ? '• ' : '' }}{{ b.text }}
+                  </p>
+                </div>
+              </details>
+            </li>
+          </template>
         </ul>
       </section>
       <p
@@ -307,151 +336,171 @@ async function openCommits(n: number, ev: Event) {
           {{ formatGermanDate(g.day) }}
         </h2>
         <ul class="m-0 flex list-none flex-col p-0">
-          <li
-            v-for="p in g.pulls"
+          <template
+            v-for="{ pull: p, head, inStack, last } in g.rows"
             :key="p.number"
-            class="border-b border-line px-5 py-3 last:border-b-0"
-            data-testid="github-pull"
           >
-            <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
-              <span class="text-[15px] font-semibold text-ink">{{ p.title }}</span>
-              <EuChip
-                v-if="p.live === false"
-                variant="pending"
-                size="s"
-              >
-                Noch nicht live
-              </EuChip>
-              <EuChip
-                v-for="m in p.info?.migrations ?? []"
-                :key="m"
-                variant="danger"
-                size="s"
-                :title="`Neue Migration ${m}`"
-                data-testid="github-migration"
-              >
-                DB {{ m.slice(0, 4) }}
-              </EuChip>
-              <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
-                <a
-                  :href="p.url"
-                  target="_blank"
-                  rel="noopener"
-                  class="text-accent-text no-underline hover:underline"
-                >#{{ p.number }}</a>
-                <span>{{ p.author }}</span>
-                <span>{{ fmtSlotTime(p.mergedAt) }}</span>
-              </span>
-            </div>
-            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-ink-muted">
-              <span
-                v-if="p.info"
-                class="font-mono"
-                data-testid="github-size"
-              ><span class="text-ok-text">+{{ p.info.additions }}</span> <span class="text-danger-text">−{{ p.info.deletions }}</span> · {{ p.info.changedFiles }} Dateien</span>
-              <span class="flex-1" />
-              <NuxtLink
-                v-if="p.changelog?.status === 'taken' && p.changelog.entryId"
-                :to="`/portal/changelog/redaktion?id=${p.changelog.entryId}`"
-                class="no-underline"
-                data-testid="github-in-changelog"
-              >
+            <li
+              v-if="head"
+              :class="STACK_ROW"
+              class="px-5 pt-3 pb-0 font-mono text-[11px] tracking-[0.08em] text-accent-text uppercase"
+              data-testid="github-stack-head"
+            >
+              {{ stackHead(head) }}
+            </li>
+            <li
+              class="px-5 py-3"
+              :class="[inStack && STACK_ROW, inStack && !last ? 'border-b border-b-surface-300' : 'border-b border-line last:border-b-0']"
+              data-testid="github-pull"
+            >
+              <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1.5">
+                <span class="text-[15px] font-semibold text-ink">{{ p.title }}</span>
                 <EuChip
-                  variant="ok"
+                  v-if="p.live === false"
+                  variant="pending"
                   size="s"
                 >
-                  {{ p.changelog.edition ? `Im Changelog · ${p.changelog.edition}` : 'Im Changelog-Entwurf' }}
+                  Noch nicht live
                 </EuChip>
-              </NuxtLink>
-              <EuChip
-                v-else-if="p.changelog?.status === 'internal'"
-                size="s"
-              >
-                Intern
-              </EuChip>
-              <EuButton
-                v-else
-                size="s"
-                :disabled="taking === p.number"
-                data-testid="github-take"
-                @click="take(p.number)"
-              >
-                In Entwurf übernehmen
-              </EuButton>
-            </div>
-            <div class="mt-1.5 flex flex-col gap-1.5 text-[13px] text-ink-soft">
-              <details v-if="p.body.length">
-                <summary class="cursor-pointer text-ink-muted select-none">
-                  Beschreibung
-                </summary>
-                <div class="mt-2 flex flex-col gap-1.5 leading-normal">
-                  <template
-                    v-for="(b, bi) in p.body"
-                    :key="bi"
+                <EuChip
+                  v-if="p.stack"
+                  size="s"
+                  :title="`Gestapelter PR: Teil ${p.stack.position} von ${p.stack.size} in Stack #${p.stack.number}`"
+                  data-testid="github-stack"
+                >
+                  Stack {{ p.stack.position }}/{{ p.stack.size }}
+                </EuChip>
+                <EuChip
+                  v-for="m in p.info?.migrations ?? []"
+                  :key="m"
+                  variant="danger"
+                  size="s"
+                  :title="`Neue Migration ${m}`"
+                  data-testid="github-migration"
+                >
+                  DB {{ m.slice(0, 4) }}
+                </EuChip>
+                <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
+                  <a
+                    :href="p.url"
+                    target="_blank"
+                    rel="noopener"
+                    class="text-accent-text no-underline hover:underline"
+                  >#{{ p.number }}</a>
+                  <span>{{ p.author }}</span>
+                  <span>{{ fmtSlotTime(p.mergedAt) }}</span>
+                </span>
+              </div>
+              <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5 text-[12px] text-ink-muted">
+                <span
+                  v-if="p.info"
+                  class="font-mono"
+                  data-testid="github-size"
+                ><span class="text-ok-text">+{{ p.info.additions }}</span> <span class="text-danger-text">−{{ p.info.deletions }}</span> · {{ p.info.changedFiles }} Dateien</span>
+                <span class="flex-1" />
+                <NuxtLink
+                  v-if="p.changelog?.status === 'taken' && p.changelog.entryId"
+                  :to="`/portal/changelog/redaktion?id=${p.changelog.entryId}`"
+                  class="no-underline"
+                  data-testid="github-in-changelog"
+                >
+                  <EuChip
+                    variant="ok"
+                    size="s"
                   >
-                    <h3
-                      v-if="b.kind === 'h'"
-                      class="m-0 mt-1 font-mono text-[11px] font-normal tracking-[0.08em] text-ink-muted uppercase"
+                    {{ p.changelog.edition ? `Im Changelog · ${p.changelog.edition}` : 'Im Changelog-Entwurf' }}
+                  </EuChip>
+                </NuxtLink>
+                <EuChip
+                  v-else-if="p.changelog?.status === 'internal'"
+                  size="s"
+                >
+                  Intern
+                </EuChip>
+                <EuButton
+                  v-else
+                  size="s"
+                  :disabled="taking === p.number"
+                  data-testid="github-take"
+                  @click="take(p.number)"
+                >
+                  In Entwurf übernehmen
+                </EuButton>
+              </div>
+              <div class="mt-1.5 flex flex-col gap-1.5 text-[13px] text-ink-soft">
+                <details v-if="p.body.length">
+                  <summary class="cursor-pointer text-ink-muted select-none">
+                    Beschreibung
+                  </summary>
+                  <div class="mt-2 flex flex-col gap-1.5 leading-normal">
+                    <template
+                      v-for="(b, bi) in p.body"
+                      :key="bi"
                     >
-                      {{ b.text }}
-                    </h3>
+                      <h3
+                        v-if="b.kind === 'h'"
+                        class="m-0 mt-1 font-mono text-[11px] font-normal tracking-[0.08em] text-ink-muted uppercase"
+                      >
+                        {{ b.text }}
+                      </h3>
+                      <p
+                        v-else-if="b.kind === 'li'"
+                        class="m-0 pl-4 -indent-3"
+                      >
+                        • {{ b.text }}
+                      </p>
+                      <p
+                        v-else
+                        class="m-0"
+                      >
+                        {{ b.text }}
+                      </p>
+                    </template>
+                  </div>
+                </details>
+                <details
+                  data-testid="github-commits"
+                  @toggle="openCommits(p.number, $event)"
+                >
+                  <summary class="cursor-pointer text-ink-muted select-none">
+                    Commits
+                  </summary>
+                  <template v-if="commits[p.number]">
                     <p
-                      v-else-if="b.kind === 'li'"
-                      class="m-0 pl-4 -indent-3"
+                      v-if="commits[p.number]!.state === 'loading'"
+                      class="m-0 mt-2 text-ink-muted"
                     >
-                      • {{ b.text }}
+                      Lädt …
                     </p>
                     <p
+                      v-else-if="commits[p.number]!.state === 'error'"
+                      class="m-0 mt-2 text-danger-text"
+                    >
+                      {{ (commits[p.number] as { message: string }).message }}
+                    </p>
+                    <ul
                       v-else
-                      class="m-0"
+                      class="m-0 mt-2 flex list-none flex-col gap-1 p-0"
                     >
-                      {{ b.text }}
-                    </p>
+                      <li
+                        v-for="c in (commits[p.number] as { list: PullCommit[] }).list"
+                        :key="c.sha"
+                        class="flex flex-wrap items-baseline gap-x-2.5"
+                      >
+                        <a
+                          :href="c.url"
+                          target="_blank"
+                          rel="noopener"
+                          class="font-mono text-[12px] text-ink-muted no-underline hover:underline"
+                        >{{ c.shortSha }}</a>
+                        <span>{{ c.title }}</span>
+                      </li>
+                    </ul>
                   </template>
-                </div>
-              </details>
-              <details
-                data-testid="github-commits"
-                @toggle="openCommits(p.number, $event)"
-              >
-                <summary class="cursor-pointer text-ink-muted select-none">
-                  Commits
-                </summary>
-                <template v-if="commits[p.number]">
-                  <p
-                    v-if="commits[p.number]!.state === 'loading'"
-                    class="m-0 mt-2 text-ink-muted"
-                  >
-                    Lädt …
-                  </p>
-                  <p
-                    v-else-if="commits[p.number]!.state === 'error'"
-                    class="m-0 mt-2 text-danger-text"
-                  >
-                    {{ (commits[p.number] as { message: string }).message }}
-                  </p>
-                  <ul
-                    v-else
-                    class="m-0 mt-2 flex list-none flex-col gap-1 p-0"
-                  >
-                    <li
-                      v-for="c in (commits[p.number] as { list: PullCommit[] }).list"
-                      :key="c.sha"
-                      class="flex flex-wrap items-baseline gap-x-2.5"
-                    >
-                      <a
-                        :href="c.url"
-                        target="_blank"
-                        rel="noopener"
-                        class="font-mono text-[12px] text-ink-muted no-underline hover:underline"
-                      >{{ c.shortSha }}</a>
-                      <span>{{ c.title }}</span>
-                    </li>
-                  </ul>
-                </template>
-              </details>
-            </div>
-          </li>
+                </details>
+              </div>
+            </li>
+          </template>
         </ul>
       </section>
 

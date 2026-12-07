@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { clearGithubCache, fetchPullInfo, stripComments, type GithubConfig, loadOpenPulls, loadPullCommits, loadPullList, loadPullPage, mentionedPrs, migrationsOf, parseBody } from '../../server/lib/github.ts'
+import { stackRows } from '../../app/utils/github-stacks.ts'
+import { carriedStackPulls, clearGithubCache, fetchPullInfo, stripComments, type GithubConfig, loadOpenPulls, loadPullCommits, loadPullList, loadPullPage, mentionedPrs, migrationsOf, parseBody } from '../../server/lib/github.ts'
 
 const cfg: GithubConfig = { repo: 'muster/portal', token: '', branch: 'main', liveBranch: 'live', apiBase: 'https://gh.test' }
 
@@ -102,7 +103,8 @@ describe('Gemergte PRs laden', () => {
     const page = await loadPullPage({ ...cfg, liveBranch: '', token: 'geheim' }, 1)
     expect(page.pulls[0]!.live).toBeNull()
     expect(page.pendingCount).toBeNull()
-    expect(fn).toHaveBeenCalledTimes(1)
+    // gemergte PRs, offene PRs, Stacks
+    expect(fn).toHaveBeenCalledTimes(3)
     expect(String(fn.mock.calls[0]![0])).toContain('base=main')
     expect((fn.mock.calls[0]![1]!.headers as Record<string, string>).Authorization).toBe('Bearer geheim')
   })
@@ -120,8 +122,8 @@ describe('Deploy, offene PRs und Angaben je PR', () => {
   })
 
   it('offene PRs in den Entwicklungszweig: Entwurf = in Arbeit, sonst im Test', async () => {
-    const fn = vi.fn(async (url: string) => json(url.includes('state=open') && url.includes('base=main')
-      ? [{ ...pull(7, null, 'Neue Seite', 'Text'), draft: true, created_at: '2026-12-06T09:00:00Z', updated_at: '2026-12-06T11:00:00Z' }, { ...pull(8, null, 'Fix'), draft: false }]
+    const fn = vi.fn(async (url: string) => json(url.includes('state=open')
+      ? [{ ...pull(7, null, 'Neue Seite', 'Text'), draft: true, created_at: '2026-12-06T09:00:00Z', updated_at: '2026-12-06T11:00:00Z', base: { ref: 'main' } }, { ...pull(8, null, 'Fix'), draft: false, base: { ref: 'main' } }, { ...pull(9, null, 'Deploy'), base: { ref: 'live' } }]
       : []))
     vi.stubGlobal('fetch', fn)
     const r = await loadOpenPulls(cfg)
@@ -140,6 +142,71 @@ describe('Deploy, offene PRs und Angaben je PR', () => {
         ])))
     expect(await fetchPullInfo(cfg, 9)).toEqual({ additions: 120, deletions: 4, changedFiles: 3, migrations: ['0037_neu'] })
     expect(migrationsOf([{ filename: 'migrations/0001_a.sql', status: 'added' }, { filename: 'docs/0002_b.sql', status: 'added' }])).toEqual(['0001_a'])
+  })
+})
+
+describe('Gestapelte PRs', () => {
+  const stack = (number: number, open: boolean, prs: [number, string | null][]) => ({ number, base: { ref: 'main' }, open, pull_requests: prs.map(([n, m]) => ({ number: n, state: m ? 'closed' : 'open', merged_at: m })) })
+
+  it('Stelle im Stack an gemergten und offenen PRs; offene Stack-PRs auf anderen Zweigen zählen mit', async () => {
+    const merged = [{ ...pull(20, '2026-12-07T10:00:00Z'), base: { ref: 'main' } }]
+    const open = [
+      { ...pull(23, null, 'Oben'), base: { ref: 'teil-2' }, updated_at: '2026-12-07T12:00:00Z' },
+      { ...pull(30, null, 'Einzeln'), base: { ref: 'main' }, updated_at: '2026-12-07T11:30:00Z' },
+      { ...pull(22, null, 'Mitte'), base: { ref: 'teil-1' }, updated_at: '2026-12-07T11:00:00Z' },
+      { ...pull(21, null, 'Unten'), base: { ref: 'main' }, updated_at: '2026-12-07T10:30:00Z' },
+      { ...pull(40, null, 'Fremder Zweig'), base: { ref: 'experiment' } },
+    ]
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/stacks')) return json([stack(25, true, [[21, null], [22, null], [23, null]]), stack(19, false, [[20, '2026-12-07T10:00:00Z']])])
+      if (url.includes('state=open')) return json(open)
+      if (url.includes('/pulls?')) return json(merged)
+      return json({ commits: [] })
+    }))
+    const list = await loadPullList(cfg)
+    expect(list.entries[0]!.stack).toEqual({ number: 19, position: 1, size: 1 })
+    const r = await loadOpenPulls(cfg)
+    expect(r.pulls.map(p => [p.number, p.stack?.position ?? null])).toEqual([[23, 3], [30, null], [22, 2], [21, 1]])
+  })
+
+  it('in den Zweig darunter gemergte Stack-PRs erscheinen, sobald der tiefere PR danach in main kam', async () => {
+    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:35:00Z'], [6, '2026-12-05T12:29:00Z']])], [{ number: 5, merged_at: '2026-12-05T12:35:00Z' }], 'main')).toEqual([6])
+    // tieferer PR noch offen oder vorher gemergt: Änderung ist nicht in main
+    expect(carriedStackPulls([stack(8, true, [[5, null], [6, '2026-12-05T12:29:00Z']])], [], 'main')).toEqual([])
+    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:00:00Z'], [6, '2026-12-05T12:29:00Z']])], [{ number: 5, merged_at: '2026-12-05T12:00:00Z' }], 'main')).toEqual([])
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/stacks')) return json([stack(8, false, [[5, '2026-12-05T12:35:00Z'], [6, '2026-12-05T12:29:00Z']])])
+      if (url.includes('state=open')) return json([])
+      if (url.includes('/pulls?')) return json([{ ...pull(5, '2026-12-05T12:35:00Z'), base: { ref: 'main' } }])
+      if (url.endsWith('/pulls/6')) return json({ ...pull(6, '2026-12-05T12:29:00Z', 'Oberer Teil'), base: { ref: 'teil-1' } })
+      if (url.includes('/compare/')) return json({ commits: [commit(sha(5), 'Merge #5'), commit(sha(6), 'Merge #6')] })
+      return json([])
+    }))
+    const list = await loadPullList(cfg)
+    expect(list.entries.map(e => [e.number, e.stack?.position, e.live])).toEqual([[5, 1, false], [6, 2, false]])
+  })
+
+  it('eben gemergter PR steht nicht mehr bei den offenen, auch wenn GitHub ihn kurz noch offen listet', async () => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('state=open')) return json([{ ...pull(9, null), base: { ref: 'main' } }])
+      if (url.includes('/pulls?')) return json([{ ...pull(9, '2026-12-07T12:55:00Z'), base: { ref: 'main' } }])
+      return json([])
+    }))
+    expect((await loadOpenPulls(cfg)).pulls).toEqual([])
+  })
+
+  it('fasst einen Stack als Block zusammen: an der Stelle des ersten Vorkommens, oberster PR zuerst', () => {
+    const s = (pos: number) => ({ number: 9, position: pos, size: 3 })
+    const rows = stackRows([{ number: 1, stack: null }, { number: 2, stack: s(1) }, { number: 5, stack: null }, { number: 4, stack: s(3) }, { number: 3, stack: s(2) }])
+    expect(rows.map(r => [r.pull.number, r.head?.shown ?? null, r.inStack, r.last])).toEqual([
+      [1, null, false, false],
+      [4, 3, true, false],
+      [3, null, true, false],
+      [2, null, true, true],
+      [5, null, false, false],
+    ])
+    expect(rows[1]!.head).toEqual({ number: 9, size: 3, shown: 3 })
   })
 })
 
