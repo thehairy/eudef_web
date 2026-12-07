@@ -57,6 +57,22 @@ async function deleteFeedback(feedbackId: number) {
     fbBusy.value = false
   }
 }
+/* „Feedback skippen“ bzw. wieder Pflicht (AAR Schritt 2) */
+const reqBusy = ref(false)
+async function setRequired(required: boolean) {
+  reqBusy.value = true
+  try {
+    await $fetch(`/api/events/${id.value}/feedback-required`, { method: 'POST', body: { required } })
+    toast.add({ title: required ? 'Feedback ist wieder Pflicht.' : 'Feedback übersprungen: freiwillig, die Zeit hängt nicht mehr daran.', color: 'success' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    reqBusy.value = false
+  }
+}
 const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(t => t.member && !t.absent).map(t => t.member!.id))
 </script>
 
@@ -118,7 +134,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       <div class="flex flex-col gap-1 bg-surface-200 px-5 py-4">
         <EuLabel>FEEDBACK Ø MISSION</EuLabel>
         <span class="font-display text-[28px] font-bold leading-none">{{ ev.feedback.results ? fmtAvg(ev.feedback.results.missionAvg) : '–' }}</span>
-        <span class="font-mono text-[12px] text-ink-muted">{{ ev.feedback.results ? `${ev.feedback.results.count} abgegeben` : 'kein Pflicht-Feedback' }}</span>
+        <span class="font-mono text-[12px] text-ink-muted">{{ ev.feedback.results ? `${ev.feedback.results.count} abgegeben${ev.feedback.required ? '' : ' · freiwillig'}` : 'kein Feedback' }}</span>
       </div>
       <div class="flex flex-col justify-center gap-1 bg-surface-200 px-5 py-4">
         <EuLabel>EINSATZ #{{ ev.eventNo || ev.id }}</EuLabel>
@@ -194,14 +210,17 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       </EuButton>
     </section>
 
-    <!-- Pflicht-Feedback -->
+    <!-- Feedbackbogen (Pflicht oder freiwillig) -->
     <EventFeedbackForm
-      v-if="ev.feedback.required && ev.feedback.mine && 'others' in ev.feedback"
+      v-if="ev.feedback.mine && 'others' in ev.feedback"
       :operation-id="ev.id"
       :form="ev.feedback.form"
       :submitted="ev.feedback.submitted"
       :editable="ev.feedback.editable"
       :edit-until="ev.feedback.editUntil"
+      :required="ev.feedback.required"
+      :tier="ev.feedback.tier"
+      :my-percent="ev.feedback.myPercent"
       :held-hours="ev.feedback.heldHours"
       :off-duty-off="ev.feedback.offDutyOff"
       :others="ev.feedback.others"
@@ -221,6 +240,23 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           v-if="!ev.feedback.results.withNames"
           class="text-[12px] text-ink-muted"
         >anonymisiert</span>
+        <EuChip
+          v-if="!ev.feedback.required"
+          variant="dim"
+          data-testid="feedback-optional"
+        >
+          FREIWILLIG
+        </EuChip>
+        <EuButton
+          v-if="'canToggle' in ev.feedback && ev.feedback.canToggle"
+          size="s"
+          variant="ghost"
+          :disabled="reqBusy"
+          data-testid="feedback-skip"
+          @click="setRequired(!ev.feedback.required)"
+        >
+          {{ ev.feedback.required ? 'Feedback skippen' : 'Feedback wieder Pflicht' }}
+        </EuButton>
       </template>
       <div class="flex flex-col gap-4 p-5">
         <EventFeedbackResults :questions="ev.feedback.results.questions" />

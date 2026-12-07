@@ -2,8 +2,9 @@
  * Stundenkonten (Phase 6): Einsatz- und Ausbildungszeit je Bereich, Stundennachweis bis Rolle und Mission,
  * besondere Zeiten, Stichtag letzte Beförderung und 06.2 Bereiche & Stundenverteilung.
  */
-import { and, asc, eq, inArray, schema as s, sql, type Database } from '@eudef/db'
-import { type AreaDraft, areaIssues, fmtHours, hoursAccount, hoursHeld, parseIsoDate, trainerFactorOf } from '@eudef/domain'
+import { asc, eq, inArray, schema as s, sql, type Database } from '@eudef/db'
+import { type AreaDraft, areaIssues, fmtHours, hoursAccount, parseIsoDate, trainerFactorOf } from '@eudef/domain'
+import { creditedParticipations, creditedTrainings } from './aar-credit.ts'
 import { trainerFactor } from './aar.ts'
 import { PROMOTION_AREAS_SETTING, promotionAreas } from './promotions.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -13,44 +14,10 @@ import type { Db } from './people.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
-/** Teilnahmen mehrerer Mitglieder mit Gutschrift und Zustand „zurückgehalten“ */
-async function participationsOf(db: Db, memberIds: number[]) {
-  if (!memberIds.length) return []
-  const rows = await db.select({
-    memberId: s.participation.memberId,
-    operationId: s.operation.id,
-    title: s.operation.title,
-    date: s.operation.date,
-    type: s.operation.type,
-    role: s.participation.roleName,
-    areaId: s.participation.areaId,
-    credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
-    required: s.aar.feedbackRequired,
-    hasAar: s.aar.id,
-    fb: s.missionFeedback.id,
-  }).from(s.participation)
-    .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
-    .leftJoin(s.aar, eq(s.aar.operationId, s.operation.id))
-    .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
-    .where(inArray(s.participation.memberId, memberIds))
-  return rows.map(r => ({ ...r, memberId: r.memberId!, held: hoursHeld({ feedbackRequired: !!r.required, submitted: r.fb != null, credit: r.credit }) }))
-}
-
-async function trainingsOf(db: Db, memberIds: number[]) {
-  if (!memberIds.length) return []
-  return db.select({
-    memberId: s.trainingCredit.memberId,
-    id: s.trainingBooking.id,
-    title: s.trainingBooking.title,
-    kind: s.trainingBooking.kind,
-    areaId: s.trainingBooking.areaId,
-    hours: s.trainingBooking.hours,
-    by: s.trainingBooking.trainerName,
-    date: s.trainingBooking.date,
-    operationId: s.trainingBooking.operationId,
-  }).from(s.trainingCredit).innerJoin(s.trainingBooking, eq(s.trainingBooking.id, s.trainingCredit.bookingId))
-    .where(inArray(s.trainingCredit.memberId, memberIds))
-}
+/** Teilnahmen und Ausbildungsbuchungen mit Gutschrift nach Zeitstaffel (aar-credit.ts) */
+const participationsOf = (db: Db, memberIds: number[]) => creditedParticipations(db, memberIds)
+/** Zurückgehaltene Ausbildungszeit zählt erst nach dem Feedback */
+const trainingsOf = async (db: Db, memberIds: number[]) => (await creditedTrainings(db, memberIds)).filter(t => !t.held)
 
 /** Stundenkonten mehrerer Mitglieder: je Mitglied Map Bereich → Einsatz-, Ausbildungs- und zurückgehaltene Zeit */
 export async function accountsOf(db: Db, memberIds: number[]) {
@@ -100,7 +67,7 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
         role,
         count: list.length,
         hours: Math.round(list.reduce((x, p) => x + p.credit, 0) * 100) / 100,
-        missions: list.map(p => ({ operationId: p.operationId, date: p.date, title: p.title, hours: p.credit, held: p.held })),
+        missions: list.map(p => ({ operationId: p.operationId, date: p.date, title: p.title, hours: p.credit, held: p.held, pct: p.pct })),
       }
     }).sort((x, y) => y.count - x.count || x.role.localeCompare(y.role, 'de'))
     const trs = trains.filter(t => t.areaId === a.id).map(t => ({ id: t.id, title: t.title, kind: t.kind, by: t.by, hours: t.hours, operationId: t.operationId }))
@@ -139,7 +106,7 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
       operations: parts.length,
       trainings: visited.length,
     },
-    held: parts.filter(p => p.held).map(p => ({ operationId: p.operationId, title: p.title, hours: p.credit })),
+    held: parts.filter(p => p.held).map(p => ({ operationId: p.operationId, title: p.title, hours: p.credit, until: p.until })),
     visited: visited.map(t => ({ title: t.title, area: t.areaIds.map(id => master.areas.find(a => a.id === id)?.name ?? '').filter(Boolean).join(', '), by: t.by })),
     specials: specials.map(x => ({ id: x.id, at: x.at, kind: x.kind, area: master.areas.find(a => a.id === x.areaId)?.code ?? '', hours: x.hours, reason: x.reason, by: opts.seeSpecialBy === false ? '' : (x.by ?? '') })),
   }

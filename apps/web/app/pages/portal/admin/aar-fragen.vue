@@ -139,10 +139,11 @@ async function toggleActive(q: Q) {
       class="flex flex-col gap-5"
       data-testid="admin-aar-questions"
     >
+      <EventCreditSettings />
       <p class="m-0 max-w-275 text-[14px] text-ink-soft">
-        Diese Fragen bilden den Feedbackbogen, den Teilnehmer und Zeus nach dem AAR ausfüllen. Bis zur Abgabe wird die
-        Einsatzzeit zurückgehalten. Über Bedingungen legst du fest, bei welchen Events und für wen eine Frage erscheint.
-        Fragen mit Antworten lassen sich nicht löschen, nur deaktivieren; ihr Typ bleibt dann fest.
+        Diese Fragen bilden den Feedbackbogen, den Teilnehmer und Zeus nach dem AAR ausfüllen. Über Bedingungen legst du
+        fest, bei welchen Events und für wen eine Frage erscheint. Fragen mit Antworten lassen sich nicht löschen, nur
+        deaktivieren; ihr Typ bleibt dann fest.
       </p>
 
       <EuCard

@@ -1,0 +1,1 @@
+ALTER TABLE `mission_feedback` ADD `credit_percent` tinyint unsigned;
