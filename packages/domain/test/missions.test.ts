@@ -447,6 +447,15 @@ describe('Zeus-Modus: Prüfen & speichern (ME-21)', () => {
     expect(rv.announcement).toContain('@Muster11')
     expect(reviewLogItems(rv)).toContain('Ausgetragen: Alpha · Schütze – Gruppe ausgeschaltet, Muster11 wurde ausgetragen')
   })
+
+  it('ordnet jede Änderung ihrem Team zu, auch die weiteren Änderungen', () => {
+    const base = [group('alpha', [slot(1, { id: 1 }), slot(2, { id: 2 })]), group('bravo', [slot(1, { id: 3 })])]
+    const next = [group('alpha', [slot(2, { id: 2 }), slot(1, { id: 1, note: 'Fahrer' })]), group('bravo', [slot(1, { id: 3 }), slot(3)])]
+    const rv = editReview(base, { 'bravo:0': 13 }, next, { roleName, areaName, memberName: id => `Muster${id}`, heading: 'Probe' })
+    expect(rv.added.map(a => [a.groupKey, a.role, a.who])).toEqual([['bravo', 'GrpFhr.', '']])
+    expect(rv.notes.map(n => [n.groupKey, n.text])).toEqual([['alpha', 'Schütze: Kommentar'], ['alpha', 'Reihenfolge der Slots']])
+    expect(rv.other).toBe(rv.notes.length)
+  })
 })
 
 describe('Briefing-Platzhalter (ME-25, ME-26)', () => {
