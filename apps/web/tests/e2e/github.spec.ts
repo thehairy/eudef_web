@@ -44,6 +44,12 @@ test.describe('GitHub-Changelog', () => {
     await expect(list).not.toContainText('main übernehmen')
     await expect(list.getByText('Kachel anlegen')).toHaveCount(1)
 
+    // Manuell aktualisieren: Liste bleibt, Knopf wieder bereit (höchstens alle 30 Sekunden ein neuer Abruf)
+    await page.getByTestId('github-refresh').click()
+    await expect(page.getByTestId('github-refresh')).toBeEnabled()
+    await expect(page.getByTestId('github-refresh')).toContainText('Aktualisieren')
+    await expect(pulls).toHaveCount(3)
+
     await page.getByTestId('github-search').fill('sortierbar')
     await expect(pulls).toHaveCount(1)
     await expect(pulls.first()).toContainText('Musterliste sortierbar')
