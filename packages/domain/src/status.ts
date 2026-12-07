@@ -3,7 +3,7 @@
  * sich selbst. Hier nur die Regeln ohne Datenbank und Netzwerk: Zustand aus einer Prüfung, Ausfall erst nach mehreren
  * Fehlversuchen in Folge, Verlauf je Tag, Verfügbarkeit, Gesamtstatus und Meldungen (Störung, Wartung, Hinweis).
  */
-import { berlinDate, type IsoDate } from './time.ts'
+import { berlinDate, type IsoDate, toBerlin } from './time.ts'
 
 export const STATUS_SETTING = 'status'
 
@@ -245,4 +245,69 @@ export function gameserverQueryTarget(address: string): { host: string, port: nu
   const gamePort = m[2] ? Number(m[2]) : 2302
   if (gamePort < 1 || gamePort > 65534) return null
   return { host: m[1]!, port: gamePort + 1 }
+}
+
+/* ── Statussymbol im Seitenkopf ────────────────────────────────────────── */
+
+export interface HeaderStatusInput {
+  services: readonly { key: string, label: string, state: StatusState }[]
+  /** Laufende Meldungen */
+  notices: readonly { kind: NoticeKind, services: readonly string[], endsAt: string | null }[]
+  /** Geplante Wartungen (noch nicht begonnen) */
+  planned: readonly { startsAt: string }[]
+}
+
+export interface HeaderStatus {
+  /** Farbe des Symbols; „planned“ = alles läuft, aber eine Wartung steht bevor */
+  state: OverallState | 'planned'
+  /** Kurztext neben dem Symbol; null = nur das Symbol (alles läuft) */
+  text: string | null
+  /** Ein Satz für Tooltip und Screenreader */
+  sentence: string
+}
+
+const hhmm = (d: Date) => {
+  const b = toBerlin(d)
+  return `${String(b.hour).padStart(2, '0')}:${String(b.minute).padStart(2, '0')}`
+}
+
+/** „heute 20:00“, „morgen 20:00“ oder „Mi. 20:00“ in Berliner Zeit */
+export function relativeDayTime(at: Date, now: Date): string {
+  const days = Math.round((Date.parse(berlinDate(at)) - Date.parse(berlinDate(now))) / 86_400_000)
+  const day = days === 0 ? 'heute' : days === 1 ? 'morgen' : new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short' }).format(at)
+  return `${day} ${hhmm(at)}`
+}
+
+/**
+ * Was das Statussymbol oben rechts zeigt. Reihenfolge: Ausfall, laufende Wartung, langsam, Wartung in den nächsten
+ * 24 Stunden, sonst nur das Symbol.
+ */
+export function headerStatus(input: HeaderStatusInput, now: Date): HeaderStatus {
+  const list = (xs: readonly { label: string }[]) => xs.map(x => x.label).join(', ')
+  const down = input.services.filter(s => s.state === 'down')
+  if (down.length) {
+    const text = down.length === 1 ? `${down[0]!.label} gestört` : `${down.length} Dienste gestört`
+    return { state: 'down', text, sentence: `Störung: ${list(down)} nicht erreichbar.` }
+  }
+  const maintNotice = input.notices.find(n => n.kind === 'maintenance')
+  const maintSvc = input.services.filter(s => s.state === 'maint')
+  if (maintNotice || maintSvc.length) {
+    const end = maintNotice?.endsAt ? new Date(maintNotice.endsAt) : null
+    const text = end && end > now ? `Wartung bis ${hhmm(end)}` : 'Wartung'
+    const which = maintSvc.length ? list(maintSvc) : maintNotice!.services.map(k => input.services.find(s => s.key === k)?.label ?? STATUS_SERVICE_LABEL[k as StatusServiceKey] ?? k).join(', ')
+    return { state: 'maint', text, sentence: `${text}${which ? `: ${which}` : ''}.` }
+  }
+  const incident = input.notices.find(n => n.kind === 'incident')
+  if (incident) return { state: 'down', text: 'Störung gemeldet', sentence: 'Eine Störung ist gemeldet. Details auf der Statusseite.' }
+  const slow = input.services.filter(s => s.state === 'slow')
+  if (slow.length) {
+    const text = slow.length === 1 ? `${slow[0]!.label} langsam` : `${slow.length} Dienste langsam`
+    return { state: 'slow', text, sentence: `${list(slow)} ${slow.length > 1 ? 'antworten' : 'antwortet'} gerade langsam.` }
+  }
+  const overall = overallState(input.services.map(s => s.state))
+  const next = input.planned.map(p => new Date(p.startsAt)).filter(d => d > now && d.getTime() - now.getTime() <= 86_400_000).sort((a, b) => a.getTime() - b.getTime())[0]
+  if (next) return { state: 'planned', text: `Wartung ${relativeDayTime(next, now)}`, sentence: `Alle Dienste laufen. Wartung ${relativeDayTime(next, now)}.` }
+  if (overall === 'unknown') return { state: 'unknown', text: null, sentence: 'Serverstatus: noch keine Prüfung.' }
+  if (overall === 'partial-unknown') return { state: 'partial-unknown', text: null, sentence: 'Alle geprüften Dienste laufen; eine Prüfung fehlt gerade.' }
+  return { state: 'ok', text: null, sentence: 'Alle Dienste laufen.' }
 }

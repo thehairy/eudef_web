@@ -80,6 +80,7 @@ const crumb = computed(() => {
             to="#mobile-actions"
             :disabled="!narrow"
           >
+            <StatusHeaderButton />
             <NuxtLink
               :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
               class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0"

@@ -71,6 +71,8 @@ einem Neustart zählt die Startzeit). Die Antwort enthält keine personenbezogen
 
 ## Serverstatus (05.3)
 
+Mitglieder erreichen die Seite über das Statussymbol oben rechts im Seitenkopf (neben „Feedback“); es zeigt bei Ausfall, Wartung, Langsamkeit oder einer Wartung in den nächsten 24 Stunden einen Kurztext.
+
 Der Job `status:check` prüft jede Minute (einzeln abschaltbar unter Adminpanel › Verbindungen › Status, nur Superuser):
 
 | Dienst | Prüfung | Voraussetzung |
