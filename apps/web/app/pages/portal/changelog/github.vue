@@ -6,6 +6,7 @@
  * trägt „NOCH NICHT LIVE“. Oben der letzte Deploy und offene PRs in den Entwicklungszweig („In Arbeit“ = Entwurf,
  * „Im Test“ = bereit zur Prüfung). Je PR Umfang und neue Migrationen (mit NUXT_GITHUB_TOKEN) und der Stand im Changelog;
  * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an. Gestapelte PRs tragen „STACK 2/3“.
+ * „Aktualisieren“ fragt GitHub sofort neu statt nach bis zu 10 Minuten (Server: höchstens alle 30 Sekunden).
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
@@ -44,6 +45,27 @@ async function take(n: number) {
   }
   finally {
     taking.value = null
+  }
+}
+
+/* Manuell aktualisieren: am Zwischenspeicher vorbei, aufgeklappte Commits werden neu geladen */
+const refreshing = ref(false)
+async function refreshNow() {
+  refreshing.value = true
+  const before = data.value?.fetchedAt
+  try {
+    const r = await $fetch('/api/github/pulls', { query: { q: q.value, filter: filter.value, refresh: 1 } })
+    data.value = r
+    for (const k of Object.keys(commits)) delete commits[Number(k)]
+    if (r.stale) toast.add({ title: 'GitHub ist gerade nicht erreichbar, es bleibt beim letzten Stand.', color: 'warning' })
+    else if (r.fetchedAt === before) toast.add({ title: 'Der Stand ist erst wenige Sekunden alt. In 30 Sekunden geht es wieder.', color: 'neutral' })
+    else toast.add({ title: `Aktualisiert, Stand ${fmtSlotTime(r.fetchedAt)}.`, color: 'success' })
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    refreshing.value = false
   }
 }
 type PullEntry = NonNullable<typeof data.value>['pulls'][number]
@@ -139,6 +161,18 @@ async function openCommits(n: number, ev: Event) {
         </p>
         <div class="flex flex-wrap gap-2">
           <EuButton
+            size="s"
+            :disabled="refreshing || pending"
+            data-testid="github-refresh"
+            @click="refreshNow"
+          >
+            <span
+              :class="refreshing ? 'animate-spin' : ''"
+              aria-hidden="true"
+            >↻</span>
+            {{ refreshing ? 'Aktualisiert …' : 'Aktualisieren' }}
+          </EuButton>
+          <EuButton
             v-if="data.deployUrl && data.pendingCount"
             :href="data.deployUrl"
             target="_blank"
@@ -188,7 +222,7 @@ async function openCommits(n: number, ev: Event) {
         <EuStat
           label="STAND"
           :value="fmtSlotTime(data.fetchedAt)"
-          :sub="data.stale ? 'GitHub nicht erreichbar, letzter Stand' : 'wird alle 10 Minuten aktualisiert'"
+          :sub="data.stale ? 'GitHub nicht erreichbar, letzter Stand' : 'alle 10 Minuten oder per „Aktualisieren“'"
         />
       </EuStats>
       <p

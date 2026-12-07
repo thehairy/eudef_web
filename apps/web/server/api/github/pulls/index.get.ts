@@ -1,6 +1,6 @@
 import { changelogStateOfPulls } from '../../../lib/changelog'
 import { fillPullInfos, loadPullInfos } from '../../../lib/changelog-github'
-import { loadOpenPulls, loadPullList, matchesPull, PER_PAGE, type PullEntry } from '../../../lib/github'
+import { dropCommitCache, loadOpenPulls, loadPullList, matchesPull, PER_PAGE, type PullEntry } from '../../../lib/github'
 
 const FILTERS = ['all', 'pending', 'migration', 'nochangelog'] as const
 type Filter = (typeof FILTERS)[number]
@@ -8,18 +8,21 @@ type Filter = (typeof FILTERS)[number]
 /**
  * 07.1 GitHub-Changelog, nur für Superuser: gemergte PRs mit Umfang, Migrationen und Stand im Changelog,
  * dazu (auf Seite 1) die offenen PRs in den Entwicklungszweig. `?page=2` lädt die nächsten 30, `?q=` sucht,
- * `?filter=pending|migration|nochangelog` grenzt ein.
+ * `?filter=pending|migration|nochangelog` grenzt ein. `?refresh=1` (Knopf „Aktualisieren“) fragt GitHub sofort neu,
+ * höchstens alle 30 Sekunden; die offenen PRs teilen sich den Abruf mit den gemergten.
  */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const query = getQuery(event)
   const page = Math.min(Math.max(Number(query.page) || 1, 1), 100)
   const q = String(query.q ?? '').slice(0, 200)
+  const force = query.refresh === '1' || query.refresh === 'true'
   const filter: Filter = FILTERS.includes(query.filter as Filter) ? query.filter as Filter : 'all'
   const cfg = githubConfig(event)
   const db = useDb()
   return runGithub(async () => {
-    const list = await loadPullList(cfg)
+    if (force) dropCommitCache(cfg)
+    const list = await loadPullList(cfg, Date.now(), force)
     const numbers = list.entries.map(e => e.number)
     const [infos, states] = await Promise.all([loadPullInfos(db, numbers), changelogStateOfPulls(db, numbers)])
     const inChangelog = (e: PullEntry) => {
