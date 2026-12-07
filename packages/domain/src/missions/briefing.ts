@@ -1,3 +1,4 @@
+import { type BriefingMap, normalizeBriefingMap, normalizeMapPhase } from './tacmap.ts'
 import { type GroupDef, groupCategory, groupShortName } from './types.ts'
 
 /*
@@ -6,7 +7,8 @@ import { type GroupDef, groupCategory, groupShortName } from './types.ts'
  * ersetzt, unbekannte bleiben stehen und zählen im Entwurf als offen.
  */
 
-export interface BriefingPhase { name: string, trigger: string, text: string }
+/** `mapPhase`: Nummer der Phase in PLANOPS (Lagekarte), leer = Gesamtkarte */
+export interface BriefingPhase { name: string, trigger: string, text: string, mapPhase?: number | null }
 
 export interface Briefing {
   feind?: string
@@ -24,6 +26,8 @@ export interface Briefing {
   nets?: Record<string, string>
   /** Funkgerät je Netz */
   radio?: Record<string, string>
+  /** Lagekarte aus PLANOPS */
+  map?: BriefingMap
 }
 
 export const BRIEFING_TEXT_FIELDS = ['feind', 'zivil', 'gelaende', 'auftrag', 'absicht', 'sanitaet', 'versorgung', 'codes'] as const
@@ -43,11 +47,14 @@ export function normalizeBriefing(v: unknown): Briefing {
   const ph = Array.isArray(o.phasen) ? o.phasen.slice(0, 20) : []
   b.phasen = ph.map((p) => {
     const x = (p ?? {}) as Record<string, unknown>
-    return { name: str(x.name, 200), trigger: str(x.trigger, 200), text: str(x.text, 2000) }
+    const mapPhase = normalizeMapPhase(x.mapPhase)
+    return { name: str(x.name, 200), trigger: str(x.trigger, 200), text: str(x.text, 2000), ...(mapPhase !== null ? { mapPhase } : {}) }
   })
   b.tasks = strMap(o.tasks)
   b.nets = strMap(o.nets)
   b.radio = strMap(o.radio)
+  const map = normalizeBriefingMap(o.map)
+  if (map) b.map = map
   return b
 }
 

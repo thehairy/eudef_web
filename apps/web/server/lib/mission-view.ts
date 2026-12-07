@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, schema as s } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, briefingVars, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
+  abortHoursFor, abortHoursLabel, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
 } from '@eudef/domain'
@@ -505,8 +505,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     slotLog: slotLog.map(l => ({ id: l.id, at: l.at, text: logText(l), tone: tone(l.action) })),
     missionLog: mlog.map(l => ({ id: l.id, at: l.at, kind: l.kind, text: l.text, items: l.items ?? [], by: nameOf(l.actorId) })),
     briefing: {
-      data: b,
-      resolved: Object.fromEntries(Object.entries(b).map(([k, val]) => [k, typeof val === 'string' ? resolvePlaceholders(val, vm.values) : val])),
+      data: { ...b, map: mapForViewer(b.map, manage || (st.m.status === 'ended' && v.permissions.includes('event.edit'))) },
+      resolved: Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'map').map(([k, val]) => [k, typeof val === 'string' ? resolvePlaceholders(val, vm.values) : val])),
       vars,
       open: openPlaceholders(b, vm),
       nets: radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
