@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /*
- * Dashboard-Zeitachse, oberster Abschnitt „Rückblick“: gedämpft und einklappbar (merkt sich der Browser).
+ * Dashboard-Zeitachse, oberster Abschnitt „Rückblick“: gedämpft, standardmäßig nur eine Zeile, aufklappbar
+ * (merkt sich der Browser).
  * Neuigkeiten seit dem letzten Besuch, letzter Einsatz mit AAR (DB-04), eigene Zahlen der letzten 30 Tage
  * und die Mitgliederzahlen der Einheit (DB-03).
  */
@@ -13,9 +14,10 @@ const props = defineProps<{
 
 const { data } = await useFetch('/api/dashboard/recap', { key: 'dash-recap' })
 
-const open = ref(true)
+// Standardmäßig eine Zeile, damit „Jetzt“ ohne Scrollen sichtbar ist; aufgeklappt merkt sich der Browser
+const open = ref(false)
 onMounted(() => {
-  open.value = localStorage.getItem('eudef.dash.recap') !== 'closed'
+  open.value = localStorage.getItem('eudef.dash.recap') === 'open'
 })
 function toggle() {
   open.value = !open.value
@@ -31,7 +33,7 @@ const KIND: Record<string, { code: string, cls: string }> = {
   modset: { code: 'MOD', cls: 'text-ink-soft' },
   changelog: { code: 'POR', cls: 'text-ink-soft' },
 }
-const whenFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+const whenFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
 const dayFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit' })
 const sinceText = computed(() => {
   if (!data.value) return ''

@@ -188,6 +188,12 @@ test.describe('Missionen', () => {
     }
     await login(page, 'trooper', info)
     await page.goto('/portal')
+    await expect(page.getByTestId('dash-recap-items')).toBeHidden()
+    // Rückblick ist standardmäßig eingeklappt; Klick erst nach dem Hydrieren wirksam
+    await expect(async () => {
+      if (await page.getByTestId('dash-recap-toggle').getAttribute('aria-expanded') !== 'true') await page.getByTestId('dash-recap-toggle').click()
+      await expect(page.getByTestId('dash-recap-toggle')).toHaveAttribute('aria-expanded', 'true', { timeout: 1000 })
+    }).toPass()
     await expect(page.getByTestId('dash-recap-items')).toContainText(`Neue Mission: ${m.title}`)
     await page.getByTestId(`ahead-ev-${m.id}`).click()
     const card = page.getByTestId('next-mission')
