@@ -30,7 +30,7 @@ test.describe('Entwicklerportal › Jobs', () => {
 
     const name = variantOf(info.project.name) === 1 ? 'bingo:tick' : 'training:grants'
     await row(name).getByTestId('job-run').click()
-    await expect(page.getByText(`${name}: ok in`, { exact: false })).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByText(`${name}: ok in`, { exact: false }).first()).toBeVisible({ timeout: 20_000 })
 
     // Verlauf: der Lauf von Hand steht als Balken im Streifen
     await row(name).getByText(name, { exact: true }).click()
