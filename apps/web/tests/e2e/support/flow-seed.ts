@@ -15,8 +15,18 @@ async function memberId(db: Database, key: PersonKey, variant: 1 | 2) {
   return m.id
 }
 
-async function one<T extends { id: number }>(rows: Promise<T[]>, create: () => Promise<[{ insertId: number }, unknown]>) {
-  return (await rows)[0]?.id ?? (await create())[0].insertId
+/** Gemeinsame Zeile holen oder anlegen; legt ein paralleler Test sie gleichzeitig an, gewinnt dessen Zeile */
+async function one<T extends { id: number }>(rows: () => Promise<T[]>, create: () => Promise<[{ insertId: number }, unknown]>) {
+  const found = (await rows())[0]
+  if (found) return found.id
+  try {
+    return (await create())[0].insertId
+  }
+  catch (e) {
+    const again = (await rows())[0]
+    if (again) return again.id
+    throw e
+  }
 }
 
 export interface FlowMission { id: number, title: string }
@@ -33,9 +43,9 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
   const creator = opts.creator ? await memberId(db, opts.creator, variant) : admin
   const [role] = await db.select({ id: s.role.id, areaId: s.role.areaId }).from(s.role).where(eq(s.role.slug, 'e2e-schuetze'))
   const [hz] = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.slug, 'e2e-hauptzeus'))
-  const otherArea = await one(db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E2')),
+  const otherArea = await one(() => db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E2')),
     () => db.insert(s.area).values({ code: 'E2E2', name: 'E2E-Unterstützung', color: '#777777' }))
-  const dlc = await one(db.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(eq(s.catalogDlc.name, E2E_DLC)),
+  const dlc = await one(() => db.select({ id: s.catalogDlc.id }).from(s.catalogDlc).where(eq(s.catalogDlc.name, E2E_DLC)),
     () => db.insert(s.catalogDlc).values({ name: E2E_DLC, sort: 999 }))
   const slot = (extra: Partial<StoredGroup['slots'][number]> = {}): StoredGroup['slots'][number] => ({
     roleId: role!.id, areaId: role!.areaId, condition: null, squadKey: '', fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [], ...extra,

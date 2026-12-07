@@ -237,7 +237,8 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.goto(`/portal/mitglieder/${id}`)
     await page.getByTestId('tab-qual').click()
     const area = page.getByTestId('hours-by-area').getByTestId('area-E2E')
-    await expect(page.getByTestId('area-E2E-op')).toHaveText('3 h')
+    // Einsatzstunden 3 h; ein „+x h“ dahinter sind zurückgehaltene Stunden anderer Einsätze ohne Feedback (je nach Testreihenfolge)
+    await expect(page.getByTestId('area-E2E-op')).toHaveText(/^3 h( \+\d+ h)?$/)
     await area.click()
     await expect(page.getByTestId('hours-by-area')).toContainText('E2E-Schütze')
 

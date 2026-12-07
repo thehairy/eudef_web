@@ -563,8 +563,11 @@ test.describe('Missionen (Ablauf)', () => {
     // und zwei gleichzeitige Läufe sich sonst gegenseitig (mit 409) aussperren
     if (info.project.name === 'chromium') {
       await page.getByRole('tab', { name: 'Bedingte Freigaben' }).click()
-      // Bereiche sind eingeklappt: aufklappen, damit die Nummerierung aller Regeln sichtbar ist
-      await page.getByTestId('unlock-rules-toggle-all').click()
+      // Bereiche sind eingeklappt: aufklappen, damit die Nummerierung aller Regeln sichtbar ist. Den Knopf gibt es nur,
+      // wenn schon Regeln da sind (legen andere Testdateien an; im Shard-Lauf fehlen die womöglich)
+      const toggleAll = page.getByTestId('unlock-rules-toggle-all')
+      await expect(page.getByRole('button', { name: '+ Regel' })).toBeVisible()
+      if (await toggleAll.isVisible()) await toggleAll.click()
       await page.getByRole('button', { name: '+ Regel' }).click()
       const rule = page.getByTestId('unlock-rule').last()
       const n = await page.getByTestId('unlock-rule').count()
