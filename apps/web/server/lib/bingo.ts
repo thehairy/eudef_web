@@ -460,6 +460,9 @@ export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean 
         subject: name(f.subjectId),
         aboutMe: f.subjectId === viewer.id,
         by: f.createdById == null ? 'Portal' : f.by ?? 'ehemaliges Mitglied',
+        subjectId: f.subjectId,
+        // Bearbeiten nur Portal-Felder (im Adminpanel angelegt) und nur Superuser; eigene Felder löscht man und schlägt neu vor
+        canEdit: !!viewer.isSuperuser && f.createdById == null,
         canDelete: !!viewer.isSuperuser || f.createdById === viewer.id || f.subjectId === viewer.id,
       })),
     auto: BINGO_AUTO.map(k => ({ key: k, ...BINGO_AUTO_LABEL[k], on: st.auto[k] })),
@@ -467,16 +470,58 @@ export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean 
   }
 }
 
-export async function addBingoField(db: Db, viewer: Actor, input: { text: string, subjectId: number | null }) {
+/**
+ * Feld vorschlagen (Mitspieler) oder im Adminpanel als Portal-Feld anlegen (`portal`, nur Superuser, ohne Opt-in;
+ * ohne Ersteller, damit es „Portal“ zeigt und bearbeitbar bleibt).
+ */
+export async function addBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, input: { text: string, subjectId: number | null, portal?: boolean }) {
   await requireEnabled(db)
   const opted = await optedIn(db)
-  if (!opted.has(viewer.id)) throw new ServiceError('Felder vorschlagen kann, wer Bingo angeschaltet hat.', 403)
+  if (input.portal && !viewer.isSuperuser) throw new ServiceError('Portal-Felder legen nur Superuser im Adminpanel an.', 403)
+  if (!input.portal && !opted.has(viewer.id)) throw new ServiceError('Felder vorschlagen kann, wer Bingo angeschaltet hat.', 403)
   if (input.subjectId != null && !opted.has(input.subjectId)) throw new ServiceError('Über diese Person gibt es keine Felder: Sie spielt nicht mit.', 409)
   const existing = (await db.select({ text: s.bingoField.text }).from(s.bingoField)).map(r => r.text)
   const problem = bingoFieldProblem(input.text, existing)
   if (problem) throw new ServiceError(problem, 400)
-  const [res] = await db.insert(s.bingoField).values({ text: input.text.trim().replace(/\s+/g, ' '), subjectId: input.subjectId, createdById: viewer.id })
+  const text = input.text.trim().replace(/\s+/g, ' ')
+  const [res] = await db.insert(s.bingoField).values({ text, subjectId: input.subjectId, createdById: input.portal ? null : viewer.id })
+  if (input.portal) {
+    await db.insert(s.auditLog).values({ actorId: viewer.id, action: 'bingo.field.create', entity: 'bingo_field', entityId: String(res.insertId), data: { text } })
+  }
   return { id: res.insertId }
+}
+
+/** Steht das Feld auf einer Karte einer laufenden (ausgeteilten, nicht abgeschlossenen) Runde? */
+async function inRunningRound(db: Db, ref: string) {
+  const open = await db.select({ id: s.bingoRound.missionId }).from(s.bingoRound).where(isNull(s.bingoRound.finishedAt))
+  if (!open.length) return false
+  const cards = await db.select({ cells: s.bingoCard.cells }).from(s.bingoCard).where(inArray(s.bingoCard.missionId, open.map(r => r.id)))
+  return cards.some(c => c.cells.includes(ref))
+}
+
+/**
+ * Portal-Feld bearbeiten (Text und Person): nur Superuser im Adminpanel. Felder von Mitgliedern sind nicht
+ * bearbeitbar (löschen und neu vorschlagen). Steht das Feld auf einer Karte einer laufenden Runde, ist es bis
+ * zum Rundenende gesperrt, damit sich Meldungen nicht nachträglich ändern.
+ */
+export async function updateBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, id: number, input: { text: string, subjectId: number | null }) {
+  await requireEnabled(db)
+  const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, id))
+  if (!f) throw new ServiceError('Feld nicht gefunden.', 404)
+  if (!viewer.isSuperuser) throw new ServiceError('Felder bearbeiten nur Superuser im Adminpanel.', 403)
+  if (f.createdById != null) throw new ServiceError('Felder von Mitgliedern lassen sich nicht bearbeiten: löschen und neu vorschlagen.', 409)
+  if (input.subjectId != null && input.subjectId !== f.subjectId && !(await optedIn(db)).has(input.subjectId)) {
+    throw new ServiceError('Über diese Person gibt es keine Felder: Sie spielt nicht mit.', 409)
+  }
+  const others = (await db.select({ id: s.bingoField.id, text: s.bingoField.text }).from(s.bingoField)).filter(r => r.id !== id).map(r => r.text)
+  const problem = bingoFieldProblem(input.text, others)
+  if (problem) throw new ServiceError(problem, 400)
+  const text = input.text.trim().replace(/\s+/g, ' ')
+  if (text === f.text && input.subjectId === f.subjectId) return { ok: true }
+  if (await inRunningRound(db, fieldRef(id))) throw new ServiceError('Das Feld liegt in einer laufenden Runde auf einer Karte. Bearbeiten geht wieder, wenn die Runde vorbei ist.', 409)
+  await db.update(s.bingoField).set({ text, subjectId: input.subjectId }).where(eq(s.bingoField.id, id))
+  await db.insert(s.auditLog).values({ actorId: viewer.id, action: 'bingo.field.update', entity: 'bingo_field', entityId: String(id), data: { before: f.text, after: text } })
+  return { ok: true }
 }
 
 export async function deleteBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, id: number) {
