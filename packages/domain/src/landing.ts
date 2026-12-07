@@ -173,8 +173,12 @@ export const LANDING_BLOCKS = {
   },
   gallery: {
     name: 'Galerie', group: 'Medien', desc: '2–9 Bilder aus Einsätzen',
-    variants: [{ key: 'raster', label: 'Raster', desc: '3 Spalten' }, { key: 'reihe', label: 'Eine Reihe', desc: 'Seitlich scrollbar' }],
-    fields: [eyebrow, heading(false)],
+    variants: [{ key: 'raster', label: 'Raster', desc: '3 Spalten' }, { key: 'reihe', label: 'Eine Reihe', desc: 'Seitlich scrollbar' },
+      { key: 'diashow', label: 'Diashow', desc: 'Bilder wechseln mit Weichzeichner' }],
+    fields: [eyebrow, heading(false),
+      { key: 'interval', label: 'Bildwechsel', max: 0, kind: 'choice', variants: ['diashow'],
+        options: [{ key: '6', label: 'alle 6 Sekunden' }, { key: '4', label: 'alle 4 Sekunden' }, { key: '8', label: 'alle 8 Sekunden' }, { key: '12', label: 'alle 12 Sekunden' }],
+        hint: 'Die Diashow hält an, solange jemand mit der Maus darauf zeigt, und startet nicht bei „Bewegung reduzieren“.' }],
     list: { label: 'Bilder', add: 'Bild', min: 2, max: 9, fields: [
       { key: 'img', label: 'Bild', max: 0, kind: 'img', required: true },
       { key: 'alt', label: 'Alternativtext', max: 120, required: true },

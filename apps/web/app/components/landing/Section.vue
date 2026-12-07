@@ -235,6 +235,12 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
       </div>
 
       <!-- Galerie -->
+      <LandingSlideshow
+        v-else-if="b.type === 'gallery' && v === 'diashow'"
+        :items="b.items"
+        :interval="f.interval ?? '6'"
+        :title="f.title ?? ''"
+      />
       <div
         v-else-if="b.type === 'gallery'"
         :class="v === 'raster' ? 'grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-4' : 'flex snap-x gap-4 overflow-x-auto pb-2'"
