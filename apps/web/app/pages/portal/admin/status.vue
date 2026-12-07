@@ -165,7 +165,7 @@ const notices = computed(() => data.value?.page.notices ?? [])
         antworten, und zeigt das unter <NuxtLink
           to="/portal/status"
           class="text-accent-text"
-        >05.3 Serverstatus</NuxtLink>. Erst nach <b class="text-ink">3 Fehlversuchen in Folge</b> gilt ein Dienst als
+        >Serverstatus</NuxtLink> (Symbol oben rechts im Seitenkopf). Erst nach <b class="text-ink">3 Fehlversuchen in Folge</b> gilt ein Dienst als
         ausgefallen; dann entsteht automatisch eine Störungsmeldung. Während einer Wartung gibt es keinen Ausfall-Alarm.
       </p>
 

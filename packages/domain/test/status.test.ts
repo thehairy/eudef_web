@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  availability, dailyHistory, FAILS_UNTIL_DOWN, formatOutage, gameserverOffAllowed, gameserverQueryTarget, maintenanceActive,
-  nextServiceState, noticeEnd, noticePhase, overallState, sortNotices, statusTransition,
+  availability, dailyHistory, headerStatus, FAILS_UNTIL_DOWN, formatOutage, gameserverOffAllowed, gameserverQueryTarget, maintenanceActive,
+  nextServiceState, noticeEnd, noticePhase, overallState, sortNotices, statusTransition, type StatusState,
 } from '../src/status.ts'
 
 const none = { maintenance: false, offAllowed: false }
@@ -126,5 +126,45 @@ describe('Serverstatus: zusammengefasste Messwerte', () => {
     const at = new Date('2026-12-07T10:00:00Z')
     expect(availability([{ at, state: 'ok', count: 57 }, { at, state: 'down', count: 3 }])).toBe(95)
     expect(dailyHistory([{ at, state: 'down', count: 3 }, { at, state: 'slow', count: 0 }], now, 1)[0]).toMatchObject({ code: 'd', downMinutes: 3, slowMinutes: 0 })
+  })
+})
+
+describe('headerStatus', () => {
+  const now = new Date('2026-12-07T16:00:00Z') // 17:00 Berlin
+  const svc = (over: Partial<Record<'teamspeak' | 'gameserver' | 'skilltree' | 'portal', StatusState>> = {}) => ([
+    { key: 'teamspeak', label: 'TeamSpeak', state: over.teamspeak ?? 'ok' },
+    { key: 'gameserver', label: 'Gameserver', state: over.gameserver ?? 'ok' },
+    { key: 'skilltree', label: 'Skilltree', state: over.skilltree ?? 'ok' },
+    { key: 'portal', label: 'Portal', state: over.portal ?? 'ok' },
+  ] as const)
+  const base = { notices: [], planned: [] }
+
+  it('alles läuft: nur Symbol', () => {
+    expect(headerStatus({ services: svc(), ...base }, now)).toEqual({ state: 'ok', text: null, sentence: 'Alle Dienste laufen.' })
+  })
+
+  it('Ausfall geht vor allem anderen; mehrere werden gezählt', () => {
+    expect(headerStatus({ services: svc({ gameserver: 'down', skilltree: 'slow' }), ...base }, now).text).toBe('Gameserver gestört')
+    expect(headerStatus({ services: svc({ gameserver: 'down', teamspeak: 'down' }), ...base }, now)).toMatchObject({ state: 'down', text: '2 Dienste gestört' })
+  })
+
+  it('laufende Wartung zeigt das Ende in Berliner Zeit', () => {
+    const r = headerStatus({ services: svc({ gameserver: 'maint' }), notices: [{ kind: 'maintenance', services: ['gameserver'], endsAt: '2026-12-07T19:30:00Z' }], planned: [] }, now)
+    expect(r).toEqual({ state: 'maint', text: 'Wartung bis 20:30', sentence: 'Wartung bis 20:30: Gameserver.' })
+  })
+
+  it('langsam, wenn sonst nichts ist', () => {
+    expect(headerStatus({ services: svc({ skilltree: 'slow' }), ...base }, now)).toMatchObject({ state: 'slow', text: 'Skilltree langsam' })
+  })
+
+  it('geplante Wartung nur innerhalb von 24 Stunden, mit heute/morgen', () => {
+    expect(headerStatus({ services: svc(), notices: [], planned: [{ startsAt: '2026-12-07T19:00:00Z' }] }, now)).toMatchObject({ state: 'planned', text: 'Wartung heute 20:00' })
+    expect(headerStatus({ services: svc(), notices: [], planned: [{ startsAt: '2026-12-08T09:00:00Z' }] }, now).text).toBe('Wartung morgen 10:00')
+    expect(headerStatus({ services: svc(), notices: [], planned: [{ startsAt: '2026-12-09T19:00:00Z' }] }, now).text).toBeNull()
+  })
+
+  it('fehlende Prüfung ist kein Alarm', () => {
+    expect(headerStatus({ services: svc({ teamspeak: 'unknown' }), ...base }, now)).toMatchObject({ state: 'partial-unknown', text: null })
+    expect(headerStatus({ services: [], ...base }, now)).toMatchObject({ state: 'unknown', text: null })
   })
 })
