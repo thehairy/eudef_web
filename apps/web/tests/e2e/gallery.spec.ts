@@ -86,8 +86,8 @@ async function seedMission(info: TestInfo) {
       groups: [{ key: 'alpha', name: 'Alpha', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', radio: null, squads: [], slots: [slot(), slot(), slot()] }],
       limitsOverridden: true,
     })
-    // Läuft seit einer Stunde: der Reiter „04 Bilder“ ist offen
-    await db.update(s.mission).set({ status: 'published', startsAt: new Date(Date.now() - 3600_000), endsAt: new Date(Date.now() + 2 * 3600_000) }).where(eq(s.mission.id, r.id))
+    // Vorbei, aber noch ohne AAR: der Reiter „04 Bilder“ ist offen, und die Mission drängt sich nicht in „Nächste Einsätze“
+    await db.update(s.mission).set({ status: 'published', startsAt: new Date(Date.now() - 3 * 3600_000), endsAt: new Date(Date.now() - 600_000) }).where(eq(s.mission.id, r.id))
     // Galmod ist nur Zeus über die Eckdaten; für den Test reicht, dass er nicht im Slot ist
     await db.delete(s.missionZeus).where(eq(s.missionZeus.missionId, r.id))
     const mg = await loadSlotList(db, { missionId: r.id })
