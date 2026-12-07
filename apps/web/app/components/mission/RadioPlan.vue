@@ -23,6 +23,7 @@ function start() {
   draft.value = Object.fromEntries(props.radio.nets.map(n => [n.key, { radioId: n.radioId, value: n.value }]))
   editing.value = true
 }
+defineExpose({ start })
 const dev = (id: number | null | undefined) => props.radio.devices.find(d => d.id === id)
 /** Live-Hinweise beim Bearbeiten: doppelte Frequenzen aus dem Entwurf */
 const conflicts = computed(() => {
