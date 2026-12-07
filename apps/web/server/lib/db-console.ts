@@ -13,7 +13,7 @@
 import { createDb, describeDatabaseUrl, desc, eq, formatSql, lt, or, schema as s, sql } from '@eudef/db'
 import { tableArea } from '@eudef/db/areas'
 import {
-  checkReadSql, DB_CONSOLE, DB_FILTER_OPS, DB_PROTECTED_TEXT, type DbCell, type DbFilter, type DbLogKind, dbLabelColumn,
+  checkReadSql, DB_BUNDLE_EXPAND, DB_CONSOLE, DB_FILTER_OPS, DB_PROTECTED_TEXT, type DbCell, type DbFilter, type DbLogKind, dbLabelColumn,
   explainSql, isProtectedColumn,
 } from '@eudef/domain'
 import { z } from 'zod'
@@ -152,6 +152,8 @@ export interface DbFk {
   column: string
   refTable: string
   refColumn: string
+  /** ON DELETE: CASCADE heißt, die Zeile gehört zur Zeile, auf die sie zeigt (zählt im Datensatz eine Ebene tiefer) */
+  onDelete: string
 }
 export interface DbTableInfo {
   name: string
@@ -174,7 +176,7 @@ const SCHEMA_TTL_MS = 60_000
 /** Tabellen, Spalten und Fremdschlüssel der Datenbank (1 min im Speicher) */
 export async function loadSchema(t: ReadTarget, fresh = false) {
   if (schemaCache && !fresh && Date.now() - schemaCache.at < SCHEMA_TTL_MS) return schemaCache
-  const [tables, cols, fks] = await Promise.all([
+  const [tables, cols, fks, rules] = await Promise.all([
     readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown }>(t, `
       SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH FROM information_schema.TABLES
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`),
@@ -185,6 +187,8 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
       SELECT CONSTRAINT_NAME, TABLE_NAME, COLUMN_NAME, REFERENCED_TABLE_NAME, REFERENCED_COLUMN_NAME
       FROM information_schema.KEY_COLUMN_USAGE
       WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL ORDER BY TABLE_NAME, CONSTRAINT_NAME`),
+    readObjects<{ CONSTRAINT_NAME: string, TABLE_NAME: string, DELETE_RULE: string }>(t, `
+      SELECT CONSTRAINT_NAME, TABLE_NAME, DELETE_RULE FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA = DATABASE()`),
   ])
   const columns = new Map<string, DbColumn[]>()
   for (const c of cols.rows) {
@@ -212,7 +216,14 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
     at: Date.now(),
     tables: list,
     columns,
-    fks: fks.rows.map(f => ({ name: String(f.CONSTRAINT_NAME), table: String(f.TABLE_NAME), column: String(f.COLUMN_NAME), refTable: String(f.REFERENCED_TABLE_NAME), refColumn: String(f.REFERENCED_COLUMN_NAME) })),
+    fks: fks.rows.map(f => ({
+      name: String(f.CONSTRAINT_NAME),
+      table: String(f.TABLE_NAME),
+      column: String(f.COLUMN_NAME),
+      refTable: String(f.REFERENCED_TABLE_NAME),
+      refColumn: String(f.REFERENCED_COLUMN_NAME),
+      onDelete: String(rules.rows.find(r => r.TABLE_NAME === f.TABLE_NAME && r.CONSTRAINT_NAME === f.CONSTRAINT_NAME)?.DELETE_RULE ?? ''),
+    })),
   }
   return schemaCache
 }
@@ -316,12 +327,11 @@ function filterSql(col: string, f: DbFilter): [string, ...unknown[]] {
   }
 }
 
-/** Eine Seite einer Tabelle: nur bekannte Spalten, geschützte gar nicht gelesen, BLOBs nur als Größe */
-export async function loadRows(t: ReadTarget, name: string, query: DbRowsQuery, filters: readonly DbFilter[]): Promise<DbRowsResult> {
-  const schema = await loadSchema(t)
+/** Spalten einer Tabelle für die Anzeige: geschützt, binär, lang, Fremdschlüssel */
+function gridColumns(schema: Awaited<ReturnType<typeof loadSchema>>, name: string): DbGridColumn[] {
   const cols = requireTable(schema, name)
   const fkOf = new Map(schema.fks.filter(f => f.table === name).map(f => [f.column, f]))
-  const gridCols: DbGridColumn[] = cols.map(c => ({
+  return cols.map(c => ({
     name: c.name,
     type: c.type,
     key: c.key,
@@ -330,12 +340,23 @@ export async function loadRows(t: ReadTarget, name: string, query: DbRowsQuery, 
     shape: BINARY_TYPES.test(c.dataType) ? 'binary' : LONG_TEXT_TYPES.test(c.dataType) ? 'long' : 'plain',
     ref: fkOf.has(c.name) ? { table: fkOf.get(c.name)!.refTable, column: fkOf.get(c.name)!.refColumn } : null,
   }))
-  const select = gridCols.map((c) => {
+}
+
+/** SELECT-Liste: geschützte Spalten gar nicht lesen, BLOBs nur als Größe, lange Texte gekürzt */
+function selectList(gridCols: readonly DbGridColumn[]): string[] {
+  return gridCols.map((c) => {
     if (c.protected) return `NULL AS ${q(c.name)}`
     if (c.shape === 'binary') return `OCTET_LENGTH(${q(c.name)}) AS ${q(c.name)}`
     if (c.shape === 'long') return `SUBSTRING(${q(c.name)}, 1, ${DB_CONSOLE.cellMaxChars + 1}) AS ${q(c.name)}`
     return q(c.name)
   })
+}
+
+/** Eine Seite einer Tabelle: nur bekannte Spalten, geschützte gar nicht gelesen, BLOBs nur als Größe */
+export async function loadRows(t: ReadTarget, name: string, query: DbRowsQuery, filters: readonly DbFilter[]): Promise<DbRowsResult> {
+  const schema = await loadSchema(t)
+  const gridCols = gridColumns(schema, name)
+  const select = selectList(gridCols)
   const where: string[] = []
   const params: unknown[] = []
   const searchable = gridCols.filter(c => !c.protected && c.shape !== 'binary')
@@ -589,5 +610,130 @@ export async function loadConnectionInfo(t: ReadTarget) {
     tables: schema.tables,
     /** Für die Vervollständigung im Editor: Tabelle → Spalten (ohne geschützte) */
     completion: Object.fromEntries([...schema.columns].map(([tbl, cols]) => [tbl, cols.filter(c => !c.protected).map(c => c.name)])),
+  }
+}
+
+/* ---------- Datensatz: alles zu einer Zeile ---------- */
+
+export interface DbBundleGroup {
+  table: string
+  area: string
+  /** Weg von der Wurzel, z. B. „participation.member_id“ oder „mission_slot.mission_id → participation.slot_id“ */
+  via: string
+  level: 1 | 2
+  /** Ebene 1 mit ON DELETE CASCADE: gehört zur Wurzel */
+  owned: boolean
+  columns: DbGridColumn[]
+  rows: DbCell[][]
+  labels: Record<string, Record<string, string>>
+  total: number
+}
+export interface DbBundle {
+  root: { table: string, area: string, key: string, id: string, columns: DbGridColumn[], row: DbCell[], labels: Record<string, Record<string, string>>, label: string | null }
+  groups: DbBundleGroup[]
+  /** Verweise ohne Treffer (Tabelle.Spalte) */
+  empty: string[]
+  /** Tabellen über der Grenze, nicht geladen */
+  skipped: string[]
+  ms: number
+  statements: number
+}
+
+export const DbBundleQuery = z.object({
+  table: z.string().min(1).max(64),
+  id: z.string().trim().min(1).max(64),
+})
+
+/**
+ * Alles zu einer Zeile (z. B. Mitglied, Mission): die Zeile selbst, jede Tabelle, die per Fremdschlüssel auf sie zeigt
+ * (Ebene 1), und für Tabellen, die ihr gehören (ON DELETE CASCADE, z. B. mission_slot), auch deren Verweise (Ebene 2).
+ * Je Tabelle höchstens 100 Zeilen, insgesamt höchstens 60 Tabellen. Geschützte Spalten werden nicht gelesen.
+ */
+export async function loadBundle(t: ReadTarget, table: string, id: string): Promise<DbBundle> {
+  const t0 = performance.now()
+  const schema = await loadSchema(t)
+  const rootCols = gridColumns(schema, table)
+  const pk = rootCols.filter(c => c.key === 'PRI')
+  if (pk.length !== 1) throw new ServiceError('Datensätze gehen nur für Tabellen mit einem einfachen Primärschlüssel.', 400)
+  const key = pk[0]!.name
+  let statements = 0
+  const read = (sql: string, params: unknown[]) => {
+    statements++
+    return runRead(t, sql, params)
+  }
+  const rootRes = await read(`SELECT ${selectList(rootCols).join(', ')} FROM ${q(table)} WHERE ${q(key)} = ? LIMIT 1`, [id])
+  const rootRow = rootRes.rows[0]
+  if (!rootRow) throw new ServiceError(`In ${table} gibt es keine Zeile mit ${key} = ${id}.`, 404)
+  const row = rootRow.map((v, i) => (rootCols[i]!.protected ? null : toCell(v)))
+  const labelCol = dbLabelColumn(rootCols.filter(c => !c.protected && c.shape !== 'binary').map(c => c.name))
+  const rootId = row[rootCols.findIndex(c => c.name === key)]
+
+  const groups: DbBundleGroup[] = []
+  const empty: string[] = []
+  const skipped: string[] = []
+
+  async function group(fkTable: string, column: string, values: readonly unknown[], via: string, level: 1 | 2, owned: boolean) {
+    if (groups.length >= DB_CONSOLE.bundleGroups) {
+      skipped.push(`${fkTable}.${column}`)
+      return null
+    }
+    const cols = gridColumns(schema, fkTable)
+    const cond = values.length === 1 ? `${q(column)} = ?` : `${q(column)} IN (?)`
+    const param = values.length === 1 ? values[0] : values
+    const fkPk = cols.filter(c => c.key === 'PRI').map(c => q(c.name)).join(', ')
+    const data = await read(`SELECT ${selectList(cols).join(', ')} FROM ${q(fkTable)} WHERE ${cond}${fkPk ? ` ORDER BY ${fkPk}` : ''} LIMIT ${DB_CONSOLE.bundleRows}`, [param])
+    // Zählen nur, wenn die Grenze erreicht ist
+    const total = data.rows.length < DB_CONSOLE.bundleRows ? data.rows.length : Number((await read(`SELECT COUNT(*) FROM ${q(fkTable)} WHERE ${cond}`, [param])).rows[0]?.[0] ?? 0)
+    if (!total) {
+      empty.push(via)
+      return null
+    }
+    const rows = data.rows.map(r => r.map((v, i) => (cols[i]!.protected ? null : toCell(v))))
+    const g: DbBundleGroup = { table: fkTable, area: tableArea(fkTable), via, level, owned, columns: cols, rows, labels: await loadFkLabels(t, schema, cols, rows), total }
+    groups.push(g)
+    return g
+  }
+
+  // Ebene 1: alles, was auf die Wurzel zeigt
+  const level1 = schema.fks.filter(f => f.refTable === table && f.refColumn === key)
+  const owned: { fk: DbFk, key: string }[] = []
+  const expand = DB_BUNDLE_EXPAND[table] ?? []
+  // je drei Verweise gleichzeitig (so viele Verbindungen hat der Lese-Pool), Reihenfolge bleibt
+  for (let i = 0; i < level1.length; i += 3) {
+    await Promise.all(level1.slice(i, i + 3).map(async (f) => {
+      const isOwned = f.table !== table && (f.onDelete === 'CASCADE' || expand.includes(f.table))
+      const g = await group(f.table, f.column, [rootId], `${f.table}.${f.column}`, 1, isOwned)
+      const childPk = schema.columns.get(f.table)?.filter(c => c.key === 'PRI') ?? []
+      if (g && isOwned && childPk.length === 1) owned.push({ fk: f, key: childPk[0]!.name })
+    }))
+  }
+  owned.sort((a, b) => level1.indexOf(a.fk) - level1.indexOf(b.fk))
+  groups.sort((a, b) => a.level - b.level || level1.findIndex(f => f.table === a.table) - level1.findIndex(f => f.table === b.table))
+  // Ebene 2: was auf die Zeilen zeigt, die der Wurzel gehören (alle Schlüssel, nicht nur die 100 gezeigten)
+  for (const { fk, key: childKey } of owned) {
+    const keys = await read(`SELECT ${q(childKey)} FROM ${q(fk.table)} WHERE ${q(fk.column)} = ? LIMIT ${DB_CONSOLE.bundleKeys}`, [rootId])
+    const values = keys.rows.map(r => r[0])
+    if (!values.length) continue
+    for (const f of schema.fks.filter(x => x.refTable === fk.table && x.refColumn === childKey && x.table !== table)) {
+      await group(f.table, f.column, values, `${fk.table}.${fk.column} → ${f.table}.${f.column}`, 2, false)
+    }
+  }
+
+  return {
+    root: {
+      table,
+      area: tableArea(table),
+      key,
+      id: String(rootId),
+      columns: rootCols,
+      row,
+      labels: await loadFkLabels(t, schema, rootCols, [row]),
+      label: labelCol ? String(row[rootCols.findIndex(c => c.name === labelCol)] ?? '') || null : null,
+    },
+    groups,
+    empty,
+    skipped,
+    ms: Math.round(performance.now() - t0),
+    statements,
   }
 }

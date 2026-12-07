@@ -161,10 +161,55 @@ test.describe('Entwicklerportal › Datenbank-Werkzeug', () => {
     await expect(page.getByTestId('db-log-entry').first()).toBeVisible()
   })
 
+  test('Datensatz: alles zu einem Mitglied und zu einer Mission', async ({ page }, info) => {
+    await reset('sqlkeeper', info)
+    await login(page, 'sqlkeeper', info)
+    const me = who('sqlkeeper', info).callsign
+
+    // Mitglied: suchen, wählen; die eigene Sitzung hängt dran, ihr Schlüssel bleibt geschützt
+    await page.goto('/entwickler/datenbank?tab=datensatz')
+    await expect(page.getByTestId('db-bundle-preset-member')).toBeVisible()
+    await page.getByTestId('db-bundle-search').fill(me)
+    await page.getByTestId('db-bundle-hit').filter({ hasText: me }).click()
+    await expect(page).toHaveURL(/tab=datensatz.*root=member.*id=\d+/)
+    await expect(page.getByTestId('db-bundle-title')).toHaveText(me)
+    const session = page.locator('[data-testid="db-bundle-group"][data-table="session"]')
+    await expect(session).toContainText('über session.member_id')
+    if (await session.getByTestId('db-bundle-row').count() === 0) await session.getByTestId('db-bundle-group-head').click()
+    await expect(session.getByTestId('db-bundle-row').first()).toContainText('geschützt')
+    await session.getByTestId('db-bundle-browse').click()
+    await expect(page).toHaveURL(/tab=daten.*t=session.*f=member_id/)
+    await expect(page.getByTestId('db-row').first()).toBeVisible()
+
+    // Aus dem Datagrid: Zeile öffnen › „Alles dazu“
+    await page.goto('/entwickler/datenbank?tab=daten&t=member')
+    await page.getByTestId('db-grid-search').fill(me)
+    await expect(page.getByTestId('db-row')).toHaveCount(1)
+    await page.getByTestId('db-row-open').first().click()
+    await page.getByTestId('db-drawer-bundle').click()
+    await expect(page).toHaveURL(/tab=datensatz.*root=member/)
+    await expect(page.getByTestId('db-bundle-title')).toHaveText(me)
+
+    // Mission: Slot-Gruppen gehören dazu, ihre Slots kommen eine Ebene tiefer mit
+    await page.getByTestId('db-bundle-preset-mission').click()
+    await page.getByTestId('db-bundle-search').fill('Teststurm')
+    await page.getByTestId('db-bundle-hit').first().click()
+    await expect(page.getByTestId('db-bundle-title')).toHaveText('E2E-Operation Teststurm')
+    await expect(page.locator('[data-testid="db-bundle-group"][data-table="slot_group"]')).toContainText('gehört dazu')
+    await expect(page.locator('[data-testid="db-bundle-group"][data-table="slot"]')).toContainText('slot_group.mission_id → slot.group_id')
+
+    // Nicht vorhanden: klare Meldung; alles steht im Protokoll
+    expect((await page.request.get('/api/dev/db/bundle', { params: { table: 'mission', id: '999999999' } })).status()).toBe(404)
+    await page.getByTestId('db-tab-protokoll').click()
+    await page.getByTestId('db-log-member').selectOption({ label: me })
+    await page.getByTestId('db-log-kind').selectOption('bundle')
+    await expect(page.getByTestId('db-log-entry').first()).toContainText('Datensatz mission')
+  })
+
   test('Mitglieder ohne Superuser kommen nicht hinein', async ({ page }, info) => {
     await reset('sqlwatcher', info)
     await login(page, 'sqlwatcher', info)
-    for (const url of ['/api/dev/db/info', '/api/dev/db/tables/member', '/api/dev/db/tables/member/rows', '/api/dev/db/log', '/api/dev/db/saved'])
+    for (const url of ['/api/dev/db/info', '/api/dev/db/tables/member', '/api/dev/db/tables/member/rows', '/api/dev/db/log', '/api/dev/db/saved', '/api/dev/db/bundle?table=member&id=1'])
       expect((await page.request.get(url)).status(), url).toBe(403)
     expect((await page.request.post('/api/dev/db/query', { data: { sql: 'SELECT 1', mode: 'run' } })).status()).toBe(403)
   })

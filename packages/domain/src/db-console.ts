@@ -19,6 +19,10 @@ export const DB_CONSOLE = {
   sqlMaxChars: 20_000,
   /** Protokoll so lange aufbewahren */
   logKeepDays: 180,
+  /** Datensatz: Zeilen je Tabelle, Tabellen insgesamt, Schlüssel je Ebene */
+  bundleRows: 100,
+  bundleGroups: 60,
+  bundleKeys: 1000,
   /** Länge einer Zelle im Ergebnis, darüber gekürzt */
   cellMaxChars: 2000,
 } as const
@@ -361,13 +365,28 @@ export function dbToJson(columns: readonly string[], rows: readonly (readonly Db
 
 /* ---------- Protokoll ---------- */
 
-export const DB_LOG_KINDS = ['read', 'browse', 'explain', 'refused', 'blocked', 'error'] as const
+export const DB_LOG_KINDS = ['read', 'browse', 'bundle', 'explain', 'refused', 'blocked', 'error'] as const
 export type DbLogKind = (typeof DB_LOG_KINDS)[number]
 export const DB_LOG_LABEL: Record<DbLogKind, string> = {
   read: 'Lesen',
   browse: 'Datagrid',
+  bundle: 'Datensatz',
   explain: 'Erklären',
   refused: 'Abgelehnt',
   blocked: 'Gesperrt',
   error: 'Fehler',
 }
+
+/* ---------- Datensatz ---------- */
+
+/** Vorlagen für „alles zu …“: Wurzeltabelle und wie man sie findet */
+/**
+ * Im Datensatz eine Ebene tiefer gehen: sonst nur bei ON DELETE CASCADE (die Zeile gehört der Wurzel). Zusätzlich
+ * Tabellen, die fachlich zur Wurzel gehören, aber beim Löschen nur entkoppelt werden (operation = AAR einer Mission).
+ */
+export const DB_BUNDLE_EXPAND: Readonly<Record<string, readonly string[]>> = { mission: ['operation'] }
+
+export const DB_BUNDLE_PRESETS = [
+  { table: 'member', label: 'Mitglied', hint: 'Rufname oder ID' },
+  { table: 'mission', label: 'Mission', hint: 'Titel oder ID' },
+] as const

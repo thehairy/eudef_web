@@ -11,7 +11,7 @@ import type { DbRowsResult, DbTableInfo } from '../../../server/lib/db-console'
 import { apiError } from '~/utils/format'
 
 const props = defineProps<{ tables: readonly DbTableInfo[], ops: readonly { op: DbFilterOp, label: string, needsValue: boolean }[] }>()
-const emit = defineEmits<{ schema: [table: string] }>()
+const emit = defineEmits<{ schema: [table: string], bundle: [table: string, id: string] }>()
 
 const route = useRoute()
 const router = useRouter()
@@ -129,6 +129,12 @@ watch(drawer, async (i) => {
   refs.value = await $fetch<typeof refs.value>(`/api/dev/db/tables/${encodeURIComponent(data.value.table)}/refs`, { query: { column: col.name, value: String(v) } }).catch(() => null)
 })
 watch(() => data.value?.table, () => (drawer.value = null))
+/** Schlüssel der offenen Zeile für „Datensatz“ (nur bei einfachem Primärschlüssel) */
+const drawerKey = computed(() => {
+  if (!data.value || drawerRow.value === null || pk.value.length !== 1) return null
+  const v = drawerRow.value[data.value.columns.indexOf(pk.value[0]!)]
+  return v === null || v === undefined ? null : String(v)
+})
 const memberLink = computed(() => {
   if (data.value?.table !== 'member' || drawerRow.value === null) return null
   const id = drawerRow.value[data.value.columns.findIndex(c => c.name === 'id')]
@@ -150,12 +156,7 @@ function download(kind: 'csv' | 'json') {
 
 const pages = computed(() => (data.value ? Math.max(1, Math.ceil(data.value.total / data.value.size)) : 1))
 const fmtNum = (n: number) => n.toLocaleString('de-DE')
-function cellText(v: DbCell, shape: string): string {
-  if (v === null) return 'NULL'
-  if (shape === 'binary') return `‹${fmtNum(Number(v))} B›`
-  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v)) return v.replace('T', ' ').replace(/\.\d{3}Z$/, '').replace(/Z$/, '')
-  return String(v)
-}
+const cellText = dbCellText
 const isJson = (v: DbCell) => typeof v === 'string' && /^[[{]/.test(v.trim())
 function pretty(v: DbCell): string {
   if (typeof v !== 'string') return String(v)
@@ -517,10 +518,19 @@ function pretty(v: DbCell): string {
           </EuButton>
         </div>
         <div
-          v-if="memberLink"
-          class="px-5 pt-4"
+          v-if="memberLink || drawerKey"
+          class="flex flex-wrap gap-2 px-5 pt-4"
         >
           <EuButton
+            v-if="drawerKey"
+            size="s"
+            data-testid="db-drawer-bundle"
+            @click="emit('bundle', data.table, drawerKey); drawer = null"
+          >
+            Alles dazu (Datensatz)
+          </EuButton>
+          <EuButton
+            v-if="memberLink"
             size="s"
             :to="memberLink"
           >

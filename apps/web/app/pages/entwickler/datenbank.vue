@@ -2,7 +2,7 @@
 /*
  * Entwicklerportal › 06 Datenbank (nur Superuser). Datenbank-Werkzeug Stufe 1: nur lesen bis auf die Kontingente.
  * Reiter: Übersicht (Speicher gegen Kontingent + zuletzt gelaufene Abfragen), Daten (Datagrid je Tabelle mit Filtern,
- * Sortierung, Bezügen), SQL-Konsole (nur lesende Anweisungen über den Lese-Benutzer), Schema (Struktur, Größen,
+ * Sortierung, Bezügen), Datensatz (alles zu einem Mitglied, einer Mission oder einer anderen Zeile), SQL-Konsole (nur lesende Anweisungen über den Lese-Benutzer), Schema (Struktur, Größen,
  * Migrationen), Protokoll (jede Abfrage, 180 Tage). Alte Links ?tab=speicher|tabellen|migrationen landen weiter richtig.
  */
 import { apiError } from '~/utils/format'
@@ -12,10 +12,11 @@ useSeoMeta({ title: 'Datenbank · Entwicklerportal · EUDEF', robots: 'noindex' 
 
 const route = useRoute()
 const router = useRouter()
-type Tab = 'uebersicht' | 'daten' | 'sql' | 'schema' | 'protokoll'
+type Tab = 'uebersicht' | 'daten' | 'datensatz' | 'sql' | 'schema' | 'protokoll'
 const TABS = [
   { key: 'uebersicht' as const, label: 'Übersicht' },
   { key: 'daten' as const, label: 'Daten' },
+  { key: 'datensatz' as const, label: 'Datensatz' },
   { key: 'sql' as const, label: 'SQL-Konsole' },
   { key: 'schema' as const, label: 'Schema' },
   { key: 'protokoll' as const, label: 'Protokoll' },
@@ -33,7 +34,8 @@ const tab = computed<Tab>({
   get: () => (TABS.some(t => t.key === route.query.tab) ? route.query.tab as Tab : 'uebersicht'),
   set: t => void router.replace({ query: t === 'uebersicht' ? {} : { tab: t } }),
 })
-const openTable = (t: 'daten' | 'schema', table: string) => router.replace({ query: { tab: t, t: table } })
+const openTable = (t: 'daten' | 'schema', table: string, f?: string) => router.replace({ query: f ? { tab: t, t: table, f } : { tab: t, t: table } })
+const openBundle = (table: string, id: string) => router.replace({ query: { tab: 'datensatz', root: table, id } })
 
 const [{ data: info, error: infoError }, { data, error, refresh }] = await Promise.all([
   useFetch('/api/dev/db/info'),
@@ -109,6 +111,12 @@ const fault = computed(() => infoError.value ?? (error.value && !data.value ? er
           :tables="info.tables"
           :ops="info.filterOps"
           @schema="t => openTable('schema', t)"
+          @bundle="openBundle"
+        />
+        <DevDbBundle
+          v-else-if="tab === 'datensatz'"
+          :tables="info.tables"
+          @browse="(t, f) => openTable('daten', t, f)"
         />
         <DevDbConsole
           v-else-if="tab === 'sql'"
