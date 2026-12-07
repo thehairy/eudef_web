@@ -4,7 +4,7 @@
  * „Frequenzen vorschlagen“ und eine Zusammenfassung der Hinweise (Band, doppelte Frequenzen). Hinweise sperren nie.
  */
 import type { StoredGroup } from '@eudef/db'
-import { defaultDevice, type ListRadio, radioConflicts, radioPlan, type RadioDevice, type RadioSetting, suggestRadio } from '@eudef/domain'
+import { addLongrangeNet, type ListRadio, radioConflicts, radioPlan, type RadioDevice, type RadioSetting, suggestRadio } from '@eudef/domain'
 
 const props = defineProps<{ devices: RadioDevice[] }>()
 const groups = defineModel<StoredGroup[]>('groups', { required: true })
@@ -16,10 +16,7 @@ const bands = computed(() => plan.value.filter(n => n.check.level === 'warn' || 
 const empty = computed(() => !plan.value.some(n => n.value))
 
 function addNet() {
-  const used = new Set(list.value.nets.map(n => n.key))
-  let key = 'lr'
-  for (let i = 2; used.has(key); i++) key = `lr${i}`
-  list.value.nets.push({ key, name: list.value.nets.length ? `Longrange ${list.value.nets.length + 1}` : 'Führungsnetz', call: list.value.nets.length ? '' : 'Hotel', radioId: defaultDevice(props.devices, 'lang')?.id ?? null, value: '' })
+  addLongrangeNet(list.value, props.devices)
 }
 function removeNet(i: number) {
   const [n] = list.value.nets.splice(i, 1)

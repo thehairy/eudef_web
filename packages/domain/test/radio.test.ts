@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkRadio, formatRadioValue, type GroupDef, normalizeListRadio, parseBlockChannel, parseMhz, radioConflicts, radioPlaceholders, radioPlan, type RadioDevice,
+  addLongrangeNet, checkRadio, formatRadioValue, type GroupDef, normalizeListRadio, parseBlockChannel, parseMhz, radioConflicts, radioPlaceholders, radioPlan, type RadioDevice,
   reportsToOf, slotRadioCard, slotRadioRole, stepRadioValue, suggestRadio,
 } from '../src/index.ts'
 
@@ -109,5 +109,16 @@ describe('Funk: Eingaben lesen', () => {
     expect(parseMhz(`1${' '.repeat(100_000)}x`)).toBeNull()
     expect(parseBlockChannel(`1${' '.repeat(100_000)}x`)).toBeNull()
     expect(performance.now() - t).toBeLessThan(500)
+  })
+})
+
+describe('Funk: Longrange-Netz anlegen', () => {
+  it('erstes Netz ist das Führungsnetz mit Hotel, weitere werden durchnummeriert, höchstens 8', () => {
+    const list = normalizeListRadio(null)
+    expect(addLongrangeNet(list, DEVICES)).toMatchObject({ key: 'lr', name: 'Führungsnetz', call: 'Hotel', radioId: LR.id, value: '' })
+    expect(addLongrangeNet(list, DEVICES)).toMatchObject({ key: 'lr2', name: 'Longrange 2', call: '' })
+    for (let i = 0; i < 6; i++) addLongrangeNet(list, DEVICES)
+    expect(list.nets).toHaveLength(8)
+    expect(addLongrangeNet(list, DEVICES)).toBeNull()
   })
 })
