@@ -1,13 +1,27 @@
 import { z } from 'zod'
 import { addCatalogEntry, removeCatalogEntry, renameCatalogEntry, setDefaultRadio, updateMapBiome } from '../../../lib/mission-admin'
+import { updateRadioDevice } from '../../../lib/radio'
 
 const Kind = z.enum(['map', 'loadout', 'dlc', 'radio'])
+const MHz = z.number().min(0).max(99999).nullable()
 const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), kind: Kind, name: z.string().max(128), biome: z.string().max(16).nullable().optional() }),
   z.object({ op: z.literal('remove'), kind: Kind, id: z.number().int().positive() }),
   z.object({ op: z.literal('rename'), kind: Kind, id: z.number().int().positive(), name: z.string().max(128) }),
   z.object({ op: z.literal('biome'), id: z.number().int().positive(), biome: z.string().max(16) }),
   z.object({ op: z.literal('defaultRadio'), id: z.number().int().positive() }),
+  z.object({
+    op: z.literal('radioDevice'),
+    id: z.number().int().positive(),
+    reach: z.enum(['kurz', 'lang']),
+    tuning: z.enum(['mhz', 'kanal']),
+    bandMin: MHz,
+    bandMax: MHz,
+    recMin: MHz,
+    recMax: MHz,
+    blocks: z.number().int().min(1).max(999).nullable(),
+    channels: z.number().int().min(1).max(999).nullable(),
+  }),
 ])
 
 /** 06.3 Katalog ändern */
@@ -23,6 +37,7 @@ export default defineEventHandler(async (event) => {
       case 'remove': return removeCatalogEntry(db, actor, body.kind, body.id)
       case 'biome': return updateMapBiome(db, actor, body.id, body.biome)
       case 'defaultRadio': return setDefaultRadio(db, actor, body.id)
+      case 'radioDevice': return updateRadioDevice(db, actor, body.id, body)
     }
   })) ?? { ok: true }
 })

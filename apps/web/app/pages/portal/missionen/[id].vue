@@ -975,6 +975,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         :vars="m.briefing.vars"
         :open="m.briefing.open"
         :nets="m.briefing.nets"
+        :radio="m.briefing.radio"
         :teams="briefTeams"
         :updated-at="m.briefing.updatedAt"
         :attachments="m.briefing.attachments"

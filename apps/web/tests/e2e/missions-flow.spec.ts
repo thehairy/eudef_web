@@ -637,6 +637,6 @@ test.describe('Missionen (Ablauf)', () => {
     await page.getByRole('button', { name: `${loadout} B entfernen` }).click()
     await expect(page.getByRole('button', { name: `${loadout} B entfernen` })).toHaveCount(0)
     await expect(page.getByText('FUNKGERÄTE', { exact: true })).toBeVisible()
-    await expect(page.getByText('Standard gilt für alle neuen Netze')).toBeVisible()
+    await expect(page.getByText('Band und Empfehlung prüfen den Funkplan')).toBeVisible()
   })
 })

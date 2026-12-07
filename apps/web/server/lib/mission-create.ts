@@ -6,6 +6,7 @@ import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, save
 import {
   approvalIssues, type EventType, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
+  defaultListRadio, hasRadio, type ListRadio, normalizeListRadio,
 } from '@eudef/domain'
 import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
@@ -16,6 +17,7 @@ import { modsetVersions } from './modset.ts'
 import { loadPublishedLanding } from './landing.ts'
 import { guestSettings } from './public-mission.ts'
 import type { Db } from './people.ts'
+import { loadRadioDevices } from './radio.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -50,6 +52,8 @@ export interface MissionCreateInput extends MissionDetailsInput {
   missionId?: number | null
   teamSetId: number | null
   groups: StoredGroup[]
+  /** Longrange-Netze; fehlt es, kommen sie aus der Team-Vorlage */
+  radio?: ListRadio | null
   limitsOverridden: boolean
   /** Feste Inhaber aus der Slotliste übernehmen (Standard); mit false startet die Mission ohne feste Besetzung */
   useFixedHolders?: boolean
@@ -63,12 +67,12 @@ export async function wizardData(db: Db, v: Viewer) {
   const [maps, loadouts, radios, sets, members] = await Promise.all([
     db.select().from(s.catalogMap).orderBy(asc(s.catalogMap.sort)),
     db.select().from(s.catalogLoadout).orderBy(asc(s.catalogLoadout.sort)),
-    db.select().from(s.catalogRadio).orderBy(asc(s.catalogRadio.sort)),
+    loadRadioDevices(db),
     db.select().from(s.teamSet).where(ownSlots ? or(eq(s.teamSet.ownerMemberId, v.id), isNull(s.teamSet.ownerMemberId)) : isNull(s.teamSet.ownerMemberId)).orderBy(asc(s.teamSet.sort)),
     db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
       .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign)),
   ])
-  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
+  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
   const presets = await loadPresets(db, null)
   const versions = await modsetVersions(db)
   const ownPresets = ownSlots ? await loadPresets(db, v.id) : []
@@ -78,7 +82,7 @@ export async function wizardData(db: Db, v: Viewer) {
     /** Modset-Versionen zur Auswahl, aktuelle zuerst */
     modsetVersions: versions.map(x => ({ version: x.version, current: x.current, savedOn: x.savedOn })),
     dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
-    radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault })),
+    radios,
     roles: master.roleList,
     areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color })),
     limits: master.limits,
@@ -187,6 +191,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         publishedAt: status === 'published' ? now : null,
         limitsOverridden: input.limitsOverridden,
         sourceTeamSetId: input.teamSetId,
+        radio: await missionRadio(tx, input, groups),
         changedById: v.id,
       } as const
 
@@ -250,6 +255,16 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
 }
 
 /** Slotliste ohne feste Inhaber (Assistent ohne „Feste Slots verwenden“) */
+/** Longrange-Netze der neuen Mission: mitgeschickt, sonst aus der Team-Vorlage, sonst Standard, wenn Teams Funk haben */
+async function missionRadio(db: Db, input: MissionCreateInput, groups: StoredGroup[]): Promise<ListRadio | null> {
+  if (input.radio !== undefined) return input.radio ? normalizeListRadio(input.radio) : null
+  if (input.teamSetId) {
+    const [t] = await db.select({ radio: s.teamSet.radio }).from(s.teamSet).where(eq(s.teamSet.id, input.teamSetId))
+    if (t?.radio) return normalizeListRadio(t.radio)
+  }
+  return hasRadio(groups, null) ? defaultListRadio(await loadRadioDevices(db)) : null
+}
+
 export function withoutFixedHolders(groups: StoredGroup[]): StoredGroup[] {
   return groups.map(g => ({ ...g, slots: g.slots.map(x => ({ ...x, fixedMemberId: null })) }))
 }

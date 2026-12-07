@@ -37,6 +37,17 @@ async function add(kind: Kind) {
 }
 const remove = (kind: Kind, id: number, name: string) => send({ op: 'remove', kind, id }, `„${name}“ entfernt.`)
 
+/* Funkgerät: Reichweite, Einstellart, Band; jede Änderung speichert das ganze Gerät */
+interface RadioRow { id: number, name: string, reach: 'kurz' | 'lang', tuning: 'mhz' | 'kanal', bandMin: number | null, bandMax: number | null, recMin: number | null, recMax: number | null, blocks: number | null, channels: number | null }
+const num = (e: Event) => {
+  const v = (e.target as HTMLInputElement).value.trim().replace(',', '.')
+  return v === '' || !Number.isFinite(Number(v)) ? null : Number(v)
+}
+function saveRadio(r: RadioRow, patch: Partial<RadioRow>) {
+  const x = { ...r, ...patch }
+  return send({ op: 'radioDevice', id: r.id, reach: x.reach, tuning: x.tuning, bandMin: x.bandMin, bandMax: x.bandMax, recMin: x.recMin, recMax: x.recMax, blocks: x.blocks, channels: x.channels }, `${r.name} gespeichert.`)
+}
+
 /* Namen direkt in der Liste ändern; bei Fehler den alten Namen wieder einsetzen */
 async function rename(kind: Kind, id: number, old: string, e: Event) {
   const el = e.target as HTMLInputElement
@@ -306,51 +317,148 @@ const LISTS = computed(() => [
           </form>
         </EuCard>
 
-        <EuCard>
+        <EuCard data-testid="catalog-radios">
           <EuCardHead>
             <EuLabel>FUNKGERÄTE</EuLabel>
-            <span class="text-[12px] text-ink-muted">Standard gilt für alle neuen Netze</span>
+            <span class="text-[12px] text-ink-muted">Band und Empfehlung prüfen den Funkplan, sperren aber nichts</span>
           </EuCardHead>
           <div
             v-for="r in data.radios"
             :key="r.id"
-            class="flex min-h-12 items-center gap-2 border-b border-line px-5 py-1.5"
+            class="flex flex-col gap-2 border-b border-line px-5 py-3"
+            data-testid="catalog-radio"
           >
-            <EuInput
-              size="s"
-              class="min-w-0 flex-1 font-mono"
-              :value="r.name"
-              :aria-label="`Name ${r.name}`"
-              :disabled="busy"
-              maxlength="64"
-              @change="(e: Event) => rename('radio', r.id, r.name, e)"
-              @keydown.enter.prevent="(e: KeyboardEvent) => (e.target as HTMLInputElement).blur()"
-            />
-            <EuChip
-              v-if="r.isDefault"
-              variant="ok"
-            >
-              Standard
-            </EuChip>
-            <template v-else>
+            <div class="flex flex-wrap items-center gap-2">
+              <EuInput
+                size="s"
+                class="min-w-40 flex-1 font-mono"
+                :value="r.name"
+                :aria-label="`Name ${r.name}`"
+                :disabled="busy"
+                maxlength="64"
+                @change="(e: Event) => rename('radio', r.id, r.name, e)"
+                @keydown.enter.prevent="(e: KeyboardEvent) => (e.target as HTMLInputElement).blur()"
+              />
+              <EuInput
+                as="select"
+                size="s"
+                :model-value="r.reach"
+                :aria-label="`Reichweite ${r.name}`"
+                :disabled="busy"
+                @update:model-value="(v: unknown) => saveRadio(r, { reach: v as 'kurz' | 'lang' })"
+              >
+                <option value="kurz">
+                  Shortrange
+                </option>
+                <option value="lang">
+                  Longrange
+                </option>
+              </EuInput>
+              <EuInput
+                as="select"
+                size="s"
+                :model-value="r.tuning"
+                :aria-label="`Einstellung ${r.name}`"
+                :disabled="busy"
+                @update:model-value="(v: unknown) => saveRadio(r, { tuning: v as 'mhz' | 'kanal' })"
+              >
+                <option value="mhz">
+                  MHz
+                </option>
+                <option value="kanal">
+                  Block / Kanal
+                </option>
+              </EuInput>
+              <span class="font-mono text-[11px] text-ink-dim">{{ r.used ? `${r.used}× genutzt` : 'nicht genutzt' }}</span>
+              <EuChip
+                v-if="r.isDefault"
+                variant="ok"
+              >
+                Standard {{ r.reach === 'lang' ? 'Longrange' : 'Shortrange' }}
+              </EuChip>
               <EuButton
+                v-else
                 size="s"
                 :disabled="busy"
-                @click="send({ op: 'defaultRadio', id: r.id }, `${r.name} ist jetzt Standard.`)"
+                @click="send({ op: 'defaultRadio', id: r.id }, `${r.name} ist jetzt Standard für ${r.reach === 'lang' ? 'Longrange' : 'Shortrange'}.`)"
               >
                 Als Standard
               </EuButton>
               <EuButton
+                v-if="!r.isDefault"
                 size="icon"
                 variant="danger"
                 :aria-label="`${r.name} entfernen`"
-                :disabled="busy"
+                :disabled="busy || r.used > 0"
                 @click="remove('radio', r.id, r.name)"
               >
                 ×
               </EuButton>
-            </template>
+            </div>
+            <div
+              v-if="r.tuning === 'mhz'"
+              class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-ink-muted"
+            >
+              <span class="flex items-center gap-1.5">
+                Band
+                <EuInput
+                  v-for="f in (['bandMin', 'bandMax'] as const)"
+                  :key="f"
+                  size="s"
+                  class="w-20 font-mono"
+                  inputmode="decimal"
+                  :value="r[f] ?? ''"
+                  :aria-label="`${f === 'bandMin' ? 'Band von' : 'Band bis'} ${r.name}`"
+                  :disabled="busy"
+                  @change="(e: Event) => saveRadio(r, { [f]: num(e) })"
+                />
+                MHz <span class="text-ink-dim">(sonst rot)</span>
+              </span>
+              <span class="flex items-center gap-1.5">
+                Empfohlen
+                <EuInput
+                  v-for="f in (['recMin', 'recMax'] as const)"
+                  :key="f"
+                  size="s"
+                  class="w-20 font-mono"
+                  inputmode="decimal"
+                  :value="r[f] ?? ''"
+                  :aria-label="`${f === 'recMin' ? 'Empfohlen von' : 'Empfohlen bis'} ${r.name}`"
+                  :disabled="busy"
+                  @change="(e: Event) => saveRadio(r, { [f]: num(e) })"
+                />
+                MHz <span class="text-ink-dim">(sonst gelb)</span>
+              </span>
+            </div>
+            <div
+              v-else
+              class="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted"
+            >
+              <EuInput
+                size="s"
+                class="w-16 font-mono"
+                inputmode="numeric"
+                :value="r.blocks ?? ''"
+                :aria-label="`Blöcke ${r.name}`"
+                :disabled="busy"
+                @change="(e: Event) => saveRadio(r, { blocks: num(e) })"
+              />
+              Blöcke ×
+              <EuInput
+                size="s"
+                class="w-16 font-mono"
+                inputmode="numeric"
+                :value="r.channels ?? ''"
+                :aria-label="`Kanäle ${r.name}`"
+                :disabled="busy"
+                @change="(e: Event) => saveRadio(r, { channels: num(e) })"
+              />
+              Kanäle
+            </div>
           </div>
+          <p class="m-0 border-b border-line px-5 py-3 text-[12px] text-ink-dim">
+            Leere Felder = keine Prüfung. Abweichende Frequenzen bleiben erlaubt, etwa bei anderer Modliste. Standard gilt je Reichweite: neue Teams und Trupps bekommen das Shortrange-Gerät, Longrange-Netze das Longrange-Gerät.
+          </p>
           <form
             class="flex flex-wrap items-end gap-3 p-4"
             @submit.prevent="add('radio')"

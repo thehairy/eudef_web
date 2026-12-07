@@ -5,24 +5,24 @@
  * gespeichert wird wie sonst mit „Vorlage speichern“ bzw. „Speichern“.
  */
 import type { StoredGroup } from '@eudef/db'
-import { readSlotTemplateFile, slotTemplateFileName, type SlotTemplateLists, type SlotTemplateType, toSlotTemplateFile } from '@eudef/domain'
+import { type ListRadio, readSlotTemplateFile, slotTemplateFileName, type SlotTemplateLists, type SlotTemplateType, toSlotTemplateFile } from '@eudef/domain'
 
 const props = defineProps<{
   lists: SlotTemplateLists
   type: SlotTemplateType
   /** Was „Exportieren“ speichert; null blendet den Knopf aus */
-  current?: { name: string, groups: StoredGroup[] } | null
+  current?: { name: string, groups: StoredGroup[], radio?: ListRadio | null } | null
   importLabel?: string
   exportLabel?: string
   /** Nur Export (z. B. je Preset) */
   noImport?: boolean
 }>()
-const emit = defineEmits<{ import: [file: { type: SlotTemplateType, name: string, groups: StoredGroup[] }] }>()
+const emit = defineEmits<{ import: [file: { type: SlotTemplateType, name: string, groups: StoredGroup[], radio: ListRadio | null }] }>()
 const toast = useToast()
 
 function exportFile() {
   if (!props.current) return
-  const file = toSlotTemplateFile(props.current.name, props.current.groups, props.lists, props.type)
+  const file = toSlotTemplateFile(props.current.name, props.current.groups, props.lists, props.type, new Date(), props.current.radio)
   const blob = new Blob([`${JSON.stringify(file, null, 2)}\n`], { type: 'application/json' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -61,7 +61,7 @@ async function importFile(e: Event) {
     return
   }
   warnings.value = r.warnings
-  emit('import', { type: r.type, name: r.name, groups: r.groups as StoredGroup[] })
+  emit('import', { type: r.type, name: r.name, groups: r.groups as StoredGroup[], radio: r.radio })
   toast.add({ title: `„${r.name}“ geladen. Prüfen und speichern.`, color: r.warnings.length ? 'warning' : 'success' })
 }
 </script>
