@@ -77,6 +77,8 @@ export async function loadSkilltree(db: Db, env: SkilltreeEnv): Promise<Skilltre
 /** Projekte, für die das Portal ein Token holen kann */
 const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret)
 const isReady = (cfg: SkilltreeConfig) => cfg.enabled && Boolean(cfg.url) && usable(cfg).length > 0
+/** Ist die Anbindung eingerichtet (an, Adresse, mindestens ein Projekt mit Secret)? */
+export const skilltreeReady = async (db: Db, env: SkilltreeEnv) => isReady(await loadSkilltree(db, env))
 
 /* ---------- Schnittstelle zum Skilltree ---------- */
 
@@ -158,8 +160,9 @@ const Badges = z.array(z.object({
 })).catch([])
 
 /* /api/projects/<id>/subjects/<subjectId>/summary: Skills mit Abschlussdatum und Genehmigungsstand; Gruppen haben children */
-interface RawSkill { skill?: unknown, points?: unknown, totalPoints?: unknown, achievedOn?: unknown, selfReporting?: unknown, children?: unknown }
+interface RawSkill { skillId?: unknown, skill?: unknown, points?: unknown, totalPoints?: unknown, achievedOn?: unknown, selfReporting?: unknown, children?: unknown }
 const SkillRow = z.object({
+  skillId: z.string().catch(''),
   skill: z.string().catch(''),
   points: num,
   totalPoints: num,
@@ -554,4 +557,119 @@ export async function testSkilltree(db: Db, env: SkilltreeEnv, actorId: number, 
     }
   }))
   return { status, username, projects }
+}
+
+/* ---------- Phase 3: Meilensteine aus dem Skilltree ---------- */
+
+export interface SkilltreeCatalog {
+  projectId: string
+  name: string
+  areaId: number | null
+  badges: { id: string, name: string }[]
+  skills: { id: string, name: string, subject: string }[]
+  error: string | null
+}
+
+/**
+ * Abzeichen und Skills je Projekt zum Zuordnen im Ausbildungscenter. Das LMS liefert die Liste nur mit dem Token
+ * eines Benutzers; Inhalt und Namen sind für alle gleich. Darum das eigene bestätigte Konto, sonst irgendein bestätigtes.
+ */
+export async function skilltreeCatalog(db: Db, env: SkilltreeEnv, memberId: number, fetcher: Fetcher = fetch): Promise<{ projects: SkilltreeCatalog[] }> {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) throw new ServiceError('Die Skilltree-Anbindung ist nicht eingerichtet.', 409)
+  const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username }).from(s.skilltreeLink)
+    .where(isNotNull(s.skilltreeLink.confirmedAt)).orderBy(asc(s.skilltreeLink.confirmedAt))
+  const link = links.find(l => l.memberId === memberId) ?? links[0]
+  if (!link) throw new ServiceError('Für die Liste aus dem Skilltree braucht es mindestens ein bestätigtes, verknüpftes Konto.', 409)
+  const projects = await Promise.all(usable(cfg).map(async (p): Promise<SkilltreeCatalog> => {
+    const base = { projectId: p.projectId, name: p.name, areaId: p.areaId }
+    const api = `${cfg.url}/api/projects/${encodeURIComponent(p.projectId)}`
+    try {
+      const token = await skilltreeToken(cfg, p, link.username, fetcher)
+      const [sum, badges] = await Promise.all([getJson(fetcher, `${api}/summary`, token), getJson(fetcher, `${api}/badges/summary`, token)])
+      const subjects = Summary.parse(sum).subjects.filter(x => x.subjectId && x.subject).slice(0, MAX_SUBJECTS)
+      const details = await Promise.all(subjects.map(x => getJson(fetcher, `${api}/subjects/${encodeURIComponent(x.subjectId)}/summary`, token)))
+      const skills = details.flatMap((d, i) => {
+        const det = SubjectDetail.safeParse(d)
+        return det.success ? flattenSkills(det.data.skills).filter(k => k.skillId).map(k => ({ id: k.skillId, name: k.skill, subject: subjects[i]!.subject })) : []
+      })
+      return {
+        ...base,
+        badges: Badges.parse(badges).filter(b => b.badgeId && b.badge && !b.global).map(b => ({ id: b.badgeId, name: b.badge })),
+        skills,
+        error: null,
+      }
+    }
+    catch (e) {
+      console.error('[skilltree] Liste für Meilensteine:', e instanceof Error ? e.message : e)
+      return { ...base, badges: [], skills: [], error: 'Skilltree gerade nicht erreichbar.' }
+    }
+  }))
+  return { projects }
+}
+
+/* /api/projects/<p>/skills/<skillId>/summary */
+const SingleSkill = z.object({ achievedOn: when })
+
+/** Erreicht-Datum (ISO) eines Abzeichens oder Skills für einen Benutzer; null = noch nicht erreicht */
+async function achievedOn(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, items: { kind: 'badge' | 'skill', ref: string }[], fetcher: Fetcher): Promise<Map<string, string | null>> {
+  const api = `${cfg.url}/api/projects/${encodeURIComponent(project.projectId)}`
+  const token = await skilltreeToken(cfg, project, username, fetcher)
+  const out = new Map<string, string | null>()
+  if (items.some(i => i.kind === 'badge')) {
+    const badges = Badges.parse(await getJson(fetcher, `${api}/badges/summary`, token))
+    for (const i of items.filter(x => x.kind === 'badge')) {
+      const b = badges.find(x => x.badgeId === i.ref)
+      out.set(`badge:${i.ref}`, b?.badgeAchieved ? b.dateAchieved ?? new Date().toISOString() : null)
+    }
+  }
+  for (const i of items.filter(x => x.kind === 'skill')) {
+    const sk = SingleSkill.safeParse(await getJson(fetcher, `${api}/skills/${encodeURIComponent(i.ref)}/summary`, token))
+    out.set(`skill:${i.ref}`, sk.success ? sk.data.achievedOn : null)
+  }
+  return out
+}
+
+export interface MilestoneAward { memberId: number, milestoneId: number, achievedOn: string, lmsName: string }
+
+/**
+ * Welche Meilensteine mit Skilltree-Bezug haben verknüpfte Mitglieder im LMS erreicht, aber im Portal noch nicht?
+ * Nur lesen; das Abhaken übernimmt `awardSkilltreeMilestones` (training.ts). Fehler je Mitglied/Projekt werden
+ * gezählt, der Rest läuft weiter.
+ */
+export async function findSkilltreeMilestones(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch): Promise<{ awards: MilestoneAward[], checked: number, errors: number }> {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) return { awards: [], checked: 0, errors: 0 }
+  const mapped = (await db.select({ id: s.milestone.id, projectId: s.milestone.lmsProjectId, kind: s.milestone.lmsKind, ref: s.milestone.lmsRef, name: s.milestone.lmsName })
+    .from(s.milestone).where(and(isNotNull(s.milestone.lmsProjectId), isNotNull(s.milestone.lmsKind), isNotNull(s.milestone.lmsRef))))
+    .map(m => ({ id: m.id, projectId: m.projectId!, kind: m.kind!, ref: m.ref!, name: m.name ?? m.ref! }))
+  if (!mapped.length) return { awards: [], checked: 0, errors: 0 }
+  const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username }).from(s.skilltreeLink)
+    .innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
+    .where(and(isNotNull(s.skilltreeLink.confirmedAt), isNull(s.member.dischargedOn)))
+  const have = new Set((await db.select({ m: s.memberMilestone.memberId, ms: s.memberMilestone.milestoneId }).from(s.memberMilestone)).map(x => `${x.m}:${x.ms}`))
+  const awards: MilestoneAward[] = []
+  let checked = 0
+  let errors = 0
+  for (const project of usable(cfg)) {
+    const inProject = mapped.filter(m => m.projectId === project.projectId)
+    if (!inProject.length) continue
+    for (const link of links) {
+      const open = inProject.filter(m => !have.has(`${link.memberId}:${m.id}`))
+      if (!open.length) continue
+      checked++
+      try {
+        const got = await achievedOn(cfg, project, link.username, open, fetcher)
+        for (const m of open) {
+          const at = got.get(`${m.kind}:${m.ref}`)
+          if (at) awards.push({ memberId: link.memberId, milestoneId: m.id, achievedOn: at, lmsName: m.name })
+        }
+      }
+      catch (e) {
+        errors++
+        console.error(`[skilltree] Meilensteine für Mitglied ${link.memberId} in ${project.projectId}:`, e instanceof Error ? e.message : e)
+      }
+    }
+  }
+  return { awards, checked, errors }
 }

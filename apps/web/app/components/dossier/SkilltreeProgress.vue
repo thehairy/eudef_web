@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /*
- * Profil › Ausbildungen: Fortschritt aus dem Skilltree (LMS) je Projekt – Level, Punkte und Rang, die Themen mit
+ * Profil › Ausbildungen: Fortschritt aus dem Skilltree (LMS) je Projekt – kompakt Level, Punkte, Abzeichen, offene
+ * Genehmigungen und Rang; aufgeklappt die Themen mit
  * erreichten Skills, Abzeichen, zuletzt abgeschlossene Skills und Selbstmeldungen, die auf Genehmigung warten.
  * Wird erst im Browser geladen, damit ein langsamer Skilltree das Profil nicht aufhält. Ohne eingerichtete Anbindung
  * erscheint nichts; ohne Verknüpfung ein Hinweis (bei sich selbst mit Weg zum Konto).
@@ -18,6 +19,14 @@ const allZero = computed(() => {
 const fmt = (n: number) => n.toLocaleString('de-DE')
 const pct = (p: { points: number, totalPoints: number }) => (p.totalPoints ? Math.round(p.points / p.totalPoints * 100) : 0)
 const showAllBadges = ref<Record<string, boolean>>({})
+/* Je Projekt eine kompakte Zeile; Details per Klick (Standard zu) */
+const open = ref(new Set<string>())
+function toggle(id: string) {
+  const next = new Set(open.value)
+  if (next.has(id)) next.delete(id)
+  else next.add(id)
+  open.value = next
+}
 const BADGES_SHOWN = 6
 </script>
 
@@ -66,47 +75,80 @@ const BADGES_SHOWN = 6
           :aria-label="`Skilltree ${p.name}`"
           data-testid="skilltree-project"
         >
-          <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
-            <span
-              v-if="p.color"
-              class="size-2.5 rounded-full"
-              :style="{ background: p.color }"
-            />
-            {{ p.name }}
-            <EuChip
-              v-if="p.rank"
-              size="s"
-              class="ml-auto"
-              data-testid="skilltree-rank"
-            >
-              Platz {{ p.rank.position }} / {{ p.rank.of }}
-            </EuChip>
-          </div>
+          <!-- Kompakte Zeile, per Klick aufklappbar (Wunsch 07.12.2026) -->
+          <button
+            type="button"
+            class="flex w-full cursor-pointer flex-wrap items-center gap-x-4 gap-y-2 border-0 bg-transparent p-0 text-left"
+            :aria-expanded="open.has(p.projectId)"
+            :aria-controls="`skilltree-body-${p.projectId}`"
+            data-testid="skilltree-project-toggle"
+            @click="toggle(p.projectId)"
+          >
+            <span class="flex min-w-40 items-center gap-2 text-[14px] text-ink">
+              <span
+                class="w-3 font-mono text-[11px] text-ink-dim"
+                aria-hidden="true"
+              >{{ open.has(p.projectId) ? '▾' : '▸' }}</span>
+              <span
+                v-if="p.color"
+                class="size-2.5 rounded-full"
+                :style="{ background: p.color }"
+              />
+              {{ p.name }}
+            </span>
+            <template v-if="!p.error">
+              <span class="flex items-baseline gap-1">
+                <span class="font-mono text-[11px] tracking-[0.12em] text-ink-dim">LEVEL</span>
+                <span
+                  class="font-display text-[20px] leading-none font-bold text-ink"
+                  data-testid="skilltree-level"
+                >{{ p.level }}</span>
+                <span
+                  v-if="p.totalLevels"
+                  class="font-display text-[13px] font-semibold text-ink-dim"
+                >/ {{ p.totalLevels }}</span>
+              </span>
+              <span class="flex min-w-48 flex-1 flex-col gap-1">
+                <EuProgress :percent="pct(p)" />
+                <span class="font-mono text-[11px] text-ink-dim">{{ fmt(p.points) }} / {{ fmt(p.totalPoints) }} Punkte · {{ pct(p) }} %</span>
+              </span>
+              <span class="flex flex-wrap items-center gap-1.5">
+                <EuChip
+                  v-if="p.badges?.length"
+                  size="s"
+                  :variant="p.badges.some(b => b.achieved) ? 'ok' : 'dim'"
+                  :title="`${p.badges.filter(b => b.achieved).length} von ${p.badges.length} Abzeichen erreicht`"
+                >
+                  {{ p.badges.filter(b => b.achieved).length }}/{{ p.badges.length }} Abzeichen
+                </EuChip>
+                <EuChip
+                  v-if="p.pending?.length"
+                  size="s"
+                  variant="pending"
+                  data-testid="skilltree-pending-count"
+                >
+                  {{ p.pending.length }} offen
+                </EuChip>
+                <EuChip
+                  v-if="p.rank"
+                  size="s"
+                  data-testid="skilltree-rank"
+                >
+                  Platz {{ p.rank.position }} / {{ p.rank.of }}
+                </EuChip>
+              </span>
+            </template>
+          </button>
           <span
             v-if="p.error"
             class="text-[12px] text-warn-text"
           >{{ p.error }}</span>
           <div
-            v-else
-            class="grid gap-x-6 gap-y-4 md:grid-cols-[minmax(180px,220px)_1fr] xl:grid-cols-[minmax(180px,220px)_1fr_1fr]"
+            v-else-if="open.has(p.projectId)"
+            :id="`skilltree-body-${p.projectId}`"
+            class="grid gap-x-6 gap-y-4 border-t border-line pt-3 md:grid-cols-2"
+            data-testid="skilltree-project-body"
           >
-            <!-- Level und Punkte -->
-            <div class="flex flex-col gap-2">
-              <div class="flex items-baseline gap-1.5">
-                <span
-                  class="font-display text-[36px] leading-none font-bold text-ink"
-                  data-testid="skilltree-level"
-                >{{ p.level }}</span>
-                <span
-                  v-if="p.totalLevels"
-                  class="font-display text-[18px] font-semibold text-ink-dim"
-                >/ {{ p.totalLevels }}</span>
-                <span class="ml-auto font-mono text-[11px] tracking-[0.12em] text-ink-dim">LEVEL</span>
-              </div>
-              <EuProgress :percent="pct(p)" />
-              <span class="font-mono text-[11px] text-ink-dim">{{ fmt(p.points) }} / {{ fmt(p.totalPoints) }} Punkte · {{ pct(p) }} %</span>
-            </div>
-
             <!-- Themen -->
             <div
               v-if="p.subjects.length"
@@ -136,7 +178,7 @@ const BADGES_SHOWN = 6
             <!-- Abzeichen, zuletzt erreicht, wartet auf Genehmigung -->
             <div
               v-if="p.badges?.length || p.recent?.length || p.pending?.length"
-              class="flex flex-col gap-3 md:col-span-2 xl:col-span-1"
+              class="flex flex-col gap-3"
             >
               <div
                 v-if="p.badges?.length"

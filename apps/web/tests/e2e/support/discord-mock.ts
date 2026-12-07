@@ -270,14 +270,16 @@ const server = createServer(async (req, res) => {
     }
     if (sub === '/subjects/funk/summary') {
       return json(res, 200, { skillsAchieved: 2, totalSkills: 3, skills: [
-        { skill: 'Funkdisziplin', points: 150, totalPoints: 150, achievedOn: '2026-11-18T19:30:00.000+00:00' },
-        { skill: 'SITREP', points: 150, totalPoints: 150, achievedOn: '2026-11-20T19:00:00.000+00:00' },
-        { skill: 'Relais', points: 0, totalPoints: 200, selfReporting: { type: 'Approval', requestedOn: Date.parse('2026-12-01T18:00:00Z') } },
+        { skillId: 'funkdisziplin', skill: 'Funkdisziplin', points: 150, totalPoints: 150, achievedOn: '2026-11-18T19:30:00.000+00:00' },
+        { skillId: 'sitrep', skill: 'SITREP', points: 150, totalPoints: 150, achievedOn: '2026-11-20T19:00:00.000+00:00' },
+        { skillId: 'relais', skill: 'Relais', points: 0, totalPoints: 200, selfReporting: { type: 'Approval', requestedOn: Date.parse('2026-12-01T18:00:00Z') } },
       ] })
     }
+    const one = sub.match(/^\/skills\/([^/]+)\/summary$/)
+    if (one) return json(res, 200, { skillId: one[1], achievedOn: one[1] === 'sitrep' ? '2026-11-20T19:00:00.000+00:00' : null })
     if (sub === '/subjects/sani/summary') {
       return json(res, 200, { skillsAchieved: 1, totalSkills: 4, skills: [
-        { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
+        { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skillId: 'tourniquet', skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
       ] })
     }
   }
