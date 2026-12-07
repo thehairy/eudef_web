@@ -54,6 +54,9 @@ function fakeSkilltree() {
           { skillId: 'relais', skill: 'Relais', points: 0, totalPoints: 30, selfReporting: { type: 'Approval', requestedOn: 1796000000000 } },
         ] },
         { skill: 'Abgelehnt', points: 0, totalPoints: 25, selfReporting: { type: 'Approval', requestedOn: 1796000000000, rejectedOn: 1796100000000 } },
+        // LMS liefert requestedOn auch nach der Genehmigung; ohne achievedOn darf das nicht als offen zählen
+        { skill: 'Voll ohne Datum', points: 25, totalPoints: 25, selfReporting: { type: 'Approval', requestedOn: 1796000000000 } },
+        { skill: 'Genehmigt', points: 10, totalPoints: 20, selfReporting: { type: 'Approval', requestedOn: 1796000000000, approved: true } },
       ] })
     }
     const one = path.match(/^\/api\/projects\/grund\/skills\/([^/]+)\/summary$/)
