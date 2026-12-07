@@ -8,6 +8,7 @@ import { BUDDY_TEAMS, EVENT_TYPES } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
+import type { GroupRadioLabels } from '~/components/mission/GroupCard.vue'
 
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
@@ -316,6 +317,29 @@ const rows = computed(() => {
 })
 const occupants = computed(() => Object.fromEntries((m.value?.groups ?? []).flatMap(g => g.slots.filter(s => s.occupant).map(s => [s.key, { id: s.occupant!.id, callsign: s.occupant!.callsign, fest: !!s.holder?.fest, zeusConfirmable: s.zeusConfirmable }]))))
 /* Aufträge an Teileinheiten im Briefing: wie die Demo nur die Infanterie */
+/* Funkkreise an der Slotliste (Variante A): Frequenz je Team und Trupp, Longrange-Netz der Führer */
+const radioByGroup = computed(() => {
+  const r = m.value?.briefing.radio
+  const out: Record<string, GroupRadioLabels> = {}
+  if (!r) return out
+  const net = (key: string) => r.nets.find(n => n.key === key)
+  const anyLr = r.nets.some(n => n.kind === 'lr' && n.display)
+  for (const t of r.teams) {
+    const lr = t.lr ? net(`lr:${t.lr}`) : undefined
+    const squads: Record<string, string> = {}
+    for (const n of r.nets) {
+      const [kind, g, q] = n.key.split(':')
+      if (kind === 'squad' && g === t.key && q && n.display) squads[q] = n.display
+    }
+    out[t.key] = {
+      zeus: t.zeus && anyLr,
+      team: net(`team:${t.key}`)?.display ?? '',
+      lr: lr?.display ? { name: lr.name, display: lr.display } : null,
+      squads,
+    }
+  }
+  return out
+})
 const briefTeams = computed(() => (m.value?.groups ?? []).filter(g => g.mode !== 'off' && g.category === 'inf').map(g => ({ key: g.key, name: g.short })))
 const closed = computed(() => m.value?.status === 'ended' || m.value?.status === 'cancelled')
 const gateText = computed(() => {
@@ -964,6 +988,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 v-for="g in r.groups"
                 :key="g.key"
                 :group="g"
+                :radio="radioByGroup[g.key]"
                 :list="view === 'list'"
                 :busy="busy"
                 :can-open="m.perms.manage"
