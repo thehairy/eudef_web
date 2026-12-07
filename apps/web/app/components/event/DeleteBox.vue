@@ -12,7 +12,7 @@ const toast = useToast()
 interface Impact {
   title: string
   eventNo: number | null
-  remove: { participants: number, absences: number, feedback: number, records: number, autoSanctions: number, trainings: number, openPromotions: number, signups: number }
+  remove: { participants: number, absences: number, feedback: number, records: number, autoSanctions: number, trainings: number, openPromotions: number, signups: number, galleryImages: number, bingoCards: number, bingoReports: number }
   keep: { promotions: number, sanctions: number }
 }
 const impact = ref<Impact | null>(null)
@@ -66,6 +66,9 @@ const lines = computed(() => {
     [r.autoSanctions, 'automatische Sanktionen aus dem Fehlen (mit Stundenabzug)'],
     [r.trainings, 'Ausbildungszeit-Buchungen'],
     [r.openPromotions, 'offene Beförderungsvorschläge'],
+    [r.galleryImages, 'Bilder aus der Galerie (auch im Papierkorb, mit Stimmen und „Gefällt mir“)'],
+    [r.bingoCards, 'Bingo-Karten'],
+    [r.bingoReports, 'Bingo-Meldungen mit ihren Einsprüchen'],
   ] as [number, string][]).filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`)
 })
 const kept = computed(() => {
@@ -84,7 +87,7 @@ const kept = computed(() => {
       v-if="!impact && !immediate"
       class="flex flex-wrap items-center justify-between gap-3 p-4"
     >
-      <span class="text-[13px] text-ink-soft"><EuLabel class="mr-2">SUPERUSER</EuLabel>Event mit allen Verweisen endgültig löschen: Stunden, Akteneinträge, Fehlen, Feedback und automatische Sanktionen.</span>
+      <span class="text-[13px] text-ink-soft"><EuLabel class="mr-2">SUPERUSER</EuLabel>Event mit allen Verweisen endgültig löschen: Stunden, Akteneinträge, Fehlen, Feedback, automatische Sanktionen, Galerie-Bilder und Bingo.</span>
       <EuButton
         variant="danger"
         size="s"
