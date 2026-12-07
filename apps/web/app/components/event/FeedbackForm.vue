@@ -47,6 +47,23 @@ const toast = useToast()
 /* Eingaben je Frage und Ziel: Schlüssel „Frage:Ziel“ */
 type Entry = { value: number | null, text: string, memberId: number | '' }
 const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
+/** Frage je Person (z. B. jeder Zeus) mit kurzer Antwort */
+const perTarget = (q: FormQuestion) => q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
+type Target = FormQuestion['targets'][number]
+/** Fragen je Person (z. B. jeder Zeus) kommen nach den allgemeinen Fragen als eigene Gruppe: eine Karte je Person */
+const generalOf = (qs: FormQuestion[]) => qs.filter(q => !perTarget(q))
+function personCards(qs: FormQuestion[]): { t: Target, qs: FormQuestion[] }[] {
+  const out: { t: Target, qs: FormQuestion[] }[] = []
+  for (const q of qs.filter(perTarget)) {
+    for (const t of q.targets) {
+      let c = out.find(o => o.t.id === t.id)
+      if (!c) out.push(c = { t, qs: [] })
+      c.qs.push(q)
+    }
+  }
+  return out
+}
+const setEntry = (q: FormQuestion, t: Target, patch: Partial<Entry>) => Object.assign(fx[keyOf(q.id, t.id)]!, patch)
 const blankEntry = (): Entry => ({ value: null, text: '', memberId: '' })
 const fx = reactive<Record<string, Entry>>({})
 const draftKey = computed(() => `eudef-aar-feedback-${props.operationId}`)
@@ -270,12 +287,15 @@ function cancel() {
         >
           {{ s.label.toUpperCase() }}
         </EuLabel>
-        <div class="flex flex-wrap gap-x-10 gap-y-5">
+        <div
+          v-if="generalOf(s.questions).length"
+          class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-8 gap-y-5"
+        >
           <div
-            v-for="q in s.questions"
+            v-for="q in generalOf(s.questions)"
             :key="q.id"
             class="flex flex-col gap-2"
-            :class="q.type === 'text' || q.hint && hintOpen === q.id ? 'w-full' : q.type === 'person' ? 'w-full sm:w-[400px]' : ''"
+            :class="q.type === 'text' || q.type === 'person' || q.hint && hintOpen === q.id ? 'col-span-full' : ''"
             :data-testid="`fb-q-${q.key ?? q.id}`"
           >
             <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
@@ -301,143 +321,98 @@ function cancel() {
             >
               {{ q.hint }}
             </p>
-            <div class="flex flex-wrap gap-x-8 gap-y-3">
+            <div
+              v-for="t in q.targets"
+              :key="t.id ?? 0"
+              :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+            >
+              <EventFeedbackField
+                :q="q"
+                :entry="fx[keyOf(q.id, t.id)]!"
+                :label="q.label"
+                :testid="tid(q, t)"
+                :others="others"
+                @set="p => setEntry(q, t, p)"
+              />
+            </div>
+          </div>
+        </div>
+
+        <!-- Fragen je Person (Zeus): eigene Gruppe, eine Karte je Zeus -->
+        <div
+          v-if="personCards(s.questions).length"
+          class="flex flex-col gap-3"
+          :data-testid="`fb-people-${s.key}`"
+        >
+          <div class="flex items-center gap-3">
+            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">Zeus</span>
+            <span class="h-px flex-1 bg-line" />
+            <span class="text-[12px] text-ink-dim">jeden Zeus einzeln</span>
+          </div>
+          <p
+            v-for="q in s.questions.filter(x => perTarget(x) && x.hint && hintOpen === x.id)"
+            :key="q.id"
+            class="m-0 max-w-[720px] rounded-md bg-surface-100 px-3 py-2 text-[13px] text-ink-muted"
+          >
+            {{ q.hint }}
+          </p>
+          <div class="grid grid-cols-[repeat(auto-fill,minmax(280px,1fr))] gap-3">
+            <div
+              v-for="c in personCards(s.questions)"
+              :key="c.t.id ?? 0"
+              class="flex flex-col gap-3 rounded-md border border-line bg-surface-100 px-4 py-3.5"
+              :data-testid="`fb-person-${c.t.id}`"
+            >
+              <div class="flex items-center gap-2.5">
+                <span
+                  class="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-300 font-mono text-[12px] text-ink-muted"
+                  aria-hidden="true"
+                >{{ c.t.name.replace(/[^A-Za-zÄÖÜäöü]/g, '').slice(0, 2).toUpperCase() }}</span>
+                <span class="min-w-0 truncate text-[15px] font-semibold text-ink">{{ c.t.name }}</span>
+                <span
+                  v-if="c.qs.every(q => answered(q, c.t))"
+                  class="ml-auto font-mono text-[12px] text-ok-text"
+                  aria-label="bewertet"
+                >✓</span>
+              </div>
               <div
-                v-for="t in q.targets"
-                :key="t.id ?? 0"
-                class="flex flex-col gap-1.5"
-                :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+                v-for="q in c.qs"
+                :key="q.id"
+                class="flex flex-col gap-1"
+                :data-testid="`fb-q-${q.key ?? q.id}-${c.t.id}`"
               >
-                <span
-                  v-if="t.id != null"
-                  class="text-[13px] text-ink-muted"
-                >{{ t.name }}</span>
-
-                <!-- Skala 1–5 -->
-                <span
-                  v-if="q.type === 'scale'"
-                  class="flex gap-1.5"
-                  role="group"
-                  :aria-label="t.id != null ? `${q.label} ${t.name}` : q.label"
-                >
-                  <EuButton
-                    v-for="n in 5"
-                    :key="n"
-                    size="icon"
-                    :aria-pressed="fx[keyOf(q.id, t.id)]?.value === n"
-                    :data-testid="`${tid(q, t)}-${n}`"
-                    @click="fx[keyOf(q.id, t.id)]!.value = n"
+                <div class="flex flex-wrap items-center gap-2 text-[13px] text-ink-soft">
+                  <span>{{ q.label }}</span>
+                  <span
+                    v-if="!q.required"
+                    class="text-[12px] text-ink-dim"
+                  >(optional)</span>
+                  <button
+                    v-if="q.hint"
+                    type="button"
+                    class="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent font-mono text-[11px] text-ink-muted hover:text-ink"
+                    :aria-expanded="hintOpen === q.id"
+                    :aria-label="`Hinweis zu ${q.label}`"
+                    @click="hintOpen = hintOpen === q.id ? null : q.id"
                   >
-                    {{ n }}
-                  </EuButton>
-                </span>
-
-                <!-- Ja / Nein -->
-                <span
-                  v-else-if="q.type === 'yesno'"
-                  class="flex gap-1.5"
-                  role="group"
-                  :aria-label="q.label"
-                >
-                  <EuButton
-                    v-for="[v, l] in ([[1, 'Ja'], [0, 'Nein']] as const)"
-                    :key="v"
-                    size="s"
-                    :aria-pressed="fx[keyOf(q.id, t.id)]?.value === v"
-                    :data-testid="`${tid(q, t)}-${v ? 'ja' : 'nein'}`"
-                    @click="fx[keyOf(q.id, t.id)]!.value = v"
-                  >
-                    {{ l }}
-                  </EuButton>
-                </span>
-
-                <!-- Auswahl -->
-                <EuInput
-                  v-else-if="q.type === 'choice'"
-                  v-model="fx[keyOf(q.id, t.id)]!.text"
-                  as="select"
-                  class="max-w-[360px]"
-                  :aria-label="q.label"
-                  :data-testid="tid(q, t)"
-                >
-                  <option value="">
-                    —
-                  </option>
-                  <option
-                    v-for="o in q.options"
-                    :key="o"
-                    :value="o"
-                  >
-                    {{ o }}
-                  </option>
-                </EuInput>
-
-                <!-- Prozent -->
-                <span
-                  v-else-if="q.type === 'percent'"
-                  class="flex items-center gap-2"
-                >
-                  <EuInput
-                    :value="fx[keyOf(q.id, t.id)]?.value ?? ''"
-                    type="number"
-                    min="0"
-                    max="100"
-                    step="5"
-                    class="w-24"
-                    :aria-label="q.label"
-                    :data-testid="tid(q, t)"
-                    @change="(e: Event) => { const v = (e.target as HTMLInputElement).value; fx[keyOf(q.id, t.id)]!.value = v === '' ? null : Math.max(0, Math.min(100, Math.round(Number(v)))) }"
-                  />
-                  <span class="text-[14px] text-ink-muted">%</span>
-                </span>
-
-                <!-- Freitext -->
-                <EuInput
-                  v-else-if="q.type === 'text'"
-                  v-model="fx[keyOf(q.id, t.id)]!.text"
-                  as="textarea"
-                  rows="2"
-                  :aria-label="q.label"
-                  :data-testid="tid(q, t)"
-                />
-
-                <!-- Person + Begründung -->
-                <div
-                  v-else-if="q.type === 'person'"
-                  class="flex flex-col gap-2"
-                >
-                  <EuInput
-                    v-model="fx[keyOf(q.id, t.id)]!.memberId"
-                    as="select"
-                    :aria-label="q.label"
-                    :data-testid="tid(q, t)"
-                  >
-                    <option value="">
-                      —
-                    </option>
-                    <option
-                      v-for="o in others"
-                      :key="o.id"
-                      :value="o.id"
-                    >
-                      {{ o.callsign }}
-                    </option>
-                  </EuInput>
-                  <EuInput
-                    v-if="fx[keyOf(q.id, t.id)]?.memberId !== ''"
-                    v-model="fx[keyOf(q.id, t.id)]!.text"
-                    placeholder="Warum? (optional)"
-                    :aria-label="`${q.label}: Begründung`"
-                    :data-testid="`${tid(q, t)}-why`"
-                  />
+                    i
+                  </button>
                 </div>
+                <EventFeedbackField
+                  :q="q"
+                  :entry="fx[keyOf(q.id, c.t.id)]!"
+                  :label="`${q.label} ${c.t.name}`"
+                  :testid="tid(q, c.t)"
+                  :others="others"
+                  @set="p => setEntry(q, c.t, p)"
+                />
               </div>
             </div>
           </div>
         </div>
       </div>
       <p class="m-0 text-[12px] text-ink-dim">
-        Skalen: 1 = schlecht · 5 = sehr gut. Feedback zu einzelnen Personen gibst du unten in der Besetzung über „Feedback“.
+        Sterne: 1 = schlecht · 5 = sehr gut. Feedback zu einzelnen Personen gibst du unten in der Besetzung über „Feedback“.
       </p>
       <p
         v-if="msg"
