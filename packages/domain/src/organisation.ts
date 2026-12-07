@@ -72,6 +72,7 @@ export const ADMIN_AREAS = [
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
   { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
   { key: 'wuensche', group: 'portal', label: 'Wünsche', superuser: true },
+  { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']
