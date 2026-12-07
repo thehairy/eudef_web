@@ -1,16 +1,17 @@
-import { loadChangelog } from '../../lib/changelog'
-import { loadStoredSettings } from '../../lib/discord-settings'
+import { changelogViewerOf, loadChangelogSeen, loadPublishedChangelog } from '../../lib/changelog'
 
-/** 07 Changelog für alle Mitglieder; pflegen darf ihn, wer changelog.edit hat */
+/**
+ * 07 Changelog für alle Mitglieder: veröffentlichte Ausgaben mit den Punkten, die die Person sehen darf, und der
+ * letzte Besuch („seit deinem letzten Besuch“). Den Besuch vermerkt POST /api/changelog/seen.
+ */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const db = useDb()
-  const canEdit = auth.permissions.includes('changelog.edit')
-  const discord = canEdit ? await loadStoredSettings(db) : null
+  const viewer = changelogViewerOf(auth.permissions, auth.card.isSuperuser)
+  const [entries, seenAt] = await Promise.all([loadPublishedChangelog(db, viewer), loadChangelogSeen(db, auth.memberId)])
   return {
-    entries: await loadChangelog(db),
-    canEdit,
-    /** „Auf Discord posten“ nur, wenn unter 06.8 eingerichtet */
-    canPostDiscord: Boolean(discord?.enabled && discord.changelog.enabled && discord.changelog.channelId),
+    entries,
+    seenAt: seenAt?.toISOString() ?? null,
+    canEdit: auth.permissions.includes('changelog.edit'),
   }
 })

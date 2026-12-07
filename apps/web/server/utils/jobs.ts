@@ -4,7 +4,7 @@ import { type JobContext, jobHealthOf, loadJobStates } from '../lib/jobs'
 const startedAt = new Date()
 
 export async function useJobContext(): Promise<JobContext> {
-  return { db: useDb(), discord: await useDiscordRuntime(), siteUrl: String(useRuntimeConfig().public.siteUrl ?? ''), teamspeak: useTsEnv(), secretKey: useSecretKey() }
+  return { db: useDb(), discord: await useDiscordRuntime(), siteUrl: String(useRuntimeConfig().public.siteUrl ?? ''), teamspeak: useTsEnv(), github: githubConfig(), secretKey: useSecretKey() }
 }
 
 /** Stand aller Jobs für /api/health, aus der Datenbank (gilt für alle Prozesse) */

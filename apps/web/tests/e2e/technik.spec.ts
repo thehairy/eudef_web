@@ -6,7 +6,7 @@ import { hasDb, login, reset } from './support/login.ts'
 import { E2E_MISSION, openDb, seedModset } from './support/seed.ts'
 
 /**
- * Phase 8 (vorgezogen): 05 Lexikon & Technik, 05.1 Modset mit Preset-Download und Editor, 07 Changelog,
+ * Phase 8 (vorgezogen): 05 Lexikon & Technik, 05.1 Modset mit Preset-Download und Editor (07 Changelog: changelog.spec.ts),
  * Links von Dashboard und Einsatzseite. Eigene Personen („Leser“, „Techniker“, „Chronist“).
  * Modset und Guides gibt es nur einmal: Ändern nur im Desktop-Lauf, und jede Änderung wird zurückgenommen.
  */
@@ -23,7 +23,7 @@ async function e2eModset() {
   }
 }
 
-test.describe('Lexikon, Modset und Changelog', () => {
+test.describe('Lexikon und Modset', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
   test.describe.configure({ mode: 'default' })
 
@@ -224,41 +224,6 @@ test.describe('Lexikon, Modset und Changelog', () => {
     await guides.getByRole('button', { name: 'E2E-Leitfaden entfernen' }).click()
     await guides.getByRole('button', { name: 'Guides speichern' }).click()
     await expect(guides).not.toContainText('E2E-Leitfaden')
-  })
-
-  test('Changelog: mit „Changelog pflegen“ Einträge anlegen, ändern und löschen; neueste oben mit „NEU“ (CL-01)', async ({ page }, info) => {
-    const title = `E2E-Änderung ${variantOf(info.project.name)}-${Date.now().toString(36)}`
-    await reset('reader', info)
-    await login(page, 'reader', info)
-    await page.goto('/portal/changelog')
-    await expect(page.getByRole('heading', { name: 'Changelog', level: 1 })).toBeVisible()
-    await expect(page.getByTestId('changelog-new')).toHaveCount(0)
-
-    await reset('chronist', info)
-    await page.context().clearCookies()
-    await login(page, 'chronist', info)
-    await page.goto('/portal/changelog')
-    await page.getByTestId('changelog-new').click()
-    const form = page.getByTestId('changelog-form')
-    await form.getByLabel('Datum').fill('2099-12-31')
-    await form.getByLabel('Titel').fill(title)
-    await form.getByLabel('Tags (kommagetrennt)').fill('Portal, Modset')
-    await form.getByLabel('Punkte (einer je Zeile)').fill('Erster Punkt\nZweiter Punkt')
-    await form.getByRole('button', { name: 'Eintrag anlegen' }).click()
-    const entry = page.getByTestId('changelog-entry').filter({ hasText: title })
-    await expect(entry).toContainText('31.12.2099')
-    await expect(entry).toContainText('Modset')
-    await expect(entry.locator('ul li')).toHaveText(['Erster Punkt', 'Zweiter Punkt'])
-    await expect(page.getByTestId('changelog-entry').first()).toContainText('NEU')
-
-    await entry.getByRole('button', { name: `${title} bearbeiten` }).click()
-    await page.getByTestId('changelog-form').getByLabel('Punkte (einer je Zeile)').fill('Nur ein Punkt')
-    await page.getByTestId('changelog-form').getByRole('button', { name: 'Speichern' }).click()
-    await expect(entry.locator('ul li')).toHaveText(['Nur ein Punkt'])
-
-    await entry.getByRole('button', { name: `${title} löschen` }).click()
-    await entry.getByRole('button', { name: 'Wirklich löschen' }).click()
-    await expect(page.getByTestId('changelog-entry').filter({ hasText: title })).toHaveCount(0)
   })
 
   test('Dashboard und Einsatzseite verlinken das Modset-Preset (DB-15, MI-30)', async ({ page }, info) => {
