@@ -178,7 +178,10 @@ export const LANDING_BLOCKS = {
     fields: [eyebrow, heading(false),
       { key: 'interval', label: 'Bildwechsel', max: 0, kind: 'choice', variants: ['diashow'],
         options: [{ key: '6', label: 'alle 6 Sekunden' }, { key: '4', label: 'alle 4 Sekunden' }, { key: '8', label: 'alle 8 Sekunden' }, { key: '12', label: 'alle 12 Sekunden' }],
-        hint: 'Die Diashow hält an, solange jemand mit der Maus auf dem Bild ist. Bei „Bewegung reduzieren“ wird nur überblendet.' }],
+        hint: 'Die Diashow hält an, solange jemand mit der Maus auf dem Bild ist. Bei „Bewegung reduzieren“ wird nur überblendet.' },
+      { key: 'format', label: 'Format', max: 0, kind: 'choice', variants: ['diashow'],
+        options: [{ key: 'breit', label: 'Breitbild (flach, schneidet oben/unten ab)' }, { key: '16x9', label: '16:9 (ganzes Bild bei Screenshots)' }],
+        hint: 'Breitbild: 21:9 am Desktop, 2:1 am Tablet. 16:9 zeigt Arma-Screenshots vollständig, wird bei voller Breite aber rund 770 px hoch. Am Handy immer 16:9.' }],
     list: { label: 'Bilder', add: 'Bild', min: 2, max: 9, fields: [
       { key: 'img', label: 'Bild', max: 0, kind: 'img', required: true },
       { key: 'alt', label: 'Alternativtext', max: 120, required: true },

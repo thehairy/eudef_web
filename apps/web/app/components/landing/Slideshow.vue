@@ -8,7 +8,7 @@
  */
 import { landingImageUrl } from '~/utils/landing'
 
-const props = defineProps<{ items: Record<string, string>[], interval: string, title: string }>()
+const props = defineProps<{ items: Record<string, string>[], interval: string, format: string, title: string }>()
 
 const slides = computed(() => props.items.filter(x => x.img))
 const ms = computed(() => (Number(props.interval) || 6) * 1000)
@@ -71,7 +71,8 @@ onBeforeUnmount(() => {
     data-testid="landing-slideshow"
   >
     <div
-      class="relative aspect-video w-full overflow-hidden md:aspect-[2/1] xl:aspect-[21/9] rounded-md border border-line bg-surface-300"
+      class="relative aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-300"
+      :class="format === '16x9' ? '' : 'md:aspect-[2/1] xl:aspect-[21/9]'"
       :aria-live="running ? 'off' : 'polite'"
       @mouseenter="hover = true"
       @mouseleave="hover = false"

@@ -239,6 +239,7 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
         v-else-if="b.type === 'gallery' && v === 'diashow'"
         :items="b.items"
         :interval="f.interval ?? '6'"
+        :format="f.format ?? 'breit'"
         :title="f.title ?? ''"
       />
       <div

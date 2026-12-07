@@ -182,12 +182,15 @@ describe('Galerie als Diashow', () => {
   it('Bildwechsel nur in der Diashow, Standard 6 Sekunden, Unsinn fällt auf den Standard', () => {
     const g = newLandingBlock('gallery', [], seq())
     expect(g.f.interval).toBe('6')
+    expect(g.f.format).toBe('breit')
     g.variant = 'diashow'
     g.items = [{ img: '8', alt: 'a' }, { img: '9', alt: 'b' }]
     const hero = page().blocks[0]!
     const keep = normalizeLandingPage({ blocks: [hero, { ...g, f: { ...g.f, interval: '12' } }] }).blocks[1]!
     expect(keep.variant).toBe('diashow')
     expect(keep.f.interval).toBe('12')
+    expect(normalizeLandingPage({ blocks: [hero, { ...g, f: { format: '16x9' } }] }).blocks[1]!.f.format).toBe('16x9')
+    expect(normalizeLandingPage({ blocks: [hero, { ...g, f: { format: 'quer' } }] }).blocks[1]!.f.format).toBe('breit')
     expect(normalizeLandingPage({ blocks: [hero, { ...g, f: { interval: '1' } }] }).blocks[1]!.f.interval).toBe('6')
     expect(landingFields(g).map(x => x.key)).toContain('interval')
     expect(landingFields({ type: 'gallery', variant: 'raster' }).map(x => x.key)).not.toContain('interval')
