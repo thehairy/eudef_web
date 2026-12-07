@@ -38,7 +38,10 @@ test.describe('Portal als App', () => {
     const card = page.getByTestId('push-settings')
     await expect(card).toBeVisible()
     await expect(card).toContainText('Push-Benachrichtigungen')
-    await expect(card.getByTestId('push-toggle')).toHaveText('Aus')
+    // Schalter „Aus“; die Headless-Shell in der CI verweigert Benachrichtigungen grundsätzlich, dann steht dort der Hinweis
+    const blocked = await page.evaluate(() => Notification.permission === 'denied')
+    if (blocked) await expect(card.getByTestId('push-blocked')).toBeVisible()
+    else await expect(card.getByTestId('push-toggle')).toHaveText('Aus')
 
     // Abo eines anderen Geräts (wie es der Browser beim Einschalten schickt)
     const res = await page.request.post('/api/push/subscribe', {
