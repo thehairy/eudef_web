@@ -271,6 +271,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     ...gal.uploads.map((u): [string, string] => [`${ts(u.at)} · Hochgeladen: ${u.title || 'Bild ohne Titel'}`, `${u.mission} · ${GAL_STATE[u.status]}`]),
     ...gal.tags.map((u): [string, string] => [`Markiert: ${u.title || 'Bild ohne Titel'}`, u.mission]),
     ...(gal.votes.length ? [['Stimmen „Bild der Woche“', `${gal.votes.length} (Wochen ${gal.votes.map(v => dd(v.week)).join(', ')})`] as [string, string]] : []),
+    ...(gal.likes ? [['„Gefällt mir“ vergeben', String(gal.likes)] as [string, string]] : []),
     ...gal.reports.map((r): [string, string] => [`${ts(r.at)} · Bild gemeldet`, r.reason]),
   ], 'Eigene Uploads werden bei einer Löschung mitgelöscht, außer du hast im Löschantrag eingewilligt, sie der Einheit anonym zu überlassen.')
 

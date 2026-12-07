@@ -75,6 +75,20 @@ describe.skipIf(!url)('Einsatz-Galerie gegen MySQL', () => {
     expect((await missionGallery(db, viewer('mod', true), missionId, now)).images.find(i => i.id === first!.id)?.reports).toBe(2)
   })
 
+  it('Gefällt mir: jederzeit, auch für alte Bilder, eins je Person; nicht für eigene', async () => {
+    const [img] = await db.select().from(s.galleryImage).where(eq(s.galleryImage.title, `${tag} zweites`))
+    const later = new Date(now.getTime() + 90 * 864e5)
+    const before = (await missionGallery(db, viewer('mate'), missionId, later)).images.find(i => i.id === img!.id)!
+    expect(before).toMatchObject({ votable: false, likable: true, liked: false, likes: 0 })
+    await galleryAction(db, viewer('mate'), img!.id, { action: 'like', on: true }, later)
+    await galleryAction(db, viewer('mate'), img!.id, { action: 'like', on: true }, later)
+    await galleryAction(db, viewer('mod', true), img!.id, { action: 'like', on: true }, later)
+    expect((await missionGallery(db, viewer('mate'), missionId, later)).images.find(i => i.id === img!.id)).toMatchObject({ liked: true, likes: 2 })
+    await expect(galleryAction(db, viewer('up'), img!.id, { action: 'like', on: true }, later)).rejects.toThrow(/Eigene/)
+    await galleryAction(db, viewer('mate'), img!.id, { action: 'like', on: false }, later)
+    expect((await missionGallery(db, viewer('mate'), missionId, later)).images.find(i => i.id === img!.id)).toMatchObject({ liked: false, likes: 1 })
+  })
+
   it('Moderation: löschen mit Grund (Papierkorb, Nachricht ohne Namen), wiederherstellen, Job leert den Papierkorb', async () => {
     const [img] = await db.select().from(s.galleryImage).where(eq(s.galleryImage.title, `${tag} erstes`))
     // Der Uploader sieht sein ausgeblendetes Bild, darf es aber nicht freigeben

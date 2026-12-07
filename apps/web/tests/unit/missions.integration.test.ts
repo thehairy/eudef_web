@@ -241,13 +241,15 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(page.participants.find(p => p.id === ids.muster)!.absence?.status).toBe('approved')
   })
 
-  it('Teilnahme anderer ändern: Nein trägt aus, Entfernen löscht die Anmeldung; nur Leitung und „Missionen erstellen“', async () => {
+  it('Teilnahme anderer ändern: Nein trägt aus, Entfernen löscht die Anmeldung; nur die Leitung der Mission', async () => {
     const r = await createMission(db, zeus, input({ type: 'drill', title: `${tag} Teilnahme`, groups: baseGroups().slice(0, 2) }))
     await takeSlot(db, viewer('probe'), r.id, 'alpha:0')
     // ohne Recht nicht, auch nicht mit „Abmeldungen bestätigen“
-    await expectError(editParticipation(db, viewer('neu', ['signup.offConfirm']), r.id, ids.probe!, { status: 'no', comment: '' }), 403, 'Missionen erstellen')
-    // „Missionen erstellen“ ohne Leitung dieser Mission darf; Nein mit Grund → Abmeldung (offen, da ohne Bestätigungsrecht)
-    const creator = viewer('ersatz', ['mission.create'])
+    await expectError(editParticipation(db, viewer('neu', ['signup.offConfirm']), r.id, ids.probe!, { status: 'no', comment: '' }), 403, 'Leitung der Mission')
+    // „Missionen erstellen“ ohne Leitung dieser Mission darf nicht mehr
+    await expectError(editParticipation(db, viewer('ersatz', ['mission.create']), r.id, ids.probe!, { status: 'no', comment: '' }), 403, 'Leitung der Mission')
+    // „Alle Missionen verwalten“ darf; Nein mit Grund → Abmeldung (offen, da ohne Bestätigungsrecht)
+    const creator = viewer('ersatz', ['mission.manage'])
     await editParticipation(db, creator, r.id, ids.probe!, { status: 'no', comment: 'Kein Zugriff auf den PC' })
     let st = (await loadMissionState(db, r.id))!
     expect(Object.values(st.assignment)).not.toContain(ids.probe)
@@ -263,8 +265,9 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     // Jemanden ohne Rückmeldung auf Ja setzen (Zeus)
     await editParticipation(db, zeus, r.id, ids.vorl!, { status: 'yes', comment: '' })
     expect((await loadMissionState(db, r.id))!.signups.get(ids.vorl!)?.status).toBe('yes')
-    const page = (await missionPage(db, r.id, { memberId: ids.ersatz!, permissions: ['mission.create'] }))!
+    const page = (await missionPage(db, r.id, { memberId: ids.ersatz!, permissions: ['mission.manage'] }))!
     expect(page.perms.participation).toBe(true)
+    expect((await missionPage(db, r.id, { memberId: ids.ersatz!, permissions: ['mission.create'] }))!.perms.participation).toBe(false)
     expect(page.missionLog.some(l => l.text.includes('Anmeldung entfernt'))).toBe(true)
     expect((await missionPage(db, r.id, { memberId: ids.neu!, permissions: [] }))!.perms.participation).toBe(false)
   })
