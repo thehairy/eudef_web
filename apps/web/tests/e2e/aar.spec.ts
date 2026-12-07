@@ -43,7 +43,7 @@ async function pick(page: Page, testId: string, label: string | RegExp) {
 
 /** Alle Pflicht-Skalen der mitgelieferten Fragen mit n bewerten (Zeus je Zeus einzeln) */
 async function rateAll(page: Page, n: number) {
-  for (const k of ['mission', 'team', 'lead']) await page.getByTestId(`fb-${k}-${n}`).click()
+  for (const k of ['mission', 'team', 'lead', 'fps', 'atmosphere']) await page.getByTestId(`fb-${k}-${n}`).click()
   const zeus = page.locator(`[data-testid^="fb-zeus-"][data-testid$="-${n}"]`)
   await expect(zeus.first()).toBeVisible()
   for (const b of await zeus.all()) await b.click()
@@ -103,6 +103,8 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     // Entwurf bleibt beim Neuladen erhalten
     await page.reload()
     await expect(page.getByTestId('aar-summary')).toHaveValue('E2E-Bericht: Auftrag erfüllt.')
+    // Zusatzblock Story & Hintergrund für den Feedbackbogen (AAR Schritt 3)
+    await page.getByTestId('aar-extra-feedback').click()
 
     await page.getByTestId('aar-publish').click()
     // Nach dem Veröffentlichen bleibt man im AAR-Reiter, dort steht jetzt der Einsatzbericht
@@ -112,6 +114,8 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('event-result')).toHaveText(/Auftrag erfüllt/i)
     await expect(page.getByTestId('event-roster')).toContainText('NEUER SLOT')
     await expect(page.getByTestId(`absence-${med}`)).toContainText('Entschuldigt')
+    const [row] = await withDb(db => db.select({ extra: s.aar.extraFeedback }).from(s.aar).innerJoin(s.operation, eq(s.operation.id, s.aar.operationId)).where(eq(s.operation.missionId, m.id)))
+    expect(row?.extra).toBe(true)
   })
 
   test('AAR-Entwurf übernimmt spätere Änderungen an der Slotliste', async ({ page }, info) => {

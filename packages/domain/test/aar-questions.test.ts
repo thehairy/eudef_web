@@ -28,6 +28,13 @@ describe('AAR-Fragenkatalog: Bogen', () => {
     expect(aarForm(qs, ctx({ isZeus: true, isParticipant: false, roleId: null, areaId: null, respondentId: 5 })).map(i => i.question.id)).toEqual([1, 3])
   })
 
+  it('Zusatzblock: Fragen nur, wenn der AAR ihn eingeschaltet hat', () => {
+    const qs = [q(1), q(2, { section: 'story', conditions: { ...EMPTY_CONDITIONS, extraBlock: true } })]
+    expect(aarForm(qs, ctx()).map(i => i.question.id)).toEqual([1])
+    expect(aarForm(qs, ctx({ extraBlock: false })).map(i => i.question.id)).toEqual([1])
+    expect(aarForm(qs, ctx({ extraBlock: true })).map(i => i.question.id)).toEqual([1, 2])
+  })
+
   it('Fragen je Zeus: ein Ziel je Zeus ohne einen selbst; ohne andere Zeus entfällt die Frage', () => {
     const qs = [q(1, { target: 'each_zeus' })]
     expect(aarForm(qs, ctx())[0]!.targets).toEqual([{ id: 5, name: 'Probe' }, { id: 6, name: 'Muster' }])

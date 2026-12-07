@@ -211,6 +211,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
         roleId: myRow?.roleId ?? null,
         areaId: myRow?.areaId ?? null,
         zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: nameOf(z.memberId, z.name) })),
+        extraBlock: !!aar?.extraFeedback,
       })
     : []
   const sum = summarizeAnswers(questions, answers)
@@ -379,7 +380,7 @@ export async function setFeedbackRequired(db: Db, v: Viewer, operationId: number
 export async function submitFeedback(db: Database, v: Viewer, operationId: number, input: FeedbackInput, now = new Date()) {
   const [op] = await db.select({ id: s.operation.id, date: s.operation.date, type: s.operation.type }).from(s.operation).where(eq(s.operation.id, operationId))
   if (!op) throw new ServiceError('Event nicht gefunden.', 404)
-  const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired, publishedAt: s.aar.finalizedAt }).from(s.aar).where(eq(s.aar.operationId, operationId))
+  const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired, publishedAt: s.aar.finalizedAt, extraFeedback: s.aar.extraFeedback }).from(s.aar).where(eq(s.aar.operationId, operationId))
   if (!aar) throw new ServiceError('Für dieses Event gibt es kein Feedback.', 409)
   const zeusRows = await db.select({ memberId: s.operationZeus.memberId, name: s.operationZeus.displayName, callsign: s.member.callsign })
     .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
@@ -399,6 +400,7 @@ export async function submitFeedback(db: Database, v: Viewer, operationId: numbe
     roleId: mine?.roleId ?? null,
     areaId: mine?.areaId ?? null,
     zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: z.callsign ?? z.name })),
+    extraBlock: aar.extraFeedback,
   })
   const others = new Set([...parts.map(p => p.memberId), ...zeus].filter((x): x is number => !!x && x !== v.id))
   const check = checkAnswers(form, input.answers, others)

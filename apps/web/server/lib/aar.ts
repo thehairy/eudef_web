@@ -167,6 +167,8 @@ export interface AarInput {
   abort?: { hours: AbortHours | null, reason: string } | null
   /** Feedback ist Pflicht; bei Hauptevent und Manöver immer, sonst Wahl dessen, der den AAR schreibt (leer = Standard) */
   feedbackRequired?: boolean | null
+  /** Zusatzblock im Feedbackbogen (Story, Hintergrund, Einsatzziele, „Was kann der Zeus verbessern?“) */
+  extraFeedback?: boolean
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -343,6 +345,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
       notes,
       extraTraining: extra.length ? extra : null,
       feedbackRequired: FEEDBACK_ALWAYS_REQUIRED.includes(type) || (input.feedbackRequired ?? feedbackRequiredDefault(type)),
+      extraFeedback: type !== 'training' && !!input.extraFeedback,
       abortHours: abort?.hours ?? null,
       abortReason: abort?.reason ?? '',
       authorId: v.id,
