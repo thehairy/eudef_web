@@ -19,6 +19,8 @@ import { runWishShipTick } from './portal-wishes.ts'
 import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
+import type { SkilltreeEnv } from './skilltree.ts'
+import { runSkilltreeMilestones } from './skilltree-milestones.ts'
 import { pruneStatus, runStatusCheck } from './status/engine.ts'
 import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
@@ -36,6 +38,8 @@ export interface JobContext {
   secretKey?: string
   /** 07 Changelog: Eingang aus GitHub, „sobald live“ */
   github: GithubConfig
+  /** Skilltree (LMS): Adresse aus der Umgebung + Schlüssel für die Projekt-Secrets */
+  skilltree?: SkilltreeEnv
   /** 05.3 Serverstatus: Vorbelegung von Gameserver- und Skilltree-Adresse */
   status?: StatusEnv
 }
@@ -44,6 +48,8 @@ export interface JobDef {
   name: string
   /** Tagesjob: Uhrzeit in UTC als 'HH:MM'. Ohne Angabe läuft der Job bei jedem Takt. */
   dailyAtUtc?: string
+  /** Takt-Job, aber höchstens so oft (Abstand seit dem letzten Lauf) */
+  everyMs?: number
   /** So lange ohne Erfolg, dann meldet /api/health „degraded“ */
   staleAfterMs: number
   /** So lange hält ein Lauf die Sperre; stirbt der Prozess mitten im Lauf, ist der Job danach wieder frei */
@@ -169,6 +175,19 @@ export const JOBS: JobDef[] = [
     },
   },
   {
+    // Skilltree Phase 3: im LMS erreichte Abzeichen/Skills haken zugeordnete Meilensteine ab
+    name: 'skilltree:milestones',
+    everyMs: 15 * MINUTE,
+    staleAfterMs: 2 * HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db, skilltree }, now) {
+      if (!skilltree) return null
+      const res = await runSkilltreeMilestones(db, skilltree, fetch, now)
+      if (res.awarded) console.info(`[skilltree:milestones] ${res.awarded} Meilenstein(e) bei ${res.members} Mitglied(ern), ${res.granted} Freigabe(n)`)
+      return res
+    },
+  },
+  {
     // 07 Changelog: Eingang aus GitHub, geplante und „sobald live“ wartende Ausgaben veröffentlichen
     name: 'changelog:tick',
     staleAfterMs: 15 * MINUTE,
@@ -255,7 +274,7 @@ export function lastSlot(dailyAtUtc: string, now: Date): Date {
 
 /** Ist der Job bei diesem Takt dran? Takt-Jobs immer, Tagesjobs, wenn ihr Termin seit dem letzten Erfolg verstrichen ist. */
 export function isDue(job: JobDef, state: JobState | undefined, now: Date): boolean {
-  if (!job.dailyAtUtc) return true
+  if (!job.dailyAtUtc) return !job.everyMs || !state?.lastRunAt || now.getTime() - state.lastRunAt.getTime() >= job.everyMs
   const slot = lastSlot(job.dailyAtUtc, now)
   if (state?.lastOkAt && state.lastOkAt >= slot) return false
   // Nach einem Fehler nicht bei jedem Takt neu versuchen

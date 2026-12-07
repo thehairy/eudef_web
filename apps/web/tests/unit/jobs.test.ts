@@ -10,7 +10,7 @@ const state = (p: Partial<JobState>): JobState => ({ lastRunAt: null, lastOkAt: 
 describe('Takt der Hintergrund-Jobs', () => {
   it('kennt die Jobs mit ihren Zeiten', () => {
     expect(JOBS.map(j => [j.name, j.dailyAtUtc ?? 'Takt'])).toEqual([
-      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['push:send', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['bingo:tick', 'Takt'], ['teamspeak:sync', 'Takt'], ['status:check', 'Takt'], ['training:grants', 'Takt'], ['changelog:tick', 'Takt'], ['wishes:ship', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'], ['gallery:trash', '03:45'], ['status:prune', '04:00'],
+      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['push:send', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['bingo:tick', 'Takt'], ['teamspeak:sync', 'Takt'], ['status:check', 'Takt'], ['training:grants', 'Takt'], ['skilltree:milestones', 'Takt'], ['changelog:tick', 'Takt'], ['wishes:ship', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'], ['gallery:trash', '03:45'], ['status:prune', '04:00'],
     ])
   })
 
@@ -22,6 +22,14 @@ describe('Takt der Hintergrund-Jobs', () => {
 
   it('Takt-Jobs laufen bei jedem Takt', () => {
     expect(isDue(tick, state({ lastOkAt: at('2026-12-06T10:00:00Z') }), at('2026-12-06T10:00:30Z'))).toBe(true)
+  })
+
+  it('Takt-Jobs mit Abstand laufen erst wieder nach dem Abstand seit dem letzten Lauf', () => {
+    const every: JobDef = { ...tick, everyMs: 15 * 60_000 }
+    const ran = state({ lastRunAt: at('2026-12-06T10:00:00Z') })
+    expect(isDue(every, ran, at('2026-12-06T10:14:59Z'))).toBe(false)
+    expect(isDue(every, ran, at('2026-12-06T10:15:00Z'))).toBe(true)
+    expect(isDue(every, undefined, at('2026-12-06T10:00:00Z'))).toBe(true)
   })
 
   it('ein Tagesjob läuft einmal nach seinem Termin, auch wenn der Takt verspätet kommt', () => {

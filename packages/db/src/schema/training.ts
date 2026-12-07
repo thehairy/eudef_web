@@ -12,6 +12,15 @@ export const milestone = mysqlTable('milestone', {
   name: name(128).notNull(),
   description: text(),
   sort: sortOrder(),
+  /**
+   * Abgeschlossen durch den Skilltree (LMS): Projekt + Abzeichen oder Skill. Gesetzt → der Job `skilltree:milestones`
+   * hakt den Meilenstein ab, sobald das verknüpfte Konto ihn im LMS erreicht hat; von Hand nicht mehr änderbar.
+   */
+  lmsProjectId: varchar({ length: 128 }),
+  lmsKind: mysqlEnum(['badge', 'skill']),
+  lmsRef: varchar({ length: 128 }),
+  /** Name im LMS zum Anzeigen (Stand beim Zuordnen) */
+  lmsName: varchar({ length: 256 }),
   createdAt: createdAt(),
 }, t => [index('milestone_area_idx').on(t.areaId)])
 

@@ -20,6 +20,9 @@ const tab = computed<Tab>({
   get: () => (route.query.tab === 'lernen' ? 'lernen' : 'lms'),
   set: v => void router.replace({ query: { ...route.query, tab: v === 'lms' ? undefined : v } }),
 })
+/* Beide Ansichten erst beim ersten Öffnen laden und danach stehen lassen: kein Neuaufbau beim Reiterwechsel */
+const seen = ref(new Set<Tab>([tab.value]))
+watch(tab, v => void (seen.value = new Set([...seen.value, v])))
 </script>
 
 <template>
@@ -34,9 +37,12 @@ const tab = computed<Tab>({
         label="Skilltree-Ansicht"
         testid-prefix="skilltree-tab-"
       />
-      <SkilltreeDisplay v-if="tab === 'lernen'" />
+      <SkilltreeDisplay
+        v-if="seen.has('lernen')"
+        v-show="tab === 'lernen'"
+      />
       <div
-        v-else
+        v-if="tab === 'lms'"
         class="flex flex-wrap items-center justify-between gap-3"
       >
         <p class="m-0 text-[14px] text-ink-soft">
@@ -54,7 +60,8 @@ const tab = computed<Tab>({
         </EuButton>
       </div>
       <iframe
-        v-if="tab === 'lms' && url"
+        v-if="seen.has('lms') && url"
+        v-show="tab === 'lms'"
         :src="url"
         title="Skilltree"
         class="block w-full h-[calc(100vh-220px)] min-h-[560px] rounded-md border border-line bg-surface-100"

@@ -206,7 +206,14 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
       color: a.color,
       milestones: milestones.filter(m => m.areaId === a.id).map((m) => {
         const got = achieved.find(x => x.id === m.id)
-        return { id: m.id, name: m.name, description: m.description ?? '', achieved: got ? { on: got.on, by: got.by ?? '', note: got.note } : null }
+        return {
+          id: m.id,
+          name: m.name,
+          description: m.description ?? '',
+          /** Abgeschlossen durch den Skilltree: dann nicht von Hand abhakbar */
+          lms: m.lmsProjectId && m.lmsRef ? { kind: m.lmsKind ?? 'skill', name: m.lmsName ?? m.lmsRef } : null,
+          achieved: got ? { on: got.on, by: got.by ?? '', note: got.note } : null,
+        }
       }),
       operationHours: p.areas.get(a.id)?.operation ?? 0,
       trainingHours: p.areas.get(a.id)?.training ?? 0,
@@ -215,15 +222,58 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
   }
 }
 
+type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
+
+/** Gemeinsamer Teil von Hand und aus dem Skilltree: Zeile, Akteneintrag, Protokoll, Glocke */
+async function writeMilestone(tx: Tx, input: {
+  memberId: number
+  milestoneId: number
+  label: string
+  name: string
+  achieved: boolean
+  day: string
+  note: string
+  by: { id: number | null, name: string }
+  action: string
+}, now: Date) {
+  const { memberId, milestoneId, label } = input
+  if (input.achieved) {
+    await tx.insert(s.memberMilestone).values({ memberId, milestoneId, achievedOn: input.day, byId: input.by.id, note: input.note })
+  }
+  else {
+    await tx.delete(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, memberId), eq(s.memberMilestone.milestoneId, milestoneId)))
+  }
+  await tx.insert(s.recordEntry).values({
+    memberId,
+    date: input.achieved ? input.day : berlinDate(now),
+    kind: 'QUALIFIKATION',
+    text: input.achieved ? `Meilenstein erreicht: ${label}` : `Meilenstein zurückgenommen: ${label}`,
+    byId: input.by.id,
+    byName: input.by.name,
+    comment: input.note || null,
+  })
+  await tx.insert(s.auditLog).values({ actorId: input.by.id, action: input.action, entity: 'member', entityId: String(memberId), data: { milestoneId, name: input.name, date: input.day, note: input.note } })
+  if (input.achieved) {
+    await notifyMembers(tx, [memberId], { title: 'Meilenstein erreicht', body: label, link: '/portal/profil?tab=ausb' }, now)
+  }
+}
+
+async function milestoneLabel(db: Db, milestoneId: number) {
+  const [m] = await db.select({ id: s.milestone.id, name: s.milestone.name, areaId: s.milestone.areaId, lms: s.milestone.lmsRef }).from(s.milestone).where(eq(s.milestone.id, milestoneId))
+  if (!m) return null
+  const [area] = await db.select({ code: s.area.code }).from(s.area).where(eq(s.area.id, m.areaId))
+  return { ...m, label: `${m.name} (${area?.code ?? '–'})` }
+}
+
 /** Meilenstein abhaken oder zurücknehmen, mit Akteneintrag; Abhaken wendet danach gleich die Regeln an */
 export async function setMemberMilestone(db: Database, actor: Actor, memberId: number, milestoneId: number, input: { achieved: boolean, date?: string, note?: string }, now = new Date()) {
   const [person] = await db.select({ id: s.member.id, dischargedOn: s.member.dischargedOn }).from(s.member)
     .where(and(eq(s.member.id, memberId), eq(s.member.kind, 'person'))).limit(1)
   if (!person) throw new ServiceError('Diese Person gibt es nicht.', 404)
-  const [m] = await db.select({ id: s.milestone.id, name: s.milestone.name, areaId: s.milestone.areaId }).from(s.milestone).where(eq(s.milestone.id, milestoneId))
+  const m = await milestoneLabel(db, milestoneId)
   if (!m) throw new ServiceError('Meilenstein nicht gefunden.', 404)
-  const [area] = await db.select({ code: s.area.code }).from(s.area).where(eq(s.area.id, m.areaId))
-  const label = `${m.name} (${area?.code ?? '–'})`
+  // Eine Seite führt: Meilensteine mit Skilltree-Bezug kommen nur aus dem LMS (Zuordnung im Ausbildungscenter lösen, um von Hand zu pflegen)
+  if (m.lms) throw new ServiceError('Dieser Meilenstein wird vom Skilltree abgehakt und lässt sich hier nicht von Hand ändern.', 409)
   const day = input.date ?? berlinDate(now)
   if (!parseIsoDate(day)) throw new ServiceError('Ungültiges Datum.')
   if (day > berlinDate(now)) throw new ServiceError('Das Datum liegt in der Zukunft.')
@@ -231,27 +281,56 @@ export async function setMemberMilestone(db: Database, actor: Actor, memberId: n
   const changed = await db.transaction(async (tx) => {
     const [cur] = await tx.select().from(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, memberId), eq(s.memberMilestone.milestoneId, milestoneId))).for('update')
     if (input.achieved === !!cur) return false
-    if (input.achieved) {
-      await tx.insert(s.memberMilestone).values({ memberId, milestoneId, achievedOn: day, byId: actor.id, note })
-    }
-    else {
-      await tx.delete(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, memberId), eq(s.memberMilestone.milestoneId, milestoneId)))
-    }
-    await tx.insert(s.recordEntry).values({
+    await writeMilestone(tx, {
       memberId,
-      date: input.achieved ? day : berlinDate(now),
-      kind: 'QUALIFIKATION',
-      text: input.achieved ? `Meilenstein erreicht: ${label}` : `Meilenstein zurückgenommen: ${label}`,
-      byId: actor.id,
-      byName: actor.callsign,
-      comment: note || null,
-    })
-    await tx.insert(s.auditLog).values({ actorId: actor.id, action: input.achieved ? 'training.milestone' : 'training.milestoneRevoke', entity: 'member', entityId: String(memberId), data: { milestoneId, name: m.name, date: day, note } })
-    if (input.achieved) {
-      await notifyMembers(tx, [memberId], { title: 'Meilenstein erreicht', body: label, link: '/portal/profil?tab=ausb' }, now)
-    }
+      milestoneId,
+      label: m.label,
+      name: m.name,
+      achieved: input.achieved,
+      day,
+      note,
+      by: { id: actor.id, name: actor.callsign },
+      action: input.achieved ? 'training.milestone' : 'training.milestoneRevoke',
+    }, now)
     return true
   })
   const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id }, now) : 0
   return { changed, granted }
+}
+
+/**
+ * Phase 3 Skilltree: im LMS erreichte Meilensteine eintragen, einmalig (bleibt, auch wenn das LMS es später zurücknimmt),
+ * mit dem Datum aus dem LMS, Akteneintrag „von Skilltree“ und Glocke. Danach die Regeln der Betroffenen anwenden.
+ */
+export async function awardSkilltreeMilestones(db: Database, awards: { memberId: number, milestoneId: number, achievedOn: string, lmsName: string }[], now = new Date()) {
+  const touched = new Set<number>()
+  let awarded = 0
+  for (const a of awards) {
+    const m = await milestoneLabel(db, a.milestoneId)
+    if (!m?.lms) continue
+    // Datum aus dem LMS als Kalendertag in Berlin, nie in der Zukunft
+    const day = [berlinDate(new Date(a.achievedOn)), berlinDate(now)].sort()[0]!
+    const done = await db.transaction(async (tx) => {
+      const [cur] = await tx.select().from(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, a.memberId), eq(s.memberMilestone.milestoneId, a.milestoneId))).for('update')
+      if (cur) return false
+      await writeMilestone(tx, {
+        memberId: a.memberId,
+        milestoneId: a.milestoneId,
+        label: m.label,
+        name: m.name,
+        achieved: true,
+        day,
+        note: `Skilltree: ${a.lmsName}`.slice(0, 512),
+        by: { id: null, name: 'Skilltree' },
+        action: 'training.milestoneLms',
+      }, now)
+      return true
+    })
+    if (done) {
+      awarded++
+      touched.add(a.memberId)
+    }
+  }
+  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
+  return { awarded, members: touched.size, granted }
 }

@@ -4,13 +4,16 @@
  * SkillTree-Doku (client_credentials + proxy_user). Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createDb, eq, like, schema as s } from '@eudef/db'
+import { and, createDb, eq, like, schema as s } from '@eudef/db'
+import { berlinDate } from '@eudef/domain'
 import { ServiceError } from '../../server/lib/member-admin.ts'
+import { runSkilltreeMilestones, setMilestoneLms } from '../../server/lib/skilltree-milestones.ts'
+import { setMemberMilestone } from '../../server/lib/training.ts'
 import {
   fetchProjectProgress,
   confirmSkilltreeLink, type Fetcher, forgetSkilltreeCache, loadStoredSkilltree, memberSkilltree, mySkilltree, probeSkilltreeLink,
   removeOwnSkilltreeLink, requestSkilltreeLink, saveSkilltreeSettings, SKILLTREE_SETTING_KEY, skilltreeAdminData, skilltreeDisplay,
-  skilltreeDisplayToken, testSkilltree,
+  skilltreeCatalog, skilltreeDisplayToken, testSkilltree,
 } from '../../server/lib/skilltree.ts'
 
 const url = process.env.DATABASE_URL
@@ -45,14 +48,16 @@ function fakeSkilltree() {
     }
     if (path === '/api/projects/grund/subjects/funk/summary') {
       return Response.json({ skillsAchieved: 2, totalSkills: 4, skills: [
-        { skill: 'Funkdisziplin', points: 20, totalPoints: 20, achievedOn: '2026-10-01T10:00:00.000+00:00' },
+        { skillId: 'funkdisziplin', skill: 'Funkdisziplin', points: 20, totalPoints: 20, achievedOn: '2026-10-01T10:00:00.000+00:00' },
         { type: 'SkillsGroup', skill: 'Geräte', children: [
-          { skill: 'PRC-152', points: 25, totalPoints: 25, achievedOn: 1793520000000 },
-          { skill: 'Relais', points: 0, totalPoints: 30, selfReporting: { type: 'Approval', requestedOn: 1796000000000 } },
+          { skillId: 'prc152', skill: 'PRC-152', points: 25, totalPoints: 25, achievedOn: 1793520000000 },
+          { skillId: 'relais', skill: 'Relais', points: 0, totalPoints: 30, selfReporting: { type: 'Approval', requestedOn: 1796000000000 } },
         ] },
         { skill: 'Abgelehnt', points: 0, totalPoints: 25, selfReporting: { type: 'Approval', requestedOn: 1796000000000, rejectedOn: 1796100000000 } },
       ] })
     }
+    const one = path.match(/^\/api\/projects\/grund\/skills\/([^/]+)\/summary$/)
+    if (one) return Response.json({ skillId: one[1], achievedOn: one[1] === 'prc152' ? 1793520000000 : null })
     return new Response('?', { status: 404 })
   }
   return { fetcher, calls }
@@ -81,6 +86,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     await db.delete(s.notification).where(like(s.notification.body, '%muster.lms%'))
     for (const id of Object.values(ids)) await db.delete(s.auditLog).where(eq(s.auditLog.actorId, id))
     await db.delete(s.member).where(like(s.member.callsign, `${tag}-%`))
+    await db.delete(s.area).where(like(s.area.name, `${tag} %`))
     await pool.end()
   })
 
@@ -190,6 +196,45 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     expect(await skilltreeDisplayToken(db, env, ids.muster!, 'grund', fetcher)).toEqual({ access_token: 'tok-muster.lms' })
     await expect(skilltreeDisplayToken(db, env, ids.probe!, 'grund', fetcher)).rejects.toMatchObject({ status: 403 })
     await expect(skilltreeDisplayToken(db, env, ids.muster!, 'fremd', fetcher)).rejects.toMatchObject({ status: 404 })
+  })
+
+  it('Meilensteine aus dem Skilltree: Liste, Zuordnung, einmaliges Abhaken mit LMS-Datum, keine Handarbeit mehr', async () => {
+    const { fetcher } = fakeSkilltree()
+    forgetSkilltreeCache()
+    const admin = { id: ids.admin!, callsign: `${tag}-admin`, isSuperuser: true }
+    // Liste zum Zuordnen (mit dem eigenen oder irgendeinem bestätigten Konto)
+    const cat = await skilltreeCatalog(db, env, ids.admin!, fetcher)
+    expect(cat.projects[0]!.badges.map(b => b.id).sort()).toEqual(['funker', 'grundlagen'])
+    expect(cat.projects[0]!.skills).toContainEqual({ id: 'prc152', name: 'PRC-152', subject: 'Funk' })
+
+    const areaId = await insertId(db.insert(s.area).values({ code: `${tag}`.slice(0, 16), name: `${tag} Bereich`, color: '#888888' }))
+    const ms = async (name: string) => insertId(db.insert(s.milestone).values({ areaId, name }))
+    const badge = await ms('Grundlagen fertig')
+    const skill = await ms('Funkgerät')
+    const open = await ms('Relaisbetrieb')
+    await expect(setMilestoneLms(db, env, admin, badge, { projectId: 'fremd', kind: 'badge', ref: 'grundlagen', name: 'Grundlagen' })).rejects.toBeInstanceOf(ServiceError)
+    await setMilestoneLms(db, env, admin, badge, { projectId: 'grund', kind: 'badge', ref: 'grundlagen', name: 'Grundlagen' })
+    await setMilestoneLms(db, env, admin, skill, { projectId: 'grund', kind: 'skill', ref: 'prc152', name: 'PRC-152' })
+    await setMilestoneLms(db, env, admin, open, { projectId: 'grund', kind: 'skill', ref: 'relais', name: 'Relais' })
+
+    const now = new Date('2026-12-07T12:00:00Z')
+    const first = await runSkilltreeMilestones(db, env, fetcher, now)
+    // andere verknüpfte Konten in der Test-DB zählen mit: nur die eigenen Zeilen genau prüfen
+    expect(first.errors).toBe(0)
+    expect(first.awarded).toBeGreaterThanOrEqual(2)
+    const rows = await db.select().from(s.memberMilestone).where(eq(s.memberMilestone.memberId, ids.muster!))
+    expect(rows.map(r => [r.milestoneId, r.achievedOn, r.byId]).sort()).toEqual([
+      [badge, '2026-11-02', null],
+      [skill, berlinDate(new Date(1793520000000)), null],
+    ].sort())
+    const [rec] = await db.select().from(s.recordEntry).where(and(eq(s.recordEntry.memberId, ids.muster!), eq(s.recordEntry.kind, 'QUALIFIKATION')))
+    expect(rec).toMatchObject({ byName: 'Skilltree', byId: null })
+    // zweiter Lauf: nichts Neues, nur das offene Relais wird noch gefragt
+    expect(await runSkilltreeMilestones(db, env, fetcher, now)).toMatchObject({ awarded: 0 })
+    // eine Seite führt: von Hand nicht änderbar, nach dem Lösen wieder
+    await expect(setMemberMilestone(db, admin, ids.muster!, open, { achieved: true }, now)).rejects.toMatchObject({ status: 409 })
+    await setMilestoneLms(db, env, admin, open, null)
+    expect((await setMemberMilestone(db, admin, ids.muster!, open, { achieved: true }, now)).changed).toBe(true)
   })
 
   it('lösen: danach wieder unverknüpft', async () => {
