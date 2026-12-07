@@ -8,7 +8,7 @@ import { and, createDb, eq, like, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { addMilestone, deleteMilestone, milestoneList } from '../../server/lib/milestones.ts'
 import { addRole, deleteRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
-import { applyTrainingGrants, memberTraining, setMemberMilestone } from '../../server/lib/training.ts'
+import { applyTrainingGrants, memberTraining, setMemberMilestone, trainingProgress } from '../../server/lib/training.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -98,6 +98,20 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     expect(await level(ids.spaeher!)).toBe('2')
     const goal = (await memberTraining(db, ids.muster!, false))!.goals.find(g => g.roleId === ids.spaeher)!
     expect(goal.parts.map(p => [p.or, p.met])).toEqual([[false, true], [true, false]])
+  })
+
+  it('Einsätze im Bereich: gezählt je Bereich der Rolle, gespeichert und geladen', async () => {
+    const { progress } = await trainingProgress(db, [ids.muster!])
+    expect(progress.get(ids.muster!)!.areaEvents!.get(ids.area!)).toBe(1)
+    const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    await saveRules(db, actor(), [...before, {
+      ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [ids.grenadier!], thenLevel: 'X',
+      conditions: [{ kind: 'areaEvents', areaId: ids.area!, count: 3 }],
+    }])
+    const saved = (await roleData(db)).rules.find(r => r.conditions.some(c => c.kind === 'areaEvents'))!
+    expect(saved.conditions).toEqual([{ kind: 'areaEvents', areaId: ids.area, count: 3 }])
+    await expect(saveRules(db, actor(), [...before, { ...saved, conditions: [{ kind: 'areaEvents', areaId: ids.area!, count: 0 }] }])).rejects.toBeInstanceOf(ServiceError)
+    await saveRules(db, actor(), before)
   })
 
   it('Profil-Reiter: Stand und Fortschritt', async () => {

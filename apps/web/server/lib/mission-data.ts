@@ -120,6 +120,7 @@ export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelec
   if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0), ...or }
   if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId, ...or }
   if (c.kind === 'role_events') return c.roleId == null ? null : { kind: 'roleEvents', roleId: c.roleId, count: Math.round(Number(c.hours ?? 0)), ...or }
+  if (c.kind === 'area_events') return c.areaId == null ? null : { kind: 'areaEvents', areaId: c.areaId, count: Math.round(Number(c.hours ?? 0)), ...or }
   return c.areaId == null ? null : { kind: 'areaHours', areaId: c.areaId, type: c.kind === 'area_training' ? 'training' : 'operation', hours: Number(c.hours ?? 0), ...or }
 }
 

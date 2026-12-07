@@ -34,7 +34,7 @@ export const memberMilestone = mysqlTable('member_milestone', {
   createdAt: createdAt(),
 }, t => [primaryKey({ columns: [t.memberId, t.milestoneId] }), index('member_milestone_milestone_idx').on(t.milestoneId)])
 
-export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events'] as const
+export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events', 'area_events'] as const
 
 /**
  * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter):

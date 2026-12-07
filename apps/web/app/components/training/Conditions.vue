@@ -29,6 +29,7 @@ const KINDS = [
   { key: 'roleEvents', label: 'Einsätze in Rolle' },
   { key: 'operation', label: 'Einsatzzeit im Bereich' },
   { key: 'training', label: 'Ausbildungszeit im Bereich' },
+  { key: 'areaEvents', label: 'Einsätze im Bereich' },
   { key: 'milestone', label: 'Meilenstein' },
 ] as const
 type KindKey = (typeof KINDS)[number]['key']
@@ -59,6 +60,7 @@ function defaultCondition(kind: KindKey): RuleCondition | null {
     }
     return { kind: 'milestone', milestoneId: m.id }
   }
+  if (kind === 'areaEvents') return areaId ? { kind: 'areaEvents', areaId, count: 1 } : null
   return areaId ? { kind: 'areaHours', areaId, type: kind, hours: 10 } : null
 }
 function setKind(i: number, kind: KindKey) {
@@ -73,7 +75,7 @@ function add() {
 function setAmount(c: RuleCondition, e: Event) {
   const raw = (e.target as HTMLInputElement).value.replace(',', '.')
   const v = Number(raw)
-  if (c.kind === 'roleEvents') {
+  if (c.kind === 'roleEvents' || c.kind === 'areaEvents') {
     c.count = Number.isInteger(v) && v > 0 ? v : c.count
     return
   }
@@ -128,12 +130,12 @@ function setAmount(c: RuleCondition, e: Event) {
           size="s"
           class="w-20 text-right"
           inputmode="decimal"
-          :value="c.kind === 'roleEvents' ? String(c.count) : String(c.hours).replace('.', ',')"
-          :aria-label="c.kind === 'roleEvents' ? 'Anzahl Einsätze' : 'Stunden'"
+          :value="c.kind === 'roleEvents' || c.kind === 'areaEvents' ? String(c.count) : String(c.hours).replace('.', ',')"
+          :aria-label="c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'Anzahl Einsätze' : 'Stunden'"
           :data-testid="`${tid}-condition-amount`"
           @change="setAmount(c, $event)"
         />
-        <span class="text-[13px] text-ink-soft">{{ c.kind === 'roleEvents' ? (c.count === 1 ? 'Einsatz als' : 'Einsätze als') : c.kind === 'roleHours' ? 'h als' : 'h in' }}</span>
+        <span class="text-[13px] text-ink-soft">{{ c.kind === 'roleEvents' ? (c.count === 1 ? 'Einsatz als' : 'Einsätze als') : c.kind === 'areaEvents' ? (c.count === 1 ? 'Einsatz in' : 'Einsätze in') : c.kind === 'roleHours' ? 'h als' : 'h in' }}</span>
       </template>
       <EuInput
         v-if="c.kind === 'roleHours' || c.kind === 'roleEvents'"
@@ -159,7 +161,7 @@ function setAmount(c: RuleCondition, e: Event) {
         </optgroup>
       </EuInput>
       <EuInput
-        v-else-if="c.kind === 'areaHours'"
+        v-else-if="c.kind === 'areaHours' || c.kind === 'areaEvents'"
         v-model="c.areaId"
         as="select"
         size="s"
