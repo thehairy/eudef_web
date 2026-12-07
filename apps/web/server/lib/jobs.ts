@@ -10,6 +10,7 @@ import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
 import { runFeedbackReminders } from './aar-credit.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
+import { pruneQueryLog } from './db-console.ts'
 import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
@@ -316,6 +317,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await snapshotDbSizes(db, now)
       if (res.pruned || res.migrations) console.info(`[db:snapshot] ${res.tables} Tabellen gemessen, ${res.pruned} alte Messungen gelöscht, ${res.migrations} Migrationen neu gesehen`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 06 Datenbank › Protokoll: Einträge nach 180 Tagen löschen
+    name: 'db:log-prune',
+    dailyAtUtc: '04:45',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneQueryLog(db, now)
+      if (res.deleted) console.info(`[db:log-prune] ${res.deleted} Protokolleinträge gelöscht`)
       return res
     },
   },

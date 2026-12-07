@@ -107,6 +107,7 @@ const JOB_INFO: Record<string, JobInfo> = {
   'status:prune': { text: 'Serverstatus-Messwerte kürzen', fields: { samples: 'Messwerte', notices: 'Meldungen' } },
   'errors:prune': { text: 'Fehlerprotokoll kürzen', fields: { events: 'Vorkommen gelöscht', closed: 'erwartete geschlossen' } },
   'db:snapshot': { text: 'Tabellengrößen messen', fields: { tables: 'Tabellen', pruned: 'alte Messungen', migrations: 'neue Migrationen' } },
+  'db:log-prune': { text: 'Datenbank-Protokoll kürzen (180 Tage)', fields: { deleted: 'Einträge gelöscht' } },
   'dev:view-as': { text: 'Abgelaufene „Als Mitglied ansehen“ schließen', unit: 'Ansichten geschlossen' },
 }
 

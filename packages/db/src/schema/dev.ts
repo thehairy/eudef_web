@@ -1,5 +1,5 @@
 import { bigint, boolean, char, index, int, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, day, fk, flag, instant, pk } from './_columns.ts'
+import { createdAt, day, fk, flag, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { portalWish } from './wish.ts'
 
@@ -174,3 +174,38 @@ export const devViewAs = mysqlTable('dev_view_as', {
   endedAt: instant(),
   endReason: mysqlEnum(['beendet', 'abgelaufen', 'ungueltig', 'ersetzt']),
 }, t => [index('dev_view_as_started_idx').on(t.startedAt), index('dev_view_as_open_idx').on(t.endedAt, t.expiresAt)])
+
+/*
+ * 06 Datenbank › Werkzeug: Protokoll jeder Abfrage (auch abgelehnter und reiner Lese-Abfragen), wer, wann, welche
+ * Verbindung, Art, SQL, Dauer, Zeilen. Im Portal nicht löschbar; der Tagesjob db:log-prune löscht nach 180 Tagen.
+ * Art und Verbindung als Text, damit Schreibmodus (Stufe 2) und weitere Verbindungen (Arma 3, Stufe 3) keine Migration
+ * brauchen.
+ */
+export const dbQueryLog = mysqlTable('db_query_log', {
+  id: pk(),
+  at: instant().notNull(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** portal | später weitere Verbindungen */
+  connection: varchar({ length: 32 }).notNull(),
+  /** read | browse | explain | refused | blocked | error (Stufe 2: write, write_mode …) */
+  kind: varchar({ length: 16 }).notNull(),
+  statement: text().notNull(),
+  /** Tabelle beim Blättern im Datagrid */
+  tableName: varchar({ length: 64 }),
+  rows: int({ unsigned: true }),
+  durationMs: int({ unsigned: true }),
+  /** Grund der Ablehnung oder Fehlermeldung */
+  note: varchar({ length: 500 }),
+}, t => [index('db_query_log_at_idx').on(t.at), index('db_query_log_member_idx').on(t.memberId, t.at)])
+
+/** Gespeicherte Abfragen der SQL-Konsole: eigene oder für alle Superuser geteilte */
+export const dbSavedQuery = mysqlTable('db_saved_query', {
+  id: pk(),
+  name: varchar({ length: 120 }).notNull(),
+  statement: text().notNull(),
+  connection: varchar({ length: 32 }).notNull().default('portal'),
+  shared: flag(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+})

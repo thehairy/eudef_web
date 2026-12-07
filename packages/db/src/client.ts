@@ -4,6 +4,9 @@ import * as schema from './schema/index.ts'
 
 export const SESSION_UTC = 'SET time_zone = \'+00:00\''
 
+/** Werte in SQL einsetzen wie mysql2 (für lesbare Protokolle, nicht zum Ausführen gedacht) */
+export const formatSql: (sql: string, values: unknown[]) => string = (sql, values) => mysql.format(sql, values as Parameters<typeof mysql.format>[1])
+
 /** Prozent-Kodierung auflösen; ein einzelnes `%` ohne zwei Hex-Zeichen bleibt stehen statt URIError zu werfen. */
 function decodeLenient(v: string): string {
   try {

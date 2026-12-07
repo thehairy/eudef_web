@@ -42,6 +42,11 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** NUXT_DATABASE_URL */
     databaseUrl: 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true',
+    /**
+     * NUXT_DATABASE_RO_URL: eigener DB-Benutzer, der nur lesen darf (Plesk-Rolle „Nur lesen“), für Entwicklerportal ›
+     * 06 Datenbank (Datagrid, SQL-Konsole). Leer = das Werkzeug liest über NUXT_DATABASE_URL in einer Transaktion READ ONLY.
+     */
+    databaseRoUrl: '',
     /** NUXT_CRON_SECRET: Schlüssel für den Cron-Takt /api/cron/tick (Webhosting). Leer = Endpunkt aus. */
     cronSecret: '',
     /**

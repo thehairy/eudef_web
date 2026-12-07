@@ -1,9 +1,9 @@
 <script setup lang="ts">
 /*
- * Entwicklerportal › 06 Datenbank (nur Superuser), nur lesen bis auf die Kontingente.
- * Reiter „Speicher“: Belegung je Bereich gegen das von Hand eingetragene Kontingent, Wachstum aus den Tagesmessungen
- * mit Prognose, Server. Reiter „Migrationen“: Journal im Code gegen __drizzle_migrations. Reiter „Tabellen“: alle
- * Tabellen mit Zeilen (geschätzt), Daten, Index, Wachstum; sortier- und durchsuchbar.
+ * Entwicklerportal › 06 Datenbank (nur Superuser). Datenbank-Werkzeug Stufe 1: nur lesen bis auf die Kontingente.
+ * Reiter: Übersicht (Speicher gegen Kontingent + zuletzt gelaufene Abfragen), Daten (Datagrid je Tabelle mit Filtern,
+ * Sortierung, Bezügen), SQL-Konsole (nur lesende Anweisungen über den Lese-Benutzer), Schema (Struktur, Größen,
+ * Migrationen), Protokoll (jede Abfrage, 180 Tage). Alte Links ?tab=speicher|tabellen|migrationen landen weiter richtig.
  */
 import { apiError } from '~/utils/format'
 
@@ -12,26 +12,70 @@ useSeoMeta({ title: 'Datenbank · Entwicklerportal · EUDEF', robots: 'noindex' 
 
 const route = useRoute()
 const router = useRouter()
-type Tab = 'speicher' | 'migrationen' | 'tabellen'
+type Tab = 'uebersicht' | 'daten' | 'sql' | 'schema' | 'protokoll'
 const TABS = [
-  { key: 'speicher' as const, label: 'Speicher' },
-  { key: 'migrationen' as const, label: 'Migrationen' },
-  { key: 'tabellen' as const, label: 'Tabellen' },
+  { key: 'uebersicht' as const, label: 'Übersicht' },
+  { key: 'daten' as const, label: 'Daten' },
+  { key: 'sql' as const, label: 'SQL-Konsole' },
+  { key: 'schema' as const, label: 'Schema' },
+  { key: 'protokoll' as const, label: 'Protokoll' },
 ]
-const tab = ref<Tab>(TABS.some(t => t.key === route.query.tab) ? route.query.tab as Tab : 'speicher')
-watch(tab, t => router.replace({ query: t === 'speicher' ? {} : { tab: t } }))
+/** Frühere Reiter von 06 Datenbank → neuer Ort */
+const OLD_TABS: Record<string, Record<string, string>> = {
+  speicher: {},
+  tabellen: { tab: 'schema', seg: 'groessen' },
+  migrationen: { tab: 'schema', seg: 'migrationen' },
+}
+const oldTab = typeof route.query.tab === 'string' ? OLD_TABS[route.query.tab] : undefined
+if (oldTab) await router.replace({ query: oldTab })
 
-const { data, error, refresh } = await useFetch('/api/dev/database')
+const tab = computed<Tab>({
+  get: () => (TABS.some(t => t.key === route.query.tab) ? route.query.tab as Tab : 'uebersicht'),
+  set: t => void router.replace({ query: t === 'uebersicht' ? {} : { tab: t } }),
+})
+const openTable = (t: 'daten' | 'schema', table: string) => router.replace({ query: { tab: t, t: table } })
+
+const [{ data: info, error: infoError }, { data, error, refresh }] = await Promise.all([
+  useFetch('/api/dev/db/info'),
+  useFetch('/api/dev/database'),
+])
 const { refresh: refreshStatus } = useDevStatus()
 async function onQuotaSaved() {
   await refresh()
   void refreshStatus()
 }
+const fault = computed(() => infoError.value ?? (error.value && !data.value ? error.value : null))
 </script>
 
 <template>
   <PortalPage title="Datenbank">
     <div class="flex flex-col gap-5">
+      <div
+        v-if="info"
+        class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ink-muted"
+        data-testid="db-connection"
+      >
+        <EuChip
+          size="s"
+          variant="ok"
+        >
+          Portal
+        </EuChip>
+        <span class="font-mono text-[12px]">{{ info.flavor === 'mariadb' ? 'MariaDB' : 'MySQL' }} {{ info.version }} · {{ info.database }}</span>
+        <span>Nur lesen als <b
+          class="font-mono text-ink"
+          data-testid="db-connection-user"
+        >{{ info.user }}</b></span>
+      </div>
+      <EuNotice
+        v-if="info?.mode === 'read-only-tx'"
+        variant="warn"
+        title="Kein eigener Lese-Benutzer"
+        data-testid="db-ro-warning"
+      >
+        NUXT_DATABASE_RO_URL ist nicht gesetzt. Abfragen laufen über den Portal-Benutzer in einer READ-ONLY-Transaktion;
+        das sperrt Schreiben, aber ein Benutzer nur mit SELECT-Recht ist sicherer (siehe docs/betrieb-netcup.md).
+      </EuNotice>
       <EuTabs
         v-model="tab"
         :items="TABS"
@@ -39,26 +83,47 @@ async function onQuotaSaved() {
         testid-prefix="db-tab-"
       />
       <p
-        v-if="error && !data"
+        v-if="fault"
         class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
         data-testid="db-error"
       >
-        {{ apiError(error).message }}
+        {{ apiError(fault).message }}
       </p>
-      <template v-else-if="data">
-        <DevDbStorage
-          v-if="tab === 'speicher'"
-          :data="data"
-          @saved="onQuotaSaved"
+      <template v-else-if="info">
+        <div
+          v-if="tab === 'uebersicht'"
+          class="flex flex-col gap-5"
+        >
+          <DevDbStorage
+            v-if="data"
+            :data="data"
+            @saved="onQuotaSaved"
+          />
+          <DevDbLog
+            compact
+            @all="tab = 'protokoll'"
+          />
+        </div>
+        <DevDbBrowse
+          v-else-if="tab === 'daten'"
+          :tables="info.tables"
+          :ops="info.filterOps"
+          @schema="t => openTable('schema', t)"
         />
-        <DevDbMigrations
-          v-else-if="tab === 'migrationen'"
-          :data="data"
+        <DevDbConsole
+          v-else-if="tab === 'sql'"
+          :user="info.user"
+          :mode="info.mode"
+          :completion="info.completion"
+          :limits="info.limits"
         />
-        <DevDbTables
-          v-else
-          :data="data"
+        <DevDbSchema
+          v-else-if="tab === 'schema'"
+          :tables="info.tables"
+          :usage="data ?? null"
+          @browse="t => openTable('daten', t)"
         />
+        <DevDbLog v-else />
       </template>
     </div>
   </PortalPage>
