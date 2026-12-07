@@ -4,7 +4,7 @@
  * Aufmerksamkeit braucht. Weitere Bereiche (Jobs, Fehlerprotokoll, Datenbank, Feature-Schalter, Als Mitglied ansehen)
  * kommen mit ihren Seiten dazu.
  */
-import { deployWhen } from '@eudef/domain'
+import { deployWhen, jobClock, jobsTile, jobTruncate } from '@eudef/domain'
 import { apiError, fmtSlotTime } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -41,9 +41,23 @@ const todos = computed<Todo[]>(() => {
       text: d.open ? `Deploy-PR #${d.open} ist offen.` : d.migrations.length ? `Bringt ${d.migrations.length === 1 ? 'Migration' : 'Migrationen'} ${d.migrations.join(', ')} mit.` : 'Ohne Migration.',
     })
   }
+  const j = data.value?.jobs
+  if (j) {
+    const clock = (iso: string) => jobClock(new Date(iso), new Date(j.now))
+    if (j.tick === 'late' && j.tickAt) out.push({ state: 'err', to: '/entwickler/jobs', title: 'Takt läuft nicht', text: `Seit ${clock(j.tickAt)} kein Takt: Die Hintergrund-Jobs laufen nicht. Cronjob auf /api/cron/tick bzw. den Prozess prüfen.` })
+    for (const f of j.failing) {
+      const since = f.since ? ` Seit ${clock(f.since)}${f.count > 1 ? `, ${f.count} Fehlversuche` : ''}.` : ''
+      out.push({ state: 'err', to: '/entwickler/jobs', title: `Job ${f.name} scheitert`, text: `${jobTruncate(f.error, 160)}${since} Nächster Versuch ${clock(f.next)}.` })
+    }
+  }
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
+})
+/* 04 Jobs: Kachel „N/M“ ok, Unterzeile „alle ok · Takt vor 18 s“ oder „<job> scheitert seit HH:MM“ */
+const jobs = computed(() => {
+  const j = data.value?.jobs
+  return j ? jobsTile({ total: j.total, failing: j.failing.map(f => ({ name: f.name, since: f.since ? new Date(f.since) : null })), tickAt: j.tickAt ? new Date(j.tickAt) : null }, new Date(j.now)) : null
 })
 const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as const
 </script>
@@ -87,6 +101,14 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
             `${data.github.notInChangelog} nicht im Changelog`,
             ...data.github.pending.map(p => `${p.theme}: ${p.count} nicht live`),
           ].join(' · ')"
+        />
+        <DevTile
+          v-if="jobs"
+          to="/entwickler/jobs"
+          label="Jobs"
+          :value="jobs.value"
+          :state="jobs.state"
+          :sub="jobs.sub"
         />
       </div>
       <div class="grid gap-4 min-[1100px]:grid-cols-2">

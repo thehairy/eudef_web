@@ -1,4 +1,5 @@
 import { loadDeploySummary } from '../../lib/deploy'
+import { loadJobsSummary } from '../../lib/dev-jobs'
 
 /**
  * Entwicklerportal: Kurzstand für Kopfzeile und Seitenleiste (Deploy-Lage, wartende PRs). Aus dem Zwischenspeicher;
@@ -6,10 +7,12 @@ import { loadDeploySummary } from '../../lib/deploy'
  */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
+  // 04 Jobs: Zahl der scheiternden Jobs und ob der Takt läuft (aus der Datenbank, ohne GitHub)
+  const jobs = await loadJobsSummary(useDb()).then(j => ({ failing: j.failing.length, tick: j.tick })).catch(() => null)
   try {
-    return { deploy: await loadDeploySummary(useDb(), githubConfig(event), deployConfig(event)) }
+    return { deploy: await loadDeploySummary(useDb(), githubConfig(event), deployConfig(event)), jobs }
   }
   catch {
-    return { deploy: null }
+    return { deploy: null, jobs }
   }
 })

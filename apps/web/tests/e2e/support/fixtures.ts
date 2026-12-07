@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher'
 
 export interface Person {
   key: PersonKey
@@ -144,6 +144,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur deploy.spec.ts: Entwicklerportal › 02 Deploy
   deployer: { key: 'deployer', name: 'Ausroller', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   deploywatcher: { key: 'deploywatcher', name: 'Zaungast', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-jobs.spec.ts: Entwicklerportal › 04 Jobs
+  jobber: { key: 'jobber', name: 'Taktgeber', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  jobwatcher: { key: 'jobwatcher', name: 'Taktzähler', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

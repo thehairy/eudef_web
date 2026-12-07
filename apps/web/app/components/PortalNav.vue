@@ -67,6 +67,9 @@ watch(() => route.path, () => {
   if (dev.value) void refreshDevStatus()
 })
 function devCount(to: string): { count: number | string, tone: 'warn' | 'danger' } | null {
+  // 04 Jobs: scheiternde Jobs, „!“ wenn der Takt nicht läuft
+  const j = devStatus.value?.jobs
+  if (to === '/entwickler/jobs') return j?.failing ? { count: j.failing, tone: 'danger' } : j?.tick === 'late' ? { count: '!', tone: 'danger' } : null
   const d = devStatus.value?.deploy
   if (!d || to !== '/entwickler/deploy') return null
   if (d.scene === 'stuck' || d.scene === 'failed') return { count: '!', tone: 'danger' }

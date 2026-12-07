@@ -1,4 +1,5 @@
 /** Takt der Hintergrund-Jobs (server/lib/jobs.ts): wann ein Job dran ist und wann /api/health ihn als überfällig meldet. */
+import { jobKnown } from '@eudef/domain'
 import { describe, expect, it } from 'vitest'
 import { DAILY_RETRY_MS, isDue, JOBS, jobHealthOf, type JobDef, type JobState, lastSlot } from '../../server/lib/jobs.ts'
 
@@ -12,6 +13,10 @@ describe('Takt der Hintergrund-Jobs', () => {
     expect(JOBS.map(j => [j.name, j.dailyAtUtc ?? 'Takt'])).toEqual([
       ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['push:send', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['bingo:tick', 'Takt'], ['teamspeak:sync', 'Takt'], ['status:check', 'Takt'], ['aar:reminders', 'Takt'], ['training:grants', 'Takt'], ['skilltree:milestones', 'Takt'], ['skilltree:reports', 'Takt'], ['changelog:tick', 'Takt'], ['wishes:ship', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'], ['gallery:trash', '03:45'], ['status:prune', '04:00'],
     ])
+  })
+
+  it('jeder Job hat eine Beschreibung für Entwicklerportal › 04 Jobs', () => {
+    expect(JOBS.filter(j => !jobKnown(j.name)).map(j => j.name)).toEqual([])
   })
 
   it('der letzte Termin liegt heute oder gestern (UTC)', () => {
