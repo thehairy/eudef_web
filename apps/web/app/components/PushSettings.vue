@@ -169,6 +169,7 @@ async function install() {
       <p
         v-else-if="permission === 'denied'"
         class="m-0 text-[13px] text-warn-text"
+        data-testid="push-blocked"
       >
         Benachrichtigungen sind für das Portal blockiert. Erlaube sie in den Website- bzw. Mitteilungs-Einstellungen und lade die Seite neu.
       </p>
