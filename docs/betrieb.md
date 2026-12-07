@@ -50,6 +50,7 @@ Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche J
 | `status:check` | jede Minute | Serverstatus (05.3): TeamSpeak, Gameserver, Skilltree und Portal prüfen, Ausfall nach drei Fehlversuchen mit automatischer Störungsmeldung, Meldungen auf Discord posten ([Serverstatus](#serverstatus-053)) |
 | `status:prune` | täglich 04:00 | Messwerte des Serverstatus nach 35 Tagen, Meldungen nach einem Jahr löschen |
 | `errors:prune` | täglich 04:15 | Fehlerprotokoll (Entwicklerportal 05): einzelne Vorkommen nach 30 Tagen löschen, Gruppen bleiben; „Nach Deploy erwartet“ nach 2 h Ruhe schließen |
+| `db:snapshot` | täglich 04:30 | Entwicklerportal › 06 Datenbank: Größe je Tabelle messen (Wachstum, Prognose), Messungen nach 400 Tagen löschen |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 

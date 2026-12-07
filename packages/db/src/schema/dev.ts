@@ -1,5 +1,5 @@
-import { boolean, char, index, int, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { fk, flag, instant, pk } from './_columns.ts'
+import { bigint, boolean, char, index, int, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { day, fk, flag, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 import { portalWish } from './wish.ts'
 
@@ -109,3 +109,33 @@ export const errorEvent = mysqlTable('error_event', {
   index('error_event_member_idx').on(t.groupId, t.memberId),
   index('error_event_at_idx').on(t.at),
 ])
+
+/*
+ * 06 Datenbank: tägliche Messung der Belegung je Tabelle (Job db:snapshot, Werte aus information_schema). Daraus
+ * Wachstum pro Woche und die Prognose bis zum Kontingent. Messungen älter als DB_SNAPSHOT_KEEP_DAYS (gut ein Jahr)
+ * löscht der Job; bei rund 160 Tabellen sind das etwa 60 000 kleine Zeilen.
+ */
+export const dbSizeSnapshot = mysqlTable('db_size_snapshot', {
+  /** Kalendertag der Messung (UTC) */
+  day: day().notNull(),
+  tableName: varchar({ length: 64 }).notNull(),
+  /** Zeilen laut information_schema (bei InnoDB geschätzt) */
+  rowCount: bigint({ mode: 'number', unsigned: true }).notNull(),
+  dataBytes: bigint({ mode: 'number', unsigned: true }).notNull(),
+  indexBytes: bigint({ mode: 'number', unsigned: true }).notNull(),
+}, t => [primaryKey({ columns: [t.day, t.tableName] })])
+
+/*
+ * 06 Datenbank: wann eine Migration zum ersten Mal eingespielt gesehen wurde. __drizzle_migrations kennt nur den
+ * Zeitstempel aus dem Journal, nicht den Zeitpunkt des Einspielens. Migrationen laufen beim Start (app.cjs), deshalb
+ * hält der Server beim Start (und der Tagesjob) neue Einträge fest. Was schon vor der ersten Aufzeichnung da war,
+ * bekommt seenAt null („vor der Aufzeichnung“).
+ */
+export const dbMigrationSeen = mysqlTable('db_migration_seen', {
+  /** created_at aus __drizzle_migrations = Zeitstempel der Migration im Journal */
+  migrationAt: bigint({ mode: 'number' }).primaryKey(),
+  hash: varchar({ length: 64 }).notNull(),
+  seenAt: instant(),
+  /** Stand (Commit), mit dem der Server lief, als er die Migration zum ersten Mal sah */
+  build: varchar({ length: 40 }),
+})

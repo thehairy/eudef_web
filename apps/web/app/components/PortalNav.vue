@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import type { Me } from '~/composables/useAuth'
-import { adminGroupOf } from '@eudef/domain'
+import { adminGroupOf, DB_QUOTA_WARN } from '@eudef/domain'
 import { DEV_NAV, PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
 
 /*
@@ -74,6 +74,13 @@ function devCount(to: string): { count: number | string, tone: 'warn' | 'danger'
   if (to === '/entwickler/fehler') {
     const open = devStatus.value?.errors?.open ?? 0
     return open ? { count: open, tone: 'danger' } : null
+  }
+  // 06 Datenbank: „!“ bei fehlenden Migrationen (rot) oder ab 80 % des Kontingents (gelb)
+  const db = devStatus.value?.db
+  if (to === '/entwickler/datenbank' && db) {
+    if (!db.migrationsOk) return { count: '!', tone: 'danger' }
+    if (db.share !== null && db.share >= DB_QUOTA_WARN) return { count: '!', tone: 'warn' }
+    return null
   }
   const d = devStatus.value?.deploy
   if (!d || to !== '/entwickler/deploy') return null

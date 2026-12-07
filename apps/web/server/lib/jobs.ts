@@ -10,6 +10,7 @@ import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
 import { runFeedbackReminders } from './aar-credit.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
+import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
 import { pruneErrorEvents } from './errors-log.ts'
@@ -302,6 +303,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await pruneErrorEvents(db, now)
       if (res.events || res.closed) console.info(`[errors:prune] ${res.events} Vorkommen gelöscht, ${res.closed} erwartete Gruppen geschlossen`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 06 Datenbank: Größe je Tabelle messen (Wachstum, Prognose), Messungen nach gut einem Jahr löschen
+    name: 'db:snapshot',
+    dailyAtUtc: '04:30',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await snapshotDbSizes(db, now)
+      if (res.pruned || res.migrations) console.info(`[db:snapshot] ${res.tables} Tabellen gemessen, ${res.pruned} alte Messungen gelöscht, ${res.migrations} Migrationen neu gesehen`)
       return res
     },
   },

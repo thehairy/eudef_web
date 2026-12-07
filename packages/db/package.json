@@ -6,7 +6,8 @@
   "description": "Datenbankschema (Drizzle, MySQL 8.4), Migrationen und Datenbank-Client.",
   "exports": {
     ".": "./src/index.ts",
-    "./schema": "./src/schema/index.ts"
+    "./schema": "./src/schema/index.ts",
+    "./journal": "./src/journal.ts"
   },
   "scripts": {
     "generate": "drizzle-kit generate",

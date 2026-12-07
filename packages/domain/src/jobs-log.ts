@@ -106,6 +106,7 @@ const JOB_INFO: Record<string, JobInfo> = {
   'gallery:trash': { text: 'Galerie-Papierkorb leeren', unit: 'Bilder gelöscht' },
   'status:prune': { text: 'Serverstatus-Messwerte kürzen', fields: { samples: 'Messwerte', notices: 'Meldungen' } },
   'errors:prune': { text: 'Fehlerprotokoll kürzen', fields: { events: 'Vorkommen gelöscht', closed: 'erwartete geschlossen' } },
+  'db:snapshot': { text: 'Tabellengrößen messen', fields: { tables: 'Tabellen', pruned: 'alte Messungen', migrations: 'neue Migrationen' } },
 }
 
 /** Deutsche Kurzbeschreibung eines Jobs ('' = unbekannt) */

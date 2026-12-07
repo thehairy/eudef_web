@@ -1,4 +1,5 @@
 import { count, eq, schema as s } from '@eudef/db'
+import { loadDbSummary } from '../../lib/db-usage'
 import { buildInfo, loadDeploySummary } from '../../lib/deploy'
 import { loadJobsSummary } from '../../lib/dev-jobs'
 import { loadErrorSummary, loadFreshErrors, rememberDeployNo } from '../../lib/errors-log'
@@ -13,13 +14,14 @@ export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()
   const base = githubConfig(event)
-  const [deploy, repos, set, [prOpen], [chOpen], jobs] = await Promise.all([
+  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage] = await Promise.all([
     loadDeploySummary(db, base, deployConfig(event)).catch((e: Error) => ({ error: e.message })),
     loadRepoViews(db, base),
     loadDevChanges(db, base, useSecretKey()),
     db.select({ n: count() }).from(s.changelogPr).where(eq(s.changelogPr.status, 'open')),
     db.select({ n: count() }).from(s.githubChange).where(eq(s.githubChange.status, 'open')),
     loadJobsSummary(db),
+    loadDbSummary(db).catch((e: Error) => ({ error: e.message })),
   ])
   // 05 Fehlerprotokoll: Kachel „Fehler 24 h“ und neue Fehler seit dem laufenden Stand
   if (!('error' in deploy)) await rememberDeployNo(db, buildInfo().commit, deploy.liveNumber).catch(() => {})
@@ -29,6 +31,7 @@ export default defineEventHandler(async (event) => {
   return {
     deploy,
     errors,
+    db: dbUsage,
     github: {
       repos: repos.length,
       notInChangelog: (prOpen?.n ?? 0) + (chOpen?.n ?? 0),

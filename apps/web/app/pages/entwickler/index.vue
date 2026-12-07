@@ -4,7 +4,7 @@
  * Aufmerksamkeit braucht. Weitere Bereiche (Jobs, Fehlerprotokoll, Datenbank, Feature-Schalter, Als Mitglied ansehen)
  * kommen mit ihren Seiten dazu.
  */
-import { deployWhen, jobClock, jobsTile, jobTruncate } from '@eudef/domain'
+import { DB_QUOTA_WARN, deployWhen, fmtQuota, fmtSize, jobClock, jobsTile, jobTruncate } from '@eudef/domain'
 import { apiError, fmtSlotTime } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -30,6 +30,25 @@ const errors = computed<ErrorSummary | null>(() => {
   return e && !('error' in e) ? e : null
 })
 const sinceLive = computed(() => (errors.value?.live.number ? `#${errors.value.live.number}` : 'dem Deploy'))
+/* 06 Datenbank: Belegung gegen das Kontingent, Migrationen gegen den Code */
+type DbSummary = Exclude<NonNullable<typeof data.value>['db'], { error: string }>
+const dbSum = computed<DbSummary | null>(() => {
+  const d = data.value?.db
+  return d && !('error' in d) ? d : null
+})
+const dbError = computed(() => {
+  const d = data.value?.db
+  return d && 'error' in d ? d.error : null
+})
+const dbTile = computed(() => {
+  const d = dbSum.value
+  if (!d) return { value: '–', state: 'err' as const, sub: dbError.value ?? '' }
+  const m = d.migrations
+  const state = m.skipped || m.unknown || (d.share !== null && d.share >= 1) ? 'err' as const : m.pending || (d.share !== null && d.share >= DB_QUOTA_WARN) ? 'warn' as const : 'ok' as const
+  const quota = d.share !== null && d.quota.dbMb ? `${Math.round(d.share * 100)} % von ${fmtQuota(d.quota.dbMb)}` : 'Kontingent nicht hinterlegt'
+  const top = d.top ? ` · ${d.top.label} ${Math.round(d.top.share * 100)} %` : ''
+  return { value: fmtSize(d.totalBytes), state, sub: `${quota}${top}` }
+})
 const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const todos = computed<Todo[]>(() => {
   const g = data.value?.github
@@ -64,6 +83,22 @@ const todos = computed<Todo[]>(() => {
     }
     const older = er.open - er.fresh
     if (older > 0) out.push({ state: 'warn', to: '/entwickler/fehler', title: `${pl(older, 'offene Fehlergruppe', 'offene Fehlergruppen')}`, text: 'Ansehen und ein Ticket anlegen, ignorieren oder als behoben markieren.' })
+  }
+  const db = dbSum.value
+  if (dbError.value) out.push({ state: 'err', to: '/entwickler/datenbank', title: 'Datenbank lässt sich nicht messen', text: dbError.value })
+  if (db) {
+    const m = db.migrations
+    if (m.skipped) out.push({ state: 'err', to: '/entwickler/datenbank?tab=migrationen', title: `${pl(m.skipped, 'Migration übersprungen', 'Migrationen übersprungen')}`, text: 'Drizzle spielt sie nie mehr ein (älter als die jüngste eingespielte). Neu erzeugen oder von Hand einspielen.' })
+    if (m.unknown) out.push({ state: 'err', to: '/entwickler/datenbank?tab=migrationen', title: `${pl(m.unknown, 'Migration', 'Migrationen')} in der Datenbank, die der Code nicht kennt`, text: 'Die Datenbank ist weiter als der laufende Stand (Paket zurückgerollt?).' })
+    if (m.pending) out.push({ state: 'warn', to: '/entwickler/datenbank?tab=migrationen', title: `${pl(m.pending, 'Migration', 'Migrationen')} nicht eingespielt`, text: `Der Code erwartet ${m.expected}, eingespielt sind ${m.matched}. Sie laufen beim nächsten Start.` })
+    if (db.share !== null && db.share >= DB_QUOTA_WARN && db.quota.dbMb) {
+      out.push({
+        state: db.share >= 1 ? 'err' : 'warn',
+        to: '/entwickler/datenbank',
+        title: `Datenbank zu ${Math.round(db.share * 100)} % voll`,
+        text: `${fmtSize(db.totalBytes)} von ${fmtQuota(db.quota.dbMb)}.${db.weeksLeft !== null && db.weeksLeft > 0 ? ` Reicht noch etwa ${pl(db.weeksLeft, 'Woche', 'Wochen')}.` : ''} Galerie-Papierkorb kürzer stellen oder das Kontingent erhöhen.`,
+      })
+    }
   }
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
@@ -131,6 +166,13 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           :value="jobs.value"
           :state="jobs.state"
           :sub="jobs.sub"
+        />
+        <DevTile
+          to="/entwickler/datenbank"
+          label="Datenbank"
+          :value="dbTile.value"
+          :state="dbTile.state"
+          :sub="dbTile.sub"
         />
       </div>
       <div class="grid gap-4 min-[1100px]:grid-cols-2">
