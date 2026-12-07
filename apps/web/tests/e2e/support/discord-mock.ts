@@ -164,13 +164,23 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls') {
-    // Offene PRs in main: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“); der Deploy-PR #9 geht nach netcup
+    // Offene PRs: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“), #10 im Stack auf #8 (zielt auf dessen Zweig);
+    // der Deploy-PR #9 geht nach netcup
     if (url.searchParams.get('state') === 'open') {
-      return json(res, 200, url.searchParams.get('base') === 'main'
-        ? [{ ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' }, { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' }]
-        : [{ ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false }])
+      const open = [
+        { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
+        { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
+        { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
+        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false },
+      ]
+      const base = url.searchParams.get('base')
+      return json(res, 200, base ? open.filter(p => p.base.ref === base) : open)
     }
     return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
+  }
+  // Stacks: #8 (unten) und #10 (oben)
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/stacks') {
+    return json(res, 200, [{ number: 11, base: { ref: 'main' }, open: true, pull_requests: [{ number: 8, state: 'open', merged_at: null }, { number: 10, state: 'open', merged_at: null }] }])
   }
   // Angaben je PR (Umfang, Dateien): #3 bringt eine Migration mit
   const info = /^\/github\/repos\/muster\/portal\/pulls\/(\d+)(\/files)?$/.exec(url.pathname)

@@ -5,7 +5,7 @@
  * Deploy-PRs (main → netcup) und Merge-Commits erscheinen nicht. Was gemergt, aber noch nicht ausgerollt ist,
  * trägt „NOCH NICHT LIVE“. Oben der letzte Deploy und offene PRs in den Entwicklungszweig („In Arbeit“ = Entwurf,
  * „Im Test“ = bereit zur Prüfung). Je PR Umfang und neue Migrationen (mit NUXT_GITHUB_TOKEN) und der Stand im Changelog;
- * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an.
+ * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an. Gestapelte PRs tragen „STACK 2/3“.
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
@@ -233,7 +233,7 @@ async function openCommits(n: number, ev: Event) {
       >
         <h2 class="m-0 flex flex-wrap items-baseline gap-3 border-b border-line px-5 py-3 font-mono text-[12px] font-normal tracking-[0.06em] text-warn-text">
           IN ARBEIT / IM TEST
-          <span class="text-ink-dim">{{ data.open.length }} offene PRs in main, noch nicht gemergt</span>
+          <span class="text-ink-dim">{{ data.open.length }} offene PRs, noch nicht in main gemergt</span>
         </h2>
         <ul class="m-0 flex list-none flex-col p-0">
           <li
@@ -249,6 +249,14 @@ async function openCommits(n: number, ev: Event) {
                 size="s"
               >
                 {{ o.draft ? 'In Arbeit' : 'Im Test' }}
+              </EuChip>
+              <EuChip
+                v-if="o.stack"
+                size="s"
+                :title="`Gestapelter PR: Teil ${o.stack.position} von ${o.stack.size} in Stack #${o.stack.number}`"
+                data-testid="github-stack"
+              >
+                Stack {{ o.stack.position }}/{{ o.stack.size }}
               </EuChip>
               <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
                 <a
@@ -321,6 +329,14 @@ async function openCommits(n: number, ev: Event) {
                 size="s"
               >
                 Noch nicht live
+              </EuChip>
+              <EuChip
+                v-if="p.stack"
+                size="s"
+                :title="`Gestapelter PR: Teil ${p.stack.position} von ${p.stack.size} in Stack #${p.stack.number}`"
+                data-testid="github-stack"
+              >
+                Stack {{ p.stack.position }}/{{ p.stack.size }}
               </EuChip>
               <EuChip
                 v-for="m in p.info?.migrations ?? []"
