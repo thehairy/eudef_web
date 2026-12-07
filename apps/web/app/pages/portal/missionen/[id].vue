@@ -16,12 +16,16 @@ const toast = useToast()
 const { data: m, refresh, error } = await useFetch(() => `/api/missions/${id.value}`, { key: `mission-${id.value}` })
 useSeoMeta({ title: () => `${m.value?.title ?? 'Mission'} · EUDEF`, robots: 'noindex' })
 
-const TABS = [
-  { key: 'slots', label: 'Slots & Anmeldung', num: '01' },
-  { key: 'brief', label: 'Briefing / OPORD', num: '02' },
-  { key: 'aar', label: 'After Action Report', num: '03' },
-] as const
-const tab = ref<(typeof TABS)[number]['key']>(TABS.some(t => t.key === route.query.tab) ? route.query.tab as (typeof TABS)[number]['key'] : 'slots')
+type TabKey = 'slots' | 'brief' | 'aar' | 'bingo'
+/* „Bingo“ nur mit eingeschaltetem Modul, Bingo im Konto an und „Ja“ oder Slot (server/lib/bingo.ts) */
+const TABS = computed(() => [
+  { key: 'slots' as TabKey, label: 'Slots & Anmeldung', num: '01' },
+  { key: 'brief' as TabKey, label: 'Briefing / OPORD', num: '02' },
+  { key: 'aar' as TabKey, label: 'After Action Report', num: '03' },
+  ...(m.value?.bingo ? [{ key: 'bingo' as TabKey, label: 'Bingo', num: '04' }] : []),
+])
+const tab = ref<TabKey>(TABS.value.some(t => t.key === route.query.tab) ? route.query.tab as TabKey : 'slots')
+watch(TABS, list => !list.some(t => t.key === tab.value) && (tab.value = 'slots'))
 /* Schublade rechts (Teilnehmer / Protokolle) und Aktionen-Menü im Kopf; Esc und Klick daneben schließen */
 const drawer = ref<'' | 'people' | 'log' | 'help'>('')
 const actionsOpen = ref(false)
@@ -981,6 +985,11 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         :stand="['vor 1st UP', '1st UP', '2nd UP'][m.upsPassed] ?? ''"
         :ups-passed="m.upsPassed"
         @saved="refresh"
+      />
+
+      <MissionBingo
+        v-else-if="tab === 'bingo'"
+        :mission-id="m.id"
       />
 
       <template v-else>

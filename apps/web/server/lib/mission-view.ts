@@ -11,6 +11,7 @@ import {
 import {
   buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
@@ -411,9 +412,12 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const [opOfMission] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
   const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
   const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
+  const bingo = await bingoTabVisible(db, missionId, v.memberId, now)
 
   return {
     id: st.m.id,
+    /** Reiter „Bingo“ zeigen (Modul an, Bingo im Konto an, mit „Ja“ oder Slot dabei) */
+    bingo,
     eventNo: st.m.eventNo,
     type: st.m.type,
     typeLabel: eventTypeLabel(st.m.type),

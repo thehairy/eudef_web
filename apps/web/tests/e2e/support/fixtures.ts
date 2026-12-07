@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'bingoboss' | 'bingoplayer' | 'bingomate'
 
 export interface Person {
   key: PersonKey
@@ -121,6 +121,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   chronicler: { key: 'chronicler', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   yearling: { key: 'yearling', name: 'Jahrgang', record: 'confirmed', onServer: true, memberRole: true },
   squadmate: { key: 'squadmate', name: 'Truppkamerad', record: 'confirmed', onServer: true, memberRole: true },
+  // nur bingo.spec.ts: schaltet das Modul an; zwei Mitspieler in einer laufenden Mission
+  bingoboss: { key: 'bingoboss', name: 'Bingowart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  bingoplayer: { key: 'bingoplayer', name: 'Bingospieler', record: 'confirmed', onServer: true, memberRole: true },
+  bingomate: { key: 'bingomate', name: 'Bingokamerad', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

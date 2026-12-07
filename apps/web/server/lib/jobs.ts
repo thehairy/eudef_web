@@ -6,6 +6,7 @@
  * Zeiten in UTC.
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
+import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
@@ -113,6 +114,17 @@ export const JOBS: JobDef[] = [
         console.info(`[discord:missions] ${res.created} Channels angelegt, ${res.posted} Posts, ${res.archived} archiviert, ${res.stats} Abschlussstatistiken, ${res.errors.length} Fehler`)
       }
       if (res.errors.length && !res.created && !res.posted && !res.archived) throw new Error(res.errors.slice(0, 3).join(' | '))
+      return res
+    },
+  },
+  {
+    // Missions-Bingo: Karten zum Beginn, automatische Felder, Runde abschließen, Ergebnis auf Discord (falls an)
+    name: 'bingo:tick',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, siteUrl }, now) {
+      const res = await runBingoTick(db, siteUrl, now)
+      if (res.dealt || res.finished) console.info(`[bingo:tick] ${res.dealt} Runden ausgeteilt, ${res.finished} abgeschlossen, ${res.posted} auf Discord`)
       return res
     },
   },
