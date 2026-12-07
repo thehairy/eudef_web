@@ -274,12 +274,19 @@ function insertVar(name: string) {
 </script>
 
 <template>
+  <!-- Ansicht: Lagekarte und Anlagen links (mitlaufend), Befehl rechts. Bearbeiten: Befehl links, Platzhalter rechts. -->
   <div
     class="grid gap-5"
-    :class="draft ? 'grid-cols-1' : 'grid-cols-[minmax(0,1fr)_300px] max-lg:grid-cols-1'"
+    :class="draft ? 'grid-cols-1' : edit ? 'grid-cols-[minmax(0,1fr)_300px] max-lg:grid-cols-1' : 'grid-cols-[400px_minmax(0,1fr)] max-xl:grid-cols-1'"
   >
-    <div class="flex flex-col gap-4">
-      <div class="flex flex-wrap items-center justify-between gap-3">
+    <div
+      class="flex min-w-0 flex-col gap-4"
+      :class="!draft && !edit ? 'xl:col-start-2 xl:row-start-1' : ''"
+    >
+      <div
+        v-if="edit || (canEdit && !draft)"
+        class="flex flex-wrap items-center justify-between gap-3"
+      >
         <p
           v-if="edit"
           class="m-0 text-[13px] text-ink-muted"
@@ -754,27 +761,26 @@ function insertVar(name: string) {
             <p class="mt-3 mb-1.5 text-[14px] text-ink-muted">
               b) Phasen
             </p>
+            <!-- Phasen als Leiste nebeneinander, jede mit Auslöser und Text -->
             <ol
               v-if="shown.phasen?.length"
-              class="m-0 list-none rounded-md border border-line p-0"
+              class="m-0 grid list-none grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-2 p-0"
             >
               <li
                 v-for="(ph, i) in shown.phasen"
                 :key="i"
-                class="grid grid-cols-[40px_minmax(0,1fr)] border-b border-line px-3 py-2.5 last:border-b-0"
+                class="flex flex-col gap-1 rounded-md border border-line border-t-[3px] border-t-accent bg-bg px-3 py-2.5"
               >
-                <span class="font-mono text-[12px] text-accent-text">{{ String(i + 1).padStart(2, '0') }}</span>
-                <span>
-                  <strong class="text-[14px] uppercase">{{ r(ph.name) }}</strong>
-                  <span
-                    v-if="ph.trigger"
-                    class="ml-2 text-[12px] text-ink-muted"
-                  >{{ r(ph.trigger) }}</span>
-                  <span
-                    v-if="ph.text"
-                    class="block whitespace-pre-line text-[14px] text-ink-soft"
-                  >{{ r(ph.text) }}</span>
-                </span>
+                <span class="font-mono text-[11px] tracking-[0.08em] text-accent-text">PHASE {{ String(i + 1).padStart(2, '0') }}</span>
+                <strong class="text-[14px] uppercase">{{ r(ph.name) }}</strong>
+                <span
+                  v-if="ph.trigger"
+                  class="text-[12px] text-ink-muted"
+                >{{ r(ph.trigger) }}</span>
+                <span
+                  v-if="ph.text"
+                  class="whitespace-pre-line text-[13px] text-ink-soft"
+                >{{ r(ph.text) }}</span>
               </li>
             </ol>
             <p
@@ -894,8 +900,8 @@ function insertVar(name: string) {
     </div>
 
     <aside
-      class="flex flex-col gap-4"
-      :class="draft ? 'order-first' : ''"
+      class="flex min-w-0 flex-col gap-4"
+      :class="draft ? 'order-first' : edit ? '' : 'xl:sticky xl:top-36 xl:col-start-1 xl:row-start-1 xl:max-h-[calc(100vh-160px)] xl:self-start xl:overflow-y-auto'"
     >
       <template v-if="!draft">
         <EuCard label="KOMMANDOKETTE">
@@ -924,6 +930,7 @@ function insertVar(name: string) {
         <EuCard
           label="ANLAGEN"
           data-testid="briefing-attachments"
+          :class="edit ? '' : '-order-1'"
         >
           <div class="flex flex-col gap-2.5 px-4 pt-3">
             <figure
@@ -942,7 +949,8 @@ function insertVar(name: string) {
                   :src="a.url"
                   :alt="a.title"
                   loading="lazy"
-                  class="block max-h-60 w-full object-contain"
+                  class="block w-full object-contain"
+                  :class="edit ? 'max-h-60' : 'max-h-[420px]'"
                 >
               </a>
               <figcaption class="flex items-center justify-between gap-2 text-[12px] text-ink-muted">

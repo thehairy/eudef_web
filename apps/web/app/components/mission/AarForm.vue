@@ -281,6 +281,15 @@ function togglePron(id: number) {
   d.pronounce = d.pronounce.includes(id) ? d.pronounce.filter(x => x !== id) : [...d.pronounce, id]
 }
 /* Veröffentlichen */
+/* Kopf wie der spätere Einsatzbericht: Kennzahlen und was vor dem Veröffentlichen noch fehlt */
+const resultLabel = computed(() => AAR_RESULTS.find(r => r.key === d.result)?.label ?? '')
+const checks = computed(() => [
+  { ok: !!d.result, label: 'Ergebnis gewählt' },
+  { ok: !!d.summary.trim(), label: 'Zusammenfassung geschrieben' },
+  { ok: !timeBad.value, label: 'Beginn und Ende eingetragen' },
+  { ok: !absentees.value.some(a => a.status === 'open'), label: 'Fehlen geklärt' },
+])
+
 const busy = ref(false)
 async function publish() {
   if (timeBad.value) {
@@ -396,6 +405,44 @@ async function publish() {
       </EuButton>
     </div>
 
+    <!-- Kennzahlen wie im veröffentlichten Einsatzbericht; die Felder darunter füllen sie -->
+    <section
+      class="grid grid-cols-[repeat(auto-fit,minmax(180px,1fr))] gap-px overflow-hidden rounded-md border border-line bg-line"
+      data-testid="aar-report-stats"
+    >
+      <div class="flex flex-col gap-1 bg-surface-200 px-4 py-3">
+        <EuLabel>ERGEBNIS</EuLabel>
+        <strong
+          class="font-display text-[22px] uppercase"
+          :class="resultLabel ? '' : 'text-ink-dim'"
+        >{{ resultLabel || 'offen' }}</strong>
+      </div>
+      <div class="flex flex-col gap-1 bg-surface-200 px-4 py-3">
+        <EuLabel>{{ creditKind.toUpperCase() }} JE TEILNEHMER</EuLabel>
+        <strong class="font-display text-[22px]">{{ timeBad ? '–' : fmtHours(credit.credit) }}</strong>
+      </div>
+      <div class="flex flex-col gap-1 bg-surface-200 px-4 py-3">
+        <EuLabel>ANWESEND</EuLabel>
+        <strong class="font-display text-[22px]">{{ present.length }}<span class="text-[14px] text-ink-muted"> / {{ d.rows.length }}</span></strong>
+      </div>
+      <div class="flex flex-col gap-1 bg-surface-200 px-4 py-3">
+        <EuLabel>FEHLEN</EuLabel>
+        <span class="text-[13px] text-ink-soft">{{ absentees.length ? absCount : 'niemand' }}</span>
+      </div>
+      <div class="flex flex-col gap-1.5 bg-surface-200 px-4 py-3">
+        <EuLabel>VOR DEM VERÖFFENTLICHEN</EuLabel>
+        <ul class="m-0 flex list-none flex-col gap-0.5 p-0 text-[12px]">
+          <li
+            v-for="c in checks"
+            :key="c.label"
+            :class="c.ok ? 'text-ok-text' : 'text-ink-muted'"
+          >
+            {{ c.ok ? '✓' : '○' }} {{ c.label }}
+          </li>
+        </ul>
+      </div>
+    </section>
+
     <div class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_400px]">
       <div class="flex min-w-0 flex-col gap-5">
         <!-- 1 Ergebnis -->
@@ -453,9 +500,11 @@ async function publish() {
             <div
               v-for="g in groupsView"
               :key="g.id"
+              class="rounded-md border border-line border-t-[3px] border-t-accent bg-bg px-3 pt-2"
             >
-              <div class="mb-1.5 border-b border-line pb-1.5 font-display text-[15px] font-semibold">
-                {{ g.name }}
+              <div class="mb-1.5 flex items-baseline justify-between gap-2 border-b border-line pb-1.5">
+                <span class="font-display text-[15px] font-semibold">{{ g.name }}</span>
+                <span class="font-mono text-[11px] text-ink-muted">{{ g.rows.filter(r => r.present).length }} / {{ g.rows.length }}</span>
               </div>
               <ul class="m-0 flex list-none flex-col p-0">
                 <li

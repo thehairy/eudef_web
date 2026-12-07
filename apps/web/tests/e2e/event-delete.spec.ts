@@ -103,6 +103,7 @@ test.describe('Event und Feedback löschen', () => {
     })
 
     await page.goto(`/portal/missionen/${ids.upcoming}`)
+    await page.getByTestId('mission-actions').click()
     await page.getByTestId('mission-delete').click()
     await expect(page.getByTestId('event-delete')).toContainText('Endgültig löschen?')
     await page.getByTestId('event-delete-confirm').click()

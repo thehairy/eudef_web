@@ -150,7 +150,7 @@ test.describe('Beförderungen, Dienstakte und Sanktionen (Phase 7)', () => {
     await expect(plans.locator('li', { hasText: musk })).toHaveCount(0)
     await plans.locator('li', { hasText: gunner }).getByRole('button', { name: 'Ausgesprochen?' }).click()
     await page.getByTestId('aar-publish').click()
-    await page.waitForURL(/\/portal\/einsaetze\/\d+/)
+    await expect(page.getByTestId('event-report-stats')).toBeVisible()
     await expect(page.getByTestId('event-promotions')).toHaveCount(0)
 
     await page.goto(`/portal/mitglieder/${ids.gunner}`)
