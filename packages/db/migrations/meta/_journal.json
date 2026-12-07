@@ -344,6 +344,13 @@
       "when": 1796669789400,
       "tag": "0049_area_events",
       "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1796670358587,
+      "tag": "0050_gallery_like",
+      "breakpoints": true
     }
   ]
 }
