@@ -61,8 +61,24 @@ async function loadWishCount() {
 }
 onMounted(loadWishCount)
 watch(() => route.path, () => void loadWishCount())
+/* Entwicklerportal: Zähler aus dem Kurzstand (02 Deploy: wartende PRs, „!“ wenn ein Deploy hängt oder scheitert) */
+const { data: devStatus, refresh: refreshDevStatus } = useDevStatus()
+watch(() => route.path, () => {
+  if (dev.value) void refreshDevStatus()
+})
+function devCount(to: string): { count: number | string, tone: 'warn' | 'danger' } | null {
+  const d = devStatus.value?.deploy
+  if (!d || to !== '/entwickler/deploy') return null
+  if (d.scene === 'stuck' || d.scene === 'failed') return { count: '!', tone: 'danger' }
+  if ((d.scene === 'waiting' || d.scene === 'pr') && d.waiting) return { count: d.waiting, tone: 'warn' }
+  return null
+}
 function countOf(to: string, children: { to: string }[] = []) {
+  if (dev.value) return devCount(to)?.count ?? 0
   return [to, ...children.map(c => c.to)].includes(WISHES_TO) ? wishCount.value : 0
+}
+function toneOf(to: string) {
+  return dev.value ? devCount(to)?.tone ?? 'accent' : 'accent'
 }
 
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
@@ -123,6 +139,7 @@ function isActive(to: string) {
         :sub="group.item.sub"
         :active="isActive(group.item.to)"
         :count="countOf(group.item.to)"
+        :tone="toneOf(group.item.to)"
       />
       <template v-else>
         <div class="flex items-center gap-1">

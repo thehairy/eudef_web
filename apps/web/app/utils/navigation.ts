@@ -54,6 +54,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
  */
 export const DEV_NAV: PortalNavItem[] = [
   { no: '01', label: 'Übersicht', to: '/entwickler' },
+  { no: '02', label: 'Deploy', to: '/entwickler/deploy' },
   { no: '03', label: 'GitHub', to: '/entwickler/github' },
 ]
 

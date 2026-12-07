@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /*
  * Entwicklerportal › 01 Übersicht (nur Superuser): getrennt vom Einsatzportal. Kacheln je Bereich und was gerade
- * Aufmerksamkeit braucht. Weitere Bereiche (Deploy, Jobs, Fehlerprotokoll, Datenbank, Feature-Schalter,
- * Als Mitglied ansehen) kommen mit ihren Seiten dazu.
+ * Aufmerksamkeit braucht. Weitere Bereiche (Jobs, Fehlerprotokoll, Datenbank, Feature-Schalter, Als Mitglied ansehen)
+ * kommen mit ihren Seiten dazu.
  */
+import { deployWhen } from '@eudef/domain'
 import { apiError, fmtSlotTime } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -12,10 +13,34 @@ useSeoMeta({ title: 'Übersicht · Entwicklerportal · EUDEF', robots: 'noindex'
 const { data, error } = await useFetch('/api/dev/overview')
 
 interface Todo { state: 'ok' | 'warn' | 'err', to: string, title: string, text: string }
+type DeploySummary = Exclude<NonNullable<typeof data.value>['deploy'], { error: string }>
+const deploy = computed<DeploySummary | null>(() => {
+  const d = data.value?.deploy
+  return d && !('error' in d) ? d : null
+})
+const deployError = computed(() => {
+  const d = data.value?.deploy
+  return d && 'error' in d ? d.error : null
+})
+const deployChip = computed(() => devDeployChip(deploy.value))
+const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const todos = computed<Todo[]>(() => {
   const g = data.value?.github
   if (!g) return []
   const out: Todo[] = []
+  const d = deploy.value
+  const at = (iso: string | null) => deployWhen(iso, new Date())
+  if (deployError.value) out.push({ state: 'err', to: '/entwickler/deploy', title: 'Deploy-Stand lässt sich nicht abfragen', text: deployError.value })
+  if (d?.scene === 'stuck') out.push({ state: 'warn', to: '/entwickler/deploy', title: `Plesk hat #${d.deploying ?? '?'} nicht geholt`, text: `Das Paket liegt seit ${at(d.packageAt)} bereit, das Portal läuft noch mit ${d.liveNumber ? `#${d.liveNumber}` : 'dem alten Stand'}. In Plesk „Jetzt Pull“ und „Jetzt bereitstellen“.` })
+  if (d?.scene === 'failed') out.push({ state: 'err', to: '/entwickler/deploy', title: `Deploy #${d.deploying ?? '?'} fehlgeschlagen`, text: 'Der Workflow hat das Paket nicht gebaut. Das Portal läuft weiter mit dem alten Stand.' })
+  if (d && (d.scene === 'waiting' || d.scene === 'pr') && d.waiting) {
+    out.push({
+      state: 'warn',
+      to: '/entwickler/deploy',
+      title: `${pl(d.waiting, 'PR wartet', 'PRs warten')} auf den Deploy`,
+      text: d.open ? `Deploy-PR #${d.open} ist offen.` : d.migrations.length ? `Bringt ${d.migrations.length === 1 ? 'Migration' : 'Migrationen'} ${d.migrations.join(', ')} mit.` : 'Ohne Migration.',
+    })
+  }
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
@@ -39,6 +64,20 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
         Getrennt vom Einsatzportal, nur für Superuser. Hier steht alles, was das <b class="text-ink">Live-Portal</b> betrifft: was läuft, was wartet, was kaputt ist.
       </p>
       <div class="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-3">
+        <DevTile
+          to="/entwickler/deploy"
+          label="Live"
+          :value="deploy?.liveNumber ? `#${deploy.liveNumber}` : '–'"
+          :state="!deploy ? 'err' : deployChip?.state === 'off' ? 'warn' : deployChip?.state ?? 'ok'"
+          :sub="deploy ? (deployChip?.text ?? '') + (deploy.startedAt && deploy.scene !== 'unknown' ? ` · seit ${deployWhen(deploy.startedAt, new Date())}` : '') : deployError ?? ''"
+        />
+        <DevTile
+          to="/entwickler/deploy"
+          label="Wartet auf Deploy"
+          :value="deploy?.waiting === null || !deploy ? '–' : deploy.waiting === 1 ? '1 PR' : `${deploy.waiting} PRs`"
+          :state="deploy?.waiting ? 'warn' : 'ok'"
+          :sub="!deploy ? '' : deploy.waiting ? (deploy.migrations.length ? `mit Migration ${deploy.migrations.map(m => m.slice(0, 4)).join(', ')}` : 'ohne Migration') : 'main ist live'"
+        />
         <DevTile
           to="/entwickler/github"
           label="GitHub"

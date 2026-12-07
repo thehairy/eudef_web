@@ -1,4 +1,5 @@
 import type { H3Event } from 'h3'
+import type { DeployConfig } from '../lib/deploy'
 import { type GithubConfig, GithubError } from '../lib/github'
 
 /** GitHub-Einstellungen des Portal-Repos aus NUXT_GITHUB_* (Entwicklerportal › 03 GitHub, Changelog-Eingang) */
@@ -10,6 +11,17 @@ export function githubConfig(event?: H3Event): GithubConfig {
     branch: String(gh.branch || 'main'),
     liveBranch: String(gh.liveBranch ?? ''),
     apiBase: String(gh.apiBase || 'https://api.github.com'),
+  }
+}
+
+/** Entwicklerportal › 02 Deploy aus NUXT_DEPLOY_* */
+export function deployConfig(event?: H3Event): DeployConfig {
+  const d = useRuntimeConfig(event).deploy
+  return {
+    packageBranch: String(d.packageBranch || 'deploy-netcup'),
+    workflow: String(d.workflow || 'deploy-netcup.yml'),
+    token: String(d.token ?? ''),
+    pleskUrl: /^https:\/\//.test(String(d.pleskUrl ?? '')) ? String(d.pleskUrl) : '',
   }
 }
 

@@ -58,6 +58,23 @@ const GH_PULLS = [
   ghPull(5, 'Verworfener Versuch', null),
   ghPull(1, 'Erster Stand', '2026-12-04T09:00:00Z'),
 ]
+/*
+ * 02 Deploy: Deploy-PR #6 (main → netcup) ist live; mit ihm läuft das Portal (EUDEF_BUILD in playwright.config.ts).
+ * #4 war der Deploy davor. Der Deploy-PR #9 ist offen, Checks grün. Paket und Workflow-Lauf gehören zu #6.
+ */
+const DEPLOY_SHA = 'd6'.padEnd(40, '6')
+const DEPLOY_HEAD_9 = 'e9'.padEnd(40, '9')
+const GH_DEPLOYS = [
+  { ...ghPull(6, 'Deploy: #2', '2026-12-05T13:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: DEPLOY_SHA },
+  { ...ghPull(4, 'Deploy: #1', '2026-12-04T10:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: 'd4'.padEnd(40, '4') },
+]
+const ghBranch = (sha: string, message: string, date: string) => ({ commit: { sha, commit: { message, committer: { date } } } })
+const GH_BRANCHES: Record<string, ReturnType<typeof ghBranch>> = {
+  'main': ghBranch('a1'.padEnd(40, '1'), 'Merge pull request #3', '2026-12-06T15:00:00Z'),
+  'netcup': ghBranch(DEPLOY_SHA, 'Merge pull request #6 from muster/main', '2026-12-05T13:00:00Z'),
+  'deploy-netcup': ghBranch('f6'.padEnd(40, '6'), `Paket aus ${DEPLOY_SHA.slice(0, 7)} (${DEPLOY_SHA} 2026-12-05T13:02:40Z)`, '2026-12-05T13:02:45Z'),
+}
+
 const ghCommit = (sha: string, message: string, parents = 1) => ({
   sha, html_url: `https://github.com/muster/portal/commit/${sha}`,
   commit: { message, author: { name: 'Muster', date: '2026-12-06T14:00:00Z' }, committer: { date: '2026-12-06T14:00:00Z' } },
@@ -220,12 +237,37 @@ const server = createServer(async (req, res) => {
         { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
         { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
         { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
-        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false },
+        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false, head: { ref: 'main', sha: DEPLOY_HEAD_9 } },
       ]
       const base = url.searchParams.get('base')
       return json(res, 200, base ? open.filter(p => p.base.ref === base) : open)
     }
+    if (url.searchParams.get('base') === 'netcup') return json(res, 200, GH_DEPLOYS)
     return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
+  }
+  // 02 Deploy: Köpfe der Zweige, offener Deploy-PR #9 mit Checks, Workflow-Läufe; Mergen und Anlegen antworten nur
+  const branch = /^\/github\/repos\/muster\/portal\/branches\/(.+)$/.exec(url.pathname)
+  if (req.method === 'GET' && branch) {
+    const b = GH_BRANCHES[decodeURIComponent(branch[1]!)]
+    return b ? json(res, 200, b) : json(res, 404, { message: 'Branch not found' })
+  }
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls/9') {
+    return json(res, 200, { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), head: { ref: 'main', sha: DEPLOY_HEAD_9 }, mergeable: true, mergeable_state: 'clean', created_at: '2026-12-06T15:10:00Z' })
+  }
+  if (req.method === 'GET' && url.pathname === `/github/repos/muster/portal/commits/${DEPLOY_HEAD_9}/check-runs`) {
+    return json(res, 200, { check_runs: [{ name: 'CI fertig', status: 'completed', conclusion: 'success' }, { name: 'CodeQL', status: 'completed', conclusion: 'neutral' }] })
+  }
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/actions/workflows/deploy-netcup.yml/runs') {
+    return json(res, 200, { workflow_runs: [{
+      id: 1, status: 'completed', conclusion: 'success', head_sha: DEPLOY_SHA, html_url: 'https://github.com/muster/portal/actions/runs/1',
+      created_at: '2026-12-05T13:00:10Z', run_started_at: '2026-12-05T13:00:12Z', updated_at: '2026-12-05T13:02:50Z',
+    }] })
+  }
+  if (req.method === 'PUT' && url.pathname === '/github/repos/muster/portal/pulls/9/merge') {
+    return json(res, 200, { merged: true, sha: 'c9'.padEnd(40, '9'), message: 'Pull Request successfully merged' })
+  }
+  if (req.method === 'POST' && url.pathname === '/github/repos/muster/portal/pulls') {
+    return json(res, 201, { number: 12, html_url: 'https://github.com/muster/portal/pull/12' })
   }
   // Stacks: #8 (unten) und #10 (oben)
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/stacks') {

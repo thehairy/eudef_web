@@ -82,6 +82,17 @@ export default defineNuxtConfig({
       apiBase: 'https://api.github.com',
     },
     /**
+     * Entwicklerportal › 02 Deploy (NUXT_DEPLOY_*): Zweig mit dem fertigen Paket, den Plesk holt, und der Workflow, der es
+     * baut. `token` braucht „Pull requests: Read and write“ (Deploy-PR anlegen) und „Contents: Read and write“ (mergen);
+     * leer = NUXT_GITHUB_TOKEN. `pleskUrl` = Link für „Plesk öffnen“, wenn Plesk den neuen Stand nicht geholt hat.
+     */
+    deploy: {
+      packageBranch: 'deploy-netcup',
+      workflow: 'deploy-netcup.yml',
+      token: '',
+      pleskUrl: '',
+    },
+    /**
      * TeamSpeak-ServerQuery (NUXT_TEAMSPEAK_*). Nur Vorbelegung: Im Adminpanel 06.7 gespeicherte Werte gehen vor,
      * und eingeschaltet wird die Anbindung nur dort (Superuser).
      */

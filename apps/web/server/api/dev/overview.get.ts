@@ -1,4 +1,5 @@
 import { count, eq, schema as s } from '@eudef/db'
+import { loadDeploySummary } from '../../lib/deploy'
 import { loadDevChanges } from '../../lib/github-changes'
 import { loadRepoViews } from '../../lib/github-repos'
 
@@ -10,7 +11,8 @@ export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()
   const base = githubConfig(event)
-  const [repos, set, [prOpen], [chOpen]] = await Promise.all([
+  const [deploy, repos, set, [prOpen], [chOpen]] = await Promise.all([
+    loadDeploySummary(db, base, deployConfig(event)).catch((e: Error) => ({ error: e.message })),
     loadRepoViews(db, base),
     loadDevChanges(db, base, useSecretKey()),
     db.select({ n: count() }).from(s.changelogPr).where(eq(s.changelogPr.status, 'open')),
@@ -18,6 +20,7 @@ export default defineEventHandler(async (event) => {
   ])
   const theme = new Map(repos.map(r => [r.key, r.theme]))
   return {
+    deploy,
     github: {
       repos: repos.length,
       notInChangelog: (prOpen?.n ?? 0) + (chOpen?.n ?? 0),

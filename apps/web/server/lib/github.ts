@@ -112,7 +112,7 @@ export class GithubError extends Error {
 }
 
 export const PER_PAGE = 30
-const TTL_MS = 10 * 60_000
+export const TTL_MS = 10 * 60_000
 /** Manuelles Aktualisieren holt frühestens nach so vielen ms neu, damit wiederholtes Klicken das Abfragelimit nicht aufbraucht */
 export const MIN_REFRESH_MS = 30_000
 const TIMEOUT_MS = 10_000
@@ -220,7 +220,7 @@ export function mentionedPrs(messages: readonly string[]): Set<number> {
 
 /* ---------- GitHub ---------- */
 
-interface GhPull {
+export interface GhPull {
   number: number
   title: string
   html_url: string
@@ -271,7 +271,7 @@ function headers(cfg: GithubConfig): Record<string, string> {
   return h
 }
 
-async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
+export async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -286,6 +286,37 @@ async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   if (res.status === 401) throw new GithubError(`Das Token für ${cfg.repo} ist ungültig oder abgelaufen.`, 502)
   if (res.status === 404) throw new GithubError(`Repo, Zweig oder PR nicht gefunden (${cfg.repo}).`, 404)
   throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
+}
+
+/**
+ * Schreibende Abfrage (Entwicklerportal › 02 Deploy: Deploy-PR anlegen, mergen). Fehler mit verständlicher Meldung:
+ * fehlende Rechte des Tokens, oder was GitHub ablehnt (z. B. „Head branch was modified“).
+ */
+export async function ghWrite<T>(cfg: GithubConfig, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  if (!cfg.token) throw new GithubError('Ohne GitHub-Token kann das Portal nichts auf GitHub ändern (NUXT_DEPLOY_TOKEN oder NUXT_GITHUB_TOKEN).', 400)
+  let res: Response
+  try {
+    res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, {
+      method,
+      headers: { ...headers(cfg), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS * 3),
+    })
+  }
+  catch {
+    throw new GithubError('GitHub ist gerade nicht erreichbar.')
+  }
+  const data = await res.json().catch(() => ({})) as { message?: string, errors?: { message?: string }[] } & T
+  if (res.ok) return data
+  if (res.status === 401) throw new GithubError('Das GitHub-Token ist ungültig oder abgelaufen.', 502)
+  if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
+    throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen.', 503)
+  }
+  if (res.status === 403 || res.status === 404) {
+    throw new GithubError('Das GitHub-Token darf das nicht. Nötig sind „Pull requests: Read and write“ und zum Mergen „Contents: Read and write“ (NUXT_DEPLOY_TOKEN).', 403)
+  }
+  const why = [data.message, ...(data.errors ?? []).map(e => e.message)].filter(Boolean).join(': ')
+  throw new GithubError(`GitHub lehnt ab${why ? `: ${why}` : ` (Status ${res.status})`}.`, res.status === 422 ? 400 : 409)
 }
 
 function checkRepo(cfg: GithubConfig) {
@@ -436,9 +467,9 @@ const cache = new Map<string, Cached<unknown>>()
  * Wert aus dem Speicher, sonst frisch; bei Fehler der letzte Stand (stale), sonst der Fehler.
  * `force` (manuelles Aktualisieren) übergeht die 10 Minuten, nicht aber MIN_REFRESH_MS.
  */
-async function cached<T>(key: string, load: () => Promise<T>, now: number, force = false): Promise<{ value: T, at: number, stale: boolean }> {
+export async function cached<T>(key: string, load: () => Promise<T>, now: number, force = false, ttl = TTL_MS): Promise<{ value: T, at: number, stale: boolean }> {
   const hit = cache.get(key) as Cached<T> | undefined
-  if (hit && now - hit.at < (force ? MIN_REFRESH_MS : TTL_MS)) return { value: hit.value, at: hit.at, stale: false }
+  if (hit && now - hit.at < (force ? Math.min(MIN_REFRESH_MS, ttl) : ttl)) return { value: hit.value, at: hit.at, stale: false }
   try {
     const value = await load()
     cache.set(key, { at: now, value })
@@ -453,6 +484,13 @@ async function cached<T>(key: string, load: () => Promise<T>, now: number, force
 export function clearGithubCache() {
   cache.clear()
   stackPullCache.clear()
+}
+
+/** Einträge vergessen, deren Schlüssel so beginnen (z. B. nach einem Deploy der Live-Abgleich des Portal-Repos) */
+export function dropGithubCache(prefix: string) {
+  for (const key of cache.keys()) {
+    if (key.startsWith(prefix)) cache.delete(key)
+  }
 }
 
 /** Commits aller PRs des Repos vergessen (manuelles Aktualisieren: offene PRs bekommen neue Commits) */

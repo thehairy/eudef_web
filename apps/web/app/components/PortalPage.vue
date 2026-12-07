@@ -5,7 +5,7 @@
  * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
  * Unter 900px wandern Pfad, Titel, Feedback und Glocke per Teleport in die Kopfleiste des Layouts, der Countdown in den Streifen darunter.
  * Superuser sehen davor den Knopf „Entwickler“ ins Entwicklerportal (/entwickler); dort steht statt Feedback
- * „Einsatzportal“ (zurück), der Pfad beginnt mit „ENTWICKLERPORTAL“ und der Countdown entfällt.
+ * „Einsatzportal“ (zurück), der Pfad beginnt mit „ENTWICKLERPORTAL“ und statt des Countdowns steht der Deploy-Stand.
  */
 import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
 
@@ -32,6 +32,10 @@ const BTN = 'inline-flex h-10 items-center gap-2 rounded-md border border-line-c
 /* Seiten des Adminpanels: Reiter ihres Bereichs unter dem Titel, Pfad „ADMINPANEL / BEREICH“ */
 const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? route.path.split('/')[3] ?? '' : ''))
 const adminGroup = computed(() => adminGroupOf(adminPage.value))
+/* Entwicklerportal: statt Countdown der Deploy-Stand („LIVE #158 · 3 warten“), Klick → 02 Deploy */
+const { data: devStatus } = useDevStatus()
+const devChip = computed(() => (dev.value ? devDeployChip(devStatus.value?.deploy ?? null) : null))
+const DEV_DOT = { ok: 'bg-ok-text', run: 'bg-accent animate-pulse', warn: 'bg-warn', err: 'bg-danger-text', off: 'bg-ink-dim' } as const
 const crumb = computed(() => {
   if (dev.value) return `Entwicklerportal / ${props.crumb ?? props.title}`.toUpperCase()
   if (props.crumb) return props.crumb.toUpperCase()
@@ -78,6 +82,20 @@ const crumb = computed(() => {
             data-testid="countdown"
           >{{ short }}</span>
         </div>
+        <NuxtLink
+          v-if="devChip && !narrow"
+          to="/entwickler/deploy"
+          class="inline-flex items-center gap-2 rounded-xs border border-line-strong px-3 py-2.5 font-mono text-[12px] leading-none font-medium tracking-[0.03em] text-ink-muted no-underline hover:border-accent"
+          title="Deploy-Stand"
+          data-testid="dev-env"
+        >
+          <span
+            class="size-2 shrink-0 rounded-full"
+            :class="DEV_DOT[devChip.state]"
+          />
+          <span v-if="devChip.live">LIVE <b class="font-semibold text-ink">{{ devChip.live }}</b> ·</span>
+          <span>{{ devChip.text }}</span>
+        </NuxtLink>
         <div
           v-if="isMember"
           class="flex items-center gap-2"

@@ -196,13 +196,11 @@ async function openCommits(c: Change, ev: Event) {
         </EuButton>
         <EuButton
           v-if="data.deployUrl && stateOf('portal')?.pendingCount"
-          :href="data.deployUrl"
-          target="_blank"
-          rel="noopener"
+          to="/entwickler/deploy"
           size="s"
           data-testid="github-deploy"
         >
-          Deploy-PR anlegen ↗
+          Zum Deploy ({{ stateOf('portal')?.pendingCount }} warten) →
         </EuButton>
         <EuButton
           size="s"

@@ -53,6 +53,8 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    | `NUXT_DISCORD_BOT_TOKEN` | optional (auch im Adminpanel 06.8 Discord möglich) |
    | `NUXT_SECRET_KEY` | langer Zufallswert, mind. 32 Zeichen (`openssl rand -base64 48`); verschlüsselt Token und Secrets aus dem Adminpanel |
    | `NUXT_GITHUB_TOKEN` | optional, für Entwicklerportal › 03 GitHub und den Changelog-Eingang: fine-grained Token nur mit „Contents: read“ und „Pull requests: read“ (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist). Weitere Repos (Mods, Server-Skripte) liest es mit, wenn sie öffentlich sind; für fremde private Repos lässt sich im Portal je Repo ein eigenes Token hinterlegen (braucht `NUXT_SECRET_KEY`) |
+   | `NUXT_DEPLOY_TOKEN` | optional, für Entwicklerportal › 02 Deploy: Deploy-PR main → netcup anlegen und per Merge-Commit mergen. Fine-grained Token mit „Pull requests: Read and write“ und „Contents: Read and write“; leer = `NUXT_GITHUB_TOKEN` (dann braucht der diese Rechte). Ohne Schreibrecht zeigt 02 Deploy nur den Stand |
+   | `NUXT_DEPLOY_PLESK_URL` | optional: Link auf Plesk › Git dieser Domain, für den Knopf „Plesk öffnen“, wenn Plesk einen neuen Stand nicht geholt hat |
 
    | Variable | Wert |
    |---|---|
@@ -152,3 +154,11 @@ Panel-Secrets ist es nicht nötig.
   damit das Repo nicht wächst). Falls nicht: Repository in Plesk entfernen und neu hinzufügen, oder mir Bescheid geben.
 - In welchem Verzeichnis Plesk die zusätzliche Bereitstellungsaktion ausführt (erwartet: im Serverpfad). Falls `tmp/`
   falsch landet, den absoluten Pfad `/portal.eudef.eu/app/tmp/restart.txt` verwenden.
+
+## Entwicklerportal › 02 Deploy
+
+Das Paket trägt in der Datei `VERSION` seinen Quell-Commit (volle SHA) und die Bauzeit. `app.cjs` reicht beides als `EUDEF_BUILD` an den Server weiter, dazu die Dauer der Migrationen als `EUDEF_MIGRATE_MS`. So weiß das Portal, mit welchem Stand es läuft, und vergleicht ihn mit dem Kopf von `netcup`:
+
+- Liegt das neue Paket in `deploy-netcup` bereit, das Portal läuft aber nach 15 Minuten noch mit dem alten Stand, zeigt 02 Deploy „Plesk hat nicht geholt“. Dann in Plesk unter Git „Jetzt Pull“ und „Jetzt bereitstellen“.
+- Den ersten Start je Stand hält die Tabelle `deploy_run` fest („bis live“ im Verlauf).
+- Ohne `VERSION` (lokal, Docker) kennt das Portal seinen Stand nicht; 02 Deploy zeigt dann „Stand unbekannt“. Docker kann `EUDEF_BUILD="<sha> <zeit>"` selbst setzen.
