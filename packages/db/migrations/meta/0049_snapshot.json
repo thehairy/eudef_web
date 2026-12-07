@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "38725bf8-6533-4afd-aa2e-b44107dfc885",
+  "id": "e689fee4-4b00-48de-bf3a-844601ded252",
   "prevId": "105a6b7a-2a82-4afe-b208-beae918d8481",
   "tables": {
     "account_setting": {
@@ -2601,13 +2601,6 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
-        },
-        "credit_percent": {
-          "name": "credit_percent",
-          "type": "tinyint unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
         },
         "submitted_at": {
           "name": "submitted_at",
@@ -13768,7 +13761,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('role_hours','area_operation','area_training','milestone','role_events')",
+          "type": "enum('role_hours','area_operation','area_training','milestone','role_events','area_events')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -14088,7 +14081,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('role_hours','area_operation','area_training','milestone','role_events')",
+          "type": "enum('role_hours','area_operation','area_training','milestone','role_events','area_events')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

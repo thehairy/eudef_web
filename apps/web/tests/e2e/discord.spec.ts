@@ -34,7 +34,7 @@ test.describe('06.8 Discord', () => {
     await login(page, 'herald', info)
     await page.goto('/portal/admin/discord')
     await expect(page.getByTestId('admin-discord')).toBeVisible()
-    await expect(page.getByRole('link', { name: '06.3 Verbindungen' })).toBeVisible()
+    await expect(page.getByRole('link', { name: '06.4 Verbindungen' })).toBeVisible()
     await expect(page.getByTestId('admin-tab-discord')).toHaveAttribute('aria-current', 'page')
     await expect(page.getByTestId('admin-tab-teamspeak')).toBeVisible()
 

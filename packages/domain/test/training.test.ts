@@ -34,6 +34,15 @@ describe('Ausbildungscenter-Regeln', () => {
     expect(ruleConditionText({ ...c, count: 1 }, { role: () => 'Grenadier' })).toBe('mind. 1 Einsatz als Grenadier')
   })
 
+  it('Einsätze im Bereich (Anzahl)', () => {
+    const c = { kind: 'areaEvents', areaId: 5, count: 3 } as const
+    expect(conditionProgress(c, progress())).toEqual({ have: 0, need: 3, met: false })
+    expect(conditionProgress(c, { ...progress(), areaEvents: new Map([[5, 2]]) })).toEqual({ have: 2, need: 3, met: false })
+    expect(conditionProgress(c, { ...progress(), areaEvents: new Map([[5, 4]]) })).toEqual({ have: 4, need: 3, met: true })
+    expect(ruleConditionText(c, { role: () => '', area: () => 'Infanterie' })).toBe('mind. 3 Einsätze in Infanterie')
+    expect(ruleConditionText({ ...c, count: 1 }, { role: () => '', area: () => 'Infanterie' })).toBe('mind. 1 Einsatz in Infanterie')
+  })
+
   it('Einsatz- und Ausbildungszeit im Bereich', () => {
     const r = rule({ thenLevel: '1', conditions: [{ kind: 'areaHours', areaId: 5, type: 'operation', hours: 30 }, { kind: 'areaHours', areaId: 5, type: 'training', hours: 6 }] })
     expect(pendingGrants(ctx([], [r]), progress({ area: [[5, 30, 5]] }), new Map())).toEqual([])
