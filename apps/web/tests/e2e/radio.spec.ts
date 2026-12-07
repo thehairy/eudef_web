@@ -171,6 +171,13 @@ test.describe('Funkplan', () => {
     expect(alpha.radio).toMatchObject({ sr: { value: '211.0' }, lr: 'fuehrung' })
     expect(alpha.squads.map(q => q.radio?.value)).toEqual(['211.1', '260'])
     expect(saved.groups.find(g => g.key === 'zeus')!.radio?.sr ?? null).toBeNull()
+
+    // Longrange-Netz direkt aus der Auswahl „Gerät 2“ anlegen
+    const lrAlpha = page.getByRole('combobox', { name: 'Longrange Alpha' })
+    await lrAlpha.selectOption({ label: '+ Neues Longrange-Netz' })
+    await expect(box.getByTestId('radio-lr-net')).toHaveCount(2)
+    await expect(box.getByRole('textbox', { name: 'Name Longrange-Netz 2', exact: true })).toHaveValue('Longrange 2')
+    await expect(lrAlpha).toHaveValue('lr')
   })
 
   test('Mission: Funkzettel je Slot, Teamführer ändert sein Team, Zeus alle Netze', async ({ browser }, info) => {
@@ -182,6 +189,20 @@ test.describe('Funkplan', () => {
     const crewCtx = await browser.newContext()
     const crew = await crewCtx.newPage()
     await login(crew, 'radiocrew', info)
+
+    // Slotliste: Frequenz an jedem Abschnitt, Longrange im Kopf der Führer-Teams
+    await crew.goto(`/portal/missionen/${m.id}`)
+    const alpha = crew.getByTestId('group-alpha')
+    await expect(alpha.getByTestId('group-radio-freq')).toHaveText(['· 211.0 MHz', '· 211.1 MHz', '· 211.2 MHz'])
+    await expect(alpha.getByTestId('group-radio-lr')).toHaveText('Longrange · Führungsnetz · 305.0 MHz')
+    await expect(crew.getByTestId('group-zeus').getByTestId('group-radio-lr')).toHaveText('Hotel · hört Longrange')
+    if (desktop) {
+      await crew.setViewportSize({ width: 1440, height: 1100 })
+      await crew.getByTestId('group-zeus').evaluate(e => e.scrollIntoView({ block: 'start' }))
+      await crew.evaluate(() => window.scrollBy(0, -260))
+      await crew.screenshot({ path: info.outputPath('funk-slotliste.png') })
+    }
+
     await openBriefing(crew, m)
     const card = crew.getByTestId('radio-card')
     await expect(card).toContainText('Alpha 1')

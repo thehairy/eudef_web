@@ -1,49 +1,61 @@
 <script setup lang="ts">
 /*
- * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch, einen Fehler oder Feedback ein (Knopf „Feedback“
- * im Seitenkopf, merkt sich die Seite, von der man kam) und sieht darunter die eigenen Einreichungen mit Stand und
- * Antwort. Alle Einreichungen sehen nur Superuser unter 06.9 Wünsche.
+ * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED)
+ * ein, auch mit Dateien (Knopf „Feedback“ im Seitenkopf, merkt sich die Seite, von der man kam), und sieht die eigenen
+ * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Offene Tickets lassen sich ergänzen (Nachfrage).
+ * Alle Tickets sehen nur Superuser im Wünsche-Board (Portal & Rechte › Wünsche).
  */
+import { fmtBytes } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
-import { WISH_KIND_LABEL, WISH_KIND_OPTIONS, WISH_STATUS_LABEL, type WishKind, type WishStatus, wishKindVariant, wishStatusVariant } from '~/utils/wishes'
+import {
+  type StagedFile, WISH_KIND_OPTIONS, WISH_KIND_PREFIX, WISH_STATUS_LABEL, type WishKind, type WishStatus, wishKeyClass, wishStatusVariant,
+} from '~/utils/wishes'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Feedback & Wünsche · EUDEF', robots: 'noindex' })
 
 interface MyWish {
   id: number
+  key: string
+  formerKey: string | null
   kind: WishKind
   title: string
   body: string
   page: string | null
   status: WishStatus
-  reply: string | null
   createdAt: string
   statusChangedAt: string | null
+  canReply: boolean
+  ship: 'live' | 'ready' | null
+  entries: { id: number, type: 'comment' | 'event', body: string, createdAt: string, by: string, mine: boolean }[]
+  files: { id: number, name: string, mime: string, bytes: number, mine: boolean }[]
 }
 
 const route = useRoute()
 const toast = useToast()
-const { data, refresh } = await useFetch<{ wishes: MyWish[] }>('/api/wishes')
+const { data, refresh } = await useFetch<{ wishes: MyWish[], next: Record<WishKind, string> }>('/api/wishes')
 
 const from = computed(() => {
   const v = typeof route.query.von === 'string' ? route.query.von : ''
   return v.startsWith('/portal') && !v.startsWith('/portal/feedback') ? v : ''
 })
-const draft = reactive({ kind: 'wish' as WishKind, title: '', body: '', withPage: true })
+const draft = reactive({ kind: 'wish' as WishKind, title: '', body: '', withPage: true, files: [] as StagedFile[] })
 const sending = ref(false)
+const uploading = computed(() => draft.files.some(f => !f.id && !f.error))
 
 async function submit() {
   sending.value = true
   try {
-    await $fetch('/api/wishes', {
+    const r = await $fetch<{ id: number, key: string }>('/api/wishes', {
       method: 'POST',
-      body: { kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '' },
+      body: { kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '', fileIds: draft.files.filter(f => f.id).map(f => f.id) },
     })
-    toast.add({ title: 'Danke! Dein Eintrag ist angekommen.', color: 'success' })
+    toast.add({ title: `Danke! Dein Ticket ${r.key} ist angekommen.`, color: 'success' })
     draft.title = ''
     draft.body = ''
+    draft.files = []
     await refresh()
+    openId.value = r.id
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
@@ -53,10 +65,47 @@ async function submit() {
   }
 }
 
-onMounted(() => {
-  // Sprung aus einer Benachrichtigung (#w12)
-  if (route.hash) document.querySelector(route.hash)?.scrollIntoView({ block: 'center' })
-})
+/* Aufgeklapptes Ticket; Sprung aus einer Benachrichtigung (#BUG-7, alt: #w12) */
+const openId = ref<number | null>(null)
+function fromHash() {
+  const h = decodeURIComponent(route.hash.replace(/^#/, '')).toUpperCase()
+  if (!h) return
+  const w = data.value?.wishes.find(x => x.key === h || x.formerKey === h || `W${x.id}` === h)
+  if (!w) return
+  openId.value = w.id
+  nextTick(() => document.getElementById(w.key)?.scrollIntoView({ block: 'start' }))
+}
+onMounted(fromHash)
+watch(() => route.hash, fromHash)
+
+const FLOW: WishStatus[] = ['new', 'planned', 'progress', 'done']
+const stepState = (w: MyWish, st: WishStatus) => {
+  const i = FLOW.indexOf(w.status)
+  const j = FLOW.indexOf(st)
+  return j === i ? 'now' : i >= 0 && j < i ? 'past' : 'future'
+}
+
+/* Nachfragen */
+const replies = reactive<Record<number, { body: string, files: StagedFile[], busy: boolean }>>({})
+const reply = (id: number) => (replies[id] ??= { body: '', files: [], busy: false })
+async function sendReply(w: MyWish) {
+  const r = reply(w.id)
+  r.busy = true
+  try {
+    await $fetch(`/api/wishes/${w.id}/reply`, { method: 'POST', body: { body: r.body, fileIds: r.files.filter(f => f.id).map(f => f.id) } })
+    r.body = ''
+    r.files = []
+    toast.add({ title: 'Nachricht ist im Ticket.', color: 'success' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    r.busy = false
+  }
+}
+const fileUrl = (id: number) => `/api/wishes/files/${id}`
 </script>
 
 <template>
@@ -66,14 +115,22 @@ onMounted(() => {
   >
     <div class="grid grid-cols-1 items-start gap-5 xl:grid-cols-[minmax(0,560px)_minmax(0,1fr)]">
       <EuCard label="NEUER EINTRAG">
+        <template #aside>
+          <span
+            v-if="data?.next"
+            class="font-mono text-[12px] font-semibold"
+            :class="wishKeyClass(draft.kind)"
+            data-testid="wish-next-key"
+          >wird {{ data.next[draft.kind] }}</span>
+        </template>
         <form
           class="flex flex-col gap-4 px-5 py-4"
           data-testid="wish-form"
           @submit.prevent="submit"
         >
           <p class="m-0 text-[14px] text-ink-soft">
-            Dir fehlt etwas im Portal, etwas klemmt oder du hast eine Idee? Schreib es hier rein. Die Einträge landen
-            direkt bei den Superusern; du siehst rechts, was daraus geworden ist.
+            Dir fehlt etwas im Portal, etwas klemmt oder du hast eine Idee? Schreib es hier rein. Jeder Eintrag bekommt
+            eine Nummer und landet direkt bei den Superusern; du siehst rechts, was daraus geworden ist.
           </p>
           <div
             class="grid grid-cols-1 gap-2 sm:grid-cols-3"
@@ -91,7 +148,10 @@ onMounted(() => {
               :data-testid="`wish-kind-${k.key}`"
               @click="draft.kind = k.key"
             >
-              <span class="text-[14px] font-semibold">{{ k.label }}</span>
+              <span class="flex w-full items-center gap-2 text-[14px] font-semibold">{{ k.label }}<span
+                class="ml-auto font-mono text-[10px]"
+                :class="wishKeyClass(k.key)"
+              >{{ WISH_KIND_PREFIX[k.key] }}</span></span>
               <span class="text-[12px] text-ink-muted">{{ k.hint }}</span>
             </button>
           </div>
@@ -107,7 +167,7 @@ onMounted(() => {
           </EuField>
           <EuField
             label="Beschreibung"
-            :hint="draft.kind === 'bug' ? 'Was hast du gemacht, was ist passiert, was hättest du erwartet?' : 'Je genauer, desto leichter lässt es sich umsetzen.'"
+            :hint="draft.kind === 'bug' ? 'Was hast du gemacht, was ist passiert, was hättest du erwartet? Ein Screenshot hilft sehr.' : 'Je genauer, desto leichter lässt es sich umsetzen.'"
           >
             <EuInput
               v-model="draft.body"
@@ -118,6 +178,13 @@ onMounted(() => {
               data-testid="wish-body"
             />
           </EuField>
+          <div class="flex flex-col gap-1.5">
+            <span class="text-[13px] text-ink-muted">Dateien (optional)</span>
+            <WishFilePicker
+              v-model="draft.files"
+              :hint="draft.kind === 'bug' ? 'Screenshot hierher ziehen, mit Strg+V einfügen oder' : ''"
+            />
+          </div>
           <EuCheckLabel
             v-if="from"
             v-model="draft.withPage"
@@ -128,16 +195,16 @@ onMounted(() => {
             <EuButton
               type="submit"
               variant="primary"
-              :disabled="sending || draft.title.trim().length < 3 || !draft.body.trim()"
+              :disabled="sending || uploading || draft.title.trim().length < 3 || !draft.body.trim()"
               data-testid="wish-submit"
             >
-              Absenden
+              {{ uploading ? 'Lädt hoch …' : 'Absenden' }}
             </EuButton>
           </div>
         </form>
       </EuCard>
 
-      <EuCard label="MEINE EINTRÄGE">
+      <EuCard label="MEINE TICKETS">
         <template #aside>
           <span class="font-mono text-[11px] text-ink-dim">{{ data?.wishes.length ?? 0 }}</span>
         </template>
@@ -153,18 +220,23 @@ onMounted(() => {
         >
           <li
             v-for="w in data.wishes"
-            :id="`w${w.id}`"
+            :id="w.key"
             :key="w.id"
-            class="flex flex-col gap-2 border-b border-line px-5 py-4 last:border-b-0"
+            class="scroll-mt-4 border-b border-line last:border-b-0"
             data-testid="my-wish"
           >
-            <div class="flex flex-wrap items-center gap-2">
-              <EuChip
-                size="s"
-                :variant="wishKindVariant(w.kind)"
-              >
-                {{ WISH_KIND_LABEL[w.kind] }}
-              </EuChip>
+            <button
+              type="button"
+              class="flex w-full flex-wrap items-center gap-2.5 px-5 py-3.5 text-left"
+              :aria-expanded="openId === w.id"
+              @click="openId = openId === w.id ? null : w.id"
+            >
+              <span
+                class="font-mono text-[13px] font-semibold"
+                :class="wishKeyClass(w.kind)"
+                data-testid="my-wish-key"
+              >{{ w.key }}</span>
+              <span class="min-w-0 flex-[1_1_200px] text-[15px] font-semibold">{{ w.title }}</span>
               <EuChip
                 size="s"
                 :variant="wishStatusVariant(w.status)"
@@ -172,28 +244,141 @@ onMounted(() => {
               >
                 {{ WISH_STATUS_LABEL[w.status] }}
               </EuChip>
-              <span class="text-[15px] font-semibold">{{ w.title }}</span>
-              <span class="ml-auto font-mono text-[11px] text-ink-dim">{{ fmtWhen(w.createdAt) }}</span>
-            </div>
-            <p class="m-0 line-clamp-4 text-[13px] whitespace-pre-line text-ink-muted">
-              {{ w.body }}
-            </p>
+            </button>
             <div
-              v-if="w.reply"
-              class="rounded-md border border-line border-l-2 border-l-accent bg-surface-100 px-3.5 py-2.5"
-              data-testid="my-wish-reply"
+              v-if="openId === w.id"
+              class="flex flex-col gap-3 px-5 pb-4"
             >
-              <EuLabel
-                as="p"
-                class="m-0"
+              <p
+                v-if="w.formerKey"
+                class="m-0 text-[12px] text-ink-dim"
               >
-                ANTWORT<template v-if="w.statusChangedAt">
-                  · {{ fmtWhen(w.statusChangedAt) }}
-                </template>
-              </EuLabel>
-              <p class="m-0 mt-1 text-[14px] whitespace-pre-line text-ink-soft">
-                {{ w.reply }}
+                Früher {{ w.formerKey }}
               </p>
+              <ol
+                v-if="w.status !== 'declined'"
+                class="m-0 flex list-none flex-wrap p-0"
+                aria-label="Fortschritt"
+              >
+                <li
+                  v-for="st in FLOW"
+                  :key="st"
+                  class="border border-line-strong px-2.5 py-1.5 font-mono text-[11px]"
+                  :class="stepState(w, st) === 'now' ? 'bg-accent-soft text-ink' : stepState(w, st) === 'past' ? 'text-ink' : 'text-ink-dim'"
+                  :aria-current="stepState(w, st) === 'now' ? 'step' : undefined"
+                >
+                  {{ WISH_STATUS_LABEL[st] }}
+                </li>
+              </ol>
+              <p
+                v-if="w.ship"
+                class="m-0 flex items-center gap-2 rounded-sm border border-line bg-bg px-3 py-2 text-[13px]"
+                data-testid="my-wish-ship"
+              >
+                <span class="flex-1">{{ w.ship === 'live' ? 'Die Umsetzung ist live.' : 'Die Umsetzung ist fertig und kommt mit dem nächsten Update.' }}</span>
+                <EuChip
+                  size="s"
+                  :variant="w.ship === 'live' ? 'free' : 'gold'"
+                >
+                  {{ w.ship === 'live' ? 'LIVE' : 'FERTIG' }}
+                </EuChip>
+              </p>
+              <p class="m-0 text-[13px] whitespace-pre-line text-ink-muted">
+                {{ w.body }}
+              </p>
+              <ul
+                v-if="w.files.length"
+                class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-2 p-0"
+              >
+                <li
+                  v-for="f in w.files"
+                  :key="f.id"
+                >
+                  <a
+                    :href="fileUrl(f.id)"
+                    target="_blank"
+                    rel="noopener"
+                    class="flex flex-col gap-1 rounded-sm border border-line bg-bg p-1.5 text-[12px] text-ink-soft no-underline"
+                    data-testid="my-wish-file"
+                  >
+                    <img
+                      v-if="f.mime.startsWith('image/')"
+                      :src="fileUrl(f.id)"
+                      alt=""
+                      loading="lazy"
+                      class="h-14 w-full rounded-xs object-cover"
+                    >
+                    <span
+                      v-else
+                      class="grid h-14 place-items-center rounded-xs bg-surface-300 font-mono text-[10px] text-ink-dim"
+                    >{{ (f.name.split('.').pop() || '').toUpperCase().slice(0, 4) }}</span>
+                    <span class="truncate">{{ f.name }}</span>
+                    <span class="text-ink-dim">{{ f.mine ? 'von dir' : 'vom Team' }} · {{ fmtBytes(f.bytes) }}</span>
+                  </a>
+                </li>
+              </ul>
+              <ol
+                v-if="w.entries.length"
+                class="m-0 list-none p-0"
+              >
+                <li
+                  v-for="e in w.entries"
+                  :key="e.id"
+                  class="border-t border-line py-2 text-[14px]"
+                  data-testid="my-wish-entry"
+                >
+                  <p
+                    v-if="e.type === 'event'"
+                    class="m-0 text-[13px] text-ink-muted"
+                  >
+                    {{ e.body }} · <span class="font-mono text-[11px]">{{ fmtWhen(e.createdAt) }}</span>
+                  </p>
+                  <div
+                    v-else
+                    class="rounded-sm border px-3 py-2"
+                    :class="e.mine ? 'border-line bg-surface-100' : 'border-line border-l-2 border-l-accent bg-surface-200'"
+                    data-testid="my-wish-reply"
+                  >
+                    <div class="mb-1 font-mono text-[11px] text-ink-dim">
+                      {{ e.by }} · {{ fmtWhen(e.createdAt) }}
+                    </div>
+                    <div class="whitespace-pre-line text-ink-soft">
+                      {{ e.body }}
+                    </div>
+                  </div>
+                </li>
+              </ol>
+              <form
+                v-if="w.canReply"
+                class="flex flex-col gap-2"
+                @submit.prevent="sendReply(w)"
+              >
+                <EuField label="Nachfragen oder ergänzen">
+                  <EuInput
+                    v-model="reply(w.id).body"
+                    as="textarea"
+                    rows="2"
+                    maxlength="5000"
+                    placeholder="z. B. Passiert auch auf dem Tablet."
+                    data-testid="my-wish-reply-body"
+                  />
+                </EuField>
+                <WishFilePicker
+                  v-model="reply(w.id).files"
+                  :max="3"
+                />
+                <div class="flex justify-end">
+                  <EuButton
+                    type="submit"
+                    size="s"
+                    variant="primary"
+                    :disabled="reply(w.id).busy || reply(w.id).files.some(f => !f.id && !f.error) || (!reply(w.id).body.trim() && !reply(w.id).files.some(f => f.id))"
+                    data-testid="my-wish-reply-send"
+                  >
+                    Antworten
+                  </EuButton>
+                </div>
+              </form>
             </div>
           </li>
         </ol>

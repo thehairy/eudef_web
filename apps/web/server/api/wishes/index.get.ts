@@ -1,7 +1,9 @@
-import { myWishes } from '../../lib/portal-wishes'
+import { myWishes, nextWishKeys } from '../../lib/portal-wishes'
 
-/** Eigene Einreichungen zu „Feedback & Wünsche“ mit Stand und Antwort */
+/** Eigene Tickets zu „Feedback & Wünsche“ mit Stand, öffentlichem Verlauf und Dateien; dazu die nächsten Nummern */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
-  return { wishes: await myWishes(useDb(), auth.memberId) }
+  const db = useDb()
+  const [wishes, next] = await Promise.all([myWishes(db, auth.memberId, githubConfig(event)), nextWishKeys(db)])
+  return { wishes, next }
 })

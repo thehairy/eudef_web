@@ -75,6 +75,21 @@ export function defaultListRadio(devices: readonly RadioDevice[]): ListRadio {
   return { nets: [{ key: 'fuehrung', name: 'Führungsnetz', call: ZEUS_CALL, radioId: defaultDevice(devices, 'lang')?.id ?? null, value: '305.0' }] }
 }
 
+/**
+ * Hängt ein Longrange-Netz an (das erste heißt „Führungsnetz“ mit Rufname Hotel) und gibt es zurück;
+ * null, wenn schon die Höchstzahl an Netzen erreicht ist.
+ */
+export function addLongrangeNet(list: ListRadio, devices: readonly RadioDevice[]): LongrangeNet | null {
+  if (list.nets.length >= MAX_NETS) return null
+  const used = new Set(list.nets.map(n => n.key))
+  let key = 'lr'
+  for (let i = 2; used.has(key); i++) key = `lr${i}`
+  const first = list.nets.length === 0
+  const net: LongrangeNet = { key, name: first ? 'Führungsnetz' : `Longrange ${list.nets.length + 1}`, call: first ? ZEUS_CALL : '', radioId: defaultDevice(devices, 'lang')?.id ?? null, value: '' }
+  list.nets.push(net)
+  return net
+}
+
 /* ---------------------------------------------------------------- Werte */
 
 export function parseMhz(value: string): number | null {
