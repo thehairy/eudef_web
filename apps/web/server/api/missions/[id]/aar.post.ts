@@ -21,6 +21,8 @@ const Body = z.object({
   absences: z.array(z.object({ memberId: Id, status: z.enum(['unexcused', 'excused']), reason: z.string().max(512).default('') })).max(500).default([]),
   extraTraining: z.array(z.object({ areaId: Id, hours: z.number().positive().max(100) })).max(20).default([]),
   pronounce: z.array(Id).max(100).default([]),
+  /** Feedback ist Pflicht (bei Hauptevent und Manöver immer); leer = Standard der Eventart */
+  feedbackRequired: z.boolean().nullable().default(null),
   abort: z.object({ hours: z.enum(['normal', 'none', 'partial', 'core_inf']).nullable(), reason: z.string().max(512).default('') }).nullable().default(null),
 })
 

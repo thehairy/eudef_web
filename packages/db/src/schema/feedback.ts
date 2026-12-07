@@ -1,4 +1,4 @@
-import { index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, int, json, tinyint, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, flag, fk, instant, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { aar } from './operation.ts'
@@ -15,6 +15,8 @@ export const missionFeedback = mysqlTable('mission_feedback', {
   asZeus: flag(),
   /** Stunden waren bis zur Abgabe zurückgehalten */
   held: flag(),
+  /** Zeitstaffel: bei der Abgabe festgeschriebener Anteil der Gutschrift in Prozent (leer = keine Staffel, volle Zeit) */
+  creditPercent: tinyint({ unsigned: true }),
   submittedAt: createdAt(),
   editedAt: instant(),
 }, t => [

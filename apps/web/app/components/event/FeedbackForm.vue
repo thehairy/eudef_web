@@ -31,6 +31,12 @@ const props = defineProps<{
   submitted: MyFeedback | null
   editable: boolean
   editUntil: string | Date
+  /** Pflicht (Zeit hängt daran); sonst freiwillig, aber mit Pflichtangaben */
+  required?: boolean
+  /** Zeitstaffel: laufende Stufe, solange der Bogen offen ist */
+  tier?: { percent: number, until: string | Date | null, next: number | null } | null
+  /** Zeitstaffel: bei der Abgabe festgeschriebener Anteil */
+  myPercent?: number | null
   heldHours: number
   offDutyOff: boolean
   others: { id: number, callsign: string }[]
@@ -209,11 +215,15 @@ function cancel() {
       :class="open && 'border-b border-line'"
     >
       <EuLabel class="text-gold-text">
-        {{ submitted ? 'FEEDBACK BEARBEITEN' : 'FEEDBACK AUSSTEHEND' }}
+        {{ submitted ? 'FEEDBACK BEARBEITEN' : required === false ? 'FEEDBACK · FREIWILLIG' : 'FEEDBACK AUSSTEHEND' }}
       </EuLabel>
-      <span class="text-[13px] text-ink-soft">
-        <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.</template>
-        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du den Bogen abgegeben hast – {{ requiredCount }} Pflichtangaben.</template>
+      <span
+        class="text-[13px] text-ink-soft"
+        data-testid="feedback-status"
+      >
+        <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.<template v-if="myPercent != null"> Gutgeschrieben: {{ myPercent }} % deiner Zeit.</template></template>
+        <template v-else-if="tier?.until">Gib bis <strong class="text-ink">{{ fmtWhen(tier.until) }}</strong> ab, dann bekommst du {{ tier.percent }} %<template v-if="heldHours"> ({{ fmtHours(heldHours) }})</template>, danach {{ tier.next ?? 0 }} %. Bis dahin wird deine Zeit zurückgehalten – {{ requiredCount }} Pflichtangaben.</template>
+        <template v-else-if="required === false">Freiwillig – deine Zeit bekommst du so oder so. Wenn du ausfüllst: {{ requiredCount }} Pflichtangaben.</template>
         <template v-else>{{ requiredCount }} Pflichtangaben.</template>
         <template v-if="offDutyOff"> Offduty: Es werden keine Zeiten gutgeschrieben.</template>
       </span>
