@@ -75,8 +75,8 @@ export async function loadSkilltree(db: Db, env: SkilltreeEnv): Promise<Skilltre
 }
 
 /** Projekte, für die das Portal ein Token holen kann */
-const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret)
-const isReady = (cfg: SkilltreeConfig) => cfg.enabled && Boolean(cfg.url) && usable(cfg).length > 0
+export const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret)
+export const isReady = (cfg: SkilltreeConfig) => cfg.enabled && Boolean(cfg.url) && usable(cfg).length > 0
 /** Ist die Anbindung eingerichtet (an, Adresse, mindestens ein Projekt mit Secret)? */
 export const skilltreeReady = async (db: Db, env: SkilltreeEnv) => isReady(await loadSkilltree(db, env))
 
@@ -94,9 +94,12 @@ export function forgetSkilltreeCache(memberId?: number) {
   else progressCache.delete(memberId)
 }
 
-async function call(fetcher: Fetcher, url: string, init: RequestInit = {}): Promise<Response> {
+export async function call(fetcher: Fetcher, url: string, init: RequestInit = {}): Promise<Response> {
   return fetcher(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json', ...init.headers } })
 }
+
+/** Token neu holen lassen (Diagnose) */
+export const forgetSkilltreeToken = (cfg: SkilltreeConfig, project: SkilltreeProject, username: string) => tokenCache.delete(`${cfg.url}|${project.projectId}|${username}`)
 
 /** Token für einen Benutzer eines Projekts (OAuth2 client_credentials mit proxy_user) */
 export async function skilltreeToken(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, fetcher: Fetcher = fetch, now = Date.now()): Promise<string> {

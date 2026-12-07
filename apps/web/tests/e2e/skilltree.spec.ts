@@ -66,6 +66,27 @@ test.describe('Skilltree-Anbindung', () => {
     await admin.reload()
     await expect(admin.getByTestId('st-project-secret')).toHaveValue('')
 
+    // Phase 4: Meldung testen – 5.0 verlangt XSRF, das Portal versucht es erst ohne, dann mit
+    const rep = admin.getByTestId('st-report')
+    await expect(rep.getByTestId('st-report-project')).toHaveValue('e2e-grundausbildung')
+    await admin.getByTestId('st-test-user').fill(username)
+    await rep.getByTestId('st-report-skill').fill('sitrep')
+    await rep.getByTestId('st-report-run').click()
+    const repResult = rep.getByTestId('st-report-result')
+    await expect(repResult).toContainText('(Token + XSRF)')
+    await expect(repResult).toContainText('Angerechnet, +150 Punkte.')
+    await expect(repResult).toContainText('Abgeschlossen: Funker (Badge)')
+    await expect(repResult.getByTestId('st-report-attempt')).toHaveCount(2)
+    await expect(repResult.getByTestId('st-report-attempt').first()).toContainText('nur Token: 403')
+    await expect(repResult.getByTestId('st-report-after')).toContainText('· erreicht')
+    await rep.getByTestId('st-report-skill').fill('relais')
+    await rep.getByTestId('st-report-run').click()
+    await expect(repResult).toContainText('Nicht angerechnet.')
+    await expect(repResult).toContainText('Skill was submitted for approval')
+    await rep.scrollIntoViewIfNeeded()
+    await shot(admin, '1b-meldung-testen')
+    await admin.getByTestId('st-test-user').fill('')
+
     // 2. Mitglied: Verknüpfung im Konto anfragen
     const learner = await browser.newPage()
     await login(learner, 'learner', info)

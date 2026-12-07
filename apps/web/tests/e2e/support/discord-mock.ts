@@ -23,10 +23,13 @@ function json(res: ServerResponse, status: number, body: unknown) {
   res.end(JSON.stringify(body))
 }
 
-async function readBody(req: IncomingMessage): Promise<URLSearchParams> {
+async function readText(req: IncomingMessage): Promise<string> {
   let raw = ''
   for await (const chunk of req) raw += chunk
-  return new URLSearchParams(raw)
+  return raw
+}
+async function readBody(req: IncomingMessage): Promise<URLSearchParams> {
+  return new URLSearchParams(await readText(req))
 }
 
 function userFromToken(req: IncomingMessage) {
@@ -216,8 +219,20 @@ const server = createServer(async (req, res) => {
   // Skilltree-Attrappe: ein Projekt „e2e-grundausbildung“ (Secret „e2e-geheim“), Fortschritt für jeden Benutzernamen gleich
   if (req.method === 'GET' && url.pathname === '/skilltree/public/status') {
     // Die Lernansicht (skills-client-js) fragt den Status aus dem Browser ab, wie das echte LMS mit CORS „*“
-    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+    // wie SkillTree 5.0 (CsrfCookieFilter): jede Antwort setzt das XSRF-Cookie
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Set-Cookie': 'XSRF-TOKEN=e2e-xsrf-4711; Path=/' })
     return res.end(JSON.stringify({ status: 'OK' }))
+  }
+  // Phase 4: Skill melden. Wie SkillTree 5.0 im FORM-Modus: ohne XSRF-Cookie + gleichen Kopf → 403
+  const report = /^\/skilltree\/api\/projects\/e2e-grundausbildung\/skills\/([^/]+)$/.exec(url.pathname)
+  if (req.method === 'POST' && report) {
+    if (!(req.headers.authorization ?? '').startsWith('Bearer st-')) return json(res, 401, { message: 'unauthorized' })
+    const cookie = /(?:^|;\s*)XSRF-TOKEN=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
+    if (!cookie || cookie !== req.headers['x-xsrf-token']) return json(res, 403, { explanation: 'Invalid CSRF token', errorCode: 'AccessDenied' })
+    const body = JSON.parse(await readText(req) || '{}') as { timestamp?: number }
+    if (typeof body.timestamp !== 'number') return json(res, 400, { explanation: 'timestamp fehlt' })
+    if (report[1] === 'relais') return json(res, 200, { projectId: 'e2e-grundausbildung', skillId: 'relais', skillApplied: false, pointsEarned: 0, explanation: 'Skill was submitted for approval', completed: [] })
+    return json(res, 200, { projectId: 'e2e-grundausbildung', skillId: report[1], skillApplied: true, pointsEarned: 150, explanation: 'Skill event was applied', completed: [{ type: 'Badge', id: 'funker', name: 'Funker' }] })
   }
   // skills-client-js meldet beim Einrichten seine Version (mit Preflight wegen Authorization)
   if (url.pathname === '/skilltree/api/projects/e2e-grundausbildung/skillsClientVersion') {
