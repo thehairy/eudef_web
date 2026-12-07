@@ -30,6 +30,9 @@ async function clearStatus() {
     await db.delete(s.statusSample)
     await db.delete(s.statusService)
     await db.delete(s.setting).where(eq(s.setting.key, STATUS_SETTING))
+    // Portal-Prüfung aus: sie wertet die Hintergrund-Jobs aus, und teamspeak.spec löscht parallel den Job-Stand von
+    // teamspeak:sync → „Portal langsam“ verdrängte sonst die angekündigte Wartung im Seitenkopf (CI, 07.12.2026)
+    await db.insert(s.setting).values({ key: STATUS_SETTING, value: { portal: { enabled: false } } })
   }
   finally {
     await pool.end()

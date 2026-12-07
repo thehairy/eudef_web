@@ -264,7 +264,7 @@ const tableRows = computed(() => {
   const open = (m.value?.noResponseList ?? []).map(x => ({ id: x.id, callsign: x.callsign, status: 'open' as const, comment: '', slot: '', absence: null, noReason: false }))
   return [...p, ...open]
 })
-/* Teilnahme anderer ändern (Leitung, „Missionen erstellen“): Ja, Später, Nein oder Anmeldung entfernen */
+/* Teilnahme anderer ändern (nur Leitung der Mission): Ja, Später, Nein oder Anmeldung entfernen */
 type PartStatus = 'yes' | 'later' | 'no' | 'remove'
 const PART_OPTIONS: { key: PartStatus, label: string }[] = [
   { key: 'yes', label: 'Ja' },

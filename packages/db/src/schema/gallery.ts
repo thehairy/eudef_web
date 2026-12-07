@@ -68,6 +68,13 @@ export const galleryVote = mysqlTable('gallery_vote', {
   at: createdAt(),
 }, t => [primaryKey({ columns: [t.week, t.memberId] }), index('gallery_vote_image_idx').on(t.imageId), index('gallery_vote_member_idx').on(t.memberId)])
 
+/** „Gefällt mir“: jederzeit, unabhängig von Woche und Abstimmung (thehairy 07.12.2026); eins je Person und Bild */
+export const galleryLike = mysqlTable('gallery_like', {
+  imageId: fk().notNull().references(() => galleryImage.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  at: createdAt(),
+}, t => [primaryKey({ columns: [t.imageId, t.memberId] }), index('gallery_like_member_idx').on(t.memberId)])
+
 /** Meldung eines Bildes; offen, bis ein Moderator freigibt oder löscht */
 export const galleryReport = mysqlTable('gallery_report', {
   id: pk(),
