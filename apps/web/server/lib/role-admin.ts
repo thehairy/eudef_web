@@ -263,6 +263,7 @@ function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.
   if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
   if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
   if (c.kind === 'roleEvents') return { ruleId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
+  if (c.kind === 'areaEvents') return { ruleId, kind: 'area_events', areaId: c.areaId, hours: c.count, orBefore, sort }
   return { ruleId, kind: c.type === 'training' ? 'area_training' : 'area_operation', areaId: c.areaId, hours: c.hours, orBefore, sort }
 }
 
@@ -310,6 +311,11 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
       }
       if (c.kind === 'roleEvents') {
         if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei den Einsätzen.`, 400)
+        if (!(Number.isInteger(c.count) && c.count > 0 && c.count <= 9999)) throw new ServiceError(`Regel #${n}: Bitte eine Anzahl Einsätze über 0 angeben.`, 400)
+        return c
+      }
+      if (c.kind === 'areaEvents') {
+        if (!areaIds.has(c.areaId)) throw new ServiceError(`Regel #${n}: Unbekannter Bereich bei den Einsätzen.`, 400)
         if (!(Number.isInteger(c.count) && c.count > 0 && c.count <= 9999)) throw new ServiceError(`Regel #${n}: Bitte eine Anzahl Einsätze über 0 angeben.`, 400)
         return c
       }

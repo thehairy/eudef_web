@@ -38,6 +38,8 @@ export type RuleConditionKind
     | { kind: 'milestone', milestoneId: number }
   /** Anzahl Einsätze in genau dieser Rolle (gutgeschriebene Teilnahmen) */
     | { kind: 'roleEvents', roleId: number, count: number }
+  /** Anzahl Einsätze in Rollen dieses Bereichs (gutgeschriebene Teilnahmen, ohne Weitergaben) */
+    | { kind: 'areaEvents', areaId: number, count: number }
 
 /** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter; `or` = mit der vorigen per ODER verknüpft */
 export type RuleCondition = RuleConditionKind & { or?: boolean }
@@ -184,6 +186,7 @@ export function ruleConditionText(c: RuleCondition, labels: RuleLabels): string 
   if (c.kind === 'roleHours') return `mind. ${fmtH(c.hours)} als ${labels.role(c.roleId)}`
   if (c.kind === 'areaHours') return `mind. ${fmtH(c.hours)} ${c.type === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
   if (c.kind === 'roleEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} als ${labels.role(c.roleId)}`
+  if (c.kind === 'areaEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
   return `Meilenstein „${labels.milestone?.(c.milestoneId) ?? 'Unbekannter Meilenstein'}“`
 }
 
@@ -229,6 +232,8 @@ export interface TrainingProgress {
   milestones: ReadonlySet<number>
   /** Gutgeschriebene Einsätze je Rolle (fehlt = 0) */
   roleEvents?: ReadonlyMap<number, number>
+  /** Gutgeschriebene Einsätze je Bereich der Rolle (fehlt = 0) */
+  areaEvents?: ReadonlyMap<number, number>
 }
 
 /** Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1) */
@@ -237,8 +242,8 @@ export function conditionProgress(c: RuleCondition, p: TrainingProgress): { have
     const ok = p.milestones.has(c.milestoneId)
     return { have: ok ? 1 : 0, need: 1, met: ok }
   }
-  if (c.kind === 'roleEvents') {
-    const have = p.roleEvents?.get(c.roleId) ?? 0
+  if (c.kind === 'roleEvents' || c.kind === 'areaEvents') {
+    const have = (c.kind === 'roleEvents' ? p.roleEvents?.get(c.roleId) : p.areaEvents?.get(c.areaId)) ?? 0
     return { have, need: c.count, met: have >= c.count }
   }
   const have = c.kind === 'roleHours' ? (p.roleHours.get(c.roleId) ?? 0) : (p.areas.get(c.areaId)?.[c.type] ?? 0)
