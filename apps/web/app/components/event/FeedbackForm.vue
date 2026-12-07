@@ -47,6 +47,8 @@ const toast = useToast()
 /* Eingaben je Frage und Ziel: Schlüssel „Frage:Ziel“ */
 type Entry = { value: number | null, text: string, memberId: number | '' }
 const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
+/** Frage je Person (z. B. jeder Zeus) mit kurzer Antwort: eigene Zeile, Name links, Antwort rechts. */
+const rowsPerTarget = (q: FormQuestion) => q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
 const blankEntry = (): Entry => ({ value: null, text: '', memberId: '' })
 const fx = reactive<Record<string, Entry>>({})
 const draftKey = computed(() => `eudef-aar-feedback-${props.operationId}`)
@@ -275,7 +277,7 @@ function cancel() {
             v-for="q in s.questions"
             :key="q.id"
             class="flex flex-col gap-2"
-            :class="q.type === 'text' || q.hint && hintOpen === q.id ? 'w-full' : q.type === 'person' ? 'w-full sm:w-[400px]' : ''"
+            :class="q.type === 'text' || rowsPerTarget(q) || q.hint && hintOpen === q.id ? 'w-full' : q.type === 'person' ? 'w-full sm:w-[400px]' : ''"
             :data-testid="`fb-q-${q.key ?? q.id}`"
           >
             <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
@@ -301,16 +303,18 @@ function cancel() {
             >
               {{ q.hint }}
             </p>
-            <div class="flex flex-wrap gap-x-8 gap-y-3">
+            <div :class="rowsPerTarget(q) ? 'flex flex-col gap-2' : 'flex flex-wrap gap-x-8 gap-y-3'">
               <div
                 v-for="t in q.targets"
                 :key="t.id ?? 0"
-                class="flex flex-col gap-1.5"
-                :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+                class="flex gap-1.5"
+                :class="rowsPerTarget(q) ? 'flex-row flex-wrap items-center gap-x-4' : q.type === 'text' ? 'w-full max-w-[720px] flex-col' : q.type === 'person' ? 'w-full flex-col' : 'flex-col'"
               >
                 <span
                   v-if="t.id != null"
                   class="text-[13px] text-ink-muted"
+                  :class="rowsPerTarget(q) ? 'w-40 truncate' : ''"
+                  :title="t.name"
                 >{{ t.name }}</span>
 
                 <!-- Skala 1–5 -->

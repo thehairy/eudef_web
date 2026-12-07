@@ -124,7 +124,7 @@ export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentCon
   for (const q of sortQuestions(questions)) {
     if (!questionApplies(q, ctx)) continue
     if (q.target === 'each_zeus') {
-      const targets = ctx.zeus.filter(z => z.id !== ctx.respondentId).map(z => ({ id: z.id, name: z.name }))
+      const targets = ctx.zeus.filter((z, i) => z.id !== ctx.respondentId && ctx.zeus.findIndex(o => o.id === z.id) === i).map(z => ({ id: z.id, name: z.name }))
       if (targets.length) out.push({ question: q, targets })
     }
     else {
