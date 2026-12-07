@@ -77,6 +77,29 @@ async function test() {
   if (r) testResult.value = r
 }
 
+/* Phase 4: „Meldung testen“ – meldet wirklich ins LMS (Testprojekt) */
+interface ReportTest {
+  username: string
+  ok: boolean
+  mode: 'plain' | 'csrf' | null
+  result: { skillApplied?: boolean | null, explanation?: string | null, pointsEarned?: number | null, completed?: { type?: string | null, name?: string | null, id?: string | null }[] | null } | null
+  attempts: { mode: 'plain' | 'csrf', status: number | null, detail: string }[]
+  after: { name: string | null, points: number | null, totalPoints: number | null, achieved: boolean, approval: { requested: boolean, approved: boolean } | null } | null
+}
+const reportProject = ref('')
+const reportSkill = ref('')
+const reportResult = ref<ReportTest | null>(null)
+const reportProjects = computed(() => (data.value?.settings.projects ?? []).filter(p => p.secretState === 'stored'))
+watch(reportProjects, (list) => {
+  if (!list.some(p => p.projectId === reportProject.value)) reportProject.value = list.find(p => /test/i.test(p.projectId))?.projectId ?? list[0]?.projectId ?? ''
+}, { immediate: true })
+async function reportTest() {
+  const body = { projectId: reportProject.value, skillId: reportSkill.value, ...(testUser.value ? { username: testUser.value } : {}) }
+  const r = await call('report', () => $fetch<ReportTest>('/api/admin/skilltree/report-test', { method: 'POST', body }))
+  if (r) reportResult.value = r
+}
+const MODE: Record<'plain' | 'csrf', string> = { plain: 'nur Token', csrf: 'Token + XSRF' }
+
 /* Anfragen und Verknüpfungen */
 const probes = ref<Record<number, { projects: { name: string, level: number, totalLevels: number, points: number, error: string | null }[] }>>({})
 async function probe(memberId: number) {
@@ -321,6 +344,94 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
                   {{ p.projectId }}: {{ p.message }}
                 </li>
               </ul>
+            </EuNotice>
+          </div>
+
+          <div
+            v-if="canEdit && reportProjects.length"
+            class="flex flex-col gap-2 border-t border-line pt-3.5"
+            data-testid="st-report"
+          >
+            <p class="m-0 text-[13px] text-ink-muted">
+              <b class="text-ink">Meldung testen:</b> meldet einen Skill <b>wirklich</b> ins LMS – für den Benutzer oben
+              (leer = deine Verknüpfung). Am besten nur im Testprojekt.
+            </p>
+            <div class="flex flex-wrap items-end gap-2">
+              <EuField label="Projekt">
+                <EuInput
+                  v-model="reportProject"
+                  as="select"
+                  size="s"
+                  class="w-48"
+                  data-testid="st-report-project"
+                >
+                  <option
+                    v-for="p in reportProjects"
+                    :key="p.projectId"
+                    :value="p.projectId"
+                  >
+                    {{ p.name || p.projectId }}
+                  </option>
+                </EuInput>
+              </EuField>
+              <EuField label="Skill-ID (aus dem LMS)">
+                <EuInput
+                  v-model="reportSkill"
+                  size="s"
+                  maxlength="128"
+                  class="w-56"
+                  data-testid="st-report-skill"
+                />
+              </EuField>
+              <EuButton
+                size="s"
+                :disabled="busy === 'report' || !reportProject || !reportSkill.trim()"
+                data-testid="st-report-run"
+                @click="reportTest"
+              >
+                Meldung testen
+              </EuButton>
+            </div>
+            <EuNotice
+              v-if="reportResult"
+              :variant="reportResult.ok ? 'info' : 'warn'"
+              role="status"
+              data-testid="st-report-result"
+            >
+              <template v-if="reportResult.ok">
+                Gemeldet für {{ reportResult.username }} ({{ MODE[reportResult.mode!] }}).
+                <template v-if="reportResult.result">
+                  {{ reportResult.result.skillApplied ? `Angerechnet, +${reportResult.result.pointsEarned ?? 0} Punkte.` : 'Nicht angerechnet.' }}
+                  <template v-if="reportResult.result.explanation">
+                    LMS: „{{ reportResult.result.explanation }}“
+                  </template>
+                  <template v-if="reportResult.result.completed?.length">
+                    · Abgeschlossen: {{ reportResult.result.completed.map(c => `${c.name ?? c.id} (${c.type ?? '?'})`).join(', ') }}
+                  </template>
+                </template>
+              </template>
+              <template v-else>
+                Meldung für {{ reportResult.username }} fehlgeschlagen.
+              </template>
+              <ul class="m-0 mt-1 pl-4 font-mono text-[11px]">
+                <li
+                  v-for="(a, i) in reportResult.attempts"
+                  :key="i"
+                  data-testid="st-report-attempt"
+                >
+                  {{ MODE[a.mode] }}: {{ a.status ?? '–' }} · {{ a.detail || '(leer)' }}
+                </li>
+              </ul>
+              <p
+                v-if="reportResult.after"
+                class="m-0 mt-1"
+                data-testid="st-report-after"
+              >
+                Stand danach: {{ reportResult.after.name ?? reportSkill }} · {{ reportResult.after.points ?? '?' }} / {{ reportResult.after.totalPoints ?? '?' }} Punkte
+                · {{ reportResult.after.achieved ? 'erreicht' : 'nicht erreicht' }}<template v-if="reportResult.after.approval">
+                  · Genehmigung {{ reportResult.after.approval.approved ? 'erteilt' : reportResult.after.approval.requested ? 'angefragt' : 'keine Anfrage' }}
+                </template>
+              </p>
             </EuNotice>
           </div>
         </div>
