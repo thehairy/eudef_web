@@ -1,31 +1,17 @@
-import { sql } from 'drizzle-orm'
-import { check, index, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, flag, fk, instant, pk } from './_columns.ts'
+import { index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, flag, fk, instant, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { aar } from './operation.ts'
 import { role } from './role.ts'
 
 /* Missionsfeedback, Feedback an Personen, Fehlen. */
 
-const rating = () => tinyint({ unsigned: true })
-
-/** Pflicht-Feedback zur Mission (Demo `fbk`); hält die Einsatzzeit zurück, bis es abgegeben ist */
+/** Pflicht-Feedback zur Mission (Demo `fbk`): Kopf eines abgegebenen Bogens; hält die Einsatzzeit zurück, bis es abgegeben ist.
+ * Die Antworten stehen seit dem Fragenkatalog (Migration 0047) in `aar_answer`. */
 export const missionFeedback = mysqlTable('mission_feedback', {
   id: pk(),
   aarId: fk().notNull().references(() => aar.id, { onDelete: 'cascade' }),
   memberId: fk().references(() => member.id, { onDelete: 'set null' }),
-  ratingMission: rating().notNull(),
-  /** Entfällt, wenn die Person selbst Zeus war */
-  ratingZeus: rating(),
-  ratingTeam: rating().notNull(),
-  ratingLead: rating().notNull(),
-  bestMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
-  bestReason: varchar({ length: 512 }).notNull().default(''),
-  worstMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
-  worstReason: varchar({ length: 512 }).notNull().default(''),
-  commentGood: text(),
-  commentChange: text(),
-  commentOther: text(),
   asZeus: flag(),
   /** Stunden waren bis zur Abgabe zurückgehalten */
   held: flag(),
@@ -33,8 +19,58 @@ export const missionFeedback = mysqlTable('mission_feedback', {
   editedAt: instant(),
 }, t => [
   uniqueIndex('mission_feedback_aar_member_uq').on(t.aarId, t.memberId),
-  check('mission_feedback_rating_chk', sql`${t.ratingMission} BETWEEN 1 AND 5 AND ${t.ratingTeam} BETWEEN 1 AND 5 AND ${t.ratingLead} BETWEEN 1 AND 5 AND (${t.ratingZeus} IS NULL OR ${t.ratingZeus} BETWEEN 1 AND 5)`),
 ])
+
+export const AAR_QUESTION_TYPES = ['scale', 'yesno', 'choice', 'percent', 'text', 'person'] as const
+export const AAR_SECTIONS = ['mission', 'story', 'training', 'players', 'lead', 'role', 'equipment', 'comments'] as const
+export const AAR_TARGETS = ['none', 'each_zeus'] as const
+
+/** Bedingungen einer AAR-Frage (Typ in @eudef/domain AarConditions) */
+export interface AarQuestionConditionsJson {
+  eventTypes: string[]
+  respondent: 'all' | 'participant' | 'zeus'
+  roleIds: number[]
+  areaIds: number[]
+  ifAnswer: { questionId: number, values: (number | string)[] } | null
+}
+
+/** AAR-Fragenkatalog: Fragen des Feedbackbogens, im Adminpanel gepflegt */
+export const aarQuestion = mysqlTable('aar_question', {
+  id: pk(),
+  /** Fester Schlüssel der mitgelieferten Fragen (mission, zeus, best, …); neue Fragen ohne */
+  key: varchar({ length: 32 }).unique(),
+  section: mysqlEnum(AAR_SECTIONS).notNull(),
+  label: varchar({ length: 255 }).notNull(),
+  hint: varchar({ length: 1000 }).notNull().default(''),
+  type: mysqlEnum(AAR_QUESTION_TYPES).notNull(),
+  target: mysqlEnum(AAR_TARGETS).notNull().default('none'),
+  required: flag(),
+  inStats: flag(),
+  /** Auswertung nur mit „Schlechtester Spieler einsehen“ */
+  restricted: flag(),
+  options: json().$type<string[]>().notNull(),
+  conditions: json().$type<AarQuestionConditionsJson>().notNull(),
+  sort: sortOrder(),
+  active: flag(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+})
+
+/** Antwort auf eine Frage des Bogens: Zahl (Skala, Ja=1/Nein=0, Prozent), Text oder gewählte Person */
+export const aarAnswer = mysqlTable('aar_answer', {
+  id: pk(),
+  feedbackId: fk().notNull().references(() => missionFeedback.id, { onDelete: 'cascade' }),
+  questionId: fk().notNull().references(() => aarQuestion.id),
+  /** Ziel der Frage (z. B. welcher Zeus); leer = einmal je Bogen */
+  targetMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  /** Gewählte Person (Typ „Person“) */
+  pickMemberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  value: int(),
+  text: text(),
+  /** Fragetext zum Zeitpunkt der Antwort */
+  label: varchar({ length: 255 }).notNull().default(''),
+}, t => [index('aar_answer_feedback_idx').on(t.feedbackId), index('aar_answer_question_idx').on(t.questionId)])
 
 /** Lob oder Kritik an eine Person (Demo `pfb`) */
 export const personFeedback = mysqlTable('person_feedback', {

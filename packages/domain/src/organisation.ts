@@ -61,6 +61,7 @@ export const ADMIN_AREAS = [
   { key: 'begrenzungen', group: 'missionen', label: 'Begrenzungen', permission: 'slots.templates' },
   { key: 'briefing-vorlagen', group: 'missionen', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
   { key: 'rollen', group: 'missionen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
+  { key: 'aar-fragen', group: 'missionen', label: 'AAR-Fragen', permission: 'aar.questions' },
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
   { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },

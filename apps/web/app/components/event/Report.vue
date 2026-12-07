@@ -38,7 +38,6 @@ const tileCls = (t: Tile) => (!t.filled
   : t.absent
     ? t.absenceStatus === 'unexcused' ? 'border-danger-text/60 bg-danger-soft/40' : 'border-line-strong bg-surface-100 opacity-80'
     : 'border-line bg-surface-100')
-const RATING_LABELS: [string, string][] = [['mission', 'Mission'], ['zeus', 'Zeus'], ['team', 'Team'], ['lead', 'Teamleitung']]
 const fmtAvg = (n: number | null | undefined) => (n == null ? '–' : n.toFixed(1).replace('.', ','))
 const toast = useToast()
 const fbDel = ref<number | null>(null)
@@ -118,7 +117,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       </div>
       <div class="flex flex-col gap-1 bg-surface-200 px-5 py-4">
         <EuLabel>FEEDBACK Ø MISSION</EuLabel>
-        <span class="font-display text-[28px] font-bold leading-none">{{ ev.feedback.results ? fmtAvg((ev.feedback.results.avg as Record<string, number | null>).mission) : '–' }}</span>
+        <span class="font-display text-[28px] font-bold leading-none">{{ ev.feedback.results ? fmtAvg(ev.feedback.results.missionAvg) : '–' }}</span>
         <span class="font-mono text-[12px] text-ink-muted">{{ ev.feedback.results ? `${ev.feedback.results.count} abgegeben` : 'kein Pflicht-Feedback' }}</span>
       </div>
       <div class="flex flex-col justify-center gap-1 bg-surface-200 px-5 py-4">
@@ -199,7 +198,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
     <EventFeedbackForm
       v-if="ev.feedback.required && ev.feedback.mine && 'others' in ev.feedback"
       :operation-id="ev.id"
-      :as-zeus="ev.feedback.asZeus"
+      :form="ev.feedback.form"
       :submitted="ev.feedback.submitted"
       :editable="ev.feedback.editable"
       :edit-until="ev.feedback.editUntil"
@@ -224,62 +223,10 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
         >anonymisiert</span>
       </template>
       <div class="flex flex-col gap-4 p-5">
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(130px,1fr))] gap-3">
-          <div
-            v-for="[k, l] in RATING_LABELS"
-            :key="k"
-          >
-            <div class="font-mono text-[11px] text-ink-muted">
-              Ø {{ l }}
-            </div>
-            <div class="font-display text-[26px] font-semibold">
-              {{ fmtAvg((ev.feedback.results.avg as Record<string, number | null>)[k]) }} <span class="text-[14px] text-ink-muted">/ 5</span>
-            </div>
-          </div>
-        </div>
+        <EventFeedbackResults :questions="ev.feedback.results.questions" />
         <p class="m-0 text-[13px] text-ink-muted">
           Noch ausstehend: <span class="text-ink">{{ ev.feedback.results.withNames ? (ev.feedback.results.outstanding.join(', ') || '—') : ev.feedback.results.outstandingCount }}</span>
         </p>
-        <div
-          v-if="ev.feedback.results.best.length || ev.feedback.results.worst.length"
-          class="flex flex-wrap gap-8"
-        >
-          <div v-if="ev.feedback.results.best.length">
-            <div class="font-mono text-[11px] text-ok-text">
-              BESTER SPIELER
-            </div>
-            <div
-              v-for="b in ev.feedback.results.best"
-              :key="b.name"
-              class="flex gap-2 text-[14px]"
-            >
-              <strong>{{ b.name }}</strong><span class="text-ink-muted">{{ b.n }}</span>
-            </div>
-          </div>
-          <div v-if="ev.feedback.results.worst.length">
-            <div class="font-mono text-[11px] text-danger-text">
-              SCHLECHTESTER SPIELER
-            </div>
-            <div
-              v-for="b in ev.feedback.results.worst"
-              :key="b.name"
-              class="flex gap-2 text-[14px]"
-            >
-              <strong>{{ b.name }}</strong><span class="text-ink-muted">{{ b.n }}</span>
-            </div>
-            <ul
-              v-if="ev.feedback.results.worstReasons.length"
-              class="m-0 mt-1 flex list-none flex-col gap-1 p-0 text-[12px] text-ink-muted"
-            >
-              <li
-                v-for="(w, i) in ev.feedback.results.worstReasons"
-                :key="i"
-              >
-                {{ w.who }} → {{ w.target }}{{ w.why ? `: ${w.why}` : '' }}
-              </li>
-            </ul>
-          </div>
-        </div>
         <div
           v-if="ev.feedback.results.entries.length"
           class="border-t border-line pt-3"
@@ -328,28 +275,6 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
             </li>
           </ul>
         </div>
-        <ul
-          v-if="ev.feedback.results.texts.length"
-          class="m-0 flex list-none flex-col gap-2.5 p-0"
-        >
-          <li
-            v-for="(t, i) in ev.feedback.results.texts"
-            :key="i"
-            class="flex flex-col gap-1 border-t border-line pt-2.5 text-[14px]"
-          >
-            <strong>{{ t.who }}</strong>
-            <span v-if="t.good"><span class="text-ok-text">+</span> {{ t.good }}</span>
-            <span v-if="t.change"><span class="text-warn-text">−</span> {{ t.change }}</span>
-            <span
-              v-if="t.other"
-              class="text-[12px] text-ink-muted"
-            >{{ t.other }}</span>
-            <span
-              v-if="t.why"
-              class="text-[12px] text-ink-muted"
-            >{{ t.why }}</span>
-          </li>
-        </ul>
       </div>
     </EuCard>
 

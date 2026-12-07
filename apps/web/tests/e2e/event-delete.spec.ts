@@ -75,7 +75,7 @@ test.describe('Event und Feedback löschen', () => {
       const op = await insertId(db.insert(s.operation).values({ missionId: mission, type: 'main_event', title: t('Einsatz'), date: day.toISOString().slice(0, 10), creditHours: 4 }))
       const aar = await insertId(db.insert(s.aar).values({ operationId: op, status: 'final', feedbackRequired: true, summary: 'Auftrag erfüllt.' }))
       await db.insert(s.participation).values({ operationId: op, memberId: praised.memberId!, roleName: 'Schütze', areaId })
-      await db.insert(s.missionFeedback).values({ aarId: aar, memberId: praised.memberId!, ratingMission: 4, ratingTeam: 4, ratingLead: 4, commentGood: 'Gutes Briefing' })
+      await db.insert(s.missionFeedback).values({ aarId: aar, memberId: praised.memberId! })
       await db.insert(s.recordEntry).values({ memberId: praised.memberId!, date: day.toISOString().slice(0, 10), kind: 'SONSTIGES', text: `Teilnahme an „${t('Einsatz')}“ nachgetragen`, operationId: op })
       const upcoming = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: t('Geplant'), startsAt: new Date(Date.now() + 40 * 864e5), endsAt: new Date(Date.now() + 40.2 * 864e5), createdById: curator.memberId, publishedAt: new Date() }))
       return { mission, op, upcoming }

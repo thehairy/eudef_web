@@ -41,6 +41,14 @@ async function pick(page: Page, testId: string, label: string | RegExp) {
   await sel.selectOption(value!)
 }
 
+/** Alle Pflicht-Skalen der mitgelieferten Fragen mit n bewerten (Zeus je Zeus einzeln) */
+async function rateAll(page: Page, n: number) {
+  for (const k of ['mission', 'team', 'lead']) await page.getByTestId(`fb-${k}-${n}`).click()
+  const zeus = page.locator(`[data-testid^="fb-zeus-"][data-testid$="-${n}"]`)
+  await expect(zeus.first()).toBeVisible()
+  for (const b of await zeus.all()) await b.click()
+}
+
 test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
   // Die Tests setzen dieselben Personen zurück: je Variante nacheinander
@@ -164,10 +172,9 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId(`tile-${name('scout', info)}`).getByLabel('Stunden zurückgehalten')).toBeVisible()
 
     await page.getByTestId('fb-submit').click()
-    await expect(page.getByRole('alert')).toContainText('Bitte noch bewerten')
-    for (const k of ['mission', 'zeus', 'team', 'lead']) await page.getByTestId(`fb-${k}-4`).click()
+    await expect(page.getByRole('alert')).toContainText('Bitte noch ausfüllen')
+    await rateAll(page, 4)
     await pick(page, 'fb-best', name('scout', info))
-    await page.getByTestId('fb-more').click()
     await page.getByTestId('fb-good').fill('E2E-Gutes Briefing')
     await page.getByTestId('fb-submit').click()
     await expect(page.getByTestId('feedback-done')).toContainText('Feedback abgegeben')
@@ -232,7 +239,7 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     // Feedback abgeben, damit die Zeit zählt
     await login(page, 'grenadier', info)
     await page.goto(`/portal/einsaetze/${m.operationId}`)
-    for (const k of ['mission', 'zeus', 'team', 'lead']) await page.getByTestId(`fb-${k}-5`).click()
+    await rateAll(page, 5)
     await page.getByTestId('fb-submit').click()
     await expect(page.getByTestId('feedback-done')).toBeVisible()
     // Ohne „Stunden korrigieren & Stichtag setzen“ keine Buchung (RE-23)

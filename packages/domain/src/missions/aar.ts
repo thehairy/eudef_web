@@ -283,43 +283,6 @@ export function hoursHeld(p: { feedbackRequired: boolean, submitted: boolean, cr
   return p.feedbackRequired && !p.submitted && p.credit > 0
 }
 
-export interface FeedbackRatings { mission: number | null, zeus: number | null, team: number | null, lead: number | null }
-
-/** Pflichtfelder: 4 Bewertungen 1–5, „Zeus“ entfällt für den Zeus selbst (FB-02) */
-export function missingRatings(r: FeedbackRatings, asZeus: boolean): string[] {
-  const ok = (v: number | null) => v != null && Number.isInteger(v) && v >= 1 && v <= 5
-  const miss: string[] = []
-  if (!ok(r.mission)) miss.push('Mission')
-  if (!asZeus && !ok(r.zeus)) miss.push('Zeus')
-  if (!ok(r.team)) miss.push('Team')
-  if (!ok(r.lead)) miss.push('Teamleitung')
-  return miss
-}
-
-/** Anonyme Auswertung: Durchschnitte (eine Nachkommastelle), Anzahl, Stimmen (FB-06) */
-export function feedbackSummary(list: readonly { ratingMission: number, ratingZeus: number | null, ratingTeam: number, ratingLead: number, bestMemberId: number | null, worstMemberId: number | null }[]) {
-  const avg = (xs: (number | null)[]) => {
-    const v = xs.filter((x): x is number => x != null)
-    return v.length ? Math.round(v.reduce((a, b) => a + b, 0) / v.length * 10) / 10 : null
-  }
-  const votes = (ids: (number | null)[]) => {
-    const m = new Map<number, number>()
-    for (const id of ids) if (id) m.set(id, (m.get(id) ?? 0) + 1)
-    return [...m.entries()].map(([memberId, n]) => ({ memberId, n })).sort((a, b) => b.n - a.n || a.memberId - b.memberId)
-  }
-  return {
-    count: list.length,
-    avg: {
-      mission: avg(list.map(x => x.ratingMission)),
-      zeus: avg(list.map(x => x.ratingZeus)),
-      team: avg(list.map(x => x.ratingTeam)),
-      lead: avg(list.map(x => x.ratingLead)),
-    },
-    best: votes(list.map(x => x.bestMemberId)),
-    worst: votes(list.map(x => x.worstMemberId)),
-  }
-}
-
 /** Kalendertag (Berlin) des Missionsbeginns */
 export function eventDay(startsAt: Date): string {
   return berlinDate(startsAt)

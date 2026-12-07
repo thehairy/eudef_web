@@ -4,9 +4,10 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
-  aarCredit, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, type EventType, eventTypeLabel,
-  feedbackEditable, feedbackEditUntil, feedbackSummary, fmtHours, hoursHeld, missingRatings, partCredit, promotionEventType, trainerFactorOf,
+  type AarAnswer, aarCredit, aarForm, type AarFormItem, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, checkAnswers,
+  type EventType, eventTypeLabel, feedbackEditable, feedbackEditUntil, fmtHours, hoursHeld, partCredit, promotionEventType, summarizeAnswers, trainerFactorOf,
 } from '@eudef/domain'
+import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
 import { topImages } from './gallery.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -77,6 +78,22 @@ export async function pendingFeedback(db: Db, memberId: number) {
 
 /* ------------------------------------------------------------------ Ansicht */
 
+/** Frage des Bogens für die Seite: ohne interne Felder (Statistik, Sortierung) */
+function formItemView({ question: q, targets }: AarFormItem) {
+  return {
+    id: q.id,
+    key: q.key,
+    section: q.section,
+    label: q.label,
+    hint: q.hint,
+    type: q.type,
+    required: q.required,
+    options: q.options,
+    ifAnswer: q.conditions.ifAnswer,
+    targets,
+  }
+}
+
 export async function eventView(db: Db, operationId: number, v: Viewer, now = new Date()) {
   const [op] = await db.select().from(s.operation).where(eq(s.operation.id, operationId))
   if (!op) return null
@@ -94,12 +111,14 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     db.select({ id: s.eventEdit.id, at: s.eventEdit.at, text: s.eventEdit.text, by: s.member.callsign }).from(s.eventEdit).leftJoin(s.member, eq(s.member.id, s.eventEdit.byId)).where(eq(s.eventEdit.operationId, operationId)).orderBy(desc(s.eventEdit.id)),
     db.select({ id: s.trainingBooking.id, kind: s.trainingBooking.kind, areaId: s.trainingBooking.areaId, hours: s.trainingBooking.hours }).from(s.trainingBooking).where(eq(s.trainingBooking.operationId, operationId)),
   ])
+  const [questions, answers] = await Promise.all([loadQuestions(db), aar ? storedAnswers(db, aar.id) : []])
   const ids = new Set<number>()
   for (const p of parts) if (p.memberId) ids.add(p.memberId)
   for (const x of slots) if (x.memberId) ids.add(x.memberId)
   for (const a of absences) ids.add(a.memberId)
   for (const z of zeusRows) if (z.memberId) ids.add(z.memberId)
-  for (const f of feedback) for (const id of [f.memberId, f.bestMemberId, f.worstMemberId]) if (id) ids.add(id)
+  for (const f of feedback) if (f.memberId) ids.add(f.memberId)
+  for (const a of answers) for (const id of [a.targetId, a.memberId]) if (id) ids.add(id)
   if (op.builderId) ids.add(op.builderId)
   const people = ids.size ? await db.select({ id: s.member.id, callsign: s.member.callsign, rankId: s.member.rankId }).from(s.member).where(inArray(s.member.id, [...ids])) : []
   const person = new Map(people.map((p) => {
@@ -171,28 +190,32 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
   const editUntil = feedbackEditUntil(op.date)
   const withNames = v.permissions.includes('feedback.view')
   const seeWorst = v.permissions.includes('feedback.worst')
-  const sum = feedbackSummary(feedback)
+  const myRow = myPart ?? null
+  const form = mine
+    ? aarForm(questions, {
+        respondentId: v.id,
+        eventType: op.type as EventType,
+        isZeus: zeusIds.includes(v.id),
+        isParticipant: !!myPart,
+        roleId: myRow?.roleId ?? null,
+        areaId: myRow?.areaId ?? null,
+        zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: nameOf(z.memberId, z.name) })),
+      })
+    : []
+  const sum = summarizeAnswers(questions, answers)
+  const visibleTexts = (restricted: boolean, type: string) => type === 'person' ? (restricted ? seeWorst : withNames) : true
   const fbView = required
     ? {
         required: true,
         mine,
         asZeus: zeusIds.includes(v.id),
+        form: form.map(formItemView),
         submitted: myFb
           ? {
               at: myFb.submittedAt,
               editedAt: myFb.editedAt,
-              mission: myFb.ratingMission,
-              zeus: myFb.ratingZeus,
-              team: myFb.ratingTeam,
-              lead: myFb.ratingLead,
-              best: myFb.bestMemberId,
-              bestWhy: myFb.bestReason,
-              worst: myFb.worstMemberId,
-              worstWhy: myFb.worstReason,
-              good: myFb.commentGood ?? '',
-              change: myFb.commentChange ?? '',
-              other: myFb.commentOther ?? '',
               held: myFb.held,
+              answers: answers.filter(x => x.feedbackId === myFb.id).map(({ questionId, targetId, value, text, memberId }) => ({ questionId, targetId, value, text, memberId })),
             }
           : null,
         editable: feedbackEditable(op.date, now),
@@ -202,24 +225,29 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
         offDutyOff: op.type === 'off_duty' && !op.offDutyCounted,
         others: participants.filter(id => id !== v.id).map(id => ({ id, callsign: nameOf(id) })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')),
         results: {
-          count: sum.count,
-          avg: sum.avg,
-          best: sum.best.map(b => ({ name: nameOf(b.memberId), n: b.n })),
-          worst: seeWorst ? sum.worst.map(b => ({ name: nameOf(b.memberId), n: b.n })) : [],
-          worstReasons: seeWorst ? feedback.filter(f => f.worstMemberId).map(f => ({ who: withNames ? nameOf(f.memberId) : 'Anonym', target: nameOf(f.worstMemberId), why: f.worstReason })) : [],
+          count: feedback.length,
+          missionAvg: sum.find(r => r.key === 'mission')?.avg ?? null,
+          questions: sum.filter(r => !r.restricted || seeWorst).map(r => ({
+            id: r.questionId,
+            key: r.key,
+            section: r.section,
+            label: r.label,
+            type: r.type,
+            count: r.count,
+            avg: r.avg,
+            byTarget: r.byTarget.map(x => ({ name: x.targetId ? nameOf(x.targetId) : 'Alle Zeus (alte Bewertung)', avg: x.avg, count: x.count })),
+            counts: r.counts,
+            votes: r.votes.map(x => ({ name: nameOf(x.memberId), n: x.n })),
+            texts: visibleTexts(r.restricted, r.type)
+              ? r.texts.map(x => ({ who: withNames ? nameOf(x.authorId) : 'Anonym', about: x.memberId ? nameOf(x.memberId) : '', text: x.text }))
+              : [],
+          })),
           withNames,
           seeWorst,
           outstanding: withNames ? participants.filter(id => !fbBy.has(id)).map(id => nameOf(id)).sort((a, b) => a.localeCompare(b, 'de')) : [],
           outstandingCount: participants.filter(id => !fbBy.has(id)).length,
           /** Einzelne Abgaben zum Löschen (nur Superuser) */
           entries: v.isSuperuser ? feedback.map(f => ({ id: f.id, name: nameOf(f.memberId), at: f.submittedAt })).sort((a, b) => a.name.localeCompare(b.name, 'de')) : [],
-          texts: feedback.filter(f => f.commentGood || f.commentChange || f.commentOther || (withNames && f.bestReason)).map(f => ({
-            who: withNames ? nameOf(f.memberId) : 'Anonym',
-            good: f.commentGood ?? '',
-            change: f.commentChange ?? '',
-            other: f.commentOther ?? '',
-            why: withNames && f.bestMemberId ? `Bester Spieler: ${nameOf(f.bestMemberId)}${f.bestReason ? ` – ${f.bestReason}` : ''}` : '',
-          })),
         },
       }
     : { required: false, mine, results: null }
@@ -303,55 +331,64 @@ export type EventView = NonNullable<Awaited<ReturnType<typeof eventView>>>
 /* ------------------------------------------------------------------ Pflicht-Feedback (FB-02 bis FB-05) */
 
 export interface FeedbackInput {
-  mission: number | null
-  zeus: number | null
-  team: number | null
-  lead: number | null
-  best: number | null
-  bestWhy: string
-  worst: number | null
-  worstWhy: string
-  good: string
-  change: string
-  other: string
+  answers: AarAnswer[]
 }
 
 export async function submitFeedback(db: Database, v: Viewer, operationId: number, input: FeedbackInput, now = new Date()) {
-  const [op] = await db.select({ id: s.operation.id, date: s.operation.date }).from(s.operation).where(eq(s.operation.id, operationId))
+  const [op] = await db.select({ id: s.operation.id, date: s.operation.date, type: s.operation.type }).from(s.operation).where(eq(s.operation.id, operationId))
   if (!op) throw new ServiceError('Event nicht gefunden.', 404)
   const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired }).from(s.aar).where(eq(s.aar.operationId, operationId))
   if (!aar?.required) throw new ServiceError('Für dieses Event gibt es kein Feedback.', 409)
-  const zeus = (await db.select({ memberId: s.operationZeus.memberId }).from(s.operationZeus).where(eq(s.operationZeus.operationId, operationId))).map(z => z.memberId)
-  const parts = (await db.select({ memberId: s.participation.memberId, credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number) })
+  const zeusRows = await db.select({ memberId: s.operationZeus.memberId, name: s.operationZeus.displayName, callsign: s.member.callsign })
+    .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
+    .where(eq(s.operationZeus.operationId, operationId)).orderBy(asc(s.operationZeus.position))
+  const zeus = zeusRows.map(z => z.memberId)
+  const parts = (await db.select({ memberId: s.participation.memberId, roleId: s.participation.roleId, areaId: s.participation.areaId, credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number) })
     .from(s.participation).innerJoin(s.operation, eq(s.operation.id, s.participation.operationId)).where(eq(s.participation.operationId, operationId)))
   const asZeus = zeus.includes(v.id)
   const mine = parts.find(p => p.memberId === v.id)
   if (!mine && !asZeus) throw new ServiceError('Feedback geben nur Teilnehmer dieses Events.', 403)
-  const miss = missingRatings(input, asZeus)
-  if (miss.length) throw new ServiceError(`Bitte noch ausfüllen: ${miss.join(', ')}.`, 400)
+  const questions = await loadQuestions(db)
+  const form = aarForm(questions, {
+    respondentId: v.id,
+    eventType: op.type as EventType,
+    isZeus: asZeus,
+    isParticipant: !!mine,
+    roleId: mine?.roleId ?? null,
+    areaId: mine?.areaId ?? null,
+    zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: z.callsign ?? z.name })),
+  })
   const others = new Set([...parts.map(p => p.memberId), ...zeus].filter((x): x is number => !!x && x !== v.id))
-  if ((input.best && !others.has(input.best)) || (input.worst && !others.has(input.worst))) throw new ServiceError('Bester bzw. schlechtester Spieler muss Teilnehmer sein.', 400)
+  const check = checkAnswers(form, input.answers, others)
+  if (check.invalid.length) throw new ServiceError(`Ungültige Angabe bei: ${check.invalid.join(', ')}.`, 400)
+  if (check.missing.length) throw new ServiceError(`Bitte noch ausfüllen: ${check.missing.join(', ')}.`, 400)
   const [old] = await db.select({ id: s.missionFeedback.id }).from(s.missionFeedback).where(and(eq(s.missionFeedback.aarId, aar.id), eq(s.missionFeedback.memberId, v.id)))
   if (old && !feedbackEditable(op.date, now)) throw new ServiceError('Die Frist zum Bearbeiten ist abgelaufen.', 409)
-  const values = {
-    ratingMission: input.mission!,
-    ratingZeus: asZeus ? null : input.zeus,
-    ratingTeam: input.team!,
-    ratingLead: input.lead!,
-    bestMemberId: input.best || null,
-    bestReason: input.best ? input.bestWhy.trim().slice(0, 512) : '',
-    worstMemberId: input.worst || null,
-    worstReason: input.worst ? input.worstWhy.trim().slice(0, 512) : '',
-    commentGood: input.good.trim() || null,
-    commentChange: input.change.trim() || null,
-    commentOther: input.other.trim() || null,
-  }
-  if (old) {
-    await db.update(s.missionFeedback).set({ ...values, editedAt: now }).where(eq(s.missionFeedback.id, old.id))
-    return { edited: true }
-  }
-  await db.insert(s.missionFeedback).values({ ...values, aarId: aar.id, memberId: v.id, asZeus, held: !!mine && mine.credit > 0, submittedAt: now })
-  return { edited: false }
+  const labelOf = new Map(questions.map(q => [q.id, q.label]))
+  return db.transaction(async (tx) => {
+    let feedbackId: number
+    if (old) {
+      await tx.update(s.missionFeedback).set({ editedAt: now }).where(eq(s.missionFeedback.id, old.id))
+      await tx.delete(s.aarAnswer).where(eq(s.aarAnswer.feedbackId, old.id))
+      feedbackId = old.id
+    }
+    else {
+      const [res] = await tx.insert(s.missionFeedback).values({ aarId: aar.id, memberId: v.id, asZeus, held: !!mine && mine.credit > 0, submittedAt: now })
+      feedbackId = res.insertId
+    }
+    if (check.answers.length) {
+      await tx.insert(s.aarAnswer).values(check.answers.map(a => ({
+        feedbackId,
+        questionId: a.questionId,
+        targetMemberId: a.targetId,
+        pickMemberId: a.memberId,
+        value: a.value,
+        text: a.text || null,
+        label: (labelOf.get(a.questionId) ?? '').slice(0, 255),
+      })))
+    }
+    return { edited: !!old }
+  })
 }
 
 /* ------------------------------------------------------------------ Feedback an Personen (FB-09, FB-10) */
