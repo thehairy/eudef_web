@@ -69,6 +69,8 @@ export const ADMIN_AREAS = [
   { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
   /* Anfragen bestätigen alle mit „Meilensteine vergeben“, Adresse und Secrets nur Superuser */
   { key: 'skilltree', group: 'verbindungen', label: 'Skilltree', permission: 'training.milestones' },
+  /* Meldungen schreiben alle mit „Serverstatus: Meldungen schreiben“, Prüfungen und Discord nur Superuser */
+  { key: 'status', group: 'verbindungen', label: 'Status', permission: 'status.manage' },
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
   { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
   { key: 'wuensche', group: 'portal', label: 'Wünsche', superuser: true },
