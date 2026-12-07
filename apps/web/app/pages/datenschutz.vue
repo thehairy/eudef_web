@@ -38,9 +38,9 @@ const cookies = [
     </p>
 
     <p>
-      Hier steht, welche personenbezogenen Daten diese Website verarbeitet, wozu und wie lange. Kurz gesagt: Es gibt kein Tracking,
-      keine Werbung und keine eingebundenen Inhalte von Drittanbietern. Schriften, Symbole, Bilder und das Video auf der Startseite
-      liefern wir selbst aus.
+      Hier steht, welche personenbezogenen Daten diese Website verarbeitet, wozu und wie lange. Kurz gesagt: Es gibt kein Tracking
+      und keine Werbung. Schriften, Symbole, Bilder und das Video auf der Startseite liefern wir selbst aus. Inhalte von
+      Drittanbietern lädt nur die Live-Lagekarte im Briefing, und erst, wenn du sie ausdrücklich öffnest (Abschnitt 7).
     </p>
 
     <h2>1. Verantwortlich</h2>
@@ -161,9 +161,30 @@ const cookies = [
       Abo wird dann gelöscht, ebenso wenn der Push-Dienst es für abgelaufen erklärt, und spätestens mit deiner Akte.
     </p>
     <p>
+      Lagekarten im Briefing zeichnen die Zeus im Dienst PLANOPS (maps.plan-ops.fr). Das Vorschaubild holt das Portal selbst
+      und liefert es aus; beim Ansehen hast du dabei keinen Kontakt zu PLANOPS. Erst wenn du „Live-Karte öffnen“ wählst und
+      „Karte laden“ bestätigst, lädt dein Browser die Karte direkt von maps.plan-ops.fr. Dabei erhält PLANOPS deine IP-Adresse
+      und Browserdaten und kann eigene Cookies setzen; dort gilt die Datenschutzerklärung von PLANOPS. Rechtsgrundlage ist deine
+      Einwilligung (Art. 6 Abs. 1 lit. a DSGVO, § 25 Abs. 1 TDDDG). Wählst du „Für dieses Gerät merken“, legt das Portal nur
+      diese Wahl im Speicher deines Browsers ab; „Zustimmung zurücknehmen“ unter der Karte löscht sie wieder.
+    </p>
+    <p>
+      In der Einsatz-Galerie können Teilnehmer eines Einsatzes Screenshots hochladen, andere Teilnehmer darauf markieren, einmal
+      pro Woche für ein Bild stimmen und Bilder melden. Dein Browser verkleinert jedes Bild vor dem Hochladen; dabei fallen
+      eingebettete Kamera- und Ortsdaten (EXIF) weg. Gespeichert werden das Bild, Titel, Phase, wer es hochgeladen hat, wer
+      markiert ist, die Stimmen und Meldungen. Die Bilder sehen nur angemeldete Mitglieder. Das Bild der Woche erscheint auf der
+      öffentlichen Startseite nur, wenn die Einheit das im Adminpanel einschaltet, und dann wahlweise ohne oder mit dem
+      Rufnamen des Uploaders. Markierungen kannst du jederzeit selbst entfernen, eigene Bilder jederzeit löschen. Moderatoren
+      können Bilder mit Grund löschen; sie liegen dann standardmäßig 7 Tage im Papierkorb und werden danach endgültig gelöscht.
+      Rechtsgrundlage ist unser berechtigtes Interesse an einem gemeinsamen Erinnerungsalbum der Einheit (Art. 6 Abs. 1 lit. f
+      DSGVO). Wird dein Konto gelöscht, löschen wir deine Uploads mit, außer du willigst im Löschantrag ausdrücklich ein, sie der
+      Einheit anonym zu überlassen; Markierungen, Stimmen und Meldungen fallen in jedem Fall weg.
+    </p>
+    <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
       nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) und, wenn du Push einschaltest, dem Push-Dienst deines Browsers
-      gibt es keine Empfänger, und wir selbst übermitteln sonst keine Daten in Länder außerhalb der EU.
+      gibt es keine Empfänger; PLANOPS erhält Daten nur direkt von deinem Browser, wenn du die Live-Karte lädst. Wir selbst
+      übermitteln sonst keine Daten in Länder außerhalb der EU.
     </p>
 
     <h2>8. Speicherdauer</h2>

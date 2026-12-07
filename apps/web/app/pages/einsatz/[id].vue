@@ -52,6 +52,7 @@ const countdown = computed(() => {
   return `${Math.floor(diff / 864e5)}T ${pad(Math.floor(diff / 36e5) % 24)}:${pad(Math.floor(diff / 6e4) % 60)}:${pad(Math.floor(diff / 1e3) % 60)}`
 })
 
+const mapFailed = ref(false)
 const heroImage = computed(() => mission.value.map.image || mapArtUrl(mission.value.map.name || 'Karte', mission.value.map.biome, 1440, 480))
 const briefing = computed(() => [
   { key: 'lage', label: 'Lage', text: mission.value.briefing.lage },
@@ -278,8 +279,22 @@ const missionHref = computed(() => `/portal/missionen/${mission.value.id}`)
         >
           Das Briefing steht noch aus.
         </p>
+        <figure
+          v-if="mission.mapPreview && !mapFailed"
+          class="m-0 flex max-w-2xl flex-col gap-2"
+          data-testid="guest-map"
+        >
+          <EuLabel>LAGEKARTE</EuLabel>
+          <img
+            :src="mission.mapPreview"
+            alt="Lagekarte der Mission"
+            loading="lazy"
+            class="block w-full rounded-md border border-line"
+            @error="mapFailed = true"
+          >
+        </figure>
         <p class="m-0 text-[13px] text-ink-dim">
-          Durchführung im Detail, Funk und Lagekarten gibt es nur für Mitglieder.
+          Durchführung im Detail, Funk und {{ mission.mapPreview ? 'die Live-Karte' : 'Lagekarten' }} gibt es nur für Mitglieder.
         </p>
       </section>
 

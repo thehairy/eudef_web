@@ -132,6 +132,25 @@ const peak = computed(() => Math.max(1, ...(me.value?.perWeek ?? [])))
             </NuxtLink>
           </div>
 
+          <NuxtLink
+            v-if="data?.galleryWeek"
+            :to="`/portal/missionen/${data.galleryWeek.missionId}?tab=bilder&bild=${data.galleryWeek.id}`"
+            class="flex flex-col gap-2 overflow-hidden rounded-md border border-line bg-surface-100 text-ink-muted no-underline hover:border-line-strong"
+            data-testid="dash-gallery-week"
+          >
+            <img
+              :src="data.galleryWeek.thumb"
+              :alt="data.galleryWeek.title || 'Bild der Woche'"
+              class="block aspect-video w-full object-cover"
+              loading="lazy"
+            >
+            <span class="flex flex-col gap-1 px-4 pb-3">
+              <EuLabel class="text-gold-text">BILD DER WOCHE · KW {{ data.galleryWeek.weekNo }}</EuLabel>
+              <span class="text-[15px] font-semibold text-ink-soft">{{ data.galleryWeek.title || 'Ohne Titel' }}</span>
+              <span class="font-mono text-[12px]">{{ data.galleryWeek.missionTitle }}{{ data.galleryWeek.by ? ` · von ${data.galleryWeek.by}` : '' }} · {{ data.galleryWeek.votes }} {{ data.galleryWeek.votes === 1 ? 'Stimme' : 'Stimmen' }}</span>
+            </span>
+          </NuxtLink>
+
           <div
             v-if="me"
             class="flex flex-col gap-2.5 rounded-md border border-line bg-surface-100 px-4 py-3"

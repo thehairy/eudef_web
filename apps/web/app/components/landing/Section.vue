@@ -435,6 +435,24 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
         </div>
       </div>
 
+      <!-- Bild der Woche (Einsatz-Galerie) -->
+      <figure
+        v-else-if="b.type === 'weekly' && src.live.weekly"
+        class="m-0 flex flex-col overflow-hidden rounded-md border border-line bg-surface-200"
+      >
+        <img
+          :src="src.live.weekly.image"
+          :alt="src.live.weekly.title || 'Bild der Woche'"
+          class="block max-h-[70vh] w-full object-cover"
+          loading="lazy"
+        >
+        <figcaption class="flex flex-wrap items-baseline gap-x-3 gap-y-1 px-6 py-4">
+          <span class="font-mono text-[12px] uppercase tracking-wider text-gold-text">Bild der Woche · KW {{ src.live.weekly.weekNo }}</span>
+          <strong class="text-[16px]">{{ src.live.weekly.title || src.live.weekly.mission }}</strong>
+          <span class="text-[14px] text-ink-muted">{{ src.live.weekly.title ? src.live.weekly.mission : '' }}{{ src.live.weekly.by ? ` · von ${src.live.weekly.by}` : '' }}</span>
+        </figcaption>
+      </figure>
+
       <!-- Gerade online -->
       <div
         v-else-if="b.type === 'online' && src.live.online"

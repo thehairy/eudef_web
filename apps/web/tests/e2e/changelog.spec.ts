@@ -7,7 +7,7 @@ import { openDb } from './support/seed.ts'
 /**
  * 07 Changelog (Patchnotes): Ausgaben schreiben und veröffentlichen (07.2 Redaktion), lesen mit Filtern und
  * „seit deinem letzten Besuch“; Eingang aus GitHub und die Brücke aus 07.1. Die PRs kommen aus der GitHub-Attrappe
- * (Repo muster/portal): #2 hat einen Abschnitt „Für Mitglieder“, #3 eine Migration, #7/#8 sind offen.
+ * (Repo muster/portal): #2 hat einen Abschnitt „Für Mitglieder“, #3 eine Migration, #7/#8 sind offen, #10 liegt im Stack auf #8.
  */
 const url = () => (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
 
@@ -140,7 +140,13 @@ test.describe('Changelog', () => {
     // 07.1: offene PRs, Umfang, Migration, Stand im Changelog, Übernahme
     await page.goto('/portal/changelog/github')
     const open = page.getByTestId('github-open')
-    await expect(open.getByTestId('github-open-pull')).toHaveCount(2)
+    // #10 zielt auf den Zweig von #8; beide stehen als Stack-Block oben, oberster PR zuerst
+    await expect(open.getByTestId('github-open-pull')).toHaveCount(3)
+    await expect(open.getByTestId('github-stack-head')).toHaveText(/Stack #11 · 2 PRs/i)
+    await expect(open.getByTestId('github-open-pull').nth(0)).toContainText('Kachel-Farben: Legende')
+    await expect(open.getByTestId('github-open-pull').nth(0).getByTestId('github-stack')).toHaveText(/Stack 2\/2/i)
+    await expect(open.getByTestId('github-open-pull').nth(1)).toContainText('Kachel-Farben prüfen')
+    await expect(open.getByTestId('github-open-pull').nth(1).getByTestId('github-stack')).toHaveText(/Stack 1\/2/i)
     await expect(open.getByTestId('github-open-pull').filter({ hasText: 'Neue Testseite im Bau' })).toContainText('In Arbeit')
     await expect(open.getByTestId('github-open-pull').filter({ hasText: 'Kachel-Farben prüfen' })).toContainText('Im Test')
     await expect(open).not.toContainText('Deploy main')

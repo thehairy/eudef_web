@@ -70,6 +70,10 @@ export default defineNuxtConfig({
     steam: {
       apiBase: 'https://api.steampowered.com',
     },
+    /** Lagekarte: Adresse, von der der Server Vorschaubilder holt (NUXT_PLANOPS_BASE nur für Tests) */
+    planops: {
+      base: 'https://maps.plan-ops.fr',
+    },
     github: {
       repo: 'thehairy/eudef_web',
       token: '',

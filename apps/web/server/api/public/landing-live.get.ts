@@ -7,6 +7,6 @@ export default defineCachedEventHandler(async () => {
   }
   catch (error) {
     console.error('[public/landing-live]', error)
-    return { org: [], online: null }
+    return { org: [], online: null, weekly: null }
   }
 }, { maxAge: 60, name: 'public-landing-live', swr: false })

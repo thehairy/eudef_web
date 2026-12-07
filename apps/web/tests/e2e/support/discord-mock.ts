@@ -3,9 +3,11 @@
  * Bot-Endpunkte für 06.8 Discord (Bot, Server, Rollen, Channels; Bot-Token beliebig).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
  * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen). Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig).
+ * Unter /planops eine PLANOPS-Attrappe (Vorschaubild einer Lagekarte, Karte 4711 mit Token „e2e-lesen-4711“).
  * Start: node tests/e2e/support/discord-mock.ts
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { crc32, deflateSync } from 'node:zlib'
 import { GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
 
 function cookie(req: IncomingMessage, name: string): string | null {
@@ -58,6 +60,37 @@ const ghCommit = (sha: string, message: string, parents = 1) => ({
   commit: { message, author: { name: 'Muster', date: '2026-12-06T14:00:00Z' }, committer: { date: '2026-12-06T14:00:00Z' } },
   author: { login: 'muster' }, parents: Array.from({ length: parents }, (_, i) => ({ sha: `p${i}` })),
 })
+
+/** Kleines PNG (Raster wie eine Karte, Farbe je Phase), damit die Vorschau im Browser wirklich ein Bild ist */
+function planopsPng(phase: number | null): Buffer {
+  const w = 320, h = 180
+  const tint = phase === null ? [86, 110, 72] : [[120, 92, 60], [60, 96, 120], [110, 64, 64]][phase % 3]!
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    raw[y * (w * 3 + 1)] = 0
+    for (let x = 0; x < w; x++) {
+      const grid = x % 40 === 0 || y % 40 === 0
+      const o = y * (w * 3 + 1) + 1 + x * 3
+      raw[o] = grid ? 200 : tint[0]!
+      raw[o + 1] = grid ? 200 : tint[1]!
+      raw[o + 2] = grid ? 190 : tint[2]!
+    }
+  }
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
+    const td = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(td) >>> 0)
+    return Buffer.concat([len, td, crc])
+  }
+  const ihdr = Buffer.alloc(13)
+  ihdr.writeUInt32BE(w, 0)
+  ihdr.writeUInt32BE(h, 4)
+  ihdr[8] = 8 // Bittiefe
+  ihdr[9] = 2 // RGB
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', ihdr), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
 
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://127.0.0.1:${MOCK_PORT}`)
@@ -131,13 +164,23 @@ const server = createServer(async (req, res) => {
   }
 
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls') {
-    // Offene PRs in main: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“); der Deploy-PR #9 geht nach netcup
+    // Offene PRs: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“), #10 im Stack auf #8 (zielt auf dessen Zweig);
+    // der Deploy-PR #9 geht nach netcup
     if (url.searchParams.get('state') === 'open') {
-      return json(res, 200, url.searchParams.get('base') === 'main'
-        ? [{ ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' }, { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' }]
-        : [{ ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false }])
+      const open = [
+        { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
+        { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
+        { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
+        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false },
+      ]
+      const base = url.searchParams.get('base')
+      return json(res, 200, base ? open.filter(p => p.base.ref === base) : open)
     }
     return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
+  }
+  // Stacks: #8 (unten) und #10 (oben)
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/stacks') {
+    return json(res, 200, [{ number: 11, base: { ref: 'main' }, open: true, pull_requests: [{ number: 8, state: 'open', merged_at: null }, { number: 10, state: 'open', merged_at: null }] }])
   }
   // Angaben je PR (Umfang, Dateien): #3 bringt eine Migration mit
   const info = /^\/github\/repos\/muster\/portal\/pulls\/(\d+)(\/files)?$/.exec(url.pathname)
@@ -187,6 +230,18 @@ const server = createServer(async (req, res) => {
         { subjectId: 'sani', subject: 'Erste Hilfe', skillsLevel: 1, totalLevels: 5, points: 150, totalPoints: 700 },
       ],
     })
+  }
+
+  // PLANOPS-Attrappe: nur Karte 4711 mit dem richtigen Nur-lesen-Token liefert ein Bild, sonst „verweigert“ wie das Original
+  const preview = /^\/planops\/ViewMap\/(\d+)\/Preview\/(\d+)$/.exec(url.pathname)
+  if (req.method === 'GET' && preview) {
+    if (preview[1] !== '4711' || url.searchParams.get('t') !== 'e2e-lesen-4711') {
+      res.writeHead(403, { 'Content-Type': 'text/html' })
+      return res.end('Accès refusé')
+    }
+    const phase = url.searchParams.get('phase')
+    res.writeHead(200, { 'Content-Type': 'image/png' })
+    return res.end(planopsPng(phase === null ? null : Number(phase)))
   }
 
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true })

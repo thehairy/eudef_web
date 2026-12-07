@@ -4,6 +4,9 @@
  * und Deploy-PRs (main → netcup, die in einen anderen Zweig gehen) nicht als eigene Einträge.
  * Das Repo ist öffentlich, ein Token ist optional (hebt das Abfragelimit von 60 auf 5000 je Stunde).
  * Antworten werden 10 Minuten im Speicher gehalten; schlägt GitHub fehl, gilt der letzte Stand weiter.
+ * Gestapelte PRs (GitHub Stacked PRs) tragen ihre Stelle im Stack („2/3“). Ein Stack-PR, der in den Zweig des PRs
+ * darunter gemergt wurde, zählt mit, sobald ein tieferer PR des Stacks danach in den Entwicklungszweig gemergt wurde;
+ * offene Stack-PRs erscheinen bei den offenen PRs, auch wenn sie noch auf einen anderen Zweig zielen.
  */
 
 export interface GithubConfig {
@@ -34,6 +37,15 @@ export interface PullEntry {
   body: BodyBlock[]
   /** false = gemergt, aber noch nicht ausgerollt; null = unbekannt */
   live: boolean | null
+  /** Stelle im Stack; null = kein gestapelter PR */
+  stack: StackPlace | null
+}
+
+/** Stelle eines PRs in einem Stack: Stack-Nummer, Position von unten (1 = unterster) und Anzahl der PRs */
+export interface StackPlace {
+  number: number
+  position: number
+  size: number
 }
 
 /** Offener PR in den Entwicklungszweig: Entwurf = „In Arbeit“, sonst „Im Test“ */
@@ -46,6 +58,7 @@ export interface OpenPullEntry {
   updatedAt: string
   draft: boolean
   body: BodyBlock[]
+  stack: StackPlace | null
 }
 
 /** Alle gemergten PRs mit Live-Abgleich (Grundlage für 07.1 und den Changelog-Eingang) */
@@ -216,6 +229,15 @@ interface GhPull {
   created_at?: string
   updated_at?: string
   draft?: boolean
+  base?: { ref: string }
+}
+
+export interface GhStack {
+  number: number
+  base: { ref: string } | null
+  open: boolean
+  /** von unten nach oben */
+  pull_requests: { number: number, state: string, merged_at: string | null }[]
 }
 
 interface GhPullDetail {
@@ -295,10 +317,89 @@ async function fetchPendingPulls(cfg: GithubConfig, pulls: GhPull[]): Promise<{ 
   return { pending: pulls.filter(p => p.merge_commit_sha && ahead.has(p.merge_commit_sha) && !named.has(p.number)).map(p => p.number), liveSince }
 }
 
-/** Offene PRs in den Entwicklungszweig (Deploy-PRs gehen in den ausgerollten Zweig und erscheinen hier nicht) */
+/** Alle offenen PRs, egal in welchen Zweig (gefiltert wird mit den Stacks in fetchSnapshot) */
 async function fetchOpenPulls(cfg: GithubConfig): Promise<GhPull[]> {
-  const q = new URLSearchParams({ state: 'open', base: cfg.branch, sort: 'updated', direction: 'desc', per_page: '100' })
+  const q = new URLSearchParams({ state: 'open', sort: 'updated', direction: 'desc', per_page: '100' })
   return ghJson<GhPull[]>(cfg, `/pulls?${q}`)
+}
+
+/** Stacks (GitHub Stacked PRs), neueste zuerst; ohne Stack-Funktion (z. B. ältere GitHub-Server) leer */
+async function fetchStacks(cfg: GithubConfig): Promise<GhStack[]> {
+  const all: GhStack[] = []
+  try {
+    for (let page = 1; page <= 3; page++) {
+      const list = await ghJson<GhStack[]>(cfg, `/stacks?per_page=100&page=${page}`)
+      if (!Array.isArray(list)) break
+      all.push(...list)
+      if (list.length < 100) break
+    }
+  }
+  catch (e) {
+    if (e instanceof GithubError && e.status === 404) return []
+    throw e
+  }
+  return all
+}
+
+/** Gemergte Stack-PRs ändern sich nicht mehr: einmal geladen, bleiben sie bis zum Neustart im Speicher */
+const stackPullCache = new Map<string, GhPull>()
+
+/** Stack-PRs, die nicht direkt in den Entwicklungszweig gingen, sondern in den Zweig eines tieferen PRs */
+export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly Pick<GhPull, 'number' | 'merged_at'>[], branch: string): number[] {
+  const inBranch = new Map(merged.map(p => [p.number, p.merged_at!]))
+  const out: number[] = []
+  for (const s of stacks) {
+    if (s.base?.ref !== branch) continue
+    s.pull_requests.forEach((p, i) => {
+      if (!p.merged_at || inBranch.has(p.number)) return
+      // Erst wenn ein tieferer PR danach in den Entwicklungszweig kam, ist die Änderung dort angekommen
+      const carried = s.pull_requests.slice(0, i).some(lo => (inBranch.get(lo.number) ?? '') >= p.merged_at!)
+      if (carried) out.push(p.number)
+    })
+  }
+  return out
+}
+
+/** Stelle je PR-Nummer; nur Stacks auf den Entwicklungszweig */
+export function stackPlaces(stacks: readonly GhStack[], branch: string): Map<number, StackPlace> {
+  const out = new Map<number, StackPlace>()
+  for (const s of stacks) {
+    if (s.base?.ref !== branch) continue
+    s.pull_requests.forEach((p, i) => {
+      if (!out.has(p.number)) out.set(p.number, { number: s.number, position: i + 1, size: s.pull_requests.length })
+    })
+  }
+  return out
+}
+
+interface Snapshot {
+  merged: GhPull[]
+  open: GhPull[]
+  places: [number, StackPlace][]
+}
+
+/**
+ * Gemergte und offene PRs samt Stacks in einem Abruf, damit beide Listen denselben Stand zeigen
+ * (sonst steht ein eben gemergter PR noch bis zu 10 Minuten unter „Im Test“ oder fehlt kurz in beiden).
+ */
+async function fetchSnapshot(cfg: GithubConfig): Promise<Snapshot> {
+  const [direct, openAll, stacks] = await Promise.all([fetchMergedPulls(cfg), fetchOpenPulls(cfg), fetchStacks(cfg)])
+  const places = stackPlaces(stacks, cfg.branch)
+  const carried: GhPull[] = []
+  for (const n of carriedStackPulls(stacks, direct, cfg.branch)) {
+    const key = `${cfg.repo}#${n}`
+    let p = stackPullCache.get(key)
+    if (!p) {
+      p = await ghJson<GhPull>(cfg, `/pulls/${n}`)
+      if (p.merged_at) stackPullCache.set(key, p)
+    }
+    if (p.merged_at) carried.push(p)
+  }
+  const merged = [...direct, ...carried].sort((a, b) => b.merged_at!.localeCompare(a.merged_at!))
+  const mergedNumbers = new Set(merged.map(p => p.number))
+  // Offen: in den Entwicklungszweig oder Teil eines Stacks darauf; Deploy-PRs (in den ausgerollten Zweig) nicht
+  const open = openAll.filter(p => !mergedNumbers.has(p.number) && (p.base?.ref === cfg.branch || places.has(p.number)))
+  return { merged, open, places: [...places] }
 }
 
 /** Neue Migrationen eines PRs aus seinen Dateien: packages/db/migrations/0037_name.sql → „0037_name“ */
@@ -345,11 +446,12 @@ async function cached<T>(key: string, load: () => Promise<T>, now: number): Prom
 
 export function clearGithubCache() {
   cache.clear()
+  stackPullCache.clear()
 }
 
 /* ---------- Abfragen ---------- */
 
-function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null): PullEntry {
+function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null, places: Map<number, StackPlace>): PullEntry {
   return {
     number: p.number,
     title: p.title.trim(),
@@ -358,6 +460,7 @@ function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null): Pul
     mergedAt: p.merged_at!,
     body: parseBody(p.body),
     live: pending ? !pending.has(p.number) : null,
+    stack: places.get(p.number) ?? null,
   }
 }
 
@@ -370,7 +473,9 @@ function matches(e: Pick<PullEntry, 'number' | 'title' | 'author' | 'body'>, q: 
 export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise<PullList> {
   checkRepo(cfg)
   const base = `${cfg.repo}@${cfg.branch}`
-  const pulls = await cached(`${base}:pulls`, () => fetchMergedPulls(cfg), now)
+  const snap = await cached(`${base}:pulls`, () => fetchSnapshot(cfg), now)
+  const pulls = { ...snap, value: snap.value.merged }
+  const places = new Map(snap.value.places)
   // Die Markierung ist Zusatz: scheitert der Abgleich, bleibt die Liste trotzdem sichtbar
   let pending: Set<number> | null = null
   let liveSince: string | null = null
@@ -388,7 +493,7 @@ export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise
     }
   }
   return {
-    entries: pulls.value.map(p => toEntry(cfg, p, pending)),
+    entries: pulls.value.map(p => toEntry(cfg, p, pending, places)),
     pendingCount: pending ? pending.size : null,
     liveSince,
     fetchedAt: new Date(pulls.at).toISOString(),
@@ -398,13 +503,14 @@ export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise
   }
 }
 
-/** Offene PRs in den Entwicklungszweig, zuletzt geänderte zuerst */
+/** Offene PRs in den Entwicklungszweig und offene Stack-PRs darauf, zuletzt geänderte zuerst */
 export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promise<{ pulls: OpenPullEntry[], stale: boolean }> {
   checkRepo(cfg)
-  const r = await cached(`${cfg.repo}@${cfg.branch}:open`, () => fetchOpenPulls(cfg), now)
+  const r = await cached(`${cfg.repo}@${cfg.branch}:pulls`, () => fetchSnapshot(cfg), now)
+  const places = new Map(r.value.places)
   return {
     stale: r.stale,
-    pulls: r.value.map(p => ({
+    pulls: r.value.open.map(p => ({
       number: p.number,
       title: p.title.trim(),
       url: p.html_url || `https://github.com/${cfg.repo}/pull/${p.number}`,
@@ -413,6 +519,7 @@ export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promis
       updatedAt: p.updated_at ?? p.created_at ?? '',
       draft: Boolean(p.draft),
       body: parseBody(p.body),
+      stack: places.get(p.number) ?? null,
     })),
   }
 }

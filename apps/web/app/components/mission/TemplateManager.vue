@@ -4,7 +4,7 @@
  * Presets). Team-Vorlagen mit Voreinstellung Aktiv / Bei Bedarf / Aus, Presets für einzelne Teams, Begrenzungen.
  */
 import type { StoredGroup } from '@eudef/db'
-import { checkLimits, GROUP_KIND_LABELS, type LimitScope, SCOPE_LABELS, SIDES } from '@eudef/domain'
+import { checkLimits, GROUP_KIND_LABELS, type LimitScope, type ListRadio, normalizeListRadio, type RadioDevice, SCOPE_LABELS, SIDES } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 type Tab = 'sets' | 'presets' | 'limits'
@@ -12,15 +12,16 @@ type Tab = 'sets' | 'presets' | 'limits'
 const props = defineProps<{ api: string, admin: boolean, only?: Tab }>()
 const toast = useToast()
 const { data, refresh, error } = await useFetch<{
-  teamSets: { id: number, name: string, isStandard: boolean, groups: StoredGroup[] }[]
+  teamSets: { id: number, name: string, isStandard: boolean, radio: ListRadio | null, groups: StoredGroup[] }[]
   presets: StoredGroup[]
   sharedPresets: StoredGroup[]
-  standard: { id: number, name: string, groups: StoredGroup[] } | null
+  standard: { id: number, name: string, radio: ListRadio | null, groups: StoredGroup[] } | null
   limits: { id: number, roleIds: number[], perRole: boolean, scope: LimitScope, min: number | null, max: number | null, note: string }[]
   roles: { id: number, name: string, areaId: number, disabled: boolean }[]
   areas: { id: number, code: string, name: string }[]
   dlcs: { id: number, name: string }[]
   members: { id: number, callsign: string }[]
+  radios: RadioDevice[]
 }>(props.api, { key: props.api })
 
 const TABS = computed(() => [
@@ -29,7 +30,7 @@ const TABS = computed(() => [
   { key: 'limits' as Tab, label: 'Begrenzungen' },
 ])
 const tab = ref<Tab>(props.only ?? 'sets')
-const lists = computed(() => ({ roles: data.value?.roles ?? [], areas: data.value?.areas ?? [], dlcs: data.value?.dlcs ?? [], members: data.value?.members ?? [], limits: data.value?.limits ?? [] }))
+const lists = computed(() => ({ roles: data.value?.roles ?? [], areas: data.value?.areas ?? [], dlcs: data.value?.dlcs ?? [], members: data.value?.members ?? [], limits: data.value?.limits ?? [], radios: data.value?.radios ?? [] }))
 const roleName = (id: number) => data.value?.roles.find(r => r.id === id)?.name ?? '?'
 const busy = ref(false)
 async function send(body: Record<string, unknown>, ok: string) {
@@ -54,27 +55,33 @@ const strip = (g: StoredGroup): StoredGroup => ({ ...structuredClone(toRaw(g)), 
 const setId = ref<number | null>(null)
 const name = ref('')
 const groups = ref<StoredGroup[]>([])
+/** Longrange-Netze der Vorlage (Funkplan) */
+const radio = ref<ListRadio>({ nets: [] })
 const baseSig = ref('')
+const sig = () => JSON.stringify([name.value, groups.value, radio.value])
 function loadSet(id: number | null) {
   const t = data.value?.teamSets.find(x => x.id === id) ?? null
   setId.value = t?.id ?? null
   name.value = t?.name ?? 'Neue Vorlage'
   groups.value = t ? structuredClone(toRaw(t.groups)) : []
-  baseSig.value = JSON.stringify([name.value, groups.value])
+  radio.value = normalizeListRadio(t?.radio ? structuredClone(toRaw(t.radio)) : null)
+  baseSig.value = sig()
 }
 watch(data, (d) => {
   if (!d) return
   if (!d.teamSets.some(t => t.id === setId.value)) loadSet(d.teamSets.find(t => t.isStandard)?.id ?? d.teamSets[0]?.id ?? null)
   else loadSet(setId.value)
 }, { immediate: true })
-const dirty = computed(() => JSON.stringify([name.value, groups.value]) !== baseSig.value)
+const dirty = computed(() => sig() !== baseSig.value)
 const current = computed(() => data.value?.teamSets.find(t => t.id === setId.value) ?? null)
 function newSet(e: Event) {
   const el = e.target as HTMLSelectElement
   const v = el.value
   el.value = ''
   if (!v) return
-  const src = v === '__std' ? data.value?.standard?.groups : v === '__empty' ? [] : data.value?.teamSets.find(t => String(t.id) === v)?.groups
+  const srcSet = v === '__std' ? data.value?.standard : v === '__empty' ? null : data.value?.teamSets.find(t => String(t.id) === v)
+  const src = srcSet?.groups ?? []
+  radio.value = normalizeListRadio(srcSet?.radio ? structuredClone(toRaw(srcSet.radio)) : null)
   setId.value = null
   name.value = v === '__empty' ? 'Neue Vorlage' : `Kopie von ${v === '__std' ? data.value?.standard?.name : data.value?.teamSets.find(t => String(t.id) === v)?.name}`
   groups.value = (src ?? []).map(strip)
@@ -94,10 +101,11 @@ function addTeam() {
   open.value = groups.value.length - 1
 }
 /** JSON-Import: als neue, ungespeicherte Vorlage in den Editor */
-function importSet(f: { name: string, groups: StoredGroup[] }) {
+function importSet(f: { name: string, groups: StoredGroup[], radio?: ListRadio | null }) {
   setId.value = null
   name.value = f.name
   groups.value = f.groups
+  radio.value = normalizeListRadio(f.radio ?? null)
   baseSig.value = ''
   open.value = null
 }
@@ -108,7 +116,7 @@ async function deleteSet(id: number) {
   await send({ op: 'deleteSet', id }, 'Vorlage gelöscht.')
 }
 async function saveSet() {
-  const r = await send({ op: 'saveSet', id: setId.value, name: name.value, groups: groups.value }, 'Vorlage gespeichert.')
+  const r = await send({ op: 'saveSet', id: setId.value, name: name.value, groups: groups.value, radio: radio.value }, 'Vorlage gespeichert.')
   if (r?.id) loadSet(r.id)
 }
 /* Verstöße der bearbeiteten Vorlage, in 06.1 wie in 02.1 („Aus“ zählt nicht, Ausbildung ist ausgenommen) */
@@ -258,7 +266,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           <MissionTemplateFile
             :lists="lists"
             type="teamSet"
-            :current="{ name, groups }"
+            :current="{ name, groups, radio }"
             @import="importSet"
           />
         </div>
@@ -287,6 +295,12 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           </EuButton>
         </div>
       </div>
+      <MissionTemplateRadio
+        v-if="data"
+        v-model:groups="groups"
+        v-model:list="radio"
+        :devices="data.radios"
+      />
       <EuCardHead>
         <EuLabel>TEAM-VORLAGEN</EuLabel>
         <span
@@ -391,6 +405,13 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
         <p class="m-0 mt-1.5 text-[13px] text-ink-muted">
           {{ g.slots.map(s => roleName(s.roleId)).join(', ') || 'Noch keine Slots' }}
         </p>
+        <MissionTeamRadio
+          v-if="data && g.mode !== 'off'"
+          :groups="groups"
+          :index="gi"
+          :list="radio"
+          :devices="data.radios"
+        />
         <MissionSlotListEditor
           v-if="open === gi && data"
           v-model="groups"

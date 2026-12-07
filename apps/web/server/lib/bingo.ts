@@ -1,0 +1,562 @@
+/**
+ * Missions-Bingo (Regeln in @eudef/domain bingo.ts, Tabellen in packages/db schema/bingo.ts).
+ *
+ * Ablauf: Mitglieder schalten Bingo im Konto an (bingo_player). Zum Missionsbeginn teilt das Portal jedem Mitspieler
+ * (Rückmeldung „Ja“ oder eingeteilt, Bingo an) eine Karte aus. Wer später dazukommt, bekommt seine Karte beim ersten
+ * Öffnen. Meldungen markieren ein Feld bei allen; Einsprüche ab der eingestellten Zahl nehmen sie zurück. Bingo wird
+ * aus den gültigen Meldungen berechnet, nicht gespeichert. Nach dem Ende schließt der Minutentakt die Runde ab und
+ * postet das Ergebnis, wenn das unter Verbindungen → Discord eingeschaltet ist (Standard aus).
+ *
+ * Hauptschalter im Adminpanel (setting 'bingo', Standard aus): aus = kein Reiter, keine Konto-Karte, keine Runden.
+ * Felder über eine Person zählen nur, solange sie selbst mitspielt; schaltet sie Bingo aus, verschwinden sie überall.
+ */
+import { and, asc, eq, gte, inArray, isNull, lte, schema as s } from '@eudef/db'
+import {
+  autoRef, BINGO_AUTO, BINGO_AUTO_LABEL, BINGO_FREE, BINGO_NEEDED, BINGO_SETTING, type BingoAutoKey, bingoFieldProblem,
+  type BingoPhase, bingoPhase, type BingoSettings, cardProgress, dealCard, eligibleRefs, fieldRef, firstBingo,
+  normalizeBingoSettings, parseBingoRef, seedOf,
+} from '@eudef/domain'
+import { loadStoredSettings } from './discord-settings.ts'
+import { type Actor, ServiceError } from './member-admin.ts'
+import { notifyMembers } from './notifications.ts'
+import { enqueuePost } from './outbox.ts'
+import type { Db } from './people.ts'
+
+const HOUR = 3_600_000
+
+/* ── Einstellungen ─────────────────────────────────────────────────────────── */
+
+export async function loadBingoSettings(db: Db): Promise<BingoSettings> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, BINGO_SETTING)).limit(1)
+  return normalizeBingoSettings(row?.value)
+}
+
+export async function saveBingoSettings(db: Db, actor: Actor, input: BingoSettings) {
+  const value = normalizeBingoSettings(input)
+  await db.insert(s.setting).values({ key: BINGO_SETTING, value, updatedById: actor.id })
+    .onDuplicateKeyUpdate({ set: { value, updatedById: actor.id } })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'bingo.settings', entity: 'setting', entityId: BINGO_SETTING, data: { enabled: value.enabled, objections: value.objections } })
+  return value
+}
+
+async function requireEnabled(db: Db): Promise<BingoSettings> {
+  const st = await loadBingoSettings(db)
+  if (!st.enabled) throw new ServiceError('Missions-Bingo ist im Adminpanel ausgeschaltet.', 404)
+  return st
+}
+
+/* ── Mitspieler und Feldpool ──────────────────────────────────────────────── */
+
+/** Alle, die Bingo angeschaltet haben (nur aktive Mitglieder) */
+async function optedIn(db: Db): Promise<Map<number, { callsign: string, notify: boolean }>> {
+  const rows = await db.select({ id: s.bingoPlayer.memberId, notify: s.bingoPlayer.notify, callsign: s.member.callsign })
+    .from(s.bingoPlayer).innerJoin(s.member, eq(s.member.id, s.bingoPlayer.memberId))
+    .where(and(isNull(s.member.dischargedOn), eq(s.member.kind, 'person')))
+  return new Map(rows.map(r => [r.id, { callsign: r.callsign, notify: r.notify }]))
+}
+
+/** Mitspieler einer Mission: Bingo an und Rückmeldung „Ja“ oder in einem Slot eingeteilt */
+async function missionPlayerIds(db: Db, missionId: number, opted: ReadonlyMap<number, unknown>): Promise<number[]> {
+  const [yes, seated] = await Promise.all([
+    db.select({ id: s.signup.memberId }).from(s.signup).where(and(eq(s.signup.missionId, missionId), eq(s.signup.status, 'yes'))),
+    db.select({ id: s.slotAssignment.memberId }).from(s.slotAssignment).where(eq(s.slotAssignment.missionId, missionId)),
+  ])
+  return [...new Set([...yes, ...seated].map(r => r.id))].filter(id => opted.has(id)).sort((a, b) => a - b)
+}
+
+interface PoolRow { id: number, text: string, subjectId: number | null, createdById: number | null }
+
+async function loadPool(db: Db): Promise<PoolRow[]> {
+  return db.select({ id: s.bingoField.id, text: s.bingoField.text, subjectId: s.bingoField.subjectId, createdById: s.bingoField.createdById })
+    .from(s.bingoField).orderBy(asc(s.bingoField.text))
+}
+
+const activeAuto = (st: BingoSettings) => BINGO_AUTO.filter(k => st.auto[k])
+
+/* ── Runde und Karten ─────────────────────────────────────────────────────── */
+
+interface MissionRow { id: number, title: string, status: string, startsAt: Date, endsAt: Date, plannedEndsAt: Date | null, abortedAt: Date | null }
+
+async function loadMission(db: Db, missionId: number): Promise<MissionRow | null> {
+  const [m] = await db.select({
+    id: s.mission.id, title: s.mission.title, status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt,
+    plannedEndsAt: s.mission.plannedEndsAt, abortedAt: s.mission.abortedAt,
+  }).from(s.mission).where(eq(s.mission.id, missionId))
+  return m ?? null
+}
+
+function isDuplicate(e: unknown): boolean {
+  for (let c: unknown = e, i = 0; c && i < 4; c = (c as { cause?: unknown }).cause, i++) {
+    if ((c as { code?: string }).code === 'ER_DUP_ENTRY') return true
+  }
+  return false
+}
+
+/** Karte austeilen; null, wenn der Pool zu klein ist. Vorhandene Karte bleibt. */
+async function dealFor(db: Db, missionId: number, memberId: number, players: ReadonlySet<number>, pool: readonly PoolRow[], st: BingoSettings, now: Date) {
+  const opted = pool.filter(f => f.subjectId == null || players.has(f.subjectId))
+  const cells = dealCard(eligibleRefs(opted, players, memberId, activeAuto(st)), seedOf(`${missionId}:${memberId}:${now.getTime()}`))
+  if (!cells) return null
+  try {
+    await db.insert(s.bingoCard).values({ missionId, memberId, cells, dealtAt: now })
+  }
+  catch (e) {
+    if (!isDuplicate(e)) throw e
+  }
+  return cells
+}
+
+/** Ab Beginn: Runde anlegen und allen Mitspielern Karten austeilen (idempotent) */
+async function ensureRound(db: Db, m: MissionRow, st: BingoSettings, now: Date) {
+  if (bingoPhase(m, now) !== 'live') return
+  const [round] = await db.select().from(s.bingoRound).where(eq(s.bingoRound.missionId, m.id))
+  if (round) return
+  try {
+    await db.insert(s.bingoRound).values({ missionId: m.id, dealtAt: now })
+  }
+  catch (e) {
+    if (isDuplicate(e)) return
+    throw e
+  }
+  const opted = await optedIn(db)
+  const players = await missionPlayerIds(db, m.id, opted)
+  const pool = await loadPool(db)
+  for (const id of players) await dealFor(db, m.id, id, new Set(players), pool, st, now)
+}
+
+/** Automatische Felder setzen, die das Portal erkennt (Meldung ohne Person) */
+async function autoReports(db: Db, m: MissionRow, st: BingoSettings, now: Date) {
+  const want: BingoAutoKey[] = []
+  if (st.auto.late_signoff) {
+    const late = await db.select({ id: s.signup.memberId }).from(s.signup).where(and(
+      eq(s.signup.missionId, m.id), eq(s.signup.status, 'no'),
+      gte(s.signup.updatedAt, new Date(m.startsAt.getTime() - HOUR)), lte(s.signup.updatedAt, m.startsAt),
+    )).limit(1)
+    if (late.length) want.push('late_signoff')
+  }
+  if (st.auto.empty_slot && now >= m.startsAt) {
+    const groups = await db.select({ id: s.slotGroup.id, mode: s.slotGroup.mode, isOpen: s.slotGroup.isOpen }).from(s.slotGroup).where(eq(s.slotGroup.missionId, m.id))
+    const used = groups.filter(g => g.mode === 'on' || (g.mode === 'on_demand' && g.isOpen)).map(g => g.id)
+    if (used.length) {
+      const [slots, taken] = await Promise.all([
+        db.select({ id: s.slot.id }).from(s.slot).where(inArray(s.slot.groupId, used)),
+        db.select({ id: s.slotAssignment.slotId }).from(s.slotAssignment).where(eq(s.slotAssignment.missionId, m.id)),
+      ])
+      const takenIds = new Set(taken.map(t => t.id))
+      if (slots.some(x => !takenIds.has(x.id))) want.push('empty_slot')
+    }
+  }
+  if (st.auto.ended_early && (m.plannedEndsAt || m.abortedAt)) want.push('ended_early')
+  if (!want.length) return
+  const have = new Set((await db.select({ ref: s.bingoReport.ref }).from(s.bingoReport).where(eq(s.bingoReport.missionId, m.id))).map(r => r.ref))
+  for (const k of want) {
+    if (have.has(autoRef(k))) continue
+    try {
+      await db.insert(s.bingoReport).values({ missionId: m.id, ref: autoRef(k), reportedById: null, at: now })
+    }
+    catch (e) {
+      if (!isDuplicate(e)) throw e
+    }
+  }
+}
+
+/* ── Stand einer Runde ────────────────────────────────────────────────────── */
+
+interface RoundData {
+  m: MissionRow
+  st: BingoSettings
+  phase: BingoPhase
+  round: typeof s.bingoRound.$inferSelect | null
+  opted: Map<number, { callsign: string, notify: boolean }>
+  players: number[]
+  pool: Map<number, PoolRow>
+  cards: Map<number, string[]>
+  reports: { id: number, ref: string, by: number | null, at: Date, objections: number[] }[]
+  /** Gültige Meldungen in Reihenfolge */
+  valid: { id: number, ref: string, by: number | null, at: Date }[]
+}
+
+/** Ist das Feld (noch) im Spiel? Gelöschte Felder und Felder über Personen ohne Bingo nicht. */
+function liveRef(ref: string, d: Pick<RoundData, 'pool' | 'opted' | 'st'>): boolean {
+  const r = parseBingoRef(ref)
+  if (!r) return false
+  if (r.kind === 'free') return true
+  if (r.kind === 'auto') return d.st.auto[r.key]
+  const f = d.pool.get(r.id)
+  return !!f && (f.subjectId == null || d.opted.has(f.subjectId))
+}
+
+async function loadRound(db: Db, m: MissionRow, st: BingoSettings, now: Date): Promise<RoundData> {
+  const [roundRows, opted, poolRows, cardRows, reportRows] = await Promise.all([
+    db.select().from(s.bingoRound).where(eq(s.bingoRound.missionId, m.id)),
+    optedIn(db),
+    loadPool(db),
+    db.select().from(s.bingoCard).where(eq(s.bingoCard.missionId, m.id)),
+    db.select().from(s.bingoReport).where(eq(s.bingoReport.missionId, m.id)).orderBy(asc(s.bingoReport.at), asc(s.bingoReport.id)),
+  ])
+  const objections = reportRows.length
+    ? await db.select().from(s.bingoObjection).where(inArray(s.bingoObjection.reportId, reportRows.map(r => r.id)))
+    : []
+  const players = await missionPlayerIds(db, m.id, opted)
+  const pool = new Map(poolRows.map(f => [f.id, f]))
+  const base = { pool, opted, st }
+  const reports = reportRows.map(r => ({ id: r.id, ref: r.ref, by: r.reportedById, at: r.at, objections: objections.filter(o => o.reportId === r.id).map(o => o.memberId) }))
+  return {
+    m,
+    st,
+    phase: bingoPhase(m, now),
+    round: roundRows[0] ?? null,
+    opted,
+    players,
+    pool,
+    // Karten von Personen, die Bingo ausgeschaltet haben, spielen nicht mehr mit
+    cards: new Map(cardRows.filter(c => opted.has(c.memberId)).map(c => [c.memberId, c.cells])),
+    reports,
+    valid: reports.filter(r => r.objections.length < st.objections && liveRef(r.ref, base)),
+  }
+}
+
+interface Standing { memberId: number, callsign: string, best: number, bingoIndex: number | null, bingoAt: Date | null, line: readonly number[] | null, rank: number | null }
+
+function standings(d: RoundData): Standing[] {
+  const refs = d.valid.map(v => v.ref)
+  const marked = new Set(refs)
+  const rows = [...d.cards.entries()].map(([memberId, cells]) => {
+    const idx = firstBingo(cells, refs)
+    const p = cardProgress(cells, marked)
+    return { memberId, callsign: d.opted.get(memberId)?.callsign ?? '?', best: p.best, bingoIndex: idx, bingoAt: idx == null ? null : d.valid[idx]!.at, line: p.line, rank: null as number | null }
+  })
+  const winners = rows.filter(r => r.bingoIndex != null).sort((a, b) => a.bingoIndex! - b.bingoIndex!)
+  // Gleichzeitig (dieselbe Meldung) = gleicher Platz
+  let rank = 0
+  let prev: number | null = null
+  for (const [i, w] of winners.entries()) {
+    if (w.bingoIndex !== prev) rank = i + 1
+    w.rank = rank
+    prev = w.bingoIndex
+  }
+  return rows.sort((a, b) => (a.rank ?? 99) - (b.rank ?? 99) || b.best - a.best || a.callsign.localeCompare(b.callsign, 'de'))
+}
+
+function cellText(ref: string, d: RoundData): { text: string, kind: 'free' | 'field' | 'person' | 'auto' | 'gone' } {
+  const r = parseBingoRef(ref)
+  if (!r) return { text: 'Feld entfernt', kind: 'gone' }
+  if (r.kind === 'free') return { text: 'EUDEF', kind: 'free' }
+  if (r.kind === 'auto') return d.st.auto[r.key] ? { text: BINGO_AUTO_LABEL[r.key].text, kind: 'auto' } : { text: 'Feld entfernt', kind: 'gone' }
+  if (!liveRef(ref, d)) return { text: 'Feld entfernt', kind: 'gone' }
+  const f = d.pool.get(r.id)!
+  return { text: f.text, kind: f.subjectId == null ? 'field' : 'person' }
+}
+
+/** Darf der Reiter „Bingo“ für diese Person erscheinen? */
+export async function bingoTabVisible(db: Db, missionId: number, memberId: number, now = new Date()): Promise<boolean> {
+  const st = await loadBingoSettings(db)
+  if (!st.enabled) return false
+  const m = await loadMission(db, missionId)
+  if (!m || bingoPhase(m, now) === 'off') return false
+  const [me] = await db.select({ id: s.bingoPlayer.memberId }).from(s.bingoPlayer).where(eq(s.bingoPlayer.memberId, memberId))
+  if (!me) return false
+  const [card] = await db.select({ id: s.bingoCard.memberId }).from(s.bingoCard).where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, memberId)))
+  if (card) return true
+  const [yes] = await db.select({ id: s.signup.memberId }).from(s.signup).where(and(eq(s.signup.missionId, missionId), eq(s.signup.memberId, memberId), eq(s.signup.status, 'yes')))
+  const [seat] = await db.select({ id: s.slotAssignment.memberId }).from(s.slotAssignment).where(and(eq(s.slotAssignment.missionId, missionId), eq(s.slotAssignment.memberId, memberId)))
+  return !!yes || !!seat
+}
+
+/** Reiter „Bingo“: Karte, Mitspieler mit Fortschritt, Meldungen. Teilt bei Bedarf Karten aus. */
+export async function bingoState(db: Db, missionId: number, viewer: Actor, now = new Date()) {
+  const st = await requireEnabled(db)
+  const m = await loadMission(db, missionId)
+  if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
+  await ensureRound(db, m, st, now)
+  if (bingoPhase(m, now) !== 'off') await autoReports(db, m, st, now)
+  let d = await loadRound(db, m, st, now)
+  const isPlayer = d.opted.has(viewer.id)
+  if (!isPlayer) throw new ServiceError('Schalte Bingo erst unter Konto & Datenschutz an.', 403)
+  // Später dazugekommen: Karte beim ersten Öffnen während der Runde
+  if (d.phase === 'live' && d.round && !d.cards.has(viewer.id) && d.players.includes(viewer.id)) {
+    await dealFor(db, m.id, viewer.id, new Set(d.players), [...d.pool.values()], st, now)
+    d = await loadRound(db, m, st, now)
+  }
+  if (!d.cards.has(viewer.id) && !d.players.includes(viewer.id)) throw new ServiceError('Bingo spielen alle mit „Ja“ oder Slot in dieser Mission.', 403)
+
+  const table = standings(d)
+  const me = table.find(x => x.memberId === viewer.id) ?? null
+  const marked = new Map(d.valid.map(v => [v.ref, v]))
+  const myCells = d.cards.get(viewer.id) ?? null
+  const win = new Set(me?.line ?? [])
+  const callsign = (id: number | null) => (id == null ? 'Portal' : d.opted.get(id)?.callsign ?? 'ehemaliger Mitspieler')
+  const poolSize = eligibleRefs([...d.pool.values()].filter(f => f.subjectId == null || d.opted.has(f.subjectId)), new Set(d.players), viewer.id, activeAuto(st)).length
+  const winnerOf = new Map<number, string[]>()
+  for (const w of table) {
+    if (w.bingoIndex == null) continue
+    const rid = d.valid[w.bingoIndex]!.id
+    winnerOf.set(rid, [...(winnerOf.get(rid) ?? []), w.callsign])
+  }
+
+  return {
+    missionId: m.id,
+    phase: d.phase,
+    startsAt: m.startsAt.toISOString(),
+    endsAt: m.endsAt.toISOString(),
+    objections: st.objections,
+    dealtAt: d.round?.dealtAt.toISOString() ?? null,
+    playerCount: d.phase === 'pre' ? d.players.length : d.cards.size,
+    poolProblem: !myCells && poolSize < BINGO_NEEDED ? `Im Feldpool sind für dich nur ${poolSize} passende Felder, für eine Karte braucht es ${BINGO_NEEDED}.` : null,
+    card: myCells && d.phase !== 'pre'
+      ? myCells.map((ref, i) => {
+          const c = cellText(ref, d)
+          const rep = marked.get(ref)
+          return { i, ref, text: c.text, kind: c.kind, on: ref === BINGO_FREE || !!rep, mine: rep?.by === viewer.id, win: win.has(i), at: rep?.at.toISOString() ?? null }
+        })
+      : null,
+    me: me ? { best: me.best, rank: me.rank, bingoAt: me.bingoAt?.toISOString() ?? null } : null,
+    players: table.map(x => ({ id: x.memberId, callsign: x.callsign, best: x.best, rank: x.rank, bingoAt: x.bingoAt?.toISOString() ?? null, me: x.memberId === viewer.id })),
+    waiting: d.phase === 'pre' ? d.players.map(id => ({ id, callsign: callsign(id), me: id === viewer.id })) : [],
+    feed: [...d.reports].reverse().map(r => ({
+      id: r.id,
+      ref: r.ref,
+      text: cellText(r.ref, d).text,
+      by: callsign(r.by),
+      auto: r.by == null,
+      mine: r.by === viewer.id,
+      at: r.at.toISOString(),
+      objections: r.objections.map(callsign),
+      objectedByMe: r.objections.includes(viewer.id),
+      voided: r.objections.length >= st.objections,
+      bingoFor: winnerOf.get(r.id) ?? [],
+    })),
+  }
+}
+
+/* ── Meldungen und Einsprüche ─────────────────────────────────────────────── */
+
+async function liveRoundFor(db: Db, missionId: number, viewer: Actor, now: Date) {
+  const st = await requireEnabled(db)
+  const m = await loadMission(db, missionId)
+  if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
+  if (bingoPhase(m, now) !== 'live') throw new ServiceError('Gemeldet wird nur, solange die Mission läuft.', 409)
+  await ensureRound(db, m, st, now)
+  const d = await loadRound(db, m, st, now)
+  if (!d.cards.has(viewer.id)) throw new ServiceError('Du hast in dieser Runde keine Karte.', 403)
+  return d
+}
+
+/** Nach einer Änderung: neue Bingos an alle Mitspieler mit Benachrichtigung (je Sieger einmal) */
+async function announceWinners(db: Db, missionId: number, now: Date) {
+  const m = await loadMission(db, missionId)
+  if (!m) return
+  const d = await loadRound(db, m, await loadBingoSettings(db), now)
+  const winners = standings(d).filter(x => x.rank != null)
+  if (!winners.length) return
+  const to = [...d.cards.keys()].filter(id => d.opted.get(id)?.notify)
+  for (const w of winners) {
+    await notifyMembers(db, to, {
+      title: w.rank === 1 ? `Bingo! ${w.callsign} hat als Erster eine Reihe voll` : `Bingo: ${w.callsign} ist auf Platz ${w.rank}`,
+      body: `${m.title}: ${w.callsign} hat eine Reihe voll.`,
+      link: `/portal/missionen/${m.id}?tab=bingo`,
+      dedupeKey: `bingo:${m.id}:${w.memberId}`,
+    }, now)
+  }
+}
+
+export async function reportEvent(db: Db, missionId: number, viewer: Actor, ref: string, now = new Date()) {
+  const d = await liveRoundFor(db, missionId, viewer, now)
+  const r = parseBingoRef(ref)
+  if (!r || r.kind === 'free') throw new ServiceError('Unbekanntes Feld.', 400)
+  if (r.kind === 'auto') throw new ServiceError('Dieses Feld setzt das Portal selbst.', 400)
+  if (!liveRef(ref, d)) throw new ServiceError('Dieses Feld ist nicht (mehr) im Spiel.', 409)
+  const existing = d.reports.find(x => x.ref === ref)
+  if (existing) throw new ServiceError(existing.objections.length >= d.st.objections ? 'Diese Meldung wurde per Einspruch zurückgenommen.' : 'Schon gemeldet.', 409)
+  try {
+    await db.insert(s.bingoReport).values({ missionId, ref, reportedById: viewer.id, at: now })
+  }
+  catch (e) {
+    if (isDuplicate(e)) throw new ServiceError('Schon gemeldet.', 409)
+    throw e
+  }
+  await announceWinners(db, missionId, now)
+  return bingoState(db, missionId, viewer, now)
+}
+
+export async function withdrawReport(db: Db, missionId: number, viewer: Actor, reportId: number, now = new Date()) {
+  const d = await liveRoundFor(db, missionId, viewer, now)
+  const r = d.reports.find(x => x.id === reportId)
+  if (!r) throw new ServiceError('Meldung nicht gefunden.', 404)
+  if (r.by !== viewer.id) throw new ServiceError('Zurücknehmen kann nur, wer gemeldet hat.', 403)
+  await db.delete(s.bingoReport).where(eq(s.bingoReport.id, reportId))
+  return bingoState(db, missionId, viewer, now)
+}
+
+export async function objectReport(db: Db, missionId: number, viewer: Actor, reportId: number, on: boolean, now = new Date()) {
+  const d = await liveRoundFor(db, missionId, viewer, now)
+  const r = d.reports.find(x => x.id === reportId)
+  if (!r) throw new ServiceError('Meldung nicht gefunden.', 404)
+  if (r.by == null) throw new ServiceError('Automatische Felder setzt das Portal, dagegen gibt es keinen Einspruch.', 409)
+  if (r.by === viewer.id) throw new ServiceError('Gegen die eigene Meldung: einfach zurücknehmen.', 409)
+  if (on) {
+    try {
+      await db.insert(s.bingoObjection).values({ reportId, memberId: viewer.id, at: now })
+    }
+    catch (e) {
+      if (!isDuplicate(e)) throw e
+    }
+  }
+  else {
+    await db.delete(s.bingoObjection).where(and(eq(s.bingoObjection.reportId, reportId), eq(s.bingoObjection.memberId, viewer.id)))
+    await announceWinners(db, missionId, now)
+  }
+  return bingoState(db, missionId, viewer, now)
+}
+
+/* ── Konto: mitspielen, Felder über mich ──────────────────────────────────── */
+
+export async function myBingo(db: Db, memberId: number) {
+  const st = await loadBingoSettings(db)
+  if (!st.enabled) return { enabled: false as const }
+  const [me] = await db.select().from(s.bingoPlayer).where(eq(s.bingoPlayer.memberId, memberId))
+  const about = await db.select({ id: s.bingoField.id, text: s.bingoField.text, by: s.member.callsign }).from(s.bingoField)
+    .leftJoin(s.member, eq(s.member.id, s.bingoField.createdById))
+    .where(eq(s.bingoField.subjectId, memberId)).orderBy(asc(s.bingoField.text))
+  return {
+    enabled: true as const,
+    joined: !!me,
+    notify: me?.notify ?? true,
+    aboutMe: about.map(f => ({ id: f.id, text: f.text, by: f.by ?? 'ehemaliges Mitglied' })),
+  }
+}
+
+export async function setMyBingo(db: Db, memberId: number, patch: { joined?: boolean, notify?: boolean }) {
+  await requireEnabled(db)
+  const [me] = await db.select().from(s.bingoPlayer).where(eq(s.bingoPlayer.memberId, memberId))
+  const joined = patch.joined ?? !!me
+  if (!joined) {
+    await db.delete(s.bingoPlayer).where(eq(s.bingoPlayer.memberId, memberId))
+  }
+  else if (!me) {
+    await db.insert(s.bingoPlayer).values({ memberId, notify: patch.notify ?? true })
+  }
+  else if (patch.notify !== undefined) {
+    await db.update(s.bingoPlayer).set({ notify: patch.notify }).where(eq(s.bingoPlayer.memberId, memberId))
+  }
+  return myBingo(db, memberId)
+}
+
+/** Feldpool für Mitspieler (und Superuser im Adminpanel) */
+export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean }) {
+  const st = await requireEnabled(db)
+  const opted = await optedIn(db)
+  if (!opted.has(viewer.id) && !viewer.isSuperuser) throw new ServiceError('Schalte Bingo erst unter Konto & Datenschutz an.', 403)
+  const rows = await db.select({ id: s.bingoField.id, text: s.bingoField.text, subjectId: s.bingoField.subjectId, createdById: s.bingoField.createdById, by: s.member.callsign })
+    .from(s.bingoField).leftJoin(s.member, eq(s.member.id, s.bingoField.createdById)).orderBy(asc(s.bingoField.text))
+  const name = (id: number | null) => (id == null ? null : opted.get(id)?.callsign ?? null)
+  return {
+    fields: rows
+      // Felder über Personen ohne Bingo sieht niemand (auch kein Superuser: sie sind ausgeblendet, nicht gelöscht)
+      .filter(f => f.subjectId == null || opted.has(f.subjectId))
+      .map(f => ({
+        id: f.id,
+        text: f.text,
+        subject: name(f.subjectId),
+        aboutMe: f.subjectId === viewer.id,
+        by: f.createdById == null ? 'Portal' : f.by ?? 'ehemaliges Mitglied',
+        canDelete: !!viewer.isSuperuser || f.createdById === viewer.id || f.subjectId === viewer.id,
+      })),
+    auto: BINGO_AUTO.map(k => ({ key: k, ...BINGO_AUTO_LABEL[k], on: st.auto[k] })),
+    people: [...opted.entries()].filter(([id]) => id !== viewer.id).map(([id, p]) => ({ id, callsign: p.callsign })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')),
+  }
+}
+
+export async function addBingoField(db: Db, viewer: Actor, input: { text: string, subjectId: number | null }) {
+  await requireEnabled(db)
+  const opted = await optedIn(db)
+  if (!opted.has(viewer.id)) throw new ServiceError('Felder vorschlagen kann, wer Bingo angeschaltet hat.', 403)
+  if (input.subjectId != null && !opted.has(input.subjectId)) throw new ServiceError('Über diese Person gibt es keine Felder: Sie spielt nicht mit.', 409)
+  const existing = (await db.select({ text: s.bingoField.text }).from(s.bingoField)).map(r => r.text)
+  const problem = bingoFieldProblem(input.text, existing)
+  if (problem) throw new ServiceError(problem, 400)
+  const [res] = await db.insert(s.bingoField).values({ text: input.text.trim().replace(/\s+/g, ' '), subjectId: input.subjectId, createdById: viewer.id })
+  return { id: res.insertId }
+}
+
+export async function deleteBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, id: number) {
+  await requireEnabled(db)
+  const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, id))
+  if (!f) throw new ServiceError('Feld nicht gefunden.', 404)
+  if (!viewer.isSuperuser && f.createdById !== viewer.id && f.subjectId !== viewer.id) throw new ServiceError('Löschen dürfen, wer es vorgeschlagen hat, wer genannt ist, und Superuser.', 403)
+  await db.delete(s.bingoField).where(eq(s.bingoField.id, id))
+  await db.delete(s.bingoReport).where(eq(s.bingoReport.ref, fieldRef(id)))
+  if (viewer.isSuperuser && f.createdById !== viewer.id && f.subjectId !== viewer.id) {
+    await db.insert(s.auditLog).values({ actorId: viewer.id, action: 'bingo.field.delete', entity: 'bingo_field', entityId: String(id), data: {} })
+  }
+  return { ok: true }
+}
+
+/* ── Adminpanel ───────────────────────────────────────────────────────────── */
+
+export async function bingoAdmin(db: Db) {
+  const st = await loadBingoSettings(db)
+  const [players, fields, rounds] = await Promise.all([
+    db.select({ id: s.bingoPlayer.memberId }).from(s.bingoPlayer),
+    db.select({ id: s.bingoField.id }).from(s.bingoField),
+    db.select({ id: s.bingoRound.missionId }).from(s.bingoRound),
+  ])
+  return { settings: st, autoLabels: BINGO_AUTO_LABEL, counts: { players: players.length, fields: fields.length, rounds: rounds.length } }
+}
+
+/* ── Minutentakt ──────────────────────────────────────────────────────────── */
+
+function resultText(m: MissionRow, table: Standing[], events: number, siteUrl: string): string {
+  const winners = table.filter(x => x.rank != null).slice(0, 3)
+  const time = (d: Date | null) => (d ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(d) : '')
+  const lines = [`**Bingo · ${m.title}**`]
+  if (winners.length) lines.push(winners.map(w => `${w.rank}. **${w.callsign}** (${time(w.bingoAt)} Uhr)`).join(' · '))
+  else lines.push('Kein Bingo diesmal.')
+  lines.push(`${events} Ereignisse · ${table.length} Mitspieler`)
+  if (siteUrl) lines.push(`${siteUrl.replace(/\/+$/, '')}/portal/missionen/${m.id}?tab=bingo`)
+  return lines.join('\n')
+}
+
+/**
+ * Jede Minute: Karten zum Beginn austeilen, automatische Felder prüfen, beendete Runden abschließen und
+ * (falls unter Verbindungen → Discord eingeschaltet) das Ergebnis posten.
+ */
+export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
+  const st = await loadBingoSettings(db)
+  const res = { dealt: 0, finished: 0, posted: 0 }
+  if (!st.enabled) return res
+  const recent = await db.select({ id: s.mission.id }).from(s.mission).where(and(
+    inArray(s.mission.status, ['published', 'ended']), lte(s.mission.startsAt, now), gte(s.mission.endsAt, new Date(now.getTime() - 6 * HOUR)),
+  ))
+  const open = await db.select({ id: s.bingoRound.missionId }).from(s.bingoRound).where(isNull(s.bingoRound.finishedAt))
+  const ids = [...new Set([...recent, ...open].map(r => r.id))]
+  if (!ids.length) return res
+  const discord = await loadStoredSettings(db)
+  for (const id of ids) {
+    const m = await loadMission(db, id)
+    if (!m) continue
+    const phase = bingoPhase(m, now)
+    if (phase === 'off') {
+      await db.update(s.bingoRound).set({ finishedAt: now }).where(and(eq(s.bingoRound.missionId, id), isNull(s.bingoRound.finishedAt)))
+      continue
+    }
+    const had = (await db.select({ id: s.bingoRound.missionId }).from(s.bingoRound).where(eq(s.bingoRound.missionId, id))).length
+    await ensureRound(db, m, st, now)
+    if (!had && phase === 'live') res.dealt++
+    await autoReports(db, m, st, now)
+    if (phase !== 'over') continue
+    const d = await loadRound(db, m, st, now)
+    if (!d.round || d.round.finishedAt) continue
+    const [upd] = await db.update(s.bingoRound).set({ finishedAt: now }).where(and(eq(s.bingoRound.missionId, id), isNull(s.bingoRound.finishedAt)))
+    if (!upd.affectedRows) continue
+    res.finished++
+    await announceWinners(db, id, now)
+    const target = discord.bingo
+    if (discord.enabled && target.enabled && target.channelId && d.cards.size) {
+      await enqueuePost(db, { target: 'channel', channelId: target.channelId, message: { content: resultText(m, standings(d), d.valid.length, siteUrl), pingRoleId: target.pingRoleId || undefined } }, now)
+      await db.update(s.bingoRound).set({ postedAt: now }).where(eq(s.bingoRound.missionId, id))
+      res.posted++
+    }
+  }
+  return res
+}

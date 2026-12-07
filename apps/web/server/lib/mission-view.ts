@@ -2,15 +2,19 @@
  * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
  * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNull, like, or, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, or, schema as s } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, briefingVars, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
+  abortHoursFor, abortHoursLabel, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
+  defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
+  type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole,
 } from '@eudef/domain'
 import {
-  buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, missionPending, signupOf,
+  buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { leadGroupsOf, loadRadioDevices } from './radio.ts'
+import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
@@ -374,8 +378,11 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const [loadout] = st.m.loadoutId ? await db.select().from(s.catalogLoadout).where(eq(s.catalogLoadout.id, st.m.loadoutId)) : []
   const [brief] = await db.select().from(s.briefing).where(eq(s.briefing.missionId, missionId))
   const [training] = await db.select().from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId))
-  const [radio] = await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.isDefault, true))
+  const devices = await loadRadioDevices(db)
+  const radio = defaultDevice(devices, 'kurz')
   const b = normalizeBriefing(brief?.data ?? {})
+  const radioList = st.m.radio ? normalizeListRadio(st.m.radio) : null
+  const plan = hasRadio(st.groups, radioList) ? radioPlan(st.groups, radioList ?? { nets: [] }, devices) : null
   const leadOf = (gk: string) => {
     const g = st.groups.find(x => x.key === gk)
     if (!g) return ''
@@ -405,15 +412,19 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     yesCount: participants.filter(p => p.status === 'yes').length,
     groups: st.groups,
     briefing: b,
+    radio: plan,
   })
   const vm = varMap(vars)
   const rej = await lastRejection(db, missionId)
   const [opOfMission] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
   const approverName = st.approval?.approvedById ? (await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, st.approval.approvedById)))[0]?.c ?? '' : ''
   const [settings] = await db.select({ slotView: s.accountSetting.slotView }).from(s.accountSetting).where(eq(s.accountSetting.memberId, v.memberId))
+  const bingo = await bingoTabVisible(db, missionId, v.memberId, now)
 
   return {
     id: st.m.id,
+    /** Reiter „Bingo“ zeigen (Modul an, Bingo im Konto an, mit „Ja“ oder Slot dabei) */
+    bingo,
     eventNo: st.m.eventNo,
     type: st.m.type,
     typeLabel: eventTypeLabel(st.m.type),
@@ -505,16 +516,59 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     slotLog: slotLog.map(l => ({ id: l.id, at: l.at, text: logText(l), tone: tone(l.action) })),
     missionLog: mlog.map(l => ({ id: l.id, at: l.at, kind: l.kind, text: l.text, items: l.items ?? [], by: nameOf(l.actorId) })),
     briefing: {
-      data: b,
-      resolved: Object.fromEntries(Object.entries(b).map(([k, val]) => [k, typeof val === 'string' ? resolvePlaceholders(val, vm.values) : val])),
+      data: { ...b, map: mapForViewer(b.map, manage || (st.m.status === 'ended' && v.permissions.includes('event.edit'))) },
+      resolved: Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'map').map(([k, val]) => [k, typeof val === 'string' ? resolvePlaceholders(val, vm.values) : val])),
       vars,
       open: openPlaceholders(b, vm),
-      nets: radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
+      nets: plan ? [] : radioNets(st.groups, b, radio?.name ?? '', { zeus: nameOf(st.zeusIds[0]), platoon: platoonLead, groups: leads }),
+      /** Funkplan aus der Slotliste (neue Missionen); null = alte Mission, Funk steht in `nets` */
+      radio: plan ? await radioView(db, st, plan, radioList ?? { nets: [] }, devices, { manage, memberId: v.memberId, myKey, nameOf }) : null,
       updatedAt: brief?.updatedAt ?? null,
       /** Lagekarte / Operationsskizze (ME-33) */
       attachments: await listAttachments(db, missionId),
     },
     unlockShort: UNLOCK_SHORT,
+  }
+}
+
+/** Funkplan für die Einsatzseite: Netze mit Führer, Hinweise, Funkzettel, was der Betrachter ändern darf, Werte der Vorlage */
+async function radioView(db: Db, st: MissionState, plan: RadioPlanNet[], list: ListRadio, devices: RadioDevice[], o: { manage: boolean, memberId: number, myKey: string | null, nameOf: (id: number | null | undefined) => string }) {
+  const holder = (g: GroupDef, role: 'lead' | 'squadLead', squad?: string) => {
+    const i = g.slots.findIndex((x, idx) => slotRadioRole(g, idx) === role && (squad === undefined || x.squadKey === squad))
+    return i >= 0 ? o.nameOf(st.assignment[slotKey(g.key, i)]) : ''
+  }
+  const lead = (n: RadioPlanNet) => {
+    if (n.kind === 'lr') return o.nameOf(st.zeusIds[0])
+    const g = st.groups.find(x => x.key === n.groupKey)
+    if (!g) return ''
+    return n.kind === 'team' ? holder(g, 'lead') : holder(g, 'squadLead', n.key.split(':')[2])
+  }
+  // Werte der Vorlage für „↺ Vorlage“ (Vorlage kann sich seit dem Erstellen geändert haben)
+  const template: Record<string, { radioId: number | null, value: string }> = {}
+  if (st.m.sourceTeamSetId) {
+    const [t] = await db.select({ radio: s.teamSet.radio }).from(s.teamSet).where(eq(s.teamSet.id, st.m.sourceTeamSetId))
+    const tg = await loadSlotList(db, { teamSetId: st.m.sourceTeamSetId })
+    for (const n of radioPlan(tg, normalizeListRadio(t?.radio ?? null), devices)) template[n.key] = { radioId: n.radioId, value: n.value }
+  }
+  const active = st.groups.filter(g => g.mode !== 'off')
+  const my = o.myKey ? parseSlotKey(o.myKey) : null
+  return {
+    nets: plan.map(n => ({ ...n, lead: lead(n) })),
+    conflicts: radioConflicts(plan),
+    devices,
+    list,
+    teams: active.map(g => ({
+      key: g.key,
+      name: groupShortName(g.name),
+      zeus: isZeusGroup(g),
+      lr: g.radio?.lr ?? null,
+      reportsTo: g.radio?.reportsTo ?? '',
+      reportsToLabel: reportsToOf(st.groups, g)?.label ?? null,
+    })),
+    canEditAll: o.manage,
+    editGroups: o.manage ? active.map(g => g.key) : leadGroupsOf(st.groups, st.assignment, o.memberId),
+    card: my ? slotRadioCard(st.groups, plan, my.group, my.index) : null,
+    template,
   }
 }
 

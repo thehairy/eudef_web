@@ -1,3 +1,5 @@
+import type { RadioPlanNet } from './radio.ts'
+import { type BriefingMap, normalizeBriefingMap, normalizeMapPhase } from './tacmap.ts'
 import { type GroupDef, groupCategory, groupShortName } from './types.ts'
 
 /*
@@ -6,7 +8,8 @@ import { type GroupDef, groupCategory, groupShortName } from './types.ts'
  * ersetzt, unbekannte bleiben stehen und zählen im Entwurf als offen.
  */
 
-export interface BriefingPhase { name: string, trigger: string, text: string }
+/** `mapPhase`: Nummer der Phase in PLANOPS (Lagekarte), leer = Gesamtkarte */
+export interface BriefingPhase { name: string, trigger: string, text: string, mapPhase?: number | null }
 
 export interface Briefing {
   feind?: string
@@ -24,6 +27,8 @@ export interface Briefing {
   nets?: Record<string, string>
   /** Funkgerät je Netz */
   radio?: Record<string, string>
+  /** Lagekarte aus PLANOPS */
+  map?: BriefingMap
 }
 
 export const BRIEFING_TEXT_FIELDS = ['feind', 'zivil', 'gelaende', 'auftrag', 'absicht', 'sanitaet', 'versorgung', 'codes'] as const
@@ -43,11 +48,14 @@ export function normalizeBriefing(v: unknown): Briefing {
   const ph = Array.isArray(o.phasen) ? o.phasen.slice(0, 20) : []
   b.phasen = ph.map((p) => {
     const x = (p ?? {}) as Record<string, unknown>
-    return { name: str(x.name, 200), trigger: str(x.trigger, 200), text: str(x.text, 2000) }
+    const mapPhase = normalizeMapPhase(x.mapPhase)
+    return { name: str(x.name, 200), trigger: str(x.trigger, 200), text: str(x.text, 2000), ...(mapPhase !== null ? { mapPhase } : {}) }
   })
   b.tasks = strMap(o.tasks)
   b.nets = strMap(o.nets)
   b.radio = strMap(o.radio)
+  const map = normalizeBriefingMap(o.map)
+  if (map) b.map = map
   return b
 }
 
@@ -80,6 +88,8 @@ export interface BriefingVarInput {
   yesCount: number
   groups: readonly GroupDef[]
   briefing: Briefing
+  /** Funkplan aus der Slotliste; ohne ihn kommen die Frequenzen aus dem Briefing (alte Missionen) */
+  radio?: readonly RadioPlanNet[] | null
 }
 
 export function briefingVars(i: BriefingVarInput): BriefingVarGroup[] {
@@ -89,7 +99,12 @@ export function briefingVars(i: BriefingVarInput): BriefingVarGroup[] {
   return [
     { title: 'Mission', items: [['Mission', i.title], ['Typ', i.typeLabel], ['Karte', i.map], ['Datum', i.date], ['Beginn', i.start], ['Ende', i.end], ['1st UP', i.up1], ['2nd UP', i.up2], ['Loadout', i.loadout], ['DLC', i.dlcs.length ? i.dlcs.join(', ') : 'kein DLC']] },
     { title: 'Führung', items: [['Hauptzeus', i.zeus[0] ?? ''], ['Zeus', i.zeus.join(', ')], ['Missionsbauer', i.builder], ['Zugführer', i.platoonLead], ...inf.map(g => [`Führer ${groupShortName(g.name)}`, i.leads[g.key] ?? ''])] },
-    { title: 'Funk', items: [['Frequenz/Kanal Kommando', nets.cmd ?? ''], ['Frequenz/Kanal Zug', nets.zug ?? ''], ...infSup.map(g => [`Frequenz/Kanal ${groupShortName(g.name)}`, nets[g.key] ?? ''])] },
+    {
+      title: 'Funk',
+      items: i.radio
+        ? i.radio.map(n => [`Frequenz ${n.kind === 'lr' ? n.name : n.call}`, n.display])
+        : [['Frequenz/Kanal Kommando', nets.cmd ?? ''], ['Frequenz/Kanal Zug', nets.zug ?? ''], ...infSup.map(g => [`Frequenz/Kanal ${groupShortName(g.name)}`, nets[g.key] ?? ''])],
+    },
     { title: 'Lage', items: [['Eigene Kräfte', i.ownForces], ['Zusagen', i.yesCount ? `${i.yesCount} Spieler` : '']] },
   ].map(gr => ({ title: gr.title, items: (gr.items as string[][]).map(([name, value]) => ({ name: name!, value: value ?? '' })) }))
 }

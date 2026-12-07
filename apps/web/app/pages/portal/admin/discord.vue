@@ -23,6 +23,7 @@ interface Form {
   roleSync: boolean
   changelog: { enabled: boolean, channelId: string, pingRoleId: string }
   personnel: { enabled: boolean, channelId: string, pingRoleId: string, mentionMembers: boolean }
+  bingo: { enabled: boolean, channelId: string, pingRoleId: string }
   missions: {
     enabled: boolean
     categoryId: string
@@ -47,7 +48,7 @@ const clear = reactive({ botToken: false, clientSecret: false })
 function fill(st: Settings) {
   form.value = JSON.parse(JSON.stringify({
     enabled: st.enabled, clientId: st.clientId, guildId: st.guildId, memberRoleIds: st.memberRoleIds, roleSync: st.roleSync,
-    changelog: st.changelog, personnel: st.personnel, missions: st.missions,
+    changelog: st.changelog, personnel: st.personnel, bingo: st.bingo, missions: st.missions,
   }))
   botToken.value = ''
   clientSecret.value = ''
@@ -407,11 +408,14 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
           </div>
 
           <div
-            v-for="p in ([['changelog', 'Changelog', 'Einträge auf Knopfdruck aus 07 Changelog'], ['personnel', 'Personalankündigung', 'Beförderungen und Degradierungen, gesammelt je Minute (nach der Mission ein Post)']] as const)"
+            v-for="p in ([['changelog', 'Changelog', 'Einträge auf Knopfdruck aus 07 Changelog'], ['personnel', 'Personalankündigung', 'Beförderungen und Degradierungen, gesammelt je Minute (nach der Mission ein Post)'], ['bingo', 'Missions-Bingo', 'Ergebnis jeder Bingo-Runde nach dem Einsatz (Modul unter Portal & Rechte → Bingo)']] as const)"
             :key="p[0]"
             class="flex flex-col gap-2"
           >
-            <EuCheckLabel v-model="form[p[0]].enabled">
+            <EuCheckLabel
+              v-model="form[p[0]].enabled"
+              :data-testid="`discord-post-${p[0]}`"
+            >
               <span><strong class="text-ink">{{ p[1] }}</strong> · {{ p[2] }}</span>
             </EuCheckLabel>
             <div class="grid gap-2 pl-7 sm:grid-cols-2">
