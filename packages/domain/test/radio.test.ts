@@ -29,6 +29,16 @@ describe('Funkplan: Werte und Bänder', () => {
   it('zeigt MHz und Block/Kanal lesbar an und zählt mit ± weiter', () => {
     expect(formatRadioValue(SR, '211')).toBe('211.0 MHz')
     expect(formatRadioValue(SR, '211,125')).toBe('211.125 MHz')
+    // Funkgeräte mit vier Nachkommastellen: nichts runden oder abschneiden
+    expect(formatRadioValue(SR, '220.3333')).toBe('220.3333 MHz')
+    expect(formatRadioValue(SR, '220.6667')).toBe('220.6667 MHz')
+    expect(formatRadioValue(SR, '220.12345')).toBe('220.12345 MHz')
+    expect(stepRadioValue(SR, '220.3333', 1)).toBe('220.4333')
+    expect(stepRadioValue(SR, '220.3333', -1)).toBe('220.2333')
+    expect(radioConflicts([
+      { key: 'a', kind: 'team', groupKey: 'a', name: 'A', call: 'A', radioId: 1, device: 'PRC', value: '220.3333', display: '', check: { level: 'none', text: '' }, members: [] },
+      { key: 'b', kind: 'team', groupKey: 'b', name: 'B', call: 'B', radioId: 1, device: 'PRC', value: '220.3334', display: '', check: { level: 'none', text: '' }, members: [] },
+    ])).toEqual([])
     expect(formatRadioValue(CH, '2/5')).toBe('Block 2 · Kanal 5')
     expect(stepRadioValue(SR, '211.9', 1)).toBe('212.0')
     expect(stepRadioValue(CH, '2/16', 1)).toBe('3/1')
