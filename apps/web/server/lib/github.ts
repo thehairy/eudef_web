@@ -464,24 +464,6 @@ function toEntry(cfg: GithubConfig, p: GhPull, pending: Set<number> | null, plac
   }
 }
 
-/**
- * Offene PRs, zuletzt geänderte zuerst; PRs eines Stacks stehen beieinander, von unten nach oben,
- * an der Stelle ihres zuletzt geänderten PRs.
- */
-export function orderOpen<T extends { number: number, stack: StackPlace | null }>(pulls: readonly T[]): T[] {
-  const out: T[] = []
-  const done = new Set<number>()
-  for (const p of pulls) {
-    if (done.has(p.number)) continue
-    const group = p.stack ? pulls.filter(o => o.stack?.number === p.stack!.number).sort((a, b) => a.stack!.position - b.stack!.position) : [p]
-    for (const g of group) {
-      done.add(g.number)
-      out.push(g)
-    }
-  }
-  return out
-}
-
 function matches(e: Pick<PullEntry, 'number' | 'title' | 'author' | 'body'>, q: string): boolean {
   const hay = `#${e.number}\n${e.title}\n${e.author}\n${e.body.map(b => b.text).join('\n')}`.toLowerCase()
   return q.split(/\s+/).filter(Boolean).every(w => hay.includes(w))
@@ -521,14 +503,14 @@ export async function loadPullList(cfg: GithubConfig, now = Date.now()): Promise
   }
 }
 
-/** Offene PRs in den Entwicklungszweig und offene Stack-PRs darauf, zuletzt geänderte zuerst, Stacks beieinander */
+/** Offene PRs in den Entwicklungszweig und offene Stack-PRs darauf, zuletzt geänderte zuerst */
 export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promise<{ pulls: OpenPullEntry[], stale: boolean }> {
   checkRepo(cfg)
   const r = await cached(`${cfg.repo}@${cfg.branch}:pulls`, () => fetchSnapshot(cfg), now)
   const places = new Map(r.value.places)
   return {
     stale: r.stale,
-    pulls: orderOpen(r.value.open.map(p => ({
+    pulls: r.value.open.map(p => ({
       number: p.number,
       title: p.title.trim(),
       url: p.html_url || `https://github.com/${cfg.repo}/pull/${p.number}`,
@@ -538,7 +520,7 @@ export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promis
       draft: Boolean(p.draft),
       body: parseBody(p.body),
       stack: places.get(p.number) ?? null,
-    }))),
+    })),
   }
 }
 

@@ -140,12 +140,13 @@ test.describe('Changelog', () => {
     // 07.1: offene PRs, Umfang, Migration, Stand im Changelog, Übernahme
     await page.goto('/portal/changelog/github')
     const open = page.getByTestId('github-open')
-    // #10 zielt auf den Zweig von #8, beide stehen als Stack oben (an der Stelle des zuletzt geänderten #10)
+    // #10 zielt auf den Zweig von #8; beide stehen als Stack-Block oben, oberster PR zuerst
     await expect(open.getByTestId('github-open-pull')).toHaveCount(3)
-    await expect(open.getByTestId('github-open-pull').nth(0)).toContainText('Kachel-Farben prüfen')
-    await expect(open.getByTestId('github-open-pull').nth(0).getByTestId('github-stack')).toHaveText(/Stack 1\/2/i)
-    await expect(open.getByTestId('github-open-pull').nth(1)).toContainText('Kachel-Farben: Legende')
-    await expect(open.getByTestId('github-open-pull').nth(1).getByTestId('github-stack')).toHaveText(/Stack 2\/2/i)
+    await expect(open.getByTestId('github-stack-head')).toHaveText(/Stack #11 · 2 PRs/i)
+    await expect(open.getByTestId('github-open-pull').nth(0)).toContainText('Kachel-Farben: Legende')
+    await expect(open.getByTestId('github-open-pull').nth(0).getByTestId('github-stack')).toHaveText(/Stack 2\/2/i)
+    await expect(open.getByTestId('github-open-pull').nth(1)).toContainText('Kachel-Farben prüfen')
+    await expect(open.getByTestId('github-open-pull').nth(1).getByTestId('github-stack')).toHaveText(/Stack 1\/2/i)
     await expect(open.getByTestId('github-open-pull').filter({ hasText: 'Neue Testseite im Bau' })).toContainText('In Arbeit')
     await expect(open.getByTestId('github-open-pull').filter({ hasText: 'Kachel-Farben prüfen' })).toContainText('Im Test')
     await expect(open).not.toContainText('Deploy main')
