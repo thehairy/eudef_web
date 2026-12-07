@@ -1,7 +1,6 @@
 <script setup lang="ts">
 /*
- * Dashboard-Zeitachse, oberster Abschnitt „Rückblick“: gedämpft, standardmäßig nur eine Zeile, aufklappbar
- * (merkt sich der Browser).
+ * Dashboard-Zeitachse, oberster Abschnitt „Rückblick“: gedämpft, bei jedem Aufruf nur eine Zeile, aufklappbar.
  * Neuigkeiten seit dem letzten Besuch, letzter Einsatz mit AAR (DB-04), eigene Zahlen der letzten 30 Tage
  * und die Mitgliederzahlen der Einheit (DB-03).
  */
@@ -14,14 +13,10 @@ const props = defineProps<{
 
 const { data } = await useFetch('/api/dashboard/recap', { key: 'dash-recap' })
 
-// Standardmäßig eine Zeile, damit „Jetzt“ ohne Scrollen sichtbar ist; aufgeklappt merkt sich der Browser
+// Immer eingeklappt beim Aufruf (Wunsch 07.12.2026), damit „Jetzt“ ohne Scrollen sichtbar ist
 const open = ref(false)
-onMounted(() => {
-  open.value = localStorage.getItem('eudef.dash.recap') === 'open'
-})
 function toggle() {
   open.value = !open.value
-  localStorage.setItem('eudef.dash.recap', open.value ? 'open' : 'closed')
 }
 
 const KIND: Record<string, { code: string, cls: string }> = {
