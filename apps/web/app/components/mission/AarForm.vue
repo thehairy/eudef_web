@@ -4,7 +4,9 @@
  * verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
  * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Entwurf bleibt bis zum Veröffentlichen im Browser.
  */
-import { AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, factorValid, fmtHours, partCredit } from '@eudef/domain'
+import {
+  AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, type EventType, factorValid, FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, fmtHours, partCredit,
+} from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ missionId: number, dateText: string, timeText: string }>()
@@ -40,6 +42,8 @@ interface Draft {
   aborted?: boolean
   abortReason?: string
   abortHours?: string | null
+  /** Feedback ist Pflicht (nur Eventarten ohne feste Pflicht); leer = Standard der Eventart */
+  feedbackRequired?: boolean | null
 }
 
 const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null })
@@ -121,6 +125,12 @@ function setAbortHours(k: string) {
 
 /* Gutschrift (Abschnitt 4) */
 const type = computed(() => f.value?.type ?? 'main_event')
+/* Feedback-Pflicht: bei Hauptevent und Manöver immer, sonst entscheidet, wer den AAR schreibt (AAR Schritt 2) */
+const fbAlways = computed(() => FEEDBACK_ALWAYS_REQUIRED.includes(type.value as EventType))
+const fbRequired = computed({
+  get: () => d.feedbackRequired ?? feedbackRequiredDefault(type.value as EventType),
+  set: (v: boolean) => { d.feedbackRequired = v },
+})
 const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor, false, abortRule.value))
 const timeBad = computed(() => !/^\d{1,2}:\d{2}$/.test(d.start) || !/^\d{1,2}:\d{2}$/.test(d.end))
 const rowCredit = (r: Row) => (r.from || r.to) ? partCredit(d.start, d.end, r.from, r.to, credit.value.factor) : credit.value.credit
@@ -316,6 +326,7 @@ async function publish() {
         extraTraining: d.extra,
         pronounce: d.pronounce.filter(id => plansHere.value.some(p => p.id === id)),
         abort: d.aborted ? { hours: d.abortHours ?? null, reason: d.abortReason ?? '' } : null,
+        feedbackRequired: fbAlways.value ? true : fbRequired.value,
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
@@ -915,6 +926,21 @@ async function publish() {
         <!-- 4 Gutschrift -->
         <EuCard label="4 · EINSATZZEIT-GUTSCHRIFT">
           <div class="flex flex-col gap-3 p-5">
+            <!-- Feedback-Pflicht -->
+            <div
+              v-if="!fbAlways"
+              class="flex flex-col gap-1 border-b border-line pb-3"
+            >
+              <EuCheckLabel
+                v-model="fbRequired"
+                data-testid="aar-feedback-required"
+              >
+                Feedback ist Pflicht
+              </EuCheckLabel>
+              <p class="m-0 text-[12px] text-ink-muted">
+                {{ fbRequired ? 'Die Zeit hängt am Feedbackbogen (Zeitstaffel, sobald aktiv).' : 'Feedback ist freiwillig, alle bekommen ihre Zeit sofort.' }}
+              </p>
+            </div>
             <!-- Abbruch -->
             <div
               class="flex flex-col gap-2.5 border-b border-line pb-3"

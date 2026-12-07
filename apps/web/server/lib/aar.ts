@@ -7,6 +7,7 @@ import { and, asc, eq, inArray, isNull, lte, schema as s, type Database } from '
 import {
   aarAbsentees, aarCredit, aarDefaultEnd, type AbortHours, abortHoursFor, abortHoursLabel, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
   eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
+  FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes, type MissionState } from './mission-data.ts'
@@ -164,6 +165,8 @@ export interface AarInput {
   pronounce: number[]
   /** Mission abgebrochen: Stundenregel (Pflicht, außer Offduty) und Grund; null = nicht abgebrochen */
   abort?: { hours: AbortHours | null, reason: string } | null
+  /** Feedback ist Pflicht; bei Hauptevent und Manöver immer, sonst Wahl dessen, der den AAR schreibt (leer = Standard) */
+  feedbackRequired?: boolean | null
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100
@@ -339,7 +342,7 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
       creditFactor: type === 'off_duty' || abort?.hours === 'none' ? 1 : c.factor,
       notes,
       extraTraining: extra.length ? extra : null,
-      feedbackRequired: true,
+      feedbackRequired: FEEDBACK_ALWAYS_REQUIRED.includes(type) || (input.feedbackRequired ?? feedbackRequiredDefault(type)),
       abortHours: abort?.hours ?? null,
       abortReason: abort?.reason ?? '',
       authorId: v.id,

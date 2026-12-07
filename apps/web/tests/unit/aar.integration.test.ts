@@ -172,12 +172,12 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     await expectError(publishAar(db, viewer('zeus', ALL), m, aar()), 409)
   })
 
-  it('Pflicht-Feedback hält Einsatzzeit zurück; nach Abgabe gutgeschrieben, 7 Tage bearbeitbar (AA-16, FB-02, FB-04, FB-05)', async () => {
+  it('Testphase (Ausfüllpflicht aus): nichts zurückgehalten; Bogen prüft Pflichtangaben, 7 Tage bearbeitbar (FB-02, FB-05)', async () => {
     const op = ids.op1!
-    expect((await heldParticipations(db, [ids.muster!])).map(h => h.operationId)).toContain(op)
-    expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)?.hours).toBe(4)
+    expect((await heldParticipations(db, [ids.muster!])).map(h => h.operationId)).not.toContain(op)
+    expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)).toMatchObject({ hours: 0, required: false, until: null })
     const before = (await accountsOf(db, [ids.muster!])).accounts.get(ids.muster!)!
-    expect(before.get(ids.areaMed!)).toMatchObject({ operation: 0, held: 4 })
+    expect(before.get(ids.areaMed!)).toMatchObject({ operation: 4, held: 0 })
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, team: 4, lead: 4 })), 400, 'Zeus')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 9, zeus: 4, team: 4, lead: 4 })), 400, 'Ungültig')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 4, best: ids.gast! })), 400, 'Bester Spieler')
@@ -219,9 +219,9 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(full.feedback.results!.outstanding.sort()).toEqual([`${tag}-neu`, `${tag}-probe`])
     expect(plain.result).toBe('Auftrag erfüllt')
     expect(plain.timeline).toEqual([{ time: '19:30', text: 'Phase 1' }])
-    // Besetzung: zurückgehaltene Stunden bei probe, nicht bei muster
+    // Besetzung: in der Testphase hält niemand Stunden zurück
     const tiles = plain.groups.flatMap(g => g.slots as { name: string, held: boolean, absent: boolean, tag: string }[])
-    expect(tiles.find(t => t.name === `${tag}-probe`)!.held).toBe(true)
+    expect(tiles.find(t => t.name === `${tag}-probe`)!.held).toBe(false)
     expect(tiles.find(t => t.name === `${tag}-muster`)!.held).toBe(false)
     expect(tiles.find(t => t.name === `${tag}-vorl`)!.absent).toBe(true)
     expect(tiles.find(t => t.name === `${tag}-neu`)!.tag).toBe('NEUER SLOT')
