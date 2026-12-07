@@ -68,7 +68,7 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     await dialog.getByTestId('feature-feedback-title').fill('Karte gefällt')
     await dialog.getByTestId('feature-feedback-body').fill('E2E-Probe: zeigt genau die offenen Tickets.')
     await dialog.getByTestId('feature-feedback-submit').click()
-    await expect(t.getByText(/als FED-\d+ angekommen/)).toBeVisible()
+    await expect(t.getByText(/als FED-\d+ angekommen/).first()).toBeVisible()
     await expect(dialog).toHaveCount(0)
 
     // Das Ticket: Art Feedback, Bezug auf den Schalter
