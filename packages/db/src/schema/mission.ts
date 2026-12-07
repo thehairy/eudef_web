@@ -3,7 +3,7 @@ import { createdAt, eventType, flag, fk, instant, name, pk, sortOrder, updatedAt
 import { catalogDlc, catalogLoadout, catalogMap } from './catalog.ts'
 import { member } from './member.ts'
 import { area } from './role.ts'
-import { slot, teamSet } from './slotlist.ts'
+import { type ListRadio, slot, teamSet } from './slotlist.ts'
 
 /* Kommende Missionen: Eckdaten, Zeus, Uptiering, Briefing, Genehmigung, Anmeldung, Belegung. */
 
@@ -45,6 +45,8 @@ export const mission = mysqlTable('mission', {
   limitsOverridden: flag(),
   /** Team-Vorlage, aus der die Slotliste stammt (Vergleich für die Genehmigung) */
   sourceTeamSetId: fk().references((): AnyMySqlColumn => teamSet.id, { onDelete: 'set null' }),
+  /** Longrange-Netze des Funkplans, beim Erstellen aus der Team-Vorlage kopiert; null = alte Mission (Funk aus dem Briefing) */
+  radio: json().$type<ListRadio>(),
   changedById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),

@@ -30,7 +30,10 @@ export interface StoredGroup {
   mode: 'on' | 'on_demand' | 'off'
   isOpen: boolean
   note: string
-  squads: { key: string, name: string, note: string }[]
+  /** Funk des Teams; fehlt das Feld beim Speichern, bleibt der gespeicherte Wert (ältere Clients) */
+  radio?: s.GroupRadio | null
+  /** `radio` des Trupps: wie beim Team, fehlt es, bleibt der gespeicherte Wert */
+  squads: { key: string, name: string, note: string, radio?: s.RadioSetting | null }[]
   slots: StoredSlot[]
 }
 
@@ -58,7 +61,8 @@ export async function loadGroups(db: Db, where: { groupIds: number[] }): Promise
     mode: g.mode,
     isOpen: g.isOpen,
     note: g.note,
-    squads: squads.filter(q => q.groupId === g.id).map(q => ({ key: q.key, name: q.name, note: q.note })),
+    radio: g.radio ?? null,
+    squads: squads.filter(q => q.groupId === g.id).map(q => ({ key: q.key, name: q.name, note: q.note, radio: q.radio ?? null })),
     slots: slots.filter(x => x.groupId === g.id).map(x => ({
       id: x.id,
       roleId: x.roleId,
@@ -90,8 +94,18 @@ export async function loadPresets(db: Db, ownerMemberId: number | null): Promise
 }
 
 async function saveGroupContent(db: Db, groupId: number, g: StoredGroup) {
+  const before = new Map((await db.select({ key: s.slotSquad.key, radio: s.slotSquad.radio }).from(s.slotSquad).where(eq(s.slotSquad.groupId, groupId))).map(q => [q.key, q.radio]))
   await db.delete(s.slotSquad).where(eq(s.slotSquad.groupId, groupId))
-  if (g.squads.length) await db.insert(s.slotSquad).values(g.squads.map((q, i) => ({ groupId, key: q.key.slice(0, 8), name: q.name.slice(0, 128) || 'Trupp', note: q.note.slice(0, 512), sort: i })))
+  if (g.squads.length) {
+    await db.insert(s.slotSquad).values(g.squads.map((q, i) => ({
+      groupId,
+      key: q.key.slice(0, 8),
+      name: q.name.slice(0, 128) || 'Trupp',
+      note: q.note.slice(0, 512),
+      radio: q.radio === undefined ? (before.get(q.key.slice(0, 8)) ?? null) : q.radio,
+      sort: i,
+    })))
+  }
   const keep = g.slots.map(x => x.id).filter((x): x is number => !!x)
   // Slots, die nicht mehr in dieser Gruppe stehen, entfallen (Belegungen fallen per Cascade mit weg)
   await db.delete(s.slot).where(keep.length ? and(eq(s.slot.groupId, groupId), notInArray(s.slot.id, keep)) : eq(s.slot.groupId, groupId))
@@ -117,7 +131,17 @@ async function saveGroupContent(db: Db, groupId: number, g: StoredGroup) {
 }
 
 function groupValues(g: StoredGroup, sort: number) {
-  return { key: g.key.slice(0, 32), name: g.name.slice(0, 128) || 'Team', kind: g.kind, side: g.side.slice(0, 16), mode: g.mode, isOpen: g.isOpen, note: g.note.slice(0, 512), sort }
+  return {
+    key: g.key.slice(0, 32),
+    name: g.name.slice(0, 128) || 'Team',
+    kind: g.kind,
+    side: g.side.slice(0, 16),
+    mode: g.mode,
+    isOpen: g.isOpen,
+    note: g.note.slice(0, 512),
+    ...(g.radio === undefined ? {} : { radio: g.radio }),
+    sort,
+  }
 }
 
 /**

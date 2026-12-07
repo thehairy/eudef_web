@@ -6,6 +6,7 @@
  * Portale neuere Dateien lesen können, solange `version` nicht steigt.
  */
 import { normalizeCondition } from './conditions.ts'
+import { type ListRadio, normalizeGroupRadio, normalizeListRadio, normalizeRadioSetting, type RadioSetting } from './radio.ts'
 import { GROUP_KIND_LABELS, type GroupDef, type GroupKind, type GroupMode, SIDES, type SlotDef } from './types.ts'
 
 export const SLOT_TEMPLATE_FORMAT = 'eudef-slotvorlage'
@@ -19,7 +20,12 @@ export interface SlotTemplateLists {
   areas: readonly { id: number, code: string, name: string }[]
   dlcs: readonly { id: number, name: string }[]
   members: readonly { id: number, callsign: string }[]
+  /** Funkgeräte (Funkplan); fehlt die Liste, bleibt Funk beim Export/Import außen vor */
+  radios?: readonly { id: number, name: string }[]
 }
+
+/** Funk in der Datei: Gerät per Name statt ID */
+export interface SlotTemplateFileRadio { device: string | null, value: string }
 
 export interface SlotTemplateFileSlot {
   role: string
@@ -42,7 +48,8 @@ export interface SlotTemplateFileGroup {
   mode: string
   isOpen: boolean
   note: string
-  squads: { key: string, name: string, note: string }[]
+  squads: { key: string, name: string, note: string, radio?: SlotTemplateFileRadio | null }[]
+  radio?: { sr: SlotTemplateFileRadio | null, lr: string | null, reportsTo: string } | null
   slots: SlotTemplateFileSlot[]
 }
 
@@ -53,13 +60,18 @@ export interface SlotTemplateFile {
   name: string
   exportedAt: string
   groups: SlotTemplateFileGroup[]
+  /** Longrange-Netze der Team-Vorlage */
+  radio?: { nets: (SlotTemplateFileRadio & { key: string, name: string, call: string })[] } | null
 }
 
 /** Grenzen wie beim Speichern (GroupsSchema) */
 export const SLOT_TEMPLATE_LIMITS = { groups: 40, slots: 60, squads: 10 } as const
 
 /** Slotliste in das Dateiformat bringen */
-export function toSlotTemplateFile(name: string, groups: readonly GroupDef[], lists: SlotTemplateLists, type: SlotTemplateType = 'teamSet', now = new Date()): SlotTemplateFile {
+export function toSlotTemplateFile(name: string, groups: readonly GroupDef[], lists: SlotTemplateLists, type: SlotTemplateType = 'teamSet', now = new Date(), radio?: ListRadio | null): SlotTemplateFile {
+  const radioName = new Map((lists.radios ?? []).map(d => [d.id, d.name]))
+  const fr = (x: RadioSetting | null | undefined): SlotTemplateFileRadio | null => (x ? { device: x.radioId ? (radioName.get(x.radioId) ?? null) : null, value: x.value } : null)
+  const withRadio = !!lists.radios
   const role = new Map(lists.roles.map(r => [r.id, r]))
   const area = new Map(lists.areas.map(a => [a.id, a.code]))
   const dlc = new Map(lists.dlcs.map(d => [d.id, d.name]))
@@ -78,7 +90,8 @@ export function toSlotTemplateFile(name: string, groups: readonly GroupDef[], li
       mode: g.mode,
       isOpen: g.isOpen,
       note: g.note,
-      squads: g.squads.map(q => ({ key: q.key, name: q.name, note: q.note })),
+      squads: g.squads.map(q => ({ key: q.key, name: q.name, note: q.note, ...(withRadio && q.radio ? { radio: fr(q.radio) } : {}) })),
+      ...(withRadio && g.radio ? { radio: { sr: fr(g.radio.sr), lr: g.radio.lr, reportsTo: g.radio.reportsTo } } : {}),
       slots: g.slots.map((s) => {
         const r = role.get(s.roleId)
         return {
@@ -93,11 +106,12 @@ export function toSlotTemplateFile(name: string, groups: readonly GroupDef[], li
         }
       }),
     })),
+    ...(withRadio && radio?.nets.length ? { radio: { nets: radio.nets.map(n => ({ key: n.key, name: n.name, call: n.call, ...fr(n)! })) } } : {}),
   }
 }
 
 export type SlotTemplateReadResult
-  = | { ok: true, type: SlotTemplateType, name: string, groups: GroupDef[], warnings: string[] }
+  = | { ok: true, type: SlotTemplateType, name: string, groups: GroupDef[], radio: ListRadio | null, warnings: string[] }
     | { ok: false, error: string }
 
 const key = (s: unknown) => String(s ?? '').trim().toLocaleLowerCase('de')
@@ -119,8 +133,17 @@ export function readSlotTemplateFile(raw: unknown, lists: SlotTemplateLists): Sl
   const areaByCode = new Map(lists.areas.flatMap(a => [[key(a.code), a.id], [key(a.name), a.id]] as const))
   const dlcByName = new Map(lists.dlcs.map(d => [key(d.name), d.id]))
   const memberByCallsign = new Map(lists.members.map(m => [key(m.callsign), m.id]))
+  const radioByName = new Map((lists.radios ?? []).map(d => [key(d.name), d.id]))
   const warnings: string[] = []
-  const missing = { roles: new Set<string>(), areas: new Set<string>(), dlcs: new Set<string>(), members: new Set<string>() }
+  const missing = { roles: new Set<string>(), areas: new Set<string>(), dlcs: new Set<string>(), members: new Set<string>(), radios: new Set<string>() }
+  const rr = (v: unknown): RadioSetting | null => {
+    if (!lists.radios || !v || typeof v !== 'object') return null
+    const o = obj(v)
+    const dev = str(o.device, 64).trim()
+    const radioId = dev ? (radioByName.get(key(dev)) ?? null) : null
+    if (dev && !radioId) missing.radios.add(dev)
+    return normalizeRadioSetting({ radioId, value: str(o.value, 32) })
+  }
   let unknownKinds = 0
 
   const groups: GroupDef[] = []
@@ -135,7 +158,7 @@ export function readSlotTemplateFile(raw: unknown, lists: SlotTemplateLists): Sl
     const mode: GroupMode = g.mode === 'on_demand' || g.mode === 'off' ? g.mode : 'on'
     const side = str(g.side, 16)
     const squads = arr(g.squads).slice(0, SLOT_TEMPLATE_LIMITS.squads).map(obj)
-      .map(q => ({ key: str(q.key, 8), name: str(q.name, 128), note: str(q.note, 512) })).filter(q => q.key)
+      .map(q => ({ key: str(q.key, 8), name: str(q.name, 128), note: str(q.note, 512), ...(q.radio ? { radio: rr(q.radio) } : {}) })).filter(q => q.key)
     const slots: SlotDef[] = []
     for (const rs of rawSlots) {
       const s = obj(rs)
@@ -184,6 +207,7 @@ export function readSlotTemplateFile(raw: unknown, lists: SlotTemplateLists): Sl
       mode,
       isOpen: g.isOpen === true,
       note: str(g.note, 512),
+      ...(g.radio && lists.radios ? { radio: normalizeGroupRadio({ ...obj(g.radio), sr: rr(obj(g.radio).sr) }) } : {}),
       squads,
       slots,
     })
@@ -194,6 +218,7 @@ export function readSlotTemplateFile(raw: unknown, lists: SlotTemplateLists): Sl
   if (missing.areas.size) warnings.push(`Unbekannte Bereiche, Standardbereich der Rolle genommen: ${list(missing.areas)}.`)
   if (missing.dlcs.size) warnings.push(`Unbekannte DLCs weggelassen: ${list(missing.dlcs)}.`)
   if (missing.members.size) warnings.push(`Feste Inhaber nicht gefunden, Slots offen gelassen: ${list(missing.members)}.`)
+  if (missing.radios.size) warnings.push(`Unbekannte Funkgeräte, Netze ohne Gerät übernommen: ${list(missing.radios)}.`)
   if (unknownKinds) warnings.push(`${unknownKinds} Team(s) mit unbekannter Art als „Gruppe“ übernommen.`)
 
   return {
@@ -201,6 +226,7 @@ export function readSlotTemplateFile(raw: unknown, lists: SlotTemplateLists): Sl
     type: f.type === 'preset' ? 'preset' : 'teamSet',
     name: str(f.name, 128).trim() || 'Importierte Vorlage',
     groups,
+    radio: lists.radios && f.radio ? normalizeListRadio({ nets: arr(obj(f.radio).nets).map(n => ({ ...obj(n), ...rr(n) })) }) : null,
     warnings,
   }
 }

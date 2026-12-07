@@ -105,10 +105,12 @@ function downloadReport() {
 /* Löschauftrag (DS-04) */
 const askDelete = ref(false)
 const deleteBusy = ref(false)
+/* Einwilligung: eigene Galerie-Bilder der Einheit anonym überlassen (sonst werden sie mitgelöscht) */
+const keepGallery = ref(false)
 async function requestDeletion() {
   deleteBusy.value = true
   try {
-    await $fetch('/api/account/deletion', { method: 'POST' })
+    await $fetch('/api/account/deletion', { method: 'POST', body: { keepGallery: keepGallery.value } })
     askDelete.value = false
     await refresh()
   }
@@ -411,6 +413,12 @@ async function withdrawDeletion() {
             >
               <strong class="text-danger-text">Wirklich Löschung beauftragen?</strong>
               <span class="text-[13px] text-ink-soft">Bis der Superuser sie durchführt, kannst du den Auftrag zurückziehen. Die Löschung selbst lässt sich nicht rückgängig machen.</span>
+              <EuCheckLabel
+                v-model="keepGallery"
+                data-testid="deletion-keep-gallery"
+              >
+                Meine Bilder aus der Einsatz-Galerie der Einheit anonym überlassen (ohne Haken werden sie mitgelöscht)
+              </EuCheckLabel>
               <span class="flex flex-wrap gap-2">
                 <EuButton
                   size="s"

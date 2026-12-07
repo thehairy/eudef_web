@@ -13,6 +13,15 @@ import { area, role } from './role.ts'
  * Dass nie beides gesetzt ist, prüft die Anwendung: MySQL erlaubt kein CHECK auf Spalten mit ON DELETE CASCADE.
  */
 
+/** Funk eines Netzes: Gerät aus catalog_radio und Wert („211.0“ MHz bzw. „2/5“ = Block 2, Kanal 5) */
+export interface RadioSetting { radioId: number | null, value: string }
+/** Longrange-Netz einer Slotliste (Standard: ein Führungsnetz für Hotel, Führung und Gruppenführer) */
+export interface LongrangeNet extends RadioSetting { key: string, name: string, call: string }
+/** Funk der ganzen Slotliste (Team-Vorlage bzw. Mission) */
+export interface ListRadio { nets: LongrangeNet[] }
+/** Funk eines Teams: eigenes Shortrange-Netz (Gruppenführung), Longrange-Netz der Führer, „Meldet an“ (Gruppenkennung, '' = automatisch) */
+export interface GroupRadio { sr: RadioSetting | null, lr: string | null, reportsTo: string }
+
 /** Team-Vorlage: ganze Slotliste (Demo `templates` = „Standard“, `teamSets`, `presets.mine[].sets`) */
 export const teamSet = mysqlTable('team_set', {
   id: pk(),
@@ -20,6 +29,8 @@ export const teamSet = mysqlTable('team_set', {
   isStandard: flag(),
   /** Eigene Vorlage eines Mitglieds (nur für diese Person sichtbar) */
   ownerMemberId: fk().references(() => member.id, { onDelete: 'cascade' }),
+  /** Longrange-Netze (Funkplan); null = noch nie gesetzt */
+  radio: json().$type<ListRadio>(),
   sort: sortOrder(),
   createdAt: createdAt(),
 })
@@ -44,6 +55,8 @@ export const slotGroup = mysqlTable('slot_group', {
   /** Vom Zeus freigegeben („bei Bedarf“ geöffnet) */
   isOpen: flag(),
   note: varchar({ length: 512 }).notNull().default(''),
+  /** Funk des Teams (Funkplan); null = keine Vorgabe */
+  radio: json().$type<GroupRadio>(),
   sort: sortOrder(),
 }, t => [
   index('slot_group_team_set_idx').on(t.teamSetId),
@@ -57,6 +70,8 @@ export const slotSquad = mysqlTable('slot_squad', {
   key: varchar({ length: 8 }).notNull(),
   name: name().notNull(),
   note: varchar({ length: 512 }).notNull().default(''),
+  /** Shortrange-Netz des Trupps (Funkplan); null = keine Vorgabe */
+  radio: json().$type<RadioSetting>(),
   sort: sortOrder(),
 }, t => [uniqueIndex('slot_squad_group_key_uq').on(t.groupId, t.key)])
 

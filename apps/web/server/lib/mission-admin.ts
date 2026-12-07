@@ -4,12 +4,13 @@
  * damit der Import sie nicht still überschreibt.
  */
 import { and, asc, count, eq, isNull, loadPresets, loadSlotList, ne, saveSlotList, savePreset, schema as s, type Database, type StoredGroup } from '@eudef/db'
-import { BIOMES, guessBiome, type LimitScope } from '@eudef/domain'
+import { BIOMES, guessBiome, type LimitScope, type ListRadio, normalizeListRadio } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { sanitizeGroups } from './mission-actions.ts'
 import { loadMaster } from './mission-data.ts'
 import type { Db } from './people.ts'
+import { loadRadioDevices, radioUsage } from './radio.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -25,7 +26,7 @@ export async function templateData(db: Db, ownerMemberId: number | null) {
   const sets = await db.select().from(s.teamSet)
     .where(ownerMemberId === null ? isNull(s.teamSet.ownerMemberId) : eq(s.teamSet.ownerMemberId, ownerMemberId))
     .orderBy(asc(s.teamSet.sort), asc(s.teamSet.id))
-  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, groups: await loadSlotList(db, { teamSetId: t.id }) })))
+  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
   const presets = await loadPresets(db, ownerMemberId)
   const members = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
     .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))
@@ -34,7 +35,7 @@ export async function templateData(db: Db, ownerMemberId: number | null) {
     ? null
     : await (async () => {
         const [t] = await db.select().from(s.teamSet).where(and(isNull(s.teamSet.ownerMemberId), eq(s.teamSet.isStandard, true)))
-        return t ? { id: t.id, name: t.name, groups: await loadSlotList(db, { teamSetId: t.id }) } : null
+        return t ? { id: t.id, name: t.name, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) } : null
       })()
   const presetIds = presets.map(p => p.id!).filter(Boolean)
   const sharedPresets = ownerMemberId === null ? [] : await loadPresets(db, null)
@@ -49,6 +50,7 @@ export async function templateData(db: Db, ownerMemberId: number | null) {
     dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
     members,
     presetIds,
+    radios: await loadRadioDevices(db),
   }
 }
 
@@ -58,20 +60,22 @@ async function ownedSet(tx: Tx, id: number, ownerMemberId: number | null) {
   return t
 }
 
-export async function saveTeamSet(db: Database, actor: Actor, ownerMemberId: number | null, input: { id?: number | null, name: string, groups: StoredGroup[] }) {
+export async function saveTeamSet(db: Database, actor: Actor, ownerMemberId: number | null, input: { id?: number | null, name: string, groups: StoredGroup[], radio?: ListRadio | null }) {
   const name = input.name.trim().slice(0, 128)
   if (!name) throw new ServiceError('Bitte einen Namen angeben.', 400)
   return db.transaction(async (tx: Tx) => {
     const master = await loadMaster(tx)
     const groups = sanitizeGroups(input.groups, master)
     let id = input.id ?? null
+    // Fehlt `radio` (ältere Clients), bleiben die Longrange-Netze, wie sie sind
+    const radio = input.radio === undefined ? {} : { radio: input.radio ? normalizeListRadio(input.radio) : null }
     if (id) {
       await ownedSet(tx, id, ownerMemberId)
-      await tx.update(s.teamSet).set({ name }).where(eq(s.teamSet.id, id))
+      await tx.update(s.teamSet).set({ name, ...radio }).where(eq(s.teamSet.id, id))
     }
     else {
       const n = (await tx.select({ n: count() }).from(s.teamSet))[0]?.n ?? 0
-      id = (await tx.insert(s.teamSet).values({ name, ownerMemberId, isStandard: false, sort: Number(n) }))[0].insertId
+      id = (await tx.insert(s.teamSet).values({ name, ownerMemberId, isStandard: false, sort: Number(n), ...radio }))[0].insertId
     }
     await saveSlotList(tx, { teamSetId: id }, groups)
     await audit(tx, actor, ownerMemberId ? 'slots.own.save' : 'slots.teamset.save', 'team_set', id, { name, groups: groups.length })
@@ -159,11 +163,12 @@ export const MAP_IMAGE_MAX_BYTES = 3 * 1024 * 1024
 export type CatalogKind = 'map' | 'loadout' | 'dlc' | 'radio'
 
 export async function catalogData(db: Db) {
-  const [maps, loadouts, dlcs, radios, mapUse, loadoutUse, dlcUse, slotDlcUse] = await Promise.all([
+  const [maps, loadouts, dlcs, radios, radioUse, mapUse, loadoutUse, dlcUse, slotDlcUse] = await Promise.all([
     db.select().from(s.catalogMap).orderBy(asc(s.catalogMap.sort), asc(s.catalogMap.name)),
     db.select().from(s.catalogLoadout).orderBy(asc(s.catalogLoadout.sort)),
     db.select().from(s.catalogDlc).orderBy(asc(s.catalogDlc.sort)),
-    db.select().from(s.catalogRadio).orderBy(asc(s.catalogRadio.sort)),
+    loadRadioDevices(db),
+    radioUsage(db),
     db.select({ id: s.mission.mapId, n: count() }).from(s.mission).groupBy(s.mission.mapId),
     db.select({ id: s.mission.loadoutId, n: count() }).from(s.mission).groupBy(s.mission.loadoutId),
     db.select({ id: s.missionDlc.dlcId, n: count() }).from(s.missionDlc).groupBy(s.missionDlc.dlcId),
@@ -174,7 +179,7 @@ export async function catalogData(db: Db) {
     maps: sortByName(maps).map(m => ({ id: m.id, name: m.name, biome: m.biome, image: m.image, used: used(mapUse, m.id) })),
     loadouts: loadouts.map(l => ({ id: l.id, name: l.name, used: used(loadoutUse, l.id) })),
     dlcs: dlcs.map(d => ({ id: d.id, name: d.name, used: used(dlcUse, d.id) + used(slotDlcUse, d.id) })),
-    radios: radios.map(r => ({ id: r.id, name: r.name, isDefault: r.isDefault, used: 0 })),
+    radios: radios.map(r => ({ ...r, used: radioUse.get(r.id) ?? 0 })),
     biomes: BIOMES,
   }
 }
@@ -247,7 +252,8 @@ export async function setDefaultRadio(db: Database, actor: Actor, id: number) {
   await db.transaction(async (tx: Tx) => {
     const [r] = await tx.select().from(s.catalogRadio).where(eq(s.catalogRadio.id, id))
     if (!r) throw new ServiceError('Funkgerät nicht gefunden.', 404)
-    await tx.update(s.catalogRadio).set({ isDefault: false })
+    // Standard gilt je Reichweite: ein Kurzstrecken- und ein Langstrecken-Gerät
+    await tx.update(s.catalogRadio).set({ isDefault: false }).where(eq(s.catalogRadio.reach, r.reach))
     await tx.update(s.catalogRadio).set({ isDefault: true }).where(eq(s.catalogRadio.id, id))
     await audit(tx, actor, 'catalog.radio.default', 'catalog_radio', id, { name: r.name })
   })
@@ -259,7 +265,7 @@ export async function removeCatalogEntry(db: Database, actor: Actor, kind: Catal
   const list = { map: data.maps, loadout: data.loadouts, dlc: data.dlcs, radio: data.radios }[kind]
   const e = list.find(x => x.id === id)
   if (!e) throw new ServiceError('Eintrag nicht gefunden.', 404)
-  if (e.used) throw new ServiceError(`„${e.name}“ wird in ${e.used} Mission${e.used === 1 ? '' : 'en'} bzw. Slots genutzt und lässt sich nicht entfernen.`, 409)
+  if (e.used) throw new ServiceError(kind === 'radio' ? `„${e.name}“ ist ${e.used}× im Funk von Vorlagen oder Missionen eingetragen und lässt sich nicht entfernen.` : `„${e.name}“ wird in ${e.used} Mission${e.used === 1 ? '' : 'en'} bzw. Slots genutzt und lässt sich nicht entfernen.`, 409)
   if (kind === 'radio' && (e as { isDefault?: boolean }).isDefault) throw new ServiceError('Das Standard-Funkgerät lässt sich nicht entfernen.', 409)
   const t = TABLE[kind]
   await db.delete(t).where(eq(t.id, id))

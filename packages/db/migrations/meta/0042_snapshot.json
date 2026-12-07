@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "9f865575-8b2c-4ada-aef5-5f4744bc68b7",
-  "prevId": "315ad146-6988-4276-91ca-ac528a05bf6a",
+  "id": "b3e72827-b44b-460b-95c3-6bc8505ccbbe",
+  "prevId": "87e12920-d56b-43fb-a85e-0194679d9b7f",
   "tables": {
     "account_setting": {
       "name": "account_setting",
@@ -224,6 +224,14 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "keep_gallery": {
+          "name": "keep_gallery",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
         }
       },
       "indexes": {},
@@ -895,6 +903,64 @@
           "notNull": true,
           "autoincrement": false,
           "default": false
+        },
+        "reach": {
+          "name": "reach",
+          "type": "enum('kurz','lang')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'kurz'"
+        },
+        "tuning": {
+          "name": "tuning",
+          "type": "enum('mhz','kanal')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'mhz'"
+        },
+        "band_min": {
+          "name": "band_min",
+          "type": "decimal(8,3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "band_max": {
+          "name": "band_max",
+          "type": "decimal(8,3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rec_min": {
+          "name": "rec_min",
+          "type": "decimal(8,3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rec_max": {
+          "name": "rec_max",
+          "type": "decimal(8,3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "blocks": {
+          "name": "blocks",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channels": {
+          "name": "channels",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         },
         "sort": {
           "name": "sort",
@@ -4955,6 +5021,13 @@
         "source_team_set_id": {
           "name": "source_team_set_id",
           "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "radio": {
+          "name": "radio",
+          "type": "json",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -11393,6 +11466,13 @@
           "autoincrement": false,
           "default": "''"
         },
+        "radio": {
+          "name": "radio",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "sort": {
           "name": "sort",
           "type": "smallint unsigned",
@@ -11637,6 +11717,13 @@
           "autoincrement": false,
           "default": "''"
         },
+        "radio": {
+          "name": "radio",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "sort": {
           "name": "sort",
           "type": "smallint unsigned",
@@ -11710,6 +11797,13 @@
         "owner_member_id": {
           "name": "owner_member_id",
           "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "radio": {
+          "name": "radio",
+          "type": "json",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -13212,11 +13306,276 @@
       "uniqueConstraints": {},
       "checkConstraint": {}
     },
-    "bingo_card": {
-      "name": "bingo_card",
+    "gallery_file": {
+      "name": "gallery_file",
       "columns": {
+        "image_id": {
+          "name": "image_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "variant": {
+          "name": "variant",
+          "type": "enum('large','thumb')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "mime": {
+          "name": "mime",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "data": {
+          "name": "data",
+          "type": "mediumblob",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "gallery_file_image_id_gallery_image_id_fk": {
+          "name": "gallery_file_image_id_gallery_image_id_fk",
+          "tableFrom": "gallery_file",
+          "tableTo": "gallery_image",
+          "columnsFrom": [
+            "image_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "gallery_file_image_id_variant_pk": {
+          "name": "gallery_file_image_id_variant_pk",
+          "columns": [
+            "image_id",
+            "variant"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "gallery_image": {
+      "name": "gallery_image",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
         "mission_id": {
           "name": "mission_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "uploader_id": {
+          "name": "uploader_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "title": {
+          "name": "title",
+          "type": "varchar(128)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "phase": {
+          "name": "phase",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "width": {
+          "name": "width",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "height": {
+          "name": "height",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "bytes": {
+          "name": "bytes",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "enum('visible','hidden','deleted')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'visible'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "deleted_at": {
+          "name": "deleted_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "deleted_by_id": {
+          "name": "deleted_by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "delete_reason": {
+          "name": "delete_reason",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "delete_note": {
+          "name": "delete_note",
+          "type": "varchar(256)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        }
+      },
+      "indexes": {
+        "gallery_image_mission_idx": {
+          "name": "gallery_image_mission_idx",
+          "columns": [
+            "mission_id"
+          ],
+          "isUnique": false
+        },
+        "gallery_image_uploader_idx": {
+          "name": "gallery_image_uploader_idx",
+          "columns": [
+            "uploader_id"
+          ],
+          "isUnique": false
+        },
+        "gallery_image_status_idx": {
+          "name": "gallery_image_status_idx",
+          "columns": [
+            "status",
+            "deleted_at"
+          ],
+          "isUnique": false
+        },
+        "gallery_image_created_idx": {
+          "name": "gallery_image_created_idx",
+          "columns": [
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "gallery_image_mission_id_mission_id_fk": {
+          "name": "gallery_image_mission_id_mission_id_fk",
+          "tableFrom": "gallery_image",
+          "tableTo": "mission",
+          "columnsFrom": [
+            "mission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "gallery_image_uploader_id_member_id_fk": {
+          "name": "gallery_image_uploader_id_member_id_fk",
+          "tableFrom": "gallery_image",
+          "tableTo": "member",
+          "columnsFrom": [
+            "uploader_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "gallery_image_deleted_by_id_member_id_fk": {
+          "name": "gallery_image_deleted_by_id_member_id_fk",
+          "tableFrom": "gallery_image",
+          "tableTo": "member",
+          "columnsFrom": [
+            "deleted_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "gallery_image_id": {
+          "name": "gallery_image_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "gallery_report": {
+      "name": "gallery_report",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "image_id": {
+          "name": "image_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": true,
@@ -13229,30 +13588,75 @@
           "notNull": true,
           "autoincrement": false
         },
-        "cells": {
-          "name": "cells",
-          "type": "json",
+        "reason": {
+          "name": "reason",
+          "type": "varchar(16)",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "dealt_at": {
-          "name": "dealt_at",
+        "note": {
+          "name": "note",
+          "type": "varchar(256)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "datetime(3)",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
           "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "resolved_at": {
+          "name": "resolved_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "resolved_by_id": {
+          "name": "resolved_by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "enum('released','deleted')",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "gallery_report_image_member_uq": {
+          "name": "gallery_report_image_member_uq",
+          "columns": [
+            "image_id",
+            "member_id"
+          ],
+          "isUnique": true
+        },
+        "gallery_report_member_idx": {
+          "name": "gallery_report_member_idx",
+          "columns": [
+            "member_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
-        "bingo_card_mission_id_mission_id_fk": {
-          "name": "bingo_card_mission_id_mission_id_fk",
-          "tableFrom": "bingo_card",
-          "tableTo": "mission",
+        "gallery_report_image_id_gallery_image_id_fk": {
+          "name": "gallery_report_image_id_gallery_image_id_fk",
+          "tableFrom": "gallery_report",
+          "tableTo": "gallery_image",
           "columnsFrom": [
-            "mission_id"
+            "image_id"
           ],
           "columnsTo": [
             "id"
@@ -13260,9 +13664,9 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "bingo_card_member_id_member_id_fk": {
-          "name": "bingo_card_member_id_member_id_fk",
-          "tableFrom": "bingo_card",
+        "gallery_report_member_id_member_id_fk": {
+          "name": "gallery_report_member_id_member_id_fk",
+          "tableFrom": "gallery_report",
           "tableTo": "member",
           "columnsFrom": [
             "member_id"
@@ -13272,46 +13676,51 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
+        },
+        "gallery_report_resolved_by_id_member_id_fk": {
+          "name": "gallery_report_resolved_by_id_member_id_fk",
+          "tableFrom": "gallery_report",
+          "tableTo": "member",
+          "columnsFrom": [
+            "resolved_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
-        "bingo_card_mission_id_member_id_pk": {
-          "name": "bingo_card_mission_id_member_id_pk",
+        "gallery_report_id": {
+          "name": "gallery_report_id",
           "columns": [
-            "mission_id",
-            "member_id"
+            "id"
           ]
         }
       },
       "uniqueConstraints": {},
       "checkConstraint": {}
     },
-    "bingo_field": {
-      "name": "bingo_field",
+    "gallery_tag": {
+      "name": "gallery_tag",
       "columns": {
-        "id": {
-          "name": "id",
+        "image_id": {
+          "name": "image_id",
           "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "text": {
-          "name": "text",
-          "type": "varchar(80)",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "subject_id": {
-          "name": "subject_id",
+        "member_id": {
+          "name": "member_id",
           "type": "int unsigned",
           "primaryKey": false,
-          "notNull": false,
+          "notNull": true,
           "autoincrement": false
         },
-        "created_by_id": {
-          "name": "created_by_id",
+        "by_id": {
+          "name": "by_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": false,
@@ -13327,21 +13736,21 @@
         }
       },
       "indexes": {
-        "bingo_field_subject_idx": {
-          "name": "bingo_field_subject_idx",
+        "gallery_tag_member_idx": {
+          "name": "gallery_tag_member_idx",
           "columns": [
-            "subject_id"
+            "member_id"
           ],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "bingo_field_subject_id_member_id_fk": {
-          "name": "bingo_field_subject_id_member_id_fk",
-          "tableFrom": "bingo_field",
-          "tableTo": "member",
+        "gallery_tag_image_id_gallery_image_id_fk": {
+          "name": "gallery_tag_image_id_gallery_image_id_fk",
+          "tableFrom": "gallery_tag",
+          "tableTo": "gallery_image",
           "columnsFrom": [
-            "subject_id"
+            "image_id"
           ],
           "columnsTo": [
             "id"
@@ -13349,12 +13758,25 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "bingo_field_created_by_id_member_id_fk": {
-          "name": "bingo_field_created_by_id_member_id_fk",
-          "tableFrom": "bingo_field",
+        "gallery_tag_member_id_member_id_fk": {
+          "name": "gallery_tag_member_id_member_id_fk",
+          "tableFrom": "gallery_tag",
           "tableTo": "member",
           "columnsFrom": [
-            "created_by_id"
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "gallery_tag_by_id_member_id_fk": {
+          "name": "gallery_tag_by_id_member_id_fk",
+          "tableFrom": "gallery_tag",
+          "tableTo": "member",
+          "columnsFrom": [
+            "by_id"
           ],
           "columnsTo": [
             "id"
@@ -13364,22 +13786,23 @@
         }
       },
       "compositePrimaryKeys": {
-        "bingo_field_id": {
-          "name": "bingo_field_id",
+        "gallery_tag_image_id_member_id_pk": {
+          "name": "gallery_tag_image_id_member_id_pk",
           "columns": [
-            "id"
+            "image_id",
+            "member_id"
           ]
         }
       },
       "uniqueConstraints": {},
       "checkConstraint": {}
     },
-    "bingo_objection": {
-      "name": "bingo_objection",
+    "gallery_vote": {
+      "name": "gallery_vote",
       "columns": {
-        "report_id": {
-          "name": "report_id",
-          "type": "int unsigned",
+        "week": {
+          "name": "week",
+          "type": "date",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -13391,139 +13814,11 @@
           "notNull": true,
           "autoincrement": false
         },
-        "at": {
-          "name": "at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CURRENT_TIMESTAMP(3))"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "bingo_objection_report_id_bingo_report_id_fk": {
-          "name": "bingo_objection_report_id_bingo_report_id_fk",
-          "tableFrom": "bingo_objection",
-          "tableTo": "bingo_report",
-          "columnsFrom": [
-            "report_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "bingo_objection_member_id_member_id_fk": {
-          "name": "bingo_objection_member_id_member_id_fk",
-          "tableFrom": "bingo_objection",
-          "tableTo": "member",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "bingo_objection_report_id_member_id_pk": {
-          "name": "bingo_objection_report_id_member_id_pk",
-          "columns": [
-            "report_id",
-            "member_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "bingo_player": {
-      "name": "bingo_player",
-      "columns": {
-        "member_id": {
-          "name": "member_id",
+        "image_id": {
+          "name": "image_id",
           "type": "int unsigned",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "notify": {
-          "name": "notify",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": true
-        },
-        "joined_at": {
-          "name": "joined_at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "(CURRENT_TIMESTAMP(3))"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "bingo_player_member_id_member_id_fk": {
-          "name": "bingo_player_member_id_member_id_fk",
-          "tableFrom": "bingo_player",
-          "tableTo": "member",
-          "columnsFrom": [
-            "member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "bingo_player_member_id": {
-          "name": "bingo_player_member_id",
-          "columns": [
-            "member_id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "bingo_report": {
-      "name": "bingo_report",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": true
-        },
-        "mission_id": {
-          "name": "mission_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "ref": {
-          "name": "ref",
-          "type": "varchar(24)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "reported_by_id": {
-          "name": "reported_by_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "at": {
@@ -13536,94 +13831,41 @@
         }
       },
       "indexes": {
-        "bingo_report_mission_ref_uq": {
-          "name": "bingo_report_mission_ref_uq",
+        "gallery_vote_image_idx": {
+          "name": "gallery_vote_image_idx",
           "columns": [
-            "mission_id",
-            "ref"
+            "image_id"
           ],
-          "isUnique": true
+          "isUnique": false
+        },
+        "gallery_vote_member_idx": {
+          "name": "gallery_vote_member_idx",
+          "columns": [
+            "member_id"
+          ],
+          "isUnique": false
         }
       },
       "foreignKeys": {
-        "bingo_report_mission_id_mission_id_fk": {
-          "name": "bingo_report_mission_id_mission_id_fk",
-          "tableFrom": "bingo_report",
-          "tableTo": "mission",
-          "columnsFrom": [
-            "mission_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "bingo_report_reported_by_id_member_id_fk": {
-          "name": "bingo_report_reported_by_id_member_id_fk",
-          "tableFrom": "bingo_report",
+        "gallery_vote_member_id_member_id_fk": {
+          "name": "gallery_vote_member_id_member_id_fk",
+          "tableFrom": "gallery_vote",
           "tableTo": "member",
           "columnsFrom": [
-            "reported_by_id"
+            "member_id"
           ],
           "columnsTo": [
             "id"
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {
-        "bingo_report_id": {
-          "name": "bingo_report_id",
-          "columns": [
-            "id"
-          ]
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraint": {}
-    },
-    "bingo_round": {
-      "name": "bingo_round",
-      "columns": {
-        "mission_id": {
-          "name": "mission_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
         },
-        "dealt_at": {
-          "name": "dealt_at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "finished_at": {
-          "name": "finished_at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "posted_at": {
-          "name": "posted_at",
-          "type": "datetime(3)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "bingo_round_mission_id_mission_id_fk": {
-          "name": "bingo_round_mission_id_mission_id_fk",
-          "tableFrom": "bingo_round",
-          "tableTo": "mission",
+        "gallery_vote_image_id_gallery_image_id_fk": {
+          "name": "gallery_vote_image_id_gallery_image_id_fk",
+          "tableFrom": "gallery_vote",
+          "tableTo": "gallery_image",
           "columnsFrom": [
-            "mission_id"
+            "image_id"
           ],
           "columnsTo": [
             "id"
@@ -13633,10 +13875,11 @@
         }
       },
       "compositePrimaryKeys": {
-        "bingo_round_mission_id": {
-          "name": "bingo_round_mission_id",
+        "gallery_vote_week_member_id_pk": {
+          "name": "gallery_vote_week_member_id_pk",
           "columns": [
-            "mission_id"
+            "week",
+            "member_id"
           ]
         }
       },

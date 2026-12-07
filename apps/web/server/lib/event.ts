@@ -8,6 +8,7 @@ import {
   feedbackEditable, feedbackEditUntil, feedbackSummary, fmtHours, hoursHeld, missingRatings, partCredit, promotionEventType, trainerFactorOf,
 } from '@eudef/domain'
 import { trainerFactor } from './aar.ts'
+import { topImages } from './gallery.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
@@ -261,6 +262,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     id: op.id,
     viewerId: v.id,
     missionId: op.missionId,
+    /** Einsatz-Galerie: die drei meistgewählten Bilder (nur Missionen aus dem Portal) */
+    gallery: op.missionId ? await topImages(db, op.missionId) : null,
     eventNo: op.eventNo,
     type: op.type as EventType,
     typeLabel: eventTypeLabel(op.type),

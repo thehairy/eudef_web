@@ -3,8 +3,9 @@
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
  * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33).
  */
-import { type Briefing, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
+import { type Briefing, briefingMapErrors, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
+import type { RadioView } from '~/utils/radio'
 
 interface Net { key: string, net: string, radio: string, channel: string, lead: string }
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
   vars: { title: string, items: { name: string, value: string }[] }[]
   open: { manual: string[], pending: string[] }
   nets: Net[]
+  /** Funkplan aus der Slotliste (neue Missionen); ohne ihn gelten `nets` und die Felder im Briefing */
+  radio?: RadioView | null
   teams: { key: string, name: string }[]
   updatedAt: string | Date | null
   /** „Stand: 2nd UP“ im Kopf der Ansicht */
@@ -94,6 +97,17 @@ function start() {
   edit.value.tasks ??= {}
   edit.value.nets ??= {}
   edit.value.radio ??= {}
+  edit.value.map ??= { view: '' }
+}
+/* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal */
+const mapErrors = computed(() => briefingMapErrors(edit.value?.map))
+const mapDraft = computed(() => edit.value?.map ?? null)
+function setMapGuest(x: boolean) {
+  if (edit.value?.map) edit.value.map.guest = x
+}
+function setMapPhase(p: { mapPhase?: number | null }, v: string | number | null | undefined) {
+  const n = v === '' || v === null || v === undefined ? null : Number(v)
+  p.mapPhase = n !== null && Number.isInteger(n) && n >= 0 && n <= 99 ? n : null
 }
 if (props.draft) {
   start()
@@ -390,6 +404,59 @@ function insertVar(name: string) {
         @focusin="onFocusIn"
       >
         <EuCard
+          v-for="(md, mi) in mapDraft ? [mapDraft] : []"
+          :key="mi"
+          data-testid="briefing-map-edit"
+        >
+          <template #head>
+            <EuLabel>LAGEKARTE · PLANOPS</EuLabel>
+          </template>
+          <div class="flex flex-col gap-3 p-4">
+            <p class="m-0 text-[13px] text-ink-muted">
+              Karte in PLANOPS zeichnen, dort „Teilen“ öffnen und den Nur-lesen-Link hier einfügen. Mitglieder sehen ein Vorschaubild und können die Live-Karte öffnen.
+            </p>
+            <EuField label="Nur-lesen-Link">
+              <EuInput
+                v-model="md.view"
+                size="s"
+                placeholder="Nur-lesen-Link aus PLANOPS (ViewMap)"
+                data-testid="map-view-link"
+              />
+            </EuField>
+            <EuField
+              label="Bearbeiten-Link (optional)"
+              hint="Sehen nur Zeus, Missionsbauer und wer das Briefing bearbeiten darf."
+            >
+              <EuInput
+                v-model="md.edit"
+                size="s"
+                placeholder="Bearbeiten-Link aus PLANOPS (EditMap)"
+                data-testid="map-edit-link"
+              />
+            </EuField>
+            <EuCheckLabel
+              :model-value="!!md.guest"
+              @update:model-value="setMapGuest"
+            >
+              Vorschaubild auch in der Gastansicht zeigen
+            </EuCheckLabel>
+            <EuNotice
+              v-for="e in mapErrors"
+              :key="e"
+              variant="warn"
+              data-testid="map-error"
+            >
+              {{ e }}
+            </EuNotice>
+            <p
+              v-if="md.view && !mapErrors.length"
+              class="m-0 text-[12px] text-ink-dim"
+            >
+              Je Phase unter „3 · Durchführung“ lässt sich die passende PLANOPS-Phase eintragen; sie erscheint dann als Umschalter an der Karte.
+            </p>
+          </div>
+        </EuCard>
+        <EuCard
           v-for="sec in SECTIONS"
           :key="sec.n"
         >
@@ -494,6 +561,23 @@ function insertVar(name: string) {
                       placeholder="Was passiert in dieser Phase? Wer macht was?"
                       :data-bf="`phase.${i}.text`"
                     />
+                    <label
+                      v-if="mapDraft?.view"
+                      class="col-span-3 flex items-center gap-2 text-[12px] text-ink-muted"
+                    >
+                      PLANOPS-Phase
+                      <EuInput
+                        :model-value="p.mapPhase ?? ''"
+                        type="number"
+                        min="0"
+                        max="99"
+                        size="s"
+                        class="w-20"
+                        :aria-label="`PLANOPS-Phase für Phase ${i + 1}`"
+                        @update:model-value="(x: string | number | null | undefined) => setMapPhase(p, x)"
+                      />
+                      <span class="text-ink-dim">leer = Gesamtkarte</span>
+                    </label>
                   </div>
                   <div class="flex flex-wrap gap-2">
                     <EuButton
@@ -619,7 +703,13 @@ function insertVar(name: string) {
               </div>
             </template>
 
-            <template v-if="sec.n === '5'">
+            <p
+              v-if="sec.n === '5' && radio"
+              class="m-0 text-[13px] text-ink-muted"
+            >
+              Funknetze, Geräte und Frequenzen kommen aus der Slotliste. Ändern direkt in der Ansicht unter „5. Führung &amp; Fernmeldewesen“ mit „Funk anpassen“.
+            </p>
+            <template v-else-if="sec.n === '5'">
               <table class="w-full border-collapse text-[13px]">
                 <thead>
                   <tr class="text-left">
@@ -850,7 +940,16 @@ function insertVar(name: string) {
             <h3 class="m-0 mb-3 font-display text-[20px] font-bold uppercase">
               <span class="text-accent-text">5.</span> Führung &amp; Fernmeldewesen
             </h3>
-            <div class="overflow-x-auto rounded-md border border-line">
+            <MissionRadioPlan
+              v-if="radio"
+              :mission-id="missionId"
+              :radio="radio"
+              @saved="emit('saved')"
+            />
+            <div
+              v-else
+              class="overflow-x-auto rounded-md border border-line"
+            >
               <table class="w-full border-collapse text-[13px]">
                 <thead>
                   <tr class="text-left">
@@ -927,6 +1026,23 @@ function insertVar(name: string) {
             <span class="font-mono text-[10px] text-ink-muted">{{ (upsPassed ?? 0) > i ? 'veröffentlicht' : 'geplant' }}</span>
           </div>
         </EuCard>
+        <div
+          v-if="radio?.card && !edit"
+          class="-order-3"
+        >
+          <MissionRadioCard :card="radio.card" />
+        </div>
+        <div
+          v-if="data.map"
+          :class="edit ? '' : '-order-2'"
+        >
+          <MissionBriefingMap
+            :mission-id="missionId"
+            :map="data.map"
+            :phases="data.phasen ?? []"
+            :can-edit="canEdit"
+          />
+        </div>
         <EuCard
           label="ANLAGEN"
           data-testid="briefing-attachments"
@@ -968,7 +1084,7 @@ function insertVar(name: string) {
               </figcaption>
             </figure>
             <div
-              v-if="!attachments?.length && !canEdit"
+              v-if="!attachments?.length && !canEdit && !data.map"
               class="flex h-24 items-center justify-center rounded-md border border-dashed border-line-strong font-mono text-[11px] text-ink-dim"
             >
               Keine Lagekarte hinterlegt

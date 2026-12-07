@@ -4,7 +4,7 @@ import type { H3Event } from 'h3'
 import { deletePreset, deleteTeamSet, saveLimits, savePresetGroup, saveTeamSet, setStandardTeamSet } from '../lib/mission-admin'
 
 export const TemplateOp = z.discriminatedUnion('op', [
-  z.object({ op: z.literal('saveSet'), id: z.number().int().positive().nullable(), name: z.string().max(128), groups: GroupsSchema }),
+  z.object({ op: z.literal('saveSet'), id: z.number().int().positive().nullable(), name: z.string().max(128), groups: GroupsSchema, radio: ListRadioSchema.nullable().optional() }),
   z.object({ op: z.literal('deleteSet'), id: z.number().int().positive() }),
   z.object({ op: z.literal('standard'), id: z.number().int().positive() }),
   z.object({ op: z.literal('savePreset'), group: GroupSchema }),
@@ -29,7 +29,7 @@ export async function runTemplateOp(event: H3Event, auth: MemberAuth, owner: num
   const actor = actorOf(auth)
   return runService(async () => {
     switch (body.op) {
-      case 'saveSet': return saveTeamSet(db, actor, owner, { id: body.id, name: body.name, groups: body.groups as StoredGroup[] })
+      case 'saveSet': return saveTeamSet(db, actor, owner, { id: body.id, name: body.name, groups: body.groups as StoredGroup[], radio: body.radio })
       case 'deleteSet': return deleteTeamSet(db, actor, owner, body.id)
       case 'standard':
         if (owner !== null) throw createError({ statusCode: 403, statusMessage: 'Nicht erlaubt' })

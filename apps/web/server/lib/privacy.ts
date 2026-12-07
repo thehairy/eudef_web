@@ -8,6 +8,7 @@ import {
   berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
   replaceNameDeep, snippetAround,
 } from '@eudef/domain'
+import { galleryPrivacyRows, purgeMemberGallery, uploadCount } from './gallery.ts'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 import { WISH_KIND_LABEL, WISH_STATUS_LABEL } from './portal-wishes.ts'
@@ -257,6 +258,15 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   /* Einstellungen */
   const [set] = await db.select().from(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   const onOff = (b: boolean | undefined) => (b ?? true ? 'an' : 'aus')
+  const gal = await galleryPrivacyRows(db, memberId)
+  const GAL_STATE = { visible: 'sichtbar', hidden: 'ausgeblendet (gemeldet)', deleted: 'im Papierkorb' } as const
+  add('Galerie', [
+    ...gal.uploads.map((u): [string, string] => [`${ts(u.at)} · Hochgeladen: ${u.title || 'Bild ohne Titel'}`, `${u.mission} · ${GAL_STATE[u.status]}`]),
+    ...gal.tags.map((u): [string, string] => [`Markiert: ${u.title || 'Bild ohne Titel'}`, u.mission]),
+    ...(gal.votes.length ? [['Stimmen „Bild der Woche“', `${gal.votes.length} (Wochen ${gal.votes.map(v => dd(v.week)).join(', ')})`] as [string, string]] : []),
+    ...gal.reports.map((r): [string, string] => [`${ts(r.at)} · Bild gemeldet`, r.reason]),
+  ], 'Eigene Uploads werden bei einer Löschung mitgelöscht, außer du hast im Löschantrag eingewilligt, sie der Einheit anonym zu überlassen.')
+
   add('Einstellungen', [
     ['Benachrichtigungen', `Neue Missionen: ${onOff(set?.notifyMissions)}, Mein Slot: ${onOff(set?.notifySlot)}, Feedback: ${onOff(set?.notifyFeedback)}, Beförderung & Akte: ${onOff(set?.notifyPromotion)}`],
     ['Akzentfarbe', set?.accent ?? 'blue'],
@@ -288,12 +298,12 @@ async function recordNote(db: Db, memberId: number, text: string, now: Date) {
 }
 
 /** Löschung beauftragen (mit Rückfrage in der Oberfläche); Frist 1 Monat */
-export async function requestDeletion(db: Database, memberId: number, now = new Date()) {
+export async function requestDeletion(db: Database, memberId: number, now = new Date(), opts: { keepGallery?: boolean } = {}) {
   return db.transaction(async (tx) => {
     const [m] = await tx.select({ id: s.member.id }).from(s.member).where(eq(s.member.id, memberId)).for('update')
     if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
     if (await openDeletionRequest(tx, memberId)) throw new ServiceError('Es gibt schon einen offenen Löschauftrag.', 409)
-    await tx.insert(s.deletionRequest).values({ memberId, requestedAt: now, status: 'open' })
+    await tx.insert(s.deletionRequest).values({ memberId, requestedAt: now, status: 'open', keepGallery: !!opts.keepGallery })
     await recordNote(tx, memberId, 'Löschung der Daten beantragt (DSGVO)', now)
   })
 }
@@ -310,13 +320,15 @@ export async function withdrawDeletion(db: Database, memberId: number, now = new
 
 /** 06 Rechte (Superuser): offene Aufträge mit Frist und das Protokoll durchgeführter Löschungen */
 export async function deletionOverview(db: Db, now = new Date()) {
-  const open = await db.select({ id: s.deletionRequest.id, memberId: s.deletionRequest.memberId, at: s.deletionRequest.requestedAt, name: s.member.callsign, dischargedOn: s.member.dischargedOn })
+  const open = await db.select({ id: s.deletionRequest.id, memberId: s.deletionRequest.memberId, at: s.deletionRequest.requestedAt, name: s.member.callsign, dischargedOn: s.member.dischargedOn, keepGallery: s.deletionRequest.keepGallery })
     .from(s.deletionRequest).innerJoin(s.member, eq(s.member.id, s.deletionRequest.memberId))
     .where(eq(s.deletionRequest.status, 'open')).orderBy(asc(s.deletionRequest.requestedAt))
   const today = berlinDate(now)
   const log = await db.select({ at: s.deletionLog.at, alias: s.deletionLog.alias, by: s.member.callsign, replaced: s.deletionLog.replacedTexts, requestedAt: s.deletionRequest.requestedAt })
     .from(s.deletionLog).leftJoin(s.member, eq(s.member.id, s.deletionLog.byId)).leftJoin(s.deletionRequest, eq(s.deletionRequest.id, s.deletionLog.requestId))
     .orderBy(desc(s.deletionLog.at), desc(s.deletionLog.id)).limit(20)
+  const images = new Map<number, number>()
+  for (const r of open) images.set(r.memberId!, await uploadCount(db, r.memberId!))
   return {
     open: open.map((r) => {
       const days = Math.max(0, Math.floor((now.getTime() - r.at.getTime()) / 864e5))
@@ -324,6 +336,7 @@ export async function deletionOverview(db: Db, now = new Date()) {
       return {
         id: r.id, memberId: r.memberId!, name: r.name, discharged: !!r.dischargedOn, at: dd(r.at),
         days: days === 1 ? '1 Tag offen' : `${days} Tage offen`, due: `Frist bis ${dd(due)}`, overdue: due < today, soon: days > 21,
+        galleryImages: images.get(r.memberId!) ?? 0, keepGallery: r.keepGallery,
       }
     }),
     log: log.map(l => ({
@@ -379,6 +392,7 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
   { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
   { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },
+  { table: s.galleryImage, cols: ['title', 'deleteNote'], where: 'Galerie' },
   { table: s.sanctionManual, cols: ['reason'], where: 'Sanktionen' },
   { table: s.grantLog, cols: ['text'], where: 'Berechtigungen' },
   { table: s.grantLog, cols: ['data'], where: 'Berechtigungen', json: true },
@@ -469,7 +483,7 @@ async function replaceMentions(db: Db, name: string, alias: string): Promise<num
  * fallen mit dem Mitglied weg (ON DELETE CASCADE). Besetzungen, AARs, Teilnahmen und abgegebenes Feedback bleiben mit
  * dem Platzhalter stehen, damit die Statistiken der anderen stimmen. Der Name wird in Freitexten ersetzt.
  */
-async function purgeMember(tx: Db, memberId: number, alias: string) {
+async function purgeMember(tx: Db, memberId: number, alias: string, keepGallery = false) {
   const [m] = await tx.select({ id: s.member.id, callsign: s.member.callsign, isSuperuser: s.member.isSuperuser }).from(s.member).where(eq(s.member.id, memberId)).for('update')
   if (!m) throw new ServiceError('Mitglied nicht gefunden.', 404)
   if (m.isSuperuser) {
@@ -496,6 +510,8 @@ async function purgeMember(tx: Db, memberId: number, alias: string) {
     await tx.delete(s.discordAccount).where(inArray(s.discordAccount.discordId, discordIds))
   }
   await tx.delete(s.permissionGrant).where(eq(s.permissionGrant.memberId, memberId))
+  // Galerie: eigene Bilder mitlöschen, außer mit Einwilligung im Löschantrag (dann anonym, Uploader wird NULL)
+  await purgeMemberGallery(tx, memberId, keepGallery)
   // Persönliche Benachrichtigungen (Willkommen, Systemnachrichten) gehen mit; Rundnachrichten verlieren nur den Empfänger
   const personal = (await tx.select({ id: s.notificationReceipt.notificationId }).from(s.notificationReceipt)
     .innerJoin(s.notification, eq(s.notification.id, s.notificationReceipt.notificationId))
@@ -514,7 +530,7 @@ export async function executeDeletion(db: Database, actor: { id: number, isSuper
     const n = (await tx.select({ id: s.deletionLog.id }).from(s.deletionLog).where(sql`${s.deletionLog.alias} LIKE 'Gelöschtes Mitglied #%'`)).length + 1
     const alias = deletedAlias(n)
     await tx.update(s.deletionRequest).set({ status: 'done', doneAt: now, doneById: actor.id === r.memberId ? null : actor.id }).where(eq(s.deletionRequest.id, r.id))
-    const { replaced } = await purgeMember(tx, r.memberId, alias)
+    const { replaced } = await purgeMember(tx, r.memberId, alias, r.keepGallery)
     await tx.insert(s.deletionLog).values({ at: now, byId: actor.id === r.memberId ? null : actor.id, alias, requestId: r.id, replacedTexts: Math.min(replaced, 65535) })
     return { alias, replaced }
   })
