@@ -91,16 +91,18 @@ const remove = (pending: boolean) => run(() => $fetch('/api/account/skilltree', 
         @submit.prevent="request"
       >
         <p class="m-0 text-[13px] text-ink-soft">
-          Trag deinen Benutzernamen aus dem Skilltree<template v-if="data.url">
+          Trag die <b class="text-ink">E-Mail-Adresse</b> ein, mit der du dich im Skilltree<template v-if="data.url">
             ({{ data.url.replace(/^https?:\/\//, '') }})
-          </template> ein. Ein Ausbilder bestätigt, dass das Konto dir gehört; danach siehst du deinen Fortschritt im Profil.
+          </template> anmeldest – das ist dort dein Benutzername, nicht der angezeigte Name. Ein Ausbilder bestätigt, dass
+          das Konto dir gehört; danach siehst du deinen Fortschritt im Profil.
         </p>
         <div class="flex flex-wrap items-end gap-2">
-          <EuField label="Benutzername im Skilltree">
+          <EuField label="Skilltree-Login (E-Mail)">
             <EuInput
               v-model="username"
               maxlength="128"
               autocomplete="off"
+              placeholder="name@example.com"
               class="w-64 max-w-full"
               data-testid="skilltree-username"
             />
