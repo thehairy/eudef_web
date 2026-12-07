@@ -25,7 +25,7 @@ export interface RadioDevice {
   channels: number | null
 }
 
-/** Gerät und Wert eines Netzes: „211.0“ (MHz) bzw. „2/5“ (Block 2, Kanal 5) */
+/** Gerät und Wert eines Netzes: „211.0000“ (MHz) bzw. „2/5“ (Block 2, Kanal 5) */
 export interface RadioSetting { radioId: number | null, value: string }
 export interface LongrangeNet extends RadioSetting { key: string, name: string, call: string }
 export interface ListRadio { nets: LongrangeNet[] }
@@ -105,13 +105,13 @@ export function parseBlockChannel(value: string): { block: number, channel: numb
   return m ? { block: Number(m[1]), channel: Number(m[2]) } : null
 }
 
-/** Alle eingegebenen Nachkommastellen (bis 5, wie parseMhz erlaubt), nie runden; mindestens eine */
+/** Immer 4 Nachkommastellen wie am Funkgerät (220.0000), eine 5. nur wenn eingegeben; nie runden */
 function mhzText(n: number): string {
-  const s = n.toFixed(5).replace(/0+$/, '')
-  return s.endsWith('.') ? `${s}0` : s
+  const s = n.toFixed(5)
+  return s.endsWith('0') ? s.slice(0, -1) : s
 }
 
-/** Anzeige: „211.0 MHz“, „Block 2 · Kanal 5“; unbekanntes Format bleibt, wie es ist */
+/** Anzeige: „211.0000 MHz“, „Block 2 · Kanal 5“; unbekanntes Format bleibt, wie es ist */
 export function formatRadioValue(device: Pick<RadioDevice, 'tuning'> | undefined, value: string): string {
   if (!value) return ''
   if (device?.tuning === 'kanal') {
