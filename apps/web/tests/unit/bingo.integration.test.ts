@@ -86,9 +86,11 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     await objectReport(db, missionId, actor('probe'), report.id, true, during)
     st = await objectReport(db, missionId, actor('test'), report.id, true, during)
     expect(st.feed.find(f => f.id === report.id)).toMatchObject({ voided: true, objections: [`${tag}-probe`, `${tag}-test`] })
-    expect(st.card!.find(c => c.ref === ref)!.on).toBe(false)
-    st = await objectReport(db, missionId, actor('test'), report.id, false, during)
-    expect(st.card!.find(c => c.ref === ref)!.on).toBe(true)
+    // Die Antwort zeigt die Karte von „test“, die das Feld zufällig nicht haben muss: Muster-Karte nachsehen
+    const musterCard = async () => (await bingoState(db, missionId, actor('muster'), during)).card!.find(c => c.ref === ref)!
+    expect((await musterCard()).on).toBe(false)
+    await objectReport(db, missionId, actor('test'), report.id, false, during)
+    expect((await musterCard()).on).toBe(true)
   })
 
   it('Volle Reihe = Bingo mit Platz und Glocke', async () => {
