@@ -105,6 +105,7 @@ const JOB_INFO: Record<string, JobInfo> = {
   'privacy:retention': { text: 'Löschfristen (IPs, Sitzungen, Akten)', fields: { loginIps: 'Login-IPs', sessions: 'Sitzungen', sessionIps: 'Sitzungs-IPs', former: 'Ehemalige', interviews: 'Terminanfragen' } },
   'gallery:trash': { text: 'Galerie-Papierkorb leeren', unit: 'Bilder gelöscht' },
   'status:prune': { text: 'Serverstatus-Messwerte kürzen', fields: { samples: 'Messwerte', notices: 'Meldungen' } },
+  'errors:prune': { text: 'Fehlerprotokoll kürzen', fields: { events: 'Vorkommen gelöscht', closed: 'erwartete geschlossen' } },
 }
 
 /** Deutsche Kurzbeschreibung eines Jobs ('' = unbekannt) */
