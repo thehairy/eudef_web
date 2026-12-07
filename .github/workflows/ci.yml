@@ -142,7 +142,9 @@ jobs:
 
       - name: Playwright-Version
         id: pw
-        run: echo "version=$(pnpm --filter @eudef/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+        run: |
+          echo "version=$(pnpm --filter @eudef/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+          echo "image=${ImageOS}-${ImageVersion}" >> "$GITHUB_OUTPUT"
 
       - name: Playwright-Browser aus dem Cache
         id: pw-cache
@@ -151,13 +153,30 @@ jobs:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
 
-      - name: Playwright-Browser
-        if: steps.pw-cache.outputs.cache-hit != 'true'
-        run: pnpm --filter @eudef/web exec playwright install --with-deps chromium
+      # Die Ubuntu-Mirrors sind manchmal sehr langsam (einmal 35 MB in 4:44 min): Systempakete (.deb) mit cachen
+      - name: Apt-Pakete in den Cache umleiten
+        run: |
+          mkdir -p "$HOME/apt-cache/partial"
+          printf 'Dir::Cache::Archives "%s/apt-cache/";\nBinary::apt::APT::Keep-Downloaded-Packages "true";\n' "$HOME" \
+            | sudo tee /etc/apt/apt.conf.d/99eudef-cache
 
-      - name: Playwright-Systempakete
-        if: steps.pw-cache.outputs.cache-hit == 'true'
-        run: pnpm --filter @eudef/web exec playwright install-deps chromium
+      - name: Apt-Pakete aus dem Cache
+        uses: actions/cache@v6
+        with:
+          path: ~/apt-cache
+          key: apt-playwright-${{ steps.pw.outputs.image }}-${{ steps.pw.outputs.version }}
+          restore-keys: apt-playwright-${{ steps.pw.outputs.image }}-
+
+      - name: Playwright-Browser und Systempakete
+        run: |
+          if [ "${{ steps.pw-cache.outputs.cache-hit }}" = true ]; then
+            pnpm --filter @eudef/web exec playwright install-deps chromium
+          else
+            pnpm --filter @eudef/web exec playwright install --with-deps chromium
+          fi
+          # apt legt als root ab; der Cache-Schritt am Ende muss alles lesen können
+          sudo rm -f "$HOME/apt-cache/lock"
+          sudo chown -R "$(id -u):$(id -g)" "$HOME/apt-cache"
 
       - name: Browser-Tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
