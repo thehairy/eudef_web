@@ -104,13 +104,13 @@ const syncing = ref(false)
 async function sync() {
   syncing.value = true
   try {
-    const res = await $fetch<{ status: 'ok' | 'locked' | 'error', result?: { sent: number, approval: number, errors: number, deferred: number } | null }>('/api/admin/skilltree/reports/sync', { method: 'POST' })
+    const res = await $fetch<{ status: 'ok' | 'locked' | 'error', result?: { sent: number, approval: number, already?: number, errors: number, deferred: number } | null }>('/api/admin/skilltree/reports/sync', { method: 'POST' })
     if (res.status === 'locked') toast.add({ title: 'Die Meldungen laufen gerade schon.', color: 'warning' })
     else if (res.status === 'error') toast.add({ title: 'Melden an den Skilltree fehlgeschlagen.', color: 'error' })
     else {
       const r = res.result
       toast.add({
-        title: r ? `Fertig: ${r.sent} gemeldet, ${r.approval} zur Genehmigung${r.errors ? `, ${r.errors} Fehler` : ''}${r.deferred ? `, ${r.deferred} im nächsten Lauf` : ''}.` : 'Skilltree ist nicht eingerichtet.',
+        title: r ? `Fertig: ${r.sent} gemeldet, ${r.approval} zur Genehmigung${r.already ? `, ${r.already} hatten ihn schon` : ''}${r.errors ? `, ${r.errors} Fehler` : ''}${r.deferred ? `, ${r.deferred} im nächsten Lauf` : ''}.` : 'Skilltree ist nicht eingerichtet.',
         color: r?.errors ? 'warning' : 'success',
       })
       emit('changed')

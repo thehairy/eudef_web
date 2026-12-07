@@ -15,7 +15,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { toRuleCondition } from './mission-data.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
-import { reportSkilltreeSkill } from './skilltree-report.ts'
+import { reportSkilltreeSkill, type SkillEventResult } from './skilltree-report.ts'
 import { type Fetcher, isReady, loadSkilltree, type SkilltreeEnv, usable } from './skilltree.ts'
 import { trainingProgress } from './training.ts'
 
@@ -177,6 +177,20 @@ async function labelsFor(db: Db) {
 }
 
 /**
+ * Antwort des LMS auswerten (SkillEventsTransactionalService, 5.0.5): angerechnet; Genehmigung angefragt (auch „schon
+ * angefragt“); „This skill reached its maximum points“ = hatte den Skill schon (LMS ändert nichts, keine Anfrage);
+ * sonst nicht angerechnet (Abhängigkeiten, Zeitfenster, Gruppe aus). 2xx ohne lesbare Antwort gilt als angerechnet.
+ */
+export function reportOutcome(r: SkillEventResult | null | undefined): 'applied' | 'approval' | 'already' | 'notApplied' {
+  // Antwort ohne lesbares JSON trotz 2xx: wie bisher als angenommen werten
+  if (!r || r.skillApplied) return 'applied'
+  const why = r.explanation ?? ''
+  if (/approval/i.test(why)) return 'approval'
+  if (/maximum points/i.test(why)) return 'already'
+  return 'notApplied'
+}
+
+/**
  * Job `skilltree:reports`: erfüllte Meldungen ins LMS schicken. Nur Mitglieder mit bestätigter Verknüpfung; je
  * Meldung und Mitglied einmal (Fehler mit wachsender Wartezeit erneut). `null` = Anbindung aus.
  */
@@ -184,7 +198,7 @@ export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fe
   const cfg = await loadSkilltree(db, env)
   if (!isReady(cfg)) return null
   const reports = await loadReports(db)
-  const out = { checked: 0, sent: 0, approval: 0, errors: 0, deferred: 0 }
+  const out = { checked: 0, sent: 0, approval: 0, already: 0, errors: 0, deferred: 0 }
   if (!reports.length) return out
   const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username, callsign: s.member.callsign })
     .from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
@@ -213,11 +227,19 @@ export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fe
       budget--
       const tries = (prev?.tries ?? 0) + 1
       let row: typeof s.skilltreeReportSent.$inferInsert
+      /* Im LMS schon erreicht: nichts geändert, keine Glocke */
+      let already = false
       try {
         const res = await reportSkilltreeSkill(cfg, project, l.username, r.lmsSkillId, now.getTime(), fetcher, { message: `EUDEF-Portal: ${l.callsign} – ${why}` })
-        if (res.ok) {
-          const approval = !res.result?.skillApplied && /approval/i.test(res.result?.explanation ?? '')
-          row = { reportId: r.id, memberId: l.memberId, status: approval ? 'approval' : 'ok', at: now, detail: (res.result?.explanation ?? '').slice(0, 512), tries, nextTryAt: null }
+        const outcome = res.ok ? reportOutcome(res.result) : null
+        const detail = (res.result?.explanation ?? '').slice(0, 512)
+        if (outcome === 'applied' || outcome === 'approval' || outcome === 'already') {
+          already = outcome === 'already'
+          row = { reportId: r.id, memberId: l.memberId, status: outcome === 'approval' ? 'approval' : 'ok', at: now, detail: already ? 'schon im Skilltree erreicht – nicht erneut gemeldet' : detail, tries, nextTryAt: null }
+        }
+        else if (outcome === 'notApplied') {
+          // z. B. Abhängigkeiten im LMS noch offen oder Zeitfenster voll → später erneut
+          row = { reportId: r.id, memberId: l.memberId, status: 'error', at: now, detail: `Nicht angerechnet: ${detail}`.slice(0, 512), tries, nextTryAt: new Date(now.getTime() + retryAfterMs(tries)) }
         }
         else {
           const last = res.attempts.at(-1)
@@ -231,6 +253,10 @@ export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fe
       const name = r.lmsName || r.lmsSkillId
       if (row.status === 'error') {
         out.errors++
+        continue
+      }
+      if (already) {
+        out.already++
         continue
       }
       if (row.status === 'approval') out.approval++

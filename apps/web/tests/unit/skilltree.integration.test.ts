@@ -66,6 +66,7 @@ function fakeSkilltree() {
     const rep = init?.method === 'POST' ? path.match(/^\/api\/projects\/grund\/skills\/([^/]+)$/) : null
     if (rep) {
       if (rep[1] === 'kaputt') return new Response('kaputt', { status: 500 })
+      if (rep[1] === 'schon') return Response.json({ skillApplied: false, pointsEarned: 0, explanation: 'This skill reached its maximum points', completed: [] })
       if (rep[1] === 'genehmigung') return Response.json({ skillApplied: false, pointsEarned: 0, explanation: 'Skill was submitted for approval', completed: [] })
       return Response.json({ skillApplied: true, pointsEarned: 10, explanation: 'Skill event was applied', completed: [] })
     }
@@ -267,6 +268,8 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     await expect(saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'stunden', conditions: [] })).rejects.toBeInstanceOf(ServiceError)
     const a = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'stunden', lmsName: 'Grundkurs fertig', conditions: [{ kind: 'milestone', milestoneId: m1 }] })
     expect(a.due).toBe(1)
+    // im LMS schon erreicht → keine Glocke, nicht erneut
+    const d = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'schon', conditions: [{ kind: 'milestone', milestoneId: m1 }] })
     const b = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'genehmigung', conditions: [{ kind: 'milestone', milestoneId: m2 }] })
     expect(b.due).toBe(0)
     const c = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'kaputt', conditions: [{ kind: 'milestone', milestoneId: m2 }, { kind: 'roleEvents', roleId: 999999999, count: 1, or: true }] }).catch(e => e)
@@ -275,8 +278,8 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const posts = () => calls.filter(x => /\/api\/projects\/grund\/skills\/[^/]+$/.test(new URL(x.url).pathname))
 
     // Altbestand wird gemeldet (nur der Verknüpfte)
-    expect(await runSkilltreeReports(db, env, fetcher, now)).toMatchObject({ sent: 1, approval: 0, errors: 0 })
-    expect(posts()).toHaveLength(1)
+    expect(await runSkilltreeReports(db, env, fetcher, now)).toMatchObject({ sent: 1, approval: 0, already: 1, errors: 0 })
+    expect(posts()).toHaveLength(2)
 
     // muster schafft den Aufbaukurs
     await setMemberMilestone(db, admin, ids.muster!, m2, { achieved: true }, now)
@@ -285,7 +288,8 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const sentA = posts().find(x => x.url.endsWith('/skills/stunden'))!
     expect(JSON.parse(sentA.body)).toEqual({ timestamp: now.getTime(), approvalRequestedMsg: `EUDEF-Portal: ${tag}-muster – Meilenstein „Grundkurs“` })
     const rows = await db.select().from(s.skilltreeReportSent).where(eq(s.skilltreeReportSent.memberId, ids.muster!))
-    expect(Object.fromEntries(rows.map(r => [r.reportId, r.status]))).toEqual({ [a.id]: 'ok', [b.id]: 'approval', [c2.id]: 'error' })
+    expect(Object.fromEntries(rows.map(r => [r.reportId, r.status]))).toEqual({ [a.id]: 'ok', [b.id]: 'approval', [c2.id]: 'error', [d.id]: 'ok' })
+    expect(rows.find(r => r.reportId === d.id)!.detail).toBe('schon im Skilltree erreicht – nicht erneut gemeldet')
     const err = rows.find(r => r.reportId === c2.id)!
     expect(err.tries).toBe(1)
     expect(err.nextTryAt!.getTime()).toBe(now.getTime() + 15 * 60_000)
