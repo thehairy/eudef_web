@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkRadio, formatRadioValue, type GroupDef, normalizeListRadio, radioConflicts, radioPlaceholders, radioPlan, type RadioDevice,
+  checkRadio, formatRadioValue, type GroupDef, normalizeListRadio, parseBlockChannel, parseMhz, radioConflicts, radioPlaceholders, radioPlan, type RadioDevice,
   reportsToOf, slotRadioCard, slotRadioRole, stepRadioValue, suggestRadio,
 } from '../src/index.ts'
 
@@ -95,5 +95,19 @@ describe('Funkplan: Vorschlag, Netze, Funkzettel', () => {
     const l = normalizeListRadio({ nets: [{ key: 'a', name: 'Eins' }, { key: 'a', name: 'Zwei' }, ...Array.from({ length: 10 }, () => ({}))] })
     expect(l.nets).toHaveLength(8)
     expect(l.nets.map(n => n.key).slice(0, 2)).toEqual(['a', 'ax'])
+  })
+})
+
+describe('Funk: Eingaben lesen', () => {
+  it('MHz mit Komma und Einheit, Block/Kanal; lange Leerzeichenketten ohne Rückverfolgung', () => {
+    expect(parseMhz(' 211,5 MHz ')).toBe(211.5)
+    expect(parseMhz('305mhz')).toBe(305)
+    expect(parseMhz('abc')).toBeNull()
+    expect(parseBlockChannel(' Block 2 / Kanal 5 ')).toEqual({ block: 2, channel: 5 })
+    expect(parseBlockChannel('2-5')).toEqual({ block: 2, channel: 5 })
+    const t = performance.now()
+    expect(parseMhz(`1${' '.repeat(100_000)}x`)).toBeNull()
+    expect(parseBlockChannel(`1${' '.repeat(100_000)}x`)).toBeNull()
+    expect(performance.now() - t).toBeLessThan(500)
   })
 })

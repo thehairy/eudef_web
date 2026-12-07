@@ -78,13 +78,15 @@ export function defaultListRadio(devices: readonly RadioDevice[]): ListRadio {
 /* ---------------------------------------------------------------- Werte */
 
 export function parseMhz(value: string): number | null {
-  const v = value.trim().replace(',', '.').replace(/\s*mhz$/i, '')
+  // Ohne Regex mit \s* am Ende (CodeQL js/polynomial-redos): Einheit abschneiden, dann trimmen
+  let v = value.trim().replace(',', '.')
+  if (v.toLowerCase().endsWith('mhz')) v = v.slice(0, -3).trimEnd()
   if (!/^\d{1,4}(?:\.\d{1,5})?$/.test(v)) return null
   return Number(v)
 }
 
 export function parseBlockChannel(value: string): { block: number, channel: number } | null {
-  const m = /^\s*(?:b(?:lock)?\s*)?(\d{1,3})\s*[/·|-]\s*(?:k(?:anal)?\s*)?(\d{1,3})\s*$/i.exec(value)
+  const m = /^(?:b(?:lock)?\s*)?(\d{1,3})\s*[/·|-]\s*(?:k(?:anal)?\s*)?(\d{1,3})$/i.exec(value.trim())
   return m ? { block: Number(m[1]), channel: Number(m[2]) } : null
 }
 
