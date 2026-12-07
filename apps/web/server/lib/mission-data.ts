@@ -115,10 +115,11 @@ export function toUnlockRules(
 }
 
 /** Bedingung aus unlock_rule_condition; unvollständige Zeilen (sollte es nicht geben) fallen weg */
-export function toRuleCondition(c: typeof s.unlockRuleCondition.$inferSelect): RuleCondition | null {
+export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelect, 'kind' | 'roleId' | 'areaId' | 'milestoneId' | 'hours' | 'orBefore'>): RuleCondition | null {
   const or = c.orBefore ? { or: true } : {}
   if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0), ...or }
   if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId, ...or }
+  if (c.kind === 'role_events') return c.roleId == null ? null : { kind: 'roleEvents', roleId: c.roleId, count: Math.round(Number(c.hours ?? 0)), ...or }
   return c.areaId == null ? null : { kind: 'areaHours', areaId: c.areaId, type: c.kind === 'area_training' ? 'training' : 'operation', hours: Number(c.hours ?? 0), ...or }
 }
 

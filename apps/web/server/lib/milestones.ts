@@ -134,6 +134,14 @@ export async function dropRulesUsing(db: Db, what: { roleIds?: number[], areaIds
     milestoneIds.length ? inArray(s.unlockRuleCondition.milestoneId, milestoneIds) : undefined,
   ].filter(x => x !== undefined)
   if (!ors.length) return 0
+  // Skilltree-Meldungen mit solchen Bedingungen ebenso (sonst würde die Meldung still lockerer)
+  const reportOrs = [
+    roleIds.length ? inArray(s.skilltreeReportCondition.roleId, roleIds) : undefined,
+    areaIds.length ? inArray(s.skilltreeReportCondition.areaId, areaIds) : undefined,
+    milestoneIds.length ? inArray(s.skilltreeReportCondition.milestoneId, milestoneIds) : undefined,
+  ].filter(x => x !== undefined)
+  const reports = await db.selectDistinct({ id: s.skilltreeReportCondition.reportId }).from(s.skilltreeReportCondition).where(or(...reportOrs))
+  if (reports.length) await db.delete(s.skilltreeReport).where(inArray(s.skilltreeReport.id, reports.map(r => r.id)))
   const rows = await db.selectDistinct({ ruleId: s.unlockRuleCondition.ruleId }).from(s.unlockRuleCondition).where(or(...ors))
   if (!rows.length) return 0
   await db.delete(s.unlockRule).where(inArray(s.unlockRule.id, rows.map(r => r.ruleId)))

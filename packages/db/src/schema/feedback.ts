@@ -7,7 +7,7 @@ import { role } from './role.ts'
 /* Missionsfeedback, Feedback an Personen, Fehlen. */
 
 /** Pflicht-Feedback zur Mission (Demo `fbk`): Kopf eines abgegebenen Bogens; hält die Einsatzzeit zurück, bis es abgegeben ist.
- * Die Antworten stehen seit dem Fragenkatalog (Migration 0047) in `aar_answer`. */
+ * Die Antworten stehen seit dem Fragenkatalog (Migration 0048) in `aar_answer`. */
 export const missionFeedback = mysqlTable('mission_feedback', {
   id: pk(),
   aarId: fk().notNull().references(() => aar.id, { onDelete: 'cascade' }),
