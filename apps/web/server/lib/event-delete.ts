@@ -3,7 +3,9 @@
  *
  * Entfernt werden Slotliste, Anmeldungen, AAR, Teilnahmen (damit die Stunden), Fehlen, Pflicht- und Personen-Feedback
  * zu diesem Event, Ausbildungszeit-Buchungen, Akteneinträge aus der Nachbearbeitung, automatische Sanktionen aus dem
- * Fehlen (samt Stundenabzug und Sperren) und offene Beförderungsvorschläge.
+ * Fehlen (samt Stundenabzug und Sperren) und offene Beförderungsvorschläge. Mit der Mission fallen per Cascade auch
+ * Galerie-Bilder (samt Papierkorb, Stimmen, Gefällt mir, Markierungen, Meldungen) und die Bingo-Runde (Karten,
+ * Meldungen, Einsprüche) weg; die Rückfrage zählt sie mit auf.
  * Bleiben (Verweis wird geleert): bereits entschiedene Beförderungen (der Rang ist gesetzt) und von Hand verhängte
  * Sanktionen, die nur auf das Event verweisen.
  */
@@ -48,7 +50,8 @@ export async function eventDeletionImpact(db: Db, ref: EventRef) {
   const r = await resolve(db, ref)
   const op = r.operationId
   const aar = r.aarId
-  const [participants, absences, missionFeedback, personFeedback, records, autoSanctions, trainings, openPromotions, keptPromotions, keptSanctions, signups] = await Promise.all([
+  const mid = r.missionId
+  const [participants, absences, missionFeedback, personFeedback, records, autoSanctions, trainings, openPromotions, keptPromotions, keptSanctions, signups, galleryImages, bingoCards, bingoReports] = await Promise.all([
     op ? n(db.select({ n: count() }).from(s.participation).where(eq(s.participation.operationId, op))) : 0,
     aar ? n(db.select({ n: count() }).from(s.absence).where(eq(s.absence.aarId, aar))) : 0,
     aar ? n(db.select({ n: count() }).from(s.missionFeedback).where(eq(s.missionFeedback.aarId, aar))) : 0,
@@ -59,13 +62,16 @@ export async function eventDeletionImpact(db: Db, ref: EventRef) {
     op ? n(db.select({ n: count() }).from(s.promotionRequest).where(and(eq(s.promotionRequest.operationId, op), eq(s.promotionRequest.status, 'pending')))) : 0,
     op ? n(db.select({ n: count() }).from(s.promotionRequest).where(and(eq(s.promotionRequest.operationId, op), inArray(s.promotionRequest.status, ['approved', 'rejected'])))) : 0,
     op || r.missionId ? n(db.select({ n: count() }).from(s.offenseRecord).where(manualRefOf(op, r.missionId))) : 0,
-    r.missionId ? n(db.select({ n: count() }).from(s.signup).where(eq(s.signup.missionId, r.missionId))) : 0,
+    mid ? n(db.select({ n: count() }).from(s.signup).where(eq(s.signup.missionId, mid))) : 0,
+    mid ? n(db.select({ n: count() }).from(s.galleryImage).where(eq(s.galleryImage.missionId, mid))) : 0,
+    mid ? n(db.select({ n: count() }).from(s.bingoCard).where(eq(s.bingoCard.missionId, mid))) : 0,
+    mid ? n(db.select({ n: count() }).from(s.bingoReport).where(eq(s.bingoReport.missionId, mid))) : 0,
   ])
   return {
     title: r.title,
     eventNo: r.eventNo,
     date: r.date,
-    remove: { participants, absences, feedback: missionFeedback + personFeedback, records, autoSanctions, trainings, openPromotions, signups },
+    remove: { participants, absences, feedback: missionFeedback + personFeedback, records, autoSanctions, trainings, openPromotions, signups, galleryImages, bingoCards, bingoReports },
     keep: { promotions: keptPromotions, sanctions: keptSanctions },
   }
 }
@@ -114,7 +120,7 @@ export async function deleteEvent(db: Database, actor: Actor & { isSuperuser?: b
        * und die daran gebundenen Akteneinträge fallen per Cascade weg */
       await tx.delete(s.operation).where(eq(s.operation.id, op))
     }
-    /* Mission: Slotliste, Anmeldungen, Briefing, Anlagen, Protokolle (Cascade) */
+    /* Mission: Slotliste, Anmeldungen, Briefing, Anlagen, Protokolle, Galerie-Bilder und Bingo-Runde (Cascade) */
     if (r.missionId) await tx.delete(s.mission).where(eq(s.mission.id, r.missionId))
 
     await tx.insert(s.auditLog).values({

@@ -50,7 +50,20 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     await db.insert(s.recordEntry).values({ memberId: ids.probe!, date: day, kind: 'SANKTION', text: 'Matrix: Probe · automatisch', operationId: op })
     // Von Hand verhängt: bleibt, nur der Verweis fällt weg
     const manual = await insertId(db.insert(s.offenseRecord).values({ memberId: ids.probe!, offenseId: ids.offense!, stage: 1, at: new Date(), byId: ids.chef!, reason: 'Von Hand', missionId }))
-    return { missionId, op, aar, fb, auto, manual, booking }
+    // Galerie: ein Bild im Papierkorb, eins sichtbar mit Datei, Stimme, Gefällt mir, Markierung und Meldung
+    const img = await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1 }))
+    await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1, status: 'deleted', deletedAt: new Date() }))
+    await db.insert(s.galleryFile).values({ imageId: img, variant: 'thumb', mime: 'image/webp', bytes: 1, data: Buffer.from([0]) })
+    await db.insert(s.galleryVote).values({ week: day, memberId: ids.probe!, imageId: img })
+    await db.insert(s.galleryLike).values({ imageId: img, memberId: ids.probe! })
+    await db.insert(s.galleryTag).values({ imageId: img, memberId: ids.probe!, byId: ids.muster! })
+    await db.insert(s.galleryReport).values({ imageId: img, memberId: ids.probe!, reason: 'other' })
+    // Bingo: Runde, zwei Karten, eine Meldung mit Einspruch
+    await db.insert(s.bingoRound).values({ missionId, dealtAt: startsAt })
+    await db.insert(s.bingoCard).values([{ missionId, memberId: ids.muster!, cells: ['free'] }, { missionId, memberId: ids.probe!, cells: ['free'] }])
+    const report = await insertId(db.insert(s.bingoReport).values({ missionId, ref: 'a:test', reportedById: ids.muster! }))
+    await db.insert(s.bingoObjection).values({ reportId: report, memberId: ids.probe! })
+    return { missionId, op, aar, fb, auto, manual, booking, img, report }
   }
 
   beforeAll(async () => {
@@ -82,12 +95,14 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     const viaOp = await eventDeletionImpact(db, { operationId: e.op })
     const viaMission = await eventDeletionImpact(db, { missionId: e.missionId })
     expect(viaOp).toEqual(viaMission)
-    expect(viaOp.remove).toEqual({ participants: 1, absences: 1, feedback: 2, records: 2, autoSanctions: 1, trainings: 1, openPromotions: 0, signups: 1 })
+    expect(viaOp.remove).toEqual({ participants: 1, absences: 1, feedback: 2, records: 2, autoSanctions: 1, trainings: 1, openPromotions: 0, signups: 1, galleryImages: 2, bingoCards: 2, bingoReports: 1 })
     expect(viaOp.keep).toEqual({ promotions: 0, sanctions: 1 })
     ids.opA = e.op
     ids.missionA = e.missionId
     ids.manualA = e.manual
     ids.bookingA = e.booking
+    ids.imgA = e.img
+    ids.reportA = e.report
   })
 
   it('nur Superuser dürfen löschen; das Event sieht den Knopf nur als Superuser', async () => {
@@ -114,6 +129,17 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     // Akte: nur der Eintrag ohne Bezug zum Event bleibt
     const akte = await db.select({ text: s.recordEntry.text }).from(s.recordEntry).where(inArray(s.recordEntry.memberId, [ids.muster!, ids.probe!]))
     expect(akte.map(x => x.text)).toEqual([`${tag} anderer Eintrag`])
+    // Galerie und Bingo der Mission sind mit weg
+    expect(await db.select().from(s.galleryImage).where(eq(s.galleryImage.missionId, ids.missionA!))).toEqual([])
+    expect(await db.select().from(s.galleryFile).where(eq(s.galleryFile.imageId, ids.imgA!))).toEqual([])
+    expect(await db.select().from(s.galleryVote).where(eq(s.galleryVote.imageId, ids.imgA!))).toEqual([])
+    expect(await db.select().from(s.galleryLike).where(eq(s.galleryLike.imageId, ids.imgA!))).toEqual([])
+    expect(await db.select().from(s.galleryTag).where(eq(s.galleryTag.imageId, ids.imgA!))).toEqual([])
+    expect(await db.select().from(s.galleryReport).where(eq(s.galleryReport.imageId, ids.imgA!))).toEqual([])
+    expect(await db.select().from(s.bingoRound).where(eq(s.bingoRound.missionId, ids.missionA!))).toEqual([])
+    expect(await db.select().from(s.bingoCard).where(eq(s.bingoCard.missionId, ids.missionA!))).toEqual([])
+    expect(await db.select().from(s.bingoReport).where(eq(s.bingoReport.missionId, ids.missionA!))).toEqual([])
+    expect(await db.select().from(s.bingoObjection).where(eq(s.bingoObjection.reportId, ids.reportA!))).toEqual([])
     const [log] = await db.select().from(s.auditLog).where(eq(s.auditLog.actorId, ids.admin!))
     expect(log).toMatchObject({ action: 'event.delete', entity: 'operation' })
   })
