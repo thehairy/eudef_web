@@ -6,7 +6,7 @@
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
-  normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
+  normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
@@ -570,7 +570,12 @@ export function sanitizeGroups(raw: readonly StoredGroup[], master: MissionMaste
     let key = (g.key || `t${gi}`).replace(/[^\w-]/g, '').slice(0, 32) || `t${gi}`
     while (keys.has(key)) key = `${key}x`
     keys.add(key)
-    const squads = g.squads.filter(q => q.key).map(q => ({ key: q.key.slice(0, 8), name: q.name.slice(0, 128), note: (q.note ?? '').slice(0, 512) }))
+    const squads = g.squads.filter(q => q.key).map(q => ({
+      key: q.key.slice(0, 8),
+      name: q.name.slice(0, 128),
+      note: (q.note ?? '').slice(0, 512),
+      ...(q.radio === undefined ? {} : { radio: normalizeRadioSetting(q.radio) }),
+    }))
     return {
       id: g.id,
       key,
@@ -580,6 +585,7 @@ export function sanitizeGroups(raw: readonly StoredGroup[], master: MissionMaste
       mode: (['on', 'on_demand', 'off'] as const).includes(g.mode) ? g.mode : 'on',
       isOpen: !!g.isOpen,
       note: (g.note ?? '').slice(0, 512),
+      ...(g.radio === undefined ? {} : { radio: normalizeGroupRadio(g.radio) }),
       squads,
       slots: g.slots.map((x) => {
         const role = master.roles.get(x.roleId)

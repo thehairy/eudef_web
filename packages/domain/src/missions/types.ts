@@ -3,6 +3,7 @@
  * Slots werden innerhalb der Slotliste über „Gruppenkennung:Position“ angesprochen (wie in der Demo),
  * z. B. „alpha:3“. Bedingungen „Slots besetzt“ verweisen auf diese Schlüssel.
  */
+import type { GroupRadio, RadioSetting } from './radio.ts'
 
 /** Freigabestufe eines Mitglieds für eine Rolle: X frei · 1 fest ab 1st UP · 2 fest ab 2nd UP · - keine · N verboten */
 export type UnlockCode = 'X' | '1' | '2' | '-' | 'N'
@@ -45,6 +46,8 @@ export interface SquadDef {
   key: string
   name: string
   note: string
+  /** Shortrange-Netz des Trupps (Funkplan) */
+  radio?: RadioSetting | null
 }
 
 export interface GroupDef {
@@ -57,6 +60,8 @@ export interface GroupDef {
   /** „Bei Bedarf“ vom Zeus freigegeben */
   isOpen: boolean
   note: string
+  /** Funk des Teams (Funkplan) */
+  radio?: GroupRadio | null
   squads: SquadDef[]
   slots: SlotDef[]
 }
@@ -129,7 +134,8 @@ export function buddyTeam(n: number | null | undefined) {
 export function cloneGroups(groups: readonly GroupDef[]): GroupDef[] {
   return groups.map(g => ({
     ...g,
-    squads: g.squads.map(s => ({ ...s })),
+    ...(g.radio ? { radio: { ...g.radio, sr: g.radio.sr ? { ...g.radio.sr } : null } } : {}),
+    squads: g.squads.map(s => ({ ...s, ...(s.radio ? { radio: { ...s.radio } } : {}) })),
     slots: g.slots.map(s => ({ ...s, dlcIds: [...s.dlcIds], condition: s.condition ? structuredClone(s.condition) : null })),
   }))
 }

@@ -5,6 +5,7 @@
  */
 import { type Briefing, briefingMapErrors, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
+import type { RadioView } from '~/utils/radio'
 
 interface Net { key: string, net: string, radio: string, channel: string, lead: string }
 const props = defineProps<{
@@ -14,6 +15,8 @@ const props = defineProps<{
   vars: { title: string, items: { name: string, value: string }[] }[]
   open: { manual: string[], pending: string[] }
   nets: Net[]
+  /** Funkplan aus der Slotliste (neue Missionen); ohne ihn gelten `nets` und die Felder im Briefing */
+  radio?: RadioView | null
   teams: { key: string, name: string }[]
   updatedAt: string | Date | null
   /** „Stand: 2nd UP“ im Kopf der Ansicht */
@@ -700,7 +703,13 @@ function insertVar(name: string) {
               </div>
             </template>
 
-            <template v-if="sec.n === '5'">
+            <p
+              v-if="sec.n === '5' && radio"
+              class="m-0 text-[13px] text-ink-muted"
+            >
+              Funknetze, Geräte und Frequenzen kommen aus der Slotliste. Ändern direkt in der Ansicht unter „5. Führung &amp; Fernmeldewesen“ mit „Funk anpassen“.
+            </p>
+            <template v-else-if="sec.n === '5'">
               <table class="w-full border-collapse text-[13px]">
                 <thead>
                   <tr class="text-left">
@@ -931,7 +940,16 @@ function insertVar(name: string) {
             <h3 class="m-0 mb-3 font-display text-[20px] font-bold uppercase">
               <span class="text-accent-text">5.</span> Führung &amp; Fernmeldewesen
             </h3>
-            <div class="overflow-x-auto rounded-md border border-line">
+            <MissionRadioPlan
+              v-if="radio"
+              :mission-id="missionId"
+              :radio="radio"
+              @saved="emit('saved')"
+            />
+            <div
+              v-else
+              class="overflow-x-auto rounded-md border border-line"
+            >
               <table class="w-full border-collapse text-[13px]">
                 <thead>
                   <tr class="text-left">
@@ -1008,6 +1026,12 @@ function insertVar(name: string) {
             <span class="font-mono text-[10px] text-ink-muted">{{ (upsPassed ?? 0) > i ? 'veröffentlicht' : 'geplant' }}</span>
           </div>
         </EuCard>
+        <div
+          v-if="radio?.card && !edit"
+          class="-order-3"
+        >
+          <MissionRadioCard :card="radio.card" />
+        </div>
         <div
           v-if="data.map"
           :class="edit ? '' : '-order-2'"

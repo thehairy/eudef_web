@@ -7,6 +7,7 @@ const Body = DetailsSchema.extend({
   missionId: z.number().int().positive().nullable().optional(),
   teamSetId: z.number().int().positive().nullable(),
   groups: GroupsSchema,
+  radio: ListRadioSchema.nullable().optional(),
   limitsOverridden: z.boolean(),
   useFixedHolders: z.boolean().default(true),
   briefing: z.record(z.string(), z.unknown()).optional(),

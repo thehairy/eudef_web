@@ -1,4 +1,4 @@
-import { json, mediumtext, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { decimal, json, mediumtext, mysqlEnum, mysqlTable, smallint, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -34,11 +34,27 @@ export const catalogLoadout = mysqlTable('catalog_loadout', {
   sort: sortOrder(),
 })
 
+const mhz = () => decimal({ precision: 8, scale: 3, mode: 'number' })
+
+/**
+ * Funkgerät (Funkplan): Reichweite, Einstellart und Band. Leere Bänder = keine Prüfung. Bänder sind nur Hinweise:
+ * außerhalb „empfohlen“ gelb, außerhalb „Band“ rot; Speichern sperren sie nie (andere Modliste, Cold War).
+ */
 export const catalogRadio = mysqlTable('catalog_radio', {
   id: pk(),
   name: name(64).notNull().unique(),
-  /** Standardgerät für neue Funknetze (Demo `radioDefault`) */
+  /** Standardgerät je Reichweite: neue Teams bekommen das Kurzstrecken-Gerät, Longrange-Netze das Langstrecken-Gerät */
   isDefault: flag(),
+  reach: mysqlEnum(['kurz', 'lang']).notNull().default('kurz'),
+  /** mhz = Frequenz in MHz, kanal = Block und Kanal (z. B. PRC-343) */
+  tuning: mysqlEnum(['mhz', 'kanal']).notNull().default('mhz'),
+  bandMin: mhz(),
+  bandMax: mhz(),
+  recMin: mhz(),
+  recMax: mhz(),
+  /** Nur Einstellart „kanal“: Anzahl Blöcke und Kanäle je Block */
+  blocks: smallint({ unsigned: true }),
+  channels: smallint({ unsigned: true }),
   sort: sortOrder(),
 })
 

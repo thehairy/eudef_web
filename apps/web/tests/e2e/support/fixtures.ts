@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew'
 
 export interface Person {
   key: PersonKey
@@ -123,6 +123,12 @@ export const PEOPLE: Record<PersonKey, Person> = {
   squadmate: { key: 'squadmate', name: 'Truppkamerad', record: 'confirmed', onServer: true, memberRole: true },
   // nur tacmap.spec.ts: einfaches Mitglied, das die Lagekarte ansieht (bearbeiten tut der Verwalter)
   mapreader: { key: 'mapreader', name: 'Kartenleser', record: 'confirmed', onServer: true, memberRole: true },
+  // nur tacmap.spec.ts: bearbeitet das Briefing über „Alle Missionen verwalten“ (der Verwalter gehört missions-flow.spec.ts)
+  mapzeus: { key: 'mapzeus', name: 'Kartenzeichner', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.manage'] },
+  // nur radio.spec.ts: pflegt Funkgeräte und Team-Vorlagen und ist Zeus; Teamführer und Mannschaft im Funkplan
+  radiozeus: { key: 'radiozeus', name: 'Fernmelder', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create', 'slots.templates', 'catalog.edit'] },
+  radiolead: { key: 'radiolead', name: 'Netzführer', record: 'confirmed', onServer: true, memberRole: true },
+  radiocrew: { key: 'radiocrew', name: 'Truppfunker', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

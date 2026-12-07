@@ -8,6 +8,7 @@ import { openDb } from './support/seed.ts'
 /**
  * Lagekarte aus PLANOPS im Briefing: Link einfügen und prüfen, Vorschaubild über das Portal (PLANOPS-Attrappe unter
  * /planops), Phasen-Umschalter, Live-Karte erst nach Zustimmung, Bearbeiten-Link nur für Berechtigte, Gastansicht.
+ * Bearbeitet wird über „Alle Missionen verwalten“ (eigene Person), damit kein anderer Test die Sitzung zurücksetzt.
  * Erfundene Karte 4711 mit Token „e2e-lesen-4711“; die echte PLANOPS-Seite wird im Browser abgefangen.
  */
 
@@ -45,14 +46,12 @@ async function openBriefing(page: Page, m: FlowMission) {
 
 test.describe('Lagekarte (PLANOPS)', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
-  // Beide Tests setzen den Verwalter zurück (das räumt seine Missionen ab): nacheinander laufen lassen
-  test.describe.configure({ mode: 'default' })
 
   test('Zeus fügt den Link ein, Fehler werden erklärt, Phasen schalten Vorschau und Live-Karte um', async ({ page }, info) => {
-    await reset('admin', info)
+    await reset('mapzeus', info)
     const m = await seed(info, 'Lagekarte')
     const loaded = await stubPlanops(page)
-    await login(page, 'admin', info)
+    await login(page, 'mapzeus', info)
     await openBriefing(page, m)
     await page.getByTestId('briefing-edit').click()
 
@@ -114,7 +113,6 @@ test.describe('Lagekarte (PLANOPS)', () => {
   })
 
   test('Mitglieder sehen Vorschau und Live-Karte, aber nie den Bearbeiten-Link; Gäste nur das freigegebene Vorschaubild', async ({ page, request }, info) => {
-    await reset('admin', info)
     await reset('mapreader', info)
     const m = await seed(info, 'Kartenblick', { auftrag: 'E2E-Brücke nehmen.', map: { view: VIEW, edit: EDIT, guest: true } })
     const hidden = await seed(info, 'Kartenblick intern', { auftrag: 'E2E-Intern.', map: { view: VIEW } })

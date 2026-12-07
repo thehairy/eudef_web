@@ -14,6 +14,12 @@ export const SlotSchema = z.object({
   dlcIds: z.array(z.number().int().positive()).max(30),
 })
 
+export const RadioSettingSchema = z.object({ radioId: z.number().int().positive().nullable(), value: z.string().max(32) })
+export const GroupRadioSchema = z.object({ sr: RadioSettingSchema.nullable(), lr: z.string().max(32).nullable(), reportsTo: z.string().max(32) })
+export const ListRadioSchema = z.object({
+  nets: z.array(RadioSettingSchema.extend({ key: z.string().max(32), name: z.string().max(64), call: z.string().max(32) })).max(8),
+})
+
 export const GroupSchema = z.object({
   id: z.number().int().positive().optional(),
   key: z.string().max(32),
@@ -23,7 +29,8 @@ export const GroupSchema = z.object({
   mode: z.enum(['on', 'on_demand', 'off']),
   isOpen: z.boolean(),
   note: z.string().max(512),
-  squads: z.array(z.object({ key: z.string().max(8), name: z.string().max(128), note: z.string().max(512) })).max(10),
+  radio: GroupRadioSchema.nullable().optional(),
+  squads: z.array(z.object({ key: z.string().max(8), name: z.string().max(128), note: z.string().max(512), radio: RadioSettingSchema.nullable().optional() })).max(10),
   slots: z.array(SlotSchema).max(60),
 })
 
