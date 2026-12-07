@@ -29,55 +29,89 @@ const THEME = {
   disableSkillTreeBrand: true,
 }
 
-const host = ref<HTMLElement | null>(null)
+/*
+ * Je Projekt eine eigene Einbettung, die beim Reiterwechsel stehen bleibt (kein Neuaufbau). Sichtbar wird sie erst,
+ * wenn sie fertig aufgebaut ist: Der Client setzt die Höhe des Containers, sobald die Ansicht im iFrame rendert, und
+ * passt sie an, bis alles geladen ist. Steht die Höhe 600 ms still, blenden wir ein; spätestens nach 10 s.
+ */
+interface Mounted { display: { destroy: () => void } | null, observer: ResizeObserver | null, timer: ReturnType<typeof setTimeout> | null, fallback: ReturnType<typeof setTimeout> | null }
+const visited = ref<string[]>([])
+const ready = ref<Record<string, boolean>>({})
 const failed = ref<string | null>(null)
-let display: { destroy: () => void } | null = null
+const mounted = new Map<string, Mounted>()
+const SETTLE_MS = 600
+const FALLBACK_MS = 10_000
 const tokenUrl = (project: string) => `/api/account/skilltree/token?project=${encodeURIComponent(project)}`
 
-let seq = 0
-async function mount() {
-  const run = ++seq
-  display?.destroy()
-  display = null
-  failed.value = null
+watch(active, (id) => {
+  if (id && !visited.value.includes(id)) visited.value.push(id)
+}, { immediate: true })
+
+function markReady(id: string) {
+  const m = mounted.get(id)
+  if (m?.timer) clearTimeout(m.timer)
+  if (m?.fallback) clearTimeout(m.fallback)
+  m?.observer?.disconnect()
+  if (m) Object.assign(m, { observer: null, timer: null, fallback: null })
+  ready.value = { ...ready.value, [id]: true }
+}
+
+async function mount(id: string, el: HTMLElement) {
   const url = st.value?.url
-  const project = active.value
-  if (!import.meta.client || !host.value || !url || !project) return
+  if (!import.meta.client || !url || mounted.has(id)) return
+  const m: Mounted = { display: null, observer: null, timer: null, fallback: null }
+  mounted.set(id, m)
   try {
     const { SkillsConfiguration, SkillsDisplayJS } = await import('@skilltree/skills-client-js')
     // Ohne die globale Einrichtung gilt der Client als abgeschaltet. Sie gilt einmal je Seite; jede Lernansicht
     // bringt Projekt und Token-Adresse aber selbst mit, darum reicht das erste Projekt.
-    configured ??= SkillsConfiguration.configure({ serviceUrl: url, projectId: project, authenticator: tokenUrl(project) }) ?? Promise.resolve()
+    configured ??= SkillsConfiguration.configure({ serviceUrl: url, projectId: id, authenticator: tokenUrl(id) }) ?? Promise.resolve()
     await configured
-    // inzwischen anderes Projekt gewählt oder Seite verlassen
-    if (run !== seq || !host.value) return
-    host.value.replaceChildren()
+    if (mounted.get(id) !== m) return
+    // Höhe beobachten: jede Änderung schiebt das Einblenden hinaus, bis sie zur Ruhe kommt
+    m.observer = new ResizeObserver(() => {
+      if (el.offsetHeight < 50) return
+      if (m.timer) clearTimeout(m.timer)
+      m.timer = setTimeout(() => markReady(id), SETTLE_MS)
+    })
+    m.observer.observe(el)
+    m.fallback = setTimeout(() => markReady(id), FALLBACK_MS)
     const d = new SkillsDisplayJS({
       options: {
         serviceUrl: url,
-        projectId: project,
-        authenticator: tokenUrl(project),
+        projectId: id,
+        authenticator: tokenUrl(id),
         // Die Lernansicht hat eigene Zurück-Knöpfe; den Verlauf des Portals lässt sie in Ruhe
         updateHistory: false,
         internalBackButton: true,
       },
       theme: THEME,
     })
-    d.attachTo(host.value)
-    display = d
+    d.attachTo(el)
+    m.display = d
   }
   catch (e) {
     console.error('[skilltree] Lernansicht', e)
     failed.value = 'Die Lernansicht ließ sich nicht laden.'
+    markReady(id)
   }
 }
 
-watch([active, host, () => st.value?.url], () => {
-  void mount()
-})
+/** Funktions-Ref je Projekt: einbetten, sobald der Container im DOM ist */
+function hostRef(id: string) {
+  return (el: unknown) => {
+    if (el instanceof HTMLElement) void mount(id, el)
+  }
+}
+
 onBeforeUnmount(() => {
-  seq++
-  display?.destroy()
+  for (const [id, m] of mounted) {
+    m.display?.destroy()
+    m.observer?.disconnect()
+    if (m.timer) clearTimeout(m.timer)
+    if (m.fallback) clearTimeout(m.fallback)
+    mounted.delete(id)
+  }
 })
 </script>
 
@@ -134,11 +168,34 @@ onBeforeUnmount(() => {
       >
         {{ failed }}
       </EuNotice>
-      <div
-        ref="host"
-        class="min-h-[600px] w-full overflow-hidden rounded-md border border-line bg-surface-200"
-        data-testid="skilltree-display-host"
-      />
+      <div class="relative min-h-[600px] w-full overflow-hidden rounded-md border border-line bg-surface-200">
+        <div
+          v-for="id in visited"
+          v-show="id === active"
+          :key="id"
+          :ref="hostRef(id)"
+          class="w-full transition-opacity duration-300"
+          :class="ready[id] ? 'opacity-100' : 'opacity-0'"
+          data-testid="skilltree-display-host"
+          :data-project="id"
+          :data-ready="ready[id] ? 'true' : 'false'"
+        />
+        <div
+          v-if="!ready[active]"
+          class="absolute inset-0 flex flex-col gap-4 p-6"
+          aria-live="polite"
+          data-testid="skilltree-display-loading"
+        >
+          <span class="text-[13px] text-ink-muted">Lernansicht wird geladen …</span>
+          <div class="grid animate-pulse grid-cols-3 gap-4">
+            <div class="h-40 rounded-md bg-surface-100" />
+            <div class="h-40 rounded-md bg-surface-100" />
+            <div class="h-40 rounded-md bg-surface-100" />
+          </div>
+          <div class="h-14 animate-pulse rounded-md bg-surface-100" />
+          <div class="h-48 animate-pulse rounded-md bg-surface-100" />
+        </div>
+      </div>
     </template>
   </div>
 </template>

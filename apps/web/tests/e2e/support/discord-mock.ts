@@ -224,10 +224,19 @@ const server = createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' })
     return res.end(req.method === 'OPTIONS' ? '' : JSON.stringify({ success: true }))
   }
-  // Die eingebettete Lernansicht: nur eine Platzhalterseite (ohne Postmate-Handshake)
+  // Die eingebettete Lernansicht: Platzhalterseite
   if (req.method === 'GET' && url.pathname === '/skilltree/static/clientPortal/index.html') {
     res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
-    return res.end('<!doctype html><html><body style="background:#161920;color:#e8eaed;font:16px sans-serif"><h1>E2E Lernansicht</h1></body></html>')
+    // Postmate-Handshake wie die echte Ansicht; danach meldet sie ihre Höhe in Schritten, bis alles geladen ist
+    return res.end(`<!doctype html><html><body style="background:#161920;color:#e8eaed;font:16px sans-serif"><h1>E2E Lernansicht</h1>
+<script>
+const T = 'application/x-postmate-v1+json'
+addEventListener('message', (e) => {
+  if (!e.data || e.data.type !== T || e.data.postmate !== 'handshake') return
+  e.source.postMessage({ postmate: 'handshake-reply', type: T }, e.origin)
+  ;[300, 700, 900].forEach((h, i) => setTimeout(() => parent.postMessage({ postmate: 'emit', type: T, value: { name: 'height-changed', data: h } }, e.origin), 100 * (i + 1)))
+})
+</script></body></html>`)
   }
   if (req.method === 'POST' && url.pathname === '/skilltree/oauth/token') {
     const body = await readBody(req)
