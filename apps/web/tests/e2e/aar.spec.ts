@@ -1,5 +1,5 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
-import { eq, schema as s } from '@eudef/db'
+import { eq, inArray, schema as s } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { type AarMission, seedAarMission } from './support/aar-seed.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
@@ -24,7 +24,14 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
 const seed = (info: TestInfo, name: string, publish = false): Promise<AarMission> => withDb(db => seedAarMission(db, variantOf(info.project.name), name, { publish }))
 
 async function people(info: TestInfo) {
-  for (const k of ['marshal', 'grenadier', 'medic', 'scout'] as const) await reset(k, info)
+  const keys = ['marshal', 'grenadier', 'medic', 'scout'] as const
+  for (const k of keys) await reset(k, info)
+  // Die Akten bleiben beim Zurücksetzen erhalten: Teilnahmen aus früheren Tests würden sonst als zurückgehaltene Stunden
+  // („+3 h“) mitzählen, je nachdem, welche Testdateien vorher in derselben Datenbank liefen
+  await withDb(async (db) => {
+    const ids = (await db.select({ id: s.member.id }).from(s.member).where(inArray(s.member.callsign, keys.map(k => name(k, info))))).map(m => m.id)
+    if (ids.length) await db.delete(s.participation).where(inArray(s.participation.memberId, ids))
+  })
 }
 const name = (k: 'marshal' | 'grenadier' | 'medic' | 'scout', info: TestInfo) => who(k, info).callsign
 

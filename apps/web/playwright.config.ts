@@ -51,6 +51,8 @@ export default defineConfig({
         NUXT_STEAM_API_BASE: `${mock}/steam`,
         NUXT_PLANOPS_BASE: `${mock}/planops`,
         NUXT_GITHUB_REPO: 'muster/portal',
+        // Die TeamSpeak-Attrappe kennt keinen Flood-Schutz
+        TS_QUERY_MIN_INTERVAL_MS: '0',
         // Nur, damit Umfang und Migrationen je PR geladen werden; die Attrappe prüft ihn nicht
         NUXT_GITHUB_TOKEN: 'e2e-token',
       },

@@ -20,27 +20,11 @@ env:
   IMPORT_TEST_DATABASE_URL: mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true
 
 jobs:
-  check:
-    name: Typen, Lint, Tests, Build
+  # Ohne Datenbank: schnelle Prüfungen, laufen parallel zu den Tests
+  static:
+    name: Typen, Lint, Schema
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-
-    services:
-      mysql:
-        image: mysql:8.4
-        env:
-          MYSQL_DATABASE: eudef
-          MYSQL_USER: eudef
-          MYSQL_PASSWORD: eudef
-          MYSQL_ROOT_PASSWORD: root
-        ports:
-          - 3306:3306
-        options: >-
-          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
-          --health-interval=5s
-          --health-timeout=5s
-          --health-retries=30
-
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
 
@@ -63,32 +47,126 @@ jobs:
       - name: Typprüfung
         run: pnpm typecheck
 
-      - name: Migrationen einspielen (MySQL 8.4)
-        run: pnpm db:migrate
-
       - name: Schema und Migrationen stimmen überein
         run: |
           pnpm --filter @eudef/db exec drizzle-kit generate
           git diff --exit-code -- packages/db/migrations
           test -z "$(git status --porcelain -- packages/db/migrations)"
 
+  unit:
+    name: Unit- und Schema-Tests (MySQL 8.4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: eudef
+          MYSQL_USER: eudef
+          MYSQL_PASSWORD: eudef
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrationen einspielen (MySQL 8.4)
+        run: pnpm db:migrate
+
       - name: Unit- und Schema-Tests
         run: pnpm test
+
+  # Browser-Tests auf 4 Runner verteilt; jeder Teil hat seine eigene Datenbank und baut selbst (~20 s)
+  e2e:
+    name: Build und Browser-Tests (${{ matrix.shard }}/4)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_DATABASE: eudef
+          MYSQL_USER: eudef
+          MYSQL_PASSWORD: eudef
+          MYSQL_ROOT_PASSWORD: root
+        ports:
+          - 3306:3306
+        options: >-
+          --tmpfs /var/lib/mysql
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -uroot -proot"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=30
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Abhängigkeiten
+        run: pnpm install --frozen-lockfile
+
+      - name: Migrationen einspielen (MySQL 8.4)
+        run: pnpm db:migrate
 
       - name: Build
         run: pnpm build
 
+      - name: Playwright-Version
+        id: pw
+        run: echo "version=$(pnpm --filter @eudef/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Playwright-Browser aus dem Cache
+        id: pw-cache
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}
+
       - name: Playwright-Browser
+        if: steps.pw-cache.outputs.cache-hit != 'true'
         run: pnpm --filter @eudef/web exec playwright install --with-deps chromium
 
+      - name: Playwright-Systempakete
+        if: steps.pw-cache.outputs.cache-hit == 'true'
+        run: pnpm --filter @eudef/web exec playwright install-deps chromium
+
       - name: Browser-Tests
-        run: pnpm test:e2e
+        run: pnpm test:e2e --shard=${{ matrix.shard }}/4
 
       - name: Playwright-Bericht
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: apps/web/playwright-report
           retention-days: 7
 
@@ -149,3 +227,18 @@ jobs:
       - uses: actions/checkout@v7
       - name: Image bauen
         run: docker build -f apps/web/Dockerfile -t eudef-web:ci .
+
+  # Ein einziger Pflicht-Check fürs Ruleset: bleibt gleich, auch wenn Jobs dazukommen oder umbenannt werden
+  ci-ok:
+    name: CI fertig
+    if: always()
+    needs: [static, unit, e2e, mariadb, docker]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Alle Jobs grün
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Ergebnisse: $RESULTS"
+          for r in $RESULTS; do [ "$r" = success ] || exit 1; done

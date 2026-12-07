@@ -7,7 +7,8 @@
  * Ereignisse (`notify…`) abonnieren wir nicht; falls doch welche kommen, werden sie übersprungen.
  *
  * Gegen den Flood-Schutz des Servers (Standard: 10 Befehle in 3 s für nicht freigegebene IPs) wartet der Client
- * zwischen zwei Befehlen mindestens `minIntervalMs`.
+ * zwischen zwei Befehlen mindestens `minIntervalMs` (Standard 350 ms). Die Tests laufen gegen eine Attrappe ohne
+ * Flood-Schutz und setzen den Abstand per TS_QUERY_MIN_INTERVAL_MS auf 0.
  */
 import { Socket } from 'node:net'
 
@@ -64,6 +65,13 @@ export function buildCommand(cmd: string, params: Record<string, string | number
   return parts.join(' ')
 }
 
+/** Standard-Mindestabstand; nur Tests überschreiben ihn per Umgebungsvariable */
+function defaultMinInterval(): number {
+  const raw = process.env.TS_QUERY_MIN_INTERVAL_MS
+  const v = raw ? Number(raw) : Number.NaN
+  return Number.isFinite(v) && v >= 0 ? v : 350
+}
+
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
 
 export class TsQuery {
@@ -80,7 +88,7 @@ export class TsQuery {
   private constructor(socket: Socket, opts: QueryOptions) {
     this.socket = socket
     this.timeoutMs = opts.timeoutMs ?? 10_000
-    this.minIntervalMs = opts.minIntervalMs ?? 350
+    this.minIntervalMs = opts.minIntervalMs ?? defaultMinInterval()
     socket.setEncoding('utf8')
     socket.on('data', (chunk: string) => {
       this.buffer += chunk
