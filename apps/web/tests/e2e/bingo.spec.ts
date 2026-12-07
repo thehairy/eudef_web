@@ -19,6 +19,7 @@ test.describe('Missions-Bingo', () => {
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       await db.delete(s.mission).where(like(s.mission.title, `E2E Bingo-Op ${variantOf(info.project.name)}`))
+      await db.delete(s.bingoField).where(like(s.bingoField.text, `E2E Bingofeld ${variantOf(info.project.name)}%`))
     }
     finally {
       await pool.end()
@@ -44,6 +45,9 @@ test.describe('Missions-Bingo', () => {
       // Personen bleiben zwischen Läufen bestehen: Opt-in auf den Ausgangszustand
       await db.delete(s.bingoPlayer).where(inArray(s.bingoPlayer.memberId, [me.memberId!, mate.memberId!]))
       await db.insert(s.bingoPlayer).values({ memberId: mate.memberId! })
+      await db.delete(s.bingoField).where(like(s.bingoField.text, `E2E Bingofeld ${v}%`))
+      // über den Mitspieler dieses Laufs: so landet es nie auf Karten des parallelen Laufs (dort wäre es gesperrt)
+      await db.insert(s.bingoField).values({ text: `E2E Bingofeld ${v}`, subjectId: mate.memberId!, createdById: mate.memberId! })
     }
     finally {
       await pool.end()
@@ -59,6 +63,13 @@ test.describe('Missions-Bingo', () => {
     }
     await expect(page.getByTestId('bingo-state')).toHaveText('An')
     await expect(page.getByTestId('bingo-pool')).toBeVisible()
+    // Feld bearbeiten (Superuser darf jedes); liegt auf keiner Karte einer laufenden Runde
+    const poolRow = page.getByTestId('bingo-pool-row').filter({ hasText: `E2E Bingofeld ${v}` })
+    await poolRow.getByTestId('bingo-pool-edit-open').click()
+    await page.getByTestId('bingo-edit-text').fill(`E2E Bingofeld ${v} geändert`)
+    await page.getByTestId('bingo-edit-save').click()
+    await expect(page.getByTestId('bingo-pool-edit')).toHaveCount(0)
+    await expect(page.getByTestId('bingo-pool-row').filter({ hasText: `E2E Bingofeld ${v} geändert` })).toBeVisible()
     await page.goto('/portal/admin/discord')
     await expect(page.getByTestId('discord-post-bingo').getByRole('checkbox')).not.toBeChecked()
     expect(boss.memberId).toBeTruthy()

@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { BINGO_FREE, BINGO_LINES, BINGO_SETTING, fieldRef, parseBingoRef } from '@eudef/domain'
 import {
-  addBingoField, bingoPool, bingoState, bingoTabVisible, deleteBingoField, myBingo, objectReport, reportEvent, runBingoTick,
+  addBingoField, bingoPool, bingoState, bingoTabVisible, deleteBingoField, myBingo, objectReport, reportEvent, runBingoTick, updateBingoField,
   saveBingoSettings, setMyBingo,
 } from '../../server/lib/bingo.ts'
 
@@ -125,6 +125,27 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     expect((await db.select().from(s.bingoField).where(eq(s.bingoField.id, f!.id))).length).toBe(0)
   })
 
+  let editId = 0
+  it('Bearbeiten: Rechte wie beim Löschen, Prüfungen wie beim Vorschlagen, gesperrt in laufender Runde', async () => {
+    editId = (await addBingoField(db, actor('test'), { text: `${tag} Funk vergessen`, subjectId: null })).id
+    await expect(updateBingoField(db, actor('probe'), editId, { text: `${tag} anders`, subjectId: null })).rejects.toThrow(/Bearbeiten dürfen/)
+    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Probe yappt`, subjectId: null })).rejects.toThrow(/gibt es schon/)
+    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.gast })).rejects.toThrow(/spielt nicht mit/)
+    // noch auf keiner Karte: sofort änderbar, auch die Person
+    await updateBingoField(db, actor('test'), editId, { text: `${tag}  Funk  vergessen (Muster)`, subjectId: ids.muster })
+    const row = (await bingoPool(db, actor('test'))).fields.find(f => f.id === editId)
+    expect(row).toMatchObject({ text: `${tag} Funk vergessen (Muster)`, subject: `${tag}-muster`, subjectId: ids.muster, canDelete: true })
+    // die genannte Person darf es auch bearbeiten
+    await updateBingoField(db, actor('muster'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.muster })
+    // liegt es auf einer Karte der laufenden Runde, ist es gesperrt
+    const [card] = await db.select().from(s.bingoCard).where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, ids.test)))
+    await db.update(s.bingoCard).set({ cells: [...card!.cells.slice(0, 24), fieldRef(editId)] })
+      .where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, ids.test)))
+    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Funk weg`, subjectId: null })).rejects.toThrow(/laufenden Runde/)
+    // unverändert speichern ist kein Fehler
+    expect(await updateBingoField(db, actor('test'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.muster })).toEqual({ ok: true })
+  })
+
   it('Nach dem Ende schließt der Minutentakt die Runde ab (Discord-Post aus)', async () => {
     const after = new Date('2031-03-07T22:01:00Z')
     const res = await runBingoTick(db, '', after)
@@ -133,6 +154,12 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     expect(round?.finishedAt?.toISOString()).toBe(after.toISOString())
     expect(round?.postedAt).toBeNull()
     await expect(reportEvent(db, missionId, actor('test'), 'f1', after)).rejects.toThrow(/solange die Mission läuft/)
+  })
+
+  it('Nach der Runde lässt sich das Feld wieder bearbeiten', async () => {
+    await updateBingoField(db, actor('test'), editId, { text: `${tag} Funk weg`, subjectId: null })
+    const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, editId))
+    expect(f).toMatchObject({ text: `${tag} Funk weg`, subjectId: null })
   })
 
   it('Hauptschalter aus: kein Reiter, keine Konto-Karte', async () => {
