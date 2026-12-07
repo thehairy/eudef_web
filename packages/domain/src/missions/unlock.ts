@@ -36,6 +36,8 @@ export type RuleConditionKind
     | { kind: 'areaHours', areaId: number, type: 'operation' | 'training', hours: number }
   /** Meilenstein erreicht (im Profil abgehakt) */
     | { kind: 'milestone', milestoneId: number }
+  /** Anzahl Einsätze in genau dieser Rolle (gutgeschriebene Teilnahmen) */
+    | { kind: 'roleEvents', roleId: number, count: number }
 
 /** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter; `or` = mit der vorigen per ODER verknüpft */
 export type RuleCondition = RuleConditionKind & { or?: boolean }
@@ -181,6 +183,7 @@ const fmtH = (h: number) => `${String(Math.round(h * 100) / 100).replace('.', ',
 export function ruleConditionText(c: RuleCondition, labels: RuleLabels): string {
   if (c.kind === 'roleHours') return `mind. ${fmtH(c.hours)} als ${labels.role(c.roleId)}`
   if (c.kind === 'areaHours') return `mind. ${fmtH(c.hours)} ${c.type === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
+  if (c.kind === 'roleEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} als ${labels.role(c.roleId)}`
   return `Meilenstein „${labels.milestone?.(c.milestoneId) ?? 'Unbekannter Meilenstein'}“`
 }
 
@@ -224,6 +227,8 @@ export interface TrainingProgress {
   areas: ReadonlyMap<number, { operation: number, training: number }>
   /** Erreichte Meilensteine */
   milestones: ReadonlySet<number>
+  /** Gutgeschriebene Einsätze je Rolle (fehlt = 0) */
+  roleEvents?: ReadonlyMap<number, number>
 }
 
 /** Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1) */
@@ -231,6 +236,10 @@ export function conditionProgress(c: RuleCondition, p: TrainingProgress): { have
   if (c.kind === 'milestone') {
     const ok = p.milestones.has(c.milestoneId)
     return { have: ok ? 1 : 0, need: 1, met: ok }
+  }
+  if (c.kind === 'roleEvents') {
+    const have = p.roleEvents?.get(c.roleId) ?? 0
+    return { have, need: c.count, met: have >= c.count }
   }
   const have = c.kind === 'roleHours' ? (p.roleHours.get(c.roleId) ?? 0) : (p.areas.get(c.areaId)?.[c.type] ?? 0)
   const r = Math.round(have * 100) / 100

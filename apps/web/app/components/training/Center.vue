@@ -4,7 +4,7 @@
  * unter denen sie freigeschaltet werden. Meilensteine pflegt man hier; abgehakt werden sie im Profil (Reiter
  * „Ausbildungen“).
  */
-import { type RuleCondition, ruleConditionsText, unlockRuleText, type UnlockCode } from '@eudef/domain'
+import { type RuleCondition, unlockRuleText, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 interface Area { id: number, code: string, name: string, color: string }
@@ -68,53 +68,13 @@ const LEVELS: { code: UnlockCode, label: string }[] = [
   { code: '1', label: 'Fest ab 1st UP' },
   { code: '2', label: 'Fest ab 2nd UP' },
 ]
-const KINDS = [
-  { key: 'roleHours', label: 'Spielzeit in Rolle' },
-  { key: 'operation', label: 'Einsatzzeit im Bereich' },
-  { key: 'training', label: 'Ausbildungszeit im Bereich' },
-  { key: 'milestone', label: 'Meilenstein' },
-] as const
-type KindKey = (typeof KINDS)[number]['key']
-const kindOf = (c: RuleCondition): KindKey => c.kind === 'areaHours' ? c.type : c.kind
-const activeRoles = computed(() => props.roles.filter(r => !r.disabled))
-const rolesByArea = computed(() => props.areas.map(a => ({ ...a, items: activeRoles.value.filter(r => r.areaId === a.id).sort((x, y) => x.name.localeCompare(y.name, 'de')) })).filter(a => a.items.length))
-const milestonesByArea = computed(() => props.areas.map(a => ({ ...a, items: (data.value?.milestones ?? []).filter(m => m.areaId === a.id) })).filter(a => a.items.length))
-
-/** Neue Bedingung bzw. Art wechseln: sinnvolle Vorbelegung aus dem Bereich der Zielrolle */
-function defaultCondition(kind: KindKey, targetRoleId: number): RuleCondition | null {
+/** Neue Regel: Einsatzzeit im Bereich der Zielrolle vorbelegen */
+function defaultCondition(targetRoleId: number): RuleCondition | null {
   const areaId = props.roles.find(r => r.id === targetRoleId)?.areaId ?? props.areas[0]?.id
-  if (kind === 'roleHours') {
-    const same = activeRoles.value.filter(r => r.areaId === areaId && r.id !== targetRoleId)
-    const roleId = (same[0] ?? activeRoles.value.find(r => r.id !== targetRoleId))?.id
-    return roleId ? { kind: 'roleHours', roleId, hours: 10 } : null
-  }
-  if (kind === 'milestone') {
-    const list = data.value?.milestones ?? []
-    const m = list.find(x => x.areaId === areaId) ?? list[0]
-    if (!m) {
-      toast.add({ title: 'Erst einen Meilenstein anlegen (oben im Bereich).', color: 'warning' })
-      return null
-    }
-    return { kind: 'milestone', milestoneId: m.id }
-  }
-  return areaId ? { kind: 'areaHours', areaId, type: kind, hours: 10 } : null
-}
-function setKind(r: Rule, i: number, kind: KindKey, targetRoleId: number) {
-  const c = defaultCondition(kind, targetRoleId)
-  // Verknüpfung (UND/ODER) zur vorigen Bedingung bleibt
-  if (c) r.conditions.splice(i, 1, r.conditions[i]?.or ? { ...c, or: true } : c)
-}
-function addCondition(r: Rule, targetRoleId: number) {
-  const c = defaultCondition('operation', targetRoleId)
-  if (c) r.conditions.push(c)
-}
-function setHours(c: RuleCondition, e: Event) {
-  if (c.kind === 'milestone') return
-  const v = Number((e.target as HTMLInputElement).value.replace(',', '.'))
-  c.hours = Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : c.hours
+  return areaId ? { kind: 'areaHours', areaId, type: 'operation', hours: 10 } : null
 }
 function addRule(roleId: number) {
-  const c = defaultCondition('operation', roleId)
+  const c = defaultCondition(roleId)
   draft.value.push({ ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [roleId], thenLevel: 'X', conditions: c ? [c] : [] })
   openRoles.value.add(roleId)
 }
@@ -247,6 +207,12 @@ async function syncLms() {
   }
 }
 const anyLms = computed(() => (data.value?.milestones ?? []).some(m => m.lms))
+
+/* Skilltree Phase 4: Meldungen je Bereich (nur wenn die Anbindung steht) */
+const { data: reports, refresh: refreshReports } = await useFetch('/api/admin/skilltree/reports', { immediate: false })
+watch(() => data.value?.skilltree, (on) => {
+  if (on && !reports.value) void refreshReports()
+}, { immediate: true })
 
 /** Löschen in zwei Schritten, wenn Mitglieder den Meilenstein schon haben oder Regeln ihn nutzen */
 const confirmDelete = ref<number | null>(null)
@@ -538,6 +504,20 @@ async function remove(m: Milestone) {
             </form>
           </div>
 
+          <!-- Skilltree-Meldungen (Phase 4) -->
+          <TrainingSkilltreeReports
+            v-if="data?.skilltree"
+            :area="g"
+            :areas="areas"
+            :roles="roles"
+            :milestones="data?.milestones ?? []"
+            :reports="(reports?.reports ?? []).filter(x => x.areaId === g.id)"
+            :catalog="catalog"
+            :catalog-busy="catalogBusy"
+            @need-catalog="loadCatalog"
+            @changed="refreshReports"
+          />
+
           <!-- Rollen -->
           <p
             v-if="!g.roles.length"
@@ -635,137 +615,14 @@ async function remove(m: Milestone) {
                 >
                   Gilt auch für: {{ x.thenRoleIds.filter(id => id !== r.id).map(roleName).join(', ') }}
                 </p>
-                <div
-                  v-for="(c, ci) in x.conditions"
-                  :key="ci"
-                  class="flex flex-wrap items-center gap-2"
-                  data-testid="tc-condition"
-                >
-                  <span
-                    v-if="ci === 0"
-                    class="w-14 text-center font-mono text-[11px] text-ink-dim"
-                  >WENN</span>
-                  <EuButton
-                    v-else
-                    size="s"
-                    class="w-14 font-mono text-[11px]"
-                    :aria-label="`Verknüpfung vor Bedingung ${ci + 1}: ${c.or ? 'ODER' : 'UND'} (umschalten)`"
-                    :aria-pressed="!!c.or"
-                    data-testid="tc-condition-join"
-                    @click="c.or = !c.or"
-                  >
-                    {{ c.or ? 'ODER' : 'UND' }}
-                  </EuButton>
-                  <EuInput
-                    as="select"
-                    size="s"
-                    class="w-52"
-                    :value="kindOf(c)"
-                    aria-label="Art der Bedingung"
-                    @change="setKind(x, ci, ($event.target as HTMLSelectElement).value as KindKey, r.id)"
-                  >
-                    <option
-                      v-for="k in KINDS"
-                      :key="k.key"
-                      :value="k.key"
-                    >
-                      {{ k.label }}
-                    </option>
-                  </EuInput>
-                  <template v-if="c.kind !== 'milestone'">
-                    <span class="text-[13px] text-ink-soft">mind.</span>
-                    <EuInput
-                      size="s"
-                      class="w-20 text-right"
-                      inputmode="decimal"
-                      :value="String(c.hours).replace('.', ',')"
-                      aria-label="Stunden"
-                      @change="setHours(c, $event)"
-                    />
-                    <span class="text-[13px] text-ink-soft">h {{ c.kind === 'roleHours' ? 'als' : 'in' }}</span>
-                  </template>
-                  <EuInput
-                    v-if="c.kind === 'roleHours'"
-                    v-model="c.roleId"
-                    as="select"
-                    size="s"
-                    class="w-56 max-w-full"
-                    aria-label="Rolle"
-                  >
-                    <optgroup
-                      v-for="ga in rolesByArea"
-                      :key="ga.id"
-                      :label="ga.name"
-                    >
-                      <option
-                        v-for="ro in ga.items"
-                        :key="ro.id"
-                        :value="ro.id"
-                      >
-                        {{ ro.name }}
-                      </option>
-                    </optgroup>
-                  </EuInput>
-                  <EuInput
-                    v-else-if="c.kind === 'areaHours'"
-                    v-model="c.areaId"
-                    as="select"
-                    size="s"
-                    class="w-56 max-w-full"
-                    aria-label="Bereich"
-                  >
-                    <option
-                      v-for="a in areas"
-                      :key="a.id"
-                      :value="a.id"
-                    >
-                      {{ a.name }}
-                    </option>
-                  </EuInput>
-                  <EuInput
-                    v-else
-                    v-model="c.milestoneId"
-                    as="select"
-                    size="s"
-                    class="w-72 max-w-full"
-                    aria-label="Meilenstein"
-                  >
-                    <optgroup
-                      v-for="ga in milestonesByArea"
-                      :key="ga.id"
-                      :label="ga.name"
-                    >
-                      <option
-                        v-for="m in ga.items"
-                        :key="m.id"
-                        :value="m.id"
-                      >
-                        {{ m.name }}
-                      </option>
-                    </optgroup>
-                  </EuInput>
-                  <EuButton
-                    size="s"
-                    variant="ghost"
-                    :aria-label="`Bedingung ${ci + 1} entfernen`"
-                    @click="x.conditions.splice(ci, 1)"
-                  >
-                    ✕
-                  </EuButton>
-                </div>
-                <div class="flex flex-wrap items-center gap-2">
-                  <EuButton
-                    size="s"
-                    variant="accent"
-                    data-testid="tc-condition-add"
-                    @click="addCondition(x, r.id)"
-                  >
-                    + Bedingung
-                  </EuButton>
-                  <span class="text-[12px] text-ink-muted">
-                    {{ x.conditions.length ? `Wenn ${ruleConditionsText(x.conditions, labels)}` : 'Noch keine Bedingung.' }}
-                  </span>
-                </div>
+                <TrainingConditions
+                  v-model="x.conditions"
+                  :areas="areas"
+                  :roles="roles"
+                  :milestones="data?.milestones ?? []"
+                  :area-id="r.areaId"
+                  :exclude-role-id="r.id"
+                />
               </div>
               <div
                 v-if="r.live.length"

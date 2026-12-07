@@ -17,10 +17,14 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
 
-/** Gutgeschriebene Einsatzstunden je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback zurückgehalten werden) */
+/**
+ * Gutgeschriebene Einsatzstunden und Anzahl Einsätze je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback
+ * zurückgehalten werden)
+ */
 async function roleHoursOf(db: Db, memberIds: number[]) {
   const out = new Map<number, Map<number, number>>()
-  if (!memberIds.length) return out
+  const events = new Map<number, Map<number, number>>()
+  if (!memberIds.length) return { hours: out, events }
   const rows = await db.select({
     memberId: s.participation.memberId,
     roleId: s.participation.roleId,
@@ -38,8 +42,11 @@ async function roleHoursOf(db: Db, memberIds: number[]) {
     let m = out.get(r.memberId)
     if (!m) out.set(r.memberId, m = new Map())
     m.set(r.roleId, (m.get(r.roleId) ?? 0) + r.credit)
+    let e = events.get(r.memberId)
+    if (!e) events.set(r.memberId, e = new Map())
+    e.set(r.roleId, (e.get(r.roleId) ?? 0) + 1)
   }
-  return out
+  return { hours: out, events }
 }
 
 /** Erreichte Meilensteine mehrerer Mitglieder */
@@ -65,7 +72,8 @@ export async function trainingProgress(db: Db, memberIds: number[]) {
   const out = new Map<number, TrainingProgress>()
   for (const id of memberIds) {
     out.set(id, {
-      roleHours: roleHours.get(id) ?? new Map(),
+      roleHours: roleHours.hours.get(id) ?? new Map(),
+      roleEvents: roleHours.events.get(id) ?? new Map(),
       areas: accounts.get(id) ?? new Map(),
       milestones: milestones.get(id) ?? new Set(),
     })
@@ -176,13 +184,13 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
       ? 'granted' as const
       : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
     /* `or` = ODER zur vorigen Bedingung (UND bindet stärker); der Rollen-/Rang-Teil gilt immer zusätzlich (UND) */
-    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | null, or: boolean, base: boolean }[] = []
+    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | 'x' | null, or: boolean, base: boolean }[] = []
     if (r.ifRoleId !== null || r.rankIds?.length) {
       parts.push({ text: unlockConditionText({ ...r, conditions: [] }, labels), have: null, need: null, met: ruleBaseMet(ctx, r), unit: null, or: false, base: true })
     }
     for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
-      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : 'h', or: ci > 0 && !!c.or, base: false })
+      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : c.kind === 'roleEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
     }
     return {
       ruleId: r.id,

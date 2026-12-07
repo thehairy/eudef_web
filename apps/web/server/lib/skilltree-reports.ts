@@ -1,0 +1,251 @@
+/*
+ * Skilltree Phase 4: Skilltree-Meldungen. Je Bereich im Ausbildungscenter: LMS-Skill + Bedingungen (Stunden,
+ * Einsätze, Meilensteine wie bei den bedingten Freigaben). Der Job `skilltree:reports` meldet den Skill einmal je
+ * Mitglied mit bestätigter Verknüpfung, sobald die Bedingungen erfüllt sind (Wunsch thehairy 07.12.2026, z. B.
+ * „10 Stunden Kern-Infanterie“, „1 Event als Grenadier“).
+ *
+ * Nur ab jetzt (Entscheidung thehairy 07.12.2026): Wer die Bedingungen beim Anlegen oder Ändern einer Meldung schon
+ * erfüllt, wird als Altbestand (`baseline`) vermerkt und nicht gemeldet.
+ * Begründung im LMS (approvalRequestedMsg): „EUDEF-Portal: <Rufname> – <Bedingungen>“, damit Genehmiger im LMS sehen,
+ * wer hinter der E-Mail-Adresse steckt (Wunsch thehairy 07.12.2026).
+ */
+import { and, asc, eq, inArray, isNotNull, isNull, schema as s, sql, type Database } from '@eudef/db'
+import { conditionGroups, conditionProgress, type RuleCondition, ruleConditionsText, type TrainingProgress } from '@eudef/domain'
+import { type Actor, ServiceError } from './member-admin.ts'
+import { toRuleCondition } from './mission-data.ts'
+import { notifyMembers } from './notifications.ts'
+import type { Db } from './people.ts'
+import { reportSkilltreeSkill } from './skilltree-report.ts'
+import { type Fetcher, isReady, loadSkilltree, type SkilltreeEnv, usable } from './skilltree.ts'
+import { trainingProgress } from './training.ts'
+
+/** Höchstzahl Meldungen je Lauf (Cron auf dem Webhosting: kurz halten, der Rest folgt im nächsten Lauf) */
+const MAX_PER_RUN = 40
+/** Wartezeit nach einem Fehler: 15 min, verdoppelt je Versuch, höchstens 24 h */
+const retryAfterMs = (tries: number) => Math.min(15 * 60_000 * 2 ** Math.max(0, tries - 1), 24 * 3_600_000)
+
+export interface SkilltreeReportInput {
+  areaId: number
+  lmsProjectId: string
+  lmsSkillId: string
+  lmsName?: string
+  conditions: RuleCondition[]
+}
+
+export const conditionsMet = (list: readonly RuleCondition[], p: TrainingProgress) =>
+  list.length > 0 && conditionGroups(list).some(g => g.every(c => conditionProgress(c, p).met))
+
+function conditionRow(reportId: number, c: RuleCondition, sort: number): typeof s.skilltreeReportCondition.$inferInsert {
+  const orBefore = sort > 0 && !!c.or
+  if (c.kind === 'milestone') return { reportId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
+  if (c.kind === 'roleHours') return { reportId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
+  if (c.kind === 'roleEvents') return { reportId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
+  return { reportId, kind: c.type === 'training' ? 'area_training' : 'area_operation', areaId: c.areaId, hours: c.hours, orBefore, sort }
+}
+
+/** Alle Meldungen mit Bedingungen (Reihenfolge je Bereich) */
+async function loadReports(db: Db) {
+  const [reports, conds] = await Promise.all([
+    db.select().from(s.skilltreeReport).orderBy(asc(s.skilltreeReport.areaId), asc(s.skilltreeReport.sort), asc(s.skilltreeReport.id)),
+    db.select().from(s.skilltreeReportCondition).orderBy(asc(s.skilltreeReportCondition.sort), asc(s.skilltreeReportCondition.id)),
+  ])
+  return reports.map(r => ({ ...r, conditions: conds.filter(c => c.reportId === r.id).map(toRuleCondition).filter(c => c !== null) }))
+}
+
+/** Für das Ausbildungscenter: Meldungen mit Bedingungen und Zählern je Stand */
+export async function listSkilltreeReports(db: Db) {
+  const [reports, counts] = await Promise.all([
+    loadReports(db),
+    db.select({ reportId: s.skilltreeReportSent.reportId, status: s.skilltreeReportSent.status, n: sql<number>`count(*)`.mapWith(Number) })
+      .from(s.skilltreeReportSent).groupBy(s.skilltreeReportSent.reportId, s.skilltreeReportSent.status),
+  ])
+  return reports.map(r => ({
+    id: r.id,
+    areaId: r.areaId,
+    lmsProjectId: r.lmsProjectId,
+    lmsSkillId: r.lmsSkillId,
+    lmsName: r.lmsName,
+    conditions: r.conditions,
+    counts: Object.fromEntries(['baseline', 'ok', 'approval', 'error'].map(k => [k, counts.find(c => c.reportId === r.id && c.status === k)?.n ?? 0])) as Record<'baseline' | 'ok' | 'approval' | 'error', number>,
+  }))
+}
+
+/** Bedingungen prüfen und säubern (wie bei den Ausbildungsregeln) */
+async function cleanConditions(db: Db, list: RuleCondition[]): Promise<RuleCondition[]> {
+  const [roleRows, areaRows, msRows] = await Promise.all([
+    db.select({ id: s.role.id }).from(s.role),
+    db.select({ id: s.area.id }).from(s.area),
+    db.select({ id: s.milestone.id }).from(s.milestone),
+  ])
+  const roleIds = new Set(roleRows.map(r => r.id))
+  const areaIds = new Set(areaRows.map(r => r.id))
+  const msIds = new Set(msRows.map(r => r.id))
+  if (!list.length) throw new ServiceError('Bitte mindestens eine Bedingung angeben.', 400)
+  return list.map(({ or, ...rest }, i) => (i > 0 && or ? { ...rest, or: true } : rest) as RuleCondition).map((c) => {
+    if (c.kind === 'milestone') {
+      if (!msIds.has(c.milestoneId)) throw new ServiceError('Unbekannter Meilenstein.', 400)
+      return c
+    }
+    if (c.kind === 'roleEvents') {
+      if (!roleIds.has(c.roleId)) throw new ServiceError('Unbekannte Rolle bei den Einsätzen.', 400)
+      if (!(Number.isInteger(c.count) && c.count > 0 && c.count <= 9999)) throw new ServiceError('Bitte eine Anzahl Einsätze über 0 angeben.', 400)
+      return c
+    }
+    if (!(c.hours > 0 && c.hours <= 99999)) throw new ServiceError('Bitte eine Stundenzahl über 0 angeben.', 400)
+    const hours = Math.round(c.hours * 100) / 100
+    if (c.kind === 'roleHours') {
+      if (!roleIds.has(c.roleId)) throw new ServiceError('Unbekannte Rolle bei den Stunden.', 400)
+      return { ...c, hours }
+    }
+    if (!areaIds.has(c.areaId)) throw new ServiceError('Unbekannter Bereich bei den Stunden.', 400)
+    return { ...c, hours }
+  })
+}
+
+/** Aktive Mitglieder (Personen ohne Entlassung) */
+async function activeIds(db: Db) {
+  const rows = await db.select({ id: s.member.id }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
+  return rows.map(r => r.id)
+}
+
+/**
+ * Altbestand vermerken: alle aktiven Mitglieder, die die Bedingungen jetzt schon erfüllen und noch keinen Stand
+ * haben, bekommen `baseline` (werden nie gemeldet). Gibt die Zahl zurück.
+ */
+async function markBaseline(db: Db, reportId: number, conditions: RuleCondition[], now: Date) {
+  const ids = await activeIds(db)
+  if (!ids.length) return 0
+  const { progress } = await trainingProgress(db, ids)
+  const met = ids.filter(id => conditionsMet(conditions, progress.get(id)!))
+  if (!met.length) return 0
+  const have = await db.select({ memberId: s.skilltreeReportSent.memberId }).from(s.skilltreeReportSent).where(eq(s.skilltreeReportSent.reportId, reportId))
+  const fresh = met.filter(id => !have.some(h => h.memberId === id))
+  if (fresh.length) {
+    await db.insert(s.skilltreeReportSent).values(fresh.map(memberId => ({ reportId, memberId, status: 'baseline' as const, at: now, detail: 'erfüllt beim Anlegen/Ändern – nicht gemeldet' })))
+  }
+  return fresh.length
+}
+
+/** Meldung anlegen (`id` null) oder ändern; danach Altbestand vermerken. Recht: slots.templates (wie Ausbildungscenter). */
+export async function saveSkilltreeReport(db: Database, env: SkilltreeEnv, actor: Actor, id: number | null, input: SkilltreeReportInput, now = new Date()) {
+  const cfg = await loadSkilltree(db, env)
+  const projectId = input.lmsProjectId.trim()
+  const skillId = input.lmsSkillId.trim()
+  if (!cfg.projects.some(p => p.projectId === projectId)) throw new ServiceError('Dieses Skilltree-Projekt ist nicht eingetragen.', 400)
+  if (!skillId || skillId.length > 128) throw new ServiceError('Bitte einen Skill wählen.', 400)
+  const [area] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.id, input.areaId))
+  if (!area) throw new ServiceError('Unbekannter Bereich.', 400)
+  const conditions = await cleanConditions(db, input.conditions)
+  const lmsName = (input.lmsName ?? '').trim().slice(0, 256)
+  let reportId = id
+  await db.transaction(async (tx) => {
+    if (reportId === null) {
+      const [{ n }] = await tx.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(s.skilltreeReport).where(eq(s.skilltreeReport.areaId, input.areaId)) as [{ n: number }]
+      const [res] = await tx.insert(s.skilltreeReport).values({ areaId: input.areaId, lmsProjectId: projectId, lmsSkillId: skillId, lmsName, sort: n })
+      reportId = res.insertId
+    }
+    else {
+      const [old] = await tx.select({ id: s.skilltreeReport.id }).from(s.skilltreeReport).where(eq(s.skilltreeReport.id, reportId))
+      if (!old) throw new ServiceError('Diese Skilltree-Meldung gibt es nicht mehr.', 404)
+      await tx.update(s.skilltreeReport).set({ areaId: input.areaId, lmsProjectId: projectId, lmsSkillId: skillId, lmsName }).where(eq(s.skilltreeReport.id, reportId))
+      await tx.delete(s.skilltreeReportCondition).where(eq(s.skilltreeReportCondition.reportId, reportId))
+    }
+    await tx.insert(s.skilltreeReportCondition).values(conditions.map((c, i) => conditionRow(reportId!, c, i)))
+    await tx.insert(s.auditLog).values({ actorId: actor.id, action: id === null ? 'skilltree.reportAdd' : 'skilltree.reportUpdate', entity: 'skilltree_report', entityId: String(reportId), data: { projectId, skillId, lmsName, conditions } })
+  })
+  const baseline = await markBaseline(db, reportId!, conditions, now)
+  return { id: reportId!, baseline }
+}
+
+export async function deleteSkilltreeReport(db: Database, actor: Actor, id: number) {
+  const [old] = await db.select().from(s.skilltreeReport).where(eq(s.skilltreeReport.id, id))
+  if (!old) throw new ServiceError('Diese Skilltree-Meldung gibt es nicht mehr.', 404)
+  await db.transaction(async (tx) => {
+    await tx.delete(s.skilltreeReport).where(eq(s.skilltreeReport.id, id))
+    await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'skilltree.reportDelete', entity: 'skilltree_report', entityId: String(id), data: { projectId: old.lmsProjectId, skillId: old.lmsSkillId, lmsName: old.lmsName } })
+  })
+}
+
+/** Namen für den Bedingungstext in der Begründung */
+async function labelsFor(db: Db) {
+  const [roles, areas, ms] = await Promise.all([
+    db.select({ id: s.role.id, name: s.role.name }).from(s.role),
+    db.select({ id: s.area.id, name: s.area.name }).from(s.area),
+    db.select({ id: s.milestone.id, name: s.milestone.name }).from(s.milestone),
+  ])
+  return {
+    role: (id: number) => roles.find(r => r.id === id)?.name ?? 'Unbekannte Rolle',
+    area: (id: number) => areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich',
+    milestone: (id: number) => ms.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein',
+  }
+}
+
+/**
+ * Job `skilltree:reports`: erfüllte Meldungen ins LMS schicken. Nur Mitglieder mit bestätigter Verknüpfung; je
+ * Meldung und Mitglied einmal (Fehler mit wachsender Wartezeit erneut). `null` = Anbindung aus.
+ */
+export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch, now = new Date()) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) return null
+  const reports = await loadReports(db)
+  const out = { checked: 0, sent: 0, approval: 0, errors: 0, deferred: 0 }
+  if (!reports.length) return out
+  const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username, callsign: s.member.callsign })
+    .from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
+    .where(and(isNotNull(s.skilltreeLink.confirmedAt), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
+  if (!links.length) return out
+  const ids = links.map(l => l.memberId)
+  const [{ progress }, sent, labels] = await Promise.all([
+    trainingProgress(db, ids),
+    db.select().from(s.skilltreeReportSent).where(inArray(s.skilltreeReportSent.memberId, ids)),
+    labelsFor(db),
+  ])
+  let budget = MAX_PER_RUN
+  for (const r of reports) {
+    const project = usable(cfg).find(p => p.projectId === r.lmsProjectId)
+    if (!project || !r.conditions.length) continue
+    const why = ruleConditionsText(r.conditions, labels)
+    for (const l of links) {
+      out.checked++
+      const prev = sent.find(x => x.reportId === r.id && x.memberId === l.memberId)
+      if (prev && (prev.status !== 'error' || (prev.nextTryAt && prev.nextTryAt > now))) continue
+      if (!conditionsMet(r.conditions, progress.get(l.memberId)!)) continue
+      if (budget <= 0) {
+        out.deferred++
+        continue
+      }
+      budget--
+      const tries = (prev?.tries ?? 0) + 1
+      let row: typeof s.skilltreeReportSent.$inferInsert
+      try {
+        const res = await reportSkilltreeSkill(cfg, project, l.username, r.lmsSkillId, now.getTime(), fetcher, { message: `EUDEF-Portal: ${l.callsign} – ${why}` })
+        if (res.ok) {
+          const approval = !res.result?.skillApplied && /approval/i.test(res.result?.explanation ?? '')
+          row = { reportId: r.id, memberId: l.memberId, status: approval ? 'approval' : 'ok', at: now, detail: (res.result?.explanation ?? '').slice(0, 512), tries, nextTryAt: null }
+        }
+        else {
+          const last = res.attempts.at(-1)
+          row = { reportId: r.id, memberId: l.memberId, status: 'error', at: now, detail: `HTTP ${last?.status ?? '–'} ${last?.detail ?? ''}`.slice(0, 512), tries, nextTryAt: new Date(now.getTime() + retryAfterMs(tries)) }
+        }
+      }
+      catch (e) {
+        row = { reportId: r.id, memberId: l.memberId, status: 'error', at: now, detail: (e instanceof Error ? e.message : 'Fehler').slice(0, 512), tries, nextTryAt: new Date(now.getTime() + retryAfterMs(tries)) }
+      }
+      await db.insert(s.skilltreeReportSent).values(row).onDuplicateKeyUpdate({ set: { status: row.status, at: row.at, detail: row.detail, tries: row.tries, nextTryAt: row.nextTryAt ?? null } })
+      const name = r.lmsName || r.lmsSkillId
+      if (row.status === 'error') {
+        out.errors++
+        continue
+      }
+      if (row.status === 'approval') out.approval++
+      else out.sent++
+      await db.insert(s.auditLog).values({ actorId: null, action: 'skilltree.report', entity: 'member', entityId: String(l.memberId), data: { reportId: r.id, projectId: r.lmsProjectId, skillId: r.lmsSkillId, status: row.status } })
+      await notifyMembers(db, [l.memberId], {
+        title: row.status === 'approval' ? 'Skilltree: zur Genehmigung eingereicht' : 'Skilltree: Skill eingetragen',
+        body: `„${name}“ (${why})${row.status === 'approval' ? ' – ein Ausbilder bestätigt ihn im Skilltree.' : ''}`,
+        link: '/portal/profil?tab=ausb',
+      }, now)
+    }
+  }
+  return out
+}

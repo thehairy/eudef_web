@@ -20,6 +20,7 @@ import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
 import type { SkilltreeEnv } from './skilltree.ts'
+import { runSkilltreeReports } from './skilltree-reports.ts'
 import { runSkilltreeMilestones } from './skilltree-milestones.ts'
 import { pruneStatus, runStatusCheck } from './status/engine.ts'
 import type { StatusEnv } from './status/settings.ts'
@@ -184,6 +185,19 @@ export const JOBS: JobDef[] = [
       if (!skilltree) return null
       const res = await runSkilltreeMilestones(db, skilltree, fetch, now)
       if (res.awarded) console.info(`[skilltree:milestones] ${res.awarded} Meilenstein(e) bei ${res.members} Mitglied(ern), ${res.granted} Freigabe(n)`)
+      return res
+    },
+  },
+  {
+    // Skilltree Phase 4: erfüllte Skilltree-Meldungen (Stunden, Einsätze, Meilensteine) einmalig ins LMS melden
+    name: 'skilltree:reports',
+    everyMs: 5 * MINUTE,
+    staleAfterMs: 2 * HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db, skilltree }, now) {
+      if (!skilltree) return null
+      const res = await runSkilltreeReports(db, skilltree, fetch, now)
+      if (res && (res.sent || res.approval || res.errors)) console.info(`[skilltree:reports] ${res.sent} gemeldet, ${res.approval} zur Genehmigung, ${res.errors} Fehler`)
       return res
     },
   },
