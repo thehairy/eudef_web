@@ -64,14 +64,14 @@ onBeforeUnmount(() => {
   <div
     v-if="slides.length"
     ref="root"
-    class="max-w-[1100px]"
+    class="w-full"
     role="region"
     aria-roledescription="Diashow"
     :aria-label="title || 'Bilder aus Einsätzen'"
     data-testid="landing-slideshow"
   >
     <div
-      class="relative aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-300"
+      class="relative aspect-video w-full overflow-hidden md:aspect-[2/1] xl:aspect-[21/9] rounded-md border border-line bg-surface-300"
       :aria-live="running ? 'off' : 'polite'"
       @mouseenter="hover = true"
       @mouseleave="hover = false"
