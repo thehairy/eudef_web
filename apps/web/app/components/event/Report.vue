@@ -138,15 +138,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       </div>
       <div class="flex flex-col justify-center gap-1 bg-surface-200 px-5 py-4">
         <EuLabel>EINSATZ #{{ ev.eventNo || ev.id }}</EuLabel>
-        <EuButton
-          :to="`/portal/einsaetze/${ev.id}`"
-          variant="ghost"
-          size="s"
-          class="self-start"
-          data-testid="event-standalone"
-        >
-          Als eigene Seite öffnen →
-        </EuButton>
+        <span class="font-mono text-[12px] text-ink-muted">{{ fmtDay(ev.date) }}</span>
       </div>
     </section>
     <section

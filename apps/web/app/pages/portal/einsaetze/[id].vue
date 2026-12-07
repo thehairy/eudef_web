@@ -1,10 +1,18 @@
 <script setup lang="ts">
-/* Vergangenes Event: Kopf, Feedback, Nachbearbeitung, Bericht und Besetzung stehen in EventReport (auch im AAR-Reiter der Einsatzseite) */
+/*
+ * Vergangenes Event: Gehört der Einsatz zu einer Mission aus dem Portal, leitet die Seite auf die Einsatzseite der
+ * Mission (Reiter „03 After Action Report“) weiter, damit Slotliste, Briefing, Bilder und Bingo als Reiter erreichbar
+ * bleiben; `?feedback=1` (Dashboard „Feedback geben“) wird mitgenommen. Nur Einsätze ohne Mission (z. B. Import)
+ * zeigen den Bericht hier als eigene Seite.
+ */
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
-/* Titel aus den Daten, die EventReport unter demselben Schlüssel lädt */
-const { data: ev } = useNuxtData<{ title: string }>(`event-${id.value}`)
+/* Derselbe Schlüssel wie in EventReport: die Daten werden nur einmal geladen */
+const { data: ev } = await useFetch<{ title: string, missionId: number | null }>(() => `/api/events/${id.value}`, { key: `event-${id.value}` })
+if (ev.value?.missionId) {
+  await navigateTo({ path: `/portal/missionen/${ev.value.missionId}`, query: { tab: 'aar', ...(route.query.feedback ? { feedback: String(route.query.feedback) } : {}) } }, { replace: true })
+}
 useSeoMeta({ title: () => `${ev.value?.title ?? 'Einsatz'} · EUDEF`, robots: 'noindex' })
 </script>
 
