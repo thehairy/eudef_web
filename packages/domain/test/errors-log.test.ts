@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
-  bugTicketDraft, cleanMessage, cleanPagePath, countsAsError, errorActions, errorGroupKey, errorWhere, expectedAfterDeploy,
+  bugTicketDraft,
+  ERROR_LIMITS, cleanMessage, cleanPagePath, countsAsError, errorActions, errorGroupKey, errorWhere, expectedAfterDeploy,
   expectedExpired, frameFile, frameLabel, hourAge, isDeployArtifact, newSinceDeploy, normalizeMessage, parseFrame,
   releaseLabel, routePattern, skipBrowserError, sparkBuckets, sparkHeights, stackView, stateAfterAction,
   stateAfterOccurrence, takeSlot, topOwnFrame, truncateStack, uaBrief,
@@ -322,5 +323,28 @@ describe('Entwicklerportal › Fehlerprotokoll › Anzeige und Ticket', () => {
     expect(long.title).toHaveLength(150)
     expect(long.body).toContain('1 Person.')
     expect(long.body).not.toContain('Seite:')
+  })
+})
+
+describe('lange Eingaben aus dem Browser (CodeQL: keine quadratischen Regeln)', () => {
+  const n = 200_000
+  it('bleiben schnell und liefern sinnvolle Ergebnisse', () => {
+    const start = Date.now()
+    expect(cleanMessage('+'.repeat(n))).toHaveLength(ERROR_LIMITS.messageChars)
+    expect(cleanMessage('/'.repeat(n))).toHaveLength(ERROR_LIMITS.messageChars)
+    expect(parseFrame(`at ${' '.repeat(n)}x`)).toBeNull() // nach 1000 Zeichen abgeschnitten
+    expect(parseFrame(`at ${' '.repeat(500)}x`)).toEqual({ fn: null, file: 'x', line: null, col: null, own: false })
+    expect(parseFrame(`@a${' '.repeat(n)}`)?.file).toBe('a')
+    expect(frameFile(`app/${'/app/'.repeat(n / 5)}x.ts`).own).toBe(true)
+    expect(frameFile(`/x/${'#'.repeat(n)}`).file).toBe('x/')
+    expect(stackView('#'.repeat(n))).toHaveLength(1)
+    expect(Date.now() - start).toBeLessThan(2000)
+  })
+  it('Frames wie bisher', () => {
+    expect(parseFrame('    at async loadThing (/srv/apps/web/server/lib/x.ts:12:5)')).toEqual({ fn: 'loadThing', file: 'server/lib/x.ts', line: 12, col: 5, own: true })
+    expect(parseFrame('    at /srv/apps/web/server/lib/x.ts:12')).toEqual({ fn: null, file: 'server/lib/x.ts', line: 12, col: null, own: true })
+    expect(parseFrame('setup@https://portal.example/_nuxt/app/pages/x.vue?v=1:3:9')).toEqual({ fn: 'setup', file: 'app/pages/x.vue', line: 3, col: 9, own: true })
+    expect(parseFrame('Error: a@b c')).toBeNull()
+    expect(cleanMessage('GET /api/x?mail=a@b.de&id=4 failed for max.muster@example.org')).toBe('GET /api/x failed for <E-Mail>')
   })
 })

@@ -54,8 +54,20 @@ export const countsAsError = (s: ErrorState) => !ERROR_UNCOUNTED.includes(s)
 /* ---------- Meldung bereinigen ---------- */
 
 const UUID = /\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b/gi
-const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g
-const URL_QUERY = /(\b(?:https?:\/\/|\/)[^\s'"?#]*)[?#][^\s'"]*/g
+/** Begrenzte Wiederholungen und Start nur an einer Wortgrenze, damit lange Zeichenketten nicht quadratisch laufen (CodeQL) */
+const EMAIL = /(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}/g
+/** Eine Zeile höchstens so lang, bevor Regeln darüber laufen (Meldung und Stacktrace kommen aus dem Browser) */
+const LINE_CHARS = 1000
+
+/** Abfragen in Adressen weglassen: in jedem Wort alles ab dem ersten ? oder # nach dem ersten / */
+function stripQueries(text: string): string {
+  return text.replace(/[^\s'"]+/g, (tok) => {
+    const slash = tok.indexOf('/')
+    if (slash < 0) return tok
+    const q = tok.slice(slash).search(/[?#]/)
+    return q < 0 ? tok : tok.slice(0, slash + q)
+  })
+}
 /** Wörter aus Buchstaben UND Ziffern ab 8 Zeichen (Hashes, Chunk-Namen, Token) */
 const MIXED_TOKEN = /\b(?=[\w-]*\d)(?=[\w-]*[a-z])[\w-]{8,}\b/gi
 const NUMBER = /\b0x[0-9a-f]+\b|\b\d+(?:[.,]\d+)*\b/gi
@@ -65,8 +77,8 @@ const IDENT = /^[A-Za-z_$][\w$.]{0,39}$/
 
 /** Erste Zeile der Meldung, ohne personenbezogene Angaben (E-Mail, Abfrage-Werte in Adressen) */
 export function cleanMessage(message: string): string {
-  const first = String(message ?? '').split('\n').map(l => l.trim()).find(Boolean) ?? ''
-  const clean = first.replace(EMAIL, '<E-Mail>').replace(URL_QUERY, '$1').replace(/\s+/g, ' ').trim()
+  const first = (String(message ?? '').split('\n').map(l => l.trim()).find(Boolean) ?? '').slice(0, LINE_CHARS)
+  const clean = stripQueries(first.replace(EMAIL, '<E-Mail>')).replace(/\s+/g, ' ').trim()
   return clean.length > ERROR_LIMITS.messageChars ? `${clean.slice(0, ERROR_LIMITS.messageChars - 1)}…` : clean || 'Unbekannter Fehler'
 }
 
@@ -97,8 +109,21 @@ export interface StackFrame {
   own: boolean
 }
 
-const V8_FRAME = /^\s*at\s+(?:(.+?)\s+\()?(.+?)(?::(\d+))?(?::(\d+))?\)?\s*$/
-const GECKO_FRAME = /^\s*([^@\s]*)@(.+?)(?::(\d+))?(?::(\d+))?\s*$/
+const DIGITS = /^\d+$/
+const OWN_DIRS = new Set(['app', 'server', 'shared', 'layers'])
+
+/** „datei:12:3“ → Datei, Zeile, Spalte (Zahlen am Ende abschneiden, ohne Regex über die ganze Zeile) */
+function splitLocation(loc: string): { file: string, line: number | null, col: number | null } {
+  const nums: number[] = []
+  let file = loc
+  while (nums.length < 2) {
+    const i = file.lastIndexOf(':')
+    if (i <= 0 || !DIGITS.test(file.slice(i + 1))) break
+    nums.unshift(Number(file.slice(i + 1)))
+    file = file.slice(0, i)
+  }
+  return { file, line: nums[0] ?? null, col: nums[1] ?? null }
+}
 
 /** Datei eines Frames: Pfad ab Projekt bzw. node_modules, und ob es eigener Code ist */
 export function frameFile(raw: string): { file: string, own: boolean } {
@@ -106,7 +131,9 @@ export function frameFile(raw: string): { file: string, own: boolean } {
   // Adresse → nur der Pfad, ohne Abfrage
   const url = /^[a-z][\w+.-]*:\/\/[^/]+(\/[^?#]*)/i.exec(f)
   if (url) f = url[1]!
-  f = f.replace(/[?#].*$/, '').replace(/\\/g, '/')
+  const q = f.search(/[?#]/)
+  if (q >= 0) f = f.slice(0, q)
+  f = f.replace(/\\/g, '/')
   if (!f || f === '<anonymous>' || f === 'native' || /^(?:node|internal|bun|deno):/.test(f) || f.startsWith('internal/') || !f.includes('/')) {
     return { file: f || '<anonymous>', own: false }
   }
@@ -125,19 +152,42 @@ export function frameFile(raw: string): { file: string, own: boolean } {
   if (out >= 0) return { file: f.slice(out + '.output/server/'.length), own: true }
   const pkg = f.lastIndexOf('/packages/')
   if (pkg >= 0) return { file: f.slice(pkg + 1), own: true }
-  const own = /(?:^|\/)((?:app|server|shared|layers)\/.+)$/.exec(f)
-  if (own) return { file: own[1]!, own: true }
+  const parts = f.split('/')
+  const k = parts.findIndex((seg, i) => OWN_DIRS.has(seg) && parts.slice(i + 1).join('/') !== '')
+  if (k >= 0) return { file: parts.slice(k).join('/'), own: true }
   return { file: f.replace(/^\/+/, ''), own: false }
 }
 
 /** Eine Zeile des Stacktraces (V8: „at fn (datei:1:2)“, Firefox/Safari: „fn@datei:1:2“) */
 export function parseFrame(line: string): StackFrame | null {
-  const v8 = /^\s*at\s/.test(line) ? V8_FRAME.exec(line) : null
-  const m = v8 ?? (line.includes('@') && !/^\s*at\s/.test(line) ? GECKO_FRAME.exec(line) : null)
-  if (!m) return null
-  const fn = (m[1] ?? '').replace(/^async\s+/, '').trim() || null
-  const { file, own } = frameFile(m[2] ?? '')
-  return { fn, file, line: m[3] ? Number(m[3]) : null, col: m[4] ? Number(m[4]) : null, own }
+  const t = line.slice(0, LINE_CHARS).trim()
+  let fnRaw: string
+  let loc: string
+  if (/^at\s/.test(t)) {
+    const rest = t.slice(2).trim()
+    const open = rest.lastIndexOf(' (')
+    if (open > 0 && rest.endsWith(')')) {
+      fnRaw = rest.slice(0, open)
+      loc = rest.slice(open + 2, -1)
+    }
+    else {
+      fnRaw = ''
+      loc = rest.endsWith(')') ? rest.slice(0, -1) : rest
+    }
+  }
+  else {
+    const at = t.indexOf('@')
+    if (at < 0) return null
+    fnRaw = t.slice(0, at)
+    if (/\s/.test(fnRaw)) return null
+    loc = t.slice(at + 1)
+  }
+  loc = loc.trim()
+  if (!loc) return null
+  const fn = fnRaw.replace(/^async\s+/, '').trim() || null
+  const where = splitLocation(loc)
+  const { file, own } = frameFile(where.file)
+  return { fn, file, line: where.line, col: where.col, own }
 }
 
 export function stackFrames(stack: string | null | undefined): StackFrame[] {
@@ -163,7 +213,7 @@ export function stackView(stack: string | null | undefined): { text: string, kin
   const lines = String(stack ?? '').split('\n').filter(l => l.trim())
   let inFrames = false
   return lines.map((raw) => {
-    const text = raw.replace(URL_QUERY, '$1').replace(EMAIL, '<E-Mail>')
+    const text = stripQueries(raw.slice(0, LINE_CHARS)).replace(EMAIL, '<E-Mail>')
     const f = parseFrame(raw)
     if (f) {
       inFrames = true
