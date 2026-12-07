@@ -214,7 +214,21 @@ const server = createServer(async (req, res) => {
   }
 
   // Skilltree-Attrappe: ein Projekt „e2e-grundausbildung“ (Secret „e2e-geheim“), Fortschritt für jeden Benutzernamen gleich
-  if (req.method === 'GET' && url.pathname === '/skilltree/public/status') return json(res, 200, { status: 'OK' })
+  if (req.method === 'GET' && url.pathname === '/skilltree/public/status') {
+    // Die Lernansicht (skills-client-js) fragt den Status aus dem Browser ab, wie das echte LMS mit CORS „*“
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' })
+    return res.end(JSON.stringify({ status: 'OK' }))
+  }
+  // skills-client-js meldet beim Einrichten seine Version (mit Preflight wegen Authorization)
+  if (url.pathname === '/skilltree/api/projects/e2e-grundausbildung/skillsClientVersion') {
+    res.writeHead(200, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, content-type' })
+    return res.end(req.method === 'OPTIONS' ? '' : JSON.stringify({ success: true }))
+  }
+  // Die eingebettete Lernansicht: nur eine Platzhalterseite (ohne Postmate-Handshake)
+  if (req.method === 'GET' && url.pathname === '/skilltree/static/clientPortal/index.html') {
+    res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' })
+    return res.end('<!doctype html><html><body style="background:#161920;color:#e8eaed;font:16px sans-serif"><h1>E2E Lernansicht</h1></body></html>')
+  }
   if (req.method === 'POST' && url.pathname === '/skilltree/oauth/token') {
     const body = await readBody(req)
     const basic = Buffer.from((req.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString()

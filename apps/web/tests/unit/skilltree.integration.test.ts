@@ -9,7 +9,8 @@ import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
   fetchProjectProgress,
   confirmSkilltreeLink, type Fetcher, forgetSkilltreeCache, loadStoredSkilltree, memberSkilltree, mySkilltree, probeSkilltreeLink,
-  removeOwnSkilltreeLink, requestSkilltreeLink, saveSkilltreeSettings, SKILLTREE_SETTING_KEY, skilltreeAdminData, testSkilltree,
+  removeOwnSkilltreeLink, requestSkilltreeLink, saveSkilltreeSettings, SKILLTREE_SETTING_KEY, skilltreeAdminData, skilltreeDisplay,
+  skilltreeDisplayToken, testSkilltree,
 } from '../../server/lib/skilltree.ts'
 
 const url = process.env.DATABASE_URL
@@ -179,6 +180,16 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const r = await testSkilltree(db, env, ids.admin!, 'muster.lms', fetcher)
     expect(r.status).toBe('erreichbar')
     expect(r.projects[0]).toMatchObject({ projectId: 'grund', ok: true })
+  })
+
+  it('Lernansicht: Token nur für das eigene, bestätigte Konto und eingerichtete Projekte', async () => {
+    const { fetcher } = fakeSkilltree()
+    forgetSkilltreeCache()
+    expect(await skilltreeDisplay(db, env, ids.muster!)).toMatchObject({ enabled: true, state: 'linked', projects: [{ projectId: 'grund', name: 'Grundausbildung' }] })
+    expect(await skilltreeDisplay(db, env, ids.probe!)).toMatchObject({ state: 'none', projects: [] })
+    expect(await skilltreeDisplayToken(db, env, ids.muster!, 'grund', fetcher)).toEqual({ access_token: 'tok-muster.lms' })
+    await expect(skilltreeDisplayToken(db, env, ids.probe!, 'grund', fetcher)).rejects.toMatchObject({ status: 403 })
+    await expect(skilltreeDisplayToken(db, env, ids.muster!, 'fremd', fetcher)).rejects.toMatchObject({ status: 404 })
   })
 
   it('lösen: danach wieder unverknüpft', async () => {

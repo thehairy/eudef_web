@@ -319,6 +319,46 @@ export async function memberSkilltree(db: Db, env: SkilltreeEnv, memberId: numbe
   }
 }
 
+/**
+ * 05.2 › Lernansicht: Welche Projekte kann das Mitglied eingebettet öffnen (offizielle „Skills Display“ des LMS)?
+ * Nur mit bestätigter Verknüpfung.
+ */
+export async function skilltreeDisplay(db: Db, env: SkilltreeEnv, memberId: number) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) return { enabled: false as const, url: cfg.url, state: 'none' as const, projects: [] }
+  const [link] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  const state = !link ? 'none' as const : link.confirmedAt ? 'linked' as const : 'pending' as const
+  const areaColor = new Map((await db.select({ id: s.area.id, color: s.area.color }).from(s.area)).map(a => [a.id, a.color]))
+  return {
+    enabled: true as const,
+    url: cfg.url,
+    state,
+    projects: state === 'linked'
+      ? usable(cfg).map(p => ({ projectId: p.projectId, name: p.name, color: p.areaId ? areaColor.get(p.areaId) ?? null : null }))
+      : [],
+  }
+}
+
+/**
+ * Token für die eingebettete Lernansicht: nur für das eigene, bestätigte Konto und ein eingerichtetes Projekt.
+ * SkillTree gibt so einem Token keine Rechte über das eigene Konto in diesem Projekt hinaus.
+ */
+export async function skilltreeDisplayToken(db: Db, env: SkilltreeEnv, memberId: number, projectId: string, fetcher: Fetcher = fetch) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) throw new ServiceError('Die Skilltree-Anbindung ist nicht eingerichtet.', 404)
+  const project = usable(cfg).find(p => p.projectId === projectId)
+  if (!project) throw new ServiceError('Dieses Skilltree-Projekt ist im Portal nicht eingerichtet.', 404)
+  const [link] = await db.select().from(s.skilltreeLink).where(and(eq(s.skilltreeLink.memberId, memberId), isNotNull(s.skilltreeLink.confirmedAt)))
+  if (!link) throw new ServiceError('Dein Skilltree-Konto ist noch nicht verknüpft.', 403)
+  try {
+    return { access_token: await skilltreeToken(cfg, project, link.username, fetcher) }
+  }
+  catch (e) {
+    console.error('[skilltree] Token für Lernansicht:', e instanceof Error ? e.message : e)
+    throw new ServiceError('Der Skilltree ist gerade nicht erreichbar.', 502)
+  }
+}
+
 /** Kontoseite: eigener Stand */
 export async function mySkilltree(db: Db, env: SkilltreeEnv, memberId: number) {
   const cfg = await loadSkilltree(db, env)
