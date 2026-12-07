@@ -265,7 +265,15 @@ export function radioConflicts(plan: readonly RadioPlanNet[]): string[] {
 }
 
 export interface RadioCardEntry { device: string, net: string, display: string, check: RadioCheck }
-export interface RadioCard { call: string, role: RadioRole, roleLabel: string, reportsTo: string | null, entries: RadioCardEntry[] }
+export interface RadioCard {
+  call: string
+  role: RadioRole
+  roleLabel: string
+  reportsTo: string | null
+  entries: RadioCardEntry[]
+  /** Teamführung: die Trupp-Netze des eigenen Teams (zum Nachschlagen und Anpassen, kein eigenes Gerät) */
+  squads: RadioCardEntry[]
+}
 
 /** Funkzettel eines Slots: welche Geräte, welche Netze */
 export function slotRadioCard(groups: readonly GroupDef[], plan: readonly RadioPlanNet[], groupKey: string, index: number): RadioCard | null {
@@ -285,7 +293,8 @@ export function slotRadioCard(groups: readonly GroupDef[], plan: readonly RadioP
   const q = g.squads.find(x => x.key === s.squadKey)
   const call = role === 'zeus' ? ZEUS_CALL : q ? squadCall(g, q) : groupShortName(g.name)
   const rep = role === 'lead' ? reportsToOf(groups, g)?.label ?? null : null
-  return { call, role, roleLabel: RADIO_ROLE_LABELS[role], reportsTo: rep, entries }
+  const squads = role === 'lead' ? g.squads.flatMap(x => entry(byKey.get(`squad:${g.key}:${x.key}`))) : []
+  return { call, role, roleLabel: RADIO_ROLE_LABELS[role], reportsTo: rep, entries, squads }
 }
 
 /** Platzhalter für Briefing-Texte: [Frequenz Alpha], [Frequenz Alpha 1], [Frequenz Führungsnetz] */

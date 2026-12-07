@@ -87,6 +87,12 @@ const values = computed(() => new Map(props.vars.flatMap(g => g.items).filter(i 
 const r = (t: string | undefined) => resolvePlaceholders(t ?? '', values.value)
 
 const edit = ref<Briefing | null>(null)
+/* „Funk anpassen“ im Funkzettel: zur Tabelle unter Punkt 5 springen und dort bearbeiten */
+const radioPlan = useTemplateRef<{ start: () => void, $el: HTMLElement }>('radioPlan')
+function editRadio() {
+  radioPlan.value?.start()
+  nextTick(() => radioPlan.value?.$el?.scrollIntoView({ behavior: 'smooth', block: 'start' }))
+}
 /** Im Assistenten wie in der Demo einspaltig, Platzhalterliste aufklappbar */
 const varsOpen = ref(!props.draft)
 const busy = ref(false)
@@ -942,6 +948,7 @@ function insertVar(name: string) {
             </h3>
             <MissionRadioPlan
               v-if="radio"
+              ref="radioPlan"
               :mission-id="missionId"
               :radio="radio"
               @saved="emit('saved')"
@@ -1030,7 +1037,11 @@ function insertVar(name: string) {
           v-if="radio?.card && !edit"
           class="-order-3"
         >
-          <MissionRadioCard :card="radio.card" />
+          <MissionRadioCard
+            :card="radio.card"
+            :can-edit="radio.canEditAll || radio.editGroups.length > 0"
+            @edit="editRadio"
+          />
         </div>
         <div
           v-if="data.map"

@@ -5,12 +5,14 @@
  */
 import type { RadioCard } from '@eudef/domain'
 
-const props = defineProps<{ card: RadioCard }>()
+const props = defineProps<{ card: RadioCard, canEdit?: boolean }>()
+const emit = defineEmits<{ edit: [] }>()
 const toast = useToast()
 const text = computed(() => [
   `${props.card.call} (${props.card.roleLabel})`,
   ...props.card.entries.map((e, i) => `Gerät ${i + 1}: ${e.device || '?'} · ${e.net} · ${e.display || 'offen'}`),
   ...(props.card.reportsTo ? [`Meldet an: ${props.card.reportsTo}`] : []),
+  ...props.card.squads.map(e => `Trupp ${e.net}: ${e.display || 'offen'}`),
 ].join('\n'))
 async function copy() {
   try {
@@ -51,15 +53,40 @@ async function copy() {
       >
         Für deinen Slot ist noch kein Netz eingetragen.
       </p>
+      <div
+        v-if="card.squads.length"
+        class="flex flex-col gap-1 border-t border-line pt-2.5"
+        data-testid="radio-card-squads"
+      >
+        <EuLabel>DEINE TRUPPS</EuLabel>
+        <span
+          v-for="(e, i) in card.squads"
+          :key="i"
+          class="flex flex-wrap items-baseline justify-between gap-2 text-[13px]"
+          data-testid="radio-card-squad"
+        >
+          <span>{{ e.net }} <span class="font-mono text-[11px] text-ink-dim">{{ e.device }}</span></span>
+          <strong class="font-mono text-[14px]">{{ e.display || 'offen' }}</strong>
+        </span>
+      </div>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span
           v-if="card.reportsTo"
           class="text-[12px] text-ink-muted"
         >Meldet an: <strong class="text-ink">{{ card.reportsTo }}</strong></span>
         <EuButton
+          v-if="canEdit"
+          size="s"
+          class="ml-auto"
+          data-testid="radio-card-edit"
+          @click="emit('edit')"
+        >
+          Funk anpassen
+        </EuButton>
+        <EuButton
           size="s"
           variant="ghost"
-          class="ml-auto"
+          :class="canEdit ? '' : 'ml-auto'"
           @click="copy"
         >
           Kopieren
