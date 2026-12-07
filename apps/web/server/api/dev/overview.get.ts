@@ -3,6 +3,7 @@ import { loadDbSummary } from '../../lib/db-usage'
 import { buildInfo, loadDeploySummary } from '../../lib/deploy'
 import { loadJobsSummary } from '../../lib/dev-jobs'
 import { loadErrorSummary, loadFreshErrors, rememberDeployNo } from '../../lib/errors-log'
+import { loadFlagsSummary } from '../../lib/feature-flags'
 import { loadDevChanges } from '../../lib/github-changes'
 import { loadRepoViews } from '../../lib/github-repos'
 
@@ -14,7 +15,7 @@ export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()
   const base = githubConfig(event)
-  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage] = await Promise.all([
+  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage, flags] = await Promise.all([
     loadDeploySummary(db, base, deployConfig(event)).catch((e: Error) => ({ error: e.message })),
     loadRepoViews(db, base),
     loadDevChanges(db, base, useSecretKey()),
@@ -22,6 +23,7 @@ export default defineEventHandler(async (event) => {
     db.select({ n: count() }).from(s.githubChange).where(eq(s.githubChange.status, 'open')),
     loadJobsSummary(db),
     loadDbSummary(db).catch((e: Error) => ({ error: e.message })),
+    loadFlagsSummary(db),
   ])
   // 05 Fehlerprotokoll: Kachel „Fehler 24 h“ und neue Fehler seit dem laufenden Stand
   if (!('error' in deploy)) await rememberDeployNo(db, buildInfo().commit, deploy.liveNumber).catch(() => {})
@@ -40,5 +42,6 @@ export default defineEventHandler(async (event) => {
       fetchedAt: set.states.map(x => x.fetchedAt).filter((x): x is string => !!x).sort()[0] ?? null,
     },
     jobs,
+    flags,
   }
 })

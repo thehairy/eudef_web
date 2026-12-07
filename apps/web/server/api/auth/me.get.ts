@@ -1,5 +1,6 @@
 import { loadMemberCard, loadSettings } from '../../lib/accounts'
 import { roleCheckEnabled } from '../../lib/discord'
+import { featuresFor } from '../../lib/feature-flags'
 
 /**
  * Wer bin ich und was darf ich sehen? Für Navigation und Weiterleitung im Browser.
@@ -49,5 +50,7 @@ export default defineEventHandler(async (event) => {
       ? await loadMemberCard(db, member.id).then(c => ({ on: c?.dischargedOn ?? null, reason: c?.dischargeReason ?? null }))
       : null,
     settings: settings && { accent: settings.accent, slotView: settings.slotView },
+    // 07 Feature-Schalter: was die Person sieht (useFeature), welche Teile „BETA“ tragen
+    features: await featuresFor(db, auth.state === 'member' && member ? { id: member.id, isSuperuser: member.isSuperuser } : null),
   }
 })

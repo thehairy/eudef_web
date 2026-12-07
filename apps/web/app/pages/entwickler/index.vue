@@ -101,6 +101,9 @@ const todos = computed<Todo[]>(() => {
     }
   }
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
+  const f = data.value?.flags
+  for (const c of f?.cleanup ?? []) out.push({ state: 'warn', to: '/entwickler/schalter', title: `Schalter ${c.key} seit 14 Tagen für alle`, text: `${c.title}: ohne offene Rückmeldung. Schalter im Code ausbauen?` })
+  if (f?.openFeedback) out.push({ state: 'warn', to: '/portal/admin/wuensche', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern im Wünsche-Board.' })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
 })
@@ -173,6 +176,13 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           :value="dbTile.value"
           :state="dbTile.state"
           :sub="dbTile.sub"
+        />
+        <DevTile
+          to="/entwickler/schalter"
+          label="Feature-Schalter"
+          :value="`${data.flags.inTest} im Test`"
+          state="ok"
+          :sub="`Tester: ${data.flags.testers} ${data.flags.testers === 1 ? 'Person' : 'Personen'}`"
         />
       </div>
       <div class="grid gap-4 min-[1100px]:grid-cols-2">

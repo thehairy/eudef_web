@@ -1,5 +1,5 @@
 import { bigint, boolean, char, index, int, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { day, fk, flag, instant, pk } from './_columns.ts'
+import { createdAt, day, fk, flag, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 import { portalWish } from './wish.ts'
 
@@ -138,4 +138,24 @@ export const dbMigrationSeen = mysqlTable('db_migration_seen', {
   seenAt: instant(),
   /** Stand (Commit), mit dem der Server lief, als er die Migration zum ersten Mal sah */
   build: varchar({ length: 40 }),
+})
+
+/*
+ * 07 Feature-Schalter: welche Schalter es gibt, legt der Code fest (@eudef/domain FEATURE_FLAGS); hier steht nur die
+ * aktuelle Stufe (off | su | test | all) je Schlüssel, wer sie wann zuletzt gesetzt hat. Unbekannte Schlüssel (im Code
+ * ausgebaut) zählen nicht, fehlende haben die Standardstufe aus dem Code. Stufe als Text, damit neue Stufen keine
+ * Migration brauchen; ungültige Werte gelten als nicht gesetzt.
+ */
+export const featureFlag = mysqlTable('feature_flag', {
+  key: varchar({ length: 64 }).primaryKey(),
+  stage: varchar({ length: 8 }).notNull(),
+  changedAt: instant().notNull(),
+  changedById: fk().references(() => member.id, { onDelete: 'set null' }),
+})
+
+/** Tester-Liste: sieht Schalter in der Stufe „Tester“ (Superuser sehen sie ohnehin) */
+export const featureTester = mysqlTable('feature_tester', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  addedAt: createdAt(),
+  addedById: fk().references(() => member.id, { onDelete: 'set null' }),
 })
