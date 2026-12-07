@@ -1,6 +1,7 @@
 /** Skilltree Phase 4: Skill melden, mit CSRF-Double-Submit wie SkillTree 5.0 im FORM-Modus (Attrappe, kein Netz) */
 import { describe, expect, it } from 'vitest'
 import { reportSkilltreeSkill, xsrfFromResponse } from '../../server/lib/skilltree-report.ts'
+import { reportOutcome } from '../../server/lib/skilltree-reports.ts'
 import type { Fetcher, SkilltreeConfig } from '../../server/lib/skilltree.ts'
 
 const cfg: SkilltreeConfig = { enabled: true, url: 'https://lms.example.invalid', projects: [{ projectId: 'portal-test', name: 'Test', secret: 'geheim', areaId: null }] }
@@ -61,5 +62,16 @@ describe('Skilltree: Skill melden', () => {
     const r = await reportSkilltreeSkill(cfg, project, 'probe3@example.invalid', 'frei', 1796000000000, fetcher)
     expect(r.ok).toBe(false)
     expect(r.attempts.at(-1)).toMatchObject({ mode: 'csrf', status: null, detail: expect.stringContaining('kein XSRF-TOKEN') })
+  })
+})
+
+describe('Skilltree: Antwort auf eine Meldung auswerten', () => {
+  it('angerechnet, Genehmigung, schon erreicht, nicht angerechnet', () => {
+    expect(reportOutcome({ skillApplied: true, explanation: 'Skill event was applied' })).toBe('applied')
+    expect(reportOutcome(null)).toBe('applied')
+    expect(reportOutcome({ skillApplied: false, explanation: 'Skill was submitted for approval' })).toBe('approval')
+    expect(reportOutcome({ skillApplied: false, explanation: 'This skill was already submitted for approval and is still pending approval' })).toBe('approval')
+    expect(reportOutcome({ skillApplied: false, explanation: 'This skill reached its maximum points' })).toBe('already')
+    expect(reportOutcome({ skillApplied: false, explanation: 'Not all dependent skills have been achieved.' })).toBe('notApplied')
   })
 })
