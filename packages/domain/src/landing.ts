@@ -178,7 +178,7 @@ export const LANDING_BLOCKS = {
     fields: [eyebrow, heading(false),
       { key: 'interval', label: 'Bildwechsel', max: 0, kind: 'choice', variants: ['diashow'],
         options: [{ key: '6', label: 'alle 6 Sekunden' }, { key: '4', label: 'alle 4 Sekunden' }, { key: '8', label: 'alle 8 Sekunden' }, { key: '12', label: 'alle 12 Sekunden' }],
-        hint: 'Die Diashow hält an, solange jemand mit der Maus darauf zeigt, und startet nicht bei „Bewegung reduzieren“.' }],
+        hint: 'Die Diashow hält an, solange jemand mit der Maus auf dem Bild ist. Bei „Bewegung reduzieren“ wird nur überblendet.' }],
     list: { label: 'Bilder', add: 'Bild', min: 2, max: 9, fields: [
       { key: 'img', label: 'Bild', max: 0, kind: 'img', required: true },
       { key: 'alt', label: 'Alternativtext', max: 120, required: true },

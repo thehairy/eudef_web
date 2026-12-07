@@ -2,8 +2,9 @@
 /*
  * Galerie als Diashow (06.10 Landingpage, Wunsch Landingpage-Gestaltung): Die Bilder liegen übereinander und
  * wechseln mit Weichzeichner, das alte Bild wird unscharf und blendet aus, das neue kommt unscharf und wird
- * scharf. Mit Pause-Knopf (WCAG 2.2.2), hält bei Maus/Fokus an, läuft nur sichtbar, bei „Bewegung reduzieren“
- * startet sie nicht und blendet nur über.
+ * scharf. Mit Pause-Knopf (WCAG 2.2.2). Hält an, solange die Maus auf dem Bild liegt (nicht auf den Knöpfen
+ * darunter), außerhalb des Bildschirms und im Hintergrund-Tab. Bei „Bewegung reduzieren“ (z. B. Windows ohne
+ * Animationseffekte) läuft sie trotzdem, blendet aber nur über, ohne Unschärfe und Zoom.
  */
 import { landingImageUrl } from '~/utils/landing'
 
@@ -14,11 +15,10 @@ const ms = computed(() => (Number(props.interval) || 6) * 1000)
 const index = ref(0)
 const stopped = ref(false)
 const hover = ref(false)
-const focus = ref(false)
 const visible = ref(true)
 const pageVisible = ref(true)
 
-const running = computed(() => !stopped.value && !hover.value && !focus.value && visible.value && pageVisible.value && slides.value.length > 1)
+const running = computed(() => !stopped.value && !hover.value && visible.value && pageVisible.value && slides.value.length > 1)
 
 watch(() => slides.value.length, (n) => {
   if (index.value >= n) index.value = 0
@@ -43,7 +43,6 @@ function onVisibility() {
   pageVisible.value = document.visibilityState !== 'hidden'
 }
 onMounted(() => {
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) stopped.value = true
   onVisibility()
   document.addEventListener('visibilitychange', onVisibility)
   if (root.value && 'IntersectionObserver' in window) {
@@ -59,10 +58,6 @@ onBeforeUnmount(() => {
   observer?.disconnect()
   document.removeEventListener('visibilitychange', onVisibility)
 })
-
-function onFocusOut(e: FocusEvent) {
-  if (!root.value?.contains(e.relatedTarget as Node | null)) focus.value = false
-}
 </script>
 
 <template>
@@ -74,14 +69,12 @@ function onFocusOut(e: FocusEvent) {
     aria-roledescription="Diashow"
     :aria-label="title || 'Bilder aus Einsätzen'"
     data-testid="landing-slideshow"
-    @mouseenter="hover = true"
-    @mouseleave="hover = false"
-    @focusin="focus = true"
-    @focusout="onFocusOut"
   >
     <div
       class="relative aspect-video w-full overflow-hidden rounded-md border border-line bg-surface-300"
       :aria-live="running ? 'off' : 'polite'"
+      @mouseenter="hover = true"
+      @mouseleave="hover = false"
     >
       <img
         v-for="(it, i) in slides"
