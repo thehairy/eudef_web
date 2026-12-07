@@ -324,7 +324,7 @@ function cancel() {
             <div
               v-for="t in q.targets"
               :key="t.id ?? 0"
-              :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+              :class="q.type === 'text' ? 'flex w-full max-w-[720px] flex-col' : q.type === 'person' ? 'flex w-full max-w-[400px] flex-col' : ''"
             >
               <EventFeedbackField
                 :q="q"
