@@ -120,7 +120,8 @@ export function normalizeRequestPath(path: string): string {
   }
   p = p.replace(/\\/g, '/').replace(/\/{2,}/g, '/')
   if (!p.startsWith('/')) p = `/${p}`
-  return p.length > 1 ? p.replace(/\/+$/, '') : p
+  // nach dem Zusammenfassen höchstens ein Schrägstrich am Ende (ohne Regex: CodeQL ReDoS)
+  return p.length > 1 && p.endsWith('/') ? p.slice(0, -1) : p
 }
 
 /**

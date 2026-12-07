@@ -93,6 +93,9 @@ describe('Als Mitglied ansehen › nur lesen', () => {
   it('normalisiert Pfade', () => {
     expect(normalizeRequestPath('/API//Dev/?a=b')).toBe('/API/Dev')
     expect(normalizeRequestPath('')).toBe('/')
+    expect(normalizeRequestPath('/api/dev///')).toBe('/api/dev')
+    expect(normalizeRequestPath('/'.repeat(50_000))).toBe('/')
+    expect(normalizeRequestPath(`/a${'/'.repeat(50_000)}b`)).toBe('/a/b')
     expect(normalizeRequestPath('/%E0%A4%A')).toBe('/%E0%A4%A')
   })
   it('Meldung nennt die Person', () => {
