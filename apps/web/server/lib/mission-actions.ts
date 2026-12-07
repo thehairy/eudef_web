@@ -213,7 +213,7 @@ async function upsertAbsence(c: Ctx, memberId: number, reason: string, by: Viewe
   }).onDuplicateKeyUpdate({ set: { reason, status: confirmed ? 'approved' : 'pending', decidedById: confirmed ? by.id : null, decidedAt: confirmed ? c.now : null, decisionReason: '' } })
 }
 
-export async function setSignup(db: Database, v: Viewer, missionId: number, input: { status: 'yes' | 'later' | 'no', comment: string, dlcConfirmed?: boolean }, now = new Date()) {
+export async function setSignup(db: Database, v: Viewer, missionId: number, input: { status: 'yes' | 'later' | 'no', comment?: string, dlcConfirmed?: boolean }, now = new Date()) {
   return withMission(db, missionId, async (c) => {
     requireOpenMission(c)
     if (missionPending(c.st, c.master).pending) throw new ServiceError('Die Mission wartet auf Genehmigung – Rückmeldungen sind gesperrt.', 409)
@@ -224,7 +224,8 @@ export async function setSignup(db: Database, v: Viewer, missionId: number, inpu
       const gate = await gateFor(c, v.id)
       if (gate.why === 'ban' || gate.why === 'left') throw new ServiceError(gateText(gate, fmtTs), 409)
     }
-    const comment = input.comment.trim().slice(0, 512)
+    // Ohne Kommentar (Schnell-Rückmeldung auf dem Dashboard) bleibt der bisherige stehen
+    const comment = (input.comment ?? c.st.signups.get(v.id)?.comment ?? '').trim().slice(0, 512)
     const liable = drillLiable(c.st.m.type, await isDrillExempt(c, v.id))
     if (input.status === 'yes') await dlcGuard(c, v.id, null, !!input.dlcConfirmed)
     await c.tx.insert(s.signup).values({ missionId, memberId: v.id, status: input.status, comment })
