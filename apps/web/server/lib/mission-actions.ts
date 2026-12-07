@@ -5,7 +5,7 @@
  */
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
   normalizeCondition, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -811,6 +811,8 @@ export async function saveBriefing(db: Database, v: Viewer, missionId: number, d
   return withMission(db, missionId, async (c) => {
     const may = canManageMission(c.st, { memberId: v.id, permissions: v.permissions }) || (c.st.m.status === 'ended' && v.permissions.includes('event.edit'))
     if (!may) throw new ServiceError('Briefing bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+    const mapErrors = briefingMapErrors((data as { map?: unknown } | null)?.map)
+    if (mapErrors.length) throw new ServiceError(mapErrors.join(' '), 400)
     const b = normalizeBriefing(data)
     await c.tx.insert(s.briefing).values({ missionId, data: b as unknown as Record<string, unknown>, updatedById: v.id })
       .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })

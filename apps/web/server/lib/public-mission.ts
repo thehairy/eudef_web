@@ -125,6 +125,8 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
     teams,
     steps,
     briefing: { lage: text(b.feind), auftrag: text(b.auftrag), absicht: text(b.absicht) },
+    /** Vorschaubild der Lagekarte, nur wenn der Zeus es für Gäste freigegeben hat */
+    mapPreview: b.map?.guest ? `/api/public/missions/${st.m.id}/map-preview` : null,
   }
 }
 
