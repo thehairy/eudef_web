@@ -209,7 +209,7 @@ test.describe('Entwicklerportal › Datenbank-Werkzeug', () => {
   test('Mitglieder ohne Superuser kommen nicht hinein', async ({ page }, info) => {
     await reset('sqlwatcher', info)
     await login(page, 'sqlwatcher', info)
-    for (const url of ['/api/dev/db/info', '/api/dev/db/tables/member', '/api/dev/db/tables/member/rows', '/api/dev/db/log', '/api/dev/db/saved', '/api/dev/db/bundle?table=member&id=1'])
+    for (const url of ['/api/dev/db/info', '/api/dev/db/tables/member', '/api/dev/db/tables/member/rows', '/api/dev/db/log', '/api/dev/db/saved', '/api/dev/db/bundle?table=member&id=1', '/api/dev/db/write', '/api/dev/db/write/log'])
       expect((await page.request.get(url)).status(), url).toBe(403)
     expect((await page.request.post('/api/dev/db/query', { data: { sql: 'SELECT 1', mode: 'run' } })).status()).toBe(403)
   })

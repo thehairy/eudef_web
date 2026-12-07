@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkReadSql, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
+  checkReadSql, checkWriteSql, DB_WRITE, dbWriteNeedsConfirm, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
 } from '../src/db-console.ts'
 
 const opts = { protectedTables: new Set(['session', 'push_subscription', 'github_repo']) }
@@ -137,5 +137,45 @@ describe('Helfer', () => {
   it('CSV und JSON', () => {
     expect(dbToCsv(['a', 'b'], [[1, 'x;y'], [null, 'q"r']])).toBe('a;b\r\n1;"x;y"\r\n;"q""r"')
     expect(JSON.parse(dbToJson(['a'], [[1], [null]]))).toEqual([{ a: 1 }, { a: null }])
+  })
+})
+
+describe('checkWriteSql (Schreibmodus)', () => {
+  it('UPDATE mit WHERE: Tabelle und Vorher-Bedingung', () => {
+    const r = checkWriteSql('UPDATE member SET callsign = \'Muster\' WHERE id = 7;')
+    expect(r).toMatchObject({ ok: true, kind: 'update', table: 'member', tail: 'WHERE id = 7', hasWhere: true })
+    if (r.ok) expect(r.sql).not.toContain(';')
+  })
+  it('DELETE ohne WHERE ist erlaubt, braucht aber Bestätigung', () => {
+    const r = checkWriteSql('DELETE FROM `bingo_card`')
+    expect(r).toMatchObject({ ok: true, kind: 'delete', table: 'bingo_card', tail: '', hasWhere: false })
+    if (r.ok) expect(dbWriteNeedsConfirm(r, 3)).toBe(true)
+    const w = checkWriteSql('DELETE FROM bingo_card WHERE id IN (1, 2) ORDER BY id LIMIT 2')
+    expect(w).toMatchObject({ ok: true, tail: 'WHERE id IN (1, 2) ORDER BY id LIMIT 2' })
+    if (w.ok) {
+      expect(dbWriteNeedsConfirm(w, 2)).toBe(false)
+      expect(dbWriteNeedsConfirm(w, DB_WRITE.confirmFrom)).toBe(true)
+    }
+  })
+  it('INSERT nur mit Spaltenliste und VALUES', () => {
+    expect(checkWriteSql('INSERT INTO rank (name) VALUES (\'A\'), (\'B\')')).toMatchObject({ ok: true, kind: 'insert', table: 'rank' })
+    expect(checkWriteSql('INSERT INTO rank VALUES (1)')).toMatchObject({ ok: false, verdict: 'refused' })
+    expect(checkWriteSql('INSERT INTO rank (name) SELECT callsign FROM member')).toMatchObject({ ok: false })
+    expect(checkWriteSql('INSERT INTO rank (id, name) VALUES (1, \'x\') ON DUPLICATE KEY UPDATE name = \'y\'')).toMatchObject({ ok: false })
+  })
+  it('Joins, Aliase, Mehrfach-Anweisungen, REPLACE und Struktur bleiben draußen', () => {
+    expect(checkWriteSql('UPDATE member m JOIN rank r ON r.id = m.rank_id SET m.note = 1')).toMatchObject({ ok: false, verdict: 'refused' })
+    expect(checkWriteSql('DELETE FROM a USING a JOIN b')).toMatchObject({ ok: false })
+    expect(checkWriteSql('DELETE FROM a WHERE id = 1; DELETE FROM b')).toMatchObject({ ok: false })
+    expect(checkWriteSql('REPLACE INTO rank (name) VALUES (\'x\')')).toMatchObject({ ok: false })
+    expect(checkWriteSql('UPDATE member SET x = 1 WHERE id IN (SELECT id FROM t); DROP TABLE member')).toMatchObject({ ok: false })
+    expect(checkWriteSql('UPDATE member SET x = 1 WHERE id IN (SELECT id FROM t UNION SELECT 1 FROM (SELECT 1) x) AND 0 = (DROP)')).toMatchObject({ ok: false, verdict: 'blocked' })
+    expect(checkWriteSql('SELECT 1')).toMatchObject({ ok: false })
+    expect(checkWriteSql('UPDATE mysql.user SET x = 1')).toMatchObject({ ok: false })
+  })
+  it('Geschützte Spalten und zu große LIMITs', () => {
+    expect(checkWriteSql('UPDATE session SET id_hash = \'x\' WHERE member_id = 1')).toMatchObject({ ok: false, verdict: 'refused' })
+    expect(checkWriteSql('UPDATE member SET note = (SELECT token FROM github_repo LIMIT 1)')).toMatchObject({ ok: false })
+    expect(checkWriteSql('DELETE FROM log LIMIT 5000')).toMatchObject({ ok: false })
   })
 })

@@ -3,7 +3,8 @@
  * Entwicklerportal › 06 Datenbank (nur Superuser). Datenbank-Werkzeug Stufe 1: nur lesen bis auf die Kontingente.
  * Reiter: Übersicht (Speicher gegen Kontingent + zuletzt gelaufene Abfragen), Daten (Datagrid je Tabelle mit Filtern,
  * Sortierung, Bezügen), Datensatz (alles zu einem Mitglied, einer Mission oder einer anderen Zeile), SQL-Konsole (nur lesende Anweisungen über den Lese-Benutzer), Schema (Struktur, Größen,
- * Migrationen), Protokoll (jede Abfrage, 180 Tage). Alte Links ?tab=speicher|tabellen|migrationen landen weiter richtig.
+ * Migrationen), Protokoll (jede Abfrage, 180 Tage), Änderungen (Schreibmodus für freigegebene Personen: Probelauf,
+ * Bestätigung, Rückgängig). Alte Links ?tab=speicher|tabellen|migrationen landen weiter richtig.
  */
 import { apiError } from '~/utils/format'
 
@@ -12,7 +13,7 @@ useSeoMeta({ title: 'Datenbank · Entwicklerportal · EUDEF', robots: 'noindex' 
 
 const route = useRoute()
 const router = useRouter()
-type Tab = 'uebersicht' | 'daten' | 'datensatz' | 'sql' | 'schema' | 'protokoll'
+type Tab = 'uebersicht' | 'daten' | 'datensatz' | 'sql' | 'schema' | 'protokoll' | 'aenderungen'
 const TABS = [
   { key: 'uebersicht' as const, label: 'Übersicht' },
   { key: 'daten' as const, label: 'Daten' },
@@ -20,6 +21,7 @@ const TABS = [
   { key: 'sql' as const, label: 'SQL-Konsole' },
   { key: 'schema' as const, label: 'Schema' },
   { key: 'protokoll' as const, label: 'Protokoll' },
+  { key: 'aenderungen' as const, label: 'Änderungen' },
 ]
 /** Frühere Reiter von 06 Datenbank → neuer Ort */
 const OLD_TABS: Record<string, Record<string, string>> = {
@@ -42,6 +44,9 @@ const [{ data: info, error: infoError }, { data, error, refresh }] = await Promi
   useFetch('/api/dev/database'),
 ])
 const { refresh: refreshStatus } = useDevStatus()
+// Schreiben (Stufe 2): Freigabeliste und eigener Schreibmodus
+const { data: access, refresh: refreshAccess } = await useFetch('/api/dev/db/write')
+const writeActive = computed(() => !!access.value?.mode)
 async function onQuotaSaved() {
   await refresh()
   void refreshStatus()
@@ -67,8 +72,14 @@ const fault = computed(() => infoError.value ?? (error.value && !data.value ? er
         <span>Nur lesen als <b
           class="font-mono text-ink"
           data-testid="db-connection-user"
-        >{{ info.user }}</b></span>
+        >{{ info.user }}</b>{{ writeActive ? ' · Schreiben als Portal-Benutzer' : '' }}</span>
       </div>
+      <DevDbWriteBar
+        v-if="access"
+        :writer="access.writer"
+        :mode="access.mode"
+        @changed="refreshAccess"
+      />
       <EuNotice
         v-if="info?.mode === 'read-only-tx'"
         variant="warn"
@@ -110,6 +121,7 @@ const fault = computed(() => infoError.value ?? (error.value && !data.value ? er
           v-else-if="tab === 'daten'"
           :tables="info.tables"
           :ops="info.filterOps"
+          :write-active="writeActive"
           @schema="t => openTable('schema', t)"
           @bundle="openBundle"
         />
@@ -124,12 +136,18 @@ const fault = computed(() => infoError.value ?? (error.value && !data.value ? er
           :mode="info.mode"
           :completion="info.completion"
           :limits="info.limits"
+          :write-active="writeActive"
         />
         <DevDbSchema
           v-else-if="tab === 'schema'"
           :tables="info.tables"
           :usage="data ?? null"
           @browse="t => openTable('daten', t)"
+        />
+        <DevDbWrites
+          v-else-if="tab === 'aenderungen' && access"
+          :access="access"
+          @changed="refreshAccess"
         />
         <DevDbLog v-else />
       </template>

@@ -1,4 +1,4 @@
-import { bigint, boolean, char, index, int, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { bigint, boolean, char, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, flag, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { portalWish } from './wish.ts'
@@ -209,3 +209,30 @@ export const dbSavedQuery = mysqlTable('db_saved_query', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 })
+
+/**
+ * Entwicklerportal › 06 Datenbank, Schreibmodus (Stufe 2): jede ausgeführte Änderung mit den Zeilen davor und danach,
+ * damit sie sich rückgängig machen lässt (höchstens 1.000 Zeilen je Änderung). Vollständige Zeilen, auch geschützte
+ * Spalten, weil sonst kein Zurücksetzen ginge; die Seite bekommt geschützte Spalten nie zu sehen. 180 Tage.
+ */
+export const dbWriteLog = mysqlTable('db_write_log', {
+  id: pk(),
+  at: instant().notNull(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  connection: varchar({ length: 32 }).notNull(),
+  tableName: varchar({ length: 64 }).notNull(),
+  /** update | delete | insert | edit (Datagrid) | undo */
+  kind: varchar({ length: 16 }).notNull(),
+  statement: text().notNull(),
+  /** Grund des Schreibmodus */
+  reason: varchar({ length: 300 }).notNull(),
+  rows: int({ unsigned: true }).notNull(),
+  /** Primärschlüssel-Spalten, Zeilen davor/danach (Werte als JSON, Binärdaten als { $b64 }) */
+  keyColumns: json().$type<string[]>().notNull(),
+  before: json().$type<Record<string, unknown>[]>().notNull(),
+  after: json().$type<Record<string, unknown>[]>().notNull(),
+  /** Bei kind = undo: die zurückgenommene Änderung */
+  undoOf: bigint({ mode: 'number', unsigned: true }),
+  undoneAt: instant(),
+  undoneById: fk().references(() => member.id, { onDelete: 'set null' }),
+}, t => [index('db_write_log_at_idx').on(t.at)])

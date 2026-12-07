@@ -107,7 +107,7 @@ export async function runRead(t: ReadTarget, statement: string, params: unknown[
 }
 
 /** Fehlertext der Datenbank, gekürzt, ohne Zugangsdaten */
-function dbErrorText(e: unknown): string {
+export function dbErrorText(e: unknown): string {
   const msg = String((e as { sqlMessage?: string, message?: string }).sqlMessage ?? (e as Error).message ?? e)
   return msg.replace(/'[^']*'@'[^']*'/g, '<Benutzer>').slice(0, 400)
 }
@@ -229,7 +229,7 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
 }
 
 /** Bezeichner in Backticks (nur für Namen, die aus information_schema stammen) */
-const q = (name: string) => `\`${name.replace(/`/g, '``')}\``
+export const q = (name: string) => `\`${name.replace(/`/g, '``')}\``
 
 function requireTable(schema: Awaited<ReturnType<typeof loadSchema>>, name: string): DbColumn[] {
   const cols = schema.columns.get(name)
@@ -328,7 +328,7 @@ function filterSql(col: string, f: DbFilter): [string, ...unknown[]] {
 }
 
 /** Spalten einer Tabelle für die Anzeige: geschützt, binär, lang, Fremdschlüssel */
-function gridColumns(schema: Awaited<ReturnType<typeof loadSchema>>, name: string): DbGridColumn[] {
+export function gridColumns(schema: Awaited<ReturnType<typeof loadSchema>>, name: string): DbGridColumn[] {
   const cols = requireTable(schema, name)
   const fkOf = new Map(schema.fks.filter(f => f.table === name).map(f => [f.column, f]))
   return cols.map(c => ({
@@ -544,10 +544,11 @@ export async function loadQueryLog(db: Db, query: z.infer<typeof DbLogQuery>) {
 }
 
 /** Tagesjob db:log-prune: Protokoll nach 180 Tagen löschen */
-export async function pruneQueryLog(db: Db, now = new Date()): Promise<{ deleted: number }> {
+export async function pruneQueryLog(db: Db, now = new Date()): Promise<{ deleted: number, writes: number }> {
   const cutoff = new Date(now.getTime() - DB_CONSOLE.logKeepDays * 86_400_000)
   const [res] = await db.delete(s.dbQueryLog).where(lt(s.dbQueryLog.at, cutoff))
-  return { deleted: Number((res as { affectedRows?: number }).affectedRows ?? 0) }
+  const [w] = await db.delete(s.dbWriteLog).where(lt(s.dbWriteLog.at, cutoff))
+  return { deleted: Number((res as { affectedRows?: number }).affectedRows ?? 0), writes: Number((w as { affectedRows?: number }).affectedRows ?? 0) }
 }
 
 /* ---------- Gespeicherte Abfragen ---------- */

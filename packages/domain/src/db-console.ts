@@ -51,6 +51,9 @@ export interface SqlToken {
   value: string
   /** Klammertiefe vor dem Zeichen */
   depth: number
+  /** Stelle im Text (Anfang, Ende), für Bezeichner in Originalschreibung und Teilstücke wie die WHERE-Klausel */
+  start: number
+  end: number
 }
 
 export type TokenizeResult = { ok: true, tokens: SqlToken[] } | { ok: false, reason: string }
@@ -113,38 +116,38 @@ export function tokenizeSql(sql: string): TokenizeResult {
       }
       if (!closed) return { ok: false, reason: c === '`' ? 'Bezeichner ohne schließendes `.' : 'Zeichenkette ohne Ende.' }
       // "…" behandeln wir wie einen Bezeichner, falls der Server ANSI_QUOTES nutzt
-      tokens.push({ type: c === '\'' ? 'string' : 'quoted', value, depth })
+      tokens.push({ type: c === '\'' ? 'string' : 'quoted', value, depth, start: i, end: j })
       i = j
       continue
     }
     if (/\d/.test(c) || (c === '.' && /\d/.test(next))) {
       let j = i + 1
       while (j < n && /[\w.]/.test(sql[j]!)) j++
-      tokens.push({ type: 'number', value: sql.slice(i, j), depth })
+      tokens.push({ type: 'number', value: sql.slice(i, j), depth, start: i, end: j })
       i = j
       continue
     }
     if (isWordChar(c)) {
       let j = i + 1
       while (j < n && isWordChar(sql[j]!)) j++
-      tokens.push({ type: 'word', value: sql.slice(i, j).toUpperCase(), depth })
+      tokens.push({ type: 'word', value: sql.slice(i, j).toUpperCase(), depth, start: i, end: j })
       i = j
       continue
     }
     if (c === '(') {
-      tokens.push({ type: 'punct', value: c, depth })
+      tokens.push({ type: 'punct', value: c, depth, start: i, end: i + 1 })
       depth++
       i++
       continue
     }
     if (c === ')') {
       depth = Math.max(0, depth - 1)
-      tokens.push({ type: 'punct', value: c, depth })
+      tokens.push({ type: 'punct', value: c, depth, start: i, end: i + 1 })
       i++
       continue
     }
     // mehrzeichige Operatoren brauchen wir nicht einzeln
-    tokens.push({ type: 'punct', value: c, depth })
+    tokens.push({ type: 'punct', value: c, depth, start: i, end: i + 1 })
     i++
   }
   return { ok: true, tokens }
@@ -214,7 +217,7 @@ export function checkReadSql(input: string, opts: DbCheckOptions): DbCheck {
   const first = tokens[0]!
   const firstWord = first.type === 'word' ? first.value : ''
   if (WRITE_WORDS.has(firstWord) || (firstWord === 'WITH' && words.some(w => WRITE_WORDS.has(w)))) {
-    return { ok: false, verdict: 'refused', reason: 'Ändern kommt erst mit dem Schreibmodus. Hier nur SELECT, SHOW, EXPLAIN, DESCRIBE.' }
+    return { ok: false, verdict: 'refused', reason: 'Ändern geht nur im Schreibmodus (freigegebene Personen). Hier nur SELECT, SHOW, EXPLAIN, DESCRIBE.' }
   }
   if (firstWord === 'SET' || firstWord === 'USE' || firstWord === 'TABLE' || firstWord === 'VALUES') {
     return { ok: false, verdict: 'refused', reason: `${firstWord} ist in der Konsole nicht erlaubt.` }
@@ -228,7 +231,7 @@ export function checkReadSql(input: string, opts: DbCheckOptions): DbCheck {
     }
   }
   if (words.some(w => WRITE_WORDS.has(w)) && kind !== 'show') {
-    return { ok: false, verdict: 'refused', reason: 'Ändern kommt erst mit dem Schreibmodus. Hier nur SELECT, SHOW, EXPLAIN, DESCRIBE.' }
+    return { ok: false, verdict: 'refused', reason: 'Ändern geht nur im Schreibmodus (freigegebene Personen). Hier nur SELECT, SHOW, EXPLAIN, DESCRIBE.' }
   }
   for (const w of words) {
     const why = REFUSED_WORDS.get(w)
@@ -290,6 +293,126 @@ export function checkReadSql(input: string, opts: DbCheckOptions): DbCheck {
     }
   }
   return { ok: true, kind, sql, cappedAt }
+}
+
+/* ---------- Schreiben (Stufe 2) ---------- */
+
+export const DB_WRITE = {
+  /** Mehr Zeilen auf einmal nur per Migration (so viele lassen sich auch rückgängig machen) */
+  maxRows: 1000,
+  /** Ab so vielen Zeilen (oder ohne WHERE) den Tabellennamen eintippen */
+  confirmFrom: 100,
+  /** Schreibmodus gilt so lange */
+  modeMinutes: 15,
+  /** Grund für den Schreibmodus */
+  reasonMin: 5,
+  reasonMax: 300,
+} as const
+
+export type DbWriteKind = 'update' | 'delete' | 'insert'
+
+export type DbWriteCheck
+  = | {
+    ok: true
+    kind: DbWriteKind
+    /** Tabelle in Originalschreibung */
+    table: string
+    /** Text ab WHERE (bzw. ORDER BY/LIMIT) bis zum Ende, für die Vorher-Abfrage; '' = ganze Tabelle */
+    tail: string
+    hasWhere: boolean
+    /** Anweisung ohne Semikolon */
+    sql: string
+  }
+  | { ok: false, verdict: 'refused' | 'blocked', reason: string }
+
+const nameOf = (sql: string, t: SqlToken | undefined) => (!t ? null : t.type === 'quoted' ? t.value : t.type === 'word' ? sql.slice(t.start, t.end) : null)
+
+/**
+ * Darf diese Änderung im Schreibmodus laufen? Nur eine einfache Anweisung auf genau eine Tabelle:
+ * `UPDATE t SET … [WHERE …] [ORDER BY …] [LIMIT n]`, `DELETE FROM t [WHERE …] …` oder
+ * `INSERT INTO t (Spalten) VALUES (…), …`. Keine Joins, kein INSERT … SELECT, kein ON DUPLICATE KEY, kein REPLACE;
+ * Struktur bleibt gesperrt, geschützte Spalten bleiben tabu, Systemdatenbanken auch.
+ */
+export function checkWriteSql(input: string): DbWriteCheck {
+  const raw = String(input ?? '')
+  if (raw.length > DB_CONSOLE.sqlMaxChars) return { ok: false, verdict: 'refused', reason: `Anweisung länger als ${DB_CONSOLE.sqlMaxChars} Zeichen.` }
+  const tk = tokenizeSql(raw)
+  if (!tk.ok) return { ok: false, verdict: 'refused', reason: tk.reason }
+  let tokens = tk.tokens
+  while (tokens.length && tokens.at(-1)!.type === 'punct' && tokens.at(-1)!.value === ';') tokens = tokens.slice(0, -1)
+  if (!tokens.length) return { ok: false, verdict: 'refused', reason: 'Keine Anweisung.' }
+  if (tokens.some(t => t.type === 'punct' && t.value === ';')) return { ok: false, verdict: 'refused', reason: 'Nur eine Anweisung je Lauf.' }
+  const words = tokens.filter(t => t.type === 'word').map(t => t.value)
+  const blocked = words.find(w => BLOCKED_WORDS.has(w))
+  if (blocked) return { ok: false, verdict: 'blocked', reason: `${blocked} ist gesperrt: Die Struktur ändert nur eine Migration.` }
+  const first = tokens[0]!.type === 'word' ? tokens[0]!.value : ''
+  if (first === 'REPLACE') return { ok: false, verdict: 'refused', reason: 'REPLACE löscht und legt neu an; bitte UPDATE oder INSERT.' }
+  if (first !== 'UPDATE' && first !== 'DELETE' && first !== 'INSERT') return { ok: false, verdict: 'refused', reason: 'Im Schreibmodus: UPDATE, DELETE oder INSERT auf eine Tabelle.' }
+
+  // Wörter, die hier nichts verloren haben (INTO nur direkt nach INSERT bzw. als Teil von DELETE … nicht)
+  for (let k = 0; k < tokens.length; k++) {
+    const t = tokens[k]!
+    if (t.type !== 'word') continue
+    if (t.value === 'INTO' && k === 1 && first === 'INSERT') continue
+    const why = REFUSED_WORDS.get(t.value)
+    if (why) return { ok: false, verdict: 'refused', reason: why }
+  }
+  for (let k = 0; k < tokens.length - 1; k++) {
+    const t = tokens[k]!
+    if ((t.type === 'word' || t.type === 'quoted') && SYSTEM_SCHEMAS.has(t.value.toUpperCase()) && tokens[k + 1]!.value === '.') {
+      return { ok: false, verdict: 'refused', reason: `Die Systemdatenbank ${t.value.toLowerCase()} ist nicht freigegeben.` }
+    }
+  }
+  const named = tokens.filter(t => t.type === 'word' || t.type === 'quoted').map(t => t.value.toLowerCase()).find(isProtectedColumn)
+  if (named) return { ok: false, verdict: 'refused', reason: `Die Spalte „${named}“ ist geschützt und lässt sich hier weder lesen noch ändern.` }
+
+  let sql = raw.trim()
+  while (sql.endsWith(';')) sql = sql.slice(0, -1).trimEnd()
+  const topWord = (w: string) => tokens.findIndex(t => t.type === 'word' && t.value === w && t.depth === 0)
+  const tailFrom = (from: number) => {
+    const idx = ['WHERE', 'ORDER', 'LIMIT'].map(topWord).filter(i => i > from).sort((a, b) => a - b)[0]
+    return idx === undefined ? '' : raw.slice(tokens[idx]!.start, tokens.at(-1)!.end)
+  }
+  const limitOk = () => {
+    const li = topWord('LIMIT')
+    if (li < 0) return true
+    const n = tokens[li + 1]
+    return !!n && n.type === 'number' && /^\d+$/.test(n.value) && Number(n.value) <= DB_WRITE.maxRows && tokens.length === li + 2
+  }
+
+  if (first === 'UPDATE') {
+    const table = nameOf(raw, tokens[1])
+    if (!table || ['LOW_PRIORITY', 'IGNORE'].includes(tokens[1]!.value)) return { ok: false, verdict: 'refused', reason: 'UPDATE ohne Zusätze: UPDATE tabelle SET …' }
+    if (tokens[2]?.value === '.') return { ok: false, verdict: 'refused', reason: 'Bitte nur den Tabellennamen, ohne Datenbank davor.' }
+    if (tokens[2]?.type !== 'word' || tokens[2].value !== 'SET') return { ok: false, verdict: 'refused', reason: 'Nur eine Tabelle je UPDATE (keine Joins, kein Alias): UPDATE tabelle SET …' }
+    if (!limitOk()) return { ok: false, verdict: 'refused', reason: `LIMIT höchstens ${DB_WRITE.maxRows} und ganz am Ende.` }
+    return { ok: true, kind: 'update', table, tail: tailFrom(2), hasWhere: topWord('WHERE') > 0, sql }
+  }
+  if (first === 'DELETE') {
+    if (tokens[1]?.value !== 'FROM') return { ok: false, verdict: 'refused', reason: 'DELETE ohne Zusätze: DELETE FROM tabelle WHERE …' }
+    const table = nameOf(raw, tokens[2])
+    if (!table) return { ok: false, verdict: 'refused', reason: 'DELETE FROM tabelle WHERE …' }
+    if (tokens[3] && !(tokens[3].type === 'word' && ['WHERE', 'ORDER', 'LIMIT'].includes(tokens[3].value))) {
+      return { ok: false, verdict: 'refused', reason: 'Nur eine Tabelle je DELETE (keine Joins, kein USING, kein Alias).' }
+    }
+    if (!limitOk()) return { ok: false, verdict: 'refused', reason: `LIMIT höchstens ${DB_WRITE.maxRows} und ganz am Ende.` }
+    return { ok: true, kind: 'delete', table, tail: tailFrom(2), hasWhere: topWord('WHERE') > 0, sql }
+  }
+  // INSERT INTO t (a, b) VALUES (…), (…)
+  if (tokens[1]?.value !== 'INTO') return { ok: false, verdict: 'refused', reason: 'INSERT ohne Zusätze: INSERT INTO tabelle (spalten) VALUES (…)' }
+  const table = nameOf(raw, tokens[2])
+  if (!table || tokens[3]?.value !== '(') return { ok: false, verdict: 'refused', reason: 'Bitte die Spalten nennen: INSERT INTO tabelle (a, b) VALUES (…)' }
+  const close = tokens.findIndex((t, k) => k > 3 && t.value === ')' && t.depth === 0)
+  if (close < 0 || tokens[close + 1]?.type !== 'word' || !['VALUES', 'VALUE'].includes(tokens[close + 1]!.value)) {
+    return { ok: false, verdict: 'refused', reason: 'Nur INSERT … VALUES (kein INSERT … SELECT, kein SET).' }
+  }
+  if (words.includes('SELECT') || words.includes('DUPLICATE')) return { ok: false, verdict: 'refused', reason: 'Nur INSERT … VALUES (kein SELECT, kein ON DUPLICATE KEY).' }
+  return { ok: true, kind: 'insert', table, tail: '', hasWhere: false, sql }
+}
+
+/** Muss der Tabellenname eingetippt werden? (viele Zeilen oder ohne WHERE) */
+export function dbWriteNeedsConfirm(check: { kind: DbWriteKind, hasWhere: boolean }, rows: number): boolean {
+  return rows >= DB_WRITE.confirmFrom || (check.kind !== 'insert' && !check.hasWhere)
 }
 
 /** EXPLAIN vor eine SELECT-Abfrage setzen (Knopf „Erklären“) */
@@ -365,12 +488,15 @@ export function dbToJson(columns: readonly string[], rows: readonly (readonly Db
 
 /* ---------- Protokoll ---------- */
 
-export const DB_LOG_KINDS = ['read', 'browse', 'bundle', 'explain', 'refused', 'blocked', 'error'] as const
+export const DB_LOG_KINDS = ['read', 'browse', 'bundle', 'explain', 'dryrun', 'write', 'undo', 'refused', 'blocked', 'error'] as const
 export type DbLogKind = (typeof DB_LOG_KINDS)[number]
 export const DB_LOG_LABEL: Record<DbLogKind, string> = {
   read: 'Lesen',
   browse: 'Datagrid',
   bundle: 'Datensatz',
+  dryrun: 'Probelauf',
+  write: 'Geändert',
+  undo: 'Rückgängig',
   explain: 'Erklären',
   refused: 'Abgelehnt',
   blocked: 'Gesperrt',

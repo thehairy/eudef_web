@@ -6,14 +6,15 @@
  * Zeile in der Schublade (alle Felder, Verweise anderer Tabellen). Geschützte Spalten liest der Server gar nicht,
  * BLOBs nur als Größe, lange Texte gekürzt. Export der angezeigten Seite als CSV oder JSON.
  */
-import { type DbCell, type DbFilter, type DbFilterOp, dbToCsv, dbToJson, formatDbFilters, parseDbFilters } from '@eudef/domain'
+import { DB_CONSOLE, type DbCell, type DbFilter, type DbFilterOp, dbToCsv, dbToJson, formatDbFilters, parseDbFilters } from '@eudef/domain'
 import type { DbRowsResult, DbTableInfo } from '../../../server/lib/db-console'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ tables: readonly DbTableInfo[], ops: readonly { op: DbFilterOp, label: string, needsValue: boolean }[] }>()
+const props = defineProps<{ tables: readonly DbTableInfo[], ops: readonly { op: DbFilterOp, label: string, needsValue: boolean }[], writeActive?: boolean }>()
 const emit = defineEmits<{ schema: [table: string], bundle: [table: string, id: string] }>()
 
 const route = useRoute()
+const toast = useToast()
 const router = useRouter()
 const table = computed(() => (typeof route.query.t === 'string' && props.tables.some(t => t.name === route.query.t) ? route.query.t : null))
 const page = computed(() => Math.max(1, Number(route.query.p) || 1))
@@ -118,6 +119,56 @@ const label = (col: string, v: DbCell) => (v === null ? null : data.value?.label
 /* Schublade */
 const drawer = ref<number | null>(null)
 const drawerRow = computed(() => (drawer.value === null ? null : data.value?.rows[drawer.value] ?? null))
+
+/* Schreibmodus: Felder im Seitenfeld ändern (nicht Schlüssel, geschützte, Binärdaten oder gekürzte lange Texte) */
+const edits = ref<Record<string, { value: string, isNull: boolean }>>({})
+watch(drawer, () => (edits.value = {}))
+function editable(c: DbRowsResult['columns'][number], v: DbCell) {
+  return !!props.writeActive && c.key !== 'PRI' && !c.protected && c.shape !== 'binary' && !(c.shape === 'long' && typeof v === 'string' && v.length > DB_CONSOLE.cellMaxChars)
+}
+function fieldValue(name: string, v: DbCell) {
+  return edits.value[name] ?? { value: v === null ? '' : String(v), isNull: v === null }
+}
+function setField(name: string, v: DbCell, patch: Partial<{ value: string, isNull: boolean }>) {
+  edits.value = { ...edits.value, [name]: { ...fieldValue(name, v), ...patch } }
+}
+const dirty = computed(() => {
+  if (!data.value || drawerRow.value === null) return []
+  return Object.entries(edits.value).filter(([name, e]) => {
+    const v = drawerRow.value![data.value!.columns.findIndex(c => c.name === name)] ?? null
+    return e.isNull ? v !== null : v === null || e.value !== String(v)
+  }).map(([name]) => name)
+})
+const saving = ref(false)
+async function saveEdits() {
+  if (!data.value || drawerRow.value === null || !dirty.value.length) return
+  const row = drawerRow.value
+  const cols = data.value.columns
+  const at = (name: string) => row[cols.findIndex(c => c.name === name)] ?? null
+  saving.value = true
+  try {
+    const res = await $fetch<{ writeId: number }>('/api/dev/db/write/edit', {
+      method: 'POST',
+      body: {
+        table: data.value.table,
+        changes: [{
+          key: Object.fromEntries(pk.value.map(c => [c.name, at(c.name)])),
+          set: Object.fromEntries(dirty.value.map(n => [n, edits.value[n]!.isNull ? null : edits.value[n]!.value])),
+          old: Object.fromEntries(dirty.value.map(n => [n, at(n)])),
+        }],
+      },
+    })
+    toast.add({ title: `Gespeichert (Änderung #${res.writeId}).`, color: 'success' })
+    edits.value = {}
+    await load()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    saving.value = false
+  }
+}
 const pk = computed(() => data.value?.columns.filter(c => c.key === 'PRI') ?? [])
 const refs = ref<{ refs: { table: string, column: string, count: number | null }[], more: number } | null>(null)
 watch(drawer, async (i) => {
@@ -549,8 +600,34 @@ function pretty(v: DbCell): string {
               <span class="font-mono text-[10.5px] text-ink-dim">{{ c.type }}{{ c.nullable ? ' · NULL' : '' }}</span>
             </dt>
             <dd class="m-0 min-w-0 font-mono text-[12.5px] break-words text-ink-soft">
+              <div
+                v-if="editable(c, drawerRow[i] ?? null)"
+                class="flex flex-col gap-1"
+              >
+                <EuInput
+                  :as="c.shape === 'long' ? 'textarea' : undefined"
+                  size="s"
+                  :model-value="fieldValue(c.name, drawerRow[i] ?? null).value"
+                  :disabled="fieldValue(c.name, drawerRow[i] ?? null).isNull"
+                  :aria-label="c.name"
+                  :data-col="c.name"
+                  data-testid="db-edit-field"
+                  @update:model-value="(v: string | number | null | undefined) => setField(c.name, drawerRow![i] ?? null, { value: String(v ?? '') })"
+                />
+                <label
+                  v-if="c.nullable"
+                  class="flex items-center gap-1.5 text-[11px] text-ink-dim"
+                >
+                  <input
+                    type="checkbox"
+                    :checked="fieldValue(c.name, drawerRow[i] ?? null).isNull"
+                    @change="setField(c.name, drawerRow![i] ?? null, { isNull: ($event.target as HTMLInputElement).checked })"
+                  >
+                  NULL
+                </label>
+              </div>
               <span
-                v-if="c.protected"
+                v-else-if="c.protected"
                 class="text-ink-dim"
               >geschützt</span>
               <span
@@ -576,6 +653,30 @@ function pretty(v: DbCell): string {
           </div>
         </dl>
         <div
+          v-if="writeActive"
+          class="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-danger-text bg-surface-100 px-5 py-3"
+        >
+          <span class="text-[12px] text-danger-text">Schreibmodus: {{ dirty.length ? `${dirty.length} ${dirty.length === 1 ? 'Feld' : 'Felder'} geändert` : 'Felder ändern, dann speichern' }}</span>
+          <span class="flex-1" />
+          <EuButton
+            size="s"
+            variant="ghost"
+            :disabled="!dirty.length"
+            @click="edits = {}"
+          >
+            Verwerfen
+          </EuButton>
+          <EuButton
+            size="s"
+            variant="primary"
+            :disabled="!dirty.length || saving"
+            data-testid="db-edit-save"
+            @click="saveEdits"
+          >
+            Speichern
+          </EuButton>
+        </div>
+        <div
           v-if="refs && refs.refs.length"
           class="flex flex-col gap-2 px-5 pb-5"
         >
@@ -599,7 +700,7 @@ function pretty(v: DbCell): string {
           >und {{ refs.more }} weitere Verweise</span>
         </div>
         <p class="mt-auto border-t border-line px-5 py-3 text-[12px] text-ink-dim">
-          Nur lesen. Lange Texte sind nach 2.000 Zeichen gekürzt, Binärdaten zeigen nur ihre Größe.
+          {{ writeActive ? 'Schlüssel, geschützte Spalten, Binärdaten und gekürzte Texte lassen sich hier nicht ändern.' : 'Nur lesen.' }} Lange Texte sind nach 2.000 Zeichen gekürzt, Binärdaten zeigen nur ihre Größe.
         </p>
       </aside>
     </Teleport>
