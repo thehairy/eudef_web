@@ -132,12 +132,13 @@ export async function missionGallery(db: Db, v: GalleryViewer, missionId: number
   const images = rows.filter(r => galleryVisibleTo(r.status, { isModerator: mod, isUploader: r.uploaderId === v.id }))
   const ids = images.map(r => r.id)
 
-  const [tags, votes, reports, mine, winners] = await Promise.all([
+  const [tags, votes, reports, mine, winners, likes] = await Promise.all([
     ids.length ? db.select({ imageId: s.galleryTag.imageId, memberId: s.galleryTag.memberId }).from(s.galleryTag).where(inArray(s.galleryTag.imageId, ids)) : [],
     ids.length ? db.select({ imageId: s.galleryVote.imageId, n: count() }).from(s.galleryVote).where(inArray(s.galleryVote.imageId, ids)).groupBy(s.galleryVote.imageId) : [],
     ids.length ? db.select({ imageId: s.galleryReport.imageId, memberId: s.galleryReport.memberId, resolvedAt: s.galleryReport.resolvedAt }).from(s.galleryReport).where(inArray(s.galleryReport.imageId, ids)) : [],
     db.select({ n: count() }).from(s.galleryImage).where(and(eq(s.galleryImage.missionId, missionId), eq(s.galleryImage.uploaderId, v.id))),
     winnersFor(db, ids),
+    ids.length ? db.select({ imageId: s.galleryLike.imageId, memberId: s.galleryLike.memberId }).from(s.galleryLike).where(inArray(s.galleryLike.imageId, ids)) : [],
   ])
   const week = galleryWeek(now)
   const [myVote] = await db.select({ imageId: s.galleryVote.imageId }).from(s.galleryVote).where(and(eq(s.galleryVote.week, week), eq(s.galleryVote.memberId, v.id)))
@@ -179,6 +180,9 @@ export async function missionGallery(db: Db, v: GalleryViewer, missionId: number
         tags: tags.filter(t => t.imageId === r.id).map(t => ({ id: t.memberId, name: names.get(t.memberId) ?? '?' })).sort((a, b) => a.name.localeCompare(b.name, 'de')),
         votes: voteOf.get(r.id) ?? 0,
         votable: settings.voting && !own && r.status === 'visible' && voteEligible(r.createdAt, week),
+        likes: likes.filter(l => l.imageId === r.id).length,
+        liked: likes.some(l => l.imageId === r.id && l.memberId === v.id),
+        likable: !own && r.status === 'visible',
         weeksWon: (winners.get(r.id) ?? []).filter(w => w < week).map(w => isoWeekNo(w)),
         reports: mod ? open.length : null,
         reported: reports.some(x => x.imageId === r.id && x.memberId === v.id),
@@ -246,6 +250,7 @@ export async function uploadImage(db: Db, v: GalleryViewer, missionId: number, i
 
 export type GalleryAction
   = | { action: 'vote', on: boolean }
+    | { action: 'like', on: boolean }
     | { action: 'report', reason: GalleryReportReason, note?: string }
     | { action: 'untagSelf' }
     | { action: 'tags', memberIds: number[] }
@@ -292,6 +297,17 @@ export async function galleryAction(db: Db, v: GalleryViewer, imageId: number, a
       if (img.status !== 'visible') throw new ServiceError('Dieses Bild ist ausgeblendet.', 409)
       if (!voteEligible(img.createdAt, week)) throw new ServiceError('Wählbar sind Bilder aus dieser und der letzten Woche.', 409)
       await db.insert(s.galleryVote).values({ week, memberId: v.id, imageId, at: now }).onDuplicateKeyUpdate({ set: { imageId, at: now } })
+      return { ok: true }
+    }
+    case 'like': {
+      // „Gefällt mir“ geht immer, auch ohne Abstimmung und für alte Bilder
+      if (!a.on) {
+        await db.delete(s.galleryLike).where(and(eq(s.galleryLike.imageId, imageId), eq(s.galleryLike.memberId, v.id)))
+        return { ok: true }
+      }
+      if (own) throw new ServiceError('Eigene Bilder kannst du nicht mögen.', 409)
+      if (img.status !== 'visible') throw new ServiceError('Dieses Bild ist ausgeblendet.', 409)
+      await db.insert(s.galleryLike).values({ imageId, memberId: v.id, at: now }).onDuplicateKeyUpdate({ set: { at: now } })
       return { ok: true }
     }
     case 'report': {
@@ -533,17 +549,18 @@ export async function purgeGalleryTrash(db: Db, now = new Date()) {
 
 /* ── Datenschutz ───────────────────────────────────────────────────────────── */
 
-/** Für die Auskunft: eigene Uploads, Markierungen, Stimmen und Meldungen */
+/** Für die Auskunft: eigene Uploads, Markierungen, Stimmen, „Gefällt mir“ und Meldungen */
 export async function galleryPrivacyRows(db: Db, memberId: number) {
-  const [uploads, tags, votes, reports] = await Promise.all([
+  const [uploads, tags, votes, reports, likes] = await Promise.all([
     db.select({ title: s.galleryImage.title, mission: s.mission.title, at: s.galleryImage.createdAt, status: s.galleryImage.status })
       .from(s.galleryImage).innerJoin(s.mission, eq(s.mission.id, s.galleryImage.missionId)).where(eq(s.galleryImage.uploaderId, memberId)).orderBy(asc(s.galleryImage.createdAt)),
     db.select({ title: s.galleryImage.title, mission: s.mission.title }).from(s.galleryTag)
       .innerJoin(s.galleryImage, eq(s.galleryImage.id, s.galleryTag.imageId)).innerJoin(s.mission, eq(s.mission.id, s.galleryImage.missionId)).where(eq(s.galleryTag.memberId, memberId)),
     db.select({ week: s.galleryVote.week }).from(s.galleryVote).where(eq(s.galleryVote.memberId, memberId)),
     db.select({ reason: s.galleryReport.reason, at: s.galleryReport.createdAt }).from(s.galleryReport).where(eq(s.galleryReport.memberId, memberId)),
+    db.select({ n: count() }).from(s.galleryLike).where(eq(s.galleryLike.memberId, memberId)),
   ])
-  return { uploads, tags, votes, reports }
+  return { uploads, tags, votes, reports, likes: likes[0]?.n ?? 0 }
 }
 
 /** Anzahl eigener Uploads (Löschauftrag: „X Bilder werden mitgelöscht“) */
@@ -554,8 +571,8 @@ export async function uploadCount(db: Db, memberId: number): Promise<number> {
 
 /**
  * Vor dem Löschen eines Mitglieds: eigene Uploads mitlöschen, außer bei Einwilligung im Löschantrag. Behaltene Bilder
- * verlieren mit dem Mitglied den Uploader (ON DELETE SET NULL) und sind damit anonym. Markierungen, Stimmen und
- * Meldungen fallen mit dem Mitglied weg.
+ * verlieren mit dem Mitglied den Uploader (ON DELETE SET NULL) und sind damit anonym. Markierungen, Stimmen,
+ * „Gefällt mir“ und Meldungen fallen mit dem Mitglied weg.
  */
 export async function purgeMemberGallery(db: Db, memberId: number, keep: boolean) {
   if (keep) return 0

@@ -98,14 +98,18 @@ const stats = computed(() => {
         >
           <span>
             <strong>Feedback ausstehend:</strong> {{ f.title }} ({{ fmtDay(f.date) }}).
-            <template v-if="f.hours">
-              Deine {{ fmtHours(f.hours) }} Einsatzzeit werden bis dahin zurückgehalten.
+            <template v-if="f.until">
+              Bis {{ fmtWhen(f.until) }} abgeben für {{ f.percent }} %<template v-if="f.hours"> ({{ fmtHours(f.hours) }})</template>, danach {{ f.next ?? 0 }} %.
+              Bis dahin wird deine Zeit zurückgehalten.
+            </template>
+            <template v-else-if="!f.required">
+              Freiwillig, deine Zeit bekommst du so oder so.
             </template>
           </span>
           <EuButton
             size="s"
             variant="warn"
-            :to="`/portal/einsaetze/${f.operationId}`"
+            :to="`/portal/einsaetze/${f.operationId}?feedback=1`"
           >
             Feedback geben
           </EuButton>

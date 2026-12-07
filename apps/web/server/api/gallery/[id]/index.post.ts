@@ -6,6 +6,7 @@ const keys = <T extends Record<string, string>>(o: T) => Object.keys(o) as [keyo
 const Note = z.string().max(GALLERY_IMAGE.noteMax).optional()
 const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('vote'), on: z.boolean() }),
+  z.object({ action: z.literal('like'), on: z.boolean() }),
   z.object({ action: z.literal('report'), reason: z.enum(keys(GALLERY_REPORT_REASONS)), note: Note }),
   z.object({ action: z.literal('untagSelf') }),
   z.object({ action: z.literal('tags'), memberIds: z.array(z.number().int().positive()).max(60) }),
@@ -18,7 +19,7 @@ const Body = z.discriminatedUnion('action', [
   z.object({ action: z.literal('untag'), memberId: z.number().int().positive() }),
 ])
 
-/** Aktionen an einem Bild: Stimme, Melden, Markierungen, Bearbeiten, Löschen; Moderation (gallery.moderate) */
+/** Aktionen an einem Bild: Stimme, Gefällt mir, Melden, Markierungen, Bearbeiten, Löschen; Moderation (gallery.moderate) */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const body = await readValidatedBody(event, Body.parse)

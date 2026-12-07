@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * Reiter „04 Bilder“ der Einsatzseite (Mockup G1, Plan 07.12.2026): Teilnehmer und Zeus laden Screenshots hoch
- * (im Browser verkleinert), markieren Kameraden, geben eine Stimme je Woche für das Bild der Woche und melden
+ * (im Browser verkleinert), markieren Kameraden, geben eine Stimme je Woche für das Bild der Woche, „Gefällt mir“ jederzeit, und melden
  * Regelverstöße. Moderatoren löschen mit Grund (Papierkorb) oder geben ausgeblendete Bilder frei.
  */
 import { blobBase64, fmtBytes, shrinkImage } from '~/utils/gallery-image'
@@ -153,6 +153,7 @@ async function act(body: Record<string, unknown>, ok?: string, after?: () => voi
   }
 }
 const vote = () => cur.value && act({ action: 'vote', on: g.value?.myVote !== cur.value.id })
+const like = () => cur.value && act({ action: 'like', on: !cur.value.liked })
 const report = () => act({ action: 'report', reason: reason.value, note: note.value }, 'Danke, die Moderatoren sehen deine Meldung.')
 const untagSelf = () => act({ action: 'untagSelf' }, 'Markierung entfernt.')
 const untag = (memberId: number) => act({ action: 'untag', memberId }, 'Markierung entfernt.')
@@ -178,7 +179,8 @@ const voteText = computed(() => {
   if (!c.votable) return c.status !== 'visible' ? 'Ausgeblendete Bilder sind nicht wählbar.' : 'Wählbar sind Bilder aus dieser und der letzten Woche.'
   return g.value.myVote ? 'Deine Stimme liegt bei einem anderen Bild. Ein Klick setzt sie um.' : 'Du hast diese Woche noch eine Stimme.'
 })
-const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i.votes} ${i.votes === 1 ? 'Stimme' : 'Stimmen'}`, i.tags.length ? `${i.tags.length} markiert` : ''].filter(Boolean).join(' · ')
+const likesText = (i: Img) => (i.likes ? `♥ ${i.likes}` : '')
+const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i.votes} ${i.votes === 1 ? 'Stimme' : 'Stimmen'}`, likesText(i), i.tags.length ? `${i.tags.length} markiert` : ''].filter(Boolean).join(' · ')
 </script>
 
 <template>
@@ -415,7 +417,7 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
                 {{ cur.title || 'Ohne Titel' }}
               </h2>
               <p class="m-0 mt-1 text-[13px] text-ink-muted">
-                {{ [cur.uploader ? `von ${cur.uploader.name}` : 'anonym', cur.phase, fmtWhen(cur.createdAt), `${cur.votes} ${cur.votes === 1 ? 'Stimme' : 'Stimmen'}`].filter(Boolean).join(' · ') }}
+                {{ [cur.uploader ? `von ${cur.uploader.name}` : 'anonym', cur.phase, fmtWhen(cur.createdAt), `${cur.votes} ${cur.votes === 1 ? 'Stimme' : 'Stimmen'}`, likesText(cur)].filter(Boolean).join(' · ') }}
               </p>
             </div>
             <EuButton
@@ -481,6 +483,17 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
           </div>
 
           <div class="flex flex-wrap gap-2">
+            <EuButton
+              v-if="cur.likable || cur.liked"
+              size="s"
+              :variant="cur.liked ? 'primary' : undefined"
+              :aria-pressed="cur.liked"
+              :disabled="busy"
+              data-testid="gallery-like"
+              @click="like"
+            >
+              {{ cur.liked ? '♥ Gefällt mir' : '♡ Gefällt mir' }}{{ cur.likes ? ` · ${cur.likes}` : '' }}
+            </EuButton>
             <EuButton
               v-if="!cur.own && !cur.reported"
               size="s"

@@ -19,6 +19,19 @@ test.describe('AAR-Fragenkatalog', () => {
     await expect(root.getByTestId('aarq-section-mission')).toContainText('Mission insgesamt')
     await expect(root.getByTestId('aarq-section-players')).toContainText('Schlechtester Spieler')
 
+    // Ausfüllpflicht & Zeitstaffel: standardmäßig Testphase mit 7/14/21 Tagen; Prüfung im Editor (nicht speichern,
+    // die Einstellung gilt global)
+    const credit = root.getByTestId('aar-credit')
+    await expect(credit.getByTestId('aar-credit-state')).toHaveText('TESTPHASE')
+    await expect(credit.getByTestId('aar-credit-days-2')).toHaveValue('21')
+    await expect(credit.getByTestId('aar-credit-pct-1')).toHaveValue('75')
+    await credit.getByTestId('aar-credit-pct-0').fill('50')
+    await credit.getByTestId('aar-credit-pct-0').blur()
+    await expect(credit.getByRole('alert')).toContainText('nicht mehr Prozent')
+    await expect(credit.getByTestId('aar-credit-save')).toBeDisabled()
+    await credit.getByRole('button', { name: 'Verwerfen' }).click()
+    await expect(credit.getByTestId('aar-credit-pct-0')).toHaveValue('100')
+
     const label = `E2E-Frage ${info.project.name} ${Date.now().toString(36)}`
     await root.getByTestId('aarq-new-equipment').click()
     const ed = page.getByTestId('aarq-editor')

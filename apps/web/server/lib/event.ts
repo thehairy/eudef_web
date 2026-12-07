@@ -5,8 +5,9 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
   type AarAnswer, aarCredit, aarForm, type AarFormItem, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, checkAnswers,
-  type EventType, eventTypeLabel, feedbackEditable, feedbackEditUntil, fmtHours, hoursHeld, partCredit, promotionEventType, summarizeAnswers, trainerFactorOf,
+  type EventType, eventTypeLabel, feedbackCredit, feedbackEditable, feedbackEditUntil, FEEDBACK_ALWAYS_REQUIRED, fmtHours, partCredit, scaledCredit, staffelApplies, tierAt, promotionEventType, summarizeAnswers, trainerFactorOf,
 } from '@eudef/domain'
+import { creditedParticipations, loadAarCredit } from './aar-credit.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
 import { topImages } from './gallery.ts'
@@ -36,43 +37,48 @@ async function eventRights(db: Db, operationId: number, v: Viewer) {
 
 /* ------------------------------------------------------------------ Zurückgehaltene Stunden (AA-16) */
 
-/** Teilnahmen mit Pflicht-Feedback, für die noch kein Feedback abgegeben ist */
-export async function heldParticipations(db: Db, memberIds: number[]) {
-  if (!memberIds.length) return []
-  const rows = await db.select({
-    memberId: s.participation.memberId,
-    operationId: s.operation.id,
-    title: s.operation.title,
-    date: s.operation.date,
-    areaId: s.participation.areaId,
-    credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
-    fb: s.missionFeedback.id,
-  }).from(s.participation)
-    .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
-    .innerJoin(s.aar, and(eq(s.aar.operationId, s.operation.id), eq(s.aar.feedbackRequired, true)))
-    .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
-    .where(and(inArray(s.participation.memberId, memberIds), isNull(s.missionFeedback.id)))
-  return rows.filter(r => hoursHeld({ feedbackRequired: true, submitted: false, credit: r.credit })).map(r => ({ ...r, memberId: r.memberId! }))
+/** Teilnahmen, deren Zeit gerade auf den Feedbackbogen wartet (Zeitstaffel aktiv, Bogen offen, Stufe läuft) */
+export async function heldParticipations(db: Db, memberIds: number[], now = new Date()) {
+  return (await creditedParticipations(db, memberIds, now)).filter(p => p.held)
 }
 
-/** Ausstehendes Pflicht-Feedback einer Person (FB-01): als Teilnehmer oder Zeus, mit zurückgehaltener Zeit */
-export async function pendingFeedback(db: Db, memberId: number) {
+/**
+ * Ausstehende Feedbackbögen einer Person (FB-01) als Teilnehmer oder Zeus. Mit Zeitstaffel: solange eine Stufe läuft,
+ * mit Gutschrift, Prozent und Ende der Stufe. Ohne Staffel (Testphase, kein Pflicht-Feedback) nur als Einladung,
+ * solange der Bogen bearbeitbar ist.
+ */
+export async function pendingFeedback(db: Db, memberId: number, now = new Date()) {
+  const rule = await loadAarCredit(db)
   const fbFor = (aarId: typeof s.aar.id) => and(eq(s.missionFeedback.aarId, aarId), eq(s.missionFeedback.memberId, memberId))
+  const cols = { operationId: s.operation.id, title: s.operation.title, date: s.operation.date, type: s.operation.type, required: s.aar.feedbackRequired, publishedAt: s.aar.finalizedAt }
   const [parts, zeus] = await Promise.all([
-    db.select({ operationId: s.operation.id, title: s.operation.title, date: s.operation.date, credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number), type: s.operation.type })
+    db.select({ ...cols, credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number) })
       .from(s.participation).innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
-      .innerJoin(s.aar, and(eq(s.aar.operationId, s.operation.id), eq(s.aar.feedbackRequired, true)))
+      .innerJoin(s.aar, eq(s.aar.operationId, s.operation.id))
       .leftJoin(s.missionFeedback, fbFor(s.aar.id))
       .where(and(eq(s.participation.memberId, memberId), isNull(s.missionFeedback.id))),
-    db.select({ operationId: s.operation.id, title: s.operation.title, date: s.operation.date })
+    db.select(cols)
       .from(s.operationZeus).innerJoin(s.operation, eq(s.operation.id, s.operationZeus.operationId))
-      .innerJoin(s.aar, and(eq(s.aar.operationId, s.operation.id), eq(s.aar.feedbackRequired, true)))
+      .innerJoin(s.aar, eq(s.aar.operationId, s.operation.id))
       .leftJoin(s.missionFeedback, fbFor(s.aar.id))
       .where(and(eq(s.operationZeus.memberId, memberId), isNull(s.missionFeedback.id))),
   ])
-  const out = new Map<number, { operationId: number, title: string, date: string, hours: number }>()
-  for (const p of parts) out.set(p.operationId, { operationId: p.operationId, title: p.title, date: p.date, hours: p.type === 'training' ? 0 : p.credit })
-  for (const z of zeus) if (!out.has(z.operationId)) out.set(z.operationId, { ...z, hours: 0 })
+  type Pending = { operationId: number, title: string, date: string, hours: number, required: boolean, percent: number | null, until: Date | null, next: number | null }
+  const out = new Map<number, Pending>()
+  const add = (x: typeof zeus[number], credit: number) => {
+    if (out.has(x.operationId)) return
+    const staffel = staffelApplies(rule, x)
+    if (staffel) {
+      const t = tierAt(rule, x.publishedAt!, now)
+      if (!t.until) return
+      out.set(x.operationId, { operationId: x.operationId, title: x.title, date: x.date, hours: scaledCredit(credit, t.percent), required: true, percent: t.percent, until: t.until, next: t.next })
+      return
+    }
+    if (!feedbackEditable(x.date, now)) return
+    out.set(x.operationId, { operationId: x.operationId, title: x.title, date: x.date, hours: 0, required: false, percent: null, until: null, next: null })
+  }
+  for (const p of parts) add(p, p.type === 'training' ? 0 : p.credit)
+  for (const z of zeus) add(z, 0)
   return [...out.values()].sort((a, b) => b.date.localeCompare(a.date))
 }
 
@@ -129,11 +135,16 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
 
   const fbBy = new Map(feedback.map(f => [f.memberId, f]))
   const required = !!aar?.feedbackRequired
+  const rule = await loadAarCredit(db)
+  const staffel = staffelApplies(rule, { required, publishedAt: aar?.finalizedAt ?? null })
   const credit = (p: typeof parts[number]) => p.creditHours ?? op.creditHours
-  const heldOf = (memberId: number | null) => {
+  /** Gutschrift nach Zeitstaffel (AAR Schritt 2) */
+  const creditOf = (memberId: number | null) => {
     const p = parts.find(x => x.memberId === memberId)
-    return !!p && hoursHeld({ feedbackRequired: required, submitted: fbBy.has(memberId), credit: credit(p) })
+    const f = memberId != null ? fbBy.get(memberId) : undefined
+    return feedbackCredit(rule, { required, publishedAt: aar?.finalizedAt ?? null, submittedAt: f?.submittedAt ?? null, percent: f?.creditPercent ?? null, credit: p ? credit(p) : 0 }, now)
   }
+  const heldOf = (memberId: number | null) => creditOf(memberId).held
   const absOf = new Map(absences.map(a => [a.memberId, a]))
 
   /* Besetzung, gruppiert wie die Slotliste */
@@ -204,9 +215,19 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     : []
   const sum = summarizeAnswers(questions, answers)
   const visibleTexts = (restricted: boolean, type: string) => type === 'person' ? (restricted ? seeWorst : withNames) : true
-  const fbView = required
+  const myCredit = creditOf(v.id)
+  const fbView = aar
     ? {
-        required: true,
+        required,
+        /** „Feedback skippen“ bzw. Pflicht wieder einschalten: „Alle Missionen verwalten“; bei Eventarten ohne feste
+            Pflicht auch Zeus und Missionsbauer */
+        canToggle: v.permissions.includes('mission.manage') || (rights.lead && !FEEDBACK_ALWAYS_REQUIRED.includes(op.type as EventType)),
+        alwaysRequired: FEEDBACK_ALWAYS_REQUIRED.includes(op.type as EventType),
+        /** Zeitstaffel gilt für diesen AAR; `tier` = laufende Stufe für mich (nur solange offen) */
+        staffel,
+        tier: myCredit.held ? { percent: myCredit.percent, until: myCredit.until, next: myCredit.next } : null,
+        /** Bei der Abgabe festgeschriebener Anteil (nur mit Staffel) */
+        myPercent: staffel && myFb ? myCredit.percent : null,
         mine,
         asZeus: zeusIds.includes(v.id),
         form: form.map(formItemView),
@@ -220,7 +241,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
           : null,
         editable: feedbackEditable(op.date, now),
         editUntil,
-        heldHours: myPart && !myFb ? (heldOf(v.id) ? credit(myPart) : 0) : 0,
+        heldHours: myPart && !myFb && myCredit.held ? scaledCredit(credit(myPart), myCredit.percent) : 0,
         myCredit: myPart ? credit(myPart) : 0,
         offDutyOff: op.type === 'off_duty' && !op.offDutyCounted,
         others: participants.filter(id => id !== v.id).map(id => ({ id, callsign: nameOf(id) })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')),
@@ -334,11 +355,32 @@ export interface FeedbackInput {
   answers: AarAnswer[]
 }
 
+/**
+ * „Feedback skippen“ bzw. wieder zur Pflicht machen (AAR Schritt 2). Ohne Pflicht bleibt der Bogen ausfüllbar (mit
+ * seinen Pflichtfeldern), die Zeit hängt aber nicht mehr daran. „Alle Missionen verwalten“ darf das bei jedem Event,
+ * Zeus und Missionsbauer nur bei Eventarten ohne feste Pflicht (alles außer Hauptevent und Manöver).
+ */
+export async function setFeedbackRequired(db: Db, v: Viewer, operationId: number, required: boolean, now = new Date()) {
+  const [op] = await db.select({ id: s.operation.id, type: s.operation.type }).from(s.operation).where(eq(s.operation.id, operationId))
+  if (!op) throw new ServiceError('Event nicht gefunden.', 404)
+  const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired }).from(s.aar).where(eq(s.aar.operationId, operationId))
+  if (!aar) throw new ServiceError('Für dieses Event gibt es keinen AAR.', 409)
+  const always = FEEDBACK_ALWAYS_REQUIRED.includes(op.type as EventType)
+  const rights = await eventRights(db, operationId, v)
+  if (!v.permissions.includes('mission.manage') && !(rights.lead && !always)) {
+    throw new ServiceError(always ? 'Bei Hauptevent und Manöver darf nur „Alle Missionen verwalten“ das Feedback skippen.' : 'Das dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+  }
+  if (aar.required === required) return { changed: false }
+  await db.update(s.aar).set({ feedbackRequired: required }).where(eq(s.aar.id, aar.id))
+  await db.insert(s.eventEdit).values({ operationId, byId: v.id, text: required ? 'Feedback wieder Pflicht' : 'Feedback übersprungen (optional, Zeit hängt nicht mehr daran)', at: now })
+  return { changed: true }
+}
+
 export async function submitFeedback(db: Database, v: Viewer, operationId: number, input: FeedbackInput, now = new Date()) {
   const [op] = await db.select({ id: s.operation.id, date: s.operation.date, type: s.operation.type }).from(s.operation).where(eq(s.operation.id, operationId))
   if (!op) throw new ServiceError('Event nicht gefunden.', 404)
-  const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired }).from(s.aar).where(eq(s.aar.operationId, operationId))
-  if (!aar?.required) throw new ServiceError('Für dieses Event gibt es kein Feedback.', 409)
+  const [aar] = await db.select({ id: s.aar.id, required: s.aar.feedbackRequired, publishedAt: s.aar.finalizedAt }).from(s.aar).where(eq(s.aar.operationId, operationId))
+  if (!aar) throw new ServiceError('Für dieses Event gibt es kein Feedback.', 409)
   const zeusRows = await db.select({ memberId: s.operationZeus.memberId, name: s.operationZeus.displayName, callsign: s.member.callsign })
     .from(s.operationZeus).leftJoin(s.member, eq(s.member.id, s.operationZeus.memberId))
     .where(eq(s.operationZeus.operationId, operationId)).orderBy(asc(s.operationZeus.position))
@@ -373,7 +415,11 @@ export async function submitFeedback(db: Database, v: Viewer, operationId: numbe
       feedbackId = old.id
     }
     else {
-      const [res] = await tx.insert(s.missionFeedback).values({ aarId: aar.id, memberId: v.id, asZeus, held: !!mine && mine.credit > 0, submittedAt: now })
+      /* Zeitstaffel: Anteil zum Zeitpunkt der Abgabe festschreiben (nach der letzten Stufe gilt der Endwert) */
+      const rule = await loadAarCredit(tx)
+      const staffel = staffelApplies(rule, { required: aar.required, publishedAt: aar.publishedAt })
+      const creditPercent = staffel ? tierAt(rule, aar.publishedAt!, now).percent : null
+      const [res] = await tx.insert(s.missionFeedback).values({ aarId: aar.id, memberId: v.id, asZeus, held: staffel && !!mine && mine.credit > 0, creditPercent, submittedAt: now })
       feedbackId = res.insertId
     }
     if (check.answers.length) {
@@ -648,6 +694,28 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       }
       await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (${minus})`, byId: v.id, byName: v.callsign, operationId })
       log.push(`− ${nameOf(o.memberId)}`)
+    }
+
+    /* Zeus nachgeslottet oder ausgetragen: Zeus-Liste des Events abgleichen (Zeus = Rolle mit „Zeus“ im Namen, wie beim Erstellen) */
+    const zeusRole = (roleId: number | null, roleName: string) => {
+      const r = roleId ? master.roles.get(roleId) : undefined
+      return /zeus/i.test(r?.name ?? roleName) || /zeus/i.test(r?.slug ?? '')
+    }
+    const zeusNow = await tx.select({ memberId: s.operationZeus.memberId, position: s.operationZeus.position }).from(s.operationZeus).where(eq(s.operationZeus.operationId, operationId))
+    const zeusSet = new Set(zeusNow.map(z => z.memberId))
+    let zeusPos = Math.max(0, ...zeusNow.map(z => z.position))
+    for (const r of input.rows) {
+      if (zeusSet.has(r.memberId) || !zeusRole(r.roleId && master.roles.has(r.roleId) ? r.roleId : null, r.role)) continue
+      await tx.insert(s.operationZeus).values({ operationId, position: ++zeusPos, memberId: r.memberId, displayName: nameOf(r.memberId) })
+      zeusSet.add(r.memberId)
+      log.push(`${nameOf(r.memberId)} als Zeus eingetragen`)
+    }
+    for (const o of old) {
+      if (!o.memberId || !zeusSet.has(o.memberId) || !zeusRole(o.roleId, o.roleName)) continue
+      const row = input.rows.find(r => r.memberId === o.memberId)
+      if (row && zeusRole(row.roleId && master.roles.has(row.roleId) ? row.roleId : null, row.role)) continue
+      await tx.delete(s.operationZeus).where(and(eq(s.operationZeus.operationId, operationId), eq(s.operationZeus.memberId, o.memberId)))
+      log.push(`${nameOf(o.memberId)} nicht mehr Zeus`)
     }
 
     /* Ausbildungszeit neu buchen (Ausbildung, Ausbilder, zusätzliche Zeit); Ausbilder-Faktor gilt ab jetzt (AD-26) */

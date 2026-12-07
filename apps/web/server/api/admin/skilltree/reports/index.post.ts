@@ -5,6 +5,7 @@ const Id = z.number().int().positive()
 const Condition = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('roleHours'), roleId: Id, hours: z.number().positive().max(99999), or: z.boolean().optional() }),
   z.object({ kind: z.literal('roleEvents'), roleId: Id, count: z.number().int().positive().max(9999), or: z.boolean().optional() }),
+  z.object({ kind: z.literal('areaEvents'), areaId: Id, count: z.number().int().positive().max(9999), or: z.boolean().optional() }),
   z.object({ kind: z.literal('areaHours'), areaId: Id, type: z.enum(['operation', 'training']), hours: z.number().positive().max(99999), or: z.boolean().optional() }),
   z.object({ kind: z.literal('milestone'), milestoneId: Id, or: z.boolean().optional() }),
 ])

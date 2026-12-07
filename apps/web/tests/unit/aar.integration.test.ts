@@ -172,12 +172,12 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     await expectError(publishAar(db, viewer('zeus', ALL), m, aar()), 409)
   })
 
-  it('Pflicht-Feedback hält Einsatzzeit zurück; nach Abgabe gutgeschrieben, 7 Tage bearbeitbar (AA-16, FB-02, FB-04, FB-05)', async () => {
+  it('Testphase (Ausfüllpflicht aus): nichts zurückgehalten; Bogen prüft Pflichtangaben, 7 Tage bearbeitbar (FB-02, FB-05)', async () => {
     const op = ids.op1!
-    expect((await heldParticipations(db, [ids.muster!])).map(h => h.operationId)).toContain(op)
-    expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)?.hours).toBe(4)
+    expect((await heldParticipations(db, [ids.muster!])).map(h => h.operationId)).not.toContain(op)
+    expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)).toMatchObject({ hours: 0, required: false, until: null })
     const before = (await accountsOf(db, [ids.muster!])).accounts.get(ids.muster!)!
-    expect(before.get(ids.areaMed!)).toMatchObject({ operation: 0, held: 4 })
+    expect(before.get(ids.areaMed!)).toMatchObject({ operation: 4, held: 0 })
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, team: 4, lead: 4 })), 400, 'Zeus')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 9, zeus: 4, team: 4, lead: 4 })), 400, 'Ungültig')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 4, best: ids.gast! })), 400, 'Bester Spieler')
@@ -219,9 +219,9 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(full.feedback.results!.outstanding.sort()).toEqual([`${tag}-neu`, `${tag}-probe`])
     expect(plain.result).toBe('Auftrag erfüllt')
     expect(plain.timeline).toEqual([{ time: '19:30', text: 'Phase 1' }])
-    // Besetzung: zurückgehaltene Stunden bei probe, nicht bei muster
+    // Besetzung: in der Testphase hält niemand Stunden zurück
     const tiles = plain.groups.flatMap(g => g.slots as { name: string, held: boolean, absent: boolean, tag: string }[])
-    expect(tiles.find(t => t.name === `${tag}-probe`)!.held).toBe(true)
+    expect(tiles.find(t => t.name === `${tag}-probe`)!.held).toBe(false)
     expect(tiles.find(t => t.name === `${tag}-muster`)!.held).toBe(false)
     expect(tiles.find(t => t.name === `${tag}-vorl`)!.absent).toBe(true)
     expect(tiles.find(t => t.name === `${tag}-neu`)!.tag).toBe('NEUER SLOT')
@@ -275,6 +275,27 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     const after = (await eventView(db, op, viewer('chef', ['event.edit'])))!
     expect(after.edits[0]!.text).toContain('Missionszeit 19:00–23:00 → 19:00–00:00')
     expect(after.notes).toEqual(['Faktor 2 als Belohnung'])
+  })
+
+  it('Nachbearbeitung: nachgeslotteter Zeus erscheint im Feedbackbogen, ausgetragener verschwindet', async () => {
+    const op = ids.op1!
+    const chef = viewer('chef', ['event.edit'])
+    const v = (await eventView(db, op, chef))!
+    const all = v.editData!.rows.map(r => ({ memberId: r.memberId, roleId: r.roleId, role: r.role, areaId: r.areaId, from: r.from, to: r.to }))
+    const extra = ['gast', 'ausb', 'anw'].map(k => ids[k]!).find(id => !all.some(r => r.memberId === id))!
+    const base = { start: v.editData!.start, end: v.editData!.end, factor: v.editData!.factor, offDutyCounted: false, extraTraining: v.editData!.extraTraining, notes: v.editData!.notes }
+    const zeusTargets = async () => {
+      const view = (await eventView(db, op, viewer('probe')))!
+      const fbv = view.feedback as { form?: { key: string | null, targets: { id: number | null }[] }[] }
+      return (fbv.form ?? []).find(q => q.key === 'zeus')?.targets.map(t => t.id) ?? []
+    }
+    await editEvent(db, chef, op, { ...base, rows: [...all, { memberId: extra, roleId: ids.hz!, role: '', areaId: ids.areaLead!, from: '', to: '' }] })
+    expect((await db.select().from(s.operationZeus).where(eq(s.operationZeus.operationId, op))).map(z => z.memberId)).toContain(extra)
+    expect(await zeusTargets()).toContain(extra)
+    expect((await eventView(db, op, chef))!.edits[0]!.text).toContain('als Zeus eingetragen')
+    await editEvent(db, chef, op, { ...base, rows: all })
+    expect((await db.select().from(s.operationZeus).where(eq(s.operationZeus.operationId, op))).map(z => z.memberId)).not.toContain(extra)
+    expect(await zeusTargets()).not.toContain(extra)
   })
 
   it('Nachbearbeitung: geslottete Person nachträglich als fehlend austragen', async () => {

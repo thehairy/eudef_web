@@ -120,6 +120,7 @@ export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelec
   if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0), ...or }
   if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId, ...or }
   if (c.kind === 'role_events') return c.roleId == null ? null : { kind: 'roleEvents', roleId: c.roleId, count: Math.round(Number(c.hours ?? 0)), ...or }
+  if (c.kind === 'area_events') return c.areaId == null ? null : { kind: 'areaEvents', areaId: c.areaId, count: Math.round(Number(c.hours ?? 0)), ...or }
   return c.areaId == null ? null : { kind: 'areaHours', areaId: c.areaId, type: c.kind === 'area_training' ? 'training' : 'operation', hours: Number(c.hours ?? 0), ...or }
 }
 
@@ -283,11 +284,11 @@ export function canManageMission(st: Pick<MissionState, 'm' | 'zeusIds'>, viewer
 }
 
 /**
- * Teilnahmen anderer ändern (Ja/Später/Nein, Anmeldung entfernen): Leitung der Mission und alle mit
- * „Missionen erstellen“ – z. B. wenn jemand kurzfristig nicht an seinen PC kommt.
+ * Teilnahmen anderer ändern (Ja/Später/Nein, Anmeldung entfernen), z. B. wenn jemand kurzfristig nicht an
+ * seinen PC kommt: nur die Leitung der Mission (thehairy 07.12.2026, „Missionen erstellen“ reicht nicht mehr).
  */
 export function canEditParticipation(st: Pick<MissionState, 'm' | 'zeusIds'>, viewer: { memberId: number, permissions: readonly string[] }): boolean {
-  return canManageMission(st, viewer) || viewer.permissions.includes('mission.create')
+  return canManageMission(st, viewer)
 }
 
 export async function lastRejection(db: Db, missionId: number) {

@@ -278,7 +278,7 @@ const PART_LABEL: Record<ParticipationStatus, string> = { yes: 'Ja', later: 'Sp�
 export async function editParticipation(db: Database, v: Viewer, missionId: number, memberId: number, input: { status: ParticipationStatus, comment: string }, now = new Date()) {
   return withMission(db, missionId, async (c) => {
     if (!canEditParticipation(c.st, { memberId: v.id, permissions: v.permissions })) {
-      throw new ServiceError('Teilnahmen ändern dürfen Zeus, Missionsbauer und alle mit „Missionen erstellen“.', 403)
+      throw new ServiceError('Teilnahmen ändern darf nur die Leitung der Mission (Zeus, Missionsbauer, „Alle Missionen verwalten“).', 403)
     }
     requireOpenMission(c)
     const [m] = await c.tx.select({ callsign: s.member.callsign, discharged: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))

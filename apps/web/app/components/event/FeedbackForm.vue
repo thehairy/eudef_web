@@ -31,6 +31,12 @@ const props = defineProps<{
   submitted: MyFeedback | null
   editable: boolean
   editUntil: string | Date
+  /** Pflicht (Zeit hängt daran); sonst freiwillig, aber mit Pflichtangaben */
+  required?: boolean
+  /** Zeitstaffel: laufende Stufe, solange der Bogen offen ist */
+  tier?: { percent: number, until: string | Date | null, next: number | null } | null
+  /** Zeitstaffel: bei der Abgabe festgeschriebener Anteil */
+  myPercent?: number | null
   heldHours: number
   offDutyOff: boolean
   others: { id: number, callsign: string }[]
@@ -65,15 +71,20 @@ function load() {
     /* Entwurf unlesbar: leer anfangen */
   }
 }
-const open = ref(!props.submitted)
+/* Standardmäßig eingeklappt: erst die Infos zum Event, der Bogen öffnet sich per Knopf
+   (vom Dashboard „Feedback geben“ mit ?feedback=1 direkt offen) */
+const route = useRoute()
+const open = ref(!props.submitted && route.query.feedback === '1')
+const box = ref<HTMLElement | null>(null)
 const msg = ref('')
 load()
 onMounted(() => {
   if (!props.submitted) load()
+  if (open.value) box.value?.scrollIntoView({ block: 'start' })
 })
-watch(() => [props.submitted, props.form], () => {
-  load()
-  open.value = !props.submitted
+watch(() => [props.submitted, props.form], () => load())
+watch(() => props.submitted, () => {
+  open.value = false
 })
 
 function answers(): AarAnswer[] {
@@ -195,16 +206,24 @@ function cancel() {
   <!-- Bogen -->
   <section
     v-else
+    ref="box"
     class="rounded-md border border-gold-line bg-surface-200"
     data-testid="feedback-form"
   >
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3.5">
+    <div
+      class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5"
+      :class="open && 'border-b border-line'"
+    >
       <EuLabel class="text-gold-text">
-        {{ submitted ? 'FEEDBACK BEARBEITEN' : 'FEEDBACK AUSSTEHEND' }}
+        {{ submitted ? 'FEEDBACK BEARBEITEN' : required === false ? 'FEEDBACK · FREIWILLIG' : 'FEEDBACK AUSSTEHEND' }}
       </EuLabel>
-      <span class="text-[13px] text-ink-soft">
-        <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.</template>
-        <template v-else-if="heldHours">Deine <strong class="text-ink">{{ fmtHours(heldHours) }}</strong> Einsatzzeit werden zurückgehalten, bis du den Bogen abgegeben hast – {{ requiredCount }} Pflichtangaben.</template>
+      <span
+        class="text-[13px] text-ink-soft"
+        data-testid="feedback-status"
+      >
+        <template v-if="submitted">Änderungen sind bis {{ fmtWhen(editUntil) }} möglich.<template v-if="myPercent != null"> Gutgeschrieben: {{ myPercent }} % deiner Zeit.</template></template>
+        <template v-else-if="tier?.until">Gib bis <strong class="text-ink">{{ fmtWhen(tier.until) }}</strong> ab, dann bekommst du {{ tier.percent }} %<template v-if="heldHours"> ({{ fmtHours(heldHours) }})</template>, danach {{ tier.next ?? 0 }} %. Bis dahin wird deine Zeit zurückgehalten – {{ requiredCount }} Pflichtangaben.</template>
+        <template v-else-if="required === false">Freiwillig – deine Zeit bekommst du so oder so. Wenn du ausfüllst: {{ requiredCount }} Pflichtangaben.</template>
         <template v-else>{{ requiredCount }} Pflichtangaben.</template>
         <template v-if="offDutyOff"> Offduty: Es werden keine Zeiten gutgeschrieben.</template>
       </span>
@@ -217,8 +236,22 @@ function cancel() {
       >
         Abbrechen
       </EuButton>
+      <EuButton
+        v-else
+        size="s"
+        :variant="open ? 'ghost' : 'primary'"
+        class="ml-auto"
+        :aria-expanded="open"
+        data-testid="feedback-open"
+        @click="open = !open"
+      >
+        {{ open ? 'Einklappen' : 'Feedback ausfüllen' }}
+      </EuButton>
     </div>
-    <div class="flex flex-col gap-6 p-5">
+    <div
+      v-if="open"
+      class="flex flex-col gap-6 p-5"
+    >
       <p
         v-if="!form.length"
         class="m-0 text-[13px] text-ink-muted"
