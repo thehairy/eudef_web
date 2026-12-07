@@ -1,24 +1,22 @@
 /**
- * 05.1 Modset, 05 Lexikon (Guides) und 07 Changelog gegen eine echte MySQL. Ohne DATABASE_URL übersprungen.
+ * 05.1 Modset und 05 Lexikon (Guides) gegen eine echte MySQL. Ohne DATABASE_URL übersprungen.
  * Das Modset ist eine einzige Zeile: Der Test merkt sich den Stand vorher und stellt ihn danach wieder her.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createDb, eq, inArray, loadStoredModset, saveStoredModset, schema as s, type StoredModset } from '@eudef/db'
-import { addChangelog, deleteChangelog, loadChangelog, updateChangelog } from '../../server/lib/changelog.ts'
+import { createDb, eq, loadStoredModset, saveStoredModset, schema as s, type StoredModset } from '@eudef/db'
 import { DEFAULT_GUIDES, GUIDES_KEY, lexiconData, loadGuides, saveGuides } from '../../server/lib/lexicon.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { deleteModsetVersion, loadModset, loadModsetAt, modsetVersions, saveModset } from '../../server/lib/modset.ts'
 
 const url = process.env.DATABASE_URL
 
-describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
+describe.skipIf(!url)('Modset und Lexikon gegen MySQL', () => {
   const { db, pool } = createDb({ url: url ?? '', connectionLimit: 4 })
   const tag = `ms${Date.now().toString(36)}`
   let actor = { id: 0, callsign: `${tag}-admin` }
   let before: Awaited<ReturnType<typeof loadStoredModset>> = null
   let guidesBefore: unknown = undefined
   let versionsBefore: (typeof s.modsetVersion.$inferSelect)[] = []
-  const changelogIds: number[] = []
 
   const sample = (): StoredModset => ({
     version: 'v1.0.0', coreName: `${tag} Core`, additionalName: `${tag} Additional`,
@@ -58,7 +56,6 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
     })
     if (guidesBefore === undefined) await db.delete(s.setting).where(eq(s.setting.key, GUIDES_KEY))
     else await db.update(s.setting).set({ value: guidesBefore }).where(eq(s.setting.key, GUIDES_KEY))
-    if (changelogIds.length) await db.delete(s.changelogEntry).where(inArray(s.changelogEntry.id, changelogIds))
     await db.delete(s.grantLog).where(eq(s.grantLog.actorId, actor.id))
     await db.delete(s.auditLog).where(eq(s.auditLog.actorId, actor.id))
     await db.delete(s.member).where(eq(s.member.id, actor.id))
@@ -139,20 +136,5 @@ describe.skipIf(!url)('Modset, Lexikon und Changelog gegen MySQL', () => {
     for (const a of lex.areas) expect(a.rules).toMatch(/^(gibt weiter: |keine Weitergabe)/)
     expect(lex.stats.avgText).toMatch(/ h$/)
     for (const t of lex.tracks) expect(t.rows.length).toBeGreaterThan(0)
-  })
-
-  it('Changelog: neueste zuerst, ändern und löschen (CL-01)', async () => {
-    const a = await addChangelog(db, actor, { date: '2026-12-01', title: `${tag} älter`, tags: ['Portal'], items: ['Eins'] })
-    const b = await addChangelog(db, actor, { date: '2026-12-05', title: `${tag} neu`, tags: ['Portal', 'Portal', 'Modset'], items: ['Zwei', 'Drei'] })
-    const c = await addChangelog(db, actor, { date: '2026-12-05', title: `${tag} neuer`, tags: [], items: ['Vier'] })
-    changelogIds.push(a.id, b.id, c.id)
-    const mine = (await loadChangelog(db)).filter(e => e.title.startsWith(tag))
-    expect(mine.map(e => e.title)).toEqual([`${tag} neuer`, `${tag} neu`, `${tag} älter`])
-    expect(mine[1]!.tags).toEqual(['Portal', 'Modset'])
-    await updateChangelog(db, actor, a.id, { date: '2026-12-06', title: `${tag} geändert`, tags: [], items: ['Eins'] })
-    expect((await loadChangelog(db)).find(e => e.id === a.id)).toMatchObject({ date: '2026-12-06', title: `${tag} geändert` })
-    await deleteChangelog(db, actor, c.id)
-    expect((await loadChangelog(db)).some(e => e.id === c.id)).toBe(false)
-    await expectError(deleteChangelog(db, actor, c.id), 404, 'nicht gefunden')
   })
 })

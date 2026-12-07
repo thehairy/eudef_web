@@ -45,6 +45,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   ...ADMIN_GROUPS.map(g => ({ no: g.no, label: g.label, to: `/portal/admin/${g.key}`, sub: true, anyOf: adminGroupPermissions(g.key), superuser: true })),
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
   { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
+  { no: '07.2', label: 'Redaktion', to: '/portal/changelog/redaktion', sub: true, anyOf: ['changelog.edit'] },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

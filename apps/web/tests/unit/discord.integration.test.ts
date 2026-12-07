@@ -6,7 +6,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { applyMapping } from '../../server/lib/discord-admin.ts'
-import { announceServerOpen, postChangelog } from '../../server/lib/discord-announce.ts'
+import { postChangelogToDiscord } from '../../server/lib/changelog.ts'
+import { announceServerOpen } from '../../server/lib/discord-announce.ts'
 import type { Fetcher } from '../../server/lib/discord-bot.ts'
 import { DISCORD_SETTING_KEY, loadStoredSettings, resolveRuntime, saveDiscordSettings, type DiscordSettingsInput } from '../../server/lib/discord-settings.ts'
 import { DISCORD_MESSAGES_KEY, saveMessageTemplates } from '../../server/lib/discord-messages.ts'
@@ -474,12 +475,20 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
   })
 
   it('postet Changelog-Einträge auf Knopfdruck in den Changelog-Channel', async () => {
-    const [r] = await db.insert(s.changelogEntry).values({ date: '2031-03-02', title: `${tag} Neue Funktionen`, tags: ['Portal'], items: ['Discord-Sync', 'Mehr'] })
-    await postChangelog(db, chef, r.insertId, 'https://portal.example')
+    const [r] = await db.insert(s.changelogEntry).values({ date: '2031-03-02', title: `${tag} Neue Funktionen`, tags: ['Portal'], items: [
+      'Discord-Sync',
+      { type: 'fixed', area: 'Profil', text: 'Mehr in [Konto](/portal/konto)', visibility: 'all', prs: [] },
+      { type: 'new', area: 'Adminpanel', text: 'Geheim', visibility: 'admin', prs: [] },
+    ], edition: '2031.03-1' })
+    await postChangelogToDiscord(db, chef, r.insertId, 'https://portal.example')
     const before = dc.messages.length
     await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     const msg = dc.messages.slice(before).find(m => m.channelId === '500000000000000001')!
     expect(msg.body.embeds![0]!.title).toBe(`${tag} Neue Funktionen`)
+    // Nach Art gruppiert, Portal-Links absolut, Punkte nur für das Adminpanel fehlen
+    const emb = msg.body.embeds![0]! as { description: string, footer: { text: string } }
+    expect(emb.description).toBe('**Neu**\n• Portal: Discord-Sync\n\n**Behoben**\n• Profil: Mehr in [Konto](https://portal.example/portal/konto)')
+    expect(emb.footer.text).toBe('Ausgabe 2031.03-1 · 02.03.2031')
     const [row] = await db.select().from(s.changelogEntry).where(eq(s.changelogEntry.id, r.insertId))
     expect(row!.discordPostedAt).toBeTruthy()
   })
@@ -491,6 +500,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await promote(db, chef, ids.muster!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
     const pending = await db.select().from(s.outbox).where(eq(s.outbox.kind, 'discord.personnel'))
     expect(pending.filter(p => p.status === 'pending')).toHaveLength(0)
-    await expect(postChangelog(db, chef, 1, '')).rejects.toMatchObject({ status: 409 })
+    const [cl] = await db.insert(s.changelogEntry).values({ date: '2031-03-03', title: `${tag} Aus`, tags: [], items: ['x'] })
+    await expect(postChangelogToDiscord(db, chef, cl.insertId, '')).rejects.toMatchObject({ status: 409 })
   })
 })

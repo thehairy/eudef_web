@@ -2,7 +2,7 @@ import type { H3Event } from 'h3'
 import { type GithubConfig, GithubError } from '../lib/github'
 
 /** GitHub-Einstellungen aus NUXT_GITHUB_* (07.1 GitHub-Changelog) */
-export function githubConfig(event: H3Event): GithubConfig {
+export function githubConfig(event?: H3Event): GithubConfig {
   const gh = useRuntimeConfig(event).github
   return {
     repo: String(gh.repo ?? ''),

@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader'
 
 export interface Person {
   key: PersonKey
@@ -62,7 +62,7 @@ export const PEOPLE: Record<PersonKey, Person> = {
   grenadier: { key: 'grenadier', name: 'Grenadier', record: 'confirmed', onServer: true, memberRole: true },
   medic: { key: 'medic', name: 'Feldscher', record: 'confirmed', onServer: true, memberRole: true },
   scout: { key: 'scout', name: 'Späher', record: 'confirmed', onServer: true, memberRole: true },
-  // nur technik.spec.ts: Modset-Verwaltung und Changelog-Pflege (Superuser)
+  // nur technik.spec.ts: Modset-Verwaltung; chronist nur changelog.spec.ts
   techie: { key: 'techie', name: 'Techniker', record: 'confirmed', onServer: true, memberRole: true, permissions: ['modset.edit'] },
   chronist: { key: 'chronist', name: 'Chronist', record: 'confirmed', onServer: true, memberRole: true, permissions: ['changelog.edit'] },
   reader: { key: 'reader', name: 'Leser', record: 'confirmed', onServer: true, memberRole: true },
@@ -108,6 +108,9 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur training.spec.ts: pflegt das Ausbildungscenter und hakt Meilensteine ab; ein Auszubildender
   instructor: { key: 'instructor', name: 'Ausbilder', record: 'confirmed', onServer: true, memberRole: true, permissions: ['slots.templates', 'training.milestones'] },
   trainee: { key: 'trainee', name: 'Azubi', record: 'confirmed', onServer: true, memberRole: true },
+  // nur changelog.spec.ts: Eingang + 07.1 (Superuser mit Changelog-Recht) und ein Leser, dessen Besuch niemand anders verschiebt
+  scribe: { key: 'scribe', name: 'Schreiber', record: 'confirmed', onServer: true, memberRole: true, superuser: true, permissions: ['changelog.edit'] },
+  newsreader: { key: 'newsreader', name: 'Neugieriger', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
