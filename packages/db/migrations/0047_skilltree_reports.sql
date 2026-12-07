@@ -25,7 +25,7 @@ CREATE TABLE `skilltree_report_condition` (
 CREATE TABLE `skilltree_report_sent` (
 	`report_id` int unsigned NOT NULL,
 	`member_id` int unsigned NOT NULL,
-	`status` enum('baseline','ok','approval','error') NOT NULL,
+	`status` enum('ok','approval','error') NOT NULL,
 	`at` datetime(3) NOT NULL,
 	`detail` varchar(512) NOT NULL DEFAULT '',
 	`tries` smallint unsigned NOT NULL DEFAULT 0,

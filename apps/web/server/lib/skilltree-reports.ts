@@ -4,8 +4,8 @@
  * Mitglied mit bestätigter Verknüpfung, sobald die Bedingungen erfüllt sind (Wunsch thehairy 07.12.2026, z. B.
  * „10 Stunden Kern-Infanterie“, „1 Event als Grenadier“).
  *
- * Nur ab jetzt (Entscheidung thehairy 07.12.2026): Wer die Bedingungen beim Anlegen oder Ändern einer Meldung schon
- * erfüllt, wird als Altbestand (`baseline`) vermerkt und nicht gemeldet.
+ * Auch Altbestand (Entscheidung thehairy 07.12.2026, ersetzt „Nur ab jetzt“): Wer die Bedingungen beim Anlegen
+ * schon erfüllt, wird beim nächsten Lauf ebenfalls gemeldet (max. 40 Meldungen je Lauf, Rest in den Folgeläufen).
  * Begründung im LMS (approvalRequestedMsg): „EUDEF-Portal: <Rufname> – <Bedingungen>“, damit Genehmiger im LMS sehen,
  * wer hinter der E-Mail-Adresse steckt (Wunsch thehairy 07.12.2026).
  */
@@ -66,7 +66,7 @@ export async function listSkilltreeReports(db: Db) {
     lmsSkillId: r.lmsSkillId,
     lmsName: r.lmsName,
     conditions: r.conditions,
-    counts: Object.fromEntries(['baseline', 'ok', 'approval', 'error'].map(k => [k, counts.find(c => c.reportId === r.id && c.status === k)?.n ?? 0])) as Record<'baseline' | 'ok' | 'approval' | 'error', number>,
+    counts: Object.fromEntries(['ok', 'approval', 'error'].map(k => [k, counts.find(c => c.reportId === r.id && c.status === k)?.n ?? 0])) as Record<'ok' | 'approval' | 'error', number>,
   }))
 }
 
@@ -102,32 +102,22 @@ async function cleanConditions(db: Db, list: RuleCondition[]): Promise<RuleCondi
   })
 }
 
-/** Aktive Mitglieder (Personen ohne Entlassung) */
-async function activeIds(db: Db) {
-  const rows = await db.select({ id: s.member.id }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
-  return rows.map(r => r.id)
-}
-
-/**
- * Altbestand vermerken: alle aktiven Mitglieder, die die Bedingungen jetzt schon erfüllen und noch keinen Stand
- * haben, bekommen `baseline` (werden nie gemeldet). Gibt die Zahl zurück.
- */
-async function markBaseline(db: Db, reportId: number, conditions: RuleCondition[], now: Date) {
-  const ids = await activeIds(db)
+/** Wie viele verknüpfte aktive Mitglieder die Bedingungen schon erfüllen und noch nicht gemeldet sind (für den Hinweis) */
+async function countDue(db: Db, reportId: number, conditions: RuleCondition[]) {
+  const links = await db.select({ memberId: s.skilltreeLink.memberId })
+    .from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
+    .where(and(isNotNull(s.skilltreeLink.confirmedAt), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
+  const ids = links.map(l => l.memberId)
   if (!ids.length) return 0
-  const { progress } = await trainingProgress(db, ids)
-  const met = ids.filter(id => conditionsMet(conditions, progress.get(id)!))
-  if (!met.length) return 0
-  const have = await db.select({ memberId: s.skilltreeReportSent.memberId }).from(s.skilltreeReportSent).where(eq(s.skilltreeReportSent.reportId, reportId))
-  const fresh = met.filter(id => !have.some(h => h.memberId === id))
-  if (fresh.length) {
-    await db.insert(s.skilltreeReportSent).values(fresh.map(memberId => ({ reportId, memberId, status: 'baseline' as const, at: now, detail: 'erfüllt beim Anlegen/Ändern – nicht gemeldet' })))
-  }
-  return fresh.length
+  const [{ progress }, have] = await Promise.all([
+    trainingProgress(db, ids),
+    db.select({ memberId: s.skilltreeReportSent.memberId, status: s.skilltreeReportSent.status }).from(s.skilltreeReportSent).where(eq(s.skilltreeReportSent.reportId, reportId)),
+  ])
+  return ids.filter(id => conditionsMet(conditions, progress.get(id)!) && !have.some(h => h.memberId === id && h.status !== 'error')).length
 }
 
-/** Meldung anlegen (`id` null) oder ändern; danach Altbestand vermerken. Recht: slots.templates (wie Ausbildungscenter). */
-export async function saveSkilltreeReport(db: Database, env: SkilltreeEnv, actor: Actor, id: number | null, input: SkilltreeReportInput, now = new Date()) {
+/** Meldung anlegen (`id` null) oder ändern; `due` = wer schon erfüllt und beim nächsten Lauf gemeldet wird. Recht: slots.templates (wie Ausbildungscenter). */
+export async function saveSkilltreeReport(db: Database, env: SkilltreeEnv, actor: Actor, id: number | null, input: SkilltreeReportInput) {
   const cfg = await loadSkilltree(db, env)
   const projectId = input.lmsProjectId.trim()
   const skillId = input.lmsSkillId.trim()
@@ -153,8 +143,8 @@ export async function saveSkilltreeReport(db: Database, env: SkilltreeEnv, actor
     await tx.insert(s.skilltreeReportCondition).values(conditions.map((c, i) => conditionRow(reportId!, c, i)))
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: id === null ? 'skilltree.reportAdd' : 'skilltree.reportUpdate', entity: 'skilltree_report', entityId: String(reportId), data: { projectId, skillId, lmsName, conditions } })
   })
-  const baseline = await markBaseline(db, reportId!, conditions, now)
-  return { id: reportId!, baseline }
+  const due = await countDue(db, reportId!, conditions)
+  return { id: reportId!, due }
 }
 
 export async function deleteSkilltreeReport(db: Database, actor: Actor, id: number) {

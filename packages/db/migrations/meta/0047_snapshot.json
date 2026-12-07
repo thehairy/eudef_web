@@ -13706,7 +13706,7 @@
         },
         "status": {
           "name": "status",
-          "type": "enum('baseline','ok','approval','error')",
+          "type": "enum('ok','approval','error')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

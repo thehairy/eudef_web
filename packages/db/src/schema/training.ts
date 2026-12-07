@@ -112,11 +112,10 @@ export const skilltreeReportCondition = mysqlTable('skilltree_report_condition',
   sort: sortOrder(),
 }, t => [index('skilltree_report_condition_report_idx').on(t.reportId)])
 
-export const SKILLTREE_SENT_STATUS = ['baseline', 'ok', 'approval', 'error'] as const
+export const SKILLTREE_SENT_STATUS = ['ok', 'approval', 'error'] as const
 
 /**
- * Stand einer Skilltree-Meldung je Mitglied: `baseline` = Altbestand (nicht gemeldet), `ok` = angerechnet bzw. vom
- * LMS angenommen, `approval` = wartet im LMS auf Genehmigung, `error` = fehlgeschlagen, neuer Versuch ab `nextTryAt`.
+ * Stand einer Skilltree-Meldung je Mitglied: `ok` = angerechnet bzw. vom LMS angenommen, `approval` = wartet im LMS auf Genehmigung, `error` = fehlgeschlagen, neuer Versuch ab `nextTryAt`.
  */
 export const skilltreeReportSent = mysqlTable('skilltree_report_sent', {
   reportId: fk().notNull().references(() => skilltreeReport.id, { onDelete: 'cascade' }),

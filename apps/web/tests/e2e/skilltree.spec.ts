@@ -197,7 +197,7 @@ test.describe('Skilltree-Anbindung', () => {
     await editor.getByTestId('tc-lms-save').click()
     await expect(msRow.getByTestId('tc-milestone-lms')).toHaveText('Skilltree: SITREP')
     await shot(admin, '6-ausbildungscenter-skilltree')
-    // Phase 4: Skilltree-Meldung „wenn Meilenstein“ – vor dem Abgleich anlegen, damit niemand Altbestand ist
+    // Phase 4: Skilltree-Meldung „wenn Meilenstein“ – vor dem Abgleich anlegen, damit die Meldung erst danach fällig wird
     await area.getByTestId('tc-report-add').click()
     const rEd = area.getByTestId('tc-report-editor')
     await expect(rEd.getByTestId('tc-report-project')).toHaveValue('e2e-grundausbildung')
@@ -215,7 +215,7 @@ test.describe('Skilltree-Anbindung', () => {
     await rEd.getByTestId('tc-report-save').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: 'Skilltree-Meldung „Funkdisziplin“ gespeichert.' })).toBeVisible()
     const report = area.getByTestId('tc-report').filter({ hasText: ms })
-    await expect(report.getByTestId('tc-report-counts')).toHaveText('0 gemeldet · 0 Genehmigung · 0 Altbestand')
+    await expect(report.getByTestId('tc-report-counts')).toHaveText('0 gemeldet · 0 Genehmigung')
     await area.getByTestId('tc-lms-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: /Abgleich fertig: [1-9]\d* Meilenstein/ })).toBeVisible()
     await learner.goto('/portal/profil?tab=ausb')
@@ -228,7 +228,7 @@ test.describe('Skilltree-Anbindung', () => {
     // Phase 4: jetzt erfüllt der Lernende die Meldung → einmal ins LMS (Attrappe verlangt XSRF wie 5.0)
     await area.getByTestId('tc-reports-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 1 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
-    await expect(report.getByTestId('tc-report-counts')).toHaveText('1 gemeldet · 0 Genehmigung · 0 Altbestand')
+    await expect(report.getByTestId('tc-report-counts')).toHaveText('1 gemeldet · 0 Genehmigung')
     await report.scrollIntoViewIfNeeded()
     await shot(admin, '8-skilltree-meldung')
     await area.getByTestId('tc-reports-sync').click()

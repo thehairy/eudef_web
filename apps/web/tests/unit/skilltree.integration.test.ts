@@ -251,7 +251,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     expect((await setMemberMilestone(db, admin, ids.muster!, open, { achieved: true }, now)).changed).toBe(true)
   })
 
-  it('Skilltree-Meldungen: Altbestand nicht melden, neu Erfüllte einmal mit Begründung, Genehmigung, Fehler mit Wartezeit', async () => {
+  it('Skilltree-Meldungen: Altbestand mitmelden, neu Erfüllte einmal mit Begründung, Genehmigung, Fehler mit Wartezeit', async () => {
     const { fetcher, calls } = fakeSkilltree()
     forgetSkilltreeCache()
     const admin = { id: ids.admin!, callsign: `${tag}-admin`, isSuperuser: true }
@@ -259,28 +259,29 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const m1 = await insertId(db.insert(s.milestone).values({ areaId, name: 'Grundkurs' }))
     const m2 = await insertId(db.insert(s.milestone).values({ areaId, name: 'Aufbaukurs' }))
     const now = new Date('2026-12-07T12:00:00Z')
-    // Altbestand: trainer hat den Grundkurs schon, bevor es die Meldung gibt
+    // Altbestand: muster (verknüpft) hat den Grundkurs schon, bevor es die Meldung gibt; trainer ist nicht verknüpft
+    await setMemberMilestone(db, admin, ids.muster!, m1, { achieved: true }, now)
     await setMemberMilestone(db, admin, ids.trainer!, m1, { achieved: true }, now)
     const base = { areaId, lmsProjectId: 'grund' }
     await expect(saveSkilltreeReport(db, env, admin, null, { ...base, lmsProjectId: 'fremd', lmsSkillId: 'stunden', conditions: [{ kind: 'milestone', milestoneId: m1 }] })).rejects.toBeInstanceOf(ServiceError)
     await expect(saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'stunden', conditions: [] })).rejects.toBeInstanceOf(ServiceError)
-    const a = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'stunden', lmsName: 'Grundkurs fertig', conditions: [{ kind: 'milestone', milestoneId: m1 }] }, now)
-    expect(a.baseline).toBe(1)
-    const b = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'genehmigung', conditions: [{ kind: 'milestone', milestoneId: m2 }] }, now)
-    const c = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'kaputt', conditions: [{ kind: 'milestone', milestoneId: m2 }, { kind: 'roleEvents', roleId: 999999999, count: 1, or: true }] }, now).catch(e => e)
+    const a = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'stunden', lmsName: 'Grundkurs fertig', conditions: [{ kind: 'milestone', milestoneId: m1 }] })
+    expect(a.due).toBe(1)
+    const b = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'genehmigung', conditions: [{ kind: 'milestone', milestoneId: m2 }] })
+    expect(b.due).toBe(0)
+    const c = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'kaputt', conditions: [{ kind: 'milestone', milestoneId: m2 }, { kind: 'roleEvents', roleId: 999999999, count: 1, or: true }] }).catch(e => e)
     expect(c).toBeInstanceOf(ServiceError) // unbekannte Rolle
-    const c2 = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'kaputt', conditions: [{ kind: 'milestone', milestoneId: m2 }] }, now)
+    const c2 = await saveSkilltreeReport(db, env, admin, null, { ...base, lmsSkillId: 'kaputt', conditions: [{ kind: 'milestone', milestoneId: m2 }] })
     const posts = () => calls.filter(x => /\/api\/projects\/grund\/skills\/[^/]+$/.test(new URL(x.url).pathname))
 
-    // noch erfüllt niemand Verknüpftes etwas → keine Meldung
-    await runSkilltreeReports(db, env, fetcher, now)
-    expect(posts()).toHaveLength(0)
+    // Altbestand wird gemeldet (nur der Verknüpfte)
+    expect(await runSkilltreeReports(db, env, fetcher, now)).toMatchObject({ sent: 1, approval: 0, errors: 0 })
+    expect(posts()).toHaveLength(1)
 
-    // muster (verknüpft) schafft beide Kurse
-    await setMemberMilestone(db, admin, ids.muster!, m1, { achieved: true }, now)
+    // muster schafft den Aufbaukurs
     await setMemberMilestone(db, admin, ids.muster!, m2, { achieved: true }, now)
     const res = await runSkilltreeReports(db, env, fetcher, now)
-    expect(res).toMatchObject({ sent: 1, approval: 1, errors: 1 })
+    expect(res).toMatchObject({ sent: 0, approval: 1, errors: 1 })
     const sentA = posts().find(x => x.url.endsWith('/skills/stunden'))!
     expect(JSON.parse(sentA.body)).toEqual({ timestamp: now.getTime(), approvalRequestedMsg: `EUDEF-Portal: ${tag}-muster – Meilenstein „Grundkurs“` })
     const rows = await db.select().from(s.skilltreeReportSent).where(eq(s.skilltreeReportSent.memberId, ids.muster!))
@@ -302,10 +303,10 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const [again] = await db.select().from(s.skilltreeReportSent).where(and(eq(s.skilltreeReportSent.memberId, ids.muster!), eq(s.skilltreeReportSent.reportId, c2.id)))
     expect(again).toMatchObject({ status: 'error', tries: 2 })
 
-    // Zähler für die Oberfläche; Ändern vermerkt neu Erfüllende als Altbestand (probe hat keinen Kurs)
+    // Zähler für die Oberfläche; Ändern zählt nur noch nicht Gemeldete als fällig
     const list = (await listSkilltreeReports(db)).filter(r => r.areaId === areaId)
-    expect(list.find(r => r.id === a.id)!.counts).toEqual({ baseline: 1, ok: 1, approval: 0, error: 0 })
-    expect((await saveSkilltreeReport(db, env, admin, b.id, { ...base, lmsSkillId: 'genehmigung', conditions: [{ kind: 'milestone', milestoneId: m1 }] }, now)).baseline).toBe(1)
+    expect(list.find(r => r.id === a.id)!.counts).toEqual({ ok: 1, approval: 0, error: 0 })
+    expect((await saveSkilltreeReport(db, env, admin, b.id, { ...base, lmsSkillId: 'genehmigung', conditions: [{ kind: 'milestone', milestoneId: m1 }] })).due).toBe(0)
     for (const r of list) await deleteSkilltreeReport(db, admin, r.id)
     expect((await listSkilltreeReports(db)).filter(r => r.areaId === areaId)).toHaveLength(0)
     await db.delete(s.notification).where(inArray(s.notification.id, bell.map(n => n.id)))

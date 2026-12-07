@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /*
  * Ausbildungscenter, je Bereich: Skilltree-Meldungen (Phase 4). LMS-Skill + Bedingungen; das Portal meldet den Skill
- * einmal je verknüpftem Mitglied, sobald die Bedingungen erfüllt sind. Wer sie beim Speichern schon erfüllt, gilt als
- * Altbestand und wird nicht gemeldet (Entscheidung thehairy 07.12.2026).
+ * einmal je verknüpftem Mitglied, sobald die Bedingungen erfüllt sind – auch wer sie beim Speichern schon erfüllt
+ * (Entscheidung thehairy 07.12.2026).
  */
 import { type RuleCondition, ruleConditionsText } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -18,7 +18,7 @@ export interface SkilltreeReportRow {
   lmsSkillId: string
   lmsName: string
   conditions: RuleCondition[]
-  counts: Record<'baseline' | 'ok' | 'approval' | 'error', number>
+  counts: Record<'ok' | 'approval' | 'error', number>
 }
 
 const props = defineProps<{
@@ -66,10 +66,10 @@ function suggestProject() {
 }
 watch(() => props.catalog, suggestProject)
 
-async function post(body: Record<string, unknown>, ok: (r: { baseline?: number } | undefined) => string) {
+async function post(body: Record<string, unknown>, ok: (r: { due?: number } | undefined) => string) {
   busy.value = true
   try {
-    const r = await $fetch<{ baseline?: number } | undefined>('/api/admin/skilltree/reports', { method: 'POST', body })
+    const r = await $fetch<{ due?: number } | undefined>('/api/admin/skilltree/reports', { method: 'POST', body })
     toast.add({ title: ok(r ?? undefined), color: 'success' })
     emit('changed')
     return true
@@ -88,7 +88,7 @@ async function save() {
   const lmsName = project.value?.skills.find(k => k.id === e.skill)?.name ?? e.skill
   const report = { areaId: props.area.id, lmsProjectId: e.project, lmsSkillId: e.skill, lmsName, conditions: e.conditions }
   const ok = await post(e.id === null ? { op: 'add', report } : { op: 'update', id: e.id, report }, r =>
-    `Skilltree-Meldung „${lmsName}“ gespeichert.${r?.baseline ? ` ${r.baseline} Mitglied(er) erfüllen sie schon (Altbestand, nicht gemeldet).` : ''}`)
+    `Skilltree-Meldung „${lmsName}“ gespeichert.${r?.due ? ` ${r.due} Mitglied(er) erfüllen sie schon und werden in den nächsten Minuten gemeldet.` : ''}`)
   if (ok) edit.value = null
 }
 const confirmId = ref<number | null>(null)
@@ -151,7 +151,7 @@ const projectName = (id: string) => props.catalog?.find(p => p.projectId === id)
     </div>
     <p class="m-0 text-[12px] text-ink-muted">
       Das Portal meldet den Skill im Skilltree, sobald ein verknüpftes Mitglied die Bedingungen erfüllt – einmal je
-      Mitglied. Wer sie beim Speichern schon erfüllt, wird nicht gemeldet (Altbestand). Den Skill im Skilltree ohne
+      Mitglied, auch wer sie schon vorher erfüllt hat. Den Skill im Skilltree ohne
       Selbstmeldung anlegen, sonst landet jede Meldung als Genehmigungsanfrage.
     </p>
     <div
@@ -173,7 +173,7 @@ const projectName = (id: string) => props.catalog?.find(p => p.projectId === id)
           class="ml-auto font-mono text-[11px] text-ink-muted"
           data-testid="tc-report-counts"
         >
-          {{ r.counts.ok }} gemeldet · {{ r.counts.approval }} Genehmigung · {{ r.counts.baseline }} Altbestand<template v-if="r.counts.error"> · <span class="text-warn-text">{{ r.counts.error }} Fehler</span></template>
+          {{ r.counts.ok }} gemeldet · {{ r.counts.approval }} Genehmigung<template v-if="r.counts.error"> · <span class="text-warn-text">{{ r.counts.error }} Fehler</span></template>
         </span>
       </div>
       <p class="m-0 text-[12px] text-ink-soft">
