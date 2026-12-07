@@ -244,6 +244,30 @@ const server = createServer(async (req, res) => {
     return res.end(planopsPng(phase === null ? null : Number(phase)))
   }
 
+  if (req.method === 'GET' && url.pathname.startsWith('/skilltree/api/projects/e2e-grundausbildung/')) {
+    if (!(req.headers.authorization ?? '').startsWith('Bearer st-')) return json(res, 401, { message: 'unauthorized' })
+    const sub = url.pathname.replace('/skilltree/api/projects/e2e-grundausbildung', '')
+    if (sub === '/rank') return json(res, 200, { numUsers: 12, position: 2, optedOut: false })
+    if (sub === '/badges/summary') {
+      return json(res, 200, [
+        { badge: 'Funker', badgeId: 'funker', badgeAchieved: true, dateAchieved: '2026-11-20T19:00:00.000+00:00', numSkillsAchieved: 2, numTotalSkills: 2 },
+        { badge: 'Ersthelfer', badgeId: 'ersthelfer', badgeAchieved: false, numSkillsAchieved: 1, numTotalSkills: 3 },
+      ])
+    }
+    if (sub === '/subjects/funk/summary') {
+      return json(res, 200, { skillsAchieved: 2, totalSkills: 3, skills: [
+        { skill: 'Funkdisziplin', points: 150, totalPoints: 150, achievedOn: '2026-11-18T19:30:00.000+00:00' },
+        { skill: 'SITREP', points: 150, totalPoints: 150, achievedOn: '2026-11-20T19:00:00.000+00:00' },
+        { skill: 'Relais', points: 0, totalPoints: 200, selfReporting: { type: 'Approval', requestedOn: Date.parse('2026-12-01T18:00:00Z') } },
+      ] })
+    }
+    if (sub === '/subjects/sani/summary') {
+      return json(res, 200, { skillsAchieved: 1, totalSkills: 4, skills: [
+        { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
+      ] })
+    }
+  }
+
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true })
   json(res, 404, { message: 'Not Found' })
 })

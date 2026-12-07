@@ -125,8 +125,63 @@ const Summary = z.object({
   totalLevels: num,
   points: num,
   totalPoints: num,
-  subjects: z.array(z.object({ subject: z.string().catch(''), points: num, totalPoints: num, skillsLevel: num, totalLevels: num })).catch([]).default([]),
+  subjects: z.array(z.object({
+    subject: z.string().catch(''),
+    subjectId: z.string().catch(''),
+    points: num,
+    totalPoints: num,
+    skillsLevel: num,
+    totalLevels: num,
+  })).catch([]).default([]),
 })
+
+/** SkillTree liefert Datumswerte je nach Feld als ISO-Text oder als Millisekunden */
+const when = z.union([z.string(), z.number()]).nullish().catch(null)
+  .transform((v) => {
+    if (v === null || v === undefined || v === '') return null
+    const d = new Date(v)
+    return Number.isNaN(d.getTime()) ? null : d.toISOString()
+  })
+
+/* /api/projects/<id>/rank */
+const Rank = z.object({ position: z.number().nullish(), numUsers: z.number().nullish(), optedOut: z.boolean().nullish() })
+
+/* /api/projects/<id>/badges/summary */
+const Badges = z.array(z.object({
+  badge: z.string().catch(''),
+  badgeId: z.string().catch(''),
+  badgeAchieved: z.boolean().catch(false).default(false),
+  dateAchieved: when,
+  numSkillsAchieved: num,
+  numTotalSkills: num,
+  global: z.boolean().catch(false).default(false),
+})).catch([])
+
+/* /api/projects/<id>/subjects/<subjectId>/summary: Skills mit Abschlussdatum und Genehmigungsstand; Gruppen haben children */
+interface RawSkill { skill?: unknown, points?: unknown, totalPoints?: unknown, achievedOn?: unknown, selfReporting?: unknown, children?: unknown }
+const SkillRow = z.object({
+  skill: z.string().catch(''),
+  points: num,
+  totalPoints: num,
+  achievedOn: when,
+  selfReporting: z.object({ type: z.string().nullish(), requestedOn: when, rejectedOn: when }).nullish().catch(null),
+})
+const SubjectDetail = z.object({
+  skillsAchieved: num,
+  totalSkills: num,
+  skills: z.array(z.unknown()).catch([]).default([]),
+})
+function flattenSkills(list: unknown[]): z.infer<typeof SkillRow>[] {
+  return list.flatMap((raw) => {
+    const r = (raw ?? {}) as RawSkill
+    if (Array.isArray(r.children)) return flattenSkills(r.children)
+    const row = SkillRow.safeParse(r)
+    return row.success && row.data.skill ? [row.data] : []
+  })
+}
+
+const MAX_SUBJECTS = 20
+const RECENT = 5
 
 export interface ProjectProgress {
   projectId: string
@@ -136,38 +191,99 @@ export interface ProjectProgress {
   totalLevels: number
   points: number
   totalPoints: number
-  subjects: { name: string, points: number, totalPoints: number }[]
+  subjects: { name: string, points: number, totalPoints: number, skillsAchieved: number | null, totalSkills: number | null }[]
+  /** Platz im Projekt; null = unbekannt oder abgemeldet */
+  rank: { position: number, of: number } | null
+  /** null = nicht abgefragt oder nicht erreichbar */
+  badges: { id: string, name: string, achieved: boolean, achievedOn: string | null, skillsAchieved: number, totalSkills: number }[] | null
+  /** zuletzt abgeschlossene Skills, neueste zuerst */
+  recent: { name: string, subject: string, achievedOn: string }[] | null
+  /** Selbstmeldungen, die im LMS auf Genehmigung warten */
+  pending: { name: string, subject: string, requestedOn: string | null }[] | null
   /** gesetzt, wenn dieses Projekt nicht abgefragt werden konnte */
   error: string | null
 }
 
-export async function fetchProjectProgress(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, fetcher: Fetcher = fetch): Promise<ProjectProgress> {
+async function getJson(fetcher: Fetcher, url: string, token: string): Promise<unknown> {
+  const res = await call(fetcher, url, { headers: { authorization: `Bearer ${token}` } })
+  if (!res.ok) throw new Error(`${url.replace(/^https?:\/\/[^/]+/, '')}: HTTP ${res.status}`)
+  return res.json()
+}
+
+/**
+ * Fortschritt eines Mitglieds in einem Projekt. Mit `detail` zusätzlich Rang, Abzeichen und Skills je Thema
+ * (zuletzt abgeschlossen, wartet auf Genehmigung); fällt davon etwas aus, bleibt der Rest stehen.
+ */
+export async function fetchProjectProgress(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, fetcher: Fetcher = fetch, opts: { detail?: boolean } = {}): Promise<ProjectProgress> {
   const base = { projectId: project.projectId, name: project.name, areaId: project.areaId }
+  const api = `${cfg.url}/api/projects/${encodeURIComponent(project.projectId)}`
   try {
     const token = await skilltreeToken(cfg, project, username, fetcher)
-    const res = await call(fetcher, `${cfg.url}/api/projects/${encodeURIComponent(project.projectId)}/summary`, { headers: { authorization: `Bearer ${token}` } })
-    if (!res.ok) throw new Error(`Fortschritt für Projekt ${project.projectId}: HTTP ${res.status}`)
-    const sum = Summary.parse(await res.json())
-    return {
+    const sum = Summary.parse(await getJson(fetcher, `${api}/summary`, token))
+    const subjects = sum.subjects.filter(x => x.subject)
+    const out: ProjectProgress = {
       ...base,
       level: sum.skillsLevel,
       totalLevels: sum.totalLevels,
       points: sum.points,
       totalPoints: sum.totalPoints,
-      subjects: sum.subjects.filter(x => x.subject).map(x => ({ name: x.subject, points: x.points, totalPoints: x.totalPoints })),
+      subjects: subjects.map(x => ({ name: x.subject, points: x.points, totalPoints: x.totalPoints, skillsAchieved: null, totalSkills: null })),
+      rank: null,
+      badges: null,
+      recent: null,
+      pending: null,
       error: null,
     }
+    if (!opts.detail) return out
+    const withId = subjects.filter(x => x.subjectId).slice(0, MAX_SUBJECTS)
+    const [rank, badges, ...details] = await Promise.allSettled([
+      getJson(fetcher, `${api}/rank`, token),
+      getJson(fetcher, `${api}/badges/summary`, token),
+      ...withId.map(x => getJson(fetcher, `${api}/subjects/${encodeURIComponent(x.subjectId)}/summary`, token)),
+    ])
+    if (rank.status === 'fulfilled') {
+      const r = Rank.safeParse(rank.value)
+      if (r.success && !r.data.optedOut && r.data.position && r.data.numUsers) out.rank = { position: r.data.position, of: r.data.numUsers }
+    }
+    if (badges.status === 'fulfilled') {
+      out.badges = Badges.parse(badges.value).filter(b => b.badge)
+        .map(b => ({ id: b.badgeId, name: b.badge, achieved: b.badgeAchieved, achievedOn: b.dateAchieved, skillsAchieved: b.numSkillsAchieved, totalSkills: b.numTotalSkills }))
+        // erreichte zuerst (neueste oben), dann die offenen nach Fortschritt
+        .sort((a, b) => Number(b.achieved) - Number(a.achieved)
+          || (b.achievedOn ?? '').localeCompare(a.achievedOn ?? '')
+          || (b.totalSkills ? b.skillsAchieved / b.totalSkills : 0) - (a.totalSkills ? a.skillsAchieved / a.totalSkills : 0))
+    }
+    const okDetails = details.every(d => d.status === 'fulfilled')
+    const recent: NonNullable<ProjectProgress['recent']> = []
+    const pending: NonNullable<ProjectProgress['pending']> = []
+    details.forEach((d, i) => {
+      if (d.status !== 'fulfilled') return
+      const subject = withId[i]!
+      const det = SubjectDetail.safeParse(d.value)
+      if (!det.success) return
+      const row = out.subjects[subjects.indexOf(subject)]
+      if (row) Object.assign(row, { skillsAchieved: det.data.skillsAchieved, totalSkills: det.data.totalSkills })
+      for (const sk of flattenSkills(det.data.skills)) {
+        if (sk.achievedOn) recent.push({ name: sk.skill, subject: subject.subject, achievedOn: sk.achievedOn })
+        else if (sk.selfReporting?.requestedOn && !sk.selfReporting.rejectedOn) pending.push({ name: sk.skill, subject: subject.subject, requestedOn: sk.selfReporting.requestedOn })
+      }
+    })
+    if (okDetails || recent.length) out.recent = recent.sort((a, b) => b.achievedOn.localeCompare(a.achievedOn)).slice(0, RECENT)
+    if (okDetails || pending.length) out.pending = pending
+    const failed = [rank, badges, ...details].filter(d => d.status === 'rejected') as PromiseRejectedResult[]
+    if (failed.length) console.error('[skilltree] Details teilweise nicht abrufbar:', failed.map(f => f.reason instanceof Error ? f.reason.message : f.reason).join('; '))
+    return out
   }
   catch (e) {
     console.error('[skilltree]', e instanceof Error ? e.message : e)
-    return { ...base, level: 0, totalLevels: 0, points: 0, totalPoints: 0, subjects: [], error: 'Skilltree gerade nicht erreichbar.' }
+    return { ...base, level: 0, totalLevels: 0, points: 0, totalPoints: 0, subjects: [], rank: null, badges: null, recent: null, pending: null, error: 'Skilltree gerade nicht erreichbar.' }
   }
 }
 
 async function progressFor(cfg: SkilltreeConfig, memberId: number, username: string, fetcher: Fetcher, now: number) {
   const hit = progressCache.get(memberId)
   if (hit && now - hit.at < PROGRESS_TTL_MS) return hit
-  const data = await Promise.all(usable(cfg).map(p => fetchProjectProgress(cfg, p, username, fetcher)))
+  const data = await Promise.all(usable(cfg).map(p => fetchProjectProgress(cfg, p, username, fetcher, { detail: true })))
   const entry = { at: now, data, error: data.length && data.every(d => d.error) ? 'Der Skilltree ist gerade nicht erreichbar.' : null }
   // Ganz fehlgeschlagen: nicht 5 Minuten lang merken
   if (!entry.error) progressCache.set(memberId, entry)

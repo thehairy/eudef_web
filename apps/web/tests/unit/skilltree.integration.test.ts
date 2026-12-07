@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, like, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
+  fetchProjectProgress,
   confirmSkilltreeLink, type Fetcher, forgetSkilltreeCache, loadStoredSkilltree, memberSkilltree, mySkilltree, probeSkilltreeLink,
   removeOwnSkilltreeLink, requestSkilltreeLink, saveSkilltreeSettings, SKILLTREE_SETTING_KEY, skilltreeAdminData, testSkilltree,
 } from '../../server/lib/skilltree.ts'
@@ -32,7 +33,24 @@ function fakeSkilltree() {
     if (m) {
       const user = auth.replace('Bearer tok-', '')
       const known = user === 'muster.lms'
-      return Response.json({ projectName: 'Grund', skillsLevel: known ? 3 : 0, totalLevels: 5, points: known ? 1240 : 0, totalPoints: 2000, subjects: [{ subject: 'Funk', points: known ? 45 : 0, totalPoints: 100 }] })
+      return Response.json({ projectName: 'Grund', skillsLevel: known ? 3 : 0, totalLevels: 5, points: known ? 1240 : 0, totalPoints: 2000, subjects: [{ subject: 'Funk', subjectId: 'funk', points: known ? 45 : 0, totalPoints: 100 }] })
+    }
+    if (path === '/api/projects/grund/rank') return Response.json({ numUsers: 25, position: 8, optedOut: false })
+    if (path === '/api/projects/grund/badges/summary') {
+      return Response.json([
+        { badge: 'Funker', badgeId: 'funker', badgeAchieved: false, numSkillsAchieved: 1, numTotalSkills: 3 },
+        { badge: 'Grundlagen', badgeId: 'grundlagen', badgeAchieved: true, dateAchieved: '2026-11-02T18:00:00.000+00:00', numSkillsAchieved: 2, numTotalSkills: 2 },
+      ])
+    }
+    if (path === '/api/projects/grund/subjects/funk/summary') {
+      return Response.json({ skillsAchieved: 2, totalSkills: 4, skills: [
+        { skill: 'Funkdisziplin', points: 20, totalPoints: 20, achievedOn: '2026-10-01T10:00:00.000+00:00' },
+        { type: 'SkillsGroup', skill: 'Geräte', children: [
+          { skill: 'PRC-152', points: 25, totalPoints: 25, achievedOn: 1793520000000 },
+          { skill: 'Relais', points: 0, totalPoints: 30, selfReporting: { type: 'Approval', requestedOn: 1796000000000 } },
+        ] },
+        { skill: 'Abgelehnt', points: 0, totalPoints: 25, selfReporting: { type: 'Approval', requestedOn: 1796000000000, rejectedOn: 1796100000000 } },
+      ] })
     }
     return new Response('?', { status: 404 })
   }
@@ -109,7 +127,17 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const res = await memberSkilltree(db, env, ids.muster!, { showUsername: true, isSelf: true }, fetcher)
     expect(res).toMatchObject({ state: 'linked', username: 'muster.lms', error: null })
     if (!res.enabled) throw new Error('unerwartet')
-    expect(res.projects[0]).toMatchObject({ projectId: 'grund', level: 3, totalLevels: 5, points: 1240, totalPoints: 2000, subjects: [{ name: 'Funk', points: 45, totalPoints: 100 }] })
+    expect(res.projects[0]).toMatchObject({ projectId: 'grund', level: 3, totalLevels: 5, points: 1240, totalPoints: 2000, subjects: [{ name: 'Funk', points: 45, totalPoints: 100, skillsAchieved: 2, totalSkills: 4 }] })
+    const pr = res.projects[0]!
+    expect(pr.rank).toEqual({ position: 8, of: 25 })
+    // erreichte Abzeichen zuerst
+    expect(pr.badges?.map(b => [b.name, b.achieved])).toEqual([['Grundlagen', true], ['Funker', false]])
+    expect(pr.badges?.[0]?.achievedOn).toBe('2026-11-02T18:00:00.000Z')
+    // Skills aus Gruppen eingerechnet, neueste zuerst; Datum als Text oder Millisekunden
+    expect(pr.recent?.map(r => r.name)).toEqual(['PRC-152', 'Funkdisziplin'])
+    expect(pr.recent?.[0]).toMatchObject({ subject: 'Funk', achievedOn: new Date(1793520000000).toISOString() })
+    // abgelehnte Meldungen warten nicht mehr
+    expect(pr.pending).toEqual([{ name: 'Relais', subject: 'Funk', requestedOn: new Date(1796000000000).toISOString() }])
     const tokenCall = calls.find(c => c.url.endsWith('/oauth/token'))!
     expect(new URLSearchParams(tokenCall.body).get('grant_type')).toBe('client_credentials')
     expect(new URLSearchParams(tokenCall.body).get('proxy_user')).toBe('muster.lms')
@@ -123,6 +151,18 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const before = calls.length
     await memberSkilltree(db, env, ids.muster!, { showUsername: false, isSelf: false }, fetcher)
     expect(calls.length).toBe(before)
+  })
+
+  it('Details fallen einzeln aus: Rest bleibt stehen', async () => {
+    const { fetcher } = fakeSkilltree()
+    const flaky: Fetcher = async (u, init) => (new URL(u).pathname.endsWith('/badges/summary') ? new Response('kaputt', { status: 500 }) : fetcher(u, init))
+    const cfg = { enabled: true, url: 'https://lms.example.invalid', projects: [] }
+    const p = await fetchProjectProgress(cfg, { projectId: 'grund', name: 'Grund', secret: 'geheim-1', areaId: null }, 'muster.lms', flaky, { detail: true })
+    expect(p).toMatchObject({ error: null, level: 3, badges: null, rank: { position: 8, of: 25 } })
+    expect(p.recent).toHaveLength(2)
+    // ohne detail keine Zusatzabfragen
+    const light = await fetchProjectProgress(cfg, { projectId: 'grund', name: 'Grund', secret: 'geheim-1', areaId: null }, 'muster.lms', flaky)
+    expect(light).toMatchObject({ rank: null, badges: null, recent: null, pending: null })
   })
 
   it('Skilltree nicht erreichbar → Hinweis statt Absturz', async () => {
