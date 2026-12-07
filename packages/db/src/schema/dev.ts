@@ -159,3 +159,18 @@ export const featureTester = mysqlTable('feature_tester', {
   addedAt: createdAt(),
   addedById: fk().references(() => member.id, { onDelete: 'set null' }),
 })
+
+/*
+ * 08 Als Mitglied ansehen: Protokoll jeder Ansicht (wer, wen, wann, wie lange). Die laufende Ansicht hängt über
+ * session.view_as_id an der Sitzung des Superusers; die Sitzungen des Mitglieds bleiben unberührt.
+ * ended_at bleibt leer, solange sie läuft; abgelaufene schließt der Server beim nächsten Aufruf oder der Job dev:view-as.
+ */
+export const devViewAs = mysqlTable('dev_view_as', {
+  id: pk(),
+  viewerId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  startedAt: instant().notNull(),
+  expiresAt: instant().notNull(),
+  endedAt: instant(),
+  endReason: mysqlEnum(['beendet', 'abgelaufen', 'ungueltig', 'ersetzt']),
+}, t => [index('dev_view_as_started_idx').on(t.startedAt), index('dev_view_as_open_idx').on(t.endedAt, t.expiresAt)])

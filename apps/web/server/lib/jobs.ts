@@ -32,6 +32,7 @@ import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
+import { closeExpiredViews } from './view-as.ts'
 
 export interface JobContext {
   db: Database
@@ -316,6 +317,17 @@ export const JOBS: JobDef[] = [
       const res = await snapshotDbSizes(db, now)
       if (res.pruned || res.migrations) console.info(`[db:snapshot] ${res.tables} Tabellen gemessen, ${res.pruned} alte Messungen gelöscht, ${res.migrations} Migrationen neu gesehen`)
       return res
+    },
+  },
+  {
+    // Entwicklerportal › 08: abgelaufene Ansichten als Mitglied schließen und protokollieren, auch ohne weiteren Aufruf
+    name: 'dev:view-as',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    async run({ db }, now) {
+      const n = await closeExpiredViews(db, now)
+      if (n) console.info(`[dev:view-as] ${n} abgelaufene Ansicht(en) geschlossen`)
+      return n
     },
   },
 ]

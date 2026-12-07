@@ -184,6 +184,12 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           state="ok"
           :sub="`Tester: ${data.flags.testers} ${data.flags.testers === 1 ? 'Person' : 'Personen'}`"
         />
+        <DevTile
+          to="/entwickler/ansicht"
+          label="Als Mitglied ansehen"
+          :value="data.viewAs.week"
+          :sub="`${data.viewAs.week === 1 ? 'Ansicht' : 'Ansichten'} in 7 Tagen`"
+        />
       </div>
       <div class="grid gap-4 min-[1100px]:grid-cols-2">
         <EuCard>

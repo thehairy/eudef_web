@@ -1,5 +1,7 @@
 <template>
   <UApp :locale="de">
+    <!-- Entwicklerportal › 08: Band „Du siehst das Portal als …“ auf jeder Seite, solange eine Ansicht läuft -->
+    <ViewAsBanner />
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>

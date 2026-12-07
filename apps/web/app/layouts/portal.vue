@@ -36,7 +36,8 @@ watch(menuOpen, (open) => {
   if (import.meta.client) document.documentElement.classList.toggle('overflow-hidden', open)
 })
 onMounted(() => {
-  if (me.value?.state === 'member') void pwa.sync()
+  // Als Mitglied ansehen (08): kein Push-Abo dieses Geräts für das Mitglied melden
+  if (me.value?.state === 'member' && !me.value.viewAs) void pwa.sync()
   window.addEventListener('keydown', onKey)
   wide?.addEventListener('change', onWide)
 })

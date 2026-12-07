@@ -225,8 +225,9 @@ export async function deliverWelcome(db: Db, member: { id: number, callsign: str
 /* ------------------------------------------------------------------ Posteingang */
 
 /** Eigene Nachrichten, neueste zuerst; dazu Anzahl ungelesen und alle noch zu bestätigenden */
-export async function loadInbox(db: Db, member: { id: number, callsign: string }, opts: { limit?: number } = {}, now = new Date()) {
-  await deliverWelcome(db, member, now)
+export async function loadInbox(db: Db, member: { id: number, callsign: string }, opts: { limit?: number, readOnly?: boolean } = {}, now = new Date()) {
+  // Als Mitglied ansehen (08, readOnly): keine fällige Willkommensnachricht zustellen
+  if (!opts.readOnly) await deliverWelcome(db, member, now)
   const base = and(eq(s.notificationReceipt.memberId, member.id), isNull(s.notification.withdrawnAt))
   const cols = {
     id: s.notification.id, kind: s.notification.kind, title: s.notification.title, body: s.notification.body, link: s.notification.link,

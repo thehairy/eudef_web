@@ -7,5 +7,5 @@ const Query = z.object({ limit: z.coerce.number().int().min(1).max(200).default(
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const { limit } = await getValidatedQuery(event, Query.parse)
-  return loadInbox(useDb(), { id: auth.memberId, callsign: auth.card.callsign }, { limit })
+  return loadInbox(useDb(), { id: auth.memberId, callsign: auth.card.callsign }, { limit, readOnly: !!auth.viewAs })
 })

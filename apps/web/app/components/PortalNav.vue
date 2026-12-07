@@ -16,10 +16,12 @@ const member = computed(() => props.me.member)
 const isMember = computed(() => props.me.state === 'member')
 const hasAccount = computed(() => props.me.state === 'member' || props.me.state === 'discharged')
 const dev = computed(() => route.path === '/entwickler' || route.path.startsWith('/entwickler/'))
+/* 08 Als Mitglied ansehen: Karte zeigt das Mitglied, „Abmelden“ wird „Ansicht beenden“; im Entwicklerportal nur 08 */
+const { viewAs, end: endViewAs } = useViewAs()
 
 /* Volle Navigation nur für Freigeschaltete; nicht Freigeschaltete sehen nur ihr Profil, Entlassene nichts. */
 const items = computed(() => {
-  if (dev.value) return DEV_NAV
+  if (dev.value) return viewAs.value ? DEV_NAV.filter(i => i.to === '/entwickler/ansicht') : DEV_NAV
   if (isMember.value && member.value) {
     const perms = member.value.permissions as string[]
     return visibleNav(PORTAL_NAV, key => perms.includes(key), member.value.isSuperuser)
@@ -225,14 +227,15 @@ function isActive(to: string) {
     <EuCard
       as="div"
       class="p-3.5"
-
+      :class="viewAs ? 'border-[1.5px] border-dashed border-warn' : ''"
       data-testid="logged-in-as"
     >
       <EuLabel
         as="p"
         class="m-0"
+        :class="viewAs ? 'text-warn-text' : ''"
       >
-        EINGELOGGT ALS
+        {{ viewAs ? 'ANSICHT ALS' : 'EINGELOGGT ALS' }}
       </EuLabel>
       <p class="mx-0 mt-1.5 mb-0 font-display font-bold text-[22px] leading-[1.1]">
         {{ name }}
@@ -286,6 +289,16 @@ function isActive(to: string) {
           /><path d="M4 21c0-4 4-6 8-6s8 2 8 6" /></svg>Konto &amp; Datenschutz
         </EuButton>
         <EuButton
+          v-if="viewAs"
+          size="s"
+          class="mt-3 border-warn text-warn-text"
+          data-testid="view-as-end-side"
+          @click="endViewAs()"
+        >
+          Ansicht beenden
+        </EuButton>
+        <EuButton
+          v-else
           size="s"
           class="mt-3 border-line-strong"
           @click="logout"
@@ -304,7 +317,13 @@ function isActive(to: string) {
         </EuButton>
       </div>
       <p
-        v-if="dev"
+        v-if="viewAs"
+        class="mx-0 mt-2.5 mb-0 border-l-2 border-warn pl-2 text-[12px] leading-[1.45] text-ink-muted"
+      >
+        Du bist <b class="text-ink">{{ viewAs.viewer }}</b>. Nichts wird gespeichert, nichts als gelesen markiert.
+      </p>
+      <p
+        v-else-if="dev"
         class="mx-0 mt-2.5 mb-0 border-l-2 border-warn pl-2 text-[12px] leading-[1.45] text-ink-muted"
       >
         Nur Superuser. Alles hier wirkt auf das <b class="text-ink">Live-Portal</b>.
