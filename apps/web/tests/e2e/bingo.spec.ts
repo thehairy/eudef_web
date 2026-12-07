@@ -13,6 +13,18 @@ import { openDb } from './support/seed.ts'
 test.describe('Missions-Bingo', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
 
+  // Die laufende Test-Mission stünde sonst auf der Landingpage („Nächste Einsätze“, max. 6) und verdrängt andere Tests
+  // eslint-disable-next-line no-empty-pattern -- Playwright verlangt ein Objektmuster als erstes Argument
+  test.afterEach(async ({}, info) => {
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.delete(s.mission).where(like(s.mission.title, `E2E Bingo-Op ${variantOf(info.project.name)}`))
+    }
+    finally {
+      await pool.end()
+    }
+  })
+
   test('Modul an, Opt-in im Konto, Karte und Meldung in der laufenden Mission', async ({ page, browser }, info) => {
     const v = variantOf(info.project.name)
     const boss = await reset('bingoboss', info)
