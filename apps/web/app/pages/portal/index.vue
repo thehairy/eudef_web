@@ -105,7 +105,7 @@ const stats = computed(() => {
           <EuButton
             size="s"
             variant="warn"
-            :to="`/portal/einsaetze/${f.operationId}`"
+            :to="`/portal/einsaetze/${f.operationId}?feedback=1`"
           >
             Feedback geben
           </EuButton>

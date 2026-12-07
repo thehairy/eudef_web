@@ -24,10 +24,12 @@ import type { Db } from './people.ts'
 async function roleHoursOf(db: Db, memberIds: number[]) {
   const out = new Map<number, Map<number, number>>()
   const events = new Map<number, Map<number, number>>()
-  if (!memberIds.length) return { hours: out, events }
+  const areaEvents = new Map<number, Map<number, number>>()
+  if (!memberIds.length) return { hours: out, events, areaEvents }
   const rows = await db.select({
     memberId: s.participation.memberId,
     roleId: s.participation.roleId,
+    areaId: s.participation.areaId,
     credit: sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number),
     required: s.aar.feedbackRequired,
     fb: s.missionFeedback.id,
@@ -37,8 +39,14 @@ async function roleHoursOf(db: Db, memberIds: number[]) {
     .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
     .where(inArray(s.participation.memberId, memberIds))
   for (const r of rows) {
-    if (r.memberId == null || r.roleId == null) continue
+    if (r.memberId == null) continue
     if (hoursHeld({ feedbackRequired: !!r.required, submitted: r.fb != null, credit: r.credit })) continue
+    if (r.areaId != null) {
+      let a = areaEvents.get(r.memberId)
+      if (!a) areaEvents.set(r.memberId, a = new Map())
+      a.set(r.areaId, (a.get(r.areaId) ?? 0) + 1)
+    }
+    if (r.roleId == null) continue
     let m = out.get(r.memberId)
     if (!m) out.set(r.memberId, m = new Map())
     m.set(r.roleId, (m.get(r.roleId) ?? 0) + r.credit)
@@ -46,7 +54,7 @@ async function roleHoursOf(db: Db, memberIds: number[]) {
     if (!e) events.set(r.memberId, e = new Map())
     e.set(r.roleId, (e.get(r.roleId) ?? 0) + 1)
   }
-  return { hours: out, events }
+  return { hours: out, events, areaEvents }
 }
 
 /** Erreichte Meilensteine mehrerer Mitglieder */
@@ -74,6 +82,7 @@ export async function trainingProgress(db: Db, memberIds: number[]) {
     out.set(id, {
       roleHours: roleHours.hours.get(id) ?? new Map(),
       roleEvents: roleHours.events.get(id) ?? new Map(),
+      areaEvents: roleHours.areaEvents.get(id) ?? new Map(),
       areas: accounts.get(id) ?? new Map(),
       milestones: milestones.get(id) ?? new Set(),
     })
@@ -190,7 +199,7 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
     }
     for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
-      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : c.kind === 'roleEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
+      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
     }
     return {
       ruleId: r.id,

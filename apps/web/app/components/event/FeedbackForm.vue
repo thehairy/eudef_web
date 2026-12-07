@@ -65,15 +65,20 @@ function load() {
     /* Entwurf unlesbar: leer anfangen */
   }
 }
-const open = ref(!props.submitted)
+/* Standardmäßig eingeklappt: erst die Infos zum Event, der Bogen öffnet sich per Knopf
+   (vom Dashboard „Feedback geben“ mit ?feedback=1 direkt offen) */
+const route = useRoute()
+const open = ref(!props.submitted && route.query.feedback === '1')
+const box = ref<HTMLElement | null>(null)
 const msg = ref('')
 load()
 onMounted(() => {
   if (!props.submitted) load()
+  if (open.value) box.value?.scrollIntoView({ block: 'start' })
 })
-watch(() => [props.submitted, props.form], () => {
-  load()
-  open.value = !props.submitted
+watch(() => [props.submitted, props.form], () => load())
+watch(() => props.submitted, () => {
+  open.value = false
 })
 
 function answers(): AarAnswer[] {
@@ -195,10 +200,14 @@ function cancel() {
   <!-- Bogen -->
   <section
     v-else
+    ref="box"
     class="rounded-md border border-gold-line bg-surface-200"
     data-testid="feedback-form"
   >
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-5 py-3.5">
+    <div
+      class="flex flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3.5"
+      :class="open && 'border-b border-line'"
+    >
       <EuLabel class="text-gold-text">
         {{ submitted ? 'FEEDBACK BEARBEITEN' : 'FEEDBACK AUSSTEHEND' }}
       </EuLabel>
@@ -217,8 +226,22 @@ function cancel() {
       >
         Abbrechen
       </EuButton>
+      <EuButton
+        v-else
+        size="s"
+        :variant="open ? 'ghost' : 'primary'"
+        class="ml-auto"
+        :aria-expanded="open"
+        data-testid="feedback-open"
+        @click="open = !open"
+      >
+        {{ open ? 'Einklappen' : 'Feedback ausfüllen' }}
+      </EuButton>
     </div>
-    <div class="flex flex-col gap-6 p-5">
+    <div
+      v-if="open"
+      class="flex flex-col gap-6 p-5"
+    >
       <p
         v-if="!form.length"
         class="m-0 text-[13px] text-ink-muted"

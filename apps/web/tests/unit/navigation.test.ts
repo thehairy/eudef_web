@@ -5,7 +5,7 @@ describe('groupNav', () => {
   it('fasst 06 Adminpanel mit seinen Unterpunkten zusammen, andere Unterpunkte bleiben einzeln', () => {
     const groups = groupNav(PORTAL_NAV)
     const admin = groups.find(g => g.item.no === '06')
-    expect(admin?.children.map(c => c.no)).toEqual(['06.1', '06.2', '06.3', '06.4'])
+    expect(admin?.children.map(c => c.no)).toEqual(['06.1', '06.2', '06.3', '06.4', '06.5'])
     expect(groups.find(g => g.item.no === '02.1')?.children).toEqual([])
     expect(groups.find(g => g.item.no === '07')?.children).toEqual([])
     expect(groups.flatMap(g => [g.item, ...g.children])).toEqual(PORTAL_NAV)
@@ -20,12 +20,13 @@ describe('groupNav', () => {
     const admin = groupNav(PORTAL_NAV).find(g => g.item.no === '06')!
     expect(admin.children.map(c => `${c.label} ${c.to}`)).toEqual([
       'Missionen /portal/admin/missionen',
+      'Rollen & Bereiche /portal/admin/rollen',
       'Personal /portal/admin/personal',
       'Verbindungen /portal/admin/verbindungen',
       'Portal & Rechte /portal/admin/portal',
     ])
     const ts = visibleNav(PORTAL_NAV, k => k === 'teamspeak.manage', false).map(i => i.no)
-    expect(ts).toContain('06.3')
+    expect(ts).toContain('06.4')
     expect(ts).not.toContain('06.1')
   })
 })
