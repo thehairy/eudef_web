@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "aba04df7-f218-4665-ba47-d61945cfbcb3",
+  "id": "105a6b7a-2a82-4afe-b208-beae918d8481",
   "prevId": "ee3ae9b1-b236-4e5a-bfd4-fdf7cd2c13f4",
   "tables": {
     "account_setting": {
@@ -2021,6 +2021,314 @@
       "uniqueConstraints": {},
       "checkConstraint": {}
     },
+    "aar_answer": {
+      "name": "aar_answer",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "feedback_id": {
+          "name": "feedback_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "target_member_id": {
+          "name": "target_member_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "pick_member_id": {
+          "name": "pick_member_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "value": {
+          "name": "value",
+          "type": "int",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "text": {
+          "name": "text",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        }
+      },
+      "indexes": {
+        "aar_answer_feedback_idx": {
+          "name": "aar_answer_feedback_idx",
+          "columns": [
+            "feedback_id"
+          ],
+          "isUnique": false
+        },
+        "aar_answer_question_idx": {
+          "name": "aar_answer_question_idx",
+          "columns": [
+            "question_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "aar_answer_feedback_id_mission_feedback_id_fk": {
+          "name": "aar_answer_feedback_id_mission_feedback_id_fk",
+          "tableFrom": "aar_answer",
+          "tableTo": "mission_feedback",
+          "columnsFrom": [
+            "feedback_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "aar_answer_question_id_aar_question_id_fk": {
+          "name": "aar_answer_question_id_aar_question_id_fk",
+          "tableFrom": "aar_answer",
+          "tableTo": "aar_question",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "aar_answer_target_member_id_member_id_fk": {
+          "name": "aar_answer_target_member_id_member_id_fk",
+          "tableFrom": "aar_answer",
+          "tableTo": "member",
+          "columnsFrom": [
+            "target_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "aar_answer_pick_member_id_member_id_fk": {
+          "name": "aar_answer_pick_member_id_member_id_fk",
+          "tableFrom": "aar_answer",
+          "tableTo": "member",
+          "columnsFrom": [
+            "pick_member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "aar_answer_id": {
+          "name": "aar_answer_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "aar_question": {
+      "name": "aar_question",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "key": {
+          "name": "key",
+          "type": "varchar(32)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "section": {
+          "name": "section",
+          "type": "enum('mission','story','training','players','lead','role','equipment','comments')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "varchar(255)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "type": {
+          "name": "type",
+          "type": "enum('scale','yesno','choice','percent','text','person')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "target": {
+          "name": "target",
+          "type": "enum('none','each_zeus')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'none'"
+        },
+        "required": {
+          "name": "required",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "in_stats": {
+          "name": "in_stats",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "restricted": {
+          "name": "restricted",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "options": {
+          "name": "options",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "conditions": {
+          "name": "conditions",
+          "type": "json",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort": {
+          "name": "sort",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "active": {
+          "name": "active",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "updated_by_id": {
+          "name": "updated_by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "aar_question_updated_by_id_member_id_fk": {
+          "name": "aar_question_updated_by_id_member_id_fk",
+          "tableFrom": "aar_question",
+          "tableTo": "member",
+          "columnsFrom": [
+            "updated_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "aar_question_id": {
+          "name": "aar_question_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {
+        "aar_question_key_unique": {
+          "name": "aar_question_key_unique",
+          "columns": [
+            "key"
+          ]
+        }
+      },
+      "checkConstraint": {}
+    },
     "absence": {
       "name": "absence",
       "columns": {
@@ -2278,85 +2586,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "rating_mission": {
-          "name": "rating_mission",
-          "type": "tinyint unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rating_zeus": {
-          "name": "rating_zeus",
-          "type": "tinyint unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "rating_team": {
-          "name": "rating_team",
-          "type": "tinyint unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "rating_lead": {
-          "name": "rating_lead",
-          "type": "tinyint unsigned",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "best_member_id": {
-          "name": "best_member_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "best_reason": {
-          "name": "best_reason",
-          "type": "varchar(512)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "worst_member_id": {
-          "name": "worst_member_id",
-          "type": "int unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "worst_reason": {
-          "name": "worst_reason",
-          "type": "varchar(512)",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "''"
-        },
-        "comment_good": {
-          "name": "comment_good",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "comment_change": {
-          "name": "comment_change",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "comment_other": {
-          "name": "comment_other",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
         "as_zeus": {
           "name": "as_zeus",
           "type": "boolean",
@@ -2425,32 +2654,6 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
-        },
-        "mission_feedback_best_member_id_member_id_fk": {
-          "name": "mission_feedback_best_member_id_member_id_fk",
-          "tableFrom": "mission_feedback",
-          "tableTo": "member",
-          "columnsFrom": [
-            "best_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
-        },
-        "mission_feedback_worst_member_id_member_id_fk": {
-          "name": "mission_feedback_worst_member_id_member_id_fk",
-          "tableFrom": "mission_feedback",
-          "tableTo": "member",
-          "columnsFrom": [
-            "worst_member_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {
@@ -2462,12 +2665,7 @@
         }
       },
       "uniqueConstraints": {},
-      "checkConstraint": {
-        "mission_feedback_rating_chk": {
-          "name": "mission_feedback_rating_chk",
-          "value": "`mission_feedback`.`rating_mission` BETWEEN 1 AND 5 AND `mission_feedback`.`rating_team` BETWEEN 1 AND 5 AND `mission_feedback`.`rating_lead` BETWEEN 1 AND 5 AND (`mission_feedback`.`rating_zeus` IS NULL OR `mission_feedback`.`rating_zeus` BETWEEN 1 AND 5)"
-        }
-      }
+      "checkConstraint": {}
     },
     "person_feedback": {
       "name": "person_feedback",
@@ -13563,7 +13761,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('role_hours','area_operation','area_training','milestone','role_events','area_events')",
+          "type": "enum('role_hours','area_operation','area_training','milestone','role_events')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -13883,7 +14081,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('role_hours','area_operation','area_training','milestone','role_events','area_events')",
+          "type": "enum('role_hours','area_operation','area_training','milestone','role_events')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false

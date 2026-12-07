@@ -28,6 +28,18 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
   const ALL = ['mission.create', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
+  /** Feedbackbogen aus den mitgelieferten Fragen (Schlüssel mission, zeus, team, lead, best, worst, good) */
+  const qid: Record<string, number> = {}
+  type Fb = { mission?: number, zeus?: number, team?: number, lead?: number, best?: number, bestWhy?: string, worst?: number, worstWhy?: string, good?: string }
+  const fb = (f: Fb) => ({
+    answers: [
+      ...(['mission', 'team', 'lead'] as const).filter(k => f[k] != null).map(k => ({ questionId: qid[k]!, targetId: null, value: f[k]!, text: '', memberId: null })),
+      ...(f.zeus != null ? [{ questionId: qid.zeus!, targetId: ids.zeus!, value: f.zeus, text: '', memberId: null }] : []),
+      ...(f.best ? [{ questionId: qid.best!, targetId: null, value: null, text: f.bestWhy ?? '', memberId: f.best }] : []),
+      ...(f.worst ? [{ questionId: qid.worst!, targetId: null, value: null, text: f.worstWhy ?? '', memberId: f.worst }] : []),
+      ...(f.good ? [{ questionId: qid.good!, targetId: null, value: null, text: f.good, memberId: null }] : []),
+    ],
+  })
   const future = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
 
   const expectError = async (p: Promise<unknown>, status: number, text?: string) => {
@@ -62,6 +74,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   })
 
   beforeAll(async () => {
+    for (const q of await db.select({ id: s.aarQuestion.id, key: s.aarQuestion.key }).from(s.aarQuestion)) if (q.key) qid[q.key] = q.id
     const area = async (code: string) => insertId(db.insert(s.area).values({ code: `${code}${tag}`.slice(0, 16), name: `${tag} ${code}`, color: '#888888' }))
     ids.areaInf = await area('I')
     ids.areaMed = await area('M')
@@ -165,28 +178,44 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)?.hours).toBe(4)
     const before = (await accountsOf(db, [ids.muster!])).accounts.get(ids.muster!)!
     expect(before.get(ids.areaMed!)).toMatchObject({ operation: 0, held: 4 })
-    await expectError(submitFeedback(db, viewer('muster'), op, { mission: 4, zeus: null, team: 4, lead: 4, best: null, bestWhy: '', worst: null, worstWhy: '', good: '', change: '', other: '' }), 400, 'Zeus')
-    await expectError(submitFeedback(db, viewer('gast'), op, { mission: 4, zeus: 4, team: 4, lead: 4, best: null, bestWhy: '', worst: null, worstWhy: '', good: '', change: '', other: '' }), 403)
-    await submitFeedback(db, viewer('muster'), op, { mission: 5, zeus: 4, team: 4, lead: 3, best: ids.probe!, bestWhy: 'Ruhig', worst: ids.neu!, worstWhy: 'Zu laut', good: 'Briefing', change: '', other: '' })
+    await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, team: 4, lead: 4 })), 400, 'Zeus')
+    await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 9, zeus: 4, team: 4, lead: 4 })), 400, 'Ungültig')
+    await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 4, best: ids.gast! })), 400, 'Bester Spieler')
+    await expectError(submitFeedback(db, viewer('gast'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 4 })), 403)
+    await submitFeedback(db, viewer('muster'), op, fb({ mission: 5, zeus: 4, team: 4, lead: 3, best: ids.probe!, bestWhy: 'Ruhig', worst: ids.neu!, worstWhy: 'Zu laut', good: 'Briefing' }))
     const after = (await accountsOf(db, [ids.muster!])).accounts.get(ids.muster!)!
     // Medizin 4 h, weitergegeben an Infanterie ×1 (ZR-04)
     expect(after.get(ids.areaMed!)).toMatchObject({ operation: 4, held: 0 })
     expect(after.get(ids.areaInf!)!.operation).toBe(4)
-    // Zeus bewertet sich nicht selbst
-    await submitFeedback(db, viewer('zeus'), op, { mission: 4, zeus: null, team: 4, lead: 4, best: null, bestWhy: '', worst: ids.neu!, worstWhy: 'Hinweis', good: '', change: '', other: '' })
+    // Zeus bewertet sich nicht selbst: die Frage je Zeus entfällt, eine Zeus-Note wird verworfen
+    const zeusView = (await eventView(db, op, viewer('zeus')))!
+    expect(zeusView.feedback.required && 'form' in zeusView.feedback && zeusView.feedback.form.some(q => q.key === 'zeus')).toBe(false)
+    await submitFeedback(db, viewer('zeus'), op, fb({ mission: 4, zeus: 5, team: 4, lead: 4, worst: ids.neu!, worstWhy: 'Hinweis' }))
+    const zeusAnswers = await db.select().from(s.aarAnswer).innerJoin(s.missionFeedback, eq(s.missionFeedback.id, s.aarAnswer.feedbackId)).where(eq(s.missionFeedback.memberId, ids.zeus!))
+    expect(zeusAnswers.some(a => a.aar_answer.questionId === qid.zeus)).toBe(false)
+    // Bearbeiten ersetzt die Antworten
+    await submitFeedback(db, viewer('muster'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 3, best: ids.probe!, bestWhy: 'Ruhig', worst: ids.neu!, worstWhy: 'Zu laut', good: 'Briefing' }))
+    const mine = (await eventView(db, op, viewer('muster')))!.feedback
+    expect(mine.required && 'submitted' in mine && mine.submitted!.answers.find(a => a.questionId === qid.mission)?.value).toBe(4)
     // Bearbeiten nach Ablauf der Frist
-    await expectError(submitFeedback(db, viewer('muster'), op, { mission: 1, zeus: 1, team: 1, lead: 1, best: null, bestWhy: '', worst: null, worstWhy: '', good: '', change: '', other: '' }, new Date(Date.now() + 10 * 864e5)), 409, 'Frist')
+    await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 1, zeus: 1, team: 1, lead: 1 }), new Date(Date.now() + 10 * 864e5)), 409, 'Frist')
   })
 
   it('Auswertung anonym; mit Namen und „schlechtester Spieler“ nur mit Recht (FB-06, FB-07, FB-08, AA-30)', async () => {
     const op = ids.op1!
     const plain = (await eventView(db, op, viewer('probe')))!
-    expect(plain.feedback.results).toMatchObject({ count: 2, withNames: false, seeWorst: false, worst: [], outstanding: [] })
-    expect(plain.feedback.results!.best).toEqual([{ name: `${tag}-probe`, n: 1 }])
-    expect(plain.feedback.results!.texts.every(t => t.who === 'Anonym')).toBe(true)
+    const res = (v: typeof plain, key: string) => v.feedback.results!.questions.find(q => q.key === key)
+    expect(plain.feedback.results).toMatchObject({ count: 2, withNames: false, seeWorst: false, outstanding: [] })
+    expect(plain.feedback.results!.missionAvg).toBe(4)
+    expect(res(plain, 'zeus')!.byTarget).toEqual([{ name: `${tag}-zeus`, avg: 4, count: 1 }])
+    expect(res(plain, 'best')!.votes).toEqual([{ name: `${tag}-probe`, n: 1 }])
+    expect(res(plain, 'best')!.texts).toEqual([])
+    expect(res(plain, 'worst')).toBeUndefined()
+    expect(res(plain, 'good')!.texts).toEqual([{ who: 'Anonym', about: '', text: 'Briefing' }])
     expect(plain.feedback.results!.outstandingCount).toBe(2)
     const full = (await eventView(db, op, viewer('chef', ['feedback.view', 'feedback.worst'])))!
-    expect(full.feedback.results!.worst).toEqual([{ name: `${tag}-neu`, n: 2 }])
+    expect(res(full, 'worst')!.votes).toEqual([{ name: `${tag}-neu`, n: 2 }])
+    expect(res(full, 'best')!.texts).toEqual([{ who: `${tag}-muster`, about: `${tag}-probe`, text: 'Ruhig' }])
     expect(full.feedback.results!.outstanding.sort()).toEqual([`${tag}-neu`, `${tag}-probe`])
     expect(plain.result).toBe('Auftrag erfüllt')
     expect(plain.timeline).toEqual([{ time: '19:30', text: 'Phase 1' }])
