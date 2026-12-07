@@ -46,8 +46,9 @@ test.describe('Missions-Bingo', () => {
       await db.delete(s.bingoPlayer).where(inArray(s.bingoPlayer.memberId, [me.memberId!, mate.memberId!]))
       await db.insert(s.bingoPlayer).values({ memberId: mate.memberId! })
       await db.delete(s.bingoField).where(like(s.bingoField.text, `E2E Bingofeld ${v}%`))
-      // über den Mitspieler dieses Laufs: so landet es nie auf Karten des parallelen Laufs (dort wäre es gesperrt)
-      await db.insert(s.bingoField).values({ text: `E2E Bingofeld ${v}`, subjectId: mate.memberId!, createdById: mate.memberId! })
+      // Portal-Feld (ohne Ersteller) über den Mitspieler dieses Laufs: so landet es nie auf Karten des parallelen
+      // Laufs (dort wäre es gesperrt)
+      await db.insert(s.bingoField).values({ text: `E2E Bingofeld ${v}`, subjectId: mate.memberId! })
     }
     finally {
       await pool.end()
@@ -63,9 +64,12 @@ test.describe('Missions-Bingo', () => {
     }
     await expect(page.getByTestId('bingo-state')).toHaveText('An')
     await expect(page.getByTestId('bingo-pool')).toBeVisible()
-    // Feld bearbeiten (Superuser darf jedes); liegt auf keiner Karte einer laufenden Runde
-    const poolRow = page.getByTestId('bingo-pool-row').filter({ hasText: `E2E Bingofeld ${v}` })
-    await poolRow.getByTestId('bingo-pool-edit-open').click()
+    // Portal-Feld im Adminpanel anlegen und eines bearbeiten (liegt auf keiner Karte einer laufenden Runde)
+    await page.getByTestId('bingo-new-text').fill(`E2E Bingofeld ${v} Portal-Neu`)
+    await page.getByTestId('bingo-new-add').click()
+    await expect(page.getByTestId('bingo-pool-row').filter({ hasText: `E2E Bingofeld ${v} Portal-Neu` })).toContainText('Portal')
+    const editButton = page.getByRole('button', { name: `Feld „E2E Bingofeld ${v}“ bearbeiten` })
+    await editButton.click()
     await page.getByTestId('bingo-edit-text').fill(`E2E Bingofeld ${v} geändert`)
     await page.getByTestId('bingo-edit-save').click()
     await expect(page.getByTestId('bingo-pool-edit')).toHaveCount(0)

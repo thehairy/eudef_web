@@ -1,15 +1,16 @@
 <script setup lang="ts">
 /*
- * Feldpool des Missions-Bingos: Felder vorschlagen (allgemein oder über einen Mitspieler), bearbeiten und löschen
+ * Feldpool des Missions-Bingos: Felder vorschlagen (allgemein oder über einen Mitspieler) und löschen
  * (wer es vorgeschlagen hat, wer genannt ist, Superuser). Im Reiter „Bingo“ und im Adminpanel.
- * Neue Felder gelten ab der nächsten Runde; ausgeteilte Karten bleiben. Felder auf Karten einer laufenden Runde
- * lehnt der Server beim Bearbeiten ab.
+ * Im Adminpanel legt der Superuser Portal-Felder an und kann nur diese bearbeiten; Felder von Mitgliedern
+ * werden gelöscht und neu vorgeschlagen. Neue Felder gelten ab der nächsten Runde; ausgeteilte Karten bleiben.
+ * Felder auf Karten einer laufenden Runde lehnt der Server beim Bearbeiten ab.
  */
 import { BINGO_TEXT_MAX } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 type Pool = {
-  fields: { id: number, text: string, subject: string | null, subjectId: number | null, aboutMe: boolean, by: string, canDelete: boolean }[]
+  fields: { id: number, text: string, subject: string | null, subjectId: number | null, aboutMe: boolean, by: string, canEdit: boolean, canDelete: boolean }[]
   auto: { key: string, text: string, hint: string, on: boolean }[]
   people: { id: number, callsign: string }[]
 }
@@ -33,7 +34,7 @@ const shown = computed(() => {
 async function add() {
   busy.value = true
   try {
-    await $fetch('/api/bingo/fields', { method: 'POST', body: { text: text.value, subjectId: asSubject(subjectId.value) } })
+    await $fetch('/api/bingo/fields', { method: 'POST', body: { text: text.value, subjectId: asSubject(subjectId.value), portal: !!props.admin } })
     text.value = ''
     subjectId.value = ''
     await refresh()
@@ -105,11 +106,10 @@ async function remove(id: number) {
         Die Karten dieser Runde sind ausgeteilt. Neue Felder gelten ab dem nächsten Einsatz.
       </EuNotice>
       <form
-        v-if="!props.admin"
         class="grid items-end gap-2.5 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_auto]"
         @submit.prevent="add"
       >
-        <EuField label="Neues Feld">
+        <EuField :label="props.admin ? 'Neues Portal-Feld' : 'Neues Feld'">
           <EuInput
             v-model="text"
             :maxlength="BINGO_TEXT_MAX"
@@ -141,13 +141,17 @@ async function remove(id: number) {
           :disabled="busy || text.trim().length < 3"
           data-testid="bingo-new-add"
         >
-          Vorschlagen
+          {{ props.admin ? 'Anlegen' : 'Vorschlagen' }}
         </EuButton>
       </form>
       <p class="m-0 text-[12px] text-ink-dim">
         Personen sind nur wählbar, wenn sie Bingo im Konto angeschaltet haben. Felder über eine Person kommen nur in
-        Runden, in denen sie mitspielt, und nie auf ihre eigene Karte. Wer genannt ist, kann das Feld selbst bearbeiten oder entfernen. Felder auf Karten einer laufenden
-        Runde lassen sich erst nach der Runde bearbeiten.
+        Runden, in denen sie mitspielt, und nie auf ihre eigene Karte. Wer genannt ist, kann das Feld selbst entfernen. Eigene Felder
+        ändert man, indem man sie löscht und neu vorschlägt.
+        <template v-if="props.admin">
+          Hier angelegte Felder zeigen „Portal“ und lassen sich bearbeiten, außer sie liegen gerade in einer laufenden Runde
+          auf einer Karte.
+        </template>
       </p>
       <EuInput
         v-model="filter"
@@ -273,10 +277,11 @@ async function remove(id: number) {
                 </td>
                 <td class="px-3 py-2">
                   <div
-                    v-if="f.canDelete"
+                    v-if="f.canDelete || (props.admin && f.canEdit)"
                     class="flex justify-end gap-1.5"
                   >
                     <EuButton
+                      v-if="props.admin && f.canEdit"
                       size="s"
                       variant="secondary"
                       :aria-label="`Feld „${f.text}“ bearbeiten`"
@@ -286,6 +291,7 @@ async function remove(id: number) {
                       Bearbeiten
                     </EuButton>
                     <EuButton
+                      v-if="f.canDelete"
                       size="s"
                       variant="danger"
                       :aria-label="`Feld „${f.text}“ löschen`"

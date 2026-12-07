@@ -126,24 +126,32 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
   })
 
   let editId = 0
-  it('Bearbeiten: Rechte wie beim Löschen, Prüfungen wie beim Vorschlagen, gesperrt in laufender Runde', async () => {
-    editId = (await addBingoField(db, actor('test'), { text: `${tag} Funk vergessen`, subjectId: null })).id
-    await expect(updateBingoField(db, actor('probe'), editId, { text: `${tag} anders`, subjectId: null })).rejects.toThrow(/Bearbeiten dürfen/)
-    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Probe yappt`, subjectId: null })).rejects.toThrow(/gibt es schon/)
-    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.gast })).rejects.toThrow(/spielt nicht mit/)
+  it('Portal-Felder: nur Superuser legt an und bearbeitet; Felder von Mitgliedern nicht bearbeitbar; gesperrt in laufender Runde', async () => {
+    const su = { ...actor('gast'), isSuperuser: true }
+    await expect(addBingoField(db, actor('test'), { text: `${tag} Funk vergessen`, subjectId: null, portal: true })).rejects.toThrow(/nur Superuser/)
+    // ohne eigenes Opt-in, ohne Ersteller („Portal“)
+    editId = (await addBingoField(db, su, { text: `${tag} Funk vergessen`, subjectId: null, portal: true })).id
+    const [created] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, editId))
+    expect(created?.createdById).toBeNull()
+    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} anders`, subjectId: null })).rejects.toThrow(/nur Superuser/)
+    await expect(updateBingoField(db, su, editId, { text: `${tag} Probe yappt`, subjectId: null })).rejects.toThrow(/gibt es schon/)
+    await expect(updateBingoField(db, su, editId, { text: `${tag} Funk vergessen`, subjectId: ids.gast })).rejects.toThrow(/spielt nicht mit/)
+    // ein Feld eines Mitglieds: auch der Superuser bearbeitet es nicht
+    const [own] = await db.select().from(s.bingoField).where(and(eq(s.bingoField.createdById, ids.muster), like(s.bingoField.text, `${tag}%`)))
+    await expect(updateBingoField(db, su, own!.id, { text: `${tag} umgeschrieben`, subjectId: null })).rejects.toThrow(/löschen und neu/)
+    const pool = await bingoPool(db, su)
+    expect(pool.fields.find(f => f.id === own!.id)?.canEdit).toBe(false)
+    expect((await bingoPool(db, actor('test'))).fields.find(f => f.id === editId)?.canEdit).toBe(false)
     // noch auf keiner Karte: sofort änderbar, auch die Person
-    await updateBingoField(db, actor('test'), editId, { text: `${tag}  Funk  vergessen (Muster)`, subjectId: ids.muster })
-    const row = (await bingoPool(db, actor('test'))).fields.find(f => f.id === editId)
-    expect(row).toMatchObject({ text: `${tag} Funk vergessen (Muster)`, subject: `${tag}-muster`, subjectId: ids.muster, canDelete: true })
-    // die genannte Person darf es auch bearbeiten
-    await updateBingoField(db, actor('muster'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.muster })
+    await updateBingoField(db, su, editId, { text: `${tag}  Funk  vergessen (Muster)`, subjectId: ids.muster })
+    expect((await bingoPool(db, su)).fields.find(f => f.id === editId)).toMatchObject({ text: `${tag} Funk vergessen (Muster)`, subjectId: ids.muster, canEdit: true })
     // liegt es auf einer Karte der laufenden Runde, ist es gesperrt
     const [card] = await db.select().from(s.bingoCard).where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, ids.test)))
     await db.update(s.bingoCard).set({ cells: [...card!.cells.slice(0, 24), fieldRef(editId)] })
       .where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, ids.test)))
-    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} Funk weg`, subjectId: null })).rejects.toThrow(/laufenden Runde/)
+    await expect(updateBingoField(db, su, editId, { text: `${tag} Funk weg`, subjectId: null })).rejects.toThrow(/laufenden Runde/)
     // unverändert speichern ist kein Fehler
-    expect(await updateBingoField(db, actor('test'), editId, { text: `${tag} Funk vergessen`, subjectId: ids.muster })).toEqual({ ok: true })
+    expect(await updateBingoField(db, su, editId, { text: `${tag} Funk vergessen (Muster)`, subjectId: ids.muster })).toEqual({ ok: true })
   })
 
   it('Nach dem Ende schließt der Minutentakt die Runde ab (Discord-Post aus)', async () => {
@@ -157,7 +165,7 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
   })
 
   it('Nach der Runde lässt sich das Feld wieder bearbeiten', async () => {
-    await updateBingoField(db, actor('test'), editId, { text: `${tag} Funk weg`, subjectId: null })
+    await updateBingoField(db, { ...actor('gast'), isSuperuser: true }, editId, { text: `${tag} Funk weg`, subjectId: null })
     const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, editId))
     expect(f).toMatchObject({ text: `${tag} Funk weg`, subjectId: null })
   })
