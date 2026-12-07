@@ -10,7 +10,7 @@ const state = (p: Partial<JobState>): JobState => ({ lastRunAt: null, lastOkAt: 
 describe('Takt der Hintergrund-Jobs', () => {
   it('kennt die Jobs mit ihren Zeiten', () => {
     expect(JOBS.map(j => [j.name, j.dailyAtUtc ?? 'Takt'])).toEqual([
-      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['teamspeak:sync', 'Takt'], ['training:grants', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'],
+      ['missions:autoassign', 'Takt'], ['discord:outbox', 'Takt'], ['discord:roles', 'Takt'], ['discord:missions', 'Takt'], ['teamspeak:sync', 'Takt'], ['training:grants', 'Takt'], ['changelog:tick', 'Takt'], ['sanctions:decay', '03:15'], ['privacy:retention', '03:30'],
     ])
   })
 

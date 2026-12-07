@@ -6,12 +6,14 @@
  * Zeiten in UTC.
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
+import { runChangelogTick } from './changelog-github.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
 import { purgeInterviewRequests } from './interviews.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
+import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
 import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
@@ -24,6 +26,8 @@ export interface JobContext {
   /** NUXT_PUBLIC_SITE_URL für Links in Discord-Posts */
   siteUrl: string
   teamspeak: TsEnvDefaults
+  /** 07 Changelog: Eingang aus GitHub, „sobald live“ */
+  github: GithubConfig
 }
 
 export interface JobDef {
@@ -119,6 +123,17 @@ export const JOBS: JobDef[] = [
       const n = await applyTrainingGrants(db, {}, now)
       if (n) console.info(`[training:grants] ${n} Freigabe(n) vergeben`)
       return n
+    },
+  },
+  {
+    // 07 Changelog: Eingang aus GitHub, geplante und „sobald live“ wartende Ausgaben veröffentlichen
+    name: 'changelog:tick',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, github, siteUrl }, now) {
+      const res = await runChangelogTick(db, github, siteUrl, now)
+      if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} PRs im Eingang, ${res.published} Ausgaben veröffentlicht`)
+      return res
     },
   },
   {

@@ -2,7 +2,7 @@ import { json, mediumtext, mysqlEnum, mysqlTable, text, uniqueIndex, varchar } f
 import { createdAt, day, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
-/* Kataloge, Modset, Changelog, Einstellungen. */
+/* Kataloge, Modset, Einstellungen (Changelog: changelog.ts). */
 
 export const catalogMap = mysqlTable('catalog_map', {
   id: pk(),
@@ -116,18 +116,6 @@ export const workshopInfo = mysqlTable('workshop_info', {
   /** false: Steam kennt die ID nicht oder sie ist privat */
   found: flag(),
   fetchedAt: instant().notNull(),
-})
-
-/** Changelog (Menü 07) */
-export const changelogEntry = mysqlTable('changelog_entry', {
-  id: pk(),
-  date: day().notNull(),
-  title: varchar({ length: 255 }).notNull(),
-  tags: json().$type<string[]>().notNull(),
-  items: json().$type<string[]>().notNull(),
-  createdAt: createdAt(),
-  /** Zuletzt in den Changelog-Channel auf Discord gepostet */
-  discordPostedAt: instant(),
 })
 
 /**
