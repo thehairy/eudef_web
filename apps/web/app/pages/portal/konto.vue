@@ -269,6 +269,8 @@ async function withdrawDeletion() {
           </div>
         </EuCard>
 
+        <PushSettings v-if="!discharged" />
+
         <EuCard
           v-if="!discharged"
           aria-label="Darstellung"

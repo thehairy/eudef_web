@@ -98,6 +98,18 @@ Website läuft, der Website-Prozess selbst; doppelte Läufe verhindert die Sperr
 `not-due`, `locked`, `error`) und HTTP 500, wenn ein Job fehlschlug, dann meldet Plesk den Fehler. Der Schlüssel geht
 als `?key=` oder als Header `Authorization: Bearer …`; ohne `NUXT_CRON_SECRET` gibt es den Endpunkt nicht.
 
+## Portal als App (PWA) und Push
+
+Manifest, Symbole, `sw.js` und `offline.html` liegen in `public/` und kommen auf dem Webhosting direkt vom Webserver
+(Dokumentenstamm). Push braucht `NUXT_SECRET_KEY` (verschlüsselt den privaten Push-Schlüssel, Einstellung `push.vapid`)
+und `NUXT_PUBLIC_SITE_URL` mit https (Kontaktadresse für die Push-Dienste; Apple lehnt Platzhalter wie localhost ab).
+Ausgehende https-Verbindungen zu `fcm.googleapis.com`, `*.push.apple.com` und `*.push.services.mozilla.com` müssen
+erlaubt sein. Zugestellt wird im Job `push:send` (Takt) und direkt nach jeder neuen Benachrichtigung.
+Prüfen nach dem Ausrollen: Konto › „App & Push“ einschalten, „Test senden“. Kommt nichts an, steht der Grund im
+Protokoll der Node-Anwendung (`[push]`) bzw. in `outbox.last_error` (kind `push.notify`).
+Wird `sw.js` vom Webserver lange zwischengespeichert, kommen Änderungen am Service Worker verzögert an (Browser prüfen
+spätestens nach 24 Stunden); bei Bedarf in Plesk für `/sw.js` den Header `Cache-Control: no-cache` setzen.
+
 ## Backup
 
 Plesk: portal.eudef.eu › Backup und Wiederherstellen (Datenbank einschließen), vor jedem Update und regelmäßig.

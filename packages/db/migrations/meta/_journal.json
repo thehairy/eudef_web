@@ -260,6 +260,13 @@
       "when": 1796599868356,
       "tag": "0037_dashboard_recap",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "5",
+      "when": 1796603104736,
+      "tag": "0038_push_subscription",
+      "breakpoints": true
     }
   ]
 }

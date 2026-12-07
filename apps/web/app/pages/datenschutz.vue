@@ -151,9 +151,19 @@ const cookies = [
       Anfrage löschen wir {{ INTERVIEW_RETENTION_DAYS }} Tage nach dem Termin bzw. der letzten Änderung (Art. 6 Abs. 1 lit. b DSGVO).
     </p>
     <p>
+      Push-Benachrichtigungen sind freiwillig und gelten je Gerät: Nur wenn du sie auf deiner Kontoseite einschaltest und dein
+      Browser bzw. Gerät zustimmt, speichern wir die Adresse, die dein Browser dafür bei seinem Push-Dienst angelegt hat, zwei
+      Schlüssel zum Verschlüsseln und die Gerätebezeichnung (Browser und Betriebssystem). Über diese Adresse schicken wir dir die
+      Benachrichtigungen aus dem Portal. Den Push-Dienst wählt nicht das Portal, sondern dein Browser: bei Chrome und Android
+      Google, bei Safari und iPhone Apple, bei Firefox Mozilla. Diese Anbieter können ihren Sitz außerhalb der EU haben. Die
+      Inhalte sind Ende-zu-Ende verschlüsselt, der Push-Dienst sieht nur, dass und wann eine Nachricht an dein Gerät geht.
+      Rechtsgrundlage ist deine Einwilligung (Art. 6 Abs. 1 lit. a DSGVO). Du kannst Push dort jederzeit wieder ausschalten; das
+      Abo wird dann gelöscht, ebenso wenn der Push-Dienst es für abgelaufen erklärt, und spätestens mit deiner Akte.
+    </p>
+    <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
-      nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) gibt es keine Empfänger, und wir selbst übermitteln keine
-      Daten in Länder außerhalb der EU.
+      nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) und, wenn du Push einschaltest, dem Push-Dienst deines Browsers
+      gibt es keine Empfänger, und wir selbst übermitteln sonst keine Daten in Länder außerhalb der EU.
     </p>
 
     <h2>8. Speicherdauer</h2>
