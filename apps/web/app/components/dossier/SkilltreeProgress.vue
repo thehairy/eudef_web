@@ -9,6 +9,11 @@ import { fmtWhen } from '~/utils/format'
 const props = defineProps<{ memberId: number }>()
 const { data, pending } = useFetch(() => `/api/members/${props.memberId}/skilltree`, { lazy: true, server: false, key: `skilltree-${props.memberId}` })
 const st = computed(() => (data.value && data.value.enabled ? data.value : null))
+/* Unbekannte Logins meldet der Skilltree nicht als Fehler, sondern mit 0 Punkten überall */
+const allZero = computed(() => {
+  const ps = st.value?.state === 'linked' && !st.value.error ? st.value.projects.filter(p => !p.error) : []
+  return ps.length > 0 && ps.every(p => p.points === 0)
+})
 const fmt = (n: number) => n.toLocaleString('de-DE')
 const pct = (p: { points: number, totalPoints: number }) => (p.totalPoints ? Math.round(p.points / p.totalPoints * 100) : 0)
 const open = ref<string | null>(null)
@@ -109,6 +114,17 @@ const open = ref<string | null>(null)
           </template>
         </section>
       </div>
+      <EuNotice
+        v-if="allZero && (st.isSelf || st.username)"
+        variant="info"
+        class="mx-5 mb-4"
+        data-testid="skilltree-zero-hint"
+      >
+        Überall 0 Punkte? Der Skilltree meldet einen unbekannten Login nicht als Fehler. Verknüpft sein muss die
+        <b>E-Mail-Adresse</b>, mit der man sich im Skilltree anmeldet<template v-if="st.isSelf">
+          – stimmt sie nicht, unter Konto die Verknüpfung lösen und mit der E-Mail-Adresse neu anfragen
+        </template>.
+      </EuNotice>
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
         <span class="text-[12px] text-ink-dim">Gelernt und abgehakt wird im Skilltree; das Portal zeigt nur den Stand.</span>
         <EuButton

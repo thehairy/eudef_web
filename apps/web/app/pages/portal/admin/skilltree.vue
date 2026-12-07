@@ -399,8 +399,9 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
           </table>
         </div>
         <p class="m-0 border-t border-line px-3.5 py-2.5 text-[12px] text-ink-dim">
-          „Nachsehen“ fragt Level und Punkte für diesen Benutzernamen ab. Ein Name, den der Skilltree nicht kennt, hat
-          überall 0 Punkte. Bestätige nur, wenn du sicher bist, dass das Konto der Person gehört.
+          „Nachsehen“ fragt Level und Punkte für diesen Benutzernamen ab. Im Skilltree ist das die E-Mail-Adresse, mit der
+          man sich dort anmeldet. Einen Namen, den der Skilltree nicht kennt, meldet er nicht als Fehler: Er hat überall
+          0 Punkte. Bestätige nur, wenn du sicher bist, dass das Konto der Person gehört.
         </p>
       </EuCard>
 
