@@ -5,6 +5,7 @@
  * (nur im Schreibmodus, nur wenn die Zeilen seither niemand geändert hat).
  */
 import { apiError, fmtWhen } from '~/utils/format'
+import { DB_CONN_LABEL, type DbConn } from '~/composables/useDbConnection'
 
 interface Access {
   writer: boolean
@@ -22,6 +23,7 @@ interface Write {
   id: number
   at: string
   callsign: string | null
+  connection: string
   table: string
   kind: string
   statement: string
@@ -98,6 +100,14 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
               :variant="w.kind === 'delete' ? 'danger' : w.kind === 'undo' ? 'muted' : 'ok'"
             >
               {{ KIND[w.kind] ?? w.kind }}
+            </EuChip>
+            <EuChip
+              v-if="w.connection !== 'portal'"
+              size="s"
+              variant="muted"
+              data-testid="db-write-conn"
+            >
+              {{ DB_CONN_LABEL[w.connection as DbConn] ?? w.connection }}
             </EuChip>
             <span class="font-mono text-ink">{{ w.table }}</span>
             <span class="text-ink-muted">· {{ w.rows }} {{ w.rows === 1 ? 'Zeile' : 'Zeilen' }} · {{ w.callsign ?? '–' }} · {{ fmtWhen(w.at) }}</span>

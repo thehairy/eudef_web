@@ -6,6 +6,7 @@
  */
 import { DB_LOG_KINDS, DB_LOG_LABEL, type DbLogKind } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
+import { DB_CONN_LABEL, type DbConn } from '~/composables/useDbConnection'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const emit = defineEmits<{ all: [] }>()
@@ -173,11 +174,17 @@ function variant(k: string) {
         >
           <span class="font-mono text-[11.5px] text-ink-dim">{{ fmtWhen(e.at) }}</span>
           <span class="text-[13px] text-ink">{{ e.callsign ?? '–' }}</span>
-          <span>
+          <span class="flex flex-wrap gap-1">
             <EuChip
               size="s"
               :variant="variant(e.kind)"
             >{{ label(e.kind) }}</EuChip>
+            <EuChip
+              v-if="e.connection !== 'portal'"
+              size="s"
+              variant="muted"
+              data-testid="db-log-conn"
+            >{{ DB_CONN_LABEL[e.connection as DbConn] ?? e.connection }}</EuChip>
           </span>
           <code
             class="min-w-0 truncate font-mono text-[12px] text-ink-soft"

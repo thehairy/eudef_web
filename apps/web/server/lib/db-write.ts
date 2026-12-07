@@ -5,13 +5,16 @@
  * der Tabellenname eingetippt werden. Mehr als 1.000 Zeilen auf einmal nur per Migration. Vorher/Nachher landet in
  * db_write_log, daraus „Rückgängig“ (nur wenn die Zeilen seither niemand geändert hat). Struktur bleibt gesperrt.
  *
- * Verbindung: der Portal-Benutzer aus NUXT_DATABASE_URL (eigener kleiner Pool). Die Textprüfung lässt nur einfache
- * UPDATE/DELETE/INSERT auf eine Tabelle durch; DDL ist schon dort gesperrt.
+ * Verbindung: Portal = der Portal-Benutzer aus NUXT_DATABASE_URL, Arma 3 = die im Portal hinterlegten Zugangsdaten
+ * (je ein eigener kleiner Pool). Das Protokoll steht immer in der Portal-Datenbank: beim Portal in derselben
+ * Transaktion, bei Arma direkt nach dem COMMIT (zwei Datenbanken, daher nicht in einem Schritt). Die Textprüfung lässt
+ * nur einfache UPDATE/DELETE/INSERT auf eine Tabelle durch; DDL ist schon dort gesperrt.
  */
 import { createDb, desc, eq, inArray, schema as s } from '@eudef/db'
 import { checkWriteSql, DB_CONSOLE, DB_WRITE, type DbCell, dbWriteNeedsConfirm, type DbWriteKind } from '@eudef/domain'
 import { z } from 'zod'
-import { type DbColumn, dbErrorText, loadSchema, logQuery, PORTAL_CONNECTION, q, toCell, useReadTarget } from './db-console.ts'
+import { type DbColumn, dbErrorText, loadSchema, logQuery, q, toCell, useReadTarget } from './db-console.ts'
+import { connectionUrls, DB_CONNECTION_LABEL, DbConnectionParam, type DbConnectionKey, dbWritersKey, loadWriterIds } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -21,7 +24,7 @@ type Row = Record<string, unknown>
 
 /* ---------- Freigabe und Schreibmodus ---------- */
 
-const WRITERS_KEY = 'dev.dbWriters'
+const WRITERS_KEY = dbWritersKey
 const modeKey = (memberId: number) => `dev.dbWriteMode.${memberId}`
 
 async function settingValue(db: Db, key: string): Promise<unknown> {
@@ -32,10 +35,7 @@ async function putSetting(db: Db, actorId: number, key: string, value: unknown) 
   await db.insert(s.setting).values({ key, value, updatedById: actorId }).onDuplicateKeyUpdate({ set: { value, updatedById: actorId } })
 }
 
-export async function loadWriterIds(db: Db): Promise<number[]> {
-  const v = await settingValue(db, WRITERS_KEY) as { ids?: unknown } | null
-  return Array.isArray(v?.ids) ? v.ids.filter((n): n is number => Number.isInteger(n)) : []
-}
+export { loadWriterIds }
 
 export interface WriteMode { until: string, reason: string }
 
@@ -101,18 +101,25 @@ async function requireWriteMode(db: Db, actor: Actor, now: Date): Promise<WriteM
 
 /* ---------- Verbindung ---------- */
 
-let writePool: { pool: Pool, flavor: 'mysql' | 'mariadb' } | null = null
-function useWritePool() {
-  if (!writePool) {
-    const { pool } = createDb({ url: String(useRuntimeConfig().databaseUrl), connectionLimit: 2 })
-    writePool = { pool, flavor: 'mysql' }
-  }
-  return writePool
+const writePools = new Map<DbConnectionKey, { url: string, pool: Pool }>()
+
+/** Schreib-Pool je Verbindung; ändern sich die Zugangsdaten, kommt ein neuer */
+async function useWritePool(connection: DbConnectionKey): Promise<{ pool: Pool }> {
+  const cfg = useRuntimeConfig()
+  const urls = await connectionUrls(useDb(), connection, { url: String(cfg.databaseUrl), roUrl: String(cfg.databaseRoUrl ?? '') }, String(cfg.secretKey ?? ''))
+  if (!urls) throw new ServiceError(`Die Verbindung ${DB_CONNECTION_LABEL[connection]} ist noch nicht eingerichtet (Reiter „Verbindungen“).`, 400)
+  const known = writePools.get(connection)
+  if (known?.url === urls.writeUrl) return known
+  if (known) void known.pool.end().catch(() => {})
+  const { pool } = createDb({ url: urls.writeUrl, connectionLimit: 2 })
+  const next = { url: urls.writeUrl, pool }
+  writePools.set(connection, next)
+  return next
 }
 
 /** Eine Transaktion mit Zeitlimit (KILL QUERY nach 10 s); `fn` entscheidet über COMMIT, sonst ROLLBACK */
-async function inTransaction<T>(fn: (conn: Conn) => Promise<{ commit: boolean, value: T }>): Promise<T> {
-  const wp = useWritePool()
+async function inTransaction<T>(connection: DbConnectionKey, fn: (conn: Conn) => Promise<{ commit: boolean, value: T }>): Promise<T> {
+  const wp = await useWritePool(connection)
   const conn: Conn = await wp.pool.getConnection()
   let timer: ReturnType<typeof setTimeout> | undefined
   let killed = false
@@ -183,8 +190,8 @@ function viewRow(cols: readonly DbColumn[], r: Row): DbCell[] {
 
 interface TableMeta { name: string, columns: DbColumn[], key: string[], autoKey: boolean }
 
-async function tableMeta(name: string): Promise<TableMeta> {
-  const schema = await loadSchema(await useReadTarget())
+async function tableMeta(connection: DbConnectionKey, name: string): Promise<TableMeta> {
+  const schema = await loadSchema(await useReadTarget(connection))
   const real = schema.tables.find(t => t.name === name) ?? schema.tables.find(t => t.name.toLowerCase() === name.toLowerCase())
   if (!real) throw new ServiceError(`Die Tabelle ${name} gibt es nicht.`, 404)
   const columns = schema.columns.get(real.name) ?? []
@@ -203,13 +210,26 @@ function keyWhere(meta: TableMeta, rows: readonly Row[]): { where: string, value
 }
 const keyOf = (meta: TableMeta, r: Row) => JSON.stringify(meta.key.map(k => r[k]))
 
-/** Protokoll der Änderung in derselben Transaktion: geht die Änderung durch, steht sie auch drin */
-async function insertWriteLog(conn: Conn, e: { at: Date, memberId: number, table: string, kind: string, statement: string, reason: string, rows: number, key: string[], before: Row[], after: Row[], undoOf?: number }): Promise<number> {
-  const [res] = await conn.query(
+interface WriteLogEntry { at: Date, memberId: number, connection: DbConnectionKey, table: string, kind: string, statement: string, reason: string, rows: number, key: string[], before: Row[], after: Row[], undoOf?: number }
+
+async function insertWriteLog(exec: Conn | Pool, e: WriteLogEntry): Promise<number> {
+  const [res] = await (exec as Conn).query(
     'INSERT INTO `db_write_log` (`at`, `member_id`, `connection`, `table_name`, `kind`, `statement`, `reason`, `rows`, `key_columns`, `before`, `after`, `undo_of`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    [e.at, e.memberId, PORTAL_CONNECTION, e.table, e.kind, e.statement, e.reason.slice(0, 300), e.rows, JSON.stringify(e.key), JSON.stringify(e.before), JSON.stringify(e.after), e.undoOf ?? null],
+    [e.at, e.memberId, e.connection, e.table, e.kind, e.statement, e.reason.slice(0, 300), e.rows, JSON.stringify(e.key), JSON.stringify(e.before), JSON.stringify(e.after), e.undoOf ?? null],
   ) as unknown as [{ insertId: number }]
   return Number(res.insertId)
+}
+
+/**
+ * Protokoll der Änderung. Portal: in derselben Transaktion (geht die Änderung durch, steht sie auch drin).
+ * Andere Verbindungen: null hier, `writeLogAfter` trägt sie nach dem COMMIT in die Portal-Datenbank ein.
+ */
+async function writeLogInTx(conn: Conn, e: WriteLogEntry): Promise<number | null> {
+  return e.connection === 'portal' ? insertWriteLog(conn, e) : null
+}
+async function writeLogAfter(e: WriteLogEntry, id: number | null): Promise<number> {
+  if (id !== null) return id
+  return insertWriteLog((await useWritePool('portal')).pool, e)
 }
 
 /* ---------- Ändern per SQL ---------- */
@@ -250,20 +270,20 @@ function preview(meta: TableMeta, before: readonly Row[], after: readonly Row[])
 }
 
 /** Probelauf oder echte Änderung einer UPDATE/DELETE/INSERT-Anweisung */
-export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now = new Date()): Promise<DbWriteResult> {
+export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now = new Date(), connection: DbConnectionKey = 'portal'): Promise<DbWriteResult> {
   const mode = await requireWriteMode(db, actor, now)
   const check = checkWriteSql(input.sql)
   if (!check.ok) {
-    await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason })
+    await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason, connection })
     return { ok: false, verdict: check.verdict, reason: check.reason }
   }
-  const meta = await tableMeta(check.table)
+  const meta = await tableMeta(connection, check.table)
   if (check.kind === 'insert' && !meta.autoKey) {
     return { ok: false, verdict: 'refused', reason: `INSERT nur in Tabellen mit automatischer ID; ${meta.name} hat ${meta.key.join(', ')} als Schlüssel.` }
   }
   const t0 = performance.now()
   try {
-    const out = await inTransaction(async (conn) => {
+    const out = await inTransaction(connection, async (conn) => {
       let before: Row[] = []
       if (check.kind !== 'insert') {
         const hasLimit = /\bLIMIT\b/i.test(check.tail)
@@ -284,21 +304,22 @@ export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWri
         after = rows ? (await rowsOf(conn, `SELECT * FROM ${q(meta.name)} WHERE ${q(meta.key[0]!)} BETWEEN ? AND ? ORDER BY ${q(meta.key[0]!)}`, [first, first + rows - 1])).map(snapRow) : []
       }
       const needsConfirm = dbWriteNeedsConfirm(check, rows)
-      if (input.dryRun) return { commit: false, value: { rows, before, after, needsConfirm, writeId: null as number | null } }
+      if (input.dryRun) return { commit: false, value: { rows, before, after, needsConfirm, log: null as WriteLogEntry | null, writeId: null as number | null } }
       if (input.expect === undefined || input.expect !== rows) {
         throw new ServiceError(`Seit dem Probelauf hat sich etwas geändert (jetzt ${rows} statt ${input.expect ?? '?'} Zeilen). Bitte erneut prüfen.`, 409)
       }
       if (needsConfirm && input.confirm?.trim() !== meta.name) throw new ServiceError(`Zum Bestätigen bitte „${meta.name}“ eintippen.`, 400)
-      const writeId = await insertWriteLog(conn, { at: now, memberId: actor.id, table: meta.name, kind: check.kind, statement: check.sql, reason: mode.reason, rows, key: meta.key, before, after })
-      return { commit: true, value: { rows, before, after, needsConfirm, writeId: writeId as number | null } }
+      const log: WriteLogEntry = { at: now, memberId: actor.id, connection, table: meta.name, kind: check.kind, statement: check.sql, reason: mode.reason, rows, key: meta.key, before, after }
+      return { commit: true, value: { rows, before, after, needsConfirm, log: log as WriteLogEntry | null, writeId: await writeLogInTx(conn, log) } }
     })
+    if (out.log) out.writeId = await writeLogAfter(out.log, out.writeId)
     const ms = Math.round(performance.now() - t0)
-    await logQuery(db, actor, { kind: input.dryRun ? 'dryrun' : 'write', statement: check.sql, tableName: meta.name, rows: out.rows, durationMs: ms, note: input.dryRun ? undefined : `Änderung #${out.writeId} · ${mode.reason}` })
+    await logQuery(db, actor, { kind: input.dryRun ? 'dryrun' : 'write', statement: check.sql, tableName: meta.name, rows: out.rows, durationMs: ms, note: input.dryRun ? undefined : `Änderung #${out.writeId} · ${mode.reason}`, connection })
     return { ok: true, dryRun: input.dryRun, kind: check.kind, table: meta.name, rows: out.rows, needsConfirm: out.needsConfirm, preview: preview(meta, out.before, out.after), writeId: out.writeId, ms }
   }
   catch (e) {
     const reason = e instanceof ServiceError ? e.message : dbErrorText(e)
-    await logQuery(db, actor, { kind: 'error', statement: check.sql, tableName: meta.name, note: reason })
+    await logQuery(db, actor, { kind: 'error', statement: check.sql, tableName: meta.name, note: reason, connection })
     if (e instanceof ServiceError && e.status === 409) throw e
     return { ok: false, verdict: 'error', reason }
   }
@@ -328,9 +349,9 @@ function dbValue(v: string | number | boolean | null, col: DbColumn): unknown {
 }
 
 /** Einzelne Felder ändern (Seitenfeld im Datagrid): je Zeile UPDATE … WHERE Schlüssel, nur wenn die alten Werte noch stimmen */
-export async function editRows(db: Db, actor: Actor, input: z.infer<typeof DbEditInput>, now = new Date()) {
+export async function editRows(db: Db, actor: Actor, input: z.infer<typeof DbEditInput>, now = new Date(), connection: DbConnectionKey = 'portal') {
   const mode = await requireWriteMode(db, actor, now)
-  const meta = await tableMeta(input.table)
+  const meta = await tableMeta(connection, input.table)
   const colOf = new Map(meta.columns.map(c => [c.name, c]))
   for (const ch of input.changes) {
     for (const k of meta.key) if (!(k in ch.key)) throw new ServiceError(`Schlüssel ${k} fehlt.`, 400)
@@ -344,7 +365,7 @@ export async function editRows(db: Db, actor: Actor, input: z.infer<typeof DbEdi
   }
   const statements: string[] = []
   const t0 = performance.now()
-  const out = await inTransaction(async (conn) => {
+  const out = await inTransaction(connection, async (conn) => {
     const before: Row[] = []
     const after: Row[] = []
     for (const ch of input.changes) {
@@ -365,12 +386,13 @@ export async function editRows(db: Db, actor: Actor, input: z.infer<typeof DbEdi
       before.push(snapRow(row))
       after.push(snapRow(now2!))
     }
-    const writeId = await insertWriteLog(conn, { at: now, memberId: actor.id, table: meta.name, kind: 'edit', statement: statements.join(';\n'), reason: mode.reason, rows: before.length, key: meta.key, before, after })
-    return { commit: true, value: { writeId, before, after } }
+    const log: WriteLogEntry = { at: now, memberId: actor.id, connection, table: meta.name, kind: 'edit', statement: statements.join(';\n'), reason: mode.reason, rows: before.length, key: meta.key, before, after }
+    return { commit: true, value: { log, writeId: await writeLogInTx(conn, log), before, after } }
   })
+  const writeId = await writeLogAfter(out.log, out.writeId)
   const ms = Math.round(performance.now() - t0)
-  await logQuery(db, actor, { kind: 'write', statement: statements.join(';\n'), tableName: meta.name, rows: out.before.length, durationMs: ms, note: `Änderung #${out.writeId} (Datagrid) · ${mode.reason}` })
-  return { writeId: out.writeId, rows: out.before.length, preview: preview(meta, out.before, out.after) }
+  await logQuery(db, actor, { kind: 'write', statement: statements.join(';\n'), tableName: meta.name, rows: out.before.length, durationMs: ms, note: `Änderung #${writeId} (Datagrid) · ${mode.reason}`, connection })
+  return { writeId, rows: out.before.length, preview: preview(meta, out.before, out.after) }
 }
 
 function formatStatement(statement: string, values: unknown[]): string {
@@ -390,13 +412,14 @@ export async function undoWrite(db: Db, actor: Actor, id: number, now = new Date
   if (!w) throw new ServiceError('Diese Änderung gibt es nicht.', 404)
   if (w.undoneAt) throw new ServiceError('Diese Änderung ist schon zurückgenommen.', 409)
   if (w.kind === 'undo') throw new ServiceError('Eine Rücknahme lässt sich nicht zurücknehmen; bitte neu ändern.', 400)
-  const meta = await tableMeta(w.tableName)
+  const connection = DbConnectionParam.parse(w.connection)
+  const meta = await tableMeta(connection, w.tableName)
   if (JSON.stringify(meta.key) !== JSON.stringify(w.keyColumns)) throw new ServiceError('Der Schlüssel der Tabelle hat sich seither geändert.', 409)
   const colOf = new Map(meta.columns.map(c => [c.name, c]))
   const before = w.before as Row[]
   const after = w.after as Row[]
   const t0 = performance.now()
-  const result = await inTransaction(async (conn) => {
+  const result = await inTransaction(connection, async (conn) => {
     const expected = w.kind === 'delete' ? [] : after
     const keys = w.kind === 'delete' ? before : after
     if (keys.length) {
@@ -428,12 +451,18 @@ export async function undoWrite(db: Db, actor: Actor, id: number, now = new Date
         await conn.query(`UPDATE ${q(meta.name)} SET ${cols.map(c => `${q(c.name)} = ?`).join(', ')} WHERE ${keyCond}`, [...cols.map(c => unsnap(r[c.name], colOf.get(c.name))), ...meta.key.map(k => unsnap(r[k], undefined))])
       }
     }
-    const undoId = await insertWriteLog(conn, { at: now, memberId: actor.id, table: meta.name, kind: 'undo', statement: `Rückgängig: Änderung #${w.id}`, reason: mode.reason, rows: w.rows, key: meta.key, before: after, after: before, undoOf: w.id })
-    await conn.query('UPDATE `db_write_log` SET `undone_at` = ?, `undone_by_id` = ? WHERE `id` = ?', [now, actor.id, w.id])
-    return { commit: true, value: { undoId } }
+    const log: WriteLogEntry = { at: now, memberId: actor.id, connection, table: meta.name, kind: 'undo', statement: `Rückgängig: Änderung #${w.id}`, reason: mode.reason, rows: w.rows, key: meta.key, before: after, after: before, undoOf: w.id }
+    const undoId = await writeLogInTx(conn, log)
+    if (undoId !== null) await conn.query('UPDATE `db_write_log` SET `undone_at` = ?, `undone_by_id` = ? WHERE `id` = ?', [now, actor.id, w.id])
+    return { commit: true, value: { log, undoId } }
   })
-  await logQuery(db, actor, { kind: 'undo', statement: `Rückgängig: Änderung #${w.id} (${w.kind} ${meta.name})`, tableName: meta.name, rows: w.rows, durationMs: Math.round(performance.now() - t0), note: mode.reason })
-  return { undoId: result.undoId, rows: w.rows }
+  let undoId = result.undoId
+  if (undoId === null) {
+    undoId = await writeLogAfter(result.log, null)
+    await db.update(s.dbWriteLog).set({ undoneAt: now, undoneById: actor.id }).where(eq(s.dbWriteLog.id, w.id))
+  }
+  await logQuery(db, actor, { kind: 'undo', statement: `Rückgängig: Änderung #${w.id} (${w.kind} ${meta.name})`, tableName: meta.name, rows: w.rows, durationMs: Math.round(performance.now() - t0), note: mode.reason, connection })
+  return { undoId, rows: w.rows }
 }
 
 /* ---------- Liste der Änderungen ---------- */
@@ -443,6 +472,7 @@ export async function loadWrites(db: Db, actor: Actor, now = new Date()) {
     id: s.dbWriteLog.id,
     at: s.dbWriteLog.at,
     memberId: s.dbWriteLog.memberId,
+    connection: s.dbWriteLog.connection,
     table: s.dbWriteLog.tableName,
     kind: s.dbWriteLog.kind,
     statement: s.dbWriteLog.statement,

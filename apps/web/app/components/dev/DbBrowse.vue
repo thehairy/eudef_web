@@ -14,6 +14,7 @@ const props = defineProps<{ tables: readonly DbTableInfo[], ops: readonly { op: 
 const emit = defineEmits<{ schema: [table: string], bundle: [table: string, id: string] }>()
 
 const route = useRoute()
+const { withConn } = useDbConnection()
 const toast = useToast()
 const router = useRouter()
 const table = computed(() => (typeof route.query.t === 'string' && props.tables.some(t => t.name === route.query.t) ? route.query.t : null))
@@ -28,7 +29,7 @@ function go(next: Record<string, string | number | undefined>, reset = true) {
   const query: Record<string, string> = { tab: 'daten' }
   const merged = { t: table.value ?? undefined, p: reset ? undefined : page.value, s: sort.value || undefined, d: dir.value === 'desc' ? 'desc' : undefined, f: formatDbFilters(filters.value) || undefined, q: search.value || undefined, ...next }
   for (const [k, v] of Object.entries(merged)) if (v !== undefined && v !== '' && !(k === 'p' && Number(v) === 1)) query[k] = String(v)
-  void router.replace({ query })
+  void router.replace({ query: withConn(query) })
 }
 
 const data = ref<DbRowsResult | null>(null)
@@ -112,7 +113,7 @@ function toggleCol(name: string) {
 
 /* Fremdschlüssel: Sprung zur verknüpften Zeile */
 function follow(ref: { table: string, column: string }, value: DbCell) {
-  void router.replace({ query: { tab: 'daten', t: ref.table, f: formatDbFilters([{ column: ref.column, op: 'eq', value: String(value) }]) } })
+  void router.replace({ query: withConn({ tab: 'daten', t: ref.table, f: formatDbFilters([{ column: ref.column, op: 'eq', value: String(value) }]) }) })
 }
 const label = (col: string, v: DbCell) => (v === null ? null : data.value?.labels[col]?.[String(v)] ?? null)
 
@@ -148,6 +149,7 @@ async function saveEdits() {
   saving.value = true
   try {
     const res = await $fetch<{ writeId: number }>('/api/dev/db/write/edit', {
+      query: withConn({}),
       method: 'POST',
       body: {
         table: data.value.table,
@@ -177,7 +179,7 @@ watch(drawer, async (i) => {
   const col = pk.value[0]!
   const v = data.value.rows[i]?.[data.value.columns.indexOf(col)]
   if (v === null || v === undefined) return
-  refs.value = await $fetch<typeof refs.value>(`/api/dev/db/tables/${encodeURIComponent(data.value.table)}/refs`, { query: { column: col.name, value: String(v) } }).catch(() => null)
+  refs.value = await $fetch<typeof refs.value>(`/api/dev/db/tables/${encodeURIComponent(data.value.table)}/refs`, { query: withConn({ column: col.name, value: String(v) }) }).catch(() => null)
 })
 watch(() => data.value?.table, () => (drawer.value = null))
 /** Schlüssel der offenen Zeile für „Datensatz“ (nur bei einfachem Primärschlüssel) */

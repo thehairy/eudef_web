@@ -22,7 +22,8 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
 
 async function allowWriters() {
   await withDb(async (db) => {
-    const names = [1, 2].map(v => callsignOf('dbwriter', v as 1 | 2))
+    // dbarma (dev-dbarma.spec.ts) gehört dazu, damit parallele Läufe sich die Liste nicht gegenseitig wegnehmen
+    const names = (['dbwriter', 'dbarma'] as const).flatMap(k => [1, 2].map(v => callsignOf(k, v as 1 | 2)))
     const ids = (await db.select({ id: s.member.id }).from(s.member).where(inArray(s.member.callsign, names))).map(m => m.id)
     const value = { ids }
     await db.insert(s.setting).values({ key: 'dev.dbWriters', value }).onDuplicateKeyUpdate({ set: { value } })

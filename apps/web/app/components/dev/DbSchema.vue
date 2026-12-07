@@ -12,6 +12,7 @@ const props = defineProps<{ tables: readonly DbTableInfo[], usage: DbUsage | nul
 const emit = defineEmits<{ browse: [table: string] }>()
 
 const route = useRoute()
+const { withConn } = useDbConnection()
 const router = useRouter()
 type Seg = 'struktur' | 'groessen' | 'migrationen'
 const SEGS: { key: Seg, label: string }[] = [
@@ -19,7 +20,8 @@ const SEGS: { key: Seg, label: string }[] = [
   { key: 'groessen', label: 'Größen' },
   { key: 'migrationen', label: 'Migrationen' },
 ]
-const seg = computed<Seg>(() => (SEGS.some(s => s.key === route.query.seg) ? route.query.seg as Seg : 'struktur'))
+// Größen und Migrationen gibt es nur für die Portal-Datenbank (usage = null bei Arma)
+const seg = computed<Seg>(() => (props.usage && SEGS.some(s => s.key === route.query.seg) ? route.query.seg as Seg : 'struktur'))
 const table = computed(() => (typeof route.query.t === 'string' && props.tables.some(t => t.name === route.query.t) ? route.query.t : props.tables.find(t => t.name === 'member')?.name ?? props.tables[0]?.name ?? null))
 function go(q: { seg?: Seg, t?: string }) {
   const next: Record<string, string> = { tab: 'schema' }
@@ -27,7 +29,7 @@ function go(q: { seg?: Seg, t?: string }) {
   if (s !== 'struktur') next.seg = s
   const t = q.t ?? table.value
   if (t) next.t = t
-  void router.replace({ query: next })
+  void router.replace({ query: withConn(next) })
 }
 
 const detail = ref<DbTableDetail | null>(null)
@@ -38,7 +40,7 @@ watch(table, async (t) => {
   if (!t) return
   error.value = ''
   try {
-    detail.value = await $fetch<DbTableDetail>(`/api/dev/db/tables/${encodeURIComponent(t)}`)
+    detail.value = await $fetch<DbTableDetail>(`/api/dev/db/tables/${encodeURIComponent(t)}`, { query: withConn({}) })
   }
   catch (e) {
     detail.value = null
@@ -52,6 +54,7 @@ const fmtSize = (b: number) => (b < 1024 * 1024 ? `${(b / 1024).toFixed(0)} KB` 
 <template>
   <div class="flex flex-col gap-5">
     <div
+      v-if="usage"
       class="flex w-fit overflow-hidden rounded-md border border-line-control"
       role="tablist"
       aria-label="Schema"

@@ -12,11 +12,13 @@ import { apiError } from '~/utils/format'
 
 const props = defineProps<{ user: string, mode: 'ro-user' | 'read-only-tx', completion: Record<string, string[]>, limits: { timeoutMs: number, maxRows: number }, writeActive?: boolean }>()
 const toast = useToast()
+const { conn, withConn } = useDbConnection()
 
-const SQL_KEY = 'eudef-dev-sql'
+/* Entwurf je Verbindung getrennt merken */
+const SQL_KEY = conn.value === 'portal' ? 'eudef-dev-sql' : `eudef-dev-sql-${conn.value}`
 const sqlText = ref('')
 onMounted(() => {
-  sqlText.value = sessionStorage.getItem(SQL_KEY) ?? 'SELECT id, callsign, rank_id, joined_on\nFROM member\nORDER BY id\nLIMIT 50'
+  sqlText.value = sessionStorage.getItem(SQL_KEY) ?? (conn.value === 'portal' ? 'SELECT id, callsign, rank_id, joined_on\nFROM member\nORDER BY id\nLIMIT 50' : 'SHOW TABLES')
 })
 watch(sqlText, v => sessionStorage.setItem(SQL_KEY, v))
 
@@ -41,7 +43,7 @@ async function dryRun() {
   try {
     writeSql.value = sqlText.value
     confirmText.value = ''
-    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', body: { sql: sqlText.value, dryRun: true } })
+    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: sqlText.value, dryRun: true } })
   }
   catch (e) {
     write.value = { ok: false, verdict: 'error', reason: apiError(e).message }
@@ -54,7 +56,7 @@ async function commitWrite() {
   if (!write.value?.ok) return
   running.value = true
   try {
-    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', body: { sql: writeSql.value, dryRun: false, expect: write.value.rows, confirm: confirmText.value } })
+    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: writeSql.value, dryRun: false, expect: write.value.rows, confirm: confirmText.value } })
     if (write.value.ok) toast.add({ title: `Geändert: ${write.value.rows} ${write.value.rows === 1 ? 'Zeile' : 'Zeilen'} (Änderung #${write.value.writeId}).`, color: 'success' })
   }
   catch (e) {
@@ -83,7 +85,7 @@ async function run(mode: 'run' | 'explain' = 'run') {
   running.value = true
   ranMode.value = mode
   try {
-    result.value = await $fetch<DbQueryResult | DbQueryRefusal>('/api/dev/db/query', { method: 'POST', body: { sql: sqlText.value, mode } })
+    result.value = await $fetch<DbQueryResult | DbQueryRefusal>('/api/dev/db/query', { method: 'POST', query: withConn({}), body: { sql: sqlText.value, mode } })
     history.value = [{ sql: sqlText.value, ok: result.value.ok, at: Date.now() }, ...history.value.filter(h => h.sql !== sqlText.value)].slice(0, 15)
   }
   catch (e) {
@@ -96,7 +98,7 @@ async function run(mode: 'run' | 'explain' = 'run') {
 
 /* Gespeicherte Abfragen */
 interface Saved { id: number, name: string, statement: string, shared: boolean, mine: boolean, callsign: string | null }
-const { data: saved, refresh: refreshSaved } = useLazyFetch<Saved[]>('/api/dev/db/saved', { default: () => [] })
+const { data: saved, refresh: refreshSaved } = useLazyFetch<Saved[]>('/api/dev/db/saved', { query: withConn({}), default: () => [] })
 const saving = ref(false)
 const form = reactive({ name: '', shared: false, id: 0 })
 function openSave(s?: Saved) {
@@ -109,7 +111,7 @@ async function save() {
   try {
     const body = { name: form.name, sql: sqlText.value, shared: form.shared }
     if (form.id) await $fetch(`/api/dev/db/saved/${form.id}`, { method: 'PUT', body })
-    else await $fetch('/api/dev/db/saved', { method: 'POST', body })
+    else await $fetch('/api/dev/db/saved', { method: 'POST', query: withConn({}), body })
     saving.value = false
     toast.add({ title: 'Abfrage gespeichert.', color: 'success' })
     await refreshSaved()

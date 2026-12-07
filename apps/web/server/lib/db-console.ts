@@ -10,13 +10,14 @@
  * KILL QUERY). Geschützte Spalten (Tokens, Sitzungs-IDs, IPs …) verlassen den Server nie: im Datagrid nicht gelesen,
  * in freiem SQL abgelehnt bzw. im Ergebnis ersetzt. Das Protokoll (db_query_log) schreibt der normale Portal-Benutzer.
  */
-import { createDb, describeDatabaseUrl, desc, eq, formatSql, lt, or, schema as s, sql } from '@eudef/db'
+import { and, createDb, describeDatabaseUrl, desc, eq, formatSql, lt, or, schema as s, sql } from '@eudef/db'
 import { tableArea } from '@eudef/db/areas'
 import {
   checkReadSql, DB_BUNDLE_EXPAND, DB_CONSOLE, DB_FILTER_OPS, DB_PROTECTED_TEXT, type DbCell, type DbFilter, type DbLogKind, dbLabelColumn,
   explainSql, isProtectedColumn,
 } from '@eudef/domain'
 import { z } from 'zod'
+import { connectionUrls, DB_CONNECTION_LABEL, type DbConnectionKey } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -28,6 +29,7 @@ export const PORTAL_CONNECTION = 'portal'
 /* ---------- Verbindung ---------- */
 
 export interface ReadTarget {
+  connection: DbConnectionKey
   pool: Pool
   /** Benutzer und Datenbank für die Anzeige (ohne Passwort) */
   user: string
@@ -38,7 +40,7 @@ export interface ReadTarget {
   version: string
 }
 
-let target: Promise<ReadTarget> | null = null
+const targets = new Map<DbConnectionKey, { sig: string, p: Promise<ReadTarget> }>()
 
 function userAndDb(url: string): { user: string, database: string } {
   const d = describeDatabaseUrl(url)
@@ -46,27 +48,38 @@ function userAndDb(url: string): { user: string, database: string } {
   return { user: m?.[1] ?? '?', database: m?.[2] ?? '?' }
 }
 
-/** Der Lese-Pool, einmal je Server-Prozess */
-export function readTarget(urls: { roUrl: string, url: string }): Promise<ReadTarget> {
-  if (!target) {
-    target = (async () => {
-      const url = urls.roUrl || urls.url
-      const { pool } = createDb({ url, connectionLimit: 3 })
-      const [rows] = await pool.query('SELECT VERSION() AS v') as unknown as [{ v: string }[]]
-      const version = String(rows[0]?.v ?? '?')
-      return { pool, ...userAndDb(url), mode: urls.roUrl ? 'ro-user' : 'read-only-tx', flavor: /mariadb/i.test(version) ? 'mariadb' : 'mysql', version } satisfies ReadTarget
-    })()
-    target.catch(() => {
-      target = null
-    })
-  }
-  return target
+/** Der Lese-Pool je Verbindung, einmal je Server-Prozess; ändern sich die Zugangsdaten, kommt ein neuer */
+export function readTarget(connection: DbConnectionKey, url: string, mode: ReadTarget['mode']): Promise<ReadTarget> {
+  const sig = `${mode}|${url}`
+  const known = targets.get(connection)
+  if (known?.sig === sig) return known.p
+  if (known) void known.p.then(t => t.pool.end()).catch(() => {})
+  schemaCaches.delete(connection)
+  const p = (async () => {
+    const { pool } = createDb({ url, connectionLimit: 3 })
+    const [rows] = await pool.query('SELECT VERSION() AS v') as unknown as [{ v: string }[]]
+    const version = String(rows[0]?.v ?? '?')
+    return { connection, pool, ...userAndDb(url), mode, flavor: /mariadb/i.test(version) ? 'mariadb' : 'mysql', version } satisfies ReadTarget
+  })()
+  p.catch(() => targets.delete(connection))
+  targets.set(connection, { sig, p })
+  return p
 }
 
-export function useReadTarget(): Promise<ReadTarget> {
+export async function useReadTarget(connection: DbConnectionKey = 'portal'): Promise<ReadTarget> {
   const cfg = useRuntimeConfig()
-  return readTarget({ roUrl: String(cfg.databaseRoUrl ?? ''), url: String(cfg.databaseUrl) })
+  const urls = await connectionUrls(useDb(), connection, { url: String(cfg.databaseUrl), roUrl: String(cfg.databaseRoUrl ?? '') }, String(cfg.secretKey ?? ''))
+  if (!urls) throw new ServiceError(`Die Verbindung ${DB_CONNECTION_LABEL[connection]} ist noch nicht eingerichtet (Reiter „Verbindungen“).`, 400)
+  try {
+    return await readTarget(connection, urls.readUrl, urls.mode)
+  }
+  catch (e) {
+    throw new ServiceError(`${DB_CONNECTION_LABEL[connection]}: Verbindung klappt nicht (${dbErrorText(e)}).`, 502)
+  }
 }
+
+/** Bereich einer Tabelle: im Portal aus der Schema-Datei, sonst der Name der Verbindung */
+const areaOf = (connection: DbConnectionKey, table: string) => (connection === 'portal' ? tableArea(table) : DB_CONNECTION_LABEL[connection])
 
 type FieldInfo = { name: string, orgName?: string, orgTable?: string, table?: string }
 
@@ -170,12 +183,14 @@ async function readObjects<T>(t: ReadTarget, statement: string, params: unknown[
   return { rows: rows.map(r => Object.fromEntries(fields.map((f, i) => [f.name, r[i]])) as T) }
 }
 
-let schemaCache: { at: number, tables: DbTableInfo[], columns: Map<string, DbColumn[]>, fks: DbFk[] } | null = null
+type SchemaCache = { at: number, tables: DbTableInfo[], columns: Map<string, DbColumn[]>, fks: DbFk[] }
+const schemaCaches = new Map<DbConnectionKey, SchemaCache>()
 const SCHEMA_TTL_MS = 60_000
 
 /** Tabellen, Spalten und Fremdschlüssel der Datenbank (1 min im Speicher) */
 export async function loadSchema(t: ReadTarget, fresh = false) {
-  if (schemaCache && !fresh && Date.now() - schemaCache.at < SCHEMA_TTL_MS) return schemaCache
+  const cached = schemaCaches.get(t.connection)
+  if (cached && !fresh && Date.now() - cached.at < SCHEMA_TTL_MS) return cached
   const [tables, cols, fks, rules] = await Promise.all([
     readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown }>(t, `
       SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH FROM information_schema.TABLES
@@ -207,12 +222,12 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
   }
   const list: DbTableInfo[] = tables.rows.map(r => ({
     name: String(r.TABLE_NAME),
-    area: tableArea(String(r.TABLE_NAME)),
+    area: areaOf(t.connection, String(r.TABLE_NAME)),
     rows: Number(r.TABLE_ROWS ?? 0),
     bytes: Number(r.DATA_LENGTH ?? 0) + Number(r.INDEX_LENGTH ?? 0),
     protected: (columns.get(String(r.TABLE_NAME)) ?? []).some(c => c.protected),
   }))
-  schemaCache = {
+  const fresh_: SchemaCache = {
     at: Date.now(),
     tables: list,
     columns,
@@ -225,7 +240,8 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
       onDelete: String(rules.rows.find(r => r.TABLE_NAME === f.TABLE_NAME && r.CONSTRAINT_NAME === f.CONSTRAINT_NAME)?.DELETE_RULE ?? ''),
     })),
   }
-  return schemaCache
+  schemaCaches.set(t.connection, fresh_)
+  return fresh_
 }
 
 /** Bezeichner in Backticks (nur für Namen, die aus information_schema stammen) */
@@ -390,7 +406,7 @@ export async function loadRows(t: ReadTarget, name: string, query: DbRowsQuery, 
   const labels = await loadFkLabels(t, schema, gridCols, rows)
   return {
     table: name,
-    area: tableArea(name),
+    area: areaOf(t.connection, name),
     columns: gridCols,
     rows,
     labels,
@@ -459,12 +475,12 @@ export async function runConsoleQuery(db: Db, t: ReadTarget, actor: Actor, input
   const protectedTables = new Set(schema.tables.filter(x => x.protected).map(x => x.name.toLowerCase()))
   const check = checkReadSql(input.sql, { protectedTables })
   if (!check.ok) {
-    const logId = await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason })
+    const logId = await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason, connection: t.connection })
     return { ok: false, verdict: check.verdict, reason: check.reason, logId }
   }
   if (input.mode === 'explain' && check.kind !== 'select') {
     const reason = 'Erklären geht nur für SELECT.'
-    const logId = await logQuery(db, actor, { kind: 'refused', statement: input.sql, note: reason })
+    const logId = await logQuery(db, actor, { kind: 'refused', statement: input.sql, note: reason, connection: t.connection })
     return { ok: false, verdict: 'refused', reason, logId }
   }
   const statement = input.mode === 'explain' ? explainSql(check.sql) : check.sql
@@ -475,23 +491,23 @@ export async function runConsoleQuery(db: Db, t: ReadTarget, actor: Actor, input
     const columns = res.fields.map(f => ({ name: f.name, protected: isProtectedColumn(f.name) || (!!f.orgName && isProtectedColumn(f.orgName)) }))
     const truncated = check.cappedAt !== null && input.mode === 'run' && res.rows.length > check.cappedAt
     const rows = (truncated ? res.rows.slice(0, check.cappedAt!) : res.rows).map(r => r.map((v, i) => (columns[i]?.protected ? DB_PROTECTED_TEXT : toCell(v))))
-    const logId = await logQuery(db, actor, { kind: input.mode === 'explain' ? 'explain' : 'read', statement: input.sql, rows: rows.length, durationMs: ms })
+    const logId = await logQuery(db, actor, { kind: input.mode === 'explain' ? 'explain' : 'read', statement: input.sql, rows: rows.length, durationMs: ms, connection: t.connection })
     return { ok: true, kind: check.kind, columns, rows, truncated, ms, logId }
   }
   catch (e) {
     const reason = e instanceof ServiceError ? e.message : dbErrorText(e)
-    const logId = await logQuery(db, actor, { kind: 'error', statement: input.sql, note: reason, durationMs: Math.round(performance.now() - t0) })
+    const logId = await logQuery(db, actor, { kind: 'error', statement: input.sql, note: reason, durationMs: Math.round(performance.now() - t0), connection: t.connection })
     return { ok: false, verdict: 'error', reason, logId }
   }
 }
 
 /* ---------- Protokoll ---------- */
 
-export async function logQuery(db: Db, actor: Actor | null, e: { kind: DbLogKind, statement: string, tableName?: string, rows?: number, durationMs?: number, note?: string }): Promise<number> {
+export async function logQuery(db: Db, actor: Actor | null, e: { kind: DbLogKind, statement: string, tableName?: string, rows?: number, durationMs?: number, note?: string, connection?: DbConnectionKey }): Promise<number> {
   const [res] = await db.insert(s.dbQueryLog).values({
     at: new Date(),
     memberId: actor?.id ?? null,
-    connection: PORTAL_CONNECTION,
+    connection: e.connection ?? PORTAL_CONNECTION,
     kind: e.kind,
     statement: e.statement.slice(0, 60_000),
     tableName: e.tableName ?? null,
@@ -560,7 +576,7 @@ export const DbSavedInput = z.object({
 })
 
 /** Eigene und geteilte gespeicherte Abfragen */
-export async function loadSavedQueries(db: Db, actor: Actor) {
+export async function loadSavedQueries(db: Db, actor: Actor, connection: DbConnectionKey = 'portal') {
   const rows = await db.select({
     id: s.dbSavedQuery.id,
     name: s.dbSavedQuery.name,
@@ -570,12 +586,12 @@ export async function loadSavedQueries(db: Db, actor: Actor) {
     callsign: s.member.callsign,
     updatedAt: s.dbSavedQuery.updatedAt,
   }).from(s.dbSavedQuery).leftJoin(s.member, eq(s.member.id, s.dbSavedQuery.memberId))
-    .where(or(eq(s.dbSavedQuery.shared, true), eq(s.dbSavedQuery.memberId, actor.id)))
+    .where(and(eq(s.dbSavedQuery.connection, connection), or(eq(s.dbSavedQuery.shared, true), eq(s.dbSavedQuery.memberId, actor.id))))
     .orderBy(s.dbSavedQuery.name)
   return rows.map(r => ({ ...r, mine: r.memberId === actor.id, updatedAt: r.updatedAt.toISOString() }))
 }
 
-export async function saveQuery(db: Db, actor: Actor, input: z.infer<typeof DbSavedInput>, id?: number) {
+export async function saveQuery(db: Db, actor: Actor, input: z.infer<typeof DbSavedInput>, id?: number, connection: DbConnectionKey = 'portal') {
   if (id) {
     const [row] = await db.select({ memberId: s.dbSavedQuery.memberId }).from(s.dbSavedQuery).where(eq(s.dbSavedQuery.id, id))
     if (!row) throw new ServiceError('Abfrage nicht gefunden.', 404)
@@ -583,7 +599,7 @@ export async function saveQuery(db: Db, actor: Actor, input: z.infer<typeof DbSa
     await db.update(s.dbSavedQuery).set({ name: input.name, statement: input.sql, shared: input.shared }).where(eq(s.dbSavedQuery.id, id))
     return { id }
   }
-  const [res] = await db.insert(s.dbSavedQuery).values({ name: input.name, statement: input.sql, shared: input.shared, memberId: actor.id, connection: PORTAL_CONNECTION })
+  const [res] = await db.insert(s.dbSavedQuery).values({ name: input.name, statement: input.sql, shared: input.shared, memberId: actor.id, connection })
   return { id: Number((res as { insertId?: number }).insertId) }
 }
 
@@ -600,7 +616,8 @@ export async function deleteSavedQuery(db: Db, actor: Actor, id: number) {
 export async function loadConnectionInfo(t: ReadTarget) {
   const schema = await loadSchema(t)
   return {
-    connection: PORTAL_CONNECTION,
+    connection: t.connection,
+    label: DB_CONNECTION_LABEL[t.connection],
     user: t.user,
     database: t.database,
     mode: t.mode,
@@ -690,7 +707,7 @@ export async function loadBundle(t: ReadTarget, table: string, id: string): Prom
       return null
     }
     const rows = data.rows.map(r => r.map((v, i) => (cols[i]!.protected ? null : toCell(v))))
-    const g: DbBundleGroup = { table: fkTable, area: tableArea(fkTable), via, level, owned, columns: cols, rows, labels: await loadFkLabels(t, schema, cols, rows), total }
+    const g: DbBundleGroup = { table: fkTable, area: areaOf(t.connection, fkTable), via, level, owned, columns: cols, rows, labels: await loadFkLabels(t, schema, cols, rows), total }
     groups.push(g)
     return g
   }
@@ -723,7 +740,7 @@ export async function loadBundle(t: ReadTarget, table: string, id: string): Prom
   return {
     root: {
       table,
-      area: tableArea(table),
+      area: areaOf(t.connection, table),
       key,
       id: String(rootId),
       columns: rootCols,

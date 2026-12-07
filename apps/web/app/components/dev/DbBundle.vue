@@ -13,17 +13,20 @@ const props = defineProps<{ tables: readonly DbTableInfo[] }>()
 const emit = defineEmits<{ browse: [table: string, filter?: string] }>()
 
 const route = useRoute()
+const { conn, withConn } = useDbConnection()
 const router = useRouter()
-const root = computed(() => (typeof route.query.root === 'string' && props.tables.some(t => t.name === route.query.root) ? route.query.root : 'member'))
+const root = computed(() => (typeof route.query.root === 'string' && props.tables.some(t => t.name === route.query.root) ? route.query.root : props.tables.some(t => t.name === 'member') ? 'member' : props.tables[0]?.name ?? ''))
 const id = computed(() => (typeof route.query.id === 'string' && route.query.id ? route.query.id : null))
 function go(next: { root?: string, id?: string | null }) {
   const query: Record<string, string> = { tab: 'datensatz', root: next.root ?? root.value }
   const i = next.id === undefined ? id.value : next.id
   if (i) query.id = i
-  void router.replace({ query })
+  void router.replace({ query: withConn(query) })
 }
-const preset = computed(() => DB_BUNDLE_PRESETS.find(p => p.table === root.value) ?? null)
-const otherTables = computed(() => props.tables.filter(t => !DB_BUNDLE_PRESETS.some(p => p.table === t.name)))
+// Vorlagen (Mitglied, Mission) nur, wo es die Tabellen gibt, also in der Portal-Datenbank
+const presets = computed(() => (conn.value === 'portal' ? DB_BUNDLE_PRESETS.filter(p => props.tables.some(t => t.name === p.table)) : []))
+const preset = computed(() => presets.value.find(p => p.table === root.value) ?? null)
+const otherTables = computed(() => props.tables.filter(t => !presets.value.some(p => p.table === t.name)))
 
 /* Suche nach der Wurzelzeile (über das Datagrid, steht damit auch im Protokoll) */
 const search = ref('')
@@ -38,7 +41,7 @@ watch([search, root], () => {
   timer = setTimeout(async () => {
     searching.value = true
     try {
-      const res = await $fetch<DbRowsResult>(`/api/dev/db/tables/${encodeURIComponent(root.value)}/rows`, { query: { q: needle, size: 25 } })
+      const res = await $fetch<DbRowsResult>(`/api/dev/db/tables/${encodeURIComponent(root.value)}/rows`, { query: withConn({ q: needle, size: 25 }) })
       const pkIdx = res.columns.findIndex(c => c.key === 'PRI')
       const label = dbLabelColumn(res.columns.filter(c => !c.protected).map(c => c.name))
       const lIdx = label ? res.columns.findIndex(c => c.name === label) : -1
@@ -72,7 +75,7 @@ watch([root, id], async ([r, i]) => {
   if (!i) return
   loading.value = true
   try {
-    data.value = await $fetch<DbBundle>('/api/dev/db/bundle', { query: { table: r, id: i } })
+    data.value = await $fetch<DbBundle>('/api/dev/db/bundle', { query: withConn({ table: r, id: i }) })
     // Kleine Datensätze gleich offen
     if (data.value.groups.length <= 4) open.value = new Set(data.value.groups.map(g => g.via))
   }
@@ -130,7 +133,7 @@ function exportJson() {
       <div class="flex flex-col gap-3 px-5 py-4">
         <div class="flex flex-wrap items-center gap-2">
           <EuButton
-            v-for="p in DB_BUNDLE_PRESETS"
+            v-for="p in presets"
             :key="p.table"
             size="s"
             :variant="root === p.table ? 'primary' : undefined"
