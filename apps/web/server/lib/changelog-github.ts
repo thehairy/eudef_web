@@ -6,6 +6,7 @@
  */
 import { inArray, schema as s } from '@eudef/db'
 import { publishDueChangelog, purgeChangelogImages, syncChangelogInbox } from './changelog.ts'
+import { syncAllExtraRepos } from './github-changes.ts'
 import { fetchPullInfo, type GithubConfig, loadPullList, type PullInfo, type PullList } from './github.ts'
 import type { Db } from './people.ts'
 
@@ -54,8 +55,11 @@ export async function fillPullInfos(db: Db, cfg: GithubConfig, numbers: readonly
   return n
 }
 
-/** Takt: Eingang abgleichen, Angaben nachladen, Fälliges veröffentlichen, alte Bilder aufräumen */
-export async function runChangelogTick(db: Db, cfg: GithubConfig, siteUrl: string, now = new Date()) {
+/**
+ * Takt: Eingang abgleichen (Portal-Repo und weitere Repos aus dem Entwicklerportal), Angaben nachladen,
+ * Fälliges veröffentlichen, alte Bilder aufräumen. Jedes Repo fragt GitHub höchstens alle 10 Minuten (Zwischenspeicher).
+ */
+export async function runChangelogTick(db: Db, cfg: GithubConfig, siteUrl: string, now = new Date(), secretKey = '') {
   let list: PullList | null = null
   let inbox = 0
   let infos = 0
@@ -68,6 +72,13 @@ export async function runChangelogTick(db: Db, cfg: GithubConfig, siteUrl: strin
     catch (e) {
       console.warn(`[changelog:tick] GitHub: ${(e as Error).message}`)
     }
+  }
+  // Weitere Repos (Mods, Server-Skripte …): neue Änderungen in den Eingang, Live-Stand für „sobald live“
+  try {
+    inbox += (await syncAllExtraRepos(db, cfg, secretKey, now.getTime())).added
+  }
+  catch (e) {
+    console.warn(`[changelog:tick] weitere Repos: ${(e as Error).message}`)
   }
   const published = await publishDueChangelog(db, { siteUrl, allLive: allLiveIn(list) }, now)
   const images = now.getUTCMinutes() % 30 === 0 ? await purgeChangelogImages(db, now) : 0

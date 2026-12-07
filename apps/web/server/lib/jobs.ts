@@ -219,9 +219,9 @@ export const JOBS: JobDef[] = [
     name: 'changelog:tick',
     staleAfterMs: 15 * MINUTE,
     leaseMs: 5 * MINUTE,
-    async run({ db, github, siteUrl }, now) {
-      const res = await runChangelogTick(db, github, siteUrl, now)
-      if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} PRs im Eingang, ${res.published} Ausgaben veröffentlicht`)
+    async run({ db, github, siteUrl, secretKey }, now) {
+      const res = await runChangelogTick(db, github, siteUrl, now, secretKey ?? '')
+      if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} Änderungen im Eingang, ${res.published} Ausgaben veröffentlicht`)
       return res
     },
   },

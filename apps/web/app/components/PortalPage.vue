@@ -4,6 +4,8 @@
  * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
  * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
  * Unter 900px wandern Pfad, Titel, Feedback und Glocke per Teleport in die Kopfleiste des Layouts, der Countdown in den Streifen darunter.
+ * Superuser sehen davor den Knopf „Entwickler“ ins Entwicklerportal (/entwickler); dort steht statt Feedback
+ * „Einsatzportal“ (zurück), der Pfad beginnt mit „ENTWICKLERPORTAL“ und der Countdown entfällt.
  */
 import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
 
@@ -12,6 +14,7 @@ const width = computed(() => `${props.maxWidth ?? 2560}px`)
 const { short } = useNextMission()
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
+const isSuperuser = computed(() => me.value?.state === 'member' && !!me.value.member?.isSuperuser)
 /* Unter 900px wandern Feedback und Glocke in die Kopfleiste des Layouts (neben den Menüknopf) */
 const narrow = ref(false)
 let mq: MediaQueryList | null = null
@@ -23,10 +26,14 @@ onMounted(() => {
 })
 onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
 const route = useRoute()
+const dev = computed(() => route.path === '/entwickler' || route.path.startsWith('/entwickler/'))
+const hideCountdown = computed(() => props.noCountdown || dev.value)
+const BTN = 'inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0'
 /* Seiten des Adminpanels: Reiter ihres Bereichs unter dem Titel, Pfad „ADMINPANEL / BEREICH“ */
 const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? route.path.split('/')[3] ?? '' : ''))
 const adminGroup = computed(() => adminGroupOf(adminPage.value))
 const crumb = computed(() => {
+  if (dev.value) return `Entwicklerportal / ${props.crumb ?? props.title}`.toUpperCase()
   if (props.crumb) return props.crumb.toUpperCase()
   const group = ADMIN_GROUPS.find(g => g.key === adminGroup.value)
   return (group ? `Adminpanel / ${group.label}` : props.title).toUpperCase()
@@ -57,11 +64,11 @@ const crumb = computed(() => {
         </h1>
       </div>
       <div
-        v-if="!noCountdown || isMember"
+        v-if="!hideCountdown || isMember"
         class="flex flex-wrap items-center gap-x-5 gap-y-2"
       >
         <div
-          v-if="!noCountdown && !narrow"
+          v-if="!hideCountdown && !narrow"
           class="font-mono text-ink-muted text-[12px] flex items-center gap-2.5"
         >
           <span>Nächster Einsatz in</span>
@@ -82,8 +89,50 @@ const crumb = computed(() => {
           >
             <StatusHeaderButton />
             <NuxtLink
+              v-if="isSuperuser && !dev"
+              to="/entwickler"
+              :class="BTN"
+              class="outline-[1.5px] outline-offset-[3px] outline-accent outline-dashed"
+              title="Entwicklerportal (nur Superuser)"
+              data-testid="dev-button"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M16 18l6-6-6-6M8 6l-6 6 6 6" /></svg>
+              <span class="max-[899px]:sr-only">Entwickler</span>
+            </NuxtLink>
+            <NuxtLink
+              v-if="dev"
+              to="/portal"
+              :class="BTN"
+              title="Zurück ins Einsatzportal"
+              data-testid="dev-portal-button"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M3 12l9-9 9 9" /><path d="M5 10v10h14V10" /></svg>
+              <span class="max-[899px]:sr-only">Einsatzportal</span>
+            </NuxtLink>
+            <NuxtLink
+              v-else
               :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
-              class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0"
+              :class="BTN"
               title="Feedback oder Wunsch zum Portal einreichen"
               data-testid="feedback-button"
             >
@@ -140,7 +189,7 @@ const crumb = computed(() => {
     :disabled="!narrow"
   >
     <div
-      v-if="narrow && !noCountdown"
+      v-if="narrow && !hideCountdown"
       class="flex h-7.5 items-center justify-between gap-3 border-b border-line bg-bg px-3.5 font-mono text-[11px] text-ink-muted"
     >
       <span>Nächster Einsatz in</span>

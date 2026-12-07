@@ -7,15 +7,15 @@ import {
 describe('Changelog-Punkte', () => {
   it('macht aus alten Textzeilen „Neu“ im ersten Tag, sonst „Portal“', () => {
     expect(normalizeChangelogItems(['Eins', '  ', 'Zwei'], ['Modset', 'Portal'])).toEqual([
-      { type: 'new', area: 'Modset', text: 'Eins', visibility: 'all', prs: [], image: null },
-      { type: 'new', area: 'Modset', text: 'Zwei', visibility: 'all', prs: [], image: null },
+      { type: 'new', area: 'Modset', text: 'Eins', visibility: 'all', prs: [], changes: [], image: null },
+      { type: 'new', area: 'Modset', text: 'Zwei', visibility: 'all', prs: [], changes: [], image: null },
     ])
     expect(normalizeChangelogItems(['Drei'])[0]!.area).toBe('Portal')
   })
 
   it('bereinigt neue Punkte: unbekannte Art/Sichtbarkeit, doppelte PRs, fremde Bildschlüssel', () => {
-    const [a] = normalizeChangelogItems([{ type: 'x', area: ' Missionen ', text: ' Text ', visibility: 'y', prs: [3, 3, -1, 2.5, 4], image: '../x' }])
-    expect(a).toEqual({ type: 'new', area: 'Missionen', text: 'Text', visibility: 'all', prs: [3, 4], image: null })
+    const [a] = normalizeChangelogItems([{ type: 'x', area: ' Missionen ', text: ' Text ', visibility: 'y', prs: [3, 3, -1, 2.5, 4], changes: [7, 7, 0, 'x'], image: '../x' }])
+    expect(a).toEqual({ type: 'new', area: 'Missionen', text: 'Text', visibility: 'all', prs: [3, 4], changes: [7], image: null })
     const [b] = normalizeChangelogItems([{ type: 'fixed', area: 'Profil', text: 'T', visibility: 'admin', prs: [], image: 'a'.repeat(32) }])
     expect(b).toMatchObject({ type: 'fixed', visibility: 'admin', image: 'a'.repeat(32) })
     expect(normalizeChangelogItems([{ text: '' }, null, 5])).toEqual([])

@@ -18,7 +18,7 @@ const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('discord'), id }),
 ])
 
-/** 07.2 Redaktion: Ausgaben anlegen, speichern, veröffentlichen (Recht „Changelog pflegen“) */
+/** 07.1 Redaktion: Ausgaben anlegen, speichern, veröffentlichen (Recht „Changelog pflegen“) */
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'changelog.edit')
   const body = await readValidatedBody(event, Body.parse)

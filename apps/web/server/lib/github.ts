@@ -1,5 +1,5 @@
 /**
- * 07.1 GitHub-Changelog: gemergte Pull Requests in den Entwicklungszweig über die GitHub-REST-API, ohne Zusatzbibliothek.
+ * Entwicklerportal › 03 GitHub (bisher 07.1): gemergte Pull Requests in den Entwicklungszweig über die GitHub-REST-API, ohne Zusatzbibliothek.
  * Ein PR ist ein Eintrag, seine Commits lassen sich nachladen. So erscheinen Merge-Commits, „main übernehmen“-Commits
  * und Deploy-PRs (main → netcup, die in einen anderen Zweig gehen) nicht als eigene Einträge.
  * Das Repo ist öffentlich, ein Token ist optional (hebt das Abfragelimit von 60 auf 5000 je Stunde).
@@ -283,6 +283,7 @@ async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
     throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen oder NUXT_GITHUB_TOKEN setzen.', 503)
   }
+  if (res.status === 401) throw new GithubError(`Das Token für ${cfg.repo} ist ungültig oder abgelaufen.`, 502)
   if (res.status === 404) throw new GithubError(`Repo, Zweig oder PR nicht gefunden (${cfg.repo}).`, 404)
   throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
 }
@@ -579,4 +580,114 @@ export async function loadPullCommits(cfg: GithubConfig, number: number, now = D
     })
   }
   return out
+}
+
+/* ---------- Weitere Repos: Commits als Änderungen, Repo prüfen ---------- */
+
+/** Commit auf dem Hauptzweig (Repos ohne PRs, z. B. Server-Skripte, in die direkt gepusht wird) */
+export interface CommitEntry {
+  sha: string
+  shortSha: string
+  title: string
+  url: string
+  author: string
+  /** ISO-Zeitpunkt des Commits */
+  date: string
+  /** Rest der Commit-Nachricht als Absätze (Abschnitt „Für Mitglieder“ wie bei PRs) */
+  body: BodyBlock[]
+  /** false = noch nicht im Release-Zweig; null = unbekannt; ohne Release-Zweig immer true */
+  live: boolean | null
+}
+
+export interface CommitList {
+  entries: CommitEntry[]
+  pendingCount: number | null
+  /** letzter Commit im Release-Zweig; null ohne Release-Zweig oder unbekannt */
+  liveSince: string | null
+  fetchedAt: string
+  stale: boolean
+  repoUrl: string
+}
+
+/** Zeitpunkt des letzten Commits im Release-Zweig und die Commits des Hauptzweigs, die dort noch fehlen */
+async function fetchAhead(cfg: GithubConfig): Promise<{ ahead: string[], liveSince: string | null }> {
+  const head = await ghJson<GhCommit[]>(cfg, `/commits?${new URLSearchParams({ sha: cfg.liveBranch, per_page: '1' })}`)
+  const liveSince = head[0]?.commit.committer?.date ?? head[0]?.commit.author?.date ?? null
+  const cmp = await ghJson<{ commits?: GhCommit[] }>(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
+  return { ahead: (cmp.commits ?? []).map(c => c.sha), liveSince }
+}
+
+/** Die letzten 100 Commits auf dem Hauptzweig ohne Merge-Commits, neueste zuerst; live = im Release-Zweig */
+export async function loadCommitList(cfg: GithubConfig, now = Date.now(), force = false): Promise<CommitList> {
+  checkRepo(cfg)
+  const base = `${cfg.repo}@${cfg.branch}`
+  const list = await cached(`${base}:commits`, () => ghJson<GhCommit[]>(cfg, `/commits?${new URLSearchParams({ sha: cfg.branch, per_page: '100' })}`), now, force)
+  const release = Boolean(cfg.liveBranch && cfg.liveBranch !== cfg.branch)
+  let ahead: Set<string> | null = null
+  let liveSince: string | null = null
+  let aheadStale = false
+  if (release) {
+    try {
+      const r = await cached(`${base}<${cfg.liveBranch}:ahead`, () => fetchAhead(cfg), now, force)
+      ahead = new Set(r.value.ahead)
+      liveSince = r.value.liveSince
+      aheadStale = r.stale
+    }
+    catch {
+      ahead = null
+    }
+  }
+  const entries = list.value.filter(c => (c.parents?.length ?? 1) <= 1).map((c) => {
+    const [first = '', ...rest] = c.commit.message.split('\n')
+    return {
+      sha: c.sha,
+      shortSha: c.sha.slice(0, 7),
+      title: first.trim() || c.sha.slice(0, 7),
+      url: c.html_url || `https://github.com/${cfg.repo}/commit/${c.sha}`,
+      author: c.author?.login ?? c.commit.author?.name ?? 'unbekannt',
+      date: c.commit.committer?.date ?? c.commit.author?.date ?? new Date(now).toISOString(),
+      body: parseBody(rest.join('\n')),
+      live: release ? (ahead ? !ahead.has(c.sha) : null) : true,
+    }
+  })
+  return {
+    entries,
+    pendingCount: release && ahead ? entries.filter(e => e.live === false).length : release ? null : 0,
+    liveSince,
+    fetchedAt: new Date(list.at).toISOString(),
+    stale: list.stale || aheadStale,
+    repoUrl: `https://github.com/${cfg.repo}`,
+  }
+}
+
+/** Ergebnis von „Prüfen“ beim Eintragen eines Repos */
+export interface RepoCheck {
+  repo: string
+  private: boolean
+  defaultBranch: string
+  branchOk: boolean
+  releaseBranchOk: boolean | null
+}
+
+/** Darf das Token das Repo lesen, gibt es Haupt- und Release-Zweig? (bis zu drei Abfragen, ohne Zwischenspeicher) */
+export async function checkGithubRepo(cfg: GithubConfig): Promise<RepoCheck> {
+  checkRepo(cfg)
+  const meta = await ghJson<{ full_name: string, private: boolean, default_branch: string }>(cfg, '')
+  const branchExists = async (b: string) => {
+    try {
+      await ghJson(cfg, `/branches/${encodeURIComponent(b)}`)
+      return true
+    }
+    catch (e) {
+      if (e instanceof GithubError && e.status === 404) return false
+      throw e
+    }
+  }
+  return {
+    repo: meta.full_name || cfg.repo,
+    private: Boolean(meta.private),
+    defaultBranch: meta.default_branch || 'main',
+    branchOk: await branchExists(cfg.branch),
+    releaseBranchOk: cfg.liveBranch ? await branchExists(cfg.liveBranch) : null,
+  }
 }

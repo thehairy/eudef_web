@@ -1,9 +1,13 @@
 <script setup lang="ts">
 import type { Me } from '~/composables/useAuth'
 import { adminGroupOf } from '@eudef/domain'
-import { PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
+import { DEV_NAV, PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
 
-/* Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite. */
+/*
+ * Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite.
+ * Im Entwicklerportal (/entwickler, nur Superuser) eigene Navigation, Untertitel ENTWICKLERPORTAL in Gelb,
+ * Rückweg ins Einsatzportal und ein Hinweis, dass alles dort auf das Live-Portal wirkt.
+ */
 const props = defineProps<{ me: Exclude<Me, { state: 'anonymous' }> }>()
 const { logout } = useAuth()
 
@@ -11,9 +15,11 @@ const route = useRoute()
 const member = computed(() => props.me.member)
 const isMember = computed(() => props.me.state === 'member')
 const hasAccount = computed(() => props.me.state === 'member' || props.me.state === 'discharged')
+const dev = computed(() => route.path === '/entwickler' || route.path.startsWith('/entwickler/'))
 
 /* Volle Navigation nur für Freigeschaltete; nicht Freigeschaltete sehen nur ihr Profil, Entlassene nichts. */
 const items = computed(() => {
+  if (dev.value) return DEV_NAV
   if (isMember.value && member.value) {
     const perms = member.value.permissions as string[]
     return visibleNav(PORTAL_NAV, key => perms.includes(key), member.value.isSuperuser)
@@ -63,14 +69,14 @@ const name = computed(() => member.value?.callsign ?? props.me.discord.name)
 const locked = computed(() => props.me.state === 'discharged')
 
 function isActive(to: string) {
-  if (to === '/portal') return route.path === '/portal'
+  if (to === '/portal' || to === '/entwickler') return route.path.replace(/\/+$/, '') === to
   // „Adminpanel“ selbst ist nicht markiert, sobald ein Bereich offen ist; der Bereich ist es für alle seine Reiter
   if (to === '/portal/admin') return route.path.replace(/\/+$/, '') === '/portal/admin'
   if (to.startsWith('/portal/admin/')) {
     const seg = route.path.split('/')[3] ?? ''
     return to === `/portal/admin/${adminGroupOf(seg) ?? seg}`
   }
-  // 07 Changelog nicht zusätzlich markieren, wenn 07.1 GitHub-Changelog offen ist
+  // 07 Changelog nicht zusätzlich markieren, wenn 07.1 Redaktion offen ist
   if (to === '/portal/changelog') return route.path.replace(/\/+$/, '') === '/portal/changelog'
   return route.path.startsWith(to)
 }
@@ -79,7 +85,7 @@ function isActive(to: string) {
 <template>
   <NuxtLink
     class="flex items-center gap-3 no-underline text-ink max-[899px]:hidden"
-    :to="isMember ? '/portal' : '/'"
+    :to="dev ? '/entwickler' : isMember ? '/portal' : '/'"
   >
     <img
       class="block w-11 h-11"
@@ -93,14 +99,16 @@ function isActive(to: string) {
     >
       <span class="font-display font-bold text-[22px] tracking-[0.08em]">EUDEF</span>
       <span
-        class="font-mono text-ink-muted text-[11px] tracking-[0.08em]"
-      >EINSATZPORTAL</span>
+        class="font-mono text-[11px] tracking-[0.08em]"
+        :class="dev ? 'text-warn-text' : 'text-ink-muted'"
+        data-testid="portal-subtitle"
+      >{{ dev ? 'ENTWICKLERPORTAL' : 'EINSATZPORTAL' }}</span>
     </span>
   </NuxtLink>
 
   <nav
     v-if="items.length"
-    aria-label="Portal-Navigation"
+    :aria-label="dev ? 'Entwicklerportal-Navigation' : 'Portal-Navigation'"
     class="flex flex-col gap-1"
   >
     <template
@@ -167,6 +175,15 @@ function isActive(to: string) {
           />
         </div>
       </template>
+    </template>
+    <template v-if="dev">
+      <div class="mx-1 my-2.5 h-px bg-line" />
+      <EuNavItem
+        to="/portal"
+        no="←"
+        label="Zum Einsatzportal"
+        data-testid="dev-back"
+      />
     </template>
   </nav>
 
@@ -254,8 +271,15 @@ function isActive(to: string) {
           ><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" /><path d="M16 17l5-5-5-5" /><path d="M21 12H9" /></svg>Abmelden
         </EuButton>
       </div>
+      <p
+        v-if="dev"
+        class="mx-0 mt-2.5 mb-0 border-l-2 border-warn pl-2 text-[12px] leading-[1.45] text-ink-muted"
+      >
+        Nur Superuser. Alles hier wirkt auf das <b class="text-ink">Live-Portal</b>.
+      </p>
     </EuCard>
     <NuxtLink
+      v-if="!dev"
       class="text-[13px] no-underline py-2 px-0.5"
       to="/"
     >

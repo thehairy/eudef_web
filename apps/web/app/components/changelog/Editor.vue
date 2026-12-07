@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /*
- * Eine Ausgabe bearbeiten (07.2 Redaktion): Titel, Zusammenfassung, Titelbild und Punkte. Je Punkt Art, Bereich, Text
- * mit kleiner Formatierung (fett, kursiv, Link, Portal-Seite), Sichtbarkeit, optional ein Bild; PRs aus dem Eingang
- * stehen als Nummern dabei. Speichern schickt alles auf einmal.
+ * Eine Ausgabe bearbeiten (07.1 Redaktion): Titel, Zusammenfassung, Titelbild und Punkte. Je Punkt Art, Bereich, Text
+ * mit kleiner Formatierung (fett, kursiv, Link, Portal-Seite), Sichtbarkeit, optional ein Bild. Verknüpfte Änderungen
+ * (Portal-PRs und Änderungen weiterer Repos aus dem Entwicklerportal) stehen mit Thema-Chip dabei; „+ Änderung
+ * verknüpfen“ sucht über alle Repos. Speichern schickt alles auf einmal.
  */
 import {
   CHANGELOG_AREAS, CHANGELOG_LIMITS, CHANGELOG_TYPES, CHANGELOG_VISIBILITY, CHANGELOG_VISIBILITY_LABELS,
   type ChangelogItem,
 } from '@eudef/domain'
+import type { ChangeRef } from './LinkDialog.vue'
 import { changelogImageUrl, changelogTypeLabel, uploadChangelogImage } from '~/utils/changelog'
 import { apiError } from '~/utils/format'
 
@@ -19,7 +21,14 @@ export interface EditorEntry {
   items: ChangelogItem[]
 }
 
-const props = defineProps<{ entry: EditorEntry, repoUrl?: string }>()
+const props = defineProps<{
+  entry: EditorEntry
+  repoUrl?: string
+  /** Repos mit Thema und Farbe (Portal: key „portal“) */
+  repos?: { key: string, theme: string, color: string }[]
+  /** Verweise auf Änderungen weiterer Repos, nach ID */
+  changeRefs?: Record<number, ChangeRef>
+}>()
 const emit = defineEmits<{ saved: [] }>()
 const toast = useToast()
 
@@ -56,7 +65,7 @@ async function save() {
 }
 
 function addItem() {
-  draft.value.items.push({ type: 'new', area: 'Portal', text: '', visibility: 'all', prs: [], image: null })
+  draft.value.items.push({ type: 'new', area: 'Portal', text: '', visibility: 'all', prs: [], changes: [], image: null })
 }
 function move(i: number, d: -1 | 1) {
   const items = draft.value.items
@@ -66,6 +75,21 @@ function move(i: number, d: -1 | 1) {
 }
 function remove(i: number) {
   draft.value.items.splice(i, 1)
+}
+
+/* Verknüpfte Änderungen: Chips je Verweis, „+ Änderung verknüpfen“ öffnet die Suche über alle Repos */
+const added = reactive<Record<number, ChangeRef>>({})
+const refOf = (id: number) => added[id] ?? props.changeRefs?.[id] ?? null
+const repoOf = (key: string) => props.repos?.find(r => r.key === key)
+const linking = ref<number | null>(null)
+function applyLinks(v: { prs: number[], changes: number[], refs: ChangeRef[] }) {
+  const it = linking.value === null ? null : draft.value.items[linking.value]
+  if (it) {
+    it.prs = v.prs
+    it.changes = v.changes
+  }
+  for (const r of v.refs) added[r.id] = r
+  linking.value = null
 }
 
 /* Formatierung an der Auswahl im Textfeld einfügen */
@@ -345,29 +369,100 @@ async function pickImage(e: Event, target: 'cover' | number) {
             >
               Bild entfernen
             </EuButton>
-            <span class="flex-1" />
+          </div>
+          <div
+            class="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted"
+            data-testid="changelog-item-refs"
+          >
+            <span v-if="it.prs.length || it.changes.length">aus</span>
             <span
-              v-if="it.prs.length"
-              class="flex flex-wrap items-center gap-1.5 font-mono text-[12px] text-ink-muted"
+              v-for="n in it.prs"
+              :key="`p${n}`"
+              class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-100 py-0.5 pr-1 pl-1.5"
+              data-testid="changelog-ref"
             >
-              aus
-              <template
-                v-for="n in it.prs"
-                :key="n"
+              <GithubThemeChip
+                v-if="repoOf('portal')"
+                :theme="repoOf('portal')!.theme"
+                :color="repoOf('portal')!.color"
+              />
+              <a
+                v-if="repoUrl"
+                :href="`${repoUrl}/pull/${n}`"
+                target="_blank"
+                rel="noopener"
+                class="font-mono text-accent-text no-underline hover:underline"
+              >#{{ n }}</a>
+              <span
+                v-else
+                class="font-mono"
+              >#{{ n }}</span>
+              <button
+                type="button"
+                class="cursor-pointer border-0 bg-transparent px-1 text-[14px] leading-none text-ink-dim hover:text-danger-text"
+                :aria-label="`#${n} von Punkt ${i + 1} lösen`"
+                @click="it.prs = it.prs.filter(x => x !== n)"
               >
+                ×
+              </button>
+            </span>
+            <span
+              v-for="id in it.changes"
+              :key="`c${id}`"
+              class="inline-flex items-center gap-1.5 rounded-sm border border-line bg-surface-100 py-0.5 pr-1 pl-1.5"
+              :title="refOf(id)?.title"
+              data-testid="changelog-ref"
+            >
+              <template v-if="refOf(id)">
+                <GithubThemeChip
+                  v-if="repoOf(refOf(id)!.repo)"
+                  :theme="repoOf(refOf(id)!.repo)!.theme"
+                  :color="repoOf(refOf(id)!.repo)!.color"
+                />
                 <a
-                  v-if="repoUrl"
-                  :href="`${repoUrl}/pull/${n}`"
+                  :href="refOf(id)!.url"
                   target="_blank"
                   rel="noopener"
-                  class="text-accent-text no-underline hover:underline"
-                >#{{ n }}</a>
-                <span v-else>#{{ n }}</span>
+                  class="font-mono text-accent-text no-underline hover:underline"
+                >{{ refOf(id)!.label }}</a>
+                <span
+                  v-if="!refOf(id)!.live"
+                  class="text-warn-text"
+                >noch nicht live</span>
               </template>
+              <span
+                v-else
+                class="text-ink-dim"
+              >Änderung aus entferntem Repo</span>
+              <button
+                type="button"
+                class="cursor-pointer border-0 bg-transparent px-1 text-[14px] leading-none text-ink-dim hover:text-danger-text"
+                :aria-label="`Verweis von Punkt ${i + 1} lösen`"
+                @click="it.changes = it.changes.filter(x => x !== id)"
+              >
+                ×
+              </button>
             </span>
+            <button
+              type="button"
+              class="cursor-pointer rounded-sm border border-dashed border-line-strong bg-transparent px-2 py-1 text-[12px] text-ink-muted hover:border-accent hover:text-accent-text"
+              data-testid="changelog-link"
+              @click="linking = i"
+            >
+              + Änderung verknüpfen
+            </button>
           </div>
         </li>
       </ol>
+      <ChangelogLinkDialog
+        v-if="linking !== null && draft.items[linking]"
+        :index="linking"
+        :prs="draft.items[linking]!.prs"
+        :changes="draft.items[linking]!.changes"
+        :repos="repos ?? []"
+        @close="linking = null"
+        @apply="applyLinks"
+      />
       <datalist id="changelog-areas">
         <option
           v-for="a in CHANGELOG_AREAS"

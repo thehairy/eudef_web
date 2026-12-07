@@ -44,8 +44,17 @@ export const PORTAL_NAV: PortalNavItem[] = [
   // Bereiche des Adminpanels; ihre Seiten stehen oben als Reiter (AdminTabs)
   ...ADMIN_GROUPS.map(g => ({ no: g.no, label: g.label, to: `/portal/admin/${g.key}`, sub: true, anyOf: adminGroupPermissions(g.key), superuser: true })),
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
-  { no: '07.1', label: 'GitHub-Changelog', to: '/portal/changelog/github', sub: true, superuser: true },
-  { no: '07.2', label: 'Redaktion', to: '/portal/changelog/redaktion', sub: true, anyOf: ['changelog.edit'] },
+  // Der GitHub-Changelog (bisher 07.1) steht jetzt im Entwicklerportal unter 03 GitHub
+  { no: '07.1', label: 'Redaktion', to: '/portal/changelog/redaktion', sub: true, anyOf: ['changelog.edit'] },
+]
+
+/**
+ * Entwicklerportal (/entwickler), nur für Superuser: eigene Seitenleiste, getrennt vom Einsatzportal.
+ * Nummern wie im Mockup (07.12.2026); weitere Seiten (Deploy, Jobs, Fehlerprotokoll …) folgen.
+ */
+export const DEV_NAV: PortalNavItem[] = [
+  { no: '01', label: 'Übersicht', to: '/entwickler' },
+  { no: '03', label: 'GitHub', to: '/entwickler/github' },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */
