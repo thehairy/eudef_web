@@ -51,12 +51,6 @@ async function copy() {
       >
         Für deinen Slot ist noch kein Netz eingetragen.
       </p>
-      <p
-        v-if="card.entries.length > 1"
-        class="m-0 text-[12px] text-ink-muted"
-      >
-        Zwei Netze, also zwei Geräte: ACRE hat je Gerät nur einen aktiven Kanal.
-      </p>
       <div class="flex flex-wrap items-center justify-between gap-2">
         <span
           v-if="card.reportsTo"
