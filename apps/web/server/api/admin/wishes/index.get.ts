@@ -1,7 +1,7 @@
 import { allWishes } from '../../../lib/portal-wishes'
 
-/** 06.9 Wünsche: alle Einreichungen (nur Superuser) */
+/** Wünsche-Board: alle Tickets mit Verlauf, Dateien und PR-Stand (nur Superuser) */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
-  return allWishes(useDb())
+  return allWishes(useDb(), githubConfig(event))
 })
