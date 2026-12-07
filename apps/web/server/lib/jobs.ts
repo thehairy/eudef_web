@@ -15,6 +15,7 @@ import { purgeInterviewRequests } from './interviews.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
+import { runWishShipTick } from './portal-wishes.ts'
 import { processPushQueue } from './push.ts'
 import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
@@ -160,6 +161,17 @@ export const JOBS: JobDef[] = [
     async run({ db, github, siteUrl }, now) {
       const res = await runChangelogTick(db, github, siteUrl, now)
       if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} PRs im Eingang, ${res.published} Ausgaben veröffentlicht`)
+      return res
+    },
+  },
+  {
+    // Wünsche: Tickets mit „automatisch umsetzen“ auf Umgesetzt, sobald ihre PRs live sind; liegengebliebene Uploads löschen
+    name: 'wishes:ship',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db, github }, now) {
+      const res = await runWishShipTick(db, github, now)
+      if (res.shipped || res.purged) console.info(`[wishes:ship] ${res.shipped} Tickets umgesetzt, ${res.purged} alte Uploads gelöscht`)
       return res
     },
   },
