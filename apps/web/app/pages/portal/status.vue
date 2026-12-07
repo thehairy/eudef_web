@@ -20,7 +20,7 @@ const manager = computed(() => Boolean(data.value?.manager))
 <template>
   <PortalPage
     title="Serverstatus"
-    crumb="Lexikon & Technik / Serverstatus"
+    crumb="Serverstatus"
   >
     <p
       v-if="error"

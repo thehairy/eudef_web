@@ -179,7 +179,10 @@ export async function statusPage(db: Db, audience: StatusAudience, viewer: { mem
 export async function statusSummary(db: Db, now = new Date()) {
   const rows = await db.select().from(s.statusService)
   const st = await loadStatusSettings(db)
-  const notices = (await loadNotices(db, 'member', now, { days: 1 })).filter(n => n.phase === 'active')
+  const all = await loadNotices(db, 'member', now, { days: 1 })
+  const notices = all.filter(n => n.phase === 'active')
+  // Geplante Wartungen der nächsten 24 Stunden (für das Statussymbol im Seitenkopf)
+  const planned = all.filter(n => n.phase === 'planned' && n.kind === 'maintenance' && Date.parse(n.startsAt) - now.getTime() <= 86_400_000)
   return {
     overall: overallState(rows.map(r => r.state)),
     services: STATUS_SERVICES.flatMap((key) => {
@@ -198,5 +201,6 @@ export async function statusSummary(db: Db, now = new Date()) {
       }]
     }),
     notices: notices.map(n => ({ id: n.id, kind: n.kind, title: n.title, services: n.services, startsAt: n.startsAt, endsAt: n.endsAt })),
+    planned: planned.map(n => ({ id: n.id, title: n.title, services: n.services, startsAt: n.startsAt, endsAt: n.endsAt })),
   }
 }

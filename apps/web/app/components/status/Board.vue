@@ -82,7 +82,7 @@ const banner = computed(() => {
 
     <div class="flex flex-wrap gap-x-4.5 gap-y-1.5 text-[12px] text-ink-dim">
       <template v-if="audience === 'public'">
-        <span>Mitglieder sehen im Portal unter 05.3 Serverstatus Adressen, Spielerzahlen und Details.</span>
+        <span>Mitglieder sehen im Portal (Statussymbol oben rechts) Adressen, Spielerzahlen und Details.</span>
         <span>Störung bemerkt? Sag im Discord Bescheid.</span>
       </template>
       <template v-else>

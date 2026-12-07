@@ -28,7 +28,7 @@ onBeforeUnmount(() => clearInterval(timer))
         class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
         data-testid="status-public-off"
       >
-        Die Statusseite ist nicht öffentlich. Mitglieder finden sie im Portal unter 05.3 Serverstatus.
+        Die Statusseite ist nicht öffentlich. Mitglieder finden sie im Portal über das Statussymbol oben rechts.
       </p>
       <StatusBoard
         v-else-if="data"

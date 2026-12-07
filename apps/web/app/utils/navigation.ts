@@ -33,7 +33,6 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '05', label: 'Lexikon & Technik', to: '/portal/lexikon' },
   { no: '05.1', label: 'Modset', to: '/portal/modset', sub: true },
   { no: '05.2', label: 'Skilltree', to: '/portal/skilltree', sub: true },
-  { no: '05.3', label: 'Serverstatus', to: '/portal/status', sub: true },
   {
     no: '06',
     label: 'Adminpanel',

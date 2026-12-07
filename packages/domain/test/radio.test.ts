@@ -27,8 +27,8 @@ const GROUPS = [
 
 describe('Funkplan: Werte und Bänder', () => {
   it('zeigt MHz und Block/Kanal lesbar an und zählt mit ± weiter', () => {
-    expect(formatRadioValue(SR, '211')).toBe('211.0 MHz')
-    expect(formatRadioValue(SR, '211,125')).toBe('211.125 MHz')
+    expect(formatRadioValue(SR, '211')).toBe('211.0000 MHz')
+    expect(formatRadioValue(SR, '211,125')).toBe('211.1250 MHz')
     // Funkgeräte mit vier Nachkommastellen: nichts runden oder abschneiden
     expect(formatRadioValue(SR, '220.3333')).toBe('220.3333 MHz')
     expect(formatRadioValue(SR, '220.6667')).toBe('220.6667 MHz')
@@ -40,7 +40,7 @@ describe('Funkplan: Werte und Bänder', () => {
       { key: 'b', kind: 'team', groupKey: 'b', name: 'B', call: 'B', radioId: 1, device: 'PRC', value: '220.3334', display: '', check: { level: 'none', text: '' }, members: [] },
     ])).toEqual([])
     expect(formatRadioValue(CH, '2/5')).toBe('Block 2 · Kanal 5')
-    expect(stepRadioValue(SR, '211.9', 1)).toBe('212.0')
+    expect(stepRadioValue(SR, '211.9', 1)).toBe('212.0000')
     expect(stepRadioValue(CH, '2/16', 1)).toBe('3/1')
     expect(stepRadioValue(CH, '3/1', -1)).toBe('2/16')
   })
@@ -61,9 +61,9 @@ describe('Funkplan: Vorschlag, Netze, Funkzettel', () => {
   const plan = radioPlan(groups, list, DEVICES)
 
   it('schlägt ein Führungsnetz und ein sauberes Schema vor', () => {
-    expect(list.nets).toEqual([{ key: 'fuehrung', name: 'Führungsnetz', call: 'Hotel', radioId: 2, value: '305.0' }])
+    expect(list.nets).toEqual([{ key: 'fuehrung', name: 'Führungsnetz', call: 'Hotel', radioId: 2, value: '305.0000' }])
     const byKey = Object.fromEntries(plan.map(n => [n.key, n.value]))
-    expect(byKey).toMatchObject({ 'team:fox': '210.0', 'team:alpha': '211.0', 'squad:alpha:1': '211.1', 'squad:alpha:2': '211.2', 'team:bravo': '212.0', 'team:sierra': '225.0' })
+    expect(byKey).toMatchObject({ 'team:fox': '210.0000', 'team:alpha': '211.0000', 'squad:alpha:1': '211.1000', 'squad:alpha:2': '211.2000', 'team:bravo': '212.0000', 'team:sierra': '225.0000' })
     expect(plan.find(n => n.key === 'team:zeus')).toBeUndefined()
     expect(plan[0]!.members).toEqual(['Hotel', 'Foxtrott', 'Alpha', 'Bravo', 'Sierra'])
     expect(radioConflicts(plan)).toEqual([])
@@ -79,13 +79,13 @@ describe('Funkplan: Vorschlag, Netze, Funkzettel', () => {
     expect([0, 1, 2, 3].map(i => slotRadioRole(alpha, i))).toEqual(['lead', 'squadLead', 'crew', 'squadLead'])
     expect(slotRadioRole(groups.find(g => g.key === 'sierra')!, 0)).toBe('lead')
     const gf = slotRadioCard(groups, plan, 'alpha', 0)!
-    expect(gf.entries.map(e => `${e.device} ${e.display}`)).toEqual(['PRC-152 211.0 MHz', 'PRC-117F 305.0 MHz'])
+    expect(gf.entries.map(e => `${e.device} ${e.display}`)).toEqual(['PRC-152 211.0000 MHz', 'PRC-117F 305.0000 MHz'])
     expect(gf.reportsTo).toBe('Foxtrott')
-    expect(gf.squads.map(e => e.display)).toEqual(['211.1 MHz', '211.2 MHz'])
+    expect(gf.squads.map(e => e.display)).toEqual(['211.1000 MHz', '211.2000 MHz'])
     expect(slotRadioCard(groups, plan, 'alpha', 1)!.squads).toEqual([])
-    expect(slotRadioCard(groups, plan, 'alpha', 1)!.entries.map(e => e.display)).toEqual(['211.1 MHz', '211.0 MHz'])
-    expect(slotRadioCard(groups, plan, 'alpha', 2)!.entries.map(e => e.display)).toEqual(['211.1 MHz'])
-    expect(slotRadioCard(groups, plan, 'zeus', 0)!).toMatchObject({ call: 'Hotel', entries: [{ display: '305.0 MHz' }] })
+    expect(slotRadioCard(groups, plan, 'alpha', 1)!.entries.map(e => e.display)).toEqual(['211.1000 MHz', '211.0000 MHz'])
+    expect(slotRadioCard(groups, plan, 'alpha', 2)!.entries.map(e => e.display)).toEqual(['211.1000 MHz'])
+    expect(slotRadioCard(groups, plan, 'zeus', 0)!).toMatchObject({ call: 'Hotel', entries: [{ display: '305.0000 MHz' }] })
   })
 
   it('meldet an: eingetragenes Team, sonst erstes Führungsteam, sonst Hotel', () => {
@@ -99,8 +99,8 @@ describe('Funkplan: Vorschlag, Netze, Funkzettel', () => {
 
   it('Platzhalter für Briefing-Texte', () => {
     const vars = radioPlaceholders(plan)
-    expect(vars.get('frequenz alpha 1')).toBe('211.1 MHz')
-    expect(vars.get('frequenz führungsnetz')).toBe('305.0 MHz')
+    expect(vars.get('frequenz alpha 1')).toBe('211.1000 MHz')
+    expect(vars.get('frequenz führungsnetz')).toBe('305.0000 MHz')
   })
 
   it('bereinigt Longrange-Netze (Schlüssel eindeutig, höchstens 8)', () => {

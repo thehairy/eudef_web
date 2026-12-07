@@ -143,7 +143,7 @@ async function openOutage(db: Db, st: StatusSettings, key: StatusServiceKey, las
     if (ids.length) {
       await notifyMembers(db, ids, {
         title: `${label} ausgefallen`,
-        body: `Die Statusprüfung erreicht ${label} seit einigen Minuten nicht. Details und Verlauf unter 05.3 Serverstatus.`,
+        body: `Die Statusprüfung erreicht ${label} seit einigen Minuten nicht. Details und Verlauf auf der Statusseite (Symbol oben rechts).`,
         link: '/portal/status',
         dedupeKey: `status.down.${id}`,
       }, now)

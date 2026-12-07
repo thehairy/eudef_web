@@ -82,7 +82,13 @@ test.describe('Serverstatus', () => {
         await shot(p2, 'mitglied')
         await p2.goto('/portal')
         await expect(p2.getByTestId('dash-status')).toContainText('Gameserver')
+        // Statussymbol im Seitenkopf: Wartung beginnt in einer Stunde → Kurztext, Klick führt zur Statusseite
+        const head = p2.getByTestId('status-header')
+        await expect(head).toHaveAttribute('data-state', 'planned')
+        await expect(head).toContainText(/Wartung (heute|morgen) \d\d:\d\d/)
         await shot(p2, 'dashboard')
+        await head.click()
+        await expect(p2).toHaveURL(/\/portal\/status$/)
       }
       finally {
         await ctx.close()
