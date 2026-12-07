@@ -72,6 +72,7 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
     class="flex flex-col gap-4"
     data-testid="training-tab"
   >
+    <DossierSkilltreeProgress :member-id="memberId" />
     <!-- Meilensteine -->
     <EuCard aria-label="Meilensteine">
       <EuCardHead>

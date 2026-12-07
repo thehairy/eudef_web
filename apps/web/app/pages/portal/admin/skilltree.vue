@@ -1,0 +1,474 @@
+<script setup lang="ts">
+/*
+ * Adminpanel › Verbindungen › Skilltree (LMS): Stufe 1 der Anbindung.
+ * Superuser richten Adresse und Projekte mit Client-Secret ein. Alle mit „Meilensteine vergeben“ bestätigen die
+ * Verknüpfungsanfragen der Mitglieder (Konto › Skilltree) und können Verknüpfungen lösen.
+ */
+import { apiError, fmtWhen } from '~/utils/format'
+
+definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Skilltree · EUDEF', robots: 'noindex' })
+
+const toast = useToast()
+const { data, refresh, error } = await useFetch('/api/admin/skilltree')
+const busy = ref<string | null>(null)
+
+async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string | null): Promise<T | null> {
+  busy.value = key
+  try {
+    const r = await fn()
+    const msg = ok?.(r)
+    if (msg) toast.add({ title: msg, color: 'success' })
+    await refresh()
+    return r
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+    return null
+  }
+  finally {
+    busy.value = null
+  }
+}
+
+/* Einstellungen (nur Superuser) */
+interface ProjectRow { projectId: string, name: string, areaId: number | null, secret: string, clearSecret: boolean, secretState: 'stored' | 'unreadable' | 'missing' }
+const form = reactive<{ enabled: boolean, url: string, projects: ProjectRow[] }>({ enabled: false, url: '', projects: [] })
+watch(() => data.value?.settings, (st) => {
+  if (!st) return
+  form.enabled = st.enabled
+  form.url = st.url
+  form.projects = st.projects.map(p => ({ ...p, secret: '', clearSecret: false }))
+}, { immediate: true })
+function addProject() {
+  form.projects.push({ projectId: '', name: '', areaId: null, secret: '', clearSecret: false, secretState: 'missing' })
+}
+const removeProject = (i: number) => form.projects.splice(i, 1)
+const SECRET_STATE: Record<ProjectRow['secretState'], string> = {
+  stored: 'gespeichert (verschlüsselt)',
+  unreadable: 'nicht lesbar – NUXT_SECRET_KEY geändert? Bitte neu eingeben.',
+  missing: 'nicht gesetzt',
+}
+function saveSettings() {
+  const body = {
+    enabled: form.enabled,
+    url: form.url,
+    projects: form.projects.filter(p => p.projectId.trim()).map(p => ({
+      projectId: p.projectId,
+      name: p.name,
+      areaId: p.areaId,
+      ...(p.secret ? { secret: p.secret } : p.clearSecret ? { secret: '' } : {}),
+    })),
+  }
+  return call('settings', () => $fetch('/api/admin/skilltree/settings', { method: 'POST', body }), () => 'Skilltree-Anbindung gespeichert.')
+}
+
+const testUser = ref('')
+const testResult = ref<{ status: string, username: string, projects: { projectId: string, ok: boolean, message: string }[] } | null>(null)
+async function test() {
+  const r = await call('test', () => $fetch('/api/admin/skilltree/test', { method: 'POST', body: testUser.value ? { username: testUser.value } : {} }))
+  if (r) testResult.value = r
+}
+
+/* Anfragen und Verknüpfungen */
+const probes = ref<Record<number, { projects: { name: string, level: number, totalLevels: number, points: number, error: string | null }[] }>>({})
+async function probe(memberId: number) {
+  const r = await call(`probe-${memberId}`, () => $fetch(`/api/admin/skilltree/links/${memberId}/probe`))
+  if (r) probes.value = { ...probes.value, [memberId]: r }
+}
+const confirmLink = (memberId: number, name: string) => call(`confirm-${memberId}`, () => $fetch(`/api/admin/skilltree/links/${memberId}/confirm`, { method: 'POST' }), () => `Verknüpfung von ${name} bestätigt.`)
+const removeLink = (memberId: number, name: string, pending: boolean) => call(`remove-${memberId}`, () => $fetch(`/api/admin/skilltree/links/${memberId}`, { method: 'DELETE' }), () => (pending ? `Anfrage von ${name} abgelehnt.` : `Verknüpfung von ${name} gelöst.`))
+const fmtPoints = (n: number) => n.toLocaleString('de-DE')
+/* Gespeicherte Projekte: ihre ID bleibt fest (sonst hinge das Secret am falschen Projekt) */
+const savedIds = computed(() => new Set(data.value?.settings.projects.map(p => p.projectId) ?? []))
+const projectNames = computed(() => (data.value?.settings.projects ?? []).map(p => p.name || p.projectId).join(', '))
+const canEdit = computed(() => !!data.value?.canEditSettings)
+const requests = computed(() => data.value?.requests ?? [])
+const links = computed(() => data.value?.links ?? [])
+const testOk = computed(() => !!testResult.value?.projects.length && testResult.value.projects.every(p => p.ok))
+</script>
+
+<template>
+  <PortalPage title="Skilltree">
+    <p
+      v-if="error"
+      class="m-0 rounded-md border border-line bg-surface-200 p-5 text-[14px] text-ink-muted"
+    >
+      {{ apiError(error).message }}
+    </p>
+    <div
+      v-else-if="data"
+      class="flex flex-col gap-5"
+    >
+      <p class="m-0 max-w-225 text-[14px] leading-normal text-ink-soft">
+        Das Portal liest den Ausbildungsstand aus dem <b class="text-ink">Skilltree</b> (LMS) über dessen offizielle
+        Schnittstelle: Je Projekt holt es mit dem <b class="text-ink">Client-Secret</b> ein Token für das verknüpfte Konto
+        eines Mitglieds und zeigt Level und Punkte im Profil unter „Ausbildungen“. Mitglieder fragen die Verknüpfung unter
+        Konto an; hier bestätigt sie jemand mit „Meilensteine vergeben“, damit niemand fremden Fortschritt einsehen kann.
+      </p>
+
+      <EuCard data-testid="st-settings">
+        <EuCardHead>
+          <EuLabel>VERBINDUNG</EuLabel>
+          <span class="flex flex-wrap items-center gap-2">
+            <EuChip
+              :variant="data.settings.ready ? 'ok' : 'dim'"
+              size="s"
+              data-testid="st-state"
+            >{{ data.settings.ready ? 'An' : data.settings.enabled ? 'Unvollständig' : 'Aus' }}</EuChip>
+          </span>
+        </EuCardHead>
+        <div class="flex flex-col gap-3.5 px-5 py-3.5">
+          <form
+            v-if="data.canEditSettings"
+            class="flex flex-col gap-3.5"
+            @submit.prevent="saveSettings"
+          >
+            <EuCheckLabel
+              v-model="form.enabled"
+              data-testid="st-enabled"
+            >
+              Skilltree-Anbindung eingeschaltet (Verknüpfen im Konto, Fortschritt im Profil)
+            </EuCheckLabel>
+            <EuField
+              label="Adresse"
+              :hint="data.settings.urlFromEnv ? 'Vorbelegung aus NUXT_PUBLIC_SKILLTREE_URL' : 'dieselbe Adresse wie im Browser, ohne / am Ende'"
+              class="max-w-120"
+            >
+              <EuInput
+                v-model="form.url"
+                maxlength="255"
+                placeholder="https://lms.eudef.eu"
+                data-testid="st-url"
+              />
+            </EuField>
+
+            <div class="flex flex-col gap-2">
+              <EuLabel>PROJEKTE</EuLabel>
+              <p class="m-0 text-[12px] text-ink-dim">
+                Projekt-ID und Client-Secret stehen im Skilltree unter Projekt → Access → Trusted Client
+                Properties. Das Secret wird verschlüsselt gespeichert und nie wieder angezeigt.
+              </p>
+              <div
+                v-for="(p, i) in form.projects"
+                :key="i"
+                class="grid gap-3 rounded-md border border-line px-3.5 py-3 grid-cols-[repeat(auto-fill,minmax(180px,1fr))]"
+                data-testid="st-project"
+              >
+                <EuField label="Projekt-ID">
+                  <EuInput
+                    v-model="p.projectId"
+                    size="s"
+                    maxlength="128"
+                    :disabled="savedIds.has(p.projectId)"
+                    data-testid="st-project-id"
+                  />
+                </EuField>
+                <EuField label="Name im Portal">
+                  <EuInput
+                    v-model="p.name"
+                    size="s"
+                    maxlength="128"
+                    placeholder="z. B. Grundausbildung"
+                    data-testid="st-project-name"
+                  />
+                </EuField>
+                <EuField
+                  label="Client-Secret"
+                  :hint="`Stand: ${SECRET_STATE[p.secretState]}`"
+                >
+                  <EuInput
+                    v-model="p.secret"
+                    size="s"
+                    type="password"
+                    autocomplete="new-password"
+                    maxlength="512"
+                    placeholder="leer lassen = unverändert"
+                    data-testid="st-project-secret"
+                  />
+                </EuField>
+                <EuField
+                  label="Bereich im Portal"
+                  hint="nur für die Farbe im Profil"
+                >
+                  <EuInput
+                    v-model="p.areaId"
+                    as="select"
+                    size="s"
+                  >
+                    <option :value="null">
+                      –
+                    </option>
+                    <option
+                      v-for="a in data.areas"
+                      :key="a.id"
+                      :value="a.id"
+                    >
+                      {{ a.name }}
+                    </option>
+                  </EuInput>
+                </EuField>
+                <div class="flex flex-wrap items-end gap-3">
+                  <EuCheckLabel
+                    v-if="p.secretState !== 'missing'"
+                    v-model="p.clearSecret"
+                  >
+                    Secret löschen
+                  </EuCheckLabel>
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    @click="removeProject(i)"
+                  >
+                    Entfernen
+                  </EuButton>
+                </div>
+              </div>
+              <div>
+                <EuButton
+                  size="s"
+                  variant="accent"
+                  data-testid="st-project-add"
+                  @click="addProject"
+                >
+                  + Projekt
+                </EuButton>
+              </div>
+            </div>
+            <div>
+              <EuButton
+                type="submit"
+                variant="primary"
+                :disabled="busy === 'settings'"
+                data-testid="st-save"
+              >
+                Speichern
+              </EuButton>
+            </div>
+          </form>
+          <p
+            v-else
+            class="m-0 text-[13px] text-ink-muted"
+          >
+            Adresse: {{ form.url || '–' }} · Projekte: {{ projectNames || 'keine' }}.
+            Einrichten kann die Anbindung nur ein Superuser.
+          </p>
+
+          <div
+            v-if="canEdit"
+            class="flex flex-col gap-2 border-t border-line pt-3.5"
+          >
+            <div class="flex flex-wrap items-end gap-2">
+              <EuField
+                label="Verbindung testen mit Benutzername"
+                hint="leer = deine eigene Verknüpfung"
+              >
+                <EuInput
+                  v-model="testUser"
+                  size="s"
+                  maxlength="128"
+                  class="w-56"
+                  data-testid="st-test-user"
+                />
+              </EuField>
+              <EuButton
+                size="s"
+                :disabled="busy === 'test'"
+                data-testid="st-test"
+                @click="test"
+              >
+                Verbindung testen
+              </EuButton>
+            </div>
+            <EuNotice
+              v-if="testResult"
+              :variant="testOk ? 'info' : 'warn'"
+              role="status"
+              data-testid="st-test-result"
+            >
+              Skilltree {{ testResult.status }}<template v-if="testResult.username">
+                · Benutzer {{ testResult.username }}
+              </template>
+              <ul class="m-0 mt-1 pl-4">
+                <li
+                  v-for="p in testResult.projects"
+                  :key="p.projectId"
+                >
+                  {{ p.projectId }}: {{ p.message }}
+                </li>
+              </ul>
+            </EuNotice>
+          </div>
+        </div>
+      </EuCard>
+
+      <EuCard data-testid="st-requests">
+        <EuCardHead>
+          <EuLabel>VERKNÜPFUNGSANFRAGEN</EuLabel>
+          <span class="text-[12px] text-ink-muted">{{ requests.length }} offen</span>
+        </EuCardHead>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-[13px]">
+            <thead>
+              <tr class="text-left font-mono text-[10px] tracking-[0.12em] text-ink-muted uppercase">
+                <th class="px-3.5 py-2.5 font-medium">
+                  Mitglied
+                </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Benutzername im Skilltree
+                </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Im Skilltree
+                </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Angefragt
+                </th>
+                <th class="px-3.5 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="r in requests"
+                :key="r.memberId"
+                class="border-t border-line"
+                data-testid="st-request-row"
+              >
+                <td class="px-3.5 py-2">
+                  <NuxtLink
+                    :to="`/portal/mitglieder/${r.memberId}`"
+                    class="text-ink"
+                  >{{ r.callsign }}</NuxtLink>
+                </td>
+                <td class="px-3 py-2 font-mono text-[12px]">
+                  {{ r.username }}
+                </td>
+                <td class="px-3 py-2">
+                  <span
+                    v-if="probes[r.memberId]"
+                    class="text-ink-soft"
+                    data-testid="st-probe"
+                  >
+                    <template
+                      v-for="(p, i) in probes[r.memberId]!.projects"
+                      :key="p.name"
+                    >{{ i ? ' · ' : '' }}{{ p.name }}: {{ p.error ? 'Fehler' : `Level ${p.level}, ${fmtPoints(p.points)} P.` }}</template>
+                  </span>
+                  <EuButton
+                    v-else
+                    size="s"
+                    variant="ghost"
+                    :disabled="busy === `probe-${r.memberId}`"
+                    data-testid="st-probe-btn"
+                    @click="probe(r.memberId)"
+                  >
+                    Nachsehen
+                  </EuButton>
+                </td>
+                <td class="px-3 py-2 text-ink-muted">
+                  {{ fmtWhen(r.requestedAt) }}
+                </td>
+                <td class="px-3.5 py-2 text-right whitespace-nowrap">
+                  <EuButton
+                    size="s"
+                    :disabled="busy === `confirm-${r.memberId}`"
+                    data-testid="st-confirm"
+                    @click="confirmLink(r.memberId, r.callsign)"
+                  >
+                    Bestätigen
+                  </EuButton>
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    class="ml-1"
+                    :disabled="busy === `remove-${r.memberId}`"
+                    @click="removeLink(r.memberId, r.callsign, true)"
+                  >
+                    Ablehnen
+                  </EuButton>
+                </td>
+              </tr>
+              <tr v-if="!requests.length">
+                <td
+                  colspan="5"
+                  class="border-t border-line px-3.5 py-3 text-ink-dim"
+                >
+                  Keine offenen Anfragen.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="m-0 border-t border-line px-3.5 py-2.5 text-[12px] text-ink-dim">
+          „Nachsehen“ fragt Level und Punkte für diesen Benutzernamen ab. Ein Name, den der Skilltree nicht kennt, hat
+          überall 0 Punkte. Bestätige nur, wenn du sicher bist, dass das Konto der Person gehört.
+        </p>
+      </EuCard>
+
+      <EuCard data-testid="st-links">
+        <EuCardHead>
+          <EuLabel>VERKNÜPFTE KONTEN</EuLabel>
+          <span class="text-[12px] text-ink-muted">{{ links.length }}</span>
+        </EuCardHead>
+        <div class="overflow-x-auto">
+          <table class="w-full border-collapse text-[13px]">
+            <thead>
+              <tr class="text-left font-mono text-[10px] tracking-[0.12em] text-ink-muted uppercase">
+                <th class="px-3.5 py-2.5 font-medium">
+                  Mitglied
+                </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Skilltree-Konto
+                </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Bestätigt
+                </th>
+                <th class="px-3.5 py-2.5" />
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="l in links"
+                :key="l.memberId"
+                class="border-t border-line"
+                data-testid="st-link-row"
+              >
+                <td class="px-3.5 py-2">
+                  <NuxtLink
+                    :to="`/portal/mitglieder/${l.memberId}?tab=ausb`"
+                    class="text-ink"
+                  >{{ l.callsign }}</NuxtLink>
+                </td>
+                <td class="px-3 py-2 font-mono text-[12px]">
+                  {{ l.username }}
+                </td>
+                <td class="px-3 py-2 text-ink-muted">
+                  {{ l.confirmedAt ? fmtWhen(l.confirmedAt) : '–' }}<template v-if="l.confirmedBy">
+                    · {{ l.confirmedBy }}
+                  </template>
+                </td>
+                <td class="px-3.5 py-2 text-right">
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    :disabled="busy === `remove-${l.memberId}`"
+                    @click="removeLink(l.memberId, l.callsign, false)"
+                  >
+                    Lösen
+                  </EuButton>
+                </td>
+              </tr>
+              <tr v-if="!links.length">
+                <td
+                  colspan="4"
+                  class="border-t border-line px-3.5 py-3 text-ink-dim"
+                >
+                  Noch niemand hat sein Skilltree-Konto verknüpft.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </EuCard>
+    </div>
+  </PortalPage>
+</template>

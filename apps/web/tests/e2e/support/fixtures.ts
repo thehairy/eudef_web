@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner'
 
 export interface Person {
   key: PersonKey
@@ -113,6 +113,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   newsreader: { key: 'newsreader', name: 'Neugieriger', record: 'confirmed', onServer: true, memberRole: true },
   // nur pwa.spec.ts: Portal als App, Push-Geräte im Konto
   pusher: { key: 'pusher', name: 'Melder', record: 'confirmed', onServer: true, memberRole: true },
+  // nur skilltree.spec.ts: richtet die Anbindung ein (Superuser), bestätigt Verknüpfungen (Ausbilder), verknüpft sein Konto
+  lmsadmin: { key: 'lmsadmin', name: 'Lernwart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  lmsmentor: { key: 'lmsmentor', name: 'Lehrgangsleiter', record: 'confirmed', onServer: true, memberRole: true, permissions: ['training.milestones'] },
+  learner: { key: 'learner', name: 'Lernender', record: 'confirmed', onServer: true, memberRole: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

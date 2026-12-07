@@ -174,6 +174,13 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const msBy = await names(ms.map(m => m.by))
   add('Meilensteine', ms.map(m => [`${dd(m.on)} · ${m.name}`, `abgehakt von ${msBy.get(m.by ?? 0) ?? '—'}${m.note ? ` · ${m.note}` : ''}`]))
 
+  /* Skilltree (LMS): nur die Verknüpfung; den Fortschritt holt das Portal bei Bedarf und speichert ihn nicht */
+  const [st] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  const stBy = await names([st?.confirmedById ?? null])
+  add('Skilltree-Verknüpfung', st
+    ? [['Benutzername im Skilltree', `${st.username} · angefragt ${ts(st.requestedAt)}${st.confirmedAt ? ` · bestätigt ${ts(st.confirmedAt)} von ${stBy.get(st.confirmedById ?? 0) ?? '—'}` : ' · unbestätigt'}`]]
+    : [], 'Mit der Verknüpfung fragt das Portal deinen Ausbildungsstand beim Skilltree (lms.eudef.eu) ab und zeigt ihn im Profil an. Gespeichert wird nur der Benutzername; dein Konto im Skilltree selbst verwaltet der Skilltree.')
+
   /* Kommende Missionen */
   const mine = await db.select({ id: s.mission.id, title: s.mission.title, startsAt: s.mission.startsAt, status: s.signup.status, comment: s.signup.comment })
     .from(s.signup).innerJoin(s.mission, eq(s.mission.id, s.signup.missionId)).where(eq(s.signup.memberId, memberId))
