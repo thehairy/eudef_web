@@ -1,0 +1,403 @@
+/**
+ * Skilltree (LMS, SkillTree der NSA auf lms.eudef.eu), Stufe 1: Konto verknüpfen und Fortschritt anzeigen.
+ *
+ * - Einstellungen im setting-Key 'skilltree': An/Aus, Adresse, Projekte. Je Projekt Client-ID und Client-Secret aus
+ *   „Project → Access → Trusted Client Properties“; das Secret liegt verschlüsselt in der DB (secret-box) und geht nie
+ *   an den Browser. Pflege nur Superuser.
+ * - Verknüpfen: Das Mitglied trägt seinen Skilltree-Benutzernamen ein (skilltree_link, unbestätigt), jemand mit
+ *   „Meilensteine vergeben“ bestätigt im Adminpanel. Ohne Bestätigung könnte man fremden Fortschritt einsehen.
+ * - Anzeigen: Token per `POST /oauth/token` (client_credentials + proxy_user = Benutzername), dann
+ *   `GET /api/projects/<id>/summary` – dieselben Aufrufe, die die offizielle Einbettung (skills-client) nutzt.
+ *   Tokens und Ergebnisse liegen kurz im Speicher; das LMS wird pro Profilaufruf höchstens alle 5 Minuten gefragt.
+ */
+import { and, asc, eq, isNotNull, isNull, ne, schema as s } from '@eudef/db'
+import { z } from 'zod'
+import { ServiceError } from './member-admin.ts'
+import { notifyMembers } from './notifications.ts'
+import type { Db } from './people.ts'
+import { encryptSecret, tryDecryptSecret } from './secret-box.ts'
+
+export const SKILLTREE_SETTING_KEY = 'skilltree'
+const TIMEOUT_MS = 8000
+const PROGRESS_TTL_MS = 5 * 60_000
+
+const StoredProject = z.object({
+  projectId: z.string(),
+  name: z.string().default(''),
+  clientId: z.string().default(''),
+  /** Verschlüsselt; '' = nicht gesetzt */
+  secretBox: z.string().default(''),
+  areaId: z.number().int().positive().nullable().default(null),
+})
+const Stored = z.object({
+  enabled: z.boolean().default(false),
+  url: z.string().default(''),
+  projects: z.array(StoredProject).default([]),
+})
+export type StoredSkilltree = z.infer<typeof Stored>
+
+export interface SkilltreeProject { projectId: string, name: string, clientId: string, secret: string, areaId: number | null }
+export interface SkilltreeConfig { enabled: boolean, url: string, projects: SkilltreeProject[] }
+
+/** Umgebung: Vorbelegung der Adresse (NUXT_PUBLIC_SKILLTREE_URL) und Schlüssel für Secrets */
+export interface SkilltreeEnv { defaultUrl: string, secretKey: string }
+
+/** Für Tests austauschbar */
+export type Fetcher = (url: string, init?: RequestInit) => Promise<Response>
+
+/** Benutzernamen vergleicht SkillTree ohne Groß/Klein; wir speichern sie klein und ohne Leerraum */
+export const normalizeUsername = (raw: string) => raw.trim().toLowerCase()
+const USERNAME = /^[a-z0-9._@-]{1,128}$/
+
+export async function loadStoredSkilltree(db: Db): Promise<StoredSkilltree> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, SKILLTREE_SETTING_KEY)).limit(1)
+  const parsed = Stored.safeParse(row?.value ?? {})
+  return parsed.success ? parsed.data : Stored.parse({})
+}
+
+const trimUrl = (u: string) => u.trim().replace(/\/+$/, '')
+
+export function effectiveSkilltree(stored: StoredSkilltree, env: SkilltreeEnv): SkilltreeConfig {
+  return {
+    enabled: stored.enabled,
+    url: trimUrl(stored.url || env.defaultUrl),
+    projects: stored.projects.map(p => ({
+      projectId: p.projectId,
+      name: p.name || p.projectId,
+      clientId: p.clientId || p.projectId,
+      secret: p.secretBox ? tryDecryptSecret(env.secretKey, p.secretBox, `Skilltree-Secret ${p.projectId}`) : '',
+      areaId: p.areaId,
+    })),
+  }
+}
+
+export async function loadSkilltree(db: Db, env: SkilltreeEnv): Promise<SkilltreeConfig> {
+  return effectiveSkilltree(await loadStoredSkilltree(db), env)
+}
+
+/** Projekte, für die das Portal ein Token holen kann */
+const usable = (cfg: SkilltreeConfig) => cfg.projects.filter(p => p.secret && p.clientId)
+const isReady = (cfg: SkilltreeConfig) => cfg.enabled && Boolean(cfg.url) && usable(cfg).length > 0
+
+/* ---------- Schnittstelle zum Skilltree ---------- */
+
+const tokenCache = new Map<string, { token: string, until: number }>()
+const progressCache = new Map<number, { at: number, data: ProjectProgress[], error: string | null }>()
+
+/** Nach Änderungen (Verknüpfung, Einstellungen) nicht mit altem Stand antworten */
+export function forgetSkilltreeCache(memberId?: number) {
+  if (memberId === undefined) {
+    progressCache.clear()
+    tokenCache.clear()
+  }
+  else progressCache.delete(memberId)
+}
+
+async function call(fetcher: Fetcher, url: string, init: RequestInit = {}): Promise<Response> {
+  return fetcher(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS), headers: { accept: 'application/json', ...init.headers } })
+}
+
+/** Token für einen Benutzer eines Projekts (OAuth2 client_credentials mit proxy_user) */
+export async function skilltreeToken(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, fetcher: Fetcher = fetch, now = Date.now()): Promise<string> {
+  const key = `${cfg.url}|${project.projectId}|${username}`
+  const hit = tokenCache.get(key)
+  if (hit && hit.until > now) return hit.token
+  const res = await call(fetcher, `${cfg.url}/oauth/token`, {
+    method: 'POST',
+    headers: {
+      'authorization': `Basic ${Buffer.from(`${project.clientId}:${project.secret}`).toString('base64')}`,
+      'content-type': 'application/x-www-form-urlencoded',
+    },
+    body: new URLSearchParams({ grant_type: 'client_credentials', proxy_user: username }).toString(),
+  })
+  if (!res.ok) throw new Error(`Token für Projekt ${project.projectId}: HTTP ${res.status}`)
+  const body = await res.json() as { access_token?: unknown, expires_in?: unknown }
+  if (typeof body.access_token !== 'string' || !body.access_token) throw new Error(`Token für Projekt ${project.projectId}: keine Antwort`)
+  const ttl = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in * 1000 : 5 * 60_000
+  tokenCache.set(key, { token: body.access_token, until: now + Math.max(ttl - 60_000, 30_000) })
+  return body.access_token
+}
+
+/* Antwort von /api/projects/<id>/summary; nur die Felder, die wir anzeigen. Fehlende Felder → 0. */
+const num = z.number().catch(0).default(0)
+const Summary = z.object({
+  projectName: z.string().optional(),
+  skillsLevel: num,
+  totalLevels: num,
+  points: num,
+  totalPoints: num,
+  subjects: z.array(z.object({ subject: z.string().catch(''), points: num, totalPoints: num, skillsLevel: num, totalLevels: num })).catch([]).default([]),
+})
+
+export interface ProjectProgress {
+  projectId: string
+  name: string
+  areaId: number | null
+  level: number
+  totalLevels: number
+  points: number
+  totalPoints: number
+  subjects: { name: string, points: number, totalPoints: number }[]
+  /** gesetzt, wenn dieses Projekt nicht abgefragt werden konnte */
+  error: string | null
+}
+
+export async function fetchProjectProgress(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, fetcher: Fetcher = fetch): Promise<ProjectProgress> {
+  const base = { projectId: project.projectId, name: project.name, areaId: project.areaId }
+  try {
+    const token = await skilltreeToken(cfg, project, username, fetcher)
+    const res = await call(fetcher, `${cfg.url}/api/projects/${encodeURIComponent(project.projectId)}/summary`, { headers: { authorization: `Bearer ${token}` } })
+    if (!res.ok) throw new Error(`Fortschritt für Projekt ${project.projectId}: HTTP ${res.status}`)
+    const sum = Summary.parse(await res.json())
+    return {
+      ...base,
+      level: sum.skillsLevel,
+      totalLevels: sum.totalLevels,
+      points: sum.points,
+      totalPoints: sum.totalPoints,
+      subjects: sum.subjects.filter(x => x.subject).map(x => ({ name: x.subject, points: x.points, totalPoints: x.totalPoints })),
+      error: null,
+    }
+  }
+  catch (e) {
+    console.error('[skilltree]', e instanceof Error ? e.message : e)
+    return { ...base, level: 0, totalLevels: 0, points: 0, totalPoints: 0, subjects: [], error: 'Skilltree gerade nicht erreichbar.' }
+  }
+}
+
+async function progressFor(cfg: SkilltreeConfig, memberId: number, username: string, fetcher: Fetcher, now: number) {
+  const hit = progressCache.get(memberId)
+  if (hit && now - hit.at < PROGRESS_TTL_MS) return hit
+  const data = await Promise.all(usable(cfg).map(p => fetchProjectProgress(cfg, p, username, fetcher)))
+  const entry = { at: now, data, error: data.length && data.every(d => d.error) ? 'Der Skilltree ist gerade nicht erreichbar.' : null }
+  // Ganz fehlgeschlagen: nicht 5 Minuten lang merken
+  if (!entry.error) progressCache.set(memberId, entry)
+  return entry
+}
+
+/* ---------- Profil und Konto ---------- */
+
+/**
+ * Profil › Ausbildungen: Skilltree-Fortschritt eines Mitglieds. `showUsername` nur für die Person selbst und für
+ * Ausbilder (der Benutzername ist ein Login-Name im LMS).
+ */
+export async function memberSkilltree(db: Db, env: SkilltreeEnv, memberId: number, opts: { showUsername: boolean, isSelf: boolean }, fetcher: Fetcher = fetch, now = Date.now()) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) return { enabled: false as const, url: cfg.url }
+  const [link] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  const areaColor = new Map((await db.select({ id: s.area.id, color: s.area.color }).from(s.area)).map(a => [a.id, a.color]))
+  const state = !link ? 'none' as const : link.confirmedAt ? 'linked' as const : 'pending' as const
+  const base = {
+    enabled: true as const,
+    url: cfg.url,
+    state,
+    isSelf: opts.isSelf,
+    username: link && opts.showUsername ? link.username : null,
+  }
+  if (state !== 'linked') return { ...base, projects: [], fetchedAt: null, error: null }
+  const res = await progressFor(cfg, memberId, link!.username, fetcher, now)
+  return {
+    ...base,
+    projects: res.data.map(p => ({ ...p, color: p.areaId ? areaColor.get(p.areaId) ?? null : null })),
+    fetchedAt: new Date(res.at),
+    error: res.error,
+  }
+}
+
+/** Kontoseite: eigener Stand */
+export async function mySkilltree(db: Db, env: SkilltreeEnv, memberId: number) {
+  const cfg = await loadSkilltree(db, env)
+  const [link] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  let confirmedBy: string | null = null
+  if (link?.confirmedById) {
+    const [m] = await db.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, link.confirmedById))
+    confirmedBy = m?.c ?? null
+  }
+  return {
+    available: isReady(cfg),
+    url: cfg.url,
+    link: link ? { username: link.username, requestedAt: link.requestedAt, confirmedAt: link.confirmedAt, confirmedBy } : null,
+  }
+}
+
+/** Mitglied fragt die Verknüpfung mit seinem Skilltree-Benutzernamen an (ersetzt eine offene Anfrage) */
+export async function requestSkilltreeLink(db: Db, env: SkilltreeEnv, memberId: number, rawUsername: string) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) throw new ServiceError('Die Skilltree-Anbindung ist noch nicht eingerichtet.', 409)
+  const username = normalizeUsername(rawUsername)
+  if (!USERNAME.test(username)) throw new ServiceError('Bitte gib deinen Benutzernamen aus dem Skilltree ein (ohne Leerzeichen).', 400)
+  const [mine] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  if (mine?.confirmedAt) throw new ServiceError('Dein Konto ist schon verknüpft. Löse die Verknüpfung zuerst.', 409)
+  const [taken] = await db.select({ memberId: s.skilltreeLink.memberId }).from(s.skilltreeLink)
+    .where(and(eq(s.skilltreeLink.username, username), ne(s.skilltreeLink.memberId, memberId)))
+  if (taken) throw new ServiceError('Dieses Skilltree-Konto ist schon mit jemand anderem verknüpft oder angefragt. Melde dich bei einem Ausbilder.', 409)
+  await db.insert(s.skilltreeLink).values({ memberId, username, requestedAt: new Date() })
+    .onDuplicateKeyUpdate({ set: { username, requestedAt: new Date(), confirmedAt: null, confirmedById: null } })
+  await db.insert(s.auditLog).values({ actorId: memberId, action: 'skilltree.request', entity: 'member', entityId: String(memberId), data: { username } })
+  return { ok: true }
+}
+
+/** Mitglied zieht die Anfrage zurück oder löst die Verknüpfung */
+export async function removeOwnSkilltreeLink(db: Db, memberId: number) {
+  await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  forgetSkilltreeCache(memberId)
+  await db.insert(s.auditLog).values({ actorId: memberId, action: 'skilltree.unlink', entity: 'member', entityId: String(memberId), data: { by: 'self' } })
+  return { ok: true }
+}
+
+/* ---------- Adminpanel › Verbindungen › Skilltree ---------- */
+
+export function publicSkilltreeSettings(stored: StoredSkilltree, env: SkilltreeEnv) {
+  const cfg = effectiveSkilltree(stored, env)
+  return {
+    enabled: cfg.enabled,
+    url: cfg.url,
+    urlFromEnv: !stored.url,
+    projects: stored.projects.map((p, i) => ({
+      projectId: p.projectId,
+      name: p.name,
+      clientId: p.clientId,
+      areaId: p.areaId,
+      secretState: !p.secretBox ? 'missing' as const : cfg.projects[i]!.secret ? 'stored' as const : 'unreadable' as const,
+    })),
+    ready: isReady(cfg),
+  }
+}
+
+export async function skilltreeAdminData(db: Db, env: SkilltreeEnv) {
+  const stored = await loadStoredSkilltree(db)
+  const rows = await db.select({
+    memberId: s.skilltreeLink.memberId,
+    callsign: s.member.callsign,
+    username: s.skilltreeLink.username,
+    requestedAt: s.skilltreeLink.requestedAt,
+    confirmedAt: s.skilltreeLink.confirmedAt,
+    confirmedById: s.skilltreeLink.confirmedById,
+  }).from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId)).orderBy(asc(s.member.callsign))
+  const names = new Map((await db.select({ id: s.member.id, c: s.member.callsign }).from(s.member)).map(m => [m.id, m.c]))
+  const areas = await db.select({ id: s.area.id, name: s.area.name, color: s.area.color }).from(s.area).orderBy(asc(s.area.sort), asc(s.area.name))
+  return {
+    settings: publicSkilltreeSettings(stored, env),
+    areas,
+    requests: rows.filter(r => !r.confirmedAt).map(r => ({ memberId: r.memberId, callsign: r.callsign, username: r.username, requestedAt: r.requestedAt })),
+    links: rows.filter(r => r.confirmedAt).map(r => ({ memberId: r.memberId, callsign: r.callsign, username: r.username, confirmedAt: r.confirmedAt, confirmedBy: r.confirmedById ? names.get(r.confirmedById) ?? null : null })),
+  }
+}
+
+export interface SkilltreeSettingsInput {
+  enabled: boolean
+  url: string
+  projects: { projectId: string, name: string, clientId: string, areaId: number | null, /** undefined = unverändert, '' = löschen */ secret?: string }[]
+}
+
+/** Nur Superuser: Adresse, Schalter, Projekte mit Secrets */
+export async function saveSkilltreeSettings(db: Db, actor: { id: number, isSuperuser: boolean }, input: SkilltreeSettingsInput, secretKey: string) {
+  if (!actor.isSuperuser) throw new ServiceError('Die Skilltree-Anbindung richtet nur ein Superuser ein.', 403)
+  const stored = await loadStoredSkilltree(db)
+  const ids = input.projects.map(p => p.projectId.trim())
+  if (ids.some(id => !id)) throw new ServiceError('Jedes Projekt braucht seine Projekt-ID aus dem Skilltree.', 400)
+  if (new Set(ids).size !== ids.length) throw new ServiceError('Ein Projekt steht doppelt in der Liste.', 400)
+  const url = trimUrl(input.url)
+  if (url && !/^https?:\/\/[^\s/]+/.test(url)) throw new ServiceError('Die Adresse muss mit https:// beginnen.', 400)
+  const projects = input.projects.map((p) => {
+    const old = stored.projects.find(o => o.projectId === p.projectId.trim())
+    let secretBox = old?.secretBox ?? ''
+    if (p.secret !== undefined) {
+      if (p.secret === '') secretBox = ''
+      else {
+        try {
+          secretBox = encryptSecret(secretKey, p.secret.trim())
+        }
+        catch (e) {
+          throw new ServiceError(e instanceof Error ? e.message : 'Das Secret lässt sich nicht verschlüsselt speichern.', 400)
+        }
+      }
+    }
+    return { projectId: p.projectId.trim(), name: p.name.trim(), clientId: p.clientId.trim(), areaId: p.areaId, secretBox }
+  })
+  const next: StoredSkilltree = { enabled: input.enabled, url, projects }
+  await db.insert(s.setting).values({ key: SKILLTREE_SETTING_KEY, value: next, updatedById: actor.id })
+    .onDuplicateKeyUpdate({ set: { value: next, updatedById: actor.id } })
+  await db.insert(s.auditLog).values({
+    actorId: actor.id, action: 'skilltree.settings', entity: 'setting', entityId: SKILLTREE_SETTING_KEY,
+    data: {
+      enabled: next.enabled,
+      url: next.url,
+      projects: input.projects.map(p => ({ projectId: p.projectId, secret: p.secret === undefined ? 'unverändert' : p.secret ? 'neu gesetzt' : 'gelöscht' })),
+    },
+  })
+  forgetSkilltreeCache()
+  return next
+}
+
+/** Ausbilder: Anfrage bestätigen. Das Mitglied bekommt eine Systemnachricht. */
+export async function confirmSkilltreeLink(db: Db, actor: { id: number, isSuperuser: boolean }, memberId: number, now = new Date()) {
+  if (memberId === actor.id && !actor.isSuperuser) throw new ServiceError('Die eigene Verknüpfung bestätigt jemand anderes.', 403)
+  const [link] = await db.select().from(s.skilltreeLink).where(and(eq(s.skilltreeLink.memberId, memberId), isNull(s.skilltreeLink.confirmedAt)))
+  if (!link) throw new ServiceError('Diese Anfrage gibt es nicht mehr.', 404)
+  await db.update(s.skilltreeLink).set({ confirmedAt: now, confirmedById: actor.id }).where(eq(s.skilltreeLink.memberId, memberId))
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'skilltree.confirm', entity: 'member', entityId: String(memberId), data: { username: link.username } })
+  forgetSkilltreeCache(memberId)
+  await notifyMembers(db, [memberId], {
+    title: 'Skilltree verknüpft',
+    body: `Dein Skilltree-Konto „${link.username}“ ist jetzt mit dem Portal verknüpft. Deinen Fortschritt siehst du im Profil unter „Ausbildungen“.`,
+    link: '/portal/profil?tab=ausb',
+  }, now)
+  return { ok: true }
+}
+
+/** Ausbilder: Anfrage ablehnen oder Verknüpfung lösen */
+export async function removeSkilltreeLink(db: Db, actor: { id: number }, memberId: number) {
+  const [link] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  if (!link) throw new ServiceError('Diese Verknüpfung gibt es nicht mehr.', 404)
+  await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: link.confirmedAt ? 'skilltree.unlink' : 'skilltree.reject', entity: 'member', entityId: String(memberId), data: { username: link.username } })
+  forgetSkilltreeCache(memberId)
+  return { ok: true }
+}
+
+/**
+ * Vor dem Bestätigen: Was sagt der Skilltree zu diesem Benutzernamen? Punkte je Projekt helfen zu erkennen, ob das
+ * Konto existiert und benutzt wird (ein unbekannter Name hat überall 0 Punkte).
+ */
+export async function probeSkilltreeLink(db: Db, env: SkilltreeEnv, memberId: number, fetcher: Fetcher = fetch) {
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) throw new ServiceError('Die Skilltree-Anbindung ist noch nicht eingerichtet.', 409)
+  const [link] = await db.select().from(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, memberId))
+  if (!link) throw new ServiceError('Diese Anfrage gibt es nicht mehr.', 404)
+  const projects = await Promise.all(usable(cfg).map(p => fetchProjectProgress(cfg, p, link.username, fetcher)))
+  return { username: link.username, projects: projects.map(p => ({ name: p.name, level: p.level, totalLevels: p.totalLevels, points: p.points, error: p.error })) }
+}
+
+/** Superuser: Erreichbarkeit und je Projekt ein Token für einen Benutzernamen (Standard: eigene Verknüpfung) */
+export async function testSkilltree(db: Db, env: SkilltreeEnv, actorId: number, rawUsername: string | undefined, fetcher: Fetcher = fetch) {
+  const cfg = await loadSkilltree(db, env)
+  if (!cfg.url) throw new ServiceError('Es ist keine Adresse eingetragen.', 400)
+  let status: string
+  try {
+    const res = await call(fetcher, `${cfg.url}/public/status`)
+    status = res.ok ? 'erreichbar' : `HTTP ${res.status}`
+  }
+  catch (e) {
+    status = `nicht erreichbar (${e instanceof Error ? e.message : 'Fehler'})`
+  }
+  let username = rawUsername ? normalizeUsername(rawUsername) : ''
+  if (!username) {
+    const [own] = await db.select({ u: s.skilltreeLink.username }).from(s.skilltreeLink).where(and(eq(s.skilltreeLink.memberId, actorId), isNotNull(s.skilltreeLink.confirmedAt)))
+    username = own?.u ?? ''
+  }
+  const projects = await Promise.all(cfg.projects.map(async (p) => {
+    if (!p.secret) return { projectId: p.projectId, ok: false, message: 'Secret fehlt' }
+    if (!username) return { projectId: p.projectId, ok: false, message: 'Für den Token-Test einen Benutzernamen angeben' }
+    try {
+      tokenCache.delete(`${cfg.url}|${p.projectId}|${username}`)
+      await skilltreeToken(cfg, p, username, fetcher)
+      const prog = await fetchProjectProgress(cfg, p, username, fetcher)
+      return { projectId: p.projectId, ok: !prog.error, message: prog.error ?? `Token ok · ${prog.points} Punkte · Level ${prog.level}` }
+    }
+    catch (e) {
+      return { projectId: p.projectId, ok: false, message: e instanceof Error ? e.message : 'Fehler' }
+    }
+  }))
+  return { status, username, projects }
+}

@@ -1,4 +1,4 @@
-import { index, mysqlEnum, mysqlTable, primaryKey, text, varchar } from 'drizzle-orm/mysql-core'
+import { index, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, flag, hours, instant, name, pk, sortOrder, unlockLevel } from './_columns.ts'
 import { member } from './member.ts'
 import { area, role, unlockRule } from './role.ts'
@@ -57,3 +57,17 @@ export const unlockGrant = mysqlTable('unlock_grant', {
   level: unlockLevel().notNull(),
   at: instant().notNull(),
 }, t => [primaryKey({ columns: [t.memberId, t.roleId] })])
+
+/**
+ * Verknüpfung Portal-Mitglied ↔ Konto im Skilltree (LMS, lms.eudef.eu). Das Mitglied fragt mit seinem
+ * Skilltree-Benutzernamen an (`confirmedAt` NULL), jemand mit „Meilensteine vergeben“ bestätigt. Erst dann holt das
+ * Portal mit dem Client-Secret des Projekts ein Token für diesen Benutzer und zeigt den Fortschritt im Profil.
+ */
+export const skilltreeLink = mysqlTable('skilltree_link', {
+  memberId: fk().primaryKey().references(() => member.id, { onDelete: 'cascade' }),
+  /** Benutzername im Skilltree (proxy_user); je Konto nur ein Mitglied */
+  username: varchar({ length: 128 }).notNull(),
+  requestedAt: createdAt(),
+  confirmedAt: instant(),
+  confirmedById: fk().references(() => member.id, { onDelete: 'set null' }),
+}, t => [uniqueIndex('skilltree_link_username_uq').on(t.username)])

@@ -1,0 +1,104 @@
+import { expect, test } from '@playwright/test'
+import { eq, schema as s } from '@eudef/db'
+import { MOCK_PORT } from './support/fixtures.ts'
+import { hasDb, login, reset, who } from './support/login.ts'
+import { openDb } from './support/seed.ts'
+
+/**
+ * Skilltree (LMS) Stufe 1 gegen die Attrappe: Superuser richtet die Anbindung ein und testet sie, ein Mitglied fragt
+ * die Verknüpfung im Konto an, ein Ausbilder sieht nach und bestätigt, danach zeigt das Profil Level und Punkte.
+ * Mit SHOT_DIR entstehen dabei Screenshots.
+ */
+const shot = async (page: import('@playwright/test').Page, name: string) => {
+  if (process.env.SHOT_DIR) await page.screenshot({ path: `${process.env.SHOT_DIR}/${name}.png`, fullPage: true })
+}
+
+test.describe('Skilltree-Anbindung', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('einrichten, verknüpfen, bestätigen, Fortschritt anzeigen', async ({ browser }, info) => {
+    // Die Anbindung ist eine globale Einstellung: Desktop und Handy gleichzeitig würden sich gegenseitig überschreiben
+    test.skip(info.project.name === 'mobile', 'nur Desktop (globale Einstellung)')
+    await reset('lmsadmin', info)
+    await reset('lmsmentor', info)
+    const { memberId: learnerId } = await reset('learner', info)
+    const username = 'e2e-lernender'
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.delete(s.setting).where(eq(s.setting.key, 'skilltree'))
+      await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.username, username))
+      await db.delete(s.skilltreeLink).where(eq(s.skilltreeLink.memberId, learnerId!))
+    }
+    finally {
+      await pool.end()
+    }
+
+    // 1. Superuser: Adresse + Projekt mit Secret eintragen, speichern, testen
+    const admin = await browser.newPage()
+    await login(admin, 'lmsadmin', info)
+    await admin.goto('/portal/admin/skilltree')
+    await expect(admin.getByTestId('st-state')).toHaveText('Aus')
+    await admin.getByTestId('st-enabled').click()
+    await admin.getByTestId('st-url').fill(`http://127.0.0.1:${MOCK_PORT}/skilltree`)
+    await admin.getByTestId('st-project-add').click()
+    const project = admin.getByTestId('st-project').first()
+    await project.getByTestId('st-project-id').fill('e2e-grundausbildung')
+    await project.getByTestId('st-project-name').fill('Grundausbildung')
+    await project.getByTestId('st-project-secret').fill('e2e-geheim')
+    await admin.getByTestId('st-save').click()
+    await expect(admin.getByTestId('st-state')).toHaveText('An')
+    await admin.getByTestId('st-test-user').fill(username)
+    await admin.getByTestId('st-test').click()
+    await expect(admin.getByTestId('st-test-result')).toContainText('Skilltree erreichbar')
+    await expect(admin.getByTestId('st-test-result')).toContainText('e2e-grundausbildung: Token ok · 450 Punkte · Level 2')
+    await shot(admin, '1-adminpanel-verbindung')
+    // Secret kommt nie zurück in den Browser
+    await admin.reload()
+    await expect(admin.getByTestId('st-project-secret')).toHaveValue('')
+    await admin.close()
+
+    // 2. Mitglied: Verknüpfung im Konto anfragen
+    const learner = await browser.newPage()
+    await login(learner, 'learner', info)
+    await learner.goto('/portal/konto')
+    const card = learner.getByTestId('skilltree-link')
+    await card.getByTestId('skilltree-username').fill(username.toUpperCase())
+    await card.getByTestId('skilltree-request').click()
+    await expect(card.getByTestId('skilltree-link-state')).toHaveText('wartet auf Bestätigung')
+    await card.scrollIntoViewIfNeeded()
+    await shot(learner, '2-konto-angefragt')
+    // vor der Bestätigung: im Profil nur der Hinweis, keine Zahlen
+    await learner.goto('/portal/profil?tab=ausb')
+    await expect(learner.getByTestId('skilltree-progress')).toContainText('Verknüpfung mit dem Skilltree angefragt (e2e-lernender)')
+    await expect(learner.getByTestId('skilltree-level')).toHaveCount(0)
+
+    // 3. Ausbilder: nachsehen und bestätigen
+    const mentor = await browser.newPage()
+    await login(mentor, 'lmsmentor', info)
+    await mentor.goto('/portal/admin/skilltree')
+    // Ausbilder dürfen die Verbindung nicht ändern
+    await expect(mentor.getByTestId('st-url')).toHaveCount(0)
+    const row = mentor.getByTestId('st-request-row').filter({ hasText: who('learner', info).callsign })
+    await expect(row).toContainText(username)
+    await row.getByTestId('st-probe-btn').click()
+    await expect(row.getByTestId('st-probe')).toHaveText('Grundausbildung: Level 2, 450 P.')
+    await shot(mentor, '3-adminpanel-anfrage')
+    await row.getByTestId('st-confirm').click()
+    await expect(mentor.getByTestId('st-link-row').filter({ hasText: who('learner', info).callsign })).toBeVisible()
+    await mentor.close()
+
+    // 4. Mitglied: Fortschritt im Profil
+    await learner.goto('/portal/profil?tab=ausb')
+    const prog = learner.getByTestId('skilltree-progress')
+    await expect(prog.getByTestId('skilltree-project')).toContainText('Grundausbildung')
+    await expect(prog.getByTestId('skilltree-level')).toHaveText('2')
+    await expect(prog).toContainText('450 / 1.200 Punkte · 38 %')
+    await prog.getByRole('button', { name: '2 Themen anzeigen' }).click()
+    await expect(prog).toContainText('Funk')
+    await expect(prog).toContainText('Erste Hilfe')
+    await shot(learner, '4-profil-ausbildungen')
+    await learner.goto('/portal/konto')
+    await expect(learner.getByTestId('skilltree-link-state')).toHaveText('verknüpft')
+    await learner.close()
+  })
+})

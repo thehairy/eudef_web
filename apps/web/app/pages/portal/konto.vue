@@ -200,6 +200,7 @@ async function withdrawDeletion() {
         </EuCard>
 
         <TeamspeakLink v-if="!discharged" />
+        <SkilltreeLink v-if="!discharged" />
 
         <EuCard
           aria-label="Anmelde-Protokoll"
@@ -366,7 +367,7 @@ async function withdrawDeletion() {
             class="flex flex-col gap-3 py-3.5 px-5"
           >
             <p class="text-ink-soft text-[13px] m-0">
-              Der Bericht zeigt alle personenbezogenen Daten, die das Portal zu dir gespeichert hat bzw. verarbeitet: Konto und Anmeldungen (Discord, IP-Adressen), Stammdaten, Einsätze und Zeiten, Dienstakte, Sanktionen und Fehlen, Feedback, interne Notizen, Urlaub, Slotfreigaben, kommende Missionen (Rückmeldung, Slot, Kommentar), Beförderungen, Aufnahme, Datenschutz-Aufträge und Einstellungen.
+              Der Bericht zeigt alle personenbezogenen Daten, die das Portal zu dir gespeichert hat bzw. verarbeitet: Konto und Anmeldungen (Discord, IP-Adressen), Stammdaten, Einsätze und Zeiten, Dienstakte, Sanktionen und Fehlen, Feedback, interne Notizen, Urlaub, Slotfreigaben, Meilensteine und Skilltree-Verknüpfung, kommende Missionen (Rückmeldung, Slot, Kommentar), Beförderungen, Aufnahme, Datenschutz-Aufträge und Einstellungen.
             </p>
             <PrivacyReport
               v-if="report"

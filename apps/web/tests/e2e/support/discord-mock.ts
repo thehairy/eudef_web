@@ -170,6 +170,25 @@ const server = createServer(async (req, res) => {
       : { publishedfileid: id, result: 9 }) } })
   }
 
+  // Skilltree-Attrappe: ein Projekt „e2e-grundausbildung“ (Secret „e2e-geheim“), Fortschritt für jeden Benutzernamen gleich
+  if (req.method === 'GET' && url.pathname === '/skilltree/public/status') return json(res, 200, { status: 'OK' })
+  if (req.method === 'POST' && url.pathname === '/skilltree/oauth/token') {
+    const body = await readBody(req)
+    const basic = Buffer.from((req.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString()
+    if (basic !== 'e2e-grundausbildung:e2e-geheim' || body.get('grant_type') !== 'client_credentials' || !body.get('proxy_user')) return json(res, 401, { error: 'invalid_client' })
+    return json(res, 200, { access_token: `st-${body.get('proxy_user')}`, token_type: 'bearer', expires_in: 3600 })
+  }
+  if (req.method === 'GET' && url.pathname === '/skilltree/api/projects/e2e-grundausbildung/summary') {
+    if (!(req.headers.authorization ?? '').startsWith('Bearer st-')) return json(res, 401, { message: 'unauthorized' })
+    return json(res, 200, {
+      projectId: 'e2e-grundausbildung', projectName: 'E2E Grundausbildung', skillsLevel: 2, totalLevels: 5, points: 450, totalPoints: 1200,
+      subjects: [
+        { subjectId: 'funk', subject: 'Funk', skillsLevel: 3, totalLevels: 5, points: 300, totalPoints: 500 },
+        { subjectId: 'sani', subject: 'Erste Hilfe', skillsLevel: 1, totalLevels: 5, points: 150, totalPoints: 700 },
+      ],
+    })
+  }
+
   if (req.method === 'GET' && url.pathname === '/health') return json(res, 200, { ok: true })
   json(res, 404, { message: 'Not Found' })
 })
