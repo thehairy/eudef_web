@@ -4,8 +4,9 @@
  * die gewählte Mission (Standard: die nächste) mit Kartenmotiv, Countdown (DB-01) und direkter Rückmeldung
  * Ja/Später/Nein, dann der eigene Anmeldestatus für alle anstehenden Missionen (DB-02) und die Fristen.
  *
- * Rückmeldung vom Dashboard: ohne Kommentar, der bisherige bleibt stehen. „Nein“ fragt nach einem Grund, weil eine
- * Manöver-Absage ohne Grund als unentschuldigt zählt. Pflicht-DLC wird wie auf der Einsatzseite bestätigt.
+ * Rückmeldung vom Dashboard: ohne Kommentar, der bisherige bleibt stehen. „Nein“ fragt nur bei Manövern nach einem
+ * Grund, weil dort eine Absage ohne Grund als unentschuldigt zählt; sonst sagt es direkt ab. Pflicht-DLC wird wie auf
+ * der Einsatzseite vorher bestätigt: das „Ja“ geht erst mit „Ja, habe ich“ an den Server.
  */
 import { berlinDate, weekAhead } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -86,6 +87,23 @@ async function signup(status: 'yes' | 'later' | 'no', opts: { comment?: string, 
   finally {
     busy.value = false
   }
+}
+/** Nur bei Manövern fragt „Nein“ nach einem Grund; sonst sagt es direkt ab */
+function answer(status: 'yes' | 'later' | 'no') {
+  const m = sel.value
+  if (!m) return
+  dlcAsk.value = null
+  if (status === 'no' && m.type === 'drill') {
+    asking.value = 'no'
+    return
+  }
+  asking.value = null
+  // Pflicht-DLC wie auf der Einsatzseite erst bestätigen lassen: gespeichert wird das „Ja“ erst mit „Ja, habe ich“
+  if (status === 'yes' && m.missingDlcs?.length) {
+    dlcAsk.value = m.missingDlcs
+    return
+  }
+  void signup(status)
 }
 function sayNo() {
   const r = reason.value.trim()
@@ -234,7 +252,7 @@ const myMissions = computed(() => upcoming.value.map(m => ({
                   :aria-pressed="sel.signup === b[0]"
                   :disabled="busy || sel.pending"
                   :data-testid="`dash-signup-${b[0]}`"
-                  @click="b[0] === 'no' ? (asking = 'no') : signup(b[0])"
+                  @click="answer(b[0])"
                 >
                   {{ b[1] }}
                 </button>
@@ -259,7 +277,7 @@ const myMissions = computed(() => upcoming.value.map(m => ({
                 v-model="reason"
                 class="min-w-0 flex-[1_1_260px]"
                 maxlength="512"
-                placeholder="Grund (bei Manövern sonst unentschuldigt)"
+                placeholder="Grund (sonst gilt das Fehlen als unentschuldigt)"
                 aria-label="Grund für die Absage"
               />
               <EuButton
@@ -284,14 +302,24 @@ const myMissions = computed(() => upcoming.value.map(m => ({
               class="flex flex-wrap items-center justify-between gap-3"
             >
               <span>Diese Mission braucht {{ dlcAsk.join(', ') }}. Besitzt du das?</span>
-              <EuButton
-                size="s"
-                variant="warn"
-                :disabled="busy"
-                @click="signup('yes', { dlcConfirmed: true })"
-              >
-                Ja, habe ich
-              </EuButton>
+              <span class="flex gap-2">
+                <EuButton
+                  size="s"
+                  variant="warn"
+                  :disabled="busy"
+                  data-testid="dash-dlc-yes"
+                  @click="signup('yes', { dlcConfirmed: true })"
+                >
+                  Ja, habe ich
+                </EuButton>
+                <EuButton
+                  size="s"
+                  variant="ghost"
+                  @click="dlcAsk = null"
+                >
+                  Abbrechen
+                </EuButton>
+              </span>
             </EuNotice>
           </div>
         </div>
