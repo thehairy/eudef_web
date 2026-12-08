@@ -6,7 +6,8 @@
  * Server-Logs per ops/Caddyfile bzw. Log-Rotation des Webhostings, Dauer aus NUXT_PUBLIC_LEGAL_SERVER_LOG_DAYS (DS-11), Bericht und Löschauftrag auf der Kontoseite (DS-03/04),
  * Aufbewahrung der Backups = BACKUP_KEEP_DAYS in ops/backup.sh (docs/betrieb.md).
  */
-useSeoMeta({ title: 'Datenschutz · EUDEF', description: 'Datenschutzerklärung der EUDEF – European Defence Force: welche Daten Portal und Login verarbeiten und wie lange.' })
+// Nicht in die Suche (Wunsch thehairy 08.12.2026), Links darauf bleiben gültig
+useSeoMeta({ title: 'Datenschutz · EUDEF', description: 'Datenschutzerklärung der EUDEF – European Defence Force: welche Daten Portal und Login verarbeiten und wie lange.', robots: 'noindex, follow' })
 const { info, complete } = useLegal()
 
 /** Aufbewahrung nach dem Austritt (Entscheidung 05.12.2026, umgesetzt mit DS-12) */
