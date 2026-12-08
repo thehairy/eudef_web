@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /*
  * Entwicklerportal › 02 Deploy: Dialog „Deploy-PR anlegen“ bzw. „Deploy-PR mergen“. Beim Anlegen Titel und die
- * erzeugte Beschreibung, beim Mergen was live geht. Bringt der Deploy eine Migration mit, muss die Datenbank-Sicherung in
- * Plesk bestätigt sein (prüft auch der Server). Gemergt wird immer per Merge-Commit, nie per Squash.
+ * erzeugte Beschreibung, beim Mergen was live geht. Bringt der Deploy eine Migration mit, muss eine Datenbank-Sicherung
+ * bestätigt sein (Knopf „Sicherung herunterladen“ hakt sie ab, oder Plesk; prüft auch der Server). Gemergt wird immer per Merge-Commit, nie per Squash.
  * Beim Anlegen lassen sich offene Tickets aus dem Ticket-Board verbinden: „Schließt“ (Umgesetzt, sobald die gewählten
  * PRs live sind) oder „Bearbeitet“ (bleibt offen). Vorgeschlagen sind Tickets, die schon mit einem PR dieses Deploys
  * verknüpft sind.
@@ -153,18 +153,24 @@ const CHECK = 'mt-0.5 size-4 shrink-0 accent-[var(--accent)]'
         <b>Merge-Methode ist fest „Merge-Commit“</b>, nie Squash (sonst laufen {{ branches.branch }} und {{ branches.liveBranch }} auseinander). Das Portal mergt nur über diesen Knopf, nicht automatisch.
       </EuNotice>
 
-      <label
+      <div
         v-if="migrations.length"
-        class="flex cursor-pointer items-start gap-2.5 text-[14px] text-ink"
+        class="flex flex-col gap-2.5 rounded-md border border-line bg-surface-200 p-3"
       >
-        <input
-          v-model="backup"
-          type="checkbox"
-          :class="CHECK"
-          data-testid="deploy-backup"
-        >
-        <span>Datenbank-Sicherung in Plesk angelegt (Migration {{ migrations.join(', ') }} läuft beim Start automatisch)</span>
-      </label>
+        <DevBackupButton
+          compact
+          @done="backup = true"
+        />
+        <label class="flex cursor-pointer items-start gap-2.5 text-[14px] text-ink">
+          <input
+            v-model="backup"
+            type="checkbox"
+            :class="CHECK"
+            data-testid="deploy-backup"
+          >
+          <span>Datenbank-Sicherung liegt vor: heruntergeladen oder in Plesk angelegt (Migration {{ migrations.join(', ') }} läuft beim Start automatisch)</span>
+        </label>
+      </div>
       <label
         v-if="mode === 'create' && forMembers.length"
         class="flex cursor-pointer items-start gap-2.5 text-[14px] text-ink"

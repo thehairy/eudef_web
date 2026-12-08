@@ -16,7 +16,7 @@ import {
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Tickets · Entwicklerportal · EUDEF', robots: 'noindex' })
 
-const ARCHIVE_DAYS = 30
+const ARCHIVE_DAYS = 7
 const toast = useToast()
 const route = useRoute()
 const router = useRouter()
