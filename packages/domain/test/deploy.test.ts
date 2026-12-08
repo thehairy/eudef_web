@@ -109,5 +109,8 @@ describe('Entwicklerportal › Deploy', () => {
     expect(body).toContain('main → netcup')
     expect(body).toContain('- #161 Zeitstaffel (Migration 0049_aar_staffel)')
     expect(body).toContain('Migrationen: 0049_aar_staffel')
+    expect(body).not.toContain('Tickets:')
+    const withTickets = deployPullBody(B, [{ number: 160, title: 'Funkzettel', migrations: [] }], [{ key: 'BUG-3', mode: 'close' }, { key: 'WUN-5', mode: 'close' }, { key: 'FED-2', mode: 'work' }])
+    expect(withTickets).toContain('Tickets: schließt BUG-3, WUN-5 · bearbeitet FED-2')
   })
 })

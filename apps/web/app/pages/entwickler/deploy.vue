@@ -7,6 +7,7 @@
  * fragt sie jede Minute neu. Jeder Superuser kann sein eigenes GitHub-Token hinterlegen, mit dem er anlegt und mergt.
  */
 import { DEPLOY_IN_FLIGHT, deployDuration, deployWhen } from '@eudef/domain'
+import type { DeployDone } from '~/utils/deploy'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -43,12 +44,15 @@ async function refreshNow() {
 }
 
 const dialog = ref<'create' | 'merge' | null>(null)
-async function onDone(res: { number?: number, url?: string, notes?: { entryId: number, count: number } | null, merged?: boolean }) {
+async function onDone(res: DeployDone) {
   dialog.value = null
   if (res.merged) toast.add({ title: 'Gemergt. Der Workflow baut jetzt das Paket, Plesk holt es danach.', color: 'success' })
   else if (res.number) {
     const extra = res.notes?.count ? ` Patchnotes-Entwurf mit ${res.notes.count} ${res.notes.count === 1 ? 'Punkt' : 'Punkten'} liegt in der Redaktion.` : ''
-    toast.add({ title: `Deploy-PR #${res.number} angelegt.${extra}`, color: 'success' })
+    const linked = (res.tickets ?? 0) - (res.ticketErrors?.length ?? 0)
+    const tix = linked > 0 ? ` ${linked} ${linked === 1 ? 'Ticket' : 'Tickets'} verbunden.` : ''
+    toast.add({ title: `Deploy-PR #${res.number} angelegt.${extra}${tix}`, color: 'success' })
+    if (res.ticketErrors?.length) toast.add({ title: `Tickets nicht verbunden: ${res.ticketErrors.join('; ')}`, color: 'error' })
   }
   await refresh()
   void refreshStatus()
