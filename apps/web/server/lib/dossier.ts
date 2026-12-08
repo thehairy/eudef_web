@@ -101,7 +101,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     }
   }
 
-  /* Dienstakte (DO-07, DO-11): nur mit „Sanktionen in Dienstakten einsehen“, bei sich selbst nur lesend. Fehlen kommen aus
+  /* Dienstakte (DO-07, DO-11): fremde nur mit „Sanktionen in Dienstakten einsehen“, die eigene immer, aber nur lesend. Fehlen kommen aus
      den Events (FEHLEN), dazu der erste erfasste Einsatz. Korrigieren mit „Dienstakte korrigieren“, nie bei sich selbst. */
   let records = null
   if (access.see.sanctions) {

@@ -81,7 +81,7 @@ describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => 
 
   it('das eigene Dossier zeigt Feedback, Urlaub, Discord und Abmeldegründe, aber Notizen nur mit Recht', () => {
     const a = dossierAccess([], true)
-    expect(a.see).toMatchObject({ personFeedback: true, leave: true, discord: true, absenceReasons: true, notes: false, sanctions: false })
+    expect(a.see).toMatchObject({ personFeedback: true, leave: true, discord: true, absenceReasons: true, notes: false, sanctions: true })
     expect(a.tabs).not.toContain('notes')
     expect(dossierAccess(['person.notes'], true).tabs).toContain('notes')
   })
@@ -92,7 +92,14 @@ describe('Dossier: Reiter und Sichtbarkeit (DO-09, DO-10, DS-09, GR-02)', () => 
     expect(dossierAccess(['person.notes', 'person.leave', 'member.onboard'], false).admin).toBe(false)
   })
 
-  it('Dienstakte nur mit „Sanktionen in Dienstakten einsehen“', () => {
+  it('eigene Dienstakte immer lesbar, aber ohne Superuser nicht bearbeitbar', () => {
+    const own = dossierAccess([], true)
+    expect(own.tabs).toContain('akte')
+    expect(own.ownLocked).toBe(true)
+    expect(own.can).toMatchObject({ records: false, sanction: false })
+  })
+
+  it('fremde Dienstakte nur mit „Sanktionen in Dienstakten einsehen“', () => {
     expect(dossierAccess(['person.sanctions'], false).tabs).toContain('akte')
     expect(dossierAccess(['person.records'], false).tabs).not.toContain('akte')
   })

@@ -712,7 +712,7 @@ export async function matrixBox(db: Db, v: SanctionViewer, memberId: number, now
       why: r.reason,
       state: r.revokedAt ? 'ZURÜCKGENOMMEN' : rem > 0 ? `AKTIV · noch ${rem} / ${full} P.` : `ABGEBAUT${d.goneAt.get(r.id) ? ` ${fmtD(d.goneAt.get(r.id)!)}` : ''}`,
       active: !r.revokedAt && rem > 0,
-      canMessage: !r.imported,
+      canMessage: !r.imported && perms(v).includes('person.sanctions'),
       canRevoke: !self && !r.revokedAt && !r.imported && sanctionLevelOf(perms(v), zeusOf.get(k)) >= need,
     })
   }

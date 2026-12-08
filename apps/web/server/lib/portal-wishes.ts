@@ -60,6 +60,9 @@ export const SubmitInput = z.object({
 })
 export type SubmitInput = z.input<typeof SubmitInput>
 
+/** Zuständige: nur Superuser, höchstens 10 */
+const Assignees = z.array(z.number().int().positive()).max(10, 'Höchstens 10 Zuständige.').transform(a => [...new Set(a)])
+
 /** Ticket direkt im Board anlegen (Superuser): mit Priorität, Stand und Zuständigkeit */
 export const CreateInput = z.object({
   kind: z.enum(WISH_KINDS),
@@ -67,7 +70,7 @@ export const CreateInput = z.object({
   body: Body,
   status: z.enum(['new', 'planned', 'progress']).default('new'),
   priority: z.enum(WISH_PRIORITIES).default('mid'),
-  assigneeId: z.number().int().positive().nullable().default(null),
+  assigneeIds: Assignees.default([]),
   fileIds: MessageFiles,
 })
 export type CreateInput = z.input<typeof CreateInput>
@@ -82,7 +85,8 @@ export const UpdateInput = z.object({
   kind: z.enum(WISH_KINDS).optional(),
   status: z.enum(WISH_STATUSES).optional(),
   priority: z.enum(WISH_PRIORITIES).optional(),
-  assigneeId: z.number().int().positive().nullable().optional(),
+  /** komplette neue Liste der Zuständigen */
+  assigneeIds: Assignees.optional(),
   pulls: z.array(z.number().int().positive().max(999999)).max(20).optional(),
   autoDone: z.boolean().optional(),
   comment: z.string().trim().max(5000).optional(),
@@ -288,17 +292,41 @@ export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now =
  */
 export async function createTicket(db: Db, actor: Actor, input: CreateInput, now = new Date()) {
   const i = CreateInput.parse(input)
-  if (i.assigneeId !== null) {
-    const [m] = await db.select({ ok: s.member.isSuperuser }).from(s.member).where(eq(s.member.id, i.assigneeId))
-    if (!m?.ok) throw new ServiceError('Zuständig kann nur ein Superuser sein.', 400)
-  }
+  const names = await superuserNames(db, i.assigneeIds)
   const statusChanged = i.status !== 'new'
   const created = await insertWish(db, actor, {
-    kind: i.kind, title: i.title, body: i.body, status: i.status, priority: i.priority, assigneeId: i.assigneeId,
+    kind: i.kind, title: i.title, body: i.body, status: i.status, priority: i.priority,
     statusChangedAt: statusChanged ? now : null, statusChangedById: statusChanged ? actor.id : null, createdAt: now,
   }, i.fileIds)
-  await db.insert(s.portalWishEntry).values({ wishId: created.id, authorId: actor.id, type: 'event', internal: true, body: 'Im Ticket-Board angelegt', createdAt: now })
+  if (i.assigneeIds.length) await db.insert(s.portalWishAssignee).values(i.assigneeIds.map(memberId => ({ wishId: created.id, memberId, createdAt: now })))
+  const who = i.assigneeIds.map(id => names.get(id)!).join(', ')
+  await db.insert(s.portalWishEntry).values({ wishId: created.id, authorId: actor.id, type: 'event', internal: true, body: `Im Ticket-Board angelegt${who ? ` · Zuständig: ${who}` : ''}`, createdAt: now })
+  await notifyAssigned(db, actor, i.assigneeIds, created.key, i.title, now)
   return created
+}
+
+/** Namen der Zuständigen; wirft, wenn jemand kein Superuser (mehr) ist */
+async function superuserNames(db: Db, ids: readonly number[]): Promise<Map<number, string>> {
+  if (!ids.length) return new Map()
+  const rows = await db.select({ id: s.member.id, ok: s.member.isSuperuser, name: s.member.callsign }).from(s.member).where(inArray(s.member.id, [...ids]))
+  if (rows.length !== ids.length || rows.some(r => !r.ok)) throw new ServiceError('Zuständig können nur Superuser sein.', 400)
+  return new Map(rows.map(r => [r.id, r.name]))
+}
+
+/** Glocke an neu Zugewiesene (nicht an sich selbst) */
+async function notifyAssigned(db: Db, actor: Actor, ids: readonly number[], key: string, title: string, now: Date) {
+  const others = ids.filter(id => id !== actor.id)
+  if (!others.length) return
+  await notifyMembers(db, others, {
+    title: `${key} „${title}“: ${actor.callsign} hat dich zugewiesen`.slice(0, 160),
+    body: 'Du bist jetzt für dieses Ticket zuständig.',
+    link: `/entwickler/tickets?t=${key}`,
+  }, now)
+}
+
+/** Ticket aus dem Fehlerprotokoll: optional sich selbst zuweisen */
+export async function assignWish(db: Db, wishId: number, memberIds: readonly number[], now = new Date()) {
+  if (memberIds.length) await db.insert(s.portalWishAssignee).values(memberIds.map(memberId => ({ wishId, memberId, createdAt: now })))
 }
 
 type WishValues = Omit<typeof s.portalWish.$inferInsert, 'id' | 'memberId' | 'seq'>
@@ -383,8 +411,10 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
     await tx.insert(s.portalWishEntry).values({ wishId, authorId: actor.id, type: 'comment', body: text, createdAt: now })
     await tx.update(s.portalWish).set({ memberReplied: true }).where(eq(s.portalWish.id, wishId))
   })
-  if (w.assigneeId && w.assigneeId !== actor.id) {
-    await notifyMembers(db, [w.assigneeId], {
+  const assignees = (await db.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, wishId)))
+    .map(r => r.id).filter(id => id !== actor.id)
+  if (assignees.length) {
+    await notifyMembers(db, assignees, {
       title: `${key} „${w.title}“: Nachfrage von ${actor.callsign}`.slice(0, 160),
       body: input.body || 'Neue Datei im Ticket.',
       link: `/entwickler/tickets?t=${key}`,
@@ -399,7 +429,7 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
 export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
   const rows = await db.select().from(s.portalWish).orderBy(desc(s.portalWish.createdAt), desc(s.portalWish.id))
   const ids = rows.map(r => r.id)
-  const [entries, files, pulls, supers] = await Promise.all([
+  const [entries, files, pulls, supers, assigned] = await Promise.all([
     ids.length ? db.select().from(s.portalWishEntry).where(inArray(s.portalWishEntry.wishId, ids)).orderBy(s.portalWishEntry.createdAt, s.portalWishEntry.id) : [],
     ids.length
       ? db.select({ id: s.portalWishFile.id, wishId: s.portalWishFile.wishId, name: s.portalWishFile.name, mime: s.portalWishFile.mime, bytes: s.portalWishFile.bytes, internal: s.portalWishFile.internal, uploaderId: s.portalWishFile.uploaderId, createdAt: s.portalWishFile.createdAt })
@@ -408,8 +438,9 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
     ids.length ? db.select().from(s.portalWishPull).where(inArray(s.portalWishPull.wishId, ids)) : [],
     db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
       .where(and(eq(s.member.isSuperuser, true), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(s.member.callsign),
+    ids.length ? db.select().from(s.portalWishAssignee).where(inArray(s.portalWishAssignee.wishId, ids)).orderBy(s.portalWishAssignee.createdAt) : [],
   ])
-  const names = await namesOf(db, [...rows.flatMap(r => [r.memberId, r.assigneeId, r.statusChangedById]), ...entries.map(e => e.authorId), ...files.map(f => f.uploaderId)])
+  const names = await namesOf(db, [...rows.flatMap(r => [r.memberId, r.statusChangedById]), ...assigned.map(a => a.memberId), ...entries.map(e => e.authorId), ...files.map(f => f.uploaderId)])
   const briefs = await pullBriefs(cfg, [...new Set(pulls.map(p => p.number))])
   const counts: Record<WishStatus, number> = { new: 0, planned: 0, progress: 0, done: 0, declined: 0 }
   for (const r of rows) counts[r.status] += 1
@@ -428,7 +459,7 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
       client: r.client ? { ...r.client, summary: wishClientSummary(r.client) } : null,
       status: r.status,
       priority: r.priority,
-      assignee: r.assigneeId ? { id: r.assigneeId, name: nameOf(r.assigneeId) ?? '?' } : null,
+      assignees: assigned.filter(a => a.wishId === r.id).map(a => ({ id: a.memberId, name: nameOf(a.memberId) ?? '?' })),
       autoDone: r.autoDone,
       memberReplied: r.memberReplied,
       createdAt: r.createdAt,
@@ -495,16 +526,21 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
       set.priority = input.priority
       intern.push(`Priorität ${WISH_PRIORITY_LABEL[input.priority]}`)
     }
-    if (input.assigneeId !== undefined && input.assigneeId !== w.assigneeId) {
-      if (input.assigneeId !== null) {
-        const [m] = await tx.select({ ok: s.member.isSuperuser, name: s.member.callsign }).from(s.member).where(eq(s.member.id, input.assigneeId))
-        if (!m?.ok) throw new ServiceError('Zuständig kann nur ein Superuser sein.', 400)
-        intern.push(`Zuständig: ${m.name}`)
+    let assignedNow: number[] = []
+    if (input.assigneeIds) {
+      const before = (await tx.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, id))).map(r => r.id)
+      const next = input.assigneeIds
+      assignedNow = next.filter(m => !before.includes(m))
+      const removed = before.filter(m => !next.includes(m))
+      const names = await namesOf(tx, [...assignedNow, ...removed])
+      // Neu Zugewiesene müssen Superuser sein; wer es nicht mehr ist, lässt sich trotzdem austragen
+      await superuserNames(tx, assignedNow)
+      if (removed.length) await tx.delete(s.portalWishAssignee).where(and(eq(s.portalWishAssignee.wishId, id), inArray(s.portalWishAssignee.memberId, removed)))
+      if (assignedNow.length) await tx.insert(s.portalWishAssignee).values(assignedNow.map(memberId => ({ wishId: id, memberId, createdAt: now })))
+      if (assignedNow.length || removed.length) {
+        const parts = [...assignedNow.map(m => `+ ${names.get(m) ?? '?'}`), ...removed.map(m => `− ${names.get(m) ?? '?'}`)]
+        intern.push(`Zuständig: ${parts.join(', ')}${next.length ? '' : ' (jetzt niemand)'}`)
       }
-      else {
-        intern.push('Zuständig: niemand')
-      }
-      set.assigneeId = input.assigneeId
     }
     if (input.pulls) {
       const before = (await tx.select({ n: s.portalWishPull.number }).from(s.portalWishPull).where(eq(s.portalWishPull.wishId, id))).map(r => r.n)
@@ -539,8 +575,9 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
       kind: (set.kind ?? w.kind) as WishKind, key, title: w.title, status: (set.status ?? w.status) as WishStatus,
       statusChanged, comment: input.internal ? '' : comment, publicFiles: pubFiles,
     })
-    return { changed, key, memberId: w.memberId, msg }
+    return { changed, key, memberId: w.memberId, msg, assignedNow, title: w.title }
   })
+  await notifyAssigned(db, actor, result.assignedNow, result.key, result.title, now)
 
   // Die eigene Einreichung braucht keine Nachricht; „nicht benachrichtigen“ unterdrückt sie
   let notified = false

@@ -43,8 +43,6 @@ export const portalWish = mysqlTable('portal_wish', {
   client: json().$type<{ ua: string, viewport: { w: number, h: number }, screen: { w: number, h: number }, dpr: number, touch: boolean, lang: string, dark: boolean | null }>(),
   status: mysqlEnum(PORTAL_WISH_STATUSES).notNull().default('new'),
   priority: mysqlEnum(PORTAL_WISH_PRIORITIES).notNull().default('mid'),
-  /** Zuständiger Superuser */
-  assigneeId: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Automatisch auf „Umgesetzt“, sobald alle verknüpften PRs live sind */
   autoDone: flag(),
   /** Die einreichende Person hat nachgefragt, seit ein Superuser das Ticket zuletzt gespeichert hat */
@@ -70,6 +68,13 @@ export const portalWishEntry = mysqlTable('portal_wish_entry', {
   body: text().notNull(),
   createdAt: createdAt(),
 }, t => [index('portal_wish_entry_wish_idx').on(t.wishId, t.createdAt)])
+
+/** Zuständige (nur Superuser), beliebig viele je Ticket */
+export const portalWishAssignee = mysqlTable('portal_wish_assignee', {
+  wishId: fk().notNull().references(() => portalWish.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  createdAt: createdAt(),
+}, t => [primaryKey({ columns: [t.wishId, t.memberId] }), index('portal_wish_assignee_member_idx').on(t.memberId)])
 
 /** Verknüpfte Pull Requests (Nummer im Portal-Repo) */
 export const portalWishPull = mysqlTable('portal_wish_pull', {

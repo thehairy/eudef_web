@@ -31,6 +31,7 @@ const kind = ref<WishKind | ''>('')
 const mine = ref(false)
 const archive = ref(false)
 const search = ref('')
+const initials = (name: string) => name.replace(/[^\p{L}\d]/gu, '').slice(0, 2).toUpperCase()
 const isOpen = (w: BoardWish) => w.status !== 'done' && w.status !== 'declined'
 const kinds = computed(() => [
   { key: '' as const, label: 'Alle', prefix: '', n: (data.value?.wishes ?? []).filter(isOpen).length },
@@ -41,9 +42,9 @@ const visible = computed(() => {
   const q = search.value.trim().toLowerCase()
   return (data.value?.wishes ?? []).filter((w) => {
     if (kind.value && w.kind !== kind.value) return false
-    if (mine.value && w.assignee?.id !== myId.value) return false
+    if (mine.value && !w.assignees.some(a => a.id === myId.value)) return false
     if (!q) return true
-    const hay = [w.key, w.formerKey ?? '', w.title, w.body, w.by ?? '', w.assignee?.name ?? '', ...w.pulls.map(p => `#${p.number}`)].join('\n').toLowerCase()
+    const hay = [w.key, w.formerKey ?? '', w.title, w.body, w.by ?? '', ...w.assignees.map(a => a.name), ...w.pulls.map(p => `#${p.number}`)].join('\n').toLowerCase()
     return q.split(/\s+/).every(t => hay.includes(t))
   })
 })
@@ -303,9 +304,25 @@ const age = (iso: string) => {
                   title="Kommentare"
                 ><EuGlyph name="pencil" /> {{ w.entries.filter(e => e.type === 'comment').length }}</span>
                 <span
-                  class="grid size-6 shrink-0 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft"
-                  :title="w.assignee ? `Zuständig: ${w.assignee.name}` : 'Niemand zuständig'"
-                >{{ w.assignee ? w.assignee.name.replace(/[^\p{L}\d]/gu, '').slice(0, 2).toUpperCase() : '–' }}</span>
+                  class="flex shrink-0 -space-x-1.5"
+                  :title="w.assignees.length ? `Zuständig: ${w.assignees.map(a => a.name).join(', ')}` : 'Niemand zuständig'"
+                  data-testid="wish-card-assignees"
+                >
+                  <span
+                    v-for="a in w.assignees.slice(0, 3)"
+                    :key="a.id"
+                    class="grid size-6 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft ring-2 ring-surface-200"
+                    :class="a.id === myId && 'bg-accent-soft text-accent-text'"
+                  >{{ initials(a.name) }}</span>
+                  <span
+                    v-if="w.assignees.length > 3"
+                    class="grid size-6 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft ring-2 ring-surface-200"
+                  >+{{ w.assignees.length - 3 }}</span>
+                  <span
+                    v-if="!w.assignees.length"
+                    class="grid size-6 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft"
+                  >–</span>
+                </span>
               </span>
             </button>
             <p
@@ -341,6 +358,7 @@ const age = (iso: string) => {
           ref="drawer"
           :wish="sel"
           :superusers="data.superusers"
+          :my-id="myId"
           @close="close"
           @saved="refresh()"
           @deleted="close(); refresh()"

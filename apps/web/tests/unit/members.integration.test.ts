@@ -287,6 +287,13 @@ describe.skipIf(!url)('Mitglieder & Organisation gegen MySQL', () => {
     expect(plain!.overview.leaves).toEqual([])
     expect(plain!.access.tabs).toEqual(['ov', 'ops', 'fb', 'qual', 'ausb'])
 
+    // Die eigene Akte sieht man immer, aber nur lesend (DO-14)
+    const own = await loadDossier(db, { memberId: ids.plain!, permissions: [] }, ids.plain!)
+    expect(own!.access.tabs).toContain('akte')
+    expect(own!.records).not.toBeNull()
+    expect(own!.records!.canFix).toBe(false)
+    expect(own!.access.can).toMatchObject({ records: false, sanction: false })
+
     const full = await loadDossier(db, { memberId: ids.admin!, permissions: ['person.sanctions', 'person.notes', 'person.career', 'person.discord', 'person.leave'] }, ids.plain!)
     expect(full!.records!.list.length).toBeGreaterThan(0)
     expect(full!.notes).toEqual([])

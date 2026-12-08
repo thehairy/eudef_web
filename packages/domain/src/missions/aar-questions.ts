@@ -287,6 +287,8 @@ export interface AarQuestionResult {
   section: AarSection
   label: string
   type: AarQuestionType
+  /** Worauf sich die Frage bezieht (einmal, je Zeus, je Führer, je Gruppenmitglied) */
+  target: AarTarget
   restricted: boolean
   count: number
   /** Skala/Prozent: Mittelwert (eine Nachkommastelle) */
@@ -295,6 +297,8 @@ export interface AarQuestionResult {
   byTarget: { targetId: number | null, avg: number | null, count: number }[]
   /** Ja/Nein und Auswahl: Stimmen je Antwort */
   counts: { label: string, n: number }[]
+  /** Ja/Nein und Auswahl je Ziel (z. B. „Formationen verwendet“ je Gruppenführer), sonst leer */
+  countsByTarget: { targetId: number | null, counts: { label: string, n: number }[] }[]
   /** Person: Stimmen je gewählter Person */
   votes: { memberId: number, n: number }[]
   /** Freitexte und Begründungen */
@@ -317,11 +321,13 @@ export function summarizeAnswers(questions: readonly AarQuestion[], answers: rea
       section: q.section,
       label: q.label,
       type: q.type,
+      target: q.target,
       restricted: q.restricted,
       count: mine.length,
       avg: q.type === 'scale' || q.type === 'percent' ? avg1(nums) : null,
       byTarget: [],
       counts: [],
+      countsByTarget: [],
       votes: [],
       texts: [],
     }
@@ -338,6 +344,13 @@ export function summarizeAnswers(questions: readonly AarQuestion[], answers: rea
     if (q.type === 'choice') {
       const labels = [...q.options, ...new Set(mine.map(a => a.text).filter(t => !q.options.includes(t)))]
       res.counts = labels.map(label => ({ label, n: mine.filter(a => a.text === label).length })).filter(c => c.n || q.options.includes(c.label))
+    }
+    if (q.target !== 'none' && (q.type === 'yesno' || q.type === 'choice')) {
+      const ids = [...new Set(mine.map(a => a.targetId))].sort((a, b) => (a ?? 0) - (b ?? 0))
+      res.countsByTarget = ids.map((id) => {
+        const of = mine.filter(a => a.targetId === id)
+        return { targetId: id, counts: res.counts.map(c => ({ label: c.label, n: of.filter(a => (q.type === 'yesno' ? (a.value === 1 ? 'Ja' : a.value === 0 ? 'Nein' : '') : a.text) === c.label).length })) }
+      })
     }
     if (q.type === 'person') {
       const m = new Map<number, number>()
