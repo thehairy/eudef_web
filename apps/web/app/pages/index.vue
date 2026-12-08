@@ -6,15 +6,49 @@
 import { defaultLandingPage, type LandingBlock } from '@eudef/domain'
 import { landingMenu, type LandingLiveData, type LandingSources } from '~/utils/landing'
 
+// „Arma 3 MilSim“ steht vorn im Titel: danach suchen Spieler (SEO), der Name allein findet nur, wer uns schon kennt
+const TITLE = 'EUDEF · Arma 3 MilSim-Clan | European Defence Force'
+const DESCRIPTION = 'Deutscher Arma 3 MilSim-Clan: taktisches MilSim mit Fokus auf Spielspaß. Fiktive Kampagnen, dynamische Zeus-Missionen, keine schriftliche Bewerbung.'
 useSeoMeta({
-  title: 'EUDEF · European Defence Force',
-  description: 'Deutscher Arma 3 MilSim-Clan: taktisches MilSim mit Fokus auf Spielspaß. Fiktive Kampagnen, dynamische Zeus-Missionen, keine schriftliche Bewerbung.',
-  ogTitle: 'EUDEF · European Defence Force',
-  ogDescription: 'Taktisches MilSim mit Fokus auf Spielspaß.',
+  title: TITLE,
+  description: DESCRIPTION,
+  ogTitle: TITLE,
+  ogDescription: 'Taktisches Arma 3 MilSim mit Fokus auf Spielspaß. Fiktive Kampagnen, dynamische Zeus-Missionen, Einstieg ohne Bewerbung.',
   ogType: 'website',
 })
 
 const config = useRuntimeConfig()
+// Strukturierte Daten (schema.org) für Suchmaschinen: wer wir sind, Logo, Discord
+const origin = useSiteOrigin()
+useHead({
+  script: [{
+    type: 'application/ld+json',
+    innerHTML: JSON.stringify({
+      '@context': 'https://schema.org',
+      '@graph': [
+        {
+          '@type': 'Organization',
+          '@id': `${origin}/#organization`,
+          'name': 'European Defence Force',
+          'alternateName': 'EUDEF',
+          'url': `${origin}/`,
+          'logo': `${origin}/img/logo/eudef-emblem.png`,
+          'description': DESCRIPTION,
+          'foundingDate': '2023-11',
+          'sameAs': [config.public.discordInvite].filter(Boolean),
+        },
+        {
+          '@type': 'WebSite',
+          '@id': `${origin}/#website`,
+          'name': 'EUDEF · European Defence Force',
+          'url': `${origin}/`,
+          'inLanguage': 'de-DE',
+          'publisher': { '@id': `${origin}/#organization` },
+        },
+      ],
+    }),
+  }],
+})
 const { me, refresh } = useAuth()
 // „Zum Portal“ statt „Member-Login“, wenn angemeldet; die Seite bleibt ohne Datenbank benutzbar
 await useAsyncData('landing:me', () => refresh().catch(() => null))
