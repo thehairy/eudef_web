@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { buildInfo } from './deploy.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
-import { submitWish } from './portal-wishes.ts'
+import { assignWish, submitWish } from './portal-wishes.ts'
 
 /* ---------- Stand des Servers ---------- */
 
@@ -354,7 +354,8 @@ export async function errorGroupAction(db: Db, actor: Actor, id: number, raw: Er
   if (a.op === 'ticket') {
     if (g.wishId) throw new ServiceError('Zu dieser Gruppe gibt es schon ein Ticket.', 409)
     const wish = await submitWish(db, actor, { kind: 'bug', title: a.title, body: a.body, page: '', fileIds: [] }, now)
-    await db.update(s.portalWish).set({ priority: a.priority, assigneeId: a.assignToMe ? actor.id : null }).where(eq(s.portalWish.id, wish.id))
+    await db.update(s.portalWish).set({ priority: a.priority }).where(eq(s.portalWish.id, wish.id))
+    await assignWish(db, wish.id, a.assignToMe ? [actor.id] : [], now)
     await db.insert(s.portalWishEntry).values({ wishId: wish.id, authorId: actor.id, type: 'event', internal: true, body: `Aus dem Fehlerprotokoll angelegt (Fehlergruppe #${id}, ${g.count}×)`, createdAt: now })
     const state: ErrorState = 'ticket'
     await db.update(s.errorGroup).set({ wishId: wish.id, countAtTicket: g.count, state, stateChangedAt: now, stateChangedById: actor.id }).where(eq(s.errorGroup.id, id))

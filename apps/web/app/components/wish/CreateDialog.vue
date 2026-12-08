@@ -21,7 +21,7 @@ const d = reactive({
   body: '',
   status: 'new' as (typeof START)[number],
   priority: 'mid' as WishPriority,
-  assigneeId: props.superusers.some(s => s.id === props.myId) ? props.myId : null as number | null,
+  assigneeIds: props.superusers.some(s => s.id === props.myId) ? [props.myId!] : [] as number[],
   files: [] as StagedFile[],
 })
 const busy = ref(false)
@@ -36,7 +36,7 @@ async function save() {
     const r = await $fetch<{ id: number, key: string }>('/api/admin/wishes', {
       method: 'POST',
       body: {
-        kind: d.kind, title: d.title, body: d.body, status: d.status, priority: d.priority, assigneeId: d.assigneeId,
+        kind: d.kind, title: d.title, body: d.body, status: d.status, priority: d.priority, assigneeIds: d.assigneeIds,
         fileIds: d.files.filter(f => f.id).map(f => f.id),
       },
     })
@@ -190,24 +190,14 @@ defineExpose({ tryClose })
         <EuField
           label="Zuständig"
           size="s"
+          class="col-span-full"
         >
-          <EuInput
-            v-model="d.assigneeId"
-            as="select"
-            size="s"
-            data-testid="wish-create-assignee"
-          >
-            <option :value="null">
-              Niemand
-            </option>
-            <option
-              v-for="u in superusers"
-              :key="u.id"
-              :value="u.id"
-            >
-              {{ u.name }}{{ u.id === myId ? ' (ich)' : '' }}
-            </option>
-          </EuInput>
+          <WishAssignees
+            v-model="d.assigneeIds"
+            :superusers="superusers"
+            :my-id="myId"
+            testid="wish-create-assignee"
+          />
         </EuField>
       </div>
       <div class="flex flex-col gap-1.5">
