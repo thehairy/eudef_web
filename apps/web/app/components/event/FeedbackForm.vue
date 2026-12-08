@@ -5,7 +5,7 @@
  * Frage davor passend beantwortet ist. Bis zur Abgabe wird die Einsatzzeit zurückgehalten; der Bogen ist 7 Tage lang
  * bis 23:59 Uhr bearbeitbar. Ein unfertiger Bogen bleibt im Browser gespeichert.
  */
-import { AAR_SECTIONS, type AarAnswer, type AarQuestionType, type AarSection, fmtHours } from '@eudef/domain'
+import { AAR_SECTIONS, type AarAnswer, type AarQuestionType, type AarSection, type AarTarget, fmtHours } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 export interface FormQuestion {
@@ -15,10 +15,13 @@ export interface FormQuestion {
   label: string
   hint: string
   type: AarQuestionType
+  /** Fehlt bei älteren Antworten = einmal je Bogen */
+  target?: AarTarget
   required: boolean
   options: string[]
   ifAnswer: { questionId: number, values: (number | string)[] } | null
-  targets: { id: number | null, name: string }[]
+  /** `sub`: Beziehung bzw. Rolle („Dein Gruppenführer · GrpFhr.“) */
+  targets: { id: number | null, name: string, sub?: string }[]
 }
 export interface MyFeedback {
   at: string | Date
@@ -47,11 +50,26 @@ const toast = useToast()
 /* Eingaben je Frage und Ziel: Schlüssel „Frage:Ziel“ */
 type Entry = { value: number | null, text: string, memberId: number | '' }
 const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
-/** Frage je Person (z. B. jeder Zeus) mit kurzer Antwort */
-const perTarget = (q: FormQuestion) => q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
+/** Fragen je Mitglied der eigenen Gruppe: eine Tabelle, Zeile je Person, Spalte je Frage */
+const inMatrix = (q: FormQuestion) => q.target === 'group'
+/** Frage je Person (z. B. jeder Zeus, jeder Führer) mit kurzer Antwort */
+const perTarget = (q: FormQuestion) => !inMatrix(q) && q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
 type Target = FormQuestion['targets'][number]
 /** Fragen je Person (z. B. jeder Zeus) kommen nach den allgemeinen Fragen als eigene Gruppe: eine Karte je Person */
-const generalOf = (qs: FormQuestion[]) => qs.filter(q => !perTarget(q))
+const generalOf = (qs: FormQuestion[]) => qs.filter(q => !perTarget(q) && !inMatrix(q))
+/** Gibt es Karten oder eine Tabelle, stehen Freitexte danach („Was lief bei der Führung gut?“ nach den Führern) */
+const textsLast = (qs: FormQuestion[]) => qs.some(q => perTarget(q) || inMatrix(q))
+const topOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => !(textsLast(qs) && q.type === 'text'))
+const bottomOf = (qs: FormQuestion[]) => textsLast(qs) ? generalOf(qs).filter(q => q.type === 'text') : []
+/** Überschrift der Karten: bei Führungsfragen „Deine Führer“, sonst die Frage (z. B. „Zeus“) */
+const cardsTitle = (qs: FormQuestion[]) => qs.some(q => perTarget(q) && (q.target === 'lead_up' || q.target === 'lead_down')) ? 'Führer' : qs.find(perTarget)?.label
+function matrixOf(qs: FormQuestion[]): { cols: FormQuestion[], rows: Target[] } {
+  const cols = qs.filter(inMatrix)
+  const rows: Target[] = []
+  for (const q of cols) for (const t of q.targets) if (!rows.some(r => r.id === t.id)) rows.push(t)
+  return { cols, rows }
+}
+const hasTarget = (q: FormQuestion, t: Target) => q.targets.some(x => x.id === t.id)
 function personCards(qs: FormQuestion[]): { t: Target, qs: FormQuestion[] }[] {
   const out: { t: Target, qs: FormQuestion[] }[] = []
   for (const q of qs.filter(perTarget)) {
@@ -288,11 +306,11 @@ function cancel() {
           {{ s.label.toUpperCase() }}
         </EuLabel>
         <div
-          v-if="generalOf(s.questions).length"
+          v-if="topOf(s.questions).length"
           class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-8 gap-y-5"
         >
           <div
-            v-for="q in generalOf(s.questions)"
+            v-for="q in topOf(s.questions)"
             :key="q.id"
             class="flex flex-col gap-2"
             :class="q.type === 'text' || q.type === 'person' || q.hint && hintOpen === q.id ? 'col-span-full' : ''"
@@ -345,7 +363,7 @@ function cancel() {
           :data-testid="`fb-people-${s.key}`"
         >
           <div class="flex items-center gap-3">
-            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">{{ s.questions.find(perTarget)?.label }}</span>
+            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">{{ cardsTitle(s.questions) }}</span>
             <span class="h-px flex-1 bg-line" />
             <span class="text-[12px] text-ink-dim">jeden einzeln</span>
           </div>
@@ -368,7 +386,13 @@ function cancel() {
                   class="inline-flex size-8 shrink-0 items-center justify-center rounded-full bg-surface-300 font-mono text-[12px] text-ink-muted"
                   aria-hidden="true"
                 >{{ c.t.name.replace(/[^A-Za-zÄÖÜäöü]/g, '').slice(0, 2).toUpperCase() }}</span>
-                <span class="min-w-0 truncate text-[15px] font-semibold text-ink">{{ c.t.name }}</span>
+                <span class="flex min-w-0 flex-col">
+                  <span class="truncate text-[15px] font-semibold text-ink">{{ c.t.name }}</span>
+                  <span
+                    v-if="c.t.sub"
+                    class="truncate text-[12px] text-ink-muted"
+                  >{{ c.t.sub }}</span>
+                </span>
                 <span
                   v-if="c.qs.every(q => answered(q, c.t))"
                   class="ml-auto font-mono text-[12px] text-ok-text"
@@ -410,9 +434,129 @@ function cancel() {
             </div>
           </div>
         </div>
+
+        <!-- Eigene Gruppe: Tabelle, Zeile je Person, Spalte je Frage (Verhalten, Anmerkung) -->
+        <div
+          v-if="matrixOf(s.questions).rows.length"
+          class="flex flex-col gap-3"
+          :data-testid="`fb-matrix-${s.key}`"
+        >
+          <div class="flex items-center gap-3">
+            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">Deine Gruppe</span>
+            <span class="h-px flex-1 bg-line" />
+            <span class="text-[12px] text-ink-dim">jeden einzeln</span>
+          </div>
+          <div class="overflow-x-auto rounded-md border border-line">
+            <table class="w-full min-w-[560px] border-collapse text-[14px]">
+              <thead>
+                <tr class="bg-surface-100 text-left">
+                  <th class="px-3.5 py-2.5 font-mono text-[11px] font-normal tracking-[.12em] text-ink-muted">
+                    PERSON
+                  </th>
+                  <th
+                    v-for="q in matrixOf(s.questions).cols"
+                    :key="q.id"
+                    class="px-3.5 py-2.5 font-mono text-[11px] font-normal tracking-[.12em] text-ink-muted"
+                    :class="q.type === 'text' && 'w-[40%]'"
+                  >
+                    {{ q.label.toUpperCase() }}<template v-if="!q.required">
+                      (OPTIONAL)
+                    </template>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="t in matrixOf(s.questions).rows"
+                  :key="t.id ?? 0"
+                  class="border-t border-line"
+                  :data-testid="`fb-row-${t.id}`"
+                >
+                  <td class="px-3.5 py-2.5">
+                    <span class="flex flex-col">
+                      <span class="font-semibold text-ink">{{ t.name }}</span>
+                      <span
+                        v-if="t.sub"
+                        class="text-[12px] text-ink-muted"
+                      >{{ t.sub }}</span>
+                    </span>
+                  </td>
+                  <td
+                    v-for="q in matrixOf(s.questions).cols"
+                    :key="q.id"
+                    class="px-3.5 py-1.5"
+                  >
+                    <EventFeedbackField
+                      v-if="hasTarget(q, t)"
+                      :q="q"
+                      :entry="fx[keyOf(q.id, t.id)]!"
+                      :label="`${q.label} ${t.name}`"
+                      :testid="tid(q, t)"
+                      :others="others"
+                      compact
+                      @set="p => setEntry(q, t, p)"
+                    />
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+
+        <!-- Freitexte nach Karten und Tabelle -->
+        <div
+          v-if="bottomOf(s.questions).length"
+          class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-x-8 gap-y-5"
+        >
+          <div
+            v-for="q in bottomOf(s.questions)"
+            :key="q.id"
+            class="flex flex-col gap-2"
+            :class="q.type === 'text' || q.type === 'person' || q.hint && hintOpen === q.id ? 'col-span-full' : ''"
+            :data-testid="`fb-q-${q.key ?? q.id}`"
+          >
+            <div class="flex flex-wrap items-center gap-2 text-[14px] text-ink">
+              <span>{{ q.label }}</span>
+              <span
+                v-if="!q.required"
+                class="text-[12px] text-ink-dim"
+              >(optional)</span>
+              <button
+                v-if="q.hint"
+                type="button"
+                class="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent font-mono text-[11px] text-ink-muted hover:text-ink"
+                :aria-expanded="hintOpen === q.id"
+                :aria-label="`Hinweis zu ${q.label}`"
+                @click="hintOpen = hintOpen === q.id ? null : q.id"
+              >
+                i
+              </button>
+            </div>
+            <p
+              v-if="q.hint && hintOpen === q.id"
+              class="m-0 max-w-[720px] rounded-md bg-surface-100 px-3 py-2 text-[13px] text-ink-muted"
+            >
+              {{ q.hint }}
+            </p>
+            <div
+              v-for="t in q.targets"
+              :key="t.id ?? 0"
+              :class="q.type === 'text' ? 'flex w-full max-w-[720px] flex-col' : q.type === 'person' ? 'flex w-full max-w-[400px] flex-col' : ''"
+            >
+              <EventFeedbackField
+                :q="q"
+                :entry="fx[keyOf(q.id, t.id)]!"
+                :label="q.label"
+                :testid="tid(q, t)"
+                :others="others"
+                @set="p => setEntry(q, t, p)"
+              />
+            </div>
+          </div>
+        </div>
       </div>
       <p class="m-0 text-[12px] text-ink-dim">
-        Sterne: 1 = schlecht · 5 = sehr gut. Feedback zu einzelnen Personen gibst du unten in der Besetzung über „Feedback“.
+        Sterne: 1 = schlecht · 5 = sehr gut. Die Bewertung einzelner Führer und Gruppenmitglieder sieht nur die Führung. Lob und Kritik mit Namen gibst du unten in der Besetzung über „Feedback“.
       </p>
       <p
         v-if="msg"

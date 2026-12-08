@@ -33,6 +33,8 @@ export function questionOf(r: Row): AarQuestion {
       areaIds: c.areaIds ?? [],
       ifAnswer: c.ifAnswer ?? null,
       extraBlock: c.extraBlock ?? false,
+      hasLead: c.hasLead ?? false,
+      leadLevels: c.leadLevels ?? [],
     },
     sort: r.sort,
     active: r.active,
@@ -101,6 +103,8 @@ const cleanConditions = (c: AarConditions): AarConditions => ({
   areaIds: [...new Set(c.areaIds)],
   ifAnswer: c.ifAnswer ? { questionId: c.ifAnswer.questionId, values: [...new Set(c.ifAnswer.values)] } : null,
   extraBlock: c.extraBlock,
+  hasLead: c.hasLead,
+  leadLevels: [...new Set(c.leadLevels)],
 })
 
 /** Frage anlegen (id = null) oder ändern */

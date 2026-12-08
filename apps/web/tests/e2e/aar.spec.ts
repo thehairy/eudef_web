@@ -1,5 +1,5 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
-import { eq, inArray, schema as s } from '@eudef/db'
+import { and, eq, inArray, schema as s } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { type AarMission, seedAarMission } from './support/aar-seed.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
@@ -43,10 +43,12 @@ async function pick(page: Page, testId: string, label: string | RegExp) {
 
 /** Alle Pflicht-Skalen der mitgelieferten Fragen mit n bewerten (Zeus je Zeus einzeln) */
 async function rateAll(page: Page, n: number) {
-  for (const k of ['mission', 'team', 'lead', 'fps', 'atmosphere']) await page.getByTestId(`fb-${k}-${n}`).click()
+  for (const k of ['mission', 'team', 'fps', 'atmosphere']) await page.getByTestId(`fb-${k}-${n}`).click()
   const zeus = page.locator(`[data-testid^="fb-zeus-"][data-testid$="-${n}"]`)
   await expect(zeus.first()).toBeVisible()
   for (const b of await zeus.all()) await b.click()
+  // Verhalten je Mitglied der eigenen Gruppe (AAR Schritt 4), sofern noch jemand in der Gruppe war
+  for (const b of await page.locator(`[data-testid^="fb-conduct-"][data-testid$="-${n}"]`).all()) await b.click()
 }
 
 test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
@@ -300,5 +302,49 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('areas-save').click()
     await expect(page.getByTestId(`area-ed-${code}`)).toHaveCount(0)
     await expect(page.getByTestId('area-ed-E2E')).toBeVisible()
+  })
+
+  test('Führungsbewertung: Führungsebene der Rolle, Karte je Führer, Gruppen-Tabelle (AAR Schritt 4)', async ({ page }, info) => {
+    await people(info)
+    const v = variantOf(info.project.name)
+    const m = await seed(info, 'Fuehrung', true)
+    const roleName = `E2E-Gruppenführer ${v}`
+    // Späher führt im AAR die Gruppe Alpha; die Rolle hat zunächst keine Führungsebene
+    const roleId = await withDb(async (db) => {
+      const [area] = await db.select({ id: s.role.areaId }).from(s.role).where(eq(s.role.slug, 'e2e-schuetze'))
+      await db.delete(s.role).where(eq(s.role.slug, `e2e-grpfhr-${v}`))
+      const [r] = await db.insert(s.role).values({ name: roleName, slug: `e2e-grpfhr-${v}`, areaId: area!.id })
+      const [aar] = await db.select({ id: s.aar.id }).from(s.aar).where(eq(s.aar.operationId, m.operationId!))
+      await db.update(s.aarSlot).set({ roleId: r.insertId, roleName }).where(and(eq(s.aarSlot.aarId, aar!.id), eq(s.aarSlot.memberId, m.ids.scout!)))
+      return r.insertId
+    })
+    try {
+      await login(page, 'marshal', info)
+      await page.goto('/portal/admin/rollen')
+      await page.getByLabel(`Führungsebene ${roleName}`).selectOption('group')
+      await expect.poll(() => withDb(async db => (await db.select({ l: s.role.leadLevel }).from(s.role).where(eq(s.role.id, roleId)))[0]?.l)).toBe('group')
+
+      await page.context().clearCookies()
+      await login(page, 'grenadier', info)
+      await page.goto(`/portal/missionen/${m.id}?tab=aar&feedback=1`)
+      const scout = m.ids.scout!
+      const card = page.getByTestId('fb-people-lead').getByTestId(`fb-person-${scout}`)
+      await expect(card).toContainText(`Dein Gruppenführer · ${roleName}`)
+      await expect(page.getByTestId('fb-matrix-players').getByTestId(`fb-row-${scout}`)).toContainText(name('scout', info))
+      await rateAll(page, 4)
+      await page.getByTestId('fb-submit').click()
+      await expect(page.getByTestId('feedback-form').getByRole('alert')).toContainText(`Führung · ${name('scout', info)}`)
+      for (const b of await card.locator('[data-testid$="-5"]').all()) await b.click()
+      await page.getByTestId('fb-lead_good').fill('E2E-Klare Ansagen')
+      await page.getByTestId('fb-lead_bad').fill('E2E-Funk etwas hektisch')
+      await page.getByTestId(`fb-conduct_note-${scout}`).fill('E2E-Vorbildlich')
+      await page.getByTestId('fb-submit').click()
+      await expect(page.getByTestId('feedback-done')).toContainText('Feedback abgegeben')
+      // Vertraulich: ohne Recht keine Führungsnoten in der Auswertung
+      await expect(page.getByTestId('feedback-results')).not.toContainText('Wusstest du jederzeit')
+    }
+    finally {
+      await withDb(db => db.delete(s.role).where(eq(s.role.id, roleId)))
+    }
   })
 })

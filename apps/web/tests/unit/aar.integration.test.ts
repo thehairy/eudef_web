@@ -40,6 +40,8 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
       ...(f.best ? [{ questionId: qid.best!, targetId: null, value: null, text: f.bestWhy ?? '', memberId: f.best }] : []),
       ...(f.worst ? [{ questionId: qid.worst!, targetId: null, value: null, text: f.worstWhy ?? '', memberId: f.worst }] : []),
       ...(f.good ? [{ questionId: qid.good!, targetId: null, value: null, text: f.good, memberId: null }] : []),
+      // Verhalten je Mitglied der eigenen Gruppe (AAR Schritt 4); Antworten zu Personen außerhalb fallen bei der Prüfung weg
+      ...(f.mission != null ? PEOPLE.map(k => ({ questionId: qid.conduct!, targetId: ids[k]!, value: 4, text: '', memberId: null })) : []),
     ],
   })
   const future = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)

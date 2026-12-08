@@ -1,3 +1,4 @@
+import { LEAD_LEVELS } from '@eudef/domain'
 import { z } from 'zod'
 import { applyTrainingGrants } from '../../../lib/training'
 import { addRole, deleteRole, lockRoleForAll, renameRole, saveRules, setRoleDisabled, updateRole } from '../../../lib/role-admin'
@@ -6,7 +7,7 @@ const Id = z.number().int().positive()
 const Level = z.enum(['X', '1', '2'])
 const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), name: z.string().max(64), areaId: Id.nullable().optional() }),
-  z.object({ op: z.literal('update'), id: Id, areaId: Id.optional(), hint: z.string().max(255).optional(), baseUnlock: z.boolean().optional(), lockedAll: z.boolean().optional() }),
+  z.object({ op: z.literal('update'), id: Id, areaId: Id.optional(), hint: z.string().max(255).optional(), baseUnlock: z.boolean().optional(), lockedAll: z.boolean().optional(), leadLevel: z.enum(LEAD_LEVELS).nullable().optional() }),
   z.object({ op: z.literal('lockAll'), id: Id }),
   z.object({ op: z.literal('rename'), id: Id, name: z.string().max(200) }),
   z.object({ op: z.literal('disable'), id: Id, disabled: z.boolean() }),
@@ -41,7 +42,7 @@ export default defineEventHandler(async (event) => {
   return (await runService(async () => {
     switch (body.op) {
       case 'add': return addRole(db, actor, body.name, body.areaId)
-      case 'update': return updateRole(db, actor, body.id, { areaId: body.areaId, hint: body.hint, baseUnlock: body.baseUnlock, lockedAll: body.lockedAll })
+      case 'update': return updateRole(db, actor, body.id, { areaId: body.areaId, hint: body.hint, baseUnlock: body.baseUnlock, lockedAll: body.lockedAll, leadLevel: body.leadLevel })
       case 'lockAll': return lockRoleForAll(db, actor, body.id)
       case 'rename': return renameRole(db, actor, body.id, body.name)
       case 'disable': return setRoleDisabled(db, actor, body.id, body.disabled)
