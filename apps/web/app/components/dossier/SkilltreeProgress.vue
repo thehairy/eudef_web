@@ -271,12 +271,12 @@ const BADGES_SHOWN = 6
         </template>.
       </EuNotice>
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-        <span class="text-[12px] text-ink-dim">Gelernt und abgehakt wird im Skilltree; das Portal zeigt nur den Stand.</span>
+        <span class="text-[12px] text-ink-dim">Gelernt wird in der Lernansicht unter 05.2 Skilltree; hier steht nur der Stand.</span>
         <EuButton
           size="s"
           to="/portal/skilltree"
         >
-          Zum Skilltree →
+          Zur Lernansicht →
         </EuButton>
       </div>
     </div>
