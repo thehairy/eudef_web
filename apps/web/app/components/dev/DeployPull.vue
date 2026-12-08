@@ -9,7 +9,7 @@ defineProps<{ number: number, title: string, url: string, migrations?: readonly 
       :href="url"
       target="_blank"
       rel="noopener"
-      class="font-mono text-[13px] leading-[1.55] font-semibold text-accent-text no-underline hover:underline"
+      class="font-mono text-[13px] leading-[1.55] font-medium text-accent-text no-underline hover:underline"
     >#{{ number }}</a>
     <div class="min-w-0">
       <div class="text-[13.5px] leading-[1.4] font-semibold text-ink">

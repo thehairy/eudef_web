@@ -275,7 +275,7 @@ async function remove(m: Milestone) {
           <span
             class="w-3 font-mono text-[11px] text-ink-muted"
             aria-hidden="true"
-          >{{ openAreas.has(g.id) ? '▾' : '▸' }}</span>
+          ><EuGlyph :name="openAreas.has(g.id) ? 'chevron-down' : 'chevron-right'" /></span>
           <span
             class="size-2.5 rounded-full"
             :style="{ background: g.color }"
@@ -316,7 +316,12 @@ async function remove(m: Milestone) {
                 data-testid="tc-lms-sync"
                 @click="syncLms"
               >
-                {{ syncing ? 'Gleicht ab …' : '↻ Mit Skilltree abgleichen' }}
+                <template v-if="syncing">
+                  Gleicht ab …
+                </template>
+                <template v-else>
+                  <EuGlyph name="refresh" /> Mit Skilltree abgleichen
+                </template>
               </EuButton>
             </div>
             <p
@@ -540,7 +545,7 @@ async function remove(m: Milestone) {
               <span
                 class="w-3 font-mono text-[11px] text-ink-muted"
                 aria-hidden="true"
-              >{{ openRoles.has(r.id) ? '▾' : '▸' }}</span>
+              ><EuGlyph :name="openRoles.has(r.id) ? 'chevron-down' : 'chevron-right'" /></span>
               <span class="font-semibold">{{ r.name }}</span>
               <EuChip
                 v-if="r.baseUnlock"
@@ -656,7 +661,7 @@ async function remove(m: Milestone) {
                   variant="ghost"
                   @click="emit('editRules')"
                 >
-                  Rolle/Rang-Regeln bearbeiten →
+                  Rolle/Rang-Regeln bearbeiten <EuGlyph name="arrow-right" />
                 </EuButton>
               </div>
             </div>

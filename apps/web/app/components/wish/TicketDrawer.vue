@@ -194,7 +194,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
   >
     <div class="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-surface-100 px-5 py-3">
       <span
-        class="font-mono text-[14px] font-semibold tracking-[0.04em]"
+        class="font-mono text-[14px] font-medium tracking-[0.04em]"
         :class="wishKeyClass(wish.kind)"
         data-testid="wish-drawer-key"
       >{{ wish.key }}</span>
@@ -208,7 +208,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         aria-label="Ticket schließen"
         @click="tryClose"
       >
-        Schließen ✕
+        Schließen <EuGlyph name="x" />
       </EuButton>
     </div>
 
@@ -381,7 +381,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
                 variant="ghost"
                 :aria-label="`PR #${p.number} lösen`"
                 @click="d.pulls = d.pulls.filter(x => x.number !== p.number)"
-              >✕</EuButton>
+              ><EuGlyph name="x" /></EuButton>
             </span>
           </li>
         </ul>
@@ -603,7 +603,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <span
           class="text-accent-text"
           data-testid="wish-notify-line"
-        >{{ notifies && wish.by ? `→ genau 1 Benachrichtigung an ${wish.by}` : '→ keine Benachrichtigung' }}</span>
+        ><EuGlyph name="arrow-right" /> {{ notifies && wish.by ? `genau 1 Benachrichtigung an ${wish.by}` : 'keine Benachrichtigung' }}</span>
       </div>
     </div>
 

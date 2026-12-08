@@ -228,7 +228,7 @@ function cancel() {
     data-testid="feedback-done"
   >
     <div class="flex flex-wrap items-center gap-x-4 gap-y-2 p-4">
-      <span class="text-[14px] text-ink-soft">✓ Feedback abgegeben am {{ fmtWhen(submitted.at) }}<span
+      <span class="text-[14px] text-ink-soft"><EuGlyph name="check" /> Feedback abgegeben am {{ fmtWhen(submitted.at) }}<span
         v-if="submitted.editedAt"
         class="text-ink-dim"
       > · bearbeitet {{ fmtWhen(submitted.editedAt) }}</span></span>
@@ -477,7 +477,7 @@ function cancel() {
                   v-if="c.qs.every(q => answered(q, c.t))"
                   class="ml-auto font-mono text-[12px] text-ok-text"
                   aria-label="bewertet"
-                >✓</span>
+                ><EuGlyph name="check" /></span>
               </div>
               <div
                 v-for="q in c.qs"

@@ -307,7 +307,11 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           class="font-mono text-[11px]"
           :class="limitState.length ? 'text-gold-text' : 'text-accent-text'"
           data-testid="limit-summary"
-        >{{ limitState.length ? `${limitState.length} Begrenzung(en) verletzt` : '✓ alle Begrenzungen eingehalten' }}</span>
+        ><EuGlyph
+          v-if="!limitState.length"
+          name="check"
+          class="mr-1"
+        />{{ limitState.length ? `${limitState.length} Begrenzung(en) verletzt` : 'alle Begrenzungen eingehalten' }}</span>
       </EuCardHead>
       <div
         v-if="limitState.length"
@@ -319,7 +323,12 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           :key="`${w.key}|${w.max}`"
           :variant="w.max ? 'danger' : 'warn'"
         >
-          {{ w.max ? '✕' : '!' }} {{ w.text }}
+          <EuGlyph
+            v-if="w.max"
+            name="x"
+          /><template v-else>
+            !
+          </template> {{ w.text }}
         </EuNotice>
         <p class="m-0 text-[12px] text-ink-muted">
           Speichern geht trotzdem. Beim Missionsbau mit dieser Vorlage werden die Verstöße erneut angezeigt.

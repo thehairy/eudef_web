@@ -94,7 +94,7 @@ async function onEnd() {
         </EuButton>
         <EuButton
           size="s"
-          class="border-warn bg-warn font-bold text-bg-deep hover:brightness-110"
+          class="border-warn bg-warn font-semibold text-bg-deep hover:brightness-110"
           :disabled="ending"
           data-testid="view-as-end"
           @click="onEnd"

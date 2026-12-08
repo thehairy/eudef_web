@@ -197,7 +197,7 @@ test.describe('Lexikon und Modset', () => {
       const info = featured.getByTestId('landing-mod-info')
       await expect(info).toContainText('Erfundene Beschreibung aus dem Workshop für die Landingpage.')
       await expect(info).not.toContainText('example.invalid')
-      await expect(info.getByRole('link', { name: 'STEAM WORKSHOP ↗' })).toHaveAttribute('href', /id=900001$/)
+      await expect(info.getByRole('link', { name: 'STEAM WORKSHOP' })).toHaveAttribute('href', /id=900001$/)
       await expect(featured.locator('img')).toHaveCount(0)
     }
     finally {
@@ -236,7 +236,7 @@ test.describe('Lexikon und Modset', () => {
     await page.goto(`/portal/missionen/${mission!.id}`)
     await expect(page.getByTestId('mission-modset')).toHaveAttribute('href', '/portal/modset')
     await page.getByRole('tab', { name: 'Briefing / OPORD' }).click()
-    await expect(page.getByTestId('briefing-attachments').getByRole('link', { name: 'Modset-Preset (HTML) →' })).toHaveAttribute('href', '/portal/modset')
+    await expect(page.getByTestId('briefing-attachments').getByRole('link', { name: 'Modset-Preset (HTML)' })).toHaveAttribute('href', '/portal/modset')
     await page.getByTestId('mission-modset').click()
     await expect(page).toHaveURL(/\/portal\/modset$/)
   })

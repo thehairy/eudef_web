@@ -56,7 +56,7 @@ watch(tab, v => void (seen.value = new Set([...seen.value, v])))
           size="s"
           data-testid="skilltree-open"
         >
-          In neuem Tab öffnen ↗
+          In neuem Tab öffnen <EuGlyph name="external" />
         </EuButton>
       </div>
       <iframe

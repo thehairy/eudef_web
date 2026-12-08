@@ -118,7 +118,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <template #aside>
           <span
             v-if="data?.next"
-            class="font-mono text-[12px] font-semibold"
+            class="font-mono text-[12px] font-medium"
             :class="wishKeyClass(draft.kind)"
             data-testid="wish-next-key"
           >wird {{ data.next[draft.kind] }}</span>
@@ -232,7 +232,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
               @click="openId = openId === w.id ? null : w.id"
             >
               <span
-                class="font-mono text-[13px] font-semibold"
+                class="font-mono text-[13px] font-medium"
                 :class="wishKeyClass(w.kind)"
                 data-testid="my-wish-key"
               >{{ w.key }}</span>

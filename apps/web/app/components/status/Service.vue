@@ -247,7 +247,12 @@ async function copyIp() {
             size="s"
             @click="copyIp"
           >
-            {{ copied ? 'Kopiert ✓' : 'IP kopieren' }}
+            <template v-if="copied">
+              Kopiert <EuGlyph name="check" />
+            </template>
+            <template v-else>
+              IP kopieren
+            </template>
           </EuButton>
           <span class="font-mono text-[11px] text-ink-dim">{{ server }} · {{ channel ? `Passwort im Discord-Kanal ${channel}` : 'Passwort im Discord' }}</span>
         </template>

@@ -53,7 +53,7 @@ const fmtRows = (n: number) => n.toLocaleString('de-DE')
           data-testid="db-area"
           @click="toggle(area)"
         >
-          <span class="w-2">{{ isOpen(area) ? '▾' : '▸' }}</span>
+          <span class="w-2"><EuGlyph :name="isOpen(area) ? 'chevron-down' : 'chevron-right'" /></span>
           <span class="flex-1">{{ area }}</span>
           <span class="text-ink-dim">{{ list.length }}</span>
         </button>
@@ -79,7 +79,7 @@ const fmtRows = (n: number) => n.toLocaleString('de-DE')
                 v-if="t.protected"
                 class="text-[10px] text-ink-dim"
                 title="hat geschützte Spalten"
-              >🔒</span>
+              ><EuGlyph name="lock" /></span>
               <span class="text-[11px] text-ink-dim">{{ fmtRows(t.rows) }}</span>
             </button>
           </li>

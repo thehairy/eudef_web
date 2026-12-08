@@ -232,7 +232,7 @@ const age = (iso: string) => {
             >
               <span class="flex items-center gap-2">
                 <span
-                  class="font-mono text-[12px] font-semibold tracking-[0.04em]"
+                  class="font-mono text-[12px] font-medium tracking-[0.04em]"
                   :class="wishKeyClass(w.kind)"
                 >{{ w.key }}</span>
                 <EuChip
@@ -282,7 +282,7 @@ const age = (iso: string) => {
                   v-if="w.entries.some(e => e.type === 'comment')"
                   class="shrink-0 font-mono whitespace-nowrap"
                   title="Kommentare"
-                >✎ {{ w.entries.filter(e => e.type === 'comment').length }}</span>
+                ><EuGlyph name="pencil" /> {{ w.entries.filter(e => e.type === 'comment').length }}</span>
                 <span
                   class="grid size-6 shrink-0 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft"
                   :title="w.assignee ? `Zuständig: ${w.assignee.name}` : 'Niemand zuständig'"

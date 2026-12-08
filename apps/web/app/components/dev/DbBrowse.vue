@@ -265,7 +265,7 @@ function pretty(v: DbCell): string {
               data-testid="db-cols"
               @click="colsOpen = !colsOpen"
             >
-              Spalten ▾
+              Spalten <EuGlyph name="chevron-down" />
             </EuButton>
             <div
               v-if="colsOpen && data"
@@ -331,7 +331,7 @@ function pretty(v: DbCell): string {
               :aria-label="`Filter ${f.column} entfernen`"
               @click="removeFilter(i)"
             >
-              ✕
+              <EuGlyph name="x" />
             </button>
           </EuChip>
           <template v-if="adding">
@@ -433,8 +433,16 @@ function pretty(v: DbCell): string {
                     data-testid="db-col-head"
                     @click="sortBy(c.name)"
                   >
-                    <span class="font-mono text-[12.5px] font-semibold text-ink">
-                      {{ c.key === 'PRI' ? '🔑 ' : c.ref ? '↗ ' : '' }}{{ c.name }}{{ sort === c.name ? (dir === 'desc' ? ' ↓' : ' ↑') : '' }}
+                    <span class="font-mono text-[12.5px] font-medium text-ink">
+                      <EuGlyph
+                        v-if="c.key === 'PRI'"
+                        name="key"
+                        class="mr-1"
+                      /><EuGlyph
+                        v-else-if="c.ref"
+                        name="external"
+                        class="mr-1"
+                      />{{ c.name }}{{ sort === c.name ? (dir === 'desc' ? ' ↓' : ' ↑') : '' }}
                     </span>
                     <span class="font-mono text-[10.5px] text-ink-dim">{{ c.type }}{{ c.protected ? ' · geschützt' : '' }}</span>
                   </button>
@@ -567,7 +575,7 @@ function pretty(v: DbCell): string {
             aria-label="Zeile schließen"
             @click="drawer = null"
           >
-            ✕
+            <EuGlyph name="x" />
           </EuButton>
         </div>
         <div
@@ -587,7 +595,7 @@ function pretty(v: DbCell): string {
             size="s"
             :to="memberLink"
           >
-            Personalakte öffnen ↗
+            Personalakte öffnen <EuGlyph name="external" />
           </EuButton>
         </div>
         <dl class="m-0 flex flex-col px-5 py-3">
@@ -598,7 +606,11 @@ function pretty(v: DbCell): string {
             data-testid="db-drawer-field"
           >
             <dt class="flex flex-col">
-              <span class="font-mono text-[12.5px] font-semibold text-ink">{{ c.key === 'PRI' ? '🔑 ' : '' }}{{ c.name }}</span>
+              <span class="font-mono text-[12.5px] font-medium text-ink"><EuGlyph
+                v-if="c.key === 'PRI'"
+                name="key"
+                class="mr-1"
+              />{{ c.name }}</span>
               <span class="font-mono text-[10.5px] text-ink-dim">{{ c.type }}{{ c.nullable ? ' · NULL' : '' }}</span>
             </dt>
             <dd class="m-0 min-w-0 font-mono text-[12.5px] break-words text-ink-soft">

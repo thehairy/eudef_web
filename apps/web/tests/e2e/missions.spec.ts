@@ -74,7 +74,7 @@ test.describe('Missionen', () => {
     await expect(page).toHaveURL(/entwurf=\d+/)
     // Letzte Änderung direkt vor dem Verlassen geht nicht verloren
     await page.getByTestId('mission-title').fill(`${title} Teil 1`)
-    await page.getByRole('link', { name: '← Alle Missionen' }).click()
+    await page.getByRole('link', { name: 'Alle Missionen' }).click()
 
     const row = page.getByTestId('mission-draft').filter({ hasText: `${title} Teil 1` })
     await expect(row).toBeVisible()

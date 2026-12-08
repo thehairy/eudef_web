@@ -311,7 +311,11 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
                     data-testid="bingo-object"
                     @click="act({ action: 'object', reportId: f.id, on: !f.objectedByMe })"
                   >
-                    {{ f.objectedByMe ? 'Einspruch ✓' : 'Einspruch' }}
+                    Einspruch<EuGlyph
+                      v-if="f.objectedByMe"
+                      name="check"
+                      class="ml-1"
+                    />
                   </EuButton>
                   <EuButton
                     v-else-if="live && f.mine"

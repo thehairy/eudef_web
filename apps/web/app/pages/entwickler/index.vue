@@ -215,7 +215,7 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
               :class="DOT[t.state]"
             />
             <span class="flex min-w-0 flex-1 flex-col text-[13px] text-ink-muted"><b class="text-[14px] font-semibold text-ink">{{ t.title }}</b>{{ t.text }}</span>
-            <span class="font-mono text-[11px] tracking-[0.08em] text-accent-text">ÖFFNEN →</span>
+            <span class="font-mono text-[11px] tracking-[0.08em] text-accent-text">ÖFFNEN <EuGlyph name="arrow-right" /></span>
           </NuxtLink>
         </EuCard>
         <EuCard class="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-soft">

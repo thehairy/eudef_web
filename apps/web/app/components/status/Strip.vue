@@ -29,6 +29,6 @@ function text(s: { key: string, label: string, state: string, online: number | n
     >
       <StatusDot :state="s.state" />{{ text(s) }}
     </span>
-    <span class="ml-auto font-mono text-[11px] tracking-[0.08em] text-accent-text">STATUS →</span>
+    <span class="ml-auto font-mono text-[11px] tracking-[0.08em] text-accent-text">STATUS <EuGlyph name="arrow-right" /></span>
   </NuxtLink>
 </template>

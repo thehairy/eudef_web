@@ -198,7 +198,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
         size="s"
         class="mt-3"
       >
-        Slotliste & Briefing der Mission →
+        Slotliste & Briefing der Mission <EuGlyph name="arrow-right" />
       </EuButton>
     </section>
 
@@ -378,7 +378,7 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           :to="`/portal/missionen/${ev.missionId}?tab=bilder`"
           class="font-mono text-[12px] text-accent-text no-underline hover:underline"
         >
-          Alle {{ ev.gallery.total }} Bilder →
+          Alle {{ ev.gallery.total }} Bilder <EuGlyph name="arrow-right" />
         </NuxtLink>
       </template>
       <div class="grid gap-3 p-4 sm:grid-cols-3">

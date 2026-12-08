@@ -88,7 +88,7 @@ const BADGES_SHOWN = 6
               <span
                 class="w-3 font-mono text-[11px] text-ink-dim"
                 aria-hidden="true"
-              >{{ open.has(p.projectId) ? '▾' : '▸' }}</span>
+              ><EuGlyph :name="open.has(p.projectId) ? 'chevron-down' : 'chevron-right'" /></span>
               <span
                 v-if="p.color"
                 class="size-2.5 rounded-full"
@@ -276,7 +276,7 @@ const BADGES_SHOWN = 6
           size="s"
           to="/portal/skilltree"
         >
-          Zum Skilltree →
+          Zum Skilltree <EuGlyph name="arrow-right" />
         </EuButton>
       </div>
     </div>
@@ -304,7 +304,7 @@ const BADGES_SHOWN = 6
         to="/portal/konto"
         data-testid="skilltree-goto-konto"
       >
-        Konto verknüpfen →
+        Konto verknüpfen <EuGlyph name="arrow-right" />
       </EuButton>
     </div>
   </EuCard>

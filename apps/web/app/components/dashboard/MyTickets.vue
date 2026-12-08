@@ -26,7 +26,7 @@ const { data } = useFetch('/api/wishes/open', { key: 'dash-my-tickets', server: 
       <NuxtLink
         to="/portal/feedback"
         class="font-mono text-[11px] tracking-[0.08em] text-accent-text no-underline"
-      >{{ data.total }} OFFEN · FEEDBACK &amp; WÜNSCHE →</NuxtLink>
+      >{{ data.total }} OFFEN · FEEDBACK &amp; WÜNSCHE <EuGlyph name="arrow-right" /></NuxtLink>
     </div>
     <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
       <li
@@ -39,7 +39,7 @@ const { data } = useFetch('/api/wishes/open', { key: 'dash-my-tickets', server: 
           data-testid="dash-my-ticket"
         >
           <span
-            class="font-mono text-[12px] font-semibold"
+            class="font-mono text-[12px] font-medium"
             :class="wishKeyClass(t.kind)"
           >{{ t.key }}</span>
           <span class="min-w-0 flex-1 text-[14px] text-ink">{{ t.title }}</span>

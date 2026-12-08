@@ -17,6 +17,6 @@ defineProps<{ button: DcLinkButton }>()
     <span
       aria-hidden="true"
       class="text-[12px] text-ink-muted"
-    >↗</span>
+    ><EuGlyph name="external" /></span>
   </a>
 </template>
