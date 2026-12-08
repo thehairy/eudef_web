@@ -8,7 +8,7 @@ export interface PermissionDefinition {
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
  * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
- * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) `aar.questions` (07.12.2026, AAR-Fragenkatalog), `aar.candidate.decide` und `candidate.mentor` (08.12.2026, Anwärter-Bewertung). Reihenfolge = Anzeige in 06 Rechte.
+ * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) `aar.questions` (07.12.2026, AAR-Fragenkatalog), `aar.candidate.decide` und `candidate.mentor` (08.12.2026, Anwärter-Bewertung), `slots.assignAny` (08.12.2026, Einteilen ohne Freigabe). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -16,6 +16,7 @@ export const PERMISSIONS = [
   { key: 'mission.create', name: 'Missionen erstellen', area: 'Missionen' },
   { key: 'slots.own', name: 'Eigene Team-Vorlagen', area: 'Missionen', description: 'Eigene Gruppen- und Trupp-Vorlagen anlegen und beim Missionsbau nutzen – nur für einen selbst sichtbar.' },
   { key: 'mission.manage', name: 'Alle Missionen verwalten', area: 'Missionen', description: 'Briefing, Slots, Zeus-Modus und AAR jeder Mission. Eigene Missionen (Hauptzeus, Zeus, Missionsbauer) gehen immer.' },
+  { key: 'slots.assignAny', name: 'Ohne Freigabe einteilen', area: 'Missionen', description: 'Im Zeus-Modus andere auf Slots setzen (auch als festen Inhaber) oder bestätigen, für deren Rolle sie keine Freigabe haben. Ohne diese Funktion geht das nur mit Freigabe – auch für den Hauptzeus.' },
   { key: 'event.edit', name: 'Events nachbearbeiten', area: 'Missionen', description: 'Event-Details, Briefing, Missionszeit, Teilnehmer, Rollen und Beförderungen – auch nach dem AAR.' },
   { key: 'event.offduty', name: 'Offduty-Zeiten werten', area: 'Missionen', description: 'Offduties geben standardmäßig keine Zeiten. Mit dieser Funktion lässt sich das in der Nachbearbeitung freigeben – die Zeiten werden dann gutgeschrieben und zählen für den Mittelwert der Missionsdauer.' },
   { key: 'feedback.worst', name: '„Schlechtester Spieler“ einsehen', area: 'Missionen', description: 'Stimmen und Begründungen für den schlechtesten Spieler in der Feedback-Auswertung. Ohne die Funktion sieht man nur den besten Spieler.' },
