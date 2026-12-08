@@ -424,11 +424,14 @@ export const DB_MAX_CONNECTIONS = 10
 
 /** Freier Schlüssel aus dem Namen einer Verbindung („Arma 3 Test“ → arma-3-test, belegt → arma-3-test-2) */
 export function dbConnectionKeyFor(label: string, taken: Iterable<string>): string {
-  const base = label.toLowerCase()
+  // Teile statt Ersetzen mit -+$ am Ende: bleibt linear, auch bei sehr vielen Bindestrichen (CodeQL)
+  const parts = label.toLowerCase()
     .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
     .normalize('NFKD').replace(/[\u0300-\u036F]/g, '')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
-    .slice(0, 24).replace(/-+$/, '') || 'db'
+    .split(/[^a-z0-9]+/).filter(Boolean)
+  let base = parts.join('-').slice(0, 24)
+  while (base.endsWith('-')) base = base.slice(0, -1)
+  base ||= 'db'
   const used = new Set([...taken, 'portal'])
   if (!used.has(base)) return base
   for (let i = 2; ; i++) {
