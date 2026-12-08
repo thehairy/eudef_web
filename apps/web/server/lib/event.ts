@@ -9,6 +9,7 @@ import {
 } from '@eudef/domain'
 import { creditedParticipations, loadAarCredit } from './aar-credit.ts'
 import { leadOf } from './aar-lead.ts'
+import { previousEventValues } from './aar-stats.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
 import { topImages } from './gallery.ts'
@@ -221,6 +222,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
       })
     : []
   const sum = summarizeAnswers(questions, answers)
+  /* Schritt 6: Vergleich mit dem vorausgegangenen Event derselben Art */
+  const prev: Awaited<ReturnType<typeof previousEventValues>> = aar?.status === 'final' ? await previousEventValues(db, aar.id, op.type as EventType, op.date, questions) : new Map()
   const visibleTexts = (restricted: boolean, type: string) => type === 'person' ? (restricted ? seeWorst : withNames) : true
   const myCredit = creditOf(v.id)
   const fbView = aar
@@ -263,6 +266,9 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
             type: r.type,
             count: r.count,
             avg: r.avg,
+            /** Ja/Nein: Ja-Anteil in %, für den Vergleich */
+            share: r.type === 'yesno' && r.count ? Math.round((r.counts[0]?.n ?? 0) / r.count * 1000) / 10 : null,
+            prev: prev.has(r.questionId) ? { value: prev.get(r.questionId)!.value, title: prev.get(r.questionId)!.event.title, operationId: prev.get(r.questionId)!.event.operationId } : null,
             byTarget: r.byTarget.map(x => ({ name: x.targetId ? nameOf(x.targetId) : 'Alle Zeus (alte Bewertung)', avg: x.avg, count: x.count })),
             counts: r.counts,
             votes: r.votes.map(x => ({ name: nameOf(x.memberId), n: x.n })),

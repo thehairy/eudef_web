@@ -14,6 +14,10 @@ export interface ResultQuestion {
   type: AarQuestionType
   count: number
   avg: number | null
+  /** Ja/Nein: Ja-Anteil in % */
+  share?: number | null
+  /** Wert des vorausgegangenen Events derselben Art (Schritt 6) */
+  prev?: { value: number, title: string, operationId: number } | null
   byTarget: { name: string, avg: number | null, count: number }[]
   counts: { label: string, n: number }[]
   votes: { name: string, n: number }[]
@@ -25,6 +29,19 @@ const fmtAvg = (n: number | null | undefined) => (n == null ? '–' : n.toFixed(
 const numbers = computed(() => props.questions.filter(q => (q.type === 'scale' || q.type === 'percent') && !q.byTarget.length))
 const perTarget = computed(() => props.questions.filter(q => q.byTarget.length))
 const tallies = computed(() => props.questions.filter(q => q.type === 'yesno' || q.type === 'choice'))
+/** Unterschied zum vorausgegangenen Event derselben Art: Pfeil, Betrag, Farbe */
+function delta(now: number | null | undefined, q: ResultQuestion) {
+  if (now == null || !q.prev) return null
+  const d = Math.round((now - q.prev.value) * 10) / 10
+  const unit = q.type === 'scale' ? '' : ' %'
+  if (d === 0) return { icon: '', text: `gleich wie ${q.prev.title}`, cls: 'text-ink-muted', title: q.prev.title }
+  return {
+    icon: d > 0 ? '▲' : '▼',
+    text: `${d > 0 ? '+' : '−'}${fmtAvg(Math.abs(d))}${unit} ggü. ${q.prev.title}`,
+    cls: d > 0 ? 'text-ok-text' : 'text-danger-text',
+    title: `Vorheriges Event derselben Art: ${q.prev.title} (${fmtAvg(q.prev.value)}${q.type === 'scale' ? ' / 5' : ' %'})`,
+  }
+}
 const people = computed(() => props.questions.filter(q => q.type === 'person'))
 const texts = computed(() => AAR_SECTIONS.flatMap(s => props.questions.filter(q => q.section === s.key && q.type === 'text' && q.texts.length)))
 </script>
@@ -45,6 +62,18 @@ const texts = computed(() => AAR_SECTIONS.flatMap(s => props.questions.filter(q 
         </div>
         <div class="font-display text-[26px] font-semibold">
           {{ fmtAvg(q.avg) }} <span class="text-[14px] text-ink-muted">{{ q.type === 'percent' ? '%' : '/ 5' }}</span>
+        </div>
+        <div
+          v-if="delta(q.avg, q)"
+          class="truncate text-[12px]"
+          :title="delta(q.avg, q)!.title"
+          :data-testid="`fbr-delta-${q.key ?? q.id}`"
+        >
+          <span
+            :class="delta(q.avg, q)!.cls"
+            aria-hidden="true"
+          >{{ delta(q.avg, q)!.icon }}</span>
+          <span class="text-ink-muted"> {{ delta(q.avg, q)!.text }}</span>
         </div>
       </div>
       <template
@@ -84,6 +113,19 @@ const texts = computed(() => AAR_SECTIONS.flatMap(s => props.questions.filter(q 
           class="flex gap-2 text-[14px]"
         >
           <strong>{{ c.label }}</strong><span class="text-ink-muted">{{ c.n }}</span>
+        </div>
+        <div
+          v-if="q.type === 'yesno' && delta(q.share, q)"
+          class="text-[12px]"
+          :title="delta(q.share, q)!.title"
+          :data-testid="`fbr-delta-${q.key ?? q.id}`"
+        >
+          <span class="text-ink-muted">Ja {{ fmtAvg(q.share) }} % · </span>
+          <span
+            :class="delta(q.share, q)!.cls"
+            aria-hidden="true"
+          >{{ delta(q.share, q)!.icon }}</span>
+          <span class="text-ink-muted"> {{ delta(q.share, q)!.text }}</span>
         </div>
       </div>
     </div>
