@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, getTableConfig, inArray, isNotNull, lt, lte, or, schema as s, sql, type Database } from '@eudef/db'
 import {
   answerText, berlinDate, deletedAlias, deletionDueOn, FORMER_MEMBER_ALIAS, formerMemberPurgeOn, ipCutoff, mentionsName, replaceName,
-  replaceNameDeep, snippetAround, wishKey,
+  replaceNameDeep, snippetAround, wishClientSummary, wishKey,
 } from '@eudef/domain'
 import { galleryPrivacyRows, purgeMemberGallery, uploadCount } from './gallery.ts'
 import { ServiceError } from './member-admin.ts'
@@ -234,13 +234,13 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   add('Benachrichtigungen', received.map(r => [`${ts(r.at)} · ${r.title}`, [r.readAt ? `gelesen ${ts(r.readAt)}` : 'ungelesen', r.ackAt ? `bestätigt ${ts(r.ackAt)}` : ''].filter(Boolean).join(' · ')]))
 
   /* Feedback & Wünsche zum Portal (eigene Tickets mit öffentlichem Verlauf; interne Notizen der Superuser gehören nicht dazu) */
-  const wishes = await db.select({ id: s.portalWish.id, at: s.portalWish.createdAt, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status })
+  const wishes = await db.select({ id: s.portalWish.id, at: s.portalWish.createdAt, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status, client: s.portalWish.client })
     .from(s.portalWish).where(eq(s.portalWish.memberId, memberId)).orderBy(desc(s.portalWish.createdAt))
   const wishEntries = wishes.length
     ? await db.select({ wishId: s.portalWishEntry.wishId, body: s.portalWishEntry.body, at: s.portalWishEntry.createdAt }).from(s.portalWishEntry)
         .where(and(inArray(s.portalWishEntry.wishId, wishes.map(w => w.id)), eq(s.portalWishEntry.internal, false), eq(s.portalWishEntry.type, 'comment'))).orderBy(s.portalWishEntry.createdAt)
     : []
-  add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${wishKey(w.kind, w.seq)} ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], ...wishEntries.filter(e => e.wishId === w.id).map(e => `${ts(e.at)}: ${e.body}`)].join(' · ')]))
+  add('Feedback & Wünsche', wishes.map(w => [`${ts(w.at)} · ${wishKey(w.kind, w.seq)} ${w.title}`, [WISH_KIND_LABEL[w.kind], WISH_STATUS_LABEL[w.status], ...(w.client ? [`Umgebung: ${wishClientSummary(w.client)}`] : []), ...wishEntries.filter(e => e.wishId === w.id).map(e => `${ts(e.at)}: ${e.body}`)].join(' · ')]))
 
   /* Push-Benachrichtigungen: Abos je Gerät (Adresse beim Push-Dienst nur gekürzt) */
   const pushSubs = await db.select({ label: s.pushSubscription.label, endpoint: s.pushSubscription.endpoint, at: s.pushSubscription.createdAt, ok: s.pushSubscription.lastSuccessAt })
@@ -526,6 +526,8 @@ async function purgeMember(tx: Db, memberId: number, alias: string, keepGallery 
     .innerJoin(s.notification, eq(s.notification.id, s.notificationReceipt.notificationId))
     .where(and(eq(s.notificationReceipt.memberId, memberId), eq(s.notification.broadcast, false)))).map(r => r.id)
   if (personal.length) await tx.delete(s.notification).where(inArray(s.notification.id, personal))
+  // Tickets bleiben ohne Namen; Browser und Bildschirm aus Fehlermeldungen gehen mit
+  await tx.update(s.portalWish).set({ client: null }).where(eq(s.portalWish.memberId, memberId))
   await tx.delete(s.member).where(eq(s.member.id, memberId))
   return { replaced }
 }
