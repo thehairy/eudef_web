@@ -26,8 +26,8 @@ test.describe('SEO', () => {
     expect(res.status()).toBe(200)
     expect(res.headers()['content-type']).toContain('application/xml')
     const body = await res.text()
-    for (const path of ['/</loc>', '/status</loc>', '/impressum</loc>', '/datenschutz</loc>']) expect(body).toContain(path)
-    expect(body).not.toContain('/portal')
+    for (const path of ['/</loc>', '/status</loc>']) expect(body).toContain(path)
+    for (const path of ['/portal', '/impressum', '/datenschutz']) expect(body).not.toContain(path)
   })
 
   test('Landingpage hat Titel, Beschreibung, Vorschaubild, kanonische Adresse und Organisation', async ({ request }) => {
