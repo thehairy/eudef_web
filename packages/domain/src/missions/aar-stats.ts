@@ -204,7 +204,7 @@ export const TRACK_ROLES: readonly { key: TrackRole, label: string, hint: string
   { key: 'player', label: 'Als Spieler', hint: 'Gruppen-Tabelle und Wahl zum besten Spieler' },
 ]
 
-const ROLE_OF: Partial<Record<AarTarget, TrackRole>> = { each_zeus: 'zeus', lead_up: 'lead', lead_down: 'lead', group: 'player' }
+const ROLE_OF: Partial<Record<AarTarget, TrackRole>> = { each_zeus: 'zeus', lead_up: 'lead', lead_down: 'lead', group: 'player', area_down: 'player' }
 
 export interface TrackRow {
   questionId: number

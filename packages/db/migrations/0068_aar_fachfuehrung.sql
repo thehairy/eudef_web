@@ -1,0 +1,7 @@
+ALTER TABLE `aar_question` MODIFY COLUMN `target` enum('none','each_zeus','lead_up','lead_down','group','area_down') NOT NULL DEFAULT 'none';--> statement-breakpoint
+ALTER TABLE `role` ADD `lead_area_id` int unsigned;--> statement-breakpoint
+ALTER TABLE `role` ADD CONSTRAINT `role_lead_area_id_area_id_fk` FOREIGN KEY (`lead_area_id`) REFERENCES `area`(`id`) ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+UPDATE `role` r JOIN `area` a ON a.`code` = 'San' SET r.`lead_area_id` = a.`id` WHERE r.`slug` IN ('leitenderarzt','ltdarzt');--> statement-breakpoint
+INSERT INTO `aar_question` (`key`,`section`,`label`,`hint`,`type`,`target`,`required`,`in_stats`,`restricted`,`options`,`conditions`,`sort`,`active`) VALUES
+('area_work','role','Fachliche Arbeit','Nur für die Fachführung (z. B. Leitender Arzt): Wie gut hat die Person ihre Aufgabe im Fachbereich erfüllt? 1 = schlecht, 5 = sehr gut.','scale','area_down',1,1,1,'[]','{"eventTypes":["main_event","off_duty","drill"],"respondent":"all","roleIds":[],"areaIds":[],"ifAnswer":null,"extraBlock":false,"hasLead":false,"leadLevels":[],"candidateForms":[]}',900,true),
+('area_comm','role','Zusammenarbeit mit dir','Meldungen, Absprachen und Erreichbarkeit während der Mission.','scale','area_down',1,1,1,'[]','{"eventTypes":["main_event","off_duty","drill"],"respondent":"all","roleIds":[],"areaIds":[],"ifAnswer":null,"extraBlock":false,"hasLead":false,"leadLevels":[],"candidateForms":[]}',910,true);

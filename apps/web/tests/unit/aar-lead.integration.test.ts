@@ -139,6 +139,10 @@ describe.skipIf(!url)('AAR-Führungsbewertung gegen MySQL', () => {
       expect((await formOf('bravo')).find(q => q.key === 'lead_up')!.targets).toEqual([
         { id: ids.grp, name: `${tag}-grp`, sub: `Deine Fachführung · ${tag} grp` },
       ])
+      // Umgekehrt bewertet die Fachführung alle Anwesenden des Bereichs, gruppenübergreifend
+      const own = await formOf('grp')
+      expect(own.find(q => q.key === 'area_work')!.targets.map(t => t.id)).toEqual([ids.trp, ids.sch, ids.bravo])
+      expect((await formOf('bravo')).some(q => q.key === 'area_work')).toBe(false)
     }
     finally {
       await updateRole(db, actor, ids.role_grp!, { leadAreaId: null })

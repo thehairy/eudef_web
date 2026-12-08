@@ -25,7 +25,7 @@ export const missionFeedback = mysqlTable('mission_feedback', {
 
 export const AAR_QUESTION_TYPES = ['scale', 'yesno', 'choice', 'percent', 'text', 'person'] as const
 export const AAR_SECTIONS = ['mission', 'story', 'training', 'players', 'lead', 'role', 'equipment', 'comments', 'candidate'] as const
-export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group'] as const
+export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group', 'area_down'] as const
 
 /** Bedingungen einer AAR-Frage (Typ in @eudef/domain AarConditions) */
 export interface AarQuestionConditionsJson {

@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "7c623349-e289-42b0-aa57-0eaae06fad1e",
+  "id": "1a7301b5-199d-41c3-9776-c97e4fb5b935",
   "prevId": "dd98e9e9-2b05-483d-b152-590f5967c3e7",
   "tables": {
     "account_setting": {
@@ -2231,7 +2231,7 @@
         },
         "target": {
           "name": "target",
-          "type": "enum('none','each_zeus','lead_up','lead_down','group')",
+          "type": "enum('none','each_zeus','lead_up','lead_down','group','area_down')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
