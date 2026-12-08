@@ -414,6 +414,13 @@
       "when": 1796718576690,
       "tag": "0059_feature_flags",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "5",
+      "when": 1796718578060,
+      "tag": "0060_dev_view_as",
+      "breakpoints": true
     }
   ]
 }
