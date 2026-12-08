@@ -42,6 +42,8 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
       ...(f.worst ? [{ questionId: qid.worst!, targetId: null, value: null, text: f.worstWhy ?? '', memberId: f.worst }] : []),
       ...(f.good ? [{ questionId: qid.good!, targetId: null, value: null, text: f.good, memberId: null }] : []),
       // Verhalten je Mitglied der eigenen Gruppe (AAR Schritt 4); Antworten zu Personen außerhalb fallen bei der Prüfung weg
+      // Standardausrüstung (AAR Schritt 5, nur Teilnehmer; beim Zeus fällt die Antwort weg)
+      ...(f.mission != null ? [{ questionId: qid.equipment_std!, targetId: null, value: 1, text: '', memberId: null }] : []),
       ...(f.mission != null ? PEOPLE.map(k => ({ questionId: qid.conduct!, targetId: ids[k]!, value: 4, text: '', memberId: null })) : []),
     ],
   })

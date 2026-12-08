@@ -100,6 +100,19 @@ describe.skipIf(!url)('AAR-Führungsbewertung gegen MySQL', () => {
     expect((await formOf('zeus')).some(q => q.key?.startsWith('down_'))).toBe(false)
   })
 
+  it('Ausrüstung: bei „Nein“ ist „Warum nicht?“ Pflicht (AAR Schritt 5), Zeus bekommt die Frage nicht', async () => {
+    const form = await formOf('bravo')
+    const std = form.find(q => q.key === 'equipment_std')!
+    expect(form.some(q => q.key === 'equipment_why')).toBe(true)
+    const no = fill(form, ['equipment_why'])
+    no.answers.find(a => a.questionId === std.id)!.value = 0
+    const e = await submitFeedback(db, viewer('bravo'), ids.op!, no).then(() => null, (x: unknown) => x)
+    expect((e as ServiceError).message).toContain('Warum nicht?')
+    // Bei „Ja“ entfällt die Folgefrage
+    await submitFeedback(db, viewer('bravo'), ids.op!, fill(form, ['equipment_why']))
+    expect((await formOf('zeus')).some(q => q.key === 'equipment_std')).toBe(false)
+  })
+
   it('Pflicht je Führer; Bewertungen von Personen außerhalb fallen weg', async () => {
     const form = await formOf('sch')
     const e = await submitFeedback(db, viewer('sch'), ids.op!, fill(form, ['lead_up'])).then(() => null, (x: unknown) => x)

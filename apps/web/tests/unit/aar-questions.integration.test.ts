@@ -80,6 +80,8 @@ describe.skipIf(!url)('AAR-Fragenkatalog gegen MySQL', () => {
     await reorderAarQuestions(db, actor(), 'equipment', [...section].reverse())
     const resorted = (await aarQuestionAdmin(db)).questions.filter(x => x.section === 'equipment').map(x => x.id)
     expect(resorted).toEqual([...section].reverse())
+    // Mitgelieferte Fragen des Abschnitts wieder in ihre Reihenfolge, andere Tests teilen die Datenbank
+    await reorderAarQuestions(db, actor(), 'equipment', section)
 
     // Elternfrage kann nicht Typ wechseln, solange eine Folgefrage an ihr hängt
     await expectError(saveAarQuestion(db, actor(), ids.yes, q({ type: 'scale' })), 409, 'hängen andere ab')

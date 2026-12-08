@@ -44,6 +44,8 @@ async function pick(page: Page, testId: string, label: string | RegExp) {
 /** Alle Pflicht-Skalen der mitgelieferten Fragen mit n bewerten (Zeus je Zeus einzeln) */
 async function rateAll(page: Page, n: number) {
   for (const k of ['mission', 'team', 'fps', 'atmosphere']) await page.getByTestId(`fb-${k}-${n}`).click()
+  // Standardausrüstung verwendet (AAR Schritt 5)
+  await page.getByTestId('fb-equipment_std-ja').click()
   const zeus = page.locator(`[data-testid^="fb-zeus-"][data-testid$="-${n}"]`)
   await expect(zeus.first()).toBeVisible()
   for (const b of await zeus.all()) await b.click()
