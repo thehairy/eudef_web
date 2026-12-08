@@ -1,18 +1,19 @@
 /**
  * Einsatz-Galerie (Reiter „04 Bilder“, Regeln in @eudef/domain gallery.ts): Hochladen, Markieren, Stimme „Bild der
- * Woche“, Melden, Moderation mit Papierkorb und Protokoll. Bilddaten liegen in `gallery_file` (MEDIUMBLOB) und werden
+ * Woche“, Melden, Moderation mit Papierkorb und Protokoll. Bilddaten liegen in `upload` (MEDIUMBLOB, Art gallery) und werden
  * nur über das Portal mit Anmeldung ausgeliefert.
  *
  * Teilnehmer eines Einsatzes: nach dem AAR die Teilnahmen des Einsatzes, vorher die Slotbelegung; dazu immer die
  * Zeus der Mission. Moderatoren haben die Funktion „Galerie moderieren“ (Superuser immer).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, ne, schema as s, sql } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNotNull, lt, ne, schema as s, type SQL, sql } from '@eudef/db'
 import {
   GALLERY_DELETE_REASONS, GALLERY_IMAGE, GALLERY_REPORT_REASONS, GALLERY_SETTING, type GalleryDeleteReason, type GalleryReportReason,
   type GallerySettings, galleryVisibleTo, galleryWeek, isoWeekNo, normalizeGallerySettings, statusAfterReport, uploadWindow,
   voteEligible, weekWinner,
 } from '@eudef/domain'
 import { sniffImage } from './briefing-attachments.ts'
+import { deleteUploads, loadUpload, storeUpload } from './uploads.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
@@ -235,12 +236,10 @@ export async function uploadImage(db: Db, v: GalleryViewer, missionId: number, i
   const tags = [...new Set(input.tags)].filter(id => ctx.participantIds.includes(id)).slice(0, 40)
   const title = input.title.trim().slice(0, GALLERY_IMAGE.titleMax)
 
-  const [r] = await db.insert(s.galleryImage).values({ missionId, uploaderId: v.id, title, phase, width: w, height: h, bytes: large.buf.length, createdAt: now })
+  const largeUploadId = await storeUpload(db, { kind: 'gallery', mime: large.mime, data: large.buf, uploadedById: v.id, createdAt: now })
+  const thumbUploadId = await storeUpload(db, { kind: 'gallery', mime: thumb.mime, data: thumb.buf, uploadedById: v.id, createdAt: now })
+  const [r] = await db.insert(s.galleryImage).values({ missionId, uploaderId: v.id, title, phase, width: w, height: h, bytes: large.buf.length, largeUploadId, thumbUploadId, createdAt: now })
   const id = r.insertId
-  await db.insert(s.galleryFile).values([
-    { imageId: id, variant: 'large', mime: large.mime, bytes: large.buf.length, data: large.buf },
-    { imageId: id, variant: 'thumb', mime: thumb.mime, bytes: thumb.buf.length, data: thumb.buf },
-  ])
   if (tags.length) await db.insert(s.galleryTag).values(tags.map(memberId => ({ imageId: id, memberId, byId: v.id })))
   await audit(db, v.id, 'gallery.upload', id, { title, missionId, mission: ctx.title })
   return { id }
@@ -365,7 +364,7 @@ export async function galleryAction(db: Db, v: GalleryViewer, imageId: number, a
     }
     case 'deleteOwn': {
       if (!own) throw new ServiceError('Nur eigene Bilder.', 403)
-      await db.delete(s.galleryImage).where(eq(s.galleryImage.id, imageId))
+      await removeGalleryImages(db, eq(s.galleryImage.id, imageId))
       await audit(db, v.id, 'gallery.deleteOwn', imageId, snap)
       return { ok: true }
     }
@@ -408,7 +407,7 @@ export async function galleryAction(db: Db, v: GalleryViewer, imageId: number, a
     case 'purge': {
       needMod()
       if (img.status !== 'deleted') throw new ServiceError('Endgültig löschen geht nur im Papierkorb.', 409)
-      await db.delete(s.galleryImage).where(eq(s.galleryImage.id, imageId))
+      await removeGalleryImages(db, eq(s.galleryImage.id, imageId))
       await audit(db, v.id, 'gallery.purge', imageId, snap)
       return { ok: true }
     }
@@ -418,11 +417,11 @@ export async function galleryAction(db: Db, v: GalleryViewer, imageId: number, a
 /* ── Auslieferung ──────────────────────────────────────────────────────────── */
 
 export async function loadGalleryFile(db: Db, v: GalleryViewer, imageId: number, variant: 'large' | 'thumb') {
-  const [img] = await db.select({ status: s.galleryImage.status, uploaderId: s.galleryImage.uploaderId }).from(s.galleryImage).where(eq(s.galleryImage.id, imageId))
+  const [img] = await db.select({ status: s.galleryImage.status, uploaderId: s.galleryImage.uploaderId, large: s.galleryImage.largeUploadId, thumb: s.galleryImage.thumbUploadId }).from(s.galleryImage).where(eq(s.galleryImage.id, imageId))
   if (!img) return null
   const mod = isModerator(v)
   if (!galleryVisibleTo(img.status, { isModerator: mod, isUploader: img.uploaderId === v.id }) && !(mod && img.status === 'deleted')) return null
-  const [f] = await db.select({ mime: s.galleryFile.mime, data: s.galleryFile.data }).from(s.galleryFile).where(and(eq(s.galleryFile.imageId, imageId), eq(s.galleryFile.variant, variant)))
+  const f = await loadUpload(db, variant === 'large' ? img.large : img.thumb, 'gallery')
   return f ? { ...f, status: img.status } : null
 }
 
@@ -542,7 +541,7 @@ export async function purgeGalleryTrash(db: Db, now = new Date()) {
   const before = new Date(now.getTime() - settings.trashDays * DAY)
   const ids = (await db.select({ id: s.galleryImage.id }).from(s.galleryImage).where(and(eq(s.galleryImage.status, 'deleted'), lt(s.galleryImage.deletedAt, before)))).map(r => r.id)
   if (!ids.length) return 0
-  await db.delete(s.galleryImage).where(inArray(s.galleryImage.id, ids))
+  await removeGalleryImages(db, inArray(s.galleryImage.id, ids))
   await db.insert(s.auditLog).values({ actorId: null, action: 'gallery.trashPurge', entity: 'gallery_image', entityId: null, data: { count: ids.length } })
   return ids.length
 }
@@ -576,6 +575,14 @@ export async function uploadCount(db: Db, memberId: number): Promise<number> {
  */
 export async function purgeMemberGallery(db: Db, memberId: number, keep: boolean) {
   if (keep) return 0
-  const [r] = await db.delete(s.galleryImage).where(eq(s.galleryImage.uploaderId, memberId))
+  return removeGalleryImages(db, eq(s.galleryImage.uploaderId, memberId))
+}
+
+/** Bilder samt Bilddaten löschen (die Dateien in `upload` hängen nicht per Cascade am Bild) */
+async function removeGalleryImages(db: Db, where: SQL | undefined) {
+  const rows = await db.select({ large: s.galleryImage.largeUploadId, thumb: s.galleryImage.thumbUploadId }).from(s.galleryImage).where(where)
+  if (!rows.length) return 0
+  const [r] = await db.delete(s.galleryImage).where(where)
+  await deleteUploads(db, rows.flatMap(x => [x.large, x.thumb]))
   return r.affectedRows
 }

@@ -4,7 +4,7 @@
  *
  * - Entwurf: Einstellung `landing.draft` (ganze Seite). Ohne Entwurf ist der Entwurf = die öffentliche Seite.
  * - Öffentlich: neueste Zeile in `landing_version`; ohne Zeile der Startstand aus dem Code.
- * - Bilder: `landing_image`; nicht mehr genutzte verschwinden beim Veröffentlichen (nach einem Tag Schonfrist).
+ * - Bilder: `upload` (Art landing, die Seite verweist per ID); nicht mehr genutzte verschwinden beim Veröffentlichen (nach einem Tag Schonfrist).
  */
 import { and, desc, eq, inArray, lt, notInArray, schema as s, sql } from '@eudef/db'
 import {
@@ -13,6 +13,7 @@ import {
 import { sniffImage } from './briefing-attachments.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { loadUpload, storeUpload } from './uploads.ts'
 
 export const LANDING_DRAFT_KEY = 'landing.draft'
 export const LANDING_IMAGE_MAX_BYTES = 3 * 1024 * 1024
@@ -72,7 +73,7 @@ export async function saveLandingDraft(db: Db, actor: Actor, raw: unknown) {
   const page = normalizeLandingPage(raw)
   const ids = landingImageIds(page)
   if (ids.length) {
-    const have = new Set((await db.select({ id: s.landingImage.id }).from(s.landingImage).where(inArray(s.landingImage.id, ids))).map(r => r.id))
+    const have = new Set((await db.select({ id: s.upload.id }).from(s.upload).where(and(inArray(s.upload.id, ids), eq(s.upload.kind, 'landing')))).map(r => r.id))
     for (const b of page.blocks) {
       if (b.f.img && !have.has(Number(b.f.img))) b.f.img = ''
       for (const it of b.items) if (it.img && !have.has(Number(it.img))) it.img = ''
@@ -126,8 +127,8 @@ async function pruneLanding(db: Db, now: Date) {
   for (const v of keep) for (const id of landingImageIds(normalizeLandingPage(v.content))) used.add(id)
   if (draftRow) for (const id of landingImageIds(normalizeLandingPage(draftRow.value))) used.add(id)
   const cutoff = new Date(now.getTime() - IMAGE_GRACE_MS)
-  const cond = used.size ? and(lt(s.landingImage.createdAt, cutoff), notInArray(s.landingImage.id, [...used])) : lt(s.landingImage.createdAt, cutoff)
-  await db.delete(s.landingImage).where(cond)
+  const old = and(eq(s.upload.kind, 'landing'), lt(s.upload.createdAt, cutoff))
+  await db.delete(s.upload).where(used.size ? and(old, notInArray(s.upload.id, [...used])) : old)
 }
 
 /** Bild hochladen: PNG, JPG oder WebP bis 3 MB; liefert die ID für Bildfelder */
@@ -137,14 +138,13 @@ export async function uploadLandingImage(db: Db, actor: Actor, base64: string) {
   if (buf.length > LANDING_IMAGE_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 3 MB.', 400)
   const mime = sniffImage(buf)
   if (!mime) throw new ServiceError('Bitte ein Bild wählen (PNG, JPG oder WebP).', 400)
-  const [res] = await db.insert(s.landingImage).values({ mime, bytes: buf.length, data: buf.toString('base64'), uploadedById: actor.id })
-  await audit(db, actor, 'landing.image', res.insertId, { mime, bytes: buf.length })
-  return { id: res.insertId }
+  const id = await storeUpload(db, { kind: 'landing', mime, data: buf, uploadedById: actor.id })
+  await audit(db, actor, 'landing.image', id, { mime, bytes: buf.length })
+  return { id }
 }
 
 export async function loadLandingImage(db: Db, id: number) {
-  const [row] = await db.select({ mime: s.landingImage.mime, data: s.landingImage.data }).from(s.landingImage).where(eq(s.landingImage.id, id))
-  return row ?? null
+  return loadUpload(db, id, 'landing')
 }
 
 /** Öffentliche Sicht: nur heute sichtbare Bausteine für Gäste bzw. Mitglieder */

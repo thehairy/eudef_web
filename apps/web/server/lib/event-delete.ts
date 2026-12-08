@@ -13,6 +13,7 @@ import { and, count, eq, inArray, ne, or, schema as s, type Database } from '@eu
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 import { revokeOffense } from './sanctions.ts'
+import { deleteUploads, missionUploadIds } from './uploads.ts'
 
 /** byName automatischer Sanktionen (wie in sanctions.ts) */
 const SYSTEM = 'System (Matrix)'
@@ -121,7 +122,11 @@ export async function deleteEvent(db: Database, actor: Actor & { isSuperuser?: b
       await tx.delete(s.operation).where(eq(s.operation.id, op))
     }
     /* Mission: Slotliste, Anmeldungen, Briefing, Anlagen, Protokolle, Galerie-Bilder und Bingo-Runde (Cascade) */
-    if (r.missionId) await tx.delete(s.mission).where(eq(s.mission.id, r.missionId))
+    if (r.missionId) {
+      const files = await missionUploadIds(tx, r.missionId)
+      await tx.delete(s.mission).where(eq(s.mission.id, r.missionId))
+      await deleteUploads(tx, files)
+    }
 
     await tx.insert(s.auditLog).values({
       actorId: actor.id,

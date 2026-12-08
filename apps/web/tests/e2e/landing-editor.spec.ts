@@ -17,7 +17,7 @@ async function cleanup() {
   try {
     await db.delete(schema.setting).where(eq(schema.setting.key, 'landing.draft'))
     await db.delete(schema.landingVersion)
-    await db.delete(schema.landingImage)
+    await db.delete(schema.upload).where(eq(schema.upload.kind, 'landing'))
   }
   finally {
     await pool.end()

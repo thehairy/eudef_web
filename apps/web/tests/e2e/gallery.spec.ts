@@ -1,6 +1,6 @@
 import { crc32, deflateSync } from 'node:zlib'
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
-import { and, eq, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
+import { and, eq, inArray, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { galleryWeek } from '@eudef/domain'
 import { galleryAction, uploadImage } from '../../server/lib/gallery.ts'
 import { createMission } from '../../server/lib/mission-create.ts'
@@ -136,7 +136,7 @@ test.describe('Einsatz-Galerie', () => {
     await expect(page.getByTestId('gallery-window')).toContainText('1 von 10 eigenen')
     const img = await withDb(async db => (await db.select().from(s.galleryImage).where(eq(s.galleryImage.missionId, m.id)))[0]!)
     expect(img).toMatchObject({ width: 2560, height: 1440, phase: 'Durchführen', title: 'E2E Konvoi im Morgengrauen', uploaderId: m.shooter })
-    const files = await withDb(db => db.select({ variant: s.galleryFile.variant, mime: s.galleryFile.mime, bytes: s.galleryFile.bytes }).from(s.galleryFile).where(eq(s.galleryFile.imageId, img.id)))
+    const files = await withDb(db => db.select({ mime: s.upload.mime }).from(s.upload).where(inArray(s.upload.id, [img.largeUploadId, img.thumbUploadId])))
     expect(files.map(f => f.mime)).toEqual(['image/webp', 'image/webp'])
     await page.getByTestId('gallery-tile').click()
     await expect(page.getByTestId('gallery-vote-box')).toContainText('Eigene Bilder kannst du nicht wählen.')

@@ -1,0 +1,72 @@
+/**
+ * Gemeinsame Ablage für hochgeladene Bilder und Dateien (Tabelle `upload`, Migration 0071). Die Fachtabellen halten
+ * nur den Verweis (`*_upload_id`) und ihre eigenen Angaben; Prüfen (Größe, Bildkopf) bleibt bei der jeweiligen Funktion.
+ */
+import { and, eq, inArray, lt, schema as s, sql } from '@eudef/db'
+import type { UploadKind } from '@eudef/db/schema'
+import type { Db } from './people.ts'
+
+export interface StoredFile { mime: string, data: Buffer }
+
+/** Datei ablegen; liefert die ID für den Verweis in der Fachtabelle */
+export async function storeUpload(db: Db, input: { kind: UploadKind, mime: string, data: Buffer, uploadedById?: number | null, key?: string | null, createdAt?: Date }): Promise<number> {
+  const [r] = await db.insert(s.upload).values({
+    kind: input.kind,
+    key: input.key ?? null,
+    mime: input.mime,
+    bytes: input.data.length,
+    data: input.data,
+    uploadedById: input.uploadedById ?? null,
+    ...(input.createdAt ? { createdAt: input.createdAt } : {}),
+  })
+  return r.insertId
+}
+
+export async function loadUpload(db: Db, id: number | null | undefined, kind?: UploadKind): Promise<StoredFile | null> {
+  if (!id) return null
+  const [row] = await db.select({ mime: s.upload.mime, data: s.upload.data }).from(s.upload)
+    .where(kind ? and(eq(s.upload.id, id), eq(s.upload.kind, kind)) : eq(s.upload.id, id))
+  return row ?? null
+}
+
+/** Dateien löschen, deren Verweis schon entfernt ist (sonst verhindert der Fremdschlüssel das Löschen) */
+export async function deleteUploads(db: Db, ids: (number | null | undefined)[]) {
+  const list = [...new Set(ids.filter((x): x is number => !!x))]
+  if (list.length) await db.delete(s.upload).where(inArray(s.upload.id, list))
+}
+
+/** Dateien einer Mission (Galerie, Briefing-Anlagen): vor dem Löschen der Mission holen, danach mit deleteUploads entfernen */
+export async function missionUploadIds(db: Db, missionId: number): Promise<number[]> {
+  const [gallery, briefing] = await Promise.all([
+    db.select({ large: s.galleryImage.largeUploadId, thumb: s.galleryImage.thumbUploadId }).from(s.galleryImage).where(eq(s.galleryImage.missionId, missionId)),
+    db.select({ id: s.briefingAttachment.uploadId }).from(s.briefingAttachment).where(eq(s.briefingAttachment.missionId, missionId)),
+  ])
+  return [...gallery.flatMap(g => [g.large, g.thumb]), ...briefing.map(b => b.id)]
+}
+
+/**
+ * Verweise je Art, die per Fremdschlüssel an einer Fachtabelle hängen. Startseite und Changelog verweisen aus JSON und
+ * räumen selbst auf (pruneLanding, purgeChangelogImages); sie fehlen hier bewusst.
+ */
+const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
+  { kind: 'rank_insignia', table: 'rank', columns: ['insignia_upload_id'] },
+  { kind: 'map_image', table: 'catalog_map', columns: ['image_upload_id'] },
+  { kind: 'briefing', table: 'briefing_attachment', columns: ['upload_id'] },
+  { kind: 'gallery', table: 'gallery_image', columns: ['large_upload_id', 'thumb_upload_id'] },
+  { kind: 'wish', table: 'portal_wish_file', columns: ['upload_id'] },
+]
+
+/**
+ * Job `uploads:prune`: Dateien, auf die nichts mehr zeigt, nach einem Tag löschen. So entstehen sie: Die Fachzeile fällt
+ * per Cascade weg (Mission, Ticket oder Rang gelöscht), oder ein Hochladen brach zwischen Ablegen und Verweisen ab.
+ */
+export async function pruneUploads(db: Db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - 86_400_000)
+  let removed = 0
+  for (const ref of REFERENCES) {
+    const used = sql.join(ref.columns.map(c => sql`SELECT ${sql.identifier(c)} FROM ${sql.identifier(ref.table)} WHERE ${sql.identifier(c)} IS NOT NULL`), sql` UNION `)
+    const [res] = await db.delete(s.upload).where(and(eq(s.upload.kind, ref.kind), lt(s.upload.createdAt, cutoff), sql`${s.upload.id} NOT IN (${used})`))
+    removed += res.affectedRows
+  }
+  return removed
+}

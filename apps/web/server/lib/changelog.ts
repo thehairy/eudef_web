@@ -23,6 +23,7 @@ import { EUDEF_COLOR } from './discord-sync.ts'
 import type { PullEntry } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
+import { storeUpload } from './uploads.ts'
 import { enqueuePost } from './outbox.ts'
 import type { Db } from './people.ts'
 
@@ -191,7 +192,7 @@ async function syncPrLinks(db: Db, entryId: number, items: readonly ChangelogIte
 async function checkImages(db: Db, keys: readonly (string | null)[]) {
   const want = [...new Set(keys.filter((k): k is string => !!k))]
   if (!want.length) return
-  const have = new Set((await db.select({ key: s.changelogImage.key }).from(s.changelogImage).where(inArray(s.changelogImage.key, want))).map(r => r.key))
+  const have = new Set((await db.select({ key: s.upload.key }).from(s.upload).where(and(inArray(s.upload.key, want), eq(s.upload.kind, 'changelog')))).map(r => r.key))
   if (want.some(k => !have.has(k))) throw new ServiceError('Ein Bild fehlt. Bitte erneut hochladen.', 400)
 }
 
@@ -649,13 +650,13 @@ export async function uploadChangelogImage(db: Db, actor: Actor, base64: string)
   const mime = sniffImage(buf)
   if (!mime) throw new ServiceError('Bitte ein Bild wählen (PNG, JPG oder WebP).', 400)
   const key = randomBytes(16).toString('hex')
-  await db.insert(s.changelogImage).values({ key, mime, bytes: buf.length, data: buf.toString('base64'), uploadedById: actor.id })
+  await storeUpload(db, { kind: 'changelog', key, mime, data: buf, uploadedById: actor.id })
   return { key }
 }
 
 export async function loadChangelogImage(db: Db, key: string) {
   if (!isChangelogImageKey(key)) return null
-  const [row] = await db.select({ mime: s.changelogImage.mime, data: s.changelogImage.data }).from(s.changelogImage).where(eq(s.changelogImage.key, key))
+  const [row] = await db.select({ mime: s.upload.mime, data: s.upload.data }).from(s.upload).where(and(eq(s.upload.key, key), eq(s.upload.kind, 'changelog')))
   return row ?? null
 }
 
@@ -668,7 +669,7 @@ export async function purgeChangelogImages(db: Db, now = new Date()) {
     for (const i of normalizeChangelogItems(r.items, r.tags)) if (i.image) used.add(i.image)
   }
   const cutoff = new Date(now.getTime() - 86_400_000)
-  const cond = used.size ? and(lt(s.changelogImage.createdAt, cutoff), notInArray(s.changelogImage.key, [...used])) : lt(s.changelogImage.createdAt, cutoff)
-  const [res] = await db.delete(s.changelogImage).where(cond)
+  const old = and(eq(s.upload.kind, 'changelog'), lt(s.upload.createdAt, cutoff))
+  const [res] = await db.delete(s.upload).where(used.size ? and(old, notInArray(s.upload.key, [...used])) : old)
   return res.affectedRows
 }

@@ -3,8 +3,7 @@
  * Größen kommen aus information_schema.TABLES (Daten + Index je Tabelle; Zeilen bei InnoDB geschätzt). MySQL 8 hält
  * diese Werte bis zu 24 h im Zwischenspeicher; deshalb setzt die Abfrage für ihre Verbindung
  * information_schema_stats_expiry = 0 (MariaDB kennt die Variable nicht und liefert ohnehin frische Werte).
- * Bilder und Anhänge liegen in der Datenbank (gallery_file als MEDIUMBLOB, Changelog-/Startseiten-/Kartenbilder,
- * Briefing-Anhänge als Base64), der Webspace hält nur das Paket. Das Kontingent gibt das Webhosting nicht heraus; es
+ * Bilder und Anhänge liegen in der Datenbank (alle in `upload` als MEDIUMBLOB), der Webspace hält nur das Paket. Das Kontingent gibt das Webhosting nicht heraus; es
  * steht von Hand eingetragen im Setting dev.dbQuota. Der Tagesjob db:snapshot misst jede Tabelle einmal am Tag
  * (db_size_snapshot) und hält neu eingespielte Migrationen fest (db_migration_seen), daraus Wachstum und Prognose.
  * Migrationen: Journal aus dem Server-Bundle (@eudef/db/journal) gegen __drizzle_migrations, nur lesen.

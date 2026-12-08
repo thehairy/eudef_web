@@ -1,6 +1,7 @@
-import { index, json, mediumtext, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, factor, flag, fk, hexColor, hours, name, pk, sortOrder, updatedAt } from './_columns.ts'
+import { type AnyMySqlColumn, index, json, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, factor, flag, fk, hexColor, hours, name, pk, sortOrder } from './_columns.ts'
 import { area } from './role.ts'
+import { upload } from './upload.ts'
 
 /* Laufbahnen, Ränge, Dienstposten und Organigramm. */
 
@@ -60,8 +61,10 @@ export const rank = mysqlTable('rank', {
   note: varchar({ length: 255 }).notNull().default(''),
   /** Zusätzliche Anforderung zum manuellen Prüfen */
   extraRequirement: varchar({ length: 255 }).notNull().default(''),
-  /** Pfad des Rangabzeichens (Upload) */
+  /** Pfad des Rangabzeichens (mitgeliefert oder /api/ranks/<id>/insignia für ein hochgeladenes) */
   insignia: varchar({ length: 255 }),
+  /** Hochgeladenes Abzeichen (06.4, AD-14): PNG/WebP/JPG/SVG bis 1 MB */
+  insigniaUploadId: fk().references((): AnyMySqlColumn => upload.id),
   /**
    * Anwärter-Bewertung (AAR Schritt 7): Bogen für Personen in diesem Rang (keiner, voll, vereinfacht), freiwillig
    * (niemand wird automatisch angefragt), erlaubte und automatisch angefragte Bewerter, gewertete Events, die in
@@ -74,14 +77,6 @@ export const rank = mysqlTable('rank', {
   candidateEvents: smallint({ unsigned: true }),
   sort: sortOrder(),
 }, t => [uniqueIndex('rank_track_name_uq').on(t.trackId, t.name), index('rank_track_sort_idx').on(t.trackId, t.sort)])
-
-/** Hochgeladenes Rangabzeichen (06.4, AD-14): PNG/WebP/JPG/SVG bis 1 MB, Base64; rank.insignia zeigt auf /api/ranks/<id>/insignia */
-export const rankInsignia = mysqlTable('rank_insignia', {
-  rankId: fk().primaryKey().references(() => rank.id, { onDelete: 'cascade' }),
-  mime: varchar({ length: 32 }).notNull(),
-  data: mediumtext().notNull(),
-  updatedAt: updatedAt(),
-})
 
 /** Dienstposten (Demo `dienstposten` + `dpMeta`) */
 export const post = mysqlTable('post', {

@@ -1,6 +1,7 @@
-import { customType, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, fk, flag, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
+import { upload } from './upload.ts'
 
 /*
  * Feedback und Wünsche zum Portal („Feedback & Wünsche“ im Seitenkopf) als Tickets. Jedes Mitglied kann einreichen,
@@ -14,12 +15,6 @@ export const PORTAL_WISH_KINDS = ['wish', 'bug', 'feedback'] as const
 /** Stand (Spalten im Board): neu, eingeplant, in Arbeit, umgesetzt, abgelehnt */
 export const PORTAL_WISH_STATUSES = ['new', 'planned', 'progress', 'done', 'declined'] as const
 export const PORTAL_WISH_PRIORITIES = ['low', 'mid', 'high', 'crit'] as const
-
-/** MEDIUMBLOB (bis 16 MB) als Buffer */
-const mediumblob = customType<{ data: Buffer, driverData: Buffer }>({
-  dataType: () => 'mediumblob',
-  fromDriver: v => Buffer.isBuffer(v) ? v : Buffer.from(v as unknown as Uint8Array),
-})
 
 export const portalWish = mysqlTable('portal_wish', {
   id: pk(),
@@ -91,12 +86,10 @@ export const portalWishFile = mysqlTable('portal_wish_file', {
   wishId: fk().references(() => portalWish.id, { onDelete: 'cascade' }),
   uploaderId: fk().references(() => member.id, { onDelete: 'set null' }),
   name: varchar({ length: 160 }).notNull(),
-  mime: varchar({ length: 64 }).notNull(),
-  bytes: int({ unsigned: true }).notNull(),
+  uploadId: fk().notNull().references(() => upload.id),
   /** Nur Superuser sehen die Datei */
   internal: flag(),
   staged: flag(),
-  data: mediumblob().notNull(),
   createdAt: createdAt(),
 }, t => [
   index('portal_wish_file_wish_idx').on(t.wishId),

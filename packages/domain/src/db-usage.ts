@@ -26,12 +26,12 @@ export interface DbAreaDef {
 
 /** Reihenfolge = Vorrang: slot_log ist ein Protokoll, auch wenn slot_* sonst zu Missionen gehört */
 export const DB_AREAS: readonly DbAreaDef[] = [
-  { key: 'galerie', label: 'Galerie', hint: 'Einsatz-Galerie mit Bildern', match: ['gallery_*'] },
+  { key: 'galerie', label: 'Galerie', hint: 'Einsatz-Galerie: Angaben, Markierungen, Stimmen (die Bilddaten zählen zu Bilder & Anhänge)', match: ['gallery_*'] },
   {
     key: 'bilder',
     label: 'Bilder & Anhänge',
-    hint: 'Changelog-Bilder, Startseite, Karten, Briefing-Anhänge, Wunsch-Uploads',
-    match: ['changelog_image', 'landing_image', 'catalog_map_image', 'briefing_attachment', 'portal_wish_file', 'rank_insignia'],
+    hint: 'Alle hochgeladenen Dateien (Tabelle upload): Galerie, Changelog, Startseite, Karten, Briefings, Wünsche, Rangabzeichen',
+    match: ['upload', 'briefing_attachment', 'portal_wish_file'],
   },
   {
     key: 'protokolle',

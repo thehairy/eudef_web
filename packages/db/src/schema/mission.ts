@@ -1,9 +1,10 @@
-import { type AnyMySqlColumn, index, int, json, mediumtext, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { type AnyMySqlColumn, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, eventType, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { catalogDlc, catalogLoadout, catalogMap } from './catalog.ts'
 import { member } from './member.ts'
 import { area } from './role.ts'
 import { type ListRadio, slot, teamSet } from './slotlist.ts'
+import { upload } from './upload.ts'
 
 /* Kommende Missionen: Eckdaten, Zeus, Uptiering, Briefing, Genehmigung, Anmeldung, Belegung. */
 
@@ -90,15 +91,13 @@ export const briefing = mysqlTable('briefing', {
 
 /**
  * Briefing-Anlage: Lagekarte oder Operationsskizze als Bild (ME-33; in der Demo nur Platzhalter).
- * Base64 wie `rank_insignia`, höchstens 3 MB je Bild; nur PNG, JPG und WebP (kein SVG).
+ * Höchstens 3 MB je Bild; nur PNG, JPG und WebP (kein SVG). Die Datei liegt in `upload`.
  */
 export const briefingAttachment = mysqlTable('briefing_attachment', {
   id: pk(),
   missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
   title: varchar({ length: 128 }).notNull(),
-  mime: varchar({ length: 32 }).notNull(),
-  bytes: int({ unsigned: true }).notNull(),
-  data: mediumtext().notNull(),
+  uploadId: fk().notNull().references(() => upload.id),
   sort: sortOrder(),
   uploadedById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),

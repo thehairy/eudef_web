@@ -45,8 +45,8 @@ describe.skipIf(!url)('Einsatz-Galerie gegen MySQL', () => {
     const a = await up('up', `${tag} erstes`)
     const [img] = await db.select().from(s.galleryImage).where(eq(s.galleryImage.id, a.id))
     expect(img).toMatchObject({ width: 2560, height: 1440, status: 'visible', uploaderId: ids.up })
-    const files = await db.select({ variant: s.galleryFile.variant, mime: s.galleryFile.mime }).from(s.galleryFile).where(eq(s.galleryFile.imageId, a.id))
-    expect(files.sort((x, y) => x.variant.localeCompare(y.variant))).toEqual([{ variant: 'large', mime: 'image/webp' }, { variant: 'thumb', mime: 'image/png' }])
+    const file = async (id: number) => (await db.select({ kind: s.upload.kind, mime: s.upload.mime }).from(s.upload).where(eq(s.upload.id, id)))[0]
+    expect([await file(img!.largeUploadId), await file(img!.thumbUploadId)]).toEqual([{ kind: 'gallery', mime: 'image/webp' }, { kind: 'gallery', mime: 'image/png' }])
     // „out“ ist kein Teilnehmer und wird nicht markiert
     expect((await db.select().from(s.galleryTag).where(eq(s.galleryTag.imageId, a.id))).map(t => t.memberId)).toEqual([ids.mate])
     await expect(uploadImage(db, viewer('up'), missionId, { title: '', phase: '', tags: [], width: 10, height: 10, large: Buffer.from('<svg/>').toString('base64'), thumb: PNG }, now)).rejects.toThrow(/Nur Bilder/)
