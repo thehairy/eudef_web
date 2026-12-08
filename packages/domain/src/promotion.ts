@@ -119,11 +119,8 @@ export function daysBetween(from: string, to: string): number {
   return Math.floor((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 864e5)
 }
 
-/**
- * Stand der nächsten Beförderung. Status: fällig (alles erfüllt), Ernennung (Rang ohne Zeitvorgabe/mit Ernennung),
- * prüfen (Zusatzanforderung von Hand), bald (nur die Tage fehlen), in Arbeit, Endrang.
- */
-export function promotionInfo(input: {
+/** Eingaben für den Stand der nächsten Beförderung */
+export interface PromotionInfoInput {
   next: NextRankRow | null
   hours: PromotionHours
   lastPromotionOn: string | null
@@ -136,11 +133,19 @@ export function promotionInfo(input: {
   labels?: PromotionAreaLabels
   /** Anwärter-Bewertung (AAR Schritt 7): gewertete Events im aktuellen Rang, gefordert laut Rang */
   candidate?: { have: number, need: number } | null
-}): PromotionInfo {
+  /** Mindest-/Regulärzeit (austauschbar je Version der Rechenregel „Beförderung“) */
+  rankDays?: typeof rankDays
+}
+
+/**
+ * Stand der nächsten Beförderung. Status: fällig (alles erfüllt), Ernennung (Rang ohne Zeitvorgabe/mit Ernennung),
+ * prüfen (Zusatzanforderung von Hand), bald (nur die Tage fehlen), in Arbeit, Endrang.
+ */
+export function promotionInfo(input: PromotionInfoInput): PromotionInfo {
   const { next: nx, hours: h, lock } = input
   const lockedUntil = lock.until ? input.dayOf(lock.until) : null
   if (!nx) return { next: null, reqs: [], status: 'ende', appointment: false, earliest: null, regular: null, lockedUntil, func: '' }
-  const dd: RankDays | null = rankDays(nx, input.avgMissionHours)
+  const dd: RankDays | null = (input.rankDays ?? rankDays)(nx, input.avgMissionHours)
   const days = input.lastPromotionOn ? daysBetween(input.lastPromotionOn, input.today) : null
   const reqs: PromotionRequirement[] = []
   const R = (short: string, label: string, have: number | null, need: number, unit: 'h' | 'd' | 'n') => {

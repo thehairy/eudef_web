@@ -6,13 +6,13 @@
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
-  normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
+  hasUnlock, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMissionSettings } from './mission-settings.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import {
-  buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
+  buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, loadUnlockCodes, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -59,6 +59,23 @@ function requireManage(c: Ctx, v: Viewer) {
   if (!canManageMission(c.st, { memberId: v.id, permissions: v.permissions })) {
     throw new ServiceError('Nur Zeus, Missionsbauer oder „Alle Missionen verwalten“.', 403)
   }
+}
+
+/** Recht „Ohne Freigabe einteilen“: andere auch ohne Freigabe für die Rolle auf Slots setzen (auch als Hauptzeus nötig) */
+export const ASSIGN_ANY = 'slots.assignAny'
+
+/**
+ * Einteilen durch die Leitung: ohne „Ohne Freigabe einteilen“ nur Personen mit Freigabe (X, 1st/2nd UP, auch über
+ * Grundfreigabe oder Regel) für die Rolle des Slots. Gilt auch für „Fester Slot“ und das Bestätigen.
+ */
+async function requireUnlockToAssign(c: Ctx, v: Viewer, pairs: { memberId: number, roleId: number }[]) {
+  if (v.permissions.includes(ASSIGN_ANY) || !pairs.length) return
+  const codeOf = await loadUnlockCodes(c.tx, c.master, pairs.map(p => p.memberId), { at: c.st.m.startsAt })
+  const missing = pairs.filter(p => !hasUnlock(codeOf(p.memberId, p.roleId)))
+  if (!missing.length) return
+  const names = await memberNames(c.tx, missing.map(p => p.memberId))
+  const list = missing.map(p => `${names.get(p.memberId) ?? 'Mitglied'} (${c.master.roleName(p.roleId)})`).join(', ')
+  throw new ServiceError(`Keine Freigabe für diese Rolle: ${list}. Einteilen ohne Freigabe braucht „Ohne Freigabe einteilen“.`, 403)
 }
 
 function requireOpenMission(c: Ctx) {
@@ -507,6 +524,7 @@ export async function zeusAssign(db: Database, v: Viewer, missionId: number, key
     if (!c.st.slotIdOf.has(key)) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
     const [m] = await c.tx.select({ id: s.member.id, discharged: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
     if (!m || m.discharged) throw new ServiceError('Mitglied nicht gefunden.', 404)
+    await requireUnlockToAssign(c, v, [{ memberId, roleId: slotDefOf(c, key)!.roleId }])
     if (opts.fixed !== undefined) {
       const want = opts.fixed ? memberId : null
       if (slotDefOf(c, key)?.fixedMemberId !== want || opts.fixed) await setFixedHolder(c, key, want)
@@ -533,6 +551,7 @@ export async function zeusConfirm(db: Database, v: Viewer, missionId: number, ke
     requireManage(c, v)
     const occ = c.st.assignment[key]
     if (occ === undefined) throw new ServiceError('Der Slot ist frei.', 409)
+    await requireUnlockToAssign(c, v, [{ memberId: occ, roleId: slotDefOf(c, key)!.roleId }])
     await c.tx.update(s.slotAssignment).set({ zeusConfirmedAt: c.now, zeusConfirmedById: v.id }).where(eq(s.slotAssignment.slotId, c.st.slotIdOf.get(key)!))
     await log(c, { action: 'zeus_confirm', key, memberId: occ, actorId: v.id })
   }, now)
@@ -710,6 +729,11 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
     if (c.st.m.status === 'ended' || c.st.m.status === 'cancelled') throw new ServiceError('Die Mission ist abgeschlossen.', 409)
     const r = await reviewOf(c, v, input)
     if (r.limitErrors.length) throw new ServiceError(`Begrenzung überschritten: ${r.limitErrors.join('; ')}`, 409)
+    // Neue oder geänderte feste Inhaber brauchen eine Freigabe für die Rolle (ohne „Ohne Freigabe einteilen“)
+    const fixedBefore = new Map(c.st.groups.flatMap(g => g.slots).filter(x => x.id).map(x => [x.id!, `${x.fixedMemberId}:${x.roleId}`]))
+    await requireUnlockToAssign(c, v, r.next.filter(g => g.mode !== 'off').flatMap(g => g.slots)
+      .filter(x => x.fixedMemberId && !(x.id && fixedBefore.get(x.id) === `${x.fixedMemberId}:${x.roleId}`))
+      .map(x => ({ memberId: x.fixedMemberId!, roleId: x.roleId })))
     await saveSlotList(c.tx, { missionId }, r.next)
     await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id }).where(eq(s.mission.id, missionId))
     const items = reviewLogItems(r.review)

@@ -13,6 +13,7 @@ import {
 import {
   buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { activeCalcRules } from './calc-rules.ts'
 import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
@@ -76,6 +77,10 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     const myKey = Object.entries(st.assignment).find(([, m]) => m === v.memberId)?.[0]
     const myGroup = myKey ? st.groups.find(g => g.key === myKey.slice(0, myKey.lastIndexOf(':'))) : undefined
     const myDef = myKey && myGroup ? myGroup.slots[Number(myKey.slice(myKey.lastIndexOf(':') + 1))] : undefined
+    const confirmed = st.dlcIds.length
+      ? new Set((await db.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
+          .where(and(eq(s.dlcConfirmation.missionId, r.id), eq(s.dlcConfirmation.memberId, v.memberId)))).map(x => x.dlcId))
+      : new Set<number>()
     cards.push({
       id: r.id,
       eventNo: r.eventNo,
@@ -96,6 +101,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       /** Eigener Slot als „Gruppe – Rolle“ (Dashboard „Dein Anmeldestatus“) */
       mySlot: myGroup && myDef ? `${groupShortName(myGroup.name)} – ${master.roleName(myDef.roleId)}` : '',
       signup: signupOf(st, v.memberId),
+      /** Pflicht-DLCs der Mission, die die Person noch nicht bestätigt hat (Dashboard fragt vor dem „Ja“) */
+      missingDlcs: st.dlcIds.filter(d => !confirmed.has(d)).map(d => master.dlcs.get(d) ?? 'DLC'),
       pending: r.status === 'pending_approval' || ps.pending,
       /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
       aarPending: r.status === 'published' && now >= r.endsAt,
@@ -195,7 +202,7 @@ const FIRM_CHIP = (code: UnlockCode, ups: number) => {
 export type SlotTileState = 'free' | 'taken' | 'lock'
 
 export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now = new Date()) {
-  const master = await loadMaster(db)
+  const [master, calc] = await Promise.all([loadMaster(db), activeCalcRules(db)])
   const st = await loadMissionState(db, missionId)
   if (!st) return null
   const manage = canManageMission(st, v)
@@ -242,6 +249,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const canSlot = gate.ok && st.m.status === 'published' && mySignup !== 'reserve'
   let fest = 0
   const condLost: string[] = []
+  /** Hinweise der Slot-Rotation für den Betrachter */
+  const rotationNotes = new Set<string>()
 
   const groups = st.groups.map((g) => {
     const slots = g.slots.map((x, i) => {
@@ -256,7 +265,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
           ? { chip: '✓ FESTER SLOT', tone: 'ok' as const, fest: true, info: 'Fest vergebener Slot – kann nicht überschrieben werden.' }
           : zeusConfirmed.has(key)
             ? { chip: '✓ ZEUS-SLOT', tone: 'ok' as const, fest: true, info: 'Vom Zeus eingeteilt – fest.' }
-            : FIRM_CHIP(holderCode, ups)
+            : state.holder?.kind === 'rotation'
+              ? { chip: 'VORLÄUFIG · ROTATION', tone: 'pending' as const, fest: false, info: `Slot-Rotation: ${nameOf(occ)} sitzt hier nur vorläufig – wer eine feste Freigabe hat, kann übernehmen.`, prio: 1 }
+              : FIRM_CHIP(holderCode, ups)
       if (holder?.fest) fest++
       const label = `${groupShortName(g.name)} – ${master.roleName(x.roleId)}`
       if (state.conditionLost) condLost.push(`${label}: ${nameOf(occ)} bleibt eingetragen, Bedingung „${conditionLabel(x.condition, st.groups, master.roleName)}“ ist nicht mehr erfüllt.`)
@@ -265,9 +276,14 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
       const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
       const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' && !slotsClosed ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
-      const my = hasUnlock(myCode)
-        ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
-        : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
+      const rot = sl.input.rotation?.(v.memberId, key) ?? null
+      if (rot && occ !== v.memberId) rotationNotes.add(rot.text)
+      const rotBlocks = !!rot && (rot.block || !!rot.waitUntil)
+      const my = rotBlocks
+        ? { label: rot.block ? 'ROTATION · GESPERRT' : `ROTATION · AB ${gateDate(rot.waitUntil!).slice(0, 6)} ${gateDate(rot.waitUntil!).slice(-5)}`, tone: 'muted' as const }
+        : hasUnlock(myCode)
+          ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
+          : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
       const needDlcs = [...new Set([...st.dlcIds, ...x.dlcIds])].filter(d => !confirmedDlcs.has(d)).map(dlcName)
       const bt = x.buddyTeam ? BUDDY_TEAMS.find(b => b.n === x.buddyTeam) ?? null : null
       return {
@@ -284,7 +300,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         buddyTeam: bt ? { n: bt.n, label: bt.name, color: bt.color } : null,
         dlcIds: x.dlcIds,
         dlcs: x.dlcIds.map(dlcName),
-        hours: noHours ? '' : hoursText(master.areas, x.areaId, hours),
+        hours: noHours ? '' : hoursText(master.areas, x.areaId, hours, calc.hours.distribute),
         state: (occ !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
         sub: locked ? lockReason(g, i, st.groups, master.roleName) : resOther ? `reserviert für ${nameOf(x.fixedMemberId)}` : '',
         occupant: occ !== null ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false } : null,
@@ -493,6 +509,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       signup: mySignup,
       comment: st.signups.get(v.memberId)?.comment ?? '',
       slotKey: myKey,
+      /** Slot-Rotation: was für dich in dieser Mission gilt */
+      rotation: canSlot ? [...rotationNotes].slice(0, 6) : [],
       slotLabel: myKey ? slotLabelOf.get(v.memberId) ?? '' : '',
       slotHolder: myKey ? groups.flatMap(g => g.slots).find(x => x.key === myKey)?.holder ?? null : null,
       myUnlockText: myKey ? UNLOCK_LABELS[codeOf(v.memberId, groups.flatMap(g => g.slots).find(x => x.key === myKey)!.roleId)] : '',

@@ -1,4 +1,5 @@
 import { count, eq, schema as s } from '@eudef/db'
+import { loadCalcRulesSummary } from '../../lib/calc-rules-page'
 import { loadDbSummary } from '../../lib/db-usage'
 import { buildInfo, loadDeploySummary } from '../../lib/deploy'
 import { loadJobsSummary } from '../../lib/dev-jobs'
@@ -16,7 +17,7 @@ export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()
   const base = githubConfig(event)
-  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage, flags, views] = await Promise.all([
+  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage, flags, views, rules] = await Promise.all([
     loadDeploySummary(db, base, deployConfig(event)).catch((e: Error) => ({ error: e.message })),
     loadRepoViews(db, base),
     loadDevChanges(db, base, useSecretKey()),
@@ -26,6 +27,7 @@ export default defineEventHandler(async (event) => {
     loadDbSummary(db).catch((e: Error) => ({ error: e.message })),
     loadFlagsSummary(db),
     viewAsCount(db),
+    loadCalcRulesSummary(db).catch((e: Error) => ({ error: e.message })),
   ])
   // 05 Fehlerprotokoll: Kachel „Fehler 24 h“ und neue Fehler seit dem laufenden Stand
   if (!('error' in deploy)) await rememberDeployNo(db, buildInfo().commit, deploy.liveNumber).catch(() => {})
@@ -47,5 +49,7 @@ export default defineEventHandler(async (event) => {
     flags,
     /* 08 Als Mitglied ansehen: Ansichten der letzten sieben Tage */
     viewAs: { week: views },
+    /* 10 Rechenregeln: Schatten, umgeschaltet, ausbaubar */
+    rules,
   }
 })

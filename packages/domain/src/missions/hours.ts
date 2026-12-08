@@ -22,9 +22,12 @@ function fmt(n: number): string {
   return (Math.round(n * 100) / 100).toString().replace('.', ',')
 }
 
+/** Weitergabe eines Rohwerts auf die Bereiche (austauschbar je Version der Rechenregel „Stunden“) */
+export type DistributeHours = typeof distributeHours
+
 /** „4 h Fhr · 4 h KI · 1 h ZgF“ */
-export function hoursText(areas: readonly AreaInfo[], areaId: number, hours: number): string {
-  const d = distributeHours(areas, areaId, hours)
+export function hoursText(areas: readonly AreaInfo[], areaId: number, hours: number, distribute: DistributeHours = distributeHours): string {
+  const d = distribute(areas, areaId, hours)
   const code = (id: number) => areas.find(a => a.id === id)?.code ?? ''
   return [...d.entries()].filter(([, v]) => v > 0).map(([id, v]) => `${fmt(v)} h ${code(id)}`).join(' · ')
 }
@@ -65,7 +68,7 @@ const r2 = (n: number) => Math.round(n * 100) / 100
  * + besondere Einsatzzeit. Ausbildungszeit = Buchungen + besondere Ausbildungszeit. Zurückgehaltene Teilnahmen
  * zählen erst nach dem Feedback.
  */
-export function hoursAccount(input: AccountInput): Map<number, AreaAccount> {
+export function hoursAccount(input: AccountInput, distribute: DistributeHours = distributeHours): Map<number, AreaAccount> {
   const out = new Map<number, AreaAccount>(input.areas.map(a => [a.id, { operation: 0, training: 0, held: 0 }]))
   const acc = (id: number) => {
     let a = out.get(id)
@@ -81,8 +84,8 @@ export function hoursAccount(input: AccountInput): Map<number, AreaAccount> {
   }
   /* Besondere Einsatzzeit wird wie gespielte Zeit weitergegeben (wie „Extra“ im STTool der Sheets) */
   for (const x of input.specials) if (x.kind === 'operation') raw.set(x.areaId, (raw.get(x.areaId) ?? 0) + x.hours)
-  for (const [id, h] of raw) for (const [to, v] of distributeHours(input.areas, id, h)) acc(to).operation += v
-  for (const [id, h] of rawHeld) for (const [to, v] of distributeHours(input.areas, id, h)) acc(to).held += v
+  for (const [id, h] of raw) for (const [to, v] of distribute(input.areas, id, h)) acc(to).operation += v
+  for (const [id, h] of rawHeld) for (const [to, v] of distribute(input.areas, id, h)) acc(to).held += v
   for (const x of input.specials) if (x.kind !== 'operation') acc(x.areaId).training += x.hours
   for (const t of input.trainings) acc(t.areaId).training += t.hours
   for (const a of out.values()) {

@@ -17,19 +17,21 @@ import {
   explainSql, isProtectedColumn,
 } from '@eudef/domain'
 import { z } from 'zod'
-import { connectionUrls, DB_CONNECTION_LABEL, type DbConnectionKey } from './db-connections.ts'
+import { connectionUrls, type DbConnectionKey, PORTAL_KEY } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
 type Pool = ReturnType<typeof createDb>['pool']
 type Conn = Awaited<ReturnType<Pool['getConnection']>>
 
-export const PORTAL_CONNECTION = 'portal'
+export const PORTAL_CONNECTION = PORTAL_KEY
 
 /* ---------- Verbindung ---------- */
 
 export interface ReadTarget {
   connection: DbConnectionKey
+  /** Name der Verbindung für die Anzeige („Portal“, „Arma 3“ …) */
+  label: string
   pool: Pool
   /** Benutzer und Datenbank für die Anzeige (ohne Passwort) */
   user: string
@@ -49,8 +51,8 @@ function userAndDb(url: string): { user: string, database: string } {
 }
 
 /** Der Lese-Pool je Verbindung, einmal je Server-Prozess; ändern sich die Zugangsdaten, kommt ein neuer */
-export function readTarget(connection: DbConnectionKey, url: string, mode: ReadTarget['mode']): Promise<ReadTarget> {
-  const sig = `${mode}|${url}`
+export function readTarget(connection: DbConnectionKey, url: string, mode: ReadTarget['mode'], label = connection): Promise<ReadTarget> {
+  const sig = `${mode}|${url}|${label}`
   const known = targets.get(connection)
   if (known?.sig === sig) return known.p
   if (known) void known.p.then(t => t.pool.end()).catch(() => {})
@@ -59,7 +61,7 @@ export function readTarget(connection: DbConnectionKey, url: string, mode: ReadT
     const { pool } = createDb({ url, connectionLimit: 3 })
     const [rows] = await pool.query('SELECT VERSION() AS v') as unknown as [{ v: string }[]]
     const version = String(rows[0]?.v ?? '?')
-    return { connection, pool, ...userAndDb(url), mode, flavor: /mariadb/i.test(version) ? 'mariadb' : 'mysql', version } satisfies ReadTarget
+    return { connection, label, pool, ...userAndDb(url), mode, flavor: /mariadb/i.test(version) ? 'mariadb' : 'mysql', version } satisfies ReadTarget
   })()
   p.catch(() => targets.delete(connection))
   targets.set(connection, { sig, p })
@@ -69,17 +71,30 @@ export function readTarget(connection: DbConnectionKey, url: string, mode: ReadT
 export async function useReadTarget(connection: DbConnectionKey = 'portal'): Promise<ReadTarget> {
   const cfg = useRuntimeConfig()
   const urls = await connectionUrls(useDb(), connection, { url: String(cfg.databaseUrl), roUrl: String(cfg.databaseRoUrl ?? '') }, String(cfg.secretKey ?? ''))
-  if (!urls) throw new ServiceError(`Die Verbindung ${DB_CONNECTION_LABEL[connection]} ist noch nicht eingerichtet (Reiter „Verbindungen“).`, 400)
+  if (!urls) throw new ServiceError(`Die Verbindung „${connection}“ ist nicht eingerichtet oder wurde entfernt (Reiter „Verbindungen“).`, 400)
   try {
-    return await readTarget(connection, urls.readUrl, urls.mode)
+    return await readTarget(connection, urls.readUrl, urls.mode, urls.label)
   }
   catch (e) {
-    throw new ServiceError(`${DB_CONNECTION_LABEL[connection]}: Verbindung klappt nicht (${dbErrorText(e)}).`, 502)
+    throw new ServiceError(`${urls.label}: Verbindung klappt nicht (${dbErrorText(e)}).`, 502)
   }
 }
 
+/** Schema einer Verbindung neu laden lassen (nach CREATE/ALTER/DROP im Schreibmodus) */
+export function forgetSchema(connection: DbConnectionKey) {
+  schemaCaches.delete(connection)
+}
+
+/** Lese-Pool und Schema-Zwischenspeicher einer Verbindung schließen (nach Ändern oder Entfernen im Reiter „Verbindungen“) */
+export function forgetReadTarget(connection: DbConnectionKey) {
+  const known = targets.get(connection)
+  targets.delete(connection)
+  schemaCaches.delete(connection)
+  if (known) void known.p.then(t => t.pool.end()).catch(() => {})
+}
+
 /** Bereich einer Tabelle: im Portal aus der Schema-Datei, sonst der Name der Verbindung */
-const areaOf = (connection: DbConnectionKey, table: string) => (connection === 'portal' ? tableArea(table) : DB_CONNECTION_LABEL[connection])
+const areaOf = (t: ReadTarget, table: string) => (t.connection === PORTAL_CONNECTION ? tableArea(table) : t.label)
 
 type FieldInfo = { name: string, orgName?: string, orgTable?: string, table?: string }
 
@@ -174,6 +189,8 @@ export interface DbTableInfo {
   rows: number
   bytes: number
   protected: boolean
+  /** Speicher-Engine (InnoDB, MyISAM …): ohne Transaktionen kein Probelauf */
+  engine: string
 }
 
 type Rows<T> = { rows: T[] }
@@ -192,8 +209,8 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
   const cached = schemaCaches.get(t.connection)
   if (cached && !fresh && Date.now() - cached.at < SCHEMA_TTL_MS) return cached
   const [tables, cols, fks, rules] = await Promise.all([
-    readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown }>(t, `
-      SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH FROM information_schema.TABLES
+    readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown, ENGINE: unknown }>(t, `
+      SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH, ENGINE FROM information_schema.TABLES
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`),
     readObjects<{ TABLE_NAME: string, COLUMN_NAME: string, COLUMN_TYPE: string, DATA_TYPE: string, IS_NULLABLE: string, COLUMN_DEFAULT: unknown, COLUMN_KEY: string, EXTRA: string }>(t, `
       SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, EXTRA
@@ -222,10 +239,11 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
   }
   const list: DbTableInfo[] = tables.rows.map(r => ({
     name: String(r.TABLE_NAME),
-    area: areaOf(t.connection, String(r.TABLE_NAME)),
+    area: areaOf(t, String(r.TABLE_NAME)),
     rows: Number(r.TABLE_ROWS ?? 0),
     bytes: Number(r.DATA_LENGTH ?? 0) + Number(r.INDEX_LENGTH ?? 0),
     protected: (columns.get(String(r.TABLE_NAME)) ?? []).some(c => c.protected),
+    engine: String(r.ENGINE ?? ''),
   }))
   const fresh_: SchemaCache = {
     at: Date.now(),
@@ -406,7 +424,7 @@ export async function loadRows(t: ReadTarget, name: string, query: DbRowsQuery, 
   const labels = await loadFkLabels(t, schema, gridCols, rows)
   return {
     table: name,
-    area: areaOf(t.connection, name),
+    area: areaOf(t, name),
     columns: gridCols,
     rows,
     labels,
@@ -473,7 +491,7 @@ export type DbQueryRefusal = { ok: false, verdict: 'refused' | 'blocked' | 'erro
 export async function runConsoleQuery(db: Db, t: ReadTarget, actor: Actor, input: z.infer<typeof DbQueryInput>): Promise<DbQueryResult | DbQueryRefusal> {
   const schema = await loadSchema(t)
   const protectedTables = new Set(schema.tables.filter(x => x.protected).map(x => x.name.toLowerCase()))
-  const check = checkReadSql(input.sql, { protectedTables })
+  const check = checkReadSql(input.sql, { protectedTables, structureInWriteMode: t.connection !== PORTAL_CONNECTION })
   if (!check.ok) {
     const logId = await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason, connection: t.connection })
     return { ok: false, verdict: check.verdict, reason: check.reason, logId }
@@ -617,7 +635,7 @@ export async function loadConnectionInfo(t: ReadTarget) {
   const schema = await loadSchema(t)
   return {
     connection: t.connection,
-    label: DB_CONNECTION_LABEL[t.connection],
+    label: t.label,
     user: t.user,
     database: t.database,
     mode: t.mode,
@@ -707,7 +725,7 @@ export async function loadBundle(t: ReadTarget, table: string, id: string): Prom
       return null
     }
     const rows = data.rows.map(r => r.map((v, i) => (cols[i]!.protected ? null : toCell(v))))
-    const g: DbBundleGroup = { table: fkTable, area: areaOf(t.connection, fkTable), via, level, owned, columns: cols, rows, labels: await loadFkLabels(t, schema, cols, rows), total }
+    const g: DbBundleGroup = { table: fkTable, area: areaOf(t, fkTable), via, level, owned, columns: cols, rows, labels: await loadFkLabels(t, schema, cols, rows), total }
     groups.push(g)
     return g
   }
@@ -740,7 +758,7 @@ export async function loadBundle(t: ReadTarget, table: string, id: string): Prom
   return {
     root: {
       table,
-      area: areaOf(t.connection, table),
+      area: areaOf(t, table),
       key,
       id: String(rootId),
       columns: rootCols,

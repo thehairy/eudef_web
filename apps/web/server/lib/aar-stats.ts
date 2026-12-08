@@ -3,9 +3,9 @@
  * (aar-stats.ts): Verlauf je Frage, Verteilung der Auswahlfragen, Vergleich mit dem vorausgegangenen Event derselben
  * Art, Tracking einer Person als Zeus, Führung und Spieler.
  */
-import { and, asc, count, desc, eq, gte, inArray, lt, or, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gt, gte, inArray, lt, or, schema as s } from '@eudef/db'
 import {
-  type AarQuestion, choiceSpreads, type EventType, personTracking, previousValues, questionTrends, type StatAnswer, type StatEvent,
+  type AarQuestion, choiceSpreads, durationStats, type EventType, personTracking, previousValues, questionTrends, type StatAnswer, type StatEvent,
 } from '@eudef/domain'
 import { loadQuestions } from './aar-questions.ts'
 import type { Db } from './people.ts'
@@ -58,20 +58,33 @@ function rangeStart(range: StatRange, now: Date): string | undefined {
   return d.toISOString().slice(0, 10)
 }
 
+/** Missionsdauer aller Einsätze einer Art im Zeitraum (operation.duration_hours, unabhängig vom Feedback) */
+export async function operationDurations(db: Db, type: EventType, from?: string) {
+  const where = [eq(s.operation.type, type), gt(s.operation.durationHours, 0)]
+  if (from) where.push(gte(s.operation.date, from))
+  const rows = await db.select({ operationId: s.operation.id, title: s.operation.title, date: s.operation.date, hours: s.operation.durationHours })
+    .from(s.operation).where(and(...where))
+  return durationStats(rows.map(r => ({ ...r, hours: r.hours ?? 0 })))
+}
+
 /**
- * Missionsübergreifende Statistik (Adminpanel › Missionen › AAR-Statistik): Events im Zeitraum mit Kennzahlen,
- * Verlauf je Frage, Verteilung der Auswahlfragen.
+ * Missionsübergreifende Statistik (02.2 Statistik, für alle Mitglieder): Events im Zeitraum mit Kennzahlen,
+ * Missionsdauer, Verlauf je Frage, Verteilung der Auswahlfragen. Vertrauliche Fragen (Führung, Personen) nur mit
+ * `seeRestricted` („Feedback mit Namen einsehen“).
  */
-export async function aarStatistics(db: Db, opts: { type: EventType, range: StatRange }, now = new Date()) {
-  const questions = await loadQuestions(db)
-  const events = await statEvents(db, { types: [opts.type], from: rangeStart(opts.range, now) })
+export async function aarStatistics(db: Db, opts: { type: EventType, range: StatRange, seeRestricted?: boolean }, now = new Date()) {
+  const all = await loadQuestions(db)
+  const questions = opts.seeRestricted === false ? all.filter(q => !q.restricted) : all
+  const from = rangeStart(opts.range, now)
+  const events = await statEvents(db, { types: [opts.type], from })
   const aarIds = events.map(e => e.aarId)
   const opIds = events.map(e => e.operationId)
-  const [answers, parts, fbs, ops] = await Promise.all([
+  const [answers, parts, fbs, ops, durations] = await Promise.all([
     statAnswers(db, aarIds, statQuestionIds(questions)),
     opIds.length ? db.select({ id: s.participation.operationId, n: count() }).from(s.participation).where(inArray(s.participation.operationId, opIds)).groupBy(s.participation.operationId) : [],
     aarIds.length ? db.select({ id: s.missionFeedback.aarId, n: count() }).from(s.missionFeedback).where(inArray(s.missionFeedback.aarId, aarIds)).groupBy(s.missionFeedback.aarId) : [],
     opIds.length ? db.select({ id: s.operation.id, hours: s.operation.durationHours, eventNo: s.operation.eventNo }).from(s.operation).where(inArray(s.operation.id, opIds)) : [],
+    operationDurations(db, opts.type, from),
   ])
   const partsBy = new Map(parts.map(p => [p.id, p.n]))
   const fbBy = new Map(fbs.map(f => [f.id, f.n]))
@@ -93,6 +106,8 @@ export async function aarStatistics(db: Db, opts: { type: EventType, range: Stat
     })),
     trends,
     choices: choiceSpreads(questions, events, answers),
+    durations,
+    seeRestricted: opts.seeRestricted !== false,
   }
 }
 

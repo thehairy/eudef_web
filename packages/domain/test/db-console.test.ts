@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkReadSql, checkWriteSql, DB_WRITE, dbWriteNeedsConfirm, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
+  checkRawSql, checkReadSql, checkWriteSql, classifySql, DB_CONNECTION_KEY, dbRawNeedsConfirm, isTransactionalEngine, dbConnectionKeyFor, DB_WRITE, dbWriteNeedsConfirm, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
 } from '../src/db-console.ts'
 
 const opts = { protectedTables: new Set(['session', 'push_subscription', 'github_repo']) }
@@ -177,5 +177,129 @@ describe('checkWriteSql (Schreibmodus)', () => {
     expect(checkWriteSql('UPDATE session SET id_hash = \'x\' WHERE member_id = 1')).toMatchObject({ ok: false, verdict: 'refused' })
     expect(checkWriteSql('UPDATE member SET note = (SELECT token FROM github_repo LIMIT 1)')).toMatchObject({ ok: false })
     expect(checkWriteSql('DELETE FROM log LIMIT 5000')).toMatchObject({ ok: false })
+  })
+})
+
+describe('dbConnectionKeyFor', () => {
+  it('macht aus dem Namen einen Schlüssel für ?c= und das Protokoll', () => {
+    expect(dbConnectionKeyFor('Arma 3', [])).toBe('arma-3')
+    expect(dbConnectionKeyFor('Übungs-Server (Test)', [])).toBe('uebungs-server-test')
+    expect(dbConnectionKeyFor('  ---  ', [])).toBe('db')
+    expect(dbConnectionKeyFor('Ein sehr langer Name für eine Datenbank', [])).toBe('ein-sehr-langer-name-fue')
+  })
+  it('weicht belegten Schlüsseln und „portal“ aus', () => {
+    expect(dbConnectionKeyFor('Arma 3', ['arma-3'])).toBe('arma-3-2')
+    expect(dbConnectionKeyFor('Arma 3', ['arma-3', 'arma-3-2'])).toBe('arma-3-3')
+    expect(dbConnectionKeyFor('Portal', [])).toBe('portal-2')
+  })
+  it('liefert immer einen gültigen Schlüssel', () => {
+    for (const label of ['Arma 3', 'ÄÖÜ ß', '!!!', 'x'.repeat(80), 'Mods & Skripte']) {
+      expect(dbConnectionKeyFor(label, [])).toMatch(DB_CONNECTION_KEY)
+    }
+  })
+})
+
+describe('classifySql', () => {
+  it('Lesen, Daten, Struktur, Sonstiges', () => {
+    expect(classifySql('select 1')).toEqual({ verb: 'SELECT', cls: 'read' })
+    expect(classifySql('WITH x AS (SELECT 1) SELECT * FROM x')).toEqual({ verb: 'WITH', cls: 'read' })
+    expect(classifySql('WITH x AS (SELECT 1) DELETE FROM t WHERE id IN (SELECT * FROM x)')).toEqual({ verb: 'WITH', cls: 'data' })
+    expect(classifySql('  -- Kommentar\nreplace into t values (1)').cls).toBe('data')
+    expect(classifySql('CREATE TABLE t (id int)').cls).toBe('structure')
+    expect(classifySql('call aufraeumen()').cls).toBe('structure')
+    expect(classifySql('SET @a = 1').cls).toBe('other')
+    expect(classifySql('').cls).toBe('other')
+  })
+})
+
+describe('checkRawSql (freie Anweisungen im Schreibmodus)', () => {
+  const ext = { structure: true, foreignSchemas: ['eudef'] }
+  const portal = { structure: false }
+  const yes = (sql: string, o: Parameters<typeof checkRawSql>[1] = ext) => {
+    const r = checkRawSql(sql, o)
+    if (!r.ok) throw new Error(`abgelehnt: ${r.reason}`)
+    return r
+  }
+  const nope = (sql: string, o: Parameters<typeof checkRawSql>[1] = ext) => {
+    const r = checkRawSql(sql, o)
+    if (r.ok) throw new Error(`durchgelassen: ${sql}`)
+    return r
+  }
+
+  it('Weitere Verbindung: Struktur, Prozeduren und Wartung ohne Probelauf', () => {
+    expect(yes('CREATE TABLE IF NOT EXISTS `spieler` (id INT PRIMARY KEY);')).toMatchObject({ kind: 'ddl', verb: 'CREATE', target: 'spieler', sql: 'CREATE TABLE IF NOT EXISTS `spieler` (id INT PRIMARY KEY)' })
+    expect(yes('DROP TABLE IF EXISTS fahrzeuge')).toMatchObject({ kind: 'ddl', target: 'fahrzeuge' })
+    expect(yes('ALTER TABLE spieler ADD COLUMN geld INT')).toMatchObject({ kind: 'ddl', target: 'spieler' })
+    expect(yes('ALTER TABLE spieler CHANGE geld bargeld INT')).toMatchObject({ kind: 'ddl' })
+    expect(yes('TRUNCATE spieler')).toMatchObject({ kind: 'ddl', target: 'spieler' })
+    expect(yes('CREATE UNIQUE INDEX uid_idx ON spieler (uid)')).toMatchObject({ target: 'spieler' })
+    expect(yes('CREATE OR REPLACE VIEW aktive AS SELECT * FROM spieler')).toMatchObject({ target: 'aktive' })
+    expect(yes('CALL aufraeumen()')).toMatchObject({ kind: 'ddl', target: 'aufraeumen' })
+    expect(yes('OPTIMIZE TABLE spieler')).toMatchObject({ kind: 'ddl', target: 'spieler' })
+  })
+
+  it('Daten ändern ohne Vorher-Stand: auch Joins, INSERT … SELECT, REPLACE', () => {
+    expect(yes('INSERT INTO log (n) SELECT name FROM spieler')).toMatchObject({ kind: 'raw', verb: 'INSERT', target: 'log', hasWhere: true })
+    expect(yes('UPDATE spieler s JOIN fahrzeuge f ON f.owner = s.id SET s.geld = 0 WHERE f.kaputt = 1')).toMatchObject({ kind: 'raw', target: 'spieler', hasWhere: true })
+    expect(yes('DELETE FROM spieler')).toMatchObject({ hasWhere: false })
+    expect(yes('UPDATE t SET a = (SELECT 1 FROM u WHERE u.id = 2)')).toMatchObject({ hasWhere: false })
+    expect(yes('REPLACE INTO t (id, a) VALUES (1, 2)')).toMatchObject({ kind: 'raw', target: 't' })
+    expect(yes('UPDATE arma.spieler SET geld = 1 WHERE id = 1')).toMatchObject({ target: 'arma.spieler' })
+    expect(yes('INSERT INTO t (a) SELECT x FROM y').names).toEqual(expect.arrayContaining(['t', 'y']))
+  })
+
+  it('Portal: Daten ja, Struktur nie, geschützte Spalten nie', () => {
+    expect(yes('INSERT INTO db_saved_query (name, statement) SELECT name, statement FROM db_saved_query WHERE id = 1', portal)).toMatchObject({ kind: 'raw' })
+    expect(nope('DROP TABLE member', portal)).toMatchObject({ verdict: 'blocked', reason: expect.stringContaining('Migration') })
+    expect(nope('CALL x()', portal).verdict).toBe('blocked')
+    expect(nope('INSERT INTO notiz (text) SELECT token FROM session', portal).reason).toContain('geschützt')
+    // Bei weiteren Verbindungen sind das fremde Daten: kein Namensschutz
+    expect(yes('UPDATE konten SET token = NULL WHERE id = 3').kind).toBe('raw')
+  })
+
+  it('Immer gesperrt: Rechte, Datenbanken, Dateien, Server, Transaktionen, Sitzung', () => {
+    expect(nope('GRANT ALL ON *.* TO x').verdict).toBe('blocked')
+    expect(nope('CREATE USER x IDENTIFIED BY \'y\'').verdict).toBe('blocked')
+    expect(nope('DROP ROLE leser').verdict).toBe('blocked')
+    expect(nope('DROP DATABASE arma').reason).toContain('Hoster')
+    expect(nope('CREATE SCHEMA neu').verdict).toBe('blocked')
+    expect(nope('LOAD DATA INFILE \'/etc/passwd\' INTO TABLE t').verdict).toBe('blocked')
+    expect(nope('INSERT INTO t SELECT * FROM u INTO OUTFILE \'/tmp/x\'').verdict).toBe('blocked')
+    expect(nope('CREATE FUNCTION f RETURNS STRING SONAME \'x.so\'').verdict).toBe('blocked')
+    expect(nope('SHUTDOWN').verdict).toBe('blocked')
+    expect(nope('KILL 12').verdict).toBe('blocked')
+    expect(nope('FLUSH PRIVILEGES').verdict).toBe('blocked')
+    expect(nope('CREATE TABLESPACE ts ADD DATAFILE \'x\'').verdict).toBe('blocked')
+    expect(nope('START TRANSACTION').reason).toContain('Transaktionen')
+    expect(nope('COMMIT').verdict).toBe('refused')
+    expect(nope('USE mysql').reason).toContain('USE')
+    expect(nope('SET GLOBAL max_connections = 1').reason).toContain('SET')
+    expect(nope('LOCK TABLES t WRITE').verdict).toBe('refused')
+    expect(nope('UPDATE t SET a = GET_LOCK(\'x\', 1)').reason).toContain('GET_LOCK')
+    expect(nope('UPDATE mysql.user SET x = 1').reason).toContain('Systemdatenbank')
+    expect(nope('DELETE FROM information_schema.tables').reason).toContain('Systemdatenbank')
+    expect(nope('DROP TABLE eudef.member').reason).toContain('Portal')
+    expect(nope('DROP TABLE `EUDEF`.member').reason).toContain('Portal')
+    expect(nope('CREATE TABLE a (id int); DROP TABLE b').reason).toContain('eine Anweisung')
+    expect(nope('/*!50000 DROP TABLE x */').verdict).toBe('refused')
+    expect(nope('SELECT 1').reason).toContain('Ausführen')
+    expect(nope('FOO bar').verdict).toBe('refused')
+  })
+
+  it('Bestätigen und Engines', () => {
+    expect(dbRawNeedsConfirm({ kind: 'ddl', hasWhere: true }, 0)).toBe(true)
+    expect(dbRawNeedsConfirm({ kind: 'raw', hasWhere: false }, 1)).toBe(true)
+    expect(dbRawNeedsConfirm({ kind: 'raw', hasWhere: true }, DB_WRITE.confirmFrom)).toBe(true)
+    expect(dbRawNeedsConfirm({ kind: 'raw', hasWhere: true }, 3)).toBe(false)
+    expect(isTransactionalEngine('InnoDB')).toBe(true)
+    expect(isTransactionalEngine('MyISAM')).toBe(false)
+    expect(isTransactionalEngine('Aria')).toBe(false)
+    expect(isTransactionalEngine(null)).toBe(false)
+  })
+
+  it('Lesepfad: Struktur bei weiteren Verbindungen verweist auf den Schreibmodus', () => {
+    const r = checkReadSql('DROP TABLE spieler', { protectedTables: new Set(), structureInWriteMode: true })
+    expect(r).toMatchObject({ ok: false, verdict: 'refused', reason: expect.stringContaining('Schreibmodus') })
+    expect(checkReadSql('GRANT ALL ON *.* TO x', { protectedTables: new Set(), structureInWriteMode: true })).toMatchObject({ verdict: 'blocked' })
   })
 })

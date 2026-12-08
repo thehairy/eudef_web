@@ -3,8 +3,9 @@
  * Ø Missionsdauer, Guides. Rangordnung und Bereiche lesen die Stammdaten (Import, später 06.2/06.4) live.
  */
 import { asc, eq, schema as s } from '@eudef/db'
-import { missionStats, rankDays, rankDaysText } from '@eudef/domain'
+import { rankDaysText } from '@eudef/domain'
 import { z } from 'zod'
+import { activeCalcRules } from './calc-rules.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
 import { loadPromotionAreaLabels } from './promotions.ts'
@@ -14,7 +15,7 @@ export const fmtHours = (n: number) => (Math.round(n * 100) / 100).toString().re
 const fmtFactor = (f: number) => String(f).replace('.', ',')
 
 export async function lexiconData(db: Db) {
-  const [areas, transfers, groups, tracks, ranks, ops, guides, labels] = await Promise.all([
+  const [areas, transfers, groups, tracks, ranks, ops, guides, labels, calc] = await Promise.all([
     db.select().from(s.area).orderBy(asc(s.area.sort), asc(s.area.id)),
     db.select().from(s.areaTransfer),
     db.select().from(s.rankGroup).orderBy(asc(s.rankGroup.sort), asc(s.rankGroup.id)),
@@ -24,7 +25,10 @@ export async function lexiconData(db: Db) {
     db.select({ type: s.operation.type, durationHours: s.operation.durationHours, offDutyCounted: s.operation.offDutyCounted }).from(s.operation),
     loadGuides(db),
     loadPromotionAreaLabels(db),
+    activeCalcRules(db),
   ])
+  /* Ø Missionsdauer und Tage nach der Rechenregel „Beförderung“, die gerade zählt */
+  const { missionStats, rankDays } = calc.promotion
   const stats = missionStats(ops)
   const areaName = new Map(areas.map(a => [a.id, a.name]))
   const groupOf = new Map(groups.map(g => [g.id, g]))

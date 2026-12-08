@@ -10,9 +10,10 @@
 import { and, asc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
   berlinDate, conditionProgress, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
-  UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank,
+  UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type CalcRules,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
+import { calcOr } from './calc-rules.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -22,12 +23,12 @@ import type { Db } from './people.ts'
  * Gutgeschriebene Einsatzstunden und Anzahl Einsätze je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback
  * zurückgehalten werden)
  */
-async function roleHoursOf(db: Db, memberIds: number[]) {
+async function roleHoursOf(db: Db, memberIds: number[], calc: CalcRules) {
   const out = new Map<number, Map<number, number>>()
   const events = new Map<number, Map<number, number>>()
   const areaEvents = new Map<number, Map<number, number>>()
   if (!memberIds.length) return { hours: out, events, areaEvents }
-  const rows = await creditedParticipations(db, memberIds)
+  const rows = await creditedParticipations(db, memberIds, new Date(), { calc })
   for (const r of rows) {
     if (r.memberId == null) continue
     if (r.held) continue
@@ -64,9 +65,11 @@ async function milestonesOf(db: Db, memberIds: number[]) {
 /**
  * Stand für die Ausbildungscenter-Bedingungen. Einsatzzeit im Bereich = Stundenkonto inkl. Altstunden, Weitergaben und
  * besonderer Zeiten (Wunsch thehairy: alle Stunden im Bereich, egal woher); Ausbildungszeit = Ausbildungszeit des Kontos.
+ * Ohne `calc` mit der Rechenregel „Stunden“, die gerade zählt.
  */
-export async function trainingProgress(db: Db, memberIds: number[]) {
-  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds), roleHoursOf(db, memberIds), milestonesOf(db, memberIds)])
+export async function trainingProgress(db: Db, memberIds: number[], calc?: CalcRules) {
+  const C = await calcOr(db, calc)
+  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds, C), roleHoursOf(db, memberIds, C), milestonesOf(db, memberIds)])
   const out = new Map<number, TrainingProgress>()
   for (const id of memberIds) {
     out.set(id, {
@@ -85,24 +88,29 @@ export async function trainingProgress(db: Db, memberIds: number[]) {
  * `actorId` = wer den Abgleich ausgelöst hat (Akteneintrag „eingetragen von“), sonst das Portal. Gibt die Zahl der
  * vergebenen Freigaben zurück.
  */
-export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null } = {}, now = new Date()): Promise<number> {
+/**
+ * Freigaben, die das Ausbildungscenter jetzt vergeben würde, je Mitglied (nur aktive; ohne `memberIds` alle). Vergibt
+ * nichts; `calc` = Rechenregeln (Vorschau beim Umschalten in 10 Rechenregeln), sonst die zählenden.
+ */
+export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[], calc?: CalcRules } = {}) {
+  const none = { members: [] as { id: number, rankId: number | null }[], pending: new Map<number, ReturnType<typeof pendingGrants>>(), master: null, labels: null }
   const [ruleCount] = await db.select({ n: sql<number>`count(distinct ${s.unlockRuleCondition.ruleId})`.mapWith(Number) }).from(s.unlockRuleCondition)
-  if (!ruleCount?.n) return 0
+  if (!ruleCount?.n) return none
   const members = await db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member)
     .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn), opts.memberIds ? inArray(s.member.id, opts.memberIds.length ? opts.memberIds : [0]) : undefined))
-  if (!members.length) return 0
+  if (!members.length) return none
   const ids = members.map(m => m.id)
   const [{ master, progress }, own, granted, milestoneRows] = await Promise.all([
-    trainingProgress(db, ids),
+    trainingProgress(db, ids, opts.calc),
     db.select().from(s.unlock).where(inArray(s.unlock.memberId, ids)),
     db.select().from(s.unlockGrant).where(inArray(s.unlockGrant.memberId, ids)),
     db.select({ id: s.milestone.id, name: s.milestone.name }).from(s.milestone),
   ])
-  if (!master.rules.some(isGrantRule)) return 0
+  if (!master.rules.some(isGrantRule)) return none
   const milestoneName = (id: number) => milestoneRows.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
   const areaName = (id: number) => master.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
   const labels = { role: master.roleName, rank: master.rankName, area: areaName, milestone: milestoneName }
-  let n = 0
+  const pending = new Map<number, ReturnType<typeof pendingGrants>>()
   for (const m of members) {
     const ctx: UnlockContext = {
       own: new Map(own.filter(u => u.memberId === m.id).map(u => [u.roleId, u.level as UnlockCode])),
@@ -113,7 +121,18 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
     }
     const done = new Map(granted.filter(g => g.memberId === m.id).map(g => [g.roleId, g.level as UnlockCode]))
     const list = pendingGrants(ctx, progress.get(m.id)!, done)
-    if (!list.length) continue
+    if (list.length) pending.set(m.id, list)
+  }
+  return { members, pending, master, labels }
+}
+
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null } = {}, now = new Date()): Promise<number> {
+  const { members, pending, master, labels } = await pendingTrainingGrants(db, { memberIds: opts.memberIds })
+  if (!master || !labels) return 0
+  let n = 0
+  for (const m of members) {
+    const list = pending.get(m.id)
+    if (!list?.length) continue
     const lines: string[] = []
     await db.transaction(async (tx) => {
       for (const g of list) {

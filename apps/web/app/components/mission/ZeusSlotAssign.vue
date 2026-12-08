@@ -12,6 +12,8 @@ const props = defineProps<{
   busy: boolean
   /** Ungespeicherte Änderungen an der Slotliste oder neuer Slot */
   locked: boolean
+  /** Ohne „Ohne Freigabe einteilen“: nur diese Personen haben eine Freigabe für die Rolle (null = alle erlaubt) */
+  allowed?: number[] | null
 }>()
 const emit = defineEmits<{
   assign: [memberId: number, fixed: boolean]
@@ -21,6 +23,10 @@ const emit = defineEmits<{
 
 const nameOf = (id: number) => props.members.find(m => m.id === id)?.callsign ?? 'Ehemaliges Mitglied'
 const occIsFixed = computed(() => !!props.occupant && props.fixedId !== null && props.occupant.id === props.fixedId)
+const allowedSet = computed(() => (props.allowed ? new Set(props.allowed) : null))
+const ok = (id: number) => !allowedSet.value || allowedSet.value.has(id)
+/* Mit Freigabe zuerst, ohne Freigabe ausgegraut darunter */
+const options = computed(() => [...props.members.filter(m => ok(m.id)), ...props.members.filter(m => !ok(m.id))])
 const pick = ref('')
 const fixed = ref(props.fixedId !== null)
 watch(() => props.fixedId, v => (fixed.value = v !== null))
@@ -68,11 +74,12 @@ watch(() => props.fixedId, v => (fixed.value = v !== null))
           {{ occupant ? 'Anderen Spieler einteilen …' : 'Spieler einteilen …' }}
         </option>
         <option
-          v-for="m in members"
+          v-for="m in options"
           :key="m.id"
           :value="String(m.id)"
+          :disabled="!ok(m.id)"
         >
-          {{ m.callsign }}
+          {{ ok(m.id) ? m.callsign : `${m.callsign} (ohne Freigabe)` }}
         </option>
       </EuInput>
       <EuCheckLabel
@@ -90,7 +97,7 @@ watch(() => props.fixedId, v => (fixed.value = v !== null))
         Einteilen
       </EuButton>
       <EuButton
-        v-if="occupant?.zeusConfirmable"
+        v-if="occupant?.zeusConfirmable && ok(occupant.id)"
         size="s"
         variant="accent"
         :disabled="busy"
@@ -113,6 +120,9 @@ watch(() => props.fixedId, v => (fixed.value = v !== null))
       class="m-0 text-[12px] text-ink-muted"
     >
       Fester Slot: Die Person sitzt fest und kann nicht verdrängt werden. Geht sie runter, ist es wieder ein normaler Slot.
+      <template v-if="allowed">
+        Einteilen nur mit Freigabe für die Rolle, dafür fehlt dir „Ohne Freigabe einteilen“.
+      </template>
     </p>
   </div>
 </template>

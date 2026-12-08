@@ -28,6 +28,9 @@ async function readText(req: IncomingMessage): Promise<string> {
   for await (const chunk of req) raw += chunk
   return raw
 }
+/** GitHub-Attrappe: Kommentare je PR (Tickets verknüpfen) */
+const ghComments = new Map<number, { id: number, body: string }[]>()
+
 async function readBody(req: IncomingMessage): Promise<URLSearchParams> {
   return new URLSearchParams(await readText(req))
 }
@@ -293,6 +296,18 @@ const server = createServer(async (req, res) => {
     if (req.headers.authorization === `Bearer ${E2E_OWN_GH_TOKEN}`) return json(res, 200, { login: 'muster-dev' })
     if (req.headers.authorization === 'Bearer e2e-token') return json(res, 200, { login: 'muster-bot' })
     return json(res, 401, { message: 'Bad credentials' })
+  }
+  // Kommentare in PRs (Tickets verknüpfen): im Speicher, je PR-Nummer
+  const issueComments = /^\/github\/repos\/muster\/portal\/issues\/(\d+)\/comments$/.exec(url.pathname)
+  if (issueComments) {
+    const list = ghComments.get(Number(issueComments[1])) ?? []
+    if (req.method === 'GET') return json(res, 200, list)
+    if (req.method === 'POST') {
+      const body = JSON.parse(await readText(req) || '{}') as { body?: string }
+      list.push({ id: list.length + 1, body: String(body.body ?? '') })
+      ghComments.set(Number(issueComments[1]), list)
+      return json(res, 201, list.at(-1))
+    }
   }
   if (req.method === 'POST' && url.pathname === '/github/repos/muster/portal/pulls') {
     return json(res, 201, { number: 12, html_url: 'https://github.com/muster/portal/pull/12' })

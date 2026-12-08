@@ -335,6 +335,12 @@ describe.skipIf(!url)('Beförderungen, Dienstakte und Sanktionen gegen MySQL', (
     const { id } = await applyRankAction(db, chef, { type: 'rank.create', trackId: ids.track!, name: `${tag} Neu` })
     await applyRankAction(db, chef, { type: 'rank.delete', id: id! })
     expect(await db.select().from(s.rank).where(eq(s.rank.id, id!))).toHaveLength(0)
+    // Standardabzeichen hängt am Namen: Umbenennen schreibt den Pfad fest, das Bild bleibt
+    const { id: std } = await applyRankAction(db, chef, { type: 'rank.create', trackId: ids.track!, name: 'Jäger' })
+    const base = { abbr: '', groupId: ids.group!, kiHours: 0, kiTotalHours: 0, leadHours: 0, platoonLeadHours: 0, missionSupportHours: 0, minTimeFactor: null, fixedMinDays: null, fixedRegularDays: null, appointment: false, func: '', note: '', extraRequirement: '' }
+    await applyRankAction(db, chef, { type: 'rank.update', id: std!, name: `${tag} Jäger umbenannt`, ...base })
+    expect((await db.select().from(s.rank).where(eq(s.rank.id, std!)))[0]!.insignia).toBe('/img/ranks/01-jaeger.png')
+    await applyRankAction(db, chef, { type: 'rank.delete', id: std! })
     // Abzeichen: nur Bilder, max. 1 MB (AD-14)
     await expectError(setInsignia(db, chef, ids.r0!, 'text/html', 'PGI+'), 400, 'Bild')
     await expectError(setInsignia(db, chef, ids.r0!, 'image/png', 'A'.repeat(1_500_000)), 400, '1 MB')

@@ -104,6 +104,15 @@ const todos = computed<Todo[]>(() => {
   const f = data.value?.flags
   for (const c of f?.cleanup ?? []) out.push({ state: 'warn', to: '/entwickler/schalter', title: `Schalter ${c.key} seit 14 Tagen für alle`, text: `${c.title}: ohne offene Rückmeldung. Schalter im Code ausbauen?` })
   if (f?.openFeedback) out.push({ state: 'warn', to: '/entwickler/tickets', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern unter 09 Tickets.' })
+  const rules = data.value?.rules
+  if (rules && 'error' in rules) out.push({ state: 'err', to: '/entwickler/rechenregeln', title: 'Rechenregeln lassen sich nicht vergleichen', text: rules.error })
+  else if (rules) {
+    for (const r of rules.rules) {
+      if (r.missing) out.push({ state: 'err', to: '/entwickler/rechenregeln', title: `${r.title}: Version ${r.missing} fehlt im Code`, text: `Es zählt Version ${r.active} (Standard aus dem Code).` })
+      if (r.cleanup) out.push({ state: 'warn', to: '/entwickler/rechenregeln', title: `${r.title}: Version ${r.compare} ausbauen`, text: `Version ${r.active} zählt seit 14 Tagen ohne Zurückschalten. Alte Version im Code entfernen.` })
+      else if (r.mode === 'shadow') out.push({ state: 'warn', to: '/entwickler/rechenregeln', title: `${r.title}: Version ${r.compare} im Schatten`, text: r.changed ? `${pl(r.changed, 'Mitglied weicht', 'Mitglieder weichen')} ab. Vergleichen und umschalten, wenn es passt.` : 'Keine Abweichung zur zählenden Version.' })
+    }
+  }
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
 })
@@ -111,6 +120,27 @@ const todos = computed<Todo[]>(() => {
 const jobs = computed(() => {
   const j = data.value?.jobs
   return j ? jobsTile({ total: j.total, failing: j.failing.map(f => ({ name: f.name, since: f.since ? new Date(f.since) : null })), tickAt: j.tickAt ? new Date(j.tickAt) : null }, new Date(j.now)) : null
+})
+/* 10 Rechenregeln: Kachel „im Schatten“ bzw. „alles aktuell“ */
+const RULE_SHORT: Record<string, string> = { hours: 'Stunden', promotion: 'Beförderung' }
+const rulesTile = computed(() => {
+  const r = data.value?.rules
+  if (!r) return null
+  if ('error' in r) return { value: '–', state: 'err' as const, sub: 'Vergleich fehlgeschlagen' }
+  const shadow = r.rules.filter(x => x.mode === 'shadow')
+  const switched = r.rules.filter(x => x.mode === 'switched')
+  // Kurznamen, damit die Unterzeile in die Kachel passt (neue Regeln fallen auf den Titel zurück)
+  const short = (x: { key: string, title: string }) => RULE_SHORT[x.key] ?? x.title
+  const open = [
+    shadow.length ? `im Schatten: ${shadow.map(x => `${short(x)} V${x.compare}`).join(', ')}` : '',
+    switched.length ? `umgeschaltet: ${switched.map(x => `${short(x)} V${x.active} (Rückfall V${x.compare})`).join(', ')}` : '',
+  ].filter(Boolean)
+  return {
+    // Zahl der Regeln mit zwei Versionen (Schatten oder umgeschaltet); sonst „aktuell“
+    value: open.length ? shadow.length + switched.length : 'aktuell',
+    state: (r.rules.some(x => x.missing) ? 'err' : shadow.length || r.rules.some(x => x.cleanup) ? 'warn' : 'ok') as 'ok' | 'warn' | 'err',
+    sub: open.length ? open.join(' · ') : r.rules.map(x => `${short(x)} V${x.active}`).join(' · '),
+  }
 })
 const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as const
 </script>
@@ -183,6 +213,14 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           :value="`${data.flags.inTest} im Test`"
           state="ok"
           :sub="`Tester: ${data.flags.testers} ${data.flags.testers === 1 ? 'Person' : 'Personen'}`"
+        />
+        <DevTile
+          v-if="rulesTile"
+          to="/entwickler/rechenregeln"
+          label="Rechenregeln"
+          :value="rulesTile.value"
+          :state="rulesTile.state"
+          :sub="rulesTile.sub"
         />
         <DevTile
           to="/entwickler/ansicht"

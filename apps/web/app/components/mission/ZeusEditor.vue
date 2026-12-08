@@ -201,6 +201,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
           :fixed-id="s.fixedMemberId"
           :busy="busy"
           :locked="dirty || !s.id"
+          :allowed="raw?.assignable ? raw.assignable[s.roleId] ?? [] : null"
           @assign="(memberId: number, fixed: boolean) => zeus({ action: 'assign', key: slotKey(g.key, i), memberId, fixed })"
           @confirm="zeus({ action: 'confirm', key: slotKey(g.key, i) })"
           @remove="zeus({ action: 'remove', key: slotKey(g.key, i) })"
