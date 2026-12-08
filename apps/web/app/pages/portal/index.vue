@@ -201,6 +201,8 @@ const stats = computed(() => {
         />
         <SanctionAbsenceAlerts />
         <PromotionDashboardPanels />
+        <!-- Feature-Schalter dashboard.tickets (07 Feature-Schalter); ohne Schalter unsichtbar -->
+        <DashboardMyTickets />
       </DashboardNow>
       <DashboardAhead :aars="aars" />
     </div>

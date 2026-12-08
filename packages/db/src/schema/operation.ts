@@ -79,6 +79,8 @@ export const aar = mysqlTable('aar', {
   offDutyCount: int(),
   /** Pflicht-Feedback (Demo `fbReq`) */
   feedbackRequired: flag(),
+  /** Zusatzblock im Feedbackbogen (Story, Hintergrund, Einsatzziele), eingeschaltet von dem, der den AAR schreibt */
+  extraFeedback: flag(),
   /** Mission abgebrochen: Stundenregel (leer = nicht abgebrochen) und Grund */
   abortHours: mysqlEnum(ABORT_HOURS),
   abortReason: varchar({ length: 512 }).notNull().default(''),

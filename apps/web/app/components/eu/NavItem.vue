@@ -2,8 +2,10 @@
 import type { RouteLocationRaw } from 'vue-router'
 
 /** Navigationspunkt der Portal-Sidebar (NavItem im Design System): Kennziffer + Text, aktiv mit surface-300 und 3px accent-Kante. */
-/* `count` zeigt rechts einen Zähler (z. B. neue Wünsche); 0 oder leer blendet ihn aus. */
-defineProps<{ to: RouteLocationRaw, no?: string, label: string, active?: boolean, sub?: boolean, count?: number }>()
+/* `count` zeigt rechts einen Zähler (z. B. neue Wünsche, oder „!“); 0 oder leer blendet ihn aus. `tone` färbt ihn
+   (Entwicklerportal: warn = wartet, danger = kaputt). */
+withDefaults(defineProps<{ to: RouteLocationRaw, no?: string, label: string, active?: boolean, sub?: boolean, count?: number | string, tone?: 'accent' | 'warn' | 'danger' }>(), { tone: 'accent' })
+const TONE = { accent: 'bg-accent text-on-accent', warn: 'bg-warn text-bg', danger: 'bg-danger-text text-bg' } as const
 </script>
 
 <template>
@@ -20,9 +22,10 @@ defineProps<{ to: RouteLocationRaw, no?: string, label: string, active?: boolean
     <span>{{ label }}</span>
     <span
       v-if="count"
-      class="ml-auto min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-semibold text-on-accent"
-      :aria-label="`${count} neu`"
+      class="ml-auto min-w-5 rounded-full px-1.5 text-center font-mono text-[10px] leading-4.5 font-semibold"
+      :class="TONE[tone]"
+      :aria-label="typeof count === 'number' ? `${count} neu` : count"
       data-testid="nav-count"
-    >{{ count > 99 ? '99+' : count }}</span>
+    >{{ typeof count === 'number' && count > 99 ? '99+' : count }}</span>
   </NuxtLink>
 </template>

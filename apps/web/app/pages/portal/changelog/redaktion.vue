@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /*
- * 07.2 Redaktion (Recht „Changelog pflegen“): Ausgaben schreiben und veröffentlichen, Eingang aus GitHub.
+ * 07.1 Redaktion (Recht „Changelog pflegen“): Ausgaben schreiben und veröffentlichen, Eingang aus GitHub (alle Repos,
+ * die im Entwicklerportal unter 03 GitHub eingetragen sind).
  * Links die Ausgaben (Entwürfe, geplante, wartende, veröffentlichte), in der Mitte der Editor, rechts Veröffentlichen:
  * sofort, geplant oder sobald alle verknüpften PRs live sind; Kanäle Glocke, Discord und „Wichtig“ (Bestätigung beim Login).
  */
@@ -99,7 +100,7 @@ function toLocalInput(d: Date) {
   const p = (n: number) => String(n).padStart(2, '0')
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`
 }
-const hasPrs = computed(() => !!selected.value?.items.some(i => i.prs.length))
+const hasPrs = computed(() => !!selected.value?.items.some(i => i.prs.length || i.changes.length))
 async function publish() {
   const e = selected.value
   if (!e) return
@@ -107,7 +108,7 @@ async function publish() {
   const body = { op: 'publish', id: e.id, publish: { mode: mode.value, publishAt: mode.value === 'scheduled' && at.value ? new Date(at.value).toISOString() : undefined, channels: { ...channels } } }
   const r = await send(body, mode.value === 'scheduled' ? 'Geplant.' : 'Gespeichert.')
   if (r?.status === 'published') toast.add({ title: 'Veröffentlicht.', color: 'success' })
-  if (r?.status === 'waiting_live') toast.add({ title: 'Wartet, bis die PRs live sind.', color: 'success' })
+  if (r?.status === 'waiting_live') toast.add({ title: 'Wartet, bis alle verknüpften Änderungen live sind.', color: 'success' })
 }
 const confirmDelete = ref(false)
 watch(selectedId, () => (confirmDelete.value = false))
@@ -162,6 +163,7 @@ watch(selectedId, () => (confirmDelete.value = false))
         :targets="targets"
         :target-id="inboxTarget"
         :github-ready="data.githubReady"
+        :repos="data.repos"
         @target="inboxTarget = $event"
         @changed="onInboxChanged"
       />
@@ -208,6 +210,8 @@ watch(selectedId, () => (confirmDelete.value = false))
             ref="editor"
             :entry="editorEntry"
             :repo-url="data.repoUrl"
+            :repos="data.repos"
+            :change-refs="data.changeRefs"
             @saved="refresh(); toast.add({ title: 'Gespeichert.', color: 'success' })"
           >
             <template #item-actions>
@@ -274,7 +278,7 @@ watch(selectedId, () => (confirmDelete.value = false))
                   value="live"
                   class="mt-0.5 size-4.5 [accent-color:var(--accent)]"
                 >
-                <span>Sobald live<span class="block text-[12px] text-ink-muted">{{ hasPrs ? 'wartet, bis alle verknüpften PRs ausgerollt sind' : 'ohne verknüpfte PRs: sofort' }}</span></span>
+                <span>Sobald live<span class="block text-[12px] text-ink-muted">{{ hasPrs ? 'wartet, bis alle verknüpften Änderungen live sind' : 'ohne verknüpfte Änderungen: sofort' }}</span></span>
               </label>
             </fieldset>
             <div class="flex flex-col gap-2.5 border-t border-line px-4 py-3">

@@ -1,4 +1,4 @@
-import { runDueJobs } from '../../lib/jobs'
+import { runTick } from '../../lib/jobs'
 
 /**
  * Takt der Hintergrund-Jobs (jede Minute, siehe nuxt.config `scheduledTasks` und server/lib/jobs.ts).
@@ -7,6 +7,6 @@ import { runDueJobs } from '../../lib/jobs'
 export default defineTask({
   meta: { name: 'jobs:tick', description: 'Fällige Hintergrund-Jobs ausführen' },
   async run() {
-    return { result: await runDueJobs(await useJobContext()) }
+    return { result: await runTick(await useJobContext(), 'task') }
   },
 })

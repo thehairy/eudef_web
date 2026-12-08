@@ -10,6 +10,8 @@ import {
   saveChangelogEntry, syncChangelogInbox, unpublishChangelogEntry, uploadChangelogImage,
 } from '../../server/lib/changelog.ts'
 import { allLiveIn } from '../../server/lib/changelog-github.ts'
+import { type DevChange, ensureExtraChange, syncExtraChanges } from '../../server/lib/github-changes.ts'
+import { extraRepoConfig, type ExtraRepo } from '../../server/lib/github-repos.ts'
 import type { PullEntry, PullList } from '../../server/lib/github.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 
@@ -40,6 +42,7 @@ describe.skipIf(!url)('Changelog gegen MySQL', () => {
   })
 
   afterAll(async () => {
+    await db.delete(s.githubRepo).where(like(s.githubRepo.repo, `muster/${tag}%`))
     await db.delete(s.changelogPr).where(inArray(s.changelogPr.number, [N, N + 1, N + 2, N + 3]))
     await db.delete(s.changelogEntry).where(like(s.changelogEntry.title, `${tag}%`))
     await db.delete(s.notification).where(like(s.notification.title, `Changelog: ${tag}%`))
@@ -124,7 +127,7 @@ describe.skipIf(!url)('Changelog gegen MySQL', () => {
     await changelogInboxAction(db, actor, { op: 'attach', number: N + 1, entryId: id, index: 0 })
     await expectError(changelogInboxAction(db, actor, { op: 'take', number: N, entryId: id }), 409, 'schon in einer Ausgabe')
     let entry = (await mine()).drafts.find(e => e.id === id)!
-    expect(entry.items).toEqual([{ type: 'improved', area: 'Missionen', text: 'Oben steht jetzt eine Statusleiste.', visibility: 'all', prs: [N, N + 1], image: null }])
+    expect(entry.items).toEqual([{ type: 'improved', area: 'Missionen', text: 'Oben steht jetzt eine Statusleiste.', visibility: 'all', prs: [N, N + 1], changes: [], image: null }])
 
     // „sobald live“: #N ist noch nicht ausgerollt → wartet; danach veröffentlicht der Takt
     const list = (live: boolean): PullList => ({ entries: pulls.map(p => p.number === N ? { ...p, live } : p), pendingCount: live ? 0 : 1, liveSince: null, fetchedAt: '', stale: false, repoUrl: '', deployUrl: null })
@@ -152,6 +155,65 @@ describe.skipIf(!url)('Changelog gegen MySQL', () => {
     expect(t.entryId).toBeGreaterThan(0)
     await deleteChangelogEntry(db, actor, t.entryId!)
     expect((await mine()).inbox.open.some(p => p.number === N + 3)).toBe(true)
+  })
+
+  it('Weitere Repos: Eingang mit Standard-Bereich, ohne Eingang intern, Live-Stand, übernehmen und „sobald live“', async () => {
+    const now = new Date()
+    const base = { repo: 'muster/portal', token: '', branch: 'main', liveBranch: 'netcup', apiBase: 'https://example.invalid' }
+    const add = async (repo: string, inbox: boolean) => {
+      const [res] = await db.insert(s.githubRepo).values({
+        repo, theme: 'Mods', color: 'gruen', source: 'pulls', branch: 'main', releaseBranch: 'release', inbox, area: 'Modset',
+        visibility: 'all', inboxSince: new Date(now.getTime() - 86_400_000),
+      })
+      const [row] = await db.select().from(s.githubRepo).where(eq(s.githubRepo.id, res.insertId))
+      return { view: { key: String(row!.id) }, row: row!, ...extraRepoConfig(base, row!, '') } as unknown as ExtraRepo
+    }
+    const mods = await add(`muster/${tag}-mods`, true)
+    const quiet = await add(`muster/${tag}-leise`, false)
+    const change = (x: ExtraRepo, ref: string, title: string, at: Date, live: boolean | null, body: DevChange['body'] = []): DevChange => ({
+      key: `${x.view.key}:${ref}`, repo: x.view.key, kind: 'pull', ref, label: `#${ref}`, number: Number(ref), title, url: `https://example.test/${ref}`,
+      author: 'muster', at: at.toISOString(), body, live, stack: null,
+    })
+    const old = new Date(now.getTime() - 3 * 86_400_000)
+    const list = [
+      change(mods, '42', `${tag} Neue Waffe`, now, false, [{ kind: 'h', text: 'Für Mitglieder' }, { kind: 'p', text: 'Neue Muster-Waffe.' }]),
+      change(mods, '40', `${tag} Altes Modell`, old, true),
+    ]
+    expect(await syncExtraChanges(db, mods, list)).toBe(1)
+    // zweiter Abgleich legt nichts doppelt an; ohne Eingang gleich intern
+    expect(await syncExtraChanges(db, mods, list)).toBe(0)
+    expect(await syncExtraChanges(db, quiet, [change(quiet, '7', `${tag} Leise`, now, true)])).toBe(0)
+    const inbox = (await mine()).inbox
+    const a = inbox.open.find(p => p.repo === mods.view.key)!
+    expect(a).toMatchObject({ label: '#42', suggestion: 'Neue Muster-Waffe.', area: 'Modset', fromSection: true, number: null })
+    expect(inbox.open.some(p => p.title === `${tag} Altes Modell`)).toBe(false)
+    expect(inbox.decided.find(p => p.repo === quiet.view.key)).toMatchObject({ status: 'internal' })
+
+    // Übernehmen als Punkt mit Verweis; „sobald live“ wartet, bis die Änderung im Release-Zweig ist
+    const { id } = await createChangelogDraft(db, actor, now, `${tag} Mods`)
+    await changelogInboxAction(db, actor, { op: 'take', change: a.change!, entryId: id })
+    // Ältere Änderung nachträglich verknüpfen (z. B. aus „Änderung verknüpfen“)
+    const oldId = await ensureExtraChange(db, mods, list[1]!)
+    let entry = (await mine()).drafts.find(e => e.id === id)!
+    expect(entry.items[0]).toMatchObject({ area: 'Modset', prs: [], changes: [a.change] })
+    await saveChangelogEntry(db, actor, id, { title: `${tag} Mods`, items: [{ ...entry.items[0]!, changes: [a.change!, oldId] }] })
+    const refs = (await mine()).changeRefs
+    expect(refs[a.change!]).toMatchObject({ label: '#42', live: false, repo: mods.view.key })
+    expect(refs[oldId]).toMatchObject({ live: true })
+    const w = await publishChangelogEntry(db, actor, id, { mode: 'live', channels: { bell: false, discord: false, important: false } }, noGithub)
+    expect(w.status).toBe('waiting_live')
+    await publishDueChangelog(db, noGithub)
+    expect((await mine()).drafts.find(e => e.id === id)?.status).toBe('waiting_live')
+    await syncExtraChanges(db, mods, [{ ...list[0]!, live: true }])
+    await publishDueChangelog(db, noGithub)
+    expect((await mine()).published.find(e => e.id === id)?.status).toBe('published')
+
+    // Zurück in den Eingang nimmt den Verweis aus dem Punkt; Löschen gibt alle frei
+    await changelogInboxAction(db, actor, { op: 'reopen', change: oldId })
+    entry = (await mine()).published.find(e => e.id === id)!
+    expect(entry.items[0]!.changes).toEqual([a.change])
+    await deleteChangelogEntry(db, actor, id)
+    expect((await mine()).inbox.open.some(p => p.change === a.change)).toBe(true)
   })
 
   it('merkt sich den letzten Besuch', async () => {

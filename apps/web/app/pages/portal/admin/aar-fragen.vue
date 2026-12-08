@@ -29,6 +29,7 @@ function conditionText(q: Q): string {
   const parts: string[] = []
   if (c.eventTypes.length) parts.push(c.eventTypes.map(eventLabel).join(', '))
   if (c.respondent !== 'all') parts.push(AAR_RESPONDENT_LABELS[c.respondent])
+  if (c.extraBlock) parts.push('nur mit Zusatzblock')
   const roles = c.roleIds.map(id => data.value?.roles.find(r => r.id === id)?.name ?? `#${id}`)
   const areas = c.areaIds.map(id => data.value?.areas.find(a => a.id === id)?.code ?? `#${id}`)
   if (roles.length || areas.length) parts.push(`Slot: ${[...roles, ...areas].join(', ')}`)
@@ -384,7 +385,15 @@ async function toggleActive(q: Q) {
             :options="EVENT_TYPES.map(e => ({ value: e.key, label: e.label }))"
             testid="aarq-events"
           />
-          <div />
+          <div class="flex flex-col gap-1 self-end">
+            <EuCheckLabel
+              v-model="form.conditions.extraBlock"
+              data-testid="aarq-extra"
+            >
+              Nur mit Zusatzblock
+            </EuCheckLabel>
+            <span class="text-[12px] text-ink-muted">Erscheint nur, wenn wer den AAR schreibt den Zusatzblock einschaltet.</span>
+          </div>
           <EuChipSelect
             v-model="form.conditions.roleIds"
             label="Nur mit dieser Rolle im Slot"

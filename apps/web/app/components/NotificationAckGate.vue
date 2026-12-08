@@ -11,7 +11,10 @@ const { data, acknowledge } = useNotifications()
 const toast = useToast()
 const busy = ref(false)
 
-const current = computed(() => (me.value?.state === 'member' ? data.value.pending[0] ?? null : null))
+/* Als Mitglied ansehen (08): Bestätigen geht nicht (nur lesen); stattdessen nur hier im Browser ausblenden */
+const { viewAs } = useViewAs()
+const hidden = ref<number[]>([])
+const current = computed(() => (me.value?.state === 'member' ? data.value.pending.find(n => !hidden.value.includes(n.id)) ?? null : null))
 const button = ref<{ $el?: HTMLElement } | null>(null)
 watch(current, async (n) => {
   if (!n) return
@@ -72,6 +75,13 @@ async function confirm() {
         </p>
       </div>
       <div class="flex flex-wrap items-center justify-end gap-2.5 border-t border-line px-5 py-3.5">
+        <EuButton
+          v-if="viewAs"
+          data-testid="notification-ack-skip"
+          @click="hidden = [...hidden, current.id]"
+        >
+          Ausblenden (nur in der Ansicht)
+        </EuButton>
         <EuButton
           ref="button"
           variant="primary"

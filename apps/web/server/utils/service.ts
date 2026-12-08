@@ -1,6 +1,6 @@
 import type { H3Event } from 'h3'
 import { type Actor, ServiceError } from '../lib/member-admin'
-import type { MemberAuth } from './auth'
+import type { Auth, MemberAuth } from './auth'
 
 /** Handelnde Person für Akteneinträge und Protokolle */
 export function actorOf(auth: MemberAuth): Actor {
@@ -40,4 +40,16 @@ export async function requireSuperuser(event: H3Event): Promise<MemberAuth> {
 /** Handelnde Person mit wirksamen Rechten (Missionen) */
 export function viewerOf(auth: MemberAuth): Actor & { permissions: readonly string[], isSuperuser: boolean } {
   return { id: auth.memberId, callsign: auth.card.callsign, permissions: auth.permissions, isSuperuser: auth.card.isSuperuser }
+}
+
+/**
+ * Entwicklerportal › 08: wer eine Ansicht als Mitglied startet oder beendet. Läuft eine Ansicht, ist das ihr Superuser
+ * (getAuth hat ihn bei dieser Anfrage geprüft), sonst gilt requireSuperuser. Nur für die Endpunkte unter
+ * /api/dev/view-as; alle anderen Superuser-Endpunkte sehen in der Ansicht das Mitglied und lehnen ab.
+ */
+export async function requireViewAsOperator(event: H3Event): Promise<{ auth: Auth, viewer: Actor }> {
+  const auth = await requireAuth(event)
+  if (auth.viewAs) return { auth, viewer: { id: auth.viewAs.viewerId, callsign: auth.viewAs.viewerCallsign, isSuperuser: true } }
+  const su = await requireSuperuser(event)
+  return { auth, viewer: { ...actorOf(su), isSuperuser: true } }
 }

@@ -1,5 +1,5 @@
 /**
- * 07.1 GitHub-Changelog: gemergte Pull Requests in den Entwicklungszweig über die GitHub-REST-API, ohne Zusatzbibliothek.
+ * Entwicklerportal › 03 GitHub (bisher 07.1): gemergte Pull Requests in den Entwicklungszweig über die GitHub-REST-API, ohne Zusatzbibliothek.
  * Ein PR ist ein Eintrag, seine Commits lassen sich nachladen. So erscheinen Merge-Commits, „main übernehmen“-Commits
  * und Deploy-PRs (main → netcup, die in einen anderen Zweig gehen) nicht als eigene Einträge.
  * Das Repo ist öffentlich, ein Token ist optional (hebt das Abfragelimit von 60 auf 5000 je Stunde).
@@ -112,7 +112,7 @@ export class GithubError extends Error {
 }
 
 export const PER_PAGE = 30
-const TTL_MS = 10 * 60_000
+export const TTL_MS = 10 * 60_000
 /** Manuelles Aktualisieren holt frühestens nach so vielen ms neu, damit wiederholtes Klicken das Abfragelimit nicht aufbraucht */
 export const MIN_REFRESH_MS = 30_000
 const TIMEOUT_MS = 10_000
@@ -220,7 +220,7 @@ export function mentionedPrs(messages: readonly string[]): Set<number> {
 
 /* ---------- GitHub ---------- */
 
-interface GhPull {
+export interface GhPull {
   number: number
   title: string
   html_url: string
@@ -271,7 +271,7 @@ function headers(cfg: GithubConfig): Record<string, string> {
   return h
 }
 
-async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
+export async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   let res: Response
   try {
     res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
@@ -283,8 +283,55 @@ async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
     throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen oder NUXT_GITHUB_TOKEN setzen.', 503)
   }
+  if (res.status === 401) throw new GithubError(`Das Token für ${cfg.repo} ist ungültig oder abgelaufen.`, 502)
   if (res.status === 404) throw new GithubError(`Repo, Zweig oder PR nicht gefunden (${cfg.repo}).`, 404)
   throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
+}
+
+/** Wem gehört das Token? (GET /user; Entwicklerportal › 02 Deploy, eigenes Token prüfen) */
+export async function ghTokenLogin(cfg: GithubConfig): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(`${cfg.apiBase}/user`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
+  }
+  catch {
+    throw new GithubError('GitHub ist gerade nicht erreichbar.')
+  }
+  if (res.status === 401) throw new GithubError('GitHub kennt dieses Token nicht (ungültig oder abgelaufen).', 400)
+  if (!res.ok) throw new GithubError(`GitHub antwortet mit Status ${res.status}.`)
+  const user = await res.json() as { login?: string }
+  return String(user.login ?? '')
+}
+
+/**
+ * Schreibende Abfrage (Entwicklerportal › 02 Deploy: Deploy-PR anlegen, mergen). Fehler mit verständlicher Meldung:
+ * fehlende Rechte des Tokens, oder was GitHub ablehnt (z. B. „Head branch was modified“).
+ */
+export async function ghWrite<T>(cfg: GithubConfig, method: 'POST' | 'PUT' | 'PATCH', path: string, body: unknown): Promise<T> {
+  if (!cfg.token) throw new GithubError('Ohne GitHub-Token kann das Portal nichts auf GitHub ändern. In 02 Deploy ein eigenes Token hinterlegen.', 400)
+  let res: Response
+  try {
+    res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, {
+      method,
+      headers: { ...headers(cfg), 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(TIMEOUT_MS * 3),
+    })
+  }
+  catch {
+    throw new GithubError('GitHub ist gerade nicht erreichbar.')
+  }
+  const data = await res.json().catch(() => ({})) as { message?: string, errors?: { message?: string }[] } & T
+  if (res.ok) return data
+  if (res.status === 401) throw new GithubError('Das GitHub-Token ist ungültig oder abgelaufen.', 502)
+  if ((res.status === 403 || res.status === 429) && res.headers.get('x-ratelimit-remaining') === '0') {
+    throw new GithubError('Das Abfragelimit von GitHub ist erreicht. Später erneut versuchen.', 503)
+  }
+  if (res.status === 403 || res.status === 404) {
+    throw new GithubError('Das GitHub-Token darf das nicht. Nötig sind „Pull requests: Read and write“ und zum Mergen „Contents: Read and write“.', 403)
+  }
+  const why = [data.message, ...(data.errors ?? []).map(e => e.message)].filter(Boolean).join(': ')
+  throw new GithubError(`GitHub lehnt ab${why ? `: ${why}` : ` (Status ${res.status})`}.`, res.status === 422 ? 400 : 409)
 }
 
 function checkRepo(cfg: GithubConfig) {
@@ -435,9 +482,9 @@ const cache = new Map<string, Cached<unknown>>()
  * Wert aus dem Speicher, sonst frisch; bei Fehler der letzte Stand (stale), sonst der Fehler.
  * `force` (manuelles Aktualisieren) übergeht die 10 Minuten, nicht aber MIN_REFRESH_MS.
  */
-async function cached<T>(key: string, load: () => Promise<T>, now: number, force = false): Promise<{ value: T, at: number, stale: boolean }> {
+export async function cached<T>(key: string, load: () => Promise<T>, now: number, force = false, ttl = TTL_MS): Promise<{ value: T, at: number, stale: boolean }> {
   const hit = cache.get(key) as Cached<T> | undefined
-  if (hit && now - hit.at < (force ? MIN_REFRESH_MS : TTL_MS)) return { value: hit.value, at: hit.at, stale: false }
+  if (hit && now - hit.at < (force ? Math.min(MIN_REFRESH_MS, ttl) : ttl)) return { value: hit.value, at: hit.at, stale: false }
   try {
     const value = await load()
     cache.set(key, { at: now, value })
@@ -452,6 +499,13 @@ async function cached<T>(key: string, load: () => Promise<T>, now: number, force
 export function clearGithubCache() {
   cache.clear()
   stackPullCache.clear()
+}
+
+/** Einträge vergessen, deren Schlüssel so beginnen (z. B. nach einem Deploy der Live-Abgleich des Portal-Repos) */
+export function dropGithubCache(prefix: string) {
+  for (const key of cache.keys()) {
+    if (key.startsWith(prefix)) cache.delete(key)
+  }
 }
 
 /** Commits aller PRs des Repos vergessen (manuelles Aktualisieren: offene PRs bekommen neue Commits) */
@@ -579,4 +633,114 @@ export async function loadPullCommits(cfg: GithubConfig, number: number, now = D
     })
   }
   return out
+}
+
+/* ---------- Weitere Repos: Commits als Änderungen, Repo prüfen ---------- */
+
+/** Commit auf dem Hauptzweig (Repos ohne PRs, z. B. Server-Skripte, in die direkt gepusht wird) */
+export interface CommitEntry {
+  sha: string
+  shortSha: string
+  title: string
+  url: string
+  author: string
+  /** ISO-Zeitpunkt des Commits */
+  date: string
+  /** Rest der Commit-Nachricht als Absätze (Abschnitt „Für Mitglieder“ wie bei PRs) */
+  body: BodyBlock[]
+  /** false = noch nicht im Release-Zweig; null = unbekannt; ohne Release-Zweig immer true */
+  live: boolean | null
+}
+
+export interface CommitList {
+  entries: CommitEntry[]
+  pendingCount: number | null
+  /** letzter Commit im Release-Zweig; null ohne Release-Zweig oder unbekannt */
+  liveSince: string | null
+  fetchedAt: string
+  stale: boolean
+  repoUrl: string
+}
+
+/** Zeitpunkt des letzten Commits im Release-Zweig und die Commits des Hauptzweigs, die dort noch fehlen */
+async function fetchAhead(cfg: GithubConfig): Promise<{ ahead: string[], liveSince: string | null }> {
+  const head = await ghJson<GhCommit[]>(cfg, `/commits?${new URLSearchParams({ sha: cfg.liveBranch, per_page: '1' })}`)
+  const liveSince = head[0]?.commit.committer?.date ?? head[0]?.commit.author?.date ?? null
+  const cmp = await ghJson<{ commits?: GhCommit[] }>(cfg, `/compare/${encodeURIComponent(cfg.liveBranch)}...${encodeURIComponent(cfg.branch)}`)
+  return { ahead: (cmp.commits ?? []).map(c => c.sha), liveSince }
+}
+
+/** Die letzten 100 Commits auf dem Hauptzweig ohne Merge-Commits, neueste zuerst; live = im Release-Zweig */
+export async function loadCommitList(cfg: GithubConfig, now = Date.now(), force = false): Promise<CommitList> {
+  checkRepo(cfg)
+  const base = `${cfg.repo}@${cfg.branch}`
+  const list = await cached(`${base}:commits`, () => ghJson<GhCommit[]>(cfg, `/commits?${new URLSearchParams({ sha: cfg.branch, per_page: '100' })}`), now, force)
+  const release = Boolean(cfg.liveBranch && cfg.liveBranch !== cfg.branch)
+  let ahead: Set<string> | null = null
+  let liveSince: string | null = null
+  let aheadStale = false
+  if (release) {
+    try {
+      const r = await cached(`${base}<${cfg.liveBranch}:ahead`, () => fetchAhead(cfg), now, force)
+      ahead = new Set(r.value.ahead)
+      liveSince = r.value.liveSince
+      aheadStale = r.stale
+    }
+    catch {
+      ahead = null
+    }
+  }
+  const entries = list.value.filter(c => (c.parents?.length ?? 1) <= 1).map((c) => {
+    const [first = '', ...rest] = c.commit.message.split('\n')
+    return {
+      sha: c.sha,
+      shortSha: c.sha.slice(0, 7),
+      title: first.trim() || c.sha.slice(0, 7),
+      url: c.html_url || `https://github.com/${cfg.repo}/commit/${c.sha}`,
+      author: c.author?.login ?? c.commit.author?.name ?? 'unbekannt',
+      date: c.commit.committer?.date ?? c.commit.author?.date ?? new Date(now).toISOString(),
+      body: parseBody(rest.join('\n')),
+      live: release ? (ahead ? !ahead.has(c.sha) : null) : true,
+    }
+  })
+  return {
+    entries,
+    pendingCount: release && ahead ? entries.filter(e => e.live === false).length : release ? null : 0,
+    liveSince,
+    fetchedAt: new Date(list.at).toISOString(),
+    stale: list.stale || aheadStale,
+    repoUrl: `https://github.com/${cfg.repo}`,
+  }
+}
+
+/** Ergebnis von „Prüfen“ beim Eintragen eines Repos */
+export interface RepoCheck {
+  repo: string
+  private: boolean
+  defaultBranch: string
+  branchOk: boolean
+  releaseBranchOk: boolean | null
+}
+
+/** Darf das Token das Repo lesen, gibt es Haupt- und Release-Zweig? (bis zu drei Abfragen, ohne Zwischenspeicher) */
+export async function checkGithubRepo(cfg: GithubConfig): Promise<RepoCheck> {
+  checkRepo(cfg)
+  const meta = await ghJson<{ full_name: string, private: boolean, default_branch: string }>(cfg, '')
+  const branchExists = async (b: string) => {
+    try {
+      await ghJson(cfg, `/branches/${encodeURIComponent(b)}`)
+      return true
+    }
+    catch (e) {
+      if (e instanceof GithubError && e.status === 404) return false
+      throw e
+    }
+  }
+  return {
+    repo: meta.full_name || cfg.repo,
+    private: Boolean(meta.private),
+    defaultBranch: meta.default_branch || 'main',
+    branchOk: await branchExists(cfg.branch),
+    releaseBranchOk: cfg.liveBranch ? await branchExists(cfg.liveBranch) : null,
+  }
 }

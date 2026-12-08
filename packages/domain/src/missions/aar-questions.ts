@@ -58,9 +58,11 @@ export interface AarConditions {
   areaIds: number[]
   /** Nur zeigen, wenn eine andere Frage so beantwortet wurde (Ja/Nein: 1/0, Auswahl: Text der Option) */
   ifAnswer: { questionId: number, values: (number | string)[] } | null
+  /** Nur, wenn wer den AAR schreibt den Zusatzblock (Story, Hintergrund, Ziele) eingeschaltet hat */
+  extraBlock: boolean
 }
 
-export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null }
+export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null, extraBlock: false }
 
 export interface AarQuestion {
   id: number
@@ -92,6 +94,8 @@ export interface AarRespondentContext {
   roleId: number | null
   areaId: number | null
   zeus: readonly { id: number, name: string }[]
+  /** Zusatzblock im AAR eingeschaltet */
+  extraBlock?: boolean
 }
 
 export interface AarFormTarget { id: number | null, name: string }
@@ -103,6 +107,7 @@ export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): bool
   if (c.eventTypes.length && !c.eventTypes.includes(ctx.eventType)) return false
   if (c.respondent === 'zeus' && !ctx.isZeus) return false
   if (c.respondent === 'participant' && (ctx.isZeus || !ctx.isParticipant)) return false
+  if (c.extraBlock && !ctx.extraBlock) return false
   if (c.roleIds.length || c.areaIds.length) {
     const hit = (ctx.roleId != null && c.roleIds.includes(ctx.roleId)) || (ctx.areaId != null && c.areaIds.includes(ctx.areaId))
     if (!hit) return false
@@ -124,7 +129,7 @@ export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentCon
   for (const q of sortQuestions(questions)) {
     if (!questionApplies(q, ctx)) continue
     if (q.target === 'each_zeus') {
-      const targets = ctx.zeus.filter(z => z.id !== ctx.respondentId).map(z => ({ id: z.id, name: z.name }))
+      const targets = ctx.zeus.filter((z, i) => z.id !== ctx.respondentId && ctx.zeus.findIndex(o => o.id === z.id) === i).map(z => ({ id: z.id, name: z.name }))
       if (targets.length) out.push({ question: q, targets })
     }
     else {

@@ -63,14 +63,16 @@ export async function recapItems(db: Db, from: Date): Promise<Omit<RecapItem, 'f
   return items.sort((a, b) => b.at.getTime() - a.at.getTime())
 }
 
-/** Rückblick für ein Mitglied; schreibt den Besuch fort */
-export async function dashboardRecap(db: Db, memberId: number, now = new Date()) {
+/** Rückblick für ein Mitglied; schreibt den Besuch fort (nicht mit `readOnly`, 08 Als Mitglied ansehen) */
+export async function dashboardRecap(db: Db, memberId: number, now = new Date(), opts: { readOnly?: boolean } = {}) {
   const [marks] = await db.select({ seenAt: s.memberPresence.dashboardSeenAt, since: s.memberPresence.dashboardSince })
     .from(s.memberPresence).where(eq(s.memberPresence.memberId, memberId))
   const win = recapWindow({ seenAt: marks?.seenAt ?? null, since: marks?.since ?? null }, now)
-  await db.insert(s.memberPresence)
-    .values({ memberId, lastSeenAt: now, dashboardSeenAt: win.next.seenAt, dashboardSince: win.next.since })
-    .onDuplicateKeyUpdate({ set: { dashboardSeenAt: win.next.seenAt, dashboardSince: win.next.since } })
+  if (!opts.readOnly) {
+    await db.insert(s.memberPresence)
+      .values({ memberId, lastSeenAt: now, dashboardSeenAt: win.next.seenAt, dashboardSince: win.next.since })
+      .onDuplicateKeyUpdate({ set: { dashboardSeenAt: win.next.seenAt, dashboardSince: win.next.since } })
+  }
 
   const fillFrom = new Date(now.getTime() - FILL_DAYS * 864e5)
   const all = await recapItems(db, win.since < fillFrom ? win.since : fillFrom)

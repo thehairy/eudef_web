@@ -169,3 +169,20 @@ export async function testSkilltreeReport(db: Db, env: SkilltreeEnv, actorId: nu
     },
   }
 }
+
+/** Wartezeit nach einem Fehler: 15 min, verdoppelt je Versuch, höchstens 24 h */
+export const retryAfterMs = (tries: number) => Math.min(15 * 60_000 * 2 ** Math.max(0, tries - 1), 24 * 3_600_000)
+
+/**
+ * Antwort des LMS auswerten (SkillEventsTransactionalService, 5.0.5): angerechnet; Genehmigung angefragt (auch „schon
+ * angefragt“); „This skill reached its maximum points“ = hatte den Skill schon (LMS ändert nichts, keine Anfrage);
+ * sonst nicht angerechnet (Abhängigkeiten, Zeitfenster, Gruppe aus). 2xx ohne lesbare Antwort gilt als angerechnet.
+ */
+export function reportOutcome(r: SkillEventResult | null | undefined): 'applied' | 'approval' | 'already' | 'notApplied' {
+  // Antwort ohne lesbares JSON trotz 2xx: wie bisher als angenommen werten
+  if (!r || r.skillApplied) return 'applied'
+  const why = r.explanation ?? ''
+  if (/approval/i.test(why)) return 'approval'
+  if (/maximum points/i.test(why)) return 'already'
+  return 'notApplied'
+}

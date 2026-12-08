@@ -16,6 +16,8 @@ export function usePresenceHeartbeat() {
 
   async function beat() {
     if (me.value?.state !== 'member') return
+    // Als Mitglied ansehen (08): kein Online-Status, weder für das Mitglied noch für den Superuser
+    if (me.value.viewAs) return
     const active = Date.now() - lastInput < PRESENCE_IDLE_MS
     const changed = reportedActive !== active
     reportedActive = active

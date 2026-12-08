@@ -1,0 +1,516 @@
+<script setup lang="ts">
+/*
+ * Entwicklerportal › 06 Datenbank › SQL-Konsole (Stufe 1: nur lesen). Eine Anweisung je Lauf (SELECT, WITH, SHOW,
+ * EXPLAIN, DESCRIBE), Strg+Enter, „Erklären“ setzt EXPLAIN davor. Der Server prüft, führt über den Lese-Benutzer aus
+ * und schreibt alles ins Protokoll, auch Abgelehntes. Rechts gespeicherte Abfragen (eigene und geteilte), der eigene
+ * Verlauf dieser Sitzung und die Regeln.
+ */
+import { type DbCell, dbToCsv, tokenizeSql } from '@eudef/domain'
+import type { DbQueryRefusal, DbQueryResult } from '../../../server/lib/db-console'
+import type { DbWriteResult } from '../../../server/lib/db-write'
+import { apiError } from '~/utils/format'
+
+const props = defineProps<{ user: string, mode: 'ro-user' | 'read-only-tx', completion: Record<string, string[]>, limits: { timeoutMs: number, maxRows: number }, writeActive?: boolean }>()
+const toast = useToast()
+const { conn, withConn } = useDbConnection()
+
+/* Entwurf je Verbindung getrennt merken */
+const SQL_KEY = conn.value === 'portal' ? 'eudef-dev-sql' : `eudef-dev-sql-${conn.value}`
+const sqlText = ref('')
+onMounted(() => {
+  sqlText.value = sessionStorage.getItem(SQL_KEY) ?? (conn.value === 'portal' ? 'SELECT id, callsign, rank_id, joined_on\nFROM member\nORDER BY id\nLIMIT 50' : 'SHOW TABLES')
+})
+watch(sqlText, v => sessionStorage.setItem(SQL_KEY, v))
+
+const running = ref(false)
+const result = ref<DbQueryResult | DbQueryRefusal | null>(null)
+const ranMode = ref<'run' | 'explain'>('run')
+interface HistoryItem { sql: string, ok: boolean, at: number }
+const history = ref<HistoryItem[]>([])
+
+/* Schreibmodus: UPDATE/DELETE/INSERT gehen erst als Probelauf, dann auf Knopfdruck echt */
+const isWrite = computed(() => {
+  const tk = tokenizeSql(sqlText.value)
+  const first = tk.ok ? tk.tokens[0] : undefined
+  return !!first && first.type === 'word' && ['UPDATE', 'DELETE', 'INSERT', 'REPLACE'].includes(first.value)
+})
+const write = ref<DbWriteResult | null>(null)
+const writeSql = ref('')
+const confirmText = ref('')
+async function dryRun() {
+  running.value = true
+  result.value = null
+  try {
+    writeSql.value = sqlText.value
+    confirmText.value = ''
+    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: sqlText.value, dryRun: true } })
+  }
+  catch (e) {
+    write.value = { ok: false, verdict: 'error', reason: apiError(e).message }
+  }
+  finally {
+    running.value = false
+  }
+}
+async function commitWrite() {
+  if (!write.value?.ok) return
+  running.value = true
+  try {
+    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: writeSql.value, dryRun: false, expect: write.value.rows, confirm: confirmText.value } })
+    if (write.value.ok) toast.add({ title: `Geändert: ${write.value.rows} ${write.value.rows === 1 ? 'Zeile' : 'Zeilen'} (Änderung #${write.value.writeId}).`, color: 'success' })
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    running.value = false
+  }
+}
+async function undoWrite() {
+  if (!write.value?.ok || !write.value.writeId) return
+  try {
+    await $fetch(`/api/dev/db/write/log/${write.value.writeId}/undo`, { method: 'POST' })
+    toast.add({ title: `Änderung #${write.value.writeId} zurückgenommen.`, color: 'success' })
+    write.value = null
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+}
+
+async function run(mode: 'run' | 'explain' = 'run') {
+  if (running.value || !sqlText.value.trim()) return
+  if (mode === 'run' && props.writeActive && isWrite.value) return dryRun()
+  write.value = null
+  running.value = true
+  ranMode.value = mode
+  try {
+    result.value = await $fetch<DbQueryResult | DbQueryRefusal>('/api/dev/db/query', { method: 'POST', query: withConn({}), body: { sql: sqlText.value, mode } })
+    history.value = [{ sql: sqlText.value, ok: result.value.ok, at: Date.now() }, ...history.value.filter(h => h.sql !== sqlText.value)].slice(0, 15)
+  }
+  catch (e) {
+    result.value = { ok: false, verdict: 'error', reason: apiError(e).message, logId: 0 }
+  }
+  finally {
+    running.value = false
+  }
+}
+
+/* Gespeicherte Abfragen */
+interface Saved { id: number, name: string, statement: string, shared: boolean, mine: boolean, callsign: string | null }
+const { data: saved, refresh: refreshSaved } = useLazyFetch<Saved[]>('/api/dev/db/saved', { query: withConn({}), default: () => [] })
+const saving = ref(false)
+const form = reactive({ name: '', shared: false, id: 0 })
+function openSave(s?: Saved) {
+  form.name = s?.name ?? ''
+  form.shared = s?.shared ?? false
+  form.id = s?.mine ? s.id : 0
+  saving.value = true
+}
+async function save() {
+  try {
+    const body = { name: form.name, sql: sqlText.value, shared: form.shared }
+    if (form.id) await $fetch(`/api/dev/db/saved/${form.id}`, { method: 'PUT', body })
+    else await $fetch('/api/dev/db/saved', { method: 'POST', query: withConn({}), body })
+    saving.value = false
+    toast.add({ title: 'Abfrage gespeichert.', color: 'success' })
+    await refreshSaved()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+}
+async function remove(s: Saved) {
+  try {
+    await $fetch(`/api/dev/db/saved/${s.id}`, { method: 'DELETE' })
+    await refreshSaved()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+}
+
+function exportCsv() {
+  if (!result.value?.ok) return
+  const body = dbToCsv(result.value.columns.map(c => c.name), result.value.rows)
+  const a = document.createElement('a')
+  a.href = URL.createObjectURL(new Blob([`\uFEFF${body}`], { type: 'text/csv;charset=utf-8' }))
+  a.download = 'abfrage.csv'
+  a.click()
+  URL.revokeObjectURL(a.href)
+}
+const cell = (v: DbCell) => (v === null ? 'NULL' : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v) ? v.replace('T', ' ').replace(/\.\d{3}Z$|Z$/, '') : String(v))
+const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } as const
+</script>
+
+<template>
+  <div class="grid grid-cols-[minmax(0,1fr)] gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_320px]">
+    <div class="flex min-w-0 flex-col gap-5">
+      <EuCard>
+        <EuCardHead>
+          <EuLabel>ABFRAGE</EuLabel>
+          <span class="text-[12px] text-ink-muted">läuft als <b class="font-mono text-ink">{{ user }}</b>{{ mode === 'read-only-tx' ? ' · READ ONLY' : '' }} · Portal</span>
+          <span class="flex-1" />
+          <EuButton
+            size="s"
+            :disabled="!sqlText.trim()"
+            data-testid="sql-save-open"
+            @click="openSave()"
+          >
+            Speichern …
+          </EuButton>
+        </EuCardHead>
+        <ClientOnly>
+          <DevSqlEditor
+            v-model="sqlText"
+            :completion="completion"
+            testid="sql-input"
+            @run="run('run')"
+          />
+          <template #fallback>
+            <div class="min-h-[180px]" />
+          </template>
+        </ClientOnly>
+        <div class="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3">
+          <EuButton
+            variant="primary"
+            :disabled="running"
+            data-testid="sql-run"
+            @click="run('run')"
+          >
+            {{ writeActive && isWrite ? '▶ Probelauf' : '▶ Ausführen' }} <small class="font-mono text-[11px] opacity-80">Strg+Enter</small>
+          </EuButton>
+          <EuButton
+            :disabled="running"
+            data-testid="sql-explain"
+            @click="run('explain')"
+          >
+            Erklären (EXPLAIN)
+          </EuButton>
+          <span
+            v-if="running"
+            class="text-[12px] text-ink-muted"
+          >läuft …</span>
+          <span class="text-[12px] text-ink-dim">Nur SELECT/SHOW/EXPLAIN/DESCRIBE · eine Anweisung je Lauf · Zeitlimit {{ limits.timeoutMs / 1000 }} s · max. {{ limits.maxRows.toLocaleString('de-DE') }} Zeilen</span>
+        </div>
+        <div
+          v-if="saving"
+          class="flex flex-wrap items-end gap-3 border-t border-line px-4 py-3"
+          data-testid="sql-save-form"
+        >
+          <EuField
+            label="Name"
+            size="s"
+            class="min-w-60 flex-1"
+          >
+            <EuInput
+              v-model="form.name"
+              size="s"
+              maxlength="120"
+              data-testid="sql-save-name"
+            />
+          </EuField>
+          <EuCheckLabel
+            v-model="form.shared"
+            class="pb-1.5"
+            data-testid="sql-save-shared"
+          >
+            für alle Superuser
+          </EuCheckLabel>
+          <EuButton
+            size="s"
+            variant="primary"
+            :disabled="!form.name.trim()"
+            data-testid="sql-save"
+            @click="save"
+          >
+            {{ form.id ? 'Ändern' : 'Speichern' }}
+          </EuButton>
+          <EuButton
+            size="s"
+            variant="ghost"
+            @click="saving = false"
+          >
+            Abbrechen
+          </EuButton>
+        </div>
+      </EuCard>
+
+      <EuCard
+        v-if="write"
+        :class="write.ok && !write.dryRun ? 'border-ok-text' : write.ok ? 'border-warn' : ''"
+        data-testid="sql-write"
+        :data-state="!write.ok ? 'refused' : write.dryRun ? 'dryrun' : 'done'"
+      >
+        <template v-if="write.ok">
+          <EuCardHead>
+            <EuLabel>{{ write.dryRun ? 'PROBELAUF · NICHTS GEÄNDERT' : `GEÄNDERT · #${write.writeId}` }}</EuLabel>
+            <span
+              class="text-[12px] text-ink-muted"
+              data-testid="sql-write-meta"
+            >{{ write.kind.toUpperCase() }} {{ write.table }} · {{ write.rows }} {{ write.rows === 1 ? 'Zeile' : 'Zeilen' }} · {{ write.ms }} ms</span>
+            <span class="flex-1" />
+            <EuButton
+              v-if="!write.dryRun && write.writeId"
+              size="s"
+              data-testid="sql-write-undo"
+              @click="undoWrite"
+            >
+              ↶ Rückgängig
+            </EuButton>
+          </EuCardHead>
+          <DevDbWritePreview
+            v-if="write.preview.rows.length"
+            :preview="write.preview"
+          />
+          <p
+            v-else
+            class="m-0 px-5 py-3 text-[13px] text-ink-muted"
+          >
+            Keine Zeile betroffen.
+          </p>
+          <div
+            v-if="write.dryRun && write.rows"
+            class="flex flex-wrap items-end gap-3 border-t border-line px-5 py-3"
+          >
+            <EuField
+              v-if="write.needsConfirm"
+              :label="`Viele Zeilen oder ohne WHERE: zum Bestätigen „${write.table}“ eintippen`"
+              size="s"
+              class="min-w-72"
+            >
+              <EuInput
+                v-model="confirmText"
+                size="s"
+                autocomplete="off"
+                data-testid="sql-write-confirm"
+              />
+            </EuField>
+            <EuButton
+              variant="primary"
+              :disabled="running || (write.needsConfirm && confirmText.trim() !== write.table)"
+              data-testid="sql-write-commit"
+              @click="commitWrite"
+            >
+              Jetzt ändern ({{ write.rows }} {{ write.rows === 1 ? 'Zeile' : 'Zeilen' }})
+            </EuButton>
+            <span class="text-[12px] text-ink-muted">Ändert sich bis dahin die Zeilenzahl, passiert nichts.</span>
+          </div>
+        </template>
+        <div
+          v-else
+          class="flex flex-col gap-1.5 px-5 py-4"
+          data-testid="sql-write-refused"
+          :data-verdict="write.verdict"
+        >
+          <EuChip
+            size="s"
+            :variant="write.verdict === 'error' ? 'reserve' : 'danger'"
+            class="w-fit"
+          >
+            {{ VERDICT[write.verdict] }}
+          </EuChip>
+          <p
+            class="m-0 text-[14px] text-ink"
+            data-testid="sql-write-reason"
+          >
+            {{ write.reason }}
+          </p>
+        </div>
+      </EuCard>
+      <EuCard
+        v-else-if="result"
+        data-testid="sql-result"
+      >
+        <template v-if="result.ok">
+          <EuCardHead>
+            <EuLabel>{{ ranMode === 'explain' ? 'PLAN' : 'ERGEBNIS' }}</EuLabel>
+            <span
+              class="text-[12px] text-ink-muted"
+              data-testid="sql-result-meta"
+            >{{ result.rows.length.toLocaleString('de-DE') }} {{ result.rows.length === 1 ? 'Zeile' : 'Zeilen' }} · {{ result.ms }} ms · Protokoll #{{ result.logId }}</span>
+            <EuChip
+              v-if="result.truncated"
+              size="s"
+              variant="reserve"
+              data-testid="sql-truncated"
+            >
+              Nach {{ limits.maxRows.toLocaleString('de-DE') }} Zeilen abgeschnitten
+            </EuChip>
+            <span class="flex-1" />
+            <EuButton
+              size="s"
+              :disabled="!result.rows.length"
+              @click="exportCsv"
+            >
+              CSV
+            </EuButton>
+          </EuCardHead>
+          <div class="max-h-[60vh] overflow-auto">
+            <table class="w-full border-collapse text-left text-[12.5px]">
+              <thead class="sticky top-0 bg-surface-100">
+                <tr class="border-b border-line">
+                  <th
+                    v-for="c in result.columns"
+                    :key="c.name"
+                    class="px-3 py-2 font-mono font-semibold whitespace-nowrap text-ink"
+                  >
+                    {{ c.name }}<small
+                      v-if="c.protected"
+                      class="ml-1 font-normal text-ink-dim"
+                    >geschützt</small>
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(r, i) in result.rows"
+                  :key="i"
+                  class="border-b border-line"
+                  data-testid="sql-row"
+                >
+                  <td
+                    v-for="(v, k) in r"
+                    :key="k"
+                    class="max-w-[360px] truncate px-3 py-1.5 font-mono"
+                    :class="v === null ? 'text-ink-dim italic' : 'text-ink-soft'"
+                    :title="v === null ? 'NULL' : String(v)"
+                  >
+                    {{ cell(v) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </template>
+        <div
+          v-else
+          class="flex flex-col gap-1.5 px-5 py-4"
+          data-testid="sql-refused"
+          :data-verdict="result.verdict"
+        >
+          <div class="flex items-center gap-2">
+            <EuChip
+              size="s"
+              :variant="result.verdict === 'error' ? 'reserve' : 'danger'"
+            >
+              {{ VERDICT[result.verdict] }}
+            </EuChip>
+            <span
+              v-if="result.logId"
+              class="text-[12px] text-ink-dim"
+            >Protokoll #{{ result.logId }}</span>
+          </div>
+          <p
+            class="m-0 text-[14px] text-ink"
+            data-testid="sql-reason"
+          >
+            {{ result.reason }}
+          </p>
+        </div>
+      </EuCard>
+      <EuCard
+        v-else
+        class="px-5 py-4 text-[13px] text-ink-muted"
+      >
+        Noch nichts ausgeführt. Rechts eine gespeicherte Abfrage wählen oder selbst schreiben, dann <b class="text-ink">Ausführen</b>.
+      </EuCard>
+    </div>
+
+    <div class="flex flex-col gap-5">
+      <EuCard>
+        <EuCardHead>
+          <EuLabel>GESPEICHERTE ABFRAGEN</EuLabel>
+        </EuCardHead>
+        <ul class="m-0 list-none p-0">
+          <li
+            v-for="s in saved"
+            :key="s.id"
+            class="group flex items-start gap-2 border-b border-line px-4 py-2.5 last:border-b-0"
+            data-testid="sql-saved"
+          >
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 cursor-pointer flex-col border-0 bg-transparent p-0 text-left"
+              data-testid="sql-saved-load"
+              @click="sqlText = s.statement"
+            >
+              <span class="text-[13.5px] font-semibold text-ink">{{ s.name }}</span>
+              <span class="text-[11.5px] text-ink-dim">{{ s.mine ? 'du' : s.callsign ?? 'unbekannt' }}{{ s.shared ? ' · geteilt' : '' }}</span>
+            </button>
+            <template v-if="s.mine">
+              <EuButton
+                size="s"
+                variant="ghost"
+                :aria-label="`${s.name} mit aktueller Abfrage überschreiben`"
+                title="Mit der aktuellen Abfrage überschreiben"
+                @click="openSave(s)"
+              >
+                ✎
+              </EuButton>
+              <EuButton
+                size="s"
+                variant="ghost"
+                :aria-label="`${s.name} löschen`"
+                data-testid="sql-saved-delete"
+                @click="remove(s)"
+              >
+                ✕
+              </EuButton>
+            </template>
+          </li>
+          <li
+            v-if="!saved?.length"
+            class="px-4 py-3 text-[13px] text-ink-muted"
+          >
+            Noch keine. „Speichern …“ legt die aktuelle Abfrage ab.
+          </li>
+        </ul>
+      </EuCard>
+      <EuCard>
+        <EuCardHead>
+          <EuLabel>MEIN VERLAUF</EuLabel>
+          <span class="text-[12px] text-ink-dim">{{ history.length }}</span>
+        </EuCardHead>
+        <ul class="m-0 list-none p-0">
+          <li
+            v-for="h in history"
+            :key="h.at"
+            class="border-b border-line last:border-b-0"
+          >
+            <button
+              type="button"
+              class="w-full cursor-pointer truncate border-0 bg-transparent px-4 py-2 text-left font-mono text-[12px]"
+              :class="h.ok ? 'text-ink-soft' : 'text-danger-text'"
+              :title="h.sql"
+              @click="sqlText = h.sql"
+            >
+              {{ h.sql.replace(/\s+/g, ' ') }}
+            </button>
+          </li>
+          <li
+            v-if="!history.length"
+            class="px-4 py-3 text-[13px] text-ink-muted"
+          >
+            Noch nichts ausgeführt.
+          </li>
+        </ul>
+      </EuCard>
+      <EuCard class="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-soft">
+        <EuLabel>REGELN</EuLabel>
+        <p class="m-0">
+          Lesen läuft über {{ mode === 'ro-user' ? 'einen eigenen DB-Benutzer, der nur lesen darf' : 'den Portal-Benutzer in einer Transaktion READ ONLY' }}. Das ist die harte Grenze, nicht die Textprüfung.
+        </p>
+        <p class="m-0">
+          <b class="text-ink">UPDATE, DELETE, INSERT</b> nur im Schreibmodus (freigegebene Personen): erst Probelauf, dann „Jetzt ändern“, danach rückgängig machbar. <b class="text-ink">ALTER, DROP, CREATE, TRUNCATE, GRANT</b> bleiben immer gesperrt: Die Struktur ändert nur eine Migration.
+        </p>
+        <p class="m-0">
+          Spalten mit Geheimnissen (Tokens, Sitzungs-IDs, IPs, Push-Schlüssel) lassen sich nicht abfragen. Auf Tabellen mit solchen Spalten bitte Spalten einzeln nennen statt <code>*</code>.
+        </p>
+        <p class="m-0">
+          Alles landet im <b class="text-ink">Protokoll</b> (Abgelehntes und Gesperrtes auch).
+        </p>
+      </EuCard>
+    </div>
+  </div>
+</template>

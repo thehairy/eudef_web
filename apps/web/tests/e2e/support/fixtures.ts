@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher' | 'bughunter' | 'bugwatcher' | 'dbkeeper' | 'dbwatcher' | 'flagger' | 'flagtester' | 'flagmember' | 'viewer' | 'viewed' | 'sqlkeeper' | 'sqlwatcher' | 'dbwriter' | 'dbreader' | 'dbarma'
 
 export interface Person {
   key: PersonKey
@@ -141,6 +141,33 @@ export const PEOPLE: Record<PersonKey, Person> = {
   statusviewer: { key: 'statusviewer', name: 'Statusleser', record: 'confirmed', onServer: true, memberRole: true },
   // aar-questions.spec.ts: pflegt den AAR-Fragenkatalog nur über das Recht, ohne Superuser
   questioner: { key: 'questioner', name: 'Fragenwart', record: 'confirmed', onServer: true, memberRole: true, permissions: ['aar.questions'] },
+  // nur deploy.spec.ts: Entwicklerportal › 02 Deploy
+  deployer: { key: 'deployer', name: 'Ausroller', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  deploywatcher: { key: 'deploywatcher', name: 'Zaungast', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-jobs.spec.ts: Entwicklerportal › 04 Jobs
+  jobber: { key: 'jobber', name: 'Taktgeber', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  jobwatcher: { key: 'jobwatcher', name: 'Taktzähler', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-errors.spec.ts: Entwicklerportal › 05 Fehlerprotokoll
+  bughunter: { key: 'bughunter', name: 'Fehlersucher', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  bugwatcher: { key: 'bugwatcher', name: 'Fehlerzeuge', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-database.spec.ts: Entwicklerportal › 06 Datenbank (Kontingent eintragen); ein Mitglied ohne Superuser
+  dbkeeper: { key: 'dbkeeper', name: 'Speicherwart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  dbwatcher: { key: 'dbwatcher', name: 'Speichergast', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-flags.spec.ts: Entwicklerportal › 07 Feature-Schalter (Superuser), ein Tester und ein Mitglied ohne Beta
+  flagger: { key: 'flagger', name: 'Schaltwart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  flagtester: { key: 'flagtester', name: 'Vorkoster', record: 'confirmed', onServer: true, memberRole: true },
+  flagmember: { key: 'flagmember', name: 'Normalo', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-view-as.spec.ts: Entwicklerportal › 08 Als Mitglied ansehen (Superuser schaut, Mitglied wird angesehen)
+  viewer: { key: 'viewer', name: 'Betrachter', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  viewed: { key: 'viewed', name: 'Angesehener', record: 'confirmed', onServer: true, memberRole: true, permissions: ['mission.create'] },
+  // nur dev-dbtool.spec.ts: Entwicklerportal › 06 Datenbank › Datagrid, SQL-Konsole, Protokoll; ein Mitglied ohne Superuser
+  sqlkeeper: { key: 'sqlkeeper', name: 'Abfragewart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  sqlwatcher: { key: 'sqlwatcher', name: 'Abfragegast', record: 'confirmed', onServer: true, memberRole: true },
+  // nur dev-dbwrite.spec.ts: 06 Datenbank › Schreibmodus (auf der Freigabeliste) und ein Superuser ohne Schreibrecht
+  dbwriter: { key: 'dbwriter', name: 'Schreibwart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  dbreader: { key: 'dbreader', name: 'Lesewart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // nur dev-dbarma.spec.ts: 06 Datenbank › Verbindungen und Arma 3 (steht auf der Freigabeliste)
+  dbarma: { key: 'dbarma', name: 'Armawart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]
@@ -165,3 +192,6 @@ export function personOfDiscordId(id: string): { person: Person, variant: 1 | 2 
   if (!key) return null
   return { person: PEOPLE[key], variant: Number(m[1]) as 1 | 2 }
 }
+
+/** Eigenes GitHub-Token in 02 Deploy (erfunden; die GitHub-Attrappe kennt es als Konto muster-dev) */
+export const E2E_OWN_GH_TOKEN = 'e2e-own-token-0123456789abcdef'

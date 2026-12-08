@@ -1,7 +1,6 @@
 /** Skilltree Phase 4: Skill melden, mit CSRF-Double-Submit wie SkillTree 5.0 im FORM-Modus (Attrappe, kein Netz) */
 import { describe, expect, it } from 'vitest'
-import { reportSkilltreeSkill, xsrfFromResponse } from '../../server/lib/skilltree-report.ts'
-import { reportOutcome } from '../../server/lib/skilltree-reports.ts'
+import { reportOutcome, reportSkilltreeSkill, xsrfFromResponse } from '../../server/lib/skilltree-report.ts'
 import type { Fetcher, SkilltreeConfig } from '../../server/lib/skilltree.ts'
 
 const cfg: SkilltreeConfig = { enabled: true, url: 'https://lms.example.invalid', projects: [{ projectId: 'portal-test', name: 'Test', secret: 'geheim', areaId: null }] }

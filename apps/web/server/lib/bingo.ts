@@ -263,18 +263,23 @@ export async function bingoTabVisible(db: Db, missionId: number, memberId: numbe
   return !!yes || !!seat
 }
 
-/** Reiter „Bingo“: Karte, Mitspieler mit Fortschritt, Meldungen. Teilt bei Bedarf Karten aus. */
-export async function bingoState(db: Db, missionId: number, viewer: Actor, now = new Date()) {
+/**
+ * Reiter „Bingo“: Karte, Mitspieler mit Fortschritt, Meldungen. Teilt bei Bedarf Karten aus.
+ * `readOnly` (08 Als Mitglied ansehen): nur lesen, keine Runde anlegen, keine Meldungen setzen, keine Karte austeilen.
+ */
+export async function bingoState(db: Db, missionId: number, viewer: Actor, now = new Date(), opts: { readOnly?: boolean } = {}) {
   const st = await requireEnabled(db)
   const m = await loadMission(db, missionId)
   if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
-  await ensureRound(db, m, st, now)
-  if (bingoPhase(m, now) !== 'off') await autoReports(db, m, st, now)
+  if (!opts.readOnly) {
+    await ensureRound(db, m, st, now)
+    if (bingoPhase(m, now) !== 'off') await autoReports(db, m, st, now)
+  }
   let d = await loadRound(db, m, st, now)
   const isPlayer = d.opted.has(viewer.id)
   if (!isPlayer) throw new ServiceError('Schalte Bingo erst unter Konto & Datenschutz an.', 403)
   // Später dazugekommen: Karte beim ersten Öffnen während der Runde
-  if (d.phase === 'live' && d.round && !d.cards.has(viewer.id) && d.players.includes(viewer.id)) {
+  if (!opts.readOnly && d.phase === 'live' && d.round && !d.cards.has(viewer.id) && d.players.includes(viewer.id)) {
     await dealFor(db, m.id, viewer.id, new Set(d.players), [...d.pool.values()], st, now)
     d = await loadRound(db, m, st, now)
   }

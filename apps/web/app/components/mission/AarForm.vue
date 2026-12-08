@@ -44,9 +44,10 @@ interface Draft {
   abortHours?: string | null
   /** Feedback ist Pflicht (nur Eventarten ohne feste Pflicht); leer = Standard der Eventart */
   feedbackRequired?: boolean | null
+  extraFeedback?: boolean
 }
 
-const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null })
+const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null, extraFeedback: false })
 const draftKey = computed(() => `eudef-aar-${props.missionId}`)
 function initDraft() {
   const x = f.value
@@ -327,6 +328,7 @@ async function publish() {
         pronounce: d.pronounce.filter(id => plansHere.value.some(p => p.id === id)),
         abort: d.aborted ? { hours: d.abortHours ?? null, reason: d.abortReason ?? '' } : null,
         feedbackRequired: fbAlways.value ? true : fbRequired.value,
+        extraFeedback: type.value !== 'training' && !!d.extraFeedback,
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
@@ -939,6 +941,21 @@ async function publish() {
               </EuCheckLabel>
               <p class="m-0 text-[12px] text-ink-muted">
                 {{ fbRequired ? 'Die Zeit hängt am Feedbackbogen (Zeitstaffel, sobald aktiv).' : 'Feedback ist freiwillig, alle bekommen ihre Zeit sofort.' }}
+              </p>
+            </div>
+            <!-- Zusatzblock im Feedbackbogen (AAR Schritt 3) -->
+            <div
+              v-if="type !== 'training'"
+              class="flex flex-col gap-1 border-b border-line pb-3"
+            >
+              <EuCheckLabel
+                v-model="d.extraFeedback"
+                data-testid="aar-extra-feedback"
+              >
+                Zusatzfragen zu Story & Hintergrund
+              </EuCheckLabel>
+              <p class="m-0 text-[12px] text-ink-muted">
+                Der Feedbackbogen fragt dann auch Story, Hintergrund, Einsatzziele und „Was kann der Zeus verbessern?“ ab.
               </p>
             </div>
             <!-- Abbruch -->

@@ -34,6 +34,8 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   const fb = (f: Fb) => ({
     answers: [
       ...(['mission', 'team', 'lead'] as const).filter(k => f[k] != null).map(k => ({ questionId: qid[k]!, targetId: null, value: f[k]!, text: '', memberId: null })),
+      // FPS und Atmosphäre (AAR Schritt 3) wie die Missionsnote
+      ...(f.mission != null ? (['fps', 'atmosphere'] as const).map(k => ({ questionId: qid[k]!, targetId: null, value: Math.min(5, f.mission!), text: '', memberId: null })) : []),
       ...(f.zeus != null ? [{ questionId: qid.zeus!, targetId: ids.zeus!, value: f.zeus, text: '', memberId: null }] : []),
       ...(f.best ? [{ questionId: qid.best!, targetId: null, value: null, text: f.bestWhy ?? '', memberId: f.best }] : []),
       ...(f.worst ? [{ questionId: qid.worst!, targetId: null, value: null, text: f.worstWhy ?? '', memberId: f.worst }] : []),
@@ -178,6 +180,18 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect((await pendingFeedback(db, ids.muster!)).find(x => x.operationId === op)).toMatchObject({ hours: 0, required: false, until: null })
     const before = (await accountsOf(db, [ids.muster!])).accounts.get(ids.muster!)!
     expect(before.get(ids.areaMed!)).toMatchObject({ operation: 4, held: 0 })
+    // FPS und Atmosphäre gehören zum Missionsblock; ohne Zusatzblock keine Story-Fragen (AAR Schritt 3)
+    const formKeys = async (k: 'muster' | 'zeus') => {
+      const f = (await eventView(db, op, viewer(k)))!.feedback
+      return 'form' in f ? f.form.map(q => q.key) : []
+    }
+    expect(await formKeys('muster')).toEqual(expect.arrayContaining(['mission', 'zeus', 'fps', 'atmosphere']))
+    expect((await formKeys('muster')).includes('story')).toBe(false)
+    await db.update(s.aar).set({ extraFeedback: true }).where(eq(s.aar.operationId, op))
+    expect(await formKeys('muster')).toEqual(expect.arrayContaining(['story', 'background', 'objectives', 'zeus_improve']))
+    // Zeus bewertet seine eigene Story nicht
+    expect((await formKeys('zeus')).includes('story')).toBe(false)
+    await db.update(s.aar).set({ extraFeedback: false }).where(eq(s.aar.operationId, op))
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, team: 4, lead: 4 })), 400, 'Zeus')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 9, zeus: 4, team: 4, lead: 4 })), 400, 'Ungültig')
     await expectError(submitFeedback(db, viewer('muster'), op, fb({ mission: 4, zeus: 4, team: 4, lead: 4, best: ids.gast! })), 400, 'Bester Spieler')
@@ -355,6 +369,14 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(h.totals.operation).toBe(0)
     const t = await memberHours(db, ids.ausb!)
     expect(t.areas.find(a => a.id === ids.areaMed)!.training).toBe(Math.round(2 * tf * 100) / 100)
+    // Bogen bei Ausbildungen: Ausbildungsfragen statt Missionsblock, Ausbilder je Zeus (AAR Schritt 3)
+    const keys = (fb: Awaited<ReturnType<typeof eventView>>) => (fb && 'form' in fb.feedback ? fb.feedback.form.map(q => q.key) : [])
+    const gastKeys = keys(await eventView(db, res.operationId, viewer('gast')))
+    expect(gastKeys).toEqual(expect.arrayContaining(['training', 'instructor', 'content']))
+    expect(gastKeys).not.toEqual(expect.arrayContaining(['mission']))
+    expect(gastKeys.some(k => k === 'mission' || k === 'zeus' || k === 'fps' || k === 'story')).toBe(false)
+    // Der Ausbilder bewertet weder sich selbst noch die Ausbildung als Teilnehmer
+    expect(keys(await eventView(db, res.operationId, viewer('ausb'))).some(k => k === 'training' || k === 'instructor' || k === 'content')).toBe(false)
   })
 
   it('Manöver: Pflicht für alle außer Anwärtern; Abmeldung offen bleibt offen (AA-17, AA-18)', async () => {

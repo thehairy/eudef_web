@@ -52,7 +52,10 @@ Pfade am Beispiel `portal.eudef.eu`; Plesk zeigt sie relativ zum Webspace.
    | `NUXT_DISCORD_CLIENT_SECRET` | aus dem Discord Developer Portal |
    | `NUXT_DISCORD_BOT_TOKEN` | optional (auch im Adminpanel 06.8 Discord möglich) |
    | `NUXT_SECRET_KEY` | langer Zufallswert, mind. 32 Zeichen (`openssl rand -base64 48`); verschlüsselt Token und Secrets aus dem Adminpanel |
-   | `NUXT_GITHUB_TOKEN` | optional, für 07.1 GitHub-Changelog: fine-grained Token nur mit „Contents: read“ auf das Repo (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist) |
+   | `NUXT_GITHUB_TOKEN` | optional, für Entwicklerportal › 03 GitHub und den Changelog-Eingang: fine-grained Token nur mit „Contents: read“ und „Pull requests: read“ (ohne Token gelten 60 GitHub-Abfragen je Stunde und ausgehender IP, die auf dem Webhosting womöglich mit anderen Kunden geteilt ist). Weitere Repos (Mods, Server-Skripte) liest es mit, wenn sie öffentlich sind; für fremde private Repos lässt sich im Portal je Repo ein eigenes Token hinterlegen (braucht `NUXT_SECRET_KEY`) |
+   | `NUXT_DEPLOY_TOKEN` | optional, für Entwicklerportal › 02 Deploy: Deploy-PR main → netcup anlegen und per Merge-Commit mergen. Fine-grained Token mit „Pull requests: Read and write“ und „Contents: Read and write“; leer = `NUXT_GITHUB_TOKEN` (dann braucht der diese Rechte). Nicht nötig, wenn die Superuser in 02 Deploy unter „Dein GitHub-Token“ ihr eigenes Token hinterlegen (verschlüsselt mit `NUXT_SECRET_KEY`, geht vor diesem Wert). Ohne Schreibrecht zeigt 02 Deploy nur den Stand |
+   | `NUXT_DATABASE_RO_URL` | optional, für Entwicklerportal › 06 Datenbank (Datagrid, SQL-Konsole): Verbindung wie `NUXT_DATABASE_URL`, aber mit einem eigenen DB-Benutzer, der nur `SELECT` auf die Portal-Datenbank hat (Plesk › Datenbanken › Benutzer, Rolle „Nur lesen“). Ohne den Wert laufen die Abfragen über den Portal-Benutzer in einer READ-ONLY-Transaktion. Statt hier lässt sich der Lese-Benutzer auch im Portal hinterlegen (06 Datenbank › Verbindungen, verschlüsselt mit `NUXT_SECRET_KEY`); der Wert hier geht vor. Die Arma-3-Datenbank wird nur dort eingerichtet |
+   | `NUXT_DEPLOY_PLESK_URL` | optional: Link auf Plesk › Git dieser Domain, für den Knopf „Plesk öffnen“, wenn Plesk einen neuen Stand nicht geholt hat |
 
    | Variable | Wert |
    |---|---|
@@ -152,3 +155,11 @@ Panel-Secrets ist es nicht nötig.
   damit das Repo nicht wächst). Falls nicht: Repository in Plesk entfernen und neu hinzufügen, oder mir Bescheid geben.
 - In welchem Verzeichnis Plesk die zusätzliche Bereitstellungsaktion ausführt (erwartet: im Serverpfad). Falls `tmp/`
   falsch landet, den absoluten Pfad `/portal.eudef.eu/app/tmp/restart.txt` verwenden.
+
+## Entwicklerportal › 02 Deploy
+
+Das Paket trägt in der Datei `VERSION` seinen Quell-Commit (volle SHA) und die Bauzeit. `app.cjs` reicht beides als `EUDEF_BUILD` an den Server weiter, dazu die Dauer der Migrationen als `EUDEF_MIGRATE_MS`. So weiß das Portal, mit welchem Stand es läuft, und vergleicht ihn mit dem Kopf von `netcup`:
+
+- Liegt das neue Paket in `deploy-netcup` bereit, das Portal läuft aber nach 15 Minuten noch mit dem alten Stand, zeigt 02 Deploy „Plesk hat nicht geholt“. Dann in Plesk unter Git „Jetzt Pull“ und „Jetzt bereitstellen“.
+- Den ersten Start je Stand hält die Tabelle `deploy_run` fest („bis live“ im Verlauf).
+- Ohne `VERSION` (lokal, Docker) kennt das Portal seinen Stand nicht; 02 Deploy zeigt dann „Stand unbekannt“. Docker kann `EUDEF_BUILD="<sha> <zeit>"` selbst setzen.

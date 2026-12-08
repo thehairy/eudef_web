@@ -34,6 +34,8 @@ export const portalWish = mysqlTable('portal_wish', {
   body: text().notNull(),
   /** Portal-Seite, von der aus eingereicht wurde, z. B. /portal/missionen/12 */
   page: varchar({ length: 255 }),
+  /** Rückmeldung zur Beta: Schlüssel des Feature-Schalters (07 Feature-Schalter), sonst NULL */
+  flag: varchar({ length: 64 }),
   status: mysqlEnum(PORTAL_WISH_STATUSES).notNull().default('new'),
   priority: mysqlEnum(PORTAL_WISH_PRIORITIES).notNull().default('mid'),
   /** Zuständiger Superuser */
@@ -49,6 +51,7 @@ export const portalWish = mysqlTable('portal_wish', {
   index('portal_wish_status_idx').on(t.status, t.createdAt),
   index('portal_wish_member_idx').on(t.memberId),
   uniqueIndex('portal_wish_kind_seq_uq').on(t.kind, t.seq),
+  index('portal_wish_flag_idx').on(t.flag),
 ])
 
 /** Verlauf: Kommentare (an die Person oder intern) und Ereignisse (Stand, Art, Dateien …) */
