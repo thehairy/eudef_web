@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checkReadSql, checkWriteSql, DB_WRITE, dbWriteNeedsConfirm, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
+  checkReadSql, checkWriteSql, DB_CONNECTION_KEY, dbConnectionKeyFor, DB_WRITE, dbWriteNeedsConfirm, DB_CONSOLE, dbLabelColumn, dbToCsv, dbToJson, formatDbFilters, isProtectedColumn, parseDbFilters, tokenizeSql,
 } from '../src/db-console.ts'
 
 const opts = { protectedTables: new Set(['session', 'push_subscription', 'github_repo']) }
@@ -177,5 +177,24 @@ describe('checkWriteSql (Schreibmodus)', () => {
     expect(checkWriteSql('UPDATE session SET id_hash = \'x\' WHERE member_id = 1')).toMatchObject({ ok: false, verdict: 'refused' })
     expect(checkWriteSql('UPDATE member SET note = (SELECT token FROM github_repo LIMIT 1)')).toMatchObject({ ok: false })
     expect(checkWriteSql('DELETE FROM log LIMIT 5000')).toMatchObject({ ok: false })
+  })
+})
+
+describe('dbConnectionKeyFor', () => {
+  it('macht aus dem Namen einen Schlüssel für ?c= und das Protokoll', () => {
+    expect(dbConnectionKeyFor('Arma 3', [])).toBe('arma-3')
+    expect(dbConnectionKeyFor('Übungs-Server (Test)', [])).toBe('uebungs-server-test')
+    expect(dbConnectionKeyFor('  ---  ', [])).toBe('db')
+    expect(dbConnectionKeyFor('Ein sehr langer Name für eine Datenbank', [])).toBe('ein-sehr-langer-name-fue')
+  })
+  it('weicht belegten Schlüsseln und „portal“ aus', () => {
+    expect(dbConnectionKeyFor('Arma 3', ['arma-3'])).toBe('arma-3-2')
+    expect(dbConnectionKeyFor('Arma 3', ['arma-3', 'arma-3-2'])).toBe('arma-3-3')
+    expect(dbConnectionKeyFor('Portal', [])).toBe('portal-2')
+  })
+  it('liefert immer einen gültigen Schlüssel', () => {
+    for (const label of ['Arma 3', 'ÄÖÜ ß', '!!!', 'x'.repeat(80), 'Mods & Skripte']) {
+      expect(dbConnectionKeyFor(label, [])).toMatch(DB_CONNECTION_KEY)
+    }
   })
 })

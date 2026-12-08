@@ -14,7 +14,7 @@ import { createDb, desc, eq, inArray, schema as s } from '@eudef/db'
 import { checkWriteSql, DB_CONSOLE, DB_WRITE, type DbCell, dbWriteNeedsConfirm, type DbWriteKind } from '@eudef/domain'
 import { z } from 'zod'
 import { type DbColumn, dbErrorText, loadSchema, logQuery, q, toCell, useReadTarget } from './db-console.ts'
-import { connectionUrls, DB_CONNECTION_LABEL, DbConnectionParam, type DbConnectionKey, dbWritersKey, loadWriterIds } from './db-connections.ts'
+import { connectionUrls, DbConnectionParam, type DbConnectionKey, dbWritersKey, loadWriterIds, PORTAL_KEY } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -107,7 +107,7 @@ const writePools = new Map<DbConnectionKey, { url: string, pool: Pool }>()
 async function useWritePool(connection: DbConnectionKey): Promise<{ pool: Pool }> {
   const cfg = useRuntimeConfig()
   const urls = await connectionUrls(useDb(), connection, { url: String(cfg.databaseUrl), roUrl: String(cfg.databaseRoUrl ?? '') }, String(cfg.secretKey ?? ''))
-  if (!urls) throw new ServiceError(`Die Verbindung ${DB_CONNECTION_LABEL[connection]} ist noch nicht eingerichtet (Reiter „Verbindungen“).`, 400)
+  if (!urls) throw new ServiceError(`Die Verbindung „${connection}“ ist nicht eingerichtet oder wurde entfernt (Reiter „Verbindungen“).`, 400)
   const known = writePools.get(connection)
   if (known?.url === urls.writeUrl) return known
   if (known) void known.pool.end().catch(() => {})
@@ -115,6 +115,13 @@ async function useWritePool(connection: DbConnectionKey): Promise<{ pool: Pool }
   const next = { url: urls.writeUrl, pool }
   writePools.set(connection, next)
   return next
+}
+
+/** Schreib-Pool einer Verbindung schließen (nach Ändern oder Entfernen im Reiter „Verbindungen“) */
+export function forgetWritePool(connection: DbConnectionKey) {
+  const known = writePools.get(connection)
+  writePools.delete(connection)
+  if (known) void known.pool.end().catch(() => {})
 }
 
 /** Eine Transaktion mit Zeitlimit (KILL QUERY nach 10 s); `fn` entscheidet über COMMIT, sonst ROLLBACK */
@@ -225,11 +232,11 @@ async function insertWriteLog(exec: Conn | Pool, e: WriteLogEntry): Promise<numb
  * Andere Verbindungen: null hier, `writeLogAfter` trägt sie nach dem COMMIT in die Portal-Datenbank ein.
  */
 async function writeLogInTx(conn: Conn, e: WriteLogEntry): Promise<number | null> {
-  return e.connection === 'portal' ? insertWriteLog(conn, e) : null
+  return e.connection === PORTAL_KEY ? insertWriteLog(conn, e) : null
 }
 async function writeLogAfter(e: WriteLogEntry, id: number | null): Promise<number> {
   if (id !== null) return id
-  return insertWriteLog((await useWritePool('portal')).pool, e)
+  return insertWriteLog((await useWritePool(PORTAL_KEY)).pool, e)
 }
 
 /* ---------- Ändern per SQL ---------- */

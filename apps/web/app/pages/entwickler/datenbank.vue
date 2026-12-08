@@ -4,8 +4,9 @@
  * Reiter: Übersicht (Speicher gegen Kontingent + zuletzt gelaufene Abfragen), Daten (Datagrid je Tabelle mit Filtern,
  * Sortierung, Bezügen), Datensatz (alles zu einem Mitglied, einer Mission oder einer anderen Zeile), SQL-Konsole (nur lesende Anweisungen über den Lese-Benutzer), Schema (Struktur, Größen,
  * Migrationen), Protokoll (jede Abfrage, 180 Tage), Änderungen (Schreibmodus für freigegebene Personen: Probelauf,
- * Bestätigung, Rückgängig), Verbindungen (Stufe 3: Arma-3-Datenbank und Lese-Benutzer im Portal hinterlegen). Oben
- * die Wahl der Verbindung (Portal oder Arma 3, ?c=arma); Protokoll, Änderungen und Verbindungen gelten für beide.
+ * Bestätigung, Rückgängig), Verbindungen (Stufe 3: weitere MySQL-Datenbanken wie Arma 3 und den Lese-Benutzer im
+ * Portal hinterlegen). Oben die Wahl der Verbindung (Portal oder eine weitere, ?c=<schlüssel>); Protokoll, Änderungen
+ * und Verbindungen gelten für alle.
  * Alte Links ?tab=speicher|tabellen|migrationen landen weiter richtig.
  */
 import { apiError } from '~/utils/format'
@@ -27,7 +28,6 @@ const TABS = [
   { key: 'verbindungen' as const, label: 'Verbindungen' },
 ]
 const { conn, withConn } = useDbConnection()
-const CONNS = [{ key: 'portal' as const, label: 'Portal' }, { key: 'arma' as const, label: 'Arma 3' }]
 /** Frühere Reiter von 06 Datenbank → neuer Ort */
 const OLD_TABS: Record<string, Record<string, string>> = {
   speicher: {},
@@ -44,7 +44,7 @@ const tab = computed<Tab>({
 const openTable = (t: 'daten' | 'schema', table: string, f?: string) => router.replace({ query: withConn(f ? { tab: t, t: table, f } : { tab: t, t: table }) })
 const openBundle = (table: string, id: string) => router.replace({ query: withConn({ tab: 'datensatz', root: table, id }) })
 /** Verbindung wechseln: Reiter bleibt, tabellenbezogene Angaben fallen weg */
-function pickConn(c: 'portal' | 'arma') {
+function pickConn(c: string) {
   const q: Record<string, string> = tab.value === 'uebersicht' ? {} : { tab: tab.value }
   void router.replace({ query: c === 'portal' ? q : { ...q, c } })
 }
@@ -53,7 +53,12 @@ const infoQuery = computed(() => withConn({}))
 const [{ data: info, error: infoError, refresh: refreshInfo }, { data, error, refresh }] = await Promise.all([
   useFetch('/api/dev/db/info', { query: infoQuery }),
   useFetch('/api/dev/database'),
+  useFetch<DbConnectionsView>('/api/dev/db/connections', { key: DB_CONNECTIONS_KEY }),
 ])
+const { list: conns, refresh: refreshConns } = useDbConnectionList()
+async function onConnectionsChanged() {
+  await Promise.all([refreshConns(), refreshInfo()])
+}
 const { refresh: refreshStatus } = useDevStatus()
 // Schreiben (Stufe 2): Freigabeliste und eigener Schreibmodus
 const { data: access, refresh: refreshAccess } = await useFetch('/api/dev/db/write')
@@ -74,19 +79,19 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
         data-testid="db-connection"
       >
         <div
-          class="flex w-fit overflow-hidden rounded-md border border-line-control"
+          class="flex w-fit max-w-full flex-wrap overflow-hidden rounded-md border border-line-control"
           role="tablist"
           aria-label="Verbindung"
         >
           <button
-            v-for="c in CONNS"
+            v-for="c in conns"
             :key="c.key"
             type="button"
             role="tab"
             :aria-selected="conn === c.key"
             class="cursor-pointer border-0 px-3.5 py-1.5 text-[13px]"
             :class="conn === c.key ? 'bg-accent text-on-accent' : 'bg-bg text-ink-soft'"
-            :data-testid="`db-conn-${c.key}`"
+            :data-testid="`db-pick-${c.key}`"
             @click="pickConn(c.key)"
           >
             {{ c.label }}
@@ -132,7 +137,7 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
       />
       <DevDbConnections
         v-else-if="tab === 'verbindungen'"
-        @changed="refreshInfo"
+        @changed="onConnectionsChanged"
       />
       <DevDbLog v-else-if="tab === 'protokoll'" />
       <p
@@ -142,7 +147,7 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
       >
         {{ apiError(fault).message }}
         <EuButton
-          v-if="conn === 'arma'"
+          v-if="conn !== 'portal'"
           size="s"
           class="ml-2"
           data-testid="db-conn-setup"

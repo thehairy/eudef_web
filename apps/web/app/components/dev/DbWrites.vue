@@ -5,7 +5,6 @@
  * (nur im Schreibmodus, nur wenn die Zeilen seither niemand geändert hat).
  */
 import { apiError, fmtWhen } from '~/utils/format'
-import { DB_CONN_LABEL, type DbConn } from '~/composables/useDbConnection'
 
 interface Access {
   writer: boolean
@@ -18,6 +17,7 @@ interface Access {
 const props = defineProps<{ access: Access }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
+const { labelOf } = useDbConnectionList()
 
 interface Write {
   id: number
@@ -107,7 +107,7 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
               variant="muted"
               data-testid="db-write-conn"
             >
-              {{ DB_CONN_LABEL[w.connection as DbConn] ?? w.connection }}
+              {{ labelOf(w.connection) }}
             </EuChip>
             <span class="font-mono text-ink">{{ w.table }}</span>
             <span class="text-ink-muted">· {{ w.rows }} {{ w.rows === 1 ? 'Zeile' : 'Zeilen' }} · {{ w.callsign ?? '–' }} · {{ fmtWhen(w.at) }}</span>

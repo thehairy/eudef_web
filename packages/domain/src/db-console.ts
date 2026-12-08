@@ -415,6 +415,28 @@ export function dbWriteNeedsConfirm(check: { kind: DbWriteKind, hasWhere: boolea
   return rows >= DB_WRITE.confirmFrom || (check.kind !== 'insert' && !check.hasWhere)
 }
 
+/* ---------- Verbindungen ---------- */
+
+/** Schlüssel einer Verbindung (steht in ?c= und im Protokoll): klein, Ziffern, Bindestrich, höchstens 32 Zeichen */
+export const DB_CONNECTION_KEY = /^[a-z0-9][a-z0-9-]{0,31}$/
+/** Höchstens so viele weitere Verbindungen neben dem Portal */
+export const DB_MAX_CONNECTIONS = 10
+
+/** Freier Schlüssel aus dem Namen einer Verbindung („Arma 3 Test“ → arma-3-test, belegt → arma-3-test-2) */
+export function dbConnectionKeyFor(label: string, taken: Iterable<string>): string {
+  const base = label.toLowerCase()
+    .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .normalize('NFKD').replace(/[\u0300-\u036F]/g, '')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '')
+    .slice(0, 24).replace(/-+$/, '') || 'db'
+  const used = new Set([...taken, 'portal'])
+  if (!used.has(base)) return base
+  for (let i = 2; ; i++) {
+    const key = `${base}-${i}`
+    if (!used.has(key)) return key
+  }
+}
+
 /** EXPLAIN vor eine SELECT-Abfrage setzen (Knopf „Erklären“) */
 export function explainSql(sql: string): string {
   return `EXPLAIN ${sql}`
