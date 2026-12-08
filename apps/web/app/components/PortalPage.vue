@@ -4,8 +4,9 @@
  * zum nächsten veröffentlichten Einsatz („–“, solange keiner ansteht) und die Glocke des Benachrichtigungscenters
  * (nur für Freigeschaltete), davor der Knopf „Feedback“ zu Feedback & Wünschen (merkt sich die Seite, von der man kommt).
  * Unter 900px wandern Pfad, Titel, Feedback und Glocke per Teleport in die Kopfleiste des Layouts, der Countdown in den Streifen darunter.
- * Superuser sehen davor den Knopf „Entwickler“ ins Entwicklerportal (/entwickler); dort steht statt Feedback
- * „Einsatzportal“ (zurück), der Pfad beginnt mit „ENTWICKLERPORTAL“ und statt des Countdowns steht der Deploy-Stand.
+ * Superuser sehen davor den Knopf „Entwickler“ ins Entwicklerportal (/entwickler); dort steht statt „Entwickler“
+ * „Einsatzportal“ (zurück), Feedback bleibt (merkt sich die Entwicklerseite), der Pfad beginnt mit „ENTWICKLERPORTAL“
+ * und statt des Countdowns steht der Deploy-Stand.
  */
 import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
 
@@ -156,7 +157,6 @@ const crumb = computed(() => {
               <span class="max-[899px]:sr-only">Einsatzportal</span>
             </NuxtLink>
             <NuxtLink
-              v-else
               :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
               :class="BTN"
               title="Feedback oder Wunsch zum Portal einreichen"

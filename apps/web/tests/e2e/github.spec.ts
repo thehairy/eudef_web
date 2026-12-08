@@ -38,7 +38,8 @@ test.describe('Entwicklerportal › GitHub', () => {
     await expect(page.getByRole('heading', { name: 'Übersicht' })).toBeVisible()
     await expect(page.getByTestId('dev-tile').filter({ hasText: 'GitHub' })).toBeVisible()
     await expect(page.getByTestId('dev-portal-button')).toBeVisible()
-    await expect(page.getByTestId('feedback-button')).toHaveCount(0)
+    // Feedback gibt es auch hier; es merkt sich die Entwicklerseite
+    await expect(page.getByTestId('feedback-button')).toHaveAttribute('href', '/portal/feedback?von=/entwickler')
     if (variantOf(info.project.name) === 1) {
       await expect(page.getByTestId('portal-subtitle')).toHaveText('ENTWICKLERPORTAL')
       await page.getByRole('navigation', { name: 'Entwicklerportal-Navigation' }).getByRole('link', { name: /GitHub/ }).click()
