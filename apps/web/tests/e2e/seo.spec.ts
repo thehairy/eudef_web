@@ -53,6 +53,14 @@ test.describe('SEO', () => {
     for (const img of imgs) expect(img, img).toMatch(/\salt="[^"]+"/)
   })
 
+  test('Impressum und Datenschutz tragen noindex', async ({ request }) => {
+    for (const path of ['/impressum', '/datenschutz']) {
+      const html = await (await request.get(path)).text()
+      expect(html, path).toContain('<meta name="robots" content="noindex, follow">')
+    }
+    expect(await (await request.get('/')).text()).not.toContain('name="robots"')
+  })
+
   test('Portal, Login und Entwicklerportal tragen noindex', async ({ request }) => {
     for (const path of ['/portal', '/portal/missionen', '/login', '/entwickler']) {
       const res = await request.get(path, { maxRedirects: 0 })
