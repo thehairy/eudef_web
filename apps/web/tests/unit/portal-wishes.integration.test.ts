@@ -54,7 +54,7 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     // fremde Person sieht die Datei nicht, Superuser schon
     expect(await loadWishFile(db, { id: ids.probe, isSuperuser: false }, file.id)).toBeNull()
     expect(await loadWishFile(db, { id: ids.chef, isSuperuser: true }, file.id)).not.toBeNull()
-    expect(await find(a.id)).toMatchObject({ by: `${tag}-muster`, priority: 'mid', assignee: null })
+    expect(await find(a.id)).toMatchObject({ by: `${tag}-muster`, priority: 'mid', assignees: [] })
   })
 
   it('Fehler bringen Browser und Bildschirm mit, andere Arten nicht', async () => {
@@ -72,13 +72,13 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
 
   it('Superuser legen Tickets direkt im Board an: Stand, Priorität, Zuständig, ohne Nachricht', async () => {
     const before = (await loadInbox(db, me('chef'), { readOnly: true })).items.length
-    const t = await createTicket(db, me('chef'), { kind: 'bug', title: `${tag} Selbst angelegt`, body: 'Gefunden beim Testen', status: 'planned', priority: 'high', assigneeId: ids.chef })
+    const t = await createTicket(db, me('chef'), { kind: 'bug', title: `${tag} Selbst angelegt`, body: 'Gefunden beim Testen', status: 'planned', priority: 'high', assigneeIds: [ids.chef] })
     expect(t.key).toMatch(/^BUG-\d+$/)
-    expect(await find(t.id)).toMatchObject({ status: 'planned', priority: 'high', assignee: { id: ids.chef }, by: `${tag}-chef`, client: null })
-    expect((await find(t.id)).entries.map(e => [e.internal, e.body])).toEqual([[true, 'Im Ticket-Board angelegt']])
+    expect(await find(t.id)).toMatchObject({ status: 'planned', priority: 'high', assignees: [{ id: ids.chef }], by: `${tag}-chef`, client: null })
+    expect((await find(t.id)).entries.map(e => [e.internal, e.body])).toEqual([[true, `Im Ticket-Board angelegt · Zuständig: ${tag}-chef`]])
     expect((await myWishes(db, ids.chef)).some(w => w.id === t.id)).toBe(true)
     expect((await loadInbox(db, me('chef'), { readOnly: true })).items.length).toBe(before)
-    await expect(createTicket(db, me('chef'), { kind: 'wish', title: `${tag} Fremd zuständig`, body: 'x', assigneeId: ids.probe })).rejects.toMatchObject({ status: 400 })
+    await expect(createTicket(db, me('chef'), { kind: 'wish', title: `${tag} Fremd zuständig`, body: 'x', assigneeIds: [ids.probe] })).rejects.toMatchObject({ status: 400 })
   })
 
   it('Unbekannte Dateitypen werden abgelehnt', async () => {
@@ -93,7 +93,7 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
 
   it('Stand + Kommentar in einem Speichern: genau eine Nachricht; Internes benachrichtigt nicht', async () => {
     const [w] = await myWishes(db, ids.muster)
-    const r1 = await updateWish(db, me('chef'), w!.id, upd({ priority: 'high', assigneeId: ids.chef, comment: 'intern', internal: true, pulls: [4711] }))
+    const r1 = await updateWish(db, me('chef'), w!.id, upd({ priority: 'high', assigneeIds: [ids.chef], comment: 'intern', internal: true, pulls: [4711] }))
     expect(r1).toMatchObject({ changed: true, notified: false })
     expect((await loadInbox(db, me('muster'))).items).toHaveLength(0)
 
@@ -113,7 +113,7 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     expect(JSON.stringify(after)).not.toContain('4711')
 
     const full = await find(w!.id)
-    expect(full).toMatchObject({ priority: 'high', assignee: { id: ids.chef }, statusChangedBy: `${tag}-chef` })
+    expect(full).toMatchObject({ priority: 'high', assignees: [{ id: ids.chef }], statusChangedBy: `${tag}-chef` })
     expect(full.pulls.map(p => p.number)).toEqual([4711])
     expect(full.entries.some(e => e.internal && e.body === 'intern')).toBe(true)
 
