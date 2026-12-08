@@ -1,12 +1,12 @@
 <script setup lang="ts">
 /*
  * Entwicklerportal › 02 Deploy (nur Superuser): der Weg vom Entwicklungszweig ins Live-Portal in fünf Schritten,
- * was auf den nächsten Deploy wartet (mit Migrationen und Stand im Changelog), womit das Portal gerade läuft und die
- * letzten Deploys. Deploy-PR anlegen und mergen nur auf Knopfdruck, gemergt immer per Merge-Commit.
+ * die PRs in drei Spalten (Offen = in main, noch nicht deployt · Wird deployt = Deploy-PR gemergt, Portal läuft noch
+ * mit dem alten Stand · Live = im laufenden Stand) und die letzten Deploys. Deploy-PR anlegen und mergen nur auf Knopfdruck, gemergt immer per Merge-Commit.
  * Hängt der Deploy bei Plesk („Jetzt Pull“ vergessen), sagt die Seite das und was zu tun ist. Läuft gerade etwas,
  * fragt sie jede Minute neu. Jeder Superuser kann sein eigenes GitHub-Token hinterlegen, mit dem er anlegt und mergt.
  */
-import { DEPLOY_IN_FLIGHT, deployDuration, deployWhen } from '@eudef/domain'
+import { DEPLOY_IN_FLIGHT, type DeployScene, deployDuration, deployWhen } from '@eudef/domain'
 import type { DeployDone } from '~/utils/deploy'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
 
@@ -74,6 +74,15 @@ const CHIP = {
   stuck: { variant: 'pending', text: 'Veraltet' },
   unknown: { variant: 'dim', text: 'Stand unbekannt' },
 } as const
+/* Spalte „Wird deployt“: wo der Deploy gerade steht */
+const FLIGHT: Partial<Record<DeployScene, { variant: 'pending' | 'danger', text: string, edge: string }>> = {
+  building: { variant: 'pending', text: 'Workflow baut', edge: 'border-l-accent' },
+  pulling: { variant: 'pending', text: 'Plesk holt', edge: 'border-l-accent' },
+  stuck: { variant: 'pending', text: 'Plesk hat nicht geholt', edge: 'border-l-warn' },
+  failed: { variant: 'danger', text: 'Workflow gescheitert', edge: 'border-l-danger-text' },
+}
+const deployingCount = computed(() => data.value?.deploying.reduce((n, d) => n + (d.prs?.length ?? 0), 0) ?? 0)
+const deployingNumbers = computed(() => new Set(data.value?.deploying.map(d => d.number) ?? []))
 const short = (sha: string | null | undefined) => (sha ? sha.slice(0, 7) : '–')
 const when = (iso: string | null | undefined) => deployWhen(iso, new Date(now.value))
 const changelogTag = { open: 'Für Mitglieder', taken: 'Im Changelog', internal: 'Intern' } as const
@@ -243,15 +252,18 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
         @changed="refresh"
       />
 
-      <div class="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
+      <div
+        class="grid items-start gap-4 min-[1200px]:grid-cols-3"
+        data-testid="deploy-lanes"
+      >
         <EuCard data-testid="deploy-waiting">
           <EuCardHead>
-            <EuLabel>WARTET AUF {{ data.branches.branch.toUpperCase() }} → {{ data.branches.liveBranch.toUpperCase() }} ({{ data.waiting?.length ?? '?' }})</EuLabel>
-            <span
-              v-if="data.running.number && data.waiting?.length"
-              class="text-[12px] text-ink-dim"
-            >seit #{{ data.running.number }}</span>
+            <EuLabel>OFFEN ({{ data.waiting?.length ?? '?' }})</EuLabel>
+            <span class="text-[12px] text-ink-dim">{{ data.open ? `im Deploy-PR #${data.open.number}` : data.waiting?.length ? 'wartet auf den Deploy-PR' : '' }}</span>
           </EuCardHead>
+          <p class="m-0 border-b border-line px-5 py-2 text-[12px] text-ink-muted">
+            In {{ data.branches.branch }} gemergt, noch nicht in {{ data.branches.liveBranch }}{{ data.running.number ? ` · seit #${data.running.number}` : '' }}
+          </p>
           <p
             v-if="!data.waiting"
             class="m-0 px-5 py-4 text-[14px] text-ink-muted"
@@ -262,60 +274,41 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
             v-else-if="!data.waiting.length"
             class="m-0 px-5 py-4 text-[14px] text-ink-muted"
           >
-            {{ data.branches.branch }} ist komplett live. Neue PRs in {{ data.branches.branch }} erscheinen hier.
+            Nichts offen. Neue PRs in {{ data.branches.branch }} erscheinen hier.
           </p>
           <template v-else>
             <ul class="m-0 list-none p-0">
-              <li
+              <DevDeployPull
                 v-for="p in data.waiting"
                 :key="p.number"
-                class="grid grid-cols-[56px_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1 border-t border-line px-5 py-3 first:border-t-0 max-[600px]:grid-cols-[48px_minmax(0,1fr)]"
+                :number="p.number"
+                :title="p.title"
+                :url="p.url"
+                :migrations="p.migrations"
                 data-testid="deploy-waiting-pull"
               >
-                <a
-                  :href="p.url"
-                  target="_blank"
-                  rel="noopener"
-                  class="font-mono text-[13px] leading-[1.6] font-semibold text-accent-text no-underline hover:underline"
-                >#{{ p.number }}</a>
-                <div class="min-w-0">
-                  <div class="text-[14px] leading-[1.4] font-semibold text-ink">
-                    {{ p.title }}
-                  </div>
-                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-dim">
-                    <EuChip
-                      v-for="m in p.migrations"
-                      :key="m"
-                      variant="pending"
-                      size="s"
-                      data-testid="deploy-migration"
-                    >
-                      Migration {{ m }}
-                    </EuChip>
-                    <EuChip
-                      v-if="p.stack"
-                      size="s"
-                    >
-                      Stack {{ p.stack.position }}/{{ p.stack.size }}
-                    </EuChip>
-                    <EuChip
-                      v-if="p.changelog"
-                      :variant="p.changelog === 'internal' ? 'dim' : 'muted'"
-                      size="s"
-                    >
-                      {{ changelogTag[p.changelog] }}
-                    </EuChip>
-                    <span v-if="p.additions !== null"><span class="text-ok-text">+{{ p.additions.toLocaleString('de-DE') }}</span> <span class="text-danger-text">−{{ p.deletions?.toLocaleString('de-DE') }}</span></span>
-                  </div>
-                </div>
-                <span class="text-right font-mono text-[11px] leading-[1.6] whitespace-nowrap text-ink-dim max-[600px]:col-start-2 max-[600px]:text-left">gemergt {{ when(p.mergedAt) }}<br class="max-[600px]:hidden"> {{ p.author }}</span>
-              </li>
+                <EuChip
+                  v-if="p.stack"
+                  size="s"
+                >
+                  Stack {{ p.stack.position }}/{{ p.stack.size }}
+                </EuChip>
+                <EuChip
+                  v-if="p.changelog"
+                  :variant="p.changelog === 'internal' ? 'dim' : 'muted'"
+                  size="s"
+                >
+                  {{ changelogTag[p.changelog] }}
+                </EuChip>
+                <span v-if="p.additions !== null"><span class="text-ok-text">+{{ p.additions.toLocaleString('de-DE') }}</span> <span class="text-danger-text">−{{ p.deletions?.toLocaleString('de-DE') }}</span></span>
+                <span class="font-mono text-[11px]">{{ when(p.mergedAt) }} · {{ p.author }}</span>
+              </DevDeployPull>
             </ul>
-            <div class="flex flex-col gap-2.5 border-t border-line px-5 py-3.5">
-              <EuNotice
-                v-if="data.migrations.length"
-                variant="warn"
-              >
+            <div
+              v-if="data.migrations.length"
+              class="border-t border-line px-5 py-3.5"
+            >
+              <EuNotice variant="warn">
                 <b>{{ data.migrations.length === 1 ? 'Migration' : 'Migrationen' }} {{ data.migrations.join(', ') }}</b> {{ data.migrations.length === 1 ? 'läuft' : 'laufen' }} beim Start automatisch (mit Datenbank-Sperre). Vorher eine Datenbank-Sicherung in Plesk anlegen; der Dialog fragt danach.
               </EuNotice>
             </div>
@@ -332,30 +325,95 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
           </p>
         </EuCard>
 
+        <EuCard
+          :class="data.deploying.length ? `border-l-[3px] ${FLIGHT[data.scene]?.edge ?? 'border-l-accent'}` : ''"
+          data-testid="deploy-deploying"
+        >
+          <EuCardHead>
+            <EuLabel>WIRD DEPLOYT ({{ deployingCount }})</EuLabel>
+            <EuChip
+              v-if="data.deploying.length && FLIGHT[data.scene]"
+              :variant="FLIGHT[data.scene]!.variant"
+              size="s"
+              data-testid="deploy-deploying-state"
+            >
+              {{ FLIGHT[data.scene]!.text }}
+            </EuChip>
+          </EuCardHead>
+          <p class="m-0 px-5 py-2 text-[12px] text-ink-muted">
+            In {{ data.branches.liveBranch }} gemergt, Portal läuft noch mit dem alten Stand
+          </p>
+          <p
+            v-if="!data.deploying.length"
+            class="m-0 border-t border-line px-5 py-4 text-[14px] text-ink-muted"
+          >
+            Gerade läuft kein Deploy. Nach dem Mergen des Deploy-PRs stehen seine PRs hier, bis das Portal mit dem neuen Stand neu gestartet ist.
+          </p>
+          <div
+            v-for="d in data.deploying"
+            :key="d.number"
+            class="border-t border-line"
+          >
+            <div class="flex flex-wrap items-baseline justify-between gap-2 bg-surface-300/40 px-5 py-2 text-[12px] text-ink-muted">
+              <a
+                :href="d.url"
+                target="_blank"
+                rel="noopener"
+                class="font-semibold text-ink"
+              >Deploy-PR #{{ d.number }}</a>
+              <span class="font-mono text-[11px]">gemergt {{ when(d.mergedAt) }}</span>
+            </div>
+            <p
+              v-if="d.prs === null"
+              class="m-0 px-5 py-3 text-[13px] text-ink-muted"
+            >
+              Welche PRs drin sind, ist nicht bekannt.
+            </p>
+            <p
+              v-else-if="!d.prs.length"
+              class="m-0 px-5 py-3 text-[13px] text-ink-muted"
+            >
+              Keine PRs.
+            </p>
+            <ul
+              v-else
+              class="m-0 list-none p-0"
+            >
+              <DevDeployPull
+                v-for="p in d.prs"
+                :key="p.number"
+                :number="p.number"
+                :title="p.title"
+                :url="p.url"
+                :migrations="p.migrations"
+                data-testid="deploy-deploying-pull"
+              />
+            </ul>
+          </div>
+        </EuCard>
+
         <EuCard data-testid="deploy-live">
           <EuCardHead>
-            <EuLabel>LÄUFT JETZT</EuLabel>
-            <span class="flex items-center gap-2">
-              <EuChip
-                :variant="CHIP[data.scene].variant"
-                size="s"
-              >{{ CHIP[data.scene].text }}</EuChip>
-            </span>
+            <EuLabel>LIVE ({{ data.running.prs.length }})</EuLabel>
+            <EuChip
+              :variant="CHIP[data.scene].variant"
+              size="s"
+            >
+              {{ CHIP[data.scene].text }}
+            </EuChip>
           </EuCardHead>
-          <div class="flex flex-col gap-3.5 px-5 py-4">
-            <dl class="m-0 grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-x-4.5 gap-y-3">
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <dt><EuLabel>VERSION</EuLabel></dt>
-                <dd
-                  class="m-0 font-display text-[26px] leading-none font-bold text-ink"
-                  data-testid="deploy-live-number"
-                >
-                  {{ data.running.number ? `#${data.running.number}` : data.running.short ?? '–' }}
-                </dd>
-              </div>
+          <div class="flex flex-col gap-3 border-b border-line px-5 py-3.5">
+            <div class="flex items-baseline gap-2.5">
+              <span
+                class="font-display text-[26px] leading-none font-bold text-ink"
+                data-testid="deploy-live-number"
+              >{{ data.running.number ? `#${data.running.number}` : data.running.short ?? '–' }}</span>
+              <span class="text-[12px] text-ink-muted">läuft seit {{ when(data.running.startedAt) }}</span>
+            </div>
+            <dl class="m-0 grid grid-cols-2 gap-x-4 gap-y-2.5 text-[13px]">
               <div class="flex min-w-0 flex-col gap-0.5">
                 <dt><EuLabel>COMMIT</EuLabel></dt>
-                <dd class="m-0 font-mono text-[14px] text-ink">
+                <dd class="m-0 font-mono text-ink">
                   <a
                     v-if="data.running.commit"
                     :href="`${data.repoUrl}/commit/${data.running.commit}`"
@@ -366,45 +424,50 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
                   <template v-else>
                     unbekannt
                   </template>
-                  <small class="block font-sans text-[12px] text-ink-dim">{{ data.branches.liveBranch }} {{ short(data.heads.live) }} · {{ data.branches.branch }} {{ short(data.heads.main) }}</small>
+                  <small class="block font-sans text-[11px] text-ink-dim">{{ data.branches.liveBranch }} {{ short(data.heads.live) }} · {{ data.branches.branch }} {{ short(data.heads.main) }}</small>
                 </dd>
               </div>
               <div class="flex min-w-0 flex-col gap-0.5">
                 <dt><EuLabel>GEBAUT</EuLabel></dt>
-                <dd class="m-0 text-[14px] text-ink">
+                <dd class="m-0 text-ink">
                   {{ data.running.builtAt ? when(data.running.builtAt) : '–' }}
+                  <small class="block text-[11px] text-ink-dim">Node {{ data.running.node.replace(/^v/, '') }}</small>
                 </dd>
               </div>
-              <div class="flex min-w-0 flex-col gap-0.5">
-                <dt><EuLabel>GESTARTET</EuLabel></dt>
-                <dd class="m-0 text-[14px] text-ink">
-                  {{ when(data.running.startedAt) }} <small class="text-[12px] text-ink-dim">Node {{ data.running.node.replace(/^v/, '') }}</small>
-                </dd>
-              </div>
-              <div class="flex min-w-0 flex-col gap-0.5">
+              <div class="col-span-2 flex min-w-0 flex-col gap-0.5">
                 <dt><EuLabel>MIGRATIONEN</EuLabel></dt>
-                <dd class="m-0 text-[14px] text-ink">
+                <dd class="m-0 text-ink">
                   {{ data.running.migrations ?? '–' }} eingespielt <small
                     v-if="data.running.migrateMs !== null"
-                    class="text-[12px] text-ink-dim"
+                    class="text-[11px] text-ink-dim"
                   >Start {{ deployDuration(data.running.migrateMs) }}</small>
                 </dd>
               </div>
             </dl>
-            <div
-              v-if="data.running.prs.length"
-              class="flex flex-col gap-1.5"
-            >
-              <EuLabel>ENTHÄLT</EuLabel>
-              <div
-                v-for="p in data.running.prs"
-                :key="p.number"
-                class="flex items-start gap-2 text-[13px] text-ink-soft"
-              >
-                <span class="font-mono text-accent-text">#{{ p.number }}</span><span>{{ p.title }}</span>
-              </div>
-            </div>
           </div>
+          <p
+            v-if="!data.running.prs.length"
+            class="m-0 px-5 py-4 text-[14px] text-ink-muted"
+          >
+            {{ data.running.number ? 'Dieser Deploy enthält keine bekannten PRs.' : 'Welche PRs live sind, ist nicht bekannt.' }}
+          </p>
+          <ul
+            v-else
+            class="m-0 list-none p-0"
+          >
+            <DevDeployPull
+              v-for="p in data.running.prs"
+              :key="p.number"
+              :number="p.number"
+              :title="p.title"
+              :url="p.url"
+              :migrations="p.migrations"
+              data-testid="deploy-live-pull"
+            />
+          </ul>
+          <p class="m-0 border-t border-line px-5 py-2.5 text-[12px] text-ink-muted">
+            Ältere Deploys stehen unten im Verlauf.
+          </p>
         </EuCard>
       </div>
 
@@ -482,6 +545,13 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
                     size="s"
                   >
                     Live
+                  </EuChip>
+                  <EuChip
+                    v-else-if="deployingNumbers.has(h.number)"
+                    variant="pending"
+                    size="s"
+                  >
+                    Wird deployt
                   </EuChip>
                 </td>
               </tr>

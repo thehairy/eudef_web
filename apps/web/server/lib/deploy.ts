@@ -10,7 +10,7 @@
  */
 import { desc, schema as s, sql } from '@eudef/db'
 import {
-  checksState, DEPLOY_HISTORY, DEPLOY_IN_FLIGHT, type DeployScene, deployContents, deployPullBody, deployPullTitle, deployScene,
+  checksState, DEPLOY_HISTORY, type DeployScene, deployContents, deploysInFlight, deployPullBody, deployPullTitle, deployScene,
   type DeployStep, deploySteps, packageSource, parseBuildVersion, sameSha,
 } from '@eudef/domain'
 import { z } from 'zod'
@@ -194,6 +194,25 @@ export interface WaitingPull {
   stack: StackPlace | null
 }
 
+/** PR in einem Deploy (laufend oder unterwegs) */
+export interface DeployPull {
+  number: number
+  title: string
+  url: string
+  migrations: string[]
+}
+
+/** Deploy-PR, der gemergt ist, dessen Stand aber noch nicht läuft */
+export interface DeployInFlight {
+  number: number
+  title: string
+  url: string
+  mergedAt: string
+  /** null = unbekannt */
+  prs: DeployPull[] | null
+  migrations: string[]
+}
+
 export interface DeployHistoryRow {
   number: number
   title: string
@@ -212,10 +231,12 @@ export interface DeployState {
   scene: DeployScene
   steps: DeployStep[]
   branches: { branch: string, liveBranch: string, packageBranch: string }
-  running: BuildInfo & { short: string | null, number: number | null, prs: { number: number, title: string }[], migrations: number | null }
+  running: BuildInfo & { short: string | null, number: number | null, prs: DeployPull[], migrations: number | null }
   heads: { main: string, live: string, package: string | null }
   waiting: WaitingPull[] | null
   migrations: string[]
+  /** Gemergte Deploy-PRs, deren Stand noch nicht läuft (Workflow baut, Plesk holt …), neueste zuerst */
+  deploying: DeployInFlight[]
   open: {
     number: number
     title: string
@@ -362,6 +383,18 @@ export async function loadDeployState(db: Db, cfg: GithubConfig, d: DeployConfig
 
   const openPulls = await loadOpenPulls(cfg, now).then(r => r.pulls.length, () => 0)
   const livePrs = liveDeploy ? contents.get(liveDeploy.number) ?? [] : []
+  const pullView = (n: number): DeployPull => {
+    const e = byNumber.get(n)
+    return { number: n, title: e?.title ?? '', url: e?.url ?? `https://github.com/${cfg.repo}/pull/${n}`, migrations: infos.get(n)?.migrations ?? [] }
+  }
+  const deploying = deploysInFlight(history, scene).map(h => ({
+    number: h.number,
+    title: h.title,
+    url: h.url,
+    mergedAt: h.mergedAt,
+    prs: h.prs === null ? null : h.prs.map(pullView),
+    migrations: h.migrations,
+  }))
   return {
     scene,
     steps,
@@ -370,12 +403,13 @@ export async function loadDeployState(db: Db, cfg: GithubConfig, d: DeployConfig
       ...info,
       short: info.commit ? info.commit.slice(0, 7) : null,
       number: liveDeploy?.number ?? null,
-      prs: livePrs.map(n => ({ number: n, title: byNumber.get(n)?.title ?? '' })),
+      prs: livePrs.map(pullView),
       migrations,
     },
     heads: { main: sn.main, live: sn.live.sha, package: sn.pkg?.source ?? null },
     waiting,
     migrations: waitingMigrations,
+    deploying,
     open,
     run: runView,
     packageAt: sn.pkg?.at ?? null,
@@ -400,7 +434,7 @@ export async function loadDeploySummary(db: Db, cfg: GithubConfig, d: DeployConf
     migrations: st.migrations,
     open: st.open?.number ?? null,
     /** Deploy-PR, der gerade ausgerollt wird (building … stuck) */
-    deploying: DEPLOY_IN_FLIGHT.includes(st.scene) ? st.history[0]?.number ?? null : null,
+    deploying: st.deploying[0]?.number ?? null,
     failedRun: st.scene === 'failed' ? st.run?.url ?? null : null,
     packageAt: st.packageAt,
     startedAt: st.running.startedAt,
