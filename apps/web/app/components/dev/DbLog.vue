@@ -6,10 +6,10 @@
  */
 import { DB_LOG_KINDS, DB_LOG_LABEL, type DbLogKind } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
-import { DB_CONN_LABEL, type DbConn } from '~/composables/useDbConnection'
 
 const props = withDefaults(defineProps<{ compact?: boolean }>(), { compact: false })
 const emit = defineEmits<{ all: [] }>()
+const { labelOf } = useDbConnectionList()
 
 interface Entry {
   id: number
@@ -184,7 +184,7 @@ function variant(k: string) {
               size="s"
               variant="muted"
               data-testid="db-log-conn"
-            >{{ DB_CONN_LABEL[e.connection as DbConn] ?? e.connection }}</EuChip>
+            >{{ labelOf(e.connection) }}</EuChip>
           </span>
           <code
             class="min-w-0 truncate font-mono text-[12px] text-ink-soft"

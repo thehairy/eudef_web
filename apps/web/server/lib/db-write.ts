@@ -5,16 +5,22 @@
  * der Tabellenname eingetippt werden. Mehr als 1.000 Zeilen auf einmal nur per Migration. Vorher/Nachher landet in
  * db_write_log, daraus „Rückgängig“ (nur wenn die Zeilen seither niemand geändert hat). Struktur bleibt gesperrt.
  *
- * Verbindung: Portal = der Portal-Benutzer aus NUXT_DATABASE_URL, Arma 3 = die im Portal hinterlegten Zugangsdaten
+ * Verbindung: Portal = der Portal-Benutzer aus NUXT_DATABASE_URL, weitere = die im Portal hinterlegten Zugangsdaten
  * (je ein eigener kleiner Pool). Das Protokoll steht immer in der Portal-Datenbank: beim Portal in derselben
- * Transaktion, bei Arma direkt nach dem COMMIT (zwei Datenbanken, daher nicht in einem Schritt). Die Textprüfung lässt
- * nur einfache UPDATE/DELETE/INSERT auf eine Tabelle durch; DDL ist schon dort gesperrt.
+ * Transaktion, sonst direkt nach dem COMMIT (zwei Datenbanken, daher nicht in einem Schritt).
+ *
+ * Zwei Wege: Einfache UPDATE/DELETE/INSERT auf eine Tabelle (checkWriteSql) laufen mit Vorher/Nachher und lassen sich
+ * zurücknehmen. Alles andere ist eine freie Anweisung (checkRawSql): Daten ändern mit Probelauf, der nur die Zahl der
+ * Zeilen kennt, und bei weiteren Verbindungen auch CREATE/ALTER/DROP/TRUNCATE, Prozeduren und Wartung, ohne Probelauf
+ * und mit eingetipptem Datenbanknamen. Freie Anweisungen laufen auf einer eigenen, danach geschlossenen Verbindung und
+ * lassen sich nicht zurücknehmen. Die Portal-Datenbank ändert ihre Struktur nie hier (nur per Migration), auch nicht
+ * über eine weitere Verbindung, die auf sie zeigt.
  */
 import { createDb, desc, eq, inArray, schema as s } from '@eudef/db'
-import { checkWriteSql, DB_CONSOLE, DB_WRITE, type DbCell, dbWriteNeedsConfirm, type DbWriteKind } from '@eudef/domain'
+import { checkRawSql, checkWriteSql, classifySql, DB_CONSOLE, DB_WRITE, type DbCell, type DbRawKind, dbRawNeedsConfirm, dbWriteNeedsConfirm, type DbWriteKind, isTransactionalEngine } from '@eudef/domain'
 import { z } from 'zod'
-import { type DbColumn, dbErrorText, loadSchema, logQuery, q, toCell, useReadTarget } from './db-console.ts'
-import { connectionUrls, DB_CONNECTION_LABEL, DbConnectionParam, type DbConnectionKey, dbWritersKey, loadWriterIds } from './db-connections.ts'
+import { type DbColumn, dbErrorText, forgetSchema, loadSchema, logQuery, q, toCell, useReadTarget } from './db-console.ts'
+import { connectionUrls, DbConnectionParam, type DbConnectionKey, dbWritersKey, loadWriterIds, PORTAL_KEY } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -101,20 +107,103 @@ async function requireWriteMode(db: Db, actor: Actor, now: Date): Promise<WriteM
 
 /* ---------- Verbindung ---------- */
 
-const writePools = new Map<DbConnectionKey, { url: string, pool: Pool }>()
+interface WritePool { url: string, pool: Pool, identity?: Promise<ServerIdentity> }
+interface ServerIdentity { database: string, host: string, port: number }
+const writePools = new Map<DbConnectionKey, WritePool>()
 
 /** Schreib-Pool je Verbindung; ändern sich die Zugangsdaten, kommt ein neuer */
-async function useWritePool(connection: DbConnectionKey): Promise<{ pool: Pool }> {
+async function useWritePool(connection: DbConnectionKey): Promise<WritePool> {
   const cfg = useRuntimeConfig()
   const urls = await connectionUrls(useDb(), connection, { url: String(cfg.databaseUrl), roUrl: String(cfg.databaseRoUrl ?? '') }, String(cfg.secretKey ?? ''))
-  if (!urls) throw new ServiceError(`Die Verbindung ${DB_CONNECTION_LABEL[connection]} ist noch nicht eingerichtet (Reiter „Verbindungen“).`, 400)
+  if (!urls) throw new ServiceError(`Die Verbindung „${connection}“ ist nicht eingerichtet oder wurde entfernt (Reiter „Verbindungen“).`, 400)
   const known = writePools.get(connection)
   if (known?.url === urls.writeUrl) return known
   if (known) void known.pool.end().catch(() => {})
   const { pool } = createDb({ url: urls.writeUrl, connectionLimit: 2 })
-  const next = { url: urls.writeUrl, pool }
+  const next: WritePool = { url: urls.writeUrl, pool }
   writePools.set(connection, next)
   return next
+}
+
+/** Welche Datenbank auf welchem Server: daran erkennt das Portal eine weitere Verbindung, die auf die Portal-Datenbank zeigt */
+async function identityOf(connection: DbConnectionKey): Promise<ServerIdentity> {
+  const wp = await useWritePool(connection)
+  wp.identity ??= (async () => {
+    const [rows] = await wp.pool.query('SELECT DATABASE() AS db, @@hostname AS host, @@port AS port') as unknown as [{ db: string | null, host: string, port: number }[]]
+    return { database: String(rows[0]?.db ?? ''), host: String(rows[0]?.host ?? ''), port: Number(rows[0]?.port ?? 0) }
+  })()
+  wp.identity.catch(() => {
+    wp.identity = undefined
+  })
+  try {
+    return await wp.identity
+  }
+  catch (e) {
+    throw new ServiceError(dbErrorText(e), 502)
+  }
+}
+
+interface WriteScope {
+  /** Portal-Regeln: keine Struktur, höchstens 1.000 Zeilen, geschützte Spalten tabu */
+  portal: boolean
+  /** Datenbank der Verbindung (zum Bestätigen eintippen) */
+  database: string
+  /** Darf über diese Verbindung nicht angesprochen werden */
+  foreignSchemas: string[]
+}
+
+async function writeScope(connection: DbConnectionKey): Promise<WriteScope> {
+  const portal = await identityOf(PORTAL_KEY)
+  if (connection === PORTAL_KEY) return { portal: true, database: portal.database, foreignSchemas: [] }
+  const own = await identityOf(connection)
+  const sameDb = own.database.toLowerCase() === portal.database.toLowerCase()
+  const same = sameDb && own.host === portal.host && own.port === portal.port
+  return { portal: same, database: own.database, foreignSchemas: sameDb ? [] : [portal.database] }
+}
+
+/**
+ * Freie Anweisungen auf einer eigenen Verbindung, die danach geschlossen wird: was eine Anweisung an der Sitzung ändert
+ * (Variablen, temporäre Tabellen), bleibt nicht im Pool hängen. Zeitlimit per KILL QUERY über den Pool.
+ */
+async function onOwnConnection<T>(connection: DbConnectionKey, timeoutMs: number, fn: (conn: Conn) => Promise<T>): Promise<T> {
+  const wp = await useWritePool(connection)
+  const { pool } = createDb({ url: wp.url, connectionLimit: 1 })
+  let conn: Conn | undefined
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let killed = false
+  try {
+    conn = await pool.getConnection()
+    const id = Number(conn.threadId)
+    timer = setTimeout(() => {
+      killed = true
+      wp.pool.query(`KILL QUERY ${id}`).catch(() => {})
+    }, timeoutMs)
+    return await fn(conn)
+  }
+  catch (e) {
+    if (e instanceof ServiceError) throw e
+    if (killed) throw new ServiceError(`Zeitlimit von ${timeoutMs / 1000} s überschritten und abgebrochen. Die Datenbank hat die Anweisung zurückgerollt.`, 400)
+    throw new ServiceError(dbErrorText(e), 400)
+  }
+  finally {
+    clearTimeout(timer)
+    conn?.release()
+    await pool.end().catch(() => {})
+  }
+}
+
+/** Warnungen der letzten Anweisung (z. B. „Unknown table“ bei DROP … IF EXISTS), höchstens 5 */
+async function warningsOf(conn: Conn, res: unknown): Promise<string[]> {
+  if (!Number((res as { warningStatus?: number } | undefined)?.warningStatus ?? 0)) return []
+  const rows = await rowsOf(conn, 'SHOW WARNINGS LIMIT 5')
+  return rows.map(r => `${String(r.Level ?? '')}: ${String(r.Message ?? '')}`.slice(0, 300))
+}
+
+/** Schreib-Pool einer Verbindung schließen (nach Ändern oder Entfernen im Reiter „Verbindungen“) */
+export function forgetWritePool(connection: DbConnectionKey) {
+  const known = writePools.get(connection)
+  writePools.delete(connection)
+  if (known) void known.pool.end().catch(() => {})
 }
 
 /** Eine Transaktion mit Zeitlimit (KILL QUERY nach 10 s); `fn` entscheidet über COMMIT, sonst ROLLBACK */
@@ -188,7 +277,7 @@ function viewRow(cols: readonly DbColumn[], r: Row): DbCell[] {
   })
 }
 
-interface TableMeta { name: string, columns: DbColumn[], key: string[], autoKey: boolean }
+interface TableMeta { name: string, columns: DbColumn[], key: string[], autoKey: boolean, transactional: boolean }
 
 async function tableMeta(connection: DbConnectionKey, name: string): Promise<TableMeta> {
   const schema = await loadSchema(await useReadTarget(connection))
@@ -197,7 +286,7 @@ async function tableMeta(connection: DbConnectionKey, name: string): Promise<Tab
   const columns = schema.columns.get(real.name) ?? []
   const key = columns.filter(c => c.key === 'PRI').map(c => c.name)
   if (!key.length) throw new ServiceError(`${real.name} hat keinen Primärschlüssel; Änderungen ließen sich nicht rückgängig machen.`, 400)
-  return { name: real.name, columns, key, autoKey: key.length === 1 && /auto_increment/i.test(columns.find(c => c.name === key[0])?.extra ?? '') }
+  return { name: real.name, columns, key, autoKey: key.length === 1 && /auto_increment/i.test(columns.find(c => c.name === key[0])?.extra ?? ''), transactional: isTransactionalEngine(real.engine) }
 }
 
 /** WHERE-Teil für eine Liste von Schlüsseln */
@@ -225,11 +314,11 @@ async function insertWriteLog(exec: Conn | Pool, e: WriteLogEntry): Promise<numb
  * Andere Verbindungen: null hier, `writeLogAfter` trägt sie nach dem COMMIT in die Portal-Datenbank ein.
  */
 async function writeLogInTx(conn: Conn, e: WriteLogEntry): Promise<number | null> {
-  return e.connection === 'portal' ? insertWriteLog(conn, e) : null
+  return e.connection === PORTAL_KEY ? insertWriteLog(conn, e) : null
 }
 async function writeLogAfter(e: WriteLogEntry, id: number | null): Promise<number> {
   if (id !== null) return id
-  return insertWriteLog((await useWritePool('portal')).pool, e)
+  return insertWriteLog((await useWritePool(PORTAL_KEY)).pool, e)
 }
 
 /* ---------- Ändern per SQL ---------- */
@@ -251,8 +340,32 @@ export interface DbWritePreview {
   changed: string[]
 }
 export type DbWriteResult
-  = | { ok: true, dryRun: boolean, kind: DbWriteKind, table: string, rows: number, needsConfirm: boolean, preview: DbWritePreview, writeId: number | null, ms: number }
-    | { ok: false, verdict: 'refused' | 'blocked' | 'error', reason: string }
+  = | {
+    ok: true
+    dryRun: boolean
+    /** update/delete/insert = einfacher Weg mit Vorher/Nachher, raw = freie Datenänderung, ddl = Struktur/Prozedur/Wartung */
+    kind: DbWriteKind | DbRawKind
+    verb: string
+    table: string | null
+    rows: number
+    /** Probelauf wirklich ausgeführt und zurückgerollt; false = nur geprüft (Struktur, Tabellen ohne Transaktionen) */
+    tested: boolean
+    needsConfirm: boolean
+    /** Das muss zum Bestätigen eingetippt werden: Tabelle (einfacher Weg) oder Datenbank (freie Anweisung) */
+    confirmWord: string
+    canUndo: boolean
+    preview: DbWritePreview | null
+    /** Warnungen der Datenbank, höchstens 5 */
+    warnings: string[]
+    /** z. B. warum es keinen Probelauf gab */
+    note: string | null
+    writeId: number | null
+    ms: number
+  }
+  | { ok: false, verdict: 'refused' | 'blocked' | 'error', reason: string }
+
+/** Mehr Zeilen, als der einfache Weg mit Vorher/Nachher fasst */
+class TooManyRows extends ServiceError {}
 
 function preview(meta: TableMeta, before: readonly Row[], after: readonly Row[]): DbWritePreview {
   const afterByKey = new Map(after.map(r => [keyOf(meta, r), r]))
@@ -269,18 +382,28 @@ function preview(meta: TableMeta, before: readonly Row[], after: readonly Row[])
   }
 }
 
-/** Probelauf oder echte Änderung einer UPDATE/DELETE/INSERT-Anweisung */
-export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now = new Date(), connection: DbConnectionKey = 'portal'): Promise<DbWriteResult> {
+/**
+ * Probelauf oder echte Änderung. Einfache UPDATE/DELETE/INSERT auf eine Tabelle mit Primärschlüssel und Transaktionen
+ * laufen mit Vorher/Nachher (rückgängig machbar); alles andere als freie Anweisung.
+ */
+export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now = new Date(), connection: DbConnectionKey = PORTAL_KEY): Promise<DbWriteResult> {
   const mode = await requireWriteMode(db, actor, now)
-  const check = checkWriteSql(input.sql)
-  if (!check.ok) {
-    await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason, connection })
-    return { ok: false, verdict: check.verdict, reason: check.reason }
+  const scope = await writeScope(connection)
+  const simple = checkWriteSql(input.sql)
+  if (simple.ok) {
+    const meta = await tableMeta(connection, simple.table).catch(() => null)
+    if (meta?.transactional && !(simple.kind === 'insert' && !meta.autoKey)) {
+      const res = await runSimple(db, actor, input, now, connection, mode, simple, meta, scope)
+      if (res !== 'overflow') return res
+    }
   }
-  const meta = await tableMeta(connection, check.table)
-  if (check.kind === 'insert' && !meta.autoKey) {
-    return { ok: false, verdict: 'refused', reason: `INSERT nur in Tabellen mit automatischer ID; ${meta.name} hat ${meta.key.join(', ')} als Schlüssel.` }
-  }
+  return runRaw(db, actor, input, now, connection, mode, scope)
+}
+
+type SimpleCheck = Extract<ReturnType<typeof checkWriteSql>, { ok: true }>
+
+/** Einfacher Weg; 'overflow' = zu viele Zeilen für Vorher/Nachher, bei weiteren Verbindungen geht es frei weiter */
+async function runSimple(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now: Date, connection: DbConnectionKey, mode: WriteMode, check: SimpleCheck, meta: TableMeta, scope: WriteScope): Promise<DbWriteResult | 'overflow'> {
   const t0 = performance.now()
   try {
     const out = await inTransaction(connection, async (conn) => {
@@ -288,7 +411,7 @@ export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWri
       if (check.kind !== 'insert') {
         const hasLimit = /\bLIMIT\b/i.test(check.tail)
         before = (await rowsOf(conn, `SELECT * FROM ${q(meta.name)}${check.tail ? ` ${check.tail}` : ''}${hasLimit ? '' : ` LIMIT ${DB_WRITE.maxRows + 1}`} FOR UPDATE`)).map(snapRow)
-        if (before.length > DB_WRITE.maxRows) throw new ServiceError(`Mehr als ${DB_WRITE.maxRows} Zeilen auf einmal gehen nur per Migration.`, 400)
+        if (before.length > DB_WRITE.maxRows) throw new TooManyRows(`Mehr als ${DB_WRITE.maxRows} Zeilen auf einmal gehen nur per Migration.`, 400)
       }
       const [res] = await conn.query(check.sql) as unknown as [{ affectedRows?: number, insertId?: number }]
       let after: Row[] = []
@@ -299,7 +422,7 @@ export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWri
       }
       if (check.kind === 'insert') {
         rows = Number(res.affectedRows ?? 0)
-        if (rows > DB_WRITE.maxRows) throw new ServiceError(`Mehr als ${DB_WRITE.maxRows} Zeilen auf einmal gehen nur per Migration.`, 400)
+        if (rows > DB_WRITE.maxRows) throw new TooManyRows(`Mehr als ${DB_WRITE.maxRows} Zeilen auf einmal gehen nur per Migration.`, 400)
         const first = Number(res.insertId ?? 0)
         after = rows ? (await rowsOf(conn, `SELECT * FROM ${q(meta.name)} WHERE ${q(meta.key[0]!)} BETWEEN ? AND ? ORDER BY ${q(meta.key[0]!)}`, [first, first + rows - 1])).map(snapRow) : []
       }
@@ -315,11 +438,124 @@ export async function runWrite(db: Db, actor: Actor, input: z.infer<typeof DbWri
     if (out.log) out.writeId = await writeLogAfter(out.log, out.writeId)
     const ms = Math.round(performance.now() - t0)
     await logQuery(db, actor, { kind: input.dryRun ? 'dryrun' : 'write', statement: check.sql, tableName: meta.name, rows: out.rows, durationMs: ms, note: input.dryRun ? undefined : `Änderung #${out.writeId} · ${mode.reason}`, connection })
-    return { ok: true, dryRun: input.dryRun, kind: check.kind, table: meta.name, rows: out.rows, needsConfirm: out.needsConfirm, preview: preview(meta, out.before, out.after), writeId: out.writeId, ms }
+    return {
+      ok: true,
+      dryRun: input.dryRun,
+      kind: check.kind,
+      verb: check.kind.toUpperCase(),
+      table: meta.name,
+      rows: out.rows,
+      tested: true,
+      needsConfirm: out.needsConfirm,
+      confirmWord: meta.name,
+      canUndo: !input.dryRun && !!out.writeId,
+      preview: preview(meta, out.before, out.after),
+      warnings: [],
+      note: null,
+      writeId: out.writeId,
+      ms,
+    }
+  }
+  catch (e) {
+    if (e instanceof TooManyRows && !scope.portal) return 'overflow'
+    const reason = e instanceof ServiceError ? e.message : dbErrorText(e)
+    await logQuery(db, actor, { kind: 'error', statement: check.sql, tableName: meta.name, note: reason, connection })
+    if (e instanceof ServiceError && e.status === 409) throw e
+    return { ok: false, verdict: 'error', reason }
+  }
+}
+
+const affected = (res: unknown) => Number((res as { affectedRows?: number } | undefined)?.affectedRows ?? 0)
+
+/**
+ * Freie Anweisung: Daten mit Probelauf (ausführen, Zahl der Zeilen, ROLLBACK), Struktur und Tabellen ohne Transaktionen
+ * nur geprüft. Echt nur mit gleicher Zeilenzahl wie im Probelauf und, wo verlangt, eingetipptem Datenbanknamen.
+ */
+async function runRaw(db: Db, actor: Actor, input: z.infer<typeof DbWriteInput>, now: Date, connection: DbConnectionKey, mode: WriteMode, scope: WriteScope): Promise<DbWriteResult> {
+  const check = checkRawSql(input.sql, { structure: !scope.portal, foreignSchemas: scope.foreignSchemas })
+  if (!check.ok) {
+    // Weitere Verbindung auf die Portal-Datenbank: sagen, warum hier Portal-Regeln gelten
+    const reason = connection !== PORTAL_KEY && scope.portal && classifySql(input.sql).cls === 'structure'
+      ? `${check.reason} Diese Verbindung zeigt auf die Portal-Datenbank.`
+      : check.reason
+    await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: reason, connection })
+    return { ok: false, verdict: check.verdict, reason }
+  }
+  const t0 = performance.now()
+  try {
+    let tested = check.kind === 'raw'
+    let note: string | null = check.kind === 'ddl' ? 'Struktur, Prozeduren und Wartung schreibt die Datenbank sofort fest: kein Probelauf, kein Rückgängig.' : null
+    if (tested) {
+      const schema = await loadSchema(await useReadTarget(connection))
+      const names = new Set(check.names)
+      const plain = schema.tables.find(t => names.has(t.name.toLowerCase()) && !isTransactionalEngine(t.engine))
+      if (plain) {
+        tested = false
+        note = `${plain.name} nutzt ${plain.engine || 'eine Speicher-Engine'} ohne Transaktionen: kein Probelauf möglich, die Anweisung wirkt sofort.`
+      }
+    }
+    const timeout = check.kind === 'ddl' ? DB_WRITE.structureTimeoutMs : DB_CONSOLE.timeoutMs
+    const base = { ok: true as const, kind: check.kind, verb: check.verb, table: check.target, tested, confirmWord: scope.database, canUndo: false, preview: null, note }
+    const tooMany = (rows: number) => scope.portal && rows > DB_WRITE.maxRows
+    const tooManyText = `Mehr als ${DB_WRITE.maxRows} Zeilen auf einmal gehen in der Portal-Datenbank nur per Migration.`
+
+    if (input.dryRun) {
+      const out = tested
+        ? await onOwnConnection(connection, timeout, async (conn) => {
+            await conn.query('START TRANSACTION')
+            const [res] = await conn.query(check.sql)
+            const warnings = await warningsOf(conn, res)
+            await conn.query('ROLLBACK')
+            return { rows: affected(res), warnings }
+          })
+        : { rows: 0, warnings: [] as string[] }
+      if (tooMany(out.rows)) throw new ServiceError(tooManyText, 400)
+      const ms = Math.round(performance.now() - t0)
+      await logQuery(db, actor, { kind: 'dryrun', statement: check.sql, tableName: check.target ?? undefined, rows: tested ? out.rows : undefined, durationMs: ms, note: tested ? 'freie Anweisung, ohne Rückgängig' : 'nur geprüft, nicht ausgeführt', connection })
+      return { ...base, dryRun: true, rows: out.rows, needsConfirm: !tested || dbRawNeedsConfirm(check, out.rows), warnings: out.warnings, writeId: null, ms }
+    }
+
+    if (tested && input.expect === undefined) throw new ServiceError('Bitte erst den Probelauf.', 409)
+    const needsConfirm = !tested || dbRawNeedsConfirm(check, input.expect ?? 0)
+    if (needsConfirm && input.confirm?.trim() !== scope.database) throw new ServiceError(`Zum Bestätigen bitte den Datenbanknamen „${scope.database}“ eintippen.`, 400)
+    const out = await onOwnConnection(connection, timeout, async (conn) => {
+      if (!tested) {
+        const [res] = await conn.query(check.sql)
+        return { rows: affected(res), warnings: await warningsOf(conn, res) }
+      }
+      await conn.query('START TRANSACTION')
+      const [res] = await conn.query(check.sql)
+      const rows = affected(res)
+      const warnings = await warningsOf(conn, res)
+      if (rows !== input.expect || tooMany(rows)) {
+        await conn.query('ROLLBACK')
+        if (tooMany(rows)) throw new ServiceError(tooManyText, 400)
+        throw new ServiceError(`Seit dem Probelauf hat sich etwas geändert (jetzt ${rows} statt ${input.expect} Zeilen). Bitte erneut prüfen.`, 409)
+      }
+      await conn.query('COMMIT')
+      return { rows, warnings }
+    })
+    if (check.kind === 'ddl') forgetSchema(connection)
+    const writeId = await insertWriteLog((await useWritePool(PORTAL_KEY)).pool, {
+      at: now,
+      memberId: actor.id,
+      connection,
+      table: (check.target ?? check.verb).slice(0, 64),
+      kind: check.kind,
+      statement: check.sql,
+      reason: mode.reason,
+      rows: out.rows,
+      key: [],
+      before: [],
+      after: [],
+    })
+    const ms = Math.round(performance.now() - t0)
+    await logQuery(db, actor, { kind: check.kind === 'ddl' ? 'ddl' : 'write', statement: check.sql, tableName: check.target ?? undefined, rows: out.rows, durationMs: ms, note: `Änderung #${writeId} (ohne Rückgängig) · ${mode.reason}`, connection })
+    return { ...base, dryRun: false, rows: out.rows, needsConfirm, warnings: out.warnings, writeId, ms }
   }
   catch (e) {
     const reason = e instanceof ServiceError ? e.message : dbErrorText(e)
-    await logQuery(db, actor, { kind: 'error', statement: check.sql, tableName: meta.name, note: reason, connection })
+    await logQuery(db, actor, { kind: 'error', statement: check.sql, tableName: check.target ?? undefined, note: reason, connection })
     if (e instanceof ServiceError && e.status === 409) throw e
     return { ok: false, verdict: 'error', reason }
   }
@@ -412,6 +648,7 @@ export async function undoWrite(db: Db, actor: Actor, id: number, now = new Date
   if (!w) throw new ServiceError('Diese Änderung gibt es nicht.', 404)
   if (w.undoneAt) throw new ServiceError('Diese Änderung ist schon zurückgenommen.', 409)
   if (w.kind === 'undo') throw new ServiceError('Eine Rücknahme lässt sich nicht zurücknehmen; bitte neu ändern.', 400)
+  if (w.kind === 'raw' || w.kind === 'ddl') throw new ServiceError('Freie Anweisungen und Strukturänderungen haben keinen Vorher-Stand und lassen sich nicht zurücknehmen.', 400)
   const connection = DbConnectionParam.parse(w.connection)
   const meta = await tableMeta(connection, w.tableName)
   if (JSON.stringify(meta.key) !== JSON.stringify(w.keyColumns)) throw new ServiceError('Der Schlüssel der Tabelle hat sich seither geändert.', 409)
@@ -467,6 +704,9 @@ export async function undoWrite(db: Db, actor: Actor, id: number, now = new Date
 
 /* ---------- Liste der Änderungen ---------- */
 
+/** Ohne Vorher-Stand bzw. selbst eine Rücknahme */
+const NO_UNDO = new Set(['undo', 'raw', 'ddl'])
+
 export async function loadWrites(db: Db, actor: Actor, now = new Date()) {
   const rows = await db.select({
     id: s.dbWriteLog.id,
@@ -491,6 +731,6 @@ export async function loadWrites(db: Db, actor: Actor, now = new Date()) {
     undoneAt: r.undoneAt?.toISOString() ?? null,
     callsign: r.memberId ? names.get(r.memberId) ?? null : null,
     undoneBy: r.undoneById ? names.get(r.undoneById) ?? null : null,
-    canUndo: !!access.mode && !r.undoneAt && r.kind !== 'undo',
+    canUndo: !!access.mode && !r.undoneAt && !NO_UNDO.has(r.kind),
   }))
 }

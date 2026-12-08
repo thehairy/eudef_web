@@ -2,18 +2,22 @@
 /*
  * Entwicklerportal › 06 Datenbank › SQL-Konsole. Eine Anweisung je Lauf (SELECT, WITH, SHOW, EXPLAIN, DESCRIBE),
  * Strg+Enter, „Erklären“ setzt EXPLAIN davor. Der Server prüft, führt über den Lese-Benutzer aus und schreibt alles ins
- * Protokoll, auch Abgelehntes. Im Schreibmodus (Stufe 2) gehen UPDATE/DELETE/INSERT erst als Probelauf; Kopfzeile,
- * Hinweiszeile und Rahmen zeigen dann, dass geändert werden kann. Rechts gespeicherte Abfragen (eigene und geteilte),
- * der eigene Verlauf dieser Sitzung und die Regeln.
+ * Protokoll, auch Abgelehntes. Im Schreibmodus gehen Änderungen erst als Probelauf; einfache UPDATE/DELETE/INSERT mit
+ * Vorher/Nachher und Rückgängig, alles andere als freie Anweisung (nur Zeilenzahl, ohne Rückgängig). Bei weiteren
+ * Verbindungen auch CREATE/ALTER/DROP: nur geprüft, dann mit eingetipptem Datenbanknamen ausgeführt. Kopfzeile,
+ * Hinweiszeile und Rahmen zeigen, dass geändert werden kann. Rechts gespeicherte Abfragen (eigene und geteilte), der
+ * eigene Verlauf dieser Sitzung und die Regeln.
  */
-import { type DbCell, DB_WRITE, dbToCsv, tokenizeSql } from '@eudef/domain'
+import { classifySql, type DbCell, DB_WRITE, dbToCsv } from '@eudef/domain'
 import type { DbQueryRefusal, DbQueryResult } from '../../../server/lib/db-console'
 import type { DbWriteResult } from '../../../server/lib/db-write'
 import { apiError } from '~/utils/format'
 
 const props = defineProps<{ user: string, mode: 'ro-user' | 'read-only-tx', label: string, completion: Record<string, string[]>, limits: { timeoutMs: number, maxRows: number }, writeActive?: boolean, writer?: boolean }>()
+const emit = defineEmits<{ schemaChanged: [] }>()
 const toast = useToast()
 const { conn, withConn } = useDbConnection()
+const isPortal = computed(() => conn.value === 'portal')
 
 /* Entwurf je Verbindung getrennt merken */
 const SQL_KEY = conn.value === 'portal' ? 'eudef-dev-sql' : `eudef-dev-sql-${conn.value}`
@@ -29,12 +33,11 @@ const ranMode = ref<'run' | 'explain'>('run')
 interface HistoryItem { sql: string, ok: boolean, at: number }
 const history = ref<HistoryItem[]>([])
 
-/* Schreibmodus: UPDATE/DELETE/INSERT gehen erst als Probelauf, dann auf Knopfdruck echt */
-const isWrite = computed(() => {
-  const tk = tokenizeSql(sqlText.value)
-  const first = tk.ok ? tk.tokens[0] : undefined
-  return !!first && first.type === 'word' && ['UPDATE', 'DELETE', 'INSERT', 'REPLACE'].includes(first.value)
-})
+/* Schreibmodus: Änderungen gehen erst als Probelauf (Struktur: nur geprüft), dann auf Knopfdruck echt */
+const sqlClass = computed(() => classifySql(sqlText.value).cls)
+const isWrite = computed(() => sqlClass.value === 'data' || sqlClass.value === 'structure')
+const isStructure = computed(() => sqlClass.value === 'structure')
+const SIMPLE = new Set(['update', 'delete', 'insert'])
 const write = ref<DbWriteResult | null>(null)
 const writeSql = ref('')
 const confirmText = ref('')
@@ -57,8 +60,12 @@ async function commitWrite() {
   if (!write.value?.ok) return
   running.value = true
   try {
-    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: writeSql.value, dryRun: false, expect: write.value.rows, confirm: confirmText.value } })
-    if (write.value.ok) toast.add({ title: `Geändert: ${write.value.rows} ${write.value.rows === 1 ? 'Zeile' : 'Zeilen'} (Änderung #${write.value.writeId}).`, color: 'success' })
+    const expect = write.value.tested ? write.value.rows : undefined
+    write.value = await $fetch<DbWriteResult>('/api/dev/db/write/run', { method: 'POST', query: withConn({}), body: { sql: writeSql.value, dryRun: false, expect, confirm: confirmText.value } })
+    if (write.value.ok) {
+      toast.add({ title: write.value.kind === 'ddl' ? `Ausgeführt (Änderung #${write.value.writeId}).` : `Geändert: ${write.value.rows} ${write.value.rows === 1 ? 'Zeile' : 'Zeilen'} (Änderung #${write.value.writeId}).`, color: 'success' })
+      if (write.value.kind === 'ddl') emit('schemaChanged')
+    }
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
@@ -142,6 +149,13 @@ function exportCsv() {
 }
 const cell = (v: DbCell) => (v === null ? 'NULL' : typeof v === 'string' && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(v) ? v.replace('T', ' ').replace(/\.\d{3}Z$|Z$/, '') : String(v))
 const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } as const
+const rowsText = (n: number) => `${n.toLocaleString('de-DE')} ${n === 1 ? 'Zeile' : 'Zeilen'}`
+type WriteOk = Extract<DbWriteResult, { ok: true }>
+const writeTitle = (w: WriteOk) => (w.dryRun ? (w.tested ? 'PROBELAUF · NICHTS GEÄNDERT' : 'GEPRÜFT · NOCH NICHT AUSGEFÜHRT') : `${w.kind === 'ddl' ? 'AUSGEFÜHRT' : 'GEÄNDERT'} · #${w.writeId}`)
+const writeMeta = (w: WriteOk) => [`${w.verb}${w.table ? ` ${w.table}` : ''}`, w.kind === 'ddl' || (w.dryRun && !w.tested) ? '' : rowsText(w.rows), `${w.ms} ms`].filter(Boolean).join(' · ')
+const confirmLabel = (w: WriteOk) => SIMPLE.has(w.kind)
+  ? `Viele Zeilen oder ohne WHERE: zum Bestätigen „${w.confirmWord}“ eintippen`
+  : `${w.tested ? 'Viele Zeilen oder ohne WHERE' : 'Ohne Probelauf'}: zum Bestätigen den Datenbanknamen „${w.confirmWord}“ eintippen`
 </script>
 
 <template>
@@ -197,7 +211,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
             data-testid="sql-run"
             @click="run('run')"
           >
-            <EuGlyph name="play" />{{ writeActive && isWrite ? 'Probelauf' : 'Ausführen' }} <small class="font-mono text-[11px] opacity-80">Strg+Enter</small>
+            <EuGlyph name="play" />{{ writeActive && isWrite ? (isStructure ? 'Prüfen' : 'Probelauf') : 'Ausführen' }} <small class="font-mono text-[11px] opacity-80">Strg+Enter</small>
           </EuButton>
           <EuButton
             :disabled="running"
@@ -211,10 +225,20 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
             class="text-[12px] text-ink-muted"
           >läuft …</span>
           <span
-            v-if="writeActive"
+            v-if="writeActive && isPortal"
             class="text-[12px] text-ink-dim"
             data-testid="sql-hint"
-          >Lesen sofort · UPDATE/INSERT/DELETE erst als Probelauf · max. {{ DB_WRITE.maxRows.toLocaleString('de-DE') }} Zeilen je Änderung · CREATE/ALTER/DROP gesperrt</span>
+          >Lesen sofort · Ändern erst als Probelauf · max. {{ DB_WRITE.maxRows.toLocaleString('de-DE') }} Zeilen je Änderung · CREATE/ALTER/DROP nur per Migration</span>
+          <span
+            v-else-if="writeActive"
+            class="text-[12px] text-ink-dim"
+            data-testid="sql-hint"
+          >Lesen sofort · Ändern erst als Probelauf · CREATE/ALTER/DROP ohne Probelauf, mit Bestätigung · freie Anweisungen ohne Rückgängig</span>
+          <span
+            v-else-if="isStructure && isPortal"
+            class="text-[12px] text-warn-text"
+            data-testid="sql-hint"
+          >Die Struktur der Portal-Datenbank ändert nur eine Migration</span>
           <span
             v-else-if="isWrite"
             class="text-[12px] text-warn-text"
@@ -273,18 +297,27 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
         v-if="write"
         :class="write.ok && !write.dryRun ? 'border-ok-text' : write.ok ? 'border-warn' : ''"
         data-testid="sql-write"
-        :data-state="!write.ok ? 'refused' : write.dryRun ? 'dryrun' : 'done'"
+        :data-state="!write.ok ? 'refused' : !write.dryRun ? 'done' : write.tested ? 'dryrun' : 'check'"
+        :data-kind="write.ok ? write.kind : undefined"
       >
         <template v-if="write.ok">
           <EuCardHead>
-            <EuLabel>{{ write.dryRun ? 'PROBELAUF · NICHTS GEÄNDERT' : `GEÄNDERT · #${write.writeId}` }}</EuLabel>
+            <EuLabel>{{ writeTitle(write) }}</EuLabel>
             <span
               class="text-[12px] text-ink-muted"
               data-testid="sql-write-meta"
-            >{{ write.kind.toUpperCase() }} {{ write.table }} · {{ write.rows }} {{ write.rows === 1 ? 'Zeile' : 'Zeilen' }} · {{ write.ms }} ms</span>
+            >{{ writeMeta(write) }}</span>
+            <EuChip
+              v-if="!SIMPLE.has(write.kind)"
+              size="s"
+              :variant="write.kind === 'ddl' ? 'danger' : 'reserve'"
+              data-testid="sql-write-raw"
+            >
+              {{ write.kind === 'ddl' ? 'STRUKTUR' : 'FREIE ANWEISUNG' }} · OHNE RÜCKGÄNGIG
+            </EuChip>
             <span class="flex-1" />
             <EuButton
-              v-if="!write.dryRun && write.writeId"
+              v-if="!write.dryRun && write.canUndo"
               size="s"
               data-testid="sql-write-undo"
               @click="undoWrite"
@@ -293,22 +326,48 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
             </EuButton>
           </EuCardHead>
           <DevDbWritePreview
-            v-if="write.preview.rows.length"
+            v-if="write.preview && write.preview.rows.length"
             :preview="write.preview"
           />
           <p
-            v-else
+            v-else-if="write.preview || (write.tested && !write.rows)"
             class="m-0 px-5 py-3 text-[13px] text-ink-muted"
           >
             Keine Zeile betroffen.
           </p>
+          <p
+            v-else-if="write.tested && write.dryRun"
+            class="m-0 px-5 py-3 text-[13px] text-ink-soft"
+            data-testid="sql-write-count"
+          >
+            Der Probelauf hat {{ rowsText(write.rows) }} geändert und wieder zurückgerollt. Bei freien Anweisungen gibt es kein Vorher/Nachher.
+          </p>
+          <p
+            v-if="write.note"
+            class="m-0 border-t border-line px-5 py-3 text-[13px] text-warn-text"
+            data-testid="sql-write-note"
+          >
+            {{ write.note }}
+          </p>
+          <ul
+            v-if="write.warnings.length"
+            class="m-0 list-none border-t border-line px-5 py-3 font-mono text-[12px] text-warn-text"
+            data-testid="sql-write-warnings"
+          >
+            <li
+              v-for="(w, i) in write.warnings"
+              :key="i"
+            >
+              {{ w }}
+            </li>
+          </ul>
           <div
-            v-if="write.dryRun && write.rows"
+            v-if="write.dryRun && (write.rows || !write.tested)"
             class="flex flex-wrap items-end gap-3 border-t border-line px-5 py-3"
           >
             <EuField
               v-if="write.needsConfirm"
-              :label="`Viele Zeilen oder ohne WHERE: zum Bestätigen „${write.table}“ eintippen`"
+              :label="confirmLabel(write)"
               size="s"
               class="min-w-72"
             >
@@ -320,14 +379,14 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
               />
             </EuField>
             <EuButton
-              variant="primary"
-              :disabled="running || (write.needsConfirm && confirmText.trim() !== write.table)"
+              :variant="write.tested ? 'primary' : 'danger'"
+              :disabled="running || (write.needsConfirm && confirmText.trim() !== write.confirmWord)"
               data-testid="sql-write-commit"
               @click="commitWrite"
             >
-              Jetzt ändern ({{ write.rows }} {{ write.rows === 1 ? 'Zeile' : 'Zeilen' }})
+              {{ write.tested ? `Jetzt ändern (${rowsText(write.rows)})` : 'Jetzt ausführen' }}
             </EuButton>
-            <span class="text-[12px] text-ink-muted">Ändert sich bis dahin die Zeilenzahl, passiert nichts.</span>
+            <span class="text-[12px] text-ink-muted">{{ write.tested ? 'Ändert sich bis dahin die Zeilenzahl, passiert nichts.' : 'Wirkt sofort und lässt sich nicht zurücknehmen.' }}</span>
           </div>
         </template>
         <div
@@ -532,10 +591,25 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
       <EuCard class="flex flex-col gap-2 px-5 py-4 text-[13px] text-ink-soft">
         <EuLabel>REGELN</EuLabel>
         <p class="m-0">
-          Lesen läuft über {{ mode === 'ro-user' ? 'einen eigenen DB-Benutzer, der nur lesen darf' : 'den Portal-Benutzer in einer Transaktion READ ONLY' }}. Das ist die harte Grenze, nicht die Textprüfung.
+          Lesen läuft über {{ mode === 'ro-user' ? 'einen eigenen DB-Benutzer, der nur lesen darf' : isPortal ? 'den Portal-Benutzer in einer Transaktion READ ONLY' : 'den Benutzer dieser Verbindung in einer Transaktion READ ONLY' }}. Das ist die harte Grenze, nicht die Textprüfung.
         </p>
         <p class="m-0">
-          <b class="text-ink">UPDATE, DELETE, INSERT</b> nur im Schreibmodus (freigegebene Personen): erst Probelauf, dann „Jetzt ändern“, danach rückgängig machbar. <b class="text-ink">ALTER, DROP, CREATE, TRUNCATE, GRANT</b> bleiben immer gesperrt: Die Struktur ändert nur eine Migration.
+          <b class="text-ink">Ändern</b> nur im Schreibmodus (freigegebene Personen), erst Probelauf, dann „Jetzt ändern“. Einfache UPDATE, DELETE, INSERT auf eine Tabelle lassen sich danach zurücknehmen; alles andere (Joins, INSERT … SELECT, REPLACE …) ist eine freie Anweisung ohne Rückgängig.
+        </p>
+        <p
+          v-if="isPortal"
+          class="m-0"
+        >
+          <b class="text-ink">CREATE, ALTER, DROP, TRUNCATE</b> bleiben in der Portal-Datenbank gesperrt: Ihre Struktur ändert nur eine Migration.
+        </p>
+        <p
+          v-else
+          class="m-0"
+        >
+          <b class="text-ink">CREATE, ALTER, DROP, TRUNCATE</b>, Prozeduren und Wartung gehen hier im Schreibmodus: ohne Probelauf, mit eingetipptem Datenbanknamen, nicht rückgängig zu machen. Vorher sichern, wenn Daten dranhängen.
+        </p>
+        <p class="m-0">
+          Immer gesperrt: Benutzer und Rechte, ganze Datenbanken anlegen oder löschen, Dateien auf dem Server, SET, USE und Transaktionsbefehle. Eine Anweisung je Lauf.
         </p>
         <p class="m-0">
           Spalten mit Geheimnissen (Tokens, Sitzungs-IDs, IPs, Push-Schlüssel) lassen sich nicht abfragen. Auf Tabellen mit solchen Spalten bitte Spalten einzeln nennen statt <code>*</code>.

@@ -1,6 +1,6 @@
 import { loadConnectionsView } from '../../../lib/db-connections'
 
-/** 06 Datenbank › Verbindungen: Arma-3-Datenbank und Lese-Benutzer, ohne Passwörter (nur Superuser) */
+/** 06 Datenbank › Verbindungen: weitere Datenbanken und Lese-Benutzer, ohne Passwörter (nur Superuser) */
 export default defineEventHandler(async (event) => {
   const auth = await requireSuperuser(event)
   const cfg = useRuntimeConfig()
