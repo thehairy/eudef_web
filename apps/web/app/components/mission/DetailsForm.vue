@@ -4,7 +4,7 @@
  * - `create` (Assistent, Schritt 1): Titel, Typ, Datum/Beginn/Ende, Anmeldung öffnet, Karte, Loadout, Hauptzeus,
  *   Missionsbauer, Modset-Version, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
  * - `edit` („Event-Details bearbeiten“): Titel, Art, Datum, Beginn, Ende, Anmeldung öffnet, Karte, Loadout, DLCs.
- *   Ein neues Datum verschiebt die UPs (leer = Standard: 3 bzw. 1 Tag vorher). Die Ausbildung kommt bei `edit`
+ *   Neues Datum oder neuer Beginn verschiebt die UPs (leer = Standard relativ zum Beginn, Adminpanel › Missionen › Einstellungen). Die Ausbildung kommt bei `edit`
  *   mit, im Assistenten als eigene Karte.
  * 1st/2nd UP stehen nur in der Zusammenfassung. Unten der „Ablauf des Abends“ für die Gastansicht (Standard oder eigener).
  */
@@ -68,8 +68,8 @@ const mainZeus = computed({
 watch(() => model.value.type, (t) => {
   if (t === 'training' && !model.value.training) model.value.training = { areaId: props.lists.areas[0]?.id ?? 0, trainerId: model.value.zeusIds[0] ?? null, contents: [], skills: [] }
 })
-/* Neues Datum: UPs wieder auf den Standard (3 bzw. 1 Tag vorher), wie in der Demo */
-watch(() => model.value.date, (now, before) => {
+/* Neues Datum oder neuer Beginn: UPs wieder auf den Standard (relativ zum Beginn, Missions-Einstellungen) */
+watch(() => `${model.value.date} ${model.value.start}`, (now, before) => {
   if (before && now !== before) {
     model.value.up1 = ''
     model.value.up2 = ''

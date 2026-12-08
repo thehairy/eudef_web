@@ -4,11 +4,10 @@ import { desc, eq, schema as s } from '@eudef/db'
  * sitemap.xml mit den öffentlichen Seiten und der Gastansicht jeder veröffentlichten Mission (/einsatz/<id>).
  * Ohne Datenbank nur die festen Seiten.
  */
+/** Impressum und Datenschutz bewusst nicht (Wunsch thehairy 08.12.2026): bleiben erreichbar, aber ohne Sitemap-Eintrag */
 const STATIC_PAGES = [
   { path: '/', changefreq: 'daily', priority: '1.0' },
   { path: '/status', changefreq: 'hourly', priority: '0.5' },
-  { path: '/impressum', changefreq: 'yearly', priority: '0.2' },
-  { path: '/datenschutz', changefreq: 'yearly', priority: '0.2' },
 ]
 /** Ältere Einsätze bringen Suchenden wenig; die Liste bleibt so klein */
 const MISSION_LIMIT = 300

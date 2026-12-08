@@ -26,8 +26,8 @@ test.describe('SEO', () => {
     expect(res.status()).toBe(200)
     expect(res.headers()['content-type']).toContain('application/xml')
     const body = await res.text()
-    for (const path of ['/</loc>', '/status</loc>', '/impressum</loc>', '/datenschutz</loc>']) expect(body).toContain(path)
-    expect(body).not.toContain('/portal')
+    for (const path of ['/</loc>', '/status</loc>']) expect(body).toContain(path)
+    for (const path of ['/portal', '/impressum', '/datenschutz']) expect(body).not.toContain(path)
   })
 
   test('Landingpage hat Titel, Beschreibung, Vorschaubild, kanonische Adresse und Organisation', async ({ request }) => {
@@ -51,6 +51,14 @@ test.describe('SEO', () => {
     expect(imgs.length).toBeGreaterThan(0)
     // SEO-Prüfwerkzeuge werten alt="" als fehlend
     for (const img of imgs) expect(img, img).toMatch(/\salt="[^"]+"/)
+  })
+
+  test('Impressum und Datenschutz tragen noindex', async ({ request }) => {
+    for (const path of ['/impressum', '/datenschutz']) {
+      const html = await (await request.get(path)).text()
+      expect(html, path).toContain('<meta name="robots" content="noindex, follow">')
+    }
+    expect(await (await request.get('/')).text()).not.toContain('name="robots"')
   })
 
   test('Portal, Login und Entwicklerportal tragen noindex', async ({ request }) => {

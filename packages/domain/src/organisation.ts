@@ -67,6 +67,8 @@ export const ADMIN_AREAS = [
   /* AAR Schritt 6: Statistik über alle Events, für „die Führung“ = Feedback mit Namen einsehen */
   { key: 'aar-statistik', group: 'missionen', label: 'AAR-Statistik', permission: 'feedback.view' },
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
+  /* Allgemeine Einstellungen zu Missionen: UP-Zeiten relativ zum Beginn, Slot-Sperre ab Beginn */
+  { key: 'einstellungen', group: 'missionen', label: 'Einstellungen', permission: 'mission.manage' },
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
   { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
   { key: 'sanktionen', group: 'personal', label: 'Sanktionen', permission: 'sanctions.rules' },

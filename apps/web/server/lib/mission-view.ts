@@ -6,7 +6,7 @@ import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, or
 import {
   abortHoursFor, abortHoursLabel, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
-  slotGate, slotKey, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
+  slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
   type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole,
 } from '@eudef/domain'
@@ -17,6 +17,7 @@ import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
+import { loadMissionSettings } from './mission-settings.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 
@@ -204,7 +205,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const ps = missionPending(st, master)
   const pending = st.m.status === 'pending_approval' || ps.pending
   const sanc = await sanctionGateInput(db, v.memberId, st.m, master)
-  const gate = slotGate({ now, opensAt: st.m.signupOpensAt, publishedAt: st.m.publishedAt, pendingApproval: pending, banUntil: sanc.banUntil ?? null, waitHours: sanc.waitHours, waitSrc: sanc.waitSrc })
+  const missionSettings = await loadMissionSettings(db)
+  const slotsClosed = slotsLocked(st.m, now, missionSettings)
+  const gate = slotGate({ now, opensAt: st.m.signupOpensAt, publishedAt: st.m.publishedAt, pendingApproval: pending, banUntil: sanc.banUntil ?? null, waitHours: sanc.waitHours, waitSrc: sanc.waitSrc, running: slotsClosed })
   if (gate.why === 'ban') gate.src = sanc.banSrc
   if (st.m.status !== 'published' && gate.ok) Object.assign(gate, { ok: false, why: 'pending' })
   const ups = upsPassed(st.ups, now)
@@ -261,7 +264,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const locked = occ === null && !state.open && !state.reserved
       const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
       const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
-      const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
+      const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' && !slotsClosed ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
       const my = hasUnlock(myCode)
         ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
         : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
