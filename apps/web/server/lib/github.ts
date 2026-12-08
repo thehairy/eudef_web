@@ -5,7 +5,8 @@
  * Das Repo ist öffentlich, ein Token ist optional (hebt das Abfragelimit von 60 auf 5000 je Stunde).
  * Antworten werden 10 Minuten im Speicher gehalten; schlägt GitHub fehl, gilt der letzte Stand weiter.
  * Gestapelte PRs (GitHub Stacked PRs) tragen ihre Stelle im Stack („2/3“). Ein Stack-PR, der in den Zweig des PRs
- * darunter gemergt wurde, zählt mit, sobald ein tieferer PR des Stacks danach in den Entwicklungszweig gemergt wurde;
+ * darunter gemergt wurde, zählt mit, wenn er mit dem PR darunter in einem Zug in den Entwicklungszweig kam (Stack
+ * gemergt: gleicher Merge-Commit) oder ein tieferer PR des Stacks danach dorthin gemergt wurde;
  * offene Stack-PRs erscheinen bei den offenen PRs, auch wenn sie noch auf einen anderen Zweig zielen.
  */
 
@@ -232,6 +233,7 @@ export interface GhPull {
   updated_at?: string
   draft?: boolean
   base?: { ref: string }
+  head?: { ref: string }
 }
 
 export interface GhStack {
@@ -339,11 +341,14 @@ function checkRepo(cfg: GithubConfig) {
   if (!/^[\w.-]+\/[\w.-]+$/.test(cfg.repo)) throw new GithubError('NUXT_GITHUB_REPO ist nicht gesetzt (owner/name).', 500)
 }
 
-/** Alle gemergten PRs in den Entwicklungszweig, zuletzt gemergte zuerst */
+/**
+ * Alle gemergten PRs, egal in welchen Zweig, zuletzt gemergte zuerst. Ohne Filter auf den Entwicklungszweig, weil die
+ * oberen PRs eines gemergten Stacks auf den Zweig des PRs darunter zielen (siehe carriedStackPulls).
+ */
 async function fetchMergedPulls(cfg: GithubConfig): Promise<GhPull[]> {
   const all: GhPull[] = []
   for (let page = 1; page <= MAX_PULL_PAGES; page++) {
-    const q = new URLSearchParams({ state: 'closed', base: cfg.branch, sort: 'updated', direction: 'desc', per_page: '100', page: String(page) })
+    const q = new URLSearchParams({ state: 'closed', sort: 'updated', direction: 'desc', per_page: '100', page: String(page) })
     const list = await ghJson<GhPull[]>(cfg, `/pulls?${q}`)
     all.push(...list)
     if (list.length < 100) break
@@ -391,21 +396,39 @@ async function fetchStacks(cfg: GithubConfig): Promise<GhStack[]> {
   return all
 }
 
-/** Gemergte Stack-PRs ändern sich nicht mehr: einmal geladen, bleiben sie bis zum Neustart im Speicher */
-const stackPullCache = new Map<string, GhPull>()
+export type MergedPull = Pick<GhPull, 'number' | 'merged_at' | 'merge_commit_sha' | 'base' | 'head'>
 
-/** Stack-PRs, die nicht direkt in den Entwicklungszweig gingen, sondern in den Zweig eines tieferen PRs */
-export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly Pick<GhPull, 'number' | 'merged_at'>[], branch: string): number[] {
-  const inBranch = new Map(merged.map(p => [p.number, p.merged_at!]))
-  const out: number[] = []
+/**
+ * Gemergte PRs, die nicht direkt in den Entwicklungszweig gingen, sondern in den Zweig eines tieferen Stack-PRs, und
+ * deren Änderung trotzdem dort angekommen ist. `merged` sind alle gemergten PRs (jeder Zielzweig). Zwei Belege:
+ * - Stack gemergt (merge-async auf den obersten PR): GitHub mergt jeden PR in den Zweig darunter und setzt bei allen
+ *   denselben Merge-Commit wie beim untersten PR; merged_at steigt dabei nach oben um je etwa eine Sekunde.
+ * - Laut Stack (GitHub Stacked PRs) kam ein tieferer PR erst danach in den Entwicklungszweig.
+ */
+export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly MergedPull[], branch: string): number[] {
+  const inBranch = new Map(merged.filter(p => p.merged_at && p.base?.ref === branch).map(p => [p.number, p]))
+  const lowerOf = new Map<number, number[]>()
   for (const s of stacks) {
     if (s.base?.ref !== branch) continue
-    s.pull_requests.forEach((p, i) => {
-      if (!p.merged_at || inBranch.has(p.number)) return
-      // Erst wenn ein tieferer PR danach in den Entwicklungszweig kam, ist die Änderung dort angekommen
-      const carried = s.pull_requests.slice(0, i).some(lo => (inBranch.get(lo.number) ?? '') >= p.merged_at!)
-      if (carried) out.push(p.number)
-    })
+    s.pull_requests.forEach((p, i) => lowerOf.set(p.number, [...(lowerOf.get(p.number) ?? []), ...s.pull_requests.slice(0, i).map(lo => lo.number)]))
+  }
+  // Kopfzweig und Merge-Commit der PRs, die schon im Entwicklungszweig sind
+  const key = (ref: string | undefined, sha: string | null) => (ref && sha ? `${ref}\n${sha}` : '')
+  const heads = new Set([...inBranch.values()].map(p => key(p.head?.ref, p.merge_commit_sha)))
+  const laterLower = (p: MergedPull) => (lowerOf.get(p.number) ?? []).some(n => (inBranch.get(n)?.merged_at ?? '') >= p.merged_at!)
+  const out: number[] = []
+  // Wiederholen, bis nichts mehr dazukommt: ein Stack trägt PR für PR nach oben
+  for (let grew = true; grew;) {
+    grew = false
+    for (const p of merged) {
+      if (!p.merged_at || inBranch.has(p.number)) continue
+      const own = key(p.base?.ref, p.merge_commit_sha)
+      if (!(own && heads.has(own)) && !laterLower(p)) continue
+      inBranch.set(p.number, p)
+      heads.add(key(p.head?.ref, p.merge_commit_sha))
+      out.push(p.number)
+      grew = true
+    }
   }
   return out
 }
@@ -433,19 +456,11 @@ interface Snapshot {
  * (sonst steht ein eben gemergter PR noch bis zu 10 Minuten unter „Im Test“ oder fehlt kurz in beiden).
  */
 async function fetchSnapshot(cfg: GithubConfig): Promise<Snapshot> {
-  const [direct, openAll, stacks] = await Promise.all([fetchMergedPulls(cfg), fetchOpenPulls(cfg), fetchStacks(cfg)])
+  const [all, openAll, stacks] = await Promise.all([fetchMergedPulls(cfg), fetchOpenPulls(cfg), fetchStacks(cfg)])
   const places = stackPlaces(stacks, cfg.branch)
-  const carried: GhPull[] = []
-  for (const n of carriedStackPulls(stacks, direct, cfg.branch)) {
-    const key = `${cfg.repo}#${n}`
-    let p = stackPullCache.get(key)
-    if (!p) {
-      p = await ghJson<GhPull>(cfg, `/pulls/${n}`)
-      if (p.merged_at) stackPullCache.set(key, p)
-    }
-    if (p.merged_at) carried.push(p)
-  }
-  const merged = [...direct, ...carried].sort((a, b) => b.merged_at!.localeCompare(a.merged_at!))
+  // Direkt in den Entwicklungszweig oder über den Stack darunter; Deploy-PRs (in den ausgerollten Zweig) nicht
+  const carried = new Set(carriedStackPulls(stacks, all, cfg.branch))
+  const merged = all.filter(p => p.base?.ref === cfg.branch || carried.has(p.number))
   const mergedNumbers = new Set(merged.map(p => p.number))
   // Offen: in den Entwicklungszweig oder Teil eines Stacks darauf; Deploy-PRs (in den ausgerollten Zweig) nicht
   const open = openAll.filter(p => !mergedNumbers.has(p.number) && (p.base?.ref === cfg.branch || places.has(p.number)))
@@ -499,7 +514,6 @@ export async function cached<T>(key: string, load: () => Promise<T>, now: number
 
 export function clearGithubCache() {
   cache.clear()
-  stackPullCache.clear()
 }
 
 /** Einträge vergessen, deren Schlüssel so beginnen (z. B. nach einem Deploy der Live-Abgleich des Portal-Repos) */

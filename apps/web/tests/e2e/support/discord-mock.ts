@@ -143,7 +143,7 @@ function extraRepoMock(url: URL): { status: number, body: unknown } | null {
   if (m[1] === 'mods') {
     if (path === '/pulls') {
       if (url.searchParams.get('state') === 'open') return { status: 200, body: [] }
-      return { status: 200, body: url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_MOD_PULLS : [] }
+      return { status: 200, body: url.searchParams.get('page') === '1' ? GH_MOD_PULLS : [] }
     }
     if (path === '/stacks') return { status: 200, body: [] }
     if (path === '/pulls/42/commits') return { status: 200, body: [ghRepoCommit(repo, 'w4'.padEnd(40, 'a'), 'Waffe: Modell und Werte')] }
@@ -266,7 +266,9 @@ const server = createServer(async (req, res) => {
       return json(res, 200, base ? GH_OPEN.filter(p => p.base.ref === base) : GH_OPEN)
     }
     if (url.searchParams.get('base') === 'netcup') return json(res, 200, GH_DEPLOYS)
-    return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
+    // Gemergte PRs fürs Entwicklerportal: ohne Zweigfilter, also samt Deploy-PRs
+    if (url.searchParams.get('page') !== '1') return json(res, 200, [])
+    return json(res, 200, url.searchParams.get('base') === 'main' ? GH_PULLS : [...GH_PULLS, ...GH_DEPLOYS])
   }
   // 02 Deploy: Köpfe der Zweige, offener Deploy-PR #9 mit Checks, Workflow-Läufe; Mergen und Anlegen antworten nur
   const branch = /^\/github\/repos\/muster\/portal\/branches\/(.+)$/.exec(url.pathname)
