@@ -265,6 +265,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
             section: r.section,
             label: r.label,
             type: r.type,
+            target: r.target,
             count: r.count,
             avg: r.avg,
             /** Ja/Nein: Ja-Anteil in %, für den Vergleich */
@@ -272,6 +273,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
             prev: prev.has(r.questionId) ? { value: prev.get(r.questionId)!.value, title: prev.get(r.questionId)!.event.title, operationId: prev.get(r.questionId)!.event.operationId } : null,
             byTarget: r.byTarget.map(x => ({ name: x.targetId ? nameOf(x.targetId) : 'Alle Zeus (alte Bewertung)', avg: x.avg, count: x.count })),
             counts: r.counts,
+            countsByTarget: r.countsByTarget.map(x => ({ name: x.targetId ? nameOf(x.targetId) : 'Alle', counts: x.counts })),
             votes: r.votes.map(x => ({ name: nameOf(x.memberId), n: x.n })),
             texts: visibleTexts(r.restricted, r.type)
               ? r.texts.map(x => ({ who: withNames ? nameOf(x.authorId) : 'Anonym', about: x.memberId ? nameOf(x.memberId) : x.targetId ? nameOf(x.targetId) : '', text: x.text }))

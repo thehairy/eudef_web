@@ -116,6 +116,23 @@ describe('AAR-Fragenkatalog: Auswertung', () => {
     expect(res[4]!.texts.map(t => t.text)).toEqual(['Gutes Briefing'])
   })
 
+  it('Abstimmungen je Person (z. B. „Formationen verwendet“ je Gruppenführer)', () => {
+    const qs = [q(1, { type: 'choice', target: 'lead_up', options: ['Ja', 'Teilweise', 'Nein'] }), q(2, { type: 'yesno', target: 'group' }), q(3, { type: 'yesno' })]
+    const a = (questionId: number, over: object) => ({ feedbackId: 1, authorId: 1, questionId, targetId: null, value: null, text: '', memberId: null, ...over })
+    const res = summarizeAnswers(qs, [
+      a(1, { targetId: 5, text: 'Ja' }), a(1, { targetId: 5, text: 'Nein' }), a(1, { targetId: 6, text: 'Ja' }),
+      a(2, { targetId: 7, value: 1 }), a(2, { targetId: 7, value: 0 }),
+      a(3, { value: 1 }),
+    ])
+    expect(res[0]!.target).toBe('lead_up')
+    expect(res[0]!.countsByTarget).toEqual([
+      { targetId: 5, counts: [{ label: 'Ja', n: 1 }, { label: 'Teilweise', n: 0 }, { label: 'Nein', n: 1 }] },
+      { targetId: 6, counts: [{ label: 'Ja', n: 1 }, { label: 'Teilweise', n: 0 }, { label: 'Nein', n: 0 }] },
+    ])
+    expect(res[1]!.countsByTarget).toEqual([{ targetId: 7, counts: [{ label: 'Ja', n: 1 }, { label: 'Nein', n: 1 }] }])
+    expect(res[2]!.countsByTarget).toEqual([])
+  })
+
   it('Antworttext für Export', () => {
     const name = (id: number) => `#${id}`
     expect(answerText({ type: 'scale' }, { value: 4, text: '', memberId: null }, name)).toBe('4/5')
