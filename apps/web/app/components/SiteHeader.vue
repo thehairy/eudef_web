@@ -35,7 +35,7 @@ function onMenuClick(e: MouseEvent) {
         <img
           class="block w-12 h-12"
           src="/img/logo/eudef-emblem-hd.webp"
-          alt=""
+          alt="EUDEF-Emblem"
           width="48"
           height="48"
         >

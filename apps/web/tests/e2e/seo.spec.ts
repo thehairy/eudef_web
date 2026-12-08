@@ -45,6 +45,14 @@ test.describe('SEO', () => {
     expect(img.status()).toBe(200)
   })
 
+  test('Bilder der Landingpage haben einen Alternativtext', async ({ request }) => {
+    const html = await (await request.get('/')).text()
+    const imgs = html.match(/<img\b[^>]*>/g) ?? []
+    expect(imgs.length).toBeGreaterThan(0)
+    // SEO-Prüfwerkzeuge werten alt="" als fehlend
+    for (const img of imgs) expect(img, img).toMatch(/\salt="[^"]+"/)
+  })
+
   test('Portal, Login und Entwicklerportal tragen noindex', async ({ request }) => {
     for (const path of ['/portal', '/portal/missionen', '/login', '/entwickler']) {
       const res = await request.get(path, { maxRedirects: 0 })

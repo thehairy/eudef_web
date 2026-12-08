@@ -94,7 +94,7 @@ const loginLabel = computed(() => (loggedIn.value ? 'Zum Portal' : 'Member-Login
             <img
               class="block w-14 h-14"
               src="/img/logo/eudef-emblem-hd.webp"
-              alt=""
+              alt="EUDEF-Emblem"
               width="56"
               height="56"
             >
