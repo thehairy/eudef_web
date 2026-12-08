@@ -258,7 +258,7 @@ const remove = (id: number) => run(() => $fetch(`/api/members/${props.memberId}/
       v-else
       class="m-0 px-5 pt-2 pb-4 text-[13px] text-ink-muted"
     >
-      Quelle: Personalakten 2.0, ergänzt um Änderungen im Portal. Die Dienstakte sieht nur, wer „Sanktionen in Dienstakten einsehen“ hat.
+      Quelle: Personalakten 2.0, ergänzt um Änderungen im Portal. Fremde Dienstakten sieht nur, wer „Sanktionen in Dienstakten einsehen“ hat; die eigene sieht jeder.
     </p>
     <p
       v-if="self"

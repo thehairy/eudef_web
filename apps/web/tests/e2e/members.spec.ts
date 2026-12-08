@@ -89,9 +89,10 @@ test.describe('Mitglieder & Organisation', () => {
     await nav(page).getByRole('link', { name: '04 Mein Profil' }).click()
     await expect(page.getByTestId('dossier-callsign')).toHaveText(callsign)
     await expect(page.getByTestId('dossier-posts')).toHaveText('E2E-V-Soldat')
-    // Ohne Rechte: keine Dienstakte, keine Notizen, keine Verwaltung (GR-02, DO-09, DO-10)
+    // Ohne Rechte: eigene Dienstakte nur lesend, keine Notizen, keine Verwaltung (GR-02, DO-09, DO-10, DO-14)
     await expect(page.getByTestId('tab-ov')).toBeVisible()
-    for (const t of ['akte', 'notes', 'adm']) await expect(page.getByTestId(`tab-${t}`)).toHaveCount(0)
+    await expect(page.getByTestId('tab-akte')).toBeVisible()
+    for (const t of ['notes', 'adm']) await expect(page.getByTestId(`tab-${t}`)).toHaveCount(0)
   })
 
   test('Urlaub im Profil beantragen, in der Mitgliederliste bestätigen (MG-05, MG-06, MG-03)', async ({ page }, info) => {

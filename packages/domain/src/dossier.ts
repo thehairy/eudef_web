@@ -32,7 +32,7 @@ export interface DossierAccess {
   }
   /** Sichtbarkeit sensibler Inhalte (DS-09) */
   see: {
-    /** Sanktionen und Dienstakte fremder Personen; bei der eigenen nur lesend (DO-07, DO-14) */
+    /** Sanktionen und Dienstakte: fremde nur mit Recht, die eigene immer, aber nur lesend (DO-07, DO-14; Superuser dürfen bearbeiten) */
     sanctions: boolean
     notes: boolean
     /** Feedback an diese Person (Inhalt) */
@@ -55,6 +55,7 @@ const SANCTION_LEVEL_RIGHTS: PermissionKey[] = ['sanc.kpf', 'sanc.stv', 'sanc.ze
  * Regeln der Demo (vmBase/vmProfile):
  * - Verwaltung, wenn mindestens ein Personal-Recht oder eine Sanktionsebene.
  * - Interne Notizen nur mit „Interne Notizen lesen & schreiben“, auch bei der eigenen Person (DO-09).
+ * - Die eigene Dienstakte sieht jeder (nur lesend), fremde nur mit „Sanktionen in Dienstakten einsehen“.
  * - Bei sich selbst gehen Akteneinträge und Sanktionen nicht, auch mit Recht (DO-14). Ausnahme: Superuser.
  */
 export function dossierAccess(perms: readonly PermissionKey[], self: boolean, superuser = false): DossierAccess {
@@ -62,7 +63,8 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean, su
   const has = (k: PermissionKey) => perms.includes(k)
   const admin = PERSON_RIGHTS.some(has) || SANCTION_LEVEL_RIGHTS.some(has)
   const tabs: DossierTab[] = ['ov', 'ops', 'fb']
-  if (has('person.sanctions')) tabs.push('akte')
+  // Die eigene Dienstakte ist immer lesbar, fremde nur mit „Sanktionen in Dienstakten einsehen“
+  if (self || has('person.sanctions')) tabs.push('akte')
   tabs.push('qual', 'ausb')
   if (has('person.notes')) tabs.push('notes')
   // Anwesenheit für Gesprächstermine mit Anwärtern: nur im eigenen Profil
@@ -87,7 +89,7 @@ export function dossierAccess(perms: readonly PermissionKey[], self: boolean, su
       milestones: has('training.milestones') && !ownLocked,
     },
     see: {
-      sanctions: has('person.sanctions'),
+      sanctions: self || has('person.sanctions'),
       notes: has('person.notes'),
       personFeedback: self || has('feedback.view'),
       feedbackNames: has('feedback.view'),
