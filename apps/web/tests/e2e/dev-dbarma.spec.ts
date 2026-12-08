@@ -10,8 +10,10 @@ import { openDb } from './support/seed.ts'
  * zweite Datenbank; die Verbindungen zeigen deshalb mit denselben Zugangsdaten auf die Test-Datenbank. Geprüft wird der
  * Weg: Zugangsdaten im Portal speichern (vorher anmelden), Schlüssel aus dem Namen, eigener Pool je Verbindung,
  * ?c=<schlüssel> überall, Protokoll mit Verbindung, Schreiben und Rückgängig über die zweite Verbindung, mehrere
- * Verbindungen, Umbenennen, Entfernen und die alte einzelne Arma-Einstellung. Die Einrichtung ändert eine gemeinsame
- * Einstellung, deshalb laufen diese Tests nur im Desktop-Projekt.
+ * Verbindungen, Umbenennen, Entfernen und die alte einzelne Arma-Einstellung. Weil die Test-„Arma“ auf die
+ * Portal-Datenbank zeigt, gelten dort die Portal-Regeln (keine Struktur). CREATE/DROP und Tabellen ohne Transaktionen
+ * prüft ein eigener Test gegen eine zweite Datenbank (E2E_EXTERN_DATABASE, in der CI angelegt). Die Einrichtung ändert
+ * eine gemeinsame Einstellung, deshalb laufen diese Tests nur im Desktop-Projekt.
  */
 
 const DB_URL = (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL ?? 'mysql://x:x@127.0.0.1:3306/x')
@@ -33,12 +35,15 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
 const E2E_SECRET_KEY = 'e2e-schluessel-nur-fuer-browser-tests-0123456789'
 const storedConfig = () => withDb(async db => (await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, 'dev.dbConnections')))[0]?.value as { arma?: unknown, connections?: { key: string, label: string, passBox?: string }[] } | undefined)
 
-async function addConnection(page: Page, label: string, password = creds.password) {
+/** Zweite Datenbank auf demselben Server, auf die der Test-Benutzer alle Rechte hat (CI: eudef_extern) */
+const EXTERN_DB = process.env.E2E_EXTERN_DATABASE ?? ''
+
+async function addConnection(page: Page, label: string, password = creds.password, database = creds.database) {
   await page.getByTestId('db-conn-new').click()
   await page.getByTestId('db-conn-label').fill(label)
   await page.getByTestId('db-conn-host').fill(creds.host)
   await page.getByTestId('db-conn-port').fill(creds.port)
-  await page.getByTestId('db-conn-database').fill(creds.database)
+  await page.getByTestId('db-conn-database').fill(database)
   await page.getByTestId('db-conn-user').fill(creds.user)
   await page.getByTestId('db-conn-password').fill(password)
   await page.getByTestId('db-conn-save').click()
@@ -112,6 +117,12 @@ test.describe('Entwicklerportal › Datenbank › Verbindungen und Arma 3', () =
     await page.getByTestId('db-write-start').click()
     await page.getByTestId('db-write-reason').fill('E2E: Arma-Verbindung prüfen')
     await page.getByTestId('db-write-go').click()
+    // Die Test-„Arma“ zeigt auf die Portal-Datenbank: Struktur bleibt dort gesperrt
+    await setSql(page, 'CREATE TABLE e2e_nie (id INT)')
+    await expect(page.getByTestId('sql-run')).toContainText('Prüfen')
+    await page.getByTestId('sql-run').click()
+    await expect(page.getByTestId('sql-write-refused')).toHaveAttribute('data-verdict', 'blocked')
+    await expect(page.getByTestId('sql-write-reason')).toContainText('zeigt auf die Portal-Datenbank')
     await setSql(page, `UPDATE db_saved_query SET statement = 'SELECT 7' WHERE name = '${name}'`)
     await page.getByTestId('sql-run').click()
     const card = page.getByTestId('sql-write')
@@ -180,6 +191,116 @@ test.describe('Entwicklerportal › Datenbank › Verbindungen und Arma 3', () =
     expect((await storedConfig())?.connections?.map(c => c.key)).toEqual(['arma-3'])
     await page.goto('/entwickler/datenbank?c=mods-skripte')
     await expect(page.getByTestId('db-error')).toContainText('nicht eingerichtet')
+  })
+
+  test('Weitere Datenbank: CREATE, Daten, Tabelle ohne Transaktionen, DROP', async ({ page }, info) => {
+    test.skip(info.project.name === 'mobile', 'ändert die gemeinsame Verbindungs-Einstellung')
+    test.skip(!EXTERN_DB, 'braucht eine zweite Datenbank (E2E_EXTERN_DATABASE)')
+    const ext = new URL(DB_URL)
+    ext.pathname = `/${EXTERN_DB}`
+    const { pool: extPool } = openDb(ext.toString())
+    const tables = async () => ((await extPool.query('SELECT TABLE_NAME AS t, ENGINE AS e FROM information_schema.TABLES WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME LIKE \'e2e\\_%\' ORDER BY 1')) as unknown as [{ t: string, e: string }[]])[0]
+    try {
+      await extPool.query('DROP TABLE IF EXISTS e2e_spieler, e2e_kiste')
+      await reset('dbarma', info)
+      await allowWriters()
+      await withDb(db => db.delete(s.setting).where(eq(s.setting.key, 'dev.dbConnections')))
+      await login(page, 'dbarma', info)
+      await page.goto('/entwickler/datenbank?tab=verbindungen')
+      await addConnection(page, 'Extern', creds.password, EXTERN_DB)
+      await expect(page.getByTestId('db-conn-item').and(page.locator('[data-key="extern"]')).getByTestId('db-conn-state')).toHaveText('Eingerichtet')
+
+      await page.goto('/entwickler/datenbank?c=extern&tab=sql')
+      const create = 'CREATE TABLE e2e_spieler (id INT AUTO_INCREMENT PRIMARY KEY, name VARCHAR(40) NOT NULL)'
+      // Ohne Schreibmodus: verweist auf den Schreibmodus (nicht auf Migrationen)
+      await setSql(page, create)
+      await expect(page.getByTestId('sql-hint')).toContainText('nur im Schreibmodus')
+      await page.getByTestId('sql-run').click()
+      await expect(page.getByTestId('sql-reason')).toContainText('Schreibmodus')
+
+      await page.getByTestId('db-write-start').click()
+      await page.getByTestId('db-write-reason').fill('E2E: Struktur auf einer weiteren Datenbank')
+      await page.getByTestId('db-write-go').click()
+      await expect(page.getByTestId('sql-hint')).toContainText('ohne Probelauf')
+      const card = page.getByTestId('sql-write')
+      const confirmRun = async (state: 'check' | 'dryrun') => {
+        await page.getByTestId('sql-run').click()
+        await expect(card).toHaveAttribute('data-state', state)
+        await expect(page.getByTestId('sql-write-commit')).toBeDisabled()
+        await page.getByTestId('sql-write-confirm').fill(EXTERN_DB)
+        await page.getByTestId('sql-write-commit').click()
+        await expect(card).toHaveAttribute('data-state', 'done')
+      }
+
+      // CREATE: nur geprüft, dann mit Datenbanknamen ausgeführt
+      await setSql(page, create)
+      await expect(page.getByTestId('sql-run')).toContainText('Prüfen')
+      await page.getByTestId('sql-run').click()
+      await expect(card).toHaveAttribute('data-state', 'check')
+      await expect(card).toHaveAttribute('data-kind', 'ddl')
+      await expect(page.getByTestId('sql-write-note')).toContainText('kein Probelauf')
+      expect(await tables()).toEqual([])
+      await page.getByTestId('sql-write-confirm').fill(EXTERN_DB)
+      await page.getByTestId('sql-write-commit').click()
+      await expect(card).toHaveAttribute('data-state', 'done')
+      expect((await tables()).map(t => t.t)).toEqual(['e2e_spieler'])
+      // Das Schema kennt die neue Tabelle sofort
+      const infoRes = await (await page.request.get('/api/dev/db/info?c=extern')).json() as { tables: { name: string }[] }
+      expect(infoRes.tables.map(t => t.name)).toContain('e2e_spieler')
+
+      // Einfaches INSERT: Vorher/Nachher und Rückgängig wie im Portal
+      await setSql(page, 'INSERT INTO e2e_spieler (name) VALUES (\'Syn-Muster\'), (\'Syn-Probe\')')
+      await page.getByTestId('sql-run').click()
+      await expect(card).toHaveAttribute('data-kind', 'insert')
+      await page.getByTestId('sql-write-commit').click()
+      await expect(card).toHaveAttribute('data-state', 'done')
+      await expect(page.getByTestId('sql-write-undo')).toBeVisible()
+
+      // Freie Anweisung mit Join: Probelauf mit Zeilenzahl, ohne Rückgängig
+      await setSql(page, 'UPDATE e2e_spieler a JOIN e2e_spieler b ON b.id = a.id SET a.name = CONCAT(a.name, \' X\') WHERE a.id > 0')
+      await page.getByTestId('sql-run').click()
+      await expect(card).toHaveAttribute('data-state', 'dryrun')
+      await expect(card).toHaveAttribute('data-kind', 'raw')
+      await expect(page.getByTestId('sql-write-count')).toContainText('2 Zeilen')
+      await page.getByTestId('sql-write-commit').click()
+      await expect(card).toHaveAttribute('data-state', 'done')
+      expect(((await extPool.query('SELECT name FROM e2e_spieler ORDER BY id')) as unknown as [{ name: string }[]])[0].map(r => r.name)).toEqual(['Syn-Muster X', 'Syn-Probe X'])
+
+      // Tabelle ohne Transaktionen (MyISAM): kein Probelauf, auch nicht für ein einfaches INSERT
+      await setSql(page, 'CREATE TABLE e2e_kiste (id INT PRIMARY KEY, n INT) ENGINE=MyISAM')
+      await confirmRun('check')
+      await setSql(page, 'INSERT INTO e2e_kiste (id, n) VALUES (1, 5)')
+      await page.getByTestId('sql-run').click()
+      await expect(card).toHaveAttribute('data-state', 'check')
+      await expect(page.getByTestId('sql-write-note')).toContainText('MyISAM')
+      expect(((await extPool.query('SELECT COUNT(*) AS n FROM e2e_kiste')) as unknown as [{ n: number }[]])[0][0]!.n).toBe(0)
+      await page.getByTestId('sql-write-confirm').fill(EXTERN_DB)
+      await page.getByTestId('sql-write-commit').click()
+      await expect(card).toHaveAttribute('data-state', 'done')
+
+      // Immer gesperrt: ganze Datenbanken, und die Portal-Datenbank über diese Verbindung
+      await setSql(page, `DROP DATABASE ${EXTERN_DB}`)
+      await page.getByTestId('sql-run').click()
+      await expect(page.getByTestId('sql-write-reason')).toContainText('Hoster')
+      await setSql(page, `DROP TABLE \`${creds.database}\`.db_saved_query`)
+      await page.getByTestId('sql-run').click()
+      await expect(page.getByTestId('sql-write-reason')).toContainText('Verbindung „Portal“')
+
+      // Aufräumen per DROP; in „Änderungen“ als Struktur ohne Rückgängig
+      await setSql(page, 'DROP TABLE e2e_spieler, e2e_kiste')
+      await confirmRun('check')
+      expect(await tables()).toEqual([])
+      await page.getByTestId('db-tab-aenderungen').click()
+      const drop = page.getByTestId('db-write-entry').filter({ hasText: 'DROP TABLE e2e_spieler, e2e_kiste' }).first()
+      await expect(drop).toHaveAttribute('data-kind', 'ddl')
+      await expect(drop.getByTestId('db-write-no-undo')).toBeVisible()
+      await page.getByTestId('db-write-stop').click()
+    }
+    finally {
+      await extPool.query('DROP TABLE IF EXISTS e2e_spieler, e2e_kiste').catch(() => {})
+      await extPool.end()
+      await withDb(db => db.delete(s.setting).where(eq(s.setting.key, 'dev.dbConnections')))
+    }
   })
 
   test('Alte einzelne Arma-Einstellung gilt als Verbindung „arma“ und wandert beim Speichern in die Liste', async ({ page }, info) => {

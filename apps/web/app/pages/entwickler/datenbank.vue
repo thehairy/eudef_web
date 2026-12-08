@@ -206,6 +206,7 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
           :limits="info.limits"
           :write-active="writeActive"
           :writer="!!access?.writer"
+          @schema-changed="refreshInfo()"
         />
         <DevDbSchema
           v-else-if="tab === 'schema'"

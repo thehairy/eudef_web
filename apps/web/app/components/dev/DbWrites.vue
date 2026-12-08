@@ -66,7 +66,9 @@ async function undo(w: Write) {
     undoing.value = null
   }
 }
-const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Datagrid', undo: 'Rückgängig' } as Record<string, string>
+const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Datagrid', undo: 'Rückgängig', raw: 'Frei', ddl: 'Struktur' } as Record<string, string>
+/** Freie Anweisungen und Struktur haben keinen Vorher-Stand */
+const NO_UNDO = new Set(['undo', 'raw', 'ddl'])
 </script>
 
 <template>
@@ -74,7 +76,7 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
     <EuCard data-testid="db-writes">
       <EuCardHead>
         <EuLabel>ÄNDERUNGEN</EuLabel>
-        <span class="text-[12px] text-ink-muted">die letzten 50, mit Vorher/Nachher gespeichert (180 Tage)</span>
+        <span class="text-[12px] text-ink-muted">die letzten 50, einfache Änderungen mit Vorher/Nachher (180 Tage)</span>
       </EuCardHead>
       <p
         v-if="!writes.length"
@@ -97,7 +99,7 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
             <b class="font-mono text-ink">#{{ w.id }}</b>
             <EuChip
               size="s"
-              :variant="w.kind === 'delete' ? 'danger' : w.kind === 'undo' ? 'muted' : 'ok'"
+              :variant="w.kind === 'delete' || w.kind === 'ddl' ? 'danger' : w.kind === 'raw' ? 'reserve' : w.kind === 'undo' ? 'muted' : 'ok'"
             >
               {{ KIND[w.kind] ?? w.kind }}
             </EuChip>
@@ -120,8 +122,13 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
             >
               zurückgenommen{{ w.undoneBy ? ` von ${w.undoneBy}` : '' }}
             </EuChip>
+            <span
+              v-else-if="w.kind === 'raw' || w.kind === 'ddl'"
+              class="text-[12px] text-ink-dim"
+              data-testid="db-write-no-undo"
+            >ohne Rückgängig</span>
             <EuButton
-              v-else-if="w.kind !== 'undo'"
+              v-else-if="!NO_UNDO.has(w.kind)"
               size="s"
               :disabled="!w.canUndo || undoing === w.id"
               :title="w.canUndo ? undefined : 'Nur im Schreibmodus'"

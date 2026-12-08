@@ -161,7 +161,7 @@ export type DbCheck
   = | { ok: true, kind: DbReadKind, sql: string, cappedAt: number | null }
     | { ok: false, verdict: 'refused' | 'blocked', reason: string }
 
-/** Ändern die Struktur oder den Server: immer gesperrt, auch später im Schreibmodus */
+/** Ändern die Struktur oder den Server: im Lesepfad immer gesperrt (im Schreibmodus entscheidet checkRawSql) */
 const BLOCKED_WORDS = new Set([
   'CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'GRANT', 'REVOKE', 'LOAD', 'OUTFILE', 'DUMPFILE', 'SHUTDOWN', 'INSTALL',
   'UNINSTALL', 'FLUSH', 'RESET', 'KILL', 'PURGE', 'CHANGE',
@@ -192,6 +192,8 @@ export interface DbCheckOptions {
   protectedTables: ReadonlySet<string>
   /** Zeilenobergrenze, die angehängt bzw. eingesetzt wird */
   maxRows?: number
+  /** Weitere Verbindung: CREATE/ALTER/DROP … gehen dort im Schreibmodus (statt „nur per Migration“) */
+  structureInWriteMode?: boolean
 }
 
 /**
@@ -212,10 +214,13 @@ export function checkReadSql(input: string, opts: DbCheckOptions): DbCheck {
   if (tokens.some(t => t.type === 'punct' && t.value === ';')) return { ok: false, verdict: 'refused', reason: 'Nur eine Anweisung je Lauf.' }
 
   const words = tokens.filter(t => t.type === 'word').map(t => t.value)
-  const blocked = words.find(w => BLOCKED_WORDS.has(w))
-  if (blocked) return { ok: false, verdict: 'blocked', reason: `${blocked} ist gesperrt: Die Struktur ändert nur eine Migration.` }
   const first = tokens[0]!
   const firstWord = first.type === 'word' ? first.value : ''
+  if (opts.structureInWriteMode && ['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME'].includes(firstWord)) {
+    return { ok: false, verdict: 'refused', reason: `${firstWord} geht bei dieser Verbindung nur im Schreibmodus (freigegebene Personen).` }
+  }
+  const blocked = words.find(w => BLOCKED_WORDS.has(w))
+  if (blocked) return { ok: false, verdict: 'blocked', reason: `${blocked} ist gesperrt: Die Struktur ändert nur eine Migration.` }
   if (WRITE_WORDS.has(firstWord) || (firstWord === 'WITH' && words.some(w => WRITE_WORDS.has(w)))) {
     return { ok: false, verdict: 'refused', reason: 'Ändern geht nur im Schreibmodus (freigegebene Personen). Hier nur SELECT, SHOW, EXPLAIN, DESCRIBE.' }
   }
@@ -304,6 +309,8 @@ export const DB_WRITE = {
   confirmFrom: 100,
   /** Schreibmodus gilt so lange */
   modeMinutes: 15,
+  /** Struktur, Prozeduren, Wartung (ohne Probelauf) dürfen so lange laufen; danach KILL QUERY, MySQL rollt das zurück */
+  structureTimeoutMs: 30_000,
   /** Grund für den Schreibmodus */
   reasonMin: 5,
   reasonMax: 300,
@@ -415,6 +422,163 @@ export function dbWriteNeedsConfirm(check: { kind: DbWriteKind, hasWhere: boolea
   return rows >= DB_WRITE.confirmFrom || (check.kind !== 'insert' && !check.hasWhere)
 }
 
+/* ---------- Freie Anweisungen im Schreibmodus ---------- */
+
+const READ_VERBS = new Set(['SELECT', 'SHOW', 'EXPLAIN', 'DESCRIBE', 'DESC', 'TABLE', 'VALUES', 'HELP'])
+const DATA_VERBS = new Set(['INSERT', 'UPDATE', 'DELETE', 'REPLACE'])
+/** Struktur, Prozeduren und Wartung: nur bei weiteren Verbindungen, nie in der Portal-Datenbank */
+const STRUCTURE_VERBS = new Set(['CREATE', 'ALTER', 'DROP', 'TRUNCATE', 'RENAME', 'CALL', 'ANALYZE', 'OPTIMIZE', 'CHECK', 'CHECKSUM', 'REPAIR'])
+const TX_VERBS = new Set(['BEGIN', 'START', 'COMMIT', 'ROLLBACK', 'SAVEPOINT', 'RELEASE', 'XA'])
+const SERVER_VERBS = new Set(['SHUTDOWN', 'RESTART', 'KILL', 'FLUSH', 'RESET', 'PURGE', 'INSTALL', 'UNINSTALL', 'CHANGE', 'STOP', 'BINLOG', 'CACHE', 'CLONE', 'IMPORT'])
+/** Was nach CREATE/ALTER/DROP/RENAME kommt und den ganzen Server oder Rechte betrifft */
+const SERVER_OBJECTS = new Set(['SERVER', 'TABLESPACE', 'LOGFILE', 'RESOURCE', 'INSTANCE', 'UNDO'])
+const OBJECT_WORDS = new Set(['DATABASE', 'SCHEMA', 'USER', 'ROLE', ...SERVER_OBJECTS, 'TABLE', 'TABLES', 'VIEW', 'INDEX', 'TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT', 'SEQUENCE', 'PACKAGE'])
+const FILE_WORDS = new Set(['OUTFILE', 'DUMPFILE', 'INFILE', 'LOAD_FILE', 'SONAME'])
+const LOCK_FUNCTIONS = new Set(['GET_LOCK', 'RELEASE_LOCK', 'RELEASE_ALL_LOCKS'])
+/** Davor stehende Zusätze, die beim Suchen des Tabellennamens übersprungen werden */
+const TARGET_SKIP = new Set([
+  'LOW_PRIORITY', 'DELAYED', 'HIGH_PRIORITY', 'IGNORE', 'QUICK', 'INTO', 'FROM', 'TABLE', 'TABLES', 'TEMPORARY', 'IF', 'NOT',
+  'EXISTS', 'OR', 'REPLACE', 'ONLINE', 'OFFLINE', 'UNIQUE', 'FULLTEXT', 'SPATIAL', 'NO_WRITE_TO_BINLOG', 'LOCAL', 'VIEW', 'INDEX',
+  'TRIGGER', 'PROCEDURE', 'FUNCTION', 'EVENT', 'SEQUENCE', 'ALGORITHM', 'UNDEFINED', 'MERGE', 'TEMPTABLE', 'SQL', 'SECURITY',
+  'DEFINER', 'INVOKER', 'CURRENT_USER',
+])
+
+export type DbSqlClass = 'read' | 'data' | 'structure' | 'other'
+
+/**
+ * Grobe Einordnung für die Konsole: Lesendes läuft über den Lesepfad, Datenänderungen und Struktur im Schreibmodus über
+ * den Schreibpfad. Entscheidet nichts über die Erlaubnis; das prüfen checkReadSql/checkWriteSql/checkRawSql.
+ */
+export function classifySql(input: string): { verb: string, cls: DbSqlClass } {
+  const tk = tokenizeSql(String(input ?? ''))
+  const first = tk.ok ? tk.tokens[0] : undefined
+  if (!tk.ok || !first || first.type !== 'word') return { verb: '', cls: 'other' }
+  const verb = first.value
+  if (verb === 'WITH') {
+    // WITH … UPDATE/DELETE ändert, WITH … SELECT liest
+    return { verb, cls: tk.tokens.some(t => t.type === 'word' && t.depth === 0 && (t.value === 'UPDATE' || t.value === 'DELETE')) ? 'data' : 'read' }
+  }
+  if (READ_VERBS.has(verb)) return { verb, cls: 'read' }
+  if (DATA_VERBS.has(verb)) return { verb, cls: 'data' }
+  if (STRUCTURE_VERBS.has(verb)) return { verb, cls: 'structure' }
+  return { verb, cls: 'other' }
+}
+
+export type DbRawKind = 'raw' | 'ddl'
+
+export type DbRawCheck
+  = | {
+    ok: true
+    /** raw = Daten ändern ohne Vorher-Stand (Probelauf möglich), ddl = Struktur/Prozedur/Wartung (kein Probelauf) */
+    kind: DbRawKind
+    verb: string
+    /** Ziel, soweit erkennbar (für Anzeige und Protokoll) */
+    target: string | null
+    /** UPDATE/DELETE mit WHERE auf oberster Ebene; INSERT/REPLACE immer true */
+    hasWhere: boolean
+    /** Alle Bezeichner, klein geschrieben (für die Suche nach Tabellen ohne Transaktionen) */
+    names: string[]
+    sql: string
+  }
+  | { ok: false, verdict: 'refused' | 'blocked', reason: string }
+
+export interface DbRawOptions {
+  /** Struktur, Prozeduren, Wartung erlaubt: nur bei weiteren Verbindungen, nie in der Portal-Datenbank */
+  structure: boolean
+  /** Datenbanken, die über diese Verbindung nicht angesprochen werden dürfen (bei weiteren Verbindungen die Portal-Datenbank) */
+  foreignSchemas?: readonly string[]
+}
+
+/**
+ * Freie Anweisung im Schreibmodus: alles, was die einfache Prüfung (checkWriteSql) nicht abdeckt, z. B. INSERT … SELECT,
+ * UPDATE mit Join, REPLACE und bei weiteren Verbindungen CREATE/ALTER/DROP/TRUNCATE. Immer gesperrt: Benutzer und Rechte,
+ * ganze Datenbanken, Dateien auf dem Server, den Server steuern, Transaktionen, Sitzung (SET/USE) und Systemdatenbanken.
+ * Weiterhin nur eine Anweisung je Lauf.
+ */
+export function checkRawSql(input: string, opts: DbRawOptions): DbRawCheck {
+  const raw = String(input ?? '')
+  if (raw.length > DB_CONSOLE.sqlMaxChars) return { ok: false, verdict: 'refused', reason: `Anweisung länger als ${DB_CONSOLE.sqlMaxChars} Zeichen.` }
+  const tk = tokenizeSql(raw)
+  if (!tk.ok) return { ok: false, verdict: 'refused', reason: tk.reason }
+  let tokens = tk.tokens
+  while (tokens.length && tokens.at(-1)!.type === 'punct' && tokens.at(-1)!.value === ';') tokens = tokens.slice(0, -1)
+  if (!tokens.length) return { ok: false, verdict: 'refused', reason: 'Keine Anweisung.' }
+  if (tokens.some(t => t.type === 'punct' && t.value === ';')) return { ok: false, verdict: 'refused', reason: 'Nur eine Anweisung je Lauf.' }
+  const words = tokens.filter(t => t.type === 'word').map(t => t.value)
+  const verb = tokens[0]!.type === 'word' ? tokens[0]!.value : ''
+  const object = ['CREATE', 'ALTER', 'DROP', 'RENAME'].includes(verb) ? tokens.slice(1).find(t => t.type === 'word' && OBJECT_WORDS.has(t.value))?.value ?? '' : ''
+
+  if (verb === 'LOAD' || words.some(w => FILE_WORDS.has(w))) return { ok: false, verdict: 'blocked', reason: 'Dateien auf dem Datenbankserver lesen oder schreiben ist gesperrt.' }
+  if (verb === 'GRANT' || verb === 'REVOKE' || object === 'USER' || object === 'ROLE') return { ok: false, verdict: 'blocked', reason: 'Benutzer und Rechte verwaltet der Hoster (Plesk), nicht das Portal.' }
+  if (object === 'DATABASE' || object === 'SCHEMA') return { ok: false, verdict: 'blocked', reason: 'Ganze Datenbanken legt der Hoster an oder löscht sie (Plesk), nicht das Portal.' }
+  if (SERVER_VERBS.has(verb) || SERVER_OBJECTS.has(object)) return { ok: false, verdict: 'blocked', reason: 'Den Datenbankserver selbst steuert das Portal nicht.' }
+  if (TX_VERBS.has(verb)) return { ok: false, verdict: 'refused', reason: 'Transaktionen steuert das Portal (Probelauf, dann ein COMMIT).' }
+  if (verb === 'USE') return { ok: false, verdict: 'refused', reason: 'USE wechselt die Datenbank. Für eine andere Datenbank bitte eine eigene Verbindung anlegen.' }
+  if (verb === 'SET') return { ok: false, verdict: 'refused', reason: 'SET wirkt nur für diesen einen Lauf (eigene Sitzung) und ist deshalb nicht erlaubt.' }
+  const lockFn = words.find(w => LOCK_FUNCTIONS.has(w))
+  if (lockFn || ['LOCK', 'UNLOCK', 'HANDLER', 'PREPARE', 'EXECUTE', 'DEALLOCATE', 'DO'].includes(verb)) {
+    return { ok: false, verdict: 'refused', reason: `${lockFn ?? verb} ist in der Konsole nicht erlaubt.` }
+  }
+  // Systemdatenbanken und gesperrte fremde Datenbanken: Bezeichner gefolgt von einem Punkt
+  const foreign = new Set((opts.foreignSchemas ?? []).map(n => n.toLowerCase()))
+  for (let k = 0; k < tokens.length - 1; k++) {
+    const t = tokens[k]!
+    if ((t.type !== 'word' && t.type !== 'quoted') || tokens[k + 1]!.value !== '.') continue
+    if (SYSTEM_SCHEMAS.has(t.value.toUpperCase()) || t.value.toUpperCase() === 'INFORMATION_SCHEMA') {
+      return { ok: false, verdict: 'refused', reason: `Die Systemdatenbank ${t.value.toLowerCase()} ist nicht freigegeben.` }
+    }
+    if (foreign.has(t.value.toLowerCase())) return { ok: false, verdict: 'refused', reason: 'Die Portal-Datenbank bitte nur über die Verbindung „Portal“ ändern.' }
+  }
+
+  const { cls } = classifySql(raw)
+  if (cls === 'read') return { ok: false, verdict: 'refused', reason: 'Lesende Anweisungen laufen über „Ausführen“ ohne Probelauf.' }
+  if (cls === 'other') return { ok: false, verdict: 'refused', reason: `${verb || 'Das'} ist in der Konsole nicht erlaubt.` }
+  if (cls === 'structure' && !opts.structure) {
+    return { ok: false, verdict: 'blocked', reason: `${verb} ist in der Portal-Datenbank gesperrt: Die Struktur ändert nur eine Migration.` }
+  }
+  const names = tokens.filter(t => t.type === 'word' || t.type === 'quoted').map(t => t.value.toLowerCase())
+  if (!opts.structure) {
+    const named = names.find(isProtectedColumn)
+    if (named) return { ok: false, verdict: 'refused', reason: `Die Spalte „${named}“ ist geschützt und lässt sich hier weder lesen noch ändern.` }
+  }
+
+  let sql = raw.trim()
+  while (sql.endsWith(';')) sql = sql.slice(0, -1).trimEnd()
+  const hasWhere = verb === 'INSERT' || verb === 'REPLACE' || tokens.some(t => t.type === 'word' && t.value === 'WHERE' && t.depth === 0)
+  return { ok: true, kind: cls === 'structure' ? 'ddl' : 'raw', verb, target: rawTarget(raw, tokens, object), hasWhere, names: [...new Set(names)], sql }
+}
+
+/** Ziel einer freien Anweisung, soweit ohne Parser erkennbar: erster Name nach den Zusätzen (bei CREATE INDEX die Tabelle nach ON) */
+function rawTarget(raw: string, tokens: readonly SqlToken[], object: string): string | null {
+  if (tokens[0]?.value === 'WITH') return null
+  let k = 1
+  if (object === 'INDEX') {
+    const on = tokens.findIndex(t => t.type === 'word' && t.value === 'ON')
+    if (on > 0) k = on + 1
+  }
+  for (; k < tokens.length; k++) {
+    const t = tokens[k]!
+    if (t.type === 'punct' && (t.value === '=' || t.value === '@')) continue
+    if (t.type === 'word' && TARGET_SKIP.has(t.value)) continue
+    if (t.type === 'string') continue
+    const first = nameOf(raw, t)
+    if (!first) return null
+    const dotted = tokens[k + 1]?.value === '.' ? nameOf(raw, tokens[k + 2]) : null
+    return (dotted ? `${first}.${dotted}` : first).slice(0, 64)
+  }
+  return null
+}
+
+/** Muss bei einer freien Anweisung der Datenbankname eingetippt werden? Struktur immer, sonst wie beim einfachen Schreiben */
+export function dbRawNeedsConfirm(check: { kind: DbRawKind, hasWhere: boolean }, rows: number): boolean {
+  return check.kind === 'ddl' || !check.hasWhere || rows >= DB_WRITE.confirmFrom
+}
+
+/** Speicher-Engines mit Transaktionen: nur dort ist ein Probelauf (ausführen, dann ROLLBACK) folgenlos */
+export function isTransactionalEngine(engine: string | null | undefined): boolean {
+  return /^(innodb|xtradb|rocksdb|ndb|ndbcluster|tokudb)$/i.test(String(engine ?? ''))
+}
+
 /* ---------- Verbindungen ---------- */
 
 /** Schlüssel einer Verbindung (steht in ?c= und im Protokoll): klein, Ziffern, Bindestrich, höchstens 32 Zeichen */
@@ -513,7 +677,7 @@ export function dbToJson(columns: readonly string[], rows: readonly (readonly Db
 
 /* ---------- Protokoll ---------- */
 
-export const DB_LOG_KINDS = ['read', 'browse', 'bundle', 'explain', 'dryrun', 'write', 'undo', 'refused', 'blocked', 'error'] as const
+export const DB_LOG_KINDS = ['read', 'browse', 'bundle', 'explain', 'dryrun', 'write', 'ddl', 'undo', 'refused', 'blocked', 'error'] as const
 export type DbLogKind = (typeof DB_LOG_KINDS)[number]
 export const DB_LOG_LABEL: Record<DbLogKind, string> = {
   read: 'Lesen',
@@ -521,6 +685,7 @@ export const DB_LOG_LABEL: Record<DbLogKind, string> = {
   bundle: 'Datensatz',
   dryrun: 'Probelauf',
   write: 'Geändert',
+  ddl: 'Struktur',
   undo: 'Rückgängig',
   explain: 'Erklären',
   refused: 'Abgelehnt',

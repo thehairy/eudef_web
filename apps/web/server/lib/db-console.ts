@@ -80,6 +80,11 @@ export async function useReadTarget(connection: DbConnectionKey = 'portal'): Pro
   }
 }
 
+/** Schema einer Verbindung neu laden lassen (nach CREATE/ALTER/DROP im Schreibmodus) */
+export function forgetSchema(connection: DbConnectionKey) {
+  schemaCaches.delete(connection)
+}
+
 /** Lese-Pool und Schema-Zwischenspeicher einer Verbindung schließen (nach Ändern oder Entfernen im Reiter „Verbindungen“) */
 export function forgetReadTarget(connection: DbConnectionKey) {
   const known = targets.get(connection)
@@ -184,6 +189,8 @@ export interface DbTableInfo {
   rows: number
   bytes: number
   protected: boolean
+  /** Speicher-Engine (InnoDB, MyISAM …): ohne Transaktionen kein Probelauf */
+  engine: string
 }
 
 type Rows<T> = { rows: T[] }
@@ -202,8 +209,8 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
   const cached = schemaCaches.get(t.connection)
   if (cached && !fresh && Date.now() - cached.at < SCHEMA_TTL_MS) return cached
   const [tables, cols, fks, rules] = await Promise.all([
-    readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown }>(t, `
-      SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH FROM information_schema.TABLES
+    readObjects<{ TABLE_NAME: string, TABLE_ROWS: unknown, DATA_LENGTH: unknown, INDEX_LENGTH: unknown, ENGINE: unknown }>(t, `
+      SELECT TABLE_NAME, TABLE_ROWS, DATA_LENGTH, INDEX_LENGTH, ENGINE FROM information_schema.TABLES
       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME`),
     readObjects<{ TABLE_NAME: string, COLUMN_NAME: string, COLUMN_TYPE: string, DATA_TYPE: string, IS_NULLABLE: string, COLUMN_DEFAULT: unknown, COLUMN_KEY: string, EXTRA: string }>(t, `
       SELECT TABLE_NAME, COLUMN_NAME, COLUMN_TYPE, DATA_TYPE, IS_NULLABLE, COLUMN_DEFAULT, COLUMN_KEY, EXTRA
@@ -236,6 +243,7 @@ export async function loadSchema(t: ReadTarget, fresh = false) {
     rows: Number(r.TABLE_ROWS ?? 0),
     bytes: Number(r.DATA_LENGTH ?? 0) + Number(r.INDEX_LENGTH ?? 0),
     protected: (columns.get(String(r.TABLE_NAME)) ?? []).some(c => c.protected),
+    engine: String(r.ENGINE ?? ''),
   }))
   const fresh_: SchemaCache = {
     at: Date.now(),
@@ -483,7 +491,7 @@ export type DbQueryRefusal = { ok: false, verdict: 'refused' | 'blocked' | 'erro
 export async function runConsoleQuery(db: Db, t: ReadTarget, actor: Actor, input: z.infer<typeof DbQueryInput>): Promise<DbQueryResult | DbQueryRefusal> {
   const schema = await loadSchema(t)
   const protectedTables = new Set(schema.tables.filter(x => x.protected).map(x => x.name.toLowerCase()))
-  const check = checkReadSql(input.sql, { protectedTables })
+  const check = checkReadSql(input.sql, { protectedTables, structureInWriteMode: t.connection !== PORTAL_CONNECTION })
   if (!check.ok) {
     const logId = await logQuery(db, actor, { kind: check.verdict, statement: input.sql, note: check.reason, connection: t.connection })
     return { ok: false, verdict: check.verdict, reason: check.reason, logId }
