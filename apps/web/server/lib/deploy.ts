@@ -82,6 +82,7 @@ interface GhBranch {
 }
 
 interface GhPullFull extends GhPull {
+  state?: string
   head: { ref: string, sha: string }
   mergeable: boolean | null
   mergeable_state?: string
@@ -112,6 +113,9 @@ interface Snapshot {
 
 const DEPLOY_PAGE = 30
 
+/** Gerade angelegter Deploy-PR je Repo (2 Minuten), bis die Liste offener PRs ihn auch zeigt */
+const justCreated = new Map<string, { number: number, until: number }>()
+
 async function branchHead(cfg: GithubConfig, name: string): Promise<GhBranch | null> {
   try {
     return await ghJson<GhBranch>(cfg, `/branches/${encodeURIComponent(name)}`)
@@ -140,11 +144,16 @@ async function fetchSnapshot(cfg: GithubConfig, d: DeployConfig): Promise<Snapsh
       }),
   ])
   if (!main || !live) throw new GithubError(`Zweig ${!main ? cfg.branch : cfg.liveBranch} gibt es in ${cfg.repo} nicht.`, 404)
-  // Deploy-PR: Kopf ist der Entwicklungszweig (ältere GitHub-Antworten ohne head gelten auch)
-  const first = openList.find(p => !p.head || p.head.ref === cfg.branch)
+  // Deploy-PR: Kopf ist der Entwicklungszweig (ältere GitHub-Antworten ohne head gelten auch). Die Liste offener PRs
+  // hinkt bei GitHub nach dem Anlegen ein paar Sekunden hinterher: einen gerade angelegten PR fragen wir direkt ab.
+  const listed = openList.find(p => !p.head || p.head.ref === cfg.branch)?.number
+  const expected = justCreated.get(cfg.repo)
+  if (expected && (expected.until < Date.now() || expected.number === listed)) justCreated.delete(cfg.repo)
+  const number = listed ?? (expected && expected.until >= Date.now() ? expected.number : undefined)
   let open: Snapshot['open'] = null
-  if (first) {
-    const pull = await ghJson<GhPullFull>(cfg, `/pulls/${first.number}`)
+  const pull = number ? await ghJson<GhPullFull>(cfg, `/pulls/${number}`) : null
+  // Gerade gemergt, Liste noch alt: der einzelne PR weiß es schon
+  if (pull && pull.state !== 'closed') {
     const checks = await ghJson<{ check_runs?: { name: string, status: string, conclusion: string | null }[] }>(cfg, `/commits/${pull.head.sha}/check-runs?per_page=100`)
     const list = checks.check_runs ?? []
     open = {
@@ -459,6 +468,7 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
       }
       notes = { entryId: id, count }
     }
+    justCreated.set(cfg.repo, { number: pr.number, until: Date.now() + 120_000 })
     await auditDeploy(db, actor, 'deploy.create', pr.number, { prs: st.waiting.map(w => w.number), migrations: st.migrations, backup: a.backup }, used)
     dropDeployCache(cfg)
     return { number: pr.number, url: pr.html_url, notes }
