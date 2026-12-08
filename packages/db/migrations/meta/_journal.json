@@ -421,6 +421,13 @@
       "when": 1796718578060,
       "tag": "0060_dev_view_as",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "5",
+      "when": 1796718580982,
+      "tag": "0061_db_console",
+      "breakpoints": true
     }
   ]
 }
