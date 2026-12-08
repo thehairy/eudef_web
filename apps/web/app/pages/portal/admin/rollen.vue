@@ -250,7 +250,7 @@ async function add() {
                       class="text-danger-text"
                     >{{ r.granted }} {{ r.granted === 1 ? 'AUSNAHME' : 'AUSNAHMEN' }}</span>
                     <span v-if="r.lockedAll && r.banned"> · </span>
-                    <span v-if="r.banned">✕ einzeln bei {{ r.banned }}</span>
+                    <span v-if="r.banned"><EuGlyph name="x" /> einzeln bei {{ r.banned }}</span>
                   </div>
                 </td>
                 <td class="px-3 py-2">

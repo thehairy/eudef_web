@@ -114,7 +114,7 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
               class="self-start text-[14px] font-semibold no-underline py-1.5 px-0 text-accent-text"
               :href="href(it.href)!"
               v-bind="external(href(it.href)) ? { target: '_blank', rel: 'noopener noreferrer' } : {}"
-            >{{ it.linkLabel || 'Mehr →' }}</a>
+            ><template v-if="it.linkLabel">{{ it.linkLabel }}</template><template v-else>Mehr <EuGlyph name="arrow-right" /></template></a>
           </div>
         </div>
       </div>
@@ -305,7 +305,7 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
           class="font-semibold"
           :href="href(f.href)!"
           v-bind="external(href(f.href)) ? { target: '_blank', rel: 'noopener noreferrer' } : {}"
-        >{{ f.linkLabel || 'Mehr' }} →</a>
+        >{{ f.linkLabel || 'Mehr' }} <EuGlyph name="arrow-right" /></a>
       </EuNotice>
 
       <!-- Aufruf -->
@@ -365,7 +365,7 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
               class="self-start font-mono text-[12px] tracking-[0.06em] text-accent-text no-underline"
               :href="href(it.href)!"
               v-bind="external(href(it.href)) ? { target: '_blank', rel: 'noopener noreferrer' } : {}"
-            >BESUCHEN ↗</a>
+            >BESUCHEN <EuGlyph name="external" /></a>
           </div>
         </template>
       </div>

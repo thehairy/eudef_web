@@ -108,6 +108,11 @@
     scrollbar-color: var(--line-strong) var(--bg);
   }
 
+  /* JetBrains Mono gibt es nur in 400/500: fett gesetzte Stellen sonst künstlich verdickt */
+  .font-mono :is(b, strong) {
+    font-weight: 500;
+  }
+
   :focus-visible {
     outline: 2px solid var(--accent-text);
     outline-offset: 2px;

@@ -200,7 +200,7 @@ function reject(r: Row) {
                     v-if="r.next"
                     class="mt-1 flex items-center gap-2 text-accent-text"
                   >
-                    <span>→</span>
+                    <EuGlyph name="arrow-right" />
                     <EuRankBadge :rank="r.next" />
                     <span
                       v-if="r.appointment"

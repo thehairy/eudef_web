@@ -197,7 +197,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                   :href="r.url"
                   target="_blank"
                   rel="noopener"
-                  class="font-mono font-semibold text-ink no-underline hover:underline"
+                  class="font-mono font-medium text-ink no-underline hover:underline"
                 >{{ r.repo }}</a>
                 <br><span class="text-[12px] text-ink-dim">{{ r.fixed ? 'fest (NUXT_GITHUB_REPO) · steuert den Deploy' : 'weiteres Repo' }}</span>
               </td>

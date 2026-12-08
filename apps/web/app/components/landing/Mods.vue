@@ -72,7 +72,7 @@ function toggle(id: string) {
         target="_blank"
         rel="noopener noreferrer"
         class="self-start font-mono text-[12px] tracking-[0.06em] text-accent-text no-underline"
-      >STEAM WORKSHOP ↗</a>
+      >STEAM WORKSHOP <EuGlyph name="external" /></a>
     </div>
     <p
       v-else

@@ -398,14 +398,14 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
               :disabled="curIdx <= 0"
               @click="step(-1)"
             >
-              ← Vorheriges
+              <EuGlyph name="arrow-left" /> Vorheriges
             </EuButton>
             <EuButton
               size="s"
               :disabled="curIdx < 0 || curIdx >= list.length - 1"
               @click="step(1)"
             >
-              Nächstes →
+              Nächstes <EuGlyph name="arrow-right" />
             </EuButton>
           </div>
         </div>
@@ -455,7 +455,7 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
                   :aria-label="t.id === myId ? 'Mich entfernen' : `${t.name} entfernen`"
                   :data-testid="t.id === myId ? 'gallery-untag-self' : 'gallery-untag'"
                   @click="t.id === myId ? untagSelf() : untag(t.id)"
-                >✕</button>
+                ><EuGlyph name="x" /></button>
               </span>
               <span
                 v-if="!cur.tags.length"
@@ -492,7 +492,11 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
               data-testid="gallery-like"
               @click="like"
             >
-              {{ cur.liked ? '♥ Gefällt mir' : '♡ Gefällt mir' }}{{ cur.likes ? ` · ${cur.likes}` : '' }}
+              <EuGlyph
+                name="heart"
+                class="mr-1"
+                :class="cur.liked ? 'text-danger-text' : ''"
+              />Gefällt mir{{ cur.likes ? ` · ${cur.likes}` : '' }}
             </EuButton>
             <EuButton
               v-if="!cur.own && !cur.reported"

@@ -117,7 +117,7 @@ function removeSkill(i: number) {
               :aria-label="`${k.name || k.skillId} entfernen`"
               @click="removeSkill(i)"
             >
-              ✕
+              <EuGlyph name="x" />
             </EuButton>
           </span>
         </div>

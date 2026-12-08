@@ -107,7 +107,7 @@ const missionHref = computed(() => `/portal/missionen/${mission.value.id}`)
     >
       <p class="m-0 mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-8 py-2.5 text-[14px] text-ink-soft">
         <span><span class="mr-2.5 font-mono text-accent-text">GASTANSICHT</span>So sehen Gäste diesen Einsatz.</span>
-        <NuxtLink :to="missionHref">Zur Mission &amp; slotten →</NuxtLink>
+        <NuxtLink :to="missionHref">Zur Mission &amp; slotten <EuGlyph name="arrow-right" /></NuxtLink>
       </p>
     </div>
 

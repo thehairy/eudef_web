@@ -118,7 +118,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           Vorschaubild gerade nicht verfügbar.
           <span v-if="canEdit">Alternativ den PNG-Export aus PLANOPS unten als Anlage hochladen.</span>
         </span>
-        <span class="absolute right-2 bottom-2 rounded-sm bg-bg-deep/85 px-2 py-1 font-mono text-[11px] text-ink">Live-Karte öffnen ⤢</span>
+        <span class="absolute right-2 bottom-2 rounded-sm bg-bg-deep/85 px-2 py-1 font-mono text-[11px] text-ink">Live-Karte öffnen <EuGlyph name="expand" /></span>
       </button>
       <div class="flex flex-wrap items-center gap-2">
         <EuButton
@@ -136,7 +136,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           target="_blank"
           rel="noopener noreferrer"
         >
-          In PLANOPS öffnen ↗
+          In PLANOPS öffnen <EuGlyph name="external" />
         </EuButton>
         <template v-if="canEdit">
           <EuButton
@@ -148,7 +148,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             rel="noopener noreferrer"
             data-testid="map-edit"
           >
-            In PLANOPS bearbeiten ↗
+            In PLANOPS bearbeiten <EuGlyph name="external" />
           </EuButton>
           <EuButton
             size="s"
@@ -193,7 +193,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             target="_blank"
             rel="noopener noreferrer"
           >
-            In PLANOPS öffnen ↗
+            In PLANOPS öffnen <EuGlyph name="external" />
           </EuButton>
           <EuButton
             size="s"
@@ -245,7 +245,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
                 target="_blank"
                 rel="noopener noreferrer"
               >
-                Stattdessen in PLANOPS öffnen ↗
+                Stattdessen in PLANOPS öffnen <EuGlyph name="external" />
               </EuButton>
             </span>
           </div>

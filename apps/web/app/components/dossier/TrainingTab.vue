@@ -296,7 +296,9 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
                       class="w-4 shrink-0 font-mono"
                       :class="p.met ? 'text-ok-text' : 'text-ink-dim'"
                       aria-hidden="true"
-                    >{{ p.met ? '✓' : '○' }}</span>
+                    >
+                      <EuGlyph :name="p.met ? 'check' : 'circle'" />
+                    </span>
                     <span :class="p.met ? 'text-ink' : 'text-ink-soft'">{{ p.text }}</span>
                     <span
                       v-if="p.need !== null"

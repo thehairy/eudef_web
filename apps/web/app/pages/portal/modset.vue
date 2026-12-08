@@ -303,8 +303,8 @@ function depTitle(deps: { name: string }[]) {
                       :href="WORKSHOP_URL + o.workshopId"
                       target="_blank"
                       rel="noopener noreferrer"
-                      class="inline-flex min-h-7 items-center rounded-sm border border-line-strong px-2 text-[12px] whitespace-nowrap no-underline"
-                    >Workshop ↗</a>
+                      class="inline-flex min-h-7 items-center gap-1 rounded-sm border border-line-strong px-2 text-[12px] whitespace-nowrap no-underline"
+                    >Workshop <EuGlyph name="external" /></a>
                     <span
                       v-if="o.deps.length"
                       :title="depTitle(o.deps)"
@@ -315,10 +315,10 @@ function depTitle(deps: { name: string }[]) {
                       type="button"
                       :aria-expanded="info === `${gi}:${oi}`"
                       :aria-label="`Info zu ${o.name}`"
-                      class="size-7 cursor-pointer rounded-full border border-line-strong bg-transparent font-serif text-[13px] font-bold italic text-accent-text"
+                      class="inline-flex size-7 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent text-[14px] text-accent-text"
                       @click="info = info === `${gi}:${oi}` ? null : `${gi}:${oi}`"
                     >
-                      i
+                      <EuGlyph name="info" />
                     </button>
                   </div>
                   <EuNotice
@@ -327,10 +327,10 @@ function depTitle(deps: { name: string }[]) {
                     class="mb-1.5 ml-7 flex items-start gap-2"
                     data-testid="modset-option-warning"
                   >
-                    <span
-                      aria-hidden="true"
-                      class="font-bold"
-                    >⚠</span>
+                    <EuGlyph
+                      name="warning"
+                      class="mt-[0.2em]"
+                    />
                     <span><strong class="font-semibold">Warnung:</strong> {{ o.warning }}</span>
                   </EuNotice>
                   <p
@@ -493,7 +493,7 @@ function depTitle(deps: { name: string }[]) {
               >
                 <NuxtLink
                   :to="v.current ? '/portal/modset' : { query: { version: v.version } }"
-                  class="font-mono font-semibold no-underline"
+                  class="font-mono font-medium no-underline"
                 >{{ v.version }}</NuxtLink>
                 <EuChip
                   v-if="v.current"

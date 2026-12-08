@@ -109,12 +109,12 @@ const nextDate = computed(() => {
 const actions = computed(() => {
   const x = m.value
   if (!x) return []
-  const list: { key: string, label: string, testid: string, to?: string, danger?: boolean }[] = []
+  const list: { key: string, label: string, testid: string, icon?: 'check' | 'pencil', to?: string, danger?: boolean }[] = []
   if (x.status === 'published') {
     list.push({ key: 'guest', label: 'Gastansicht öffnen', testid: 'guest-view', to: `/einsatz/${x.id}` })
-    list.push({ key: 'copy', label: guestCopied.value ? '✓ Link kopiert' : 'Link für Gäste kopieren', testid: 'guest-link-copy' })
+    list.push({ key: 'copy', label: guestCopied.value ? 'Link kopiert' : 'Link für Gäste kopieren', icon: guestCopied.value ? 'check' : undefined, testid: 'guest-link-copy' })
   }
-  if (x.perms.editDetails && !details.value) list.push({ key: 'edit', label: '✎ Event-Details bearbeiten', testid: 'details-edit' })
+  if (x.perms.editDetails && !details.value) list.push({ key: 'edit', label: 'Event-Details bearbeiten', icon: 'pencil', testid: 'details-edit' })
   if (x.perms.end && !ending.value) list.push({ key: 'end', label: '■ Mission beenden', testid: 'mission-end' })
   if (x.perms.deleteEvent && !deleting.value) list.push({ key: 'delete', label: 'Event löschen', testid: 'mission-delete', danger: true })
   return list
@@ -371,7 +371,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         size="s"
         class="mb-4"
       >
-        ← Alle Missionen
+        <EuGlyph name="arrow-left" /> Alle Missionen
       </EuButton>
       <EuNotice variant="danger">
         Diese Mission gibt es nicht oder du kannst sie nicht sehen.
@@ -388,7 +388,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         size="s"
         class="self-start"
       >
-        ← Alle Missionen
+        <EuGlyph name="arrow-left" /> Alle Missionen
       </EuButton>
       <!-- Kopf -->
       <section
@@ -510,7 +510,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   class="bg-bg/70"
                   @click="actionsOpen = !actionsOpen"
                 >
-                  Aktionen ▾
+                  Aktionen <EuGlyph name="chevron-down" />
                 </EuButton>
                 <div
                   v-if="actionsOpen"
@@ -529,7 +529,11 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                     :class="a.danger ? 'text-danger-text' : 'text-ink'"
                     @click="runAction(a.key, $event)"
                   >
-                    {{ a.label }}
+                    <EuGlyph
+                      v-if="a.icon"
+                      :name="a.icon"
+                      class="mr-1"
+                    />{{ a.label }}
                   </component>
                 </div>
               </div>
@@ -872,7 +876,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               @click="drawer = 'help'"
             >
               <span
-                class="flex size-5 items-center justify-center rounded-full bg-surface-300 font-mono text-[11px] font-bold text-accent-text"
+                class="flex size-5 items-center justify-center rounded-full bg-surface-300 font-mono text-[11px] font-medium text-accent-text"
                 aria-hidden="true"
               >?</span>
               Anleitung
@@ -1073,7 +1077,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               aria-label="Teilnahmeübersicht schließen"
               @click="drawer = ''"
             >
-              Schließen ✕
+              Schließen <EuGlyph name="x" />
             </EuButton>
           </div>
           <div class="flex flex-wrap gap-1.5">
@@ -1275,7 +1279,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             aria-label="Anleitung schließen"
             @click="drawer = ''"
           >
-            Schließen ✕
+            Schließen <EuGlyph name="x" />
           </EuButton>
         </div>
         <ol class="m-0 flex list-none flex-col gap-3 p-0 text-[14px] text-ink-soft">
@@ -1336,7 +1340,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             aria-label="Protokolle schließen"
             @click="drawer = ''"
           >
-            Schließen ✕
+            Schließen <EuGlyph name="x" />
           </EuButton>
         </div>
         <EuCard label="SLOT-PROTOKOLL">

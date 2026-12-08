@@ -203,13 +203,13 @@ async function addStep() {
               class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
 
               @click="send({ type: 'post.move', id: p.id, dir: -1 })"
-            >◀</button>{{ chipText(p) }}<button
+            ><EuGlyph name="chevron-left" /></button>{{ chipText(p) }}<button
               type="button"
               :aria-label="`${p.name} nach rechts`"
               class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
 
               @click="send({ type: 'post.move', id: p.id, dir: 1 })"
-            >▶</button></span>
+            ><EuGlyph name="chevron-right" /></button></span>
           </template>
         </div>
         <div class="row-grid">
@@ -249,7 +249,7 @@ async function addStep() {
 
                 @click="send({ type: 'department.move', id: d.id, dir: -1 })"
               >
-                ▲
+                <EuGlyph name="chevron-up" />
               </EuButton>
               <EuButton
                 size="icon"
@@ -258,7 +258,7 @@ async function addStep() {
 
                 @click="send({ type: 'department.move', id: d.id, dir: 1 })"
               >
-                ▼
+                <EuGlyph name="chevron-down" />
               </EuButton>
               <EuButton
                 size="icon"
@@ -305,7 +305,7 @@ async function addStep() {
 
                   @click="send({ type: 'section.move', id: sec.id, dir: -1 })"
                 >
-                  ▲
+                  <EuGlyph name="chevron-up" />
                 </EuButton>
                 <EuButton
                   size="icon"
@@ -314,7 +314,7 @@ async function addStep() {
 
                   @click="send({ type: 'section.move', id: sec.id, dir: 1 })"
                 >
-                  ▼
+                  <EuGlyph name="chevron-down" />
                 </EuButton>
                 <EuButton
                   size="icon"
@@ -337,13 +337,13 @@ async function addStep() {
                   class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
 
                   @click="send({ type: 'post.move', id: p.id, dir: -1 })"
-                >◀</button>{{ chipText(p) }}<button
+                ><EuGlyph name="chevron-left" /></button>{{ chipText(p) }}<button
                   type="button"
                   :aria-label="`${p.name} nach rechts`"
                   class="min-h-6 min-w-6 cursor-pointer border-0 bg-transparent p-0 text-ink-muted text-[12px]"
 
                   @click="send({ type: 'post.move', id: p.id, dir: 1 })"
-                >▶</button></span>
+                ><EuGlyph name="chevron-right" /></button></span>
                 <span
                   v-if="!postsAt(x => x.sectionId === sec.id).length"
                   class="text-ink-dim text-[12px]"
@@ -444,7 +444,7 @@ async function addStep() {
 
               @click="send({ type: 'unit.move', id: u.id, dir: -1 })"
             >
-              ▲
+              <EuGlyph name="chevron-up" />
             </EuButton>
             <EuButton
               size="icon"
@@ -453,7 +453,7 @@ async function addStep() {
 
               @click="send({ type: 'unit.move', id: u.id, dir: 1 })"
             >
-              ▼
+              <EuGlyph name="chevron-down" />
             </EuButton>
             <EuButton
               v-if="u.kind !== 'unassigned' && !u.memberCount"
@@ -699,14 +699,14 @@ async function addStep() {
                 aria-label="Laufbahn nach oben"
                 @click="send({ type: 'career.move', id: c.id, dir: -1 })"
               >
-                ▲
+                <EuGlyph name="chevron-up" />
               </EuButton>
               <EuButton
                 size="icon"
                 aria-label="Laufbahn nach unten"
                 @click="send({ type: 'career.move', id: c.id, dir: 1 })"
               >
-                ▼
+                <EuGlyph name="chevron-down" />
               </EuButton>
               <EuButton
                 v-if="c.canDelete"
@@ -905,7 +905,7 @@ async function addStep() {
 
             @click="send({ type: 'step.move', id: st.id, dir: -1 })"
           >
-            ▲
+            <EuGlyph name="chevron-up" />
           </EuButton>
           <EuButton
             size="icon"
@@ -914,7 +914,7 @@ async function addStep() {
 
             @click="send({ type: 'step.move', id: st.id, dir: 1 })"
           >
-            ▼
+            <EuGlyph name="chevron-down" />
           </EuButton>
           <EuButton
             size="icon"

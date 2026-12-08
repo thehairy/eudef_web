@@ -31,9 +31,9 @@ const SOURCE: Record<Exclude<Mark, null>, string> = { own: '', rule: 'durch Rege
 
 function segStyle(i: number, seg: Seg, m: Mark) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
-  if (m === 'own') return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
-  if (m === 'base' || m === 'locked') return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; border-style: dashed; font-weight: 700`
-  if (m === 'rule') return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 700'
+  if (m === 'own') return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 500`
+  if (m === 'base' || m === 'locked') return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; border-style: dashed; font-weight: 500`
+  if (m === 'rule') return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 500'
   return radius + 'z-index: 0; background: var(--surface-100); color: var(--ink-dim); border-color: var(--line-strong); opacity: 0.55'
 }
 
@@ -67,7 +67,7 @@ function areaSummary(a: Area) {
     data-testid="unlock-detail"
   >
     <div class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4">
-      <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span><span><strong class="text-danger-text border border-dashed border-danger-text rounded-sm px-1">✕</strong> für alle gesperrt</span>
+      <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text"><EuGlyph name="x" /></strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span><span><strong class="text-danger-text border border-dashed border-danger-text rounded-sm px-1"><EuGlyph name="x" /></strong> für alle gesperrt</span>
     </div>
     <div class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(320px,1fr))]">
       <section
@@ -87,7 +87,10 @@ function areaSummary(a: Area) {
             v-for="s in areaSummary(a)"
             :key="s.label"
             :class="s.cls"
-          >{{ s.n }} {{ s.label }}</span></span>
+          >{{ s.n }} <EuGlyph
+            v-if="s.label === '✕'"
+            name="x"
+          /><template v-else>{{ s.label }}</template></span></span>
         </div>
         <div
           v-for="r in a.roles"
@@ -120,7 +123,10 @@ function areaSummary(a: Area) {
             :data-mark="mark(r, sg) ?? undefined"
             class="relative -ml-px inline-flex min-h-6.5 min-w-9 items-center justify-center border px-1.5 font-mono text-[11px] select-none"
             :style="segStyle(i, sg, mark(r, sg))"
-          >{{ sg.label }}</span></span>
+          ><EuGlyph
+            v-if="sg.value === 'N'"
+            name="x"
+          /><template v-else>{{ sg.label }}</template></span></span>
         </div>
       </section>
     </div>

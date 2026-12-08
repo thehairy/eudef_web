@@ -70,7 +70,7 @@ async function openItem(n: NotificationItem) {
       ><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9" /><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0" /></svg>
       <span
         v-if="data.unread"
-        class="absolute -top-1.5 -right-1.5 min-w-5 rounded-full border-2 border-bg bg-accent px-1 font-mono text-[10px] leading-4 font-semibold text-on-accent"
+        class="absolute -top-1.5 -right-1.5 min-w-5 rounded-full border-2 border-bg bg-accent px-1 font-mono text-[10px] leading-4 font-medium text-on-accent"
         data-testid="notification-count"
       >{{ badge }}</span>
     </button>
@@ -142,7 +142,7 @@ async function openItem(n: NotificationItem) {
           class="text-[13px] no-underline"
           data-testid="notification-all"
         >
-          Alle anzeigen →
+          Alle anzeigen <EuGlyph name="arrow-right" />
         </NuxtLink>
         <NuxtLink
           v-if="canSend"

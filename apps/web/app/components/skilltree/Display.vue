@@ -151,7 +151,7 @@ onBeforeUnmount(() => {
         variant="primary"
         to="/portal/konto"
       >
-        Konto verknüpfen →
+        Konto verknüpfen <EuGlyph name="arrow-right" />
       </EuButton>
     </div>
     <template v-else>

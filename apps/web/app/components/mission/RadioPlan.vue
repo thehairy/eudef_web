@@ -169,7 +169,10 @@ const reports = computed(() => props.radio.teams.filter(t => !t.zeus && t.report
                   variant="ghost"
                   :aria-label="`${n.name} auf Vorlage`"
                   @click="reset(n)"
-                >↺ Vorlage</EuButton>
+                ><EuGlyph
+                  name="undo"
+                  class="mr-1"
+                />Vorlage</EuButton>
               </span>
               <template v-else>
                 <span class="whitespace-nowrap font-mono text-[12px] text-ink-soft">{{ n.device || '–' }}</span>
@@ -183,7 +186,10 @@ const reports = computed(() => props.radio.teams.filter(t => !t.zeus && t.report
                   :class="n.check.level === 'error' ? 'text-danger-text' : 'text-gold-text'"
                   data-testid="radio-check"
                   :data-level="n.check.level"
-                >{{ n.check.level === 'error' ? '✕' : '!' }} {{ n.check.text }}</span>
+                ><EuGlyph
+                  v-if="n.check.level === 'error'"
+                  name="x"
+                /><template v-else>!</template> {{ n.check.text }}</span>
               </template>
             </td>
             <td class="px-3 py-2.5">
