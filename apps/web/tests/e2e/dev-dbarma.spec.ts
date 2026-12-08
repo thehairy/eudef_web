@@ -86,7 +86,10 @@ test.describe('Entwicklerportal › Datenbank › Verbindungen und Arma 3', () =
     const portalSaved = await (await page.request.get('/api/dev/db/saved')).json() as { name: string }[]
     expect(armaSaved.map(q => q.name)).toContain(name)
     expect(portalSaved.map(q => q.name)).not.toContain(name)
+    // Die Zeilen müssen bei der Arma-Verbindung abgefragt werden (die Test-„Arma“ ist dieselbe DB, deshalb am Aufruf prüfen)
+    const rowsCall = page.waitForRequest(r => r.url().includes('/api/dev/db/tables/db_saved_query/rows'))
     await page.goto(`/entwickler/datenbank?c=arma&tab=daten&t=db_saved_query&q=${encodeURIComponent(name)}`)
+    expect(new URL((await rowsCall).url()).searchParams.get('c')).toBe('arma')
     await expect(page.getByTestId('db-row')).toHaveCount(1)
     await expect(page.getByTestId('db-connection')).toContainText(creds.database)
 
