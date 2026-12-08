@@ -76,6 +76,10 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     const myKey = Object.entries(st.assignment).find(([, m]) => m === v.memberId)?.[0]
     const myGroup = myKey ? st.groups.find(g => g.key === myKey.slice(0, myKey.lastIndexOf(':'))) : undefined
     const myDef = myKey && myGroup ? myGroup.slots[Number(myKey.slice(myKey.lastIndexOf(':') + 1))] : undefined
+    const confirmed = st.dlcIds.length
+      ? new Set((await db.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
+          .where(and(eq(s.dlcConfirmation.missionId, r.id), eq(s.dlcConfirmation.memberId, v.memberId)))).map(x => x.dlcId))
+      : new Set<number>()
     cards.push({
       id: r.id,
       eventNo: r.eventNo,
@@ -96,6 +100,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       /** Eigener Slot als „Gruppe – Rolle“ (Dashboard „Dein Anmeldestatus“) */
       mySlot: myGroup && myDef ? `${groupShortName(myGroup.name)} – ${master.roleName(myDef.roleId)}` : '',
       signup: signupOf(st, v.memberId),
+      /** Pflicht-DLCs der Mission, die die Person noch nicht bestätigt hat (Dashboard fragt vor dem „Ja“) */
+      missingDlcs: st.dlcIds.filter(d => !confirmed.has(d)).map(d => master.dlcs.get(d) ?? 'DLC'),
       pending: r.status === 'pending_approval' || ps.pending,
       /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
       aarPending: r.status === 'published' && now >= r.endsAt,

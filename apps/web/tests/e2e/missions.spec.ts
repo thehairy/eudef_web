@@ -186,7 +186,8 @@ test.describe('Missionen', () => {
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       const start = new Date(Date.now() + 2 * 864e5)
-      await db.update(schema.mission).set({ startsAt: start, endsAt: new Date(start.getTime() + 3 * 3600_000), publishedAt: new Date() }).where(eq(schema.mission.id, m.id))
+      // Manöver: nur dort fragt „Nein“ nach einem Grund
+      await db.update(schema.mission).set({ type: 'drill', startsAt: start, endsAt: new Date(start.getTime() + 3 * 3600_000), publishedAt: new Date() }).where(eq(schema.mission.id, m.id))
     }
     finally {
       await pool.end()
@@ -223,6 +224,46 @@ test.describe('Missionen', () => {
     }
     finally {
       await check.pool.end()
+    }
+  })
+  test('Dashboard: Nein bei normaler Mission ohne Grund, Ja mit Pflicht-DLC erst nach Bestätigung', async ({ page }, info) => {
+    const { memberId } = await reset('trooper', info)
+    const m = await freshMission(info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    const signupOf = async () => (await db.select({ status: schema.signup.status }).from(schema.signup)
+      .where(and(eq(schema.signup.missionId, m.id), eq(schema.signup.memberId, memberId!))))[0]?.status ?? null
+    try {
+      const start = new Date(Date.now() + 2 * 864e5)
+      await db.update(schema.mission).set({ type: 'main_event', startsAt: start, endsAt: new Date(start.getTime() + 3 * 3600_000) }).where(eq(schema.mission.id, m.id))
+      const [dlc] = await db.select({ id: schema.catalogDlc.id }).from(schema.catalogDlc).limit(1)
+      await db.insert(schema.missionDlc).values({ missionId: m.id, dlcId: dlc!.id })
+      await login(page, 'trooper', info)
+      await page.goto('/portal')
+      await page.getByTestId(`ahead-ev-${m.id}`).click()
+      const card = page.getByTestId('next-mission')
+      const row = page.getByTestId(`my-signup-${m.id}`)
+
+      // Normale Mission: „Nein“ sagt direkt ab, ohne Grund-Feld
+      await card.getByTestId('dash-signup-no').click()
+      await expect(row.getByTestId('status')).toHaveText('NEIN')
+      await expect(page.getByTestId('dash-signup-no-form')).toBeHidden()
+
+      // Pflicht-DLC: „Ja“ fragt erst und speichert nichts, auch nicht beim Seitenwechsel
+      await card.getByTestId('dash-signup-yes').click()
+      await expect(card).toContainText('Besitzt du das?')
+      await page.goto('/portal/missionen')
+      await page.goto('/portal')
+      await page.getByTestId(`ahead-ev-${m.id}`).click()
+      await expect(row.getByTestId('status')).toHaveText('NEIN')
+      expect(await signupOf()).toBe('no')
+
+      await card.getByTestId('dash-signup-yes').click()
+      await card.getByTestId('dash-dlc-yes').click()
+      await expect(row.getByTestId('status')).toHaveText('JA')
+      expect(await signupOf()).toBe('yes')
+    }
+    finally {
+      await pool.end()
     }
   })
 })
