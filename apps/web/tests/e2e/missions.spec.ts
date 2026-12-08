@@ -44,6 +44,11 @@ test.describe('Missionen', () => {
     const maps = names.slice(0, -1).map(n => n.replace('✓', '').trim())
     expect(maps).toEqual([...maps].sort(new Intl.Collator('de', { numeric: true, sensitivity: 'base' }).compare))
     expect(names.at(-1)).toContain('Andere Karte (Freitext)')
+    // Freitext wählen öffnet das Namensfeld, auch solange es noch leer ist
+    await page.getByRole('listbox').getByRole('option', { name: /Andere Karte \(Freitext\)/ }).click()
+    await expect(page.getByTestId('mission-map')).toContainText('Andere Karte (Freitext)')
+    await expect(page.getByRole('textbox', { name: 'Name der Karte' })).toBeVisible()
+    await page.getByTestId('mission-map').click()
     await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
     await expect(page.getByTestId('mission-map')).toContainText(E2E_MAP)
     await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
