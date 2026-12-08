@@ -134,6 +134,9 @@ async function withdrawDeletion() {
     deleteBusy.value = false
   }
 }
+/* Feature-Schalter (07): Push und Bingo im Konto ausblendbar */
+const pushOn = useFeature('account.push')
+const bingoOn = useFeature('missions.bingo')
 </script>
 
 <template>
@@ -272,9 +275,9 @@ async function withdrawDeletion() {
           </div>
         </EuCard>
 
-        <PushSettings v-if="!discharged" />
+        <PushSettings v-if="!discharged && pushOn" />
 
-        <BingoAccountCard v-if="!discharged" />
+        <BingoAccountCard v-if="!discharged && bingoOn" />
 
         <EuCard
           v-if="!discharged"

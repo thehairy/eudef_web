@@ -31,6 +31,8 @@ export interface FeatureFlagDef {
   defaultStage: FeatureStage
   /** PR, mit dem der Schalter kam (Nummer im Portal-Repo) */
   pr?: number
+  /** Dauerhaft schaltbares Modul: kein Hinweis „im Code ausbauen“ */
+  permanent?: boolean
 }
 
 /**
@@ -46,7 +48,96 @@ export const FEATURE_FLAGS = [
     area: 'Dashboard',
     defaultStage: 'off',
   },
+  // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
+  {
+    key: 'dashboard.recap',
+    title: 'Dashboard: Rückblick',
+    description: 'Eingeklappte Zeile ganz oben auf dem Dashboard: was seit dem letzten Besuch passiert ist, letzter Einsatz und Mitgliederzahlen.',
+    area: 'Dashboard',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 107,
+  },
+  {
+    key: 'dashboard.who',
+    title: 'Dashboard: Wer ist da',
+    description: 'Liste unter „Jetzt“, wer gerade in TeamSpeak, im Spiel oder im Portal ist.',
+    area: 'Dashboard',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 107,
+  },
+  {
+    key: 'portal.year-review',
+    title: 'Jahresrückblick',
+    description: 'Hinweis auf dem Dashboard und Pop-up mit dem eigenen Jahr. Zeitraum, Kapitel und Designs stellt das Adminpanel ein; die Vorschau dort geht immer.',
+    area: 'Dashboard',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 118,
+  },
+  {
+    key: 'missions.bingo',
+    title: 'Missions-Bingo',
+    description: 'Reiter „05 Bingo“ im Einsatz und die Karte im Konto. Der Hauptschalter im Adminpanel bleibt und steuert weiter Discord-Post und Runden.',
+    area: 'Einsätze',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 129,
+  },
+  {
+    key: 'missions.gallery',
+    title: 'Einsatz-Galerie',
+    description: 'Reiter „04 Bilder“ im Einsatz: Hochladen, Markieren, Bild der Woche wählen. Das Bild der Woche auf der Startseite und die Moderation im Adminpanel bleiben.',
+    area: 'Einsätze',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 128,
+  },
+  {
+    key: 'briefing.tacmap',
+    title: 'Lagekarte (PLANOPS) im Briefing',
+    description: 'PLANOPS-Link im Briefing eintragen, Vorschaubild und Live-Karte im Portal. Die Gastansicht folgt weiter nur ihrer eigenen Freigabe.',
+    area: 'Einsätze',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 123,
+  },
+  {
+    key: 'account.push',
+    title: 'App & Push-Benachrichtigungen',
+    description: 'Karte „App & Push“ im Konto: Push je Gerät einschalten und testen. Aus: keine neuen Abos; bestehende bekommen weiter Nachrichten.',
+    area: 'Konto',
+    defaultStage: 'all',
+    permanent: true,
+    pr: 110,
+  },
 ] as const satisfies readonly FeatureFlagDef[]
+
+/**
+ * Server-Sperre je Schalter: API-Pfade (ohne Adminpanel), die nur antworten, wenn die angemeldete Person den Schalter
+ * sieht (server/middleware/features.ts). Gäste und Nicht-Freigeschaltete prüft der Endpunkt selbst wie bisher.
+ */
+export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
+  { key: 'dashboard.recap', path: /^\/api\/dashboard\/recap(?:\?|$)/ },
+  { key: 'portal.year-review', path: /^\/api\/year-review(?:\?|$)/ },
+  { key: 'missions.bingo', path: /^\/api\/(?:missions\/\d+\/bingo|bingo\/)/ },
+  { key: 'missions.gallery', path: /^\/api\/(?:missions\/\d+\/gallery|gallery\/\d+\/?(?:\?|$))/ },
+  { key: 'briefing.tacmap', path: /^\/api\/missions\/\d+\/map-preview(?:\?|$)/ },
+  { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
+]
+
+/** Schalter, hinter dem ein API-Pfad liegt (null = keiner) */
+export function featureForPath(path: string): FeatureKey | null {
+  const hit = FEATURE_API.find(a => a.path.test(path))
+  if (!hit) return null
+  // Vorschau des Jahresrückblicks im Adminpanel geht immer (der Endpunkt prüft das Recht selbst)
+  if (hit.key === 'portal.year-review' && /[?&]preview=1(?:&|$)/.test(path)) return null
+  return hit.key as FeatureKey
+}
+
+/** Dauerhaft schaltbares Modul (kein Ausbau-Hinweis)? */
+export const isPermanentFeature = (key: string) => !!(featureFlagDef(key) as { permanent?: boolean } | null)?.permanent
 
 export type FeatureKey = (typeof FEATURE_FLAGS)[number]['key']
 

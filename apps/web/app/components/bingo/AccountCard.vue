@@ -43,7 +43,7 @@ async function remove(id: number) {
     data-testid="bingo-account"
   >
     <EuCardHead>
-      <EuLabel>MISSIONS-BINGO</EuLabel>
+      <span class="flex flex-wrap items-center gap-2"><EuLabel>MISSIONS-BINGO</EuLabel><FeatureBeta flag="missions.bingo" /></span>
       <EuChip
         size="s"
         :variant="data.joined ? 'ok' : 'dim'"

@@ -63,7 +63,7 @@ const tsCount = computed(() => (ts.value?.enabled ? ts.value.ingame.length + ts.
     data-testid="dash-who"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <EuLabel>WER IST DA</EuLabel>
+      <span class="flex flex-wrap items-center gap-2"><EuLabel>WER IST DA</EuLabel><FeatureBeta flag="dashboard.who" /></span>
       <span class="font-mono text-[12px] text-ink-muted">{{ total }} online<template v-if="ts?.enabled"> · {{ tsCount }} auf dem TS</template></span>
     </div>
     <EuNotice
