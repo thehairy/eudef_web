@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type AarQuestion, choiceSpreads, EMPTY_CONDITIONS, personTracking, previousValues, questionTrends, type StatAnswer, type StatEvent,
+  type AarQuestion, choiceSpreads, durationStats, EMPTY_CONDITIONS, personTracking, previousValues, questionTrends, type StatAnswer, type StatEvent,
 } from '../src/index.ts'
 
 const q = (id: number, over: Partial<AarQuestion> = {}): AarQuestion => ({
@@ -94,5 +94,39 @@ describe('AAR-Statistik: Tracking einer Person', () => {
     expect(v[1]!.rows[0]!.avg).toBe(4.5)
     expect(v[2]!.texts).toHaveLength(2)
     expect(v[2]!.votes.map(x => x.key)).toEqual(['best', 'worst'])
+  })
+})
+
+describe('durationStats', () => {
+  const op = (operationId: number, date: string, hours: number) => ({ operationId, title: `E${operationId}`, date, hours })
+
+  it('Mittelwert, Median, kürzester und längster Einsatz; ohne Dauer zählt nicht', () => {
+    const d = durationStats([op(1, '2026-01-03', 3), op(2, '2026-01-10', 4.5), op(3, '2026-03-01', 2), op(4, '2026-03-08', 0), op(5, '2026-03-15', 3.5)])
+    expect(d.n).toBe(4)
+    expect(d.avg).toBe(3.3)
+    expect(d.median).toBe(3.3)
+    expect(d.shortest?.operationId).toBe(3)
+    expect(d.longest?.operationId).toBe(2)
+  })
+
+  it('Ø je Monat lückenlos, Monate ohne Einsatz mit n = 0', () => {
+    const d = durationStats([op(1, '2025-12-20', 3), op(2, '2026-02-07', 4), op(3, '2026-02-14', 5)])
+    expect(d.months).toEqual([
+      { month: '2025-12', avg: 3, n: 1 },
+      { month: '2026-01', avg: null, n: 0 },
+      { month: '2026-02', avg: 4.5, n: 2 },
+    ])
+  })
+
+  it('Verteilung in ganzen Stunden, ab dem sechsten Schritt offen', () => {
+    expect(durationStats([op(1, '2026-01-01', 2.5), op(2, '2026-01-02', 3), op(3, '2026-01-03', 3.9)]).buckets)
+      .toEqual([{ from: 2, to: 3, n: 1 }, { from: 3, to: 4, n: 2 }])
+    const wide = durationStats([op(1, '2026-01-01', 1), op(2, '2026-01-02', 9.5)]).buckets
+    expect(wide).toHaveLength(6)
+    expect(wide.at(-1)).toEqual({ from: 6, to: null, n: 1 })
+  })
+
+  it('leer ohne Einsätze', () => {
+    expect(durationStats([])).toMatchObject({ n: 0, avg: null, months: [], buckets: [] })
   })
 })
