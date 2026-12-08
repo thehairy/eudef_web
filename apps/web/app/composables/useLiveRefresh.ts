@@ -4,6 +4,8 @@
  * der betroffene Teil seine Daten neu – ohne die ganze Seite neu zu laden.
  *
  * - Nur bei sichtbarem Tab; beim Zurückkehren in den Tab und nach Netzausfall wird sofort nachgefragt.
+ * - Tippen geht vor: Solange ein Eingabefeld, Textfeld, Auswahlfeld oder editierbarer Text den Fokus hat, wird nie
+ *   nachgeladen (auch nicht von anderen Teilen der Seite); verpasste Änderungen kommen, sobald das Feld verlassen wird.
  * - `paused`: solange z. B. ein Formular offen ist oder gerade gespeichert wird, wird nicht nachgeladen; eine Änderung
  *   in der Zeit wird danach nachgeholt.
  * - `fallbackMs`: lädt zusätzlich in diesem Takt nach (Änderungen, die nicht über die API kommen, z. B. Zeitablauf).
@@ -15,6 +17,18 @@ type Sub = {
   scopes: () => string[]
   interval: number
   notify: () => void
+  /** Nachholen, was während Pause/Tippen liegen blieb */
+  resume: () => void
+}
+
+/** Hat gerade ein Feld zum Tippen den Fokus? (Knöpfe, Haken und Umschalter zählen nicht) */
+export function isTyping(): boolean {
+  const el = document.activeElement as HTMLElement | null
+  if (!el || el === document.body) return false
+  if (el.isContentEditable) return true
+  if (el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement) return true
+  if (el instanceof HTMLInputElement) return !['button', 'submit', 'reset', 'checkbox', 'radio', 'range', 'color', 'file', 'image'].includes(el.type)
+  return false
 }
 
 const subs = new Set<Sub>()
@@ -61,11 +75,19 @@ function wake() {
   if (document.visibilityState === 'visible') schedule(0)
 }
 
+/** Feld verlassen: liegengebliebene Änderungen nachholen (erst wenn der Fokus nicht gleich im nächsten Feld landet) */
+function onFocusOut() {
+  setTimeout(() => {
+    if (!isTyping()) for (const sub of subs) sub.resume()
+  }, 0)
+}
+
 function listen(on: boolean) {
   if (on === listening) return
   listening = on
   const fn = on ? 'addEventListener' : 'removeEventListener'
   document[fn]('visibilitychange', wake)
+  document[fn]('focusout', onFocusOut)
   window[fn]('online', wake)
 }
 
@@ -92,7 +114,7 @@ export function useLiveRefresh(
   let lastLoad = Date.now()
 
   async function run() {
-    if (paused() || loading) {
+    if (paused() || isTyping() || loading) {
       pending = true
       return
     }
@@ -115,6 +137,7 @@ export function useLiveRefresh(
     scopes: () => toValue(scopes).filter((x): x is string => !!x),
     interval: opts.interval ?? LIVE_POLL_MS,
     notify: () => void run(),
+    resume: () => pending && void run(),
   }
 
   // Nach Pause (Formular zu, Speichern fertig) verpasste Änderungen nachholen

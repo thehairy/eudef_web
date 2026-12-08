@@ -88,6 +88,43 @@ test.describe('Live-Aktualisierung', () => {
     }
   })
 
+  test('Tippen geht vor: kein Nachladen, solange ein Feld den Fokus hat', async ({ page }, info) => {
+    const title = `E2E Live Tippen ${variantOf(info.project.name)}`
+    await reset('liveone', info)
+    await reset('livetwo', info)
+    const id = await seedMission(title, info)
+    const other = await second(page)
+    try {
+      await login(page, 'liveone', info)
+      await login(other, 'livetwo', info)
+      await page.goto(`/portal/missionen/${id}`)
+      await other.goto(`/portal/missionen/${id}`)
+      await other.waitForResponse(r => r.url().includes('/api/live?'))
+      const field = other.getByTestId('signup-comment')
+      await field.click()
+      await field.pressSequentially('komme etwas spä')
+
+      const { callsign } = who('liveone', info)
+      await page.getByTestId('signup-yes').click()
+      await expect(page.getByTestId('participants')).toContainText(callsign)
+      await page.getByTestId('slot-alpha:0').click()
+      await expect(page.getByTestId('slot-alpha:0')).toContainText(callsign)
+
+      // Mehrere Abfragen später: Feld unverändert, Seite nicht nachgeladen
+      await other.waitForTimeout(12_000)
+      await expect(field).toHaveValue('komme etwas spä')
+      await expect(field).toBeFocused()
+      await expect(other.getByTestId('slot-alpha:0')).not.toContainText(callsign)
+      // Feld verlassen: die liegengebliebene Änderung kommt sofort
+      await field.press('Tab')
+      await expect(other.getByTestId('slot-alpha:0')).toContainText(callsign, { timeout: 5_000 })
+    }
+    finally {
+      await other.context().close()
+      await dropMission(title)
+    }
+  })
+
   test('Mission beendet: offene Seite zeigt das neue Ende ohne Neuladen', async ({ page }, info) => {
     const title = `E2E Live Ende ${variantOf(info.project.name)}`
     await reset('liveone', info)
