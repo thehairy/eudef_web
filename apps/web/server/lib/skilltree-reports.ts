@@ -10,7 +10,7 @@
  * wer hinter der E-Mail-Adresse steckt (Wunsch thehairy 07.12.2026).
  */
 import { and, asc, eq, inArray, isNotNull, isNull, schema as s, sql, type Database } from '@eudef/db'
-import { conditionGroups, conditionProgress, type RuleCondition, ruleConditionsText, type TrainingProgress } from '@eudef/domain'
+import { type CalcRules, conditionGroups, conditionProgress, type RuleCondition, ruleConditionsText, type TrainingProgress } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { toRuleCondition } from './mission-data.ts'
 import { notifyMembers } from './notifications.ts'
@@ -50,6 +50,32 @@ async function loadReports(db: Db) {
     db.select().from(s.skilltreeReportCondition).orderBy(asc(s.skilltreeReportCondition.sort), asc(s.skilltreeReportCondition.id)),
   ])
   return reports.map(r => ({ ...r, conditions: conds.filter(c => c.reportId === r.id).map(toRuleCondition).filter(c => c !== null) }))
+}
+
+/**
+ * Vorschau für 10 Rechenregeln: welche Meldungen mit Stunden- oder Einsatz-Bedingung für verknüpfte Mitglieder fällig
+ * wären (noch nicht gemeldet oder nur mit Fehler), gerechnet mit `calc`. Meldet nichts.
+ */
+export async function skilltreeReportsDue(db: Db, calc: CalcRules): Promise<{ memberId: number, reportId: number, name: string }[]> {
+  const reports = (await loadReports(db)).filter(r => r.conditions.length)
+  if (!reports.length) return []
+  const links = await db.select({ memberId: s.skilltreeLink.memberId }).from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
+    .where(and(isNotNull(s.skilltreeLink.confirmedAt), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
+  if (!links.length) return []
+  const ids = links.map(l => l.memberId)
+  const [{ progress }, sent] = await Promise.all([
+    trainingProgress(db, ids, calc),
+    db.select({ reportId: s.skilltreeReportSent.reportId, memberId: s.skilltreeReportSent.memberId, status: s.skilltreeReportSent.status })
+      .from(s.skilltreeReportSent).where(inArray(s.skilltreeReportSent.memberId, ids)),
+  ])
+  const out: { memberId: number, reportId: number, name: string }[] = []
+  for (const r of reports) {
+    for (const id of ids) {
+      if (sent.some(x => x.reportId === r.id && x.memberId === id && x.status !== 'error')) continue
+      if (conditionsMet(r.conditions, progress.get(id)!)) out.push({ memberId: id, reportId: r.id, name: r.lmsName || r.lmsSkillId })
+    }
+  }
+  return out
 }
 
 /** Für das Ausbildungscenter: Meldungen mit Bedingungen und Zählern je Stand */

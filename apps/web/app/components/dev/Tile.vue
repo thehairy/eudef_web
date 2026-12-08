@@ -15,7 +15,7 @@ const EDGE = { ok: 'border-l-ok-text', warn: 'border-l-warn', err: 'border-l-dan
     <span class="font-display text-[30px] leading-none font-bold text-ink uppercase">{{ value }}</span>
     <span
       v-if="sub"
-      class="text-[12px] leading-[1.4] text-ink-muted"
+      class="text-[12px] leading-[1.4] break-words text-ink-muted"
     >{{ sub }}</span>
   </NuxtLink>
 </template>

@@ -13,6 +13,7 @@ import {
 import {
   buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
 } from './mission-data.ts'
+import { activeCalcRules } from './calc-rules.ts'
 import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
@@ -201,7 +202,7 @@ const FIRM_CHIP = (code: UnlockCode, ups: number) => {
 export type SlotTileState = 'free' | 'taken' | 'lock'
 
 export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now = new Date()) {
-  const master = await loadMaster(db)
+  const [master, calc] = await Promise.all([loadMaster(db), activeCalcRules(db)])
   const st = await loadMissionState(db, missionId)
   if (!st) return null
   const manage = canManageMission(st, v)
@@ -299,7 +300,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         buddyTeam: bt ? { n: bt.n, label: bt.name, color: bt.color } : null,
         dlcIds: x.dlcIds,
         dlcs: x.dlcIds.map(dlcName),
-        hours: noHours ? '' : hoursText(master.areas, x.areaId, hours),
+        hours: noHours ? '' : hoursText(master.areas, x.areaId, hours, calc.hours.distribute),
         state: (occ !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
         sub: locked ? lockReason(g, i, st.groups, master.roleName) : resOther ? `reserviert für ${nameOf(x.fixedMemberId)}` : '',
         occupant: occ !== null ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false } : null,
