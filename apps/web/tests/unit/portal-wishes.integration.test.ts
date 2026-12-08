@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { loadInbox } from '../../server/lib/notifications.ts'
 import {
-  allWishes, deleteWish, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
+  allWishes, checkDeployTickets, deleteWish, DeployTicketInput, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
   uploadWishFile, WISH_DAILY_LIMIT,
 } from '../../server/lib/portal-wishes.ts'
 
@@ -142,5 +142,72 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     const tomorrow = new Date(Date.now() + 25 * 3600 * 1000)
     await expect(submitWish(db, me('probe'), input(`${tag} morgen`), tomorrow)).resolves.toHaveProperty('id')
     await db.delete(s.portalWish).where(eq(s.portalWish.memberId, ids.probe))
+  })
+})
+
+// 02 Deploy: Tickets beim Anlegen des Deploy-PRs schließen oder bearbeiten. Hier und nicht in einer eigenen Datei,
+// weil Dateien parallel laufen und der erste Test oben neue Tickets zählt.
+describe.skipIf(!url)('Deploy: Tickets verbinden (MySQL)', () => {
+  const { db, pool } = createDb({ url: url ?? '', connectionLimit: 4 })
+  const tag = `dt${Date.now().toString(36)}`
+  const ids = { chef: 0, muster: 0 }
+  const me = (k: keyof typeof ids) => ({ id: ids[k], callsign: `${tag}-${k}` })
+  const submit = (title: string, kind: 'wish' | 'bug' = 'wish') => submitWish(db, me('muster'), SubmitInput.parse({ kind, title: `${tag} ${title}`, body: 'Beschreibung' }))
+  const t = (x: Partial<DeployTicketInput> & { id: number }) => DeployTicketInput.parse({ mode: 'close', ...x })
+  const wish = async (id: number) => (await db.select().from(s.portalWish).where(eq(s.portalWish.id, id)))[0]!
+  const pullsOf = async (id: number) => (await db.select().from(s.portalWishPull).where(eq(s.portalWishPull.wishId, id))).map(p => p.number).sort((a, b) => a - b)
+
+  beforeAll(async () => {
+    for (const k of Object.keys(ids) as (keyof typeof ids)[]) {
+      ids[k] = (await db.insert(s.member).values({ callsign: `${tag}-${k}`, isSuperuser: k === 'chef' }))[0].insertId
+    }
+  })
+
+  afterAll(async () => {
+    const mine = await db.select({ id: s.notificationReceipt.notificationId }).from(s.notificationReceipt).where(inArray(s.notificationReceipt.memberId, Object.values(ids)))
+    if (mine.length) await db.delete(s.notification).where(inArray(s.notification.id, mine.map(r => r.id)))
+    await db.delete(s.portalWish).where(inArray(s.portalWish.memberId, Object.values(ids)))
+    await db.delete(s.member).where(inArray(s.member.id, Object.values(ids)))
+    await pool.end()
+  })
+
+  it('Liste offener Tickets mit verknüpften PRs; Prüfung vor dem Anlegen', async () => {
+    const a = await submit('Kalender')
+    const b = await submit('Absturz', 'bug')
+    await updateWish(db, me('chef'), a.id, UpdateInput.parse({ pulls: [301] }))
+    await updateWish(db, me('chef'), b.id, UpdateInput.parse({ status: 'declined' }))
+    const list = await loadDeployTickets(db)
+    expect(list.find(x => x.id === a.id)).toMatchObject({ key: a.key, status: 'new', pulls: [301] })
+    expect(list.some(x => x.id === b.id)).toBe(false)
+
+    const deploy = [301, 302]
+    await expect(checkDeployTickets(db, [t({ id: a.id, pulls: [] })], deploy)).rejects.toMatchObject({ status: 400 })
+    await expect(checkDeployTickets(db, [t({ id: a.id, pulls: [999] })], deploy)).rejects.toThrow('gehört nicht zu diesem Deploy')
+    await expect(checkDeployTickets(db, [t({ id: b.id, pulls: [301] })], deploy)).rejects.toMatchObject({ status: 409 })
+    await expect(checkDeployTickets(db, [t({ id: a.id, pulls: [301] }), t({ id: a.id, pulls: [302] })], deploy)).rejects.toThrow('doppelt')
+    expect(await checkDeployTickets(db, [t({ id: a.id, pulls: [301] })], deploy)).toEqual([{ id: a.id, key: a.key, mode: 'close' }])
+  })
+
+  it('„Schließt“ verknüpft die PRs und schaltet automatisch umsetzen an, ohne Nachricht', async () => {
+    const w = await submit('Liste sortieren')
+    await updateWish(db, me('chef'), w.id, UpdateInput.parse({ pulls: [200] }))
+    await linkDeployTicket(db, me('chef'), t({ id: w.id, pulls: [401, 402] }), 77)
+    expect(await pullsOf(w.id)).toEqual([200, 401, 402])
+    expect(await wish(w.id)).toMatchObject({ status: 'new', autoDone: true })
+    const log = await db.select().from(s.portalWishEntry).where(eq(s.portalWishEntry.wishId, w.id))
+    expect(log.some(e => e.internal && e.body.includes('Deploy #77: schließt das Ticket, sobald #401, #402 live sind'))).toBe(true)
+    expect((await loadInbox(db, me('muster'))).items.filter(i => i.title.includes(w.key))).toHaveLength(0)
+  })
+
+  it('„Bearbeitet“ setzt Neu auf In Arbeit (eine Nachricht), lässt In Arbeit in Ruhe', async () => {
+    const w = await submit('Karte zoomen')
+    await linkDeployTicket(db, me('chef'), t({ id: w.id, mode: 'work', pulls: [501] }), 78)
+    expect(await wish(w.id)).toMatchObject({ status: 'progress', autoDone: false })
+    expect(await pullsOf(w.id)).toEqual([501])
+    expect((await loadInbox(db, me('muster'))).items.filter(i => i.title.includes(w.key))).toHaveLength(1)
+
+    await linkDeployTicket(db, me('chef'), t({ id: w.id, mode: 'work', pulls: [] }), 79)
+    expect(await wish(w.id)).toMatchObject({ status: 'progress' })
+    expect((await loadInbox(db, me('muster'))).items.filter(i => i.title.includes(w.key))).toHaveLength(1)
   })
 })

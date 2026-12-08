@@ -9,7 +9,7 @@
  */
 import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, sql } from '@eudef/db'
 import {
-  cleanFileName, isWishClosed, shipState, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES, WISH_PRIORITY_LABEL,
+  cleanFileName, DEPLOY_TICKET_MODES, isWishClosed, shipState, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES, WISH_PRIORITY_LABEL,
   WISH_STATUS_LABEL, WISH_STATUSES, wishKey, wishNotification, type WishKind, type WishPullState, type WishStatus,
 } from '@eudef/domain'
 import { z } from 'zod'
@@ -501,6 +501,76 @@ export async function deleteWish(db: Db, id: number) {
     await tx.delete(s.portalWish).where(eq(s.portalWish.id, id))
   })
   return { ok: true }
+}
+
+/* ---------- 02 Deploy: Tickets mit dem Deploy verbinden ---------- */
+
+/** Offene Tickets für den Dialog „Deploy-PR anlegen“ (nur Superuser): Nummer, Titel, Stand, verknüpfte PRs */
+export async function loadDeployTickets(db: Db) {
+  const rows = await db.select({
+    id: s.portalWish.id, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title,
+    status: s.portalWish.status, priority: s.portalWish.priority, autoDone: s.portalWish.autoDone,
+  }).from(s.portalWish).where(inArray(s.portalWish.status, ['new', 'planned', 'progress'])).orderBy(desc(s.portalWish.id)).limit(300)
+  const pulls = rows.length ? await db.select().from(s.portalWishPull).where(inArray(s.portalWishPull.wishId, rows.map(r => r.id))) : []
+  return rows.map(r => ({
+    id: r.id,
+    key: wishKey(r.kind, r.seq),
+    kind: r.kind,
+    title: r.title,
+    status: r.status,
+    priority: r.priority,
+    autoDone: r.autoDone,
+    pulls: pulls.filter(p => p.wishId === r.id).map(p => p.number).sort((x, y) => x - y),
+  }))
+}
+
+export const DeployTicketInput = z.object({
+  id: z.number().int().positive(),
+  mode: z.enum(DEPLOY_TICKET_MODES),
+  /** PRs dieses Deploys, die zum Ticket gehören (werden verknüpft) */
+  pulls: z.array(z.number().int().positive()).max(20).default([]),
+})
+export type DeployTicketInput = z.infer<typeof DeployTicketInput>
+
+/** Vorab prüfen (vor dem Anlegen des PRs): Ticket offen, PRs gehören zum Deploy, „Schließt“ braucht mindestens einen PR */
+export async function checkDeployTickets(db: Db, tickets: readonly DeployTicketInput[], deployPulls: readonly number[]) {
+  if (new Set(tickets.map(t => t.id)).size !== tickets.length) throw new ServiceError('Ein Ticket ist doppelt ausgewählt.', 400)
+  if (!tickets.length) return [] as { id: number, key: string, mode: DeployTicketInput['mode'] }[]
+  const rows = await db.select({ id: s.portalWish.id, kind: s.portalWish.kind, seq: s.portalWish.seq, status: s.portalWish.status })
+    .from(s.portalWish).where(inArray(s.portalWish.id, tickets.map(t => t.id)))
+  return tickets.map((t) => {
+    const w = rows.find(r => r.id === t.id)
+    if (!w) throw new ServiceError('Ein ausgewähltes Ticket gibt es nicht mehr.', 404)
+    const key = wishKey(w.kind, w.seq)
+    if (isWishClosed(w.status)) throw new ServiceError(`${key} ist schon geschlossen.`, 409)
+    const foreign = t.pulls.filter(n => !deployPulls.includes(n))
+    if (foreign.length) throw new ServiceError(`${key}: PR ${foreign.map(n => `#${n}`).join(', ')} gehört nicht zu diesem Deploy.`, 400)
+    if (t.mode === 'close' && !t.pulls.length) throw new ServiceError(`${key}: Zum Schließen bitte mindestens einen PR dieses Deploys wählen.`, 400)
+    return { id: t.id, key, mode: t.mode }
+  })
+}
+
+/**
+ * Nach dem Anlegen des Deploy-PRs: gewählte PRs mit dem Ticket verknüpfen (bisherige bleiben). „Schließt“ schaltet
+ * „automatisch umsetzen“ an, der Job wishes:ship setzt das Ticket auf Umgesetzt, sobald die PRs live sind (eine
+ * Nachricht an die Person, wie bisher). „Bearbeitet“ setzt Neu/Eingeplant auf In Arbeit (übliche Nachricht).
+ */
+export async function linkDeployTicket(db: Db, actor: Actor, t: DeployTicketInput, deployNumber: number, now = new Date()) {
+  const [w] = await db.select({ status: s.portalWish.status }).from(s.portalWish).where(eq(s.portalWish.id, t.id))
+  if (!w || isWishClosed(w.status)) return
+  const before = (await db.select({ n: s.portalWishPull.number }).from(s.portalWishPull).where(eq(s.portalWishPull.wishId, t.id))).map(r => r.n)
+  const input: UpdateInput = {
+    pulls: [...new Set([...before, ...t.pulls])],
+    comment: t.mode === 'close'
+      ? `Deploy #${deployNumber}: schließt das Ticket, sobald ${t.pulls.map(n => `#${n}`).join(', ')} live ${t.pulls.length === 1 ? 'ist' : 'sind'}.`
+      : `Deploy #${deployNumber}: enthält Arbeit an diesem Ticket.`,
+    internal: true,
+    files: [],
+    notify: true,
+  }
+  if (t.mode === 'close') input.autoDone = true
+  if (t.mode === 'work' && (w.status === 'new' || w.status === 'planned')) input.status = 'progress'
+  await updateWish(db, actor, t.id, input, now)
 }
 
 /* ---------- Job: automatisch umsetzen ---------- */

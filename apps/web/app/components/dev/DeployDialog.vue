@@ -3,8 +3,12 @@
  * Entwicklerportal › 02 Deploy: Dialog „Deploy-PR anlegen“ bzw. „Deploy-PR mergen“. Beim Anlegen Titel und die
  * erzeugte Beschreibung, beim Mergen was live geht. Bringt der Deploy eine Migration mit, muss die Datenbank-Sicherung in
  * Plesk bestätigt sein (prüft auch der Server). Gemergt wird immer per Merge-Commit, nie per Squash.
+ * Beim Anlegen lassen sich offene Tickets aus dem Wünsche-Board verbinden: „Schließt“ (Umgesetzt, sobald die gewählten
+ * PRs live sind) oder „Bearbeitet“ (bleibt offen). Vorgeschlagen sind Tickets, die schon mit einem PR dieses Deploys
+ * verknüpft sind.
  */
 import { deployPullBody, deployPullTitle } from '@eudef/domain'
+import type { DeployDone } from '~/utils/deploy'
 import { apiError } from '~/utils/format'
 
 interface Pull { number: number, title: string, migrations: string[], changelog: 'open' | 'taken' | 'internal' | null }
@@ -15,27 +19,52 @@ const props = defineProps<{
   branches: { branch: string, liveBranch: string, packageBranch: string }
   open: { number: number, title: string, url: string, checks: 'none' | 'running' | 'ok' | 'failed', failedChecks: string[] } | null
 }>()
-const emit = defineEmits<{ close: [], done: [result: { number?: number, url?: string, notes?: { entryId: number, count: number } | null, merged?: boolean }] }>()
+const emit = defineEmits<{ close: [], done: [result: DeployDone] }>()
+
+/* Tickets */
+interface Ticket { id: number, key: string, title: string, status: string, pulls: number[] }
+interface Pick { id: number, mode: 'close' | 'work', pulls: number[] }
+const waitingNums = props.waiting.map(p => p.number)
+const { data: allTickets } = useLazyFetch<Ticket[]>('/api/dev/deploy/tickets', { default: () => [], server: false, immediate: props.mode === 'create' })
+const picks = ref<Pick[]>([])
+let suggested = false
+watch(allTickets, (list) => {
+  if (suggested || !list.length) return
+  suggested = true
+  picks.value = list.filter(t => t.pulls.some(n => waitingNums.includes(n))).map(t => ({ id: t.id, mode: 'close', pulls: t.pulls.filter(n => waitingNums.includes(n)) }))
+}, { immediate: true })
+const ticketOf = (id: number) => allTickets.value.find(t => t.id === id)
+const others = computed(() => allTickets.value.filter(t => !picks.value.some(p => p.id === t.id)))
+function addTicket(v: unknown) {
+  const id = Number(v)
+  if (!id || picks.value.some(p => p.id === id)) return
+  const linked = ticketOf(id)?.pulls.filter(n => waitingNums.includes(n)) ?? []
+  picks.value = [...picks.value, { id, mode: 'close', pulls: linked.length ? linked : waitingNums.length === 1 ? [...waitingNums] : [] }]
+}
+function togglePull(p: Pick, n: number) {
+  p.pulls = p.pulls.includes(n) ? p.pulls.filter(x => x !== n) : [...p.pulls, n].sort((a, b) => a - b)
+}
+const ticketsOk = computed(() => picks.value.every(p => p.mode === 'work' || p.pulls.length > 0))
 
 const title = ref(deployPullTitle(props.waiting.map(p => p.number)))
-const body = computed(() => deployPullBody(props.branches, props.waiting))
+const body = computed(() => deployPullBody(props.branches, props.waiting, picks.value.map(p => ({ key: ticketOf(p.id)?.key ?? '?', mode: p.mode }))))
 const forMembers = computed(() => props.waiting.filter(p => p.changelog === 'open'))
 const backup = ref(false)
 const notes = ref(forMembers.value.length > 0)
 const force = ref(false)
 const busy = ref(false)
 const failed = computed(() => props.mode === 'merge' && props.open?.checks === 'failed')
-const ready = computed(() => (!props.migrations.length || backup.value) && (!failed.value || force.value) && (props.mode === 'merge' || !!title.value.trim()))
+const ready = computed(() => (!props.migrations.length || backup.value) && (!failed.value || force.value) && (props.mode === 'merge' || (!!title.value.trim() && ticketsOk.value)))
 
 const toast = useToast()
 async function submit() {
   if (!ready.value || busy.value) return
   busy.value = true
   try {
-    const res = await $fetch<{ number?: number, url?: string, notes?: { entryId: number, count: number } | null, merged?: boolean }>('/api/dev/deploy', {
+    const res = await $fetch<DeployDone>('/api/dev/deploy', {
       method: 'POST',
       body: props.mode === 'create'
-        ? { op: 'create', title: title.value.trim(), backup: backup.value, notes: notes.value }
+        ? { op: 'create', title: title.value.trim(), backup: backup.value, notes: notes.value, tickets: picks.value }
         : { op: 'merge', number: props.open!.number, backup: backup.value, force: force.value },
     })
     emit('done', res)
@@ -148,6 +177,103 @@ const CHECK = 'mt-0.5 size-4 shrink-0 accent-[var(--accent)]'
         >
         <span>Patchnotes „Für Mitglieder“ als Entwurf in der Redaktion vorbereiten ({{ forMembers.map(p => `#${p.number}`).join(', ') }})</span>
       </label>
+      <div
+        v-if="mode === 'create'"
+        class="flex flex-col gap-2"
+        data-testid="deploy-tickets"
+      >
+        <EuLabel>TICKETS</EuLabel>
+        <p class="m-0 text-[12.5px] text-ink-muted">
+          <b class="text-ink-soft">Schließt</b>: wird „Umgesetzt“, sobald die gewählten PRs live sind (eine Nachricht an die
+          Person). <b class="text-ink-soft">Bearbeitet</b>: bleibt offen, Neu oder Eingeplant wird „In Arbeit“.
+        </p>
+        <div
+          v-for="p in picks"
+          :key="p.id"
+          class="flex flex-col gap-1.5 rounded-md border border-line bg-bg px-3 py-2"
+          data-testid="deploy-ticket"
+          :data-key="ticketOf(p.id)?.key"
+        >
+          <div class="flex items-center gap-2 text-[13px]">
+            <b class="font-mono text-accent-text">{{ ticketOf(p.id)?.key }}</b>
+            <span class="min-w-0 flex-1 truncate text-ink">{{ ticketOf(p.id)?.title }}</span>
+            <div
+              class="flex shrink-0 overflow-hidden rounded-md border border-line-control"
+              role="radiogroup"
+              :aria-label="`${ticketOf(p.id)?.key}: was macht der Deploy?`"
+            >
+              <button
+                v-for="m in (['close', 'work'] as const)"
+                :key="m"
+                type="button"
+                role="radio"
+                :aria-checked="p.mode === m"
+                class="cursor-pointer border-0 px-2.5 py-1 text-[12px]"
+                :class="p.mode === m ? 'bg-accent text-on-accent' : 'bg-bg text-ink-soft'"
+                :data-testid="`deploy-ticket-mode-${m}`"
+                @click="p.mode = m"
+              >
+                {{ m === 'close' ? 'Schließt' : 'Bearbeitet' }}
+              </button>
+            </div>
+            <EuButton
+              size="icon"
+              variant="ghost"
+              :aria-label="`${ticketOf(p.id)?.key} entfernen`"
+              data-testid="deploy-ticket-remove"
+              @click="picks = picks.filter(x => x.id !== p.id)"
+            >
+              ×
+            </EuButton>
+          </div>
+          <div class="flex flex-wrap items-center gap-1.5 text-[12px]">
+            <span class="text-ink-muted">PRs:</span>
+            <button
+              v-for="n in waitingNums"
+              :key="n"
+              type="button"
+              class="cursor-pointer rounded-full border px-2 py-0.5 font-mono"
+              :class="p.pulls.includes(n) ? 'border-accent bg-accent/15 text-accent-text' : 'border-line-control bg-bg text-ink-dim'"
+              :aria-pressed="p.pulls.includes(n)"
+              data-testid="deploy-ticket-pull"
+              :data-number="n"
+              @click="togglePull(p, n)"
+            >
+              #{{ n }}
+            </button>
+            <span
+              v-if="p.mode === 'close' && !p.pulls.length"
+              class="text-danger-text"
+            >Zum Schließen mindestens einen PR wählen</span>
+          </div>
+        </div>
+        <EuInput
+          v-if="others.length"
+          :model-value="''"
+          as="select"
+          size="s"
+          aria-label="Ticket hinzufügen"
+          data-testid="deploy-ticket-add"
+          @update:model-value="addTicket"
+        >
+          <option value="">
+            + Ticket hinzufügen …
+          </option>
+          <option
+            v-for="t in others"
+            :key="t.id"
+            :value="t.id"
+          >
+            {{ t.key }} · {{ t.title }}
+          </option>
+        </EuInput>
+        <p
+          v-else-if="!picks.length"
+          class="m-0 text-[12.5px] text-ink-dim"
+        >
+          Keine offenen Tickets.
+        </p>
+      </div>
       <label
         v-if="failed"
         class="flex cursor-pointer items-start gap-2.5 text-[14px] text-danger-text"

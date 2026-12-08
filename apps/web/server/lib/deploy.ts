@@ -22,6 +22,7 @@ import {
 } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { checkDeployTickets, DeployTicketInput, linkDeployTicket } from './portal-wishes.ts'
 
 export interface DeployConfig {
   /** Zweig mit dem fertigen Paket, den Plesk holt */
@@ -415,6 +416,8 @@ export const DeployAction = z.discriminatedUnion('op', [
     title: z.string().trim().max(200).optional(),
     backup: z.boolean().default(false),
     notes: z.boolean().default(false),
+    /** Tickets aus dem Wünsche-Board, die dieser Deploy schließt oder bearbeitet */
+    tickets: z.array(DeployTicketInput).max(30).default([]),
   }),
   /** Offenen Deploy-PR per Merge-Commit mergen; `force` = trotz roter Checks */
   z.object({
@@ -447,8 +450,9 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
     if (!st.waiting) throw new ServiceError('Der Abgleich mit GitHub fehlt gerade. Bitte gleich erneut versuchen.', 503)
     if (!st.waiting.length) throw new ServiceError(`${cfg.branch} ist komplett live, es gibt nichts zu deployen.`, 400)
     if (st.migrations.length && !a.backup) throw new ServiceError(`Vor der Migration (${st.migrations.join(', ')}) bitte erst die Datenbank-Sicherung in Plesk anlegen und bestätigen.`, 400)
+    const tickets = await checkDeployTickets(db, a.tickets, st.waiting.map(w => w.number))
     const title = a.title || deployPullTitle(st.waiting.map(w => w.number))
-    const body = deployPullBody(st.branches, st.waiting)
+    const body = deployPullBody(st.branches, st.waiting, tickets)
     const pr = await ghWrite<{ number: number, html_url: string }>(write, 'POST', '/pulls', {
       title, head: cfg.branch, base: cfg.liveBranch, body, maintainer_can_modify: false,
     })
@@ -469,9 +473,19 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
       notes = { entryId: id, count }
     }
     justCreated.set(cfg.repo, { number: pr.number, until: Date.now() + 120_000 })
-    await auditDeploy(db, actor, 'deploy.create', pr.number, { prs: st.waiting.map(w => w.number), migrations: st.migrations, backup: a.backup }, used)
+    // Der PR steht schon: scheitert ein Ticket, bleibt der Deploy trotzdem angelegt und die Meldung nennt es
+    const ticketErrors: string[] = []
+    for (const t of a.tickets) {
+      try {
+        await linkDeployTicket(db, actor, t, pr.number, now)
+      }
+      catch (e) {
+        ticketErrors.push(`${tickets.find(x => x.id === t.id)?.key ?? t.id}: ${(e as Error).message}`)
+      }
+    }
+    await auditDeploy(db, actor, 'deploy.create', pr.number, { prs: st.waiting.map(w => w.number), migrations: st.migrations, backup: a.backup, tickets: tickets.map(t => `${t.mode}:${t.key}`) }, used)
     dropDeployCache(cfg)
-    return { number: pr.number, url: pr.html_url, notes }
+    return { number: pr.number, url: pr.html_url, notes, tickets: tickets.length, ticketErrors }
   }
   const open = st.open
   if (!open || open.number !== a.number) throw new ServiceError(`Der Deploy-PR #${a.number} ist nicht mehr offen.`, 409)
