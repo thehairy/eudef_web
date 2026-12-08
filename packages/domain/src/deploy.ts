@@ -246,6 +246,17 @@ export function deployContents(
 }
 
 /** Titel des Deploy-PRs: „Deploy: #161, #160, #159“, bei vielen gekürzt */
+/**
+ * Deploys, die schon in den ausgerollten Zweig gemergt sind, aber noch nicht laufen (neueste zuerst): alles im
+ * Verlauf vor dem laufenden Deploy. Kennt der Verlauf den laufenden Deploy nicht, zählt beim laufenden Deploy-Vorgang
+ * nur der neueste.
+ */
+export function deploysInFlight<T extends { current: boolean }>(history: readonly T[], scene: DeployScene): T[] {
+  const live = history.findIndex(h => h.current)
+  if (live >= 0) return history.slice(0, live)
+  return DEPLOY_IN_FLIGHT.includes(scene) ? history.slice(0, 1) : []
+}
+
 export function deployPullTitle(numbers: readonly number[]): string {
   if (!numbers.length) return 'Deploy'
   if (numbers.length <= 6) return `Deploy: ${numbers.map(n => `#${n}`).join(', ')}`

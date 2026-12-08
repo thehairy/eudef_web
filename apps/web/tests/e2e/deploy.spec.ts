@@ -12,7 +12,7 @@ test.describe('Entwicklerportal › Deploy', () => {
   // Eine Person für alle Tests: nacheinander, sonst meldet reset() die anderen ab
   test.describe.configure({ mode: 'serial' })
 
-  test('Weg ins Live-Portal, wartende PRs, laufender Stand und Verlauf', async ({ page }, info) => {
+  test('Weg ins Live-Portal, PRs in Offen / Wird deployt / Live und Verlauf', async ({ page }, info) => {
     await reset('deployer', info)
     await login(page, 'deployer', info)
     await page.goto('/entwickler/deploy')
@@ -30,9 +30,14 @@ test.describe('Entwicklerportal › Deploy', () => {
     await expect(waiting).toHaveCount(1)
     await expect(waiting.first()).toContainText('Testseite: neue Kachel')
     await expect(waiting.first().getByTestId('deploy-migration')).toHaveText(/0099_kachel/)
+    await expect(page.getByTestId('deploy-waiting')).toContainText('im Deploy-PR #9')
+
+    // Kein Deploy unterwegs: #6 läuft, nach #6 ist nichts in netcup gemergt
+    await expect(page.getByTestId('deploy-deploying')).toContainText('Gerade läuft kein Deploy')
+    await expect(page.getByTestId('deploy-deploying-pull')).toHaveCount(0)
 
     await expect(page.getByTestId('deploy-live-number')).toHaveText('#6')
-    await expect(page.getByTestId('deploy-live')).toContainText('Musterliste sortierbar')
+    await expect(page.getByTestId('deploy-live-pull').filter({ hasText: 'Musterliste sortierbar' })).toHaveCount(1)
     const rows = page.getByTestId('deploy-history-row')
     await expect(rows).toHaveCount(2)
     await expect(rows.first()).toContainText('#6')
