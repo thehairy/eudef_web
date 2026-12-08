@@ -103,7 +103,7 @@ const todos = computed<Todo[]>(() => {
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   const f = data.value?.flags
   for (const c of f?.cleanup ?? []) out.push({ state: 'warn', to: '/entwickler/schalter', title: `Schalter ${c.key} seit 14 Tagen für alle`, text: `${c.title}: ohne offene Rückmeldung. Schalter im Code ausbauen?` })
-  if (f?.openFeedback) out.push({ state: 'warn', to: '/portal/admin/wuensche', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern im Wünsche-Board.' })
+  if (f?.openFeedback) out.push({ state: 'warn', to: '/entwickler/tickets', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern unter 09 Tickets.' })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
 })

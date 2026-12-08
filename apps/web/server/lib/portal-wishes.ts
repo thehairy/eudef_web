@@ -1,7 +1,7 @@
 /**
  * Feedback & Wünsche zum Portal als Tickets. Jedes freigeschaltete Mitglied reicht über den Knopf im Seitenkopf einen
  * Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED) ein, auch mit Dateien, sieht seine Tickets mit Stand und
- * öffentlichem Verlauf und kann nachfragen. Nur Superuser sehen alle Tickets (Board unter Portal & Rechte › Wünsche).
+ * öffentlichem Verlauf und kann nachfragen. Nur Superuser sehen alle Tickets (Board unter Entwicklerportal › 09 Tickets).
  *
  * Speichern ist gebündelt: Stand, Art, Priorität, Zuständigkeit, PRs, Kommentar und Dateien gehen in einem Aufruf,
  * und die einreichende Person bekommt höchstens EINE Systemnachricht (nur, wenn sich für sie Sichtbares ändert).
@@ -330,7 +330,7 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
     await notifyMembers(db, [w.assigneeId], {
       title: `${key} „${w.title}“: Nachfrage von ${actor.callsign}`.slice(0, 160),
       body: input.body || 'Neue Datei im Ticket.',
-      link: `/portal/admin/wuensche?t=${key}`,
+      link: `/entwickler/tickets?t=${key}`,
     }, now)
   }
   return { ok: true }

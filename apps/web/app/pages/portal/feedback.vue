@@ -3,7 +3,7 @@
  * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED)
  * ein, auch mit Dateien (Knopf „Feedback“ im Seitenkopf, merkt sich die Seite, von der man kam), und sieht die eigenen
  * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Offene Tickets lassen sich ergänzen (Nachfrage).
- * Alle Tickets sehen nur Superuser im Wünsche-Board (Portal & Rechte › Wünsche).
+ * Alle Tickets sehen nur Superuser im Ticket-Board (Entwicklerportal › 09 Tickets).
  */
 import { fmtBytes } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'

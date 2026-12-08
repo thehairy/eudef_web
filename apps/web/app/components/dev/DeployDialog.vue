@@ -3,7 +3,7 @@
  * Entwicklerportal › 02 Deploy: Dialog „Deploy-PR anlegen“ bzw. „Deploy-PR mergen“. Beim Anlegen Titel und die
  * erzeugte Beschreibung, beim Mergen was live geht. Bringt der Deploy eine Migration mit, muss die Datenbank-Sicherung in
  * Plesk bestätigt sein (prüft auch der Server). Gemergt wird immer per Merge-Commit, nie per Squash.
- * Beim Anlegen lassen sich offene Tickets aus dem Wünsche-Board verbinden: „Schließt“ (Umgesetzt, sobald die gewählten
+ * Beim Anlegen lassen sich offene Tickets aus dem Ticket-Board verbinden: „Schließt“ (Umgesetzt, sobald die gewählten
  * PRs live sind) oder „Bearbeitet“ (bleibt offen). Vorgeschlagen sind Tickets, die schon mit einem PR dieses Deploys
  * verknüpft sind.
  */

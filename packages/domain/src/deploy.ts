@@ -260,7 +260,7 @@ export type DeployTicketMode = (typeof DEPLOY_TICKET_MODES)[number]
 export function deployPullBody(
   b: DeployBranches,
   pulls: readonly { number: number, title: string, migrations: readonly string[] }[],
-  /** Tickets aus dem Wünsche-Board, nur mit Nummer (das Repo ist öffentlich, Titel stammen von Mitgliedern) */
+  /** Tickets aus dem Ticket-Board, nur mit Nummer (das Repo ist öffentlich, Titel stammen von Mitgliedern) */
   tickets: readonly { key: string, mode: DeployTicketMode }[] = [],
 ): string {
   const lines = [`${b.branch} → ${b.liveBranch}`, '']

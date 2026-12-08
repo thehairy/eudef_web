@@ -4,7 +4,7 @@
  * Client-Plugin meldet an POST /api/errors (gedrosselt, Größe begrenzt). 400er zählen nicht.
  * Gleiche Ursache = eine Gruppe (error_group), einzelne Vorkommen (error_event) 30 Tage. Keine IP, kein Inhalt;
  * die Begrenzung ohne Anmeldung hält einen gesalzenen Hash der Adresse nur im Speicher.
- * Stände und Bereinigung: @eudef/domain/errors-log. „BUG-Ticket anlegen“ legt ein Ticket im Wünsche-Board an.
+ * Stände und Bereinigung: @eudef/domain/errors-log. „BUG-Ticket anlegen“ legt ein Ticket im Ticket-Board an.
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { and, count, desc, eq, gte, inArray, isNotNull, isNull, lt, or, schema as s, sql } from '@eudef/db'
@@ -332,7 +332,7 @@ export type ErrorGroupDetail = Awaited<ReturnType<typeof loadErrorGroup>>
 
 export const ErrorActionInput = z.discriminatedUnion('op', [
   z.object({ op: z.enum(['ignore', 'unignore', 'fixed', 'reopen']) }),
-  /** BUG-Ticket im Wünsche-Board anlegen, vorausgefüllt (bearbeitbar) */
+  /** BUG-Ticket im Ticket-Board anlegen, vorausgefüllt (bearbeitbar) */
   z.object({
     op: z.literal('ticket'),
     title: z.string().trim().min(3, 'Bitte einen kurzen Titel angeben (mind. 3 Zeichen).').max(160),

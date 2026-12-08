@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * Ticket im Wünsche-Board (Schublade rechts). Alle Änderungen sammeln sich im Entwurf und gehen erst mit „Speichern“
+ * Ticket im Ticket-Board (Schublade rechts). Alle Änderungen sammeln sich im Entwurf und gehen erst mit „Speichern“
  * raus, in einem Aufruf. Darüber steht, was sich ändert und ob die einreichende Person (genau eine) Nachricht bekommt.
  */
 import { fmtBytes } from '@eudef/domain'

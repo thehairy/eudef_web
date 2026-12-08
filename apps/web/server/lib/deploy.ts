@@ -416,7 +416,7 @@ export const DeployAction = z.discriminatedUnion('op', [
     title: z.string().trim().max(200).optional(),
     backup: z.boolean().default(false),
     notes: z.boolean().default(false),
-    /** Tickets aus dem Wünsche-Board, die dieser Deploy schließt oder bearbeitet */
+    /** Tickets aus dem Ticket-Board, die dieser Deploy schließt oder bearbeitet */
     tickets: z.array(DeployTicketInput).max(30).default([]),
   }),
   /** Offenen Deploy-PR per Merge-Commit mergen; `force` = trotz roter Checks */

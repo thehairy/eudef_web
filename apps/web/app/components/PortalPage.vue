@@ -34,6 +34,8 @@ const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? rout
 const adminGroup = computed(() => adminGroupOf(adminPage.value))
 /* Entwicklerportal: statt Countdown der Deploy-Stand („LIVE #158 · 3 warten“), Klick → 02 Deploy */
 const { data: devStatus } = useDevStatus()
+/* Neue Tickets (Entwicklerportal › 09 Tickets) als Zahl am Knopf „Entwickler“; geladen von der Seitenleiste */
+const ticketCount = useState('portal-wish-count', () => 0)
 const devChip = computed(() => (dev.value ? devDeployChip(devStatus.value?.deploy ?? null) : null))
 const DEV_DOT = { ok: 'bg-ok-text', run: 'bg-accent animate-pulse', warn: 'bg-warn', err: 'bg-danger-text', off: 'bg-ink-dim' } as const
 const crumb = computed(() => {
@@ -110,7 +112,7 @@ const crumb = computed(() => {
               v-if="isSuperuser && !dev"
               to="/entwickler"
               :class="BTN"
-              class="outline-[1.5px] outline-offset-[3px] outline-accent outline-dashed"
+              class="relative outline-[1.5px] outline-offset-[3px] outline-accent outline-dashed"
               title="Entwicklerportal (nur Superuser)"
               data-testid="dev-button"
             >
@@ -126,6 +128,12 @@ const crumb = computed(() => {
                 aria-hidden="true"
               ><path d="M16 18l6-6-6-6M8 6l-6 6 6 6" /></svg>
               <span class="max-[899px]:sr-only">Entwickler</span>
+              <span
+                v-if="ticketCount > 0"
+                class="min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-semibold text-on-accent max-[899px]:absolute max-[899px]:-top-2 max-[899px]:-right-2"
+                :aria-label="`${ticketCount} neue Tickets`"
+                data-testid="dev-button-count"
+              >{{ ticketCount > 99 ? '99+' : ticketCount }}</span>
             </NuxtLink>
             <NuxtLink
               v-if="dev"
