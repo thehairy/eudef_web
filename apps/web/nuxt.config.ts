@@ -164,9 +164,12 @@ export default defineNuxtConfig({
   routeRules: {
     /* Service Worker immer frisch prüfen, sonst kommen Änderungen erst nach bis zu 24 Stunden an */
     '/sw.js': { headers: { 'cache-control': 'no-cache' } },
-    '/portal': { ssr: false },
-    '/portal/**': { ssr: false },
-    '/login': { ssr: false },
+    /* Hinter dem Login: nie in die Suche (SEO), robots.txt lässt sie dafür absichtlich zu */
+    '/portal': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } },
+    '/portal/**': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } },
+    '/login': { ssr: false, headers: { 'x-robots-tag': 'noindex, nofollow' } },
+    '/entwickler': { headers: { 'x-robots-tag': 'noindex, nofollow' } },
+    '/entwickler/**': { headers: { 'x-robots-tag': 'noindex, nofollow' } },
     /* Alte Adressen des Forums auf eudef.eu (abgelöst, Entscheidung 05.12.2026), damit Links und Suchtreffer weiter funktionieren */
     '/legal-notice/**': { redirect: { to: '/impressum', statusCode: 301 } },
     '/datenschutzerklaerung/**': { redirect: { to: '/datenschutz', statusCode: 301 } },
