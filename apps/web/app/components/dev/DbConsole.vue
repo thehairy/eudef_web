@@ -1,16 +1,17 @@
 <script setup lang="ts">
 /*
- * Entwicklerportal › 06 Datenbank › SQL-Konsole (Stufe 1: nur lesen). Eine Anweisung je Lauf (SELECT, WITH, SHOW,
- * EXPLAIN, DESCRIBE), Strg+Enter, „Erklären“ setzt EXPLAIN davor. Der Server prüft, führt über den Lese-Benutzer aus
- * und schreibt alles ins Protokoll, auch Abgelehntes. Rechts gespeicherte Abfragen (eigene und geteilte), der eigene
- * Verlauf dieser Sitzung und die Regeln.
+ * Entwicklerportal › 06 Datenbank › SQL-Konsole. Eine Anweisung je Lauf (SELECT, WITH, SHOW, EXPLAIN, DESCRIBE),
+ * Strg+Enter, „Erklären“ setzt EXPLAIN davor. Der Server prüft, führt über den Lese-Benutzer aus und schreibt alles ins
+ * Protokoll, auch Abgelehntes. Im Schreibmodus (Stufe 2) gehen UPDATE/DELETE/INSERT erst als Probelauf; Kopfzeile,
+ * Hinweiszeile und Rahmen zeigen dann, dass geändert werden kann. Rechts gespeicherte Abfragen (eigene und geteilte),
+ * der eigene Verlauf dieser Sitzung und die Regeln.
  */
-import { type DbCell, dbToCsv, tokenizeSql } from '@eudef/domain'
+import { type DbCell, DB_WRITE, dbToCsv, tokenizeSql } from '@eudef/domain'
 import type { DbQueryRefusal, DbQueryResult } from '../../../server/lib/db-console'
 import type { DbWriteResult } from '../../../server/lib/db-write'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ user: string, mode: 'ro-user' | 'read-only-tx', completion: Record<string, string[]>, limits: { timeoutMs: number, maxRows: number }, writeActive?: boolean }>()
+const props = defineProps<{ user: string, mode: 'ro-user' | 'read-only-tx', label: string, completion: Record<string, string[]>, limits: { timeoutMs: number, maxRows: number }, writeActive?: boolean, writer?: boolean }>()
 const toast = useToast()
 const { conn, withConn } = useDbConnection()
 
@@ -146,10 +147,28 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
 <template>
   <div class="grid grid-cols-[minmax(0,1fr)] gap-5 min-[1200px]:grid-cols-[minmax(0,1fr)_320px]">
     <div class="flex min-w-0 flex-col gap-5">
-      <EuCard>
+      <EuCard
+        :class="writeActive ? 'border-danger-text' : ''"
+        data-testid="sql-card"
+        :data-write="writeActive ? 'on' : 'off'"
+      >
         <EuCardHead>
           <EuLabel>ABFRAGE</EuLabel>
-          <span class="text-[12px] text-ink-muted">läuft als <b class="font-mono text-ink">{{ user }}</b>{{ mode === 'read-only-tx' ? ' · READ ONLY' : '' }} · Portal</span>
+          <EuChip
+            v-if="writeActive"
+            size="s"
+            variant="danger"
+            data-testid="sql-write-mode"
+          >
+            SCHREIBMODUS
+          </EuChip>
+          <span
+            class="text-[12px] text-ink-muted"
+            data-testid="sql-head"
+          >
+            <template v-if="writeActive">liest als <b class="font-mono text-ink">{{ user }}</b> · ändert als <b class="text-ink">{{ conn === 'portal' ? 'Portal-Benutzer' : user }}</b> · {{ label }}</template>
+            <template v-else>läuft als <b class="font-mono text-ink">{{ user }}</b> · READ ONLY · {{ label }}</template>
+          </span>
           <span class="flex-1" />
           <EuButton
             size="s"
@@ -191,7 +210,21 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
             v-if="running"
             class="text-[12px] text-ink-muted"
           >läuft …</span>
-          <span class="text-[12px] text-ink-dim">Nur SELECT/SHOW/EXPLAIN/DESCRIBE · eine Anweisung je Lauf · Zeitlimit {{ limits.timeoutMs / 1000 }} s · max. {{ limits.maxRows.toLocaleString('de-DE') }} Zeilen</span>
+          <span
+            v-if="writeActive"
+            class="text-[12px] text-ink-dim"
+            data-testid="sql-hint"
+          >Lesen sofort · UPDATE/INSERT/DELETE erst als Probelauf · max. {{ DB_WRITE.maxRows.toLocaleString('de-DE') }} Zeilen je Änderung · CREATE/ALTER/DROP gesperrt</span>
+          <span
+            v-else-if="isWrite"
+            class="text-[12px] text-warn-text"
+            data-testid="sql-hint"
+          >Ändern geht nur im Schreibmodus{{ writer ? ': oben „Schreibmodus …“ starten' : ' (freigegebene Personen)' }}</span>
+          <span
+            v-else
+            class="text-[12px] text-ink-dim"
+            data-testid="sql-hint"
+          >Nur SELECT/SHOW/EXPLAIN/DESCRIBE · eine Anweisung je Lauf · Zeitlimit {{ limits.timeoutMs / 1000 }} s · max. {{ limits.maxRows.toLocaleString('de-DE') }} Zeilen</span>
         </div>
         <div
           v-if="saving"

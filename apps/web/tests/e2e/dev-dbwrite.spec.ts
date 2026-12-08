@@ -63,10 +63,18 @@ test.describe('Entwicklerportal › Datenbank schreiben', () => {
     await page.goto('/entwickler/datenbank?tab=sql')
     // Ohne Schreibmodus: abgelehnt wie in Stufe 1
     await setSql(page, `UPDATE db_saved_query SET name = '${name} B' WHERE name = '${name}'`)
+    await expect(page.getByTestId('sql-head')).toContainText('READ ONLY')
+    await expect(page.getByTestId('sql-hint')).toContainText('Schreibmodus …')
     await page.getByTestId('sql-run').click()
     await expect(page.getByTestId('sql-reason')).toContainText('Schreibmodus')
 
+    // Im Schreibmodus sagt die Konsole das auch: Schild, Kopfzeile, Hinweiszeile, Rahmen
     await startMode(page)
+    await expect(page.getByTestId('sql-write-mode')).toBeVisible()
+    await expect(page.getByTestId('sql-card')).toHaveAttribute('data-write', 'on')
+    await expect(page.getByTestId('sql-head')).toContainText('ändert als Portal-Benutzer')
+    await expect(page.getByTestId('sql-head')).not.toContainText('READ ONLY')
+    await expect(page.getByTestId('sql-hint')).toContainText('erst als Probelauf')
     await expect(page.getByTestId('sql-run')).toContainText('Probelauf')
     await page.getByTestId('sql-run').click()
     const card = page.getByTestId('sql-write')
