@@ -23,6 +23,10 @@ export interface LeadSlot {
   squad: string
   roleName: string
   leadLevel: LeadLevel | null
+  /** Bereich des Slots */
+  areaId?: number | null
+  /** Fachführung für diesen Bereich (z. B. Leitender Arzt für den Sanitätsdienst) */
+  leadAreaId?: number | null
 }
 
 export interface LeadPerson { id: number, name: string, sub: string }
@@ -48,6 +52,7 @@ export const NO_LEAD: LeadRelations = { level: null, inGroup: false, up: [], dow
  * - Mitglied: Gruppenführer der eigenen Gruppe und Truppführer des eigenen Trupps
  * - Truppführer: Gruppenführer; Gruppenführer: Zugführer (und darunter die Truppführer der Gruppe)
  * - Zugführer: Hauptzeus (und darunter alle Gruppenführer); der Hauptzeus bewertet die Zugführer
+ * - zusätzlich, gruppenübergreifend: die Fachführung des eigenen Bereichs (Rolle mit „Fachführung für Bereich“)
  */
 export function leadRelations(slots: readonly LeadSlot[], zeus: readonly { id: number, name: string }[], me: number): LeadRelations {
   const head = zeus[0]
@@ -79,6 +84,8 @@ export function leadRelations(slots: readonly LeadSlot[], zeus: readonly { id: n
     default:
       up = [...groupLeads.map(x => as(x, 'Dein Gruppenführer')), ...teamLeads.map(x => as(x, 'Dein Truppführer'))]
   }
+  /* Fachführung: wer im Bereich des eigenen Slots die Fachführung hat, egal in welcher Gruppe */
+  if (mine.areaId != null) up.push(...slots.filter(x => x.leadAreaId != null && x.leadAreaId === mine.areaId).map(x => as(x, 'Deine Fachführung')))
   return {
     level: mine.leadLevel,
     inGroup: true,

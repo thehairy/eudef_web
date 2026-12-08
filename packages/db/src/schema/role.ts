@@ -38,6 +38,11 @@ export const role = mysqlTable('role', {
   lockedAll: flag(),
   /** Führungsebene für die Führungsbewertung im AAR (Schritt 4): Zug, Gruppe, Trupp; leer = keine Führungsrolle */
   leadLevel: mysqlEnum(['team', 'group', 'platoon']),
+  /**
+   * Fachführung für einen Bereich (z. B. Leitender Arzt für den Sanitätsdienst): alle Anwesenden mit Slot in diesem
+   * Bereich bewerten die Rolle im AAR als ihren Führer, gruppenübergreifend (Entscheidung 08.12.2026)
+   */
+  leadAreaId: fk().references(() => area.id, { onDelete: 'set null' }),
   disabled: flag(),
   sort: sortOrder(),
 })
