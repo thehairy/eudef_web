@@ -1002,138 +1002,147 @@ async function unlinkDiscord() {
         </p>
       </EuCard>
 
-      <!-- Feedback -->
-      <EuCard
+      <!-- Feedback: Bewertungen aus Feedbackbögen (AAR Schritt 6) und Feedback von Mitgliedern -->
+      <div
         v-else-if="tab === 'fb'"
-        aria-label="Feedback von Mitgliedern"
+        class="flex flex-col gap-4"
       >
-        <div
-          class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5 justify-between"
+        <DossierAarTracking
+          v-if="d.aarTracking"
+          :views="d.aarTracking"
+          :self="d.access.self"
+        />
+        <EuCard
+          aria-label="Feedback von Mitgliedern"
         >
-          <EuLabel class="text-ink-muted">
-            FEEDBACK VON MITGLIEDERN
-          </EuLabel>
-          <EuButton
-            v-if="!d.access.self && !fbGive"
-            size="s"
-            data-testid="dossier-fb-give"
-            @click="fbGive = true"
+          <div
+            class="border-b border-line flex flex-wrap items-center gap-2 py-3 px-5 justify-between"
           >
-            Feedback geben
-          </EuButton>
-        </div>
-        <div
-          v-if="fbGive"
-          class="p-4"
-        >
-          <PersonFeedbackForm
-            :member-id="d.header.id"
-            :name="d.header.callsign"
-            @done="fbGive = false; refresh()"
-            @cancel="fbGive = false"
-          />
-        </div>
-        <div
-          v-if="d.personFeedback?.length"
-          class="overflow-x-auto"
-        >
-          <table class="w-full min-w-[720px] border-collapse text-[14px]">
-            <thead>
-              <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
-                <th
-                  v-for="h in ['DATUM', 'ART', 'FEEDBACK', 'VON', 'EVENT', ...(d.feedbackDelete ? [''] : [])]"
-                  :key="h"
-                  scope="col"
-                  class="px-3 py-3 font-medium first:pl-5"
+            <EuLabel class="text-ink-muted">
+              FEEDBACK VON MITGLIEDERN
+            </EuLabel>
+            <EuButton
+              v-if="!d.access.self && !fbGive"
+              size="s"
+              data-testid="dossier-fb-give"
+              @click="fbGive = true"
+            >
+              Feedback geben
+            </EuButton>
+          </div>
+          <div
+            v-if="fbGive"
+            class="p-4"
+          >
+            <PersonFeedbackForm
+              :member-id="d.header.id"
+              :name="d.header.callsign"
+              @done="fbGive = false; refresh()"
+              @cancel="fbGive = false"
+            />
+          </div>
+          <div
+            v-if="d.personFeedback?.length"
+            class="overflow-x-auto"
+          >
+            <table class="w-full min-w-[720px] border-collapse text-[14px]">
+              <thead>
+                <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
+                  <th
+                    v-for="h in ['DATUM', 'ART', 'FEEDBACK', 'VON', 'EVENT', ...(d.feedbackDelete ? [''] : [])]"
+                    :key="h"
+                    scope="col"
+                    class="px-3 py-3 font-medium first:pl-5"
+                  >
+                    {{ h }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="f in d.personFeedback"
+                  :key="f.id"
+                  class="border-t border-line align-top"
+                  data-testid="dossier-fb-row"
                 >
-                  {{ h }}
-                </th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                v-for="f in d.personFeedback"
-                :key="f.id"
-                class="border-t border-line align-top"
-                data-testid="dossier-fb-row"
-              >
-                <td class="whitespace-nowrap py-2.25 pl-5 pr-3 font-mono text-[12px] text-ink-muted">
-                  {{ fmtWhen(f.at) }}
-                </td>
-                <td class="px-3 py-2.25">
-                  <EuChip
-                    size="s"
-                    :variant="f.kind === 'praise' ? 'ok' : 'pending'"
-                  >
-                    {{ f.kind === 'praise' ? 'Lob' : 'Kritik / Hinweis' }}
-                  </EuChip>
-                </td>
-                <td class="px-3 py-2.25 whitespace-pre-line">
-                  {{ f.text }}
-                </td>
-                <td class="px-3 py-2.25">
-                  <NuxtLink
-                    v-if="f.fromId"
-                    :to="`/portal/mitglieder/${f.fromId}`"
-                    class="text-ink no-underline hover:underline"
-                  >{{ f.from }}</NuxtLink>
-                  <span v-else>Ehemaliges Mitglied</span>
-                </td>
-                <td class="px-3 py-2.25">
-                  <NuxtLink
-                    v-if="f.operationId"
-                    :to="`/portal/einsaetze/${f.operationId}`"
-                    class="text-[13px] text-ink no-underline hover:underline"
-                  >{{ f.title }} <EuGlyph name="arrow-right" /></NuxtLink>
-                  <span v-else>{{ f.title || '—' }}</span>
-                </td>
-                <td
-                  v-if="d.feedbackDelete"
-                  class="whitespace-nowrap px-3 py-2.25 text-right"
-                >
-                  <EuButton
-                    v-if="fbDel !== f.id"
-                    variant="danger"
-                    size="s"
-                    data-testid="dossier-fb-delete"
-                    @click="fbDel = f.id"
-                  >
-                    Löschen
-                  </EuButton>
-                  <span
-                    v-else
-                    class="inline-flex gap-1.5"
-                  >
-                    <EuButton
+                  <td class="whitespace-nowrap py-2.25 pl-5 pr-3 font-mono text-[12px] text-ink-muted">
+                    {{ fmtWhen(f.at) }}
+                  </td>
+                  <td class="px-3 py-2.25">
+                    <EuChip
                       size="s"
-                      @click="fbDel = null"
-                    >Abbrechen</EuButton>
+                      :variant="f.kind === 'praise' ? 'ok' : 'pending'"
+                    >
+                      {{ f.kind === 'praise' ? 'Lob' : 'Kritik / Hinweis' }}
+                    </EuChip>
+                  </td>
+                  <td class="px-3 py-2.25 whitespace-pre-line">
+                    {{ f.text }}
+                  </td>
+                  <td class="px-3 py-2.25">
+                    <NuxtLink
+                      v-if="f.fromId"
+                      :to="`/portal/mitglieder/${f.fromId}`"
+                      class="text-ink no-underline hover:underline"
+                    >{{ f.from }}</NuxtLink>
+                    <span v-else>Ehemaliges Mitglied</span>
+                  </td>
+                  <td class="px-3 py-2.25">
+                    <NuxtLink
+                      v-if="f.operationId"
+                      :to="`/portal/einsaetze/${f.operationId}`"
+                      class="text-[13px] text-ink no-underline hover:underline"
+                    >{{ f.title }} <EuGlyph name="arrow-right" /></NuxtLink>
+                    <span v-else>{{ f.title || '—' }}</span>
+                  </td>
+                  <td
+                    v-if="d.feedbackDelete"
+                    class="whitespace-nowrap px-3 py-2.25 text-right"
+                  >
                     <EuButton
+                      v-if="fbDel !== f.id"
                       variant="danger"
                       size="s"
-                      :disabled="fbBusy"
-                      data-testid="dossier-fb-delete-confirm"
-                      @click="deletePfb(f.id)"
-                    >Endgültig löschen</EuButton>
-                  </span>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-        <p
-          v-else-if="d.personFeedback"
-          class="text-ink-dim m-0 py-4 px-5"
-        >
-          Noch kein Feedback.
-        </p>
-        <p
-          v-else
-          class="text-ink-dim m-0 py-4 px-5"
-        >
-          Feedback zu Mitgliedern sehen nur die Person selbst und Berechtigte. Du kannst trotzdem welches geben.
-        </p>
-      </EuCard>
+                      data-testid="dossier-fb-delete"
+                      @click="fbDel = f.id"
+                    >
+                      Löschen
+                    </EuButton>
+                    <span
+                      v-else
+                      class="inline-flex gap-1.5"
+                    >
+                      <EuButton
+                        size="s"
+                        @click="fbDel = null"
+                      >Abbrechen</EuButton>
+                      <EuButton
+                        variant="danger"
+                        size="s"
+                        :disabled="fbBusy"
+                        data-testid="dossier-fb-delete-confirm"
+                        @click="deletePfb(f.id)"
+                      >Endgültig löschen</EuButton>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <p
+            v-else-if="d.personFeedback"
+            class="text-ink-dim m-0 py-4 px-5"
+          >
+            Noch kein Feedback.
+          </p>
+          <p
+            v-else
+            class="text-ink-dim m-0 py-4 px-5"
+          >
+            Feedback zu Mitgliedern sehen nur die Person selbst und Berechtigte. Du kannst trotzdem welches geben.
+          </p>
+        </EuCard>
+      </div>
 
       <!-- Dienstakte (DO-07, DO-11 bis DO-14, DO-25, DO-26) -->
       <div

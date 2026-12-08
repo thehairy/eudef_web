@@ -73,9 +73,11 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 <template>
   <EuCard
     v-if="ref0"
-    label="LAGEKARTE"
     data-testid="briefing-map"
   >
+    <template #head>
+      <span class="flex flex-wrap items-center gap-2"><EuLabel>LAGEKARTE</EuLabel><FeatureBeta flag="briefing.tacmap" /></span>
+    </template>
     <div class="flex flex-col gap-3 px-4 py-3">
       <div
         v-if="chips.length > 1"

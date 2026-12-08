@@ -189,7 +189,10 @@ const meta = (i: Img) => [i.uploader ? `von ${i.uploader.name}` : 'anonym', `${i
     data-testid="gallery"
   >
     <template #head>
-      <EuLabel>BILDER VOM EINSATZ · {{ images.length }}</EuLabel>
+      <span class="flex flex-wrap items-center gap-2">
+        <EuLabel>BILDER VOM EINSATZ · {{ images.length }}</EuLabel>
+        <FeatureBeta flag="missions.gallery" />
+      </span>
     </template>
     <template #aside>
       <span

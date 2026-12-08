@@ -27,6 +27,10 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     await expect(page.getByRole('heading', { name: 'Feature-Schalter' })).toBeVisible()
     await expect(page.getByTestId('flags')).toContainText('wirkt sofort, ohne Deploy')
     await expect(page.getByTestId('flags')).toContainText(/SCHALTER \(\d+\)/i)
+    // Nachträglich schaltbare Module stehen standardmäßig auf „Alle“ (wie vor dem Schalter)
+    for (const key of ['dashboard.recap', 'dashboard.who', 'portal.year-review', 'missions.bingo', 'missions.gallery', 'briefing.tacmap', 'account.push']) {
+      await expect(page.locator(`[data-testid="flag-row"][data-flag="${key}"]`)).toHaveAttribute('data-stage', 'all')
+    }
 
     // Ausgangslage „Aus“ (ein früherer Lauf kann ihn anders hinterlassen haben), dann auf „Tester“
     const row = rowOf(page)

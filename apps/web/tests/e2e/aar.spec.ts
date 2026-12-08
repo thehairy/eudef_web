@@ -218,6 +218,21 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('tab-fb').click()
     await expect(page.getByTestId('dossier-fb-row')).toContainText('E2E-Saubere Aufklärung')
     await expect(page.getByTestId('dossier-fb-row')).toContainText(name('grenadier', info))
+    // AAR Schritt 6: anonyme Bewertungen aus Feedbackbögen, hier die Wahl zum besten Spieler
+    const track = page.getByTestId('dossier-aar-tracking')
+    await expect(track.getByTestId('track-player')).toBeVisible()
+    await expect(track.getByTestId('track-vote-best')).toContainText(/\d+×/)
+    await expect(track).not.toContainText(name('grenadier', info))
+
+    // AAR-Statistik für die Führung (Feedback mit Namen einsehen): Verlauf der Missionsnote
+    await page.context().clearCookies()
+    await login(page, 'marshal', info)
+    await page.goto('/portal/admin/aar-statistik?art=main_event&zeitraum=all')
+    const stats = page.getByTestId('admin-aar-stats')
+    await expect(stats.getByTestId('stats-type-main_event')).toHaveAttribute('aria-pressed', 'true')
+    await expect(stats.getByTestId('stats-q-mission')).toContainText('Mission insgesamt')
+    await expect(stats.getByTestId('stats-chart-mission').locator('circle').first()).toBeVisible()
+    await expect(stats.getByTestId('stats-event-row').first()).toBeVisible()
   })
 
   test('Fehlen „doch teilgenommen“ und Nachbearbeitung mit Änderungsprotokoll (AA-24, AA-28)', async ({ page }, info) => {
