@@ -22,7 +22,7 @@ describe.skipIf(!url)('AAR-Zeitstaffel gegen MySQL', () => {
   const published = new Date('2090-03-01T19:00:00Z')
   const day = (d: number, h = 12) => new Date(Date.UTC(2090, 2, d, h))
   const viewer = (k: string, perms: string[] = []): Viewer => ({ id: ids[k]!, callsign: `${tag}-${k}`, permissions: perms })
-  const answers = () => ({ answers: ['mission', 'team', 'lead', 'fps', 'atmosphere'].map(k => ({ questionId: qid[k]!, targetId: null, value: 4, text: '', memberId: null })) })
+  const answers = () => ({ answers: ['mission', 'team', 'fps', 'atmosphere', 'equipment_std'].map(k => ({ questionId: qid[k]!, targetId: null, value: k === 'equipment_std' ? 1 : 4, text: '', memberId: null })) })
   const expectError = async (p: Promise<unknown>, status: number) => {
     const e = await p.then(() => null, (err: unknown) => err)
     expect(e).toBeInstanceOf(ServiceError)

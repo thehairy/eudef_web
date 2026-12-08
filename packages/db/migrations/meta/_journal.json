@@ -442,6 +442,13 @@
       "when": 1796722583072,
       "tag": "0063_aar_lead",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "5",
+      "when": 1796731332801,
+      "tag": "0064_aar_role_equipment",
+      "breakpoints": true
     }
   ]
 }

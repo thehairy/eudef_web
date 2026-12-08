@@ -263,7 +263,7 @@ async function toggleActive(q: Q) {
         <template #head>
           <EuLabel>{{ editId === 'new' ? 'NEUE FRAGE' : 'FRAGE BEARBEITEN' }}</EuLabel>
         </template>
-        <div class="grid gap-4 p-5 md:grid-cols-2">
+        <div class="grid grid-cols-[minmax(0,1fr)] gap-4 p-5 md:grid-cols-2">
           <EuField
             label="Fragetext"
             class="md:col-span-2"

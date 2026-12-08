@@ -5,7 +5,7 @@
  * Frage davor passend beantwortet ist. Bis zur Abgabe wird die Einsatzzeit zurückgehalten; der Bogen ist 7 Tage lang
  * bis 23:59 Uhr bearbeitbar. Ein unfertiger Bogen bleibt im Browser gespeichert.
  */
-import { AAR_SECTIONS, type AarAnswer, type AarQuestionType, type AarSection, type AarTarget, fmtHours } from '@eudef/domain'
+import { AAR_SECTIONS, type AarAnswer, type AarQuestionType, type AarSection, type AarTarget, fmtHours, visibleQuestions } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 export interface FormQuestion {
@@ -58,9 +58,29 @@ type Target = FormQuestion['targets'][number]
 /** Fragen je Person (z. B. jeder Zeus) kommen nach den allgemeinen Fragen als eigene Gruppe: eine Karte je Person */
 const generalOf = (qs: FormQuestion[]) => qs.filter(q => !perTarget(q) && !inMatrix(q))
 /** Gibt es Karten oder eine Tabelle, stehen Freitexte danach („Was lief bei der Führung gut?“ nach den Führern) */
-const textsLast = (qs: FormQuestion[]) => qs.some(q => perTarget(q) || inMatrix(q))
-const topOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => !(textsLast(qs) && q.type === 'text'))
-const bottomOf = (qs: FormQuestion[]) => textsLast(qs) ? generalOf(qs).filter(q => q.type === 'text') : []
+/**
+ * Auswahlfragen mit denselben Optionen (mindestens zwei, z. B. Servereinstellungen „Zu leicht / Passt / Zu schwer“):
+ * eine Tabelle, Zeile je Frage. Gemeinsamer Anfang „Titel: …“ wird zur Überschrift.
+ */
+function choiceTables(qs: FormQuestion[]) {
+  const by = new Map<string, FormQuestion[]>()
+  for (const q of generalOf(qs)) {
+    if (q.type !== 'choice' || q.targets.some(t => t.id != null)) continue
+    const k = JSON.stringify(q.options)
+    by.set(k, [...(by.get(k) ?? []), q])
+  }
+  return [...by.values()].filter(g => g.length >= 2).map((rows) => {
+    const pre = rows[0]!.label.includes(': ') ? rows[0]!.label.slice(0, rows[0]!.label.indexOf(': ')) : ''
+    const title = pre && rows.every(q => q.label.startsWith(`${pre}: `)) ? pre : ''
+    return { title, options: rows[0]!.options, rows: rows.map(q => ({ q, label: title ? q.label.slice(title.length + 2) : q.label })) }
+  })
+}
+const inChoiceTable = (qs: FormQuestion[], q: FormQuestion) => choiceTables(qs).some(g => g.rows.some(r => r.q.id === q.id))
+const textsLast = (qs: FormQuestion[]) => qs.some(q => perTarget(q) || inMatrix(q) || inChoiceTable(qs, q))
+/** Freitexte ohne Bedingung stehen nach Karten und Tabellen; Folgefragen bleiben bei ihrer Frage */
+const lastText = (qs: FormQuestion[], q: FormQuestion) => textsLast(qs) && q.type === 'text' && !q.ifAnswer
+const topOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => !lastText(qs, q) && !inChoiceTable(qs, q))
+const bottomOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => lastText(qs, q))
 /** Überschrift der Karten: bei Führungsfragen „Deine Führer“, sonst die Frage (z. B. „Zeus“) */
 const cardsTitle = (qs: FormQuestion[]) => qs.some(q => perTarget(q) && (q.target === 'lead_up' || q.target === 'lead_down')) ? 'Führer' : qs.find(perTarget)?.label
 function matrixOf(qs: FormQuestion[]): { cols: FormQuestion[], rows: Target[] } {
@@ -146,27 +166,14 @@ watch(fx, () => {
   }
 }, { deep: true })
 
-/* Sichtbarkeit von Folgefragen (dieselbe Regel wie auf dem Server) */
-const visible = computed(() => {
-  const ids = new Set<number>()
-  for (const q of props.form) {
-    const c = q.ifAnswer
-    if (!c) {
-      ids.add(q.id)
-      continue
-    }
-    const parent = props.form.find(x => x.id === c.questionId)
-    if (!parent) {
-      ids.add(q.id)
-      continue
-    }
-    if (!ids.has(parent.id)) continue
-    const e = fx[keyOf(parent.id, null)]
-    const v = parent.type === 'choice' ? e?.text : e?.value
-    if (v != null && v !== '' && c.values.includes(v)) ids.add(q.id)
-  }
-  return ids
-})
+/* Sichtbarkeit von Folgefragen (dieselbe Regel wie auf dem Server, unabhängig von der Reihenfolge) */
+const visible = computed(() => visibleQuestions(props.form.map(q => ({ id: q.id, conditions: { ifAnswer: q.ifAnswer }, q })), ({ q }) => {
+  const c = q.ifAnswer!
+  const parent = props.form.find(x => x.id === c.questionId)!
+  const e = fx[keyOf(parent.id, null)]
+  const v = parent.type === 'choice' ? e?.text : e?.value
+  return v != null && v !== '' && c.values.includes(v)
+}))
 
 const sections = computed(() => AAR_SECTIONS
   .map(s => ({ ...s, questions: props.form.filter(q => q.section === s.key && visible.value.has(q.id)) }))
@@ -353,6 +360,79 @@ function cancel() {
                 @set="p => setEntry(q, t, p)"
               />
             </div>
+          </div>
+        </div>
+
+        <!-- Gleichartige Auswahlfragen als Tabelle -->
+        <div
+          v-for="(g, gi) in choiceTables(s.questions)"
+          :key="`ct${gi}`"
+          class="flex flex-col gap-3"
+          :data-testid="`fb-choices-${s.key}-${gi}`"
+        >
+          <div
+            v-if="g.title"
+            class="flex items-center gap-3"
+          >
+            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">{{ g.title }}</span>
+            <span class="h-px flex-1 bg-line" />
+          </div>
+          <p
+            v-for="r in g.rows.filter(x => x.q.hint && hintOpen === x.q.id)"
+            :key="r.q.id"
+            class="m-0 max-w-[720px] rounded-md bg-surface-100 px-3 py-2 text-[13px] text-ink-muted"
+          >
+            {{ r.q.hint }}
+          </p>
+          <div class="overflow-x-auto rounded-md border border-line">
+            <table class="w-full min-w-[480px] border-collapse text-[14px]">
+              <tbody>
+                <tr
+                  v-for="r in g.rows"
+                  :key="r.q.id"
+                  class="border-t border-line first:border-t-0"
+                  :data-testid="`fb-q-${r.q.key ?? r.q.id}`"
+                >
+                  <td class="px-3.5 py-2.5">
+                    <span class="flex flex-wrap items-center gap-2 text-ink">
+                      {{ r.label }}
+                      <span
+                        v-if="!r.q.required"
+                        class="text-[12px] text-ink-dim"
+                      >(optional)</span>
+                      <button
+                        v-if="r.q.hint"
+                        type="button"
+                        class="inline-flex size-5 cursor-pointer items-center justify-center rounded-full border border-line-strong bg-transparent font-mono text-[11px] text-ink-muted hover:text-ink"
+                        :aria-expanded="hintOpen === r.q.id"
+                        :aria-label="`Hinweis zu ${r.q.label}`"
+                        @click="hintOpen = hintOpen === r.q.id ? null : r.q.id"
+                      >
+                        i
+                      </button>
+                    </span>
+                  </td>
+                  <td class="px-3.5 py-1.5">
+                    <span
+                      class="flex flex-wrap justify-end gap-1.5"
+                      role="group"
+                      :aria-label="r.q.label"
+                    >
+                      <EuButton
+                        v-for="(o, oi) in g.options"
+                        :key="o"
+                        size="s"
+                        :aria-pressed="fx[keyOf(r.q.id, null)]?.text === o"
+                        :data-testid="`${tid(r.q, { id: null })}-${oi}`"
+                        @click="setEntry(r.q, r.q.targets[0]!, { text: o })"
+                      >
+                        {{ o }}
+                      </EuButton>
+                    </span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
           </div>
         </div>
 
