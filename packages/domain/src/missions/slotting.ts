@@ -1,4 +1,5 @@
 import { evaluateMission, type MissionEval } from './conditions.ts'
+import type { RotationHit } from './rotation.ts'
 import { type Assignment, type GroupDef, slotKey, type SlotDef, type UnlockCode } from './types.ts'
 
 /*
@@ -12,7 +13,7 @@ export interface Firmness {
   fest: boolean
   /** 3 fester Inhaber/Zeus · 2 fest · 1 vorläufig (fest ab UP) · 0 ohne Freigabe */
   prio: 0 | 1 | 2 | 3
-  kind: 'fixed' | 'zeus' | 'free' | 'up' | 'none'
+  kind: 'fixed' | 'zeus' | 'free' | 'up' | 'none' | 'rotation'
   /** Stufe, ab der ein vorläufiger Slot fest wird */
   upStage?: 1 | 2
 }
@@ -42,6 +43,8 @@ export interface SlottingInput {
   codeOf: (memberId: number, roleId: number) => UnlockCode
   signupOf: (memberId: number) => SignupStatus | null
   isBaseRole: (roleId: number) => boolean
+  /** Folgen der Slot-Rotation für ein Mitglied auf einem Slot (mit fertigem Satz); fehlt = keine Rotation */
+  rotation?: (memberId: number, key: string) => (RotationHit & { text: string }) | null
 }
 
 export interface SlotGate {
@@ -140,7 +143,17 @@ export class Slotting {
     if (occ === undefined || !ref) return null
     if (ref.s.fixedMemberId === occ) return { fest: true, prio: 3, kind: 'fixed' }
     if (this.input.zeusConfirmed.has(key)) return { fest: true, prio: 3, kind: 'zeus' }
-    return firmness(this.input.codeOf(occ, ref.s.roleId), this.input.upsPassed)
+    const f = firmness(this.input.codeOf(occ, ref.s.roleId), this.input.upsPassed)
+    // Rotation „nur vorläufig“: wer sonst fest säße, kann von jedem mit fester Freigabe übernommen werden
+    if (f.prio === 2 && this.input.rotation?.(occ, key)?.soft) return { fest: false, prio: 1, kind: 'rotation' }
+    return f
+  }
+
+  /** Rotation verhindert Eintragen bzw. Übernehmen auf diesem Slot (Grund) */
+  rotationBlock(memberId: number, key: string, takeOver = false): string | null {
+    const hit = this.input.rotation?.(memberId, key)
+    if (!hit) return null
+    return hit.block || hit.waitUntil || (takeOver && hit.noTakeover) ? hit.text : null
   }
 
   state(key: string): SlotState | null {
@@ -172,6 +185,8 @@ export class Slotting {
     const mine = st.slot.fixedMemberId === memberId
     if (st.reserved && !mine) return { ok: false, reason: 'Der Slot ist für den festen Inhaber reserviert.' }
     if (!st.open && !mine) return { ok: false, reason: 'Der Slot ist noch gesperrt.' }
+    const rot = this.rotationBlock(memberId, key)
+    if (rot) return { ok: false, reason: rot }
     return { ok: true, withoutUnlock: !hasUnlock(code) && !mine }
   }
 
@@ -187,6 +202,8 @@ export class Slotting {
     if (h.fest) return { ok: false, reason: 'Der Slot ist fest vergeben.' }
     const mine = firmness(this.input.codeOf(memberId, st.slot.roleId), this.input.upsPassed)
     if (!hasUnlock(this.input.codeOf(memberId, st.slot.roleId)) || mine.prio <= h.prio) return { ok: false, reason: 'Deine Freigabe reicht zum Übernehmen nicht.' }
+    const rot = this.rotationBlock(memberId, key, true)
+    if (rot) return { ok: false, reason: rot }
     return { ok: true, displaced: st.occupant }
   }
 }

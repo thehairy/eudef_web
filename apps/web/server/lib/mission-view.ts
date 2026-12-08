@@ -242,6 +242,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const canSlot = gate.ok && st.m.status === 'published' && mySignup !== 'reserve'
   let fest = 0
   const condLost: string[] = []
+  /** Hinweise der Slot-Rotation für den Betrachter */
+  const rotationNotes = new Set<string>()
 
   const groups = st.groups.map((g) => {
     const slots = g.slots.map((x, i) => {
@@ -256,7 +258,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
           ? { chip: '✓ FESTER SLOT', tone: 'ok' as const, fest: true, info: 'Fest vergebener Slot – kann nicht überschrieben werden.' }
           : zeusConfirmed.has(key)
             ? { chip: '✓ ZEUS-SLOT', tone: 'ok' as const, fest: true, info: 'Vom Zeus eingeteilt – fest.' }
-            : FIRM_CHIP(holderCode, ups)
+            : state.holder?.kind === 'rotation'
+              ? { chip: 'VORLÄUFIG · ROTATION', tone: 'pending' as const, fest: false, info: `Slot-Rotation: ${nameOf(occ)} sitzt hier nur vorläufig – wer eine feste Freigabe hat, kann übernehmen.`, prio: 1 }
+              : FIRM_CHIP(holderCode, ups)
       if (holder?.fest) fest++
       const label = `${groupShortName(g.name)} – ${master.roleName(x.roleId)}`
       if (state.conditionLost) condLost.push(`${label}: ${nameOf(occ)} bleibt eingetragen, Bedingung „${conditionLabel(x.condition, st.groups, master.roleName)}“ ist nicht mehr erfüllt.`)
@@ -265,9 +269,14 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
       const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
       const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' && !slotsClosed ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
-      const my = hasUnlock(myCode)
-        ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
-        : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
+      const rot = sl.input.rotation?.(v.memberId, key) ?? null
+      if (rot && occ !== v.memberId) rotationNotes.add(rot.text)
+      const rotBlocks = !!rot && (rot.block || !!rot.waitUntil)
+      const my = rotBlocks
+        ? { label: rot.block ? 'ROTATION · GESPERRT' : `ROTATION · AB ${gateDate(rot.waitUntil!).slice(0, 6)} ${gateDate(rot.waitUntil!).slice(-5)}`, tone: 'muted' as const }
+        : hasUnlock(myCode)
+          ? firmness(myCode, ups).fest ? { label: 'FREIGEGEBEN', tone: 'ok' as const } : { label: myCode === '1' ? 'AB 1st UP' : 'AB 2nd UP', tone: 'pending' as const }
+          : myCode === 'N' ? { label: 'GESPERRT', tone: 'muted' as const } : { label: 'OHNE FREIGABE', tone: 'danger' as const }
       const needDlcs = [...new Set([...st.dlcIds, ...x.dlcIds])].filter(d => !confirmedDlcs.has(d)).map(dlcName)
       const bt = x.buddyTeam ? BUDDY_TEAMS.find(b => b.n === x.buddyTeam) ?? null : null
       return {
@@ -493,6 +502,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       signup: mySignup,
       comment: st.signups.get(v.memberId)?.comment ?? '',
       slotKey: myKey,
+      /** Slot-Rotation: was für dich in dieser Mission gilt */
+      rotation: canSlot ? [...rotationNotes].slice(0, 6) : [],
       slotLabel: myKey ? slotLabelOf.get(v.memberId) ?? '' : '',
       slotHolder: myKey ? groups.flatMap(g => g.slots).find(x => x.key === myKey)?.holder ?? null : null,
       myUnlockText: myKey ? UNLOCK_LABELS[codeOf(v.memberId, groups.flatMap(g => g.slots).find(x => x.key === myKey)!.roleId)] : '',

@@ -3,6 +3,7 @@
  * Adminpanel › Missionen › Einstellungen (mit „Alle Missionen verwalten“): allgemeine Einstellungen zu Missionen.
  * - Standardzeiten von 1st und 2nd UP relativ zum Missionsbeginn (Tage, Stunden, Minuten vorher). Gilt für neue
  *   Missionen und wenn Datum oder Beginn einer Mission geändert werden; bestehende UPs bleiben stehen.
+ * - Slot-Rotation gegen Dauerbesetzung (eigene Karte mit eigenem Speichern, MissionRotationRules).
  * - Slots ab Missionsbeginn sperren: kein Slotten, Übernehmen oder Austragen mehr. Ja/Später/Nein geht weiter,
  *   ein Nein nimmt den Slot dann nicht mehr weg. Die Leitung kann im Zeus-Modus weiter einteilen.
  */
@@ -200,5 +201,9 @@ const UPS = [
         </EuButton>
       </div>
     </form>
+    <MissionRotationRules
+      v-if="data && !error"
+      class="mt-5"
+    />
   </PortalPage>
 </template>
