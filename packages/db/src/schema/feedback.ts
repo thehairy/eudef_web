@@ -25,7 +25,7 @@ export const missionFeedback = mysqlTable('mission_feedback', {
 
 export const AAR_QUESTION_TYPES = ['scale', 'yesno', 'choice', 'percent', 'text', 'person'] as const
 export const AAR_SECTIONS = ['mission', 'story', 'training', 'players', 'lead', 'role', 'equipment', 'comments'] as const
-export const AAR_TARGETS = ['none', 'each_zeus'] as const
+export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group'] as const
 
 /** Bedingungen einer AAR-Frage (Typ in @eudef/domain AarConditions) */
 export interface AarQuestionConditionsJson {
@@ -36,6 +36,10 @@ export interface AarQuestionConditionsJson {
   ifAnswer: { questionId: number, values: (number | string)[] } | null
   /** Nur mit Zusatzblock des AAR (fehlt in älteren Zeilen = false) */
   extraBlock?: boolean
+  /** Nur wer Führer zu bewerten hat (fehlt = false) */
+  hasLead?: boolean
+  /** Nur Führer dieser Ebenen (fehlt = alle) */
+  leadLevels?: ('team' | 'group' | 'platoon')[]
 }
 
 /** AAR-Fragenkatalog: Fragen des Feedbackbogens, im Adminpanel gepflegt */

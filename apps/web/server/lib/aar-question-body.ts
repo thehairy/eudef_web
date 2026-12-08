@@ -1,5 +1,5 @@
 /** Eingabe einer AAR-Frage aus dem Editor (Adminpanel › Missionen › AAR-Fragen) */
-import { AAR_QUESTION_TYPES, AAR_RESPONDENTS, AAR_SECTION_KEYS, AAR_TARGETS } from '@eudef/domain'
+import { AAR_QUESTION_TYPES, AAR_RESPONDENTS, AAR_SECTION_KEYS, AAR_TARGETS, LEAD_LEVELS } from '@eudef/domain'
 import { z } from 'zod'
 
 export const AarQuestionBody = z.object({
@@ -19,6 +19,8 @@ export const AarQuestionBody = z.object({
     areaIds: z.array(z.number().int().positive()).max(50).default([]),
     ifAnswer: z.object({ questionId: z.number().int().positive(), values: z.array(z.union([z.number().int(), z.string().max(120)])).max(20) }).nullable().default(null),
     extraBlock: z.boolean().default(false),
+    hasLead: z.boolean().default(false),
+    leadLevels: z.array(z.enum(LEAD_LEVELS)).max(3).default([]),
   }),
   active: z.boolean().default(true),
 })

@@ -3,6 +3,7 @@
  * 06.2 Rollen & Bereiche (wie die Demo): Reiter Rollen (Grundfreigabe, Bereich, Hinweis, Deaktivieren/Löschen),
  * Bedingte Freigaben, Ausbildungscenter (Meilensteine, Bedingungen je Rolle) und Bereiche & Stundenverteilung.
  */
+import { LEAD_LEVEL_LABELS, LEAD_LEVELS } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -89,6 +90,8 @@ async function lockAll(r: Row) {
     await refresh()
   }
 }
+/** Führungsebene für die Führungsbewertung im AAR; leer = keine Führungsrolle */
+const setLead = (r: Row, v: string) => send({ op: 'update', id: r.id, leadLevel: v === '' ? null : v as typeof LEAD_LEVELS[number] }, null, r.id)
 const setArea = (r: Row, v: unknown) => send({ op: 'update', id: r.id, areaId: Number(v) }, null, r.id)
 function setHint(r: Row, e: Event) {
   const v = (e.target as HTMLInputElement).value
@@ -179,6 +182,12 @@ async function add() {
                 <th class="px-3 py-2.5 font-medium">
                   Bereich (Stunden)
                 </th>
+                <th
+                  class="px-3 py-2.5 font-medium"
+                  title="Für die Führungsbewertung im AAR: wer wen als Führer bewertet"
+                >
+                  Führungsebene
+                </th>
                 <th class="px-3 py-2.5 font-medium">
                   Hinweis zur Verwendung
                 </th>
@@ -260,6 +269,29 @@ async function add() {
                       :value="a.id"
                     >
                       {{ a.name }}
+                    </option>
+                  </EuInput>
+                </td>
+                <td class="px-3 py-2">
+                  <EuInput
+                    as="select"
+                    size="s"
+                    class="w-40"
+                    :aria-label="`Führungsebene ${r.name}`"
+                    :value="r.leadLevel ?? ''"
+                    :disabled="busy === r.id"
+                    data-testid="role-lead"
+                    @change="setLead(r, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option value="">
+                      —
+                    </option>
+                    <option
+                      v-for="l in LEAD_LEVELS"
+                      :key="l"
+                      :value="l"
+                    >
+                      {{ LEAD_LEVEL_LABELS[l] }}
                     </option>
                   </EuInput>
                 </td>

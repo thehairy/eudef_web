@@ -36,6 +36,8 @@ export const role = mysqlTable('role', {
    * bedingte Freigaben öffnen sie nicht. Eigene Freigaben sind die Ausnahmen. Schließt die Grundfreigabe aus.
    */
   lockedAll: flag(),
+  /** Führungsebene für die Führungsbewertung im AAR (Schritt 4): Zug, Gruppe, Trupp; leer = keine Führungsrolle */
+  leadLevel: mysqlEnum(['team', 'group', 'platoon']),
   disabled: flag(),
   sort: sortOrder(),
 })

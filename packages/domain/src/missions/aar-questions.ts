@@ -1,3 +1,4 @@
+import type { LeadLevel, LeadRelations } from './aar-lead.ts'
 import type { EventType } from './event.ts'
 
 /*
@@ -23,8 +24,8 @@ export const AAR_SECTIONS = [
   { key: 'mission', label: 'Bewertung der Mission' },
   { key: 'story', label: 'Story & Hintergrund' },
   { key: 'training', label: 'Ausbildung' },
-  { key: 'players', label: 'Spieler' },
   { key: 'lead', label: 'Führung' },
+  { key: 'players', label: 'Spieler' },
   { key: 'role', label: 'Eigene Rolle' },
   { key: 'equipment', label: 'Ausrüstung' },
   { key: 'comments', label: 'Kommentare' },
@@ -32,12 +33,18 @@ export const AAR_SECTIONS = [
 export type AarSection = (typeof AAR_SECTIONS)[number]['key']
 export const AAR_SECTION_KEYS = AAR_SECTIONS.map(x => x.key) as unknown as readonly [AarSection, ...AarSection[]]
 
-/** Worauf sich eine Frage bezieht: einmal je Bogen oder einmal je Zeus des Events (ohne einen selbst) */
-export const AAR_TARGETS = ['none', 'each_zeus'] as const
+/**
+ * Worauf sich eine Frage bezieht: einmal je Bogen, einmal je Zeus des Events (ohne einen selbst) oder – Schritt 4 –
+ * je Führer über einem, je Führer unter einem und je Mitglied der eigenen Gruppe (siehe aar-lead.ts)
+ */
+export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group'] as const
 export type AarTarget = (typeof AAR_TARGETS)[number]
 export const AAR_TARGET_LABELS: Record<AarTarget, string> = {
   none: 'Einmal je Bogen',
   each_zeus: 'Je Zeus einzeln',
+  lead_up: 'Je eigenem Führer (nach oben)',
+  lead_down: 'Je geführtem Führer (nach unten)',
+  group: 'Je Mitglied der eigenen Gruppe',
 }
 
 /** Wer die Frage beantwortet */
@@ -60,9 +67,13 @@ export interface AarConditions {
   ifAnswer: { questionId: number, values: (number | string)[] } | null
   /** Nur, wenn wer den AAR schreibt den Zusatzblock (Story, Hintergrund, Ziele) eingeschaltet hat */
   extraBlock: boolean
+  /** Nur, wer im Bogen Führer bewertet (nach oben oder unten; ohne Gruppe gibt es keine) */
+  hasLead: boolean
+  /** Nur Führer dieser Ebenen (Führungsebene der eigenen Rolle); leer = alle */
+  leadLevels: LeadLevel[]
 }
 
-export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null, extraBlock: false }
+export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null, extraBlock: false, hasLead: false, leadLevels: [] }
 
 export interface AarQuestion {
   id: number
@@ -96,9 +107,12 @@ export interface AarRespondentContext {
   zeus: readonly { id: number, name: string }[]
   /** Zusatzblock im AAR eingeschaltet */
   extraBlock?: boolean
+  /** Führungsbeziehungen aus der Slotliste (fehlt = keine) */
+  lead?: LeadRelations
 }
 
-export interface AarFormTarget { id: number | null, name: string }
+/** Ziel einer Frage; `sub` erklärt die Beziehung („Dein Gruppenführer · GrpFhr.“) */
+export interface AarFormTarget { id: number | null, name: string, sub?: string }
 export interface AarFormItem { question: AarQuestion, targets: AarFormTarget[] }
 
 export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): boolean {
@@ -107,7 +121,9 @@ export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): bool
   if (c.eventTypes.length && !c.eventTypes.includes(ctx.eventType)) return false
   if (c.respondent === 'zeus' && !ctx.isZeus) return false
   if (c.respondent === 'participant' && (ctx.isZeus || !ctx.isParticipant)) return false
+  if (c.leadLevels.length && !(ctx.lead?.level && c.leadLevels.includes(ctx.lead.level))) return false
   if (c.extraBlock && !ctx.extraBlock) return false
+  if (c.hasLead && !(ctx.lead && (ctx.lead.up.length || ctx.lead.down.length))) return false
   if (c.roleIds.length || c.areaIds.length) {
     const hit = (ctx.roleId != null && c.roleIds.includes(ctx.roleId)) || (ctx.areaId != null && c.areaIds.includes(ctx.areaId))
     if (!hit) return false
@@ -123,13 +139,18 @@ export function sortQuestions<T extends Pick<AarQuestion, 'section' | 'sort' | '
   return [...qs].sort((a, b) => sectionIndex(a.section) - sectionIndex(b.section) || a.sort - b.sort || a.id - b.id)
 }
 
-/** Fragen, die eine Person sieht, mit ihren Zielen. Fragen je Zeus ohne andere Zeus entfallen. */
+/** Fragen, die eine Person sieht, mit ihren Zielen. Fragen je Zeus/Führer/Gruppe ohne Ziel entfallen. */
 export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentContext): AarFormItem[] {
   const out: AarFormItem[] = []
   for (const q of sortQuestions(questions)) {
     if (!questionApplies(q, ctx)) continue
     if (q.target === 'each_zeus') {
       const targets = ctx.zeus.filter((z, i) => z.id !== ctx.respondentId && ctx.zeus.findIndex(o => o.id === z.id) === i).map(z => ({ id: z.id, name: z.name }))
+      if (targets.length) out.push({ question: q, targets })
+    }
+    else if (q.target === 'lead_up' || q.target === 'lead_down' || q.target === 'group') {
+      const list = ctx.lead ? (q.target === 'lead_up' ? ctx.lead.up : q.target === 'lead_down' ? ctx.lead.down : ctx.lead.group) : []
+      const targets = list.filter(p => p.id !== ctx.respondentId).map(p => ({ id: p.id, name: p.name, sub: p.sub }))
       if (targets.length) out.push({ question: q, targets })
     }
     else {
@@ -258,7 +279,8 @@ export interface AarQuestionResult {
   /** Person: Stimmen je gewählter Person */
   votes: { memberId: number, n: number }[]
   /** Freitexte und Begründungen */
-  texts: { authorId: number | null, memberId: number | null, text: string }[]
+  /** `targetId`: worüber (Fragen je Zeus, Führer, Gruppenmitglied) */
+  texts: { authorId: number | null, memberId: number | null, targetId: number | null, text: string }[]
 }
 
 const avg1 = (xs: readonly number[]) => xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length * 10) / 10 : null
@@ -304,7 +326,7 @@ export function summarizeAnswers(questions: readonly AarQuestion[], answers: rea
       res.votes = [...m.entries()].map(([memberId, n]) => ({ memberId, n })).sort((a, b) => b.n - a.n || a.memberId - b.memberId)
     }
     if (q.type === 'text' || q.type === 'person') {
-      res.texts = mine.filter(a => a.text).map(a => ({ authorId: a.authorId, memberId: a.memberId, text: a.text }))
+      res.texts = mine.filter(a => a.text).map(a => ({ authorId: a.authorId, memberId: a.memberId, targetId: a.targetId, text: a.text }))
     }
     out.push(res)
   }
@@ -339,7 +361,7 @@ export function aarQuestionError(q: AarQuestionInput, ctx: { selfId: number | nu
     if (new Set(opts).size !== opts.length) return 'Jede Option nur einmal.'
     if (opts.some(o => o.length > 120)) return 'Optionen höchstens 120 Zeichen.'
   }
-  if (q.target === 'each_zeus' && q.type === 'person') return '„Person wählen“ geht nicht je Zeus.'
+  if (q.target !== 'none' && q.type === 'person') return '„Person wählen“ geht nur bei „Einmal je Bogen“.'
   const c = q.conditions.ifAnswer
   if (c) {
     if (c.questionId === ctx.selfId) return 'Eine Frage kann nicht von sich selbst abhängen.'

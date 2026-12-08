@@ -6,7 +6,7 @@
  * löschen und den Typ nicht mehr ändern, damit die Auswertung stimmt.
  */
 import {
-  AAR_QUESTION_TYPE_LABELS, AAR_QUESTION_TYPES, AAR_RESPONDENT_LABELS, AAR_RESPONDENTS, AAR_SECTIONS, AAR_TARGET_LABELS, AAR_TARGETS,
+  AAR_QUESTION_TYPE_LABELS, AAR_QUESTION_TYPES, AAR_RESPONDENT_LABELS, AAR_RESPONDENTS, AAR_SECTIONS, AAR_TARGET_LABELS, AAR_TARGETS, LEAD_LEVEL_LABELS, LEAD_LEVELS,
   type AarQuestionInput, type AarSection, EMPTY_CONDITIONS, EVENT_TYPES, type EventType,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -30,6 +30,8 @@ function conditionText(q: Q): string {
   if (c.eventTypes.length) parts.push(c.eventTypes.map(eventLabel).join(', '))
   if (c.respondent !== 'all') parts.push(AAR_RESPONDENT_LABELS[c.respondent])
   if (c.extraBlock) parts.push('nur mit Zusatzblock')
+  if (c.hasLead) parts.push('nur wer Führer bewertet')
+  if (c.leadLevels.length) parts.push(`nur ${c.leadLevels.map(l => LEAD_LEVEL_LABELS[l]).join(', ')}`)
   const roles = c.roleIds.map(id => data.value?.roles.find(r => r.id === id)?.name ?? `#${id}`)
   const areas = c.areaIds.map(id => data.value?.areas.find(a => a.id === id)?.code ?? `#${id}`)
   if (roles.length || areas.length) parts.push(`Slot: ${[...roles, ...areas].join(', ')}`)
@@ -393,6 +395,23 @@ async function toggleActive(q: Q) {
               Nur mit Zusatzblock
             </EuCheckLabel>
             <span class="text-[12px] text-ink-muted">Erscheint nur, wenn wer den AAR schreibt den Zusatzblock einschaltet.</span>
+          </div>
+          <EuChipSelect
+            v-model="form.conditions.leadLevels"
+            label="Nur Führer dieser Ebene"
+            add="Ebene"
+            empty="alle"
+            :options="LEAD_LEVELS.map(l => ({ value: l, label: LEAD_LEVEL_LABELS[l] }))"
+            testid="aarq-lead-levels"
+          />
+          <div class="flex flex-col gap-1 self-end">
+            <EuCheckLabel
+              v-model="form.conditions.hasLead"
+              data-testid="aarq-has-lead"
+            >
+              Nur wer Führer bewertet
+            </EuCheckLabel>
+            <span class="text-[12px] text-ink-muted">Wer im Bogen eigene oder geführte Führer bewertet. Die Führungsebene stellst du je Rolle unter Rollen &amp; Bereiche ein.</span>
           </div>
           <EuChipSelect
             v-model="form.conditions.roleIds"

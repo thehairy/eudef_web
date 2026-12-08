@@ -6,7 +6,7 @@
  */
 import { createHash } from 'node:crypto'
 import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
-import { formatLevels, type RankMode, roleKey, type RuleCondition, type UnlockCode } from '@eudef/domain'
+import { formatLevels, type LeadLevel, type RankMode, roleKey, type RuleCondition, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { toUnlockRules } from './mission-data.ts'
 import { dropRulesUsing } from './milestones.ts'
@@ -107,6 +107,7 @@ export async function roleData(db: Db) {
       hint: r.hint,
       baseUnlock: r.baseUnlock,
       lockedAll: r.lockedAll,
+      leadLevel: r.leadLevel,
       disabled: r.disabled,
       usage: usage.get(r.id) ?? 'free' as RoleUsage,
       /** Aktive Mitglieder mit Einzelverbot bzw. eigener Freigabe (bei Sperre: die Ausnahmen) */
@@ -183,6 +184,8 @@ export interface RolePatch {
   hint?: string
   baseUnlock?: boolean
   lockedAll?: boolean
+  /** Führungsebene für die Führungsbewertung im AAR (null = keine) */
+  leadLevel?: LeadLevel | null
 }
 
 export async function updateRole(db: Database, actor: Actor, id: number, patch: RolePatch) {
@@ -196,6 +199,7 @@ export async function updateRole(db: Database, actor: Actor, id: number, patch: 
   if (patch.hint !== undefined && patch.hint.trim() !== r.hint) set.hint = patch.hint.trim().slice(0, 255)
   if (patch.baseUnlock !== undefined && patch.baseUnlock !== r.baseUnlock) set.baseUnlock = patch.baseUnlock
   if (patch.lockedAll !== undefined && patch.lockedAll !== r.lockedAll) set.lockedAll = patch.lockedAll
+  if (patch.leadLevel !== undefined && patch.leadLevel !== r.leadLevel) set.leadLevel = patch.leadLevel
   // Grundfreigabe und Sperre für alle schließen sich aus: wer das eine einschaltet, schaltet das andere ab
   if (set.lockedAll && r.baseUnlock) set.baseUnlock = false
   if (set.baseUnlock && r.lockedAll) set.lockedAll = false

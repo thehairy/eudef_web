@@ -10,6 +10,8 @@ defineProps<{
   label: string
   testid: string
   others: { id: number, callsign: string }[]
+  /** Freitext einzeilig (Gruppen-Tabelle) */
+  compact?: boolean
 }>()
 const emit = defineEmits<{ set: [Partial<Entry>] }>()
 function percent(e: Event) {
@@ -89,6 +91,14 @@ function percent(e: Event) {
   </span>
 
   <!-- Freitext -->
+  <EuInput
+    v-else-if="q.type === 'text' && compact"
+    :model-value="entry.text"
+    :placeholder="q.required ? '' : 'kurz, nur bei Ausreißern'"
+    :aria-label="label"
+    :data-testid="testid"
+    @update:model-value="v => emit('set', { text: String(v ?? '') })"
+  />
   <EuInput
     v-else-if="q.type === 'text'"
     :model-value="entry.text"

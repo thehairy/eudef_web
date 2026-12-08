@@ -111,7 +111,7 @@ describe('AAR-Fragenkatalog: Auswertung', () => {
     expect(res[0]).toMatchObject({ avg: 4.3, count: 3 })
     expect(res[1]!.byTarget).toEqual([{ targetId: 5, avg: 4.5, count: 2 }, { targetId: 6, avg: 3, count: 1 }])
     expect(res[2]!.votes).toEqual([{ memberId: 7, n: 2 }, { memberId: 6, n: 1 }])
-    expect(res[2]!.texts).toEqual([{ authorId: 1, memberId: 7, text: 'Ruhig' }])
+    expect(res[2]!.texts).toEqual([{ authorId: 1, memberId: 7, targetId: null, text: 'Ruhig' }])
     expect(res[3]!.counts).toEqual([{ label: 'Ja', n: 2 }, { label: 'Nein', n: 1 }])
     expect(res[4]!.texts.map(t => t.text)).toEqual(['Gutes Briefing'])
   })
@@ -136,7 +136,7 @@ describe('AAR-Fragenkatalog: Editor', () => {
     expect(err({ type: 'choice', options: ['A'] })).toMatch('zwei Optionen')
     expect(err({ type: 'choice', options: ['A', 'A'] })).toMatch('nur einmal')
     expect(err({ type: 'text' }, { hasAnswers: true, oldType: 'scale' })).toMatch('Typ')
-    expect(err({ type: 'person', target: 'each_zeus' })).toMatch('je Zeus')
+    expect(err({ type: 'person', target: 'each_zeus' })).toMatch('Einmal je Bogen')
   })
   it('Abhängigkeiten: nur von Ja/Nein oder Auswahl, keine Kreise', () => {
     expect(err({ conditions: { ...EMPTY_CONDITIONS, ifAnswer: { questionId: 2, values: ['x'] } } })).toMatch('Ja/Nein')
