@@ -60,7 +60,7 @@ export const DB_AREAS: readonly DbAreaDef[] = [
       'member', 'member_*', 'record_*', 'rank', 'rank_*', 'promotion_*', 'offense', 'offense_*', 'sanction_*', 'penalty',
       'absence', 'absence_*', 'leave_request', 'drill_absence_request', 'interview_*', 'onboarding', 'onboarding_*',
       'training_*', 'milestone', 'unlock', 'unlock_*', 'career', 'career_*', 'post', 'post_*', 'org_*', 'area', 'area_*',
-      'person_feedback', 'note', 'extra_hours', 'legacy_hours', 'special_time', 'account_setting', 'external_identity',
+      'person_feedback', 'note', 'legacy_hours', 'special_time', 'account_setting', 'external_identity',
       'discord_account', 'discord_claim', 'ts_*', 'skilltree_*', 'import_alias', 'deletion_request', 'dlc_confirmation',
     ],
   },

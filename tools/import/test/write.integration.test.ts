@@ -236,8 +236,8 @@ describe.skipIf(!url)('Import in MySQL', async () => {
       ['Alpha', 'Fallschirmjäger', null, 'Bravo', false, null],
     ])
     expect(slots[2]!.areaId).not.toBeNull()
-    // Kennzeichen U → unentschuldigt (E → entschuldigt), als Fehlen in der Akte; Ehemalige ohne Fehlen-Eintrag
-    expect(slots.map(x => x.absence)).toEqual([null, null, null, 'unexcused', 'excused', null, null])
+    // Kennzeichen U → unentschuldigt (E → entschuldigt): bei Mitgliedern nur als Fehlen in der Akte, bei Ehemaligen am Slot
+    expect(slots.map(x => x.absence)).toEqual([null, null, null, null, 'excused', null, null])
     const abs = await db.select().from(s.absence).where(eq(s.absence.aarId, aars[1]!.id))
     expect(abs.map(a => [a.memberId, a.status, a.kind, a.roleLabel])).toEqual([[byCallsign.get('Charlie')!.id, 'unexcused', 'slot', 'Schütze']])
     expect(result).toMatchObject({ 'Fehlen (E/U)': 1 })

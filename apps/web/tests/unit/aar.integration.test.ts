@@ -172,7 +172,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     const abs = await db.select().from(s.absence).where(eq(s.absence.aarId, a!.id))
     expect(abs.map(x => [x.memberId, x.status])).toEqual([[ids.vorl, 'unexcused']])
     const slots = await db.select().from(s.aarSlot).where(eq(s.aarSlot.aarId, a!.id))
-    expect(slots.find(x => x.memberId === ids.vorl)).toMatchObject({ noShow: true, absence: 'unexcused' })
+    expect(slots.find(x => x.memberId === ids.vorl)).toMatchObject({ noShow: true, absence: null })
     expect(slots.find(x => x.memberId === ids.neu)).toMatchObject({ change: 'new' })
     expect((await loadMissionState(db, m))!.m.status).toBe('ended')
     expect(await aarBlock(db, ids.zeus!)).toBeNull()

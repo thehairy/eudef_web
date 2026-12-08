@@ -42,7 +42,6 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     await db.insert(s.recordEntry).values({ memberId: ids.muster!, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${title}“ nachgetragen`, operationId: op })
     const booking = await insertId(db.insert(s.trainingBooking).values({ title: `${tag} Ausbildung`, kind: 'extra', areaId: ids.area!, hours: 2, date: day, operationId: op }))
     await db.insert(s.trainingCredit).values({ bookingId: booking, memberId: ids.muster! })
-    await db.insert(s.extraHours).values({ memberId: ids.muster!, areaId: ids.area!, kind: 'operation', hours: 1, operationId: op })
     await db.insert(s.eventEdit).values({ operationId: op, byId: ids.chef!, text: 'Probe' })
     // Automatische Sanktion aus dem Fehlen mit Stundenabzug und Akteneintrag
     const auto = await insertId(db.insert(s.offenseRecord).values({ memberId: ids.probe!, offenseId: ids.offense!, stage: 1, at: new Date(), byName: 'System (Matrix)', reason: 'Automatisch', operationId: op, missionId }))
@@ -118,7 +117,6 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     expect(await db.select().from(s.operation).where(eq(s.operation.id, ids.opA!))).toEqual([])
     expect(await db.select().from(s.signup).where(eq(s.signup.missionId, ids.missionA!))).toEqual([])
     expect(await db.select().from(s.participation).where(eq(s.participation.operationId, ids.opA!))).toEqual([])
-    expect(await db.select().from(s.extraHours).where(eq(s.extraHours.operationId, ids.opA!))).toEqual([])
     expect(await db.select().from(s.trainingBooking).where(eq(s.trainingBooking.id, ids.bookingA!))).toEqual([])
     expect(await db.select().from(s.trainingCredit).where(eq(s.trainingCredit.bookingId, ids.bookingA!))).toEqual([])
     expect(await db.select().from(s.personFeedback).where(eq(s.personFeedback.text, `${tag} zum Event`))).toEqual([])
