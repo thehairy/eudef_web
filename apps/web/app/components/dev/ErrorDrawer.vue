@@ -52,7 +52,7 @@ async function act(op: Exclude<ErrorAction, 'ticket'>) {
 const bugOpen = ref(false)
 async function onTicket(key: string) {
   bugOpen.value = false
-  toast.add({ title: `${key} im Wünsche-Board angelegt.`, color: 'success' })
+  toast.add({ title: `${key} unter Tickets angelegt.`, color: 'success' })
   await refresh()
   emit('changed')
 }
@@ -314,7 +314,7 @@ const LINE = { err: 'text-danger-text', app: 'text-ink', dim: 'text-ink-dim' } a
     >
       <EuButton
         v-if="g.ticket"
-        :to="`/portal/admin/wuensche?t=${g.ticket.key}`"
+        :to="`/entwickler/tickets?t=${g.ticket.key}`"
         size="s"
         data-testid="errors-ticket-open"
       >

@@ -146,3 +146,15 @@ describe('AAR-Fragenkatalog: Editor', () => {
     expect(err({ conditions: { ...EMPTY_CONDITIONS, ifAnswer: { questionId: 1, values: [0] } } })).toBeNull()
   })
 })
+
+describe('Folgefragen unabhängig von der Reihenfolge', () => {
+  it('Folgefrage vor ihrer Frage einsortiert: bei passender Antwort Pflicht, sonst nicht', () => {
+    const parent = q(1, { type: 'yesno', sort: 20 })
+    const child = q(2, { type: 'text', sort: 10, conditions: { ...EMPTY_CONDITIONS, ifAnswer: { questionId: 1, values: [0] } } })
+    const form = aarForm([parent, child], ctx())
+    expect(form.map(f => f.question.id)).toEqual([2, 1])
+    const a = (value: number) => [{ questionId: 1, targetId: null, value, text: '', memberId: null }]
+    expect(checkAnswers(form, a(0), new Set()).missing).toEqual(['Frage 2'])
+    expect(checkAnswers(form, a(1), new Set()).missing).toEqual([])
+  })
+})

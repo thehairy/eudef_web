@@ -118,7 +118,7 @@ const missionHref = computed(() => `/portal/missionen/${mission.value.id}`)
     >
       <img
         :src="heroImage"
-        alt=""
+        :alt="`Karte ${mission.map.name || 'des Einsatzes'}`"
         class="absolute inset-0 h-full w-full object-cover opacity-35"
       >
       <div

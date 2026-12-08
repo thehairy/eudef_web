@@ -113,7 +113,7 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     await replyToWish(db, me('muster'), w!.id, ReplyInput.parse({ body: 'Gilt auch für die Liste.' }))
     expect(await find(w!.id)).toMatchObject({ memberReplied: true })
     const inbox = await loadInbox(db, me('chef'))
-    expect(inbox.items.some(i => i.title.includes('Nachfrage von') && i.link === `/portal/admin/wuensche?t=${w!.key}`)).toBe(true)
+    expect(inbox.items.some(i => i.title.includes('Nachfrage von') && i.link === `/entwickler/tickets?t=${w!.key}`)).toBe(true)
     // fremdes Ticket: nicht gefunden
     await expect(replyToWish(db, me('probe'), w!.id, ReplyInput.parse({ body: 'x' }))).rejects.toMatchObject({ status: 404 })
     // abgeschlossen: keine Nachfrage mehr

@@ -61,8 +61,9 @@ test.describe('Mitglieder & Organisation', () => {
     await expect(nav(page).getByRole('link', { name: '06.5 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
     await page.keyboard.press('Escape') // Handy: Menü wieder schließen
     await expect(page.getByTestId('admin-tab-rechte')).toHaveAttribute('aria-current', 'page')
-    await page.getByTestId('admin-tab-wuensche').click()
-    await expect(page).toHaveURL(/\/portal\/admin\/wuensche$/)
+    await page.getByTestId('admin-tab-jahresrueckblick').click()
+    await expect(page).toHaveURL(/\/portal\/admin\/jahresrueckblick$/)
+    await expect(page.getByTestId('admin-tab-wuensche')).toHaveCount(0)
     await openNav(page)
     await expect(nav(page).getByRole('link', { name: '06.5 Portal & Rechte' })).toHaveAttribute('aria-current', 'page')
     // Innerhalb des Adminpanels bleibt die Gruppe offen

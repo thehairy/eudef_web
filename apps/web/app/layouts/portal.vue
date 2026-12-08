@@ -73,7 +73,7 @@ onBeforeUnmount(() => {
           <img
             class="block w-8 h-8"
             src="/img/logo/eudef-emblem-hd.webp"
-            alt=""
+            alt="EUDEF-Emblem"
             width="32"
             height="32"
           >

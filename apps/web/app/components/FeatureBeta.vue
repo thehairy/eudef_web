@@ -2,7 +2,7 @@
 /*
  * 07 Feature-Schalter: Kennzeichen „BETA“ mit Knopf „Rückmeldung“ an Teilen hinter einem Schalter in Erprobung
  * (Stufe Superuser oder Tester). In den Stufen Aus und Alle zeigt es nichts. Die Rückmeldung wird ein FED-Ticket im
- * Wünsche-Board mit Bezug auf den Schalter. Einbau: <FeatureBeta flag="bereich.name" /> neben die Überschrift des Teils.
+ * Ticket-Board mit Bezug auf den Schalter. Einbau: <FeatureBeta flag="bereich.name" /> neben die Überschrift des Teils.
  */
 import { type FeatureKey, featureFlagDef } from '@eudef/domain'
 

@@ -49,8 +49,8 @@ watch(() => route.path, () => {
   }
 }, { immediate: true })
 
-/* Zähler neuer Einträge in „Wünsche“ (Bereich „Portal & Rechte“, nur Superuser); beim Seitenwechsel aufgefrischt */
-const WISHES_TO = '/portal/admin/portal'
+/* Zähler neuer Tickets (Entwicklerportal › 09 Tickets, nur Superuser); beim Seitenwechsel aufgefrischt */
+const TICKETS_TO = '/entwickler/tickets'
 const wishCount = useState('portal-wish-count', () => 0)
 async function loadWishCount() {
   if (!isMember.value || !member.value?.isSuperuser) return
@@ -69,7 +69,8 @@ const { data: devStatus, refresh: refreshDevStatus } = useDevStatus()
 watch(() => route.path, () => {
   if (dev.value) void refreshDevStatus()
 })
-function devCount(to: string): { count: number | string, tone: 'warn' | 'danger' } | null {
+function devCount(to: string): { count: number | string, tone: 'warn' | 'danger' | 'accent' } | null {
+  if (to === TICKETS_TO) return wishCount.value ? { count: wishCount.value, tone: 'accent' } : null
   // 04 Jobs: scheiternde Jobs, „!“ wenn der Takt nicht läuft
   const j = devStatus.value?.jobs
   if (to === '/entwickler/jobs') return j?.failing ? { count: j.failing, tone: 'danger' } : j?.tick === 'late' ? { count: '!', tone: 'danger' } : null
@@ -90,9 +91,8 @@ function devCount(to: string): { count: number | string, tone: 'warn' | 'danger'
   if ((d.scene === 'waiting' || d.scene === 'pr') && d.waiting) return { count: d.waiting, tone: 'warn' }
   return null
 }
-function countOf(to: string, children: { to: string }[] = []) {
-  if (dev.value) return devCount(to)?.count ?? 0
-  return [to, ...children.map(c => c.to)].includes(WISHES_TO) ? wishCount.value : 0
+function countOf(to: string) {
+  return dev.value ? devCount(to)?.count ?? 0 : 0
 }
 function toneOf(to: string) {
   return dev.value ? devCount(to)?.tone ?? 'accent' : 'accent'
@@ -123,7 +123,7 @@ function isActive(to: string) {
     <img
       class="block w-11 h-11"
       src="/img/logo/eudef-emblem-hd.webp"
-      alt=""
+      alt="EUDEF-Emblem"
       width="44"
       height="44"
     >
@@ -166,7 +166,7 @@ function isActive(to: string) {
             :no="group.item.no"
             :label="group.item.label"
             :active="isActive(group.item.to)"
-            :count="isOpen(group.item.to) ? 0 : countOf(group.item.to, group.children)"
+            :count="isOpen(group.item.to) ? 0 : countOf(group.item.to)"
           />
           <button
             type="button"

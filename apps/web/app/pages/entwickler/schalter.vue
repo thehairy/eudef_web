@@ -3,7 +3,7 @@
  * Entwicklerportal › 07 Feature-Schalter (nur Superuser): Neues geht hinter einem Schalter live und wird stufenweise
  * freigegeben, Aus → Superuser → Tester → Alle. Die Schalter legt der Code an (@eudef/domain FEATURE_FLAGS), hier
  * wird nur umgestellt; das wirkt sofort, ohne Deploy, und steht im Verlauf. Dazu die Tester-Liste (sieht Schalter in
- * der Stufe „Tester“) und je Schalter die Rückmeldungen zur Beta (FED-Tickets im Wünsche-Board).
+ * der Stufe „Tester“) und je Schalter die Rückmeldungen zur Beta (FED-Tickets im Ticket-Board).
  */
 import { deployWhen, FEATURE_STAGE_LABEL, FEATURE_STAGE_TEXT, FEATURE_STAGES, type FeatureStage, isBetaStage } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
@@ -128,7 +128,7 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
                   <span>{{ FEATURE_STAGE_TEXT[f.stage] }}</span>
                   <NuxtLink
                     v-if="f.feedback.total"
-                    to="/portal/admin/wuensche"
+                    to="/entwickler/tickets"
                     class="text-accent-text"
                     data-testid="flag-feedback"
                   >{{ pl(f.feedback.total, 'Rückmeldung', 'Rückmeldungen') }}{{ f.feedback.open ? ` (${f.feedback.open} offen)` : '' }}</NuxtLink>
@@ -204,7 +204,7 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
                 @add="addTester"
               />
               <span class="text-[12px] leading-[1.45] text-ink-dim">
-                Tester sehen an neuen Teilen „BETA“ und einen Knopf „Rückmeldung“. Die Rückmeldung landet als FED-Ticket im Wünsche-Board.
+                Tester sehen an neuen Teilen „BETA“ und einen Knopf „Rückmeldung“. Die Rückmeldung landet als FED-Ticket unter 09 Tickets.
                 Superuser sehen Schalter in der Stufe „Tester“ ohnehin.
               </span>
             </div>

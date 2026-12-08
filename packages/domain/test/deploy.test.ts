@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  checksState, deployContents, deployDuration, deployPullBody, deployPullTitle, deployScene, deploySteps, deployWhen,
+  checksState, deployContents, deployDuration, deploysInFlight, deployPullBody, deployPullTitle, deployScene, deploySteps, deployWhen,
   packageSource, parseBuildVersion, sameSha, type DeployFacts,
 } from '../src/deploy.ts'
 
@@ -112,5 +112,14 @@ describe('Entwicklerportal › Deploy', () => {
     expect(body).not.toContain('Tickets:')
     const withTickets = deployPullBody(B, [{ number: 160, title: 'Funkzettel', migrations: [] }], [{ key: 'BUG-3', mode: 'close' }, { key: 'WUN-5', mode: 'close' }, { key: 'FED-2', mode: 'work' }])
     expect(withTickets).toContain('Tickets: schließt BUG-3, WUN-5 · bearbeitet FED-2')
+  })
+
+  it('findet Deploys, die gemergt, aber noch nicht live sind', () => {
+    const h = (n: number, current = false) => ({ number: n, current })
+    expect(deploysInFlight([h(12), h(11), h(10, true), h(9)], 'pulling').map(d => d.number)).toEqual([12, 11])
+    expect(deploysInFlight([h(10, true), h(9)], 'clean')).toEqual([])
+    expect(deploysInFlight([h(12), h(11)], 'building').map(d => d.number)).toEqual([12])
+    expect(deploysInFlight([h(12), h(11)], 'unknown')).toEqual([])
+    expect(deploysInFlight([], 'stuck')).toEqual([])
   })
 })

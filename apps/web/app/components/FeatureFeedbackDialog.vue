@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 07 Feature-Schalter: Rückmeldung zu einem Teil in Erprobung. Wird ein FED-Ticket im Wünsche-Board (Art Feedback,
+ * 07 Feature-Schalter: Rückmeldung zu einem Teil in Erprobung. Wird ein FED-Ticket im Ticket-Board (Art Feedback,
  * Bezug auf den Schalter); die Person sieht es danach unter „Feedback & Wünsche“ mit Stand und Antworten.
  */
 import { type FeatureKey, featureFlagDef } from '@eudef/domain'

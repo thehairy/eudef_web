@@ -183,6 +183,24 @@ export function conditionMet(q: AarQuestion, answers: readonly AarAnswer[], ques
   return v != null && c.values.includes(v)
 }
 
+/**
+ * Sichtbare Fragen: ohne Bedingung immer, Folgefragen nur, wenn ihre Frage sichtbar ist und `met` zutrifft. Eine
+ * Bedingung auf eine Frage außerhalb des Bogens gilt als erfüllt. Unabhängig von der Reihenfolge, Kreise bleiben aus.
+ */
+export function visibleQuestions<Q extends { id: number, conditions: { ifAnswer: { questionId: number } | null } }>(questions: readonly Q[], met: (q: Q) => boolean): Set<number> {
+  const memo = new Map<number, boolean>()
+  const vis = (q: Q, depth: number): boolean => {
+    const known = memo.get(q.id)
+    if (known !== undefined) return known
+    const c = q.conditions.ifAnswer
+    const parent = c ? questions.find(x => x.id === c.questionId) : undefined
+    const ok = !c || !parent || (depth < 20 && vis(parent, depth + 1) && met(q))
+    memo.set(q.id, ok)
+    return ok
+  }
+  return new Set(questions.filter(q => vis(q, 0)).map(q => q.id))
+}
+
 export function isAnswered(q: AarQuestion, a: AarAnswer | undefined): boolean {
   if (!a) return false
   switch (q.type) {
@@ -238,12 +256,9 @@ export function checkAnswers(form: readonly AarFormItem[], input: readonly AarAn
       else if (answered) out.push(a)
     }
   }
-  /* Folgefragen erst nach allen Antworten prüfen, Ketten in Reihenfolge des Bogens */
-  const visible = new Set<number>()
-  for (const { question: q } of form) {
-    const parentOk = !q.conditions.ifAnswer || visible.has(q.conditions.ifAnswer.questionId) || !questions.some(x => x.id === q.conditions.ifAnswer!.questionId)
-    if (parentOk && conditionMet(q, out, questions)) visible.add(q.id)
-  }
+  /* Folgefragen erst nach allen Antworten prüfen; Ketten unabhängig von der Reihenfolge im Bogen (eine Folgefrage
+     kann im Editor vor ihre Frage sortiert sein) */
+  const visible = visibleQuestions(questions, q => conditionMet(q, out, questions))
   const kept = out.filter(a => visible.has(a.questionId))
   for (const { question: q, targets } of form) {
     if (!q.required || !visible.has(q.id)) continue
