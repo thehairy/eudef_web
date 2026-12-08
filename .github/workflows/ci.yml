@@ -178,8 +178,14 @@ jobs:
           sudo rm -f "$HOME/apt-cache/lock"
           sudo chown -R "$(id -u):$(id -g)" "$HOME/apt-cache"
 
+      # 06 Datenbank › weitere Verbindungen: CREATE/DROP und Tabellen ohne Transaktionen auf einer zweiten Datenbank
+      - name: Zweite Datenbank für die Verbindungs-Tests
+        run: docker exec ${{ job.services.mysql.id }} mysql -uroot -proot -e "CREATE DATABASE eudef_extern; GRANT ALL PRIVILEGES ON eudef_extern.* TO 'eudef'@'%';"
+
       - name: Browser-Tests
         run: pnpm test:e2e --shard=${{ matrix.shard }}/4
+        env:
+          E2E_EXTERN_DATABASE: eudef_extern
 
       - name: Playwright-Bericht
         if: failure()

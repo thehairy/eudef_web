@@ -91,3 +91,14 @@ export const tsVerification = mysqlTable('ts_verification', {
   createdAt: createdAt(),
   expiresAt: instant().notNull(),
 })
+
+/**
+ * Live-Aktualisierung (@eudef/domain live.ts): ein Zähler je Bereich (`mission:<id>`, `missions`, `portal`), den jede
+ * erfolgreiche Änderung über die API hochzählt. Offene Seiten fragen nur die Zähler ab und laden bei Änderung neu.
+ * In der Datenbank, weil auf dem Webhosting mehrere Prozesse gleichzeitig laufen können.
+ */
+export const liveRev = mysqlTable('live_rev', {
+  scope: varchar({ length: 64 }).primaryKey(),
+  rev: int({ unsigned: true }).notNull().default(0),
+  updatedAt: createdAt(),
+})

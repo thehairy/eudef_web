@@ -5,5 +5,5 @@ export default defineEventHandler(async (event) => {
   const auth = await requireSuperuser(event)
   const body = await readValidatedBody(event, b => DeployAction.parse(b))
   const d = await deployConfigFor(event, auth.memberId)
-  return runGithub(() => runService(() => deployAction(useDb(), actorOf(auth), githubConfig(event), d, body)))
+  return runGithub(() => runService(() => deployAction(useDb(), actorOf(auth), githubConfig(event), d, body, new Date(), siteOrigin(event))))
 })

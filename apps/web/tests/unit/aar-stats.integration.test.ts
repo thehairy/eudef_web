@@ -6,6 +6,7 @@
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { aarStatistics, trackingOf } from '../../server/lib/aar-stats.ts'
+import { loadQuestions } from '../../server/lib/aar-questions.ts'
 import { eventView } from '../../server/lib/event.ts'
 
 const url = process.env.DATABASE_URL
@@ -63,6 +64,16 @@ describe.skipIf(!url)('AAR-Statistik gegen MySQL', () => {
     const off = await aarStatistics(db, { type: 'off_duty', range: 'all' })
     expect(off.trends.find(t => t.key === 'mission')?.points.some(p => ops.includes(p.operationId)) ?? false).toBe(false)
     expect(off.trends.find(t => t.key === 'zeus')!.points.filter(p => ops.includes(p.operationId)).map(p => p.value)).toEqual([3])
+  })
+
+  it('Missionsdauer je Art über operation.duration_hours; vertrauliche Fragen nur mit Recht', async () => {
+    const st = await aarStatistics(db, { type: 'main_event', range: 'all', seeRestricted: false })
+    expect(st.durations.months.find(m => m.month === '2003-01')).toEqual({ month: '2003-01', avg: 3, n: 2 })
+    expect(st.seeRestricted).toBe(false)
+    const restricted = new Set((await loadQuestions(db)).filter(x => x.restricted).map(x => x.id))
+    expect(st.trends.some(t => restricted.has(t.questionId)) || st.choices.some(c => restricted.has(c.questionId))).toBe(false)
+    const off = await aarStatistics(db, { type: 'off_duty', range: 'all' })
+    expect(off.durations.months.find(m => m.month === '2003-01')).toEqual({ month: '2003-01', avg: 3, n: 1 })
   })
 
   it('Auswertung eines Events: Vergleich mit dem vorausgegangenen Hauptevent', async () => {

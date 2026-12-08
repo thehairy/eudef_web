@@ -17,6 +17,7 @@ import { sniffImage } from './briefing-attachments.ts'
 import { type GithubConfig, loadOpenPulls, loadPullList } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
+import { commentLinkedPulls, type WishPrLink } from './wish-pr-comment.ts'
 import type { Db } from './people.ts'
 
 export { WISH_KIND_LABEL, WISH_KINDS, WISH_STATUS_LABEL, WISH_STATUSES }
@@ -29,8 +30,8 @@ export const WISH_REPLY_LIMIT = 30
 /** Höchstens so viele hochgeladene, noch nicht abgeschickte Dateien je Person */
 const STAGED_LIMIT = 20
 
-/** Pfad im Portal, von dem aus eingereicht wurde; alles andere wird verworfen */
-const Page = z.string().trim().max(255).transform(v => (/^\/portal(\/[\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
+/** Pfad im Einsatz- oder Entwicklerportal, von dem aus eingereicht wurde; alles andere wird verworfen */
+const Page = z.string().trim().max(255).transform(v => (/^\/(?:portal|entwickler)([/?#][\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
 const FileIds = z.array(z.number().int().positive()).max(WISH_FILES.maxPerTicket).default([])
 
 const Size = z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) })
@@ -488,10 +489,10 @@ export async function newWishCount(db: Db) {
  * öffentliche Dateien) und ein internes (Priorität, Zuständigkeit, PRs, interne Dateien), dazu ggf. den Kommentar.
  * Die einreichende Person bekommt höchstens eine Systemnachricht.
  */
-export async function updateWish(db: Db, actor: Actor, id: number, input: UpdateInput, now = new Date()) {
+export async function updateWish(db: Db, actor: Actor, id: number, input: UpdateInput, now = new Date(), link?: WishPrLink | null) {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await updateOnce(db, actor, id, input, now)
+      return await updateOnce(db, actor, id, input, now, link)
     }
     catch (e) {
       if (attempt < 3 && isDupKey(e)) continue
@@ -500,7 +501,7 @@ export async function updateWish(db: Db, actor: Actor, id: number, input: Update
   }
 }
 
-async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, now: Date) {
+async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, now: Date, link?: WishPrLink | null) {
   const result = await db.transaction(async (tx) => {
     const [w] = await tx.select().from(s.portalWish).where(eq(s.portalWish.id, id))
     if (!w) throw new ServiceError('Ticket nicht gefunden.', 404)
@@ -527,6 +528,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
       intern.push(`Priorität ${WISH_PRIORITY_LABEL[input.priority]}`)
     }
     let assignedNow: number[] = []
+    let addedPulls: number[] = []
     if (input.assigneeIds) {
       const before = (await tx.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, id))).map(r => r.id)
       const next = input.assigneeIds
@@ -549,6 +551,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
       const removed = before.filter(n => !next.includes(n))
       if (removed.length) await tx.delete(s.portalWishPull).where(and(eq(s.portalWishPull.wishId, id), inArray(s.portalWishPull.number, removed)))
       if (added.length) await tx.insert(s.portalWishPull).values(added.map(number => ({ wishId: id, number })))
+      addedPulls = added
       for (const n of added) intern.push(`PR #${n} verknüpft`)
       for (const n of removed) intern.push(`PR #${n} gelöst`)
     }
@@ -575,9 +578,17 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
       kind: (set.kind ?? w.kind) as WishKind, key, title: w.title, status: (set.status ?? w.status) as WishStatus,
       statusChanged, comment: input.internal ? '' : comment, publicFiles: pubFiles,
     })
-    return { changed, key, memberId: w.memberId, msg, assignedNow, title: w.title }
+    return { changed, key, kind: (set.kind ?? w.kind) as WishKind, memberId: w.memberId, msg, assignedNow, addedPulls, title: w.title }
   })
   await notifyAssigned(db, actor, result.assignedNow, result.key, result.title, now)
+  // Neu verknüpfte PRs bekommen einen kurzen Kommentar mit der Ticketnummer (nur wenn ein Schreibzugang mitkommt)
+  const prComments = link === undefined ? null : await commentLinkedPulls(link, result.key, result.kind, result.addedPulls)
+  if (prComments?.failed.length) {
+    await db.insert(s.portalWishEntry).values({
+      wishId: id, authorId: actor.id, type: 'event', internal: true, createdAt: now,
+      body: `Kommentar in ${prComments.failed.map(n => `PR #${n}`).join(', ')} nicht möglich (GitHub-Token mit Schreibrecht fehlt oder GitHub nicht erreichbar)`,
+    })
+  }
 
   // Die eigene Einreichung braucht keine Nachricht; „nicht benachrichtigen“ unterdrückt sie
   let notified = false
@@ -585,7 +596,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: UpdateInput, 
     await notifyMembers(db, [result.memberId], { ...result.msg, link: `/portal/feedback#${result.key}` }, now)
     notified = true
   }
-  return { changed: result.changed, notified, key: result.key }
+  return { changed: result.changed, notified, key: result.key, prComments }
 }
 
 export async function deleteWish(db: Db, id: number) {
@@ -650,7 +661,7 @@ export async function checkDeployTickets(db: Db, tickets: readonly DeployTicketI
  * „automatisch umsetzen“ an, der Job wishes:ship setzt das Ticket auf Umgesetzt, sobald die PRs live sind (eine
  * Nachricht an die Person, wie bisher). „Bearbeitet“ setzt Neu/Eingeplant auf In Arbeit (übliche Nachricht).
  */
-export async function linkDeployTicket(db: Db, actor: Actor, t: DeployTicketInput, deployNumber: number, now = new Date()) {
+export async function linkDeployTicket(db: Db, actor: Actor, t: DeployTicketInput, deployNumber: number, now = new Date(), link?: WishPrLink | null) {
   const [w] = await db.select({ status: s.portalWish.status }).from(s.portalWish).where(eq(s.portalWish.id, t.id))
   if (!w || isWishClosed(w.status)) return
   const before = (await db.select({ n: s.portalWishPull.number }).from(s.portalWishPull).where(eq(s.portalWishPull.wishId, t.id))).map(r => r.n)
@@ -665,7 +676,7 @@ export async function linkDeployTicket(db: Db, actor: Actor, t: DeployTicketInpu
   }
   if (t.mode === 'close') input.autoDone = true
   if (t.mode === 'work' && (w.status === 'new' || w.status === 'planned')) input.status = 'progress'
-  await updateWish(db, actor, t.id, input, now)
+  await updateWish(db, actor, t.id, input, now, link)
 }
 
 /* ---------- Job: automatisch umsetzen ---------- */

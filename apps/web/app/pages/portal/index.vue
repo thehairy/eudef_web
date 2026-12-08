@@ -11,16 +11,20 @@
  * Neues Feedback an die Person steht oben, bis sie es als gelesen markiert.
  * Jede Karte nur, wenn es etwas zu tun gibt und das Recht vorliegt (DB-14).
  */
-import { fmtHours } from '@eudef/domain'
+import { fmtHours, LIVE_POLL_SLOW_MS } from '@eudef/domain'
 import { fmtDay, fmtWhen } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Dashboard · EUDEF', robots: 'noindex' })
 
-const { data } = await useFetch('/api/members')
-const { next, upcoming } = useNextMission({ poll: 60_000 })
-const { data: todo } = await useFetch('/api/aar/pending', { key: 'dash-aar' })
+const { data, refresh: refreshMembers } = await useFetch('/api/members')
+const { next, upcoming } = useNextMission({ poll: 60_000, live: true })
+const { data: todo, refresh: refreshTodo } = await useFetch('/api/aar/pending', { key: 'dash-aar' })
 const { data: tasks, refresh: refreshTasks } = await useFetch('/api/dashboard', { key: 'dash-tasks' })
+/* Live-Aktualisierung: „Wartet auf dich“, fällige AARs und „Jetzt“ laden nach, sobald im Portal etwas passiert
+ * (Genehmigung, Feedback, Urlaub, Mission beendet …); die Mitgliederzahlen oben ändern sich selten (alle 5 Minuten) */
+useLiveRefresh(['portal', 'missions'], () => Promise.all([refreshTasks(), refreshTodo()]), { interval: LIVE_POLL_SLOW_MS, fallbackMs: 120_000 })
+useLiveRefresh([], () => refreshMembers(), { fallbackMs: 300_000 })
 const left = (ms: number | null) => {
   if (ms == null) return ''
   const h = Math.floor(ms / 36e5)

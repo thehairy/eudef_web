@@ -244,7 +244,7 @@ const canRandom = computed(() => !!m.value && m.value.gate.ok && !m.value.me.slo
 const statusNotes = computed(() => {
   const x = m.value
   if (!x) return false
-  return !!(x.me.slotHolder || x.me.hours || dlcAsk.value || x.type === 'drill' || x.me.absence || x.me.displaced || gateText.value || canRandom.value)
+  return !!(x.me.slotHolder || x.me.hours || dlcAsk.value || x.type === 'drill' || x.me.absence || x.me.displaced || x.me.rotation.length || gateText.value || canRandom.value)
 })
 
 /* Überschriften der Anleitung (Texte im Template) */
@@ -311,6 +311,22 @@ async function setView(v: 'tiles' | 'list') {
   view.value = v
   await $fetch('/api/account/settings', { method: 'PATCH', body: { slotView: v } }).catch(() => {})
 }
+
+/* Live-Aktualisierung: Slots, Anmeldungen, Status und Briefing laden nach, sobald jemand etwas an dieser Mission ändert,
+ * dazu kurz nach Beginn und Ende (Reiter „Bilder“, Slot-Sperre, „Mission beenden“). Pause, solange hier etwas offen ist
+ * oder gespeichert wird; im Zeus-Modus nur ohne ungespeicherte Änderungen (dann auch die Slotliste des Editors). */
+useLiveRefresh(
+  () => [`mission:${id.value}`],
+  async () => {
+    await refresh()
+    if (zeusMode.value) await refreshNuxtData(`slots-${id.value}`)
+  },
+  {
+    paused: () => busy.value || !!details.value || ending.value || deleting.value || !!dlcAsk.value || !!editor.value?.dirty,
+    fallbackMs: 120_000,
+    at: () => (m.value ? [m.value.startsAt, m.value.endsAt] : []),
+  },
+)
 const rows = computed(() => {
   const g = m.value?.groups ?? []
   return [
@@ -714,6 +730,14 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             variant="plain"
           >
             {{ gateText }}
+          </EuNotice>
+          <EuNotice
+            v-for="t in m.me.rotation"
+            :key="t"
+            variant="warn"
+            data-testid="rotation-note"
+          >
+            {{ t }}
           </EuNotice>
           <div
             v-if="canRandom"

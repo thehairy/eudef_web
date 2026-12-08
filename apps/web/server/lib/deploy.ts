@@ -472,7 +472,7 @@ async function auditDeploy(db: Db, actor: Actor, action: string, number: number,
   await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'deploy', entityId: String(number), data: { ...data, token: token.source, tokenLogin: token.login } })
 }
 
-export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: DeployConfig, raw: DeployAction, now = new Date()) {
+export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: DeployConfig, raw: DeployAction, now = new Date(), origin = '') {
   const a = DeployAction.parse(raw)
   // Immer der aktuelle Stand, nicht der aus dem Zwischenspeicher
   dropDeployCache(cfg)
@@ -511,7 +511,7 @@ export async function deployAction(db: Db, actor: Actor, cfg: GithubConfig, d: D
     const ticketErrors: string[] = []
     for (const t of a.tickets) {
       try {
-        await linkDeployTicket(db, actor, t, pr.number, now)
+        await linkDeployTicket(db, actor, t, pr.number, now, { cfg: write, origin })
       }
       catch (e) {
         ticketErrors.push(`${tickets.find(x => x.id === t.id)?.key ?? t.id}: ${(e as Error).message}`)

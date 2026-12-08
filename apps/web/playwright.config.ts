@@ -58,6 +58,8 @@ export default defineConfig({
         // 02 Deploy: Stand des Portals wie aus der Datei VERSION (Deploy-PR #6 der GitHub-Attrappe)
         EUDEF_BUILD: `${'d6'.padEnd(40, '6')} 2026-12-05T13:02:40Z`,
         EUDEF_MIGRATE_MS: '840',
+        // 10 Rechenregeln: Probe-Version der Stundenberechnung, die wie Version 1 rechnet (Schatten und Umschalten testen)
+        EUDEF_CALC_PROBE: '1',
       },
     },
   ],

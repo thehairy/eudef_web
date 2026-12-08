@@ -20,7 +20,7 @@ const SEGS: { key: Seg, label: string }[] = [
   { key: 'groessen', label: 'Größen' },
   { key: 'migrationen', label: 'Migrationen' },
 ]
-// Größen und Migrationen gibt es nur für die Portal-Datenbank (usage = null bei Arma)
+// Größen und Migrationen gibt es nur für die Portal-Datenbank (usage = null bei weiteren Verbindungen)
 const seg = computed<Seg>(() => (props.usage && SEGS.some(s => s.key === route.query.seg) ? route.query.seg as Seg : 'struktur'))
 const table = computed(() => (typeof route.query.t === 'string' && props.tables.some(t => t.name === route.query.t) ? route.query.t : props.tables.find(t => t.name === 'member')?.name ?? props.tables[0]?.name ?? null))
 function go(q: { seg?: Seg, t?: string }) {

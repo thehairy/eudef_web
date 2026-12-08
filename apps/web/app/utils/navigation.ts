@@ -25,6 +25,8 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '01', label: 'Dashboard', to: '/portal' },
   { no: '02', label: 'Missionen', to: '/portal/missionen' },
   { no: '02.1', label: 'Meine Vorlagen', to: '/portal/vorlagen', sub: true, anyOf: ['slots.own'] },
+  /* Missionsdauer und AAR-Statistik für alle (bis 08.12.2026 Adminpanel › Missionen › AAR-Statistik) */
+  { no: '02.2', label: 'Statistik', to: '/portal/statistik', sub: true },
   { no: '03', label: 'Mitglieder', to: '/portal/mitglieder' },
   { no: '03.1', label: 'Organigramm', to: '/portal/organigramm', sub: true },
   { no: '03.2', label: 'Organisationseinheiten', to: '/portal/oes', sub: true },
@@ -62,6 +64,7 @@ export const DEV_NAV: PortalNavItem[] = [
   { no: '07', label: 'Feature-Schalter', to: '/entwickler/schalter' },
   { no: '08', label: 'Als Mitglied ansehen', to: '/entwickler/ansicht' },
   { no: '09', label: 'Tickets', to: '/entwickler/tickets' },
+  { no: '10', label: 'Rechenregeln', to: '/entwickler/rechenregeln' },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

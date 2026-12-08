@@ -46,7 +46,7 @@ async function load() {
   error.value = ''
   try {
     const res = await $fetch<DbRowsResult>(`/api/dev/db/tables/${encodeURIComponent(table.value)}/rows`, {
-      query: { page: page.value, size: size.value, sort: sort.value || undefined, dir: dir.value, q: search.value || undefined, f: formatDbFilters(filters.value) || undefined },
+      query: withConn({ page: page.value, size: size.value, sort: sort.value || undefined, dir: dir.value, q: search.value || undefined, f: formatDbFilters(filters.value) || undefined }),
     })
     if (mine === seq) data.value = res
   }

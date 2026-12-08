@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test'
-import { eq, schema as s } from '@eudef/db'
+import { eq, inArray, schema as s } from '@eudef/db'
 import { callsignOf } from './support/fixtures.ts'
 import { allowDbWriters } from './support/db-writers.ts'
 import { hasDb, login, reset } from './support/login.ts'
@@ -95,10 +95,30 @@ test.describe('Entwicklerportal › Datenbank schreiben', () => {
     await page.getByTestId('sql-write-confirm').fill('db_saved_query')
     await expect(page.getByTestId('sql-write-commit')).toBeEnabled()
 
-    // Struktur bleibt gesperrt, auch im Schreibmodus
+    // Struktur der Portal-Datenbank bleibt gesperrt, auch im Schreibmodus (nur per Migration)
     await setSql(page, 'DROP TABLE db_saved_query')
+    await expect(page.getByTestId('sql-hint')).toContainText('nur per Migration')
     await page.getByTestId('sql-run').click()
-    await expect(page.getByTestId('sql-refused')).toHaveAttribute('data-verdict', 'blocked')
+    await expect(page.getByTestId('sql-write-refused')).toHaveAttribute('data-verdict', 'blocked')
+    await expect(page.getByTestId('sql-write-reason')).toContainText('Migration')
+
+    // Freie Anweisung (INSERT … SELECT): Probelauf kennt nur die Zahl der Zeilen, danach kein Rückgängig
+    await setSql(page, `INSERT INTO db_saved_query (name, statement) SELECT CONCAT(name, ' Kopie'), statement FROM db_saved_query WHERE name = '${name}'`)
+    await page.getByTestId('sql-run').click()
+    await expect(card).toHaveAttribute('data-state', 'dryrun')
+    await expect(card).toHaveAttribute('data-kind', 'raw')
+    await expect(page.getByTestId('sql-write-raw')).toContainText('OHNE RÜCKGÄNGIG')
+    await expect(page.getByTestId('sql-write-count')).toContainText('1 Zeile')
+    const copies = () => withDb(async db => (await db.select({ id: s.dbSavedQuery.id }).from(s.dbSavedQuery).where(eq(s.dbSavedQuery.name, `${name} Kopie`))).length)
+    expect(await copies()).toBe(0)
+    await page.getByTestId('sql-write-commit').click()
+    await expect(card).toHaveAttribute('data-state', 'done')
+    await expect(page.getByTestId('sql-write-undo')).toHaveCount(0)
+    expect(await copies()).toBe(1)
+    // Geschützte Spalten bleiben auch in freien Anweisungen tabu
+    await setSql(page, `INSERT INTO db_saved_query (name, statement) SELECT '${name} Geheim', token FROM session LIMIT 1`)
+    await page.getByTestId('sql-run').click()
+    await expect(page.getByTestId('sql-write-reason')).toContainText('geschützt')
 
     // INSERT, dann in „Änderungen“ zurücknehmen
     await setSql(page, `INSERT INTO db_saved_query (name, statement) VALUES ('${name} neu', 'SELECT 2')`)
@@ -113,10 +133,15 @@ test.describe('Entwicklerportal › Datenbank schreiben', () => {
     await expect(entry.getByTestId('db-write-undone')).toBeVisible()
     expect(await savedNames(page)).not.toContain(`${name} neu`)
 
+    // Die freie Anweisung steht in „Änderungen“, ohne Rückgängig
+    const rawEntry = page.getByTestId('db-write-entry').filter({ hasText: `${name}` }).and(page.locator('[data-kind="raw"]')).first()
+    await expect(rawEntry.getByTestId('db-write-no-undo')).toBeVisible()
+    await expect(rawEntry.getByTestId('db-write-undo')).toHaveCount(0)
+
     // Schreibmodus beenden: Rückgängig geht dann nicht mehr
     await page.getByTestId('db-write-stop').click()
     await expect(page.getByTestId('db-write-start')).toBeVisible()
-    await withDb(db => db.delete(s.dbSavedQuery).where(eq(s.dbSavedQuery.name, name)))
+    await withDb(db => db.delete(s.dbSavedQuery).where(inArray(s.dbSavedQuery.name, [name, `${name} Kopie`])))
   })
 
   test('Datagrid: Feld ändern; Rückgängig nur, solange niemand weiter geändert hat', async ({ page }, info) => {

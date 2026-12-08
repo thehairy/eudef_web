@@ -49,18 +49,28 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'create' })
 
 const uid = useId()
+/* Freitext als eigener Zustand: direkt nach der Wahl ist mapName noch leer, sonst fiele die Auswahl sofort auf „keine“ zurück */
+const freeMode = ref(!model.value.mapId && !!model.value.mapName)
+watch(() => [model.value.mapId, model.value.mapName] as const, ([id, name]) => {
+  if (id) freeMode.value = false
+  else if (name) freeMode.value = true
+})
 const mapChoice = computed({
-  get: () => (model.value.mapId ? String(model.value.mapId) : model.value.mapName ? '__free' : ''),
+  get: () => (model.value.mapId ? String(model.value.mapId) : freeMode.value ? '__free' : ''),
   set: (v: string) => {
-    if (v === '__free') model.value.mapId = null
+    if (v === '__free') {
+      freeMode.value = true
+      model.value.mapId = null
+    }
     else {
+      freeMode.value = false
       model.value.mapId = Number(v) || null
       model.value.mapName = ''
     }
   },
 })
 const currentModset = computed(() => props.lists.modsetVersions?.find(v => v.current)?.version ?? '')
-const freeMap = computed(() => mapChoice.value === '__free' || (!model.value.mapId && !!model.value.mapName))
+const freeMap = computed(() => mapChoice.value === '__free')
 const mainZeus = computed({
   get: () => model.value.zeusIds[0] ?? null,
   set: (v: number | null) => (model.value.zeusIds = v ? [v] : []),

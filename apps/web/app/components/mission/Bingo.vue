@@ -32,15 +32,12 @@ const busy = ref(false)
 
 const time = (iso: string | null) => (iso ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '')
 
-let timer: ReturnType<typeof setInterval> | null = null
-function schedule() {
-  if (timer) clearInterval(timer)
-  const phase = data.value?.phase
-  if (phase === 'live' || phase === 'pre') timer = setInterval(() => document.visibilityState === 'visible' && refresh(), phase === 'live' ? 15_000 : 60_000)
-}
-onMounted(schedule)
-watch(() => data.value?.phase, schedule)
-onBeforeUnmount(() => timer && clearInterval(timer))
+/* Live-Aktualisierung: Meldungen, Einsprüche und Karten anderer erscheinen sofort (jede Änderung an der Mission zählt),
+ * dazu ein ruhiger Takt für automatische Felder, die nur die Zeit auslöst */
+useLiveRefresh(() => [`mission:${props.missionId}`], () => refresh(), {
+  paused: busy,
+  fallbackMs: 60_000,
+})
 
 async function act(body: Record<string, unknown>) {
   busy.value = true

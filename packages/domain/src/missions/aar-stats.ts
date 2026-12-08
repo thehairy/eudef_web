@@ -322,3 +322,73 @@ function groupAnswers(answers: readonly StatAnswer[]): Map<number, Map<number, S
   }
   return m
 }
+
+/* ------------------------------------------------------------------ Missionsdauer */
+
+/** Ein Einsatz mit tatsächlicher Dauer (operation.duration_hours) */
+export interface OperationDuration {
+  operationId: number
+  title: string
+  /** Einsatztag YYYY-MM-DD */
+  date: string
+  hours: number
+}
+
+export interface DurationStats {
+  /** Einsätze mit Dauer über 0 */
+  n: number
+  avg: number | null
+  median: number | null
+  shortest: OperationDuration | null
+  longest: OperationDuration | null
+  /** Ø je Kalendermonat (YYYY-MM), lückenlos vom ersten bis zum letzten Monat; Monate ohne Einsatz mit n = 0 */
+  months: { month: string, avg: number | null, n: number }[]
+  /** Verteilung in Stundenschritten; `to` = null für den letzten, offenen Schritt */
+  buckets: { from: number, to: number | null, n: number }[]
+}
+
+/** Höchstens so viele Stundenschritte in der Verteilung, der Rest landet im letzten („ab … h“) */
+const MAX_BUCKETS = 6
+
+function nextMonth(m: string): string {
+  const [y, mo] = m.split('-').map(Number) as [number, number]
+  return mo === 12 ? `${y + 1}-01` : `${y}-${String(mo + 1).padStart(2, '0')}`
+}
+
+/**
+ * Missionsdauer über Einsätze (Statistik-Seite): Mittelwert, Median, kürzester und längster Einsatz, Ø je Monat und
+ * Verteilung in ganzen Stunden. Einsätze ohne Dauer (0 oder leer) zählen nicht, wie beim Ø für die Beförderungszeiten.
+ */
+export function durationStats(samples: readonly OperationDuration[]): DurationStats {
+  const ops = samples.filter(o => o.hours > 0).sort((a, b) => a.date.localeCompare(b.date) || a.operationId - b.operationId)
+  if (!ops.length) return { n: 0, avg: null, median: null, shortest: null, longest: null, months: [], buckets: [] }
+  const hs = ops.map(o => o.hours).sort((a, b) => a - b)
+  const mid = Math.floor(hs.length / 2)
+  const median = hs.length % 2 ? hs[mid]! : (hs[mid - 1]! + hs[mid]!) / 2
+  const byMonth = new Map<string, number[]>()
+  for (const o of ops) {
+    const m = o.date.slice(0, 7)
+    byMonth.set(m, [...(byMonth.get(m) ?? []), o.hours])
+  }
+  const months: DurationStats['months'] = []
+  const last = ops[ops.length - 1]!.date.slice(0, 7)
+  for (let m = ops[0]!.date.slice(0, 7); m <= last; m = nextMonth(m)) {
+    const xs = byMonth.get(m) ?? []
+    months.push({ month: m, avg: mean(xs), n: xs.length })
+  }
+  const lo = Math.floor(hs[0]!)
+  const hi = Math.floor(hs[hs.length - 1]!)
+  const steps = Math.min(MAX_BUCKETS, hi - lo + 1)
+  const buckets = Array.from({ length: steps }, (_, i) => ({ from: lo + i, to: i === steps - 1 && hi - lo + 1 > MAX_BUCKETS ? null : lo + i + 1, n: 0 }))
+  for (const h of hs) buckets[Math.min(steps - 1, Math.floor(h) - lo)]!.n++
+  const byHours = [...ops].sort((a, b) => a.hours - b.hours)
+  return {
+    n: ops.length,
+    avg: mean(hs),
+    median: round1(median),
+    shortest: byHours[0]!,
+    longest: byHours[byHours.length - 1]!,
+    months,
+    buckets,
+  }
+}

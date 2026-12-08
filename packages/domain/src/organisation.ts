@@ -64,8 +64,7 @@ export const ADMIN_AREAS = [
   { key: 'briefing-vorlagen', group: 'missionen', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
   { key: 'rollen', group: 'rollen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
   { key: 'aar-fragen', group: 'missionen', label: 'AAR-Fragen', permission: 'aar.questions' },
-  /* AAR Schritt 6: Statistik über alle Events, für „die Führung“ = Feedback mit Namen einsehen */
-  { key: 'aar-statistik', group: 'missionen', label: 'AAR-Statistik', permission: 'feedback.view' },
+  /* AAR-Statistik ist seit 08.12.2026 für alle unter 02.2 Statistik (/portal/statistik) */
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
   /* Allgemeine Einstellungen zu Missionen: UP-Zeiten relativ zum Beginn, Slot-Sperre ab Beginn */
   { key: 'einstellungen', group: 'missionen', label: 'Einstellungen', permission: 'mission.manage' },

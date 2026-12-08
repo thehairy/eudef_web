@@ -120,8 +120,11 @@ async function save() {
   if (files.length) body.files = files
   busy.value = true
   try {
-    const r = await $fetch<{ notified: boolean, key: string }>(`/api/admin/wishes/${w.id}`, { method: 'PATCH', body })
-    toast.add({ title: r.notified ? `Gespeichert · 1 Benachrichtigung an ${w.by ?? 'die Person'}` : `Gespeichert · keine Benachrichtigung an ${w.by ?? 'die Person'}`, color: 'success' })
+    const r = await $fetch<{ notified: boolean, key: string, prComments: { posted: number[], skipped: number[], failed: number[] } | null }>(`/api/admin/wishes/${w.id}`, { method: 'PATCH', body })
+    const pc = r.prComments
+    const prNote = pc?.posted.length ? ` · Kommentar in ${pc.posted.map(n => `#${n}`).join(', ')}` : ''
+    toast.add({ title: (r.notified ? `Gespeichert · 1 Benachrichtigung an ${w.by ?? 'die Person'}` : `Gespeichert · keine Benachrichtigung an ${w.by ?? 'die Person'}`) + prNote, color: 'success' })
+    if (pc?.failed.length) toast.add({ title: `Kommentar in ${pc.failed.map(n => `PR #${n}`).join(', ')} nicht möglich: GitHub-Token mit Schreibrecht fehlt oder GitHub nicht erreichbar.`, color: 'warning' })
     resync = true
     emit('saved')
   }

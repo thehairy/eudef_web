@@ -224,15 +224,25 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(track.getByTestId('track-vote-best')).toContainText(/\d+×/)
     await expect(track).not.toContainText(name('grenadier', info))
 
-    // AAR-Statistik für die Führung (Feedback mit Namen einsehen): Verlauf der Missionsnote
+    // 02.2 Statistik für alle: Missionsdauer und Verlauf der Missionsnote, ohne vertrauliche Führungsfragen
+    await page.goto('/portal/statistik?art=main_event&zeitraum=all')
+    const open = page.getByTestId('mission-stats')
+    await expect(open.getByTestId('stats-duration-avg')).toContainText(/\d h/)
+    await expect(open.getByTestId('stats-duration-chart').getByTestId('duration-bar').first()).toBeVisible()
+    await expect(open.getByTestId('stats-q-mission')).toContainText('Mission insgesamt')
+    await expect(open).toContainText('sieht nur, wer „Feedback mit Namen einsehen“ hat')
+
+    // Führung (Feedback mit Namen einsehen) über die alte Adresse im Adminpanel: Weiterleitung, Filter bleiben
     await page.context().clearCookies()
     await login(page, 'marshal', info)
     await page.goto('/portal/admin/aar-statistik?art=main_event&zeitraum=all')
-    const stats = page.getByTestId('admin-aar-stats')
+    await expect(page).toHaveURL(/\/portal\/statistik\?.*zeitraum=all/)
+    const stats = page.getByTestId('mission-stats')
     await expect(stats.getByTestId('stats-type-main_event')).toHaveAttribute('aria-pressed', 'true')
     await expect(stats.getByTestId('stats-q-mission')).toContainText('Mission insgesamt')
     await expect(stats.getByTestId('stats-chart-mission').locator('circle').first()).toBeVisible()
     await expect(stats.getByTestId('stats-event-row').first()).toBeVisible()
+    await expect(stats).not.toContainText('sieht nur, wer')
   })
 
   test('Fehlen „doch teilgenommen“ und Nachbearbeitung mit Änderungsprotokoll (AA-24, AA-28)', async ({ page }, info) => {

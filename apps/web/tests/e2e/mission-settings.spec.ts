@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { eq, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
-import { MISSION_SETTING } from '@eudef/domain'
+import { MISSION_SETTING, ROTATION_SETTING } from '@eudef/domain'
 import { createMission } from '../../server/lib/mission-create.ts'
 import { callsignOf, variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset } from './support/login.ts'
@@ -9,6 +9,7 @@ import { openDb } from './support/seed.ts'
 /*
  * Adminpanel › Missionen › Einstellungen: UP-Zeiten relativ zum Missionsbeginn und Slot-Sperre ab Beginn.
  * Nur der Desktop-Lauf ändert die (globale) Einstellung und setzt sie danach zurück; der Handy-Lauf schaut nur.
+ * Slot-Rotation: Regel anlegen und speichern, Hauptschalter bleibt aus (wirkt so auf keine andere Datei).
  */
 test.describe('Missions-Einstellungen', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
@@ -45,6 +46,33 @@ test.describe('Missions-Einstellungen', () => {
     finally {
       const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
       await db.delete(s.setting).where(eq(s.setting.key, MISSION_SETTING))
+      await pool.end()
+    }
+  })
+
+  test('Slot-Rotation: Regel anlegen und speichern', async ({ page }, info) => {
+    await reset('missionwart', info)
+    await login(page, 'missionwart', info)
+    await page.goto('/portal/admin/einstellungen')
+    await expect(page.getByTestId('rotation-card')).toBeVisible()
+    if (info.project.name === 'mobile') return
+    try {
+      await page.getByTestId('rotation-add').click()
+      await page.getByTestId('rotation-name-0').fill('Teams tauschen')
+      await page.getByTestId('rotation-streak-0').fill('4')
+      await page.getByTestId('rotation-action-0').selectOption('wait')
+      await page.getByTestId('rotation-wait-0').fill('8')
+      await expect(page.getByTestId('rotation-summary-0')).toContainText('4× hintereinander denselben Slot: dort erst 8 Std. nach Slot-Öffnung slotten.')
+      await page.screenshot({ path: info.outputPath('rotation.png'), fullPage: true })
+      await page.getByTestId('rotation-save').click()
+      await expect(page.getByText('Slot-Rotation gespeichert').first()).toBeVisible()
+      await page.reload()
+      await expect(page.getByTestId('rotation-name-0')).toHaveValue('Teams tauschen')
+      await expect(page.getByTestId('rotation-streak-0')).toHaveValue('4')
+    }
+    finally {
+      const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+      await db.delete(s.setting).where(eq(s.setting.key, ROTATION_SETTING))
       await pool.end()
     }
   })
