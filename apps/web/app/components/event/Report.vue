@@ -219,6 +219,13 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       @saved="refresh"
     />
 
+    <!-- Anwärter-Bewertung (Bogen für Bewerter, eigener Stand als Anwärter) -->
+    <EventCandidateReviews
+      v-if="ev.candidates"
+      :data="ev.candidates"
+      @saved="refresh"
+    />
+
     <!-- Auswertung -->
     <EuCard
       v-if="ev.feedback.results"

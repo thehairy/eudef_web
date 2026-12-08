@@ -21,6 +21,7 @@ export const AarQuestionBody = z.object({
     extraBlock: z.boolean().default(false),
     hasLead: z.boolean().default(false),
     leadLevels: z.array(z.enum(LEAD_LEVELS)).max(3).default([]),
+    candidateForms: z.array(z.enum(['full', 'simple'])).max(2).default([]),
   }),
   active: z.boolean().default(true),
 })

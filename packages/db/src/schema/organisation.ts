@@ -1,4 +1,4 @@
-import { index, mediumtext, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, json, mediumtext, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, factor, flag, fk, hexColor, hours, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { area } from './role.ts'
 
@@ -62,6 +62,16 @@ export const rank = mysqlTable('rank', {
   extraRequirement: varchar({ length: 255 }).notNull().default(''),
   /** Pfad des Rangabzeichens (Upload) */
   insignia: varchar({ length: 255 }),
+  /**
+   * Anwärter-Bewertung (AAR Schritt 7): Bogen für Personen in diesem Rang (keiner, voll, vereinfacht), freiwillig
+   * (niemand wird automatisch angefragt), erlaubte und automatisch angefragte Bewerter, gewertete Events, die in
+   * diesem Rang für die nächste Beförderung nötig sind (leer = keine Vorgabe).
+   */
+  candidateForm: mysqlEnum(['none', 'full', 'simple']).notNull().default('none'),
+  candidateOptional: flag(),
+  candidateReviewers: json().$type<string[]>(),
+  candidateRequired: json().$type<string[]>(),
+  candidateEvents: smallint({ unsigned: true }),
   sort: sortOrder(),
 }, t => [uniqueIndex('rank_track_name_uq').on(t.trackId, t.name), index('rank_track_sort_idx').on(t.trackId, t.sort)])
 

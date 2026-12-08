@@ -47,6 +47,13 @@ describe('Stand der Beförderung (ZR-07, ZR-11, ZR-17)', () => {
     expect(i.reqs.map(r => r.tag)).toEqual(['+KInf', 'ΣKInf', 'Füh', 'Zug', 'Zeus', 'T'])
     expect(i.reqs[0]!.label).toBe('Infanterie seit letzter Beförderung (h)')
   })
+  it('AAR Schritt 7: gewertete Anwärter-Events als Voraussetzung', () => {
+    const lp = '2027-01-01'
+    const open = promotionInfo({ ...base, next: row(), hours: hours({ step: 40 }), lastPromotionOn: lp, candidate: { have: 1, need: 3 } })
+    expect(open.reqs.find(q => q.tag === 'AE')).toMatchObject({ short: 'AE 1/3', met: false, unit: 'n' })
+    expect(open.status).toBe('arbeit')
+    expect(promotionInfo({ ...base, next: row(), hours: hours({ step: 40 }), lastPromotionOn: lp, candidate: { have: 3, need: 3 } }).status).toBe('faellig')
+  })
   it('ZR-11: fällig, bald, Ernennung, prüfen, Endrang mit frühestem und regulärem Datum', () => {
     const lp = '2027-01-01'
     expect(promotionInfo({ ...base, next: row(), hours: hours({ step: 40 }), lastPromotionOn: lp })).toMatchObject({ status: 'faellig', earliest: '2027-02-05', regular: '2027-03-12' })

@@ -14,7 +14,7 @@ const p = computed(() => props.promotion)
 const de = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 })
 const reqs = computed(() => (p.value?.reqs ?? []).filter(q => !q.manual && q.need != null).map(q => ({
   label: q.label,
-  value: `${q.have == null ? '—' : q.unit === 'h' ? `${de(q.have)} h` : q.have} / ${de(q.need!)}${q.unit === 'h' ? ' h' : ' Tage'}`,
+  value: `${q.have == null ? '—' : q.unit === 'h' ? `${de(q.have)} h` : q.have} / ${de(q.need!)}${q.unit === 'h' ? ' h' : q.unit === 'n' ? ' Events' : ' Tage'}`,
   percent: q.need ? Math.min(100, Math.round(((q.have ?? 0) / q.need) * 100)) : 100,
   met: q.met,
 })))

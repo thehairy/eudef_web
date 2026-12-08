@@ -35,6 +35,7 @@ export function questionOf(r: Row): AarQuestion {
       extraBlock: c.extraBlock ?? false,
       hasLead: c.hasLead ?? false,
       leadLevels: c.leadLevels ?? [],
+      candidateForms: c.candidateForms ?? [],
     },
     sort: r.sort,
     active: r.active,
@@ -105,6 +106,7 @@ const cleanConditions = (c: AarConditions): AarConditions => ({
   extraBlock: c.extraBlock,
   hasLead: c.hasLead,
   leadLevels: [...new Set(c.leadLevels)],
+  candidateForms: [...new Set(c.candidateForms)],
 })
 
 /** Frage anlegen (id = null) oder ändern */

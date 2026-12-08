@@ -24,7 +24,7 @@ export const missionFeedback = mysqlTable('mission_feedback', {
 ])
 
 export const AAR_QUESTION_TYPES = ['scale', 'yesno', 'choice', 'percent', 'text', 'person'] as const
-export const AAR_SECTIONS = ['mission', 'story', 'training', 'players', 'lead', 'role', 'equipment', 'comments'] as const
+export const AAR_SECTIONS = ['mission', 'story', 'training', 'players', 'lead', 'role', 'equipment', 'comments', 'candidate'] as const
 export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group'] as const
 
 /** Bedingungen einer AAR-Frage (Typ in @eudef/domain AarConditions) */
@@ -40,6 +40,8 @@ export interface AarQuestionConditionsJson {
   hasLead?: boolean
   /** Nur Führer dieser Ebenen (fehlt = alle) */
   leadLevels?: ('team' | 'group' | 'platoon')[]
+  /** Anwärter-Bogen: nur in diesen Varianten (fehlt oder leer = beide) */
+  candidateForms?: ('full' | 'simple')[]
 }
 
 /** AAR-Fragenkatalog: Fragen des Feedbackbogens, im Adminpanel gepflegt */
@@ -120,3 +122,48 @@ export const absenceAck = mysqlTable('absence_ack', {
   ackedById: fk().references(() => member.id, { onDelete: 'set null' }),
   ackedAt: createdAt(),
 }, t => [primaryKey({ columns: [t.memberId, t.signature] })])
+
+/**
+ * Anwärter-Bewertung (AAR Schritt 7): eine Bewertung eines Anwärters durch eine Person zu einem Event. Angefragt
+ * automatisch nach dem AAR (Regel des Rangs, `kind`) oder vom Anwärter selbst (`kind` = 'request').
+ */
+export const candidateReview = mysqlTable('candidate_review', {
+  id: pk(),
+  aarId: fk().notNull().references(() => aar.id, { onDelete: 'cascade' }),
+  candidateId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  reviewerId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Warum angefragt: Mentor, Hauptzeus, Zugführung, … oder 'request' (vom Anwärter) */
+  kind: varchar({ length: 16 }).notNull(),
+  form: mysqlEnum(['full', 'simple']).notNull(),
+  status: mysqlEnum(['requested', 'submitted', 'declined']).notNull().default('requested'),
+  /** Gruppengröße des Anwärters (automatisch aus der Besetzung) */
+  groupSize: tinyint({ unsigned: true }),
+  requestedAt: createdAt(),
+  submittedAt: instant(),
+}, t => [
+  uniqueIndex('candidate_review_uq').on(t.aarId, t.candidateId, t.reviewerId),
+  index('candidate_review_reviewer_idx').on(t.reviewerId, t.status),
+  index('candidate_review_candidate_idx').on(t.candidateId),
+])
+
+/** Antwort in einer Anwärter-Bewertung (Fragen aus dem Katalog, Abschnitt „Anwärter-Bewertung“) */
+export const candidateAnswer = mysqlTable('candidate_answer', {
+  id: pk(),
+  reviewId: fk().notNull().references(() => candidateReview.id, { onDelete: 'cascade' }),
+  questionId: fk().notNull().references(() => aarQuestion.id),
+  value: int(),
+  text: text(),
+  /** Fragetext zum Zeitpunkt der Antwort */
+  label: varchar({ length: 255 }).notNull().default(''),
+}, t => [index('candidate_answer_review_idx').on(t.reviewId)])
+
+/** Prüfung je Anwärter und Event: zählt / zählt nicht, mit Kommentar (Recht „Anwärter-Bewertungen prüfen“) */
+export const candidateVerdict = mysqlTable('candidate_verdict', {
+  id: pk(),
+  aarId: fk().notNull().references(() => aar.id, { onDelete: 'cascade' }),
+  candidateId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  counts: flag(),
+  comment: varchar({ length: 2000 }).notNull().default(''),
+  decidedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  decidedAt: createdAt(),
+}, t => [uniqueIndex('candidate_verdict_uq').on(t.aarId, t.candidateId), index('candidate_verdict_candidate_idx').on(t.candidateId)])

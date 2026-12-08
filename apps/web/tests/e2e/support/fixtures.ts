@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher' | 'bughunter' | 'bugwatcher' | 'dbkeeper' | 'dbwatcher' | 'flagger' | 'flagtester' | 'flagmember' | 'viewer' | 'viewed' | 'sqlkeeper' | 'sqlwatcher' | 'dbwriter' | 'dbreader' | 'dbarma'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher' | 'bughunter' | 'bugwatcher' | 'dbkeeper' | 'dbwatcher' | 'flagger' | 'flagtester' | 'flagmember' | 'viewer' | 'viewed' | 'sqlkeeper' | 'sqlwatcher' | 'dbwriter' | 'dbreader' | 'dbarma' | 'aspirant' | 'tutor' | 'assessor'
 
 export interface Person {
   key: PersonKey
@@ -168,6 +168,10 @@ export const PEOPLE: Record<PersonKey, Person> = {
   dbreader: { key: 'dbreader', name: 'Lesewart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
   // nur dev-dbarma.spec.ts: 06 Datenbank › Verbindungen und Arma 3 (steht auf der Freigabeliste)
   dbarma: { key: 'dbarma', name: 'Armawart', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // nur candidates.spec.ts (AAR Schritt 7): Anwärter, sein Mentor, Prüfer mit Mentor- und Rangrechten
+  aspirant: { key: 'aspirant', name: 'Fahnenkadett', record: 'confirmed', onServer: true, memberRole: true },
+  tutor: { key: 'tutor', name: 'Lehrmeister', record: 'confirmed', onServer: true, memberRole: true },
+  assessor: { key: 'assessor', name: 'Bewertungsprüfer', record: 'confirmed', onServer: true, memberRole: true, permissions: ['aar.candidate.decide', 'candidate.mentor', 'ranks.edit'] },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

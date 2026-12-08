@@ -27,6 +27,7 @@ const questionById = (id: number) => data.value?.questions.find(q => q.id === id
 function conditionText(q: Q): string {
   const c = q.conditions
   const parts: string[] = []
+  if (c.candidateForms.length) parts.push(c.candidateForms.map(f => (f === 'full' ? 'voller Bogen' : 'vereinfachter Bogen')).join(', '))
   if (c.eventTypes.length) parts.push(c.eventTypes.map(eventLabel).join(', '))
   if (c.respondent !== 'all') parts.push(AAR_RESPONDENT_LABELS[c.respondent])
   if (c.extraBlock) parts.push('nur mit Zusatzblock')
@@ -73,7 +74,12 @@ function startEdit(q: Q) {
 }
 
 /* Mögliche Elternfragen für „nur wenn …“: Ja/Nein und Auswahl, nicht die Frage selbst */
-const parents = computed(() => (data.value?.questions ?? []).filter(q => (q.type === 'yesno' || q.type === 'choice') && q.id !== editId.value))
+const parents = computed(() => (data.value?.questions ?? []).filter(q => (q.type === 'yesno' || q.type === 'choice') && q.id !== editId.value
+  /* Anwärter-Bögen bestehen nur aus ihrem Abschnitt: Folgefragen nur innerhalb davon */
+  && (q.section === 'candidate') === isCand.value))
+/** Abschnitt „Anwärter-Bewertung“: ein eigener Bogen je Anwärter, ohne Bezug und Slot-Bedingungen */
+const isCand = computed(() => form.section === 'candidate')
+const CAND_FORMS = [{ value: 'full' as const, label: 'Voller Bogen' }, { value: 'simple' as const, label: 'Vereinfachter Bogen' }]
 const parent = computed(() => (form.conditions.ifAnswer ? questionById(form.conditions.ifAnswer.questionId) : undefined))
 const parentValues = computed(() => (parent.value?.type === 'yesno' ? [{ v: 1, l: 'Ja' }, { v: 0, l: 'Nein' }] : (parent.value?.options ?? []).map(o => ({ v: o, l: o }))))
 function setParent(e: Event) {
@@ -332,7 +338,20 @@ async function toggleActive(q: Q) {
               data-testid="aarq-options"
             />
           </EuField>
-          <EuField label="Bezug">
+          <EuChipSelect
+            v-if="isCand"
+            v-model="form.conditions.candidateForms"
+            class="md:col-span-2"
+            label="In welchem Bogen (leer = in beiden)"
+            add="Bogen"
+            empty="beide"
+            :options="CAND_FORMS"
+            testid="aarq-cand-forms"
+          />
+          <EuField
+            v-if="!isCand"
+            label="Bezug"
+          >
             <EuInput
               v-model="form.target"
               as="select"
@@ -347,7 +366,10 @@ async function toggleActive(q: Q) {
               </option>
             </EuInput>
           </EuField>
-          <EuField label="Wer antwortet">
+          <EuField
+            v-if="!isCand"
+            label="Wer antwortet"
+          >
             <EuInput
               v-model="form.conditions.respondent"
               as="select"
@@ -379,54 +401,56 @@ async function toggleActive(q: Q) {
               Aktiv
             </EuCheckLabel>
           </div>
-          <EuChipSelect
-            v-model="form.conditions.eventTypes"
-            label="Nur bei diesen Eventarten"
-            add="Eventart"
-            empty="alle"
-            :options="EVENT_TYPES.map(e => ({ value: e.key, label: e.label }))"
-            testid="aarq-events"
-          />
-          <div class="flex flex-col gap-1 self-end">
-            <EuCheckLabel
-              v-model="form.conditions.extraBlock"
-              data-testid="aarq-extra"
-            >
-              Nur mit Zusatzblock
-            </EuCheckLabel>
-            <span class="text-[12px] text-ink-muted">Erscheint nur, wenn wer den AAR schreibt den Zusatzblock einschaltet.</span>
-          </div>
-          <EuChipSelect
-            v-model="form.conditions.leadLevels"
-            label="Nur Führer dieser Ebene"
-            add="Ebene"
-            empty="alle"
-            :options="LEAD_LEVELS.map(l => ({ value: l, label: LEAD_LEVEL_LABELS[l] }))"
-            testid="aarq-lead-levels"
-          />
-          <div class="flex flex-col gap-1 self-end">
-            <EuCheckLabel
-              v-model="form.conditions.hasLead"
-              data-testid="aarq-has-lead"
-            >
-              Nur wer Führer bewertet
-            </EuCheckLabel>
-            <span class="text-[12px] text-ink-muted">Wer im Bogen eigene oder geführte Führer bewertet. Die Führungsebene stellst du je Rolle unter Rollen &amp; Bereiche ein.</span>
-          </div>
-          <EuChipSelect
-            v-model="form.conditions.roleIds"
-            label="Nur mit dieser Rolle im Slot"
-            add="Rolle"
-            empty="egal"
-            :options="data.roles.map(r => ({ value: r.id, label: r.name }))"
-          />
-          <EuChipSelect
-            v-model="form.conditions.areaIds"
-            label="… oder mit Slot in diesem Bereich"
-            add="Bereich"
-            empty="egal"
-            :options="data.areas.map(a => ({ value: a.id, label: `${a.code} · ${a.name}` }))"
-          />
+          <template v-if="!isCand">
+            <EuChipSelect
+              v-model="form.conditions.eventTypes"
+              label="Nur bei diesen Eventarten"
+              add="Eventart"
+              empty="alle"
+              :options="EVENT_TYPES.map(e => ({ value: e.key, label: e.label }))"
+              testid="aarq-events"
+            />
+            <div class="flex flex-col gap-1 self-end">
+              <EuCheckLabel
+                v-model="form.conditions.extraBlock"
+                data-testid="aarq-extra"
+              >
+                Nur mit Zusatzblock
+              </EuCheckLabel>
+              <span class="text-[12px] text-ink-muted">Erscheint nur, wenn wer den AAR schreibt den Zusatzblock einschaltet.</span>
+            </div>
+            <EuChipSelect
+              v-model="form.conditions.leadLevels"
+              label="Nur Führer dieser Ebene"
+              add="Ebene"
+              empty="alle"
+              :options="LEAD_LEVELS.map(l => ({ value: l, label: LEAD_LEVEL_LABELS[l] }))"
+              testid="aarq-lead-levels"
+            />
+            <div class="flex flex-col gap-1 self-end">
+              <EuCheckLabel
+                v-model="form.conditions.hasLead"
+                data-testid="aarq-has-lead"
+              >
+                Nur wer Führer bewertet
+              </EuCheckLabel>
+              <span class="text-[12px] text-ink-muted">Wer im Bogen eigene oder geführte Führer bewertet. Die Führungsebene stellst du je Rolle unter Rollen &amp; Bereiche ein.</span>
+            </div>
+            <EuChipSelect
+              v-model="form.conditions.roleIds"
+              label="Nur mit dieser Rolle im Slot"
+              add="Rolle"
+              empty="egal"
+              :options="data.roles.map(r => ({ value: r.id, label: r.name }))"
+            />
+            <EuChipSelect
+              v-model="form.conditions.areaIds"
+              label="… oder mit Slot in diesem Bereich"
+              add="Bereich"
+              empty="egal"
+              :options="data.areas.map(a => ({ value: a.id, label: `${a.code} · ${a.name}` }))"
+            />
+          </template>
           <EuField label="Nur zeigen, wenn diese Frage so beantwortet wurde">
             <EuInput
               :value="form.conditions.ifAnswer?.questionId ?? ''"

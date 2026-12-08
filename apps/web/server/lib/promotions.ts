@@ -4,7 +4,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  type AreaInfo, berlinDate, DEFAULT_PROMOTION_AREA_LABELS, type PromotionAreaKey, type PromotionAreaLabels, careerReadiness, type CareerRuleInput, distributeHours, missionStats, type NextRankRow, type PromotionHours,
+  type AreaInfo, berlinDate, DEFAULT_PROMOTION_AREA_LABELS, type PromotionAreaKey, type PromotionAreaLabels, careerReadiness, type CareerRuleInput, countedEvents, distributeHours, missionStats, type NextRankRow, type PromotionHours,
   type PromotionInfo, promotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type RankLockState, rankLockState,
 } from '@eudef/domain'
 import { announcePromotion } from './discord-announce.ts'
@@ -99,6 +99,8 @@ export interface PromotionInput {
   hours: PromotionHours
   lastPromotionOn: string | null
   lock: RankLockState
+  /** Anwärter-Bewertung (AAR Schritt 7): gewertete Events seit der letzten Beförderung, gefordert laut aktuellem Rang */
+  candidate?: { have: number, need: number } | null
 }
 
 /**
@@ -117,6 +119,15 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
   const areas = promotionAreas(master.areas, master.promotionAreaIds)
   const labels = promotionAreaLabels(master.areas, areas)
   const parts = await creditedParticipations(db, memberIds, now)
+  /* Anwärter-Bewertung: Ränge mit geforderter Anzahl gewerteter Events */
+  const candidateNeed = new Map((await db.select({ id: s.rank.id, form: s.rank.candidateForm, events: s.rank.candidateEvents }).from(s.rank))
+    .filter(r => r.form !== 'none' && r.events).map(r => [r.id, r.events!]))
+  const candidateIds = people.filter(p => p.rankId != null && candidateNeed.has(p.rankId)).map(p => p.id)
+  const verdicts = candidateIds.length
+    ? await db.select({ candidateId: s.candidateVerdict.candidateId, counts: s.candidateVerdict.counts, date: s.operation.date })
+        .from(s.candidateVerdict).innerJoin(s.aar, eq(s.aar.id, s.candidateVerdict.aarId)).innerJoin(s.operation, eq(s.operation.id, s.aar.operationId))
+        .where(inArray(s.candidateVerdict.candidateId, candidateIds))
+    : []
   const out = new Map<number, PromotionInput>()
   for (const p of people) {
     const acc = accounts.get(p.id)
@@ -142,13 +153,16 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
       hours: { step, ki: h(areas.ki), lead: h(areas.lead), platoonLead: h(areas.platoonLead), missionSupport: h(areas.missionSupport) },
       lastPromotionOn: p.lastPromotionOn,
       lock: rankLockState(locks.filter(l => l.memberId === p.id).map(l => ({ until: l.until.getTime(), noEarly: l.noEarly, lastPromotionOn: l.lastPromotionOn, revoked: !!l.revokedAt })), p.lastPromotionOn, now.getTime()),
+      candidate: p.rankId != null && candidateNeed.has(p.rankId)
+        ? { have: countedEvents(verdicts.filter(x => x.candidateId === p.id), p.lastPromotionOn), need: candidateNeed.get(p.rankId)! }
+        : null,
     })
   }
   return { inputs: out, avg: avg.avg, areas, labels, master }
 }
 
 export function evaluatePromotion(input: PromotionInput, avg: number, now = new Date(), labels?: PromotionAreaLabels): PromotionInfo & { rank: string, track: string, nextRankId: number | null } {
-  const info = promotionInfo({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)), labels })
+  const info = promotionInfo({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)), labels, candidate: input.candidate })
   return { ...info, rank: input.rank, track: input.track, nextRankId: input.nextRankId }
 }
 

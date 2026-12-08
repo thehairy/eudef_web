@@ -9,6 +9,7 @@ import {
   eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
   FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault,
 } from '@eudef/domain'
+import { requestCandidateReviews } from './candidates.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes, type MissionState } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -174,6 +175,19 @@ export interface AarInput {
 const round2 = (n: number) => Math.round(n * 100) / 100
 
 export async function publishAar(db: Database, v: Viewer, missionId: number, input: AarInput, now = new Date()): Promise<{ operationId: number }> {
+  const res = await publishAarTx(db, v, missionId, input, now)
+  /* Anwärter-Bewertungen anfragen (Schritt 7); ein Fehler hier darf das Veröffentlichen nicht rückgängig machen */
+  try {
+    const [a] = await db.select({ id: s.aar.id }).from(s.aar).where(eq(s.aar.operationId, res.operationId))
+    if (a) await requestCandidateReviews(db, a.id, now)
+  }
+  catch (e) {
+    console.error('[aar] Anwärter-Bewertungen anfragen fehlgeschlagen', e)
+  }
+  return res
+}
+
+function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInput, now: Date): Promise<{ operationId: number }> {
   return db.transaction(async (tx: Tx) => {
     const [row] = await tx.select({ id: s.mission.id }).from(s.mission).where(eq(s.mission.id, missionId)).for('update')
     if (!row) throw new ServiceError('Mission nicht gefunden.', 404)

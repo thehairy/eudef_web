@@ -92,10 +92,10 @@ export interface PromotionRequirement {
   manual: boolean
   /** Fehlende Tage zählen nicht als „in Arbeit“ */
   days?: boolean
-  /** Messbare Anforderung: erreicht / gefordert (h oder Tage) */
+  /** Messbare Anforderung: erreicht / gefordert (h, Tage oder Anzahl) */
   have?: number | null
   need?: number
-  unit?: 'h' | 'd'
+  unit?: 'h' | 'd' | 'n'
 }
 
 export interface PromotionInfo {
@@ -134,6 +134,8 @@ export function promotionInfo(input: {
   dayOf: (ms: number) => string
   /** Kürzel und Namen der Bereiche aus 06.2 */
   labels?: PromotionAreaLabels
+  /** Anwärter-Bewertung (AAR Schritt 7): gewertete Events im aktuellen Rang, gefordert laut Rang */
+  candidate?: { have: number, need: number } | null
 }): PromotionInfo {
   const { next: nx, hours: h, lock } = input
   const lockedUntil = lock.until ? input.dayOf(lock.until) : null
@@ -141,7 +143,7 @@ export function promotionInfo(input: {
   const dd: RankDays | null = rankDays(nx, input.avgMissionHours)
   const days = input.lastPromotionOn ? daysBetween(input.lastPromotionOn, input.today) : null
   const reqs: PromotionRequirement[] = []
-  const R = (short: string, label: string, have: number | null, need: number, unit: 'h' | 'd') => {
+  const R = (short: string, label: string, have: number | null, need: number, unit: 'h' | 'd' | 'n') => {
     reqs.push({
       short: `${short} ${have == null ? '—' : unit === 'h' ? de(have) : have}/${String(need).replace('.', ',')}`,
       tag: short,
@@ -161,6 +163,7 @@ export function promotionInfo(input: {
   if (nx.leadHours) R(tag.lead, `${L.lead.name} (h)`, h.lead, nx.leadHours, 'h')
   if (nx.platoonLeadHours) R(tag.platoonLead, `${L.platoonLead.name} (h)`, h.platoonLead, nx.platoonLeadHours, 'h')
   if (nx.missionSupportHours) R(tag.missionSupport, `${L.missionSupport.name} (h)`, h.missionSupport, nx.missionSupportHours, 'h')
+  if (input.candidate && input.candidate.need > 0) R('AE', 'Gewertete Anwärter-Events', input.candidate.have, input.candidate.need, 'n')
   const dMin = dd ? (lock.noEarly && dd.reg != null ? dd.reg : dd.min) : null
   if (dMin) R('T', lock.noEarly ? 'Tage seit letzter Beförderung (Sanktion: nur reguläre Zeit)' : 'Tage seit letzter Beförderung', days, dMin, 'd')
   if (lockedUntil) reqs.push({ short: `🔒 bis ${fmtDay(lockedUntil)}`, label: `Rangsperre (Sanktion) bis ${fmtDay(lockedUntil)}`, met: false, manual: false })
