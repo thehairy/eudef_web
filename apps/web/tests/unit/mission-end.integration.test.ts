@@ -197,9 +197,12 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
     expect(await fixedOf('alpha:1')).toBeNull()
     // Fester Inhaber geht selbst runter: Slot ist wieder normal, andere können ihn nehmen
     await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
-    await leaveSlot(db, viewer('gast'), id)
+    // (vor Beginn: ab Beginn sind Slotten und Austragen gesperrt)
+    const [{ startsAt }] = await db.select({ startsAt: s.mission.startsAt }).from(s.mission).where(eq(s.mission.id, id)) as [{ startsAt: Date }]
+    const beforeStart = new Date(startsAt.getTime() - 60_000)
+    await leaveSlot(db, viewer('gast'), id, beforeStart)
     expect(await fixedOf('alpha:1')).toBeNull()
-    await takeSlot(db, viewer('probe'), id, 'alpha:1')
+    await takeSlot(db, viewer('probe'), id, 'alpha:1', {}, beforeStart)
     expect((await loadMissionState(db, id))!.assignment['alpha:1']).toBe(ids.probe)
     // Entfernen des festen Inhabers: Slot ist wieder normal
     await zeusAssign(db, zeus, id, 'alpha:1', ids.gast!, { fixed: true })
