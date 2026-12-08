@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { E2E_OWN_GH_TOKEN, variantOf } from './support/fixtures.ts'
+import { allowDbWriters } from './support/db-writers.ts'
 import { hasDb, login, reset } from './support/login.ts'
 
 /**
@@ -57,6 +58,7 @@ test.describe('Entwicklerportal › Deploy', () => {
   test('Mergen fragt nach der Datenbank-Sicherung, wenn eine Migration mitkommt', async ({ page }, info) => {
     test.skip(variantOf(info.project.name) !== 1, 'nur im Desktop-Lauf')
     await reset('deployer', info)
+    await allowDbWriters()
     await login(page, 'deployer', info)
     await page.goto('/entwickler/deploy')
     await page.getByTestId('deploy-merge').click()
@@ -64,7 +66,12 @@ test.describe('Entwicklerportal › Deploy', () => {
     await expect(dialog).toBeVisible()
     await expect(dialog).toContainText('#3 Testseite: neue Kachel')
     await expect(dialog.getByTestId('deploy-submit')).toBeDisabled()
-    await dialog.getByTestId('deploy-backup').check()
+    // Sicherung im Dialog herunterladen: Datei kommt vollständig, der Haken setzt sich selbst
+    const download = page.waitForEvent('download')
+    await dialog.getByTestId('db-backup-button').click()
+    expect((await download).suggestedFilename()).toMatch(/^eudef-portal-\d{8}-\d{4}\.sql\.gz$/)
+    await expect(dialog.getByTestId('db-backup-done')).toBeVisible()
+    await expect(dialog.getByTestId('deploy-backup')).toBeChecked()
     await dialog.getByTestId('deploy-submit').click()
     await expect(page.getByText('Gemergt. Der Workflow baut jetzt das Paket', { exact: false }).first()).toBeVisible()
     await expect(dialog).toHaveCount(0)
