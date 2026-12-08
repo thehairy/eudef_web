@@ -38,7 +38,7 @@ const { data, refresh } = await useFetch<{ wishes: MyWish[], next: Record<WishKi
 
 const from = computed(() => {
   const v = typeof route.query.von === 'string' ? route.query.von : ''
-  return v.startsWith('/portal') && !v.startsWith('/portal/feedback') ? v : ''
+  return /^\/(?:portal|entwickler)(?:[/?#]|$)/.test(v) && !v.startsWith('/portal/feedback') ? v : ''
 })
 const draft = reactive({ kind: 'wish' as WishKind, title: '', body: '', withPage: true, files: [] as StagedFile[] })
 const sending = ref(false)

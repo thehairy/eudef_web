@@ -30,8 +30,8 @@ export const WISH_REPLY_LIMIT = 30
 /** Höchstens so viele hochgeladene, noch nicht abgeschickte Dateien je Person */
 const STAGED_LIMIT = 20
 
-/** Pfad im Portal, von dem aus eingereicht wurde; alles andere wird verworfen */
-const Page = z.string().trim().max(255).transform(v => (/^\/portal(\/[\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
+/** Pfad im Einsatz- oder Entwicklerportal, von dem aus eingereicht wurde; alles andere wird verworfen */
+const Page = z.string().trim().max(255).transform(v => (/^\/(?:portal|entwickler)([/?#][\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
 const FileIds = z.array(z.number().int().positive()).max(WISH_FILES.maxPerTicket).default([])
 
 const Size = z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) })
