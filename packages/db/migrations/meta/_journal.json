@@ -386,6 +386,13 @@
       "when": 1796718570986,
       "tag": "0055_deploy_run",
       "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "5",
+      "when": 1796718572510,
+      "tag": "0056_job_run_log",
+      "breakpoints": true
     }
   ]
 }
