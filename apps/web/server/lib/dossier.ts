@@ -7,6 +7,7 @@ import {
   CANDIDATE_CAREER, deriveUnlock, dossierAccess, groupPostsByPlace, isTechcheckStep, monthlyActivity, onboardingProgress, type PermissionKey, promotionChip, sanctionLevelOf, type UnlockCode,
   type UnlockContext, unlockRuleText,
 } from '@eudef/domain'
+import { trackingOf } from './aar-stats.ts'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
 import { takeoverRank } from './member-admin.ts'
@@ -220,6 +221,11 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   /* Kopfzahl „Ausbildungen“ = besuchte Ausbildungen wie unter Qualifikationen (auch übertragene ohne Einsatz) */
   totals.trainings = hours.totals.trainings
   const personFeedback = await personFeedbackOf(db, { id: viewer.memberId, callsign: '', permissions: viewer.permissions }, memberId)
+  /* AAR Schritt 6: Bewertungen aus den Feedbackbögen; wer sie selbst ohne „Feedback mit Namen einsehen“ ansieht, sieht
+     Mittelwerte erst ab der Mindestanzahl Bewertungen */
+  const aarTracking = personFeedback
+    ? await trackingOf(db, memberId, { anonymous: !viewer.permissions.includes('feedback.view'), seeRestricted: viewer.permissions.includes('feedback.worst') })
+    : null
   if (access.self || access.admin) {
     header.heldHours = hours.totals.held
     header.heldText = hours.held.map(h => `${String(h.hours).replace('.', ',')} h aus „${h.title}“`).join(', ')
@@ -281,6 +287,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       : null,
     hours,
     personFeedback,
+    aarTracking,
     /** Feedback an die Person löschen (nur Superuser) */
     feedbackDelete: !!viewer.isSuperuser && !!personFeedback,
     totals,

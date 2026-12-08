@@ -64,6 +64,8 @@ export const ADMIN_AREAS = [
   { key: 'briefing-vorlagen', group: 'missionen', label: 'Briefing-Vorlagen', permission: 'slots.templates' },
   { key: 'rollen', group: 'rollen', label: 'Rollen & Bereiche', permission: 'slots.templates' },
   { key: 'aar-fragen', group: 'missionen', label: 'AAR-Fragen', permission: 'aar.questions' },
+  /* AAR Schritt 6: Statistik über alle Events, für „die Führung“ = Feedback mit Namen einsehen */
+  { key: 'aar-statistik', group: 'missionen', label: 'AAR-Statistik', permission: 'feedback.view' },
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
   { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
