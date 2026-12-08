@@ -449,6 +449,13 @@
       "when": 1796731332801,
       "tag": "0064_aar_role_equipment",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "5",
+      "when": 1796733445378,
+      "tag": "0065_wish_client",
+      "breakpoints": true
     }
   ]
 }
