@@ -13,6 +13,7 @@ import { de } from '@nuxt/ui/locale'
 
 /* Persönliche Akzentfarbe (Blau ist Standard, siehe main.css) */
 const { me } = useAuth()
+useSiteSeo()
 useHead({
   htmlAttrs: {
     'data-accent': computed(() => {

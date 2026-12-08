@@ -3,7 +3,7 @@
  * Impressum nach § 5 DDG und § 18 Abs. 1 MStV. Die Angaben kommen aus NUXT_PUBLIC_LEGAL_* (.env), damit
  * Name und Anschrift nicht im öffentlichen Repo stehen. Fehlt eine Pflichtangabe, zeigt die Seite den Entwurfs-Hinweis.
  */
-useSeoMeta({ title: 'Impressum · EUDEF' })
+useSeoMeta({ title: 'Impressum · EUDEF', description: 'Impressum der EUDEF – European Defence Force, deutscher Arma 3 MilSim-Clan.' })
 const { info, complete } = useLegal()
 const config = useRuntimeConfig()
 </script>

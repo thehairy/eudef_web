@@ -30,6 +30,34 @@ useSeoMeta({
   ogDescription: () => `${when.value} · ${mission.value.slots.taken} / ${mission.value.slots.total} Slots belegt`,
   ogType: 'website',
 })
+// Eigenes Vorschaubild nur, wenn die Karte eine echte Bildadresse hat (data:-Bilder zeigen Discord & Co. nicht)
+const origin = useSiteOrigin()
+const mapImage = computed(() => {
+  const img = mission.value.map.image
+  if (!img || img.startsWith('data:')) return null
+  return img.startsWith('/') ? origin + img : img
+})
+if (mapImage.value) useSeoMeta({ ogImage: () => mapImage.value!, ogImageWidth: null, ogImageHeight: null, ogImageAlt: () => mission.value.map.name || mission.value.title })
+// Strukturierte Daten: Einsatzabend als Online-Event (schema.org), damit Suchmaschinen Termin und Veranstalter kennen
+useHead({
+  script: [{
+    type: 'application/ld+json',
+    innerHTML: () => JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'Event',
+      'name': mission.value.title,
+      'startDate': new Date(mission.value.startsAt).toISOString(),
+      'endDate': new Date(mission.value.endsAt).toISOString(),
+      'eventAttendanceMode': 'https://schema.org/OnlineEventAttendanceMode',
+      'eventStatus': 'https://schema.org/EventScheduled',
+      'location': { '@type': 'VirtualLocation', 'url': `${origin}/einsatz/${mission.value.id}` },
+      'description': `Arma 3 MilSim-Einsatz der EUDEF${mission.value.map.name ? ` auf ${mission.value.map.name}` : ''}.`,
+      'image': [mapImage.value ?? `${origin}${OG_IMAGE_PATH}`],
+      'organizer': { '@type': 'Organization', 'name': 'European Defence Force', 'url': `${origin}/` },
+      'isAccessibleForFree': true,
+    }),
+  }],
+})
 
 // Uhr erst im Browser, damit Server- und Browser-HTML gleich bleiben
 const now = ref<number | null>(null)
