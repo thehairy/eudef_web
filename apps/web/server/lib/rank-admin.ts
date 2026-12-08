@@ -125,6 +125,8 @@ async function runRank(db: Db, a: RankAction): Promise<{ id?: number }> {
       if (a.minTimeFactor != null && !(a.minTimeFactor > 0 && a.minTimeFactor <= 1)) throw new ServiceError('Der Faktor liegt zwischen 0 und 1 (leer = „/“).')
       await db.update(s.rank).set({
         name,
+        // Standardabzeichen hängen am Rangnamen (insigniaOf): beim Umbenennen den Pfad festschreiben, sonst geht das Bild verloren
+        ...(!r.insignia && name !== r.name ? { insignia: insigniaOf(r) } : {}),
         abbr: a.abbr.trim(),
         groupId: a.groupId,
         kiHours: a.kiHours,
