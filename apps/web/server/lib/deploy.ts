@@ -261,7 +261,7 @@ export interface DeployState {
   stale: boolean
 }
 
-function writeConfig(cfg: GithubConfig, d: DeployConfig): GithubConfig {
+export function writeConfig(cfg: GithubConfig, d: DeployConfig): GithubConfig {
   return { ...cfg, token: d.own?.token || d.token || cfg.token }
 }
 

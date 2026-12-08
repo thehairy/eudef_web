@@ -115,7 +115,7 @@ export const PER_PAGE = 30
 export const TTL_MS = 10 * 60_000
 /** Manuelles Aktualisieren holt frühestens nach so vielen ms neu, damit wiederholtes Klicken das Abfragelimit nicht aufbraucht */
 export const MIN_REFRESH_MS = 30_000
-const TIMEOUT_MS = 10_000
+export const TIMEOUT_MS = 10_000
 /** höchstens so viele Seiten à 100 PRs (1000 PRs) */
 const MAX_PULL_PAGES = 10
 
@@ -261,10 +261,11 @@ interface GhCommit {
   parents?: { sha: string }[]
 }
 
-function headers(cfg: GithubConfig): Record<string, string> {
+/** Kopfzeilen für die GitHub-API; `version` nur für neuere Endpunkte (z. B. merge-async) */
+export function ghHeaders(cfg: GithubConfig, version = '2022-11-28'): Record<string, string> {
   const h: Record<string, string> = {
     'Accept': 'application/vnd.github+json',
-    'X-GitHub-Api-Version': '2022-11-28',
+    'X-GitHub-Api-Version': version,
     'User-Agent': 'eudef-portal',
   }
   if (cfg.token) h.Authorization = `Bearer ${cfg.token}`
@@ -274,7 +275,7 @@ function headers(cfg: GithubConfig): Record<string, string> {
 export async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
   let res: Response
   try {
-    res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
+    res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, { headers: ghHeaders(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
   }
   catch {
     throw new GithubError('GitHub ist gerade nicht erreichbar.')
@@ -292,7 +293,7 @@ export async function ghJson<T>(cfg: GithubConfig, path: string): Promise<T> {
 export async function ghTokenLogin(cfg: GithubConfig): Promise<string> {
   let res: Response
   try {
-    res = await fetch(`${cfg.apiBase}/user`, { headers: headers(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
+    res = await fetch(`${cfg.apiBase}/user`, { headers: ghHeaders(cfg), signal: AbortSignal.timeout(TIMEOUT_MS) })
   }
   catch {
     throw new GithubError('GitHub ist gerade nicht erreichbar.')
@@ -313,7 +314,7 @@ export async function ghWrite<T>(cfg: GithubConfig, method: 'POST' | 'PUT' | 'PA
   try {
     res = await fetch(`${cfg.apiBase}/repos/${cfg.repo}${path}`, {
       method,
-      headers: { ...headers(cfg), 'Content-Type': 'application/json' },
+      headers: { ...ghHeaders(cfg), 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(TIMEOUT_MS * 3),
     })
