@@ -18,6 +18,7 @@ export const AarQuestionBody = z.object({
     roleIds: z.array(z.number().int().positive()).max(200).default([]),
     areaIds: z.array(z.number().int().positive()).max(50).default([]),
     ifAnswer: z.object({ questionId: z.number().int().positive(), values: z.array(z.union([z.number().int(), z.string().max(120)])).max(20) }).nullable().default(null),
+    extraBlock: z.boolean().default(false),
   }),
   active: z.boolean().default(true),
 })

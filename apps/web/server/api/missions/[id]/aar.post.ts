@@ -23,6 +23,8 @@ const Body = z.object({
   pronounce: z.array(Id).max(100).default([]),
   /** Feedback ist Pflicht (bei Hauptevent und Manöver immer); leer = Standard der Eventart */
   feedbackRequired: z.boolean().nullable().default(null),
+  /** Zusatzblock Story/Hintergrund/Ziele im Feedbackbogen */
+  extraFeedback: z.boolean().default(false),
   abort: z.object({ hours: z.enum(['normal', 'none', 'partial', 'core_inf']).nullable(), reason: z.string().max(512).default('') }).nullable().default(null),
 })
 

@@ -34,6 +34,8 @@ export interface AarQuestionConditionsJson {
   roleIds: number[]
   areaIds: number[]
   ifAnswer: { questionId: number, values: (number | string)[] } | null
+  /** Nur mit Zusatzblock des AAR (fehlt in älteren Zeilen = false) */
+  extraBlock?: boolean
 }
 
 /** AAR-Fragenkatalog: Fragen des Feedbackbogens, im Adminpanel gepflegt */

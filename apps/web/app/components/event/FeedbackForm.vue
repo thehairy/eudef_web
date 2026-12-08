@@ -324,7 +324,7 @@ function cancel() {
             <div
               v-for="t in q.targets"
               :key="t.id ?? 0"
-              :class="q.type === 'text' ? 'w-full max-w-[720px]' : q.type === 'person' ? 'w-full' : ''"
+              :class="q.type === 'text' ? 'flex w-full max-w-[720px] flex-col' : q.type === 'person' ? 'flex w-full max-w-[400px] flex-col' : ''"
             >
               <EventFeedbackField
                 :q="q"
@@ -338,16 +338,16 @@ function cancel() {
           </div>
         </div>
 
-        <!-- Fragen je Person (Zeus): eigene Gruppe, eine Karte je Zeus -->
+        <!-- Fragen je Person (Zeus, Ausbilder): eigene Gruppe, eine Karte je Person -->
         <div
           v-if="personCards(s.questions).length"
           class="flex flex-col gap-3"
           :data-testid="`fb-people-${s.key}`"
         >
           <div class="flex items-center gap-3">
-            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">Zeus</span>
+            <span class="font-mono text-[11px] uppercase tracking-[.14em] text-ink-muted">{{ s.questions.find(perTarget)?.label }}</span>
             <span class="h-px flex-1 bg-line" />
-            <span class="text-[12px] text-ink-dim">jeden Zeus einzeln</span>
+            <span class="text-[12px] text-ink-dim">jeden einzeln</span>
           </div>
           <p
             v-for="q in s.questions.filter(x => perTarget(x) && x.hint && hintOpen === x.id)"
