@@ -3,7 +3,7 @@
  * Welche Schalter es gibt, steht im Code (@eudef/domain FEATURE_FLAGS); hier liegen Stufe und Tester in der Datenbank.
  * Umstellen wirkt sofort, ohne Deploy: Der Prozess hält den Stand höchstens FEATURE_CACHE_MS im Speicher und verwirft
  * ihn bei jeder Änderung. Jede Änderung landet im Audit-Log (wer, von → nach).
- * Rückmeldungen zur Beta werden FED-Tickets im Wünsche-Board mit dem Schlüssel des Schalters (portal_wish.flag).
+ * Rückmeldungen zur Beta werden FED-Tickets im Ticket-Board mit dem Schlüssel des Schalters (portal_wish.flag).
  */
 import { and, count, desc, eq, inArray, isNotNull, isNull, notInArray, schema as s } from '@eudef/db'
 import {

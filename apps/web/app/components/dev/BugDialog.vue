@@ -2,7 +2,7 @@
 /*
  * Entwicklerportal › 05 Fehlerprotokoll: Dialog „BUG-Ticket anlegen“. Titel und Beschreibung sind aus der Fehlergruppe
  * vorausgefüllt (Anzahl, Stand, Ort, Seite, oberste Zeilen des Stacktraces, Rückweg zur Gruppe) und bearbeitbar.
- * Das Ticket landet als BUG-xx im Wünsche-Board (Spalte „Neu“), die Gruppe zeigt danach die Ticketnummer.
+ * Das Ticket landet als BUG-xx im Ticket-Board (Spalte „Neu“), die Gruppe zeigt danach die Ticketnummer.
  */
 import { bugTicketDraft } from '@eudef/domain'
 import type { ErrorGroupDetail } from '../../../server/lib/errors-log'
@@ -139,7 +139,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         </EuField>
       </div>
       <p class="m-0 text-[12px] text-ink-dim">
-        Landet als BUG-xx im Wünsche-Board (Spalte „Neu“). Die Fehlergruppe zeigt dann die Ticketnummer und zählt neue Vorkommen weiter.
+        Landet als BUG-xx unter 09 Tickets (Spalte „Neu“). Die Fehlergruppe zeigt dann die Ticketnummer und zählt neue Vorkommen weiter.
       </p>
       <div class="flex flex-wrap justify-end gap-2">
         <EuButton

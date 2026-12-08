@@ -5,7 +5,7 @@ import { hasDb, login, reset } from './support/login.ts'
 /**
  * Entwicklerportal › 05 Fehlerprotokoll. Browser-Fehler kommen wie aus dem Client-Plugin über POST /api/errors (einmal
  * direkt, einmal als echter geworfener Fehler), erscheinen als Gruppe, der Drawer zeigt Stacktrace und Seite (nur Pfad),
- * Ignorieren / Behoben / Wieder öffnen wechseln den Stand, „BUG-Ticket anlegen“ legt ein Ticket im Wünsche-Board an.
+ * Ignorieren / Behoben / Wieder öffnen wechseln den Stand, „BUG-Ticket anlegen“ legt ein Ticket unter 09 Tickets an.
  * Jede Meldung trägt ein eigenes Kennwort (nur Buchstaben, Ziffern fallen beim Gruppieren weg), damit sich Läufe und
  * die beiden Projekte (Desktop, Handy) nicht in die Quere kommen.
  */
@@ -108,7 +108,7 @@ test.describe('Entwicklerportal › Fehlerprotokoll', () => {
     await expect(page.getByTestId('dev-todo').filter({ hasText: 'Neuer Fehler seit Deploy #6' }).first()).toBeVisible()
   })
 
-  test('BUG-Ticket anlegen: vorausgefüllt, landet im Wünsche-Board', async ({ page }, info) => {
+  test('BUG-Ticket anlegen: vorausgefüllt, landet unter Tickets', async ({ page }, info) => {
     const tag = tagOf('Ticket', variantOf(info.project.name))
     await reset('bughunter', info)
     await login(page, 'bughunter', info)
@@ -137,7 +137,7 @@ test.describe('Entwicklerportal › Fehlerprotokoll', () => {
     await expect(row).toHaveCount(0)
 
     await drawer.getByTestId('errors-ticket-open').click()
-    await expect(page).toHaveURL(new RegExp(`/portal/admin/wuensche\\?t=${key}`))
+    await expect(page).toHaveURL(new RegExp(`/entwickler/tickets\\?t=${key}`))
     const wish = page.getByTestId('wish-drawer')
     await expect(wish.getByTestId('wish-drawer-key')).toHaveText(key)
     await expect(wish).toContainText(tag)

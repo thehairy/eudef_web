@@ -76,7 +76,6 @@ export const ADMIN_AREAS = [
   { key: 'status', group: 'verbindungen', label: 'Status', permission: 'status.manage' },
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
   { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
-  { key: 'wuensche', group: 'portal', label: 'Wünsche', superuser: true },
   { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
   { key: 'bingo', group: 'portal', label: 'Bingo', superuser: true },
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },

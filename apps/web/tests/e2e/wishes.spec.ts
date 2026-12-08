@@ -3,7 +3,7 @@ import { hasDb, login, openNav, reset, who } from './support/login.ts'
 
 /**
  * Feedback & Wünsche als Tickets: Jedes Mitglied reicht über den Knopf „Feedback“ im Seitenkopf ein (Nummer je Art,
- * z. B. WUN-12) und sieht Stand und öffentlichen Verlauf; nur Superuser sehen das Board unter Portal & Rechte › Wünsche.
+ * z. B. WUN-12) und sieht Stand und öffentlichen Verlauf; nur Superuser sehen das Board unter Entwicklerportal › 09 Tickets. Die Seite der Mitglieder heißt weiter „Feedback & Wünsche“.
  * Änderungen im Ticket werden gesammelt und mit EINEM Speichern übernommen: höchstens eine Benachrichtigung.
  */
 test.describe('Feedback & Wünsche', () => {
@@ -37,12 +37,17 @@ test.describe('Feedback & Wünsche', () => {
 
     const admin = await browser.newPage()
     await login(admin, 'keeper', info)
-    await admin.goto('/portal/admin/wuensche')
-    await expect(admin.getByRole('heading', { name: 'Wünsche', level: 1 })).toBeVisible()
-    // Zähler neuer Tickets am Bereich „Portal & Rechte“ (Navigation) und am Reiter „Wünsche“
+    // Zahl neuer Tickets am Knopf „Entwickler“ im Einsatzportal
+    await admin.goto('/portal')
+    await expect(admin.getByTestId('dev-button-count').first()).toBeVisible()
+    // Frühere Adresse leitet ins Entwicklerportal weiter (mit ?t=)
+    await admin.goto(`/portal/admin/wuensche?t=${key}`)
+    await expect(admin).toHaveURL(new RegExp(`/entwickler/tickets\\?t=${key}`))
+    await admin.goto('/entwickler/tickets')
+    await expect(admin.getByRole('heading', { name: 'Tickets', level: 1 })).toBeVisible()
+    // Zähler neuer Tickets an 09 Tickets in der Seitenleiste des Entwicklerportals
     await openNav(admin)
-    await expect(admin.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /Portal & Rechte/ }).getByTestId('nav-count')).toBeVisible()
-    await expect(admin.getByTestId('admin-tab-wuensche').getByTestId('admin-tab-count')).toBeVisible()
+    await expect(admin.getByRole('navigation', { name: 'Entwicklerportal-Navigation' }).getByRole('link', { name: /Tickets/ }).getByTestId('nav-count')).toBeVisible()
     await admin.keyboard.press('Escape') // Handy: Menü wieder schließen
     await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
     const card = admin.getByTestId('wish-col-new').getByTestId('wish-card').filter({ hasText: title })
@@ -82,7 +87,7 @@ test.describe('Feedback & Wünsche', () => {
     await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })).toBeVisible()
 
     // Ziehen in „In Arbeit“: Dialog, ohne Benachrichtigung (HTML-Ziehen gibt es auf Touch nicht; dort Stand im Ticket)
-    await admin.goto('/portal/admin/wuensche')
+    await admin.goto('/entwickler/tickets')
     await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
     if (info.project.name !== 'mobile') {
       await admin.getByTestId('wish-col-planned').getByTestId('wish-card').filter({ hasText: title }).dragTo(admin.getByTestId('wish-col-progress'))
