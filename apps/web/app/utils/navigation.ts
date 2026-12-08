@@ -62,6 +62,7 @@ export const DEV_NAV: PortalNavItem[] = [
   { no: '07', label: 'Feature-Schalter', to: '/entwickler/schalter' },
   { no: '08', label: 'Als Mitglied ansehen', to: '/entwickler/ansicht' },
   { no: '09', label: 'Tickets', to: '/entwickler/tickets' },
+  { no: '10', label: 'Rechenregeln', to: '/entwickler/rechenregeln' },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */
