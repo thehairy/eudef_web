@@ -428,6 +428,13 @@
       "when": 1796718580982,
       "tag": "0061_db_console",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "5",
+      "when": 1796718582292,
+      "tag": "0062_db_write",
+      "breakpoints": true
     }
   ]
 }
