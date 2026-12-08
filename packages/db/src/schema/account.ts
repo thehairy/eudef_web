@@ -1,5 +1,6 @@
 import { boolean, index, json, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, flag, fk, instant, pk, updatedAt } from './_columns.ts'
+import { devViewAs } from './dev.ts'
 import { member } from './member.ts'
 
 /* Konto, Sitzungen, Datenschutz. */
@@ -32,6 +33,8 @@ export const session = mysqlTable('session', {
   lastSeenAt: createdAt(),
   expiresAt: instant().notNull(),
   revokedAt: instant(),
+  /** Entwicklerportal › 08: laufende Ansicht als Mitglied (nur lesen), siehe dev_view_as */
+  viewAsId: fk().references(() => devViewAs.id, { onDelete: 'set null' }),
 }, t => [index('session_member_idx').on(t.memberId), index('session_discord_idx').on(t.discordId)])
 
 /**

@@ -5,8 +5,8 @@ import { hasDb, login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
- * 07 Changelog (Patchnotes): Ausgaben schreiben und veröffentlichen (07.2 Redaktion), lesen mit Filtern und
- * „seit deinem letzten Besuch“; Eingang aus GitHub und die Brücke aus 07.1. Die PRs kommen aus der GitHub-Attrappe
+ * 07 Changelog (Patchnotes): Ausgaben schreiben und veröffentlichen (07.1 Redaktion), lesen mit Filtern und
+ * „seit deinem letzten Besuch“; Eingang aus GitHub und die Brücke aus dem Entwicklerportal (03 GitHub). Die PRs kommen aus der GitHub-Attrappe
  * (Repo muster/portal): #2 hat einen Abschnitt „Für Mitglieder“, #3 eine Migration, #7/#8 sind offen, #10 liegt im Stack auf #8.
  */
 const url = () => (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
@@ -137,8 +137,21 @@ test.describe('Changelog', () => {
     await expect(item.getByTestId('changelog-item-text')).toHaveValue('Die Musterliste lässt sich jetzt sortieren.')
     await expect(item.getByRole('link', { name: '#2' })).toHaveAttribute('href', 'https://github.com/muster/portal/pull/2')
 
-    // 07.1: offene PRs, Umfang, Migration, Stand im Changelog, Übernahme
-    await page.goto('/portal/changelog/github')
+    // Weitere Änderung verknüpfen: Suche über alle Repos, Haken setzen, speichern
+    await item.getByTestId('changelog-link').click()
+    const dlg = page.getByTestId('link-dialog')
+    await dlg.getByTestId('link-search').fill('Erster Stand')
+    await expect(dlg.getByTestId('link-row')).toHaveCount(1)
+    await dlg.getByTestId('link-row').getByRole('checkbox').check()
+    await dlg.getByTestId('link-apply').click()
+    await expect(dlg).toHaveCount(0)
+    await expect(item.getByTestId('changelog-ref')).toHaveCount(2)
+    await expect(item.getByRole('link', { name: '#1' })).toBeVisible()
+    await page.getByTestId('changelog-save').click()
+    await expect(page.getByTestId('changelog-save')).toBeDisabled()
+
+    // Entwicklerportal › 03 GitHub: offene PRs, Umfang, Migration, Stand im Changelog, Übernahme
+    await page.goto('/entwickler/github')
     const open = page.getByTestId('github-open')
     // #10 zielt auf den Zweig von #8; beide stehen als Stack-Block oben, oberster PR zuerst
     await expect(open.getByTestId('github-open-pull')).toHaveCount(3)
@@ -154,7 +167,8 @@ test.describe('Changelog', () => {
     await expect(pulls.filter({ hasText: 'Testseite: neue Kachel' }).getByTestId('github-migration')).toHaveText('DB 0099')
     await expect(pulls.filter({ hasText: 'Testseite: neue Kachel' }).getByTestId('github-size')).toContainText('+30')
     await expect(pulls.filter({ hasText: 'Musterliste sortierbar' }).getByTestId('github-in-changelog')).toContainText('Im Changelog-Entwurf')
-    await expect(pulls.filter({ hasText: 'Erster Stand' })).toContainText('Intern')
+    // #1 war intern, ist jetzt aber verknüpft und gilt damit als übernommen
+    await expect(pulls.filter({ hasText: 'Erster Stand' }).getByTestId('github-in-changelog')).toContainText('Im Changelog-Entwurf')
     await page.getByTestId('github-filter-migration').click()
     await expect(pulls).toHaveCount(1)
     await expect(pulls.first()).toContainText('Testseite: neue Kachel')

@@ -15,6 +15,8 @@ const pwa = usePwa()
 const router = useRouter()
 const menuOpen = ref(false)
 const isMember = computed(() => me.value?.state === 'member')
+/* Entwicklerportal (/entwickler): gelbe Kante oben, damit man es nie mit dem Einsatzportal verwechselt */
+const dev = computed(() => /^\/entwickler(?:\/|$)/.test(router.currentRoute.value.path))
 watch(() => router.currentRoute.value.fullPath, () => {
   menuOpen.value = false
 })
@@ -34,7 +36,8 @@ watch(menuOpen, (open) => {
   if (import.meta.client) document.documentElement.classList.toggle('overflow-hidden', open)
 })
 onMounted(() => {
-  if (me.value?.state === 'member') void pwa.sync()
+  // Als Mitglied ansehen (08): kein Push-Abo dieses Geräts für das Mitglied melden
+  if (me.value?.state === 'member' && !me.value.viewAs) void pwa.sync()
   window.addEventListener('keydown', onKey)
   wide?.addEventListener('change', onWide)
 })
@@ -48,6 +51,8 @@ onBeforeUnmount(() => {
 <template>
   <div
     class="text-ink text-[15px] flex flex-wrap max-[899px]:content-start min-h-[100vh] bg-bg font-sans leading-[1.5]"
+    :class="dev ? 'shadow-[inset_0_3px_0_var(--warn)]' : ''"
+    :data-portal="dev ? 'entwickler' : 'einsatz'"
   >
     <!-- Kopfleiste nur auf schmalen Bildschirmen: Emblem, Seitentitel mit Countdown, Feedback, Glocke, Menü.
          Titel und Knöpfe liefert <PortalPage> per Teleport in #mobile-title und #mobile-actions. -->
@@ -57,12 +62,13 @@ onBeforeUnmount(() => {
     >
       <div
         class="flex h-15 w-full items-center gap-2.5 border-b border-line bg-surface-100 px-3 box-border"
+        :class="dev ? 'shadow-[inset_0_3px_0_var(--warn)]' : ''"
         data-testid="mobile-bar"
       >
         <NuxtLink
           class="flex shrink-0 items-center no-underline text-ink"
-          :to="isMember ? '/portal' : '/'"
-          aria-label="EUDEF Einsatzportal"
+          :to="dev ? '/entwickler' : isMember ? '/portal' : '/'"
+          :aria-label="dev ? 'EUDEF Entwicklerportal' : 'EUDEF Einsatzportal'"
         >
           <img
             class="block w-8 h-8"
@@ -119,7 +125,7 @@ onBeforeUnmount(() => {
     <aside
       id="portal-side"
       class="eu-side flex-[1_1_248px] box-border bg-surface-100 border-r border-r-line py-5.5 px-4.5 flex flex-col gap-6 max-[899px]:fixed max-[899px]:top-15 max-[899px]:bottom-0 max-[899px]:left-0 max-[899px]:z-50 max-[899px]:w-[min(320px,86vw)] max-[899px]:overflow-y-auto max-[899px]:overscroll-contain max-[899px]:transition-[translate,visibility] max-[899px]:duration-200 max-[899px]:ease-out"
-      :class="menuOpen ? '' : 'max-[899px]:-translate-x-full max-[899px]:invisible'"
+      :class="[menuOpen ? '' : 'max-[899px]:-translate-x-full max-[899px]:invisible', dev ? 'min-[900px]:shadow-[inset_0_3px_0_var(--warn)]' : '']"
       data-testid="portal-side"
       @click="onSideClick"
     >

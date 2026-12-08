@@ -24,8 +24,10 @@ export interface ChangelogItem {
   area: string
   text: string
   visibility: ChangelogVisibility
-  /** Nummern der Pull Requests, aus denen der Punkt stammt (Eingang) */
+  /** Nummern der Pull Requests im Portal-Repo, aus denen der Punkt stammt (Eingang) */
   prs: number[]
+  /** Änderungen aus weiteren Repos (IDs aus github_change), z. B. Mods oder Server-Skripte */
+  changes: number[]
   /** Optionales Bild (Schlüssel aus changelog_image) */
   image: string | null
 }
@@ -42,13 +44,17 @@ const isVisibility = (v: unknown): v is ChangelogVisibility => CHANGELOG_VISIBIL
  * Punkte aus der Datenbank. Frühere Einträge speicherten nur Textzeilen und Tags: Sie werden zu „Neu“ im ersten Tag
  * (sonst „Portal“), sichtbar für alle.
  */
+function positiveInts(v: unknown): number[] {
+  return Array.isArray(v) ? [...new Set(v.filter((n): n is number => Number.isInteger(n) && (n as number) > 0))] : []
+}
+
 export function normalizeChangelogItems(raw: unknown, legacyTags: readonly string[] = []): ChangelogItem[] {
   if (!Array.isArray(raw)) return []
   const fallbackArea = legacyTags.find(t => t.trim())?.trim().slice(0, CHANGELOG_LIMITS.area) || 'Portal'
   const out: ChangelogItem[] = []
   for (const x of raw) {
     if (typeof x === 'string') {
-      if (x.trim()) out.push({ type: 'new', area: fallbackArea, text: x.trim(), visibility: 'all', prs: [], image: null })
+      if (x.trim()) out.push({ type: 'new', area: fallbackArea, text: x.trim(), visibility: 'all', prs: [], changes: [], image: null })
       continue
     }
     if (!x || typeof x !== 'object') continue
@@ -60,7 +66,8 @@ export function normalizeChangelogItems(raw: unknown, legacyTags: readonly strin
       area: (typeof o.area === 'string' && o.area.trim() ? o.area.trim() : fallbackArea).slice(0, CHANGELOG_LIMITS.area),
       text,
       visibility: isVisibility(o.visibility) ? o.visibility : 'all',
-      prs: Array.isArray(o.prs) ? [...new Set(o.prs.filter((n): n is number => Number.isInteger(n) && (n as number) > 0))] : [],
+      prs: positiveInts(o.prs),
+      changes: positiveInts(o.changes),
       image: isChangelogImageKey(o.image) ? o.image : null,
     })
   }

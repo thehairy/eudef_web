@@ -3,11 +3,17 @@ import type { AccessState, PermissionKey } from '@eudef/domain'
 import { type AccessContext, findSession, loadAccess, loadMemberCard, loadPermissions, type MemberCard, type SessionRow, touchSession } from '../lib/accounts'
 import { type DiscordConfig, parseRoleIds, roleCheckEnabled } from '../lib/discord'
 import { type DiscordRuntime, loadDiscordRuntime } from '../lib/discord-settings'
+import { resolveViewAs, type ViewAsInfo } from '../lib/view-as'
 
 export const SESSION_COOKIE = 'eudef_session'
 
 export interface Auth extends AccessContext {
   session: SessionRow
+  /**
+   * Entwicklerportal › 08 Als Mitglied ansehen: läuft eine Ansicht, ist der Zugang oben der des Mitglieds (nur lesen,
+   * die Middleware view-as.ts sperrt alles Ändernde); `session` bleibt die eigene Sitzung des Superusers.
+   */
+  viewAs: ViewAsInfo | null
 }
 
 /** Discord-Werte aus der Umgebung (NUXT_DISCORD_*); gelten, solange im Adminpanel (06.8) nichts eingetragen ist */
@@ -62,6 +68,8 @@ export function requestIp(event: H3Event): string {
 /**
  * Sitzung und Zugang der aktuellen Anfrage, einmal je Request berechnet.
  * Prüft bei jeder Anfrage Sitzung und Akte (Entlassung sperrt sofort).
+ * Läuft in der Sitzung eine Ansicht als Mitglied (08, lib/view-as.ts), gilt stattdessen dessen Zugang; die Sitzung
+ * wird dann nicht verlängert, damit für niemanden ein „zuletzt gesehen“ entsteht.
  */
 export async function getAuth(event: H3Event): Promise<Auth | null> {
   if (event.context.auth !== undefined) return event.context.auth as Auth | null
@@ -72,9 +80,15 @@ export async function getAuth(event: H3Event): Promise<Auth | null> {
     const session = await findSession(db, token)
     if (session) {
       const access = await loadAccess(db, session.discordId, { roleCheck: roleCheckEnabled(await useDiscordConfig()) })
-      auth = { ...access, session }
-      const extended = await touchSession(db, session)
-      if (extended && session.persistent) setSessionCookie(event, token, extended)
+      const view = session.viewAsId !== null ? await resolveViewAs(db, session, access) : null
+      if (view) {
+        auth = { ...view.access, session, viewAs: view.info }
+      }
+      else {
+        auth = { ...access, session, viewAs: null }
+        const extended = await touchSession(db, session)
+        if (extended && session.persistent) setSessionCookie(event, token, extended)
+      }
     }
   }
   event.context.auth = auth

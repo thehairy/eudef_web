@@ -42,6 +42,11 @@ export default defineNuxtConfig({
   runtimeConfig: {
     /** NUXT_DATABASE_URL */
     databaseUrl: 'mysql://eudef:eudef@127.0.0.1:3306/eudef?allowPublicKeyRetrieval=true',
+    /**
+     * NUXT_DATABASE_RO_URL: eigener DB-Benutzer, der nur lesen darf (Plesk-Rolle „Nur lesen“), für Entwicklerportal ›
+     * 06 Datenbank (Datagrid, SQL-Konsole). Leer = das Werkzeug liest über NUXT_DATABASE_URL in einer Transaktion READ ONLY.
+     */
+    databaseRoUrl: '',
     /** NUXT_CRON_SECRET: Schlüssel für den Cron-Takt /api/cron/tick (Webhosting). Leer = Endpunkt aus. */
     cronSecret: '',
     /**
@@ -63,7 +68,7 @@ export default defineNuxtConfig({
       authorizeUrl: 'https://discord.com/oauth2/authorize',
     },
     /**
-     * 07.1 GitHub-Changelog (NUXT_GITHUB_*): Commits von `branch`; was `liveBranch` noch fehlt, ist „noch nicht live“.
+     * Entwicklerportal › 03 GitHub (NUXT_GITHUB_*): Portal-Repo, PRs in `branch`; was `liveBranch` noch fehlt, ist „noch nicht live“.
      * Token optional (öffentliches Repo), hebt das Abfragelimit von 60 auf 5000 je Stunde.
      */
     /** Steam Web API für die Workshop-Beschreibungen vorgestellter Mods (NUXT_STEAM_API_BASE nur für Tests) */
@@ -80,6 +85,17 @@ export default defineNuxtConfig({
       branch: 'main',
       liveBranch: 'netcup',
       apiBase: 'https://api.github.com',
+    },
+    /**
+     * Entwicklerportal › 02 Deploy (NUXT_DEPLOY_*): Zweig mit dem fertigen Paket, den Plesk holt, und der Workflow, der es
+     * baut. `token` braucht „Pull requests: Read and write“ (Deploy-PR anlegen) und „Contents: Read and write“ (mergen);
+     * leer = NUXT_GITHUB_TOKEN. `pleskUrl` = Link für „Plesk öffnen“, wenn Plesk den neuen Stand nicht geholt hat.
+     */
+    deploy: {
+      packageBranch: 'deploy-netcup',
+      workflow: 'deploy-netcup.yml',
+      token: '',
+      pleskUrl: '',
     },
     /**
      * TeamSpeak-ServerQuery (NUXT_TEAMSPEAK_*). Nur Vorbelegung: Im Adminpanel 06.7 gespeicherte Werte gehen vor,

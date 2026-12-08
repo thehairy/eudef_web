@@ -3,16 +3,21 @@
  * im Website-Prozess (Docker/Root-Server) oder ein Cronjob über `/api/cron/tick` (Webhosting mit Passenger, wo der
  * Prozess im Leerlauf beendet wird). Beides darf gleichzeitig laufen: Eine Sperre in `job_run` verhindert doppelte Läufe,
  * und Tagesjobs laufen nur, wenn ihr Termin seit dem letzten Erfolg verstrichen ist.
+ * Jeder Lauf landet mit Dauer und Ergebnis in job_run_log (server/lib/job-log.ts, Entwicklerportal › 04 Jobs).
  * Zeiten in UTC.
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
 import { runFeedbackReminders } from './aar-credit.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
+import { pruneQueryLog } from './db-console.ts'
+import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
 import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
+import { pruneErrorEvents } from './errors-log.ts'
 import { purgeGalleryTrash } from './gallery.ts'
 import { purgeInterviewRequests } from './interviews.ts'
+import { type JobLogRow, recordTick, type TickSource, writeJobLog } from './job-log.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
@@ -28,6 +33,7 @@ import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
+import { closeExpiredViews } from './view-as.ts'
 
 export interface JobContext {
   db: Database
@@ -219,9 +225,9 @@ export const JOBS: JobDef[] = [
     name: 'changelog:tick',
     staleAfterMs: 15 * MINUTE,
     leaseMs: 5 * MINUTE,
-    async run({ db, github, siteUrl }, now) {
-      const res = await runChangelogTick(db, github, siteUrl, now)
-      if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} PRs im Eingang, ${res.published} Ausgaben veröffentlicht`)
+    async run({ db, github, siteUrl, secretKey }, now) {
+      const res = await runChangelogTick(db, github, siteUrl, now, secretKey ?? '')
+      if (res.inbox || res.published) console.info(`[changelog:tick] ${res.inbox} Änderungen im Eingang, ${res.published} Ausgaben veröffentlicht`)
       return res
     },
   },
@@ -289,6 +295,54 @@ export const JOBS: JobDef[] = [
       return res
     },
   },
+  {
+    // Entwicklerportal › 05 Fehlerprotokoll: einzelne Vorkommen nach 30 Tagen löschen (Gruppen bleiben),
+    // „Nach Deploy erwartet“ nach 2 h Ruhe schließen (passiert sonst beim Öffnen der Seite)
+    name: 'errors:prune',
+    dailyAtUtc: '04:15',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneErrorEvents(db, now)
+      if (res.events || res.closed) console.info(`[errors:prune] ${res.events} Vorkommen gelöscht, ${res.closed} erwartete Gruppen geschlossen`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 06 Datenbank: Größe je Tabelle messen (Wachstum, Prognose), Messungen nach gut einem Jahr löschen
+    name: 'db:snapshot',
+    dailyAtUtc: '04:30',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await snapshotDbSizes(db, now)
+      if (res.pruned || res.migrations) console.info(`[db:snapshot] ${res.tables} Tabellen gemessen, ${res.pruned} alte Messungen gelöscht, ${res.migrations} Migrationen neu gesehen`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 06 Datenbank › Protokoll: Einträge nach 180 Tagen löschen
+    name: 'db:log-prune',
+    dailyAtUtc: '04:45',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await pruneQueryLog(db, now)
+      if (res.deleted) console.info(`[db:log-prune] ${res.deleted} Protokolleinträge gelöscht`)
+      return res
+    },
+  },
+  {
+    // Entwicklerportal › 08: abgelaufene Ansichten als Mitglied schließen und protokollieren, auch ohne weiteren Aufruf
+    name: 'dev:view-as',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    async run({ db }, now) {
+      const n = await closeExpiredViews(db, now)
+      if (n) console.info(`[dev:view-as] ${n} abgelaufene Ansicht(en) geschlossen`)
+      return n
+    },
+  },
 ]
 
 /** Der letzte Termin eines Tagesjobs, der nicht nach `now` liegt */
@@ -351,16 +405,24 @@ export async function finishJob(db: Database, name: string, error: string | null
 }
 
 export type JobOutcome
-  = | { name: string, status: 'ok', result: unknown }
-    | { name: string, status: 'error', error: string }
+  = | { name: string, status: 'ok', result: unknown, ms: number }
+    | { name: string, status: 'error', error: string, ms: number }
     | { name: string, status: 'not-due' | 'locked' }
 
-/** Ein Takt: alle fälligen Jobs nacheinander. Ein Fehler stoppt die übrigen Jobs nicht. */
-export async function runDueJobs(ctx: JobContext, now = new Date(), jobs: JobDef[] = JOBS): Promise<JobOutcome[]> {
+export interface RunOptions {
+  /** auch wenn der Job nicht dran ist (die Sperre gilt trotzdem) */
+  force?: boolean
+  /** von Hand angestoßen („Jetzt ausführen“), so im Protokoll vermerkt */
+  manual?: boolean
+}
+
+/** Ein Takt: alle fälligen Jobs nacheinander. Ein Fehler stoppt die übrigen Jobs nicht. Jeder Lauf kommt ins Protokoll. */
+export async function runDueJobs(ctx: JobContext, now = new Date(), jobs: JobDef[] = JOBS, opts: RunOptions = {}): Promise<JobOutcome[]> {
   const states = await loadJobStates(ctx.db)
   const out: JobOutcome[] = []
+  const log: JobLogRow[] = []
   for (const job of jobs) {
-    if (!isDue(job, states.get(job.name), now)) {
+    if (!opts.force && !isDue(job, states.get(job.name), now)) {
       out.push({ name: job.name, status: 'not-due' })
       continue
     }
@@ -368,17 +430,29 @@ export async function runDueJobs(ctx: JobContext, now = new Date(), jobs: JobDef
       out.push({ name: job.name, status: 'locked' })
       continue
     }
+    const startedAt = new Date()
     try {
       const result = await job.run(ctx, now)
+      const ms = Date.now() - startedAt.getTime()
       await finishJob(ctx.db, job.name, null)
-      out.push({ name: job.name, status: 'ok', result })
+      out.push({ name: job.name, status: 'ok', result, ms })
+      log.push({ job: job.name, startedAt, durationMs: ms, ok: true, manual: opts.manual, result })
     }
     catch (e) {
+      const ms = Date.now() - startedAt.getTime()
       const error = e instanceof Error ? e.message : String(e)
       console.error(`[${job.name}] fehlgeschlagen:`, e)
       await finishJob(ctx.db, job.name, error).catch(err => console.error(`[${job.name}] Ergebnis nicht gespeichert:`, err))
-      out.push({ name: job.name, status: 'error', error })
+      out.push({ name: job.name, status: 'error', error, ms })
+      log.push({ job: job.name, startedAt, durationMs: ms, ok: false, manual: opts.manual, error })
     }
   }
+  await writeJobLog(ctx.db, log)
   return out
+}
+
+/** Der Minutentakt (Nitro-Task oder Cron): Schlag festhalten, dann alle fälligen Jobs */
+export async function runTick(ctx: JobContext, source: TickSource, now = new Date()): Promise<JobOutcome[]> {
+  await recordTick(ctx.db, source, now)
+  return runDueJobs(ctx, now)
 }

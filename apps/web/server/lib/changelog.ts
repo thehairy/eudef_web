@@ -4,6 +4,8 @@
  *   Entwurf → sofort, geplant oder „sobald live“ veröffentlicht; Kanäle Glocke, Discord, „Wichtig“ (Pflicht-Bestätigung).
  * - Eingang: Jeder gemergte PR in den Entwicklungszweig landet mit einem Vorschlag (Abschnitt „Für Mitglieder“ der
  *   PR-Beschreibung, sonst der Titel). Übernehmen hängt ihn als Punkt an den Entwurf, „Intern“ blendet ihn aus.
+ *   Weitere Repos (Entwicklerportal › GitHub) liefern ihre Änderungen über github_change; ein Punkt verweist auf
+ *   Portal-PRs per Nummer (prs) und auf diese Änderungen per ID (changes).
  * Lesen dürfen alle Mitglieder (je Punkt nach Sichtbarkeit), pflegen nur mit „Changelog pflegen“ (changelog.edit).
  */
 import { randomBytes } from 'node:crypto'
@@ -11,8 +13,8 @@ import { and, asc, desc, eq, inArray, isNotNull, lt, lte, ne, notInArray, schema
 import {
   ADMIN_AREAS, adminAreas, berlinDate, CHANGELOG_LIMITS, CHANGELOG_TYPE_LABELS, CHANGELOG_TYPES, CHANGELOG_VISIBILITY,
   type ChangelogItem, type ChangelogViewer, canSeeChangelogItem, changelogDiscordText, changelogPlainText,
-  isChangelogImageKey, nextChangelogEdition, normalizeChangelogItems, type PermissionKey, sortChangelogItems,
-  suggestFromPr, widestVisibility,
+  githubRefLabel, isChangelogImageKey, nextChangelogEdition, normalizeChangelogItems, type PermissionKey,
+  PORTAL_REPO_KEY, sortChangelogItems, suggestFromPr, widestVisibility,
 } from '@eudef/domain'
 import { z } from 'zod'
 import { sniffImage } from './briefing-attachments.ts'
@@ -39,6 +41,8 @@ export const ChangelogItemInput = z.object({
   text: z.string().trim().min(1, 'Text fehlt').max(CHANGELOG_LIMITS.text),
   visibility: z.enum(CHANGELOG_VISIBILITY),
   prs: z.array(z.number().int().positive()).max(30).default([]),
+  /** Änderungen aus weiteren Repos (IDs aus github_change) */
+  changes: z.array(z.number().int().positive()).max(30).default([]),
   image: imageKey.default(null),
 })
 
@@ -135,7 +139,20 @@ export async function loadChangelogEditor(db: Db) {
     drafts: entries.filter(e => e.status !== 'published'),
     published: entries.filter(e => e.status === 'published'),
     inbox: await loadInbox(db),
+    changeRefs: await loadChangeRefs(db, entries.flatMap(e => e.items.flatMap(i => i.changes))),
   }
+}
+
+/** Verweise auf Änderungen weiterer Repos zum Anzeigen (Thema, Kürzel, Titel, Link, Live-Stand); gelöschte Repos fehlen */
+export async function loadChangeRefs(db: Db, ids: readonly number[]) {
+  const want = [...new Set(ids)]
+  const out: Record<number, { id: number, repo: string, kind: 'pull' | 'commit', label: string, title: string, url: string, live: boolean }> = {}
+  if (!want.length) return out
+  const rows = await db.select({ c: s.githubChange }).from(s.githubChange).where(inArray(s.githubChange.id, want))
+  for (const { c } of rows) {
+    out[c.id] = { id: c.id, repo: String(c.repoId), kind: c.kind, label: githubRefLabel(c.kind, c.ref), title: c.title, url: c.url, live: c.live }
+  }
+  return out
 }
 
 /** Neue, leere Ausgabe als Entwurf */
@@ -158,6 +175,16 @@ async function syncPrLinks(db: Db, entryId: number, items: readonly ChangelogIte
     await db.update(s.changelogPr).set({ status: 'taken', entryId, decidedById: actor?.id ?? null, decidedAt: now })
       .where(and(inArray(s.changelogPr.number, nums), ne(s.changelogPr.status, 'taken')))
     await db.update(s.changelogPr).set({ entryId }).where(inArray(s.changelogPr.number, nums))
+  }
+  const ids = [...new Set(items.flatMap(i => i.changes))]
+  const backC = ids.length
+    ? and(eq(s.githubChange.entryId, entryId), notInArray(s.githubChange.id, ids))
+    : eq(s.githubChange.entryId, entryId)
+  await db.update(s.githubChange).set({ status: 'open', entryId: null, decidedById: null, decidedAt: null }).where(backC)
+  if (ids.length) {
+    await db.update(s.githubChange).set({ status: 'taken', entryId, decidedById: actor?.id ?? null, decidedAt: now })
+      .where(and(inArray(s.githubChange.id, ids), ne(s.githubChange.status, 'taken')))
+    await db.update(s.githubChange).set({ entryId }).where(inArray(s.githubChange.id, ids))
   }
 }
 
@@ -183,6 +210,7 @@ export async function saveChangelogEntry(db: Db, actor: Actor, id: number, raw: 
 export async function deleteChangelogEntry(db: Db, actor: Actor, id: number) {
   const row = await loadRow(db, id)
   await db.update(s.changelogPr).set({ status: 'open', entryId: null, decidedById: null, decidedAt: null }).where(eq(s.changelogPr.entryId, id))
+  await db.update(s.githubChange).set({ status: 'open', entryId: null, decidedById: null, decidedAt: null }).where(eq(s.githubChange.entryId, id))
   await db.delete(s.changelogEntry).where(eq(s.changelogEntry.id, id))
   await audit(db, actor, 'changelog.delete', id, { title: row.title })
   return { ok: true }
@@ -192,6 +220,20 @@ export interface PublishContext {
   siteUrl: string
   /** Sind alle PRs ausgerollt? null = unbekannt (GitHub nicht erreichbar oder nicht eingerichtet) */
   allLive: (prs: number[]) => Promise<boolean | null>
+}
+
+/** Sind alle verknüpften Änderungen weiterer Repos live (Stand des Minutentakts)? Gelöschte Repos zählen nicht mit. */
+async function changesLive(db: Db, ids: readonly number[]): Promise<boolean> {
+  if (!ids.length) return true
+  const rows = await db.select({ live: s.githubChange.live }).from(s.githubChange).where(inArray(s.githubChange.id, [...ids]))
+  return rows.every(r => r.live)
+}
+
+/** Alles Verknüpfte live? Portal-PRs über GitHub, weitere Repos über den gespeicherten Stand */
+async function itemsLive(db: Db, items: readonly ChangelogItem[], ctx: PublishContext): Promise<boolean> {
+  const prs = [...new Set(items.flatMap(i => i.prs))]
+  if (prs.length && (await ctx.allLive(prs)) !== true) return false
+  return changesLive(db, items.flatMap(i => i.changes))
 }
 
 /**
@@ -214,10 +256,9 @@ export async function publishChangelogEntry(db: Db, actor: Actor, id: number, ra
     await audit(db, actor, 'changelog.schedule', id, { at: at.toISOString() })
     return { status: 'scheduled' as const }
   }
-  const prs = [...new Set(items.flatMap(i => i.prs))]
-  if (input.mode === 'live' && prs.length && (await ctx.allLive(prs)) !== true) {
+  if (input.mode === 'live' && !(await itemsLive(db, items, ctx))) {
     await db.update(s.changelogEntry).set({ ...base, status: 'waiting_live', publishAt: null }).where(eq(s.changelogEntry.id, id))
-    await audit(db, actor, 'changelog.wait_live', id, { prs })
+    await audit(db, actor, 'changelog.wait_live', id, { prs: [...new Set(items.flatMap(i => i.prs))], changes: [...new Set(items.flatMap(i => i.changes))] })
     return { status: 'waiting_live' as const }
   }
   await db.update(s.changelogEntry).set(base).where(eq(s.changelogEntry.id, id))
@@ -346,8 +387,12 @@ async function loadInbox(db: Db) {
     entryStatus: s.changelogEntry.status,
   }).from(s.changelogPr).leftJoin(s.changelogEntry, eq(s.changelogEntry.id, s.changelogPr.entryId))
     .orderBy(desc(s.changelogPr.mergedAt)).limit(300)
-  const view = rows.map(r => ({
-    number: r.pr.number,
+  const portal = rows.map(r => ({
+    key: `p:${r.pr.number}`,
+    repo: PORTAL_REPO_KEY,
+    label: `#${r.pr.number}`,
+    number: r.pr.number as number | null,
+    change: null as number | null,
     title: r.pr.title,
     author: r.pr.author,
     url: r.pr.url,
@@ -361,7 +406,33 @@ async function loadInbox(db: Db) {
     entryId: r.pr.entryId,
     entry: r.pr.entryId ? { edition: r.edition, title: r.entryTitle ?? '', status: r.entryStatus } : null,
   }))
-  return { open: view.filter(v => v.status === 'open'), decided: view.filter(v => v.status !== 'open').slice(0, 50) }
+  const extra = (await db.select({
+    c: s.githubChange,
+    edition: s.changelogEntry.edition,
+    entryTitle: s.changelogEntry.title,
+    entryStatus: s.changelogEntry.status,
+  }).from(s.githubChange).leftJoin(s.changelogEntry, eq(s.changelogEntry.id, s.githubChange.entryId))
+    .orderBy(desc(s.githubChange.mergedAt)).limit(300)).map(r => ({
+    key: `c:${r.c.id}`,
+    repo: String(r.c.repoId),
+    label: githubRefLabel(r.c.kind, r.c.ref),
+    number: null as number | null,
+    change: r.c.id as number | null,
+    title: r.c.title,
+    author: r.c.author,
+    url: r.c.url,
+    mergedAt: r.c.mergedAt.toISOString(),
+    suggestion: r.c.suggestion,
+    type: r.c.type,
+    area: r.c.area,
+    visibility: r.c.visibility,
+    fromSection: r.c.fromSection,
+    status: r.c.status,
+    entryId: r.c.entryId,
+    entry: r.c.entryId ? { edition: r.edition, title: r.entryTitle ?? '', status: r.entryStatus } : null,
+  }))
+  const view = [...portal, ...extra].sort((a, b) => b.mergedAt.localeCompare(a.mergedAt))
+  return { open: view.filter(v => v.status === 'open').slice(0, 300), decided: view.filter(v => v.status !== 'open').slice(0, 50) }
 }
 
 /** Ab wann gemergte PRs in den Eingang kommen: beim ersten Abgleich ab der letzten Ausgabe, sonst die letzten 7 Tage */
@@ -409,22 +480,32 @@ export async function ensureInboxPull(db: Db, pull: PullEntry) {
   await db.insert(s.changelogPr).values({ ...inboxRow(pull), status: 'open' }).onDuplicateKeyUpdate({ set: { number: sql`number` } })
 }
 
+/** Verweis auf einen Eintrag im Eingang: Portal-PR (number) oder Änderung eines weiteren Repos (change) */
+const InboxRef = {
+  number: z.number().int().positive().optional(),
+  change: z.number().int().positive().optional(),
+}
+
 export const InboxAction = z.discriminatedUnion('op', [
   /** Als neuen Punkt an eine Ausgabe hängen (ohne Ausgabe: an den neuesten Entwurf, sonst neuer Entwurf) */
   z.object({
     op: z.literal('take'),
-    number: z.number().int().positive(),
+    ...InboxRef,
     entryId: z.number().int().positive().optional(),
-    item: ChangelogItemInput.omit({ prs: true, image: true }).optional(),
+    item: ChangelogItemInput.omit({ prs: true, changes: true, image: true }).optional(),
   }),
   /** Zu einem bestehenden Punkt einer Ausgabe dazunehmen (zusammenfassen) */
-  z.object({ op: z.literal('attach'), number: z.number().int().positive(), entryId: z.number().int().positive(), index: z.number().int().min(0) }),
+  z.object({ op: z.literal('attach'), ...InboxRef, entryId: z.number().int().positive(), index: z.number().int().min(0) }),
   /** Intern: erscheint nicht im Changelog */
-  z.object({ op: z.literal('internal'), numbers: z.array(z.number().int().positive()).min(1).max(300) }),
-  /** Zurück in den Eingang (aus „Intern“ oder aus einer Ausgabe; der Punkt in der Ausgabe bleibt ohne diesen PR) */
-  z.object({ op: z.literal('reopen'), number: z.number().int().positive() }),
+  z.object({
+    op: z.literal('internal'),
+    numbers: z.array(z.number().int().positive()).max(300).default([]),
+    changes: z.array(z.number().int().positive()).max(300).default([]),
+  }),
+  /** Zurück in den Eingang (aus „Intern“ oder aus einer Ausgabe; der Punkt in der Ausgabe bleibt ohne diesen Verweis) */
+  z.object({ op: z.literal('reopen'), ...InboxRef }),
 ])
-export type InboxAction = z.infer<typeof InboxAction>
+export type InboxAction = z.input<typeof InboxAction>
 
 async function targetDraft(db: Db, actor: Actor, entryId: number | undefined, now: Date): Promise<EntryRow> {
   if (entryId) return loadRow(db, entryId)
@@ -439,10 +520,51 @@ async function targetDraft(db: Db, actor: Actor, entryId: number | undefined, no
   return loadRow(db, id)
 }
 
-async function loadPr(db: Db, number: number) {
-  const [pr] = await db.select().from(s.changelogPr).where(eq(s.changelogPr.number, number))
-  if (!pr) throw new ServiceError(`PR #${number} ist nicht im Eingang.`, 404)
-  return pr
+/** Eintrag im Eingang, egal aus welchem Repo: Vorschlag, Stand und wie er in einem Punkt steht */
+interface InboxEntry {
+  label: string
+  type: ChangelogItem['type']
+  area: string
+  suggestion: string
+  visibility: ChangelogItem['visibility']
+  status: 'open' | 'taken' | 'internal'
+  entryId: number | null
+  /** in einem Punkt vermerken bzw. daraus entfernen */
+  add: (it: ChangelogItem) => void
+  drop: (it: ChangelogItem) => ChangelogItem
+  setState: (set: { status: 'open' | 'taken' | 'internal', entryId: number | null, decidedById: number | null, decidedAt: Date | null }) => Promise<void>
+}
+
+async function loadInboxEntry(db: Db, ref: { number?: number, change?: number }): Promise<InboxEntry> {
+  if (ref.number) {
+    const n = ref.number
+    const [pr] = await db.select().from(s.changelogPr).where(eq(s.changelogPr.number, n))
+    if (!pr) throw new ServiceError(`PR #${n} ist nicht im Eingang.`, 404)
+    return {
+      ...pr,
+      label: `#${n}`,
+      add: it => void (it.prs = [...new Set([...it.prs, n])]),
+      drop: it => ({ ...it, prs: it.prs.filter(x => x !== n) }),
+      setState: async (set) => {
+        await db.update(s.changelogPr).set(set).where(eq(s.changelogPr.number, n))
+      },
+    }
+  }
+  if (ref.change) {
+    const id = ref.change
+    const [c] = await db.select().from(s.githubChange).where(eq(s.githubChange.id, id))
+    if (!c) throw new ServiceError('Diese Änderung ist nicht im Eingang.', 404)
+    return {
+      ...c,
+      label: githubRefLabel(c.kind, c.ref),
+      add: it => void (it.changes = [...new Set([...it.changes, id])]),
+      drop: it => ({ ...it, changes: it.changes.filter(x => x !== id) }),
+      setState: async (set) => {
+        await db.update(s.githubChange).set(set).where(eq(s.githubChange.id, id))
+      },
+    }
+  }
+  throw new ServiceError('PR oder Änderung fehlt.', 400)
 }
 
 async function writeItems(db: Db, id: number, items: ChangelogItem[]) {
@@ -452,36 +574,40 @@ async function writeItems(db: Db, id: number, items: ChangelogItem[]) {
 export async function changelogInboxAction(db: Db, actor: Actor, raw: InboxAction, now = new Date()) {
   const a = InboxAction.parse(raw)
   if (a.op === 'internal') {
-    await db.update(s.changelogPr).set({ status: 'internal', decidedById: actor.id, decidedAt: now })
-      .where(and(inArray(s.changelogPr.number, a.numbers), eq(s.changelogPr.status, 'open')))
-    await db.insert(s.auditLog).values({ actorId: actor.id, action: 'changelog.inbox_internal', entity: 'changelog', entityId: '0', data: { numbers: a.numbers } })
+    if (!a.numbers.length && !a.changes.length) throw new ServiceError('Nichts ausgewählt.', 400)
+    const set = { status: 'internal' as const, decidedById: actor.id, decidedAt: now }
+    if (a.numbers.length) await db.update(s.changelogPr).set(set).where(and(inArray(s.changelogPr.number, a.numbers), eq(s.changelogPr.status, 'open')))
+    if (a.changes.length) await db.update(s.githubChange).set(set).where(and(inArray(s.githubChange.id, a.changes), eq(s.githubChange.status, 'open')))
+    await db.insert(s.auditLog).values({ actorId: actor.id, action: 'changelog.inbox_internal', entity: 'changelog', entityId: '0', data: { numbers: a.numbers, changes: a.changes } })
     return { ok: true }
   }
-  const pr = await loadPr(db, a.number)
+  const e = await loadInboxEntry(db, a)
   if (a.op === 'reopen') {
-    if (pr.status === 'taken' && pr.entryId) {
-      const row = await loadRow(db, pr.entryId)
-      await writeItems(db, row.id, itemsOf(row).map(i => ({ ...i, prs: i.prs.filter(n => n !== pr.number) })))
+    if (e.status === 'taken' && e.entryId) {
+      const row = await loadRow(db, e.entryId)
+      await writeItems(db, row.id, itemsOf(row).map(e.drop))
     }
-    await db.update(s.changelogPr).set({ status: 'open', entryId: null, decidedById: null, decidedAt: null }).where(eq(s.changelogPr.number, pr.number))
+    await e.setState({ status: 'open', entryId: null, decidedById: null, decidedAt: null })
     return { ok: true }
   }
-  if (pr.status === 'taken') throw new ServiceError(`PR #${pr.number} steht schon in einer Ausgabe.`, 409)
-  const row = await targetDraft(db, actor, a.op === 'take' ? a.entryId : a.entryId, now)
+  if (e.status === 'taken') throw new ServiceError(`${e.label} steht schon in einer Ausgabe.`, 409)
+  const row = await targetDraft(db, actor, a.entryId, now)
   const items = itemsOf(row)
   if (a.op === 'take') {
-    const it = a.item ?? { type: pr.type, area: pr.area, text: pr.suggestion, visibility: pr.visibility }
-    items.push({ type: it.type, area: it.area.trim().slice(0, CHANGELOG_LIMITS.area), text: it.text.trim(), visibility: it.visibility, prs: [pr.number], image: null })
+    const it = a.item ?? { type: e.type, area: e.area, text: e.suggestion, visibility: e.visibility }
+    const item: ChangelogItem = { type: it.type, area: it.area.trim().slice(0, CHANGELOG_LIMITS.area), text: it.text.trim(), visibility: it.visibility, prs: [], changes: [], image: null }
+    e.add(item)
+    items.push(item)
   }
   else {
     const target = items[a.index]
     if (!target) throw new ServiceError('Diesen Punkt gibt es in der Ausgabe nicht.', 404)
-    target.prs = [...new Set([...target.prs, pr.number])]
+    e.add(target)
   }
   if (items.length > CHANGELOG_LIMITS.items) throw new ServiceError(`Höchstens ${CHANGELOG_LIMITS.items} Punkte je Ausgabe.`, 400)
   await writeItems(db, row.id, items)
-  await db.update(s.changelogPr).set({ status: 'taken', entryId: row.id, decidedById: actor.id, decidedAt: now }).where(eq(s.changelogPr.number, pr.number))
-  await audit(db, actor, `changelog.inbox_${a.op}`, row.id, { pr: pr.number })
+  await e.setState({ status: 'taken', entryId: row.id, decidedById: actor.id, decidedAt: now })
+  await audit(db, actor, `changelog.inbox_${a.op}`, row.id, a.number ? { pr: a.number } : { change: a.change })
   return { entryId: row.id }
 }
 
@@ -507,8 +633,7 @@ export async function publishDueChangelog(db: Db, ctx: PublishContext, now = new
   }
   const waiting = await db.select().from(s.changelogEntry).where(eq(s.changelogEntry.status, 'waiting_live')).orderBy(asc(s.changelogEntry.id))
   for (const r of waiting) {
-    const prs = [...new Set(itemsOf(r).flatMap(i => i.prs))]
-    if (prs.length && (await ctx.allLive(prs)) !== true) continue
+    if (!(await itemsLive(db, itemsOf(r), ctx))) continue
     await publishNow(db, r.id, ctx.siteUrl, now, null)
     published++
   }

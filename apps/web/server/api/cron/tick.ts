@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from 'node:crypto'
-import { runDueJobs } from '../../lib/jobs'
+import { runTick } from '../../lib/jobs'
 
 const digest = (v: string) => createHash('sha256').update(v).digest()
 
@@ -19,7 +19,7 @@ export default defineEventHandler(async (event) => {
   const token = header.startsWith('Bearer ') ? header.slice(7).trim() : typeof query === 'string' ? query.trim() : ''
   if (!token || !timingSafeEqual(digest(token), digest(secret))) throw createError({ statusCode: 401 })
   setHeader(event, 'cache-control', 'no-store')
-  const jobs = await runDueJobs(await useJobContext())
+  const jobs = await runTick(await useJobContext(), 'cron')
   const failed = jobs.filter(j => j.status === 'error')
   if (failed.length) setResponseStatus(event, 500)
   return { jobs: jobs.map(j => ({ name: j.name, status: j.status, ...(j.status === 'error' ? { error: j.error } : {}) })) }

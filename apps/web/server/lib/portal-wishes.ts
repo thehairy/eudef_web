@@ -239,7 +239,8 @@ export async function searchPulls(cfg: GithubConfig, q: string, now = Date.now()
 
 /* ---------- Einreichen und eigene Tickets ---------- */
 
-export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now = new Date()) {
+/** `opts.flag`: Rückmeldung zur Beta eines Feature-Schalters (07 Feature-Schalter, nur über lib/feature-flags.ts) */
+export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now = new Date(), opts: { flag?: string } = {}) {
   const since = new Date(now.getTime() - 24 * 3600 * 1000)
   const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWish)
     .where(and(eq(s.portalWish.memberId, actor.id), gte(s.portalWish.createdAt, since)))
@@ -250,7 +251,7 @@ export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now =
       return await db.transaction(async (tx) => {
         const seq = await nextSeq(tx, input.kind)
         const [res] = await tx.insert(s.portalWish).values({
-          memberId: actor.id, kind: input.kind, seq, title: input.title, body: input.body, page: input.page || null, createdAt: now,
+          memberId: actor.id, kind: input.kind, seq, title: input.title, body: input.body, page: input.page || null, flag: opts.flag ?? null, createdAt: now,
         })
         await attachStaged(tx, actor.id, res.insertId, input.fileIds.map(id => ({ id, internal: false })))
         return { id: res.insertId, key: wishKey(input.kind, seq) }

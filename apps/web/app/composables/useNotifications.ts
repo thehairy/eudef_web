@@ -52,6 +52,8 @@ export function useNotifications(opts: { poll?: boolean } = {}) {
   }
 
   async function markRead(ids: number[] = []) {
+    // Als Mitglied ansehen (08): nichts als gelesen markieren, auch nicht nur im Browser
+    if (me.value?.state === 'member' && me.value.viewAs) return
     const now = new Date().toISOString()
     // Sofort anzeigen, der Server zieht nach
     let marked = 0

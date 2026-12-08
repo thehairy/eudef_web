@@ -1,30 +1,59 @@
 import { expect, test } from '@playwright/test'
-import { hasDb, login, openNav, reset } from './support/login.ts'
+import { inArray, schema } from '@eudef/db'
+import { variantOf } from './support/fixtures.ts'
+import { hasDb, login, reset } from './support/login.ts'
+import { openDb } from './support/seed.ts'
 
 /**
- * 07.1 GitHub-Changelog: nur Superuser sehen Menüpunkt und Änderungen. Die PRs kommen aus der GitHub-Attrappe
- * (tests/e2e/support/discord-mock.ts, Repo muster/portal); #3 ist gemergt, aber noch nicht ausgerollt.
+ * Entwicklerportal (/entwickler, nur Superuser) mit 03 GitHub (bisher 07.1 GitHub-Changelog). Die PRs kommen aus der
+ * GitHub-Attrappe (tests/e2e/support/discord-mock.ts): muster/portal (#3 gemergt, aber noch nicht ausgerollt),
+ * dazu als weitere Repos muster/mods (PRs, Release-Zweig „release“, #42 fehlt dort) und muster/skripte (Commits).
  */
-test.describe('GitHub-Changelog', () => {
+const url = () => (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
+const EXTRA = ['muster/mods', 'muster/skripte']
+
+async function dropExtraRepos() {
+  const { db, pool } = openDb(url())
+  try {
+    await db.delete(schema.githubRepo).where(inArray(schema.githubRepo.repo, EXTRA))
+  }
+  finally {
+    await pool.end()
+  }
+}
+
+test.describe('Entwicklerportal › GitHub', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
 
-  test('Superuser sieht je PR einen Eintrag, „noch nicht live“, Beschreibung und Commits', async ({ page }, info) => {
+  test('Superuser: Knopf „Entwickler“, eigene Seitenleiste, je PR ein Eintrag mit „noch nicht live“, Beschreibung und Commits', async ({ page }, info) => {
     await reset('coder', info)
     await login(page, 'coder', info)
     await page.goto('/portal/changelog')
-    await openNav(page)
-    const nav = page.getByRole('navigation', { name: 'Portal-Navigation' })
-    await nav.getByRole('link', { name: /GitHub-Changelog/ }).click()
-    await expect(page).toHaveURL(/\/portal\/changelog\/github$/)
-    await expect(page.getByRole('heading', { name: 'GitHub-Changelog' })).toBeVisible()
+    // Im Einsatzportal steht der GitHub-Changelog nicht mehr, die Redaktion rückt auf 07.1
+    await expect(page.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /GitHub/ })).toHaveCount(0)
+    await page.getByTestId('dev-button').click()
+    await expect(page).toHaveURL(/\/entwickler$/)
+    await expect(page.getByRole('heading', { name: 'Übersicht' })).toBeVisible()
+    await expect(page.getByTestId('dev-tile').filter({ hasText: 'GitHub' })).toBeVisible()
+    await expect(page.getByTestId('dev-portal-button')).toBeVisible()
+    await expect(page.getByTestId('feedback-button')).toHaveCount(0)
+    if (variantOf(info.project.name) === 1) {
+      await expect(page.getByTestId('portal-subtitle')).toHaveText('ENTWICKLERPORTAL')
+      await page.getByRole('navigation', { name: 'Entwicklerportal-Navigation' }).getByRole('link', { name: /GitHub/ }).click()
+    }
+    else {
+      await page.getByTestId('dev-tile').filter({ hasText: 'GitHub' }).click()
+    }
+    await expect(page).toHaveURL(/\/entwickler\/github$/)
 
     // Nicht gemergte PRs erscheinen nicht, jeder Tag eine Gruppe
-    await expect(page.getByTestId('github-day')).toHaveCount(3)
     const pulls = page.getByTestId('github-pull')
     await expect(pulls).toHaveCount(3)
+    await expect(page.getByTestId('github-day')).toHaveCount(3)
     await expect(page.getByText('Verworfener Versuch')).toHaveCount(0)
     await expect(pulls.first()).toContainText('Testseite: neue Kachel')
     await expect(pulls.first()).toContainText('Noch nicht live')
+    await expect(pulls.first().getByTestId('theme-chip')).toHaveText(/Portal/i)
     await expect(pulls.first().getByRole('link', { name: '#3' })).toHaveAttribute('href', 'https://github.com/muster/portal/pull/3')
     await expect(pulls.nth(1)).not.toContainText('Noch nicht live')
     await expect(page.getByTestId('github-pending')).toContainText('1')
@@ -54,17 +83,117 @@ test.describe('GitHub-Changelog', () => {
     await expect(pulls).toHaveCount(1)
     await expect(pulls.first()).toContainText('Musterliste sortierbar')
     await expect(page.getByTestId('github-more')).toHaveCount(0)
+
+    // Alter Link aus dem Einsatzportal führt hierher
+    await page.goto('/portal/changelog/github')
+    await expect(page).toHaveURL(/\/entwickler\/github$/)
   })
 
-  test('Mitglieder ohne Superuser sehen weder Menüpunkt noch Änderungen', async ({ page }, info) => {
+  test('Weitere Repos: eintragen mit Release-Zweig, Änderungen mit Thema, „nicht im Release“, Commits, Übernahme', async ({ page }, info) => {
+    test.skip(variantOf(info.project.name) !== 1, 'Repos gibt es nur einmal: nur im Desktop-Lauf ändern')
+    test.setTimeout(60_000)
+    await dropExtraRepos()
+    try {
+      await reset('coder', info)
+      await login(page, 'coder', info)
+      await page.goto('/entwickler/github?tab=repos')
+      const rows = page.getByTestId('repo-row')
+      await expect(rows).toHaveCount(1)
+      await expect(rows.first()).toContainText('muster/portal')
+      await expect(rows.first()).toContainText('im Zweig netcup')
+
+      // Mods: Link einfügen, prüfen (Thema kommt aus dem Namen), Release-Zweig setzen
+      await page.getByTestId('repo-new').click()
+      const dlg = page.getByTestId('repo-dialog')
+      await dlg.getByTestId('repo-name').fill('https://github.com/muster/mods')
+      await dlg.getByTestId('repo-release').fill('release')
+      await dlg.getByTestId('repo-check').click()
+      await expect(dlg.getByTestId('repo-check-result')).toContainText('muster/mods gefunden')
+      await expect(dlg.getByTestId('repo-check-result')).toContainText('Release-Zweig release ok')
+      await dlg.getByTestId('repo-theme').fill('Mods')
+      await dlg.getByTestId('repo-save').click()
+      await expect(rows).toHaveCount(2)
+      await expect(rows.nth(1)).toContainText('muster/mods')
+      await expect(rows.nth(1)).toContainText('im Zweig release')
+
+      // Skripte: Commits auf main, ohne Release-Zweig, ohne Eingang
+      await page.getByTestId('repo-new').click()
+      await dlg.getByTestId('repo-name').fill('muster/skripte')
+      await dlg.getByTestId('repo-theme').fill('Server-Skripte')
+      await dlg.getByTestId('repo-source-commits').check()
+      await dlg.getByTestId('repo-inbox').uncheck()
+      await dlg.getByTestId('repo-save').click()
+      await expect(rows).toHaveCount(3)
+      await expect(rows.nth(2)).toContainText('sofort (gemergt = live)')
+      await expect(rows.nth(2)).toContainText('aus')
+      await rows.nth(1).getByTestId('repo-edit').click()
+      await expect(dlg.getByTestId('repo-inbox')).toBeChecked()
+      await expect(dlg.getByTestId('repo-release')).toHaveValue('release')
+      await dlg.getByRole('button', { name: 'Abbrechen' }).click()
+
+      // Zweimal dasselbe Repo geht nicht
+      await page.getByTestId('repo-new').click()
+      await dlg.getByTestId('repo-name').fill('muster/mods')
+      await dlg.getByTestId('repo-theme').fill('Doppelt')
+      await dlg.getByTestId('repo-save').click()
+      await expect(page.getByText('muster/mods ist schon eingetragen.', { exact: true })).toBeVisible()
+      await dlg.getByRole('button', { name: 'Abbrechen' }).click()
+
+      // Änderungen: Karten je Repo, Thema-Chip, „nicht in release“, Commits
+      await page.getByTestId('github-tab-aenderungen').click()
+      await expect(page.getByTestId('github-repo-card')).toHaveCount(3)
+      await page.getByTestId('github-repo-card').filter({ hasText: 'Mods' }).click()
+      const pulls = page.getByTestId('github-pull')
+      await expect(pulls).toHaveCount(2)
+      const weapon = pulls.filter({ hasText: 'Neue Muster-Waffe' })
+      await expect(weapon.getByTestId('theme-chip')).toHaveText(/Mods/i)
+      await expect(weapon.getByTestId('github-not-live')).toHaveText(/Nicht in release/i)
+      await expect(weapon.getByRole('link', { name: '#42' })).toHaveAttribute('href', 'https://github.com/muster/mods/pull/42')
+      await expect(pulls.filter({ hasText: 'Fahrzeug-Texturen' }).getByTestId('github-not-live')).toHaveCount(0)
+      await weapon.getByText('Commits').click()
+      await expect(weapon.getByTestId('github-commits')).toContainText('Waffe: Modell und Werte')
+      await weapon.getByTestId('github-take').click()
+      await expect(weapon.getByTestId('github-in-changelog')).toContainText('Im Changelog-Entwurf')
+
+      await page.getByTestId('github-repo-card').filter({ hasText: 'Server-Skripte' }).click()
+      const commits = page.getByTestId('github-commit')
+      await expect(commits).toHaveCount(2)
+      await expect(commits.first()).toContainText('Neustart-Skript: Wartezeit 30 s')
+      await expect(commits.first()).toContainText('direkt auf main')
+      await expect(commits.first().getByRole('link', { name: 's222222' })).toBeVisible()
+      await expect(page.getByText('Merge branch')).toHaveCount(0)
+
+      // Alle Repos zusammen, Suche nach Thema
+      await page.getByTestId('github-repo-all').click()
+      await page.getByTestId('github-search').fill('server-skripte')
+      await expect(commits).toHaveCount(2)
+      await expect(pulls).toHaveCount(0)
+
+      // Repo entfernen
+      await page.getByTestId('github-manage').click()
+      await page.getByTestId('repo-row').filter({ hasText: 'muster/skripte' }).getByTestId('repo-edit').click()
+      await page.getByTestId('repo-delete').click()
+      await page.getByTestId('repo-delete-confirm').click()
+      await expect(page.getByTestId('repo-row')).toHaveCount(2)
+    }
+    finally {
+      await dropExtraRepos()
+    }
+  })
+
+  test('Mitglieder ohne Superuser sehen weder Knopf noch Entwicklerportal', async ({ page }, info) => {
     await reset('bystander', info)
     await login(page, 'bystander', info)
     await page.goto('/portal/changelog')
-    await expect(page.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /GitHub-Changelog/ })).toHaveCount(0)
+    await expect(page.getByTestId('feedback-button')).toBeVisible()
+    await expect(page.getByTestId('dev-button')).toHaveCount(0)
+    await page.goto('/entwickler/github')
+    await expect(page).toHaveURL(/\/portal$/)
     await page.goto('/portal/changelog/github')
-    await expect(page.getByTestId('github-error')).toContainText('Nur für Superuser')
-    await expect(page.getByTestId('github-pull')).toHaveCount(0)
-    expect((await page.request.get('/api/github/pulls')).status()).toBe(403)
-    expect((await page.request.get('/api/github/pulls/3/commits')).status()).toBe(403)
+    await expect(page).toHaveURL(/\/portal$/)
+    for (const path of ['/api/dev/overview', '/api/dev/github/changes', '/api/dev/github/repos', '/api/dev/github/commits?repo=portal&number=3']) {
+      expect((await page.request.get(path)).status(), path).toBe(403)
+    }
+    expect((await page.request.post('/api/dev/github/repos', { data: { op: 'delete', id: 1 } })).status()).toBe(403)
   })
 })

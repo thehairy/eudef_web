@@ -7,6 +7,7 @@
  *   db/src/migrate.mjs   Migrationen als eine Datei (drizzle-orm und mysql2 eingebaut), db/migrations/*.sql
  *   ops/backup.sh        Datenbank-Backup für einen Cronjob
  *   tmp/                 `touch tmp/restart.txt` startet die Anwendung neu
+ *   VERSION              „<Commit> <Zeit>“ des Pakets (Entwicklerportal › 02 Deploy)
  * Der Workflow „Deploy netcup Webhosting“ legt genau diesen Inhalt in den Branch deploy-netcup, den Plesk-Git abholt.
  * Anleitung: docs/betrieb-netcup.md
  */
@@ -47,10 +48,12 @@ mkdirSync(join(out, 'tmp'), { recursive: true })
 // Leere Ordner kommen nicht in Git (Branch deploy-netcup für Plesk-Git)
 writeFileSync(join(out, 'tmp', '.gitkeep'), '')
 
+// Stand des Pakets: volle SHA + Zeit. app.cjs reicht das als EUDEF_BUILD an den Server weiter (Entwicklerportal › 02 Deploy
+// vergleicht damit den ausgerollten Zweig und erkennt, ob Plesk den neuen Stand geholt hat).
 let commit = 'unbekannt'
 try {
-  commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
+  commit = execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()
 }
 catch { /* kein Git */ }
 writeFileSync(join(out, 'VERSION'), `${commit} ${new Date().toISOString()}\n`)
-console.log(`Paket fertig: ${out} (${commit})`)
+console.log(`Paket fertig: ${out} (${commit.slice(0, 7)})`)

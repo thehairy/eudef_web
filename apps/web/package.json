@@ -12,6 +12,12 @@
     "test:e2e": "playwright test"
   },
   "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-sql": "^6.10.0",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
     "@eudef/db": "workspace:*",
     "@eudef/domain": "workspace:*",
     "@eudef/ui-tokens": "workspace:*",
@@ -22,8 +28,10 @@
     "@fontsource/rajdhani": "^5.3.0",
     "@fontsource/special-elite": "^5.3.0",
     "@iconify-json/lucide": "~1.2.160",
+    "@lezer/highlight": "^1.2.5",
     "@nuxt/ui": "^4.13.1",
     "@skilltree/skills-client-js": "3.6.5",
+    "codemirror": "^6.0.2",
     "nuxt": "^4.7.1",
     "tailwind-merge": "3.7.3",
     "tailwind-variants": "3.2.2",

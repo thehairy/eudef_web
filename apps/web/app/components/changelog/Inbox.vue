@@ -1,14 +1,21 @@
 <script setup lang="ts">
 /*
- * Eingang (07.2 Redaktion): Jeder gemergte PR mit einem Vorschlag für Mitglieder. Übernehmen hängt ihn als Punkt an die
- * gewählte Ausgabe, „Zu Punkt“ nimmt ihn in einen bestehenden Punkt auf, „Intern“ blendet ihn aus.
+ * Eingang (07.1 Redaktion): Jede gemergte Änderung aus allen Repos (Portal-PRs, dazu Mods, Server-Skripte … aus dem
+ * Entwicklerportal) mit einem Vorschlag für Mitglieder und dem Thema ihres Repos. Übernehmen hängt sie als Punkt an die
+ * gewählte Ausgabe, „Zu Punkt“ nimmt sie in einen bestehenden Punkt auf, „Intern“ blendet sie aus. Oben filtern nach Repo.
  */
 import { CHANGELOG_AREAS, CHANGELOG_LIMITS, CHANGELOG_TYPES, CHANGELOG_VISIBILITY, CHANGELOG_VISIBILITY_LABELS, type ChangelogItem, type ChangelogType, type ChangelogVisibility, changelogPlainText } from '@eudef/domain'
 import { changelogTypeLabel } from '~/utils/changelog'
 import { apiError, fmtWhen } from '~/utils/format'
+import { themeHex } from '~/utils/github-theme'
 
 interface InboxPr {
-  number: number
+  /** „p:12“ (Portal-PR) bzw. „c:5“ (Änderung eines weiteren Repos) */
+  key: string
+  repo: string
+  label: string
+  number: number | null
+  change: number | null
   title: string
   author: string
   url: string
@@ -29,14 +36,33 @@ const props = defineProps<{
   targets: { id: number, title: string, status: string, items: ChangelogItem[] }[]
   targetId: number | null
   githubReady: boolean
+  repos: { key: string, theme: string, color: string, repo: string }[]
 }>()
 const emit = defineEmits<{ changed: [entryId?: number], target: [id: number | null] }>()
 const toast = useToast()
 
-const edits = reactive<Record<number, { type: ChangelogType, area: string, text: string, visibility: ChangelogVisibility, index: string }>>({})
+const edits = reactive<Record<string, { type: ChangelogType, area: string, text: string, visibility: ChangelogVisibility, index: string }>>({})
 function editOf(p: InboxPr) {
-  if (!edits[p.number]) edits[p.number] = { type: p.type, area: p.area, text: p.suggestion, visibility: p.visibility, index: '' }
-  return edits[p.number]!
+  if (!edits[p.key]) edits[p.key] = { type: p.type, area: p.area, text: p.suggestion, visibility: p.visibility, index: '' }
+  return edits[p.key]!
+}
+const refOf = (p: InboxPr) => (p.change ? { change: p.change } : { number: p.number! })
+const repoOf = (key: string) => props.repos.find(r => r.key === key)
+
+/* Filter nach Repo: nur Repos mit offenen Einträgen; „Alle“ zuerst */
+const repoFilter = ref('all')
+const repoTabs = computed(() => {
+  const counts = new Map<string, number>()
+  for (const p of props.open) counts.set(p.repo, (counts.get(p.repo) ?? 0) + 1)
+  return props.repos.filter(r => counts.has(r.key)).map(r => ({ ...r, n: counts.get(r.key)! }))
+})
+const shown = computed(() => (repoFilter.value === 'all' ? props.open : props.open.filter(p => p.repo === repoFilter.value)))
+watch(repoTabs, (tabs) => {
+  if (repoFilter.value !== 'all' && !tabs.some(r => r.key === repoFilter.value)) repoFilter.value = 'all'
+})
+function allInternal() {
+  const list = shown.value
+  return act({ op: 'internal', numbers: list.filter(p => p.number).map(p => p.number), changes: list.filter(p => p.change).map(p => p.change) }, 'Alle gezeigten als intern markiert.')
 }
 const target = computed({
   get: () => props.targetId,
@@ -61,18 +87,18 @@ async function act(body: Record<string, unknown>, ok: string) {
 }
 function take(p: InboxPr) {
   const e = editOf(p)
-  return act({ op: 'take', number: p.number, entryId: target.value ?? undefined, item: { type: e.type, area: e.area, text: e.text, visibility: e.visibility } }, `#${p.number} übernommen.`)
+  return act({ op: 'take', ...refOf(p), entryId: target.value ?? undefined, item: { type: e.type, area: e.area, text: e.text, visibility: e.visibility } }, `${p.label} übernommen.`)
 }
 function attach(p: InboxPr) {
   const e = editOf(p)
   if (target.value === null || e.index === '') return
-  return act({ op: 'attach', number: p.number, entryId: target.value, index: Number(e.index) }, `#${p.number} zum Punkt hinzugefügt.`)
+  return act({ op: 'attach', ...refOf(p), entryId: target.value, index: Number(e.index) }, `${p.label} zum Punkt hinzugefügt.`)
 }
 async function sync() {
   busy.value = true
   try {
     const r = await $fetch<{ added: number }>('/api/admin/changelog/inbox', { method: 'POST', body: { op: 'sync' } })
-    toast.add({ title: r.added ? `${r.added} neue PRs im Eingang.` : 'Keine neuen PRs.', color: 'success' })
+    toast.add({ title: r.added ? `${r.added} neue Änderungen im Eingang.` : 'Keine neuen Änderungen.', color: 'success' })
     emit('changed')
   }
   catch (e) {
@@ -91,7 +117,7 @@ async function sync() {
   >
     <div class="flex flex-wrap items-end gap-3">
       <p class="m-0 flex-[1_1_360px] text-[14px] text-ink-soft">
-        Jeder gemergte PR landet hier. Den Satz für Mitglieder liefert der Abschnitt „Für Mitglieder“ der PR-Beschreibung, sonst der Titel. Anpassen, übernehmen oder als intern markieren.
+        Jede gemergte Änderung aus allen Repos landet hier. Den Satz für Mitglieder liefert der Abschnitt „Für Mitglieder“ der Beschreibung, sonst der Titel. Anpassen, übernehmen oder als intern markieren.
       </p>
       <EuField
         label="Übernehmen in"
@@ -124,13 +150,42 @@ async function sync() {
         Jetzt abgleichen
       </EuButton>
       <EuButton
-        v-if="open.length > 1"
+        v-if="shown.length > 1"
         size="s"
         variant="ghost"
         :disabled="busy"
-        @click="act({ op: 'internal', numbers: open.map(p => p.number) }, 'Alle offenen als intern markiert.')"
+        @click="allInternal"
       >
         Alle als intern
+      </EuButton>
+    </div>
+    <div
+      v-if="repoTabs.length > 1"
+      class="flex flex-wrap gap-2"
+      role="group"
+      aria-label="Repo"
+    >
+      <EuButton
+        size="s"
+        :aria-pressed="repoFilter === 'all'"
+        data-testid="inbox-repo-all"
+        @click="repoFilter = 'all'"
+      >
+        Alle · {{ open.length }}
+      </EuButton>
+      <EuButton
+        v-for="r in repoTabs"
+        :key="r.key"
+        size="s"
+        :aria-pressed="repoFilter === r.key"
+        data-testid="inbox-repo"
+        @click="repoFilter = r.key"
+      >
+        <span
+          class="inline-block size-2 rounded-full"
+          :style="{ background: themeHex(r.color) }"
+        />
+        {{ r.theme }} · {{ r.n }}
       </EuButton>
     </div>
 
@@ -142,21 +197,27 @@ async function sync() {
       class="m-0 rounded-md border border-dashed border-line-strong p-5 text-[14px] text-ink-muted"
       data-testid="inbox-empty"
     >
-      Der Eingang ist leer. Neue PRs kommen im Minutentakt dazu.
+      Der Eingang ist leer. Neue Änderungen kommen im Minutentakt dazu.
     </p>
 
     <EuCard
-      v-for="p in open"
-      :key="p.number"
+      v-for="p in shown"
+      :key="p.key"
       data-testid="inbox-pr"
     >
       <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-5 py-3">
+        <GithubThemeChip
+          v-if="repoOf(p.repo)"
+          :theme="repoOf(p.repo)!.theme"
+          :color="repoOf(p.repo)!.color"
+          :title="repoOf(p.repo)!.repo"
+        />
         <a
           :href="p.url"
           target="_blank"
           rel="noopener"
           class="font-mono text-[13px] text-accent-text no-underline hover:underline"
-        >#{{ p.number }}</a>
+        >{{ p.label }}</a>
         <span class="text-[14px] font-semibold">{{ p.title }}</span>
         <EuChip
           v-if="p.fromSection"
@@ -225,7 +286,7 @@ async function sync() {
           as="textarea"
           rows="2"
           :maxlength="CHANGELOG_LIMITS.text"
-          :aria-label="`Satz für Mitglieder zu #${p.number}`"
+          :aria-label="`Satz für Mitglieder zu ${p.label}`"
           data-testid="inbox-text"
         />
         <div class="flex flex-wrap items-center gap-2">
@@ -244,7 +305,7 @@ async function sync() {
               as="select"
               size="s"
               class="max-w-[260px]"
-              :aria-label="`Punkt für #${p.number}`"
+              :aria-label="`Punkt für ${p.label}`"
             >
               <option value="">
                 Zu Punkt hinzufügen …
@@ -271,7 +332,7 @@ async function sync() {
             variant="ghost"
             :disabled="busy"
             data-testid="inbox-internal"
-            @click="act({ op: 'internal', numbers: [p.number] }, `#${p.number} als intern markiert.`)"
+            @click="act({ op: 'internal', ...(p.change ? { changes: [p.change] } : { numbers: [p.number] }) }, `${p.label} als intern markiert.`)"
           >
             Intern, nicht zeigen
           </EuButton>
@@ -296,16 +357,21 @@ async function sync() {
       <ul class="m-0 flex list-none flex-col p-0">
         <li
           v-for="p in decided"
-          :key="p.number"
+          :key="p.key"
           class="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-line px-5 py-2.5 text-[13px]"
           data-testid="inbox-decided"
         >
+          <GithubThemeChip
+            v-if="repoOf(p.repo)"
+            :theme="repoOf(p.repo)!.theme"
+            :color="repoOf(p.repo)!.color"
+          />
           <a
             :href="p.url"
             target="_blank"
             rel="noopener"
             class="font-mono text-accent-text no-underline hover:underline"
-          >#{{ p.number }}</a>
+          >{{ p.label }}</a>
           <span class="min-w-0 flex-1 truncate">{{ p.title }}</span>
           <EuChip
             size="s"
@@ -317,7 +383,7 @@ async function sync() {
             size="s"
             variant="ghost"
             :disabled="busy"
-            @click="act({ op: 'reopen', number: p.number }, `#${p.number} ist wieder im Eingang.`)"
+            @click="act({ op: 'reopen', ...refOf(p) }, `${p.label} ist wieder im Eingang.`)"
           >
             Zurück in den Eingang
           </EuButton>

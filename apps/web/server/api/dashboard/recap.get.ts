@@ -4,5 +4,6 @@ import { dashboardRecap } from '../../lib/dashboard-recap'
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   setHeader(event, 'cache-control', 'no-store')
-  return dashboardRecap(useDb(), auth.memberId)
+  // Als Mitglied ansehen (08): den Besuch nicht fortschreiben
+  return dashboardRecap(useDb(), auth.memberId, new Date(), { readOnly: !!auth.viewAs })
 })

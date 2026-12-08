@@ -2,13 +2,13 @@
  * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft) und ein paar
  * Bot-Endpunkte für 06.8 Discord (Bot, Server, Rollen, Channels; Bot-Token beliebig).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
- * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen). Unter /github zusätzlich eine GitHub-Attrappe für 07.1 (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig).
+ * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen). Unter /github zusätzlich eine GitHub-Attrappe fürs Entwicklerportal (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig; weitere Repos muster/mods und muster/skripte).
  * Unter /planops eine PLANOPS-Attrappe (Vorschaubild einer Lagekarte, Karte 4711 mit Token „e2e-lesen-4711“).
  * Start: node tests/e2e/support/discord-mock.ts
  */
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { crc32, deflateSync } from 'node:zlib'
-import { GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
+import { E2E_OWN_GH_TOKEN, GUILD_ID, MEMBER_ROLE_ID, MOCK_PORT, OTHER_GUILD_ID, personOfDiscordId } from './fixtures.ts'
 
 function cookie(req: IncomingMessage, name: string): string | null {
   for (const part of (req.headers.cookie ?? '').split(';')) {
@@ -58,11 +58,72 @@ const GH_PULLS = [
   ghPull(5, 'Verworfener Versuch', null),
   ghPull(1, 'Erster Stand', '2026-12-04T09:00:00Z'),
 ]
+/*
+ * 02 Deploy: Deploy-PR #6 (main → netcup) ist live; mit ihm läuft das Portal (EUDEF_BUILD in playwright.config.ts).
+ * #4 war der Deploy davor. Der Deploy-PR #9 ist offen, Checks grün. Paket und Workflow-Lauf gehören zu #6.
+ */
+const DEPLOY_SHA = 'd6'.padEnd(40, '6')
+const DEPLOY_HEAD_9 = 'e9'.padEnd(40, '9')
+const GH_DEPLOYS = [
+  { ...ghPull(6, 'Deploy: #2', '2026-12-05T13:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: DEPLOY_SHA },
+  { ...ghPull(4, 'Deploy: #1', '2026-12-04T10:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: 'd4'.padEnd(40, '4') },
+]
+const ghBranch = (sha: string, message: string, date: string) => ({ commit: { sha, commit: { message, committer: { date } } } })
+const GH_BRANCHES: Record<string, ReturnType<typeof ghBranch>> = {
+  'main': ghBranch('a1'.padEnd(40, '1'), 'Merge pull request #3', '2026-12-06T15:00:00Z'),
+  'netcup': ghBranch(DEPLOY_SHA, 'Merge pull request #6 from muster/main', '2026-12-05T13:00:00Z'),
+  'deploy-netcup': ghBranch('f6'.padEnd(40, '6'), `Paket aus ${DEPLOY_SHA.slice(0, 7)} (${DEPLOY_SHA} 2026-12-05T13:02:40Z)`, '2026-12-05T13:02:45Z'),
+}
+
 const ghCommit = (sha: string, message: string, parents = 1) => ({
   sha, html_url: `https://github.com/muster/portal/commit/${sha}`,
   commit: { message, author: { name: 'Muster', date: '2026-12-06T14:00:00Z' }, committer: { date: '2026-12-06T14:00:00Z' } },
   author: { login: 'muster' }, parents: Array.from({ length: parents }, (_, i) => ({ sha: `p${i}` })),
 })
+
+/*
+ * Weitere Repos fürs Entwicklerportal › GitHub: muster/mods liefert gemergte PRs mit Release-Zweig „release“
+ * (#42 fehlt dort noch, #41 ist drin), muster/skripte Commits direkt auf main (ohne Release-Zweig, Merge-Commit fällt weg).
+ */
+const ghRepoPull = (repo: string, number: number, title: string, mergedAt: string | null, body: string | null = null) => ({
+  ...ghPull(number, title, mergedAt, body), html_url: `https://github.com/${repo}/pull/${number}`,
+})
+const GH_MOD_PULLS = [
+  ghRepoPull('muster/mods', 42, 'Neue Muster-Waffe', '2026-12-06T16:00:00Z', '## Für Mitglieder\n\n- Bereich: Modset\n\nNeue Muster-Waffe im Modset.'),
+  ghRepoPull('muster/mods', 41, 'Fahrzeug-Texturen', '2026-12-05T10:00:00Z'),
+]
+const ghRepoCommit = (repo: string, sha: string, message: string, parents = 1) => ({ ...ghCommit(sha, message, parents), html_url: `https://github.com/${repo}/commit/${sha}` })
+const GH_SCRIPT_COMMITS = [
+  ghRepoCommit('muster/skripte', 's2'.padEnd(40, '2'), 'Neustart-Skript: Wartezeit 30 s\n\n## Für Mitglieder\n\n- Bereich: Server\n\nDer Server startet nachts schneller neu.'),
+  ghRepoCommit('muster/skripte', 's1'.padEnd(40, '1'), 'Merge branch \'wartung\'', 2),
+  ghRepoCommit('muster/skripte', 's0'.padEnd(40, '0'), 'Backup-Skript aufgeräumt'),
+]
+
+/** Attrappe der weiteren Repos; null = nicht zuständig */
+function extraRepoMock(url: URL): { status: number, body: unknown } | null {
+  const m = /^\/github\/repos\/muster\/(mods|skripte)(\/.*)?$/.exec(url.pathname)
+  if (!m) return null
+  const repo = `muster/${m[1]}`
+  const path = m[2] ?? ''
+  if (path === '') return { status: 200, body: { full_name: repo, private: false, default_branch: 'main' } }
+  const branch = /^\/branches\/(.+)$/.exec(path)
+  if (branch) {
+    const known = m[1] === 'mods' ? ['main', 'release'] : ['main']
+    return known.includes(decodeURIComponent(branch[1]!)) ? { status: 200, body: { name: branch[1] } } : { status: 404, body: { message: 'Branch not found' } }
+  }
+  if (m[1] === 'mods') {
+    if (path === '/pulls') {
+      if (url.searchParams.get('state') === 'open') return { status: 200, body: [] }
+      return { status: 200, body: url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_MOD_PULLS : [] }
+    }
+    if (path === '/stacks') return { status: 200, body: [] }
+    if (path === '/pulls/42/commits') return { status: 200, body: [ghRepoCommit(repo, 'w4'.padEnd(40, 'a'), 'Waffe: Modell und Werte')] }
+    if (path === '/commits' && url.searchParams.get('sha') === 'release') return { status: 200, body: [ghRepoCommit(repo, 'r1'.padEnd(40, 'f'), 'Release 1.2')] }
+    if (path === '/compare/release...main') return { status: 200, body: { commits: [ghCommit(ghSha(42), 'Merge pull request #42')] } }
+  }
+  if (m[1] === 'skripte' && path === '/commits' && url.searchParams.get('sha') === 'main') return { status: 200, body: GH_SCRIPT_COMMITS }
+  return { status: 404, body: { message: 'Not Found' } }
+}
 
 /** Kleines PNG (Raster wie eine Karte, Farbe je Phase), damit die Vorschau im Browser wirklich ein Bild ist */
 function planopsPng(phase: number | null): Buffer {
@@ -166,6 +227,8 @@ const server = createServer(async (req, res) => {
     return body ? json(res, 200, body) : json(res, 404, { message: 'Unknown Guild', code: 10004 })
   }
 
+  const extraRepo = req.method === 'GET' ? extraRepoMock(url) : null
+  if (extraRepo) return json(res, extraRepo.status, extraRepo.body)
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls') {
     // Offene PRs: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“), #10 im Stack auf #8 (zielt auf dessen Zweig);
     // der Deploy-PR #9 geht nach netcup
@@ -174,12 +237,45 @@ const server = createServer(async (req, res) => {
         { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
         { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
         { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
-        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false },
+        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false, head: { ref: 'main', sha: DEPLOY_HEAD_9 } },
       ]
       const base = url.searchParams.get('base')
       return json(res, 200, base ? open.filter(p => p.base.ref === base) : open)
     }
+    if (url.searchParams.get('base') === 'netcup') return json(res, 200, GH_DEPLOYS)
     return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
+  }
+  // 02 Deploy: Köpfe der Zweige, offener Deploy-PR #9 mit Checks, Workflow-Läufe; Mergen und Anlegen antworten nur
+  const branch = /^\/github\/repos\/muster\/portal\/branches\/(.+)$/.exec(url.pathname)
+  if (req.method === 'GET' && branch) {
+    const b = GH_BRANCHES[decodeURIComponent(branch[1]!)]
+    return b ? json(res, 200, b) : json(res, 404, { message: 'Branch not found' })
+  }
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls/9') {
+    return json(res, 200, { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), head: { ref: 'main', sha: DEPLOY_HEAD_9 }, mergeable: true, mergeable_state: 'clean', created_at: '2026-12-06T15:10:00Z' })
+  }
+  if (req.method === 'GET' && url.pathname === `/github/repos/muster/portal/commits/${DEPLOY_HEAD_9}/check-runs`) {
+    return json(res, 200, { check_runs: [{ name: 'CI fertig', status: 'completed', conclusion: 'success' }, { name: 'CodeQL', status: 'completed', conclusion: 'neutral' }] })
+  }
+  if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/actions/workflows/deploy-netcup.yml/runs') {
+    return json(res, 200, { workflow_runs: [{
+      id: 1, status: 'completed', conclusion: 'success', head_sha: DEPLOY_SHA, html_url: 'https://github.com/muster/portal/actions/runs/1',
+      created_at: '2026-12-05T13:00:10Z', run_started_at: '2026-12-05T13:00:12Z', updated_at: '2026-12-05T13:02:50Z',
+    }] })
+  }
+  if (req.method === 'PUT' && url.pathname === '/github/repos/muster/portal/pulls/9/merge') {
+    // Mit dem eigenen Token aus 02 Deploy (E2E_OWN_GH_TOKEN) ein anderer Merge-Commit, damit der Test sieht, welches Token lief
+    const own = req.headers.authorization === `Bearer ${E2E_OWN_GH_TOKEN}`
+    return json(res, 200, { merged: true, sha: (own ? 'c0' : 'c9').padEnd(40, own ? '0' : '9'), message: 'Pull Request successfully merged' })
+  }
+  // Wem gehört das Token? (02 Deploy, eigenes Token prüfen)
+  if (req.method === 'GET' && url.pathname === '/github/user') {
+    if (req.headers.authorization === `Bearer ${E2E_OWN_GH_TOKEN}`) return json(res, 200, { login: 'muster-dev' })
+    if (req.headers.authorization === 'Bearer e2e-token') return json(res, 200, { login: 'muster-bot' })
+    return json(res, 401, { message: 'Bad credentials' })
+  }
+  if (req.method === 'POST' && url.pathname === '/github/repos/muster/portal/pulls') {
+    return json(res, 201, { number: 12, html_url: 'https://github.com/muster/portal/pull/12' })
   }
   // Stacks: #8 (unten) und #10 (oben)
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/stacks') {

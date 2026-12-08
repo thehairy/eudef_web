@@ -55,6 +55,9 @@ export default defineConfig({
         TS_QUERY_MIN_INTERVAL_MS: '0',
         // Nur, damit Umfang und Migrationen je PR geladen werden; die Attrappe prüft ihn nicht
         NUXT_GITHUB_TOKEN: 'e2e-token',
+        // 02 Deploy: Stand des Portals wie aus der Datei VERSION (Deploy-PR #6 der GitHub-Attrappe)
+        EUDEF_BUILD: `${'d6'.padEnd(40, '6')} 2026-12-05T13:02:40Z`,
+        EUDEF_MIGRATE_MS: '840',
       },
     },
   ],

@@ -1,8 +1,9 @@
 import { githubReady } from '../../../lib/changelog-github'
 import { loadChangelogEditor } from '../../../lib/changelog'
 import { loadStoredSettings } from '../../../lib/discord-settings'
+import { loadRepoViews } from '../../../lib/github-repos'
 
-/** 07.2 Redaktion: Entwürfe, veröffentlichte Ausgaben und Eingang aus GitHub (Recht „Changelog pflegen“) */
+/** 07.1 Redaktion: Entwürfe, veröffentlichte Ausgaben und Eingang aus GitHub (Recht „Changelog pflegen“) */
 export default defineEventHandler(async (event) => {
   await requirePermission(event, 'changelog.edit')
   const db = useDb()
@@ -14,5 +15,7 @@ export default defineEventHandler(async (event) => {
     discordReady: Boolean(discord.enabled && discord.changelog.enabled && discord.changelog.channelId),
     githubReady: githubReady(cfg),
     repoUrl: githubReady(cfg) ? `https://github.com/${cfg.repo}` : '',
+    /** Repos mit Thema und Farbe (Chips an Verweisen und im Eingang) */
+    repos: (await loadRepoViews(db, cfg)).map(r => ({ key: r.key, theme: r.theme, color: r.color, repo: r.repo })),
   }
 })
