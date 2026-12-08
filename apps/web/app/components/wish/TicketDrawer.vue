@@ -194,7 +194,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
   >
     <div class="sticky top-0 z-10 flex items-center gap-3 border-b border-line bg-surface-100 px-5 py-3">
       <span
-        class="font-mono text-[14px] font-semibold tracking-[0.04em]"
+        class="font-mono text-[14px] font-medium tracking-[0.04em]"
         :class="wishKeyClass(wish.kind)"
         data-testid="wish-drawer-key"
       >{{ wish.key }}</span>
@@ -208,7 +208,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         aria-label="Ticket schließen"
         @click="tryClose"
       >
-        Schließen ✕
+        Schließen <EuGlyph name="x" />
       </EuButton>
     </div>
 
@@ -240,17 +240,52 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
           {{ wish.title }}
         </h2>
         <p class="m-0 mt-1 font-mono text-[12px] text-ink-dim">
-          {{ wish.by ?? 'Gelöschtes Mitglied' }} · {{ fmtWhen(wish.createdAt) }}<template v-if="wish.page">
-            · eingereicht auf <NuxtLink
-              :to="wish.page"
-              class="text-accent-text"
-            >{{ wish.page }}</NuxtLink>
-          </template>
+          {{ WISH_KIND_LABEL[wish.kind] }} · eingereicht von {{ wish.by ?? 'Gelöschtes Mitglied' }}
         </p>
       </div>
-      <p class="m-0 text-[14px] leading-normal whitespace-pre-line text-ink-soft">
-        {{ wish.body }}
-      </p>
+      <section
+        class="overflow-hidden rounded-md border border-line bg-surface-200"
+        data-testid="wish-description"
+      >
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+          <EuLabel>BESCHREIBUNG</EuLabel>
+          <span class="font-mono text-[11px] text-ink-dim">{{ wish.by ?? 'Gelöschtes Mitglied' }} · {{ fmtWhen(wish.createdAt) }}</span>
+        </div>
+        <p class="m-0 px-4 py-3.5 text-[15px] leading-relaxed break-words whitespace-pre-line text-ink">
+          {{ wish.body }}
+        </p>
+        <dl
+          v-if="wish.page || wish.client"
+          class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 border-t border-line bg-surface-100/60 px-4 py-2.5 text-[12px]"
+        >
+          <template v-if="wish.page">
+            <dt class="text-ink-muted">
+              Seite
+            </dt>
+            <dd class="m-0 min-w-0 truncate">
+              <NuxtLink
+                :to="wish.page"
+                class="font-mono text-accent-text"
+              >{{ wish.page }}</NuxtLink>
+            </dd>
+          </template>
+          <template v-if="wish.client">
+            <dt class="text-ink-muted">
+              Umgebung
+            </dt>
+            <dd
+              class="m-0 min-w-0 text-ink-soft"
+              :title="wish.client.ua"
+              data-testid="wish-client"
+            >
+              {{ wish.client.summary }}<span
+                v-if="wish.client.lang || wish.client.dark !== null"
+                class="text-ink-dim"
+              > · {{ [wish.client.lang, wish.client.dark === null ? '' : wish.client.dark ? 'dunkel' : 'hell'].filter(Boolean).join(' · ') }}</span>
+            </dd>
+          </template>
+        </dl>
+      </section>
       <div
         v-if="wish.memberReplied"
         class="flex flex-wrap items-center gap-2 rounded-sm border border-accent bg-accent-soft px-3 py-2 text-[13px]"
@@ -266,86 +301,89 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         </EuButton>
       </div>
 
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3 rounded-md border border-line bg-surface-200 p-4">
-        <EuField
-          label="Art"
-          size="s"
-        >
-          <EuInput
-            v-model="d.kind"
-            as="select"
+      <section class="flex flex-col gap-2">
+        <EuLabel>BEARBEITUNG</EuLabel>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(200px,1fr))] gap-3">
+          <EuField
+            label="Art"
             size="s"
-            data-testid="wish-kind"
           >
-            <option
-              v-for="k in WISH_KIND_OPTIONS"
-              :key="k.key"
-              :value="k.key"
+            <EuInput
+              v-model="d.kind"
+              as="select"
+              size="s"
+              data-testid="wish-kind"
             >
-              {{ k.label }} ({{ WISH_KIND_PREFIX[k.key] }})
-            </option>
-          </EuInput>
-        </EuField>
-        <EuField
-          label="Stand"
-          size="s"
-        >
-          <EuInput
-            v-model="d.status"
-            as="select"
+              <option
+                v-for="k in WISH_KIND_OPTIONS"
+                :key="k.key"
+                :value="k.key"
+              >
+                {{ k.label }} ({{ WISH_KIND_PREFIX[k.key] }})
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="Stand"
             size="s"
-            data-testid="wish-status"
           >
-            <option
-              v-for="st in WISH_STATUSES"
-              :key="st"
-              :value="st"
+            <EuInput
+              v-model="d.status"
+              as="select"
+              size="s"
+              data-testid="wish-status"
             >
-              {{ WISH_STATUS_LABEL[st] }}
-            </option>
-          </EuInput>
-        </EuField>
-        <EuField
-          label="Priorität"
-          size="s"
-        >
-          <EuInput
-            v-model="d.priority"
-            as="select"
+              <option
+                v-for="st in WISH_STATUSES"
+                :key="st"
+                :value="st"
+              >
+                {{ WISH_STATUS_LABEL[st] }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="Priorität"
             size="s"
-            data-testid="wish-priority"
           >
-            <option
-              v-for="p in WISH_PRIORITIES"
-              :key="p"
-              :value="p"
+            <EuInput
+              v-model="d.priority"
+              as="select"
+              size="s"
+              data-testid="wish-priority"
             >
-              {{ WISH_PRIORITY_LABEL[p] }}
-            </option>
-          </EuInput>
-        </EuField>
-        <EuField
-          label="Zuständig"
-          size="s"
-        >
-          <select
-            v-model="d.assigneeId"
-            class="box-border min-h-9 max-w-full min-w-0 rounded-md border border-line-control bg-bg px-2 text-[14px] text-ink [color-scheme:dark]"
-            data-testid="wish-assignee"
+              <option
+                v-for="p in WISH_PRIORITIES"
+                :key="p"
+                :value="p"
+              >
+                {{ WISH_PRIORITY_LABEL[p] }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="Zuständig"
+            size="s"
           >
-            <option :value="null">
-              Niemand
-            </option>
-            <option
-              v-for="su in superusers"
-              :key="su.id"
-              :value="su.id"
+            <select
+              v-model="d.assigneeId"
+              class="box-border min-h-9 max-w-full min-w-0 rounded-md border border-line-control bg-bg px-2 text-[14px] text-ink [color-scheme:dark]"
+              data-testid="wish-assignee"
             >
-              {{ su.name }}
-            </option>
-          </select>
-        </EuField>
-      </div>
+              <option :value="null">
+                Niemand
+              </option>
+              <option
+                v-for="su in superusers"
+                :key="su.id"
+                :value="su.id"
+              >
+                {{ su.name }}
+              </option>
+            </select>
+          </EuField>
+        </div>
+      </section>
 
       <section class="flex flex-col gap-2">
         <EuLabel>PULL REQUESTS</EuLabel>
@@ -381,7 +419,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
                 variant="ghost"
                 :aria-label="`PR #${p.number} lösen`"
                 @click="d.pulls = d.pulls.filter(x => x.number !== p.number)"
-              >✕</EuButton>
+              ><EuGlyph name="x" /></EuButton>
             </span>
           </li>
         </ul>
@@ -603,7 +641,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <span
           class="text-accent-text"
           data-testid="wish-notify-line"
-        >{{ notifies && wish.by ? `→ genau 1 Benachrichtigung an ${wish.by}` : '→ keine Benachrichtigung' }}</span>
+        ><EuGlyph name="arrow-right" /> {{ notifies && wish.by ? `genau 1 Benachrichtigung an ${wish.by}` : 'keine Benachrichtigung' }}</span>
       </div>
     </div>
 

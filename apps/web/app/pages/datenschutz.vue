@@ -181,6 +181,14 @@ const cookies = [
       Einheit anonym zu überlassen; Markierungen, Stimmen und Meldungen fallen in jedem Fall weg.
     </p>
     <p>
+      Über „Feedback“ im Seitenkopf reichst du Wünsche, Fehler und Feedback zum Portal ein. Gespeichert werden Titel,
+      Beschreibung, angehängte Dateien, auf Wunsch die Seite, von der du kamst, und bei Fehlern zusätzlich Browser,
+      Betriebssystem, Fenster- und Bildschirmgröße, Pixelverhältnis, Touch, Sprache und die Einstellung hell/dunkel, damit wir
+      den Fehler nachstellen können. Sehen können das nur du und die Superuser. Rechtsgrundlage ist unser berechtigtes Interesse
+      an einem funktionierenden Portal (Art. 6 Abs. 1 lit. f DSGVO). Wird dein Konto gelöscht, bleiben die Tickets ohne deinen
+      Namen erhalten.
+    </p>
+    <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
       nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) und, wenn du Push einschaltest, dem Push-Dienst deines Browsers
       gibt es keine Empfänger; PLANOPS erhält Daten nur direkt von deinem Browser, wenn du die Live-Karte lädst. Wir selbst

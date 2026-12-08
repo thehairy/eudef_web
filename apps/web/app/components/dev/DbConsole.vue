@@ -178,7 +178,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
             data-testid="sql-run"
             @click="run('run')"
           >
-            {{ writeActive && isWrite ? '▶ Probelauf' : '▶ Ausführen' }} <small class="font-mono text-[11px] opacity-80">Strg+Enter</small>
+            <EuGlyph name="play" />{{ writeActive && isWrite ? 'Probelauf' : 'Ausführen' }} <small class="font-mono text-[11px] opacity-80">Strg+Enter</small>
           </EuButton>
           <EuButton
             :disabled="running"
@@ -256,7 +256,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
               data-testid="sql-write-undo"
               @click="undoWrite"
             >
-              ↶ Rückgängig
+              <EuGlyph name="undo" /> Rückgängig
             </EuButton>
           </EuCardHead>
           <DevDbWritePreview
@@ -353,7 +353,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
                   <th
                     v-for="c in result.columns"
                     :key="c.name"
-                    class="px-3 py-2 font-mono font-semibold whitespace-nowrap text-ink"
+                    class="px-3 py-2 font-mono font-medium whitespace-nowrap text-ink"
                   >
                     {{ c.name }}<small
                       v-if="c.protected"
@@ -446,7 +446,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
                 title="Mit der aktuellen Abfrage überschreiben"
                 @click="openSave(s)"
               >
-                ✎
+                <EuGlyph name="pencil" />
               </EuButton>
               <EuButton
                 size="s"
@@ -455,7 +455,7 @@ const VERDICT = { refused: 'ABGELEHNT', blocked: 'GESPERRT', error: 'FEHLER' } a
                 data-testid="sql-saved-delete"
                 @click="remove(s)"
               >
-                ✕
+                <EuGlyph name="x" />
               </EuButton>
             </template>
           </li>

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { loadInbox } from '../../server/lib/notifications.ts'
 import {
-  allWishes, checkDeployTickets, deleteWish, DeployTicketInput, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
+  allWishes, checkDeployTickets, createTicket, deleteWish, DeployTicketInput, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
   uploadWishFile, WISH_DAILY_LIMIT,
 } from '../../server/lib/portal-wishes.ts'
 
@@ -55,6 +55,30 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     expect(await loadWishFile(db, { id: ids.probe, isSuperuser: false }, file.id)).toBeNull()
     expect(await loadWishFile(db, { id: ids.chef, isSuperuser: true }, file.id)).not.toBeNull()
     expect(await find(a.id)).toMatchObject({ by: `${tag}-muster`, priority: 'mid', assignee: null })
+  })
+
+  it('Fehler bringen Browser und Bildschirm mit, andere Arten nicht', async () => {
+    const client = {
+      ua: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36',
+      viewport: { w: 1280, h: 720 }, screen: { w: 1920, h: 1080 }, dpr: 1.5, touch: false, lang: 'de-DE', dark: true,
+    }
+    const bug = await submitWish(db, me('probe'), input(`${tag} Knopf tot`, { kind: 'bug', client }))
+    const wish = await submitWish(db, me('probe'), input(`${tag} Mit Umgebung`, { client }))
+    const broken = await submitWish(db, me('probe'), input(`${tag} Kaputte Umgebung`, { kind: 'bug', client: { ua: 'x' } as never }))
+    expect((await find(bug.id)).client).toMatchObject({ viewport: { w: 1280, h: 720 }, summary: 'Chrome 131 · Windows · Fenster 1280 × 720 · Bildschirm 1920 × 1080 @1.5x' })
+    expect((await find(wish.id)).client).toBeNull()
+    expect((await find(broken.id)).client).toBeNull()
+  })
+
+  it('Superuser legen Tickets direkt im Board an: Stand, Priorität, Zuständig, ohne Nachricht', async () => {
+    const before = (await loadInbox(db, me('chef'), { readOnly: true })).items.length
+    const t = await createTicket(db, me('chef'), { kind: 'bug', title: `${tag} Selbst angelegt`, body: 'Gefunden beim Testen', status: 'planned', priority: 'high', assigneeId: ids.chef })
+    expect(t.key).toMatch(/^BUG-\d+$/)
+    expect(await find(t.id)).toMatchObject({ status: 'planned', priority: 'high', assignee: { id: ids.chef }, by: `${tag}-chef`, client: null })
+    expect((await find(t.id)).entries.map(e => [e.internal, e.body])).toEqual([[true, 'Im Ticket-Board angelegt']])
+    expect((await myWishes(db, ids.chef)).some(w => w.id === t.id)).toBe(true)
+    expect((await loadInbox(db, me('chef'), { readOnly: true })).items.length).toBe(before)
+    await expect(createTicket(db, me('chef'), { kind: 'wish', title: `${tag} Fremd zuständig`, body: 'x', assigneeId: ids.probe })).rejects.toMatchObject({ status: 400 })
   })
 
   it('Unbekannte Dateitypen werden abgelehnt', async () => {

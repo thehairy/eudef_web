@@ -301,7 +301,7 @@ function exportJson() {
               data-testid="db-bundle-group-head"
               @click="toggle(g.via)"
             >
-              <span class="text-ink-dim">{{ open.has(g.via) ? '▾' : '▸' }}</span>
+              <span class="text-ink-dim"><EuGlyph :name="open.has(g.via) ? 'chevron-down' : 'chevron-right'" /></span>
               <b class="font-mono text-[14px] text-ink">{{ g.table }}</b>
               <EuChip size="s">
                 {{ g.area }}
@@ -328,7 +328,7 @@ function exportJson() {
                       <th
                         v-for="c in g.columns"
                         :key="c.name"
-                        class="px-3 py-2 font-mono font-semibold whitespace-nowrap text-ink"
+                        class="px-3 py-2 font-mono font-medium whitespace-nowrap text-ink"
                       >
                         {{ c.name }}
                       </th>
@@ -369,7 +369,7 @@ function exportJson() {
                   data-testid="db-bundle-browse"
                   @click="emit('browse', g.table, `${viaColumn(g)}:eq:${data.root.id}`)"
                 >
-                  Im Datagrid öffnen →
+                  Im Datagrid öffnen <EuGlyph name="arrow-right" />
                 </EuButton>
               </div>
             </template>

@@ -22,7 +22,7 @@ defineProps<{ blocks: MdBlock[], block: Record<MdBlock['kind'], string> }>()
           target="_blank"
           rel="noopener noreferrer"
           class="text-accent-text hover:underline"
-          :class="{ 'font-bold': s.bold, 'italic': s.italic }"
+          :class="{ 'font-semibold': s.bold, 'italic': s.italic }"
         >{{ s.text }}</a>
         <code
           v-else-if="s.code"
@@ -31,7 +31,7 @@ defineProps<{ blocks: MdBlock[], block: Record<MdBlock['kind'], string> }>()
         <span
           v-else
           :class="{
-            'font-bold text-ink': s.bold,
+            'font-semibold text-ink': s.bold,
             'italic': s.italic,
             'underline': s.underline,
             'line-through': s.strike,

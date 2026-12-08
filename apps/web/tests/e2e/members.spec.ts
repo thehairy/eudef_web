@@ -237,7 +237,7 @@ test.describe('Mitglieder & Organisation', () => {
     await page.getByTestId('rights-tab-members').click()
     await page.getByTestId('rights-member').selectOption({ label: callsign })
     await page.getByTestId('perm-person.notes').check()
-    await expect(page.getByTestId('effective-person.notes')).toContainText('✓ direkt')
+    await expect(page.getByTestId('effective-person.notes')).toContainText('direkt')
     await expect(page.getByTestId('grant-log')).toContainText(`${callsign}: „Interne Notizen lesen & schreiben“ vergeben`)
     await page.getByTestId('rights-tab-super').click()
     await expect(page.getByTestId('superusers')).toContainText(who('chief', info).callsign)

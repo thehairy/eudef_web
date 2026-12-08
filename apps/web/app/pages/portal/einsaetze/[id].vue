@@ -27,7 +27,7 @@ useSeoMeta({ title: () => `${ev.value?.title ?? 'Einsatz'} · EUDEF`, robots: 'n
       size="s"
       class="mb-4"
     >
-      ← Alle Missionen
+      <EuGlyph name="arrow-left" /> Alle Missionen
     </EuButton>
     <EventReport
       :event-id="id"

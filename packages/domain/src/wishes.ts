@@ -118,3 +118,68 @@ export function wishNotification(i: WishNotifyInput): { title: string, body: str
   const head = i.statusChanged || i.shippedNote ? WISH_STATUS_LABEL[i.status] : 'Neue Antwort'
   return { title: `${i.key} „${i.title}“: ${head}`.slice(0, 160), body: lines.join('\n') }
 }
+
+/* ---------- Umgebung bei Fehlermeldungen ---------- */
+
+/** Was ein BUG-Ticket über Browser und Bildschirm mitbringt (beim Einreichen erfasst, nur bei Fehlern) */
+export interface WishClient {
+  /** User-Agent des Browsers (gekürzt) */
+  ua: string
+  /** sichtbarer Bereich des Fensters in CSS-Pixeln */
+  viewport: { w: number, h: number }
+  /** ganzer Bildschirm in CSS-Pixeln */
+  screen: { w: number, h: number }
+  /** Pixelverhältnis (2 = Retina) */
+  dpr: number
+  touch: boolean
+  /** Sprache des Browsers, z. B. de-DE */
+  lang: string
+  /** hell/dunkel laut System */
+  dark: boolean | null
+}
+
+/** Browser, Version und Betriebssystem aus dem User-Agent, grob (reicht zum Nachstellen); Unbekanntes bleibt null */
+export function parseUserAgent(raw: string): { browser: string | null, version: string | null, os: string | null, mobile: boolean } {
+  // Nur einfache Muster ohne verschachtelte Wiederholung (Laufzeit linear), Länge begrenzt
+  const ua = raw.slice(0, 500)
+  const m = (re: RegExp) => re.exec(ua)?.[1] ?? null
+  let browser: string | null = null
+  let version: string | null = null
+  const pick = (name: string, re: RegExp) => {
+    const v = m(re)
+    if (v && !browser) {
+      browser = name
+      version = v.split('.')[0]!
+    }
+  }
+  pick('Edge', /Edg(?:A|iOS)?\/([\d.]+)/)
+  pick('Opera', /(?:OPR|OPT)\/([\d.]+)/)
+  pick('Samsung Internet', /SamsungBrowser\/([\d.]+)/)
+  pick('Firefox', /(?:Firefox|FxiOS)\/([\d.]+)/)
+  pick('Chrome', /(?:Chrome|CriOS)\/([\d.]+)/)
+  if (!browser && /Safari\//.test(ua)) pick('Safari', /Version\/([\d.]+)/)
+
+  let os: string | null = null
+  const ios = /iPhone|iPad|iPod/.test(ua) ? m(/ OS (\d+)[_ ]/) : null
+  const android = m(/Android (\d+(?:\.\d+)?)/)
+  if (ios) os = `iOS ${ios}`
+  else if (android) os = `Android ${android}`
+  else if (/Windows NT/.test(ua)) os = 'Windows'
+  else if (/CrOS/.test(ua)) os = 'ChromeOS'
+  else if (/Mac OS X|Macintosh/.test(ua)) os = 'macOS'
+  else if (/Linux/.test(ua)) os = 'Linux'
+  return { browser, version, os, mobile: /Mobi|iPhone/.test(ua) }
+}
+
+/** Kurzfassung für Ticket und Board: „Chrome 131 · Windows · Fenster 1440 × 900 · Bildschirm 2560 × 1440 @2x“ */
+export function wishClientSummary(c: WishClient): string {
+  const u = parseUserAgent(c.ua)
+  const parts = [
+    u.browser ? `${u.browser}${u.version ? ` ${u.version}` : ''}` : 'Browser unbekannt',
+    u.os ?? 'System unbekannt',
+    `Fenster ${c.viewport.w} × ${c.viewport.h}`,
+    `Bildschirm ${c.screen.w} × ${c.screen.h}${c.dpr !== 1 ? ` @${Number(c.dpr.toFixed(2))}x` : ''}`,
+  ]
+  if (c.touch) parts.push('Touch')
+  return parts.join(' · ')
+}

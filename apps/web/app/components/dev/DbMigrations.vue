@@ -103,7 +103,7 @@ const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one :
               :data-state="r.state"
               data-testid="db-mig-row"
             >
-              <td class="px-5 py-2 font-mono font-semibold text-ink">
+              <td class="px-5 py-2 font-mono font-medium text-ink">
                 {{ r.no }}
               </td>
               <td class="px-3 py-2 font-mono text-[12px]">

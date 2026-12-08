@@ -1,5 +1,5 @@
 /** Antwort-Formen der Wünsche-API (Board und eigene Tickets) */
-import type { WishKind, WishPriority, WishPullState, WishStatus } from '@eudef/domain'
+import type { WishClient, WishKind, WishPriority, WishPullState, WishStatus } from '@eudef/domain'
 
 export interface WishPull {
   number: number
@@ -36,6 +36,8 @@ export interface BoardWish {
   title: string
   body: string
   page: string | null
+  /** nur bei Fehlern: Browser und Bildschirm beim Einreichen, mit Kurzfassung */
+  client: (WishClient & { summary: string }) | null
   status: WishStatus
   priority: WishPriority
   assignee: { id: number, name: string } | null

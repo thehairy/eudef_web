@@ -146,7 +146,12 @@ const projectName = (id: string) => props.catalog?.find(p => p.projectId === id)
         data-testid="tc-reports-sync"
         @click="sync"
       >
-        {{ syncing ? 'Meldet …' : '↻ Jetzt melden' }}
+        <template v-if="syncing">
+          Meldet …
+        </template>
+        <template v-else>
+          <EuGlyph name="refresh" /> Jetzt melden
+        </template>
       </EuButton>
     </div>
     <p class="m-0 text-[12px] text-ink-muted">

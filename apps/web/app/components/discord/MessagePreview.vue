@@ -13,9 +13,9 @@ const isChild = (c: DcTopLevel): c is DcContainerChild => c.type !== 17
 const now = new Date().toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })
 const buttons = (c: DcContainerChild): DcLinkButton[] => (c.type === 1 ? c.components : [])
 const BLOCK: Record<MdBlock['kind'], string> = {
-  h1: 'text-[22px] font-bold leading-tight text-ink my-1',
-  h2: 'text-[19px] font-bold leading-tight text-ink my-1',
-  h3: 'text-[16px] font-bold leading-tight text-ink my-0.5',
+  h1: 'text-[22px] font-semibold leading-tight text-ink my-1',
+  h2: 'text-[19px] font-semibold leading-tight text-ink my-1',
+  h3: 'text-[16px] font-semibold leading-tight text-ink my-0.5',
   p: 'min-h-[1.375em]',
   sub: 'text-[12px] text-ink-dim',
   quote: 'border-l-4 border-line-strong pl-3',

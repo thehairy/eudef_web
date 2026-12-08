@@ -75,7 +75,7 @@ const stats = computed(() => {
           class="flex flex-wrap items-center gap-3.5 border-dashed"
           data-testid="dash-year-review"
         >
-          <span class="font-mono text-[28px] font-bold leading-none text-accent-text">{{ review.review.year }}</span>
+          <span class="font-mono text-[28px] font-medium leading-none text-accent-text">{{ review.review.year }}</span>
           <span class="flex-[1_1_220px] text-[14px]">
             <strong>Dein Jahr bei EUDEF ist da</strong>
             <span class="block text-[12px] text-ink-muted">{{ reviewTeaser }}</span>
@@ -166,7 +166,7 @@ const stats = computed(() => {
             @click="candidatesOpen = !candidatesOpen"
           >
             <EuLabel class="text-ink-muted flex items-center gap-1.5">
-              <span aria-hidden="true">{{ candidatesOpen ? '▾' : '▸' }}</span>ANWÄRTER IN AUFNAHME
+              <EuGlyph :name="candidatesOpen ? 'chevron-down' : 'chevron-right'" />ANWÄRTER IN AUFNAHME
             </EuLabel><span class="font-mono text-ink-muted text-[11px]">{{ candidates.length }} Anwärter<template v-if="readyCount"> · {{ readyCount }} bereit zur Übernahme</template></span>
           </button>
           <ul
@@ -181,7 +181,7 @@ const stats = computed(() => {
             >
               <NuxtLink
                 :to="`/portal/mitglieder/${an.id}`"
-                class="text-ink text-[14px] font-bold no-underline"
+                class="text-ink text-[14px] font-semibold no-underline"
               >
                 {{ an.callsign }}
               </NuxtLink><span class="text-ink-muted text-[12px]">seit {{ an.joinedOn ? fmtDay(an.joinedOn) : 'unbekannt' }} · Checkliste {{ an.done }} / {{ an.of }}</span><EuChip

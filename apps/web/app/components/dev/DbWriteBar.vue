@@ -72,7 +72,7 @@ async function stop() {
       data-testid="db-write-start"
       @click="asking = true"
     >
-      ✎ Schreibmodus …
+      <EuGlyph name="pencil" /> Schreibmodus …
     </EuButton>
     <template v-else>
       <EuField

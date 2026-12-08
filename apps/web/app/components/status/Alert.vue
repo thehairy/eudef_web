@@ -37,6 +37,6 @@ const alert = computed((): { state: StatusState, text: string } | null => {
     <NuxtLink
       to="/portal/status"
       class="ml-auto font-mono text-[12px] tracking-[0.06em] text-accent-text no-underline"
-    >ZUM STATUS →</NuxtLink>
+    >ZUM STATUS <EuGlyph name="arrow-right" /></NuxtLink>
   </div>
 </template>

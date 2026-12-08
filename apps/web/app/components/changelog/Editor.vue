@@ -297,7 +297,7 @@ async function pickImage(e: Event, target: 'cover' | number) {
             <div class="flex gap-0.5 rounded-t-md border border-b-0 border-line-control bg-surface-100 p-1">
               <button
                 type="button"
-                class="h-7.5 min-w-8 cursor-pointer rounded-sm border-0 bg-transparent text-[13px] font-bold text-ink-muted hover:bg-surface-300"
+                class="h-7.5 min-w-8 cursor-pointer rounded-sm border-0 bg-transparent text-[13px] font-semibold text-ink-muted hover:bg-surface-300"
                 aria-label="Fett"
                 @click="wrap(i, 'bold')"
               >
@@ -317,7 +317,7 @@ async function pickImage(e: Event, target: 'cover' | number) {
                 aria-label="Link"
                 @click="wrap(i, 'link')"
               >
-                ↗
+                <EuGlyph name="external" />
               </button>
               <button
                 type="button"

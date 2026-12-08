@@ -271,7 +271,7 @@ async function save() {
           <span
             class="w-3 font-mono text-[11px] text-ink-muted"
             aria-hidden="true"
-          >{{ isOpen(g.key) ? '▾' : '▸' }}</span>
+          ><EuGlyph :name="isOpen(g.key) ? 'chevron-down' : 'chevron-right'" /></span>
           <span
             v-if="g.color"
             class="size-2.5 rounded-full"
@@ -463,11 +463,11 @@ async function save() {
                 variant="ghost"
                 @click="emit('training')"
               >
-                Im Ausbildungscenter bearbeiten →
+                Im Ausbildungscenter bearbeiten <EuGlyph name="arrow-right" />
               </EuButton>
             </div>
             <div class="flex flex-wrap items-center gap-2.5 text-[14px] text-ink-soft">
-              <span class="font-mono text-[11px] text-ink-dim">→</span>
+              <span class="font-mono text-[11px] text-ink-dim"><EuGlyph name="arrow-right" /></span>
               dann
               <span
                 v-for="t in r.thenRoleIds"

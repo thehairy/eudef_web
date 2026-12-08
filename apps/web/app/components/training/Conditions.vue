@@ -204,7 +204,7 @@ function setAmount(c: RuleCondition, e: Event) {
         :aria-label="`Bedingung ${ci + 1} entfernen`"
         @click="list.splice(ci, 1)"
       >
-        ✕
+        <EuGlyph name="x" />
       </EuButton>
     </div>
     <div class="flex flex-wrap items-center gap-2">

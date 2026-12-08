@@ -113,7 +113,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
           :aria-label="`${KIND_LABEL[kindOf(b)]} entfernen`"
           @click="remove(i)"
         >
-          ✕
+          <EuGlyph name="x" />
         </EuButton>
       </div>
 
@@ -174,7 +174,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
             aria-label="Text entfernen"
             @click="b.components.splice(ti, 1)"
           >
-            ✕
+            <EuGlyph name="x" />
           </EuButton>
         </div>
         <EuButton
@@ -245,7 +245,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
             aria-label="Bild entfernen"
             @click="b.items.splice(ii, 1)"
           >
-            ✕
+            <EuGlyph name="x" />
           </EuButton>
         </div>
         <EuButton
@@ -311,7 +311,7 @@ const asChild = (c: DcTopLevel) => c as DcContainerChild
             aria-label="Knopf entfernen"
             @click="b.components.splice(bi, 1)"
           >
-            ✕
+            <EuGlyph name="x" />
           </EuButton>
         </div>
         <EuButton

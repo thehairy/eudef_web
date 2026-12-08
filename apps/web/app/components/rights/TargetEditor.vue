@@ -312,7 +312,14 @@ function setArea(keys: string[], on: boolean) {
             :variant="compare.keys.includes(p.key) ? 'ok' : 'dim'"
             class="ml-8 justify-self-start sm:ml-0 sm:justify-self-end"
           >
-            {{ compare.keys.includes(p.key) ? '✓' : '—' }} {{ compare.name }}
+            <EuGlyph
+              v-if="compare.keys.includes(p.key)"
+              name="check"
+            />
+            <template v-else>
+              —
+            </template>
+            {{ compare.name }}
           </EuChip>
         </div>
       </div>

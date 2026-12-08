@@ -105,7 +105,10 @@ const onDemand = computed(() => props.group.mode === 'on_demand')
       v-if="group.note"
       class="m-0 mb-3 flex gap-1.5 text-[13px] text-ink-soft"
     >
-      <span aria-hidden="true">💬</span>{{ group.note }}
+      <EuGlyph
+        name="message"
+        class="mt-[0.2em]"
+      />{{ group.note }}
     </p>
     <EuButton
       v-if="canOpen && onDemand"
@@ -139,7 +142,7 @@ const onDemand = computed(() => props.group.mode === 'on_demand')
         v-if="sec.note"
         class="m-0 mb-2 text-[12px] text-ink-soft"
       >
-        💬 {{ sec.note }}
+        <EuGlyph name="message" /> {{ sec.note }}
       </p>
       <ul
         class="m-0 grid list-none grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-2 p-0"
