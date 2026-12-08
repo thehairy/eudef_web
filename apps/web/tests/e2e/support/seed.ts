@@ -2,7 +2,7 @@
  * Erfundene Testdaten für die Browser-Tests (Präfix „E2E“). Wiederholbar: räumt vorher auf.
  * Nie gegen eine Datenbank mit echten Daten laufen lassen, die man behalten will.
  */
-import { and, createDb, eq, inArray, like, loadStoredModset, saveSlotList, saveStoredModset, schema as s, type Database, type StoredModset } from '@eudef/db'
+import { and, createDb, eq, inArray, like, loadStoredModset, or, saveSlotList, saveStoredModset, schema as s, type Database, type StoredModset } from '@eudef/db'
 import { callsignOf, discordIdOf, PEOPLE, type PersonKey } from './fixtures.ts'
 import { seedPersonnelBase } from './personnel-seed.ts'
 
@@ -14,7 +14,7 @@ async function id(q: Promise<[{ insertId: number }, unknown]>) {
   return (await q)[0].insertId
 }
 
-async function upsertBase(db: Database) {
+export async function upsertBase(db: Database) {
   const one = async <T extends { id: number }>(rows: Promise<T[]>, create: () => Promise<number>) => (await rows)[0]?.id ?? create()
   const career = await one(db.select({ id: s.career.id }).from(s.career).where(eq(s.career.name, 'E2E-Mannschaft')), () => id(db.insert(s.career).values({ name: 'E2E-Mannschaft' })))
   const track = await one(db.select({ id: s.rankTrack.id }).from(s.rankTrack).where(eq(s.rankTrack.code, 'E2E')), () => id(db.insert(s.rankTrack).values({ code: 'E2E', name: 'E2E-Tabelle', careerId: career })))
@@ -65,6 +65,7 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
     lastPromotionOn: null,
     isSuperuser: !!person.superuser,
     orgUnitId: null,
+    mentorId: null,
   }
   let memberId = existing?.id
   if (memberId) await db.update(s.member).set(values).where(eq(s.member.id, memberId))
@@ -78,6 +79,9 @@ export async function resetPerson(db: Database, key: PersonKey, variant: 1 | 2) 
   await db.delete(s.loginLog).where(eq(s.loginLog.memberId, memberId))
   await db.delete(s.accountSetting).where(eq(s.accountSetting.memberId, memberId))
   await db.delete(s.recordEntry).where(eq(s.recordEntry.memberId, memberId))
+  // AAR Schritt 7: Anwärter-Bewertungen
+  await db.delete(s.candidateReview).where(or(eq(s.candidateReview.candidateId, memberId), eq(s.candidateReview.reviewerId, memberId)))
+  await db.delete(s.candidateVerdict).where(eq(s.candidateVerdict.candidateId, memberId))
   // Phase 7: Korrekturen, Beförderungen, Sanktionen
   await db.delete(s.recordFix).where(eq(s.recordFix.memberId, memberId))
   await db.delete(s.promotionPlan).where(eq(s.promotionPlan.memberId, memberId))

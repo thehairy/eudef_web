@@ -8,6 +8,7 @@ import {
   type UnlockContext, unlockRuleText,
 } from '@eudef/domain'
 import { trackingOf } from './aar-stats.ts'
+import { candidateStatusOf } from './candidates.ts'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
 import { takeoverRank } from './member-admin.ts'
@@ -226,6 +227,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   const aarTracking = personFeedback
     ? await trackingOf(db, memberId, { anonymous: !viewer.permissions.includes('feedback.view'), seeRestricted: viewer.permissions.includes('feedback.worst') })
     : null
+  /* AAR Schritt 7: Stand als Anwärter (selbst, Mentor, Prüfende, „Mentoren zuweisen“) */
+  const candidateStatus = await candidateStatusOf(db, memberId, { id: viewer.memberId, callsign: '', permissions: viewer.permissions, isSuperuser: viewer.isSuperuser })
   if (access.self || access.admin) {
     header.heldHours = hours.totals.held
     header.heldText = hours.held.map(h => `${String(h.hours).replace('.', ',')} h aus „${h.title}“`).join(', ')
@@ -288,6 +291,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     hours,
     personFeedback,
     aarTracking,
+    candidateStatus,
     /** Feedback an die Person löschen (nur Superuser) */
     feedbackDelete: !!viewer.isSuperuser && !!personFeedback,
     totals,

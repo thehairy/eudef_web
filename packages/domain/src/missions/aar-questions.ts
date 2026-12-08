@@ -29,6 +29,8 @@ export const AAR_SECTIONS = [
   { key: 'role', label: 'Eigene Rolle' },
   { key: 'equipment', label: 'Ausrüstung' },
   { key: 'comments', label: 'Kommentare' },
+  /* AAR Schritt 7: Bogen, mit dem Bewerter einen Anwärter bewerten (nicht Teil des Feedbackbogens) */
+  { key: 'candidate', label: 'Anwärter-Bewertung' },
 ] as const
 export type AarSection = (typeof AAR_SECTIONS)[number]['key']
 export const AAR_SECTION_KEYS = AAR_SECTIONS.map(x => x.key) as unknown as readonly [AarSection, ...AarSection[]]
@@ -71,9 +73,11 @@ export interface AarConditions {
   hasLead: boolean
   /** Nur Führer dieser Ebenen (Führungsebene der eigenen Rolle); leer = alle */
   leadLevels: LeadLevel[]
+  /** Nur Abschnitt „Anwärter-Bewertung“: in diesen Varianten des Bogens; leer = beide */
+  candidateForms: ('full' | 'simple')[]
 }
 
-export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null, extraBlock: false, hasLead: false, leadLevels: [] }
+export const EMPTY_CONDITIONS: AarConditions = { eventTypes: [], respondent: 'all', roleIds: [], areaIds: [], ifAnswer: null, extraBlock: false, hasLead: false, leadLevels: [], candidateForms: [] }
 
 export interface AarQuestion {
   id: number
@@ -116,7 +120,7 @@ export interface AarFormTarget { id: number | null, name: string, sub?: string }
 export interface AarFormItem { question: AarQuestion, targets: AarFormTarget[] }
 
 export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): boolean {
-  if (!q.active) return false
+  if (!q.active || q.section === 'candidate') return false
   const c = q.conditions
   if (c.eventTypes.length && !c.eventTypes.includes(ctx.eventType)) return false
   if (c.respondent === 'zeus' && !ctx.isZeus) return false
@@ -377,6 +381,7 @@ export function aarQuestionError(q: AarQuestionInput, ctx: { selfId: number | nu
     if (opts.some(o => o.length > 120)) return 'Optionen höchstens 120 Zeichen.'
   }
   if (q.target !== 'none' && q.type === 'person') return '„Person wählen“ geht nur bei „Einmal je Bogen“.'
+  if (q.section === 'candidate' && (q.target !== 'none' || q.type === 'person')) return 'In der Anwärter-Bewertung gibt es nur Fragen „Einmal je Bogen“ ohne Personenwahl.'
   const c = q.conditions.ifAnswer
   if (c) {
     if (c.questionId === ctx.selfId) return 'Eine Frage kann nicht von sich selbst abhängen.'

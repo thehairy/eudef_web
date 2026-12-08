@@ -12,6 +12,7 @@ import { leadOf } from './aar-lead.ts'
 import { previousEventValues } from './aar-stats.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
+import { candidateEventView } from './candidates.ts'
 import { topImages } from './gallery.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
@@ -365,6 +366,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     absences: absenceRows,
     openRequests,
     feedback: fbView,
+    /** Anwärter-Bewertung (AAR Schritt 7): Bögen für die ansehende Person bzw. eigener Stand als Anwärter */
+    candidates: aar ? await candidateEventView(db, aar.id, v) : null,
     edits: edits.map(e => ({ id: e.id, at: e.at, by: e.by ?? '', text: e.text })),
     perms: { lead: rights.lead, edit: rights.edit, absences: canAbs, personFeedback: true, decideOff: v.permissions.includes('signup.offConfirm') || rights.lead, delete: !!v.isSuperuser },
     editData,
