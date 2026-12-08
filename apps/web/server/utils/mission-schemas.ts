@@ -52,7 +52,13 @@ export const DetailsSchema = z.object({
   dlcIds: z.array(z.number().int().positive()).max(30),
   zeusIds: z.array(z.number().int().positive()).max(10),
   builderId: z.number().int().positive().nullable(),
-  training: z.object({ areaId: z.number().int().positive(), trainerId: z.number().int().positive().nullable(), contents: z.array(z.string().max(200)).max(50) }).nullable().optional(),
+  training: z.object({
+    areaId: z.number().int().positive(),
+    trainerId: z.number().int().positive().nullable(),
+    contents: z.array(z.string().max(200)).max(50),
+    /* LMS-Skills, die der Ausbilder nach dem AAR als bestanden meldet (Skilltree Phase 4) */
+    skills: z.array(z.object({ projectId: z.string().min(1).max(128), skillId: z.string().min(1).max(128), name: z.string().max(256) })).max(20).optional(),
+  }).nullable().optional(),
   /** Eigener Ablauf des Abends; null = Standard */
   schedule: z.array(z.object({ at: z.string().max(12), title: z.string().max(30), text: z.string().max(90) })).max(8).nullable().optional(),
 })

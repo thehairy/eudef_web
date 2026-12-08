@@ -91,6 +91,7 @@ const facts = computed(() => {
     ...(x.dlcs.length ? [['DLC', x.dlcs.map(d => d.name).join(', ')]] : []),
     ...(x.training ? [['Ausbildung', `${x.training.area} · Ausbilder ${x.training.trainer || x.zeus[0]?.callsign || '–'}`]] : []),
     ...(x.training?.contents.length ? [['Inhalte', x.training.contents.join(' · ')]] : []),
+    ...(x.training?.skills.length ? [['Skilltree', x.training.skills.map(k => k.name || k.skillId).join(' · ')]] : []),
   ] as [string, string][]
 })
 const STATUS_LABEL: Record<string, string> = { yes: 'Ja', later: 'Später', no: 'Nein', reserve: 'Reserve', leave: 'Urlaub' }
@@ -159,7 +160,7 @@ async function openDetails() {
     dlcIds: x.dlcs.map(d => d.id),
     zeusIds: x.zeus.map(z => z.id),
     builderId: x.builder?.id ?? null,
-    training: x.training ? { areaId: x.training.areaId, trainerId: x.training.trainerId, contents: [...x.training.contents] } : null,
+    training: x.training ? { areaId: x.training.areaId, trainerId: x.training.trainerId, contents: [...x.training.contents], skills: x.training.skills.map(k => ({ ...k })) } : null,
     schedule: x.schedule ? x.schedule.map(s => ({ ...s })) : null,
   }
 }
@@ -1042,6 +1043,12 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :date-text="dateText"
           :time-text="`${berlinTime(m.endsAt)} Uhr`"
           @published="aarPublished"
+        />
+        <MissionSkillPass
+          v-if="m.type === 'training' && m.training?.skills.length"
+          :key="`skills-${m.operationId ?? 0}`"
+          :mission-id="m.id"
+          class="mt-6 w-full"
         />
       </template>
 

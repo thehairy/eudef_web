@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "2bf98e32-d6af-4118-9cd0-40e9714e895d",
+  "id": "78050347-fdd0-480b-a5d9-0f0dd9418007",
   "prevId": "d61a7c0a-e497-4f32-873f-9228e9b24753",
   "tables": {
     "account_setting": {
@@ -6510,14 +6510,6 @@
         },
         "feedback_required": {
           "name": "feedback_required",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "extra_feedback": {
-          "name": "extra_feedback",
           "type": "boolean",
           "primaryKey": false,
           "notNull": true,
@@ -13572,6 +13564,223 @@
           "name": "milestone_id",
           "columns": [
             "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "mission_skill": {
+      "name": "mission_skill",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "mission_id": {
+          "name": "mission_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lms_project_id": {
+          "name": "lms_project_id",
+          "type": "varchar(128)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lms_skill_id": {
+          "name": "lms_skill_id",
+          "type": "varchar(128)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "lms_name": {
+          "name": "lms_name",
+          "type": "varchar(256)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "sort": {
+          "name": "sort",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "mission_skill_uq": {
+          "name": "mission_skill_uq",
+          "columns": [
+            "mission_id",
+            "lms_project_id",
+            "lms_skill_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "mission_skill_mission_id_mission_id_fk": {
+          "name": "mission_skill_mission_id_mission_id_fk",
+          "tableFrom": "mission_skill",
+          "tableTo": "mission",
+          "columnsFrom": [
+            "mission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mission_skill_id": {
+          "name": "mission_skill_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "mission_skill_pass": {
+      "name": "mission_skill_pass",
+      "columns": {
+        "skill_id": {
+          "name": "skill_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "by_id": {
+          "name": "by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "passed_at": {
+          "name": "passed_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "enum('pending','ok','approval','error')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'pending'"
+        },
+        "detail": {
+          "name": "detail",
+          "type": "varchar(512)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "tries": {
+          "name": "tries",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "next_try_at": {
+          "name": "next_try_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "mission_skill_pass_member_idx": {
+          "name": "mission_skill_pass_member_idx",
+          "columns": [
+            "member_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "mission_skill_pass_skill_id_mission_skill_id_fk": {
+          "name": "mission_skill_pass_skill_id_mission_skill_id_fk",
+          "tableFrom": "mission_skill_pass",
+          "tableTo": "mission_skill",
+          "columnsFrom": [
+            "skill_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mission_skill_pass_member_id_member_id_fk": {
+          "name": "mission_skill_pass_member_id_member_id_fk",
+          "tableFrom": "mission_skill_pass",
+          "tableTo": "member",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "mission_skill_pass_by_id_member_id_fk": {
+          "name": "mission_skill_pass_by_id_member_id_fk",
+          "tableFrom": "mission_skill_pass",
+          "tableTo": "member",
+          "columnsFrom": [
+            "by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "mission_skill_pass_skill_id_member_id_pk": {
+          "name": "mission_skill_pass_skill_id_member_id_pk",
+          "columns": [
+            "skill_id",
+            "member_id"
           ]
         }
       },

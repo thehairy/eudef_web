@@ -14,6 +14,7 @@ import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
 import { sortByName } from './mission-admin.ts'
 import { modsetVersions } from './modset.ts'
+import { writeMissionSkills } from './skilltree-missions.ts'
 import { loadPublishedLanding } from './landing.ts'
 import { guestSettings } from './public-mission.ts'
 import type { Db } from './people.ts'
@@ -42,7 +43,7 @@ export interface MissionDetailsInput {
   /** Reihenfolge: erster = Hauptzeus */
   zeusIds: number[]
   builderId: number | null
-  training?: { areaId: number, trainerId: number | null, contents: string[] } | null
+  training?: { areaId: number, trainerId: number | null, contents: string[], skills?: { projectId: string, skillId: string, name: string }[] } | null
   /** Eigener Ablauf des Abends; null = Standard aus der Landingpage, fehlend = unverändert (nur beim Bearbeiten) */
   schedule?: ScheduleStep[] | null
 }
@@ -138,6 +139,7 @@ async function writeDetails(tx: Tx, missionId: number, i: MissionDetailsInput) {
   if (i.type === 'training' && i.training) {
     await tx.insert(s.missionTraining).values({ missionId, areaId: i.training.areaId, trainerId: i.training.trainerId, contents: i.training.contents.map(x => x.trim()).filter(Boolean).slice(0, 50) })
   }
+  await writeMissionSkills(tx, missionId, i.type === 'training' ? (i.training?.skills ?? []) : [])
 }
 
 async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {

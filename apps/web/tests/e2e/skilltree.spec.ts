@@ -28,7 +28,7 @@ test.describe('Skilltree-Anbindung', () => {
   test('einrichten, verknüpfen, bestätigen, Fortschritt anzeigen', async ({ browser }, info) => {
     // Die Anbindung ist eine globale Einstellung: Desktop und Handy gleichzeitig würden sich gegenseitig überschreiben
     test.skip(info.project.name === 'mobile', 'nur Desktop (globale Einstellung)')
-    await reset('lmsadmin', info)
+    const { memberId: adminId } = await reset('lmsadmin', info)
     await reset('lmsmentor', info)
     const { memberId: learnerId } = await reset('learner', info)
     const username = 'e2e-lernender'
@@ -237,6 +237,70 @@ test.describe('Skilltree-Anbindung', () => {
       const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
       try {
         await dropE2eMilestones(db, ms)
+      }
+      finally {
+        await pool.end()
+      }
+    }
+    // Phase 4: Ausbildungsmission mit LMS-Skill; nach dem AAR hakt der Lehrgangsleiter „bestanden“ ab → sofort gemeldet
+    let missionId: number
+    {
+      const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+      try {
+        await db.delete(s.operation).where(eq(s.operation.title, 'E2E-Funklehrgang Abschluss'))
+        await db.delete(s.mission).where(eq(s.mission.title, 'E2E-Funklehrgang Abschluss'))
+        const [ar] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.name, 'E2E-Bereich'))
+        const startsAt = new Date('2026-11-25T18:00:00Z')
+        const [mi] = await db.insert(s.mission).values({ type: 'training', status: 'ended', title: 'E2E-Funklehrgang Abschluss', mapName: 'E2E-Insel', startsAt, endsAt: new Date('2026-11-25T21:00:00Z'), publishedAt: startsAt, signupOpensAt: new Date('2026-11-18T18:00:00Z') })
+        missionId = mi.insertId
+        await db.insert(s.missionTraining).values({ missionId, areaId: ar!.id, trainerId: null, contents: ['Funkdisziplin'] })
+        await db.insert(s.missionZeus).values({ missionId, memberId: adminId!, position: 1 })
+        await db.insert(s.missionUptier).values([{ missionId, stage: 1, at: new Date('2026-11-22T18:00:00Z') }, { missionId, stage: 2, at: new Date('2026-11-24T18:00:00Z') }])
+        await db.insert(s.missionSkill).values({ missionId, lmsProjectId: 'e2e-grundausbildung', lmsSkillId: 'funkdisziplin', lmsName: 'Funkdisziplin' })
+        const [op] = await db.insert(s.operation).values({ missionId, type: 'training', title: 'E2E-Funklehrgang Abschluss', date: '2026-11-25' })
+        await db.insert(s.participation).values({ operationId: op.insertId, memberId: learnerId!, roleName: 'Teilnehmer', areaId: ar!.id })
+      }
+      finally {
+        await pool.end()
+      }
+    }
+    const lead = await browser.newPage()
+    await login(lead, 'lmsmentor', info)
+    await lead.goto(`/portal/missionen/${missionId}?tab=aar`)
+    const pass = lead.getByTestId('skill-pass')
+    await expect(pass).toContainText('Funkdisziplin')
+    const passRow = pass.getByTestId('skill-pass-row').filter({ hasText: who('learner', info).callsign })
+    await passRow.getByRole('checkbox').click()
+    await expect(lead.locator('[data-slot="title"]', { hasText: 'Bestanden: 1 Person(en). Skilltree: 1 eingetragen.' })).toBeVisible()
+    await expect(passRow.getByTestId('skill-pass-status')).toHaveText('IM SKILLTREE')
+    await expect(passRow.getByRole('checkbox')).toBeDisabled()
+    await pass.scrollIntoViewIfNeeded()
+    await shot(lead, '9-ausbildung-bestanden')
+    await lead.close()
+    // Skills an der Mission ändern (Event-Details bearbeiten): zweiten Skill hinzufügen
+    await admin.goto(`/portal/missionen/${missionId}`)
+    await admin.getByTestId('mission-actions').click()
+    await admin.getByRole('menuitem', { name: /Event-Details bearbeiten/ }).click()
+    const picker = admin.getByTestId('training-skills')
+    await expect(picker.getByTestId('training-skill')).toHaveCount(1)
+    await picker.getByTestId('training-skill-pick').selectOption('sitrep')
+    await picker.getByTestId('training-skill-add').click()
+    await expect(picker.getByTestId('training-skill')).toHaveCount(2)
+    await picker.scrollIntoViewIfNeeded()
+    await shot(admin, '9a-mission-skills-bearbeiten')
+    await admin.getByTestId('details-save').click()
+    await expect(admin.getByText('Event-Details gespeichert.', { exact: true })).toBeVisible()
+    await admin.getByRole('tab', { name: /After Action Report/ }).click()
+    await expect(admin.getByTestId('skill-pass').getByRole('button', { name: 'Alle bestanden' })).toHaveCount(2)
+    // der Lernende sieht es, kann aber nichts ändern
+    await learner.goto(`/portal/missionen/${missionId}?tab=aar`)
+    await expect(learner.getByTestId('skill-pass').getByTestId('skill-pass-status')).toHaveText('IM SKILLTREE')
+    await expect(learner.getByTestId('skill-pass').getByRole('button', { name: 'Alle bestanden' })).toHaveCount(0)
+    {
+      const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+      try {
+        await db.delete(s.operation).where(eq(s.operation.missionId, missionId))
+        await db.delete(s.mission).where(eq(s.mission.id, missionId))
       }
       finally {
         await pool.end()

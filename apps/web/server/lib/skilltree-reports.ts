@@ -15,14 +15,13 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { toRuleCondition } from './mission-data.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
-import { reportSkilltreeSkill, type SkillEventResult } from './skilltree-report.ts'
-import { type Fetcher, isReady, loadSkilltree, type SkilltreeEnv, usable } from './skilltree.ts'
+import { reportOutcome, reportSkilltreeSkill, retryAfterMs } from './skilltree-report.ts'
+import { runMissionSkillReports } from './skilltree-missions.ts'
+import { type Fetcher, isReady, loadSkilltree, type SkilltreeConfig, type SkilltreeEnv, usable } from './skilltree.ts'
 import { trainingProgress } from './training.ts'
 
 /** Höchstzahl Meldungen je Lauf (Cron auf dem Webhosting: kurz halten, der Rest folgt im nächsten Lauf) */
-const MAX_PER_RUN = 40
-/** Wartezeit nach einem Fehler: 15 min, verdoppelt je Versuch, höchstens 24 h */
-const retryAfterMs = (tries: number) => Math.min(15 * 60_000 * 2 ** Math.max(0, tries - 1), 24 * 3_600_000)
+export const MAX_PER_RUN = 40
 
 export interface SkilltreeReportInput {
   areaId: number
@@ -177,33 +176,30 @@ async function labelsFor(db: Db) {
 }
 
 /**
- * Antwort des LMS auswerten (SkillEventsTransactionalService, 5.0.5): angerechnet; Genehmigung angefragt (auch „schon
- * angefragt“); „This skill reached its maximum points“ = hatte den Skill schon (LMS ändert nichts, keine Anfrage);
- * sonst nicht angerechnet (Abhängigkeiten, Zeitfenster, Gruppe aus). 2xx ohne lesbare Antwort gilt als angerechnet.
- */
-export function reportOutcome(r: SkillEventResult | null | undefined): 'applied' | 'approval' | 'already' | 'notApplied' {
-  // Antwort ohne lesbares JSON trotz 2xx: wie bisher als angenommen werten
-  if (!r || r.skillApplied) return 'applied'
-  const why = r.explanation ?? ''
-  if (/approval/i.test(why)) return 'approval'
-  if (/maximum points/i.test(why)) return 'already'
-  return 'notApplied'
-}
-
-/**
  * Job `skilltree:reports`: erfüllte Meldungen ins LMS schicken. Nur Mitglieder mit bestätigter Verknüpfung; je
  * Meldung und Mitglied einmal (Fehler mit wachsender Wartezeit erneut). `null` = Anbindung aus.
  */
 export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch, now = new Date()) {
   const cfg = await loadSkilltree(db, env)
   if (!isReady(cfg)) return null
+  const out: ReportRunResult = { checked: 0, sent: 0, approval: 0, already: 0, errors: 0, deferred: 0 }
+  const left = await runAreaReports(db, cfg, fetcher, now, out)
+  // danach „bestanden“ aus Ausbildungsmissionen, mit dem Rest des Kontingents
+  await runMissionSkillReports(db, cfg, fetcher, now, out, left)
+  return out
+}
+
+/** Zähler eines Laufs (Bereichs-Meldungen und Ausbildungsmissionen zusammen) */
+export interface ReportRunResult { checked: number, sent: number, approval: number, already: number, errors: number, deferred: number }
+
+/** Bereichs-Meldungen; gibt das restliche Kontingent zurück */
+async function runAreaReports(db: Db, cfg: SkilltreeConfig, fetcher: Fetcher, now: Date, out: ReportRunResult): Promise<number> {
   const reports = await loadReports(db)
-  const out = { checked: 0, sent: 0, approval: 0, already: 0, errors: 0, deferred: 0 }
-  if (!reports.length) return out
+  if (!reports.length) return MAX_PER_RUN
   const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username, callsign: s.member.callsign })
     .from(s.skilltreeLink).innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
     .where(and(isNotNull(s.skilltreeLink.confirmedAt), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
-  if (!links.length) return out
+  if (!links.length) return MAX_PER_RUN
   const ids = links.map(l => l.memberId)
   const [{ progress }, sent, labels] = await Promise.all([
     trainingProgress(db, ids),
@@ -269,5 +265,5 @@ export async function runSkilltreeReports(db: Db, env: SkilltreeEnv, fetcher: Fe
       }, now)
     }
   }
-  return out
+  return budget
 }
