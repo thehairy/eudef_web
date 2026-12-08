@@ -477,6 +477,13 @@
       "when": 1796767874519,
       "tag": "0068_aar_fachfuehrung",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "5",
+      "when": 1796769414593,
+      "tag": "0069_live_rev",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,9 @@
  * eine Seite sie noch verwendet. Deshalb lädt jede neu angezeigte Seite nach, ebenso beim Zurückkehren in den Tab
  * und, mit `poll`, regelmäßig im Hintergrund.
  */
-export function useNextMission(opts: { poll?: number } = {}) {
+import { LIVE_POLL_SLOW_MS } from '@eudef/domain'
+
+export function useNextMission(opts: { poll?: number, live?: boolean } = {}) {
   // Nur Mitglieder sehen Missionen; Seiten für Anwärter ohne Freischaltung und Gesperrte zeigen keinen Countdown
   const { me } = useAuth()
   const member = me.value?.state === 'member'
@@ -25,6 +27,8 @@ export function useNextMission(opts: { poll?: number } = {}) {
   const reload = () => {
     if (document.visibilityState === 'visible') void refresh()
   }
+  // Live-Aktualisierung (Dashboard): neue Missionen, Anmeldungen und Slots ohne Neuladen
+  if (opts.live && member) useLiveRefresh(['missions'], () => load(), { interval: LIVE_POLL_SLOW_MS })
   onMounted(() => {
     // Beim ersten Laden kommen die Daten frisch vom Server; danach (Seitenwechsel im Portal) nachladen
     if (status.value === 'success' && !useNuxtApp().isHydrating) void refresh()

@@ -573,7 +573,8 @@ function resultText(m: MissionRow, table: Standing[], events: number, siteUrl: s
  */
 export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
   const st = await loadBingoSettings(db)
-  const res = { dealt: 0, finished: 0, posted: 0 }
+  /** changed: Missionen, deren Runde ausgeteilt oder abgeschlossen wurde (Live-Aktualisierung des Reiters) */
+  const res = { dealt: 0, finished: 0, posted: 0, changed: [] as number[] }
   if (!st.enabled) return res
   const recent = await db.select({ id: s.mission.id }).from(s.mission).where(and(
     inArray(s.mission.status, ['published', 'ended']), lte(s.mission.startsAt, now), gte(s.mission.endsAt, new Date(now.getTime() - 6 * HOUR)),
@@ -592,7 +593,10 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
     }
     const had = (await db.select({ id: s.bingoRound.missionId }).from(s.bingoRound).where(eq(s.bingoRound.missionId, id))).length
     await ensureRound(db, m, st, now)
-    if (!had && phase === 'live') res.dealt++
+    if (!had && phase === 'live') {
+      res.dealt++
+      res.changed.push(id)
+    }
     await autoReports(db, m, st, now)
     if (phase !== 'over') continue
     const d = await loadRound(db, m, st, now)
@@ -600,6 +604,7 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
     const [upd] = await db.update(s.bingoRound).set({ finishedAt: now }).where(and(eq(s.bingoRound.missionId, id), isNull(s.bingoRound.finishedAt)))
     if (!upd.affectedRows) continue
     res.finished++
+    res.changed.push(id)
     await announceWinners(db, id, now)
     const target = discord.bingo
     if (discord.enabled && target.enabled && target.channelId && d.cards.size) {
