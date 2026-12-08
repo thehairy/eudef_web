@@ -43,6 +43,8 @@ const num = (e: Event) => {
   const v = (e.target as HTMLInputElement).value.trim().replace(',', '.')
   return v === '' || !Number.isFinite(Number(v)) ? null : Number(v)
 }
+/** Ein Wert fehlt noch: Hinweis statt Fehler, geprüft wird erst mit beiden */
+const half = (a: number | null, b: number | null) => ((a === null) === (b === null) ? null : `(${a === null ? 'Von' : 'Bis'}-Wert fehlt, noch keine Prüfung)`)
 function saveRadio(r: RadioRow, patch: Partial<RadioRow>) {
   const x = { ...r, ...patch }
   return send({ op: 'radioDevice', id: r.id, reach: x.reach, tuning: x.tuning, bandMin: x.bandMin, bandMax: x.bandMax, recMin: x.recMin, recMax: x.recMax, blocks: x.blocks, channels: x.channels }, `${r.name} gespeichert.`)
@@ -412,7 +414,7 @@ const LISTS = computed(() => [
                   :disabled="busy"
                   @change="(e: Event) => saveRadio(r, { [f]: num(e) })"
                 />
-                MHz <span class="text-ink-dim">(sonst rot)</span>
+                MHz <span class="text-ink-dim">{{ half(r.bandMin, r.bandMax) ?? '(sonst rot)' }}</span>
               </span>
               <span class="flex items-center gap-1.5">
                 Empfohlen
@@ -427,7 +429,7 @@ const LISTS = computed(() => [
                   :disabled="busy"
                   @change="(e: Event) => saveRadio(r, { [f]: num(e) })"
                 />
-                MHz <span class="text-ink-dim">(sonst gelb)</span>
+                MHz <span class="text-ink-dim">{{ half(r.recMin, r.recMax) ?? '(sonst gelb)' }}</span>
               </span>
             </div>
             <div
