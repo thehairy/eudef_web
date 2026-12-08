@@ -34,9 +34,9 @@ function delta(now: number | null | undefined, q: ResultQuestion) {
   if (now == null || !q.prev) return null
   const d = Math.round((now - q.prev.value) * 10) / 10
   const unit = q.type === 'scale' ? '' : ' %'
-  if (d === 0) return { icon: '', text: `gleich wie ${q.prev.title}`, cls: 'text-ink-muted', title: q.prev.title }
+  if (d === 0) return { icon: null, text: `gleich wie ${q.prev.title}`, cls: 'text-ink-muted', title: q.prev.title }
   return {
-    icon: d > 0 ? '▲' : '▼',
+    icon: d > 0 ? 'chevron-up' as const : 'chevron-down' as const,
     text: `${d > 0 ? '+' : '−'}${fmtAvg(Math.abs(d))}${unit} ggü. ${q.prev.title}`,
     cls: d > 0 ? 'text-ok-text' : 'text-danger-text',
     title: `Vorheriges Event derselben Art: ${q.prev.title} (${fmtAvg(q.prev.value)}${q.type === 'scale' ? ' / 5' : ' %'})`,
@@ -69,10 +69,11 @@ const texts = computed(() => AAR_SECTIONS.flatMap(s => props.questions.filter(q 
           :title="delta(q.avg, q)!.title"
           :data-testid="`fbr-delta-${q.key ?? q.id}`"
         >
-          <span
+          <EuGlyph
+            v-if="delta(q.avg, q)!.icon"
+            :name="delta(q.avg, q)!.icon!"
             :class="delta(q.avg, q)!.cls"
-            aria-hidden="true"
-          >{{ delta(q.avg, q)!.icon }}</span>
+          />
           <span class="text-ink-muted"> {{ delta(q.avg, q)!.text }}</span>
         </div>
       </div>
@@ -121,10 +122,11 @@ const texts = computed(() => AAR_SECTIONS.flatMap(s => props.questions.filter(q 
           :data-testid="`fbr-delta-${q.key ?? q.id}`"
         >
           <span class="text-ink-muted">Ja {{ fmtAvg(q.share) }} % · </span>
-          <span
+          <EuGlyph
+            v-if="delta(q.share, q)!.icon"
+            :name="delta(q.share, q)!.icon!"
             :class="delta(q.share, q)!.cls"
-            aria-hidden="true"
-          >{{ delta(q.share, q)!.icon }}</span>
+          />
           <span class="text-ink-muted"> {{ delta(q.share, q)!.text }}</span>
         </div>
       </div>

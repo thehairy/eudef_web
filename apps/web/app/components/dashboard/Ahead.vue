@@ -193,7 +193,7 @@ const myMissions = computed(() => upcoming.value.map(m => ({
                 <EuTypeChip :type="sel.type" />
                 <span
                   v-if="sel.eventNo"
-                  class="font-mono text-[12px] font-semibold text-ink-soft"
+                  class="font-mono text-[12px] font-medium text-ink-soft"
                 >#{{ sel.eventNo }}</span>
               </div>
               <h3 class="m-0 mt-1.5 font-display text-[30px] font-bold uppercase leading-none">
@@ -320,7 +320,7 @@ const myMissions = computed(() => upcoming.value.map(m => ({
             <NuxtLink
               to="/portal/missionen"
               class="font-mono text-[12px] text-accent-text no-underline hover:underline"
-            >Alle Missionen →</NuxtLink>
+            >Alle Missionen <EuGlyph name="arrow-right" /></NuxtLink>
           </EuCardHead>
           <ul
             v-if="myMissions.length"

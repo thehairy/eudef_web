@@ -10,7 +10,7 @@
 import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, sql } from '@eudef/db'
 import {
   cleanFileName, DEPLOY_TICKET_MODES, isWishClosed, shipState, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES, WISH_PRIORITY_LABEL,
-  WISH_STATUS_LABEL, WISH_STATUSES, wishKey, wishNotification, type WishKind, type WishPullState, type WishStatus,
+  WISH_STATUS_LABEL, WISH_STATUSES, wishClientSummary, wishKey, wishNotification, type WishKind, type WishPullState, type WishStatus,
 } from '@eudef/domain'
 import { z } from 'zod'
 import { sniffImage } from './briefing-attachments.ts'
@@ -33,14 +33,44 @@ const STAGED_LIMIT = 20
 const Page = z.string().trim().max(255).transform(v => (/^\/portal(\/[\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
 const FileIds = z.array(z.number().int().positive()).max(WISH_FILES.maxPerTicket).default([])
 
+const Size = z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) })
+/** Browser und Bildschirm beim Einreichen; gespeichert nur bei Fehlern (BUG) */
+export const ClientInput = z.object({
+  ua: z.string().max(1000).transform(v => v.slice(0, 400)),
+  viewport: Size,
+  screen: Size,
+  dpr: z.number().min(0.1).max(10),
+  touch: z.boolean(),
+  lang: z.string().max(35).default(''),
+  dark: z.boolean().nullable().default(null),
+})
+
+const Title = z.string().trim().min(3, 'Bitte einen kurzen Titel angeben (mind. 3 Zeichen).').max(160)
+const Body = z.string().trim().min(1, 'Bitte beschreiben, worum es geht.').max(5000)
+const MessageFiles = FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`))
+
 export const SubmitInput = z.object({
   kind: z.enum(WISH_KINDS),
-  title: z.string().trim().min(3, 'Bitte einen kurzen Titel angeben (mind. 3 Zeichen).').max(160),
-  body: z.string().trim().min(1, 'Bitte beschreiben, worum es geht.').max(5000),
+  title: Title,
+  body: Body,
   page: Page.default(''),
-  fileIds: FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`)),
+  fileIds: MessageFiles,
+  /** fehlt oder ist kaputt: Ticket geht trotzdem durch, nur ohne Umgebung */
+  client: ClientInput.nullable().catch(null).default(null),
 })
-export type SubmitInput = z.infer<typeof SubmitInput>
+export type SubmitInput = z.input<typeof SubmitInput>
+
+/** Ticket direkt im Board anlegen (Superuser): mit Priorität, Stand und Zuständigkeit */
+export const CreateInput = z.object({
+  kind: z.enum(WISH_KINDS),
+  title: Title,
+  body: Body,
+  status: z.enum(['new', 'planned', 'progress']).default('new'),
+  priority: z.enum(WISH_PRIORITIES).default('mid'),
+  assigneeId: z.number().int().positive().nullable().default(null),
+  fileIds: MessageFiles,
+})
+export type CreateInput = z.input<typeof CreateInput>
 
 export const ReplyInput = z.object({
   body: z.string().trim().max(5000).default(''),
@@ -245,16 +275,43 @@ export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now =
   const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWish)
     .where(and(eq(s.portalWish.memberId, actor.id), gte(s.portalWish.createdAt, since)))
   if (n >= WISH_DAILY_LIMIT) throw new ServiceError(`Du hast heute schon ${WISH_DAILY_LIMIT} Einträge eingereicht. Bitte morgen wieder.`, 429)
+  const i = SubmitInput.parse(input)
+  return insertWish(db, actor, {
+    kind: i.kind, title: i.title, body: i.body, page: i.page || null, flag: opts.flag ?? null,
+    client: i.kind === 'bug' ? i.client : null, createdAt: now,
+  }, i.fileIds)
+}
+
+/**
+ * Ticket direkt im Board anlegen (Superuser). Die anlegende Person gilt als Einreichende (sieht es auch unter
+ * Feedback & Wünsche); keine Benachrichtigung, keine Tagesgrenze. Zuständig kann nur ein Superuser sein.
+ */
+export async function createTicket(db: Db, actor: Actor, input: CreateInput, now = new Date()) {
+  const i = CreateInput.parse(input)
+  if (i.assigneeId !== null) {
+    const [m] = await db.select({ ok: s.member.isSuperuser }).from(s.member).where(eq(s.member.id, i.assigneeId))
+    if (!m?.ok) throw new ServiceError('Zuständig kann nur ein Superuser sein.', 400)
+  }
+  const statusChanged = i.status !== 'new'
+  const created = await insertWish(db, actor, {
+    kind: i.kind, title: i.title, body: i.body, status: i.status, priority: i.priority, assigneeId: i.assigneeId,
+    statusChangedAt: statusChanged ? now : null, statusChangedById: statusChanged ? actor.id : null, createdAt: now,
+  }, i.fileIds)
+  await db.insert(s.portalWishEntry).values({ wishId: created.id, authorId: actor.id, type: 'event', internal: true, body: 'Im Ticket-Board angelegt', createdAt: now })
+  return created
+}
+
+type WishValues = Omit<typeof s.portalWish.$inferInsert, 'id' | 'memberId' | 'seq'>
+
+async function insertWish(db: Db, actor: Actor, values: WishValues, fileIds: readonly number[]) {
   // Zwei gleichzeitige Einreichungen derselben Art können dieselbe Nummer ziehen: dann neu versuchen
   for (let attempt = 0; ; attempt++) {
     try {
       return await db.transaction(async (tx) => {
-        const seq = await nextSeq(tx, input.kind)
-        const [res] = await tx.insert(s.portalWish).values({
-          memberId: actor.id, kind: input.kind, seq, title: input.title, body: input.body, page: input.page || null, flag: opts.flag ?? null, createdAt: now,
-        })
-        await attachStaged(tx, actor.id, res.insertId, input.fileIds.map(id => ({ id, internal: false })))
-        return { id: res.insertId, key: wishKey(input.kind, seq) }
+        const seq = await nextSeq(tx, values.kind)
+        const [res] = await tx.insert(s.portalWish).values({ ...values, memberId: actor.id, seq })
+        await attachStaged(tx, actor.id, res.insertId, fileIds.map(id => ({ id, internal: false })))
+        return { id: res.insertId, key: wishKey(values.kind, seq) }
       })
     }
     catch (e) {
@@ -368,6 +425,7 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
       title: r.title,
       body: r.body,
       page: r.page,
+      client: r.client ? { ...r.client, summary: wishClientSummary(r.client) } : null,
       status: r.status,
       priority: r.priority,
       assignee: r.assigneeId ? { id: r.assigneeId, name: nameOf(r.assigneeId) ?? '?' } : null,

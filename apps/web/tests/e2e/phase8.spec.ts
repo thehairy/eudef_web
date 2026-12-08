@@ -74,7 +74,7 @@ test.describe('Phase 8: Dashboard und Datenschutz', () => {
     }).toPass()
     await expect(page.getByTestId('dash-stats')).toContainText(/\d+ inaktiv/)
     await expect(page.getByTestId('dash-last-aar')).toContainText('LETZTER EINSATZ · AFTER ACTION REPORT')
-    await expect(page.getByTestId('dash-last-aar').getByRole('link', { name: 'AAR öffnen →' })).toHaveAttribute('href', /\/portal\/einsaetze\/\d+$/)
+    await expect(page.getByTestId('dash-last-aar').getByRole('link', { name: 'AAR öffnen' })).toHaveAttribute('href', /\/portal\/einsaetze\/\d+$/)
 
     // Manöver-Abmeldungen: bestätigen und mit Pflicht-Begründung ablehnen (DB-16)
     const off = page.getByTestId('dash-drill-absences')

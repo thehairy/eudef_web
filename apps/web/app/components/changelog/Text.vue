@@ -28,7 +28,7 @@ const tokens = computed(() => parseChangelogInline(props.text))
         target="_blank"
         rel="noopener"
         class="text-accent-text hover:underline"
-      >{{ t.text }} ↗</a>
+      >{{ t.text }} <EuGlyph name="external" /></a>
       <template v-else>{{ t.text }}</template>
     </template>
   </span>

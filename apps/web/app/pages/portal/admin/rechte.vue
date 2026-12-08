@@ -235,7 +235,12 @@ const groupHead = 'border-t border-t-line px-4 pb-1.5 pt-3.5 text-left font-mono
                   class="p-2 text-[13px]"
                   :class="member.effective[p.key] ? 'text-accent-text' : 'text-ink-dim'"
                 >
-                  {{ member.effective[p.key] ? `✓ ${member.effective[p.key]!.join(' · ')}` : '—' }}
+                  <template v-if="member.effective[p.key]">
+                    <EuGlyph name="check" /> {{ member.effective[p.key]!.join(' · ') }}
+                  </template>
+                  <template v-else>
+                    —
+                  </template>
                 </td>
               </tr>
             </tbody>

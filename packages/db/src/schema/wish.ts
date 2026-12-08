@@ -1,10 +1,10 @@
-import { customType, index, int, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { customType, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, fk, flag, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 
 /*
  * Feedback und Wünsche zum Portal („Feedback & Wünsche“ im Seitenkopf) als Tickets. Jedes Mitglied kann einreichen,
- * bearbeiten können nur Superuser (Adminpanel › Portal & Rechte › Wünsche, Board). Die Einreichenden sehen ihre
+ * bearbeiten und selbst anlegen können Superuser (Entwicklerportal › 09 Tickets, Board). Die Einreichenden sehen ihre
  * eigenen Tickets mit Stand, öffentlichem Verlauf und öffentlichen Dateien.
  * Nicht zu verwechseln mit `person_feedback` (Feedback zu Personen nach einem Einsatz).
  */
@@ -36,6 +36,11 @@ export const portalWish = mysqlTable('portal_wish', {
   page: varchar({ length: 255 }),
   /** Rückmeldung zur Beta: Schlüssel des Feature-Schalters (07 Feature-Schalter), sonst NULL */
   flag: varchar({ length: 64 }),
+  /**
+   * Nur bei Fehlern (BUG): Browser und Bildschirm beim Einreichen (User-Agent, Fenster, Bildschirm, Pixelverhältnis,
+   * Touch, Sprache, hell/dunkel), damit sich der Fehler nachstellen lässt. Form: WishClient in @eudef/domain.
+   */
+  client: json().$type<{ ua: string, viewport: { w: number, h: number }, screen: { w: number, h: number }, dpr: number, touch: boolean, lang: string, dark: boolean | null }>(),
   status: mysqlEnum(PORTAL_WISH_STATUSES).notNull().default('new'),
   priority: mysqlEnum(PORTAL_WISH_PRIORITIES).notNull().default('mid'),
   /** Zuständiger Superuser */

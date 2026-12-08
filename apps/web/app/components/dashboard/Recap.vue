@@ -128,7 +128,7 @@ const peak = computed(() => Math.max(1, ...(me.value?.perWeek ?? [])))
               :to="`/portal/einsaetze/${lastAar.id}`"
               class="mt-auto font-mono text-[12px] text-accent-text no-underline hover:underline"
             >
-              AAR öffnen →
+              AAR öffnen <EuGlyph name="arrow-right" />
             </NuxtLink>
           </div>
 

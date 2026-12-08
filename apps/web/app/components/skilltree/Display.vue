@@ -5,11 +5,14 @@ let configured: Promise<unknown> | null = null
 
 <script setup lang="ts">
 /*
- * 05.2 › Lernansicht: die offizielle „Skills Display“ des LMS (skills-client-js) für das eigene, verknüpfte Konto.
+ * 05.2 Skilltree (Hauptansicht): die offizielle „Skills Display“ des LMS (skills-client-js) für das eigene, verknüpfte Konto.
  * Lernen, Quizze, Videos und Selbstmeldungen laufen darin direkt im LMS; das Token holt das Portal
  * (/api/account/skilltree/token), darum ist keine eigene Anmeldung im LMS nötig. Ein Reiter je Projekt.
+ * Meldet die hinterlegte LMS-Adresse nach oben (Knopf „Skilltree öffnen“ der Seite).
  */
+const emit = defineEmits<{ url: [string] }>()
 const { data, pending } = useFetch('/api/account/skilltree/display', { lazy: true, server: false })
+watch(() => data.value?.url, u => void (u && emit('url', u)), { immediate: true })
 const st = computed(() => (data.value?.enabled ? data.value : null))
 const projects = computed(() => st.value?.projects ?? [])
 const active = ref('')
@@ -151,7 +154,7 @@ onBeforeUnmount(() => {
         variant="primary"
         to="/portal/konto"
       >
-        Konto verknüpfen →
+        Konto verknüpfen <EuGlyph name="arrow-right" />
       </EuButton>
     </div>
     <template v-else>

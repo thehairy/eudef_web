@@ -51,7 +51,11 @@ function suggest() {
         class="font-mono text-[11px]"
         :class="conflicts.length || bands.length ? 'text-gold-text' : 'text-accent-text'"
         data-testid="radio-summary"
-      >{{ empty ? 'noch keine Frequenzen' : conflicts.length || bands.length ? `${conflicts.length + bands.length} Hinweis(e)` : `✓ ${plan.length} Netze ohne Hinweis` }}</span>
+      ><EuGlyph
+        v-if="!empty && !conflicts.length && !bands.length"
+        name="check"
+        class="mr-1"
+      />{{ empty ? 'noch keine Frequenzen' : conflicts.length || bands.length ? `${conflicts.length + bands.length} Hinweis(e)` : `${plan.length} Netze ohne Hinweis` }}</span>
       <EuButton
         size="s"
         class="ml-auto"

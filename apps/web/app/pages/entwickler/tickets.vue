@@ -4,7 +4,7 @@
  * Fehlerprotokoll und Beta-Rückmeldungen in Spalten je Stand. Karten lassen sich ziehen;
  * dann fragt ein Dialog nach einer optionalen Nachricht und ob die Person benachrichtigt wird (eine Nachricht).
  * Ein Klick öffnet das Ticket als Schublade; dort ändert sich nichts, bevor „Speichern“ gedrückt ist.
- * Umgesetzt und Abgelehnt zeigen nur die letzten 30 Tage, ältere über „Archiv“.
+ * Umgesetzt und Abgelehnt zeigen nur die letzten 30 Tage, ältere über „Archiv“. „Neues Ticket“ legt direkt hier an.
  */
 import type { BoardData, BoardWish } from '~/utils/wish-types'
 import { apiError } from '~/utils/format'
@@ -72,9 +72,20 @@ watch([() => route.query.t, data], ([t]) => {
   if (w) selId.value = w.id
 }, { immediate: true })
 const drawer = ref<{ tryClose: () => void } | null>(null)
+/* Neues Ticket direkt im Board */
+const creating = ref(false)
+const createDialog = ref<{ tryClose: () => void } | null>(null)
+async function onCreated(key: string) {
+  creating.value = false
+  await refresh()
+  const w = data.value?.wishes.find(x => x.key === key)
+  if (w) open(w)
+}
+
 function onKey(e: KeyboardEvent) {
   if (e.key !== 'Escape') return
-  if (move.value) move.value = null
+  if (creating.value) createDialog.value?.tryClose()
+  else if (move.value) move.value = null
   else if (selId.value) drawer.value?.tryClose()
 }
 onMounted(() => document.addEventListener('keydown', onKey))
@@ -179,13 +190,21 @@ const age = (iso: string) => {
           class="ml-auto w-[min(320px,100%)]"
           aria-label="Suchen"
         />
+        <EuButton
+          size="s"
+          variant="primary"
+          data-testid="wish-create"
+          @click="creating = true"
+        >
+          + Neues Ticket
+        </EuButton>
       </div>
 
       <p
         v-if="!data.wishes.length"
         class="m-0 rounded-md border border-dashed border-line-strong p-5 text-[14px] text-ink-muted"
       >
-        Noch keine Einreichungen. Mitglieder reichen über den Knopf „Feedback“ im Seitenkopf ein.
+        Noch keine Tickets. Mitglieder reichen über den Knopf „Feedback“ im Seitenkopf ein, Superuser legen mit „Neues Ticket“ direkt an.
       </p>
 
       <div
@@ -232,7 +251,7 @@ const age = (iso: string) => {
             >
               <span class="flex items-center gap-2">
                 <span
-                  class="font-mono text-[12px] font-semibold tracking-[0.04em]"
+                  class="font-mono text-[12px] font-medium tracking-[0.04em]"
                   :class="wishKeyClass(w.kind)"
                 >{{ w.key }}</span>
                 <EuChip
@@ -282,7 +301,7 @@ const age = (iso: string) => {
                   v-if="w.entries.some(e => e.type === 'comment')"
                   class="shrink-0 font-mono whitespace-nowrap"
                   title="Kommentare"
-                >✎ {{ w.entries.filter(e => e.type === 'comment').length }}</span>
+                ><EuGlyph name="pencil" /> {{ w.entries.filter(e => e.type === 'comment').length }}</span>
                 <span
                   class="grid size-6 shrink-0 place-items-center rounded-full bg-surface-300 text-[10px] font-semibold text-ink-soft"
                   :title="w.assignee ? `Zuständig: ${w.assignee.name}` : 'Niemand zuständig'"
@@ -327,6 +346,15 @@ const age = (iso: string) => {
           @deleted="close(); refresh()"
         />
       </template>
+
+      <WishCreateDialog
+        v-if="creating && data"
+        ref="createDialog"
+        :superusers="data.superusers"
+        :my-id="myId"
+        @close="creating = false"
+        @created="onCreated"
+      />
 
       <div
         v-if="move"

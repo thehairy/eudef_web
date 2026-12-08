@@ -8,6 +8,8 @@ import { hasDb, login, openNav, reset, who } from './support/login.ts'
  */
 test.describe('Feedback & Wünsche', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
+  // Dieselben Personen in beiden Tests: nacheinander, sonst meldet reset() die anderen ab
+  test.describe.configure({ mode: 'serial' })
 
   test('Mitglied reicht ein, Superuser bearbeitet im Board, Mitglied sieht Stand und Antwort', async ({ browser }, info) => {
     const title = `Kalenderansicht ${who('wisher', info).callsign}`
@@ -107,5 +109,58 @@ test.describe('Feedback & Wünsche', () => {
     await expect(admin.getByTestId('wish-card').filter({ hasText: title })).toHaveCount(0)
     await member.reload()
     await expect(mine).toHaveCount(0)
+  })
+  test('Fehler bringen Browser und Bildschirm mit; Superuser legen Tickets direkt im Board an', async ({ browser }, info) => {
+    const me = who('wisher', info).callsign
+    const bugTitle = `Knopf reagiert nicht ${me}`
+    const ownTitle = `Selbst angelegt ${me}`
+    await reset('wisher', info)
+    await reset('keeper', info)
+
+    const member = await browser.newPage()
+    await login(member, 'wisher', info)
+    await member.goto('/portal/feedback')
+    await expect(member.getByTestId('wish-client-hint')).toHaveCount(0)
+    await member.getByTestId('wish-kind-bug').click()
+    await expect(member.getByTestId('wish-client-hint')).toContainText('Browser, Betriebssystem und Bildschirmgröße')
+    await member.getByTestId('wish-title').fill(bugTitle)
+    await member.getByTestId('wish-body').fill('Klick auf Speichern tut nichts.')
+    await member.getByTestId('wish-submit').click()
+    await expect(member.getByTestId('my-wish').filter({ hasText: bugTitle })).toHaveCount(1)
+    const vp = member.viewportSize()!
+
+    const admin = await browser.newPage()
+    await login(admin, 'keeper', info)
+    await admin.goto('/entwickler/tickets')
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(bugTitle)
+    await admin.getByTestId('wish-card').filter({ hasText: bugTitle }).click()
+    const drawer = admin.getByTestId('wish-drawer')
+    await expect(drawer.getByTestId('wish-description')).toContainText('Klick auf Speichern tut nichts.')
+    await expect(drawer.getByTestId('wish-client')).toContainText(`Fenster ${vp.width} × ${vp.height}`)
+    await expect(drawer.getByTestId('wish-client')).not.toContainText('Browser unbekannt')
+    await drawer.getByRole('button', { name: 'Ticket löschen' }).click()
+    await drawer.getByTestId('wish-delete-confirm').click()
+    await expect(admin.getByTestId('wish-card').filter({ hasText: bugTitle })).toHaveCount(0)
+
+    // Neues Ticket direkt im Board: Stand, Priorität, Zuständig; öffnet danach das Ticket
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill('')
+    await admin.getByTestId('wish-create').click()
+    const dialog = admin.getByTestId('wish-create-dialog')
+    await dialog.getByTestId('wish-create-kind-bug').click()
+    await dialog.getByTestId('wish-create-title').fill(ownTitle)
+    await dialog.getByTestId('wish-create-body').fill('Beim Testen gefunden.')
+    await dialog.getByTestId('wish-create-status').selectOption('planned')
+    await dialog.getByTestId('wish-create-priority').selectOption('high')
+    await expect(dialog.getByTestId('wish-create-assignee')).toContainText('(ich)')
+    await dialog.getByTestId('wish-create-submit').click()
+    await expect(dialog).toHaveCount(0)
+    await expect(drawer.getByTestId('wish-drawer-key')).toHaveText(/^BUG-\d+$/)
+    await expect(drawer.getByTestId('wish-description')).toContainText('Beim Testen gefunden.')
+    await expect(drawer.getByTestId('wish-client')).toHaveCount(0)
+    await expect(drawer.getByTestId('wish-status')).toHaveValue('planned')
+    await expect(admin.getByTestId('wish-col-planned').getByTestId('wish-card').filter({ hasText: ownTitle })).toBeVisible()
+    await drawer.getByRole('button', { name: 'Ticket löschen' }).click()
+    await drawer.getByTestId('wish-delete-confirm').click()
+    await expect(admin.getByTestId('wish-card').filter({ hasText: ownTitle })).toHaveCount(0)
   })
 })

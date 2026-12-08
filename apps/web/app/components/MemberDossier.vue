@@ -188,7 +188,7 @@ async function setLp() {
 /* ---------- Aufnahme (MG-08, MG-09) ---------- */
 const toggleStep = (stepId: number, done: boolean) => act(`step-${stepId}`, () => $fetch(`/api/members/${props.memberId}/onboarding`, { method: 'POST', body: { stepId, done } }))
 const takeOver = () => act('takeover', () => $fetch(`/api/members/${props.memberId}/takeover`, { method: 'POST' }), 'In die Mannschaft übernommen.')
-const STEP = 'inline-flex size-6.5 flex-none items-center justify-center rounded-md border text-[14px] font-bold'
+const STEP = 'inline-flex size-6.5 flex-none items-center justify-center rounded-md border text-[14px] font-semibold'
 const stepClass = (done: boolean) => done ? 'border-[rgba(127,209,174,0.55)] bg-[rgba(127,209,174,0.10)] text-ok-text' : 'border-line-control bg-transparent text-ink-dim'
 
 /* ---------- Kopf: Wiederaufnahme (MG-11, DO-03) ---------- */
@@ -285,9 +285,9 @@ function isOwnSeg(r: { id: number, base: boolean, lockedAll: boolean, level: str
 }
 function segStyle(i: number, seg: typeof SEG[number], on: boolean, rule = false, base = false) {
   const radius = i === 0 ? 'border-radius: 4px 0 0 4px; ' : i === SEG.length - 1 ? 'border-radius: 0 4px 4px 0; ' : 'border-radius: 0; '
-  if (on) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 700`
-  if (base) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; border-style: dashed; font-weight: 700`
-  if (rule) return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 700'
+  if (on) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; font-weight: 500`
+  if (base) return radius + `z-index: 1; background: ${seg.bg}; color: ${seg.color}; border-color: ${seg.color}; border-style: dashed; font-weight: 500`
+  if (rule) return radius + 'z-index: 1; background: rgba(180,165,248,0.14); color: var(--rule-text); border-color: var(--rule-text); font-weight: 500'
   return radius + 'z-index: 0; background: var(--surface-100); color: var(--ink-dim); border-color: var(--line-strong)'
 }
 async function saveUnlocks() {
@@ -333,7 +333,7 @@ async function unlinkDiscord() {
         class="self-start"
         @click="goBack"
       >
-        ← Zurück
+        <EuGlyph name="arrow-left" /> Zurück
       </EuButton>
 
       <!-- Kopf (DO-02) -->
@@ -566,13 +566,19 @@ async function unlinkDiscord() {
               :class="[STEP, 'cursor-pointer', stepClass(!!st.doneOn)]"
               @click="toggleStep(st.id, !st.doneOn)"
             >
-              {{ st.doneOn ? '✓' : '' }}
+              <EuGlyph
+                v-if="st.doneOn"
+                name="check"
+              />
             </button>
             <span
               v-else
               aria-hidden="true"
               :class="[STEP, stepClass(!!st.doneOn)]"
-            >{{ st.doneOn ? '✓' : '' }}</span>
+            ><EuGlyph
+              v-if="st.doneOn"
+              name="check"
+            /></span>
             <span class="flex-[1_1_auto]">{{ st.text }}<button
               v-if="!st.doneOn && d.techcheck && isTechcheckStep(st.text)"
               type="button"
@@ -983,7 +989,7 @@ async function unlinkDiscord() {
                 <NuxtLink
                   :to="`/portal/einsaetze/${o.id}`"
                   class="text-[12px] font-semibold text-ink no-underline hover:underline"
-                >AAR →</NuxtLink>
+                >AAR <EuGlyph name="arrow-right" /></NuxtLink>
               </td>
             </tr>
           </tbody>
@@ -1086,7 +1092,7 @@ async function unlinkDiscord() {
                       v-if="f.operationId"
                       :to="`/portal/einsaetze/${f.operationId}`"
                       class="text-[13px] text-ink no-underline hover:underline"
-                    >{{ f.title }} →</NuxtLink>
+                    >{{ f.title }} <EuGlyph name="arrow-right" /></NuxtLink>
                     <span v-else>{{ f.title || '—' }}</span>
                   </td>
                   <td
@@ -1277,7 +1283,10 @@ async function unlinkDiscord() {
                   title="zurückgehalten, bis das Feedback abgegeben ist"
                 > +{{ fmtHours(a.held) }}</span></span>
                 <span class="text-right font-mono text-[12px] text-ink-muted">{{ fmtHours(a.training) }}</span>
-                <span class="text-ink-muted">{{ openArea === a.id ? '▾' : '▸' }}</span>
+                <EuGlyph
+                  class="text-ink-muted"
+                  :name="openArea === a.id ? 'chevron-down' : 'chevron-right'"
+                />
               </button>
               <div
                 v-if="openArea === a.id"
@@ -1299,7 +1308,10 @@ async function unlinkDiscord() {
                       class="flex w-full cursor-pointer items-center gap-2 border-0 bg-transparent py-1 text-left text-[13px] text-ink"
                       @click="openRole = openRole === r.role ? null : r.role"
                     >
-                      <span class="text-ink-muted">{{ openRole === r.role ? '▾' : '▸' }}</span><span class="flex-1">{{ r.role }}</span><span class="text-ink-soft">{{ r.count }}×</span><span class="font-mono text-[12px]">{{ fmtHours(r.hours) }}</span>
+                      <EuGlyph
+                        class="text-ink-muted"
+                        :name="openRole === r.role ? 'chevron-down' : 'chevron-right'"
+                      /><span class="flex-1">{{ r.role }}</span><span class="text-ink-soft">{{ r.count }}×</span><span class="font-mono text-[12px]">{{ fmtHours(r.hours) }}</span>
                     </button>
                     <ul
                       v-if="openRole === r.role"
@@ -1815,7 +1827,11 @@ async function unlinkDiscord() {
                       class="inline-flex min-h-9 cursor-pointer flex-col items-start justify-center gap-px rounded-md border border-line-control bg-surface-200 px-3 text-[13px] font-semibold text-ink-soft aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
                       @click="togglePost(p.id)"
                     >
-                      <span>{{ assign.postIds.includes(p.id) ? '✓ ' : '' }}{{ p.name }}</span>
+                      <span><EuGlyph
+                        v-if="assign.postIds.includes(p.id)"
+                        name="check"
+                        class="mr-1"
+                      />{{ p.name }}</span>
                       <span
                         v-if="assign.postIds.includes(p.id) && postIssues(p).length"
                         class="text-warn-text text-[10px] font-medium"
@@ -1908,7 +1924,7 @@ async function unlinkDiscord() {
             <div
               class="text-ink-muted text-[12px] flex flex-wrap gap-y-1.5 gap-x-4"
             >
-              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text">✕</strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span><span><strong class="text-danger-text border border-dashed border-danger-text rounded-sm px-1">✕</strong> für alle gesperrt – eigene Stufe = Ausnahme</span>
+              <span><strong class="text-ink-muted">–</strong> keine</span><span><strong class="text-gold-text">2nd / 1st</strong> fest ab 2nd / 1st UP</span><span><strong class="text-ok-text">Frei</strong> freigeschaltet</span><span><strong class="text-danger-text"><EuGlyph name="x" /></strong> verboten</span><span><strong class="text-rule-text">Regel</strong> bedingt freigeschaltet (wirksame Stufe)</span><span><strong class="text-ok-text border border-dashed border-ok-text rounded-sm px-1">Frei</strong> Grundfreigabe (für alle)</span><span><strong class="text-danger-text border border-dashed border-danger-text rounded-sm px-1"><EuGlyph name="x" /></strong> für alle gesperrt – eigene Stufe = Ausnahme</span>
             </div>
             <div
               class="gap-3 grid grid-cols-[repeat(auto-fill,minmax(340px,1fr))]"
@@ -1957,7 +1973,10 @@ async function unlinkDiscord() {
                     class="relative -ml-px min-h-7 min-w-9 cursor-pointer border px-1.5 font-mono text-[11px]"
                     :style="segStyle(i, sg, isOwnSeg(r, sg), isRuleSeg(r, sg), isBaseSeg(r, sg) || isLockSeg(r, sg))"
                     @click="ulDraft[r.id] = sg.value"
-                  >{{ sg.label }}</button></span>
+                  ><EuGlyph
+                    v-if="sg.value === 'N'"
+                    name="x"
+                  /><template v-else>{{ sg.label }}</template></button></span>
                 </div>
               </section>
             </div>

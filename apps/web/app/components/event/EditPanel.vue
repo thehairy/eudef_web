@@ -190,7 +190,11 @@ async function save() {
               data-testid="event-edit-offduty"
               @click="e.offDutyCounted = !e.offDutyCounted"
             >
-              {{ e.offDutyCounted ? '✓ Offduty-Zeiten werden gewertet' : 'Offduty-Zeiten werten' }}
+              <EuGlyph
+                v-if="e.offDutyCounted"
+                name="check"
+                class="mr-1"
+              />{{ e.offDutyCounted ? 'Offduty-Zeiten werden gewertet' : 'Offduty-Zeiten werten' }}
             </EuButton>
             <span class="text-[13px] text-ink-soft">{{ e.offDutyCounted ? 'Die Missionszeit wird allen Teilnehmern als Einsatzzeit gutgeschrieben.' : 'Offduty: keine Zeiten gutgeschrieben.' }}</span>
             <span
@@ -534,7 +538,7 @@ async function save() {
               title="Wieder eintragen"
               @click="r.removed = false; r.absent = ''; r.why = ''"
             >
-              ↺ wieder eintragen
+              <EuGlyph name="undo" /> wieder eintragen
             </EuButton>
           </div>
         </div>

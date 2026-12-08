@@ -88,7 +88,7 @@ const BADGES_SHOWN = 6
               <span
                 class="w-3 font-mono text-[11px] text-ink-dim"
                 aria-hidden="true"
-              >{{ open.has(p.projectId) ? '▾' : '▸' }}</span>
+              ><EuGlyph :name="open.has(p.projectId) ? 'chevron-down' : 'chevron-right'" /></span>
               <span
                 v-if="p.color"
                 class="size-2.5 rounded-full"
@@ -271,12 +271,12 @@ const BADGES_SHOWN = 6
         </template>.
       </EuNotice>
       <div class="flex flex-wrap items-center justify-between gap-3 border-t border-line px-5 py-3">
-        <span class="text-[12px] text-ink-dim">Gelernt und abgehakt wird im Skilltree; das Portal zeigt nur den Stand.</span>
+        <span class="text-[12px] text-ink-dim">Gelernt wird in der Lernansicht unter 05.2 Skilltree; hier steht nur der Stand.</span>
         <EuButton
           size="s"
           to="/portal/skilltree"
         >
-          Zum Skilltree →
+          Zur Lernansicht <EuGlyph name="arrow-right" />
         </EuButton>
       </div>
     </div>
@@ -304,7 +304,7 @@ const BADGES_SHOWN = 6
         to="/portal/konto"
         data-testid="skilltree-goto-konto"
       >
-        Konto verknüpfen →
+        Konto verknüpfen <EuGlyph name="arrow-right" />
       </EuButton>
     </div>
   </EuCard>

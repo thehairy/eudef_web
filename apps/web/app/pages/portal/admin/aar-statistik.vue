@@ -277,10 +277,10 @@ const eventRows = computed(() => (showAllEvents.value ? data.value?.events : dat
                       class="text-ink-muted"
                     >gleich wie Event davor</span>
                     <template v-else>
-                      <span
-                        aria-hidden="true"
+                      <EuGlyph
+                        :name="last(t).d! > 0 ? 'chevron-up' : 'chevron-down'"
                         :class="last(t).d! > 0 ? 'text-ok-text' : 'text-danger-text'"
-                      >{{ last(t).d! > 0 ? '▲' : '▼' }}</span>
+                      />
                       <span class="text-ink-muted"> {{ last(t).d! > 0 ? '+' : '−' }}{{ fmt(Math.abs(last(t).d!)) }} ggü. Event davor</span>
                     </template>
                   </div>

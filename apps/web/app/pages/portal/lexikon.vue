@@ -102,7 +102,12 @@ const isExternal = (url: string) => url.startsWith('https://')
             class="min-h-10 self-start px-3.5 text-[13px]"
             @click="copy('ts', ts)"
           >
-            {{ copied === 'ts' ? 'Kopiert ✓' : 'Adresse kopieren' }}
+            <template v-if="copied === 'ts'">
+              Kopiert <EuGlyph name="check" />
+            </template>
+            <template v-else>
+              Adresse kopieren
+            </template>
           </EuButton>
         </EuCard>
         <EuCard
@@ -120,7 +125,12 @@ const isExternal = (url: string) => url.startsWith('https://')
             class="min-h-10 self-start px-3.5 text-[13px]"
             @click="copy('srv', server)"
           >
-            {{ copied === 'srv' ? 'Kopiert ✓' : 'IP kopieren' }}
+            <template v-if="copied === 'srv'">
+              Kopiert <EuGlyph name="check" />
+            </template>
+            <template v-else>
+              IP kopieren
+            </template>
           </EuButton>
         </EuCard>
         <EuCard
@@ -190,7 +200,7 @@ const isExternal = (url: string) => url.startsWith('https://')
                 class="flex justify-between gap-3 px-5 py-3.5 no-underline"
               >
                 <span><span class="mr-2.5 font-mono text-[11px] text-accent-text">{{ g.code }}</span>{{ g.title }}</span>
-                <span aria-hidden="true">{{ isExternal(g.url) ? '↗' : '→' }}</span>
+                <EuGlyph :name="isExternal(g.url) ? 'external' : 'arrow-right'" />
               </a>
               <span
                 v-else

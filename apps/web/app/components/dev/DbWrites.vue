@@ -128,7 +128,7 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
               data-testid="db-write-undo"
               @click="undo(w)"
             >
-              ↶ Rückgängig
+              <EuGlyph name="undo" /> Rückgängig
             </EuButton>
           </div>
           <code class="font-mono text-[12px] break-all whitespace-pre-wrap text-ink-soft">{{ w.statement }}</code>
@@ -161,7 +161,7 @@ const KIND = { update: 'UPDATE', delete: 'DELETE', insert: 'INSERT', edit: 'Data
               data-testid="db-writer-remove"
               @click="setWriters(ids.filter(i => i !== w.id))"
             >
-              ✕
+              <EuGlyph name="x" />
             </button>
           </EuChip>
           <span v-if="!access.writers.length">niemand</span>

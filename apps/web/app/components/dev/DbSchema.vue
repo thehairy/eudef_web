@@ -156,11 +156,11 @@ const fmtSize = (b: number) => (b < 1024 * 1024 ? `${(b / 1024).toFixed(0)} KB` 
                       class="border-t border-line"
                       data-testid="db-schema-col"
                     >
-                      <td class="px-5 py-2 font-mono font-semibold text-ink">
+                      <td class="px-5 py-2 font-mono font-medium text-ink">
                         {{ c.name }}<small
                           v-if="c.protected"
                           class="ml-1.5 font-normal text-ink-dim"
-                        >🔒 geschützt</small>
+                        ><EuGlyph name="lock" /> geschützt</small>
                       </td>
                       <td class="px-3 py-2 font-mono text-[12px] text-ink-soft">
                         {{ c.type }}

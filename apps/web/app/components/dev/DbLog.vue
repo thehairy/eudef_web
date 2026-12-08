@@ -90,7 +90,7 @@ function variant(k: string) {
         data-testid="db-log-all"
         @click="emit('all')"
       >
-        Ganzes Protokoll →
+        Ganzes Protokoll <EuGlyph name="arrow-right" />
       </EuButton>
     </EuCardHead>
     <div

@@ -2,10 +2,11 @@
 /*
  * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED)
  * ein, auch mit Dateien (Knopf „Feedback“ im Seitenkopf, merkt sich die Seite, von der man kam), und sieht die eigenen
- * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Offene Tickets lassen sich ergänzen (Nachfrage).
+ * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Fehler (BUG) bringen Browser und Bildschirmgröße mit. Offene Tickets lassen sich ergänzen (Nachfrage).
  * Alle Tickets sehen nur Superuser im Ticket-Board (Entwicklerportal › 09 Tickets).
  */
 import { fmtBytes } from '@eudef/domain'
+import { collectClient } from '~/utils/client-info'
 import { apiError, fmtWhen } from '~/utils/format'
 import {
   type StagedFile, WISH_KIND_OPTIONS, WISH_KIND_PREFIX, WISH_STATUS_LABEL, type WishKind, type WishStatus, wishKeyClass, wishStatusVariant,
@@ -48,7 +49,7 @@ async function submit() {
   try {
     const r = await $fetch<{ id: number, key: string }>('/api/wishes', {
       method: 'POST',
-      body: { kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '', fileIds: draft.files.filter(f => f.id).map(f => f.id) },
+      body: { kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '', fileIds: draft.files.filter(f => f.id).map(f => f.id), client: draft.kind === 'bug' ? collectClient() : null },
     })
     toast.add({ title: `Danke! Dein Ticket ${r.key} ist angekommen.`, color: 'success' })
     draft.title = ''
@@ -118,7 +119,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <template #aside>
           <span
             v-if="data?.next"
-            class="font-mono text-[12px] font-semibold"
+            class="font-mono text-[12px] font-medium"
             :class="wishKeyClass(draft.kind)"
             data-testid="wish-next-key"
           >wird {{ data.next[draft.kind] }}</span>
@@ -191,6 +192,13 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
           >
             Seite mitschicken: <span class="font-mono text-[12px] text-ink-muted">{{ from }}</span>
           </EuCheckLabel>
+          <p
+            v-if="draft.kind === 'bug'"
+            class="m-0 text-[12px] text-ink-muted"
+            data-testid="wish-client-hint"
+          >
+            Bei Fehlern schicken wir Browser, Betriebssystem und Bildschirmgröße mit, damit wir ihn nachstellen können.
+          </p>
           <div class="flex justify-end">
             <EuButton
               type="submit"
@@ -232,7 +240,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
               @click="openId = openId === w.id ? null : w.id"
             >
               <span
-                class="font-mono text-[13px] font-semibold"
+                class="font-mono text-[13px] font-medium"
                 :class="wishKeyClass(w.kind)"
                 data-testid="my-wish-key"
               >{{ w.key }}</span>

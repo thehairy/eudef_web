@@ -116,7 +116,7 @@ const SOURCE = {
               target="_blank"
               rel="noopener"
               class="text-accent-text"
-            >fine-grained Token anlegen ↗</a>, nur für dieses Repo, mit Ablaufdatum.
+            >fine-grained Token anlegen <EuGlyph name="external" /></a>, nur für dieses Repo, mit Ablaufdatum.
           </li>
           <li>Rechte: „Pull requests: Read and write“ (Deploy-PR anlegen) und „Contents: Read and write“ (mergen).</li>
           <li>Hier einfügen. Das Portal fragt GitHub, wem es gehört, und speichert es erst dann.</li>

@@ -102,7 +102,7 @@ function add() {
           :aria-label="`Schritt ${i + 1} entfernen`"
           @click="model.splice(i, 1)"
         >
-          ✕
+          <EuGlyph name="x" />
         </EuButton>
       </div>
       <div class="flex flex-wrap items-center gap-3">

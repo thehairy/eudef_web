@@ -208,7 +208,7 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('tab-ops').click()
     const row = page.getByRole('row').filter({ hasText: m.title })
     await expect(row).toContainText('3 h')
-    await expect(row.getByRole('link', { name: 'AAR →' })).toHaveAttribute('href', `/portal/einsaetze/${m.operationId}`)
+    await expect(row.getByRole('link', { name: 'AAR', exact: true })).toHaveAttribute('href', `/portal/einsaetze/${m.operationId}`)
 
     // Späher sieht das Feedback in seinem Dossier
     await page.context().clearCookies()
