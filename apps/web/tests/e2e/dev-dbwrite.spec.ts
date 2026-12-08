@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test'
-import { eq, inArray, schema as s } from '@eudef/db'
+import { eq, schema as s } from '@eudef/db'
 import { callsignOf } from './support/fixtures.ts'
+import { allowDbWriters } from './support/db-writers.ts'
 import { hasDb, login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
@@ -20,15 +21,8 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
   }
 }
 
-async function allowWriters() {
-  await withDb(async (db) => {
-    // dbarma (dev-dbarma.spec.ts) gehört dazu, damit parallele Läufe sich die Liste nicht gegenseitig wegnehmen
-    const names = (['dbwriter', 'dbarma'] as const).flatMap(k => [1, 2].map(v => callsignOf(k, v as 1 | 2)))
-    const ids = (await db.select({ id: s.member.id }).from(s.member).where(inArray(s.member.callsign, names))).map(m => m.id)
-    const value = { ids }
-    await db.insert(s.setting).values({ key: 'dev.dbWriters', value }).onDuplicateKeyUpdate({ set: { value } })
-  })
-}
+/** Gemeinsame Schreib-Liste aller Specs (support/db-writers.ts) */
+const allowWriters = allowDbWriters
 
 async function setSql(page: Page, text: string) {
   await page.getByTestId('sql-input-cm').click()

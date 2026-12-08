@@ -312,8 +312,9 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
               class="border-t border-line px-5 py-3.5"
             >
               <EuNotice variant="warn">
-                <b>{{ data.migrations.length === 1 ? 'Migration' : 'Migrationen' }} {{ data.migrations.join(', ') }}</b> {{ data.migrations.length === 1 ? 'läuft' : 'laufen' }} beim Start automatisch (mit Datenbank-Sperre). Vorher eine Datenbank-Sicherung in Plesk anlegen; der Dialog fragt danach.
+                <b>{{ data.migrations.length === 1 ? 'Migration' : 'Migrationen' }} {{ data.migrations.join(', ') }}</b> {{ data.migrations.length === 1 ? 'läuft' : 'laufen' }} beim Start automatisch (mit Datenbank-Sperre). Vorher eine Datenbank-Sicherung herunterladen (Knopf hier oder im Dialog) oder in Plesk anlegen; der Dialog fragt danach.
               </EuNotice>
+              <DevBackupButton class="mt-3" />
             </div>
           </template>
           <p

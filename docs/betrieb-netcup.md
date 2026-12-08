@@ -116,6 +116,11 @@ spätestens nach 24 Stunden); bei Bedarf in Plesk für `/sw.js` den Header `Cach
 ## Backup
 
 Plesk: portal.eudef.eu › Backup und Wiederherstellen (Datenbank einschließen), vor jedem Update und regelmäßig.
+Ohne Plesk-Rechte: Entwicklerportal › 02 Deploy (auch im Deploy-Dialog) oder 06 Datenbank › „Sicherung herunterladen“.
+Das ist die ganze Portal-Datenbank als `.sql.gz` (DROP/CREATE + INSERTs, Zeiten in UTC, Anmeldesitzungen nur als
+Struktur), einspielbar über phpMyAdmin › Importieren oder `mysql -u BENUTZER -p DATENBANK < datei.sql`. Ziehen dürfen
+nur Personen auf der Schreib-Liste der Datenbank (leer = alle Superuser). Die Datei enthält alle Mitgliederdaten:
+sicher ablegen und nach dem erfolgreichen Deploy löschen.
 Zusätzlich die automatischen netcup-Sicherungen. Die Aufbewahrung in der Datenschutzerklärung (14 Tage) muss zu dem
 passen, was dort tatsächlich aufbewahrt wird; bei Abweichung den Text anpassen lassen.
 `app/ops/backup.sh` (mysqldump per Cron) braucht SSH-Zugang und die Datenbank-URL in `/portal.eudef.eu/.env`; mit den

@@ -160,6 +160,15 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
           v-if="tab === 'uebersicht'"
           class="flex flex-col gap-5"
         >
+          <EuCard
+            v-if="conn === 'portal'"
+            class="px-5 py-4"
+          >
+            <h2 class="m-0 mb-2.5 font-mono text-[12px] font-normal tracking-[0.06em] text-accent-text uppercase">
+              Sicherung
+            </h2>
+            <DevBackupButton />
+          </EuCard>
           <DevDbStorage
             v-if="usage"
             :data="usage"
