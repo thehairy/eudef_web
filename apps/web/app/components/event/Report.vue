@@ -257,16 +257,18 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
           {{ ev.feedback.required ? 'Feedback skippen' : 'Feedback wieder Pflicht' }}
         </EuButton>
       </template>
-      <div class="flex flex-col gap-4 p-5">
-        <EventFeedbackResults :questions="ev.feedback.results.questions" />
-        <p class="m-0 text-[13px] text-ink-muted">
-          Noch ausstehend: <span class="text-ink">{{ ev.feedback.results.withNames ? (ev.feedback.results.outstanding.join(', ') || '—') : ev.feedback.results.outstandingCount }}</span>
-        </p>
-        <div
-          v-if="ev.feedback.results.entries.length"
-          class="border-t border-line pt-3"
-          data-testid="feedback-entries"
-        >
+      <EventFeedbackResults
+        :questions="ev.feedback.results.questions"
+        :count="ev.feedback.results.count"
+        :mission-avg="ev.feedback.results.missionAvg"
+        :outstanding="ev.feedback.results.outstanding"
+        :outstanding-count="ev.feedback.results.outstandingCount"
+      />
+      <div
+        v-if="ev.feedback.results.entries.length"
+        class="border-t border-line px-5 py-4"
+      >
+        <div data-testid="feedback-entries">
           <EuLabel
             as="p"
             class="m-0 mb-2"
