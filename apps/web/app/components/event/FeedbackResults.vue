@@ -66,6 +66,7 @@ const TABLE_TITLES: Record<AarTarget, string> = {
   lead_up: 'Führer, bewertet von ihren Leuten',
   lead_down: 'Führer, bewertet von ihrer Führung',
   group: 'Je Mitglied der Gruppe',
+  area_down: 'Fachbereich, bewertet von der Fachführung',
 }
 const perTarget = (q: ResultQuestion) => (q.byTarget.length > 0) || (q.countsByTarget?.length ?? 0) > 0
 const isTally = (q: ResultQuestion) => q.type === 'yesno' || q.type === 'choice'

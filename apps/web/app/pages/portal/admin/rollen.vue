@@ -92,6 +92,8 @@ async function lockAll(r: Row) {
 }
 /** Führungsebene für die Führungsbewertung im AAR; leer = keine Führungsrolle */
 const setLead = (r: Row, v: string) => send({ op: 'update', id: r.id, leadLevel: v === '' ? null : v as typeof LEAD_LEVELS[number] }, null, r.id)
+/** Fachführung: alle Anwesenden mit Slot in diesem Bereich bewerten die Rolle im AAR, gruppenübergreifend */
+const setLeadArea = (r: Row, v: string) => send({ op: 'update', id: r.id, leadAreaId: v === '' ? null : Number(v) }, null, r.id)
 const setArea = (r: Row, v: unknown) => send({ op: 'update', id: r.id, areaId: Number(v) }, null, r.id)
 function setHint(r: Row, e: Event) {
   const v = (e.target as HTMLInputElement).value
@@ -184,9 +186,9 @@ async function add() {
                 </th>
                 <th
                   class="px-3 py-2.5 font-medium"
-                  title="Für die Führungsbewertung im AAR: wer wen als Führer bewertet"
+                  title="Für die Führungsbewertung im AAR: wer wen als Führer bewertet; Fachführung = alle mit Slot in diesem Bereich bewerten die Rolle, gruppenübergreifend"
                 >
-                  Führungsebene
+                  Führung im AAR
                 </th>
                 <th class="px-3 py-2.5 font-medium">
                   Hinweis zur Verwendung
@@ -292,6 +294,28 @@ async function add() {
                       :value="l"
                     >
                       {{ LEAD_LEVEL_LABELS[l] }}
+                    </option>
+                  </EuInput>
+                  <EuInput
+                    as="select"
+                    size="s"
+                    class="mt-1.5 w-40"
+                    :aria-label="`Fachführung ${r.name}`"
+                    :title="'Fachführung: alle mit Slot in diesem Bereich bewerten die Rolle im AAR, gruppenübergreifend'"
+                    :value="r.leadAreaId ?? ''"
+                    :disabled="busy === r.id"
+                    data-testid="role-lead-area"
+                    @change="setLeadArea(r, ($event.target as HTMLSelectElement).value)"
+                  >
+                    <option value="">
+                      Keine Fachführung
+                    </option>
+                    <option
+                      v-for="a in data.areas"
+                      :key="a.id"
+                      :value="a.id"
+                    >
+                      Fachführung {{ a.code }}
                     </option>
                   </EuInput>
                 </td>

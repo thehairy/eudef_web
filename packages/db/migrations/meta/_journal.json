@@ -470,6 +470,13 @@
       "when": 1796758702807,
       "tag": "0067_wish_assignees",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "5",
+      "when": 1796767874519,
+      "tag": "0068_aar_fachfuehrung",
+      "breakpoints": true
     }
   ]
 }

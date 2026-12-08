@@ -15,6 +15,8 @@ export interface LeadSlotRow {
   noShow: boolean
   leadLevel: LeadSlot['leadLevel']
   name: string | null
+  areaId?: number | null
+  leadAreaId?: number | null
 }
 
 /**
@@ -34,6 +36,8 @@ export function leadSlotsOf(rows: readonly LeadSlotRow[], opts: { zeus: readonly
       squad: r.squadKey,
       roleName: r.roleName,
       leadLevel: r.leadLevel,
+      areaId: r.areaId ?? null,
+      leadAreaId: r.leadAreaId ?? null,
     })
   }
   return out
@@ -49,6 +53,8 @@ export async function leadSlotsFor(db: Db, aarId: number, zeus: readonly number[
     roleName: s.aarSlot.roleName,
     noShow: s.aarSlot.noShow,
     leadLevel: s.role.leadLevel,
+    leadAreaId: s.role.leadAreaId,
+    areaId: s.aarSlot.areaId,
     name: s.member.callsign,
   }).from(s.aarSlot)
     .leftJoin(s.role, eq(s.role.id, s.aarSlot.roleId))
