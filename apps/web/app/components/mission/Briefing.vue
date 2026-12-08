@@ -105,7 +105,8 @@ function start() {
   edit.value.radio ??= {}
   edit.value.map ??= { view: '' }
 }
-/* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal */
+/* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. Feature-Schalter briefing.tacmap */
+const tacmapOn = useFeature('briefing.tacmap')
 const mapErrors = computed(() => briefingMapErrors(edit.value?.map))
 const mapDraft = computed(() => edit.value?.map ?? null)
 function setMapGuest(x: boolean) {
@@ -410,7 +411,7 @@ function insertVar(name: string) {
         @focusin="onFocusIn"
       >
         <EuCard
-          v-for="(md, mi) in mapDraft ? [mapDraft] : []"
+          v-for="(md, mi) in mapDraft && tacmapOn ? [mapDraft] : []"
           :key="mi"
           data-testid="briefing-map-edit"
         >
@@ -568,7 +569,7 @@ function insertVar(name: string) {
                       :data-bf="`phase.${i}.text`"
                     />
                     <label
-                      v-if="mapDraft?.view"
+                      v-if="mapDraft?.view && tacmapOn"
                       class="col-span-3 flex items-center gap-2 text-[12px] text-ink-muted"
                     >
                       PLANOPS-Phase
@@ -1044,7 +1045,7 @@ function insertVar(name: string) {
           />
         </div>
         <div
-          v-if="data.map"
+          v-if="data.map && tacmapOn"
           :class="edit ? '' : '-order-2'"
         >
           <MissionBriefingMap

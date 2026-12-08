@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  FEATURE_FLAGS, featureCleanupDue, featureFeedbackBody, featureFeedbackTitle, featureFlagDef, featureFlagProblems, isBetaStage, isFeatureKey,
+  FEATURE_API, FEATURE_FLAGS, featureForPath, isPermanentFeature, featureCleanupDue, featureFeedbackBody, featureFeedbackTitle, featureFlagDef, featureFlagProblems, isBetaStage, isFeatureKey,
   resolveFeatureStages, stageAllows, viewerFeatures, type FeatureFlagDef,
 } from '../src/feature-flags.ts'
 
@@ -72,5 +72,25 @@ describe('Feature-Schalter', () => {
     expect(featureFeedbackTitle({ title: 'Dashboard: Meine Tickets' }, '  Karte zu groß ')).toBe('Beta Dashboard: Meine Tickets: Karte zu groß')
     expect(featureFeedbackTitle({ title: 'x'.repeat(150) }, 'y'.repeat(50))).toHaveLength(160)
     expect(featureFeedbackBody({ key: 'dashboard.tickets' }, 'test', 'Passt.')).toContain('Feature-Schalter dashboard.tickets (Stufe Tester)')
+  })
+
+  it('API-Pfade hinter Schaltern (ohne Adminpanel, Vorschau des Jahresrückblicks frei)', () => {
+    expect(featureForPath('/api/missions/12/bingo')).toBe('missions.bingo')
+    expect(featureForPath('/api/bingo/me')).toBe('missions.bingo')
+    expect(featureForPath('/api/admin/bingo')).toBeNull()
+    expect(featureForPath('/api/missions/12/gallery?x=1')).toBe('missions.gallery')
+    expect(featureForPath('/api/gallery/5')).toBe('missions.gallery')
+    expect(featureForPath('/api/gallery/5/thumb')).toBeNull()
+    expect(featureForPath('/api/year-review')).toBe('portal.year-review')
+    expect(featureForPath('/api/year-review?preview=1')).toBeNull()
+    expect(featureForPath('/api/year-review?preview=10')).toBe('portal.year-review')
+    expect(featureForPath('/api/dashboard/recap')).toBe('dashboard.recap')
+    expect(featureForPath('/api/dashboard')).toBeNull()
+    expect(featureForPath('/api/missions/3/map-preview')).toBe('briefing.tacmap')
+    expect(featureForPath('/api/push/subscribe')).toBe('account.push')
+    expect(featureForPath('/api/push/unsubscribe')).toBeNull()
+    for (const a of FEATURE_API) expect(isFeatureKey(a.key)).toBe(true)
+    expect(isPermanentFeature('missions.bingo')).toBe(true)
+    expect(isPermanentFeature('dashboard.tickets')).toBe(false)
   })
 })

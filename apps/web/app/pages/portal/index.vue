@@ -31,7 +31,10 @@ const aars = computed(() => todo.value?.aars ?? [])
 
 /* Jahresrückblick (Pop-up): Hinweis in „Wartet auf dich“, solange die Leitung ihn freigegeben hat; ?rueckblick öffnet direkt */
 const route = useRoute()
-const { data: review } = await useFetch('/api/year-review', { key: 'dash-year-review', lazy: true, server: false })
+// Feature-Schalter (07): Rückblick oben und Jahresrückblick lassen sich je Stufe ausblenden
+const recapOn = useFeature('dashboard.recap')
+const reviewOn = useFeature('portal.year-review')
+const { data: review } = await useFetch('/api/year-review', { key: 'dash-year-review', lazy: true, server: false, immediate: reviewOn.value })
 const reviewOpen = ref(false)
 watch(review, (v) => {
   if (v && route.query.rueckblick !== undefined) reviewOpen.value = true
@@ -65,12 +68,13 @@ const stats = computed(() => {
       data-testid="dash-timeline"
     >
       <DashboardRecap
+        v-if="recapOn"
         :last-aar="tasks?.lastAar"
         :stats="stats"
       />
       <DashboardNow :aars="aars">
         <EuNotice
-          v-if="review"
+          v-if="review && reviewOn"
           variant="info"
           class="flex flex-wrap items-center gap-3.5 border-dashed"
           data-testid="dash-year-review"
@@ -207,7 +211,7 @@ const stats = computed(() => {
       <DashboardAhead :aars="aars" />
     </div>
     <YearReviewDialog
-      v-if="review"
+      v-if="review && reviewOn"
       v-model:open="reviewOpen"
       :payload="review"
     />

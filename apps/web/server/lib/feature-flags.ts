@@ -8,7 +8,7 @@
 import { and, count, desc, eq, inArray, isNotNull, isNull, notInArray, schema as s } from '@eudef/db'
 import {
   FEATURE_FLAGS, FEATURE_STAGE_LABEL, FEATURE_STAGES, type FeatureKey, type FeatureStage, featureCleanupDue, featureFeedbackBody,
-  featureFeedbackTitle, featureFlagDef, isBetaStage, isFeatureKey, isWishClosed, resolveFeatureStages, stageAllows, viewerFeatures,
+  featureFeedbackTitle, featureFlagDef, isBetaStage, isFeatureKey, isPermanentFeature, isWishClosed, resolveFeatureStages, stageAllows, viewerFeatures,
   WISH_CLOSED, wishKey,
 } from '@eudef/domain'
 import { z } from 'zod'
@@ -119,7 +119,7 @@ export async function loadFlagsPage(db: Db, now = new Date()) {
         changedAt: row?.changedAt.toISOString() ?? null,
         changedBy: row ? (row.by ?? 'Gelöschtes Mitglied') : null,
         feedback: fb,
-        cleanup: featureCleanupDue(stages[f.key], row?.changedAt ?? null, fb.open, now),
+        cleanup: !isPermanentFeature(f.key) && featureCleanupDue(stages[f.key], row?.changedAt ?? null, fb.open, now),
       }
     }),
     testers: testers.map(t => ({ id: t.id, callsign: t.callsign, addedAt: t.addedAt.toISOString() })),

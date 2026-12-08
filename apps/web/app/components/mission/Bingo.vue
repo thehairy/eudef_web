@@ -111,6 +111,7 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
     </EuNotice>
     <template v-else-if="data">
       <div class="flex flex-wrap items-center justify-between gap-3">
+        <FeatureBeta flag="missions.bingo" />
         <div
           class="inline-flex overflow-hidden rounded-md border border-line-control"
           role="group"

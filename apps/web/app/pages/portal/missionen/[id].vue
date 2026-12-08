@@ -28,7 +28,10 @@ type TabKey = (typeof ALL_TABS)[number]['key']
 /* „04 Bilder“ (Einsatz-Galerie) ab Missionsbeginn, nicht bei Absage; „05 Bingo“ nur mit eingeschaltetem Modul,
  * Bingo im Konto an und „Ja“ oder Slot (server/lib/bingo.ts) */
 const galleryTab = computed(() => !!m.value && ['published', 'ended'].includes(m.value.status) && (m.value.running || m.value.over))
-const TABS = computed(() => ALL_TABS.filter(t => (t.key !== 'bilder' || galleryTab.value) && (t.key !== 'bingo' || !!m.value?.bingo)))
+// Feature-Schalter (07): Galerie und Bingo lassen sich je Stufe ausblenden
+const galleryOn = useFeature('missions.gallery')
+const bingoOn = useFeature('missions.bingo')
+const TABS = computed(() => ALL_TABS.filter(t => (t.key !== 'bilder' || (galleryTab.value && galleryOn.value)) && (t.key !== 'bingo' || (!!m.value?.bingo && bingoOn.value))))
 const tabOf = (q: unknown): TabKey => (ALL_TABS.some(t => t.key === q) ? q as TabKey : 'slots')
 const tab = ref<TabKey>(tabOf(route.query.tab))
 // Links wie „Alle Bilder →“ im Einsatzbericht wechseln den Reiter auf derselben Seite
