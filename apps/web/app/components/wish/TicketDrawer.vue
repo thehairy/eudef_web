@@ -11,7 +11,7 @@ import {
   WISH_STATUS_LABEL, WISH_STATUSES, type WishKind, type WishPriority, type WishStatus, wishKeyClass, wishPullVariant,
 } from '~/utils/wishes'
 
-const props = defineProps<{ wish: BoardWish, superusers: { id: number, name: string }[] }>()
+const props = defineProps<{ wish: BoardWish, superusers: { id: number, name: string }[], myId: number | null }>()
 const emit = defineEmits<{ close: [], saved: [], deleted: [] }>()
 const toast = useToast()
 
@@ -19,7 +19,7 @@ interface Draft {
   kind: WishKind
   status: WishStatus
   priority: WishPriority
-  assigneeId: number | null
+  assigneeIds: number[]
   pulls: WishPull[]
   autoDone: boolean
   comment: string
@@ -27,7 +27,7 @@ interface Draft {
   files: StagedFile[]
 }
 const fresh = (w: BoardWish): Draft => ({
-  kind: w.kind, status: w.status, priority: w.priority, assigneeId: w.assignee?.id ?? null, pulls: [...w.pulls], autoDone: w.autoDone,
+  kind: w.kind, status: w.status, priority: w.priority, assigneeIds: w.assignees.map(a => a.id), pulls: [...w.pulls], autoDone: w.autoDone,
   comment: '', internal: false, files: [],
 })
 const d = ref<Draft>(fresh(props.wish))
@@ -36,6 +36,7 @@ watch(() => props.wish, (w, old) => {
   if (!old || old.id !== w.id) d.value = fresh(w)
 })
 
+const idList = (ids: number[]) => [...ids].sort((a, b) => a - b).join(',')
 const pullNums = (p: WishPull[]) => p.map(x => x.number).sort((a, b) => a - b).join(',')
 const changes = computed(() => {
   const w = props.wish
@@ -44,7 +45,11 @@ const changes = computed(() => {
   if (x.kind !== w.kind) out.push(`Art ${WISH_KIND_LABEL[w.kind]} → ${WISH_KIND_LABEL[x.kind]}: neue Nummer ${WISH_KIND_PREFIX[x.kind]}-…, ${w.key} leitet weiter`)
   if (x.status !== w.status) out.push(`Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL[x.status]}`)
   if (x.priority !== w.priority) out.push(`Priorität → ${WISH_PRIORITY_LABEL[x.priority]}`)
-  if (x.assigneeId !== (w.assignee?.id ?? null)) out.push(`Zuständig → ${props.superusers.find(s => s.id === x.assigneeId)?.name ?? 'niemand'}`)
+  const was = w.assignees.map(a => a.id)
+  const nameOf = (id: number) => props.superusers.find(s => s.id === id)?.name ?? w.assignees.find(a => a.id === id)?.name ?? '?'
+  const added = x.assigneeIds.filter(id => !was.includes(id))
+  const removed = was.filter(id => !x.assigneeIds.includes(id))
+  if (added.length || removed.length) out.push(`Zuständig: ${[...added.map(id => `+ ${nameOf(id)}`), ...removed.map(id => `− ${nameOf(id)}`)].join(', ')}${added.some(id => id !== props.myId) ? ' (bekommt Nachricht)' : ''}`)
   for (const p of x.pulls.filter(p => !w.pulls.some(q => q.number === p.number))) out.push(`PR #${p.number} verknüpfen`)
   for (const p of w.pulls.filter(p => !x.pulls.some(q => q.number === p.number))) out.push(`PR #${p.number} lösen`)
   if (x.autoDone !== w.autoDone) out.push(x.autoDone ? 'Automatisch umsetzen, sobald die PRs live sind' : 'Nicht automatisch umsetzen')
@@ -104,7 +109,7 @@ async function save() {
   if (x.kind !== w.kind) body.kind = x.kind
   if (x.status !== w.status) body.status = x.status
   if (x.priority !== w.priority) body.priority = x.priority
-  if (x.assigneeId !== (w.assignee?.id ?? null)) body.assigneeId = x.assigneeId
+  if (idList(x.assigneeIds) !== idList(w.assignees.map(a => a.id))) body.assigneeIds = x.assigneeIds
   if (pullNums(x.pulls) !== pullNums(w.pulls)) body.pulls = x.pulls.map(p => p.number)
   if (x.autoDone !== w.autoDone) body.autoDone = x.autoDone
   if (x.comment.trim()) {
@@ -116,7 +121,7 @@ async function save() {
   busy.value = true
   try {
     const r = await $fetch<{ notified: boolean, key: string }>(`/api/admin/wishes/${w.id}`, { method: 'PATCH', body })
-    toast.add({ title: r.notified ? `Gespeichert · 1 Benachrichtigung an ${w.by ?? 'die Person'}` : 'Gespeichert · keine Benachrichtigung', color: 'success' })
+    toast.add({ title: r.notified ? `Gespeichert · 1 Benachrichtigung an ${w.by ?? 'die Person'}` : `Gespeichert · keine Benachrichtigung an ${w.by ?? 'die Person'}`, color: 'success' })
     resync = true
     emit('saved')
   }
@@ -364,23 +369,14 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
           <EuField
             label="Zuständig"
             size="s"
+            class="col-span-full"
           >
-            <select
-              v-model="d.assigneeId"
-              class="box-border min-h-9 max-w-full min-w-0 rounded-md border border-line-control bg-bg px-2 text-[14px] text-ink [color-scheme:dark]"
-              data-testid="wish-assignee"
-            >
-              <option :value="null">
-                Niemand
-              </option>
-              <option
-                v-for="su in superusers"
-                :key="su.id"
-                :value="su.id"
-              >
-                {{ su.name }}
-              </option>
-            </select>
+            <WishAssignees
+              v-model="d.assigneeIds"
+              :superusers="[...superusers, ...wish.assignees.filter(a => !superusers.some(s => s.id === a.id))]"
+              :my-id="myId"
+              testid="wish-assignees"
+            />
           </EuField>
         </div>
       </section>
@@ -641,7 +637,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <span
           class="text-accent-text"
           data-testid="wish-notify-line"
-        ><EuGlyph name="arrow-right" /> {{ notifies && wish.by ? `genau 1 Benachrichtigung an ${wish.by}` : 'keine Benachrichtigung' }}</span>
+        ><EuGlyph name="arrow-right" /> {{ notifies && wish.by ? `genau 1 Benachrichtigung an ${wish.by}` : `keine Benachrichtigung an ${wish.by ?? 'die einreichende Person'}` }}</span>
       </div>
     </div>
 

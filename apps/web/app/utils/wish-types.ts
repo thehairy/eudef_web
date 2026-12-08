@@ -40,7 +40,8 @@ export interface BoardWish {
   client: (WishClient & { summary: string }) | null
   status: WishStatus
   priority: WishPriority
-  assignee: { id: number, name: string } | null
+  /** Zuständige (Superuser) */
+  assignees: { id: number, name: string }[]
   autoDone: boolean
   memberReplied: boolean
   createdAt: string
