@@ -68,6 +68,32 @@ const GH_DEPLOYS = [
   { ...ghPull(6, 'Deploy: #2', '2026-12-05T13:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: DEPLOY_SHA },
   { ...ghPull(4, 'Deploy: #1', '2026-12-04T10:00:00Z', 'main → netcup', 'netcup'), merge_commit_sha: 'd4'.padEnd(40, '4') },
 ]
+const GH_OPEN = [
+  { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
+  { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
+  { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
+  { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false, head: { ref: 'main', sha: DEPLOY_HEAD_9 } },
+]
+/* 03 GitHub › PR im Detail: Kopf je PR; #8 Checks grün, #10 (oben im Stack) ein roter Check */
+const ghHead = (n: number) => `ab${n}`.padEnd(40, '0')
+const GH_CHECKS: Record<string, { name: string, status: string, conclusion: string | null, started_at: string, completed_at: string | null }[]> = {
+  [ghHead(8)]: [
+    { name: 'CI fertig', status: 'completed', conclusion: 'success', started_at: '2026-12-06T17:01:00Z', completed_at: '2026-12-06T17:05:10Z' },
+    { name: 'CodeQL', status: 'completed', conclusion: 'neutral', started_at: '2026-12-06T17:01:00Z', completed_at: '2026-12-06T17:02:00Z' },
+  ],
+  [ghHead(10)]: [
+    { name: 'CI fertig', status: 'completed', conclusion: 'success', started_at: '2026-12-06T19:01:00Z', completed_at: '2026-12-06T19:04:00Z' },
+    { name: 'E2E (2/3)', status: 'completed', conclusion: 'failure', started_at: '2026-12-06T19:01:00Z', completed_at: '2026-12-06T19:06:30Z' },
+  ],
+}
+const ghPullFull = (n: number) => {
+  const p = [...GH_OPEN, ...GH_PULLS].find(x => x.number === n)
+  return {
+    ...(p ?? ghPull(n, `PR ${n}`, null)), state: p?.merged_at ? 'closed' : 'open', head: { ref: n === 8 ? 'kachel-farben' : `zweig-${n}`, sha: ghHead(n) },
+    mergeable: true, mergeable_state: 'clean', additions: n * 10, deletions: n, changed_files: n === 3 ? 2 : 1, commits: 2,
+    created_at: '2026-12-06T12:00:00Z', updated_at: '2026-12-06T19:00:00Z',
+  }
+}
 const ghBranch = (sha: string, message: string, date: string) => ({ commit: { sha, commit: { message, committer: { date } } } })
 const GH_BRANCHES: Record<string, ReturnType<typeof ghBranch>> = {
   'main': ghBranch('a1'.padEnd(40, '1'), 'Merge pull request #3', '2026-12-06T15:00:00Z'),
@@ -233,14 +259,8 @@ const server = createServer(async (req, res) => {
     // Offene PRs: #7 Entwurf („In Arbeit“), #8 bereit („Im Test“), #10 im Stack auf #8 (zielt auf dessen Zweig);
     // der Deploy-PR #9 geht nach netcup
     if (url.searchParams.get('state') === 'open') {
-      const open = [
-        { ...ghPull(10, 'Kachel-Farben: Legende', null, null, 'kachel-farben'), draft: false, updated_at: '2026-12-06T19:00:00Z' },
-        { ...ghPull(7, 'Neue Testseite im Bau', null, 'Noch nicht fertig.'), draft: true, updated_at: '2026-12-06T18:00:00Z' },
-        { ...ghPull(8, 'Kachel-Farben prüfen', null), draft: false, updated_at: '2026-12-06T17:00:00Z' },
-        { ...ghPull(9, 'Deploy main → netcup', null, null, 'netcup'), draft: false, head: { ref: 'main', sha: DEPLOY_HEAD_9 } },
-      ]
       const base = url.searchParams.get('base')
-      return json(res, 200, base ? open.filter(p => p.base.ref === base) : open)
+      return json(res, 200, base ? GH_OPEN.filter(p => p.base.ref === base) : GH_OPEN)
     }
     if (url.searchParams.get('base') === 'netcup') return json(res, 200, GH_DEPLOYS)
     return json(res, 200, url.searchParams.get('base') === 'main' && url.searchParams.get('page') === '1' ? GH_PULLS : [])
@@ -281,12 +301,18 @@ const server = createServer(async (req, res) => {
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/stacks') {
     return json(res, 200, [{ number: 11, base: { ref: 'main' }, open: true, pull_requests: [{ number: 8, state: 'open', merged_at: null }, { number: 10, state: 'open', merged_at: null }] }])
   }
+  // 03 GitHub › Mergen: merge-async antwortet sofort mit einer Kennung, die Abfrage danach meldet „merged“
+  const mergeAsync = /^\/github\/repos\/muster\/portal\/pulls\/(\d+)\/merge-async(?:\/([\w-]+))?$/.exec(url.pathname)
+  if (mergeAsync && req.method === 'PUT') return json(res, 202, { status: 'pending', details: { message: 'Merge requested', uuid: `merge-${mergeAsync[1]}`, merge_method: 'merge' } })
+  if (mergeAsync && req.method === 'GET') return json(res, 200, { status: 'merged', details: { message: 'Pull request merged', sha: 'c1'.padEnd(40, '1') } })
+  const checkRuns = /^\/github\/repos\/muster\/portal\/commits\/(\w+)\/check-runs$/.exec(url.pathname)
+  if (req.method === 'GET' && checkRuns) return json(res, 200, { check_runs: GH_CHECKS[checkRuns[1]!] ?? [] })
   // Angaben je PR (Umfang, Dateien): #3 bringt eine Migration mit
   const info = /^\/github\/repos\/muster\/portal\/pulls\/(\d+)(\/files)?$/.exec(url.pathname)
   if (req.method === 'GET' && info) {
     const n = Number(info[1])
-    if (info[2]) return json(res, 200, n === 3 ? [{ filename: 'packages/db/migrations/0099_kachel.sql', status: 'added' }, { filename: 'apps/web/kachel.vue', status: 'modified' }] : [{ filename: 'apps/web/x.vue', status: 'modified' }])
-    return json(res, 200, { additions: n * 10, deletions: n, changed_files: n === 3 ? 2 : 1 })
+    if (info[2]) return json(res, 200, n === 3 ? [{ filename: 'packages/db/migrations/0099_kachel.sql', status: 'added', additions: 4, deletions: 0 }, { filename: 'apps/web/kachel.vue', status: 'modified', additions: 26, deletions: 3 }] : [{ filename: 'apps/web/x.vue', status: 'modified', additions: n * 10, deletions: n }])
+    return json(res, 200, ghPullFull(n))
   }
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/pulls/3/commits') {
     return json(res, 200, [

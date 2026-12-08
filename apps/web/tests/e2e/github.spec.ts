@@ -24,6 +24,8 @@ async function dropExtraRepos() {
 
 test.describe('Entwicklerportal › GitHub', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
+  // Alle Tests nutzen dieselbe Person „coder“; parallel stören sich die Resets
+  test.describe.configure({ mode: 'serial' })
 
   test('Superuser: Knopf „Entwickler“, eigene Seitenleiste, je PR ein Eintrag mit „noch nicht live“, Beschreibung und Commits', async ({ page }, info) => {
     await reset('coder', info)
@@ -179,6 +181,51 @@ test.describe('Entwicklerportal › GitHub', () => {
     finally {
       await dropExtraRepos()
     }
+  })
+
+  test('PR im Detail: Checks, Stack, Dateien; Stack bis oben mergen nur mit „Trotzdem mergen“, Entwurf gesperrt', async ({ page }, info) => {
+    await reset('coder', info)
+    await login(page, 'coder', info)
+    await page.goto('/entwickler/github')
+    const open = page.getByTestId('github-open')
+    // #10 ist oben im Stack auf #8; sein Check „E2E (2/3)“ ist rot
+    await open.getByTestId('github-open-pull').filter({ hasText: 'Kachel-Farben: Legende' }).getByTestId('github-open-detail').click()
+    await expect(page).toHaveURL(/[?&]pr=10/)
+    const drawer = page.getByTestId('pull-drawer')
+    await expect(drawer.getByTestId('pull-title')).toHaveText('Kachel-Farben: Legende')
+    await expect(drawer.getByTestId('pull-checks-state')).toHaveText('Checks rot')
+    await expect(drawer.getByTestId('pull-check')).toHaveCount(2)
+    await expect(drawer.getByTestId('pull-check').first()).toContainText('E2E (2/3)')
+    await expect(drawer.getByTestId('pull-check').first()).toContainText('Fehlgeschlagen')
+    await expect(drawer.getByTestId('pull-stack-member')).toHaveCount(2)
+    await expect(drawer.getByTestId('pull-stack-member').nth(1)).toContainText('Kachel-Farben prüfen')
+    await expect(drawer.getByTestId('pull-stack-member').nth(1).getByTestId('pull-stack-along')).toBeVisible()
+    await drawer.getByTestId('pull-files').locator('summary').click()
+    await expect(drawer.getByTestId('pull-files')).toContainText('apps/web/x.vue')
+    // Rote Checks: erst „Trotzdem mergen“, dann Nachfrage, dann fragt die Schublade den Stand ab
+    await expect(drawer.getByTestId('pull-merge-warning')).toContainText('Checks rot bei #10')
+    const button = drawer.getByTestId('pull-merge-button')
+    await expect(button).toHaveText('Ganzen Stack mergen (2 PRs)')
+    await expect(button).toBeDisabled()
+    await drawer.getByTestId('pull-merge-force').click()
+    await button.click()
+    await expect(drawer.getByTestId('pull-merge')).toContainText('Wirklich #8, #10 nach main mergen?')
+    await drawer.getByTestId('pull-merge-confirm').click()
+    await expect(drawer.getByTestId('pull-merge-run')).toHaveText(/Die 2 PRs sind gemergt\./, { timeout: 15_000 })
+
+    // Unten im Stack: nur #8; Entwurf #7 lässt sich nicht mergen
+    await page.goto('/entwickler/github?pr=8')
+    await expect(drawer.getByTestId('pull-merge-button')).toHaveText('Mergen (Merge-Commit)')
+    await expect(drawer.getByTestId('pull-merge-button')).toBeEnabled()
+    await page.goto('/entwickler/github?pr=7')
+    await expect(drawer.getByTestId('pull-merge-blocker')).toContainText('noch Entwurf')
+    await expect(drawer.getByTestId('pull-merge-button')).toHaveCount(0)
+    // Gemergter PR: nur ansehen
+    await page.keyboard.press('Escape')
+    await expect(drawer).toHaveCount(0)
+    await page.getByTestId('github-pull').filter({ hasText: 'Testseite: neue Kachel' }).getByTestId('github-pull-detail').click()
+    await expect(drawer.getByTestId('pull-state')).toHaveText('Gemergt')
+    await expect(drawer.getByTestId('pull-merge')).toHaveCount(0)
   })
 
   test('Mitglieder ohne Superuser sehen weder Knopf noch Entwicklerportal', async ({ page }, info) => {
