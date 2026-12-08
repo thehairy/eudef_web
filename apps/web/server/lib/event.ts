@@ -306,6 +306,19 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
         members: (await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))),
         roles: master.roleList.filter(r => !r.disabled).map(r => ({ id: r.id, name: r.name, areaId: r.areaId })),
         areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name })),
+        /** Archivierte Besetzung zum Nachslotten: `memberId` = wer den Slot gerade spielt, `noShowName` = nicht erschienen */
+        slots: slots.map(x => ({
+          id: x.id,
+          group: x.groupSort,
+          groupName: x.groupName,
+          roleId: x.roleId,
+          role: x.roleName,
+          areaId: x.areaId,
+          memberId: x.noShow ? null : x.memberId,
+          noShowName: x.noShow && x.memberId ? nameOf(x.memberId) : '',
+          /** Ohne Mitglied belegt („>21 Spieler“, ehemaliges Mitglied) */
+          other: !x.memberId ? x.displayName : '',
+        })),
       }
     : null
   const trainingHours = trainings.filter(t => t.kind !== 'trainer').reduce((a, t) => Math.max(a, t.hours), 0)
@@ -601,7 +614,11 @@ export interface EventEditInput {
   offDutyCounted: boolean
   extraTraining: { areaId: number, hours: number }[]
   notes: string
-  rows: { memberId: number, roleId: number | null, role: string, areaId: number, from: string, to: string }[]
+  /**
+   * `slot`: Slot in der archivierten Besetzung – `{ id }` ein Slot des AAR, `{ group }` neuer Slot in dieser Gruppe
+   * (Reihenfolge der Gruppe) mit `roleId`, `null` ohne Slot; fehlt = Slot bleibt, wie er ist
+   */
+  rows: { memberId: number, roleId: number | null, role: string, areaId: number, from: string, to: string, slot?: { id: number } | { group: number } | null }[]
   /** Ausgetragene Teilnehmer, die gefehlt haben (statt nur auszutragen): Fehlen wird im selben Schritt erfasst */
   absences?: { memberId: number, status: 'unexcused' | 'excused', reason: string }[]
 }
@@ -646,6 +663,43 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
     if (c.operationCredit !== op.creditHours && type !== 'training') log.push(`Gutschrift ${fmtHours(op.creditHours)} → ${fmtHours(c.operationCredit)} pro Teilnehmer`)
 
     await tx.update(s.operation).set({ startsAt: win.startsAt, endsAt: win.endsAt, creditHours: c.operationCredit, durationHours: c.duration, offDutyCounted: counted }).where(eq(s.operation.id, operationId))
+
+    /* Slot in der archivierten Besetzung (Nachslotten in der Nachbearbeitung): Rolle kommt dann aus dem Slot */
+    const aarSlots = aar ? await tx.select().from(s.aarSlot).where(eq(s.aarSlot.aarId, aar.id)).orderBy(asc(s.aarSlot.groupSort), asc(s.aarSlot.sort), asc(s.aarSlot.id)) : []
+    const slotLabel = (x: { groupName: string, roleName: string }) => `${x.groupName} – ${x.roleName}`
+    const slotHolders = [...new Set(aarSlots.map(x => x.memberId).filter((x): x is number => !!x && !names.has(x)))]
+    if (slotHolders.length) for (const m of await tx.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, slotHolders))) names.set(m.id, m.callsign)
+    const wanted = new Set<number>()
+    for (const r of input.rows) {
+      if (r.slot === undefined || r.slot === null) continue
+      if (!aar) throw new ServiceError('Für dieses Event gibt es keinen AAR, Slots lassen sich nicht wählen.', 400)
+      if ('id' in r.slot) {
+        const id = r.slot.id
+        const x = aarSlots.find(y => y.id === id)
+        if (!x) throw new ServiceError('Unbekannter Slot.', 400)
+        if (wanted.has(x.id)) throw new ServiceError(`Der Slot ${slotLabel(x)} ist doppelt vergeben.`, 400)
+        wanted.add(x.id)
+        /* Besetzt bleibt ein Slot nur, wenn sein Inhaber weiter teilnimmt und nicht woanders hin wechselt */
+        const holder = x.memberId && !x.noShow ? x.memberId : null
+        if (holder && holder !== r.memberId) {
+          const hr = input.rows.find(y => y.memberId === holder)
+          if (hr && (hr.slot === undefined || (hr.slot && 'id' in hr.slot && hr.slot.id === x.id))) throw new ServiceError(`Der Slot ${slotLabel(x)} ist schon besetzt (${nameOf(holder)}).`, 400)
+        }
+        if (x.roleId && master.roles.has(x.roleId)) {
+          r.roleId = x.roleId
+          r.role = master.roles.get(x.roleId)!.name
+        }
+        else {
+          r.roleId = null
+          r.role = x.roleName
+        }
+      }
+      else {
+        const group = r.slot.group
+        if (!aarSlots.some(y => y.groupSort === group)) throw new ServiceError('Unbekannte Gruppe für den neuen Slot.', 400)
+        if (!r.roleId || !master.roles.has(r.roleId)) throw new ServiceError('Für einen neuen Slot bitte eine Rolle wählen.', 400)
+      }
+    }
 
     const byId = new Map(old.filter(o => o.memberId).map(o => [o.memberId!, o]))
     const credits = new Map<number, number>()
@@ -705,6 +759,41 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
       }
       await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen (${minus})`, byId: v.id, byName: v.callsign, operationId })
       log.push(`− ${nameOf(o.memberId)}`)
+    }
+
+    /* Besetzung abgleichen: ausgetragene (ohne Fehlen) und umgesetzte Personen machen ihren Slot frei, dann werden
+       die gewählten Slots besetzt (ein nicht Erschienener im Slot steht dann als ursprünglicher Inhaber) */
+    if (aar) {
+      for (const x of aarSlots) {
+        if (!x.memberId || x.noShow) continue
+        const r = input.rows.find(y => y.memberId === x.memberId)
+        /* Bleibt: weiter dabei ohne Slotwahl oder im selben Slot; Ausgetragene mit Fehlen führt der Slot als nicht erschienen */
+        const leaves = r ? r.slot !== undefined && !(r.slot && 'id' in r.slot && r.slot.id === x.id) : !absences.some(a => a.memberId === x.memberId)
+        if (!leaves) continue
+        if (x.change === 'new') await tx.delete(s.aarSlot).where(eq(s.aarSlot.id, x.id))
+        else await tx.update(s.aarSlot).set({ memberId: null, change: null, fromDisplayName: '', unlockLevel: null }).where(eq(s.aarSlot.id, x.id))
+        x.memberId = null
+        x.change = null
+      }
+      for (const r of input.rows) {
+        if (!r.slot) continue
+        if ('id' in r.slot) {
+          const id = r.slot.id
+          const x = aarSlots.find(y => y.id === id)!
+          if (x.memberId === r.memberId && !x.noShow) continue
+          const from = x.memberId && x.noShow ? nameOf(x.memberId) : ''
+          await tx.update(s.aarSlot).set({ memberId: r.memberId, noShow: false, absence: null, change: 'after', fromDisplayName: from, unlockLevel: null, areaId: r.areaId }).where(eq(s.aarSlot.id, x.id))
+          log.push(`${nameOf(r.memberId)} → ${slotLabel(x)}${from ? ` (statt ${from})` : ''}`)
+          Object.assign(x, { memberId: r.memberId, noShow: false })
+        }
+        else {
+          const group = r.slot.group
+          const g = aarSlots.filter(y => y.groupSort === group)
+          const roleName = master.roles.get(r.roleId!)!.name
+          await tx.insert(s.aarSlot).values({ aarId: aar.id, groupName: g[0]!.groupName, groupSide: g[0]!.groupSide, groupSort: group, squadKey: '', roleId: r.roleId, roleName, areaId: r.areaId, memberId: r.memberId, change: 'new', sort: Math.max(0, ...g.map(y => y.sort)) + 1 })
+          log.push(`${nameOf(r.memberId)} → ${g[0]!.groupName} – ${roleName} (neuer Slot)`)
+        }
+      }
     }
 
     /* Zeus nachgeslottet oder ausgetragen: Zeus-Liste des Events abgleichen (Zeus = Rolle mit „Zeus“ im Namen, wie beim Erstellen) */

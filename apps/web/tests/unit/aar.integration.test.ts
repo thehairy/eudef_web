@@ -27,6 +27,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   const PEOPLE = ['zeus', 'muster', 'probe', 'neu', 'vorl', 'chef', 'gast', 'ausb', 'anw']
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
   const ALL = ['mission.create', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
+  const nameOfKey = (id: number) => `${tag}-${Object.keys(ids).find(k => ids[k] === id && PEOPLE.includes(k))}`
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
   /** Feedbackbogen aus den mitgelieferten Fragen (Schlüssel mission, zeus, team, lead, best, worst, good) */
   const qid: Record<string, number> = {}
@@ -331,6 +332,36 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(after.edits[0]!.text).toContain('(fehlte: Unentschuldigt, „Nicht erschienen“)')
     const rec = await db.select().from(s.recordEntry).where(eq(s.recordEntry.memberId, ids.vorl!))
     expect(rec.some(r => r.text.includes('nicht erschienen (Unentschuldigt'))).toBe(true)
+  })
+
+  it('Nachbearbeitung: Nachslotten in einen Slot der Besetzung, neuer Slot in einer Gruppe, ohne Slot', async () => {
+    const op = ids.op1!
+    const chef = viewer('chef', ['event.edit'])
+    const v = (await eventView(db, op, chef))!
+    const slots = v.editData!.slots
+    const all = v.editData!.rows.map(r => ({ memberId: r.memberId, roleId: r.roleId, role: r.role, areaId: r.areaId, from: r.from, to: r.to }))
+    const base = { start: v.editData!.start, end: v.editData!.end, factor: v.editData!.factor, offDutyCounted: false, extraTraining: v.editData!.extraTraining, notes: v.editData!.notes }
+    const [a, b] = ['gast', 'ausb', 'anw'].map(k => ids[k]!).filter(id => !all.some(r => r.memberId === id))
+    // Slot von „vorl“ (nicht erschienen, vorheriger Test); Rolle kommt aus dem Slot
+    const empty = slots.find(x => x.noShowName === `${tag}-vorl`)!
+    const taken = slots.find(x => x.memberId && x.memberId !== ids.zeus && all.some(r => r.memberId === x.memberId))!
+    const alpha = slots.find(x => x.groupName === 'Alpha')!.group
+    const row = (memberId: number, slot: { id: number } | { group: number } | null) => ({ memberId, roleId: ids.rifle!, role: '', areaId: ids.areaInf!, from: '', to: '', slot })
+    await expectError(editEvent(db, chef, op, { ...base, rows: [...all, row(a!, { id: taken.id })] }), 400, 'schon besetzt')
+    await editEvent(db, chef, op, { ...base, rows: [...all, row(a!, { id: empty.id }), row(b!, { group: alpha })] })
+    const tiles = async () => (await db.select().from(s.aarSlot).innerJoin(s.aar, eq(s.aar.id, s.aarSlot.aarId)).where(eq(s.aar.operationId, op))).map(x => x.aar_slot)
+    expect((await tiles()).find(x => x.id === empty.id)).toMatchObject({ memberId: a, noShow: false, change: 'after', fromDisplayName: `${tag}-vorl` })
+    expect((await tiles()).find(x => x.memberId === b)).toMatchObject({ groupName: 'Alpha', change: 'new', roleId: ids.rifle })
+    const [pa] = await db.select().from(s.participation).where(and(eq(s.participation.operationId, op), eq(s.participation.memberId, a!)))
+    expect(pa!.roleName).toBe(empty.role)
+    expect((await eventView(db, op, chef))!.edits[0]!.text).toContain(`${tag}-gast → Alpha – ${empty.role} (statt ${tag}-vorl)`.replace(`${tag}-gast`, nameOfKey(a!)))
+    // Ohne Slot: der neue Slot fällt weg, die Teilnahme bleibt
+    await editEvent(db, chef, op, { ...base, rows: [...all, row(a!, { id: empty.id }), row(b!, null)] })
+    expect((await tiles()).some(x => x.memberId === b)).toBe(false)
+    expect((await db.select().from(s.participation).where(and(eq(s.participation.operationId, op), eq(s.participation.memberId, b!))))).toHaveLength(1)
+    // Austragen gibt den Slot frei
+    await editEvent(db, chef, op, { ...base, rows: all })
+    expect((await tiles()).find(x => x.id === empty.id)!.memberId).toBeNull()
   })
 
   it('Offduty: keine Zeit; werten nur mit „Offduty-Zeiten werten“ (AA-14, AA-15, RE-06)', async () => {

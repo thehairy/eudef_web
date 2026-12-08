@@ -253,14 +253,25 @@ export function deployPullTitle(numbers: readonly number[]): string {
 }
 
 /** Beschreibung des Deploy-PRs: je PR eine Zeile, Migrationen am Ende */
+/** Ticket beim Deploy: „Schließt“ = Umgesetzt, sobald die gewählten PRs live sind; „Bearbeitet“ = In Arbeit, bleibt offen */
+export const DEPLOY_TICKET_MODES = ['close', 'work'] as const
+export type DeployTicketMode = (typeof DEPLOY_TICKET_MODES)[number]
+
 export function deployPullBody(
   b: DeployBranches,
   pulls: readonly { number: number, title: string, migrations: readonly string[] }[],
+  /** Tickets aus dem Wünsche-Board, nur mit Nummer (das Repo ist öffentlich, Titel stammen von Mitgliedern) */
+  tickets: readonly { key: string, mode: DeployTicketMode }[] = [],
 ): string {
   const lines = [`${b.branch} → ${b.liveBranch}`, '']
   for (const p of pulls) lines.push(`- #${p.number} ${p.title}${p.migrations.length ? ` (Migration ${p.migrations.join(', ')})` : ''}`)
   const migs = [...new Set(pulls.flatMap(p => p.migrations))].sort()
   lines.push('', migs.length ? `Migrationen: ${migs.join(', ')}` : 'Keine Migrationen.')
+  const closes = tickets.filter(t => t.mode === 'close').map(t => t.key)
+  const works = tickets.filter(t => t.mode === 'work').map(t => t.key)
+  if (closes.length || works.length) {
+    lines.push('', `Tickets: ${[closes.length ? `schließt ${closes.join(', ')}` : '', works.length ? `bearbeitet ${works.join(', ')}` : ''].filter(Boolean).join(' · ')}`)
+  }
   lines.push('', '_Angelegt im Entwicklerportal › 02 Deploy (Merge nur per Merge-Commit)._')
   return lines.join('\n')
 }

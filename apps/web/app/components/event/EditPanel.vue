@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /*
  * Event nachbearbeiten (AA-24, AA-15, AD-26): Missionszeit, Faktor, Offduty werten, zusätzliche Ausbildungszeit,
- * Teilnehmer mit Rolle, Bereich und Kommen/Gehen, Nachtragen und Austragen, „Beförderungen & Hinweise“.
+ * Teilnehmer mit Slot (archivierte Besetzung, auch neuer Slot in einer Gruppe) bzw. Rolle, Bereich und Kommen/Gehen,
+ * Nachtragen und Austragen, „Beförderungen & Hinweise“.
  * Stunden und Personalakten werden serverseitig mitkorrigiert; jede Änderung steht im Änderungsprotokoll (AA-25).
  */
 import { aarCredit, type EventType, factorValid, fmtHours, partCredit } from '@eudef/domain'
@@ -19,10 +20,47 @@ export interface EditData {
   members: { id: number, callsign: string }[]
   roles: { id: number, name: string, areaId: number }[]
   areas: { id: number, code: string, name: string }[]
+  /** Archivierte Besetzung (leer ohne AAR) */
+  slots?: { id: number, group: number, groupName: string, roleId: number | null, role: string, areaId: number | null, memberId: number | null, noShowName: string, other: string }[]
 }
 const props = defineProps<{ operationId: number, type: EventType, data: EditData, credit0: number }>()
 const emit = defineEmits<{ saved: [], cancel: [] }>()
 const toast = useToast()
+
+/* Slotwahl: „s:<id>“ Slot der Besetzung, „n:<Gruppe>“ neuer Slot in der Gruppe, „“ ohne Slot */
+const slotList = computed(() => props.data.slots ?? [])
+function slotOf(memberId: number) {
+  const x = (props.data.slots ?? []).find(y => y.memberId === memberId)
+  return x ? `s:${x.id}` : ''
+}
+const groups = computed(() => {
+  const out: { group: number, name: string, slots: NonNullable<EditData['slots']> }[] = []
+  for (const x of slotList.value) {
+    let g = out.find(y => y.group === x.group)
+    if (!g) out.push(g = { group: x.group, name: x.groupName, slots: [] })
+    g.slots.push(x)
+  }
+  return out
+})
+const takenBy = (id: number, me: number) => e.rows.find(r => !r.removed && r.memberId !== me && r.slot === `s:${id}`)?.name ?? ''
+function slotText(x: NonNullable<EditData['slots']>[number], me: number) {
+  const by = takenBy(x.id, me)
+  if (by) return `${x.role} · ${by}`
+  if (x.other) return `${x.role} · ${x.other}`
+  if (x.noShowName) return `${x.role} · statt ${x.noShowName} (fehlte)`
+  return `${x.role} · frei`
+}
+const slotBlocked = (x: NonNullable<EditData['slots']>[number], me: number) => !!takenBy(x.id, me) || !!x.other
+const fromSlot = (key: string) => key.startsWith('s:') ? slotList.value.find(x => x.id === Number(key.slice(2))) : undefined
+function setSlot(r: (typeof e.rows)[number], key: string) {
+  r.slot = key
+  const x = fromSlot(key)
+  if (!x) return
+  r.role = x.role
+  r.roleId = x.roleId ?? ''
+  r.areaId = x.areaId ?? props.data.roles.find(ro => ro.id === x.roleId)?.areaId ?? r.areaId
+}
+const slotBody = (key: string) => key.startsWith('s:') ? { id: Number(key.slice(2)) } : key.startsWith('n:') ? { group: Number(key.slice(2)) } : null
 
 const e = reactive({
   start: props.data.start,
@@ -31,7 +69,7 @@ const e = reactive({
   offDutyCounted: props.data.offDutyCounted,
   extra: props.data.extraTraining.map(q => ({ ...q })),
   notes: props.data.notes,
-  rows: props.data.rows.map(r => ({ ...r, roleId: r.roleId ?? ('' as number | ''), removed: false, orig: true, absent: '' as '' | 'unexcused' | 'excused', why: '' })),
+  rows: props.data.rows.map(r => ({ ...r, roleId: r.roleId ?? ('' as number | ''), slot: slotOf(r.memberId), removed: false, orig: true, absent: '' as '' | 'unexcused' | 'excused', why: '' })),
 })
 const isOd = computed(() => props.type === 'off_duty')
 const c = computed(() => aarCredit(props.type, e.start, e.end, e.factor, e.offDutyCounted))
@@ -56,17 +94,21 @@ function removeRow(r: (typeof e.rows)[number]) {
 }
 
 /* Nachtragen */
-const add = reactive<{ memberId: number | '', roleId: number | '', areaId: number | '', err: string }>({ memberId: '', roleId: '', areaId: '', err: '' })
+const add = reactive<{ memberId: number | '', slot: string, roleId: number | '', areaId: number | '', err: string }>({ memberId: '', slot: '', roleId: '', areaId: '', err: '' })
 const addOpts = computed(() => props.data.members.filter(m => !e.rows.some(r => r.memberId === m.id)))
 function addRow() {
   const m = props.data.members.find(x => x.id === add.memberId)
-  const ro = props.data.roles.find(x => x.id === add.roleId)
-  if (!m || !ro) {
-    add.err = 'Mitglied und Rolle wählen.'
+  const x = fromSlot(add.slot)
+  const ro = props.data.roles.find(y => y.id === (x ? x.roleId : add.roleId))
+  if (!m || (!x && !ro)) {
+    add.err = slotList.value.length ? 'Mitglied und Slot (oder Rolle) wählen.' : 'Mitglied und Rolle wählen.'
     return
   }
-  e.rows.push({ memberId: m.id, name: m.callsign, roleId: ro.id, role: ro.name, areaId: add.areaId || ro.areaId, from: '', to: '', credit: 0, removed: false, orig: false, absent: '', why: '' })
-  Object.assign(add, { memberId: '', roleId: '', areaId: '', err: '' })
+  e.rows.push({
+    memberId: m.id, name: m.callsign, roleId: ro?.id ?? '', role: x ? x.role : ro!.name, areaId: add.areaId || x?.areaId || ro!.areaId,
+    from: '', to: '', credit: 0, slot: add.slot, removed: false, orig: false, absent: '', why: '',
+  })
+  Object.assign(add, { memberId: '', slot: '', roleId: '', areaId: '', err: '' })
 }
 
 /* Zusätzliche Ausbildungszeit */
@@ -94,7 +136,7 @@ async function save() {
         offDutyCounted: e.offDutyCounted,
         extraTraining: e.extra,
         notes: e.notes,
-        rows: active.value.map(r => ({ memberId: r.memberId, roleId: r.roleId || null, role: r.role, areaId: r.areaId, from: r.from, to: r.to })),
+        rows: active.value.map(r => ({ memberId: r.memberId, roleId: r.roleId || null, role: r.role, areaId: r.areaId, from: r.from, to: r.to, ...(slotList.value.length ? { slot: slotBody(r.slot) } : {}) })),
         absences: removed.value.filter(r => r.orig && r.absent).map(r => ({ memberId: r.memberId, status: r.absent, reason: r.why })),
       },
     })
@@ -132,7 +174,7 @@ async function save() {
         >Änderungen übernehmen</EuButton>
       </span>
     </div>
-    <div class="grid gap-6 p-5 xl:grid-cols-[360px_minmax(0,1fr)]">
+    <div class="grid grid-cols-[minmax(0,1fr)] gap-6 p-5 xl:grid-cols-[360px_minmax(0,1fr)]">
       <div class="flex flex-col gap-4">
         <div class="flex flex-col gap-2.5">
           <span class="text-[14px] font-semibold">Missionszeit & Gutschrift</span>
@@ -299,7 +341,7 @@ async function save() {
                   scope="col"
                   class="py-1.5 pr-2 font-medium"
                 >
-                  ROLLE
+                  {{ slotList.length ? 'SLOT / ROLLE' : 'ROLLE' }}
                 </th>
                 <th
                   scope="col"
@@ -338,27 +380,61 @@ async function save() {
                   {{ r.name }}
                 </td>
                 <td class="py-1.5 pr-2">
-                  <EuInput
-                    :model-value="r.roleId"
-                    as="select"
-                    size="s"
-                    :aria-label="`Rolle von ${r.name}`"
-                    @update:model-value="(v: unknown) => setRole(r, v as number | '')"
-                  >
-                    <option
-                      v-if="!r.roleId"
-                      value=""
+                  <div class="flex flex-col gap-1">
+                    <EuInput
+                      v-if="slotList.length"
+                      :model-value="r.slot"
+                      as="select"
+                      size="s"
+                      :aria-label="`Slot von ${r.name}`"
+                      class="max-w-64"
+                      :data-testid="`edit-slot-${r.name}`"
+                      @update:model-value="(v: unknown) => setSlot(r, String(v ?? ''))"
                     >
-                      {{ r.role }}
-                    </option>
-                    <option
-                      v-for="ro in data.roles"
-                      :key="ro.id"
-                      :value="ro.id"
+                      <option value="">
+                        ohne Slot
+                      </option>
+                      <optgroup
+                        v-for="g in groups"
+                        :key="g.group"
+                        :label="g.name"
+                      >
+                        <option
+                          v-for="x in g.slots"
+                          :key="x.id"
+                          :value="`s:${x.id}`"
+                          :disabled="slotBlocked(x, r.memberId)"
+                        >
+                          {{ g.name }} – {{ slotText(x, r.memberId) }}
+                        </option>
+                        <option :value="`n:${g.group}`">
+                          {{ g.name }} – + neuer Slot
+                        </option>
+                      </optgroup>
+                    </EuInput>
+                    <EuInput
+                      v-if="!r.slot.startsWith('s:')"
+                      :model-value="r.roleId"
+                      as="select"
+                      size="s"
+                      :aria-label="`Rolle von ${r.name}`"
+                      @update:model-value="(v: unknown) => setRole(r, v as number | '')"
                     >
-                      {{ ro.name }}
-                    </option>
-                  </EuInput>
+                      <option
+                        v-if="!r.roleId"
+                        value=""
+                      >
+                        {{ r.role }}
+                      </option>
+                      <option
+                        v-for="ro in data.roles"
+                        :key="ro.id"
+                        :value="ro.id"
+                      >
+                        {{ ro.name }}
+                      </option>
+                    </EuInput>
+                  </div>
                 </td>
                 <td class="py-1.5 pr-2">
                   <EuInput
@@ -486,6 +562,40 @@ async function save() {
             </EuInput>
           </EuField>
           <EuField
+            v-if="slotList.length"
+            label="Slot"
+            size="s"
+          >
+            <EuInput
+              v-model="add.slot"
+              as="select"
+              size="s"
+              data-testid="edit-add-slot"
+            >
+              <option value="">
+                ohne Slot
+              </option>
+              <optgroup
+                v-for="g in groups"
+                :key="g.group"
+                :label="g.name"
+              >
+                <option
+                  v-for="x in g.slots"
+                  :key="x.id"
+                  :value="`s:${x.id}`"
+                  :disabled="slotBlocked(x, 0)"
+                >
+                  {{ g.name }} – {{ slotText(x, 0) }}
+                </option>
+                <option :value="`n:${g.group}`">
+                  {{ g.name }} – + neuer Slot
+                </option>
+              </optgroup>
+            </EuInput>
+          </EuField>
+          <EuField
+            v-if="!add.slot.startsWith('s:')"
             label="Rolle"
             size="s"
           >

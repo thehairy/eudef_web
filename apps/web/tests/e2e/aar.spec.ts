@@ -242,6 +242,30 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId(`absence-${name('scout', info)}`)).toContainText('Unentschuldigt')
   })
 
+  test('Nachbearbeitung: Nachslotten in einen Slot der Besetzung und neuer Slot in einer Gruppe', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Nachslotten', true)
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/einsaetze/${m.operationId}`)
+    const gren = name('grenadier', info)
+    const med = name('medic', info)
+    await page.getByTestId('event-edit-open').click()
+    // Grenadier wechselt in einen neuen Slot der Gruppe Alpha, sein bisheriger Slot wird frei
+    await page.getByTestId(`edit-slot-${gren}`).selectOption({ label: 'Alpha – + neuer Slot' })
+    await page.getByLabel(`Rolle von ${gren}`).selectOption({ label: 'E2E-Schütze' })
+    await page.getByTestId('edit-add-member').selectOption({ label: med })
+    await expect(page.getByTestId('edit-add-slot').locator('option', { hasText: `statt ${med} (fehlte)` })).toHaveCount(1)
+    await page.getByTestId('edit-add-slot').selectOption({ label: 'Alpha – E2E-Schütze · frei' })
+    await expect(page.getByTestId('edit-add-role')).toHaveCount(0)
+    await page.getByTestId('edit-add').click()
+    await expect(page.getByTestId(`edit-slot-${med}`)).toHaveValue(/^s:/)
+    await page.getByTestId('event-edit-save').click()
+    await expect(page.getByTestId('event-edit')).toHaveCount(0)
+    await expect(page.getByTestId('event-edits')).toContainText(`${gren} → Alpha – E2E-Schütze (neuer Slot)`)
+    await expect(page.getByTestId('event-edits')).toContainText(`${med} → Alpha – E2E-Schütze`)
+    await expect(page.getByTestId(`tile-${med}`).first()).toBeVisible()
+  })
+
   test('Dossier: Stundennachweis je Bereich, besondere Gutschrift, Stichtag nur mit Recht (DO-08, DO-18, ZR-12, RE-23)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Stunden', true)
