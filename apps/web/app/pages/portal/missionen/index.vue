@@ -3,12 +3,15 @@
  * 02 Missionen (MI-01 bis MI-04): anstehende Einsätze als Karten mit Kartenmotiv, wartende bzw. abgelehnte
  * eigene Missionen (mit „AAR ausstehend“), eigene Entwürfe, darunter vergangene Einsätze mit Link zum Einsatz und AAR.
  */
+import { LIVE_POLL_SLOW_MS } from '@eudef/domain'
 import { apiError, fmtDay } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Missionen · EUDEF', robots: 'noindex' })
 
-const { data } = await useFetch('/api/missions')
+const { data, refresh } = await useFetch('/api/missions')
+/* Live-Aktualisierung: neue, geänderte oder beendete Missionen und Anmeldezahlen ohne Neuladen */
+useLiveRefresh(['missions'], () => refresh(), { interval: LIVE_POLL_SLOW_MS })
 const dateFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })
 const day = (d: string | Date) => dateFmt.format(new Date(d)).replace(',', '')
 const weekday = (d: string) => new Intl.DateTimeFormat('de-DE', { weekday: 'short' }).format(new Date(`${d}T12:00:00Z`))

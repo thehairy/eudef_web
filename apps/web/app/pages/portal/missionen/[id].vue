@@ -311,6 +311,22 @@ async function setView(v: 'tiles' | 'list') {
   view.value = v
   await $fetch('/api/account/settings', { method: 'PATCH', body: { slotView: v } }).catch(() => {})
 }
+
+/* Live-Aktualisierung: Slots, Anmeldungen, Status und Briefing laden nach, sobald jemand etwas an dieser Mission ändert,
+ * dazu kurz nach Beginn und Ende (Reiter „Bilder“, Slot-Sperre, „Mission beenden“). Pause, solange hier etwas offen ist
+ * oder gespeichert wird; im Zeus-Modus nur ohne ungespeicherte Änderungen (dann auch die Slotliste des Editors). */
+useLiveRefresh(
+  () => [`mission:${id.value}`],
+  async () => {
+    await refresh()
+    if (zeusMode.value) await refreshNuxtData(`slots-${id.value}`)
+  },
+  {
+    paused: () => busy.value || !!details.value || ending.value || deleting.value || !!dlcAsk.value || !!editor.value?.dirty,
+    fallbackMs: 120_000,
+    at: () => (m.value ? [m.value.startsAt, m.value.endsAt] : []),
+  },
+)
 const rows = computed(() => {
   const g = m.value?.groups ?? []
   return [

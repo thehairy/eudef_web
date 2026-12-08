@@ -17,6 +17,7 @@ import { syncDiscordMissions, syncDiscordRoles } from './discord-sync.ts'
 import { pruneErrorEvents } from './errors-log.ts'
 import { purgeGalleryTrash } from './gallery.ts'
 import { purgeInterviewRequests } from './interviews.ts'
+import { bumpLive } from './live.ts'
 import { type JobLogRow, recordTick, type TickSource, writeJobLog } from './job-log.ts'
 import { autoAssignDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
@@ -85,6 +86,9 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const result = await autoAssignDue(db, now)
       for (const r of result) console.info(`[missions:autoassign] Mission ${r.missionId}: ${r.placed} verteilt, ${r.left} ohne passenden Slot`)
+      // Live-Aktualisierung: offene Missionsseiten zeigen die verteilten Slots sofort
+      const placed = result.filter(r => r.placed).map(r => `mission:${r.missionId}`)
+      if (placed.length) await bumpLive(db, [...placed, 'missions'])
       return result
     },
   },
@@ -144,6 +148,7 @@ export const JOBS: JobDef[] = [
     leaseMs: 5 * MINUTE,
     async run({ db, siteUrl }, now) {
       const res = await runBingoTick(db, siteUrl, now)
+      if (res.changed.length) await bumpLive(db, res.changed.map(id => `mission:${id}`))
       if (res.dealt || res.finished) console.info(`[bingo:tick] ${res.dealt} Runden ausgeteilt, ${res.finished} abgeschlossen, ${res.posted} auf Discord`)
       return res
     },

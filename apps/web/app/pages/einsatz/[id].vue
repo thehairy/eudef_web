@@ -15,6 +15,12 @@ const member = computed(() => me.value?.state === 'member')
 const id = computed(() => Number(route.params.id))
 const { data: m, error } = await useFetch(() => `/api/public/missions/${id.value}`)
 if (error.value || !m.value) throw createError({ statusCode: 404, message: 'Diesen Einsatz gibt es nicht oder er ist nicht veröffentlicht.', fatal: true })
+/* Aktuell halten: Die Gastansicht kommt aus einem Server-Cache (1 Minute), deshalb hier nur jede Minute und kurz nach
+ * Beginn/Ende nachladen. Nur übernehmen, was der Server liefert: ist die Mission inzwischen weg, bleibt der letzte Stand. */
+useLiveRefresh([], async () => {
+  const fresh = await $fetch(`/api/public/missions/${id.value}`).catch(() => null)
+  if (fresh) m.value = fresh
+}, { fallbackMs: 60_000, at: () => [m.value?.startsAt, m.value?.endsAt] })
 
 const TIME = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' })
 const DAY = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' })

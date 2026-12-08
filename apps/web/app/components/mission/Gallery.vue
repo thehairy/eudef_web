@@ -135,6 +135,12 @@ function openDlg(k: 'report' | 'delete' | 'edit') {
 }
 
 const busy = ref(false)
+
+/* Live-Aktualisierung: neue Bilder, Stimmen, Markierungen und Moderation anderer erscheinen ohne Neuladen; Pause beim
+ * Hochladen, Speichern und solange ein Dialog (Melden, Löschen, Bearbeiten) offen ist */
+useLiveRefresh(() => [`mission:${props.missionId}`], () => refresh(), {
+  paused: () => busy.value || upBusy.value || !!dlg.value,
+})
 async function act(body: Record<string, unknown>, ok?: string, after?: () => void) {
   if (!cur.value) return
   busy.value = true
