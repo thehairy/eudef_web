@@ -224,7 +224,7 @@ async function sendTest() {
             target="_blank"
             rel="noopener noreferrer"
             class="text-[12px] text-accent-text"
-          >discord.builders ↗</a>
+          >discord.builders <EuGlyph name="external" /></a>
         </template>
         <div class="flex flex-col gap-2 px-5 py-3">
           <div class="flex flex-wrap gap-2">

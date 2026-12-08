@@ -271,7 +271,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
       size="s"
       class="mb-4"
     >
-      ← Alle Missionen
+      <EuGlyph name="arrow-left" /> Alle Missionen
     </EuButton>
     <EuNotice
       v-if="draftMissing"
@@ -291,7 +291,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
       <NuxtLink
         :to="`/portal/missionen/${lists.aarBlock.id}?tab=aar`"
         class="font-semibold text-danger-text"
-      >AAR schreiben →</NuxtLink>
+      >AAR schreiben <EuGlyph name="arrow-right" /></NuxtLink>
     </EuNotice>
     <div
       v-if="lists"
@@ -404,7 +404,12 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               :key="n"
               :variant="w.max ? 'danger' : 'warn'"
             >
-              {{ w.max ? '✕' : '!' }} {{ w.text }}
+              <EuGlyph
+                v-if="w.max"
+                name="x"
+              /><template v-else>
+                !
+              </template> {{ w.text }}
             </EuNotice>
             <div
               v-for="(g, gi) in groups"
@@ -581,7 +586,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               <span
                 v-else-if="draftId"
                 class="text-ink-soft"
-              >✓ Entwurf gespeichert{{ draftTime ? ` · ${draftTime}` : '' }}</span>
+              ><EuGlyph name="check" /> Entwurf gespeichert{{ draftTime ? ` · ${draftTime}` : '' }}</span>
               <span
                 v-else
                 class="text-ink-muted"

@@ -20,7 +20,7 @@ const cell = (v: unknown) => (v === null || v === undefined ? 'NULL' : String(v)
           <th
             v-for="c in keyCols"
             :key="c.name"
-            class="px-3 py-2 font-mono font-semibold whitespace-nowrap text-ink"
+            class="px-3 py-2 font-mono font-medium whitespace-nowrap text-ink"
           >
             {{ c.name }}
           </th>

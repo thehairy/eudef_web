@@ -154,7 +154,7 @@ const head = computed(() => {
       <div class="flex flex-wrap items-center gap-3 border-b border-line bg-accent-soft px-5 py-3.5">
         <span
           v-if="moment.kind === 'live'"
-          class="rounded-xs bg-danger px-1.5 py-0.5 font-mono text-[10px] font-bold tracking-[0.12em] text-ink"
+          class="rounded-xs bg-danger px-1.5 py-0.5 font-mono text-[10px] font-medium tracking-[0.12em] text-ink"
         >LIVE</span>
         <strong class="text-[17px]">{{ head.text }}</strong>
         <span
@@ -204,14 +204,20 @@ const head = computed(() => {
                 :aria-label="`${r.text} abhaken`"
                 @click="tick(r.id)"
               >
-                {{ r.done ? '✓' : '' }}
+                <EuGlyph
+                  v-if="r.done"
+                  name="check"
+                />
               </button>
               <span
                 v-else
                 class="grid size-6 shrink-0 place-items-center rounded-xs border font-mono text-[13px]"
                 :class="r.done ? 'border-ok-text bg-ok-text/10 text-ok-text' : 'border-warn/60 text-warn-text'"
                 aria-hidden="true"
-              >{{ r.done ? '✓' : '!' }}</span>
+              ><EuGlyph
+                v-if="r.done"
+                name="check"
+              /><template v-else>!</template></span>
               <span class="min-w-0 flex-1 text-[14px]">
                 {{ r.text }}
                 <span class="block font-mono text-[11px] text-ink-dim">{{ r.detail }}</span>

@@ -214,7 +214,7 @@ function isActive(to: string) {
       <div class="mx-1 my-2.5 h-px bg-line" />
       <EuNavItem
         to="/portal"
-        no="←"
+        no-icon="arrow-left"
         label="Zum Einsatzportal"
         data-testid="dev-back"
       />
@@ -334,7 +334,7 @@ function isActive(to: string) {
       class="text-[13px] no-underline py-2 px-0.5"
       to="/"
     >
-      ← Zur öffentlichen Seite
+      <EuGlyph name="arrow-left" /> Zur öffentlichen Seite
     </NuxtLink>
   </div>
 </template>

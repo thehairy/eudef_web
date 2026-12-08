@@ -8,7 +8,7 @@ defineProps<{ type: ChangelogType }>()
 
 <template>
   <span
-    class="inline-flex min-w-[84px] items-center justify-center rounded-xs px-1.75 py-1 font-mono text-[10px] leading-none font-semibold tracking-[0.08em] uppercase"
+    class="inline-flex min-w-[84px] items-center justify-center rounded-xs px-1.75 py-1 font-mono text-[10px] leading-none font-medium tracking-[0.08em] uppercase"
     :class="CHANGELOG_TYPE_CLASS[type]"
   >{{ changelogTypeLabel(type) }}</span>
 </template>

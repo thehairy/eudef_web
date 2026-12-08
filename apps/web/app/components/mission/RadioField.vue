@@ -79,6 +79,9 @@ function step(d: 1 | -1) {
       :class="check.level === 'error' ? 'text-danger-text' : 'text-gold-text'"
       data-testid="radio-check"
       :data-level="check.level"
-    >{{ check.level === 'error' ? '✕' : '!' }} {{ check.text }}</span>
+    ><EuGlyph
+      v-if="check.level === 'error'"
+      name="x"
+    /><template v-else>!</template> {{ check.text }}</span>
   </span>
 </template>

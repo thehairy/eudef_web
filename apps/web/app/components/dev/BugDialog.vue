@@ -83,7 +83,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
           :disabled="busy"
           @click="emit('close')"
         >
-          ✕
+          <EuGlyph name="x" />
         </EuButton>
       </div>
       <EuField label="Titel">

@@ -109,12 +109,12 @@ const LINE = { err: 'text-danger-text', app: 'text-ink', dim: 'text-ink-dim' } a
           aria-label="Fehlergruppe schließen"
           @click="emit('close')"
         >
-          Schließen ✕
+          Schließen <EuGlyph name="x" />
         </EuButton>
       </div>
       <template v-if="g">
         <h2
-          class="m-0 font-mono text-[15px] leading-snug font-semibold break-words text-ink"
+          class="m-0 font-mono text-[15px] leading-snug font-medium break-words text-ink"
           data-testid="errors-drawer-title"
         >
           {{ g.title }}

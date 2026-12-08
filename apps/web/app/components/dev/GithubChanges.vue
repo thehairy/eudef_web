@@ -191,7 +191,7 @@ async function openCommits(c: Change, ev: Event) {
           <span
             :class="refreshing ? 'animate-spin' : ''"
             aria-hidden="true"
-          >↻</span>
+          ><EuGlyph name="refresh" /></span>
           {{ refreshing ? 'Aktualisiert …' : 'Aktualisieren' }}
         </EuButton>
         <EuButton
@@ -200,7 +200,7 @@ async function openCommits(c: Change, ev: Event) {
           size="s"
           data-testid="github-deploy"
         >
-          Zum Deploy ({{ stateOf('portal')?.pendingCount }} warten) →
+          Zum Deploy ({{ stateOf('portal')?.pendingCount }} warten) <EuGlyph name="arrow-right" />
         </EuButton>
         <EuButton
           size="s"

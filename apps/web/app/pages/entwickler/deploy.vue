@@ -122,7 +122,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
               <span
                 :class="refreshing ? 'animate-spin' : ''"
                 aria-hidden="true"
-              >↻</span>
+              ><EuGlyph name="refresh" /></span>
               {{ data.scene === 'stuck' ? 'Erneut prüfen' : 'Aktualisieren' }}
             </EuButton>
             <template v-if="data.scene === 'stuck'">
@@ -135,7 +135,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
                 variant="primary"
                 data-testid="deploy-plesk"
               >
-                Plesk öffnen ↗
+                Plesk öffnen <EuGlyph name="external" />
               </EuButton>
             </template>
             <EuButton
@@ -146,7 +146,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
               size="s"
               variant="primary"
             >
-              Workflow ansehen ↗
+              Workflow ansehen <EuGlyph name="external" />
             </EuButton>
             <span
               v-else-if="DEPLOY_IN_FLIGHT.includes(data.scene)"
@@ -160,7 +160,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
                 size="s"
                 data-testid="deploy-open-link"
               >
-                PR #{{ data.open.number }} auf GitHub ↗
+                PR #{{ data.open.number }} auf GitHub <EuGlyph name="external" />
               </EuButton>
               <EuButton
                 size="s"
@@ -204,9 +204,12 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
           >
             <div class="flex items-center gap-2">
               <span
-                class="inline-flex size-6.5 shrink-0 items-center justify-center rounded-full border-[1.5px] font-mono text-[12px] font-semibold"
+                class="inline-flex size-6.5 shrink-0 items-center justify-center rounded-full border-[1.5px] font-mono text-[12px] font-medium"
                 :class="STEP[s.state].ring"
-              >{{ s.state === 'ok' ? '✓' : s.state === 'err' ? '!' : i + 1 }}</span>
+              ><EuGlyph
+                v-if="s.state === 'ok'"
+                name="check"
+              /><template v-else>{{ s.state === 'err' ? '!' : i + 1 }}</template></span>
               <span
                 v-if="i < data.steps.length - 1"
                 class="h-0.5 flex-1 rounded-xs max-[1000px]:hidden"

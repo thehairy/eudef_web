@@ -30,7 +30,7 @@ const setUrl = (u: string) => void (u && (url.value = u))
           size="s"
           data-testid="skilltree-open"
         >
-          Skilltree öffnen ↗
+          Skilltree öffnen <EuGlyph name="external" />
         </EuButton>
       </div>
       <SkilltreeDisplay @url="setUrl" />

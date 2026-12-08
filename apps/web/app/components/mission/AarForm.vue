@@ -450,7 +450,7 @@ async function publish() {
             :key="c.label"
             :class="c.ok ? 'text-ok-text' : 'text-ink-muted'"
           >
-            {{ c.ok ? '✓' : '○' }} {{ c.label }}
+            <EuGlyph :name="c.ok ? 'check' : 'circle'" /> {{ c.label }}
           </li>
         </ul>
       </div>
@@ -537,7 +537,7 @@ async function publish() {
                       <br><span class="font-mono text-[10px] text-danger-text">NICHT ERSCHIENEN</span>
                     </template>
                     <template v-if="r.present && (r.from || r.to)">
-                      <br><span class="font-mono text-[11px] text-warn-text">◔ {{ r.from || d.start }}–{{ r.to || d.end }} · {{ fmtHours(rowCredit(r)) }}</span>
+                      <br><span class="font-mono text-[11px] text-warn-text"><EuGlyph name="clock" /> {{ r.from || d.start }}–{{ r.to || d.end }} · {{ fmtHours(rowCredit(r)) }}</span>
                     </template>
                   </span>
                   <span class="flex flex-wrap gap-1.5">
@@ -549,7 +549,7 @@ async function publish() {
                       :data-testid="`aar-time-${nameOf(r.memberId)}`"
                       @click="open[r.memberId] = open[r.memberId] === 'time' ? '' : 'time'"
                     >
-                      ◔ Zeit
+                      <EuGlyph name="clock" /> Zeit
                     </EuButton>
                     <EuButton
                       v-if="r.present"
@@ -1196,14 +1196,18 @@ async function publish() {
                 :key="p.id"
                 class="flex items-center justify-between gap-2.5"
               >
-                <span class="text-[14px]"><strong>{{ nameOf(p.memberId) }}</strong><br><span class="text-[12px] text-ink-muted">→ {{ p.toRank }} · vorgemerkt von {{ p.by || '—' }}</span></span>
+                <span class="text-[14px]"><strong>{{ nameOf(p.memberId) }}</strong><br><span class="text-[12px] text-ink-muted"><EuGlyph name="arrow-right" /> {{ p.toRank }} · vorgemerkt von {{ p.by || '—' }}</span></span>
                 <EuButton
                   v-if="f.canPronounce"
                   size="s"
                   :aria-pressed="d.pronounce.includes(p.id)"
                   @click="togglePron(p.id)"
                 >
-                  {{ d.pronounce.includes(p.id) ? '✓ Ausgesprochen' : 'Ausgesprochen?' }}
+                  <EuGlyph
+                    v-if="d.pronounce.includes(p.id)"
+                    name="check"
+                    class="mr-1"
+                  />{{ d.pronounce.includes(p.id) ? 'Ausgesprochen' : 'Ausgesprochen?' }}
                 </EuButton>
                 <span
                   v-else

@@ -383,7 +383,7 @@ function insertVar(name: string) {
             data-testid="briefing-templates-toggle"
             @click="tplOpen = !tplOpen"
           >
-            {{ tplOpen ? '▾' : '▸' }} Textbausteine &amp; Phasen-Vorlagen verwalten
+            <EuGlyph :name="tplOpen ? 'chevron-down' : 'chevron-right'" /> Textbausteine &amp; Phasen-Vorlagen verwalten
           </EuButton>
         </span>
         <div
@@ -1134,7 +1134,7 @@ function insertVar(name: string) {
             :to="modsetVersion ? `/portal/modset?version=${encodeURIComponent(modsetVersion)}` : '/portal/modset'"
             class="mx-4 my-2 self-start text-[14px] font-normal"
           >
-            Modset-Preset (HTML){{ modsetVersion ? ` ${modsetVersion}` : '' }} →
+            Modset-Preset (HTML){{ modsetVersion ? ` ${modsetVersion}` : '' }} <EuGlyph name="arrow-right" />
           </EuButton>
         </EuCard>
       </template>
@@ -1150,7 +1150,7 @@ function insertVar(name: string) {
           :aria-expanded="varsOpen"
           @click="varsOpen = !varsOpen"
         >
-          {{ varsOpen ? '▾' : '▸' }} Automatische Platzhalter anzeigen
+          <EuGlyph :name="varsOpen ? 'chevron-down' : 'chevron-right'" /> Automatische Platzhalter anzeigen
         </EuButton>
         <div
           v-if="varsOpen"

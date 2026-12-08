@@ -109,7 +109,7 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
               <span class="flex items-center gap-2">
                 <span
                   v-if="m.eventNo"
-                  class="font-mono text-[12px] font-semibold text-ink-soft"
+                  class="font-mono text-[12px] font-medium text-ink-soft"
                 >#{{ m.eventNo }}</span>
                 <EuTypeChip :type="m.type" />
                 <EuChip

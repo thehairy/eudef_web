@@ -260,7 +260,7 @@ const allCount = computed(() => rows.value.length)
           >
             <span class="text-[14px]"><NuxtLink
               :to="`/portal/mitglieder/${l.memberId}`"
-              class="text-[14px] font-bold text-ink no-underline"
+              class="text-[14px] font-semibold text-ink no-underline"
             >{{ l.callsign }}</NuxtLink> <span class="ml-1.5 font-mono text-[#E0A43A]">{{ leaveRange(l) }}</span><br><span class="text-[12px] text-ink-muted">{{ l.reason || '—' }} · eingereicht am {{ fmtDay(String(l.requestedAt)) }}</span></span>
             <span class="flex gap-2">
               <EuButton

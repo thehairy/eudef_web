@@ -107,7 +107,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
       <span
         class="text-[11px] text-ink-muted"
         aria-hidden="true"
-      >▾</span>
+      ><EuGlyph name="chevron-down" /></span>
     </button>
 
     <div
@@ -172,7 +172,7 @@ onBeforeUnmount(() => document.removeEventListener('pointerdown', outside))
             v-if="o.value === model"
             class="text-[12px] text-accent-text"
             aria-hidden="true"
-          >✓</span>
+          ><EuGlyph name="check" /></span>
         </li>
       </ul>
     </div>

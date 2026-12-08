@@ -249,7 +249,7 @@ async function restore(id: number) {
             target="_blank"
             rel="noopener"
             class="text-[13px]"
-          >Öffentliche Seite ↗</a>
+          >Öffentliche Seite <EuGlyph name="external" /></a>
         </div>
         <div class="flex flex-wrap gap-2">
           <EuButton

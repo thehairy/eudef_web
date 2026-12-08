@@ -278,7 +278,7 @@ const pct = (n: number, of: number) => (of ? Math.round((n / of) * 100) : 0)
                   :to="n.link"
                   size="s"
                 >
-                  Öffnen →
+                  Öffnen <EuGlyph name="arrow-right" />
                 </EuButton>
                 <EuChip
                   v-if="n.requiresAck && n.ackAt"

@@ -130,7 +130,7 @@ const crumb = computed(() => {
               <span class="max-[899px]:sr-only">Entwickler</span>
               <span
                 v-if="ticketCount > 0"
-                class="min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-semibold text-on-accent max-[899px]:absolute max-[899px]:-top-2 max-[899px]:-right-2"
+                class="min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-medium text-on-accent max-[899px]:absolute max-[899px]:-top-2 max-[899px]:-right-2"
                 :aria-label="`${ticketCount} neue Tickets`"
                 data-testid="dev-button-count"
               >{{ ticketCount > 99 ? '99+' : ticketCount }}</span>

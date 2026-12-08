@@ -7,7 +7,7 @@ defineProps<{ state: StatusState, text?: string }>()
 
 <template>
   <span
-    class="inline-flex shrink-0 items-center gap-1.5 rounded-xs border px-1.5 font-mono text-[10px] leading-[1.8] font-semibold tracking-[0.1em] whitespace-nowrap uppercase"
+    class="inline-flex shrink-0 items-center gap-1.5 rounded-xs border px-1.5 font-mono text-[10px] leading-[1.8] font-medium tracking-[0.1em] whitespace-nowrap uppercase"
     :class="{
       'border-ok-text text-ok-text': state === 'ok',
       'border-warn bg-warn-soft text-warn-text': state === 'slow',

@@ -95,7 +95,7 @@ function moveItem(i: number, d: -1 | 1) {
                   :disabled="b.items.length <= list.min"
                   :aria-label="`${list.add} ${i + 1} entfernen`"
                   @click="b.items.splice(i, 1)"
-                >✕</EuButton>
+                ><EuGlyph name="x" /></EuButton>
               </span>
             </div>
             <LandingEditorField

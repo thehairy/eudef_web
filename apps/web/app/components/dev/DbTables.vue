@@ -118,7 +118,7 @@ const hasBlobs = computed(() => props.data.tables.some(t => t.name === 'gallery_
               class="border-t border-line text-ink-soft"
               data-testid="db-table-row"
             >
-              <td class="py-2 pl-5 font-mono font-semibold text-ink">
+              <td class="py-2 pl-5 font-mono font-medium text-ink">
                 {{ t.name }}
               </td>
               <td class="py-2 pl-3 text-ink-muted">
