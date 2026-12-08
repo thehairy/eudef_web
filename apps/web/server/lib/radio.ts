@@ -61,27 +61,29 @@ export interface RadioDeviceInput {
   channels: number | null
 }
 
-/** Reichweite, Einstellart und Bänder eines Geräts (Karten & Loadouts → Funkgeräte) */
+/**
+ * Reichweite, Einstellart und Bänder eines Geräts (Karten & Loadouts → Funkgeräte). Jedes Feld speichert einzeln,
+ * darum darf ein Paar halb ausgefüllt sein (geprüft wird erst mit beiden Werten). Ein Wechsel der Einstellart
+ * behält Band bzw. Blöcke/Kanäle der anderen Art: zurückschalten bringt sie wieder (thehairy 08.12.2026).
+ */
 export async function updateRadioDevice(db: Database, actor: Actor, id: number, input: RadioDeviceInput) {
   const pair = (a: number | null, b: number | null, what: string) => {
-    if ((a === null) !== (b === null)) throw new ServiceError(`${what}: bitte beide Werte angeben oder beide leer lassen.`, 400)
     if (a !== null && b !== null && a > b) throw new ServiceError(`${what}: der erste Wert muss kleiner sein.`, 400)
   }
   pair(input.bandMin, input.bandMax, 'Band')
   pair(input.recMin, input.recMax, 'Empfohlen')
-  const kanal = input.tuning === 'kanal'
   await db.transaction(async (tx: Tx) => {
     const [r] = await tx.select().from(s.catalogRadio).where(eq(s.catalogRadio.id, id))
     if (!r) throw new ServiceError('Funkgerät nicht gefunden.', 404)
     const values = {
       reach: input.reach,
       tuning: input.tuning,
-      bandMin: kanal ? null : input.bandMin,
-      bandMax: kanal ? null : input.bandMax,
-      recMin: kanal ? null : input.recMin,
-      recMax: kanal ? null : input.recMax,
-      blocks: kanal ? input.blocks : null,
-      channels: kanal ? input.channels : null,
+      bandMin: input.bandMin,
+      bandMax: input.bandMax,
+      recMin: input.recMin,
+      recMax: input.recMax,
+      blocks: input.blocks,
+      channels: input.channels,
     }
     // Wechselt das Standardgerät die Reichweite, ist es dort nicht mehr automatisch Standard
     const isDefault = r.isDefault && r.reach === input.reach

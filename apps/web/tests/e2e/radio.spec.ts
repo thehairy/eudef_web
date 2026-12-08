@@ -127,9 +127,19 @@ test.describe('Funkplan', () => {
     const CH = chOf(info)
     await login(page, 'radiozeus', info)
 
-    // Katalog: Block/Kanal-Gerät
+    // Katalog: Band einzeln eintragen (jedes Feld speichert für sich, halbes Paar ist erlaubt)
     await page.goto('/portal/admin/katalog')
     const row = page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${CH}` }) })
+    await row.getByRole('textbox', { name: `Band von ${CH}` }).fill('30')
+    await row.getByRole('textbox', { name: `Band von ${CH}` }).blur()
+    await expect(page.getByText(`${CH} gespeichert.`).first()).toBeVisible()
+    await expect(row).toContainText('Bis-Wert fehlt, noch keine Prüfung')
+    await row.getByRole('textbox', { name: `Band bis ${CH}` }).fill('87,975')
+    await row.getByRole('textbox', { name: `Band bis ${CH}` }).blur()
+    await expect.poll(() => withDb(async db => (await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.name, CH)))[0])).toMatchObject({ bandMin: 30, bandMax: 87.975 })
+    await expect(row).toContainText('(sonst rot)')
+
+    // Block/Kanal-Gerät; das Band bleibt für den Rückweg gespeichert
     await row.getByRole('combobox', { name: `Einstellung ${CH}` }).selectOption('kanal')
     await expect(page.getByText(`${CH} gespeichert.`).first()).toBeVisible()
     await row.getByRole('textbox', { name: `Blöcke ${CH}` }).fill('16')
@@ -137,7 +147,7 @@ test.describe('Funkplan', () => {
     await expect(page.getByText(`${CH} gespeichert.`).first()).toBeVisible()
     await row.getByRole('textbox', { name: `Kanäle ${CH}` }).fill('16')
     await row.getByRole('textbox', { name: `Kanäle ${CH}` }).blur()
-    await expect.poll(() => withDb(async db => (await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.name, CH)))[0])).toMatchObject({ tuning: 'kanal', blocks: 16, channels: 16 })
+    await expect.poll(() => withDb(async db => (await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.name, CH)))[0])).toMatchObject({ tuning: 'kanal', blocks: 16, channels: 16, bandMin: 30, bandMax: 87.975 })
     await expect(page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${SR}` }) }).getByRole('textbox', { name: `Band von ${SR}` })).toHaveValue('200')
     await page.getByTestId('catalog-radios').screenshot({ path: info.outputPath('funk-katalog.png') })
 
