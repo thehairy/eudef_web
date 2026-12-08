@@ -27,7 +27,8 @@ export interface DetailsModel {
   dlcIds: number[]
   zeusIds: number[]
   builderId: number | null
-  training: { areaId: number, trainerId: number | null, contents: string[] } | null
+  /** `skills` = LMS-Skills für „bestanden“ nach dem AAR (fehlt in alten Entwürfen) */
+  training: { areaId: number, trainerId: number | null, contents: string[], skills?: { projectId: string, skillId: string, name: string }[] } | null
   /** Eigener Ablauf des Abends; null = Standard aus der Landingpage */
   schedule: ScheduleStep[] | null
 }
@@ -65,7 +66,7 @@ const mainZeus = computed({
   set: (v: number | null) => (model.value.zeusIds = v ? [v] : []),
 })
 watch(() => model.value.type, (t) => {
-  if (t === 'training' && !model.value.training) model.value.training = { areaId: props.lists.areas[0]?.id ?? 0, trainerId: model.value.zeusIds[0] ?? null, contents: [] }
+  if (t === 'training' && !model.value.training) model.value.training = { areaId: props.lists.areas[0]?.id ?? 0, trainerId: model.value.zeusIds[0] ?? null, contents: [], skills: [] }
 })
 /* Neues Datum: UPs wieder auf den Standard (3 bzw. 1 Tag vorher), wie in der Demo */
 watch(() => model.value.date, (now, before) => {

@@ -14,6 +14,7 @@ import {
   buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
 } from './mission-data.ts'
 import { leadGroupsOf, loadRadioDevices } from './radio.ts'
+import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
@@ -378,6 +379,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const [loadout] = st.m.loadoutId ? await db.select().from(s.catalogLoadout).where(eq(s.catalogLoadout.id, st.m.loadoutId)) : []
   const [brief] = await db.select().from(s.briefing).where(eq(s.briefing.missionId, missionId))
   const [training] = await db.select().from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId))
+  const trainingSkills = training ? await missionSkillsOf(db, missionId) : []
   const devices = await loadRadioDevices(db)
   const radio = defaultDevice(devices, 'kurz')
   const b = normalizeBriefing(brief?.data ?? {})
@@ -456,7 +458,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     builder: st.m.builderId ? { id: st.m.builderId, callsign: nameOf(st.m.builderId) } : null,
     createdBy: nameOf(st.m.createdById),
     changedBy: nameOf(st.m.changedById),
-    training: training ? { areaId: training.areaId, area: master.areas.find(a => a.id === training.areaId)?.name ?? '', trainer: nameOf(training.trainerId), trainerId: training.trainerId, contents: training.contents } : null,
+    training: training ? { areaId: training.areaId, area: master.areas.find(a => a.id === training.areaId)?.name ?? '', trainer: nameOf(training.trainerId), trainerId: training.trainerId, contents: training.contents, skills: trainingSkills } : null,
     limitsOverridden: st.m.limitsOverridden,
     teamSetId: st.m.sourceTeamSetId,
     perms: {

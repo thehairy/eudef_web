@@ -9,6 +9,7 @@ import { berlinDate } from '@eudef/domain'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { runSkilltreeMilestones, setMilestoneLms } from '../../server/lib/skilltree-milestones.ts'
 import { deleteSkilltreeReport, listSkilltreeReports, runSkilltreeReports, saveSkilltreeReport } from '../../server/lib/skilltree-reports.ts'
+import { missionSkillData, missionSkillsOf, setMissionSkillPass, writeMissionSkills } from '../../server/lib/skilltree-missions.ts'
 import { setMemberMilestone } from '../../server/lib/training.ts'
 import {
   fetchProjectProgress,
@@ -97,6 +98,8 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     else await db.delete(s.setting).where(eq(s.setting.key, SKILLTREE_SETTING_KEY))
     await db.delete(s.notification).where(like(s.notification.body, '%muster.lms%'))
     for (const id of Object.values(ids)) await db.delete(s.auditLog).where(eq(s.auditLog.actorId, id))
+    await db.delete(s.operation).where(like(s.operation.title, `${tag} %`))
+    await db.delete(s.mission).where(like(s.mission.title, `${tag} %`))
     await db.delete(s.member).where(like(s.member.callsign, `${tag}-%`))
     // Skilltree-Meldungen zuerst: ihre Bedingungen halten die Meilensteine der Test-Bereiche fest
     const testAreas = await db.select({ id: s.area.id }).from(s.area).where(like(s.area.name, `${tag} %`))
@@ -314,6 +317,63 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     for (const r of list) await deleteSkilltreeReport(db, admin, r.id)
     expect((await listSkilltreeReports(db)).filter(r => r.areaId === areaId)).toHaveLength(0)
     await db.delete(s.notification).where(inArray(s.notification.id, bell.map(n => n.id)))
+  })
+
+  it('Ausbildungsmission: Skills zuordnen, „bestanden“ abhaken, sofort mit Missionsdatum melden, Schutzregeln', async () => {
+    const { fetcher, calls } = fakeSkilltree()
+    forgetSkilltreeCache()
+    const startsAt = new Date('2026-11-20T18:00:00Z')
+    const missionId = await insertId(db.insert(s.mission).values({ type: 'training', status: 'ended', title: `${tag} Sanikurs`, startsAt, endsAt: new Date('2026-11-20T21:00:00Z') }))
+    await expect(writeMissionSkills(db, missionId, [{ projectId: 'fremd', skillId: 'x', name: 'X' }])).rejects.toBeInstanceOf(ServiceError)
+    await writeMissionSkills(db, missionId, [{ projectId: 'grund', skillId: 'stunden', name: 'Erste Hilfe' }, { projectId: 'grund', skillId: 'schon', name: 'Funk' }, { projectId: 'grund', skillId: 'stunden', name: 'doppelt' }])
+    expect((await missionSkillsOf(db, missionId)).map(k => k.skillId)).toEqual(['stunden', 'schon'])
+    const trainer = { id: ids.trainer!, callsign: `${tag}-trainer`, permissions: ['training.milestones'], isSuperuser: false }
+    const before = await missionSkillData(db, env, trainer, missionId)
+    expect(before).toMatchObject({ afterAar: false, canEdit: true, members: [] })
+    const [k1, k2] = before.skills
+    await expect(setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.muster!], passed: true }, fetcher)).rejects.toMatchObject({ status: 409 })
+
+    // AAR: Einsatz mit drei Teilnehmern (probe ist nicht verknüpft)
+    const aId = await insertId(db.insert(s.area).values({ code: `${tag}m`.slice(0, 16), name: `${tag} Sanität`, color: '#888888' }))
+    const opId = await insertId(db.insert(s.operation).values({ missionId, type: 'training', title: `${tag} Sanikurs`, date: '2026-11-20' }))
+    await db.insert(s.participation).values([ids.muster!, ids.probe!, ids.trainer!].map(memberId => ({ operationId: opId, memberId, roleName: 'Teilnehmer', areaId: aId })))
+    await expect(setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.trainer!], passed: true }, fetcher)).rejects.toMatchObject({ status: 403 })
+    await expect(setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.admin!], passed: true }, fetcher)).rejects.toMatchObject({ status: 400 })
+    await expect(setMissionSkillPass(db, env, { ...trainer, permissions: [] }, missionId, { skillId: k1!.id, memberIds: [ids.muster!], passed: true }, fetcher)).rejects.toMatchObject({ status: 403 })
+
+    const r1 = await setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.muster!, ids.probe!], passed: true }, fetcher)
+    expect(r1).toMatchObject({ changed: 2, report: { sent: 1, approval: 0, errors: 0 } })
+    const post = calls.filter(c => c.url.endsWith('/api/projects/grund/skills/stunden')).at(-1)!
+    expect(JSON.parse(post.body)).toEqual({ timestamp: startsAt.getTime(), approvalRequestedMsg: `EUDEF-Portal: ${tag}-muster – Ausbildung „${tag} Sanikurs“ am 20.11.2026 bestanden (bestätigt von ${tag}-trainer)` })
+    const view = await missionSkillData(db, env, trainer, missionId)
+    expect(view.afterAar).toBe(true)
+    const row = (id: number) => view.members.find(m => m.id === id)!
+    expect(row(ids.muster!)).toMatchObject({ linked: true, passes: [{ skillId: k1!.id, status: 'ok', by: `${tag}-trainer` }] })
+    expect(row(ids.probe!)).toMatchObject({ linked: false, passes: [{ skillId: k1!.id, status: 'pending' }] })
+    const waitBell = await db.select({ id: s.notification.id }).from(s.notification)
+      .innerJoin(s.notificationReceipt, eq(s.notificationReceipt.notificationId, s.notification.id))
+      .where(and(eq(s.notificationReceipt.memberId, ids.probe!), eq(s.notification.title, 'Ausbildung bestanden')))
+    expect(waitBell).toHaveLength(1)
+
+    // Gemeldet → nicht mehr zurücknehmbar; nur Vorgemerktes lässt sich zurücknehmen
+    await expect(setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.muster!], passed: false }, fetcher)).rejects.toMatchObject({ status: 409 })
+    expect((await setMissionSkillPass(db, env, trainer, missionId, { skillId: k1!.id, memberIds: [ids.probe!], passed: false }, fetcher)).changed).toBe(1)
+    // Skill mit „bestanden“ lässt sich nicht von der Mission entfernen
+    await expect(writeMissionSkills(db, missionId, [{ projectId: 'grund', skillId: 'schon', name: 'Funk' }])).rejects.toMatchObject({ status: 409 })
+
+    // Im LMS schon erreicht: ok ohne Glocke; ein weiterer Lauf meldet nichts doppelt
+    const r2 = await setMissionSkillPass(db, env, trainer, missionId, { skillId: k2!.id, memberIds: [ids.muster!], passed: true }, fetcher)
+    expect(r2.report).toMatchObject({ sent: 0, already: 1 })
+    const n = calls.length
+    await runSkilltreeReports(db, env, fetcher, new Date())
+    expect(calls.filter((c, i) => i >= n && /\/skills\/(stunden|schon)$/.test(c.url))).toHaveLength(0)
+    const bells = await db.select({ id: s.notification.id, title: s.notification.title }).from(s.notification)
+      .innerJoin(s.notificationReceipt, eq(s.notificationReceipt.notificationId, s.notification.id))
+      .where(and(inArray(s.notificationReceipt.memberId, [ids.muster!, ids.probe!]), like(s.notification.body, `%${tag} Sanikurs%`)))
+    expect(bells.map(b => b.title)).toEqual(['Skilltree: Skill eingetragen'])
+    await db.delete(s.notification).where(inArray(s.notification.id, [...bells, ...waitBell].map(b => b.id)))
+    await db.delete(s.operation).where(eq(s.operation.id, opId))
+    await db.delete(s.mission).where(eq(s.mission.id, missionId))
   })
 
   it('lösen: danach wieder unverknüpft', async () => {
