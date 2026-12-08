@@ -3,9 +3,10 @@
  * besondere Zeiten, Stichtag letzte Beförderung und 06.2 Bereiche & Stundenverteilung.
  */
 import { asc, eq, inArray, schema as s, sql, type Database } from '@eudef/db'
-import { type AreaDraft, areaIssues, fmtHours, hoursAccount, parseIsoDate, trainerFactorOf } from '@eudef/domain'
+import { type AccountInput, type AreaAccount, type AreaDraft, areaIssues, type CalcRules, fmtHours, type HoursTotals, parseIsoDate, trainerFactorOf } from '@eudef/domain'
 import { creditedParticipations, creditedTrainings } from './aar-credit.ts'
 import { trainerFactor } from './aar.ts'
+import { calcOr } from './calc-rules.ts'
 import { PROMOTION_AREAS_SETTING, promotionAreas } from './promotions.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
@@ -15,43 +16,55 @@ import type { Db } from './people.ts'
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
 /** Teilnahmen und Ausbildungsbuchungen mit Gutschrift nach Zeitstaffel (aar-credit.ts) */
-const participationsOf = (db: Db, memberIds: number[]) => creditedParticipations(db, memberIds)
+const participationsOf = (db: Db, memberIds: number[], calc: CalcRules) => creditedParticipations(db, memberIds, new Date(), { calc })
 /** Zurückgehaltene Ausbildungszeit zählt erst nach dem Feedback */
-const trainingsOf = async (db: Db, memberIds: number[]) => (await creditedTrainings(db, memberIds)).filter(t => !t.held)
+const trainingsOf = async (db: Db, memberIds: number[], calc: CalcRules) => (await creditedTrainings(db, memberIds, new Date(), { calc })).filter(t => !t.held)
 
-/** Stundenkonten mehrerer Mitglieder: je Mitglied Map Bereich → Einsatz-, Ausbildungs- und zurückgehaltene Zeit */
-export async function accountsOf(db: Db, memberIds: number[]) {
-  const master = await loadMaster(db)
+/** Stundenkonto und Summen nach der Rechenregel „Stunden“ (`calc.hours`) */
+function accountWith(calc: CalcRules, input: AccountInput) {
+  const account = calc.hours.account(input, calc.hours.distribute)
+  return { account, totals: calc.hours.totals(input, account) }
+}
+
+/**
+ * Stundenkonten mehrerer Mitglieder: je Mitglied Map Bereich → Einsatz-, Ausbildungs- und zurückgehaltene Zeit, dazu
+ * die Summen wie im Stundennachweis. Ohne `calc` mit den Versionen der Rechenregeln, die gerade zählen.
+ */
+export async function accountsOf(db: Db, memberIds: number[], calc?: CalcRules) {
+  const [master, C] = await Promise.all([loadMaster(db), calcOr(db, calc)])
   const [parts, trains, legacy, specials] = await Promise.all([
-    participationsOf(db, memberIds),
-    trainingsOf(db, memberIds),
+    participationsOf(db, memberIds, C),
+    trainingsOf(db, memberIds, C),
     memberIds.length ? db.select().from(s.legacyHours).where(inArray(s.legacyHours.memberId, memberIds)) : [],
     memberIds.length ? db.select().from(s.specialTime).where(inArray(s.specialTime.memberId, memberIds)) : [],
   ])
-  const out = new Map<number, ReturnType<typeof hoursAccount>>()
+  const out = new Map<number, Map<number, AreaAccount>>()
+  const totals = new Map<number, HoursTotals>()
   for (const id of memberIds) {
-    out.set(id, hoursAccount({
+    const r = accountWith(C, {
       areas: master.areas,
       legacy: legacy.filter(l => l.memberId === id).map(l => ({ areaId: l.areaId, hours: l.hours })),
       participations: parts.filter(p => p.memberId === id).map(p => ({ areaId: p.areaId, credit: p.credit, held: p.held })),
       specials: specials.filter(x => x.memberId === id).map(x => ({ kind: x.kind, areaId: x.areaId, hours: x.hours })),
       trainings: trains.filter(t => t.memberId === id).map(t => ({ areaId: t.areaId, hours: t.hours })),
-    }))
+    })
+    out.set(id, r.account)
+    totals.set(id, r.totals)
   }
-  return { master, accounts: out }
+  return { master, accounts: out, totals, calc: C }
 }
 
 /** Stundennachweis für das Dossier (DO-08, ZR-01 bis ZR-03) */
-export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy?: boolean } = {}) {
-  const master = await loadMaster(db)
+export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy?: boolean, calc?: CalcRules } = {}) {
+  const [master, C] = await Promise.all([loadMaster(db), calcOr(db, opts.calc)])
   const [parts, trains, legacy, specials] = await Promise.all([
-    participationsOf(db, [memberId]),
-    trainingsOf(db, [memberId]),
+    participationsOf(db, [memberId], C),
+    trainingsOf(db, [memberId], C),
     db.select().from(s.legacyHours).where(eq(s.legacyHours.memberId, memberId)),
     db.select({ id: s.specialTime.id, at: s.specialTime.at, kind: s.specialTime.kind, areaId: s.specialTime.areaId, hours: s.specialTime.hours, reason: s.specialTime.reason, by: s.member.callsign })
       .from(s.specialTime).leftJoin(s.member, eq(s.member.id, s.specialTime.byId)).where(eq(s.specialTime.memberId, memberId)).orderBy(asc(s.specialTime.at)),
   ])
-  const acc = hoursAccount({
+  const { account: acc, totals } = accountWith(C, {
     areas: master.areas,
     legacy: legacy.map(l => ({ areaId: l.areaId, hours: l.hours })),
     participations: parts.map(p => ({ areaId: p.areaId, credit: p.credit, held: p.held })),
@@ -99,10 +112,8 @@ export async function memberHours(db: Db, memberId: number, opts: { seeSpecialBy
   return {
     areas,
     totals: {
-      /* Ohne Weitergabe gezählt: jede Stunde einmal (die Bereichssummen enthalten weitergegebene Stunden mehrfach) */
-      operation: Math.round((legacy.reduce((x, l) => x + l.hours, 0) + parts.filter(p => !p.held).reduce((x, p) => x + p.credit, 0) + specials.filter(x => x.kind === 'operation').reduce((x, y) => x + y.hours, 0)) * 100) / 100,
-      training: Math.round(areas.reduce((x, a) => x + a.training, 0) * 100) / 100,
-      held: Math.round(parts.filter(p => p.held).reduce((x, p) => x + p.credit, 0) * 100) / 100,
+      /* Einsatzzeit ohne Weitergabe gezählt: jede Stunde einmal (die Bereichssummen enthalten weitergegebene Stunden mehrfach) */
+      ...totals,
       operations: parts.length,
       trainings: visited.length,
     },

@@ -58,7 +58,7 @@ export async function promotionOverview(db: Db, now = new Date()) {
   const ranks = await loadRanks(db)
   const people = (await loadPeople(db, { today: today(now), ranks })).filter(p => !p.dischargedOn && p.career !== 'Anwärter')
   const ids = people.map(p => p.id)
-  const [{ inputs, avg, labels }, plans, rejections, aar, units] = await Promise.all([
+  const [{ inputs, avg, labels, calc }, plans, rejections, aar, units] = await Promise.all([
     promotionInputs(db, ids, now, ranks),
     promotionPlans(db),
     rejectionsOf(db, ids),
@@ -68,7 +68,7 @@ export async function promotionOverview(db: Db, now = new Date()) {
   const rows = people.flatMap((p) => {
     const input = inputs.get(p.id)
     if (!input) return []
-    const info = evaluatePromotion(input, avg, now, labels)
+    const info = evaluatePromotion(input, avg, now, labels, calc.promotion)
     const plan = plans.find(x => x.memberId === p.id)
     const rej = rejections.get(p.id)
     /* Ablehnung gilt nur für den Rang, um den es ging, und nur seit der letzten Beförderung */

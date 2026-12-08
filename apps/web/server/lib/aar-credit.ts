@@ -5,8 +5,9 @@
  */
 import { and, eq, inArray, isNotNull, schema as s, sql } from '@eudef/db'
 import {
-  AAR_CREDIT_SETTING, type AarCreditRule, aarCreditError, feedbackCredit, normalizeAarCredit, scaledCredit, staffelApplies, tierAt, tierEnd,
+  AAR_CREDIT_SETTING, type AarCreditRule, aarCreditError, type AbortHours, type CalcRules, type EventType, normalizeAarCredit, type ParticipationRaw, staffelApplies, tierAt, tierEnd,
 } from '@eudef/domain'
+import { calcOr } from './calc-rules.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
@@ -28,16 +29,44 @@ export async function saveAarCredit(db: Db, actor: Actor, input: AarCreditRule, 
   return next
 }
 
-const fullCredit = sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number)
+/** Rohdaten einer Teilnahme für die Rechenregel „Stunden“ aus Einsatz, AAR (falls vorhanden) und Teilnahme */
+export function participationRaw(
+  op: { type: EventType, creditHours: number, durationHours: number | null, startsAt: Date | null, endsAt: Date | null },
+  aar: { creditFactor: number, abortHours: AbortHours | null } | null | undefined,
+  p: { creditHours: number | null, arrivedAt: Date | null, leftAt: Date | null, partial: boolean },
+): ParticipationRaw {
+  return {
+    type: op.type,
+    stored: p.creditHours ?? op.creditHours,
+    durationHours: op.durationHours,
+    startsAt: op.startsAt,
+    endsAt: op.endsAt,
+    factor: aar ? aar.creditFactor : null,
+    abort: aar?.abortHours ?? null,
+    arrivedAt: p.arrivedAt,
+    leftAt: p.leftAt,
+    partial: !!p.partial,
+  }
+}
+
+const storedCredit = sql<number>`COALESCE(${s.participation.creditHours}, ${s.operation.creditHours})`.mapWith(Number)
+
+/** Staffel und Rechenregeln: ohne Angabe die gespeicherte Staffel und die Versionen, die gerade zählen */
+export interface CreditOptions {
+  rule?: AarCreditRule
+  calc?: CalcRules
+}
 
 /**
  * Teilnahmen mehrerer Mitglieder mit Gutschrift nach Staffel: `credit` = gutgeschrieben (bzw. bei `held` der Anteil,
- * den die Person bei Abgabe jetzt bekäme), `full` = Gutschrift ohne Staffel.
+ * den die Person bei Abgabe jetzt bekäme), `full` = Gutschrift ohne Staffel. Beides rechnet die Rechenregel „Stunden“
+ * (`calc.hours`) aus den Rohdaten.
  */
-export async function creditedParticipations(db: Db, memberIds: number[], now = new Date(), rule?: AarCreditRule) {
+export async function creditedParticipations(db: Db, memberIds: number[], now = new Date(), opts: CreditOptions = {}) {
   if (!memberIds.length) return []
-  const [r, rows] = await Promise.all([
-    rule ?? loadAarCredit(db),
+  const [r, calc, rows] = await Promise.all([
+    opts.rule ?? loadAarCredit(db),
+    calcOr(db, opts.calc),
     db.select({
       memberId: s.participation.memberId,
       operationId: s.operation.id,
@@ -47,7 +76,16 @@ export async function creditedParticipations(db: Db, memberIds: number[], now = 
       role: s.participation.roleName,
       roleId: s.participation.roleId,
       areaId: s.participation.areaId,
-      full: fullCredit,
+      stored: storedCredit,
+      durationHours: s.operation.durationHours,
+      startsAt: s.operation.startsAt,
+      endsAt: s.operation.endsAt,
+      aarId: s.aar.id,
+      factor: s.aar.creditFactor,
+      abort: s.aar.abortHours,
+      arrivedAt: s.participation.arrivedAt,
+      leftAt: s.participation.leftAt,
+      partial: s.participation.partial,
       required: s.aar.feedbackRequired,
       publishedAt: s.aar.finalizedAt,
       submittedAt: s.missionFeedback.submittedAt,
@@ -58,9 +96,14 @@ export async function creditedParticipations(db: Db, memberIds: number[], now = 
       .leftJoin(s.missionFeedback, and(eq(s.missionFeedback.aarId, s.aar.id), eq(s.missionFeedback.memberId, s.participation.memberId)))
       .where(inArray(s.participation.memberId, memberIds)),
   ])
+  const H = calc.hours
   return rows.filter(x => x.memberId != null).map((x) => {
-    const c = feedbackCredit(r, { required: !!x.required, publishedAt: x.publishedAt, submittedAt: x.submittedAt, percent: x.percent, credit: x.full }, now)
-    return { ...x, memberId: x.memberId!, credit: scaledCredit(x.full, c.percent), held: c.held, pct: c.percent, until: c.until }
+    const { stored, durationHours, startsAt, endsAt, aarId, factor, abort, arrivedAt, leftAt, partial, ...rest } = x
+    const full = H.participationCredit({
+      type: x.type, stored, durationHours, startsAt, endsAt, factor: aarId != null ? factor : null, abort, arrivedAt, leftAt, partial: !!partial,
+    })
+    const c = H.feedbackCredit(r, { required: !!x.required, publishedAt: x.publishedAt, submittedAt: x.submittedAt, percent: x.percent, credit: full }, now)
+    return { ...rest, memberId: x.memberId!, full, credit: H.scaledCredit(full, c.percent), held: c.held, pct: c.percent, until: c.until }
   })
 }
 
@@ -68,10 +111,11 @@ export async function creditedParticipations(db: Db, memberIds: number[], now = 
  * Ausbildungsbuchungen mehrerer Mitglieder; Buchungen eines Events (Ausbildung, Ausbilder, Zusatzzeit) folgen derselben
  * Staffel wie die Einsatzzeit der Person an diesem Event. Zurückgehaltene Buchungen haben `held`.
  */
-export async function creditedTrainings(db: Db, memberIds: number[], now = new Date(), rule?: AarCreditRule) {
+export async function creditedTrainings(db: Db, memberIds: number[], now = new Date(), opts: CreditOptions = {}) {
   if (!memberIds.length) return []
-  const [r, rows] = await Promise.all([
-    rule ?? loadAarCredit(db),
+  const [r, calc, rows] = await Promise.all([
+    opts.rule ?? loadAarCredit(db),
+    calcOr(db, opts.calc),
     db.select({
       memberId: s.trainingCredit.memberId,
       id: s.trainingBooking.id,
@@ -96,13 +140,14 @@ export async function creditedTrainings(db: Db, memberIds: number[], now = new D
     : []
   const headOf = new Map(heads.map(h => [h.operationId, h]))
   const fbOf = new Map(fbs.map(f => [`${f.aarId}:${f.memberId}`, f]))
+  const H = calc.hours
   return rows.map((x) => {
     const h = x.operationId != null ? headOf.get(x.operationId) : undefined
     const f = h ? fbOf.get(`${h.aarId}:${x.memberId}`) : undefined
     const c = h
-      ? feedbackCredit(r, { required: h.required, publishedAt: h.publishedAt, submittedAt: f?.submittedAt ?? null, percent: f?.percent ?? null, credit: x.full }, now)
+      ? H.feedbackCredit(r, { required: h.required, publishedAt: h.publishedAt, submittedAt: f?.submittedAt ?? null, percent: f?.percent ?? null, credit: x.full }, now)
       : { held: false, percent: 100 }
-    return { ...x, hours: scaledCredit(x.full, c.percent), held: c.held, pct: c.percent }
+    return { ...x, hours: H.scaledCredit(x.full, c.percent), held: c.held, pct: c.percent }
   })
 }
 

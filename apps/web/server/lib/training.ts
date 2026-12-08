@@ -10,9 +10,10 @@
 import { and, asc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
   berlinDate, conditionProgress, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
-  UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank,
+  UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type CalcRules,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
+import { calcOr } from './calc-rules.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -22,12 +23,12 @@ import type { Db } from './people.ts'
  * Gutgeschriebene Einsatzstunden und Anzahl Einsätze je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback
  * zurückgehalten werden)
  */
-async function roleHoursOf(db: Db, memberIds: number[]) {
+async function roleHoursOf(db: Db, memberIds: number[], calc: CalcRules) {
   const out = new Map<number, Map<number, number>>()
   const events = new Map<number, Map<number, number>>()
   const areaEvents = new Map<number, Map<number, number>>()
   if (!memberIds.length) return { hours: out, events, areaEvents }
-  const rows = await creditedParticipations(db, memberIds)
+  const rows = await creditedParticipations(db, memberIds, new Date(), { calc })
   for (const r of rows) {
     if (r.memberId == null) continue
     if (r.held) continue
@@ -64,9 +65,11 @@ async function milestonesOf(db: Db, memberIds: number[]) {
 /**
  * Stand für die Ausbildungscenter-Bedingungen. Einsatzzeit im Bereich = Stundenkonto inkl. Altstunden, Weitergaben und
  * besonderer Zeiten (Wunsch thehairy: alle Stunden im Bereich, egal woher); Ausbildungszeit = Ausbildungszeit des Kontos.
+ * Ohne `calc` mit der Rechenregel „Stunden“, die gerade zählt.
  */
-export async function trainingProgress(db: Db, memberIds: number[]) {
-  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds), roleHoursOf(db, memberIds), milestonesOf(db, memberIds)])
+export async function trainingProgress(db: Db, memberIds: number[], calc?: CalcRules) {
+  const C = await calcOr(db, calc)
+  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds, C), roleHoursOf(db, memberIds, C), milestonesOf(db, memberIds)])
   const out = new Map<number, TrainingProgress>()
   for (const id of memberIds) {
     out.set(id, {

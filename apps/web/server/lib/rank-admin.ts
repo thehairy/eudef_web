@@ -4,7 +4,7 @@
  * Reihenfolge der Ranggruppen; Ø Missionsdauer. Alle Änderungen stehen im audit_log (`ranks.*`).
  */
 import { and, asc, count, eq, max, schema as s } from '@eudef/db'
-import { rankDays } from '@eudef/domain'
+import { activeCalcRules } from './calc-rules.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
 import { loadPromotionAreaLabels, missionAverage } from './promotions.ts'
@@ -16,8 +16,10 @@ export const INSIGNIA_MAX_BYTES = 1024 * 1024
 const fmtH = (n: number) => (Math.round(n * 10) / 10).toString().replace('.', ',')
 
 export async function rankAdminData(db: Db) {
+  const calc = await activeCalcRules(db)
+  const { rankDays } = calc.promotion
   const [ms, groups, tracks, ranks, holders, careers, labels] = await Promise.all([
-    missionAverage(db),
+    missionAverage(db, calc),
     db.select().from(s.rankGroup).orderBy(asc(s.rankGroup.sort), asc(s.rankGroup.id)),
     db.select().from(s.rankTrack).orderBy(asc(s.rankTrack.sort), asc(s.rankTrack.id)),
     db.select().from(s.rank).orderBy(asc(s.rank.sort), asc(s.rank.id)),

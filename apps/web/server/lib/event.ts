@@ -5,9 +5,10 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
   type AarAnswer, aarCredit, aarForm, type AarFormItem, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, checkAnswers,
-  type EventType, eventTypeLabel, feedbackCredit, feedbackEditable, feedbackEditUntil, FEEDBACK_ALWAYS_REQUIRED, fmtHours, partCredit, scaledCredit, staffelApplies, tierAt, promotionEventType, summarizeAnswers, trainerFactorOf,
+  type EventType, eventTypeLabel, feedbackEditable, feedbackEditUntil, FEEDBACK_ALWAYS_REQUIRED, fmtHours, partCredit, staffelApplies, tierAt, promotionEventType, summarizeAnswers, trainerFactorOf,
 } from '@eudef/domain'
-import { creditedParticipations, loadAarCredit } from './aar-credit.ts'
+import { creditedParticipations, loadAarCredit, participationRaw } from './aar-credit.ts'
+import { activeCalcRules } from './calc-rules.ts'
 import { leadOf } from './aar-lead.ts'
 import { previousEventValues } from './aar-stats.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
@@ -51,7 +52,7 @@ export async function heldParticipations(db: Db, memberIds: number[], now = new 
  * solange der Bogen bearbeitbar ist.
  */
 export async function pendingFeedback(db: Db, memberId: number, now = new Date()) {
-  const rule = await loadAarCredit(db)
+  const [rule, calc] = await Promise.all([loadAarCredit(db), activeCalcRules(db)])
   const fbFor = (aarId: typeof s.aar.id) => and(eq(s.missionFeedback.aarId, aarId), eq(s.missionFeedback.memberId, memberId))
   const cols = { operationId: s.operation.id, title: s.operation.title, date: s.operation.date, type: s.operation.type, required: s.aar.feedbackRequired, publishedAt: s.aar.finalizedAt }
   const [parts, zeus] = await Promise.all([
@@ -74,7 +75,7 @@ export async function pendingFeedback(db: Db, memberId: number, now = new Date()
     if (staffel) {
       const t = tierAt(rule, x.publishedAt!, now)
       if (!t.until) return
-      out.set(x.operationId, { operationId: x.operationId, title: x.title, date: x.date, hours: scaledCredit(credit, t.percent), required: true, percent: t.percent, until: t.until, next: t.next })
+      out.set(x.operationId, { operationId: x.operationId, title: x.title, date: x.date, hours: calc.hours.scaledCredit(credit, t.percent), required: true, percent: t.percent, until: t.until, next: t.next })
       return
     }
     if (!feedbackEditable(x.date, now)) return
@@ -139,14 +140,17 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
 
   const fbBy = new Map(feedback.map(f => [f.memberId, f]))
   const required = !!aar?.feedbackRequired
-  const rule = await loadAarCredit(db)
+  const [rule, calc] = await Promise.all([loadAarCredit(db), activeCalcRules(db)])
   const staffel = staffelApplies(rule, { required, publishedAt: aar?.finalizedAt ?? null })
+  /** Gespeicherte Gutschrift (zum Bearbeiten) */
   const credit = (p: typeof parts[number]) => p.creditHours ?? op.creditHours
+  /** Gutschrift ohne Staffel nach der Rechenregel „Stunden“, die gerade zählt */
+  const fullCredit = (p: typeof parts[number]) => calc.hours.participationCredit(participationRaw(op, aar, p))
   /** Gutschrift nach Zeitstaffel (AAR Schritt 2) */
   const creditOf = (memberId: number | null) => {
     const p = parts.find(x => x.memberId === memberId)
     const f = memberId != null ? fbBy.get(memberId) : undefined
-    return feedbackCredit(rule, { required, publishedAt: aar?.finalizedAt ?? null, submittedAt: f?.submittedAt ?? null, percent: f?.creditPercent ?? null, credit: p ? credit(p) : 0 }, now)
+    return calc.hours.feedbackCredit(rule, { required, publishedAt: aar?.finalizedAt ?? null, submittedAt: f?.submittedAt ?? null, percent: f?.creditPercent ?? null, credit: p ? fullCredit(p) : 0 }, now)
   }
   const heldOf = (memberId: number | null) => creditOf(memberId).held
   const absOf = new Map(absences.map(a => [a.memberId, a]))
@@ -252,8 +256,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
           : null,
         editable: feedbackEditable(op.date, now),
         editUntil,
-        heldHours: myPart && !myFb && myCredit.held ? scaledCredit(credit(myPart), myCredit.percent) : 0,
-        myCredit: myPart ? credit(myPart) : 0,
+        heldHours: myPart && !myFb && myCredit.held ? calc.hours.scaledCredit(fullCredit(myPart), myCredit.percent) : 0,
+        myCredit: myPart ? fullCredit(myPart) : 0,
         offDutyOff: op.type === 'off_duty' && !op.offDutyCounted,
         others: participants.filter(id => id !== v.id).map(id => ({ id, callsign: nameOf(id) })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')),
         results: {

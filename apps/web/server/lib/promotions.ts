@@ -4,11 +4,12 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  type AreaInfo, berlinDate, DEFAULT_PROMOTION_AREA_LABELS, type PromotionAreaKey, type PromotionAreaLabels, careerReadiness, type CareerRuleInput, countedEvents, distributeHours, missionStats, type NextRankRow, type PromotionHours,
-  type PromotionInfo, promotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type RankLockState, rankLockState,
+  type AreaInfo, berlinDate, type CalcRules, DEFAULT_PROMOTION_AREA_LABELS, type PromotionAreaKey, type PromotionAreaLabels, type CareerRuleInput, countedEvents, type NextRankRow, type PromotionHours,
+  type PromotionInfo, type PromotionKind, promotionKindError, promotionRecordText, type PromotionRule, type RankLockState, rankLockState,
 } from '@eudef/domain'
 import { announcePromotion } from './discord-announce.ts'
 import { creditedParticipations } from './aar-credit.ts'
+import { calcOr } from './calc-rules.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -17,9 +18,13 @@ import { type Db, loadRanks, type RankTable, today } from './people.ts'
 
 /* ------------------------------------------------------------------ Ø Missionsdauer (ZR-09) */
 
-export async function missionAverage(db: Db) {
-  const rows = await db.select({ type: s.operation.type, durationHours: s.operation.durationHours, offDutyCounted: s.operation.offDutyCounted }).from(s.operation)
-  return missionStats(rows.map(r => ({ type: r.type, durationHours: r.durationHours == null ? null : Number(r.durationHours), offDutyCounted: r.offDutyCounted })))
+/** Ø Missionsdauer nach der Rechenregel „Beförderung“ (ohne `calc` die Version, die gerade zählt) */
+export async function missionAverage(db: Db, calc?: CalcRules) {
+  const [rows, C] = await Promise.all([
+    db.select({ type: s.operation.type, durationHours: s.operation.durationHours, offDutyCounted: s.operation.offDutyCounted }).from(s.operation),
+    calcOr(db, calc),
+  ])
+  return C.promotion.missionStats(rows.map(r => ({ type: r.type, durationHours: r.durationHours == null ? null : Number(r.durationHours), offDutyCounted: r.offDutyCounted })))
 }
 
 /** Setting mit den IDs der Bereiche der Voraussetzungen; wird beim Speichern in 06.2 festgehalten, damit ein neues Kürzel die Zuordnung nicht verliert */
@@ -105,20 +110,22 @@ export interface PromotionInput {
 
 /**
  * Stand für mehrere Personen. +KI = KI-Anteil der Teilnahmen nach dem Stichtag (ohne zurückgehaltene Stunden),
- * ΣKI, Führung, Zugführung und Missionsunterstützung aus dem Stundenkonto.
+ * ΣKI, Führung, Zugführung und Missionsunterstützung aus dem Stundenkonto. Ohne `calc` mit den Versionen der
+ * Rechenregeln, die gerade zählen; `calc` im Ergebnis gehört zu `evaluatePromotion`.
  */
-export async function promotionInputs(db: Db, memberIds: number[], now = new Date(), ranks?: RankTable) {
+export async function promotionInputs(db: Db, memberIds: number[], now = new Date(), ranks?: RankTable, calc?: CalcRules) {
+  const C = await calcOr(db, calc)
   const R = ranks ?? await loadRanks(db)
   const [rows, people, { master, accounts }, locks, avg] = await Promise.all([
     rankRows(db),
     memberIds.length ? db.select({ id: s.member.id, rankId: s.member.rankId, lastPromotionOn: s.member.lastPromotionOn }).from(s.member).where(inArray(s.member.id, memberIds)) : [],
-    accountsOf(db, memberIds),
+    accountsOf(db, memberIds, C),
     rankLocksOf(db, memberIds),
-    missionAverage(db),
+    missionAverage(db, C),
   ])
   const areas = promotionAreas(master.areas, master.promotionAreaIds)
   const labels = promotionAreaLabels(master.areas, areas)
-  const parts = await creditedParticipations(db, memberIds, now)
+  const parts = await creditedParticipations(db, memberIds, now, { calc: C })
   /* Anwärter-Bewertung: Ränge mit geforderter Anzahl gewerteter Events */
   const candidateNeed = new Map((await db.select({ id: s.rank.id, form: s.rank.candidateForm, events: s.rank.candidateEvents }).from(s.rank))
     .filter(r => r.form !== 'none' && r.events).map(r => [r.id, r.events!]))
@@ -132,15 +139,13 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
   for (const p of people) {
     const acc = accounts.get(p.id)
     const h = (id: number | null) => (id != null ? acc?.get(id)?.operation ?? 0 : 0)
-    let step: number | null = null
-    if (p.lastPromotionOn) {
-      step = 0
-      for (const x of parts.filter(y => y.memberId === p.id && y.date > p.lastPromotionOn!)) {
-        if (x.held) continue
-        step += areas.ki != null ? distributeHours(master.areas, x.areaId, x.credit).get(areas.ki) ?? 0 : 0
-      }
-      step = Math.round(step * 100) / 100
-    }
+    const step = C.promotion.step({
+      lastPromotionOn: p.lastPromotionOn,
+      participations: parts.filter(y => y.memberId === p.id),
+      areas: master.areas,
+      kiAreaId: areas.ki,
+      distribute: C.hours.distribute,
+    })
     const cur = p.rankId ? R.byId.get(p.rankId) : null
     const nx = R.next(p.rankId)
     out.set(p.id, {
@@ -158,18 +163,19 @@ export async function promotionInputs(db: Db, memberIds: number[], now = new Dat
         : null,
     })
   }
-  return { inputs: out, avg: avg.avg, areas, labels, master }
+  return { inputs: out, avg: avg.avg, areas, labels, master, calc: C }
 }
 
-export function evaluatePromotion(input: PromotionInput, avg: number, now = new Date(), labels?: PromotionAreaLabels): PromotionInfo & { rank: string, track: string, nextRankId: number | null } {
-  const info = promotionInfo({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)), labels, candidate: input.candidate })
+/** Stand der nächsten Beförderung nach der Rechenregel `rule` (aus `promotionInputs(…).calc.promotion`) */
+export function evaluatePromotion(input: PromotionInput, avg: number, now: Date, labels: PromotionAreaLabels | undefined, rule: PromotionRule): PromotionInfo & { rank: string, track: string, nextRankId: number | null } {
+  const info = rule.info({ next: input.next, hours: input.hours, lastPromotionOn: input.lastPromotionOn, today: today(now), avgMissionHours: avg, lock: input.lock, dayOf: ms => berlinDate(new Date(ms)), labels, candidate: input.candidate, rankDays: rule.rankDays })
   return { ...info, rank: input.rank, track: input.track, nextRankId: input.nextRankId }
 }
 
-export async function promotionInfoOf(db: Db, memberId: number, now = new Date()) {
-  const { inputs, avg, labels } = await promotionInputs(db, [memberId], now)
+export async function promotionInfoOf(db: Db, memberId: number, now = new Date(), calc?: CalcRules) {
+  const { inputs, avg, labels, calc: C } = await promotionInputs(db, [memberId], now, undefined, calc)
   const i = inputs.get(memberId)
-  return i ? evaluatePromotion(i, avg, now, labels) : null
+  return i ? evaluatePromotion(i, avg, now, labels, C.promotion) : null
 }
 
 /* ------------------------------------------------------------------ Rang ändern (ZR-14, ZR-16) */
@@ -398,14 +404,15 @@ export async function careerRules(db: Db, ranks?: RankTable) {
   }))
 }
 
-/** Laufbahnen, für die eine Person wechselbereit ist (für mehrere Personen) */
-export async function careerReadyMap(db: Db, memberIds: number[], now = new Date()) {
+/** Laufbahnen, für die eine Person wechselbereit ist (für mehrere Personen); ohne `calc` mit den zählenden Rechenregeln */
+export async function careerReadyMap(db: Db, memberIds: number[], now = new Date(), calc?: CalcRules) {
+  const C = await calcOr(db, calc)
   const ranks = await loadRanks(db)
   const [rules, careers, people, { accounts }] = await Promise.all([
     careerRules(db, ranks),
     db.select({ id: s.career.id, name: s.career.name, sort: s.career.sort }).from(s.career),
     memberIds.length ? db.select({ id: s.member.id, careerId: s.member.careerId, rankId: s.member.rankId, joinedOn: s.member.joinedOn, dischargedOn: s.member.dischargedOn }).from(s.member).where(inArray(s.member.id, memberIds)) : [],
-    accountsOf(db, memberIds),
+    accountsOf(db, memberIds, C),
   ])
   const out = new Map<number, { id: number, name: string }[]>()
   const day = today(now)
@@ -413,7 +420,7 @@ export async function careerReadyMap(db: Db, memberIds: number[], now = new Date
     if (p.dischargedOn) continue
     const cur = careers.find(c => c.id === p.careerId)
     const acc = accounts.get(p.id) ?? new Map()
-    const ids = careerReadiness({
+    const ids = C.promotion.careerReadiness({
       current: { careerId: p.careerId, sort: cur?.sort ?? null, fixed: cur?.name === 'Anwärter' || cur?.name === 'Reservist' },
       rankKey: p.rankId ? ranks.byId.get(p.rankId)?.key ?? -1 : -1,
       operation: new Map([...acc.entries()].map(([k, v]) => [k, v.operation])),
