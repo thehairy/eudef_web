@@ -123,7 +123,7 @@ function isActive(to: string) {
     <img
       class="block w-11 h-11"
       src="/img/logo/eudef-emblem-hd.webp"
-      alt=""
+      alt="EUDEF-Emblem"
       width="44"
       height="44"
     >

@@ -46,8 +46,7 @@ onMounted(() => {
       <img
         class="hero-flag hero-flag-still"
         src="/img/hero/eudef-flag.webp"
-        alt=""
-        aria-hidden="true"
+        alt="Wehende Flagge der EUDEF"
       >
       <div
         class="hero-flag-fade"
