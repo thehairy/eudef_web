@@ -108,6 +108,7 @@ export async function roleData(db: Db) {
       baseUnlock: r.baseUnlock,
       lockedAll: r.lockedAll,
       leadLevel: r.leadLevel,
+      leadAreaId: r.leadAreaId,
       disabled: r.disabled,
       usage: usage.get(r.id) ?? 'free' as RoleUsage,
       /** Aktive Mitglieder mit Einzelverbot bzw. eigener Freigabe (bei Sperre: die Ausnahmen) */
@@ -186,6 +187,8 @@ export interface RolePatch {
   lockedAll?: boolean
   /** Führungsebene für die Führungsbewertung im AAR (null = keine) */
   leadLevel?: LeadLevel | null
+  /** Fachführung für diesen Bereich (null = keine) */
+  leadAreaId?: number | null
 }
 
 export async function updateRole(db: Database, actor: Actor, id: number, patch: RolePatch) {
@@ -200,6 +203,13 @@ export async function updateRole(db: Database, actor: Actor, id: number, patch: 
   if (patch.baseUnlock !== undefined && patch.baseUnlock !== r.baseUnlock) set.baseUnlock = patch.baseUnlock
   if (patch.lockedAll !== undefined && patch.lockedAll !== r.lockedAll) set.lockedAll = patch.lockedAll
   if (patch.leadLevel !== undefined && patch.leadLevel !== r.leadLevel) set.leadLevel = patch.leadLevel
+  if (patch.leadAreaId !== undefined && patch.leadAreaId !== r.leadAreaId) {
+    if (patch.leadAreaId != null) {
+      const [a] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.id, patch.leadAreaId))
+      if (!a) throw new ServiceError('Bereich nicht gefunden.', 404)
+    }
+    set.leadAreaId = patch.leadAreaId
+  }
   // Grundfreigabe und Sperre für alle schließen sich aus: wer das eine einschaltet, schaltet das andere ab
   if (set.lockedAll && r.baseUnlock) set.baseUnlock = false
   if (set.baseUnlock && r.lockedAll) set.lockedAll = false

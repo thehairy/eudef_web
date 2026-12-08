@@ -39,7 +39,7 @@ export const AAR_SECTION_KEYS = AAR_SECTIONS.map(x => x.key) as unknown as reado
  * Worauf sich eine Frage bezieht: einmal je Bogen, einmal je Zeus des Events (ohne einen selbst) oder – Schritt 4 –
  * je Führer über einem, je Führer unter einem und je Mitglied der eigenen Gruppe (siehe aar-lead.ts)
  */
-export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group'] as const
+export const AAR_TARGETS = ['none', 'each_zeus', 'lead_up', 'lead_down', 'group', 'area_down'] as const
 export type AarTarget = (typeof AAR_TARGETS)[number]
 export const AAR_TARGET_LABELS: Record<AarTarget, string> = {
   none: 'Einmal je Bogen',
@@ -47,6 +47,7 @@ export const AAR_TARGET_LABELS: Record<AarTarget, string> = {
   lead_up: 'Je eigenem Führer (nach oben)',
   lead_down: 'Je geführtem Führer (nach unten)',
   group: 'Je Mitglied der eigenen Gruppe',
+  area_down: 'Je Person im eigenen Fachbereich (Fachführung)',
 }
 
 /** Wer die Frage beantwortet */
@@ -152,8 +153,8 @@ export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentCon
       const targets = ctx.zeus.filter((z, i) => z.id !== ctx.respondentId && ctx.zeus.findIndex(o => o.id === z.id) === i).map(z => ({ id: z.id, name: z.name }))
       if (targets.length) out.push({ question: q, targets })
     }
-    else if (q.target === 'lead_up' || q.target === 'lead_down' || q.target === 'group') {
-      const list = ctx.lead ? (q.target === 'lead_up' ? ctx.lead.up : q.target === 'lead_down' ? ctx.lead.down : ctx.lead.group) : []
+    else if (q.target === 'lead_up' || q.target === 'lead_down' || q.target === 'group' || q.target === 'area_down') {
+      const list = ctx.lead ? { lead_up: ctx.lead.up, lead_down: ctx.lead.down, group: ctx.lead.group, area_down: ctx.lead.area ?? [] }[q.target] : []
       const targets = list.filter(p => p.id !== ctx.respondentId).map(p => ({ id: p.id, name: p.name, sub: p.sub }))
       if (targets.length) out.push({ question: q, targets })
     }

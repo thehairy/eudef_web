@@ -13,6 +13,7 @@ const FROM: Record<string, string> = {
   lead_up: 'Geführte',
   lead_down: 'Eigene Führung',
   group: 'Eigene Gruppe',
+  area_down: 'Fachführung',
 }
 const fmt = (n: number | null) => (n == null ? '–' : n.toFixed(1).replace('.', ',').replace(/,0$/, ''))
 const fmtDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}`

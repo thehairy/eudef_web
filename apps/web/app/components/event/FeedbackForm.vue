@@ -82,7 +82,7 @@ const lastText = (qs: FormQuestion[], q: FormQuestion) => textsLast(qs) && q.typ
 const topOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => !lastText(qs, q) && !inChoiceTable(qs, q))
 const bottomOf = (qs: FormQuestion[]) => generalOf(qs).filter(q => lastText(qs, q))
 /** Überschrift der Karten: bei Führungsfragen „Deine Führer“, sonst die Frage (z. B. „Zeus“) */
-const cardsTitle = (qs: FormQuestion[]) => qs.some(q => perTarget(q) && (q.target === 'lead_up' || q.target === 'lead_down')) ? 'Führer' : qs.find(perTarget)?.label
+const cardsTitle = (qs: FormQuestion[]) => qs.some(q => perTarget(q) && (q.target === 'lead_up' || q.target === 'lead_down')) ? 'Führer' : qs.some(q => perTarget(q) && q.target === 'area_down') ? 'Dein Fachbereich' : qs.find(perTarget)?.label
 function matrixOf(qs: FormQuestion[]): { cols: FormQuestion[], rows: Target[] } {
   const cols = qs.filter(inMatrix)
   const rows: Target[] = []

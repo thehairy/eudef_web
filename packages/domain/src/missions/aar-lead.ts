@@ -23,6 +23,10 @@ export interface LeadSlot {
   squad: string
   roleName: string
   leadLevel: LeadLevel | null
+  /** Bereich des Slots */
+  areaId?: number | null
+  /** Fachführung für diesen Bereich (z. B. Leitender Arzt für den Sanitätsdienst) */
+  leadAreaId?: number | null
 }
 
 export interface LeadPerson { id: number, name: string, sub: string }
@@ -38,9 +42,11 @@ export interface LeadRelations {
   down: LeadPerson[]
   /** Alle anderen der eigenen Gruppe */
   group: LeadPerson[]
+  /** Als Fachführung: alle Anwesenden im eigenen Fachbereich, gruppenübergreifend */
+  area?: LeadPerson[]
 }
 
-export const NO_LEAD: LeadRelations = { level: null, inGroup: false, up: [], down: [], group: [] }
+export const NO_LEAD: LeadRelations = { level: null, inGroup: false, up: [], down: [], group: [], area: [] }
 
 /**
  * Führungsbeziehungen einer Person. `slots` enthält nur Gruppen der Truppe (ohne Zeus-Gruppen), `zeus` die Zeus
@@ -48,6 +54,8 @@ export const NO_LEAD: LeadRelations = { level: null, inGroup: false, up: [], dow
  * - Mitglied: Gruppenführer der eigenen Gruppe und Truppführer des eigenen Trupps
  * - Truppführer: Gruppenführer; Gruppenführer: Zugführer (und darunter die Truppführer der Gruppe)
  * - Zugführer: Hauptzeus (und darunter alle Gruppenführer); der Hauptzeus bewertet die Zugführer
+ * - zusätzlich, gruppenübergreifend: die Fachführung des eigenen Bereichs (Rolle mit „Fachführung für Bereich“);
+ *   die Fachführung bewertet umgekehrt alle Anwesenden ihres Bereichs (`area`)
  */
 export function leadRelations(slots: readonly LeadSlot[], zeus: readonly { id: number, name: string }[], me: number): LeadRelations {
   const head = zeus[0]
@@ -79,11 +87,14 @@ export function leadRelations(slots: readonly LeadSlot[], zeus: readonly { id: n
     default:
       up = [...groupLeads.map(x => as(x, 'Dein Gruppenführer')), ...teamLeads.map(x => as(x, 'Dein Truppführer'))]
   }
+  /* Fachführung: wer im Bereich des eigenen Slots die Fachführung hat, egal in welcher Gruppe */
+  if (mine.areaId != null) up.push(...slots.filter(x => x.leadAreaId != null && x.leadAreaId === mine.areaId).map(x => as(x, 'Deine Fachführung')))
   return {
     level: mine.leadLevel,
     inGroup: true,
     up: uniq(up),
     down: uniq(down),
     group: uniq(inMyGroup.map(x => ({ id: x.memberId, name: x.name, sub: x.roleName }))),
+    area: mine.leadAreaId != null ? uniq(slots.filter(x => x.areaId === mine.leadAreaId).map(x => ({ id: x.memberId, name: x.name, sub: `${x.roleName} · ${x.groupName}` }))) : [],
   }
 }

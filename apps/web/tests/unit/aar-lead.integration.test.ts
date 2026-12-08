@@ -129,4 +129,23 @@ describe.skipIf(!url)('AAR-Führungsbewertung gegen MySQL', () => {
     const res = (await eventView(db, ids.op!, viewer('trp')))!.feedback.results!
     expect(res.questions.some(q => q.key === 'lead_up' || q.key === 'conduct')).toBe(false)
   })
+
+  it('Fachführung für einen Bereich: alle mit Slot im Bereich bewerten die Rolle, gruppenübergreifend', async () => {
+    const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
+    await updateRole(db, actor, ids.role_grp!, { leadAreaId: ids.area! })
+    try {
+      expect((await roleData(db)).roles.find(r => r.id === ids.role_grp)!.leadAreaId).toBe(ids.area)
+      // Bravo hat keinen eigenen Führer; die Fachführung aus Gruppe Alpha bewertet er trotzdem
+      expect((await formOf('bravo')).find(q => q.key === 'lead_up')!.targets).toEqual([
+        { id: ids.grp, name: `${tag}-grp`, sub: `Deine Fachführung · ${tag} grp` },
+      ])
+      // Umgekehrt bewertet die Fachführung alle Anwesenden des Bereichs, gruppenübergreifend
+      const own = await formOf('grp')
+      expect(own.find(q => q.key === 'area_work')!.targets.map(t => t.id)).toEqual([ids.trp, ids.sch, ids.bravo])
+      expect((await formOf('bravo')).some(q => q.key === 'area_work')).toBe(false)
+    }
+    finally {
+      await updateRole(db, actor, ids.role_grp!, { leadAreaId: null })
+    }
+  })
 })

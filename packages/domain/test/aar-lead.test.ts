@@ -50,7 +50,7 @@ describe('Führungsbeziehungen (AAR Schritt 4)', () => {
     expect(ids(h.down)).toEqual([1])
   })
   it('ohne Gruppe (weiterer Zeus, nicht eingeteilt) kein Führungsblock', () => {
-    expect(leadRelations(slots, zeus, 91)).toEqual({ level: null, inGroup: false, up: [], down: [], group: [] })
+    expect(leadRelations(slots, zeus, 91)).toEqual({ level: null, inGroup: false, up: [], down: [], group: [], area: [] })
     expect(leadRelations(slots, zeus, 77).inGroup).toBe(false)
   })
 })
@@ -82,5 +82,26 @@ describe('Fragen je Führer und je Gruppenmitglied', () => {
   })
   it('Beziehung steht am Ziel', () => {
     expect(aarForm(qs, ctx(13)).find(i => i.question.id === 1)!.targets[0]).toEqual({ id: 10, name: 'P10', sub: 'Dein Gruppenführer · GrpFhr.' })
+  })
+
+  it('Fachführung: alle mit Slot im Bereich bewerten sie gruppenübergreifend (Leitender Arzt)', () => {
+    const SAN = 7
+    const withArea: LeadSlot[] = [
+      ...slots.map(x => (x.memberId === 15 ? { ...x, areaId: SAN } : { ...x, areaId: 1 })),
+      { ...S(30, 'Zug', 'L', 'LtdArzt'), areaId: SAN, leadAreaId: SAN },
+      { ...S(22, 'Bravo', '', 'Sanitäter'), areaId: SAN },
+    ]
+    const alpha = leadRelations(withArea, zeus, 15)
+    expect(ids(alpha.up)).toEqual([10, 11, 14, 30])
+    expect(alpha.up[3]!.sub).toBe('Deine Fachführung · LtdArzt')
+    expect(ids(leadRelations(withArea, zeus, 22).up)).toEqual([20, 30])
+    // Wer nicht im Bereich ist, bewertet die Fachführung nicht; sie sich selbst auch nicht
+    expect(ids(leadRelations(withArea, zeus, 13).up)).toEqual([10, 11, 12])
+    expect(ids(leadRelations(withArea, zeus, 30).up)).not.toContain(30)
+    // Umgekehrt bewertet die Fachführung alle Anwesenden ihres Bereichs, ohne sich selbst
+    const head = leadRelations(withArea, zeus, 30)
+    expect(ids(head.area!)).toEqual([15, 22])
+    expect(head.area![1]!.sub).toBe('Sanitäter · Bravo')
+    expect(leadRelations(withArea, zeus, 15).area).toEqual([])
   })
 })
