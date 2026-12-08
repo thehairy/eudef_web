@@ -30,6 +30,7 @@ export function freeSlotsFor(sl: Slotting, memberId: number, opts: { dlcMissing?
       if (sl.input.assignment[key] !== undefined || !sl.ev.open(g.key, i)) return
       if (s.fixedMemberId && s.fixedMemberId !== memberId && !sl.fixedHolderAway(s, key)) return
       if (opts.dlcMissing?.(key)) return
+      if (sl.rotationBlock(memberId, key)) return
       const code = sl.input.codeOf(memberId, s.roleId)
       const w = code === 'X' ? 2 : code === '1' || code === '2' ? (sl.input.upsPassed >= Number(code) ? 2 : 1) : 0
       if (w) out.push({ key, weight: w as 1 | 2, team: tr * 100 + gi })

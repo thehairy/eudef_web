@@ -11,6 +11,7 @@ import {
 } from '@eudef/domain'
 import type { Db } from './people.ts'
 import { sanctionAdjusters } from './sanctions.ts'
+import { loadRotation } from './slot-rotation.ts'
 
 /* ------------------------------------------------------------------ Stammdaten */
 
@@ -43,6 +44,8 @@ export interface MissionMaster {
   baseRoleIds: Set<number>
   /** Für alle gesperrte Rollen (ohne eigene Freigabe verboten) */
   lockedRoleIds: Set<number>
+  /** Führungsrollen (Führungsebene oder Fachführung), z. B. für Ausnahmen der Slot-Rotation */
+  leadRoleIds: Set<number>
   roleName: (id: number) => string
   /** Rangname für Regeltexte; gleichnamige Ränge verschiedener Rangtabellen mit Tabelle in Klammern */
   rankName: (id: number) => string
@@ -87,6 +90,7 @@ export async function loadMaster(db: Db): Promise<MissionMaster> {
     dlcs: new Map(dlcs.map(d => [d.id, d.name])),
     baseRoleIds: new Set(roleList.filter(r => r.baseUnlock && !r.lockedAll && !r.disabled).map(r => r.id)),
     lockedRoleIds: new Set(roleList.filter(r => r.lockedAll).map(r => r.id)),
+    leadRoleIds: new Set(roles.filter(r => r.leadLevel || r.leadAreaId).map(r => r.id)),
     roleName: id => roleMap.get(id)?.name ?? 'Unbekannte Rolle',
     rankName: rankLabeler(ranks),
     roleMatch: (id, re) => [roleMap.get(id)?.name, roleMap.get(id)?.slug].some(x => x !== undefined && re.test(x)),
@@ -267,6 +271,8 @@ export function missionPending(st: MissionState, master: MissionMaster): Pending
 export async function buildSlotting(db: Db, st: MissionState, master: MissionMaster, extraMembers: number[] = [], now = new Date()) {
   const members = [...Object.values(st.assignment), ...extraMembers, ...st.groups.flatMap(g => g.slots.map(x => x.fixedMemberId).filter((x): x is number => !!x))]
   const codeOf = await loadUnlockCodes(db, master, members, { at: st.m.startsAt })
+  // Slot-Rotation: Handelnde (Eintragen, Übernehmen) und Inhaber (nur vorläufig)
+  const rotation = await loadRotation(db, st, master, [...Object.values(st.assignment), ...extraMembers], now)
   return new Slotting({
     groups: st.groups,
     assignment: st.assignment,
@@ -275,6 +281,7 @@ export async function buildSlotting(db: Db, st: MissionState, master: MissionMas
     codeOf,
     signupOf: id => signupOf(st, id),
     isBaseRole: id => master.baseRoleIds.has(id),
+    rotation,
   })
 }
 

@@ -244,7 +244,7 @@ const canRandom = computed(() => !!m.value && m.value.gate.ok && !m.value.me.slo
 const statusNotes = computed(() => {
   const x = m.value
   if (!x) return false
-  return !!(x.me.slotHolder || x.me.hours || dlcAsk.value || x.type === 'drill' || x.me.absence || x.me.displaced || gateText.value || canRandom.value)
+  return !!(x.me.slotHolder || x.me.hours || dlcAsk.value || x.type === 'drill' || x.me.absence || x.me.displaced || x.me.rotation.length || gateText.value || canRandom.value)
 })
 
 /* Überschriften der Anleitung (Texte im Template) */
@@ -714,6 +714,14 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             variant="plain"
           >
             {{ gateText }}
+          </EuNotice>
+          <EuNotice
+            v-for="t in m.me.rotation"
+            :key="t"
+            variant="warn"
+            data-testid="rotation-note"
+          >
+            {{ t }}
           </EuNotice>
           <div
             v-if="canRandom"
