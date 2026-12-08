@@ -6,9 +6,10 @@
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
-  normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, type Slotting, toBerlin,
+  normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { loadMissionSettings } from './mission-settings.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import {
   buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, memberNames, type MissionMaster, missionPending, type MissionState,
@@ -88,11 +89,20 @@ async function missionLog(c: Ctx, kind: (typeof s.MISSION_LOG_KINDS)[number], te
   await c.tx.insert(s.missionLog).values({ missionId: c.st.m.id, kind, text, items, actorId, at: c.now })
 }
 
-/** Sperre beim Slotten für ein Mitglied: Entlassung, Event-Sperre, Genehmigung, Öffnung, Wartezeit (SR-20, SR-21, SA-22) */
-async function gateFor(c: Ctx, memberId: number) {
+/** Slots gesperrt, weil die Mission läuft (Missions-Einstellungen) */
+async function isLocked(c: Ctx) {
+  return slotsLocked(c.st.m, c.now, await loadMissionSettings(c.tx))
+}
+
+/**
+ * Sperre beim Slotten für ein Mitglied: Entlassung, Event-Sperre, laufende Mission, Genehmigung, Öffnung, Wartezeit
+ * (SR-20, SR-21, SA-22). Die Verteilung durch Leitung bzw. zum Beginn (MI-25) übergeht die Sperre der laufenden Mission.
+ */
+async function gateFor(c: Ctx, memberId: number, opts: { ignoreRunning?: boolean } = {}) {
   const [m] = await c.tx.select({ dischargedOn: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId))
   const sanc = await sanctionGateInput(c.tx, memberId, c.st.m, c.master)
   return slotGate({
+    running: !opts.ignoreRunning && await isLocked(c),
     now: c.now,
     opensAt: c.st.m.signupOpensAt,
     publishedAt: c.st.m.publishedAt,
@@ -231,7 +241,8 @@ export async function setSignup(db: Database, v: Viewer, missionId: number, inpu
     await c.tx.insert(s.signup).values({ missionId, memberId: v.id, status: input.status, comment })
       .onDuplicateKeyUpdate({ set: { status: input.status, comment } })
     if (input.status === 'no') {
-      const slot = Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
+      // Läuft die Mission, bleibt der Slot trotz Absage stehen (Slots gesperrt)
+      const slot = await isLocked(c) ? null : Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
       if (slot) {
         await removeAssignment(c, v.id)
         await log(c, { action: 'leave', key: slot, memberId: v.id, actorId: v.id })
@@ -288,7 +299,8 @@ export async function editParticipation(db: Database, v: Viewer, missionId: numb
     const cur = c.st.signups.get(memberId)
     if (input.status === 'remove' && !cur) throw new ServiceError('Das Mitglied hat keine Rückmeldung.', 409)
     const slot = Object.entries(c.st.assignment).find(([, x]) => x === memberId)?.[0]
-    if (slot && (input.status === 'no' || input.status === 'remove')) {
+    // Läuft die Mission, nimmt ein Nein den Slot nicht mehr weg; „Anmeldung entfernen“ schon (bewusste Korrektur der Leitung)
+    if (slot && (input.status === 'remove' || (input.status === 'no' && !(await isLocked(c))))) {
       await removeAssignment(c, memberId)
       await log(c, { action: 'zeus_remove', key: slot, memberId, actorId: v.id })
     }
@@ -373,6 +385,7 @@ export async function takeOverSlot(db: Database, v: Viewer, missionId: number, k
 export async function leaveSlot(db: Database, v: Viewer, missionId: number, now = new Date()) {
   return withMission(db, missionId, async (c) => {
     requireOpenMission(c)
+    if (await isLocked(c)) throw new ServiceError('Die Mission läuft – Austragen ist gesperrt.', 409)
     const key = Object.entries(c.st.assignment).find(([, m]) => m === v.id)?.[0]
     if (!key) throw new ServiceError('Du hast keinen Slot.', 409)
     await removeAssignment(c, v.id)
@@ -418,7 +431,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
     const waiting: number[] = []
     for (const id of todo) {
       // Wer eine Wartezeit oder Event-Sperre hat, wird nicht verteilt (Demo: „(Wartezeit)“)
-      if (!(await gateFor(c, id)).ok) {
+      if (!(await gateFor(c, id, { ignoreRunning: true })).ok) {
         waiting.push(id)
         continue
       }
@@ -446,7 +459,7 @@ export async function autoAssignDue(db: Database, now = new Date(), rng: () => n
       const todo = [...c.st.signups.entries()].filter(([mid, x]) => x.status === 'yes' && !slotted.has(mid)).map(([mid]) => mid).sort((a, b) => a - b)
       let placed = 0
       for (const mid of todo) {
-        const g = await gateFor(c, mid)
+        const g = await gateFor(c, mid, { ignoreRunning: true })
         if (!g.ok && (g.why === 'ban' || g.why === 'wait' || g.why === 'left')) continue
         if (await randomFor(c, mid, null, 'auto', rng)) placed++
       }

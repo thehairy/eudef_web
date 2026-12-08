@@ -326,6 +326,41 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     await db.delete(s.auditLog).where(and(eq(s.auditLog.action, 'mission.autoassign'), eq(s.auditLog.entityId, String(r.id))))
   })
 
+  it('Laufende Mission: kein Slotten, Übernehmen oder Austragen; Ja/Später/Nein geht, der Slot bleibt; UPs relativ zum Beginn', async () => {
+    const r = await createMission(db, zeus, input({ title: `${tag} Laufend`, date: future(45) }))
+    const [m] = await db.select({ startsAt: s.mission.startsAt }).from(s.mission).where(eq(s.mission.id, r.id))
+    const start = m!.startsAt
+    // Standard: 1st UP 3 Tage, 2nd UP 1 Tag vor Beginn
+    const ups = (await loadMissionState(db, r.id))!.ups.map(u => u.getTime())
+    expect(ups).toEqual([start.getTime() - 3 * 864e5, start.getTime() - 864e5])
+    const before = new Date(start.getTime() - 60_000)
+    const during = new Date(start.getTime() + 60_000)
+    await takeSlot(db, viewer('probe'), r.id, 'alpha:0', {}, before)
+    await setSignup(db, viewer('neu'), r.id, { status: 'yes', comment: '' }, before)
+    // Läuft: nichts mehr an Slots
+    await expectError(takeSlot(db, viewer('neu'), r.id, 'alpha:1', {}, during), 409, 'Mission läuft')
+    await expectError(randomSlot(db, viewer('neu'), r.id, {}, during), 409, 'Mission läuft')
+    await expectError(leaveSlot(db, viewer('probe'), r.id, during), 409, 'Austragen ist gesperrt')
+    // Nein geht, der Slot bleibt
+    await setSignup(db, viewer('probe'), r.id, { status: 'no', comment: '' }, during)
+    let st = (await loadMissionState(db, r.id))!
+    expect(st.signups.get(ids.probe!)?.status).toBe('no')
+    expect(st.assignment['alpha:0']).toBe(ids.probe)
+    await setSignup(db, viewer('probe'), r.id, { status: 'later', comment: '' }, during)
+    // Leitung: Nein lässt den Slot stehen, Zeus-Modus teilt weiter ein
+    await editParticipation(db, zeus, r.id, ids.probe!, { status: 'no', comment: '' }, during)
+    expect((await loadMissionState(db, r.id))!.assignment['alpha:0']).toBe(ids.probe)
+    await zeusAssign(db, zeus, r.id, 'alpha:1', ids.neu!, { now: during })
+    st = (await loadMissionState(db, r.id))!
+    expect(st.assignment['alpha:1']).toBe(ids.neu)
+    // Ansicht: gesperrt mit Hinweis, kein Austragen am eigenen Slot
+    const page = (await missionPage(db, r.id, { memberId: ids.probe!, permissions: [] }, during))!
+    expect(page.gate).toMatchObject({ ok: false, why: 'running' })
+    expect(page.gate.text).toContain('Mission läuft')
+    expect(page.groups.flatMap(g => g.slots).find(x => x.key === 'alpha:0')!.action).toBeNull()
+    expect((await missionPage(db, r.id, { memberId: ids.probe!, permissions: [] }, before))!.groups.flatMap(g => g.slots).find(x => x.key === 'alpha:0')!.action).toBe('leave')
+  })
+
   it('Team-Vorlage löschen: Missionen behalten ihre Slots und prüfen künftig gegen „Standard“ (AD-24)', async () => {
     const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
     let [std] = await db.select({ id: s.teamSet.id }).from(s.teamSet).where(and(isNull(s.teamSet.ownerMemberId), eq(s.teamSet.isStandard, true)))

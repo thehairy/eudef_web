@@ -223,6 +223,7 @@ describe('Slotten, Übernehmen, feste Slots (MI-14, MI-15, SR-05, SR-06, SR-08)'
     expect(slotGate({ now, opensAt: new Date('2026-12-02T18:00:00Z'), pendingApproval: false })).toMatchObject({ ok: false, why: 'open' })
     expect(slotGate({ now, opensAt: new Date('2026-11-30T18:00:00Z'), pendingApproval: true })).toMatchObject({ ok: false, why: 'pending' })
     expect(slotGate({ now, opensAt: null, pendingApproval: false }).ok).toBe(true)
+    expect(slotGate({ now, opensAt: null, pendingApproval: false, running: true })).toMatchObject({ ok: false, why: 'running' })
   })
 })
 
@@ -481,12 +482,15 @@ describe('Eckdaten, Event-Nummer, Stunden (ME-01, ME-02, ME-07, MI-02, MI-18, SR
     expect(missionRequiredErrors({ title: 'Probe', map: 'Testinsel', date: '2026-12-18', end: '23:00' })).toEqual([])
   })
 
-  it('Termine in Berliner Zeit, Ende nach Mitternacht am Folgetag, UPs 3 und 1 Tag vorher', () => {
+  it('Termine in Berliner Zeit, Ende nach Mitternacht am Folgetag, UPs 3 und 1 Tag vor Beginn', () => {
     const d = missionDates({ date: '2026-12-18', start: '20:00', end: '01:00' })!
     expect(d.startsAt.toISOString()).toBe('2026-12-18T19:00:00.000Z')
     expect(d.endsAt.toISOString()).toBe('2026-12-19T00:00:00.000Z')
-    expect(d.up1.toISOString()).toBe('2026-12-15T18:00:00.000Z')
-    expect(d.up2.toISOString()).toBe('2026-12-17T18:00:00.000Z')
+    expect(d.up1.toISOString()).toBe('2026-12-15T19:00:00.000Z')
+    expect(d.up2.toISOString()).toBe('2026-12-17T19:00:00.000Z')
+    const e = missionDates({ date: '2026-12-18', start: '20:00', end: '23:00' }, { up1Before: 48 * 60, up2Before: 90 })!
+    expect(e.up1.toISOString()).toBe('2026-12-16T19:00:00.000Z')
+    expect(e.up2.toISOString()).toBe('2026-12-18T17:30:00.000Z')
   })
 
   it('Event-Nummer läuft über alle Arten durch', () => {

@@ -197,6 +197,7 @@ export async function sanctionGateInput(db: Db, memberId: number, m: { startsAt:
 /** Text zur Sperre wie in der Demo (`gateText`) */
 export function gateText(g: { why?: string, until?: Date, hours?: number, src?: string }, fmt: (d: Date) => string): string {
   if (g.why === 'left') return 'Du bist entlassen und kannst dich nicht mehr anmelden.'
+  if (g.why === 'running') return 'Die Mission läuft – Slots sind gesperrt. Ja, Später und Nein gehen weiter, ein eingetragener Slot bleibt.'
   if (g.why === 'ban') return `Event-Sperre${g.src ? ` (${g.src})` : ''}: Für diese Mission kannst du dich nicht anmelden.`
   if (g.why === 'wait' && g.until) return `Sanktion: Du kannst dich erst ab ${fmt(g.until)} Uhr slotten (+${String(g.hours ?? 0).replace('.', ',')} h nach Öffnung der Anmeldung${g.src ? ` – ${g.src}` : ''}).`
   return ''

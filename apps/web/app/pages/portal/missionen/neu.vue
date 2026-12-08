@@ -7,7 +7,7 @@
  * Seite; die Entwürfe stehen unter „Missionen“ und werden beim Veröffentlichen gelöscht.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, checkLimits, eventTypeLabel, missionRequiredErrors, pendingState, rekeyGroup, SIDES } from '@eudef/domain'
+import { approvalIssues, type Briefing, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -249,13 +249,18 @@ const mapName = computed(() => lists.value?.maps.find(m => m.id === details.valu
 const dayText = computed(() => (details.value.date ? new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${details.value.date}T12:00:00Z`)) : '—'))
 /** Mit Ausbildung kommt Schritt 2 dazu, die übrigen rücken eins weiter (wie in der Demo) */
 const step = (n: number) => (details.value.type === 'training' && n >= 2 ? n + 1 : n)
+/** UP-Zeitpunkt für die Zusammenfassung: eigener Wert oder Standard relativ zum Beginn (Missions-Einstellungen) */
 const upText = (n: 0 | 1) => {
   if (!details.value.date) return '—'
-  const d = new Date(`${details.value.date}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() - (n === 0 ? 3 : 1))
   const v = (n === 0 ? details.value.up1 : details.value.up2)
-  if (v) return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(new Date(`${v.slice(0, 10)}T12:00:00Z`))} · ${v.slice(11, 16)}`
-  return `${new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' }).format(d)} · 19:00`
+  const dayFmt = new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' })
+  if (v) return `${dayFmt.format(new Date(`${v.slice(0, 10)}T12:00:00Z`))} · ${v.slice(11, 16)}`
+  const start = missionDates({ date: details.value.date, start: details.value.start || '19:00', end: details.value.end || '23:00' })?.startsAt
+  if (!start) return '—'
+  const up = defaultUps(start, lists.value?.upDefaults ?? DEFAULT_MISSION_SETTINGS)[n === 0 ? 'up1' : 'up2']
+  const b = toBerlin(up)
+  const pad = (x: number) => String(x).padStart(2, '0')
+  return `${dayFmt.format(new Date(Date.UTC(b.year, b.month - 1, b.day, 12)))} · ${pad(b.hour)}:${pad(b.minute)}`
 }
 const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung').map(g => ({ key: g.key, name: g.name.split(' ·')[0]! })))
 </script>

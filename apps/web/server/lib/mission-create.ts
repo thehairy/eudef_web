@@ -19,6 +19,7 @@ import { loadPublishedLanding } from './landing.ts'
 import { guestSettings } from './public-mission.ts'
 import type { Db } from './people.ts'
 import { loadRadioDevices } from './radio.ts'
+import { loadMissionSettings } from './mission-settings.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -96,14 +97,16 @@ export async function wizardData(db: Db, v: Viewer) {
     aarBlock: await aarBlock(db, v.id),
     /** Standard-Ablauf des Abends (Baustein „Nächste Einsätze“ der Landingpage), Vorlage für einen eigenen */
     scheduleDefault: guestSettings((await loadPublishedLanding(db)).page).steps,
+    /** Standard-Vorlauf der UPs in Minuten vor Beginn (Adminpanel › Missionen › Einstellungen) */
+    upDefaults: await loadMissionSettings(db).then(x => ({ up1Before: x.up1Before, up2Before: x.up2Before })),
   }
 }
 
-function dates(i: MissionDetailsInput) {
+function dates(i: MissionDetailsInput, ups: { up1Before: number, up2Before: number }) {
   const errors = missionRequiredErrors({ title: i.title, map: i.mapId ? 'x' : i.mapName, date: i.date, end: i.end })
   if (!/^\d{1,2}:\d{2}$/.test(i.start)) errors.push('Beginn fehlt.')
   if (errors.length) throw new ServiceError(errors.join(' '), 400)
-  const d = missionDates({ date: i.date, start: i.start, end: i.end, up1: i.up1 || null, up2: i.up2 || null })
+  const d = missionDates({ date: i.date, start: i.start, end: i.end, up1: i.up1 || null, up2: i.up2 || null }, ups)
   if (!d) throw new ServiceError('Datum oder Uhrzeit ungültig.', 400)
   if (d.up2 < d.up1) throw new ServiceError('Der 2nd UP muss nach dem 1st UP liegen.', 400)
   const opens = i.signupOpensAt ? new Date(i.signupOpensAt) : null
@@ -157,7 +160,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
   if (input.limitsOverridden && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
   const block = await aarBlock(db, v.id, now)
   if (block) throw new ServiceError(`Dein AAR zu „${block.title}“ ist überfällig. Erst den AAR veröffentlichen, dann eine neue Mission anlegen.`, 409)
-  const d = dates(input)
+  const d = dates(input, await loadMissionSettings(db))
   // Zwei gleichzeitige Neuanlagen können dieselbe Event-Nummer ziehen → eindeutiger Index schlägt an, dann neu versuchen
   for (let attempt = 1; ; attempt++) {
     try {
@@ -282,7 +285,7 @@ function isEventNoClash(e: unknown): boolean {
 
 /** Event-Details bearbeiten (ME-22): Zeus, Missionsbauer, „Alle Missionen verwalten“; nach dem AAR „Events nachbearbeiten“ */
 export async function updateDetails(db: Database, v: Viewer, missionId: number, input: MissionDetailsInput, now = new Date()) {
-  const d = dates(input)
+  const d = dates(input, await loadMissionSettings(db))
   return db.transaction(async (tx: Tx) => {
     const [m] = await tx.select().from(s.mission).where(eq(s.mission.id, missionId)).for('update')
     if (!m) throw new ServiceError('Mission nicht gefunden.', 404)

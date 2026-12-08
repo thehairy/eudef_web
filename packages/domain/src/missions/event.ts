@@ -1,4 +1,5 @@
 import { berlinDateTimeToUtc } from '../time.ts'
+import { DEFAULT_MISSION_SETTINGS, defaultUps, type MissionSettings } from './settings.ts'
 
 /* Arten, Termine und Pflichten von Events (MI-02, MI-03, ME-01, ME-02, SR-27). */
 
@@ -29,20 +30,16 @@ export interface MissionDates {
 
 /**
  * Termine aus Datum und Uhrzeiten (Europe/Berlin). Ende vor Beginn = am Folgetag.
- * UPs: Standard 3 bzw. 1 Tag vorher um 19:00, wenn nicht angegeben.
+ * UPs ohne Angabe: relativ zum Beginn laut Missions-Einstellungen (Standard 3 bzw. 1 Tag vorher).
  */
-export function missionDates(input: { date: string, start: string, end: string, up1?: string | null, up2?: string | null }): MissionDates | null {
+export function missionDates(input: { date: string, start: string, end: string, up1?: string | null, up2?: string | null }, ups: Pick<MissionSettings, 'up1Before' | 'up2Before'> = DEFAULT_MISSION_SETTINGS): MissionDates | null {
   const startsAt = safe(() => berlinDateTimeToUtc(input.date, input.start))
   const endSame = safe(() => berlinDateTimeToUtc(input.date, input.end))
   if (!startsAt || !endSame) return null
   const endsAt = endSame <= startsAt ? new Date(endSame.getTime() + 864e5) : endSame
-  const day = (n: number) => {
-    const d = new Date(`${input.date}T12:00:00Z`)
-    d.setUTCDate(d.getUTCDate() - n)
-    return d.toISOString().slice(0, 10)
-  }
-  const up1 = input.up1 ? safe(() => new Date(input.up1!)) : safe(() => berlinDateTimeToUtc(day(3), '19:00'))
-  const up2 = input.up2 ? safe(() => new Date(input.up2!)) : safe(() => berlinDateTimeToUtc(day(1), '19:00'))
+  const def = defaultUps(startsAt, ups)
+  const up1 = input.up1 ? safe(() => new Date(input.up1!)) : def.up1
+  const up2 = input.up2 ? safe(() => new Date(input.up2!)) : def.up2
   if (!up1 || !up2) return null
   return { startsAt, endsAt, up1, up2 }
 }
