@@ -187,9 +187,11 @@ const usage = computed(() => (conn.value === 'portal' ? data.value ?? null : nul
           v-else-if="tab === 'sql'"
           :user="info.user"
           :mode="info.mode"
+          :label="info.label"
           :completion="info.completion"
           :limits="info.limits"
           :write-active="writeActive"
+          :writer="!!access?.writer"
         />
         <DevDbSchema
           v-else-if="tab === 'schema'"

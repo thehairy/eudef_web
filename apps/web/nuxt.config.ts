@@ -128,7 +128,7 @@ export default defineNuxtConfig({
       gameserverAddress: '',
       /** NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL: Discord-Kanal mit dem Serverpasswort, z. B. #technik */
       gameserverPasswordChannel: '',
-      /** NUXT_PUBLIC_SKILLTREE_URL: Skilltree (LMS), eingebettet unter 05.2 */
+      /** NUXT_PUBLIC_SKILLTREE_URL: Skilltree (LMS), Knopf „Skilltree öffnen“ unter 05.2 (Rückfall, wenn im Adminpanel keine Adresse steht) */
       skilltreeUrl: 'https://lms.eudef.eu',
       /**
        * Angaben für Impressum und Datenschutz (NUXT_PUBLIC_LEGAL_*), nur in der .env, nie im Repo.
