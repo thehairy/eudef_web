@@ -1,5 +1,6 @@
 export * from './aar.ts'
 export * from './aar-credit.ts'
+export * from './aar-lead.ts'
 export * from './approval.ts'
 export * from './briefing.ts'
 export * from './conditions.ts'

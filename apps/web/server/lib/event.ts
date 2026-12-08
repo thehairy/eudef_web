@@ -8,6 +8,7 @@ import {
   type EventType, eventTypeLabel, feedbackCredit, feedbackEditable, feedbackEditUntil, FEEDBACK_ALWAYS_REQUIRED, fmtHours, partCredit, scaledCredit, staffelApplies, tierAt, promotionEventType, summarizeAnswers, trainerFactorOf,
 } from '@eudef/domain'
 import { creditedParticipations, loadAarCredit } from './aar-credit.ts'
+import { leadOf } from './aar-lead.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
 import { topImages } from './gallery.ts'
@@ -93,6 +94,7 @@ function formItemView({ question: q, targets }: AarFormItem) {
     label: q.label,
     hint: q.hint,
     type: q.type,
+    target: q.target,
     required: q.required,
     options: q.options,
     ifAnswer: q.conditions.ifAnswer,
@@ -202,6 +204,9 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
   const withNames = v.permissions.includes('feedback.view')
   const seeWorst = v.permissions.includes('feedback.worst')
   const myRow = myPart ?? null
+  const zeusList = zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: nameOf(z.memberId, z.name) }))
+  const present = new Set(parts.map(p => p.memberId).filter((x): x is number => !!x))
+  const lead = mine && aar ? await leadOf(db, aar.id, v.id, zeusList, present) : undefined
   const form = mine
     ? aarForm(questions, {
         respondentId: v.id,
@@ -210,8 +215,9 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
         isParticipant: !!myPart,
         roleId: myRow?.roleId ?? null,
         areaId: myRow?.areaId ?? null,
-        zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: nameOf(z.memberId, z.name) })),
+        zeus: zeusList,
         extraBlock: !!aar?.extraFeedback,
+        lead,
       })
     : []
   const sum = summarizeAnswers(questions, answers)
@@ -261,7 +267,7 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
             counts: r.counts,
             votes: r.votes.map(x => ({ name: nameOf(x.memberId), n: x.n })),
             texts: visibleTexts(r.restricted, r.type)
-              ? r.texts.map(x => ({ who: withNames ? nameOf(x.authorId) : 'Anonym', about: x.memberId ? nameOf(x.memberId) : '', text: x.text }))
+              ? r.texts.map(x => ({ who: withNames ? nameOf(x.authorId) : 'Anonym', about: x.memberId ? nameOf(x.memberId) : x.targetId ? nameOf(x.targetId) : '', text: x.text }))
               : [],
           })),
           withNames,
@@ -392,6 +398,8 @@ export async function submitFeedback(db: Database, v: Viewer, operationId: numbe
   const mine = parts.find(p => p.memberId === v.id)
   if (!mine && !asZeus) throw new ServiceError('Feedback geben nur Teilnehmer dieses Events.', 403)
   const questions = await loadQuestions(db)
+  const zeusList = zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: z.callsign ?? z.name }))
+  const present = new Set(parts.map(p => p.memberId).filter((x): x is number => !!x))
   const form = aarForm(questions, {
     respondentId: v.id,
     eventType: op.type as EventType,
@@ -399,8 +407,9 @@ export async function submitFeedback(db: Database, v: Viewer, operationId: numbe
     isParticipant: !!mine,
     roleId: mine?.roleId ?? null,
     areaId: mine?.areaId ?? null,
-    zeus: zeusRows.filter(z => z.memberId).map(z => ({ id: z.memberId!, name: z.callsign ?? z.name })),
+    zeus: zeusList,
     extraBlock: aar.extraFeedback,
+    lead: await leadOf(db, aar.id, v.id, zeusList, present),
   })
   const others = new Set([...parts.map(p => p.memberId), ...zeus].filter((x): x is number => !!x && x !== v.id))
   const check = checkAnswers(form, input.answers, others)
