@@ -8,7 +8,7 @@ export interface PermissionDefinition {
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
  * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
- * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) und `aar.questions` (07.12.2026, AAR-Fragenkatalog). Reihenfolge = Anzeige in 06 Rechte.
+ * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) `aar.questions` (07.12.2026, AAR-Fragenkatalog), `aar.candidate.decide` und `candidate.mentor` (08.12.2026, Anwärter-Bewertung). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
@@ -43,6 +43,8 @@ export const PERMISSIONS = [
   { key: 'person.discord', name: 'Discord-Konten zuordnen', area: 'Personal', description: 'Anfragen bestätigen oder ablehnen, mit denen ein Discord-Konto einer Personalakte zugeordnet wird.' },
   { key: 'person.unlock', name: 'Slotfreigaben vergeben', area: 'Personal' },
   { key: 'training.milestones', name: 'Meilensteine vergeben', area: 'Personal', description: 'Im Profil im Reiter Ausbildungen erreichte Meilensteine abhaken oder zurücknehmen. Erfüllt das eine Regel im Ausbildungscenter, bekommt das Mitglied die Freigabe sofort. Die eigenen Meilensteine gehen nicht (außer Superuser).' },
+  { key: 'aar.candidate.decide', name: 'Anwärter-Bewertungen prüfen', area: 'Personal', description: 'Alle Bewertungen von Anwärtern zu einem Event sehen, kommentieren und entscheiden, ob das Event zählt oder nicht (Eintrag in der Dienstakte, Voraussetzung für die Beförderung). Unter Adminpanel › Personal › Anwärter.' },
+  { key: 'candidate.mentor', name: 'Mentoren zuweisen', area: 'Personal', description: 'Anwärtern einen Mentor zuweisen oder ihn wieder entfernen. Der Mentor wird nach jedem Event als Bewerter angefragt, wenn der Rang das vorsieht.' },
   { key: 'person.hours', name: 'Stunden korrigieren & Stichtag setzen', area: 'Personal' },
   { key: 'person.notes', name: 'Interne Notizen lesen & schreiben', area: 'Personal', description: 'Notizen in der Akte sieht nur, wer diese Funktion hat – das Mitglied selbst nur mit dieser Funktion.' },
   { key: 'person.leave', name: 'Urlaubsanträge bestätigen', area: 'Personal', description: 'Offene Anträge erscheinen in der Mitgliederliste.' },

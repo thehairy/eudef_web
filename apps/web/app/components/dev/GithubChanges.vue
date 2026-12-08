@@ -85,6 +85,23 @@ async function refreshNow() {
   }
 }
 defineExpose({ refresh: async () => Promise.all([refresh(), refreshTotals()]) })
+
+/* PR im Detail (nur Portal-Repo), Nummer in der Adresse (?pr=12), damit sich der Link teilen lässt */
+const route = useRoute()
+const router = useRouter()
+const detail = computed(() => {
+  const n = Number(route.query.pr)
+  return Number.isInteger(n) && n > 0 ? n : null
+})
+function openDetail(n: number | null) {
+  const query = { ...route.query }
+  if (n) query.pr = String(n)
+  else delete query.pr
+  void router.replace({ query })
+}
+async function onMerged() {
+  await Promise.all([refresh(), refreshTotals()])
+}
 type Change = NonNullable<typeof data.value>['changes'][number]
 
 const extra = ref<Change[]>([])
@@ -396,6 +413,14 @@ async function openCommits(c: Change, ev: Event) {
                 >#{{ o.number }}</a>
                 <span>{{ o.author }}</span>
                 <span v-if="o.updatedAt">geändert {{ fmtWhen(o.updatedAt) }}</span>
+                <EuButton
+                  v-if="o.repo === 'portal'"
+                  size="s"
+                  data-testid="github-open-detail"
+                  @click="openDetail(o.number)"
+                >
+                  Details & Mergen
+                </EuButton>
               </span>
             </div>
             <details
@@ -517,6 +542,15 @@ async function openCommits(c: Change, ev: Event) {
                 class="font-mono"
               >direkt auf {{ repoOf(c.repo)?.branch }}</span>
               <span class="flex-1" />
+              <EuButton
+                v-if="c.kind === 'pull' && c.repo === 'portal'"
+                size="s"
+                variant="ghost"
+                data-testid="github-pull-detail"
+                @click="openDetail(c.number)"
+              >
+                Details
+              </EuButton>
               <NuxtLink
                 v-if="c.changelog?.status === 'taken' && c.changelog.entryId"
                 :to="`/portal/changelog/redaktion?id=${c.changelog.entryId}`"
@@ -641,5 +675,18 @@ async function openCommits(c: Change, ev: Event) {
         class="text-[13px] text-danger-text"
       >{{ moreError }}</span>
     </div>
+
+    <template v-if="detail">
+      <div
+        class="fixed inset-0 z-40 bg-black/50"
+        aria-hidden="true"
+        @click="openDetail(null)"
+      />
+      <DevPullDrawer
+        :number="detail"
+        @close="openDetail(null)"
+        @merged="onMerged"
+      />
+    </template>
   </div>
 </template>

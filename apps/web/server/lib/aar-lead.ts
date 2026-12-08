@@ -39,8 +39,8 @@ export function leadSlotsOf(rows: readonly LeadSlotRow[], opts: { zeus: readonly
   return out
 }
 
-/** Führungsbeziehungen einer Person in einem AAR; `zeus` in Reihenfolge, der erste ist der Hauptzeus */
-export async function leadOf(db: Db, aarId: number, me: number, zeus: readonly { id: number, name: string }[], present: ReadonlySet<number>) {
+/** Besetzte Slots eines AAR mit Führungsebene (ohne Zeus, nur Anwesende) */
+export async function leadSlotsFor(db: Db, aarId: number, zeus: readonly number[], present: ReadonlySet<number>): Promise<LeadSlot[]> {
   const rows = await db.select({
     memberId: s.aarSlot.memberId,
     groupName: s.aarSlot.groupName,
@@ -55,5 +55,10 @@ export async function leadOf(db: Db, aarId: number, me: number, zeus: readonly {
     .leftJoin(s.member, eq(s.member.id, s.aarSlot.memberId))
     .where(eq(s.aarSlot.aarId, aarId))
   rows.sort((a, b) => a.groupSort - b.groupSort)
-  return leadRelations(leadSlotsOf(rows, { zeus: zeus.map(z => z.id), present }), zeus, me)
+  return leadSlotsOf(rows, { zeus, present })
+}
+
+/** Führungsbeziehungen einer Person in einem AAR; `zeus` in Reihenfolge, der erste ist der Hauptzeus */
+export async function leadOf(db: Db, aarId: number, me: number, zeus: readonly { id: number, name: string }[], present: ReadonlySet<number>) {
+  return leadRelations(await leadSlotsFor(db, aarId, zeus.map(z => z.id), present), zeus, me)
 }

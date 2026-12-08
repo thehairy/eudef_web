@@ -1007,6 +1007,11 @@ async function unlinkDiscord() {
         v-else-if="tab === 'fb'"
         class="flex flex-col gap-4"
       >
+        <DossierCandidateStatus
+          v-if="d.candidateStatus"
+          :c="d.candidateStatus"
+          :self="d.access.self"
+        />
         <DossierAarTracking
           v-if="d.aarTracking"
           :views="d.aarTracking"

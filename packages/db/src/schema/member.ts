@@ -27,6 +27,8 @@ export const member = mysqlTable('member', {
   dischargedOn: day(),
   dischargeReason: text(),
   dischargedById: fk().references((): AnyMySqlColumn => member.id, { onDelete: 'set null' }),
+  /** Mentor für die Anwärter-Bewertung (AAR Schritt 7), zugewiesen mit „Mentoren zuweisen“ */
+  mentorId: fk().references((): AnyMySqlColumn => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, t => [uniqueIndex('member_callsign_uq').on(t.callsign), index('member_org_unit_idx').on(t.orgUnitId)])
@@ -106,6 +108,7 @@ export const RECORD_KINDS = [
   'WIEDERAUFNAHME',
   'QUALIFIKATION',
   'KORREKTUR',
+  'BEWERTUNG',
   'SONSTIGES',
 ] as const
 

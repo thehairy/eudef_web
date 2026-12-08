@@ -118,6 +118,23 @@ const stats = computed(() => {
             Feedback geben
           </EuButton>
         </EuNotice>
+        <EuNotice
+          v-for="c in todo?.candidates ?? []"
+          :key="`cand-${c.id}`"
+          variant="info"
+          class="flex flex-wrap items-center justify-between gap-3"
+          data-testid="dash-candidate"
+        >
+          <span>
+            <strong>Anwärter bewerten:</strong> {{ c.candidate }} bei {{ c.title }} ({{ fmtDay(c.date) }}).
+          </span>
+          <EuButton
+            size="s"
+            :to="`/portal/einsaetze/${c.operationId}?anwaerter=1`"
+          >
+            Bewerten
+          </EuButton>
+        </EuNotice>
         <DashboardNewFeedback
           v-if="tasks"
           :items="tasks.feedback"

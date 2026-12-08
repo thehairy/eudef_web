@@ -11,7 +11,7 @@
 import { randomBytes } from 'node:crypto'
 import { and, asc, desc, eq, inArray, isNotNull, lt, lte, ne, notInArray, schema as s, sql } from '@eudef/db'
 import {
-  ADMIN_AREAS, adminAreas, berlinDate, CHANGELOG_LIMITS, CHANGELOG_TYPE_LABELS, CHANGELOG_TYPES, CHANGELOG_VISIBILITY,
+  ADMIN_AREAS, adminAreas, areaPermissions, berlinDate, CHANGELOG_LIMITS, CHANGELOG_TYPE_LABELS, CHANGELOG_TYPES, CHANGELOG_VISIBILITY,
   type ChangelogItem, type ChangelogViewer, canSeeChangelogItem, changelogDiscordText, changelogPlainText,
   githubRefLabel, isChangelogImageKey, nextChangelogEdition, normalizeChangelogItems, type PermissionKey,
   PORTAL_REPO_KEY, sortChangelogItems, suggestFromPr, widestVisibility,
@@ -94,7 +94,7 @@ function entryView(r: EntryRow) {
 export type ChangelogEntryView = ReturnType<typeof entryView>
 
 /** Rechte, mit denen man irgendeine Seite des Adminpanels öffnen darf */
-export const ADMIN_PANEL_PERMISSIONS = [...new Set(ADMIN_AREAS.filter(a => 'permission' in a).map(a => (a as { permission: PermissionKey }).permission))]
+export const ADMIN_PANEL_PERMISSIONS = [...new Set(ADMIN_AREAS.flatMap(areaPermissions))]
 
 export function changelogViewerOf(permissions: readonly PermissionKey[], isSuperuser: boolean): ChangelogViewer {
   return { admin: adminAreas(permissions, isSuperuser).length > 0, superuser: isSuperuser }

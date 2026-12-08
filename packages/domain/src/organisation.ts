@@ -70,6 +70,8 @@ export const ADMIN_AREAS = [
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
   { key: 'raenge', group: 'personal', label: 'Ränge & Beförderung', permission: 'ranks.edit' },
   { key: 'sanktionen', group: 'personal', label: 'Sanktionen', permission: 'sanctions.rules' },
+  /* AAR Schritt 7: Prüfen, Mentoren und Bogen je Rang; sichtbar mit einem der drei Rechte */
+  { key: 'anwaerter', group: 'personal', label: 'Anwärter', permission: 'aar.candidate.decide', also: ['candidate.mentor', 'ranks.edit'] },
   { key: 'discord', group: 'verbindungen', label: 'Discord', superuser: true },
   { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
   /* Anfragen bestätigen alle mit „Meilensteine vergeben“, Adresse und Secrets nur Superuser */
@@ -81,14 +83,20 @@ export const ADMIN_AREAS = [
   { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
   { key: 'bingo', group: 'portal', label: 'Bingo', superuser: true },
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },
-] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey }[]
+] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']
 type AdminArea = (typeof ADMIN_AREAS)[number]
 
 /** Sichtbare Seiten des Adminpanels; „Rechte“, „Discord“, „Wünsche“ nur für Superuser (NV-05) */
 export function adminAreas(perms: readonly PermissionKey[], isSuperuser: boolean, group?: AdminGroupKey): AdminArea[] {
-  return ADMIN_AREAS.filter(a => (!group || a.group === group) && ('superuser' in a ? isSuperuser : perms.includes(a.permission)))
+  return ADMIN_AREAS.filter(a => (!group || a.group === group) && ('superuser' in a ? isSuperuser : areaPermissions(a).some(p => perms.includes(p))))
+}
+
+/** Rechte, mit denen eine Seite sichtbar ist (eins genügt) */
+export function areaPermissions(a: AdminArea): PermissionKey[] {
+  if ('superuser' in a) return []
+  return [a.permission, ...('also' in a ? a.also : [])]
 }
 
 /** Bereich einer Seite des Adminpanels anhand ihres Pfadsegments (z. B. „rollen“), sonst null */
@@ -98,7 +106,7 @@ export function adminGroupOf(key: string): AdminGroupKey | null {
 
 /** Rechte, mit denen ein Bereich sichtbar ist (für die Navigation); Superuser sehen jeden Bereich */
 export function adminGroupPermissions(group: AdminGroupKey): PermissionKey[] {
-  return [...new Set(ADMIN_AREAS.filter(a => a.group === group && 'permission' in a).map(a => (a as { permission: PermissionKey }).permission))]
+  return [...new Set(ADMIN_AREAS.filter(a => a.group === group).flatMap(areaPermissions))]
 }
 
 /** „Adminpanel“ (oder ein Bereich) führt zur ersten erlaubten Seite, oder null ohne jedes Recht darin (NV-04) */
