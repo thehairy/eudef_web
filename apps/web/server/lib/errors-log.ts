@@ -353,7 +353,7 @@ export async function errorGroupAction(db: Db, actor: Actor, id: number, raw: Er
 
   if (a.op === 'ticket') {
     if (g.wishId) throw new ServiceError('Zu dieser Gruppe gibt es schon ein Ticket.', 409)
-    const wish = await submitWish(db, actor, { kind: 'bug', title: a.title, body: a.body, page: '', fileIds: [] }, now)
+    const wish = await submitWish(db, actor, { kind: 'bug', title: a.title, body: a.body, page: '', fileIds: [] }, now, { fromSystem: true })
     await db.update(s.portalWish).set({ priority: a.priority }).where(eq(s.portalWish.id, wish.id))
     await assignWish(db, wish.id, a.assignToMe ? [actor.id] : [], now)
     await db.insert(s.portalWishEntry).values({ wishId: wish.id, authorId: actor.id, type: 'event', internal: true, body: `Aus dem Fehlerprotokoll angelegt (Fehlergruppe #${id}, ${g.count}×)`, createdAt: now })

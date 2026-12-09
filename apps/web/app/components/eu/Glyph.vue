@@ -34,6 +34,19 @@ const ICONS = {
   'lock': 'i-lucide-lock',
   'message': 'i-lucide-message-circle',
   'megaphone': 'i-lucide-megaphone',
+  'eye': 'i-lucide-eye',
+  'eye-off': 'i-lucide-eye-off',
+  'list-checks': 'i-lucide-list-checks',
+  'ban': 'i-lucide-ban',
+  'grip': 'i-lucide-grip-vertical',
+  'plus': 'i-lucide-plus',
+  'paperclip': 'i-lucide-paperclip',
+  'filter': 'i-lucide-filter',
+  'bell': 'i-lucide-bell',
+  'settings': 'i-lucide-settings',
+  'copy': 'i-lucide-copy',
+  'calendar': 'i-lucide-calendar',
+  'trash': 'i-lucide-trash-2',
 } as const
 
 export type GlyphName = keyof typeof ICONS

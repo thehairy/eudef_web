@@ -102,6 +102,8 @@ export interface WishNotifyInput {
   publicFiles: number
   /** Text bei automatischer Umsetzung */
   shippedNote?: string
+  /** weitere Änderungen, die die Person sieht (Titel, Bereich, Felder mit „Person sieht“), je Zeile */
+  changes?: readonly string[]
 }
 
 /**
@@ -110,12 +112,13 @@ export interface WishNotifyInput {
  */
 export function wishNotification(i: WishNotifyInput): { title: string, body: string } | null {
   const comment = i.comment.trim()
-  if (!i.statusChanged && !comment && !i.publicFiles && !i.shippedNote) return null
-  const lines = [`Stand: ${WISH_STATUS_LABEL[i.status]}`]
+  const changes = i.changes ?? []
+  if (!i.statusChanged && !comment && !i.publicFiles && !i.shippedNote && !changes.length) return null
+  const lines = [`Stand: ${WISH_STATUS_LABEL[i.status]}`, ...changes]
   if (i.shippedNote) lines.push('', i.shippedNote)
   if (comment) lines.push('', comment)
   if (i.publicFiles) lines.push('', `+ ${i.publicFiles} ${i.publicFiles === 1 ? 'Datei' : 'Dateien'} im Ticket`)
-  const head = i.statusChanged || i.shippedNote ? WISH_STATUS_LABEL[i.status] : 'Neue Antwort'
+  const head = i.statusChanged || i.shippedNote ? WISH_STATUS_LABEL[i.status] : comment || i.publicFiles ? 'Neue Antwort' : 'Aktualisiert'
   return { title: `${i.key} „${i.title}“: ${head}`.slice(0, 160), body: lines.join('\n') }
 }
 

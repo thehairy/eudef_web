@@ -10,7 +10,7 @@
  */
 import { desc, schema as s, sql } from '@eudef/db'
 import {
-  checksState, DEPLOY_HISTORY, type DeployScene, deployContents, deploysInFlight, deployPullBody, deployPullTitle, deployScene,
+  checksState, DEPLOY_HISTORY, type DeployScene, deployContents, deploysInFlight, deployPullBody, deployPullTitle, deployScene, findTicketRefs,
   type DeployStep, deploySteps, packageSource, parseBuildVersion, sameSha,
 } from '@eudef/domain'
 import { z } from 'zod'
@@ -192,6 +192,8 @@ export interface WaitingPull {
   /** Stand im Changelog: open = für Mitglieder, noch im Eingang · taken = steht in einer Ausgabe · internal · null = unbekannt */
   changelog: 'open' | 'taken' | 'internal' | null
   stack: StackPlace | null
+  /** Ticketnummern aus Titel und Beschreibung (WUN-12, BUG-7 …), für „Deploy-PR anlegen“ */
+  refs: string[]
 }
 
 /** PR in einem Deploy (laufend oder unterwegs) */
@@ -322,6 +324,7 @@ export async function loadDeployState(db: Db, cfg: GithubConfig, d: DeployConfig
           migrations: pi?.migrations ?? [],
           changelog: states.get(e.number)?.status ?? null,
           stack: e.stack,
+          refs: findTicketRefs([e.title, ...e.body.map(b => b.text)].join('\n')),
         }
       })
     : null

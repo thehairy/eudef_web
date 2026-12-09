@@ -1,5 +1,5 @@
-import { index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, fk, flag, instant, pk } from './_columns.ts'
+import { index, int, json, mysqlEnum, mysqlTable, primaryKey, smallint, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, day, fk, flag, hexColor, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 import { upload } from './upload.ts'
 
@@ -15,6 +15,35 @@ export const PORTAL_WISH_KINDS = ['wish', 'bug', 'feedback'] as const
 /** Stand (Spalten im Board): neu, eingeplant, in Arbeit, umgesetzt, abgelehnt */
 export const PORTAL_WISH_STATUSES = ['new', 'planned', 'progress', 'done', 'declined'] as const
 export const PORTAL_WISH_PRIORITIES = ['low', 'mid', 'high', 'crit'] as const
+
+/** Epics: Sammeltickets für größere Vorhaben, eigene Nummer EPC-n (keine vierte Art im Formular) */
+export const portalEpic = mysqlTable('portal_epic', {
+  id: pk(),
+  seq: int({ unsigned: true }).notNull(),
+  title: varchar({ length: 120 }).notNull(),
+  color: hexColor().notNull(),
+  body: text(),
+  closedAt: instant(),
+  createdAt: createdAt(),
+}, t => [uniqueIndex('portal_epic_seq_uq').on(t.seq)])
+
+/**
+ * Releases = Deploys: „Nächster Deploy“ (state next, genau einer), geplante (planned) und live gegangene (live). Geht
+ * ein Ticket automatisch live, landet es im Release des Deploys, der es live gebracht hat.
+ */
+export const PORTAL_RELEASE_STATES = ['next', 'planned', 'live'] as const
+export const portalRelease = mysqlTable('portal_release', {
+  id: pk(),
+  name: varchar({ length: 80 }).notNull(),
+  note: varchar({ length: 200 }),
+  state: mysqlEnum(PORTAL_RELEASE_STATES).notNull(),
+  /** geplant bis (Kalendertag) */
+  plannedFor: day(),
+  liveAt: instant(),
+  /** Commit des Deploys (deploy_run.sha), der es live gebracht hat */
+  sha: varchar({ length: 40 }),
+  createdAt: createdAt(),
+}, t => [index('portal_release_state_idx').on(t.state, t.liveAt), uniqueIndex('portal_release_sha_uq').on(t.sha)])
 
 export const portalWish = mysqlTable('portal_wish', {
   id: pk(),
@@ -42,6 +71,30 @@ export const portalWish = mysqlTable('portal_wish', {
   autoDone: flag(),
   /** Die einreichende Person hat nachgefragt, seit ein Superuser das Ticket zuletzt gespeichert hat */
   memberReplied: flag(),
+  /**
+   * Spalte im Board (Stage aus der Ticket-Konfiguration, z. B. „test“ = Im Test). `status` bleibt der Grundstand, den
+   * die Person sieht; NULL oder eine nicht (mehr) passende Stage = die eingebaute Spalte des Grundstands.
+   */
+  stage: varchar({ length: 32 }),
+  /** Komponente (Kennung aus der Konfiguration) */
+  component: varchar({ length: 32 }),
+  labels: json().$type<string[]>(),
+  /** Werte eigener Felder: Kennung des Felds → Wert */
+  fields: json().$type<Record<string, string | number | boolean | string[]>>(),
+  /** Checkliste (Unteraufgaben und Preset-Punkte), Form: TicketCheckItem in @eudef/domain */
+  checklist: json().$type<{ id: string, t: string, d: boolean, req: boolean, after: boolean, link: string, preset: string }[]>(),
+  epicId: fk().references(() => portalEpic.id, { onDelete: 'set null' }),
+  releaseId: fk().references(() => portalRelease.id, { onDelete: 'set null' }),
+  /** fällig am (Kalendertag) */
+  dueOn: day(),
+  /** Erinnerung „morgen fällig“ verschickt (für diesen Termin) */
+  dueNotifiedAt: instant(),
+  /** Schätzung (Story Points) */
+  points: smallint({ unsigned: true }),
+  /** Reihenfolge im Backlog (kleiner = wichtiger) */
+  backlogRank: int().notNull().default(0),
+  /** Erinnerung an die Person wegen unbeantworteter Rückfrage verschickt (1 = Person, 2 = auch Zuständige) */
+  reminderStep: smallint({ unsigned: true }).notNull().default(0),
   createdAt: createdAt(),
   statusChangedAt: instant(),
   statusChangedById: fk().references(() => member.id, { onDelete: 'set null' }),
@@ -50,6 +103,8 @@ export const portalWish = mysqlTable('portal_wish', {
   index('portal_wish_member_idx').on(t.memberId),
   uniqueIndex('portal_wish_kind_seq_uq').on(t.kind, t.seq),
   index('portal_wish_flag_idx').on(t.flag),
+  index('portal_wish_epic_idx').on(t.epicId),
+  index('portal_wish_release_idx').on(t.releaseId),
 ])
 
 /** Verlauf: Kommentare (an die Person oder intern) und Ereignisse (Stand, Art, Dateien …) */
@@ -95,3 +150,17 @@ export const portalWishFile = mysqlTable('portal_wish_file', {
   index('portal_wish_file_wish_idx').on(t.wishId),
   index('portal_wish_file_staged_idx').on(t.staged, t.createdAt),
 ])
+
+/** Beobachter (Superuser): Glocke bei Änderungen am Ticket */
+export const portalWishWatcher = mysqlTable('portal_wish_watcher', {
+  wishId: fk().notNull().references(() => portalWish.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.wishId, t.memberId] }), index('portal_wish_watcher_member_idx').on(t.memberId)])
+
+/** Verknüpfungen zwischen Tickets: from blockiert / hängt zusammen mit / ist Duplikat von to */
+export const portalWishLink = mysqlTable('portal_wish_link', {
+  fromId: fk().notNull().references(() => portalWish.id, { onDelete: 'cascade' }),
+  toId: fk().notNull().references(() => portalWish.id, { onDelete: 'cascade' }),
+  type: mysqlEnum(['blocks', 'relates', 'duplicates']).notNull(),
+  createdAt: createdAt(),
+}, t => [primaryKey({ columns: [t.fromId, t.toId] }), index('portal_wish_link_to_idx').on(t.toId)])
