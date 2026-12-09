@@ -469,6 +469,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
     /** Fest eingetragene Modset-Version; leer = immer die aktuelle */
     modsetVersion: st.m.modsetVersion,
+    /** Eigene Discord-Texte des Missionserstellers */
+    announceNote: st.m.announceNote,
+    reminderNote: st.m.reminderNote,
     dlcs: st.dlcIds.map(id => ({ id, name: dlcName(id) })),
     ups: st.ups,
     upsPassed: ups,
@@ -482,6 +485,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     teamSetId: st.m.sourceTeamSetId,
     perms: {
       manage,
+      /** „Server offen“ melden: Leitung der Mission und wer sie erstellt hat */
+      serverOpen: manage || st.m.createdById === v.memberId,
       approve: approver,
       manageAll: v.permissions.includes('mission.manage'),
       reserve: v.permissions.includes('signup.reserve'),

@@ -12,6 +12,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster } from './mission-data.ts'
 import { dropRulesUsing } from './milestones.ts'
 import type { Db } from './people.ts'
+import { notifyPerson } from './personnel-messages.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -137,6 +138,13 @@ export async function addSpecialTime(db: Db, actor: Actor, memberId: number, inp
   await db.insert(s.specialTime).values({ memberId, kind: input.kind, areaId: a.id, hours, reason: reason.slice(0, 512), byId: actor.id })
   await db.insert(s.recordEntry).values({ memberId, date: new Date().toISOString().slice(0, 10), kind: 'KORREKTUR', text: `Besondere Zeit (${input.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit'}) ${a.code}: ${hours > 0 ? '+' : ''}${fmtHours(hours)} – ${reason.slice(0, 400)}`, byId: actor.id, byName: actor.callsign })
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.hours.special', entity: 'member', entityId: String(memberId), data: { kind: input.kind, area: a.code, hours, reason } })
+  await notifyPerson(db, 'person.specialTime', memberId, {
+    stunden: `${hours > 0 ? '+' : ''}${fmtHours(hours)}`,
+    art: input.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit',
+    bereich: a.code,
+    grund: reason.slice(0, 400),
+    von: actor.callsign,
+  })
   return { text: `${hours > 0 ? '+' : ''}${fmtHours(hours)} ${input.kind === 'operation' ? 'Einsatzzeit' : 'Ausbildungszeit'} ${a.code}` }
 }
 

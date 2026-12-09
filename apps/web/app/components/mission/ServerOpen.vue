@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /**
- * „Server offen“ (06.8 Discord): Zeus und Missionsleitung posten in den Discord-Channel der Mission, dass man joinen kann.
- * Erscheint nur, wenn der Missions-Channel existiert und die Funktion eingeschaltet ist; optional mit kurzem Hinweis.
+ * „Server offen“ (06.8 Discord): Zeus, Missionsleitung und wer die Mission erstellt hat posten in den Discord-Channel der
+ * Mission, dass man joinen kann. Erscheint nur, wenn der Missions-Channel existiert und die Funktion eingeschaltet ist;
+ * frei ab einer Stunde vor Beginn, optional mit kurzem Hinweis.
  */
 import { apiError } from '~/utils/format'
 
@@ -11,6 +12,15 @@ const { data, refresh } = await useFetch(() => `/api/missions/${props.missionId}
 const open = ref(false)
 const note = ref('')
 const busy = ref(false)
+/* Minütlich neu prüfen, ob der Knopf schon frei ist */
+const tick = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | undefined
+onMounted(() => {
+  timer = setInterval(() => (tick.value = Date.now()), 30_000)
+})
+onBeforeUnmount(() => clearInterval(timer))
+const fromAt = computed(() => (data.value?.from ? new Date(data.value.from) : null))
+const tooEarly = computed(() => !!fromAt.value && tick.value < fromAt.value.getTime())
 async function post() {
   busy.value = true
   try {
@@ -35,9 +45,11 @@ async function post() {
       v-if="!open"
       variant="discord"
       data-testid="server-open"
+      :disabled="tooEarly"
+      :title="tooEarly && fromAt ? `Ab ${fromAt.toLocaleTimeString('de-DE', { timeStyle: 'short' })} Uhr (eine Stunde vor Beginn)` : undefined"
       @click="open = true"
     >
-      Server offen melden
+      {{ tooEarly && fromAt ? `Server offen ab ${fromAt.toLocaleTimeString('de-DE', { timeStyle: 'short' })} Uhr` : 'Server offen melden' }}
     </EuButton>
     <div
       v-else

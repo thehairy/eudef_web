@@ -136,6 +136,8 @@ export interface MessageInput {
   embeds?: Embed[]
   /** Rolle, die gepingt werden darf; sonst pingt die Nachricht niemanden */
   pingRoleId?: string
+  /** @everyone pingen (vor pingRoleId) */
+  pingEveryone?: boolean
   /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
   mentionUserIds?: string[]
   /** Components V2 (selbst gestaltete Nachricht); schließt content und embeds aus, ein Ping steht dann als eigener Text davor */
@@ -144,16 +146,17 @@ export interface MessageInput {
 
 /** Nachrichtenkörper für Senden, Bearbeiten und Forenbeiträge */
 export function messageBody(msg: MessageInput) {
+  const pingText = msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
   const allowed_mentions = {
-    parse: [],
-    ...(msg.pingRoleId ? { roles: [msg.pingRoleId] } : {}),
+    parse: msg.pingEveryone ? ['everyone'] : [],
+    ...(msg.pingRoleId && !msg.pingEveryone ? { roles: [msg.pingRoleId] } : {}),
     ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
   }
   if (msg.components?.length) {
-    const ping: DcTopLevel[] = msg.pingRoleId ? [{ type: 10, content: `<@&${msg.pingRoleId}>` }] : []
+    const ping: DcTopLevel[] = pingText ? [{ type: 10, content: pingText }] : []
     return { flags: DISCORD_FLAG_COMPONENTS_V2, components: [...ping, ...msg.components], allowed_mentions }
   }
-  const ping = msg.pingRoleId ? `<@&${msg.pingRoleId}> ` : ''
+  const ping = pingText ? `${pingText} ` : ''
   const content = `${ping}${msg.content ?? ''}`.trim().slice(0, 2000)
   return {
     ...(content ? { content } : {}),

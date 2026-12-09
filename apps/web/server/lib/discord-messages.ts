@@ -8,7 +8,7 @@ import { and, asc, eq, gt, inArray, isNotNull, schema as s } from '@eudef/db'
 import {
   type DcTopLevel, eventTypeLabel, type LegacySwitches, MESSAGE_CATALOG, MESSAGE_DELIVERIES, MESSAGE_FORMATS, MESSAGE_KEYS,
   type MessageConfig, type MessageConfigs, type MessageKey, type MessageMissionInput, type MessageVars, messageProblems,
-  missionMessageVars, normalizeMessageConfigs, renderMessage, type TemplateVars,
+  MESSAGE_PINGS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_MAX_INTERVAL_MINUTES, missionMessageVars, normalizeMessageConfigs, renderMessage, resolvePing, type TemplateVars,
 } from '@eudef/domain'
 import { z } from 'zod'
 import type { MessageInput } from './discord-bot.ts'
@@ -63,6 +63,10 @@ const ConfigInput = z.object({
   components: MessageComponents,
   delivery: z.enum(MESSAGE_DELIVERIES),
   channelId: Snowflake,
+  ping: z.enum(MESSAGE_PINGS),
+  pingRoleId: Snowflake,
+  delayDays: z.number().int().min(0).max(MESSAGE_MAX_DELAY_DAYS),
+  intervalMinutes: z.number().int().min(0).max(MESSAGE_MAX_INTERVAL_MINUTES),
 })
 export const MessagesInput = z.object({
   messages: z.object(Object.fromEntries(MESSAGE_KEYS.map(k => [k, ConfigInput])) as Record<MessageKey, typeof ConfigInput>),
@@ -106,7 +110,8 @@ export async function saveMessageConfigs(db: Db, actor: Actor, input: MessagesIn
     if (!c.enabled) continue
     const empty = c.format === 'v2' ? !c.components.length : !c.text.trim() && !(c.embed && (c.embed.title.trim() || c.embed.description.trim()))
     if (empty) throw new ServiceError(`„${def.label}“ ist eingeschaltet, aber leer.`, 400)
-    if (def.personal && c.delivery === 'channel' && !c.channelId && def.key !== 'person.personnel') throw new ServiceError(`„${def.label}“: Bitte einen Channel wählen oder Direktnachricht einstellen.`, 400)
+    if (c.ping === 'role' && !c.pingRoleId) throw new ServiceError(`„${def.label}“: Bitte die Rolle für den Ping wählen.`, 400)
+    if (def.personal && c.delivery === 'channel' && !c.channelId && def.key !== 'person.personnel' && !def.channelFallback) throw new ServiceError(`„${def.label}“: Bitte einen Channel wählen oder Direktnachricht einstellen.`, 400)
   }
   const prev = await loadMessageConfigs(db)
   const value = { version: 2, messages: normalizeMessageConfigs({ messages: input.messages }) }
@@ -126,14 +131,19 @@ export async function resetMessageConfigs(db: Db, actor: Actor) {
 
 /* ------------------------------------------------------------------ Nachricht bauen und zustellen */
 
-/** Gefüllte Nachricht im Format für discord-bot.ts (mit erlaubtem Ping) */
-export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { pingRoleId?: string, mentionUserIds?: string[], autoColor?: number } = {}): MessageInput {
+/**
+ * Gefüllte Nachricht im Format für discord-bot.ts. Ping nach der Nachricht (ping): `pingRoleId` ist die Ping-Rolle aus
+ * den Einstellungen für „Wie in den Einstellungen“; `dm` = Direktnachricht, nie ein Ping.
+ */
+export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { pingRoleId?: string, mentionUserIds?: string[], autoColor?: number, dm?: boolean } = {}): MessageInput {
   const r = renderMessage(c, vars, { autoColor: extra.autoColor })
+  const ping = extra.dm ? {} : resolvePing(c, extra.pingRoleId)
   return {
     ...(r.components ? { components: r.components } : {}),
     ...(r.content ? { content: r.content } : {}),
     ...(r.embeds ? { embeds: r.embeds } : {}),
-    ...(extra.pingRoleId ? { pingRoleId: extra.pingRoleId } : {}),
+    ...(ping.everyone ? { pingEveryone: true } : {}),
+    ...(ping.roleId ? { pingRoleId: ping.roleId } : {}),
     ...(extra.mentionUserIds?.length ? { mentionUserIds: extra.mentionUserIds } : {}),
   }
 }
@@ -151,10 +161,14 @@ export async function discordIdOfMember(db: Db, memberId: number): Promise<strin
 }
 
 export interface PersonalTarget {
-  /** Discord-Konto der Person; ohne Konto keine Nachricht */
+  /** Discord-Konto der Person; ohne Konto keine Direktnachricht (und ohne `announce` auch keine im Channel) */
   discordId: string | null
   /** Für das Ziel „Missions-Channel“ */
   missionId?: number
+  /** Ziel „Channel“ ohne eigenen Channel in der Nachricht (MessageDef.channelFallback) */
+  fallbackChannelId?: string
+  /** Ankündigung: im Channel auch ohne Discord-Konto (dann ohne Erwähnung); ohne Channel nicht als Direktnachricht */
+  announce?: boolean
 }
 
 /**
@@ -164,21 +178,22 @@ export interface PersonalTarget {
  */
 export async function sendPersonal(db: Db, key: MessageKey, to: PersonalTarget, vars: TemplateVars, now = new Date(), cfg?: MessageConfig | null): Promise<boolean> {
   const c = cfg === undefined ? await messageConfig(db, key) : cfg
-  if (!c || !to.discordId) return false
+  if (!c || (!to.discordId && !(to.announce && c.delivery === 'channel'))) return false
   let channelId: string | null = null
-  if (c.delivery === 'channel' && c.channelId) channelId = c.channelId
+  if (c.delivery === 'channel') channelId = c.channelId || to.fallbackChannelId || null
   if (c.delivery === 'mission' && to.missionId) {
     const [d] = await db.select({ channelId: s.discordMission.channelId, archivedAt: s.discordMission.archivedAt }).from(s.discordMission).where(eq(s.discordMission.missionId, to.missionId))
     if (d?.channelId && !d.archivedAt) channelId = d.channelId
   }
   if (channelId) {
-    const message = buildMessage(c, { ...vars, erwaehnung: `<@${to.discordId}>` }, { mentionUserIds: [to.discordId] })
+    const message = buildMessage(c, { ...vars, erwaehnung: to.discordId ? `<@${to.discordId}>` : '' }, { mentionUserIds: to.discordId ? [to.discordId] : [] })
     if (!hasContent(message)) return false
     // Wie enqueuePost (outbox.ts), ohne Import im Kreis
     await db.insert(s.outbox).values({ kind: 'discord.post', payload: { target: 'channel', channelId, message } as unknown as Record<string, unknown>, runAfter: now, createdAt: now })
     return true
   }
-  const message = buildMessage(c, { ...vars, erwaehnung: '' })
+  if (!to.discordId || (to.announce && c.delivery === 'channel')) return false
+  const message = buildMessage(c, { ...vars, erwaehnung: '' }, { dm: true })
   if (!hasContent(message)) return false
   await db.insert(s.outbox).values({ kind: 'discord.dm', payload: { discordId: to.discordId, message } as unknown as Record<string, unknown>, runAfter: now, createdAt: now })
   return true
@@ -200,6 +215,8 @@ export const missionMessageColumns = {
   mapImage: s.catalogMap.image,
   modsetVersion: s.mission.modsetVersion,
   signupOpensAt: s.mission.signupOpensAt,
+  announceNote: s.mission.announceNote,
+  reminderNote: s.mission.reminderNote,
 }
 
 export interface MissionMessageRow {
@@ -215,6 +232,8 @@ export interface MissionMessageRow {
   mapImage: string | null
   modsetVersion: string
   signupOpensAt: Date | null
+  announceNote: string
+  reminderNote: string
 }
 
 export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Date }[], withStatus = false): MessageMissionInput {
@@ -230,6 +249,8 @@ export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Dat
     modsetVersion: m.modsetVersion,
     signupOpensAt: m.signupOpensAt,
     ups,
+    announceNote: m.announceNote,
+    reminderNote: m.reminderNote,
     ...(withStatus ? { status: m.status } : {}),
   }
 }

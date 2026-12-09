@@ -24,6 +24,9 @@ export interface DetailsModel {
   loadoutId: number | null
   /** Leer = immer die aktuelle Modset-Version */
   modsetVersion: string
+  /** Eigene Discord-Texte (fehlen in alten Entwürfen) */
+  announceNote?: string
+  reminderNote?: string
   dlcIds: number[]
   zeusIds: number[]
   builderId: number | null
@@ -67,6 +70,19 @@ const mapChoice = computed({
       model.value.mapId = Number(v) || null
       model.value.mapName = ''
     }
+  },
+})
+/* Alte Entwürfe kennen die Felder noch nicht */
+const announceNote = computed({
+  get: () => model.value.announceNote ?? '',
+  set: (v: string) => {
+    model.value.announceNote = v
+  },
+})
+const reminderNote = computed({
+  get: () => model.value.reminderNote ?? '',
+  set: (v: string) => {
+    model.value.reminderNote = v
   },
 })
 const currentModset = computed(() => props.lists.modsetVersions?.find(v => v.current)?.version ?? '')
@@ -361,6 +377,36 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       class="border-t border-line pt-4"
       :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : 'col-span-2 max-md:col-span-1'"
     />
+
+    <div
+      class="grid grid-cols-2 gap-4 border-t border-line pt-4 max-md:grid-cols-1"
+      :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : 'col-span-2 max-md:col-span-1'"
+    >
+      <EuField
+        label="Discord: Ankündigungstext (optional)"
+        hint="Steht in der ersten Nachricht im Missions-Channel und bei „Anmeldung offen“ (Platzhalter {hinweis})."
+      >
+        <EuInput
+          v-model="announceNote"
+          as="textarea"
+          rows="3"
+          maxlength="1000"
+          data-testid="mission-announce-note"
+        />
+      </EuField>
+      <EuField
+        label="Discord: Erinnerung zu den UPs (optional)"
+        hint="Steht im Post zum 1st und 2nd UP (Platzhalter {erinnerung})."
+      >
+        <EuInput
+          v-model="reminderNote"
+          as="textarea"
+          rows="3"
+          maxlength="1000"
+          data-testid="mission-reminder-note"
+        />
+      </EuField>
+    </div>
 
     <MissionTrainingFields
       v-if="variant === 'edit' && model.type === 'training' && model.training"

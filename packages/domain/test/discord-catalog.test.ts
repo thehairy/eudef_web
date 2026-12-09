@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  defaultMessageConfigs, MESSAGE_CATALOG, MESSAGE_KEYS, normalizeMessageConfigs, renderedProblems, renderMessage,
+  defaultMessageConfigs, MESSAGE_CATALOG, MESSAGE_KEYS, normalizeMessageConfigs, renderedProblems, renderMessage, resolvePing,
 } from '../src/index.ts'
 
 describe('Discord-Nachrichten: Katalog', () => {
@@ -44,5 +44,32 @@ describe('Discord-Nachrichten: Katalog', () => {
     expect(saved['mission.intro']).toMatchObject({ delivery: 'channel', channelId: '' })
     expect(saved['person.slotChanged'].delivery).toBe('mission')
     expect(saved['person.personnel'].delivery).toBe('channel')
+  })
+})
+
+describe('Discord-Nachrichten: Ping und Wartezeit', () => {
+  it('löst den Ping auf: Einstellungen, keiner, @everyone, Rolle', () => {
+    expect(resolvePing({ ping: 'default', pingRoleId: '' }, '42')).toEqual({ roleId: '42' })
+    expect(resolvePing({ ping: 'default', pingRoleId: '' })).toEqual({})
+    expect(resolvePing({ ping: 'none', pingRoleId: '' }, '42')).toEqual({})
+    expect(resolvePing({ ping: 'everyone', pingRoleId: '' }, '42')).toEqual({ everyone: true })
+    expect(resolvePing({ ping: 'role', pingRoleId: '7' }, '42')).toEqual({ roleId: '7' })
+  })
+
+  it('Standards: Aufnahme und Beförderung @everyone, „Wie in den Einstellungen“ nur wo es eine Ping-Rolle gibt', () => {
+    const d = defaultMessageConfigs()
+    expect(d['personnel.takeover'].ping).toBe('everyone')
+    expect(d['person.personnel'].ping).toBe('everyone')
+    expect(d['mission.signup'].ping).toBe('default')
+    const n = normalizeMessageConfigs({ messages: { 'person.slotChanged': { ping: 'default' }, 'person.leave': { ping: 'role', pingRoleId: '123456' } } })
+    expect(n['person.slotChanged'].ping).toBe('none')
+    expect(n['person.leave']).toMatchObject({ ping: 'role', pingRoleId: '123456' })
+  })
+
+  it('Wartezeit nur bei Sanktionen, begrenzt auf 0–60 Tage', () => {
+    const n = normalizeMessageConfigs({ messages: { 'person.sanction': { delayDays: 999 }, 'person.leave': { delayDays: 5 } } })
+    expect(n['person.sanction'].delayDays).toBe(60)
+    expect(n['person.leave'].delayDays).toBe(0)
+    expect(defaultMessageConfigs()['person.sanction'].delayDays).toBe(2)
   })
 })

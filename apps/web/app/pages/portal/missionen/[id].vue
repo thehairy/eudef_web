@@ -160,6 +160,8 @@ async function openDetails() {
     mapName: x.map.id ? '' : x.map.name,
     loadoutId: x.loadout?.id ?? null,
     modsetVersion: x.modsetVersion,
+    announceNote: x.announceNote ?? '',
+    reminderNote: x.reminderNote ?? '',
     dlcIds: x.dlcs.map(d => d.id),
     zeusIds: x.zeus.map(z => z.id),
     builderId: x.builder?.id ?? null,
@@ -514,7 +516,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                 Überarbeiten & erneut einreichen
               </EuButton>
               <MissionServerOpen
-                v-if="m.perms.manage && m.status === 'published'"
+                v-if="m.perms.serverOpen && m.status === 'published'"
                 :mission-id="m.id"
               />
               <div
