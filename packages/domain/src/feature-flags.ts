@@ -51,7 +51,7 @@ export const FEATURE_FLAGS = [
   {
     key: 'shop.arsenal',
     title: 'Punkteshop: Steam-Verknüpfung und Arsenal',
-    description: 'Karte „Steam-Verknüpfung“ im Konto und der Hinweis auf dem Dashboard, solange kein Steam-Konto verknüpft ist. Die SteamID braucht der Arsenal-Abgleich (Rang je SteamID in der Arma-DB) und später der Shop. Die Seite Adminpanel › Missionen › Arsenal regeln ihre Rechte.',
+    description: 'Karte „Steam-Verknüpfung“ im Konto und der Hinweis auf dem Dashboard, solange kein Steam-Konto verknüpft ist. Die SteamID braucht der Arsenal-Abgleich (Rang je SteamID in der Arma-DB) und später der Shop. Die Seite Adminpanel › Missionen › Arsenal hängt nicht an diesem Schalter, sondern an den Rechten „Arsenal ansehen“ und „Arsenal bearbeiten“.',
     area: 'Punkteshop',
     defaultStage: 'off',
   },

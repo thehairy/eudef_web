@@ -102,3 +102,18 @@ export const liveRev = mysqlTable('live_rev', {
   rev: int({ unsigned: true }).notNull().default(0),
   updatedAt: createdAt(),
 })
+
+/**
+ * Arsenal-Abgleich (Punkteshop, Paket 1): was das Portal zuletzt je Mitglied in die Nutzertabelle der Arma-DB geschrieben
+ * hat (SteamID, Rangkürzel, Rang_Zahl). Der Minutenjob arma:sync vergleicht den Soll-Stand (Steam-Verknüpfung, Rang,
+ * Austritt) mit diesem Spiegel und schreibt nur Unterschiede. Bewusst ohne Fremdschlüssel auf `member`: Ist die Akte
+ * gelöscht, bleibt die Zeile, bis der Abgleich die Zeilen der SteamID in der Arma-DB gelöscht hat.
+ * rang_zahl -1 = Zeile fehlt in der Arma-DB (vom nächtlichen Abgleich gesetzt, wird neu geschrieben).
+ */
+export const armaPlayer = mysqlTable('arma_player', {
+  memberId: int({ unsigned: true }).primaryKey(),
+  steamId: varchar({ length: 32 }).notNull(),
+  rang: varchar({ length: 16 }),
+  rangZahl: smallint().notNull().default(0),
+  syncedAt: instant().notNull(),
+}, t => [index('arma_player_steam_idx').on(t.steamId)])

@@ -66,6 +66,8 @@ export const ADMIN_AREAS = [
   { key: 'aar-fragen', group: 'missionen', label: 'AAR-Fragen', permission: 'aar.questions' },
   /* AAR-Statistik ist seit 08.12.2026 für alle unter 02.2 Statistik (/portal/statistik) */
   { key: 'katalog', group: 'missionen', label: 'Karten & Loadouts', permission: 'catalog.edit' },
+  /* Arsenal (Punkteshop Paket 1): Waffenklassen und Ränge in der Arma-DB; ansehen oder bearbeiten */
+  { key: 'arsenal', group: 'missionen', label: 'Arsenal', permission: 'arsenal.view', also: ['arsenal.edit'] },
   /* Allgemeine Einstellungen zu Missionen: UP-Zeiten relativ zum Beginn, Slot-Sperre ab Beginn */
   { key: 'einstellungen', group: 'missionen', label: 'Einstellungen', permission: 'mission.manage' },
   { key: 'organisation', group: 'personal', label: 'Organisation', permission: 'org.edit' },
