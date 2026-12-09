@@ -1,12 +1,13 @@
 /**
  * Tickets wie Jira gegen eine echte MySQL: Stände mit Grundstand, eigene Felder, Checkliste und Presets, Verknüpfungen,
- * Komponenten-Zuständige, Beobachter, Massenbearbeitung, Konfiguration. Ohne DATABASE_URL übersprungen. Erfundene Personen.
+ * Komponenten-Zuständige, Beobachter, Massenbearbeitung, Konfiguration, Workflows und Rückfragen an die Person. Ohne DATABASE_URL übersprungen. Erfundene Personen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
-import { defaultTicketConfig, TICKET_SETTING } from '@eudef/domain'
+import { defaultTicketConfig, defaultWorkflow, TICKET_SETTING } from '@eudef/domain'
 import { loadInbox } from '../../server/lib/notifications.ts'
-import { allWishes, bulkUpdate, createTicket, myWishes, runTicketRules, SubmitInput, submitWish, updateWish } from '../../server/lib/portal-wishes.ts'
+import { dashboardTasks } from '../../server/lib/dashboard.ts'
+import { allWishes, bulkUpdate, createTicket, myWishes, ReplyInput, replyToWish, runTicketRules, SubmitInput, submitWish, updateWish } from '../../server/lib/portal-wishes.ts'
 import { createEpic, loadTicketConfig, nextRelease, saveTicketConfig } from '../../server/lib/tickets.ts'
 
 const url = process.env.DATABASE_URL
@@ -159,5 +160,77 @@ describe.skipIf(!url)('Tickets wie Jira (MySQL)', () => {
     const saved = await saveTicketConfig(db, me('chef'), { ...cfg, stages: cfg.stages.filter(x => x.id !== 'planned'), fields: [...cfg.fields, { id: 'bad id!', name: 'x' }] })
     expect(saved.stages.some(x => x.id === 'planned')).toBe(true)
     expect(saved.fields.some(f => f.name === 'x')).toBe(false)
+  })
+
+  it('Rückfrage: Nachricht Pflicht, Person sieht „Wartet auf deine Antwort“, Antwort landet wieder beim Team', async () => {
+    const w = await submitWish(db, me('muster'), SubmitInput.parse({ kind: 'bug', title: `${tag} Rückfrage`, body: 'x' }))
+    await updateWish(db, me('chef'), w.id, { stage: 'progress', notify: false })
+    await expect(updateWish(db, me('chef'), w.id, { stage: 'waiting', transition: 'ask' })).rejects.toThrow('braucht eine Nachricht')
+    await expect(updateWish(db, me('chef'), w.id, { stage: 'waiting', comment: 'intern', internal: true })).rejects.toThrow('braucht eine Nachricht')
+    const r = await updateWish(db, me('chef'), w.id, { stage: 'waiting', transition: 'ask', comment: 'Auf welcher Seite genau?' })
+    expect(r.notified).toBe(true)
+    const n = await inbox('muster', w.key)
+    expect(n[0]).toMatchObject({ title: expect.stringContaining('Rückfrage an dich') })
+    expect(n[0]!.body).toContain('Auf welcher Seite genau?')
+    const mine = (await myWishes(db, ids.muster)).find(x => x.id === w.id)!
+    expect(mine).toMatchObject({ waiting: true, status: 'progress' })
+    expect((await dashboardTasks(db, { memberId: ids.muster, permissions: [], isSuperuser: false })).ticketQuestions).toEqual([expect.objectContaining({ key: w.key })])
+
+    // Niemand zuständig: die Antwort geht an den, der gefragt hat
+    const res = await replyToWish(db, me('muster'), w.id, ReplyInput.parse({ body: 'Auf der Einsatzseite.' }))
+    expect(res.stage).toBe('Antwort erhalten')
+    expect(await find(w.id)).toMatchObject({ stage: 'replied', status: 'progress', memberReplied: true })
+    expect((await inbox('chef', w.key)).some(x => x.title.includes(`Antwort von ${tag}-muster`))).toBe(true)
+    expect((await myWishes(db, ids.muster)).find(x => x.id === w.id)).toMatchObject({ waiting: false })
+    expect((await dashboardTasks(db, { memberId: ids.muster, permissions: [], isSuperuser: false })).ticketQuestions).toEqual([])
+  })
+
+  it('Workflow streng je Art, „mir zuweisen“, Massenbearbeitung lässt Unerlaubtes aus', async () => {
+    const cfg = await loadTicketConfig(db)
+    const wf = defaultWorkflow()
+    await saveTicketConfig(db, me('chef'), { ...cfg, workflows: [
+      { ...wf, kinds: ['bug', 'feedback'] },
+      { ...wf, id: 'wunsch', name: 'Wünsche', kinds: ['wish'], strict: true, transitions: wf.transitions.map(t => (t.id === 'start' ? { ...t, assignMe: true } : t)) },
+    ] })
+    try {
+      const a = await submitWish(db, me('muster'), SubmitInput.parse({ kind: 'wish', title: `${tag} streng`, body: 'x' }))
+      const b = await submitWish(db, me('muster'), SubmitInput.parse({ kind: 'bug', title: `${tag} frei`, body: 'x' }))
+      await expect(updateWish(db, me('chef'), a.id, { stage: 'test' })).rejects.toThrow('nicht vorgesehen')
+      await updateWish(db, me('chef'), a.id, { stage: 'progress', transition: 'start' })
+      expect((await find(a.id)).assignees.map(x => x.id)).toEqual([ids.chef])
+      // Fehler: frei, kein Zuweisen (Standard-Workflow)
+      await updateWish(db, me('chef'), b.id, { stage: 'test' })
+      expect((await find(b.id)).assignees).toEqual([])
+      const r = await bulkUpdate(db, me('chef'), { ids: [a.id, b.id], stage: 'planned' })
+      expect(r).toMatchObject({ updated: 1, skipped: 1 })
+      expect(await find(b.id)).toMatchObject({ stage: 'planned' })
+    }
+    finally {
+      await saveTicketConfig(db, me('chef'), cfg)
+    }
+  })
+
+  it('Fristen im Warte-Stand: Erinnerung, dann ohne Antwort schließen mit einer Nachricht', async () => {
+    const cfg = await loadTicketConfig(db)
+    await saveTicketConfig(db, me('chef'), { ...cfg, rules: { ...cfg.rules, reminder: true }, workflows: [{ ...defaultWorkflow(), remindDays: 3, closeDays: 10, closeTo: 'declined' }] })
+    try {
+      const w = await submitWish(db, me('muster'), SubmitInput.parse({ kind: 'wish', title: `${tag} still`, body: 'x' }))
+      await updateWish(db, me('chef'), w.id, { stage: 'waiting', comment: 'Noch aktuell?', assigneeIds: [ids.zweit] })
+      const tc = await loadTicketConfig(db)
+      const day = 86400_000
+      await runTicketRules(db, tc, new Date(Date.now() + 4 * day))
+      expect((await inbox('muster', w.key)).some(x => x.title.includes('Rückfrage offen'))).toBe(true)
+      await runTicketRules(db, tc, new Date(Date.now() + 7 * day))
+      expect((await inbox('zweit', w.key)).some(x => x.title.includes('antwortet nicht'))).toBe(true)
+      const res = await runTicketRules(db, tc, new Date(Date.now() + 11 * day))
+      expect(res.closed).toBeGreaterThanOrEqual(1)
+      expect(await find(w.id)).toMatchObject({ stage: 'declined', status: 'declined' })
+      const closed = (await inbox('muster', w.key)).filter(x => x.title.includes('Abgelehnt'))
+      expect(closed).toHaveLength(1)
+      expect(closed[0]!.body).toContain('keine Antwort')
+    }
+    finally {
+      await saveTicketConfig(db, me('chef'), cfg)
+    }
   })
 })

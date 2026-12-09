@@ -179,4 +179,49 @@ test.describe('Feedback & Wünsche', () => {
     await drawer.getByTestId('wish-delete-confirm').click()
     await expect(admin.getByTestId('wish-card').filter({ hasText: ownTitle })).toHaveCount(0)
   })
+
+  test('Rückfrage: Team fragt über das Ticket, Antwort der Person landet wieder beim Team', async ({ browser }, info) => {
+    const title = `Knopf reagiert nicht ${who('wisher', info).callsign}`
+    await reset('wisher', info)
+    await reset('keeper', info)
+    const member = await browser.newPage()
+    await login(member, 'wisher', info)
+    const sub = await member.request.post('/api/wishes', { data: { kind: 'bug', title, body: 'Speichern tut nichts.' } })
+    expect(sub.ok()).toBeTruthy()
+    const { key, id } = (await sub.json()) as { key: string, id: number }
+
+    const admin = await browser.newPage()
+    await login(admin, 'keeper', info)
+    await admin.goto(`/entwickler/tickets?t=${key}`)
+    const drawer = admin.getByTestId('wish-drawer')
+    await expect(drawer.getByTestId('wish-drawer-key')).toHaveText(key)
+    // Übergang „Rückfrage stellen“: ohne Nachricht an die Person kein Speichern
+    await drawer.getByTestId('ticket-transition-ask').click()
+    await expect(drawer.getByTestId('ticket-move-error')).toContainText('braucht eine Nachricht')
+    await expect(drawer.getByTestId('wish-save')).toBeDisabled()
+    await drawer.getByTestId('wish-comment').fill('Welcher Knopf genau, auf welcher Seite?')
+    await expect(drawer.getByTestId('wish-notify-line')).toContainText('Rückfrage an dich')
+    await drawer.getByTestId('wish-save').click()
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
+    await expect(admin.getByTestId('wish-col-waiting').getByTestId('wish-card').filter({ hasText: key })).toContainText('WARTET')
+
+    // Person: Dashboard und Ticket zeigen die Rückfrage
+    await member.goto('/portal')
+    await expect(member.getByTestId('dash-ticket-question').filter({ hasText: key })).toBeVisible()
+    await member.goto(`/portal/feedback#${key}`)
+    const mine = member.getByTestId('my-wish').filter({ hasText: title })
+    await expect(mine.getByTestId('my-wish-waiting')).toBeVisible()
+    await expect(mine.getByTestId('my-wish-question')).toBeVisible()
+    await mine.getByTestId('my-wish-reply-body').fill('Der Speichern-Knopf in der Akte.')
+    await mine.getByTestId('my-wish-reply-send').click()
+    await expect(mine.getByTestId('my-wish-status')).toHaveText('In Arbeit')
+
+    // Team: Ticket steht in „Antwort erhalten“, die Glocke ging an den, der gefragt hat
+    await admin.reload()
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
+    await expect(admin.getByTestId('wish-col-replied').getByTestId('wish-card').filter({ hasText: key })).toContainText('ANTWORT')
+    const inbox = (await (await admin.request.get('/api/notifications')).json()) as { items: { title: string }[] }
+    expect(inbox.items.some(i => i.title.startsWith(`${key} `) && i.title.includes('Antwort von'))).toBe(true)
+    expect((await admin.request.delete(`/api/admin/wishes/${id}`)).ok()).toBeTruthy()
+  })
 })

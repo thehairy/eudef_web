@@ -44,8 +44,12 @@ export interface BoardWish {
   assignees: { id: number, name: string }[]
   autoDone: boolean
   memberReplied: boolean
+  /** seit wann in der aktuellen Spalte (für „wartet seit …“) */
+  stageChangedAt: string
   createdAt: string
   by: string | null
+  /** einreichende Person (null nach DSGVO-Löschung) */
+  memberId: number | null
   statusChangedAt: string | null
   statusChangedBy: string | null
   pulls: WishPull[]

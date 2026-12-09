@@ -540,6 +540,13 @@
       "when": 1796830888156,
       "tag": "0078_presence_live",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "5",
+      "when": 1796835054972,
+      "tag": "0079_wish_stage_changed",
+      "breakpoints": true
     }
   ]
 }

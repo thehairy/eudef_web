@@ -95,6 +95,11 @@ export const portalWish = mysqlTable('portal_wish', {
   backlogRank: int().notNull().default(0),
   /** Erinnerung an die Person wegen unbeantworteter Rückfrage verschickt (1 = Person, 2 = auch Zuständige) */
   reminderStep: smallint({ unsigned: true }).notNull().default(0),
+  /**
+   * Seit wann das Ticket in seiner Spalte (Stage) steht. Grundlage für Fristen im Workflow, z. B. „Rückfrage seit
+   * 7 Tagen unbeantwortet“. NULL bei Altbestand: dann gilt statusChangedAt bzw. createdAt.
+   */
+  stageChangedAt: instant(),
   createdAt: createdAt(),
   statusChangedAt: instant(),
   statusChangedById: fk().references(() => member.id, { onDelete: 'set null' }),

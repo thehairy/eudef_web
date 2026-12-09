@@ -28,6 +28,8 @@ interface MyWish {
   createdAt: string
   statusChangedAt: string | null
   canReply: boolean
+  /** Rückfrage: das Team wartet auf deine Antwort */
+  waiting?: boolean
   ship: 'live' | 'ready' | null
   /** was die Person zusätzlich sieht: Bereich, sichtbare Felder, „Kommt mit“ */
   facts: { label: string, value: string }[]
@@ -455,6 +457,15 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
               >{{ w.key }}</span>
               <span class="min-w-0 flex-[1_1_200px] text-[15px] font-semibold">{{ w.title }}</span>
               <EuChip
+                v-if="w.waiting"
+                size="s"
+                variant="gold"
+                data-testid="my-wish-waiting"
+              >
+                WARTET AUF DEINE ANTWORT
+              </EuChip>
+              <EuChip
+                v-else
                 size="s"
                 :variant="wishStatusVariant(w.status)"
                 data-testid="my-wish-status"
@@ -578,9 +589,17 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
               <form
                 v-if="w.canReply"
                 class="flex flex-col gap-2"
+                :class="w.waiting ? 'rounded-sm border border-warn bg-warn-soft p-3' : ''"
                 @submit.prevent="sendReply(w)"
               >
-                <EuField label="Nachfragen oder ergänzen">
+                <p
+                  v-if="w.waiting"
+                  class="m-0 text-[13px] text-ink"
+                  data-testid="my-wish-question"
+                >
+                  <b>Rückfrage an dich.</b> Das Team braucht noch eine Antwort von dir (letzte Nachricht oben). Sobald du antwortest, geht es weiter.
+                </p>
+                <EuField :label="w.waiting ? 'Deine Antwort' : 'Nachfragen oder ergänzen'">
                   <EuInput
                     v-model="reply(w.id).body"
                     as="textarea"
