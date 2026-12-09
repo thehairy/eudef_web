@@ -7,7 +7,7 @@
 import { fmtBytes } from '@eudef/domain'
 import { type StagedFile, uploadStaged, WISH_FILES } from '~/utils/wishes'
 
-const props = withDefaults(defineProps<{ max?: number, withInternal?: boolean, hint?: string }>(), { max: WISH_FILES.maxPerMessage, withInternal: false, hint: '' })
+withDefaults(defineProps<{ withInternal?: boolean, hint?: string }>(), { withInternal: false, hint: '' })
 const files = defineModel<StagedFile[]>({ required: true })
 const over = ref(false)
 const input = ref<HTMLInputElement | null>(null)
@@ -15,7 +15,6 @@ let n = 0
 
 async function add(list: FileList | File[] | null | undefined) {
   for (const file of Array.from(list ?? [])) {
-    if (files.value.length >= props.max) break
     const f = reactive<StagedFile>({ tmp: `f${++n}`, id: null, name: file.name || 'eingefuegt.png', bytes: file.size, mime: file.type, internal: false, error: '', preview: file.type.startsWith('image/') ? URL.createObjectURL(file) : '' })
     files.value = [...files.value, f]
     await uploadStaged(file, f)
@@ -111,7 +110,6 @@ defineExpose({ busy, clear: () => (files.value = []) })
       </li>
     </ul>
     <div
-      v-if="files.length < max"
       class="flex flex-col items-center gap-1.5 rounded-sm border border-dashed p-3 text-center text-[13px] text-ink-muted"
       :class="over ? 'border-accent bg-accent-soft' : 'border-line-control'"
       @dragover.prevent="over = true"
@@ -135,7 +133,7 @@ defineExpose({ busy, clear: () => (files.value = []) })
         data-testid="wish-file-input"
         @change="onPick"
       >
-      <span class="text-[11px] text-ink-dim">Bilder, PDF, TXT/LOG · bis {{ WISH_FILES.maxBytes / 1024 / 1024 }} MB je Datei · höchstens {{ max }}</span>
+      <span class="text-[11px] text-ink-dim">Bilder, PDF, TXT/LOG · bis {{ WISH_FILES.maxBytes / 1024 / 1024 }} MB je Datei</span>
     </div>
   </div>
 </template>

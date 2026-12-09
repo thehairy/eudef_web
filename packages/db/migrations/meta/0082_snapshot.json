@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "66f1bd83-5d18-4f63-a9ad-8a607e205fb7",
-  "prevId": "b90a9f2b-98b9-48d6-9442-93d7c28f01a1",
+  "id": "e8ef882a-afbf-46b0-bf05-1a14afec487f",
+  "prevId": "2b8c9ba9-7dc2-4be4-8217-4a53506dbbc2",
   "tables": {
     "account_setting": {
       "name": "account_setting",
@@ -5841,6 +5841,21 @@
           "autoincrement": false,
           "default": false
         },
+        "approval_note": {
+          "name": "approval_note",
+          "type": "varchar(1000)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "approval_note_by_id": {
+          "name": "approval_note_by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "source_team_set_id": {
           "name": "source_team_set_id",
           "type": "int unsigned",
@@ -5941,6 +5956,19 @@
           "tableTo": "member",
           "columnsFrom": [
             "created_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "mission_approval_note_by_id_member_id_fk": {
+          "name": "mission_approval_note_by_id_member_id_fk",
+          "tableFrom": "mission",
+          "tableTo": "member",
+          "columnsFrom": [
+            "approval_note_by_id"
           ],
           "columnsTo": [
             "id"
@@ -6879,6 +6907,121 @@
       "compositePrimaryKeys": {
         "slot_assignment_id": {
           "name": "slot_assignment_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "slot_guest": {
+      "name": "slot_guest",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "mission_id": {
+          "name": "mission_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "slot_id": {
+          "name": "slot_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "varchar(64)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "assigned_by_id": {
+          "name": "assigned_by_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "assigned_at": {
+          "name": "assigned_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        }
+      },
+      "indexes": {
+        "slot_guest_slot_uq": {
+          "name": "slot_guest_slot_uq",
+          "columns": [
+            "slot_id"
+          ],
+          "isUnique": true
+        },
+        "slot_guest_mission_idx": {
+          "name": "slot_guest_mission_idx",
+          "columns": [
+            "mission_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "slot_guest_mission_id_mission_id_fk": {
+          "name": "slot_guest_mission_id_mission_id_fk",
+          "tableFrom": "slot_guest",
+          "tableTo": "mission",
+          "columnsFrom": [
+            "mission_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "slot_guest_slot_id_slot_id_fk": {
+          "name": "slot_guest_slot_id_slot_id_fk",
+          "tableFrom": "slot_guest",
+          "tableTo": "slot",
+          "columnsFrom": [
+            "slot_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "slot_guest_assigned_by_id_member_id_fk": {
+          "name": "slot_guest_assigned_by_id_member_id_fk",
+          "tableFrom": "slot_guest",
+          "tableTo": "member",
+          "columnsFrom": [
+            "assigned_by_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "slot_guest_id": {
+          "name": "slot_guest_id",
           "columns": [
             "id"
           ]

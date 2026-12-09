@@ -34,6 +34,7 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
     startsAt: s.mission.startsAt,
     createdById: s.mission.createdById,
     changedById: s.mission.changedById,
+    approvalNote: s.mission.approvalNote,
   }).from(s.mission)
     .where(and(inArray(s.mission.status, ['published', 'pending_approval', 'rejected'])))
     .orderBy(asc(s.mission.startsAt))
@@ -56,7 +57,7 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
     ? open.filter(m => pendingOf.has(m.id)).map((m) => {
         const n = pendingOf.get(m.id) ?? 0
         const by = m.changedById && m.changedById !== m.createdById ? `von ${names.get(m.changedById) ?? '—'} geändert` : `von ${names.get(m.createdById ?? 0) ?? '—'} erstellt`
-        return { id: m.id, title: m.title, date: dayLabel(m.startsAt), by, count: n === 1 ? '1 Punkt' : `${n} Punkte` }
+        return { id: m.id, title: m.title, date: dayLabel(m.startsAt), by, count: n === 1 ? '1 Punkt' : `${n} Punkte`, note: m.approvalNote }
       })
     : []
 

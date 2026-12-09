@@ -556,9 +556,16 @@
       "breakpoints": true
     },
     {
+      "idx": 81,
+      "version": "5",
+      "when": 1796844680535,
+      "tag": "0081_slot_guest_approval_note",
+      "breakpoints": true
+    },
+    {
       "idx": 82,
       "version": "5",
-      "when": 1796844680863,
+      "when": 1796845518853,
       "tag": "0082_mission_closed_at",
       "breakpoints": true
     }

@@ -227,7 +227,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const noHours = st.m.type === 'off_duty' || st.m.type === 'training'
 
   // Personen, Ränge
-  const memberIds = new Set<number>([...Object.values(st.assignment), ...st.signups.keys(), ...st.zeusIds, ...(st.m.builderId ? [st.m.builderId] : []), ...(st.m.createdById ? [st.m.createdById] : []), ...(st.m.changedById ? [st.m.changedById] : [])])
+  const memberIds = new Set<number>([...Object.values(st.assignment), ...st.signups.keys(), ...st.zeusIds, ...(st.m.builderId ? [st.m.builderId] : []), ...(st.m.createdById ? [st.m.createdById] : []), ...(st.m.changedById ? [st.m.changedById] : []), ...(st.m.approvalNoteById ? [st.m.approvalNoteById] : [])])
   for (const g of st.groups) for (const x of g.slots) if (x.fixedMemberId) memberIds.add(x.fixedMemberId)
   const ranks = await loadRanks(db)
   const people = memberIds.size
@@ -260,10 +260,11 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const key = slotKey(g.key, i)
       const state = sl.state(key)!
       const occ = state.occupant
+      const guest = state.guest
       const holderCode = occ !== null ? codeOf(occ, x.roleId) : '-'
       const myCode = codeOf(v.memberId, x.roleId)
       const holder = occ === null
-        ? null
+        ? guest !== null ? { chip: 'GAST', tone: 'ok' as const, fest: true, info: 'Gast ohne Mitgliedskonto – vom Zeus eingetragen.' } : null
         : x.fixedMemberId === occ
           ? { chip: '✓ FESTER SLOT', tone: 'ok' as const, fest: true, info: 'Fest vergebener Slot – kann nicht überschrieben werden.' }
           : zeusConfirmed.has(key)
@@ -275,7 +276,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const label = `${groupShortName(g.name)} – ${master.roleName(x.roleId)}`
       if (state.conditionLost) condLost.push(`${label}: ${nameOf(occ)} bleibt eingetragen, Bedingung „${conditionLabel(x.condition, st.groups, master.roleName)}“ ist nicht mehr erfüllt.`)
       const resOther = state.reserved && x.fixedMemberId !== v.memberId
-      const locked = occ === null && !state.open && !state.reserved
+      const locked = occ === null && guest === null && !state.open && !state.reserved
       const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
       const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
       const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' && !slotsClosed ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
@@ -304,9 +305,13 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         dlcIds: x.dlcIds,
         dlcs: x.dlcIds.map(dlcName),
         hours: noHours ? '' : hoursText(master.areas, x.areaId, hours, calc.hours.distribute),
-        state: (occ !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
+        state: (occ !== null || guest !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
         sub: locked ? lockReason(g, i, st.groups, master.roleName) : resOther ? `reserviert für ${nameOf(x.fixedMemberId)}` : '',
-        occupant: occ !== null ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false } : null,
+        occupant: occ !== null
+          ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false }
+          : guest !== null ? { id: 0, callsign: guest, rank: '', insignia: null, exempt: false } : null,
+        /** Gast (kein Mitglied) auf dem Slot */
+        guest: guest !== null,
         mine: occ === v.memberId,
         holder,
         noUnlock: occ !== null && !holder?.fest && !hasUnlock(holderCode),
@@ -515,6 +520,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       approvedAt: st.approval?.approvedAt ?? null,
       approvedBy: approverName,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
+      /** Kommentar des Zeus zur Genehmigung (Ticket „Kommentar bei genehmigungspflichtigem Slot“) */
+      note: st.m.approvalNote ? { text: st.m.approvalNote, by: nameOf(st.m.approvalNoteById) } : null,
     },
     me: {
       memberId: v.memberId,

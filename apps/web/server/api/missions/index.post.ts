@@ -10,6 +10,8 @@ const Body = DetailsSchema.extend({
   radio: ListRadioSchema.nullable().optional(),
   limitsOverridden: z.boolean(),
   useFixedHolders: z.boolean().default(true),
+  /** Kommentar für die Genehmigung (nur wenn die Slotliste eine braucht) */
+  approvalNote: z.string().max(1000).optional(),
   briefing: z.record(z.string(), z.unknown()).optional(),
   /** Entwurf, aus dem die Mission stammt; wird nach dem Anlegen gelöscht */
   draftId: z.number().int().positive().nullable().optional(),

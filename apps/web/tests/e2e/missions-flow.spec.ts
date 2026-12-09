@@ -279,6 +279,24 @@ test.describe('Missionen (Ablauf)', () => {
     }
   })
 
+  test('Zeus-Modus: Gast ohne Mitgliedskonto per Freitext auf einen Slot setzen und wieder entfernen', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Gast')
+    await login(page, 'admin', info)
+    await openMission(page, m)
+    await page.getByTestId('zeus-toggle').click()
+    await page.getByTestId('slot-alpha:1').click()
+    const guest = page.getByTestId('zeus-guest')
+    await guest.getByRole('textbox', { name: 'Name des Gasts' }).fill('E2E-Gastspieler')
+    await guest.getByRole('button', { name: 'Gast eintragen' }).click()
+    const assign = page.getByTestId('zeus-slot-assign')
+    await expect(assign).toContainText('Belegt von Gast E2E-Gastspieler · kein Mitglied')
+    await expect(page.getByTestId('slot-alpha:1')).toContainText('(Gast)')
+    await assign.getByRole('button', { name: 'Gast entfernen' }).click()
+    await expect(assign).toContainText('Frei')
+    await expect(page.getByTestId('slot-alpha:1')).not.toContainText('(Gast)')
+  })
+
   test('Manöver: Teilnahme anderer ändern (Nein mit Grund, Entfernen), ohne Grund unentschuldigt, Bestätigen, alle Mitglieder (MI-13, MI-21, MI-22, SR-28)', async ({ page, browser }, info) => {
     await people(info)
     await reset('private', info)

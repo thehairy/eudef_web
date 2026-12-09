@@ -7,7 +7,7 @@
  * und die einreichende Person bekommt höchstens EINE Systemnachricht (nur, wenn sich für sie Sichtbares ändert).
  * Ein Job setzt Tickets mit „automatisch umsetzen“ auf „Umgesetzt“, sobald alle verknüpften PRs live sind.
  */
-import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
+import { and, count, desc, eq, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
 import {
   applyPreset, checkMove, cleanChecklist, daysSince, replyTarget, waitDue, workflowFor, cleanFieldValue, cleanFileName, cleanLabel, DEPLOY_TICKET_MODES, epicKey, fieldsForKind, fmtFieldValue, isWishClosed,
   linkStore, linkView, missingRequired, openRequiredFor, presetsFor, shipState, stageOf, TICKET_LINK_LABEL, TICKET_LINK_TYPES, TICKET_REMINDER_DAYS,
@@ -28,16 +28,9 @@ import type { Db } from './people.ts'
 export { WISH_KIND_LABEL, WISH_KINDS, WISH_STATUS_LABEL, WISH_STATUSES }
 export type { WishKind, WishStatus }
 
-/** Höchstens so viele Einreichungen je Person in 24 Stunden (gegen versehentliches Mehrfach-Absenden und Spam) */
-export const WISH_DAILY_LIMIT = 20
-/** Höchstens so viele Nachfragen je Person in 24 Stunden */
-export const WISH_REPLY_LIMIT = 30
-/** Höchstens so viele hochgeladene, noch nicht abgeschickte Dateien je Person */
-const STAGED_LIMIT = 20
-
 /** Pfad im Einsatz- oder Entwicklerportal, von dem aus eingereicht wurde; alles andere wird verworfen */
 const Page = z.string().trim().max(255).transform(v => (/^\/(?:portal|entwickler)([/?#][\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
-const FileIds = z.array(z.number().int().positive()).max(WISH_FILES.maxPerTicket).default([])
+const FileIds = z.array(z.number().int().positive()).default([])
 
 const Size = z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) })
 /** Browser und Bildschirm beim Einreichen; gespeichert nur bei Fehlern (BUG) */
@@ -55,16 +48,15 @@ const Title = z.string().trim().min(3, 'Bitte einen kurzen Titel angeben (mind. 
 /** Werte eigener Felder (Kennung → Wert; null entfernt); geprüft gegen die Konfiguration */
 const FieldValues = z.record(z.string().regex(/^[a-z0-9_-]{1,32}$/i), z.unknown()).refine(v => Object.keys(v).length <= 60, 'Zu viele Felder.')
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum als JJJJ-MM-TT.')
-const Labels = z.array(z.string().max(40)).max(20).transform(a => [...new Set(a.map(cleanLabel).filter(Boolean))])
+const Labels = z.array(z.string().max(40)).transform(a => [...new Set(a.map(cleanLabel).filter(Boolean))])
 const Body = z.string().trim().min(1, 'Bitte beschreiben, worum es geht.').max(5000)
-const MessageFiles = FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`))
 
 export const SubmitInput = z.object({
   kind: z.enum(WISH_KINDS),
   title: Title,
   body: Body,
   page: Page.default(''),
-  fileIds: MessageFiles,
+  fileIds: FileIds,
   /** fehlt oder ist kaputt: Ticket geht trotzdem durch, nur ohne Umgebung */
   client: ClientInput.nullable().catch(null).default(null),
   /** Felder mit „Person füllt aus“ */
@@ -75,7 +67,7 @@ export const SubmitInput = z.object({
 export type SubmitInput = z.input<typeof SubmitInput>
 
 /** Zuständige: nur Superuser, höchstens 10 */
-const Assignees = z.array(z.number().int().positive()).max(10, 'Höchstens 10 Zuständige.').transform(a => [...new Set(a)])
+const Assignees = z.array(z.number().int().positive()).transform(a => [...new Set(a)])
 
 /** Ticket direkt im Board anlegen (Superuser): mit Priorität, Stand und Zuständigkeit */
 export const CreateInput = z.object({
@@ -85,7 +77,7 @@ export const CreateInput = z.object({
   status: z.enum(['new', 'planned', 'progress']).default('new'),
   priority: z.enum(WISH_PRIORITIES).default('mid'),
   assigneeIds: Assignees.default([]),
-  fileIds: MessageFiles,
+  fileIds: FileIds,
   component: z.string().max(32).nullable().default(null),
   labels: Labels.default([]),
   epicId: z.number().int().positive().nullable().default(null),
@@ -100,7 +92,7 @@ export type CreateInput = z.input<typeof CreateInput>
 
 export const ReplyInput = z.object({
   body: z.string().trim().max(5000).default(''),
-  fileIds: FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`)),
+  fileIds: FileIds,
 })
 export type ReplyInput = z.infer<typeof ReplyInput>
 
@@ -110,11 +102,11 @@ export const UpdateInput = z.object({
   priority: z.enum(WISH_PRIORITIES).optional(),
   /** komplette neue Liste der Zuständigen */
   assigneeIds: Assignees.optional(),
-  pulls: z.array(z.number().int().positive().max(999999)).max(20).optional(),
+  pulls: z.array(z.number().int().positive().max(999999)).optional(),
   autoDone: z.boolean().optional(),
   comment: z.string().trim().max(5000).optional(),
   internal: z.boolean().default(false),
-  files: z.array(z.object({ id: z.number().int().positive(), internal: z.boolean().default(false) })).max(WISH_FILES.maxPerTicket).default([]),
+  files: z.array(z.object({ id: z.number().int().positive(), internal: z.boolean().default(false) })).default([]),
   /** false = still speichern (z. B. beim Verschieben ohne Haken „benachrichtigen“) */
   notify: z.boolean().default(true),
   /** Spalte (Stage aus der Konfiguration); setzt auch den Grundstand. Vorrang vor `status`. */
@@ -127,7 +119,7 @@ export const UpdateInput = z.object({
   /** nur die genannten Felder ändern (null entfernt den Wert) */
   fields: FieldValues.optional(),
   /** ganze Checkliste */
-  checklist: z.array(z.unknown()).max(60).optional(),
+  checklist: z.array(z.unknown()).optional(),
   epicId: z.number().int().positive().nullable().optional(),
   releaseId: z.number().int().positive().nullable().optional(),
   dueOn: Day.nullable().optional(),
@@ -135,7 +127,7 @@ export const UpdateInput = z.object({
   /** komplette neue Liste der Beobachter (Superuser) */
   watcherIds: Assignees.optional(),
   /** komplette neue Liste der Verknüpfungen aus Sicht dieses Tickets */
-  links: z.array(z.object({ view: z.enum([...TICKET_LINK_TYPES, 'blockedBy', 'duplicatedBy']), id: z.number().int().positive() })).max(30).optional(),
+  links: z.array(z.object({ view: z.enum([...TICKET_LINK_TYPES, 'blockedBy', 'duplicatedBy']), id: z.number().int().positive() })).optional(),
   /** Presets jetzt anwenden (Checkliste, Priorität, Labels, Fälligkeit) */
   presetIds: z.array(z.string().max(32)).max(5).optional(),
 })
@@ -187,8 +179,6 @@ async function attachStaged(db: Db, uploaderId: number, wishId: number, files: r
   const rows = await db.select({ id: s.portalWishFile.id }).from(s.portalWishFile)
     .where(and(inArray(s.portalWishFile.id, ids), eq(s.portalWishFile.uploaderId, uploaderId), eq(s.portalWishFile.staged, true)))
   if (rows.length !== ids.length) throw new ServiceError('Eine Datei ist nicht mehr da. Bitte erneut hochladen.', 400)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishFile).where(and(eq(s.portalWishFile.wishId, wishId), eq(s.portalWishFile.staged, false)))
-  if (n + ids.length > WISH_FILES.maxPerTicket) throw new ServiceError(`Höchstens ${WISH_FILES.maxPerTicket} Dateien je Ticket.`, 400)
   for (const f of files) {
     await db.update(s.portalWishFile).set({ wishId, staged: false, internal: f.internal }).where(eq(s.portalWishFile.id, f.id))
   }
@@ -220,8 +210,6 @@ export async function uploadWishFile(db: Db, actor: Actor, input: UploadInput, n
   if (buf.length > WISH_FILES.maxBytes) throw new ServiceError(`Die Datei ist zu groß (höchstens ${WISH_FILES.maxBytes / 1024 / 1024} MB).`, 400)
   const mime = sniffWishFile(buf)
   if (!mime) throw new ServiceError('Erlaubt sind Bilder (PNG, JPG, WebP, GIF), PDF und Textdateien (TXT, LOG).', 400)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishFile).where(and(eq(s.portalWishFile.uploaderId, actor.id), eq(s.portalWishFile.staged, true)))
-  if (n >= STAGED_LIMIT) throw new ServiceError('Zu viele Dateien warten aufs Absenden. Bitte erst absenden oder später erneut versuchen.', 429)
   let name = cleanFileName(input.name)
   if (mime === 'text/plain' && !/\.(txt|log)$/i.test(name)) name = `${name.slice(0, 155)}.txt`
   const uploadId = await storeUpload(db, { kind: 'wish', mime, data: buf, uploadedById: actor.id, createdAt: now })
@@ -357,10 +345,7 @@ const compact = (v: Record<string, TicketFieldValue | null>) => Object.fromEntri
  * `opts.fromSystem`: aus dem Fehlerprotokoll angelegt, Pflichtfelder für die Person gelten dann nicht.
  */
 export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now = new Date(), opts: { flag?: string, fromSystem?: boolean } = {}) {
-  const since = new Date(now.getTime() - 24 * 3600 * 1000)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWish)
-    .where(and(eq(s.portalWish.memberId, actor.id), gte(s.portalWish.createdAt, since)))
-  if (n >= WISH_DAILY_LIMIT) throw new ServiceError(`Du hast heute schon ${WISH_DAILY_LIMIT} Einträge eingereicht. Bitte morgen wieder.`, 429)
+  // Kein Tageslimit für Einreichungen (Wunsch thehairy 09.12.2026)
   const i = SubmitInput.parse(input)
   const cfg = await loadTicketConfig(db)
   // Nur Felder mit „Person füllt aus“; Pflichtfelder davon müssen gesetzt sein (Beta-Rückmeldungen ausgenommen)
@@ -611,10 +596,6 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
   if (!w || w.memberId !== actor.id) throw new ServiceError('Ticket nicht gefunden.', 404)
   if (isWishClosed(w.status)) throw new ServiceError('Das Ticket ist abgeschlossen. Bitte ein neues einreichen.', 400)
   if (!input.body && !input.fileIds.length) throw new ServiceError('Bitte etwas schreiben oder eine Datei anhängen.', 400)
-  const since = new Date(now.getTime() - 24 * 3600 * 1000)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishEntry)
-    .where(and(eq(s.portalWishEntry.authorId, actor.id), eq(s.portalWishEntry.type, 'comment'), gte(s.portalWishEntry.createdAt, since)))
-  if (n >= WISH_REPLY_LIMIT) throw new ServiceError('Heute schon viele Nachrichten. Bitte morgen wieder.', 429)
   const key = wishKey(w.kind, w.seq)
   // Workflow: Antwort auf eine Rückfrage schiebt das Ticket zurück (Standard: Rückfrage → Antwort erhalten)
   const cfg = await loadTicketConfig(db)
@@ -1198,7 +1179,7 @@ export const DeployTicketInput = z.object({
   id: z.number().int().positive(),
   mode: z.enum(DEPLOY_TICKET_MODES),
   /** PRs dieses Deploys, die zum Ticket gehören (werden verknüpft) */
-  pulls: z.array(z.number().int().positive()).max(20).default([]),
+  pulls: z.array(z.number().int().positive()).default([]),
 })
 export type DeployTicketInput = z.infer<typeof DeployTicketInput>
 
