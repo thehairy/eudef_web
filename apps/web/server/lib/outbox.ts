@@ -37,6 +37,16 @@ export interface PersonnelPayload {
   to: string
   /** Fehlt bei Aufträgen von vor der Einführung der Degradierungen: dann Beförderung */
   kind?: 'promotion' | 'demotion' | 'revert'
+  /** Begründung, wie eingetragen (nur Beförderungen; leer = ohne) */
+  reason?: string
+  /** Wer die Begründung eingetragen hat */
+  reasonBy?: string
+}
+
+/** „Begründung – von X“ bzw. nur eins davon; leer ohne Begründung */
+function reasonText(p: PersonnelPayload): string {
+  if (!p.reason) return ''
+  return p.reasonBy ? `${p.reason} – von ${p.reasonBy}` : p.reason
 }
 
 /** Zeile der Personalankündigung */
@@ -44,7 +54,8 @@ export function personnelLine(p: PersonnelPayload, discordId?: string): string {
   const who = `**${p.callsign}**${discordId ? ` (<@${discordId}>)` : ''}`
   if (p.kind === 'demotion') return `• ${who} wurde zum **${p.to}** degradiert (bisher ${p.from}).`
   if (p.kind === 'revert') return `• Degradierung von ${who} zurückgenommen: wieder **${p.to}** (bisher ${p.from}).`
-  return `• ${who} wurde zum **${p.to}** befördert (bisher ${p.from}).`
+  const why = reasonText(p)
+  return `• ${who} wurde zum **${p.to}** befördert${why ? ` (${why})` : ''} (bisher ${p.from}).`
 }
 
 /** Platzhalter der Personalankündigung: {liste} für den Sammel-Post; {name}, {rang_alt} … nur bei einer Person */
@@ -59,6 +70,9 @@ export function personnelVars(items: PersonnelPayload[], discordIds: Map<number,
     rang_alt: one?.from ?? '',
     rang_neu: one?.to ?? '',
     art: one ? art(one.kind) : '',
+    grund: one ? reasonText(one) : '',
+    grund_text: one?.reason ?? '',
+    grund_von: one?.reason ? one.reasonBy ?? '' : '',
   }
 }
 
