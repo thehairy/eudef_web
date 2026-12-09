@@ -255,8 +255,9 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await promote(db, chef, ids.muster!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
     const before = dc.messages.length
     const res = await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
-    expect(res.sent).toBe(3)
-    const posts = dc.messages.slice(before)
+    // Andere Testdateien legen parallel eigene Aufträge in dieselbe Outbox: nur die eigenen zählen
+    expect(res.sent).toBeGreaterThanOrEqual(3)
+    const posts = dc.messages.slice(before).filter(m => JSON.stringify(m.body).includes(tag))
     expect(posts).toHaveLength(1)
     expect(posts[0]!.channelId).toBe('500000000000000002')
     // Betroffene werden erwähnt (bestätigt verknüpfte Konten), sonst pingt die Nachricht niemanden
