@@ -5,6 +5,7 @@
  * Repos. Portal-PRs mit Umfang und Migrationen, PRs mit aufklappbaren Commits, Commit-Repos je Commit ein Eintrag.
  * „Noch nicht live“ = noch nicht im Release-Zweig (Portal: ausgerollter Zweig), ohne Release-Zweig gleich live.
  * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an. Gestapelte PRs tragen „STACK 2/3“.
+ * Portal-PRs tragen ihren Testvermerk („GETESTET“/„FEHLERHAFT“, ggf. „älterer Stand“), gesetzt in der Schublade.
  * „Aktualisieren“ fragt GitHub sofort neu statt nach bis zu 10 Minuten (je Repo höchstens alle 30 Sekunden).
  */
 import { berlinDate, formatGermanDate } from '@eudef/domain'
@@ -404,6 +405,10 @@ async function openCommits(c: Change, ev: Event) {
               >
                 Stack {{ o.stack.position }}/{{ o.stack.size }}
               </EuChip>
+              <DevPullTestChip
+                v-if="o.test"
+                :test="o.test"
+              />
               <span class="ml-auto flex flex-wrap items-center gap-x-2.5 gap-y-1 font-mono text-[12px] text-ink-muted">
                 <a
                   :href="o.url"
@@ -506,6 +511,10 @@ async function openCommits(c: Change, ev: Event) {
               >
                 Stack {{ c.stack.position }}/{{ c.stack.size }}
               </EuChip>
+              <DevPullTestChip
+                v-if="c.test"
+                :test="c.test"
+              />
               <EuChip
                 v-for="m in c.info?.migrations ?? []"
                 :key="m"
@@ -686,6 +695,7 @@ async function openCommits(c: Change, ev: Event) {
         :number="detail"
         @close="openDetail(null)"
         @merged="onMerged"
+        @reviewed="refresh"
       />
     </template>
   </div>

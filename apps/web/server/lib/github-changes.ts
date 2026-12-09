@@ -49,6 +49,7 @@ export interface DevOpenPull {
   draft: boolean
   body: BodyBlock[]
   stack: StackPlace | null
+  headSha: string | null
 }
 
 /** Stand eines Repos nach dem Laden */

@@ -16,6 +16,7 @@ import {
 } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { brokenPulls } from './github-pull-reviews.ts'
 
 /** API-Version, in der GitHub merge-async und Stacks beschreibt */
 const ASYNC_VERSION = '2026-03-10'
@@ -214,14 +215,18 @@ export async function loadPullDetail(cfg: GithubConfig, n: number, force = false
   return { ...r.value, commits, stale: r.stale }
 }
 
-export function planOf(detail: Pick<PullDetail, 'number' | 'state' | 'draft' | 'mergeable' | 'checks' | 'base' | 'stack'>, cfg: GithubConfig, hasToken: boolean): MergePlan {
+/** `broken`: PRs, deren neuester Testvermerk „fehlerhaft“ ist (Warnung, nur mit „Trotzdem mergen“) */
+export function planOf(detail: Pick<PullDetail, 'number' | 'state' | 'draft' | 'mergeable' | 'checks' | 'base' | 'stack'>, cfg: GithubConfig, hasToken: boolean, broken: ReadonlySet<number> = new Set()): MergePlan {
   return mergePlan({
-    pull: { number: detail.number, state: detail.state, draft: detail.draft, mergeable: detail.mergeable, checks: detail.checks.state, base: detail.base },
+    pull: { number: detail.number, state: detail.state, draft: detail.draft, mergeable: detail.mergeable, checks: detail.checks.state, base: detail.base, broken: broken.has(detail.number) },
     branch: cfg.branch,
-    stack: detail.stack ? { base: detail.stack.base, members: detail.stack.members } : null,
+    stack: detail.stack ? { base: detail.stack.base, members: detail.stack.members.map(m => ({ ...m, broken: broken.has(m.number) })) } : null,
     hasToken,
   })
 }
+
+/** Der PR und sein Stack (für Testvermerke) */
+export const pullNumbers = (d: Pick<PullDetail, 'number' | 'stack'>) => [d.number, ...(d.stack?.members.map(m => m.number) ?? [])]
 
 /** Womit gemergt würde: eigenes Token, Deploy-Token oder Portal-Token (wie 02 Deploy) */
 export function mergeToken(cfg: GithubConfig, d: DeployConfig): { source: DeployTokenSource, login: string | null } {
@@ -304,7 +309,7 @@ export async function mergePull(db: Db, actor: Actor, cfg: GithubConfig, d: Depl
   const write = writeConfig(cfg, d)
   const detail = await loadPullDetail(cfg, n, true)
   if (detail.stale) throw new ServiceError('GitHub ist gerade nicht erreichbar. Bitte gleich erneut versuchen.', 503)
-  const plan = planOf(detail, cfg, Boolean(write.token))
+  const plan = planOf(detail, cfg, Boolean(write.token), await brokenPulls(db, pullNumbers(detail)))
   if (plan.blockers.length) throw new ServiceError(plan.blockers.join(' '), 409)
   if (detail.head.sha.toLowerCase() !== body.sha.toLowerCase()) {
     throw new ServiceError('Der PR hat inzwischen neue Commits. Bitte die Ansicht neu laden und erneut prüfen.', 409)

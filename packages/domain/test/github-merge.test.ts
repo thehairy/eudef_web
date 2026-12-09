@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type MergeMember, mergePlan, mergeRunText } from '../src/github-merge.ts'
+import { type MergeMember, mergePlan, mergeRunText, pullBugDraft, pullTestState } from '../src/github-merge.ts'
 
 const m = (number: number, over: Partial<MergeMember> = {}): MergeMember => ({ number, state: 'open', draft: false, mergeable: true, checks: 'ok', ...over })
 const pull = (number: number, over: Partial<MergeMember> = {}, base = 'main') => ({ ...m(number, over), base })
@@ -46,5 +46,34 @@ describe('Entwicklerportal › PR mergen', () => {
   it('Ergebnis in Worten', () => {
     expect(mergeRunText('merged', 3, null)).toBe('Die 3 PRs sind gemergt.')
     expect(mergeRunText('failed', 1, 'Repository rule violations found')).toBe('GitHub hat nicht gemergt: Repository rule violations found')
+  })
+})
+
+describe('Entwicklerportal › PR-Testvermerke', () => {
+  it('fehlerhaft markiert (auch darunter im Stack) geht nur mit „Trotzdem mergen“', () => {
+    const one = mergePlan({ pull: pull(5, { broken: true }), branch: 'main', stack: null, hasToken: true })
+    expect(one.blockers).toEqual([])
+    expect(one.warnings).toEqual(['Als fehlerhaft markiert: #5.'])
+    const stack = { base: 'main', members: [m(2, { broken: true }), m(3), m(4)] }
+    expect(mergePlan({ pull: pull(4, {}, 'x'), branch: 'main', stack, hasToken: true }).warnings).toEqual(['Als fehlerhaft markiert: #2.'])
+    const merged = { base: 'main', members: [m(2, { state: 'merged', broken: true }), m(3)] }
+    expect(mergePlan({ pull: pull(3, {}, 'x'), branch: 'main', stack: merged, hasToken: true }).warnings).toEqual([])
+  })
+
+  it('Vermerk gilt nur für den getesteten Stand', () => {
+    expect(pullTestState(null, 'abc')).toBeNull()
+    expect(pullTestState({ verdict: 'tested', headSha: 'ABC' }, 'abc')).toEqual({ verdict: 'tested', outdated: false })
+    expect(pullTestState({ verdict: 'broken', headSha: 'abc' }, 'def')).toEqual({ verdict: 'broken', outdated: true })
+    expect(pullTestState({ verdict: 'tested', headSha: 'abc' }, null)).toEqual({ verdict: 'tested', outdated: false })
+  })
+
+  it('BUG-Ticket aus dem Vermerk: PR-Nummer im Titel, Kommentar und Rückweg im Text', () => {
+    const d = pullBugDraft({ number: 12, title: 'x'.repeat(200), url: 'https://github.com/muster/portal/pull/12', sha: 'abcdef1234', comment: '  Knopf tut nichts  ' })
+    expect(d.title.startsWith('PR #12: ')).toBe(true)
+    expect(d.title.length).toBe(150)
+    expect(d.body).toContain('Knopf tut nichts')
+    expect(d.body).toContain('Stand abcdef1')
+    expect(d.body).toContain('/entwickler/github?pr=12')
+    expect(pullBugDraft({ number: 3, title: 'T', url: 'u', sha: 's', comment: '' }).body).toContain('ohne Kommentar')
   })
 })
