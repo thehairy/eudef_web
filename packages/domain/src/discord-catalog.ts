@@ -64,6 +64,8 @@ export interface MessageConfig {
   delayDays: number
   /** Nur gesammelte Nachrichten (MessageDef.interval): höchstens alle so viele Minuten */
   intervalMinutes: number
+  /** Nur Nachrichten mit MessageDef.split: eigene Nachricht (split.key) für den zweiten Fall, z. B. 2nd UP */
+  split: boolean
 }
 
 export const MESSAGE_GROUPS = [
@@ -76,8 +78,8 @@ export const MESSAGE_GROUPS = [
 export type MessageGroup = typeof MESSAGE_GROUPS[number]['key']
 
 export const MESSAGE_KEYS = [
-  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
-  'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.personnel',
+  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.uptier2', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
+  'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.slotRandom', 'person.personnel',
   'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
   'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
@@ -117,6 +119,13 @@ export interface MessageDef {
   delay?: string
   /** Abstand in Minuten einstellbar (intervalMinutes) mit dieser Erklärung */
   interval?: string
+  /**
+   * Haken „eigener Text“: an = für den zweiten Fall gilt die Nachricht `key` (eigener Text, eigener Schalter), aus =
+   * diese Nachricht für beide. `own`/`other` benennen die beiden Fälle im Editor.
+   */
+  split?: { key: MessageKey, label: string, own: string, other: string }
+  /** Gehört zu dieser Nachricht (deren split) und steht nicht selbst in der Liste */
+  splitOf?: MessageKey
   placeholders: readonly Placeholder[]
   /** Beispielwerte für die Vorschau (Missionswerte kommen vom Server dazu) */
   sample: Record<string, string>
@@ -141,7 +150,7 @@ function v2Of(text: string, link?: { label: string, url: string }): DcTopLevel[]
 }
 
 function cfg(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
-  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ping: 'none', pingRoleId: '', delayDays: 0, intervalMinutes: 0, ...extra }
+  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ping: 'none', pingRoleId: '', delayDays: 0, intervalMinutes: 0, split: false, ...extra }
 }
 /** Wie cfg, Ping aus den Einstellungen */
 function cfgS(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
@@ -167,6 +176,8 @@ const missionV2 = (head: string, note = ''): DcTopLevel[] => [{
     { type: 1, components: [{ type: 2, style: 5, label: 'Anmeldung & Briefing', url: '{link}' }] },
   ],
 }]
+
+const UPTIER_TEXT = '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.\n{erinnerung}'
 
 const STATS_LINES = '**Ergebnis:** {ergebnis}\n**Dauer:** {dauer}\n**Anwesend:** {anwesend_anzahl}\n**Einsatzzeit je Person:** {einsatzzeit}\n**Stunden gesamt:** {stunden_gesamt}\n**Fehlen:** {fehlen}\n**Zeus:** {zeus}\n**Abgebrochen:** {abbruch}'
 
@@ -202,14 +213,29 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     key: 'mission.uptier',
     group: 'mission',
     label: '1st UP / 2nd UP',
-    description: 'Zum Zeitpunkt des UPs im Missions-Channel (nicht nachgeholt, wenn der Takt mehr als eine Stunde zu spät kommt).',
+    description: 'Zum Zeitpunkt des UPs im Missions-Channel (nicht nachgeholt, wenn der Takt mehr als eine Stunde zu spät kommt). Mit „Eigener Text für 2nd UP“ gilt diese Vorlage nur für den 1st UP.',
     personal: false,
     deliveries: [],
     channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
     settingsPing: true,
+    split: { key: 'mission.uptier2', label: 'Eigener Text für 2nd UP', own: '1st UP', other: '2nd UP' },
     placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, z. B. 1st UP' }],
     sample: { up: '1st UP' },
-    defaults: cfgS(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.\n{erinnerung}'),
+    defaults: cfgS(true, UPTIER_TEXT),
+  },
+  {
+    key: 'mission.uptier2',
+    group: 'mission',
+    label: '2nd UP',
+    description: 'Zum Zeitpunkt des 2nd UPs im Missions-Channel, nur mit „Eigener Text für 2nd UP“ bei 1st UP / 2nd UP. Aus = beim 2nd UP keine Nachricht.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
+    settingsPing: true,
+    splitOf: 'mission.uptier',
+    placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, hier 2nd UP' }],
+    sample: { up: '2nd UP' },
+    defaults: cfgS(true, UPTIER_TEXT),
   },
   {
     key: 'mission.slotsOpened',
@@ -376,6 +402,25 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     placeholders: [...MISSION_PH, ...PERSON_PH, { key: 'slot', label: 'Slot (Team · Rolle)' }, { key: 'von', label: 'Wer eingeteilt hat' }],
     sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', slot: 'Alpha · Truppführer', von: 'Probe' },
     defaults: cfg(false, '{erwaehnung} **{titel}** ({datum}): {von} hat dich als {slot} eingeteilt.\n{link}', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.slotRandom',
+    group: 'person',
+    label: 'Per Zufall eingeteilt',
+    description: 'Wenn jemand per Zufall auf einen Slot kommt: „Zufälliger Slot“, „Jetzt verteilen“ der Missionsleitung oder die Verteilung zum Missionsbeginn.',
+    personal: true,
+    deliveries: ['dm', 'mission', 'channel'],
+    channelHint: '',
+    placeholders: [
+      ...MISSION_PH,
+      ...PERSON_PH,
+      { key: 'slot', label: 'Slot (Team · Rolle)' },
+      { key: 'team', label: 'Team' },
+      { key: 'rolle', label: 'Rolle' },
+      { key: 'art', label: '„Zufälliger Slot“, „Verteilung durch …“ oder „Verteilung zum Missionsbeginn“' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', slot: 'Alpha – Sanitäter', team: 'Alpha', rolle: 'Sanitäter', art: 'Verteilung zum Missionsbeginn' },
+    defaults: cfg(true, '{erwaehnung} **{titel}** ({datum}): Du wurdest per Zufall als **{slot}** eingeteilt ({art}).\n{link}', { delivery: 'dm' }),
   },
   {
     key: 'person.personnel',
@@ -689,6 +734,16 @@ export const MESSAGE_DEFS: Readonly<Record<MessageKey, MessageDef>> = Object.fro
 
 export type MessageConfigs = Record<MessageKey, MessageConfig>
 
+/**
+ * Welche Nachricht für einen Fall gilt: bei Nachrichten mit „eigenem Text“ (split) und gesetztem Haken die zweite
+ * (z. B. 2nd UP), sonst die Nachricht selbst. `null`, wenn die geltende ausgeschaltet ist.
+ */
+export function splitMessage(configs: MessageConfigs, key: MessageKey, second: boolean): MessageConfig | null {
+  const def = MESSAGE_DEFS[key]
+  const c = second && def.split && configs[key].split ? configs[def.split.key] : configs[key]
+  return c.enabled ? c : null
+}
+
 export function defaultMessageConfigs(): MessageConfigs {
   return Object.fromEntries(MESSAGE_CATALOG.map(d => [d.key, structuredClone(d.defaults)])) as MessageConfigs
 }
@@ -793,7 +848,9 @@ export function normalizeMessageConfigs(value: unknown, legacy: LegacySwitches =
       if (typeof r.pingRoleId === 'string' && /^\d{0,32}$/.test(r.pingRoleId)) c.pingRoleId = r.pingRoleId
       if (typeof r.delayDays === 'number' && Number.isFinite(r.delayDays)) c.delayDays = Math.min(MESSAGE_MAX_DELAY_DAYS, Math.max(0, Math.round(r.delayDays)))
       if (typeof r.intervalMinutes === 'number' && Number.isFinite(r.intervalMinutes)) c.intervalMinutes = Math.min(MESSAGE_MAX_INTERVAL_MINUTES, Math.max(0, Math.round(r.intervalMinutes)))
+      if (typeof r.split === 'boolean') c.split = r.split
     }
+    if (!def.split) c.split = false
     if (c.ping === 'default' && !def.settingsPing) c.ping = 'none'
     if (c.ping !== 'role') c.pingRoleId = ''
     if (!def.delay) c.delayDays = 0
