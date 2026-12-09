@@ -1,10 +1,11 @@
 /**
  * Einstellungen des Serverstatus (setting-Key 'status'), nur Superuser: welche Dienste geprüft werden, Adressen,
- * Grenzen, Discord-Meldung bei Ausfall und die öffentliche Seite. Gameserver-Adresse und Skilltree-Adresse sind mit
- * NUXT_PUBLIC_GAMESERVER_ADDRESS bzw. der Skilltree-Adresse vorbelegt, solange hier nichts eingetragen ist.
+ * Grenzen, Discord-Meldung bei Ausfall und die öffentliche Seite. Die Skilltree-Adresse ist mit der aus Verbindungen ›
+ * Skilltree vorbelegt. Gameserver stehen seit 09.12.2026 einzeln unter Verbindungen › Gameserver (gameservers.ts); hier
+ * bleiben nur der Hauptschalter und die gemeinsamen Regeln.
  */
 import { eq, schema as s } from '@eudef/db'
-import { gameserverQueryTarget, STATUS_SETTING } from '@eudef/domain'
+import { STATUS_SETTING } from '@eudef/domain'
 import { z } from 'zod'
 import type { Actor } from '../member-admin.ts'
 import type { Db } from '../people.ts'
@@ -17,9 +18,9 @@ export const StatusSettingsInput = z.object({
   teamspeak: z.object({ enabled: z.boolean(), showCount: z.boolean() }),
   gameserver: z.object({
     enabled: z.boolean(),
-    /** leer = aus NUXT_PUBLIC_GAMESERVER_ADDRESS */
+    /** Veraltet (nur noch für die einmalige Übernahme in Verbindungen › Gameserver) */
     host: z.string().trim().max(255),
-    /** null = Spielport + 1 aus der öffentlichen Adresse */
+    /** Veraltet, siehe host */
     queryPort: z.number().int().min(1).max(65535).nullable(),
     offWithoutEvent: z.boolean(),
     leadHours: z.number().int().min(0).max(24),
@@ -83,12 +84,4 @@ export async function saveStatusSettings(db: Db, actor: Actor, input: StatusSett
     .onDuplicateKeyUpdate({ set: { value, updatedById: actor.id } })
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'status.settings', entity: 'setting', entityId: STATUS_SETTING, data: value })
   return value
-}
-
-/** Wirksames Ziel der Gameserver-Abfrage: eigener Eintrag vor der öffentlichen Adresse; null = nichts bekannt */
-export function gameserverTarget(st: StatusSettings, env: StatusEnv): { host: string, port: number } | null {
-  const fromEnv = gameserverQueryTarget(env.gameserverAddress)
-  const host = st.gameserver.host || fromEnv?.host || ''
-  if (!host) return null
-  return { host, port: st.gameserver.queryPort ?? fromEnv?.port ?? 2303 }
 }

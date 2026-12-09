@@ -6,7 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { DISCORD_SETTING_KEY, saveDiscordSettings } from '../../server/lib/discord-settings.ts'
 import { loadDossier } from '../../server/lib/dossier.ts'
-import { ACTIVITY_CONTACT, contactInactive, inactiveWork, markActive } from '../../server/lib/member-activity.ts'
+import { ACTIVITY_CONTACT, contactInactive, inactiveWork, markActive, setActivityExempt } from '../../server/lib/member-activity.ts'
 import { type Actor, ServiceError } from '../../server/lib/member-admin.ts'
 import { loadPerson, today } from '../../server/lib/people.ts'
 
@@ -98,6 +98,22 @@ describe.skipIf(!url)('Inaktive & Zuletzt aktiv gegen MySQL', () => {
     expect(logged.filter(l => l.entityId === String(ids.alt))).toHaveLength(1)
     const work = await inactiveWork(db, now)
     expect(work.members.find(m => m.id === ids.alt)?.lastContact?.by).toBe(`${tag}-chef`)
+  })
+
+  it('ausklammern: Status Ausgeklammert, nicht in der Liste, wird nicht angeschrieben, zurücknehmbar', async () => {
+    await setActivityExempt(db, chef, ids.ohne!, true, 'Auslandseinsatz', now)
+    expect(await loadPerson(db, ids.ohne!)).toMatchObject({ status: 'Ausgeklammert', activityExempt: { reason: 'Auslandseinsatz', byId: ids.chef } })
+    const work = await inactiveWork(db, now)
+    expect(work.members.some(m => m.id === ids.ohne)).toBe(false)
+    expect(work.exempted).toBeGreaterThanOrEqual(1)
+    const r = await contactInactive(db, chef, [ids.ohne!], '', now)
+    expect(r).toEqual({ sent: [], skipped: [`${tag}-ohne`] })
+    const seen = await loadDossier(db, { memberId: ids.chef!, permissions: ['person.activity'] }, ids.ohne!, now)
+    expect(seen?.header.activity.exempt).toMatchObject({ reason: 'Auslandseinsatz', by: `${tag}-chef` })
+    const plain = await loadDossier(db, { memberId: ids.chef!, permissions: [] }, ids.ohne!, now)
+    expect(plain?.header.activity.exempt).toMatchObject({ reason: '', by: null })
+    await setActivityExempt(db, chef, ids.ohne!, false, '', now)
+    expect(await loadPerson(db, ids.ohne!)).toMatchObject({ status: 'Inaktiv', activityExempt: null })
   })
 
   it('als aktiv markieren setzt heute, das Profil zeigt „von Hand“', async () => {

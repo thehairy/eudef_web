@@ -1,6 +1,7 @@
 import { type AnyMySqlColumn, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, tinyint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, eventType, flag, fk, instant, name, pk, sortOrder, updatedAt } from './_columns.ts'
 import { catalogDlc, catalogLoadout, catalogMap } from './catalog.ts'
+import { gameServer } from './gameserver.ts'
 import { member } from './member.ts'
 import { area } from './role.ts'
 import { type ListRadio, slot, teamSet } from './slotlist.ts'
@@ -41,6 +42,8 @@ export const mission = mysqlTable('mission', {
   loadoutId: fk().references(() => catalogLoadout.id, { onDelete: 'set null' }),
   /** Modset-Version für diese Mission (z. B. „v2.1.0“); leer = immer die aktuelle */
   modsetVersion: varchar({ length: 32 }).notNull().default(''),
+  /** Arma-3-Server der Mission; null = Standard-Server (Verbindungen › Gameserver) */
+  gameServerId: fk().references(() => gameServer.id, { onDelete: 'set null' }),
   builderId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */

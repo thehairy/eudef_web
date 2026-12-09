@@ -49,6 +49,8 @@ export const DetailsSchema = z.object({
   mapName: z.string().max(128),
   loadoutId: z.number().int().positive().nullable(),
   modsetVersion: z.string().max(32).optional(),
+  /** Arma-3-Server; null = Standard, fehlend = unverändert */
+  gameServerId: z.number().int().positive().nullable().optional(),
   announceNote: z.string().max(1000).optional(),
   reminderNote: z.string().max(1000).optional(),
   reminder2Note: z.string().max(1000).optional(),

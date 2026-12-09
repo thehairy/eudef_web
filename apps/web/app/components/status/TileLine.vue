@@ -1,15 +1,15 @@
 <script setup lang="ts">
-/** 05 Lexikon & Technik: Statuszeile in den Kacheln TeamSpeak und Gameserver, Link zu 05.3 Serverstatus */
-import { STATUS_STATE_LABEL, type StatusServiceKey } from '@eudef/domain'
+/** 05 Lexikon & Technik: Statuszeile in den Kacheln TeamSpeak und Gameserver (`gs:<id>`), Link zu 05.3 Serverstatus */
+import { isGameserverKey, STATUS_STATE_LABEL } from '@eudef/domain'
 
-const props = defineProps<{ service: StatusServiceKey }>()
+const props = defineProps<{ service: string }>()
 const { data } = useStatusSummary()
 const s = computed(() => data.value?.services.find(x => x.key === props.service) ?? null)
 const extra = computed(() => {
   const v = s.value
   if (!v || v.state !== 'ok') return ''
   if (v.key === 'teamspeak' && v.online !== null) return ` · ${v.online} online`
-  if (v.key === 'gameserver' && v.players !== null) return ` · ${v.players}${v.max ? `/${v.max}` : ''}${v.map ? ` · ${v.map}` : ''}`
+  if (isGameserverKey(v.key) && v.players !== null) return ` · ${v.players}${v.max ? `/${v.max}` : ''}${v.map ? ` · ${v.map}` : ''}`
   return ''
 })
 </script>

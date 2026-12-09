@@ -51,7 +51,8 @@ const tsJoin = computed(() => {
   return host ? `ts3server://${host}${port ? `?port=${port}` : ''}` : ''
 })
 const tsAddress = computed(() => String(config.public.teamspeakAddress || ''))
-const serverAddress = computed(() => String(config.public.gameserverAddress || ''))
+/* Arma-3-Server der Mission (Verbindungen › Gameserver); Passwort und Verbinden stehen auf der Missionsseite */
+const gameServer = computed(() => mission.value?.server ?? null)
 
 /* Bereitschaft vor dem Einsatz */
 const ticked = ref<string[]>([])
@@ -263,12 +264,15 @@ const whoOn = useFeature('dashboard.who')
                 {{ tsAddress }}
               </dd>
             </template>
-            <template v-if="serverAddress">
+            <template v-if="gameServer">
               <dt class="text-ink-muted">
                 Server
               </dt>
-              <dd class="m-0 font-mono">
-                {{ serverAddress }}
+              <dd
+                class="m-0"
+                data-testid="dash-server"
+              >
+                {{ gameServer.name }} <span class="font-mono text-ink-dim">{{ gameServer.address }}</span>
               </dd>
             </template>
           </dl>

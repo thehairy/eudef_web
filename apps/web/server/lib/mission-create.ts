@@ -13,6 +13,7 @@ import { approvalContext, loadMaster } from './mission-data.ts'
 import { aarBlock } from './aar.ts'
 import { ServiceError } from './member-admin.ts'
 import { sortByName } from './mission-admin.ts'
+import { listGameservers } from './gameservers.ts'
 import { modsetVersions } from './modset.ts'
 import { writeMissionSkills } from './skilltree-missions.ts'
 import { loadPublishedLanding } from './landing.ts'
@@ -41,6 +42,8 @@ export interface MissionDetailsInput {
   loadoutId: number | null
   /** Modset-Version für die Mission; leer/fehlend = immer die aktuelle */
   modsetVersion?: string
+  /** Arma-3-Server (Verbindungen › Gameserver); null = Standard-Server, fehlend = unverändert (nur beim Bearbeiten) */
+  gameServerId?: number | null
   /** Eigene Discord-Texte: Ankündigung ({hinweis}) und Erinnerung zu den UPs ({erinnerung}); fehlend = unverändert */
   announceNote?: string
   reminderNote?: string
@@ -91,6 +94,8 @@ export async function wizardData(db: Db, v: Viewer) {
     loadouts: loadouts.map(l => ({ id: l.id, name: l.name })),
     /** Modset-Versionen zur Auswahl, aktuelle zuerst */
     modsetVersions: versions.map(x => ({ version: x.version, current: x.current, savedOn: x.savedOn })),
+    /** Arma-3-Server zur Auswahl (ausgeblendete kommen mit, damit eine bestehende Wahl lesbar bleibt) */
+    gameservers: (await listGameservers(db)).map(x => ({ id: x.id, name: x.name, note: x.note, isDefault: x.isDefault, disabled: x.disabled })),
     dlcs: [...master.dlcs].map(([id, name]) => ({ id, name })),
     radios,
     roles: master.roleList,
@@ -128,9 +133,15 @@ function dates(i: MissionDetailsInput, ups: { up1Before: number, up2Before: numb
   return { ...d, opens, schedule: normalizeSchedule(i.schedule) }
 }
 
-async function validRefs(tx: Tx, i: MissionDetailsInput) {
+async function validRefs(tx: Tx, i: MissionDetailsInput, keepServerId: number | null = null) {
   const mv = i.modsetVersion?.trim() ?? ''
   if (mv && !(await modsetVersions(tx)).some(x => x.version === mv)) throw new ServiceError(`Modset-Version ${mv} gibt es nicht (mehr).`, 400)
+  if (i.gameServerId !== undefined && i.gameServerId !== null) {
+    if (!Number.isInteger(i.gameServerId)) throw new ServiceError('Unbekannter Gameserver.', 400)
+    const [srv] = await tx.select({ id: s.gameServer.id, disabled: s.gameServer.disabled }).from(s.gameServer).where(eq(s.gameServer.id, i.gameServerId))
+    if (!srv) throw new ServiceError('Diesen Gameserver gibt es nicht (mehr).', 400)
+    if (srv.disabled && i.gameServerId !== keepServerId) throw new ServiceError('Dieser Gameserver ist ausgeblendet.', 400)
+  }
   if (!i.zeusIds.length) throw new ServiceError('Bitte einen Hauptzeus wählen.', 400)
   const ids = [...new Set([...i.zeusIds, ...(i.builderId ? [i.builderId] : []), ...(i.training?.trainerId ? [i.training.trainerId] : [])])]
   const found = await tx.select({ id: s.member.id }).from(s.member).where(inArray(s.member.id, ids))
@@ -200,6 +211,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
         loadoutId: input.loadoutId,
         modsetVersion: input.modsetVersion?.trim() ?? '',
+        gameServerId: input.gameServerId ?? null,
         announceNote: input.announceNote?.trim().slice(0, 1000) ?? '',
         reminderNote: input.reminderNote?.trim().slice(0, 1000) ?? '',
         reminder2Note: input.reminder2Note?.trim().slice(0, 1000) ?? '',
@@ -311,7 +323,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
     /* Wie in der Demo ändert „Event-Details bearbeiten“ weder Hauptzeus noch Missionsbauer */
     const stored = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position))).map(z => z.memberId)
     input = { ...input, zeusIds: stored.length ? stored : input.zeusIds, builderId: m.builderId }
-    await validRefs(tx, input)
+    await validRefs(tx, input, m.gameServerId)
     await tx.update(s.mission).set({
       type: input.type,
       title: input.title.trim().slice(0, 255),
@@ -323,6 +335,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
       loadoutId: input.loadoutId,
       ...(input.modsetVersion !== undefined ? { modsetVersion: input.modsetVersion.trim() } : {}),
+      ...(input.gameServerId !== undefined ? { gameServerId: input.gameServerId } : {}),
       ...(input.announceNote !== undefined ? { announceNote: input.announceNote.trim().slice(0, 1000) } : {}),
       ...(input.reminderNote !== undefined ? { reminderNote: input.reminderNote.trim().slice(0, 1000) } : {}),
       ...(input.reminder2Note !== undefined ? { reminder2Note: input.reminder2Note.trim().slice(0, 1000) } : {}),
