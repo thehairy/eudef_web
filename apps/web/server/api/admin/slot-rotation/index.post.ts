@@ -1,4 +1,4 @@
-import { ROTATION_ACTIONS, ROTATION_RULES_MAX, ROTATION_SCOPES, ROTATION_STREAK_MAX, ROTATION_WAIT_MAX } from '@eudef/domain'
+import { ROTATION_ACTIONS, ROTATION_RULES_MAX, ROTATION_SCOPES, ROTATION_STEPS, ROTATION_STREAK_MAX, ROTATION_WAIT_MAX, ROTATION_WINDOW_MAX } from '@eudef/domain'
 import { z } from 'zod'
 import { saveRotationSettings } from '../../../lib/slot-rotation'
 
@@ -9,7 +9,9 @@ const Rule = z.object({
   enabled: z.boolean(),
   scope: z.enum(ROTATION_SCOPES),
   streak: z.number().int().min(2).max(ROTATION_STREAK_MAX),
-  breakOnSkip: z.boolean(),
+  skipStep: z.enum(ROTATION_STEPS),
+  otherStep: z.enum(['reset', 'minus']),
+  windowMissions: z.number().int().min(0).max(ROTATION_WINDOW_MAX),
   eventTypes: z.array(z.enum(['main_event', 'off_duty', 'drill', 'training'])).max(4),
   action: z.enum(ROTATION_ACTIONS),
   waitHours: z.number().int().min(1).max(ROTATION_WAIT_MAX),

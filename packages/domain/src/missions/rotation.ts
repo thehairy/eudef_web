@@ -29,7 +29,22 @@ export const ROTATION_ACTION_LABELS: Record<RotationAction, string> = {
   block: 'Gesperrt für die nächste Mission',
 }
 
+/** Was eine Mission mit dem Zähler macht, wenn man dort keinen Slot hatte bzw. etwas anderes gespielt hat */
+export const ROTATION_STEPS = ['keep', 'reset', 'minus'] as const
+export type RotationStep = (typeof ROTATION_STEPS)[number]
+export const ROTATION_SKIP_LABELS: Record<RotationStep, string> = {
+  keep: 'Ändert nichts',
+  reset: 'Setzt den Zähler auf 0',
+  minus: 'Zieht 1 vom Zähler ab',
+}
+export const ROTATION_OTHER_LABELS: Record<Exclude<RotationStep, 'keep'>, string> = {
+  reset: 'Setzt den Zähler auf 0',
+  minus: 'Zieht 1 vom Zähler ab',
+}
+
 export const ROTATION_STREAK_MAX = 20
+/** Höchstens so viele zurückliegende Missionen als Zeitfenster */
+export const ROTATION_WINDOW_MAX = 50
 export const ROTATION_WAIT_MAX = 168
 export const ROTATION_RULES_MAX = 20
 
@@ -39,10 +54,14 @@ export interface RotationRule {
   enabled: boolean
   /** Was als „gleich“ gilt */
   scope: RotationScope
-  /** So oft hintereinander, dann greift die Folge (2–20) */
+  /** Ab diesem Zählerstand greift die Folge (2–20) */
   streak: number
-  /** Eine ausgelassene Mission (ohne Slot) unterbricht die Serie; sonst zählen nur eigene Einsätze */
-  breakOnSkip: boolean
+  /** Mission ohne eigenen Slot (nicht dabei): ändert nichts, setzt zurück oder zieht 1 ab */
+  skipStep: RotationStep
+  /** Mission in einem anderen Slot bzw. einer anderen Rolle: setzt zurück (Standard) oder zieht 1 ab */
+  otherStep: Exclude<RotationStep, 'keep'>
+  /** Nur die letzten X Missionen zählen (0 = alle); ältere verfallen */
+  windowMissions: number
   /** Diese Eventarten zählen zur Serie, und nur bei ihnen greift die Folge */
   eventTypes: EventType[]
   action: RotationAction
@@ -80,7 +99,9 @@ export function newRotationRule(id: string): RotationRule {
     enabled: true,
     scope: 'slot',
     streak: 3,
-    breakOnSkip: false,
+    skipStep: 'keep',
+    otherStep: 'reset',
+    windowMissions: 0,
     eventTypes: ['main_event'],
     action: 'wait',
     waitHours: 6,
@@ -112,7 +133,10 @@ export function normalizeRotationSettings(raw: unknown): RotationSettings {
       enabled: bool(o.enabled, d.enabled),
       scope: ROTATION_SCOPES.includes(o.scope as RotationScope) ? o.scope as RotationScope : d.scope,
       streak: int(o.streak, d.streak, 2, ROTATION_STREAK_MAX),
-      breakOnSkip: bool(o.breakOnSkip, d.breakOnSkip),
+      // Altbestand: breakOnSkip = true hieß „Pause setzt zurück“
+      skipStep: ROTATION_STEPS.includes(o.skipStep as RotationStep) ? o.skipStep as RotationStep : o.breakOnSkip === true ? 'reset' : d.skipStep,
+      otherStep: o.otherStep === 'minus' || o.otherStep === 'reset' ? o.otherStep : d.otherStep,
+      windowMissions: int(o.windowMissions, d.windowMissions, 0, ROTATION_WINDOW_MAX),
       eventTypes: Array.isArray(o.eventTypes) ? EVENT_KEYS.filter(k => (o.eventTypes as unknown[]).includes(k)) : d.eventTypes,
       action: ROTATION_ACTIONS.includes(o.action as RotationAction) ? o.action as RotationAction : d.action,
       waitHours: int(o.waitHours, d.waitHours, 1, ROTATION_WAIT_MAX),
@@ -144,6 +168,8 @@ export function rotationSettingsErrors(s: RotationSettings): string[] {
     if (!r.name.trim()) out.push(`Regel ${i + 1}: Bitte einen Namen angeben.`)
     if (!Number.isInteger(r.streak) || r.streak < 2 || r.streak > ROTATION_STREAK_MAX) out.push(`${n}: „Hintereinander“ muss zwischen 2 und ${ROTATION_STREAK_MAX} liegen.`)
     if (!r.eventTypes.length) out.push(`${n}: Mindestens eine Eventart wählen.`)
+    if (!Number.isInteger(r.windowMissions) || r.windowMissions < 0 || r.windowMissions > ROTATION_WINDOW_MAX) out.push(`${n}: Zeitfenster 0 bis ${ROTATION_WINDOW_MAX} Missionen.`)
+    else if (r.windowMissions && r.windowMissions < r.streak) out.push(`${n}: Das Zeitfenster muss mindestens so groß sein wie der Zählerstand für die Folge.`)
     if (r.action === 'wait' && (!Number.isInteger(r.waitHours) || r.waitHours < 1 || r.waitHours > ROTATION_WAIT_MAX)) out.push(`${n}: Wartezeit 1 bis ${ROTATION_WAIT_MAX} Stunden.`)
     if (r.roleIds.some(id => r.exceptRoleIds.includes(id))) out.push(`${n}: Eine Rolle ist gleichzeitig ausgewählt und ausgenommen.`)
   })
@@ -193,26 +219,27 @@ function same(scope: RotationScope, a: RotationSlot, b: RotationSlot): boolean {
 }
 
 /**
- * Länge der Serie (neueste zuerst): wie oft hintereinander das Mitglied „dasselbe“ wie `target` gespielt hat.
- * Einträge, die die Regel nicht zählt (ausgenommen, vom Zeus eingeteilt, fester Slot), sind neutral.
- * Eine Mission ohne Slot unterbricht nur mit `breakOnSkip`.
+ * Zählerstand für `target`: die Missionen (der gewählten Eventarten) von alt nach neu durchgehen, höchstens die
+ * letzten `windowMissions`. Gleicher Slot/Rolle/Bereich +1; anderes gespielt: auf 0 oder −1 (otherStep);
+ * nicht dabei: nichts, 0 oder −1 (skipStep). Nie unter 0. Einträge, die die Regel nicht zählt (ausgenommen,
+ * vom Zeus eingeteilt, fester Slot), ändern beim Gleichen nichts und gelten sonst als „anderes gespielt“.
+ * Beispiel mit −1: 3× Sani = 3 (Folge), 1× PA = 2, wieder Sani = 3 (Folge).
  */
 export function rotationStreak(r: RotationRule, target: RotationSlot, history: readonly RotationHistoryEntry[]): number {
+  let list = history.filter(h => r.eventTypes.includes(h.type))
+  if (r.windowMissions > 0) list = list.slice(0, r.windowMissions)
+  const step = (n: number, s: RotationStep) => (s === 'reset' ? 0 : s === 'minus' ? Math.max(0, n - 1) : n)
   let n = 0
-  for (const h of history) {
-    if (!r.eventTypes.includes(h.type)) continue
+  for (const h of [...list].reverse()) {
     const x = h.slot
     if (!x) {
-      if (r.breakOnSkip) break
+      n = step(n, r.skipStep)
       continue
     }
-    if (excluded(r, x) || (x.zeusAssigned && !r.countZeusAssigned) || (x.fixed && r.exceptFixed)) {
-      // Zählt nicht, unterbricht aber, wenn es etwas anderes war
-      if (same(r.scope, x, target)) continue
-      break
-    }
-    if (!same(r.scope, x, target)) break
-    n++
+    const isSame = same(r.scope, x, target)
+    const neutral = excluded(r, x) || (x.zeusAssigned && !r.countZeusAssigned) || (x.fixed && r.exceptFixed)
+    if (isSame && !neutral) n++
+    else if (!isSame) n = step(n, r.otherStep)
   }
   return n
 }
@@ -258,7 +285,8 @@ export function rotationHit(ctx: RotationContext, target: RotationSlot, history:
     }
     if (applies) {
       const what = r.scope === 'area' ? `im Bereich ${ctx.areaName(target.areaId)}` : r.scope === 'role' ? ctx.roleName(target.roleId) : `${target.team} – ${ctx.roleName(target.roleId)}`
-      hit.reasons.push(`${n}× hintereinander ${what} (Regel „${r.name}“)`)
+      const plain = r.otherStep === 'reset' && r.skipStep !== 'minus'
+      hit.reasons.push(`${plain ? `${n}× hintereinander ${what}` : `${what}: Zähler ${n} (Folge ab ${r.streak})`} (Regel „${r.name}“)`)
     }
   }
   return hit.block || hit.waitUntil || hit.noTakeover || hit.soft ? hit : null

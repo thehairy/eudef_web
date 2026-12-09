@@ -6,7 +6,7 @@
  */
 import {
   EVENT_TYPES, type EventType, newRotationRule, ROTATION_ACTION_LABELS, ROTATION_ACTIONS, ROTATION_SCOPE_LABELS, ROTATION_SCOPES,
-  ROTATION_STREAK_MAX, ROTATION_WAIT_MAX, type RotationRule, type RotationSettings, rotationSettingsErrors,
+  ROTATION_OTHER_LABELS, ROTATION_SKIP_LABELS, ROTATION_STREAK_MAX, ROTATION_WAIT_MAX, ROTATION_WINDOW_MAX, type RotationRule, type RotationSettings, rotationSettingsErrors,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
@@ -45,14 +45,20 @@ function toggleType(r: RotationRule, t: EventType, on: boolean) {
 }
 
 const scopeWord: Record<RotationRule['scope'], string> = { slot: 'denselben Slot', role: 'dieselbe Rolle', area: 'im selben Bereich' }
+const scopeNoun: Record<RotationRule['scope'], string> = { slot: 'im gleichen Slot', role: 'in der gleichen Rolle', area: 'im gleichen Bereich' }
+const scopeOther: Record<RotationRule['scope'], string> = { slot: 'anderem Slot', role: 'anderer Rolle', area: 'anderem Bereich' }
 function summary(r: RotationRule): string {
-  const what = `${r.streak}× hintereinander ${scopeWord[r.scope]}`
+  const plain = r.otherStep === 'reset' && r.skipStep !== 'minus'
+  const what = plain
+    ? `${r.streak}× hintereinander ${scopeWord[r.scope]}`
+    : `Zähler ${r.streak} für ${scopeWord[r.scope]} (+1 gleich, -1 ${[r.otherStep === 'minus' ? 'anderes' : '', r.skipStep === 'minus' ? 'nicht dabei' : ''].filter(Boolean).join(' oder ')})`
+  const win = r.windowMissions ? `, nur letzte ${r.windowMissions} Missionen` : ''
   const then = r.action === 'wait'
     ? `dort erst ${r.waitHours} Std. nach Slot-Öffnung slotten`
     : r.action === 'noTakeover'
       ? 'dort niemanden übernehmen'
       : r.action === 'soft' ? 'dort nur vorläufig sitzen (übernehmbar)' : 'dort in der nächsten Mission gar nicht slotten'
-  return `${what}: ${then}.`
+  return `${what}${win}: ${then}.`
 }
 
 const busy = ref(false)
@@ -90,8 +96,8 @@ async function save() {
     </EuCardHead>
     <div class="flex flex-col gap-4 px-5 py-4">
       <p class="m-0 max-w-[760px] text-[13px] text-ink-muted">
-        Gegen Dauerbesetzung: Wer mehrmals hintereinander denselben Slot, dieselbe Rolle oder denselben Bereich
-        gespielt hat, bekommt in der nächsten Mission eine Folge. Gezählt werden die Slots vergangener Missionen
+        Gegen Dauerbesetzung: Wer zu oft denselben Slot, dieselbe Rolle oder denselben Bereich gespielt hat,
+        bekommt in der nächsten Mission eine Folge. Gezählt werden die Slots vergangener Missionen
         (Stand am Missionsende). Mehrere Regeln lassen sich stufen, z. B. ab 3× sechs Stunden warten, ab 5× gesperrt.
         Was der Zeus einteilt, ist nie betroffen.
       </p>
@@ -175,7 +181,7 @@ async function save() {
               </option>
             </EuInput>
           </EuField>
-          <EuField label="So oft hintereinander">
+          <EuField label="Folge ab Zählerstand">
             <EuInput
               v-model.number="r.streak"
               type="number"
@@ -227,12 +233,56 @@ async function save() {
           </div>
         </div>
         <div class="flex flex-col gap-2">
-          <EuCheckLabel v-model="r.breakOnSkip">
-            Eine ausgelassene Mission unterbricht die Serie
-          </EuCheckLabel>
-          <span class="pl-6 text-[12px] text-ink-dim">Aus: nur eigene Einsätze zählen, Pausen dazwischen ändern nichts.</span>
+          <EuLabel>ZÄHLER</EuLabel>
+          <p class="m-0 max-w-[760px] text-[12px] text-ink-dim">
+            Jede Mission {{ scopeNoun[r.scope] }} zählt +1. Erreicht der Zähler {{ r.streak }}, greift die Folge.
+            Hier legst du fest, was die anderen Missionen mit dem Zähler machen.
+          </p>
+        </div>
+        <div class="grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-3">
+          <EuField :label="`Mission in ${scopeOther[r.scope]}`">
+            <EuInput
+              v-model="r.otherStep"
+              as="select"
+              :data-testid="`rotation-other-${i}`"
+            >
+              <option
+                v-for="(label, k) in ROTATION_OTHER_LABELS"
+                :key="k"
+                :value="k"
+              >
+                {{ label }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField label="Mission ohne Slot (nicht dabei)">
+            <EuInput
+              v-model="r.skipStep"
+              as="select"
+              :data-testid="`rotation-skip-${i}`"
+            >
+              <option
+                v-for="(label, k) in ROTATION_SKIP_LABELS"
+                :key="k"
+                :value="k"
+              >
+                {{ label }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField label="Nur die letzten X Missionen zählen (0 = alle)">
+            <EuInput
+              v-model.number="r.windowMissions"
+              type="number"
+              min="0"
+              :max="ROTATION_WINDOW_MAX"
+              :data-testid="`rotation-window-${i}`"
+            />
+          </EuField>
+        </div>
+        <div class="flex flex-col gap-2">
           <EuCheckLabel v-model="r.countZeusAssigned">
-            Vom Zeus eingeteilte Slots zählen zur Serie
+            Vom Zeus eingeteilte Slots zählen mit
           </EuCheckLabel>
         </div>
 
