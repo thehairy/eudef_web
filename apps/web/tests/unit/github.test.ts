@@ -6,7 +6,7 @@ const cfg: GithubConfig = { repo: 'muster/portal', token: '', branch: 'main', li
 
 const sha = (n: number) => String(n).repeat(40).slice(0, 40)
 function pull(number: number, mergedAt: string | null, title = `PR ${number}`, body: string | null = null) {
-  return { number, title, body, merged_at: mergedAt, merge_commit_sha: mergedAt ? sha(number) : null, html_url: `https://github.com/muster/portal/pull/${number}`, user: { login: 'muster' } }
+  return { number, title, body, merged_at: mergedAt, merge_commit_sha: mergedAt ? sha(number) : null, html_url: `https://github.com/muster/portal/pull/${number}`, user: { login: 'muster' }, base: { ref: 'main' }, head: { ref: `zweig-${number}` } }
 }
 function commit(s: string, message: string, parents = 1) {
   return { sha: s, html_url: `https://github.com/muster/portal/commit/${s}`, commit: { message, author: { name: 'Muster', date: '2026-12-06T10:00:00Z' }, committer: { date: '2026-12-06T10:00:00Z' } }, author: { login: 'muster' }, parents: Array.from({ length: parents }, () => ({ sha: 'x' })) }
@@ -55,8 +55,9 @@ describe('PR-Beschreibung', () => {
 })
 
 describe('Gemergte PRs laden', () => {
-  it('nur gemergte, zuletzt gemergte zuerst, und „noch nicht live“ per Merge-Commit', async () => {
-    stub([pull(1, '2026-12-04T09:00:00Z'), pull(4, null), pull(3, '2026-12-06T15:00:00Z'), pull(2, '2026-12-05T12:00:00Z')], [3])
+  it('nur gemergte in den Entwicklungszweig, zuletzt gemergte zuerst, und „noch nicht live“ per Merge-Commit', async () => {
+    const deploy = { ...pull(5, '2026-12-06T16:00:00Z', 'Deploy'), base: { ref: 'live' }, head: { ref: 'main' } }
+    stub([pull(1, '2026-12-04T09:00:00Z'), pull(4, null), deploy, pull(3, '2026-12-06T15:00:00Z'), pull(2, '2026-12-05T12:00:00Z')], [3])
     const page = await loadPullPage(cfg, 1)
     expect(page.pulls.map(p => [p.number, p.live])).toEqual([[3, false], [2, true], [1, true]])
     expect(page.pendingCount).toBe(1)
@@ -127,7 +128,9 @@ describe('Gemergte PRs laden', () => {
     expect(page.pendingCount).toBeNull()
     // gemergte PRs, offene PRs, Stacks
     expect(fn).toHaveBeenCalledTimes(3)
-    expect(String(fn.mock.calls[0]![0])).toContain('base=main')
+    // gemergte PRs ohne Zweigfilter (obere Stack-PRs zielen auf den Zweig darunter)
+    expect(String(fn.mock.calls[0]![0])).toContain('state=closed')
+    expect(String(fn.mock.calls[0]![0])).not.toContain('base=')
     expect((fn.mock.calls[0]![1]!.headers as Record<string, string>).Authorization).toBe('Bearer geheim')
   })
 })
@@ -192,21 +195,54 @@ describe('Gestapelte PRs', () => {
   })
 
   it('in den Zweig darunter gemergte Stack-PRs erscheinen, sobald der tiefere PR danach in main kam', async () => {
-    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:35:00Z'], [6, '2026-12-05T12:29:00Z']])], [{ number: 5, merged_at: '2026-12-05T12:35:00Z' }], 'main')).toEqual([6])
+    const lower = { ...pull(5, '2026-12-05T12:35:00Z'), head: { ref: 'teil-1' } }
+    const upper = (mergedAt: string) => ({ ...pull(6, mergedAt, 'Oberer Teil'), base: { ref: 'teil-1' } })
+    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:35:00Z'], [6, '2026-12-05T12:29:00Z']])], [lower, upper('2026-12-05T12:29:00Z')], 'main')).toEqual([6])
     // tieferer PR noch offen oder vorher gemergt: Änderung ist nicht in main
-    expect(carriedStackPulls([stack(8, true, [[5, null], [6, '2026-12-05T12:29:00Z']])], [], 'main')).toEqual([])
-    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:00:00Z'], [6, '2026-12-05T12:29:00Z']])], [{ number: 5, merged_at: '2026-12-05T12:00:00Z' }], 'main')).toEqual([])
+    expect(carriedStackPulls([stack(8, true, [[5, null], [6, '2026-12-05T12:29:00Z']])], [upper('2026-12-05T12:29:00Z')], 'main')).toEqual([])
+    const early = { ...lower, merged_at: '2026-12-05T12:00:00Z' }
+    expect(carriedStackPulls([stack(8, false, [[5, '2026-12-05T12:00:00Z'], [6, '2026-12-05T12:29:00Z']])], [early, upper('2026-12-05T12:29:00Z')], 'main')).toEqual([])
 
-    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+    const fn = vi.fn(async (url: string) => {
       if (url.includes('/stacks')) return json([stack(8, false, [[5, '2026-12-05T12:35:00Z'], [6, '2026-12-05T12:29:00Z']])])
       if (url.includes('state=open')) return json([])
-      if (url.includes('/pulls?')) return json([{ ...pull(5, '2026-12-05T12:35:00Z'), base: { ref: 'main' } }])
-      if (url.endsWith('/pulls/6')) return json({ ...pull(6, '2026-12-05T12:29:00Z', 'Oberer Teil'), base: { ref: 'teil-1' } })
+      if (url.includes('/pulls?')) return json([lower, upper('2026-12-05T12:29:00Z')])
       if (url.includes('/compare/')) return json({ commits: [commit(sha(5), 'Merge #5'), commit(sha(6), 'Merge #6')] })
+      return json([])
+    })
+    vi.stubGlobal('fetch', fn)
+    const list = await loadPullList(cfg)
+    expect(list.entries.map(e => [e.number, e.stack?.position, e.live])).toEqual([[5, 1, false], [6, 2, false]])
+    // keine Abfrage je PR: alles steht in der Liste
+    expect(fn.mock.calls.some(([u]) => /\/pulls\/\d/.test(String(u)))).toBe(false)
+  })
+
+  it('ganzer Stack in einem Zug gemergt: alle PRs gelten als in main gemergt, auch die auf den Zweig darunter', async () => {
+    // GitHub mergt beim Stack-Merge von unten nach oben (je etwa eine Sekunde später) mit demselben Merge-Commit
+    const stackSha = 'f'.repeat(40)
+    const prs = [
+      { ...pull(31, '2026-12-08T23:12:36Z', 'Unten'), merge_commit_sha: stackSha, head: { ref: 'teil-1' } },
+      { ...pull(32, '2026-12-08T23:12:37Z', 'Mitte'), merge_commit_sha: stackSha, base: { ref: 'teil-1' }, head: { ref: 'teil-2' } },
+      { ...pull(33, '2026-12-08T23:12:38Z', 'Oben'), merge_commit_sha: stackSha, base: { ref: 'teil-2' }, head: { ref: 'teil-3' } },
+    ]
+    const s = stack(34, false, [[31, '2026-12-08T23:12:36Z'], [32, '2026-12-08T23:12:37Z'], [33, '2026-12-08T23:12:38Z']])
+    expect(carriedStackPulls([s], prs, 'main')).toEqual([32, 33])
+    // auch ohne Stack-Angaben (z. B. älterer Stack jenseits der geladenen Seiten), oberster PR zuerst gelistet
+    expect(carriedStackPulls([], [...prs].reverse(), 'main').sort()).toEqual([32, 33])
+    // anderer Merge-Commit auf dem Zweig darunter: nicht über den Stack-Merge angekommen
+    expect(carriedStackPulls([], [prs[0]!, { ...prs[1]!, merge_commit_sha: sha(32) }], 'main')).toEqual([])
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/stacks')) return json([s])
+      if (url.includes('state=open')) return json([])
+      if (url.includes('/pulls?')) return json(new URL(url).searchParams.get('page') === '1' ? [...prs].reverse() : [])
+      if (url.includes('/compare/')) return json({ commits: [commit(stackSha, 'Merge #31')] })
       return json([])
     }))
     const list = await loadPullList(cfg)
-    expect(list.entries.map(e => [e.number, e.stack?.position, e.live])).toEqual([[5, 1, false], [6, 2, false]])
+    expect(list.entries.map(e => [e.number, e.stack?.position, e.live])).toEqual([[33, 3, false], [32, 2, false], [31, 1, false]])
+    expect(list.pendingCount).toBe(3)
+    expect((await loadOpenPulls(cfg)).pulls).toEqual([])
   })
 
   it('eben gemergter PR steht nicht mehr bei den offenen, auch wenn GitHub ihn kurz noch offen listet', async () => {
