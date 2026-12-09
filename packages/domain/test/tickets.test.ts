@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   applyPreset, cleanChecklist, cleanFieldValue, defaultTicketConfig, deviceGuess, fmtFieldValue, linkStore, linkView, matchTicket, missingRequired,
   normalizeTicketConfig, openRequiredFor, presetsFor, stageOf, ticketConfigErrors, type TicketField, wishNotification,
+  allowedTargets, checkMove, replyTarget, waitDue, workflowFor, defaultWorkflow,
 } from '../src/index.ts'
 
 const field = (x: Partial<TicketField>): TicketField => ({ id: 'f', name: 'Feld', type: 'text', options: [], kinds: ['bug'], required: false, member: 'none', help: '', ...x })
@@ -9,7 +10,9 @@ const field = (x: Partial<TicketField>): TicketField => ({ id: 'f', name: 'Feld'
 describe('Ticket-Konfiguration', () => {
   it('ohne gespeicherten Wert gilt der Standard mit „Im Test“', () => {
     const c = normalizeTicketConfig(null)
-    expect(c.stages.map(s => s.id)).toEqual(['new', 'planned', 'progress', 'test', 'done', 'declined'])
+    expect(c.stages.map(s => s.id)).toEqual(['new', 'planned', 'progress', 'waiting', 'replied', 'test', 'done', 'declined'])
+    expect(c.stages.find(s => s.id === 'waiting')!.wait).toBe(true)
+    expect(c.workflows.map(w => w.id)).toEqual(['standard'])
     expect(c.stages.find(s => s.id === 'test')!.base).toBe('progress')
     expect(c.sys.points.on).toBe(false)
   })
@@ -133,5 +136,71 @@ describe('Nachricht mit sichtbaren Änderungen', () => {
   it('nur sichtbare Felder geändert → „Aktualisiert“', () => {
     const m = wishNotification({ kind: 'bug', key: 'BUG-1', title: 'T', status: 'planned', statusChanged: false, comment: '', publicFiles: 0, changes: ['Bereich: AAR'] })
     expect(m).toEqual({ title: 'BUG-1 „T“: Aktualisiert', body: 'Stand: Eingeplant\nBereich: AAR' })
+  })
+})
+
+describe('Workflows und Rückfragen', () => {
+  const base = defaultTicketConfig()
+  const stageOfId = (id: string) => base.stages.find(s => s.id === id)!
+
+  it('alte Konfiguration ohne Workflows bekommt die Rückfrage-Stände vor „Im Test“ und den Standard-Workflow', () => {
+    const old = { stages: [
+      { id: 'new', name: 'Neu', base: 'new' }, { id: 'progress', name: 'In Arbeit', base: 'progress' }, { id: 'test', name: 'Im Test', base: 'progress' },
+      { id: 'done', name: 'Umgesetzt', base: 'done' },
+    ] }
+    const c = normalizeTicketConfig(old)
+    expect(c.stages.map(s => s.id)).toEqual(['new', 'progress', 'waiting', 'replied', 'test', 'done', 'planned', 'declined'])
+    expect(c.workflows[0]!.replyTo).toBe('replied')
+    // gespeichert mit Workflows: gelöschte Rückfrage-Stände kommen nicht wieder, Übergänge dorthin fallen weg
+    const again = normalizeTicketConfig({ ...old, workflows: [defaultWorkflow()] })
+    expect(again.stages.some(s => s.id === 'waiting')).toBe(false)
+    expect(again.workflows[0]!.transitions.some(t => t.to === 'waiting')).toBe(false)
+    expect(again.workflows[0]!.replyTo).toBe('')
+  })
+  it('jede Art gehört einem Workflow, sonst gilt der erste; Grundstände warten nie', () => {
+    const c = normalizeTicketConfig({
+      stages: [...base.stages, { id: 'new', name: 'X', base: 'new', wait: true }],
+      workflows: [{ ...defaultWorkflow(), kinds: ['bug'] }, { ...defaultWorkflow(), id: 'w2', name: 'Wünsche', kinds: ['bug', 'wish'] }],
+    })
+    expect(c.workflows[1]!.kinds).toEqual(['wish'])
+    expect(workflowFor(c, 'feedback').id).toBe('standard')
+    expect(workflowFor(c, 'wish').id).toBe('w2')
+    expect(c.stages.find(s => s.id === 'new')!.wait).toBe(false)
+  })
+  it('Rückfrage braucht eine Nachricht an die Person, ohne Person nicht', () => {
+    expect(checkMove(base, 'bug', 'progress', 'waiting', { publicComment: false, hasMember: true }).error).toMatch(/Rückfrage stellen.*Nachricht/)
+    expect(checkMove(base, 'bug', 'progress', 'waiting', { publicComment: true, hasMember: true })).toMatchObject({ error: null, transition: { id: 'ask' } })
+    expect(checkMove(base, 'bug', 'progress', 'waiting', { publicComment: false, hasMember: false }).error).toBeNull()
+    // frei (nicht streng): Wechsel ohne Übergang geht, Warte-Stand verlangt trotzdem die Frage
+    expect(checkMove(base, 'bug', 'done', 'planned', { publicComment: false, hasMember: true })).toMatchObject({ error: null, transition: null })
+    expect(checkMove(base, 'bug', 'done', 'waiting', { publicComment: false, hasMember: true }).error).toMatch(/braucht eine Nachricht/)
+  })
+  it('streng: nur Übergänge; ein genannter Übergang muss passen', () => {
+    const c = { ...base, workflows: [{ ...defaultWorkflow(), strict: true }] }
+    expect(checkMove(c, 'wish', 'new', 'test', { publicComment: true, hasMember: true }).error).toMatch(/nicht vorgesehen/)
+    expect(checkMove(c, 'wish', 'new', 'planned', { publicComment: false, hasMember: true }).error).toBeNull()
+    expect(checkMove(c, 'wish', 'new', 'planned', { transitionId: 'done', publicComment: false, hasMember: true }).error).toMatch(/passt nicht/)
+    expect(allowedTargets(c, c.workflows[0]!, 'new').sort()).toEqual(['declined', 'new', 'planned', 'progress', 'waiting'].sort())
+    expect(allowedTargets(base, base.workflows[0]!, 'new')).toHaveLength(base.stages.length)
+  })
+  it('Antwort der Person: aus dem Warte-Stand nach „Antwort erhalten“, sonst nur mit „aus jedem offenen Stand“', () => {
+    expect(replyTarget(base, 'bug', stageOfId('waiting'))!.id).toBe('replied')
+    expect(replyTarget(base, 'bug', stageOfId('progress'))).toBeNull()
+    const open = { ...base, workflows: [{ ...defaultWorkflow(), replyFrom: 'open' as const }] }
+    expect(replyTarget(open, 'bug', stageOfId('progress'))!.id).toBe('replied')
+    expect(replyTarget(open, 'bug', stageOfId('done'))).toBeNull()
+    expect(replyTarget(open, 'bug', stageOfId('replied'))).toBeNull()
+  })
+  it('Fristen im Warte-Stand: Erinnerung, Hinweis, Schließen', () => {
+    const wf = { ...defaultWorkflow(), remindDays: 7, closeDays: 21, closeTo: 'declined' }
+    expect(waitDue(wf, { days: 6, reminderStep: 0, reminderRule: true })).toBeNull()
+    expect(waitDue(wf, { days: 7, reminderStep: 0, reminderRule: true })).toBe('remind')
+    expect(waitDue(wf, { days: 14, reminderStep: 1, reminderRule: true })).toBe('escalate')
+    expect(waitDue(wf, { days: 21, reminderStep: 2, reminderRule: false })).toBe('close')
+    expect(waitDue({ ...wf, closeDays: 0 }, { days: 99, reminderStep: 2, reminderRule: true })).toBeNull()
+  })
+  it('Nachricht bei Rückfrage: „Rückfrage an dich“, Stand „Wartet auf deine Antwort“', () => {
+    const m = wishNotification({ kind: 'bug', key: 'BUG-2', title: 'T', status: 'progress', statusChanged: true, comment: 'Welche Seite?', publicFiles: 0, asked: true, waiting: true })
+    expect(m).toEqual({ title: 'BUG-2 „T“: Rückfrage an dich', body: 'Stand: Wartet auf deine Antwort\n\nWelche Seite?' })
   })
 })

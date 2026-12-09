@@ -7,7 +7,10 @@
  */
 import type { TicketSysField } from '@eudef/domain'
 import { fmtWhen } from '~/utils/format'
-import { cleanLabel, fieldsForKind, stageVariant, TICKET_VISIBILITY_LABEL, type TicketDraft, ticketUpdatedAt } from '~/utils/tickets'
+import {
+  allowedTargets, cleanLabel, fieldsForKind, stageVariant, TICKET_VISIBILITY_LABEL, type TicketDraft, ticketStage, ticketUpdatedAt, transitionsFrom,
+  type TicketTransition, workflowFor,
+} from '~/utils/tickets'
 import type { BoardData, BoardWish } from '~/utils/wish-types'
 import { WISH_KIND_OPTIONS, WISH_KIND_PREFIX, WISH_PRIORITIES, WISH_PRIORITY_LABEL } from '~/utils/wishes'
 
@@ -21,14 +24,32 @@ const sysOn = (k: TicketSysField) => cfg.value.sys[k]?.on !== false
 const sees = (k: TicketSysField) => cfg.value.sys[k]?.member !== 'none' && cfg.value.sys[k]?.member !== undefined
 const people = computed(() => [...props.data.superusers, ...props.wish.assignees.filter(a => !props.data.superusers.some(s => s.id === a.id))])
 
-/* Stand */
-const stages = computed(() => cfg.value.stages.filter(s => s.on || s.id === draft.value.stage))
+/* Stand: Workflow der Art; Übergänge gehen vom gespeicherten Stand aus */
+const workflow = computed(() => workflowFor(cfg.value, draft.value.kind))
+const savedStage = computed(() => ticketStage(cfg.value, props.wish).id)
+const allowed = computed(() => allowedTargets(cfg.value, workflow.value, savedStage.value))
+const stages = computed(() => cfg.value.stages.filter(s => (s.on && allowed.value.includes(s.id)) || s.id === draft.value.stage || s.id === savedStage.value))
 const curStage = computed(() => cfg.value.stages.find(s => s.id === draft.value.stage) ?? stages.value[0]!)
-/** Schnellwechsel: die nächsten zwei aktiven Spalten (geschlossene nur aus „Im Test“ heraus) */
-const quick = computed(() => {
-  const on = cfg.value.stages.filter(s => s.on)
-  const i = on.findIndex(s => s.id === draft.value.stage)
-  return on.slice(i + 1).filter(s => s.base !== 'declined' && (s.base !== 'done' || curStage.value.id === 'test' || curStage.value.base === 'progress')).slice(0, 2)
+/** Übergänge als Knöpfe (wie Jira) */
+const transitions = computed(() => transitionsFrom(cfg.value, workflow.value, savedStage.value))
+const stageName = (id: string) => cfg.value.stages.find(s => s.id === id)?.name ?? id
+function useTransition(t: TicketTransition) {
+  if (draft.value.transition === t.id) {
+    draft.value.transition = null
+    draft.value.stage = savedStage.value
+    return
+  }
+  draft.value.stage = t.to
+  draft.value.transition = t.id
+  if (t.assignMe && props.myId && !draft.value.assigneeIds.includes(props.myId)) draft.value.assigneeIds = [...draft.value.assigneeIds, props.myId]
+  if (t.comment || cfg.value.stages.find(s => s.id === t.to)?.wait) draft.value.internal = false
+}
+const stageSel = computed({
+  get: () => draft.value.stage,
+  set: (v: string) => {
+    draft.value.stage = v
+    draft.value.transition = null
+  },
 })
 
 /* Komponente: Regel „Standard-Zuständige“ trägt sofort sichtbar ein */
@@ -89,7 +110,7 @@ const kindChanged = computed(() => draft.value.kind !== props.wish.kind)
   >
     <div class="flex flex-col gap-2">
       <EuInput
-        v-model="draft.stage"
+        v-model="stageSel"
         as="select"
         aria-label="Stand"
         class="font-semibold"
@@ -104,17 +125,21 @@ const kindChanged = computed(() => draft.value.kind !== props.wish.kind)
         </option>
       </EuInput>
       <div
-        v-if="quick.length"
+        v-if="transitions.length"
         class="flex flex-wrap gap-1.5"
+        data-testid="ticket-transitions"
       >
         <EuButton
-          v-for="s in quick"
-          :key="s.id"
+          v-for="t in transitions"
+          :key="t.id"
           size="s"
-          :data-testid="`ticket-quick-${s.id}`"
-          @click="draft.stage = s.id"
+          :variant="draft.transition === t.id ? 'primary' : 'secondary'"
+          :aria-pressed="draft.transition === t.id"
+          :title="`→ ${stageName(t.to)}${t.comment ? ' · Nachricht an die Person Pflicht' : ''}${t.assignMe ? ' · du wirst zuständig' : ''}`"
+          :data-testid="`ticket-transition-${t.id}`"
+          @click="useTransition(t)"
         >
-          <EuGlyph name="arrow-right" /> {{ s.name }}
+          <EuGlyph name="arrow-right" /> {{ t.name }}
         </EuButton>
       </div>
       <p class="m-0 flex items-center gap-1.5 text-[12px] text-ink-dim">
@@ -124,7 +149,13 @@ const kindChanged = computed(() => draft.value.kind !== props.wish.kind)
         >
           {{ curStage.name }}
         </EuChip>
-        <span v-if="wish.by">{{ wish.by }} sieht: {{ { new: 'Neu', planned: 'Eingeplant', progress: 'In Arbeit', done: 'Umgesetzt', declined: 'Abgelehnt' }[curStage.base] }}</span>
+        <span v-if="wish.by">{{ wish.by }} sieht: {{ curStage.wait ? 'Wartet auf deine Antwort' : { new: 'Neu', planned: 'Eingeplant', progress: 'In Arbeit', done: 'Umgesetzt', declined: 'Abgelehnt' }[curStage.base] }}</span>
+      </p>
+      <p
+        v-if="workflow.strict || cfg.workflows.length > 1"
+        class="m-0 text-[11px] text-ink-dim"
+      >
+        Workflow „{{ workflow.name }}“{{ workflow.strict ? ' · nur erlaubte Übergänge' : '' }}
       </p>
     </div>
 

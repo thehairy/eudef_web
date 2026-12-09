@@ -50,6 +50,7 @@ function countChanges(now: TicketConfig, was: TicketConfig): number {
   }
   list(now.fields, was.fields)
   list(now.stages, was.stages)
+  list(now.workflows, was.workflows)
   list(now.components, was.components)
   list(now.presets, was.presets)
   list(now.canned, was.canned)
@@ -68,6 +69,10 @@ const errors = computed(() => {
   const out = ticketConfigErrors(c)
   if (c.fields.some(f => !f.name.trim())) out.push('Ein Feld hat keinen Namen.')
   if (c.stages.some(s => !s.name.trim())) out.push('Ein Stand hat keinen Namen.')
+  for (const w of c.workflows) {
+    if (!w.name.trim()) out.push('Ein Workflow hat keinen Namen.')
+    else if (w.transitions.some(t => !t.name.trim())) out.push(`Workflow „${w.name}“: ein Übergang ohne Namen.`)
+  }
   if (c.components.some(x => !x.name.trim())) out.push('Eine Komponente hat keinen Namen.')
   for (const p of c.presets) {
     if (!p.name.trim()) out.push('Ein Preset hat keinen Namen.')

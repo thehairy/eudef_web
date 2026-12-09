@@ -1,0 +1,1 @@
+ALTER TABLE `portal_wish` ADD `stage_changed_at` datetime(3);

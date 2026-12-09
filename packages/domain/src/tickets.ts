@@ -6,6 +6,10 @@
  * Stände: Jede Board-Spalte (Stage) hat einen Grundstand (`base`, einer der fünf Stände aus wishes.ts). Der Grundstand
  * ist das, was die einreichende Person sieht, und entscheidet über offen/geschlossen und die Benachrichtigung. So bleibt
  * z. B. „Im Test“ für die Person „In Arbeit“, und ein Wechsel In Arbeit → Im Test schickt keine Nachricht.
+ *
+ * Workflows (wie Jira): je Art ein Workflow mit benannten Übergängen (von → nach, Nachricht an die Person Pflicht,
+ * „mir zuweisen“), optional streng (nur diese Wechsel). Dazu der Rückfragen-Flow: Stände mit „wartet auf die Person“,
+ * Antwort der Person → anderer Stand, Erinnerung und Schließen ohne Antwort.
  */
 import { WISH_KINDS, WISH_PRIORITIES, WISH_STATUSES, type WishKind, type WishPriority, type WishStatus } from './wishes.ts'
 
@@ -73,6 +77,8 @@ export interface TicketStage {
   wip: number
   /** als Spalte im Board */
   on: boolean
+  /** wartet auf die einreichende Person (Rückfrage): Person sieht „Wartet auf deine Antwort“, Fristen laufen */
+  wait: boolean
 }
 
 export type TicketCategory = 'open' | 'active' | 'closed'
@@ -97,7 +103,7 @@ export const TICKET_RULE_TEXT: Record<TicketRule, { when: string, then: string }
   live_done: { when: 'Alle verknüpften PRs sind live und „automatisch umsetzen“ ist an', then: 'Stand → Umgesetzt, Release = dieser Deploy, eine Nachricht an die Person' },
   crit_all: { when: 'Neuer Fehler mit Priorität Kritisch', then: 'Glocke an alle Superuser (sonst nur an Zuständige)' },
   component_leads: { when: 'Komponente wird gesetzt und noch niemand ist zuständig', then: 'Standard-Zuständige der Komponente eintragen' },
-  reminder: { when: 'Antwort an die Person ist 14 Tage unbeantwortet', then: 'Erinnerung an die Person; nach weiteren 14 Tagen Hinweis an die Zuständigen' },
+  reminder: { when: 'Rückfrage an die Person ist unbeantwortet (Tage je Workflow, Standard 14)', then: 'Erinnerung an die Person; nach weiteren gleich vielen Tagen Hinweis an die Zuständigen' },
   due: { when: 'Fälligkeit ist morgen und das Ticket ist nicht erledigt', then: 'Glocke an die Zuständigen' },
   duplicate: { when: 'Ticket wird als Duplikat verknüpft', then: 'Stand → Abgelehnt mit Hinweis auf das andere Ticket (eine Nachricht an die Person)' },
 }
@@ -158,8 +164,47 @@ export interface TicketSavedFilter {
   filter: TicketFilter
 }
 
+/* ---------- Workflows ---------- */
+
+export interface TicketTransition {
+  id: string
+  /** Knopf in der Schublade, z. B. „Rückfrage stellen“ */
+  name: string
+  /** aus diesen Ständen; leer = aus jedem Stand */
+  from: string[]
+  to: string
+  /** Nachricht an die Person ist Pflicht (z. B. die Frage bei einer Rückfrage) */
+  comment: boolean
+  /** wer den Übergang auslöst, wird zuständig */
+  assignMe: boolean
+}
+
+/** Antwort der Person verschiebt das Ticket: nur aus Warte-Ständen oder aus jedem offenen Stand */
+export const TICKET_REPLY_FROM = ['wait', 'open'] as const
+export type TicketReplyFrom = (typeof TICKET_REPLY_FROM)[number]
+export const TICKET_REPLY_FROM_LABEL: Record<TicketReplyFrom, string> = { wait: 'aus einem Warte-Stand', open: 'aus jedem offenen Stand' }
+
+export interface TicketWorkflow {
+  id: string
+  name: string
+  /** Arten, für die er gilt; Arten ohne eigenen Workflow nutzen den ersten */
+  kinds: WishKind[]
+  /** nur die Übergänge sind erlaubt (sonst frei wie bisher, Übergänge sind dann Abkürzungen mit ihren Pflichten) */
+  strict: boolean
+  transitions: TicketTransition[]
+  /** Antwort der Person → dieser Stand ('' = Stand bleibt) */
+  replyTo: string
+  replyFrom: TicketReplyFrom
+  /** Erinnerung an die Person nach so vielen Tagen im Warte-Stand (Regel „Erinnerung“; 0 = 14) */
+  remindDays: number
+  /** nach so vielen Tagen im Warte-Stand ohne Antwort nach `closeTo` (0 = aus) */
+  closeDays: number
+  closeTo: string
+}
+
 export interface TicketConfig {
   stages: TicketStage[]
+  workflows: TicketWorkflow[]
   sys: Record<TicketSysField, TicketSysSetting>
   fields: TicketField[]
   components: TicketComponent[]
@@ -173,7 +218,7 @@ export interface TicketConfig {
 
 export const TICKET_LIMITS = {
   stages: 12, fields: 40, options: 30, components: 30, labels: 60, presets: 30, presetItems: 30, canned: 30, filters: 60,
-  name: 60, text: 2000,
+  name: 60, text: 2000, workflows: 6, transitions: 30,
 } as const
 
 /** Kennzeichen der eingebauten Seiten im Entwicklerportal, auf die Preset-Punkte verweisen können */
@@ -191,17 +236,52 @@ export const TICKET_LINK_TARGETS: { path: string, label: string }[] = [
 /** Feld „Für Patchnotes“ (Ja/Nein): Tickets damit landen im Patchnotes-Entwurf eines Releases */
 export const TICKET_PATCHNOTES_FIELD = 'patchnotes'
 
+/** Rückfragen-Flow: wartet auf die Person / Person hat geantwortet */
+export const TICKET_WAIT_STAGE = 'waiting'
+export const TICKET_REPLIED_STAGE = 'replied'
+function defaultReplyStages(): TicketStage[] {
+  return [
+    { id: TICKET_WAIT_STAGE, name: 'Rückfrage', base: 'progress', wip: 0, on: true, wait: true },
+    { id: TICKET_REPLIED_STAGE, name: 'Antwort erhalten', base: 'progress', wip: 0, on: true, wait: false },
+  ]
+}
+
+export function defaultWorkflow(): TicketWorkflow {
+  return {
+    id: 'standard',
+    name: 'Standard',
+    kinds: [...WISH_KINDS],
+    strict: false,
+    transitions: [
+      { id: 'plan', name: 'Einplanen', from: ['new'], to: 'planned', comment: false, assignMe: false },
+      { id: 'start', name: 'Bearbeiten', from: ['new', 'planned', TICKET_REPLIED_STAGE], to: 'progress', comment: false, assignMe: false },
+      { id: 'ask', name: 'Rückfrage stellen', from: ['new', 'planned', 'progress', TICKET_REPLIED_STAGE, 'test'], to: TICKET_WAIT_STAGE, comment: true, assignMe: false },
+      { id: 'test', name: 'Zum Test', from: ['progress', TICKET_REPLIED_STAGE], to: 'test', comment: false, assignMe: false },
+      { id: 'done', name: 'Erledigt', from: ['progress', 'test', TICKET_REPLIED_STAGE], to: 'done', comment: false, assignMe: false },
+      { id: 'decline', name: 'Ablehnen', from: ['new', 'planned', 'progress', TICKET_WAIT_STAGE, TICKET_REPLIED_STAGE, 'test'], to: 'declined', comment: false, assignMe: false },
+      { id: 'reopen', name: 'Wieder öffnen', from: ['done', 'declined'], to: 'progress', comment: false, assignMe: false },
+    ],
+    replyTo: TICKET_REPLIED_STAGE,
+    replyFrom: 'wait',
+    remindDays: 14,
+    closeDays: 0,
+    closeTo: 'declined',
+  }
+}
+
 export function defaultTicketConfig(): TicketConfig {
   const all = [...WISH_KINDS]
   return {
     stages: [
-      { id: 'new', name: 'Neu', base: 'new', wip: 0, on: true },
-      { id: 'planned', name: 'Eingeplant', base: 'planned', wip: 0, on: true },
-      { id: 'progress', name: 'In Arbeit', base: 'progress', wip: 0, on: true },
-      { id: 'test', name: 'Im Test', base: 'progress', wip: 0, on: true },
-      { id: 'done', name: 'Umgesetzt', base: 'done', wip: 0, on: true },
-      { id: 'declined', name: 'Abgelehnt', base: 'declined', wip: 0, on: true },
+      { id: 'new', name: 'Neu', base: 'new', wip: 0, on: true, wait: false },
+      { id: 'planned', name: 'Eingeplant', base: 'planned', wip: 0, on: true, wait: false },
+      { id: 'progress', name: 'In Arbeit', base: 'progress', wip: 0, on: true, wait: false },
+      ...defaultReplyStages(),
+      { id: 'test', name: 'Im Test', base: 'progress', wip: 0, on: true, wait: false },
+      { id: 'done', name: 'Umgesetzt', base: 'done', wip: 0, on: true, wait: false },
+      { id: 'declined', name: 'Abgelehnt', base: 'declined', wip: 0, on: true, wait: false },
     ],
+    workflows: [defaultWorkflow()],
     sys: {
       component: { on: true, member: 'edit' }, labels: { on: true, member: 'none' }, epic: { on: true, member: 'none' },
       release: { on: true, member: 'see' }, due: { on: true, member: 'none' }, points: { on: false, member: 'none' },
@@ -357,6 +437,30 @@ function normFilter(v: unknown): TicketFilter {
   return f
 }
 
+const days = (v: unknown, max = 365) => (Number.isInteger(v) && (v as number) >= 0 && (v as number) <= max ? v as number : 0)
+
+function normWorkflow(v: unknown, stages: readonly TicketStage[]): TicketWorkflow | null {
+  if (!isObj(v) || !idOk(v.id)) return null
+  const name = str(v.name, 40)
+  if (!name) return null
+  const known = (id: unknown): id is string => typeof id === 'string' && stages.some(s => s.id === id)
+  const transitions = uniqById((Array.isArray(v.transitions) ? v.transitions : []).filter(isObj).filter(t => idOk(t.id) && str(t.name, 40) && known(t.to)).map(t => ({
+    id: t.id as string,
+    name: str(t.name, 40),
+    from: Array.isArray(t.from) ? [...new Set(t.from.filter(known))].filter(f => f !== t.to) : [],
+    to: t.to as string,
+    comment: bool(t.comment),
+    assignMe: bool(t.assignMe),
+  }))).slice(0, TICKET_LIMITS.transitions)
+  const replyTo = known(v.replyTo) ? v.replyTo : ''
+  const closeTo = known(v.closeTo) && ticketCategory(stages.find(s => s.id === v.closeTo)!.base) === 'closed' ? v.closeTo : ''
+  return {
+    id: v.id as string, name, kinds: kinds(v.kinds), strict: bool(v.strict), transitions,
+    replyTo, replyFrom: oneOf(v.replyFrom, TICKET_REPLY_FROM, 'wait'),
+    remindDays: days(v.remindDays, 90), closeDays: closeTo ? days(v.closeDays, 365) : 0, closeTo,
+  }
+}
+
 /**
  * Gespeicherten Wert prüfen und mit dem Standard auffüllen. Fehlt der Wert, gilt der Standard. Kaputte Einträge fallen
  * weg; die eingebauten Stände (Grundstände) sind immer da, damit jedes Ticket eine Spalte hat.
@@ -373,15 +477,38 @@ export function normalizeTicketConfig(raw: unknown): TicketConfig {
       base: oneOf(s.base, WISH_STATUSES, 'progress'),
       wip: Number.isInteger(s.wip) && (s.wip as number) >= 0 && (s.wip as number) <= 99 ? s.wip as number : 0,
       on: bool(s.on, true),
+      wait: bool(s.wait),
     }))).slice(0, TICKET_LIMITS.stages)
+    // Konfiguration von vor den Workflows: Rückfrage-Stände einmalig vor „Im Test“ bzw. die erste geschlossene Spalte
+    if (!('workflows' in raw)) {
+      const add = defaultReplyStages().filter(r => !stages.some(x => x.id === r.id))
+      let at = stages.findIndex(x => x.id === 'test')
+      if (at < 0) at = stages.findIndex(x => ticketCategory(x.base) === 'closed')
+      stages.splice(at < 0 ? stages.length : at, 0, ...add)
+      stages.splice(TICKET_LIMITS.stages)
+    }
     // Grundstände nie verlieren: fehlende eingebaute anhängen (wieder sichtbar)
     for (const b of WISH_STATUSES) {
       if (!stages.some(s => s.id === b)) stages.push({ ...def.stages.find(x => x.id === b)! })
       const own = stages.find(s => s.id === b)!
       own.base = b
+      // Grundstände warten nie (sonst stünde jedes neue Ticket in „Rückfrage“)
+      own.wait = false
     }
+    for (const st of stages) if (ticketCategory(st.base) === 'closed') st.wait = false
     out.stages = stages
   }
+  if (Array.isArray(raw.workflows)) {
+    const wfs = uniqById(raw.workflows.map(w => normWorkflow(w, out.stages)).filter((x): x is TicketWorkflow => !!x)).slice(0, TICKET_LIMITS.workflows)
+    // jede Art gehört höchstens einem Workflow (der erste gewinnt)
+    const taken = new Set<WishKind>()
+    for (const w of wfs) {
+      w.kinds = w.kinds.filter(k => !taken.has(k))
+      for (const k of w.kinds) taken.add(k)
+    }
+    out.workflows = wfs.length ? wfs : [normWorkflow(defaultWorkflow(), out.stages)!]
+  }
+  else out.workflows = [normWorkflow(defaultWorkflow(), out.stages)!]
   if (isObj(raw.sys)) {
     const sys = { ...def.sys }
     for (const k of TICKET_SYS_FIELDS) {
@@ -432,6 +559,11 @@ export function ticketConfigErrors(c: TicketConfig): string[] {
   }
   if (!c.stages.some(s => s.on)) out.push('Mindestens ein Stand muss als Spalte sichtbar sein.')
   for (const p of c.presets) if (!p.kinds.length) out.push(`Preset „${p.name}“: mindestens eine Art wählen.`)
+  if (!c.workflows.length) out.push('Mindestens ein Workflow.')
+  for (const w of c.workflows) {
+    const to = c.stages.find(s => s.id === w.replyTo)
+    if (to?.wait) out.push(`Workflow „${w.name}“: Antwort der Person darf nicht in einen Warte-Stand führen.`)
+  }
   return out
 }
 
@@ -440,12 +572,85 @@ export function ticketConfigErrors(c: TicketConfig): string[] {
 /** Spalte eines Tickets: gespeicherte Stage, wenn es sie (noch) gibt und sie zum Grundstand passt, sonst die eingebaute */
 export function stageOf(cfg: Pick<TicketConfig, 'stages'>, status: WishStatus, stage: string | null | undefined): TicketStage {
   const own = stage ? cfg.stages.find(s => s.id === stage && s.base === status) : undefined
-  return own ?? cfg.stages.find(s => s.id === status) ?? { id: status, name: status, base: status, wip: 0, on: true }
+  return own ?? cfg.stages.find(s => s.id === status) ?? { id: status, name: status, base: status, wip: 0, on: true, wait: false }
 }
 
 /** Stage zu einer Eingabe (Kennung einer Stage oder Grundstand); unbekannt → null */
 export function resolveStage(cfg: Pick<TicketConfig, 'stages'>, id: string): TicketStage | null {
   return cfg.stages.find(s => s.id === id) ?? null
+}
+
+/* ---------- Workflows: Übergänge, Antwort der Person, Fristen ---------- */
+
+/** Workflow einer Art: der, der sie nennt, sonst der erste */
+export function workflowFor(cfg: Pick<TicketConfig, 'workflows'>, kind: WishKind): TicketWorkflow {
+  return cfg.workflows.find(w => w.kinds.includes(kind)) ?? cfg.workflows[0] ?? defaultWorkflow()
+}
+
+/** Übergänge, die aus diesem Stand gehen (Ziel muss es geben und darf nicht der Stand selbst sein) */
+export function transitionsFrom(cfg: Pick<TicketConfig, 'stages'>, wf: TicketWorkflow, stage: string): TicketTransition[] {
+  return wf.transitions.filter(t => t.to !== stage && (!t.from.length || t.from.includes(stage)) && cfg.stages.some(s => s.id === t.to))
+}
+
+/** Ziele, die im Board/der Schublade erlaubt sind: bei strengem Workflow nur Übergänge, sonst alle */
+export function allowedTargets(cfg: Pick<TicketConfig, 'stages'>, wf: TicketWorkflow, stage: string): string[] {
+  if (!wf.strict) return cfg.stages.map(s => s.id)
+  return [stage, ...new Set(transitionsFrom(cfg, wf, stage).map(t => t.to))]
+}
+
+export interface TicketMoveCheck {
+  /** Übergang, der greift (null = freier Wechsel oder kein Wechsel) */
+  transition: TicketTransition | null
+  /** braucht eine Nachricht an die Person */
+  needsComment: boolean
+  error: string | null
+}
+
+/**
+ * Wechsel von → nach prüfen (von Hand, nicht durch Regeln). `transitionId` wählt einen bestimmten Übergang (Knopf),
+ * sonst greift der erste passende. Streng: nur Übergänge. Pflichtnachricht: bei Übergängen mit „Nachricht Pflicht“ und
+ * immer beim Wechsel in einen Warte-Stand (eine Rückfrage ohne Frage gibt es nicht), außer ohne einreichende Person.
+ */
+export function checkMove(
+  cfg: Pick<TicketConfig, 'stages' | 'workflows'>, kind: WishKind, from: string, to: string,
+  opts: { transitionId?: string | null, publicComment: boolean, hasMember: boolean },
+): TicketMoveCheck {
+  const wf = workflowFor(cfg, kind)
+  const target = cfg.stages.find(s => s.id === to)
+  if (from === to) return { transition: null, needsComment: false, error: null }
+  const options = transitionsFrom(cfg, wf, from).filter(t => t.to === to)
+  const transition = opts.transitionId ? options.find(t => t.id === opts.transitionId) ?? null : options[0] ?? null
+  if (opts.transitionId && !transition) return { transition: null, needsComment: false, error: 'Dieser Übergang passt nicht (mehr) zum Stand des Tickets.' }
+  const fromName = cfg.stages.find(s => s.id === from)?.name ?? from
+  const toName = target?.name ?? to
+  if (!transition && wf.strict) return { transition: null, needsComment: false, error: `„${fromName}“ → „${toName}“ ist im Workflow „${wf.name}“ nicht vorgesehen.` }
+  const needsComment = opts.hasMember && (!!transition?.comment || !!target?.wait)
+  if (needsComment && !opts.publicComment) {
+    const what = transition ? `„${transition.name}“` : `Der Wechsel nach „${toName}“`
+    return { transition, needsComment, error: `${what} braucht eine Nachricht an die Person.` }
+  }
+  return { transition, needsComment, error: null }
+}
+
+/** Antwort der Person: in welchen Stand das Ticket wandert (null = bleibt) */
+export function replyTarget(cfg: Pick<TicketConfig, 'stages' | 'workflows'>, kind: WishKind, cur: Pick<TicketStage, 'id' | 'base' | 'wait'>): TicketStage | null {
+  const wf = workflowFor(cfg, kind)
+  if (!wf.replyTo || wf.replyTo === cur.id || ticketCategory(cur.base) === 'closed') return null
+  if (wf.replyFrom === 'wait' && !cur.wait) return null
+  return cfg.stages.find(s => s.id === wf.replyTo) ?? null
+}
+
+/** Ganze Tage seit `since` (für Fristen) */
+export const daysSince = (since: Date, now: Date) => Math.floor((now.getTime() - since.getTime()) / 86400_000)
+
+/** Was im Warte-Stand fällig ist: Erinnerung (Schritt 1), Hinweis an Zuständige (Schritt 2), Schließen */
+export function waitDue(wf: TicketWorkflow, opts: { days: number, reminderStep: number, reminderRule: boolean }): 'close' | 'remind' | 'escalate' | null {
+  if (wf.closeDays && wf.closeTo && opts.days >= wf.closeDays) return 'close'
+  if (!opts.reminderRule) return null
+  const every = wf.remindDays || TICKET_REMINDER_DAYS
+  if (opts.reminderStep === 0 && opts.days >= every) return 'remind'
+  if (opts.reminderStep === 1 && opts.days >= 2 * every) return 'escalate'
+  return null
 }
 
 /* ---------- Werte eigener Felder ---------- */

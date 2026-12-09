@@ -8,7 +8,7 @@
  * „Wartet auf dich“ in der Reihenfolge der Demo: Pflicht-Feedback (DB-05), offene Genehmigungen (DB-08),
  * zurückgegebene Missionen (DB-07), Löschaufträge (DB-13), AAR fällig (DB-06), eigene wartende Missionen (DB-07),
  * wiederholtes Fehlen (DB-10), Anwärter (DB-11), Manöver-Abmeldungen (DB-09, DB-16), Beförderungen (DB-12, DB-17).
- * Neues Feedback an die Person steht oben, bis sie es als gelesen markiert.
+ * Neues Feedback an die Person steht oben, bis sie es als gelesen markiert; davor Rückfragen zu eigenen Tickets.
  * Jede Karte nur, wenn es etwas zu tun gibt und das Recht vorliegt (DB-14).
  */
 import { fmtHours, LIVE_POLL_SLOW_MS } from '@eudef/domain'
@@ -137,6 +137,24 @@ const stats = computed(() => {
             :to="`/portal/einsaetze/${c.operationId}?anwaerter=1`"
           >
             Bewerten
+          </EuButton>
+        </EuNotice>
+        <EuNotice
+          v-for="q in tasks?.ticketQuestions ?? []"
+          :key="`tq-${q.id}`"
+          variant="warn"
+          class="flex flex-wrap items-center justify-between gap-3"
+          data-testid="dash-ticket-question"
+        >
+          <span>
+            <strong>Rückfrage zu deinem Ticket:</strong> {{ q.key }} „{{ q.title }}“.
+          </span>
+          <EuButton
+            size="s"
+            variant="warn"
+            :to="`/portal/feedback#${q.key}`"
+          >
+            Antworten
           </EuButton>
         </EuNotice>
         <DashboardNewFeedback

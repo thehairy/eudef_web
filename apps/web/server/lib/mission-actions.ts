@@ -98,11 +98,16 @@ async function notifySlot(c: Ctx, key: MessageKey, memberId: number, vars: Recor
   await sendPersonal(c.tx, key, { discordId, missionId: c.st.m.id }, { ...(await missionVarsOf(c.tx, c.st.m.id)), name: names.get(memberId) ?? '', ...vars }, c.now, cfg)
 }
 
-function slotLabel(c: Ctx, key: string): string {
+function slotParts(c: Ctx, key: string): { team: string, rolle: string } | null {
   const [gk, i] = [key.slice(0, key.lastIndexOf(':')), Number(key.slice(key.lastIndexOf(':') + 1))]
   const g = c.st.groups.find(x => x.key === gk)
   const sl = g?.slots[i]
-  return g && sl ? `${groupShortName(g.name)} – ${c.master.roleName(sl.roleId)}` : key
+  return g && sl ? { team: groupShortName(g.name), rolle: c.master.roleName(sl.roleId) } : null
+}
+
+function slotLabel(c: Ctx, key: string): string {
+  const p = slotParts(c, key)
+  return p ? `${p.team} – ${p.rolle}` : key
 }
 
 async function log(c: Ctx, entry: { action: SlotAction, key?: string | null, memberId: number | null, previousMemberId?: number | null, actorId: number | null }) {
@@ -426,7 +431,11 @@ export async function leaveSlot(db: Database, v: Viewer, missionId: number, now 
   }, now)
 }
 
-async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number) {
+/**
+ * Per Zufall auf einen freien Slot mit Freigabe. `art` steht in der Discord-Nachricht „Per Zufall eingeteilt“
+ * (Zufälliger Slot, Verteilung durch …, Verteilung zum Missionsbeginn).
+ */
+async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number, art: string) {
   const sl = await buildSlotting(c.tx, c.st, c.master, [memberId], c.now)
   const confirmed = new Set((await c.tx.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
     .where(and(eq(s.dlcConfirmation.missionId, c.st.m.id), eq(s.dlcConfirmation.memberId, memberId)))).map(x => x.dlcId))
@@ -436,6 +445,7 @@ async function randomFor(c: Ctx, memberId: number, actorId: number | null, actio
   await insertAssignment(c, pick.key, memberId, { by: actorId, random: true })
   await ensureYes(c, memberId)
   await log(c, { action, key: pick.key, memberId, actorId })
+  await notifySlot(c, 'person.slotRandom', memberId, { slot: slotLabel(c, pick.key), ...slotParts(c, pick.key), art })
   return pick.key
 }
 
@@ -447,7 +457,7 @@ export async function randomSlot(db: Database, v: Viewer, missionId: number, opt
     const st = c.st.signups.get(v.id)?.status
     if (st === 'reserve' || st === 'no') throw new ServiceError('Mit dieser Rückmeldung kannst du nicht slotten.', 409)
     await dlcGuard(c, v.id, null, !!opts.dlcConfirmed)
-    const key = await randomFor(c, v.id, v.id, 'random', rng)
+    const key = await randomFor(c, v.id, v.id, 'random', rng, 'Zufälliger Slot')
     if (!key) throw new ServiceError('Kein freier Slot mit deiner Freigabe.', 409)
     return { key }
   }, now)
@@ -468,7 +478,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
         waiting.push(id)
         continue
       }
-      if (await randomFor(c, id, v.id, 'auto', rng)) placed++
+      if (await randomFor(c, id, v.id, 'auto', rng, `Verteilung durch ${v.callsign}`)) placed++
     }
     return { placed, left: todo.length - placed, waiting: waiting.length }
   }, now)
@@ -494,7 +504,7 @@ export async function autoAssignDue(db: Database, now = new Date(), rng: () => n
       for (const mid of todo) {
         const g = await gateFor(c, mid, { ignoreRunning: true })
         if (!g.ok && (g.why === 'ban' || g.why === 'wait' || g.why === 'left')) continue
-        if (await randomFor(c, mid, null, 'auto', rng)) placed++
+        if (await randomFor(c, mid, null, 'auto', rng, 'Verteilung zum Missionsbeginn')) placed++
       }
       await c.tx.insert(s.auditLog).values({ actorId: null, action: 'mission.autoassign', entity: 'mission', entityId: String(id), data: { placed, left: todo.length - placed } })
       return { missionId: id, placed, left: todo.length - placed }

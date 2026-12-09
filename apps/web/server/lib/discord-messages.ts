@@ -67,6 +67,7 @@ const ConfigInput = z.object({
   pingRoleId: Snowflake,
   delayDays: z.number().int().min(0).max(MESSAGE_MAX_DELAY_DAYS),
   intervalMinutes: z.number().int().min(0).max(MESSAGE_MAX_INTERVAL_MINUTES),
+  split: z.boolean().default(false),
 })
 export const MessagesInput = z.object({
   messages: z.object(Object.fromEntries(MESSAGE_KEYS.map(k => [k, ConfigInput])) as Record<MessageKey, typeof ConfigInput>),
@@ -80,6 +81,7 @@ function legacySwitches(d: DiscordSettingsStored, st: StatusSettings): LegacySwi
   return {
     'mission.signup': d.missions.signupOpen,
     'mission.uptier': d.missions.uptier,
+    'mission.uptier2': d.missions.uptier,
     'mission.serverOpen': d.missions.serverOpen,
     'mission.bingo': d.bingo.enabled,
     'person.personnel': d.personnel.enabled,
@@ -108,6 +110,8 @@ export async function saveMessageConfigs(db: Db, actor: Actor, input: MessagesIn
   for (const def of MESSAGE_CATALOG) {
     const c = input.messages[def.key]
     if (!c.enabled) continue
+    // Eigener Text (z. B. 2nd UP) zählt nur mit gesetztem Haken
+    if (def.splitOf && !input.messages[def.splitOf].split) continue
     const empty = c.format === 'v2' ? !c.components.length : !c.text.trim() && !(c.embed && (c.embed.title.trim() || c.embed.description.trim()))
     if (empty) throw new ServiceError(`„${def.label}“ ist eingeschaltet, aber leer.`, 400)
     if (c.ping === 'role' && !c.pingRoleId) throw new ServiceError(`„${def.label}“: Bitte die Rolle für den Ping wählen.`, 400)
