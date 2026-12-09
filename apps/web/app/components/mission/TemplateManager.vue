@@ -12,7 +12,7 @@ type Tab = 'sets' | 'presets' | 'limits'
 const props = defineProps<{ api: string, admin: boolean, only?: Tab }>()
 const toast = useToast()
 const { data, refresh, error } = await useFetch<{
-  teamSets: { id: number, name: string, isStandard: boolean, radio: ListRadio | null, groups: StoredGroup[] }[]
+  teamSets: { id: number, name: string, isStandard: boolean, disabled: boolean, radio: ListRadio | null, groups: StoredGroup[] }[]
   presets: StoredGroup[]
   sharedPresets: StoredGroup[]
   standard: { id: number, name: string, radio: ListRadio | null, groups: StoredGroup[] } | null
@@ -146,8 +146,8 @@ function importPresets(f: { groups: StoredGroup[] }) {
 }
 /* Trupp-Presets zum Einfügen: eigene und (in 02.1) die für alle */
 const truppPresetList = computed(() => [
-  ...(data.value?.presets ?? []).map(p => ({ ...p, own: !props.admin })),
-  ...(data.value?.sharedPresets ?? []).map(p => ({ ...p, own: false })),
+  ...(data.value?.presets ?? []).filter(p => !p.disabled).map(p => ({ ...p, own: !props.admin })),
+  ...(data.value?.sharedPresets ?? []).filter(p => !p.disabled).map(p => ({ ...p, own: false })),
 ])
 
 /* Begrenzungen */
@@ -199,7 +199,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
                 :key="t.id"
                 :value="t.id"
               >
-                {{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}
+                {{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}{{ t.disabled ? ' (deaktiviert)' : '' }}
               </option>
             </EuInput>
             <EuInput
@@ -257,6 +257,15 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           <EuButton
             v-if="current && !current.isStandard"
             size="s"
+            :disabled="busy"
+            data-testid="teamset-toggle"
+            @click="send({ op: 'disableSet', id: current.id, disabled: !current.disabled }, current.disabled ? 'Vorlage aktiviert.' : 'Vorlage deaktiviert.')"
+          >
+            {{ current.disabled ? 'Aktivieren' : 'Deaktivieren' }}
+          </EuButton>
+          <EuButton
+            v-if="current && !current.isStandard"
+            size="s"
             variant="danger"
             :disabled="busy"
             @click="delAsk = true"
@@ -270,6 +279,13 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
             @import="importSet"
           />
         </div>
+        <EuNotice
+          v-if="current?.disabled"
+          variant="warn"
+          data-testid="teamset-disabled"
+        >
+          Deaktiviert: Die Vorlage bleibt gespeichert und bearbeitbar, wird bei der Missionserstellung aber nicht mehr angeboten. Bestehende Missionen und Entwürfe sind nicht betroffen.
+        </EuNotice>
         <div
           v-if="delAsk && current"
           role="alertdialog"
@@ -455,21 +471,31 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
     <EuCard v-else-if="tab === 'presets'">
       <p class="m-0 border-b border-line p-5 text-[13px] text-ink-soft">
         Presets sind einzelne Teams (z. B. „Panzer“, „Heli“), die man beim Missionsbau mit „+ Team hinzufügen“ einfügt.
+        Deaktivierte Presets bleiben hier gespeichert, werden beim Missionsbau aber nicht angeboten.
       </p>
       <div
         v-for="(g, gi) in presets"
         :key="gi"
         class="border-b border-line px-5 py-3.5"
+        :class="g.disabled ? 'bg-surface-200' : ''"
         data-testid="preset-row"
       >
         <div class="flex flex-wrap items-center gap-2">
           <EuInput
             v-model="g.name"
             class="w-65 max-w-full font-display text-[16px] font-bold uppercase"
+            :class="g.disabled ? 'text-ink-muted' : ''"
             aria-label="Name des Presets"
           />
           <span class="font-mono text-[11px] text-ink-muted">{{ g.slots.length }} Slots</span>
-          <span class="ml-auto flex gap-1.5">
+          <EuChip
+            v-if="g.disabled"
+            size="s"
+            title="Wird beim Missionsbau nicht angeboten"
+          >
+            Deaktiviert
+          </EuChip>
+          <span class="ml-auto flex flex-wrap gap-1.5">
             <EuButton
               size="s"
               :aria-pressed="openPreset === gi"
@@ -488,6 +514,13 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
               :disabled="busy"
               @click="send({ op: 'savePreset', group: g }, 'Preset gespeichert.')"
             >Speichern</EuButton>
+            <EuButton
+              v-if="g.id"
+              size="s"
+              :disabled="busy"
+              data-testid="preset-toggle"
+              @click="send({ op: 'disablePreset', id: g.id, disabled: !g.disabled }, g.disabled ? 'Preset aktiviert.' : 'Preset deaktiviert.')"
+            >{{ g.disabled ? 'Aktivieren' : 'Deaktivieren' }}</EuButton>
             <EuButton
               size="s"
               variant="danger"

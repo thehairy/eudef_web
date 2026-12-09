@@ -1,7 +1,8 @@
-import { index, mysqlEnum, mysqlTable, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, int, mysqlEnum, mysqlTable, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, fk, flag, instant, pk, sortOrder, updatedAt } from './_columns.ts'
 import { changelogEntry } from './changelog.ts'
 import { member } from './member.ts'
+import { portalWish } from './wish.ts'
 
 /*
  * Entwicklerportal › GitHub: weitere Repos neben dem Portal-Repo (das kommt aus NUXT_GITHUB_REPO), z. B. Mods oder
@@ -70,6 +71,26 @@ export const githubChange = mysqlTable('github_change', {
 }, t => [
   uniqueIndex('github_change_ref_uq').on(t.repoId, t.ref),
   index('github_change_status_idx').on(t.status, t.mergedAt),
+])
+
+export const PULL_REVIEW_VERDICTS = ['tested', 'broken'] as const
+
+/**
+ * Entwicklerportal › 03 GitHub: Testvermerke an PRs des Portal-Repos („getestet“ oder „fehlerhaft“, optional mit
+ * Kommentar). Jeder Vermerk bleibt als Verlauf stehen; es gilt der neueste. `headSha` hält fest, welcher Stand getestet
+ * wurde (neue Commits danach machen den Vermerk „älter“). Aus einem Fehler-Vermerk kann ein BUG-Ticket entstehen.
+ */
+export const githubPullReview = mysqlTable('github_pull_review', {
+  id: pk(),
+  number: int({ unsigned: true }).notNull(),
+  verdict: mysqlEnum(PULL_REVIEW_VERDICTS).notNull(),
+  comment: varchar({ length: 2000 }).notNull().default(''),
+  headSha: varchar({ length: 40 }).notNull(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  wishId: fk().references(() => portalWish.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [
+  index('github_pull_review_number_idx').on(t.number, t.createdAt),
 ])
 
 export type GithubRepoRow = typeof githubRepo.$inferSelect

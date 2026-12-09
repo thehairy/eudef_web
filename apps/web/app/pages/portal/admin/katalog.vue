@@ -38,7 +38,9 @@ async function add(kind: Kind) {
 const remove = (kind: Kind, id: number, name: string) => send({ op: 'remove', kind, id }, `„${name}“ entfernt.`)
 
 /* Funkgerät: Reichweite, Einstellart, Band; jede Änderung speichert das ganze Gerät */
-interface RadioRow { id: number, name: string, reach: 'kurz' | 'lang', tuning: 'mhz' | 'kanal', bandMin: number | null, bandMax: number | null, recMin: number | null, recMax: number | null, blocks: number | null, channels: number | null }
+type Tuning = 'mhz' | 'kanal' | 'preset'
+interface RadioRow { id: number, name: string, reach: 'kurz' | 'lang', tuning: Tuning, bandMin: number | null, bandMax: number | null, recMin: number | null, recMax: number | null, blocks: number | null, channels: number | null, stepKhz: number | null, channelLabel: string | null, freeLabel: string | null }
+const text = (e: Event) => (e.target as HTMLInputElement).value.trim() || null
 const num = (e: Event) => {
   const v = (e.target as HTMLInputElement).value.trim().replace(',', '.')
   return v === '' || !Number.isFinite(Number(v)) ? null : Number(v)
@@ -47,7 +49,7 @@ const num = (e: Event) => {
 const half = (a: number | null, b: number | null) => ((a === null) === (b === null) ? null : `(${a === null ? 'Von' : 'Bis'}-Wert fehlt, noch keine Prüfung)`)
 function saveRadio(r: RadioRow, patch: Partial<RadioRow>) {
   const x = { ...r, ...patch }
-  return send({ op: 'radioDevice', id: r.id, reach: x.reach, tuning: x.tuning, bandMin: x.bandMin, bandMax: x.bandMax, recMin: x.recMin, recMax: x.recMax, blocks: x.blocks, channels: x.channels }, `${r.name} gespeichert.`)
+  return send({ op: 'radioDevice', id: r.id, reach: x.reach, tuning: x.tuning, bandMin: x.bandMin, bandMax: x.bandMax, recMin: x.recMin, recMax: x.recMax, blocks: x.blocks, channels: x.channels, stepKhz: x.stepKhz, channelLabel: x.channelLabel, freeLabel: x.freeLabel }, `${r.name} gespeichert.`)
 }
 
 /* Namen direkt in der Liste ändern; bei Fehler den alten Namen wieder einsetzen */
@@ -362,13 +364,16 @@ const LISTS = computed(() => [
                 :model-value="r.tuning"
                 :aria-label="`Einstellung ${r.name}`"
                 :disabled="busy"
-                @update:model-value="(v: unknown) => saveRadio(r, { tuning: v as 'mhz' | 'kanal' })"
+                @update:model-value="(v: unknown) => saveRadio(r, { tuning: v as Tuning })"
               >
                 <option value="mhz">
                   MHz
                 </option>
                 <option value="kanal">
                   Block / Kanal
+                </option>
+                <option value="preset">
+                  Kanal oder frei
                 </option>
               </EuInput>
               <span class="font-mono text-[11px] text-ink-dim">{{ r.used ? `${r.used}× genutzt` : 'nicht genutzt' }}</span>
@@ -398,7 +403,44 @@ const LISTS = computed(() => [
               </EuButton>
             </div>
             <div
-              v-if="r.tuning === 'mhz'"
+              v-if="r.tuning === 'preset'"
+              class="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted"
+            >
+              <EuInput
+                size="s"
+                class="w-20"
+                :value="r.channelLabel ?? ''"
+                placeholder="Kanal"
+                maxlength="16"
+                :aria-label="`Bezeichnung Kanalwahl ${r.name}`"
+                :disabled="busy"
+                @change="(e: Event) => saveRadio(r, { channelLabel: text(e) })"
+              />
+              1 bis
+              <EuInput
+                size="s"
+                class="w-16 font-mono"
+                inputmode="numeric"
+                :value="r.channels ?? ''"
+                :aria-label="`Kanäle ${r.name}`"
+                :disabled="busy"
+                @change="(e: Event) => saveRadio(r, { channels: num(e) })"
+              />
+              oder frei als
+              <EuInput
+                size="s"
+                class="w-20"
+                :value="r.freeLabel ?? ''"
+                placeholder="Frei"
+                maxlength="16"
+                :aria-label="`Bezeichnung freie Frequenz ${r.name}`"
+                :disabled="busy"
+                @change="(e: Event) => saveRadio(r, { freeLabel: text(e) })"
+              />
+              mit Frequenz
+            </div>
+            <div
+              v-if="r.tuning !== 'kanal'"
               class="flex flex-wrap items-center gap-x-4 gap-y-2 text-[12px] text-ink-muted"
             >
               <span class="flex items-center gap-1.5">
@@ -431,6 +473,19 @@ const LISTS = computed(() => [
                 />
                 MHz <span class="text-ink-dim">{{ half(r.recMin, r.recMax) ?? '(sonst gelb)' }}</span>
               </span>
+              <span class="flex items-center gap-1.5">
+                Raster
+                <EuInput
+                  size="s"
+                  class="w-16 font-mono"
+                  inputmode="numeric"
+                  :value="r.stepKhz ?? ''"
+                  :aria-label="`Raster ${r.name}`"
+                  :disabled="busy"
+                  @change="(e: Event) => saveRadio(r, { stepKhz: num(e) })"
+                />
+                kHz <span class="text-ink-dim">(± springt so weit, sonst rot)</span>
+              </span>
             </div>
             <div
               v-else
@@ -459,7 +514,7 @@ const LISTS = computed(() => [
             </div>
           </div>
           <p class="m-0 border-b border-line px-5 py-3 text-[12px] text-ink-dim">
-            Leere Felder = keine Prüfung. Abweichende Frequenzen bleiben erlaubt, etwa bei anderer Modliste. Standard gilt je Reichweite: neue Teams und Trupps bekommen das Shortrange-Gerät, Longrange-Netze das Longrange-Gerät.
+            Leere Felder = keine Prüfung. Abweichende Frequenzen bleiben erlaubt, etwa bei anderer Modliste. Standard gilt je Reichweite: neue Teams und Trupps bekommen das Shortrange-Gerät, Longrange-Netze das Longrange-Gerät. „Kanal oder frei“ passt für SEM 52 SL (Kanal 1–12 oder Kanal H) und SEM 70 (AKW 001–999 oder HW): im Funkplan wählt man je Netz Kanal oder freie Frequenz.
           </p>
           <form
             class="flex flex-wrap items-end gap-3 p-4"

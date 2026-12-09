@@ -14,13 +14,17 @@ const Body = z.discriminatedUnion('op', [
     op: z.literal('radioDevice'),
     id: z.number().int().positive(),
     reach: z.enum(['kurz', 'lang']),
-    tuning: z.enum(['mhz', 'kanal']),
+    tuning: z.enum(['mhz', 'kanal', 'preset']),
     bandMin: MHz,
     bandMax: MHz,
     recMin: MHz,
     recMax: MHz,
     blocks: z.number().int().min(1).max(999).nullable(),
     channels: z.number().int().min(1).max(999).nullable(),
+    // Fehlen Raster und Bezeichnungen (ältere Clients), bleiben die gespeicherten Werte
+    stepKhz: z.number().int().min(1).max(1000).nullable().optional(),
+    channelLabel: z.string().max(16).nullable().optional(),
+    freeLabel: z.string().max(16).nullable().optional(),
   }),
 ])
 

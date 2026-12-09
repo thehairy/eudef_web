@@ -35,6 +35,8 @@ export interface StoredGroup {
   /** `radio` des Trupps: wie beim Team, fehlt es, bleibt der gespeicherte Wert */
   squads: { key: string, name: string, note: string, radio?: s.RadioSetting | null }[]
   slots: StoredSlot[]
+  /** Nur Presets, nur lesend: deaktiviert (nicht beim Missionsbau angeboten). Ändern nur über setPresetDisabled. */
+  disabled?: boolean
 }
 
 export type SlotListOwner = { teamSetId: number } | { missionId: number }
@@ -85,12 +87,13 @@ export async function loadSlotList(db: Db, owner: SlotListOwner): Promise<Stored
 
 /** Presets (Gruppen ohne Vorlage und Mission): Standard-Presets (ohne Besitzer) oder eigene */
 export async function loadPresets(db: Db, ownerMemberId: number | null): Promise<StoredGroup[]> {
-  const ids = await db.select({ id: s.slotGroup.id }).from(s.slotGroup).where(and(
+  const ids = await db.select({ id: s.slotGroup.id, disabled: s.slotGroup.disabled }).from(s.slotGroup).where(and(
     isNull(s.slotGroup.teamSetId),
     isNull(s.slotGroup.missionId),
     ownerMemberId === null ? isNull(s.slotGroup.ownerMemberId) : eq(s.slotGroup.ownerMemberId, ownerMemberId),
   ))
-  return loadGroups(db, { groupIds: ids.map(x => x.id) })
+  const off = new Set(ids.filter(x => x.disabled).map(x => x.id))
+  return (await loadGroups(db, { groupIds: ids.map(x => x.id) })).map(g => ({ ...g, disabled: off.has(g.id!) }))
 }
 
 async function saveGroupContent(db: Db, groupId: number, g: StoredGroup) {

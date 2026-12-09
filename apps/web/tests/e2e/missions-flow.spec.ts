@@ -524,6 +524,11 @@ test.describe('Missionen (Ablauf)', () => {
     // Desktop und Mobil legen parallel Presets für alle an: die eigene Zeile über den Namen suchen, nicht über .last()
     const presetRow = page.getByTestId('preset-row').filter({ has: page.locator(`input[value="E2E-Preset ${v}"]`) })
     await expect(presetRow).toHaveCount(1)
+    // Deaktivieren: Preset bleibt in der Liste, markiert
+    await presetRow.getByTestId('preset-toggle').click()
+    await expect(page.getByText('Preset deaktiviert.', { exact: true })).toBeVisible()
+    await expect(presetRow).toContainText('Deaktiviert')
+    await expect(presetRow.getByTestId('preset-toggle')).toHaveText('Aktivieren')
     await presetRow.getByRole('button', { name: 'Löschen', exact: true }).click()
     await expect(page.getByText('Preset gelöscht.', { exact: true })).toBeVisible()
 

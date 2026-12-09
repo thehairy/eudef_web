@@ -31,6 +31,8 @@ const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filt
 const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
 
+/* Deaktivierte Vorlagen werden nicht angeboten; nur die eines Entwurfs bzw. einer Überarbeitung bleibt sichtbar */
+const offeredSets = computed(() => (lists.value?.teamSets ?? []).filter(t => !t.disabled || t.id === teamSetId.value))
 const setSig = ref('')
 const setGroups = (id: number | null) => {
   const t = lists.value?.teamSets.find(x => x.id === id)
@@ -78,7 +80,7 @@ if (draft && lists.value) {
   briefing.value = d.briefing ?? {}
 }
 else if (lists.value && !fromId.value) {
-  useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets[0]?.id ?? null)
+  useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets.find(t => !t.disabled)?.id ?? null)
   if (myId.value) details.value.zeusIds = [myId.value]
   details.value.builderId = myId.value
   details.value.loadoutId = lists.value.loadouts[0]?.id ?? null
@@ -343,11 +345,11 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                   @change="pickSet"
                 >
                   <option
-                    v-for="t in lists.teamSets"
+                    v-for="t in offeredSets"
                     :key="t.id"
                     :value="t.id"
                   >
-                    {{ t.own ? 'Meine: ' : '' }}{{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}
+                    {{ t.own ? 'Meine: ' : '' }}{{ t.name }}{{ t.isStandard ? ' (Vorschlag)' : '' }}{{ t.disabled ? ' (deaktiviert)' : '' }}
                   </option>
                 </EuInput>
                 <span class="text-[12px] text-ink-muted">Bereiche werden gegen diese Vorlage geprüft.</span>
