@@ -22,7 +22,7 @@ const STALE_MS = 24 * 3_600_000
 export const OUTBOX_KINDS = ['discord.dm', 'discord.post', 'discord.personnel', 'discord.sanction', 'discord.slotsOpened'] as const
 
 export interface PostPayload {
-  /** 'changelog' = Changelog-Channel aus den Einstellungen; sonst `channelId` */
+  /** 'changelog' = `channelId` aus der Nachricht, sonst Changelog-Channel aus den Einstellungen; sonst `channelId` */
   target: 'changelog' | 'channel'
   channelId?: string
   message: MessageInput
@@ -162,7 +162,7 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
       }
       else {
         const p = row.payload as unknown as PostPayload
-        const channelId = p.target === 'changelog' ? rt.settings.changelog.channelId : p.channelId
+        const channelId = p.target === 'changelog' ? p.channelId || rt.settings.changelog.channelId : p.channelId
         if (!channelId || !p.message) {
           await drop(row, 'Kein Channel eingestellt')
           continue
@@ -180,19 +180,21 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
 
   if (personnel.length) {
     const target = rt.settings.personnel
-    if (!target.channelId) {
+    const tpl = await messageConfig(db, 'person.personnel')
+    // Channel aus der Nachricht, sonst der Personalankündigung
+    const channelId = tpl?.channelId || target.channelId
+    if (!channelId) {
       for (const row of personnel) await drop(row, 'Kein Channel für die Personalankündigung eingestellt')
     }
     else {
       const items = personnel.map(r => r.payload as unknown as PersonnelPayload)
       try {
         const ids = target.mentionMembers ? await confirmedDiscordIds(db, items.map(i => i.memberId)) : new Map<number, string>()
-        const tpl = await messageConfig(db, 'person.personnel')
         const msg = tpl
           ? buildMessage(tpl, personnelVars(items, ids), { pingRoleId: target.pingRoleId || undefined, mentionUserIds: [...ids.values()] })
           : null
         // Inzwischen ausgeschaltet: liegen lassen bringt nichts, also erledigt ohne Post
-        if (msg && hasContent(msg)) await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, target.channelId, msg, deps.fetcher)
+        if (msg && hasContent(msg)) await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, channelId, msg, deps.fetcher)
         await done(personnel.map(r => r.id))
         if (msg) sent += personnel.length
       }

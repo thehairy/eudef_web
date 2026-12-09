@@ -176,7 +176,10 @@ function discordTimeTag(d: Date) {
 async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Date) {
   const discord = await loadStoredSettings(db)
   const [startTpl, endTpl] = await Promise.all([messageConfig(db, 'portal.statusStart'), messageConfig(db, 'portal.statusEnd')])
-  const canPost = discord.enabled && Boolean(startTpl) && Boolean(st.discord.channelId)
+  // Channel aus der Nachricht, sonst aus Verbindungen → Status; die Entwarnung ohne eigenen Channel dorthin, wo die Meldung stand
+  const startChannel = startTpl?.channelId || st.discord.channelId
+  const endChannel = endTpl?.channelId || startChannel
+  const canPost = discord.enabled && Boolean(startTpl) && Boolean(startChannel)
   let posted = 0
   const list = await db.select().from(s.statusNotice).where(and(
     or(isNull(s.statusNotice.discordEndedAt), and(eq(s.statusNotice.notifyAll, true), isNull(s.statusNotice.notifiedAt))),
@@ -209,7 +212,7 @@ async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Dat
         text: n.body,
         link,
       }
-      await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: buildMessage(startTpl!, vars, { pingRoleId: n.kind === 'info' ? undefined : ping }) }, now)
+      await enqueuePost(db, { target: 'channel', channelId: startChannel, message: buildMessage(startTpl!, vars, { pingRoleId: n.kind === 'info' ? undefined : ping }) }, now)
       await db.update(s.statusNotice).set({ discordStartedAt: now }).where(eq(s.statusNotice.id, n.id))
       posted++
     }
@@ -217,7 +220,7 @@ async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Dat
       if (endTpl) {
         const kopf = n.kind === 'incident' ? `🟢 Behoben: ${n.title}` : n.kind === 'maintenance' ? `🟢 Wartung beendet: ${n.title}` : `Beendet: ${n.title}`
         const dauer = formatOutage((n.resolvedAt ?? n.endsAt ?? now).getTime() - n.startsAt.getTime())
-        await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: buildMessage(endTpl, { kopf, titel: n.title, dienste: services, dauer, link }) }, now)
+        await enqueuePost(db, { target: 'channel', channelId: endChannel, message: buildMessage(endTpl, { kopf, titel: n.title, dienste: services, dauer, link }) }, now)
         posted++
       }
       await db.update(s.statusNotice).set({ discordEndedAt: now }).where(eq(s.statusNotice.id, n.id))

@@ -99,7 +99,10 @@ export interface MessageDef {
   deliveries: readonly MessageDelivery[]
   /** Wo der Channel eingestellt wird, wenn er nicht in der Nachricht selbst steht */
   channelHint: string
-  /** Ziel „Channel“ ohne eigenen Channel: dieser Channel aus den Einstellungen (Beschreibung); sonst Pflicht */
+  /**
+   * Channel in der Nachricht wählbar; ohne Auswahl dieser Channel aus den Einstellungen (Beschreibung).
+   * Personenbezogen nur beim Ziel „Channel“ (ohne Angabe dort Pflicht), sonst immer.
+   */
   channelFallback?: string
   /** Die Einstellungen kennen eine Ping-Rolle für diese Nachricht (Ping „Wie in den Einstellungen“) */
   settingsPing?: boolean
@@ -170,7 +173,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     description: 'Erste Nachricht im Channel jeder veröffentlichten Mission. Ändern sich Mission oder Vorlage, bearbeitet der Bot sie beim nächsten Takt.',
     personal: false,
     deliveries: [],
-    channelHint: 'Missions-Channel (Kategorie unter Einstellungen → Missions-Channels)',
+    channelHint: 'eigener Channel der jeweiligen Mission (Kategorie unter Einstellungen → Missions-Channels)',
     placeholders: MISSION_PH,
     sample: {},
     defaults: cfg(true, missionText.replace('\n{link}', '\n{hinweis}\n{link}'), { format: 'v2', components: missionV2('', '{hinweis}') }),
@@ -182,7 +185,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     description: 'Sobald die Anmeldung öffnet, im Missions-Channel.',
     personal: false,
     deliveries: [],
-    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
     settingsPing: true,
     placeholders: MISSION_PH,
     sample: {},
@@ -195,7 +198,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     description: 'Zum Zeitpunkt des UPs im Missions-Channel (nicht nachgeholt, wenn der Takt mehr als eine Stunde zu spät kommt).',
     personal: false,
     deliveries: [],
-    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
     settingsPing: true,
     placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, z. B. 1st UP' }],
     sample: { up: '1st UP' },
@@ -208,7 +211,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     description: 'Wenn Zeus oder Missionsleitung eine Gruppe „Bei Bedarf“ freigibt oder nachträglich Slots anlegt (veröffentlichte Missionen), im Missions-Channel. Gesammelt: höchstens eine Nachricht im eingestellten Abstand.',
     personal: false,
     deliveries: [],
-    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
     settingsPing: true,
     interval: 'Höchstens alle so viele Minuten eine Nachricht je Mission; was dazwischen geöffnet wird, kommt gesammelt in die nächste.',
     placeholders: [...MISSION_PH, { key: 'slots', label: 'Geöffnete Slots je Team, je Zeile' }, { key: 'anzahl', label: 'Anzahl geöffneter Slots' }],
@@ -222,7 +225,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     description: 'Knopf „Server offen“ für Zeus und Missionsleitung auf der Missionsseite; Post in den Missions-Channel. Aus = der Knopf verschwindet.',
     personal: false,
     deliveries: [],
-    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    channelHint: 'eigener Channel der jeweiligen Mission, Ping-Rolle unter Einstellungen → Missions-Channels',
     settingsPing: true,
     placeholders: [...MISSION_PH, { key: 'notiz', label: 'Zusatztext aus dem Knopf' }, { key: 'von', label: 'Wer den Knopf gedrückt hat' }],
     sample: { notiz: 'Passwort wie immer.', von: 'Muster' },
@@ -236,6 +239,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Archiv (Einstellungen → Missions-Channels)',
+    channelFallback: 'Archiv-Channel aus den Einstellungen',
     placeholders: ARCHIVE_PH,
     sample: {},
     defaults: cfg(true, `**{status}**\n${missionText}`, { format: 'v2', components: missionV2('**{status}**\n') }),
@@ -248,6 +252,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Archiv (Einstellungen → Missions-Channels)',
+    channelFallback: 'Archiv bzw. Beitrag der Mission im Archiv',
     placeholders: [
       ...MISSION_PH,
       { key: 'ergebnis', label: 'Ergebnis aus dem AAR' },
@@ -287,6 +292,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Archiv (Einstellungen → Missions-Channels)',
+    channelFallback: 'Archiv bzw. Beitrag der Mission im Archiv',
     placeholders: [
       ...MISSION_PH,
       { key: 'gesamt', label: 'Gesamtbewertung (Mittel der Sterne-Fragen) mit Vergleich, z. B. 3,5 (Vorherige Mission: 4,0)' },
@@ -316,6 +322,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Bingo-Channel (Einstellungen → Missions-Bingo)',
+    channelFallback: 'Bingo-Channel aus den Einstellungen',
     settingsPing: true,
     placeholders: [
       { key: 'titel', label: 'Titel der Mission' },
@@ -371,6 +378,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: true,
     deliveries: ['channel', 'dm'],
     channelHint: 'Channel und Ping unter Einstellungen → Personalankündigung',
+    channelFallback: 'Channel der Personalankündigung',
     settingsPing: true,
     placeholders: [
       { key: 'liste', label: 'Alle Rangänderungen, je Zeile (in der Direktnachricht nur die eigene)' },
@@ -593,6 +601,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Channel und Ping unter Einstellungen → Changelog',
+    channelFallback: 'Changelog-Channel aus den Einstellungen',
     settingsPing: true,
     placeholders: [
       { key: 'titel', label: 'Titel der Ausgabe' },
@@ -622,6 +631,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Channel und Ping unter Verbindungen → Status',
+    channelFallback: 'Status-Channel aus Verbindungen → Status',
     settingsPing: true,
     placeholders: [
       { key: 'kopf', label: 'Symbol und Art mit Titel, z. B. 🔴 Störung: TeamSpeak' },
@@ -644,6 +654,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Channel unter Verbindungen → Status',
+    channelFallback: 'Channel der Störungsmeldung',
     placeholders: [
       { key: 'kopf', label: 'Symbol und Art mit Titel, z. B. 🟢 Behoben: TeamSpeak' },
       { key: 'titel', label: 'Titel der Meldung' },
@@ -779,7 +790,8 @@ export function normalizeMessageConfigs(value: unknown, legacy: LegacySwitches =
     if (!def.interval) c.intervalMinutes = 0
     if (!def.personal) {
       c.delivery = 'channel'
-      c.channelId = ''
+      // Eigener Channel nur, wo die Nachricht einen Ersatz aus den Einstellungen kennt (nicht die Missions-Channels)
+      if (!def.channelFallback) c.channelId = ''
     }
   }
   // Altbestand aus PR #101: nur die Bausteine von Missions-Channel und Archiv
