@@ -139,7 +139,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey, true))
         </EuField>
       </div>
       <p class="m-0 text-[12px] text-ink-dim">
-        Landet als BUG-xx unter 09 Tickets (Spalte „Neu“). Die Fehlergruppe zeigt dann die Ticketnummer und zählt neue Vorkommen weiter.
+        Landet als BUG-xx unter 07 Tickets (Spalte „Neu“). Die Fehlergruppe zeigt dann die Ticketnummer und zählt neue Vorkommen weiter.
       </p>
       <div class="flex flex-wrap justify-end gap-2">
         <EuButton

@@ -91,7 +91,7 @@ async function download() {
       v-else-if="info?.allowed === false"
       class="m-0 text-[12px] text-ink-muted"
     >
-      Sicherungen ziehen nur Personen auf der Schreib-Liste der Datenbank (06 Datenbank).
+      Sicherungen ziehen nur Personen auf der Schreib-Liste der Datenbank (10 Datenbank).
     </p>
     <p
       v-else-if="!compact"

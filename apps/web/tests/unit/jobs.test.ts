@@ -15,7 +15,7 @@ describe('Takt der Hintergrund-Jobs', () => {
     ])
   })
 
-  it('jeder Job hat eine Beschreibung für Entwicklerportal › 04 Jobs', () => {
+  it('jeder Job hat eine Beschreibung für Entwicklerportal › 03 Jobs', () => {
     expect(JOBS.filter(j => !jobKnown(j.name)).map(j => j.name)).toEqual([])
   })
 

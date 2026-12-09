@@ -25,7 +25,7 @@ defineProps<{ p: Pick<PresencePerson, 'id' | 'superuser' | 'viewAs' | 'typing' |
       v-if="p.viewAs"
       size="s"
       variant="reserve"
-      title="08 Als Mitglied ansehen läuft"
+      title="11 Als Mitglied ansehen läuft"
     >
       Als {{ p.viewAs }}
     </EuChip>

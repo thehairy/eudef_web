@@ -109,7 +109,7 @@ const JOB_INFO: Record<string, JobInfo> = {
   'errors:prune': { text: 'Fehlerprotokoll kürzen', fields: { events: 'Vorkommen gelöscht', closed: 'erwartete geschlossen' } },
   'db:snapshot': { text: 'Tabellengrößen messen', fields: { tables: 'Tabellen', pruned: 'alte Messungen', migrations: 'neue Migrationen' } },
   'db:log-prune': { text: 'Datenbank-Protokoll und Änderungen kürzen (180 Tage)', fields: { deleted: 'Einträge gelöscht', writes: 'Änderungen gelöscht' } },
-  'presence:tick': { text: '11 Im Portal: Verlauf zählen, Tabs und Spuren nach 30 min löschen' },
+  'presence:tick': { text: '05 Im Portal: Verlauf zählen, Tabs und Spuren nach 30 min löschen' },
   'dev:view-as': { text: 'Abgelaufene „Als Mitglied ansehen“ schließen', unit: 'Ansichten geschlossen' },
 }
 

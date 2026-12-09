@@ -13,6 +13,8 @@ export interface PortalNavItem {
   superuser?: boolean
   /** Unterpunkte (die folgenden sub-Einträge) ein- und ausklappbar, standardmäßig eingeklappt */
   collapsible?: boolean
+  /** Überschrift einer Gruppe, steht über diesem Punkt (Entwicklerportal: Betrieb, Entwicklung, Daten) */
+  heading?: string
 }
 
 export interface PortalNavGroup {
@@ -52,20 +54,23 @@ export const PORTAL_NAV: PortalNavItem[] = [
 
 /**
  * Entwicklerportal (/entwickler), nur für Superuser: eigene Seitenleiste, getrennt vom Einsatzportal.
- * Nummern wie im Mockup (07.12.2026); weitere Seiten (Deploy, Jobs, Fehlerprotokoll …) folgen.
+ * Seit 09.12.2026 in Gruppen (Betrieb, Entwicklung, Daten) mit Überschrift und danach neu nummeriert.
  */
 export const DEV_NAV: PortalNavItem[] = [
   { no: '01', label: 'Übersicht', to: '/entwickler' },
-  { no: '02', label: 'Deploy', to: '/entwickler/deploy' },
-  { no: '03', label: 'GitHub', to: '/entwickler/github' },
-  { no: '04', label: 'Jobs', to: '/entwickler/jobs' },
-  { no: '05', label: 'Fehlerprotokoll', to: '/entwickler/fehler' },
-  { no: '06', label: 'Datenbank', to: '/entwickler/datenbank' },
-  { no: '07', label: 'Feature-Schalter', to: '/entwickler/schalter' },
-  { no: '08', label: 'Als Mitglied ansehen', to: '/entwickler/ansicht' },
-  { no: '09', label: 'Tickets', to: '/entwickler/tickets' },
-  { no: '10', label: 'Rechenregeln', to: '/entwickler/rechenregeln' },
-  { no: '11', label: 'Im Portal', to: '/entwickler/im-portal' },
+  // Betrieb: was gerade läuft und was kaputt ist
+  { no: '02', label: 'Deploy', to: '/entwickler/deploy', heading: 'Betrieb' },
+  { no: '03', label: 'Jobs', to: '/entwickler/jobs' },
+  { no: '04', label: 'Fehlerprotokoll', to: '/entwickler/fehler' },
+  { no: '05', label: 'Im Portal', to: '/entwickler/im-portal' },
+  // Entwicklung: Code, Planung und was sich umschalten lässt
+  { no: '06', label: 'GitHub', to: '/entwickler/github', heading: 'Entwicklung' },
+  { no: '07', label: 'Tickets', to: '/entwickler/tickets' },
+  { no: '08', label: 'Feature-Schalter', to: '/entwickler/schalter' },
+  { no: '09', label: 'Rechenregeln', to: '/entwickler/rechenregeln' },
+  // Daten: Datenbank und das Portal mit fremden Rechten
+  { no: '10', label: 'Datenbank', to: '/entwickler/datenbank', heading: 'Daten' },
+  { no: '11', label: 'Als Mitglied ansehen', to: '/entwickler/ansicht' },
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */

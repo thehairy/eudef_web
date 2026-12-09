@@ -2,12 +2,12 @@
 
 Stundenberechnung und Beförderungsvoraussetzungen gibt es in Versionen. Eine Änderung an der Rechnung geht nicht
 sofort live, sondern läuft erst im Schatten mit, wird dann umgeschaltet und zuletzt aufgelöst. Gesteuert wird das im
-Entwicklerportal unter **10 Rechenregeln** (nur Superuser).
+Entwicklerportal unter **09 Rechenregeln** (nur Superuser).
 
 | Schritt | Was passiert | Wo |
 | --- | --- | --- |
 | Schatten | Die neue Version ist deployt, zählt aber nicht. Die Seite zeigt je Person alt und neu und die Folgen eines Umschaltens. | Code + Deploy |
-| Umschalten | Ab sofort zählt die neue Version für alle, die alte rechnet als Rückfall mit. Zurück geht jederzeit. | 10 Rechenregeln |
+| Umschalten | Ab sofort zählt die neue Version für alle, die alte rechnet als Rückfall mit. Zurück geht jederzeit. | 09 Rechenregeln |
 | Auflösen | Zählt die neue Version seit 14 Tagen ohne Zurückschalten, zeigt die Seite „Auflösen“. Dann die alte Version im Code entfernen. | Code + Deploy |
 
 Umschalten ändert keine gespeicherten Daten: Stunden und Beförderungsstand werden bei jedem Aufruf aus den Rohdaten

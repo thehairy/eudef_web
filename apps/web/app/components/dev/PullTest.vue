@@ -190,7 +190,7 @@ async function remove(r: Review) {
             </EuInput>
           </EuField>
           <p class="m-0 basis-full text-[12px] text-ink-dim">
-            Landet als BUG-xx unter 09 Tickets (Spalte „Neu“), mit PR-Nummer im Titel und deinem Kommentar als Beschreibung.
+            Landet als BUG-xx unter 07 Tickets (Spalte „Neu“), mit PR-Nummer im Titel und deinem Kommentar als Beschreibung.
           </p>
         </div>
       </template>

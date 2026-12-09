@@ -112,7 +112,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         v-if="p.viewAs"
         class="m-0 text-[13px] text-warn-text"
       >
-        Sieht das Portal gerade als {{ p.viewAs }} (08 Als Mitglied ansehen).
+        Sieht das Portal gerade als {{ p.viewAs }} (11 Als Mitglied ansehen).
       </p>
       <div class="mt-1 flex flex-wrap gap-2">
         <EuButton
@@ -274,7 +274,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             v-if="p.errors"
             to="/entwickler/fehler"
             class="text-danger-text"
-          >{{ p.errors }} in dieser Sitzung · 05 Fehlerprotokoll</NuxtLink>
+          >{{ p.errors }} in dieser Sitzung · 04 Fehlerprotokoll</NuxtLink>
           <template v-else>
             keine
           </template>

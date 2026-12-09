@@ -66,7 +66,7 @@ export async function canBackup(db: Db, actor: Actor): Promise<boolean> {
 }
 
 export async function assertCanBackup(db: Db, actor: Actor) {
-  if (!(await canBackup(db, actor))) throw new ServiceError('Sicherungen ziehen nur Personen auf der Schreib-Liste der Datenbank (06 Datenbank › Protokoll/Schreiben).', 403)
+  if (!(await canBackup(db, actor))) throw new ServiceError('Sicherungen ziehen nur Personen auf der Schreib-Liste der Datenbank (10 Datenbank › Protokoll/Schreiben).', 403)
 }
 
 /** Schreibt die ganze Datenbank als SQL in `out` (UTF-8). Wirft bei Fehlern; `out` schließt der Aufrufer. */

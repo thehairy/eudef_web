@@ -18,7 +18,7 @@ describe('Online-Status im Portal', () => {
   })
 })
 
-describe('11 Im Portal: Pfad, Gerät, Viertelstunde', () => {
+describe('05 Im Portal: Pfad, Gerät, Viertelstunde', () => {
   it('ersetzt Kennungen außer bei Missionen und schneidet Abfrage ab', () => {
     expect(presencePath('/portal/mitglieder/42?tab=hours')).toBe('/portal/mitglieder/:id')
     expect(presencePath('/portal/missionen/17#slots')).toBe('/portal/missionen/17')

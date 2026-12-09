@@ -204,7 +204,7 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
                 @add="addTester"
               />
               <span class="text-[12px] leading-[1.45] text-ink-dim">
-                Tester sehen an neuen Teilen „BETA“ und einen Knopf „Rückmeldung“. Die Rückmeldung landet als FED-Ticket unter 09 Tickets.
+                Tester sehen an neuen Teilen „BETA“ und einen Knopf „Rückmeldung“. Die Rückmeldung landet als FED-Ticket unter 07 Tickets.
                 Superuser sehen Schalter in der Stufe „Tester“ ohnehin.
               </span>
             </div>

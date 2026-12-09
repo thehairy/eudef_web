@@ -51,9 +51,9 @@ Den Takt gibt der Website-Prozess jede Minute (Nitro-Task `jobs:tick`); welche J
 | `uploads:prune` | täglich 03:50 | Hochgeladene Dateien (Tabelle `upload`), auf die nichts mehr zeigt, nach einem Tag löschen |
 | `status:prune` | täglich 04:00 | Messwerte des Serverstatus nach 35 Tagen, Meldungen nach einem Jahr löschen |
 | `errors:prune` | täglich 04:15 | Fehlerprotokoll (Entwicklerportal 05): einzelne Vorkommen nach 30 Tagen löschen, Gruppen bleiben; „Nach Deploy erwartet“ nach 2 h Ruhe schließen |
-| `db:snapshot` | täglich 04:30 | Entwicklerportal › 06 Datenbank: Größe je Tabelle messen (Wachstum, Prognose), Messungen nach 400 Tagen löschen |
-| `db:log-prune` | täglich 04:45 | Entwicklerportal › 06 Datenbank: Protokoll des Datenbank-Werkzeugs nach 180 Tagen löschen |
-| `dev:view-as` | jede Minute | Entwicklerportal › 08 Als Mitglied ansehen: abgelaufene Ansichten (30 min) schließen und protokollieren |
+| `db:snapshot` | täglich 04:30 | Entwicklerportal › 10 Datenbank: Größe je Tabelle messen (Wachstum, Prognose), Messungen nach 400 Tagen löschen |
+| `db:log-prune` | täglich 04:45 | Entwicklerportal › 10 Datenbank: Protokoll des Datenbank-Werkzeugs nach 180 Tagen löschen |
+| `dev:view-as` | jede Minute | Entwicklerportal › 11 Als Mitglied ansehen: abgelaufene Ansichten (30 min) schließen und protokollieren |
 | `sanctions:decay` | täglich 03:15 | abgebaute Sanktionspunkte in der Akte vermerken (SA-15) |
 | `privacy:retention` | täglich 03:30 | Login-IPs nach 90 Tagen, abgelaufene Sitzungen, Ehemalige 12 Monate nach dem Austritt, Terminanfragen von Anwärtern nach 90 Tagen löschen (DS-02, DS-12) |
 

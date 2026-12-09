@@ -179,12 +179,12 @@ export const TICKET_LIMITS = {
 /** Kennzeichen der eingebauten Seiten im Entwicklerportal, auf die Preset-Punkte verweisen können */
 export const TICKET_LINK_TARGETS: { path: string, label: string }[] = [
   { path: '/entwickler/deploy', label: '02 Deploy' },
-  { path: '/entwickler/github', label: '03 GitHub' },
-  { path: '/entwickler/jobs', label: '04 Jobs' },
-  { path: '/entwickler/fehler', label: '05 Fehlerprotokoll' },
-  { path: '/entwickler/datenbank', label: '06 Datenbank' },
-  { path: '/entwickler/schalter', label: '07 Feature-Schalter' },
-  { path: '/entwickler/ansicht', label: '08 Als Mitglied' },
+  { path: '/entwickler/jobs', label: '03 Jobs' },
+  { path: '/entwickler/fehler', label: '04 Fehlerprotokoll' },
+  { path: '/entwickler/github', label: '06 GitHub' },
+  { path: '/entwickler/schalter', label: '08 Feature-Schalter' },
+  { path: '/entwickler/datenbank', label: '10 Datenbank' },
+  { path: '/entwickler/ansicht', label: '11 Als Mitglied' },
   { path: '/portal/changelog/redaktion', label: '07.2 Redaktion' },
 ]
 
@@ -263,7 +263,7 @@ export function defaultTicketConfig(): TicketConfig {
         { t: 'Lokal auf Kopie der Live-Daten getestet', req: true, after: false, link: '' },
         { t: 'Rückweg überlegt (was, wenn sie scheitert?)', req: false, after: false, link: '' },
         { t: 'Vor dem Deploy: Sicherung heruntergeladen', req: true, after: true, link: '/entwickler/deploy' },
-        { t: 'Nach dem Deploy: Migration in 06 Datenbank als eingespielt', req: true, after: true, link: '/entwickler/datenbank' },
+        { t: 'Nach dem Deploy: Migration in 10 Datenbank als eingespielt', req: true, after: true, link: '/entwickler/datenbank' },
       ] },
       { id: 'privacy', name: 'Datenschutz-Anfrage', kinds: ['feedback', 'wish'], components: [], auto: 'none', priority: 'high', labels: ['datenschutz'], dueDays: 30, body: 'Wer fragt was an (Auskunft, Löschung, Berichtigung)?\n\nEingegangen am:', note: 'Fälligkeit +30 Tage (gesetzliche Frist)', items: [
         { t: 'Person eindeutig zugeordnet (Discord-Konto)', req: true, after: false, link: '' },

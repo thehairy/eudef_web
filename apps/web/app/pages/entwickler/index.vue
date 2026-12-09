@@ -103,7 +103,7 @@ const todos = computed<Todo[]>(() => {
   for (const e of g.errors) out.push({ state: 'err', to: '/entwickler/github', title: `GitHub: ${e.theme} lässt sich nicht abfragen`, text: e.error })
   const f = data.value?.flags
   for (const c of f?.cleanup ?? []) out.push({ state: 'warn', to: '/entwickler/schalter', title: `Schalter ${c.key} seit 14 Tagen für alle`, text: `${c.title}: ohne offene Rückmeldung. Schalter im Code ausbauen?` })
-  if (f?.openFeedback) out.push({ state: 'warn', to: '/entwickler/tickets', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern unter 09 Tickets.' })
+  if (f?.openFeedback) out.push({ state: 'warn', to: '/entwickler/tickets', title: `${pl(f.openFeedback, 'offene Rückmeldung', 'offene Rückmeldungen')} zur Beta`, text: 'FED-Tickets zu Feature-Schaltern unter 07 Tickets.' })
   const rules = data.value?.rules
   if (rules && 'error' in rules) out.push({ state: 'err', to: '/entwickler/rechenregeln', title: 'Rechenregeln lassen sich nicht vergleichen', text: rules.error })
   else if (rules) {
@@ -114,7 +114,7 @@ const todos = computed<Todo[]>(() => {
     }
   }
   const pr = data.value?.presence
-  if (pr?.old) out.push({ state: 'warn', to: '/entwickler/im-portal', title: `${pl(pr.old, 'Person läuft', 'Personen laufen')} noch mit dem alten Stand`, text: 'Unter 11 Im Portal zum Neuladen auffordern.' })
+  if (pr?.old) out.push({ state: 'warn', to: '/entwickler/im-portal', title: `${pl(pr.old, 'Person läuft', 'Personen laufen')} noch mit dem alten Stand`, text: 'Unter 05 Im Portal zum Neuladen auffordern.' })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
 })

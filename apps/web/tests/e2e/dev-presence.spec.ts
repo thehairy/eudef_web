@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { and, eq, schema } from '@eudef/db'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
@@ -21,7 +21,7 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
   }
 }
 
-test.describe('Entwicklerportal › 11 Im Portal', () => {
+test.describe('Entwicklerportal › 05 Im Portal', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
 
   test('Seite, Reiter, Spur, Personalakte ohne Namen, alter Stand und Neuladen', async ({ browser }, info) => {
@@ -93,6 +93,13 @@ test.describe('Entwicklerportal › 11 Im Portal', () => {
     /* Übersicht: Kachel „Im Portal“ */
     await w.goto('/entwickler')
     await expect(w.getByTestId('dev-tile').filter({ hasText: 'Im Portal' })).toContainText('online')
+
+    /* Navigation in Gruppen: Betrieb (02–05), Entwicklung (06–09), Daten (10–11) */
+    await openNav(w)
+    const nav = w.getByRole('navigation', { name: 'Entwicklerportal-Navigation' })
+    await expect(nav.getByTestId('nav-heading')).toHaveText(['Betrieb', 'Entwicklung', 'Daten'])
+    await expect(nav.getByRole('link', { name: '05 Im Portal' })).toBeVisible()
+    await expect(nav.getByRole('link', { name: '11 Als Mitglied ansehen' })).toBeVisible()
 
     /* Mitglieder kommen nicht an die Daten */
     expect((await g.request.get('/api/dev/presence')).status()).toBe(403)

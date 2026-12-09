@@ -344,7 +344,7 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
             <NuxtLink
               to="/entwickler/github"
               class="text-accent-text"
-            >Alle Änderungen unter 03 GitHub</NuxtLink>
+            >Alle Änderungen unter 06 GitHub</NuxtLink>
           </p>
         </EuCard>
 

@@ -64,7 +64,7 @@ async function loadWishCount() {
 onMounted(loadWishCount)
 watch(() => route.path, () => void loadWishCount())
 /* Entwicklerportal: Zähler aus dem Kurzstand (02 Deploy: wartende PRs, „!“ wenn ein Deploy hängt oder scheitert;
-   05 Fehlerprotokoll: offene Fehlergruppen) */
+   04 Fehlerprotokoll: offene Fehlergruppen) */
 const { data: devStatus, refresh: refreshDevStatus } = useDevStatus()
 watch(() => route.path, () => {
   if (dev.value) void refreshDevStatus()
@@ -148,6 +148,13 @@ function isActive(to: string) {
       v-for="group in groups"
       :key="group.item.to"
     >
+      <p
+        v-if="group.item.heading"
+        class="mx-3 mt-3 mb-0.5 font-mono text-[10.5px] tracking-[0.14em] text-ink-dim uppercase"
+        data-testid="nav-heading"
+      >
+        {{ group.item.heading }}
+      </p>
       <EuNavItem
         v-if="!group.children.length"
         :to="group.item.to"
