@@ -177,8 +177,9 @@ async function applyBulk(o: BulkOpt) {
   busy.value = true
   menu.value = null
   try {
-    const r = await $fetch<{ updated: number, notified: number }>('/api/admin/tickets/bulk', { method: 'POST', body: { ids: sel.value, ...o.body, notify: notify.value } })
-    const msgs = r.notified ? ` · ${r.notified} ${r.notified === 1 ? 'Nachricht' : 'Nachrichten'}` : ''
+    const r = await $fetch<{ updated: number, notified: number, skipped?: number }>('/api/admin/tickets/bulk', { method: 'POST', body: { ids: sel.value, ...o.body, notify: notify.value } })
+    const msgs = (r.notified ? ` · ${r.notified} ${r.notified === 1 ? 'Nachricht' : 'Nachrichten'}` : '')
+      + (r.skipped ? ` · ${r.skipped} ausgelassen (Workflow: Wechsel nicht erlaubt oder Nachricht Pflicht)` : '')
     toast.add({ title: `${r.updated} ${r.updated === 1 ? 'Ticket' : 'Tickets'}: ${o.text}${msgs}`, color: 'success' })
     emit('changed')
   }

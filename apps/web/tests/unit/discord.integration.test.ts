@@ -600,6 +600,27 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })
 
+  it('2nd UP mit eigenem Text (Haken bei 1st UP / 2nd UP)', async () => {
+    const cfgs = defaultMessageConfigs()
+    cfgs['mission.uptier'] = { ...cfgs['mission.uptier'], split: true, text: 'EINS {up}' }
+    cfgs['mission.uptier2'] = { ...cfgs['mission.uptier2'], text: 'ZWEI {up}' }
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Zwei UPs`, startsAt: new Date('2031-08-01T19:00:00Z'), endsAt: new Date('2031-08-01T22:00:00Z') }))
+    missions.push(id)
+    await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-08-01T17:00:00Z') }, { missionId: id, stage: 2, at: new Date('2031-08-01T18:00:00Z') }])
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T17:01:00Z'), dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    const posts = () => dc.messages.filter(x => x.channelId === d!.channelId).map(x => x.body.content)
+    expect(posts()).toContain('EINS 1st UP')
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:01:00Z'), dc.fetcher)
+    expect(posts()).toContain('ZWEI 2nd UP')
+    expect(posts().filter(x => x?.startsWith('EINS'))).toHaveLength(1)
+    await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:02:00Z'), dc.fetcher)
+    await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
+  })
+
   it('Schalter aus dem Reiter Nachrichten: Anmeldung offen aus, Server offen ohne Knopf', async () => {
     const cfgs = defaultMessageConfigs()
     cfgs['mission.signup'].enabled = false

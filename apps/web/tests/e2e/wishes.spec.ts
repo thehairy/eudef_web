@@ -76,9 +76,17 @@ test.describe('Feedback & Wünsche', () => {
     await drawer.getByTestId('wish-save').click()
     await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Intern: nach Phase 9' })).toBeVisible()
 
+    // Eigene Antwort nachträglich ändern: sofort gespeichert, „bearbeitet“, keine Benachrichtigung
+    const answer = drawer.getByTestId('wish-entry').filter({ hasText: 'Kommt mit dem nächsten Update.' })
+    await answer.getByTestId('wish-entry-edit-open').click()
+    await drawer.getByTestId('wish-entry-edit-body').fill('Kommt mit dem übernächsten Update.')
+    await drawer.getByTestId('wish-entry-edit-save').click()
+    const edited = drawer.getByTestId('wish-entry').filter({ hasText: 'Kommt mit dem übernächsten Update.' })
+    await expect(edited.getByTestId('wish-entry-edited')).toBeVisible()
+
     await member.goto(`/portal/feedback#${key}`)
     await expect(mine.getByTestId('my-wish-status')).toHaveText('Eingeplant')
-    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Kommt mit dem nächsten Update.' })).toBeVisible()
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Kommt mit dem übernächsten Update.' })).toContainText('bearbeitet')
     await expect(mine).not.toContainText('Intern')
     // Genau eine Benachrichtigung für Stand + Antwort
     expect(await inboxOf()).toBe(before + 1)
@@ -87,6 +95,13 @@ test.describe('Feedback & Wünsche', () => {
     await mine.getByTestId('my-wish-reply-body').fill('Gilt auch für die Liste.')
     await mine.getByTestId('my-wish-reply-send').click()
     await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })).toBeVisible()
+    // eigene Nachfrage korrigieren; die Antwort des Teams hat keinen Bearbeiten-Knopf
+    const ask = mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })
+    await ask.getByTestId('my-wish-edit-open').click()
+    await mine.getByTestId('wish-entry-edit-body').fill('Gilt auch für die Liste und den Kalender.')
+    await mine.getByTestId('wish-entry-edit-save').click()
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste und den Kalender.' })).toContainText('bearbeitet')
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'übernächsten' }).getByTestId('my-wish-edit-open')).toHaveCount(0)
 
     // Ziehen in „In Arbeit“: Dialog, ohne Benachrichtigung (HTML-Ziehen gibt es auf Touch nicht; dort Stand im Ticket)
     await admin.goto('/entwickler/tickets')
@@ -103,7 +118,7 @@ test.describe('Feedback & Wünsche', () => {
 
     // Löschen in zwei Schritten
     await admin.getByTestId('wish-card').filter({ hasText: title }).click()
-    await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })).toBeVisible()
+    await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Gilt auch für die Liste und den Kalender.' })).toBeVisible()
     await drawer.getByRole('button', { name: 'Ticket löschen' }).click()
     await drawer.getByTestId('wish-delete-confirm').click()
     await expect(admin.getByTestId('wish-card').filter({ hasText: title })).toHaveCount(0)
@@ -178,5 +193,50 @@ test.describe('Feedback & Wünsche', () => {
     await drawer.getByRole('button', { name: 'Ticket löschen' }).click()
     await drawer.getByTestId('wish-delete-confirm').click()
     await expect(admin.getByTestId('wish-card').filter({ hasText: ownTitle })).toHaveCount(0)
+  })
+
+  test('Rückfrage: Team fragt über das Ticket, Antwort der Person landet wieder beim Team', async ({ browser }, info) => {
+    const title = `Knopf reagiert nicht ${who('wisher', info).callsign}`
+    await reset('wisher', info)
+    await reset('keeper', info)
+    const member = await browser.newPage()
+    await login(member, 'wisher', info)
+    const sub = await member.request.post('/api/wishes', { data: { kind: 'bug', title, body: 'Speichern tut nichts.' } })
+    expect(sub.ok()).toBeTruthy()
+    const { key, id } = (await sub.json()) as { key: string, id: number }
+
+    const admin = await browser.newPage()
+    await login(admin, 'keeper', info)
+    await admin.goto(`/entwickler/tickets?t=${key}`)
+    const drawer = admin.getByTestId('wish-drawer')
+    await expect(drawer.getByTestId('wish-drawer-key')).toHaveText(key)
+    // Übergang „Rückfrage stellen“: ohne Nachricht an die Person kein Speichern
+    await drawer.getByTestId('ticket-transition-ask').click()
+    await expect(drawer.getByTestId('ticket-move-error')).toContainText('braucht eine Nachricht')
+    await expect(drawer.getByTestId('wish-save')).toBeDisabled()
+    await drawer.getByTestId('wish-comment').fill('Welcher Knopf genau, auf welcher Seite?')
+    await expect(drawer.getByTestId('wish-notify-line')).toContainText('Rückfrage an dich')
+    await drawer.getByTestId('wish-save').click()
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
+    await expect(admin.getByTestId('wish-col-waiting').getByTestId('wish-card').filter({ hasText: key })).toContainText('WARTET')
+
+    // Person: Dashboard und Ticket zeigen die Rückfrage
+    await member.goto('/portal')
+    await expect(member.getByTestId('dash-ticket-question').filter({ hasText: key })).toBeVisible()
+    await member.goto(`/portal/feedback#${key}`)
+    const mine = member.getByTestId('my-wish').filter({ hasText: title })
+    await expect(mine.getByTestId('my-wish-waiting')).toBeVisible()
+    await expect(mine.getByTestId('my-wish-question')).toBeVisible()
+    await mine.getByTestId('my-wish-reply-body').fill('Der Speichern-Knopf in der Akte.')
+    await mine.getByTestId('my-wish-reply-send').click()
+    await expect(mine.getByTestId('my-wish-status')).toHaveText('In Arbeit')
+
+    // Team: Ticket steht in „Antwort erhalten“, die Glocke ging an den, der gefragt hat
+    await admin.reload()
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
+    await expect(admin.getByTestId('wish-col-replied').getByTestId('wish-card').filter({ hasText: key })).toContainText('ANTWORT')
+    const inbox = (await (await admin.request.get('/api/notifications')).json()) as { items: { title: string }[] }
+    expect(inbox.items.some(i => i.title.startsWith(`${key} `) && i.title.includes('Antwort von'))).toBe(true)
+    expect((await admin.request.delete(`/api/admin/wishes/${id}`)).ok()).toBeTruthy()
   })
 })

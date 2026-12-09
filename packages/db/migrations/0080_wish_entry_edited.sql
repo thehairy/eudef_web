@@ -1,0 +1,1 @@
+ALTER TABLE `portal_wish_entry` ADD `edited_at` datetime(3);

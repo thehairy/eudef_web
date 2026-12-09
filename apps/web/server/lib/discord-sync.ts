@@ -12,7 +12,7 @@
  * - Posts auf Knopfdruck (Changelog, „Server offen“) und die Personalankündigung gehen über die Outbox (outbox.ts).
  */
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@eudef/db'
-import { missionMessageVars } from '@eudef/domain'
+import { missionMessageVars, splitMessage } from '@eudef/domain'
 import type { DiscordRuntime } from './discord-settings.ts'
 import {
   addMemberRole, type BotConfig, type ChannelPlacement, channelName, createTextChannel, deleteChannel, deleteMessage, DiscordHttpError,
@@ -206,7 +206,8 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   const on = (k: keyof typeof msgs) => (msgs[k].enabled ? msgs[k] : null)
   const introCfg = on('mission.intro')
   const signupCfg = on('mission.signup')
-  const upCfg = on('mission.uptier')
+  // 2nd UP mit eigenem Text (Haken bei 1st UP / 2nd UP), sonst dieselbe Vorlage
+  const upCfgOf = (stage: number) => splitMessage(msgs, 'mission.uptier', stage === 2)
   const archiveCfg = on('mission.archive')
   const statsCfg = on('mission.stats')
 
@@ -288,6 +289,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
       if (!col || d?.[col] || up.at > now) continue
       const late = now.getTime() - up.at.getTime() > UP_LATE_MS
       await step(`UP „${m.title}“`, async () => {
+        const upCfg = upCfgOf(up.stage)
         const msg = upCfg && !late ? buildMessage(upCfg, { ...varsOf(m.id), up: up.stage === 1 ? '1st UP' : '2nd UP' }, { pingRoleId: ping }) : null
         if (msg && hasContent(msg)) {
           await postMessage(cfg, chId, msg, f)

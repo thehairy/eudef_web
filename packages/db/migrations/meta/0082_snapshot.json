@@ -1,8 +1,8 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "c3b5da94-658c-4715-a885-3ab2498d2203",
-  "prevId": "fddcea65-ba16-45a0-a0f6-e4ffcbbebf70",
+  "id": "66f1bd83-5d18-4f63-a9ad-8a607e205fb7",
+  "prevId": "b90a9f2b-98b9-48d6-9442-93d7c28f01a1",
   "tables": {
     "account_setting": {
       "name": "account_setting",
@@ -13748,6 +13748,13 @@
           "autoincrement": false,
           "default": 0
         },
+        "stage_changed_at": {
+          "name": "stage_changed_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "datetime(3)",
@@ -14010,6 +14017,13 @@
           "notNull": true,
           "autoincrement": false,
           "default": "(CURRENT_TIMESTAMP(3))"
+        },
+        "edited_at": {
+          "name": "edited_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
