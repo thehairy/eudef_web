@@ -187,11 +187,11 @@ const teams = computed(() => {
       class="flex flex-col gap-2 rounded-md border border-line bg-bg px-3 py-2"
     >
       <EuCheckLabel v-model="announce">
-        Im Discord ankündigen (bis zum Discord-Bot nur im Missionsverlauf)
+        Betroffene auf Discord benachrichtigen (Vorlage „Slot geändert“ unter Verbindungen › Discord › Nachrichten; immer im Missionsverlauf)
       </EuCheckLabel>
       <details>
         <summary class="cursor-pointer text-[12px] text-ink-muted">
-          Text der Ankündigung ansehen
+          Zusammenfassung ansehen
         </summary>
         <pre class="m-0 mt-2 whitespace-pre-wrap rounded-sm border border-line bg-surface-100 p-3 font-mono text-[12px] text-ink-soft">{{ rv.announcement }}</pre>
       </details>
@@ -205,7 +205,7 @@ const teams = computed(() => {
         data-testid="zeus-save"
         @click="emit('save')"
       >
-        {{ rv.announcement && announce ? 'Speichern & im Discord ankündigen' : 'Speichern' }}
+        {{ rv.announcement && announce ? 'Speichern & Betroffene benachrichtigen' : 'Speichern' }}
       </EuButton>
       <EuButton
         size="s"

@@ -74,8 +74,9 @@ test.describe('Missions-Bingo', () => {
     await page.getByTestId('bingo-edit-save').click()
     await expect(page.getByTestId('bingo-pool-edit')).toHaveCount(0)
     await expect(page.getByTestId('bingo-pool-row').filter({ hasText: `E2E Bingofeld ${v} geändert` })).toBeVisible()
-    await page.goto('/portal/admin/discord')
-    await expect(page.getByTestId('discord-post-bingo').getByRole('checkbox')).not.toBeChecked()
+    // Bingo-Ergebnis auf Discord ist ohne Einstellung aus (Schalter unter Discord → Nachrichten)
+    const msgs = await (await page.request.get('/api/admin/discord/messages')).json() as { configs: Record<string, { enabled: boolean }> }
+    expect(msgs.configs['mission.bingo']!.enabled).toBe(false)
     expect(boss.memberId).toBeTruthy()
 
     // Mitglied: ohne Opt-in kein Reiter, nach dem Anschalten im Konto schon

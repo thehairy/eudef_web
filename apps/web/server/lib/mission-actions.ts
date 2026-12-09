@@ -6,8 +6,9 @@
 import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
-  hasUnlock, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
+  hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
+import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMissionSettings } from './mission-settings.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
@@ -80,6 +81,20 @@ async function requireUnlockToAssign(c: Ctx, v: Viewer, pairs: { memberId: numbe
 
 function requireOpenMission(c: Ctx) {
   if (c.st.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht.', 409)
+}
+
+/**
+ * Persönliche Discord-Nachricht zu einem Slot (Discord → Nachrichten: Slot geändert, ausgetragen, eingeteilt), nur bei
+ * veröffentlichten Missionen. Geht über die Outbox in derselben Transaktion; ausgeschaltet oder ohne Konto: nichts.
+ */
+async function notifySlot(c: Ctx, key: MessageKey, memberId: number, vars: Record<string, string>) {
+  if (c.st.m.status !== 'published') return
+  const cfg = await messageConfig(c.tx, key)
+  if (!cfg) return
+  const discordId = await discordIdOfMember(c.tx, memberId)
+  if (!discordId) return
+  const names = await memberNames(c.tx, [memberId])
+  await sendPersonal(c.tx, key, { discordId, missionId: c.st.m.id }, { ...(await missionVarsOf(c.tx, c.st.m.id)), name: names.get(memberId) ?? '', ...vars }, c.now, cfg)
 }
 
 function slotLabel(c: Ctx, key: string): string {
@@ -538,11 +553,13 @@ export async function zeusAssign(db: Database, v: Viewer, missionId: number, key
     if (prev !== null) {
       await removeAssignment(c, prev)
       await log(c, { action: 'displaced', key, memberId: prev, actorId: v.id })
+      await notifySlot(c, 'person.slotRemoved', prev, { slot: slotLabel(c, key), von: v.callsign })
     }
     await removeAssignment(c, memberId)
     await insertAssignment(c, key, memberId, { by: v.id, zeus: true })
     await ensureYes(c, memberId)
     await log(c, { action: 'zeus_assign', key, memberId, previousMemberId: prev, actorId: v.id })
+    if (memberId !== v.id) await notifySlot(c, 'person.slotAssigned', memberId, { slot: slotLabel(c, key), von: v.callsign })
   }, opts.now)
 }
 
@@ -571,6 +588,7 @@ export async function zeusRemove(db: Database, v: Viewer, missionId: number, key
     if (occ !== undefined) {
       await removeAssignment(c, occ)
       await log(c, { action: 'zeus_remove', key, memberId: occ, actorId: v.id })
+      if (occ !== v.id) await notifySlot(c, 'person.slotRemoved', occ, { slot: slotLabel(c, key), von: v.callsign })
     }
     else {
       await setFixedHolder(c, key, null)
@@ -713,11 +731,13 @@ async function placeFixedHolders(c: Ctx, v: Viewer) {
       if (prev !== null) {
         await removeAssignment(c, prev)
         await log(c, { action: 'displaced', key, memberId: prev, actorId: v.id })
+        await notifySlot(c, 'person.slotRemoved', prev, { slot: slotLabel(c, key), von: v.callsign })
       }
       await removeAssignment(c, holder)
       await insertAssignment(c, key, holder, { by: v.id, zeus: true })
       await ensureYes(c, holder)
       await log(c, { action: 'zeus_assign', key, memberId: holder, previousMemberId: prev, actorId: v.id })
+      if (holder !== v.id) await notifySlot(c, 'person.slotAssigned', holder, { slot: slotLabel(c, key), von: v.callsign })
     }
   }
 }
@@ -745,6 +765,15 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
       const key = Object.entries(c.st.assignment).find(([, m]) => m === d.occupant)?.[0] ?? null
       await log(c, { action: 'group_off', key, memberId: d.occupant, actorId: v.id })
       await removeAssignment(c, d.occupant!)
+    }
+    // „Im Discord ankündigen“: jede betroffene Person bekommt ihre Änderung (Vorlage „Slot geändert“)
+    if (input.announce && r.review.announcement) {
+      const items = [
+        ...r.review.changed.map(x => ({ who: x.occupant!, slot: x.label, text: `${x.change}, du bleibst eingetragen` })),
+        ...r.review.deleted.filter(x => x.occupant !== null).map(x => ({ who: x.occupant!, slot: x.label, text: 'Der Slot entfällt. Bitte such dir einen neuen Slot.' })),
+        ...r.review.switchedOff.map(x => ({ who: x.occupant!, slot: x.label, text: 'Das Team wurde ausgeschaltet. Bitte such dir einen neuen Slot.' })),
+      ]
+      for (const it of items) await notifySlot(c, 'person.slotChanged', it.who, { slot: it.slot, aenderung: it.text, von: v.callsign })
     }
     await placeFixedHolders(c, v)
     return { needsApproval: r.needsApproval, announcement: input.announce ? r.review.announcement : '' }

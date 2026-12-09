@@ -397,6 +397,9 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
         class="flex flex-col"
       >
         <div class="flex flex-col gap-5 px-5 py-4 text-[13px]">
+          <p class="m-0 text-[12px] text-ink-dim">
+            Hier stehen Channels und Pings. Welche Nachrichten gesendet werden und wie sie aussehen, steht im Reiter „Nachrichten“.
+          </p>
           <div class="flex flex-col gap-1">
             <EuCheckLabel
               v-model="form.roleSync"
@@ -412,13 +415,11 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
             :key="p[0]"
             class="flex flex-col gap-2"
           >
-            <EuCheckLabel
-              v-model="form[p[0]].enabled"
+            <span
+              class="text-ink-soft"
               :data-testid="`discord-post-${p[0]}`"
-            >
-              <span><strong class="text-ink">{{ p[1] }}</strong> · {{ p[2] }}</span>
-            </EuCheckLabel>
-            <div class="grid gap-2 pl-7 sm:grid-cols-2">
+            ><strong class="text-ink">{{ p[1] }}</strong> · {{ p[2] }}</span>
+            <div class="grid gap-2 sm:grid-cols-2">
               <EuField
                 label="Channel"
                 size="s"
@@ -445,7 +446,6 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
             <EuCheckLabel
               v-if="p[0] === 'personnel'"
               v-model="form.personnel.mentionMembers"
-              class="pl-7"
               data-testid="discord-mention-members"
             >
               <span>Betroffene Person erwähnen (@-Ping, nur mit bestätigt verknüpftem Discord-Konto)</span>
@@ -552,18 +552,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
                 />
               </EuField>
             </div>
-            <div class="flex flex-wrap gap-x-5 gap-y-2 pl-7">
-              <EuCheckLabel v-model="form.missions.signupOpen">
-                Anmeldung offen
-              </EuCheckLabel>
-              <EuCheckLabel v-model="form.missions.uptier">
-                1st / 2nd UP
-              </EuCheckLabel>
-              <EuCheckLabel v-model="form.missions.serverOpen">
-                Knopf „Server offen“
-              </EuCheckLabel>
-            </div>
-            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv gewählt, landet dort vorher eine Zusammenfassung (im Forum als neuer Beitrag je Mission) und, sobald der AAR steht, eine Abschlussstatistik (Anwesende, Stunden, Fehlen). Wie die Nachrichten aussehen, steht im Reiter „Nachrichten“. Zum Einsortieren braucht der Bot das Recht „Kanäle verwalten“.</span>
+            <span class="pl-7 text-[12px] text-ink-dim">Mit dem AAR, bei Absage oder spätestens 24 h nach Ende wird der Missions-Channel gelöscht. Ist ein Archiv gewählt, landet dort vorher eine Zusammenfassung (im Forum als neuer Beitrag je Mission) und, sobald der AAR steht, eine Abschlussstatistik (Anwesende, Stunden, Fehlen). Ob und wie die Nachrichten (erste Nachricht, Anmeldung offen, UPs, Server offen, Archiv, Statistik) gesendet werden, steht im Reiter „Nachrichten“. Zum Einsortieren braucht der Bot das Recht „Kanäle verwalten“.</span>
           </div>
         </div>
       </EuCard>

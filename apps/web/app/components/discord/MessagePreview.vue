@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * Vorschau einer Discord-Nachricht im Format Components V2 (06.8 Discord → Nachrichten): Container mit Akzentlinie,
- * Texte mit Discord-Markdown, Abschnitte mit Bild oder Link-Knopf, Galerie, Trenner, Knopfzeilen. Nah an Discord, nicht exakt.
+ * Vorschau einer Discord-Nachricht (Discord → Nachrichten): Components V2 (Container mit Akzentlinie, Texte mit
+ * Discord-Markdown, Abschnitte mit Bild oder Link-Knopf, Galerie, Trenner, Knopfzeilen) oder eine normale Nachricht
+ * (Text und Einbettung mit Farbleiste, Titel, Bild, Fußzeile). Nah an Discord, nicht exakt.
  */
-import type { DcContainerChild, DcLinkButton, DcTopLevel } from '@eudef/domain'
+import type { DcContainerChild, DcLinkButton, DcTopLevel, RenderedEmbed } from '@eudef/domain'
 import { type MdBlock, parseDiscordMarkdown } from '~/utils/discord-markdown'
 
-const props = defineProps<{ components: DcTopLevel[], roleName?: (id: string) => string }>()
+const props = withDefaults(defineProps<{ components?: DcTopLevel[], content?: string, embeds?: RenderedEmbed[], roleName?: (id: string) => string }>(), { components: () => [], content: '', embeds: () => [] })
 const md = (text: string): MdBlock[] => parseDiscordMarkdown(text, props.roleName)
 const hex = (n: number | null | undefined) => (n == null ? null : `#${n.toString(16).padStart(6, '0')}`)
 const isChild = (c: DcTopLevel): c is DcContainerChild => c.type !== 17
@@ -40,11 +41,56 @@ const BLOCK: Record<MdBlock['kind'], string> = {
         <span class="text-[12px] text-ink-dim">heute um {{ now }}</span>
       </div>
       <p
-        v-if="!components.length"
+        v-if="!components.length && !content && !embeds.length"
         class="m-0 text-ink-dim"
       >
         (leer)
       </p>
+      <DiscordMdText
+        v-if="content"
+        :blocks="md(content)"
+        :block="BLOCK"
+      />
+      <div
+        v-for="(e, ei) in embeds"
+        :key="`e${ei}`"
+        class="flex max-w-130 overflow-hidden rounded-md border border-line bg-surface-200"
+        data-testid="discord-preview-embed"
+      >
+        <div
+          class="w-1 shrink-0"
+          :style="{ backgroundColor: hex(e.color ?? null) ?? undefined }"
+        />
+        <div class="flex min-w-0 flex-1 flex-col gap-2 p-4">
+          <a
+            v-if="e.title && e.url"
+            :href="e.url"
+            target="_blank"
+            rel="noopener noreferrer"
+            class="font-semibold text-accent-text hover:underline"
+          >{{ e.title }}</a>
+          <strong
+            v-else-if="e.title"
+            class="text-ink"
+          >{{ e.title }}</strong>
+          <DiscordMdText
+            v-if="e.description"
+            :blocks="md(e.description)"
+            :block="BLOCK"
+            class="text-[14px]"
+          />
+          <img
+            v-if="e.image"
+            :src="e.image.url"
+            alt=""
+            class="max-h-75 max-w-full rounded-sm object-contain"
+          >
+          <span
+            v-if="e.footer"
+            class="text-[12px] text-ink-dim"
+          >{{ e.footer.text }}</span>
+        </div>
+      </div>
       <template
         v-for="(top, ti) in components"
         :key="ti"

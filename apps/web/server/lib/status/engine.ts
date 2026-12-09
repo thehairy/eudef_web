@@ -9,6 +9,7 @@ import {
   formatOutage, gameserverOffAllowed, maintenanceActive, nextServiceState, NOTICE_KIND_LABEL, noticePhase, type ProbeContext,
   STATUS_SAMPLE_RETENTION_DAYS, STATUS_SERVICE_LABEL, STATUS_SERVICES, type StatusServiceKey, type StatusState, statusTransition,
 } from '@eudef/domain'
+import { buildMessage, messageConfig } from '../discord-messages.ts'
 import { loadStoredSettings } from '../discord-settings.ts'
 import { notifyMembers, resolveAudience } from '../notifications.ts'
 import { enqueuePost } from '../outbox.ts'
@@ -132,7 +133,7 @@ async function openOutage(db: Db, st: StatusSettings, key: StatusServiceKey, las
     // Beginn = erster Fehlversuch nach der letzten erfolgreichen Prüfung (höchstens drei Minuten zurück)
     startsAt: lastOkAt && now.getTime() - lastOkAt.getTime() < 10 * 60_000 ? new Date(lastOkAt.getTime() + 60_000) : now,
     auto: true,
-    discordPost: st.discord.enabled && Boolean(st.discord.channelId),
+    discordPost: Boolean(st.discord.channelId),
     createdAt: now,
     updatedAt: now,
   })
@@ -174,7 +175,8 @@ function discordTimeTag(d: Date) {
  */
 async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Date) {
   const discord = await loadStoredSettings(db)
-  const canPost = discord.enabled && st.discord.enabled && Boolean(st.discord.channelId)
+  const [startTpl, endTpl] = await Promise.all([messageConfig(db, 'portal.statusStart'), messageConfig(db, 'portal.statusEnd')])
+  const canPost = discord.enabled && Boolean(startTpl) && Boolean(st.discord.channelId)
   let posted = 0
   const list = await db.select().from(s.statusNotice).where(and(
     or(isNull(s.statusNotice.discordEndedAt), and(eq(s.statusNotice.notifyAll, true), isNull(s.statusNotice.notifiedAt))),
@@ -196,18 +198,26 @@ async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Dat
     if (!canPost) continue
     const ping = st.discord.pingRoleId || undefined
     if (!n.discordStartedAt && phase === 'active') {
-      const head = n.kind === 'incident' ? `🔴 **Störung: ${n.title}**` : n.kind === 'maintenance' ? `🔧 **Wartung: ${n.title}**` : `ℹ️ **${n.title}**`
-      const until = n.endsAt && n.kind !== 'incident' ? ` bis ${discordTimeTag(n.endsAt)}` : ''
-      const content = [head, `Betrifft: ${services} · seit ${discordTimeTag(n.startsAt)}${until}`, n.body, link].filter(Boolean).join('\n')
-      await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: { content, pingRoleId: n.kind === 'info' ? undefined : ping } }, now)
+      const kopf = n.kind === 'incident' ? `🔴 Störung: ${n.title}` : n.kind === 'maintenance' ? `🔧 Wartung: ${n.title}` : `ℹ️ ${n.title}`
+      const vars = {
+        kopf,
+        art: n.kind === 'incident' ? 'Störung' : n.kind === 'maintenance' ? 'Wartung' : 'Info',
+        titel: n.title,
+        dienste: services,
+        seit: discordTimeTag(n.startsAt),
+        bis: n.endsAt && n.kind !== 'incident' ? ` bis ${discordTimeTag(n.endsAt)}` : '',
+        text: n.body,
+        link,
+      }
+      await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: buildMessage(startTpl!, vars, { pingRoleId: n.kind === 'info' ? undefined : ping }) }, now)
       await db.update(s.statusNotice).set({ discordStartedAt: now }).where(eq(s.statusNotice.id, n.id))
       posted++
     }
     else if (n.discordStartedAt && !n.discordEndedAt && phase === 'past') {
-      if (st.discord.recovery) {
-        const head = n.kind === 'incident' ? `🟢 **Behoben: ${n.title}**` : n.kind === 'maintenance' ? `🟢 **Wartung beendet: ${n.title}**` : `**Beendet: ${n.title}**`
-        const dur = formatOutage((n.resolvedAt ?? n.endsAt ?? now).getTime() - n.startsAt.getTime())
-        await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: { content: `${head}\nBetrifft: ${services} · Dauer ${dur}` } }, now)
+      if (endTpl) {
+        const kopf = n.kind === 'incident' ? `🟢 Behoben: ${n.title}` : n.kind === 'maintenance' ? `🟢 Wartung beendet: ${n.title}` : `Beendet: ${n.title}`
+        const dauer = formatOutage((n.resolvedAt ?? n.endsAt ?? now).getTime() - n.startsAt.getTime())
+        await enqueuePost(db, { target: 'channel', channelId: st.discord.channelId, message: buildMessage(endTpl, { kopf, titel: n.title, dienste: services, dauer, link }) }, now)
         posted++
       }
       await db.update(s.statusNotice).set({ discordEndedAt: now }).where(eq(s.statusNotice.id, n.id))
