@@ -48,6 +48,13 @@ export const FEATURE_FLAGS = [
     area: 'Dashboard',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.arsenal',
+    title: 'Punkteshop: Steam-Verknüpfung und Arsenal',
+    description: 'Karte „Steam-Verknüpfung“ im Konto und der Hinweis auf dem Dashboard, solange kein Steam-Konto verknüpft ist. Die SteamID braucht der Arsenal-Abgleich (Rang je SteamID in der Arma-DB) und später der Shop. Die Seite Adminpanel › Missionen › Arsenal regeln ihre Rechte.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -125,6 +132,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'missions.gallery', path: /^\/api\/(?:missions\/\d+\/gallery|gallery\/\d+\/?(?:\?|$))/ },
   { key: 'briefing.tacmap', path: /^\/api\/missions\/\d+\/map-preview(?:\?|$)/ },
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
+  { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
 ]
 
 /** Schalter, hinter dem ein API-Pfad liegt (null = keiner) */

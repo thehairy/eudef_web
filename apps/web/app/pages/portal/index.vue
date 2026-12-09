@@ -39,6 +39,9 @@ const route = useRoute()
 const recapOn = useFeature('dashboard.recap')
 const reviewOn = useFeature('portal.year-review')
 const { data: review } = await useFetch('/api/year-review', { key: 'dash-year-review', lazy: true, server: false, immediate: reviewOn.value })
+/* Punkteshop: ohne Steam-Verknüpfung kennt das Arsenal den Rang nicht (Stufe 0, kein Kauf) → Hinweis mit Knopf */
+const steamOn = useFeature('shop.arsenal')
+const { data: steam } = await useFetch('/api/account/steam', { key: 'dash-steam', lazy: true, server: false, immediate: steamOn.value })
 const reviewOpen = ref(false)
 watch(review, (v) => {
   if (v && route.query.rueckblick !== undefined) reviewOpen.value = true
@@ -155,6 +158,24 @@ const stats = computed(() => {
             :to="`/portal/feedback#${q.key}`"
           >
             Antworten
+          </EuButton>
+        </EuNotice>
+        <EuNotice
+          v-if="steamOn && steam && !steam.link"
+          variant="info"
+          class="flex flex-wrap items-center justify-between gap-3"
+          data-testid="dash-steam"
+        >
+          <span>
+            <strong>Steam verknüpfen:</strong> Ohne Steam-Konto kennt das Arsenal deinen Rang nicht. Im Spiel giltst du
+            dann als Stufe 0, und im Shop kannst du nichts kaufen.
+          </span>
+          <EuButton
+            size="s"
+            href="/auth/steam"
+            data-testid="dash-steam-connect"
+          >
+            Mit Steam verknüpfen
           </EuButton>
         </EuNotice>
         <DashboardNewFeedback

@@ -136,6 +136,7 @@ async function withdrawDeletion() {
 }
 /* Feature-Schalter (07): Push und Bingo im Konto ausblendbar */
 const pushOn = useFeature('account.push')
+const steamOn = useFeature('shop.arsenal')
 const bingoOn = useFeature('missions.bingo')
 </script>
 
@@ -206,6 +207,7 @@ const bingoOn = useFeature('missions.bingo')
 
         <TeamspeakLink v-if="!discharged" />
         <SkilltreeLink v-if="!discharged" />
+        <SteamLink v-if="!discharged && steamOn" />
 
         <EuCard
           aria-label="Anmelde-Protokoll"

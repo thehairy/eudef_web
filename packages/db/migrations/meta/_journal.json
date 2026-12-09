@@ -589,6 +589,13 @@
       "when": 1796855829853,
       "tag": "0086_gameservers",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "5",
+      "when": 1796855973956,
+      "tag": "0087_external_identity_steam",
+      "breakpoints": true
     }
   ]
 }
