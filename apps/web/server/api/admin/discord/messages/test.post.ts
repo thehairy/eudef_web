@@ -1,7 +1,7 @@
 import { MESSAGE_DEFS, MESSAGE_KEYS, renderedProblems } from '@eudef/domain'
 import { z } from 'zod'
 import { postMessage, sendDirect } from '../../../../lib/discord-bot'
-import { buildMessage, MessagesInput, parseMessageInput, sampleVars } from '../../../../lib/discord-messages'
+import { buildMessage, MessagesInput, parseMessageInput, sampleVars, settingsPingRole } from '../../../../lib/discord-messages'
 import { botConfigOf } from '../../../../lib/discord-sync'
 import { ServiceError } from '../../../../lib/member-admin'
 
@@ -25,8 +25,12 @@ export default defineEventHandler(async (event) => {
     if (!body.channelId && !body.userId) throw new ServiceError(body.config.delivery === 'dm' ? 'Bitte eine Discord-Nutzer-ID angeben.' : 'Bitte einen Channel wählen.', 400)
     if (!rt.config.botToken) throw new ServiceError('Kein Bot-Token eingetragen.', 409)
     const { vars } = await sampleVars(useDb(), String(useRuntimeConfig().public.siteUrl ?? '') || getRequestURL(event).origin)
-    // Erwähnung im Test als Text und ohne Ping (auch nicht @everyone), damit niemand angepingt wird; in der Direktnachricht wie im Echtbetrieb leer
-    const msg = buildMessage(body.config, { ...vars, ...MESSAGE_DEFS[body.key].sample, erwaehnung: body.userId ? '' : '@Beispiel' }, { dm: true })
+    // Wie im Echtbetrieb mit Ping (Auswahl und Erwähnungen aus der Vorlage), damit man ihn prüfen kann; {erwaehnung} als
+    // Text, damit keine Beispielperson angepingt wird; Direktnachricht ohne Ping
+    const msg = buildMessage(body.config, { ...vars, ...MESSAGE_DEFS[body.key].sample, erwaehnung: body.userId ? '' : '@Beispiel' }, {
+      dm: !!body.userId,
+      pingRoleId: (await settingsPingRole(useDb(), body.key)) || undefined,
+    })
     const problems = renderedProblems(msg)
     if (problems.length) throw new ServiceError(problems.join(' '), 400)
     try {

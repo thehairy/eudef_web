@@ -138,13 +138,50 @@ export async function resetMessageConfigs(db: Db, actor: Actor) {
 export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { pingRoleId?: string, mentionUserIds?: string[], autoColor?: number, dm?: boolean } = {}): MessageInput {
   const r = renderMessage(c, vars, { autoColor: extra.autoColor })
   const ping = extra.dm ? {} : resolvePing(c, extra.pingRoleId)
+  // Erwähnungen, die in der Vorlage selbst stehen (vom Admin geschrieben), dürfen pingen; eingesetzte Werte nicht
+  const own = extra.dm ? null : templateMentions(c)
+  const users = [...new Set([...(extra.mentionUserIds ?? []), ...(own?.users ?? [])])]
   return {
+    ...(own?.roles.length ? { mentionRoleIds: own.roles } : {}),
+    ...(own?.everyone ? { mentionEveryone: true } : {}),
     ...(r.components ? { components: r.components } : {}),
     ...(r.content ? { content: r.content } : {}),
     ...(r.embeds ? { embeds: r.embeds } : {}),
     ...(ping.everyone ? { pingEveryone: true } : {}),
     ...(ping.roleId ? { pingRoleId: ping.roleId } : {}),
-    ...(extra.mentionUserIds?.length ? { mentionUserIds: extra.mentionUserIds } : {}),
+    ...(users.length ? { mentionUserIds: users } : {}),
+  }
+}
+
+/** Ping-Rolle aus den Einstellungen für „Wie in den Einstellungen“ (leer, wo es keine gibt) */
+export async function settingsPingRole(db: Db, key: MessageKey): Promise<string> {
+  const d = await loadStoredSettings(db)
+  if (key.startsWith('mission.')) return key === 'mission.bingo' ? d.bingo.pingRoleId : d.missions.pingRoleId
+  if (key === 'person.personnel') return d.personnel.pingRoleId
+  if (key === 'portal.changelog') return d.changelog.pingRoleId
+  if (key === 'portal.statusStart') return (await loadStatusSettings(db)).discord.pingRoleId
+  return ''
+}
+
+/** Texte einer Vorlage, die Discord anzeigt (Text bzw. Textbausteine der Components V2; Einbettungen pingen nie) */
+function templateTexts(c: MessageConfig): string[] {
+  if (c.format === 'text') return [c.text]
+  const out: string[] = []
+  const walk = (x: DcTopLevel | { type: number, content?: string, components?: unknown[] }) => {
+    if (x.type === 10 && 'content' in x && typeof x.content === 'string') out.push(x.content)
+    if ('components' in x && Array.isArray(x.components)) for (const y of x.components) walk(y as DcTopLevel)
+  }
+  c.components.forEach(walk)
+  return out
+}
+
+/** In der Vorlage geschriebene Erwähnungen: <@&Rolle>, <@Person>, @everyone/@here */
+export function templateMentions(c: MessageConfig): { roles: string[], users: string[], everyone: boolean } {
+  const text = templateTexts(c).join('\n')
+  return {
+    roles: [...new Set([...text.matchAll(/<@&(\d{5,32})>/g)].map(m => m[1]!))],
+    users: [...new Set([...text.matchAll(/<@!?(\d{5,32})>/g)].map(m => m[1]!))],
+    everyone: /@(everyone|here)\b/.test(text),
   }
 }
 

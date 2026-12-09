@@ -140,6 +140,10 @@ export interface MessageInput {
   pingEveryone?: boolean
   /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
   mentionUserIds?: string[]
+  /** Rollen, die per <@&id> im Text gepingt werden dürfen (aus der Vorlage, höchstens 100) */
+  mentionRoleIds?: string[]
+  /** @everyone/@here steht in der Vorlage selbst und darf pingen */
+  mentionEveryone?: boolean
   /** Components V2 (selbst gestaltete Nachricht); schließt content und embeds aus, ein Ping steht dann als eigener Text davor */
   components?: DcTopLevel[]
 }
@@ -147,9 +151,10 @@ export interface MessageInput {
 /** Nachrichtenkörper für Senden, Bearbeiten und Forenbeiträge */
 export function messageBody(msg: MessageInput) {
   const pingText = msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
+  const roles = [...new Set([...(msg.pingRoleId && !msg.pingEveryone ? [msg.pingRoleId] : []), ...(msg.mentionRoleIds ?? [])])].slice(0, 100)
   const allowed_mentions = {
-    parse: msg.pingEveryone ? ['everyone'] : [],
-    ...(msg.pingRoleId && !msg.pingEveryone ? { roles: [msg.pingRoleId] } : {}),
+    parse: msg.pingEveryone || msg.mentionEveryone ? ['everyone'] : [],
+    ...(roles.length ? { roles } : {}),
     ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
   }
   if (msg.components?.length) {
