@@ -3,7 +3,8 @@
  * Zeus-Modus (ME-19 bis ME-21): Slotliste der Mission bearbeiten. Struktur-Änderungen sammeln sich in einer
  * Arbeitskopie und werden über „Prüfen & speichern“ mit Rückblick auf betroffene Spieler gespeichert.
  * Einteilen (mit oder ohne „Fester Slot“), Bestätigen und Entfernen von Spielern wirken sofort; der feste Inhaber
- * wird nur dort gesetzt, nicht mehr im Strukturformular des Slots.
+ * wird nur dort gesetzt, nicht mehr im Strukturformular des Slots. Dort lässt sich auch ein Gast (Nicht-Mitglied) per
+ * Freitext eintragen.
  */
 import type { StoredGroup } from '@eudef/db'
 import { BUDDY_TEAMS, conditionLabel, rekeyGroup, slotKey } from '@eudef/domain'
@@ -11,7 +12,7 @@ import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import type { ZeusReviewData } from '~/components/mission/ZeusReview.vue'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ missionId: number, manageAll: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean }> }>()
+const props = defineProps<{ missionId: number, manageAll: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
@@ -73,6 +74,8 @@ async function zeus(body: Record<string, unknown>) {
 /* Prüfen & speichern */
 const review = ref<ZeusReviewData | null>(null)
 const announce = ref(true)
+/* Kommentar für die Genehmigung (nur sichtbar, wenn die Änderung eine braucht) */
+const approvalNote = ref('')
 /* Wer nach dem Prüfen weiter ändert, muss neu prüfen: sonst passt der Rückblick nicht mehr zum Stand */
 watch([groups, limitsOverridden], () => (review.value = null), { deep: true })
 async function check() {
@@ -90,8 +93,9 @@ async function check() {
 async function save() {
   busy.value = true
   try {
-    await $fetch(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, announce: announce.value } })
+    await $fetch(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, announce: announce.value, approvalNote: review.value?.needsApproval ? approvalNote.value : '' } })
     review.value = null
+    approvalNote.value = ''
     listEditor.value?.close()
     toast.add({ title: 'Slotliste gespeichert.', color: 'success' })
     await refreshRaw()
@@ -130,6 +134,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
     buddyTeam: s.buddyTeam ? { n: s.buddyTeam, label: '', color: BUDDY_TEAMS.find(b => b.n === s.buddyTeam)?.color ?? '' } : null,
     occupant: occ ? { id: 0, callsign: occ.callsign, rank: '', insignia: null } : null,
     mine: false,
+    guest: !!occ?.guest,
     holder: occ ? { chip: '', fest: occ.fest, info: '' } : null,
     noUnlock: false,
     conditionLost: false,
@@ -205,6 +210,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
           @assign="(memberId: number, fixed: boolean) => zeus({ action: 'assign', key: slotKey(g.key, i), memberId, fixed })"
           @confirm="zeus({ action: 'confirm', key: slotKey(g.key, i) })"
           @remove="zeus({ action: 'remove', key: slotKey(g.key, i) })"
+          @guest="(name: string) => zeus({ action: 'guest', key: slotKey(g.key, i), name })"
         />
       </template>
     </MissionSlotListEditor>
@@ -239,6 +245,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
       >
         <MissionZeusReview
           v-model:announce="announce"
+          v-model:approval-note="approvalNote"
           :data="review"
           :groups="groups"
           :busy="busy"

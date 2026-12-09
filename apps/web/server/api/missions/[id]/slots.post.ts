@@ -2,7 +2,7 @@ import { z } from 'zod'
 import type { StoredGroup } from '@eudef/db'
 import { previewSlotEdit, saveSlotEdit } from '../../../lib/mission-actions'
 
-const Body = z.object({ groups: GroupsSchema, limitsOverridden: z.boolean(), announce: z.boolean().default(false), preview: z.boolean().default(false) })
+const Body = z.object({ groups: GroupsSchema, limitsOverridden: z.boolean(), announce: z.boolean().default(false), approvalNote: z.string().max(1000).optional(), preview: z.boolean().default(false) })
 
 /** Slotliste im Zeus-Modus prüfen bzw. speichern (ME-20, ME-21) */
 export default defineEventHandler(async (event) => {

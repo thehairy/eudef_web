@@ -43,6 +43,8 @@ export interface SlottingInput {
   codeOf: (memberId: number, roleId: number) => UnlockCode
   signupOf: (memberId: number) => SignupStatus | null
   isBaseRole: (roleId: number) => boolean
+  /** Gäste (Nicht-Mitglieder, vom Zeus per Freitext eingetragen): Slot-Schlüssel → Name. Belegen den Slot. */
+  guests?: Readonly<Record<string, string>>
   /** Folgen der Slot-Rotation für ein Mitglied auf einem Slot (mit fertigem Satz); fehlt = keine Rotation */
   rotation?: (memberId: number, key: string) => (RotationHit & { text: string }) | null
 }
@@ -96,6 +98,8 @@ export interface SlotState {
   slot: SlotDef
   group: GroupDef
   occupant: number | null
+  /** Gast (kein Mitglied) auf dem Slot */
+  guest: string | null
   /** Bedingung erfüllt (oder besetzt) */
   open: boolean
   /** Fester Slot, für den Inhaber reserviert */
@@ -114,7 +118,11 @@ export class Slotting {
 
   constructor(input: SlottingInput) {
     this.input = input
-    this.ev = evaluateMission(input.groups, input.assignment, input.isBaseRole)
+    // Gäste zählen für Bedingungen wie Belegte (Wert -1: kein Mitglied)
+    const filled = input.guests && Object.keys(input.guests).length
+      ? { ...Object.fromEntries(Object.keys(input.guests).map(k => [k, -1])), ...input.assignment }
+      : input.assignment
+    this.ev = evaluateMission(input.groups, filled, input.isBaseRole)
     for (const g of input.groups) g.slots.forEach((s, i) => this.bySlot.set(slotKey(g.key, i), { g, s }))
     for (const [k, m] of Object.entries(input.assignment)) this.slotOfMember.set(m, k)
   }
@@ -125,6 +133,10 @@ export class Slotting {
 
   find(key: string) {
     return this.bySlot.get(key) ?? null
+  }
+
+  guestOf(key: string): string | null {
+    return this.input.guests?.[key] ?? null
   }
 
   /** Fester Inhaber ist abgemeldet (Nein, Reserve, Urlaub) oder sitzt schon woanders → Slot ist frei */
@@ -161,6 +173,7 @@ export class Slotting {
     if (!ref) return null
     const { g, s } = ref
     const occupant = this.input.assignment[key] ?? null
+    const guest = occupant === null ? this.guestOf(key) : null
     const index = Number(key.slice(key.lastIndexOf(':') + 1))
     const condOk = this.ev.open(g.key, index)
     return {
@@ -168,8 +181,9 @@ export class Slotting {
       slot: s,
       group: g,
       occupant,
-      open: occupant !== null || condOk,
-      reserved: !!s.fixedMemberId && occupant === null && !this.fixedHolderAway(s, key),
+      guest,
+      open: occupant !== null || guest !== null || condOk,
+      reserved: !!s.fixedMemberId && occupant === null && guest === null && !this.fixedHolderAway(s, key),
       holder: this.holderFirmness(key),
       conditionLost: occupant !== null && !!s.condition && s.condition.k !== 'wb' && !condOk,
     }
@@ -179,7 +193,7 @@ export class Slotting {
   canJoin(memberId: number, key: string): { ok: true, withoutUnlock: boolean } | { ok: false, reason: string } {
     const st = this.state(key)
     if (!st) return { ok: false, reason: 'Diesen Slot gibt es nicht mehr.' }
-    if (st.occupant !== null) return { ok: false, reason: 'Der Slot ist schon besetzt.' }
+    if (st.occupant !== null || st.guest !== null) return { ok: false, reason: 'Der Slot ist schon besetzt.' }
     const code = this.input.codeOf(memberId, st.slot.roleId)
     if (code === 'N') return { ok: false, reason: 'Diese Rolle ist für dich gesperrt.' }
     const mine = st.slot.fixedMemberId === memberId
@@ -196,6 +210,7 @@ export class Slotting {
    */
   canTakeOver(memberId: number, key: string): { ok: true, displaced: number } | { ok: false, reason: string } {
     const st = this.state(key)
+    if (st?.guest) return { ok: false, reason: 'Auf dem Slot sitzt ein Gast – nur der Zeus kann ihn umbesetzen.' }
     if (!st || st.occupant === null) return { ok: false, reason: 'Der Slot ist nicht besetzt.' }
     if (st.occupant === memberId) return { ok: false, reason: 'Das ist schon dein Slot.' }
     const h = st.holder!
