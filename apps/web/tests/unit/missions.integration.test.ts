@@ -91,11 +91,12 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
   })
 
   it('veröffentlicht ohne Abweichung sofort, Hauptzeus sitzt fest auf seinem Slot (ME-01, ME-12)', async () => {
-    const r = await createMission(db, zeus, input())
+    const r = await createMission(db, zeus, { ...input(), reminderNote: ' Erinnerung 1 ', reminder2Note: ' Erinnerung 2 ' })
     expect(r.pending).toBe(false)
     ids.m1 = r.id
     const st = (await loadMissionState(db, r.id))!
     expect(st.m.status).toBe('published')
+    expect(st.m).toMatchObject({ reminderNote: 'Erinnerung 1', reminder2Note: 'Erinnerung 2' })
     expect(st.m.eventNo).toBeGreaterThan(0)
     expect(st.assignment['zeus:0']).toBe(ids.zeus)
     expect(st.assignments.find(a => a.key === 'zeus:0')!.zeusConfirmed).toBe(true)
