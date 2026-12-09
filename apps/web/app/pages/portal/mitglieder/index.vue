@@ -81,6 +81,7 @@ const decideLeave = (id: number, approve: boolean) =>
 /* Inaktive (Recht person.activity) */
 const inactiveOpen = ref(false)
 const contactTargets = ref<ContactTarget[] | null>(null)
+const exemptTarget = ref<{ id: number, callsign: string } | null>(null)
 const markActive = (id: number, name: string) =>
   act(`active-${id}`, () => $fetch(`/api/members/${id}/active`, { method: 'POST' }), `${name} ist als aktiv markiert (heute).`)
 
@@ -405,10 +406,30 @@ const allCount = computed(() => rows.value.length)
                 data-testid="inactive-mark"
                 @click="markActive(m.id, m.callsign)"
               >Als aktiv markieren</EuButton>
+              <EuButton
+                size="s"
+                variant="ghost"
+                title="Bleibt im Verband, zählt aber nicht mehr als inaktiv"
+                data-testid="inactive-exempt"
+                @click="exemptTarget = m"
+              >Ausklammern</EuButton>
             </span>
           </li>
         </ul>
+        <p
+          v-if="data.work.inactive.exempted"
+          class="m-0 border-t border-t-line px-5 pb-3.5 pt-2.5 text-[12px] text-ink-muted"
+        >
+          {{ data.work.inactive.exempted }} ausgeklammert, siehe Filter „Ausgeklammert“. Zurücknehmen im Profil.
+        </p>
       </EuCard>
+      <ActivityExemptDialog
+        v-if="exemptTarget"
+        :member-id="exemptTarget.id"
+        :callsign="exemptTarget.callsign"
+        @close="exemptTarget = null"
+        @done="exemptTarget = null; refresh()"
+      />
       <InactiveContactDialog
         v-if="contactTargets && data.work.inactive"
         :targets="contactTargets"
@@ -543,7 +564,7 @@ const allCount = computed(() => rows.value.length)
         </p>
       </EuCard>
       <p class="m-0 text-[13px] text-ink-dim">
-        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = in den letzten 45 Tagen bei einem Einsatz, eine Rückmeldung zu einer Mission (Ja, Später, Nein) oder von Hand als aktiv markiert. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
+        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = in den letzten 45 Tagen bei einem Einsatz, eine Rückmeldung zu einer Mission (Ja, Später, Nein) oder von Hand als aktiv markiert. Ausgeklammert = bewusst inaktiv, bleibt aber im Verband. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
       </p>
     </div>
   </PortalPage>

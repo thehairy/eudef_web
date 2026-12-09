@@ -105,6 +105,8 @@ export interface Person {
   lastActiveOn: string | null
   /** Woher „Zuletzt aktiv“ kommt: Einsatz, Rückmeldung zu einer Mission oder Eintrag (von Hand bzw. Mitgliederliste) */
   lastActiveVia: LastActiveVia | null
+  /** Von der Aktivitätsprüfung ausgeklammert (seit, Grund, durch wen) */
+  activityExempt: { at: Date, reason: string, byId: number | null } | null
   dischargedOn: string | null
   dischargeReason: string | null
   postIds: number[]
@@ -137,6 +139,9 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
     joinedOn: s.member.joinedOn,
     lastPromotionOn: s.member.lastPromotionOn,
     lastActiveOn: s.member.lastActiveOn,
+    activityExemptAt: s.member.activityExemptAt,
+    activityExemptReason: s.member.activityExemptReason,
+    activityExemptById: s.member.activityExemptById,
     dischargedOn: s.member.dischargedOn,
     dischargeReason: s.member.dischargeReason,
   }).from(s.member).leftJoin(s.career, eq(s.career.id, s.member.careerId)).where(where)
@@ -165,7 +170,8 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
   const lastOf = new Map(lastOps.map(o => [o.memberId!, o.last as string | null]))
   const signupOf = new Map(lastSignups.map(o => [o.memberId, o.last ? berlinDate(o.last) : null]))
 
-  return rows.map((r) => {
+  return rows.map(({ activityExemptAt, activityExemptReason, activityExemptById, ...r }) => {
+    const activityExempt = activityExemptAt ? { at: activityExemptAt, reason: activityExemptReason, byId: activityExemptById } : null
     const candidates: [string | null | undefined, LastActiveVia][] = [[r.lastActiveOn, 'entry'], [lastOf.get(r.id), 'operation'], [signupOf.get(r.id), 'signup']]
     // Bei gleichem Tag gewinnt der Einsatz vor der Rückmeldung vor dem Eintrag
     const latest = candidates.filter((c): c is [string, LastActiveVia] => !!c[0])
@@ -178,9 +184,10 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
       rankKey: r.rankId ? ranks.byId.get(r.rankId)?.key ?? -1 : -1,
       lastActiveOn,
       lastActiveVia: latest?.[1] ?? null,
+      activityExempt,
       postIds: mine.map(p => p.postId),
       posts: mine.map(p => p.name),
-      status: memberStatus({ dischargedOn: r.dischargedOn, career: r.career, lastActiveOn, onLeave }, day),
+      status: memberStatus({ dischargedOn: r.dischargedOn, career: r.career, lastActiveOn, onLeave, activityExempt: !!activityExempt }, day),
     }
   })
 }

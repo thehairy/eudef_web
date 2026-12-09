@@ -23,6 +23,13 @@ export const member = mysqlTable('member', {
   lastPromotionOn: day(),
   /** Zuletzt aktiv laut Mitgliederliste; im Portal aus den Einsätzen berechnet */
   lastActiveOn: day(),
+  /**
+   * Von der Aktivitätsprüfung ausgeklammert: bleibt im Verband, zählt aber nicht als inaktiv (Status „Ausgeklammert“),
+   * steht nicht in der Liste der Inaktiven und wird nicht angeschrieben. Gesetzt mit Grund und durch wen.
+   */
+  activityExemptAt: instant(),
+  activityExemptReason: varchar({ length: 255 }).notNull().default(''),
+  activityExemptById: fk().references((): AnyMySqlColumn => member.id, { onDelete: 'set null' }),
   /** Entlassung: Datum, Grund, durch wen. Gesetzt = kein Zugang zum Portal. */
   dischargedOn: day(),
   dischargeReason: text(),
