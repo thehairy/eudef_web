@@ -10,7 +10,8 @@ import { postChangelogToDiscord } from '../../server/lib/changelog.ts'
 import { announceServerOpen } from '../../server/lib/discord-announce.ts'
 import type { Fetcher } from '../../server/lib/discord-bot.ts'
 import { DISCORD_SETTING_KEY, loadStoredSettings, resolveRuntime, saveDiscordSettings, type DiscordSettingsInput } from '../../server/lib/discord-settings.ts'
-import { DISCORD_MESSAGES_KEY, saveMessageTemplates } from '../../server/lib/discord-messages.ts'
+import { defaultMessageConfigs } from '@eudef/domain'
+import { DISCORD_MESSAGES_KEY, saveMessageConfigs, sendPersonal } from '../../server/lib/discord-messages.ts'
 import { ARCHIVE_AFTER_MS, syncDiscordMissions, syncDiscordRoles } from '../../server/lib/discord-sync.ts'
 import { type Actor, ServiceError } from '../../server/lib/member-admin.ts'
 import { processOutbox } from '../../server/lib/outbox.ts'
@@ -28,6 +29,7 @@ function fakeDiscord() {
   const edits: { channelId: string, messageId: string, body: { components?: unknown[], content?: string, embeds?: unknown[], flags?: number } }[] = []
   const threads: { forumId: string, id: string, body: { name: string, applied_tags?: string[], message: { flags?: number, components?: unknown[] } } }[] = []
   const reorders: { id: string, position: number }[][] = []
+  const deleted: string[] = []
   let seq = 1000
   const calls: string[] = []
   const json = (status: number, body?: unknown) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
@@ -67,9 +69,17 @@ function fakeDiscord() {
       return json(200, { id })
     }
     if ((m = path.match(/^\/channels\/(\d+)\/messages\/(\d+)$/)) && method === 'PATCH') {
+      // Wie Discord: Components V2 lässt sich nicht zurück in eine Textnachricht verwandeln
+      const orig = messages.find(x => x.id === m![2])
+      if (orig?.body.flags === 1 << 15 && !body.components) return json(400, { code: 50035, message: 'Invalid Form Body' })
       edits.push({ channelId: m[1]!, messageId: m[2]!, body })
       return json(200, { id: m[2] })
     }
+    if ((m = path.match(/^\/channels\/(\d+)\/messages\/(\d+)$/)) && method === 'DELETE') {
+      deleted.push(m[2]!)
+      return json(204)
+    }
+    if (method === 'POST' && path === '/users/@me/channels') return json(200, { id: `9${String(body.recipient_id).slice(-17)}` })
     if ((m = path.match(/^\/channels\/(\d+)\/threads$/)) && method === 'POST') {
       const forum = channels.get(m[1]!)
       if (!forum || forum.type !== 15) return json(400, { code: 50024, message: 'Cannot execute action on this channel type' })
@@ -90,7 +100,7 @@ function fakeDiscord() {
   }
   // Archiv-Channel aus den Einstellungen als Text-Channel
   channels.set('500000000000000003', { id: '500000000000000003', name: 'events', type: 0, parent_id: null, position: 0, permission_overwrites: [] })
-  return { members, channels, messages, edits, threads, reorders, calls, fetcher }
+  return { members, channels, messages, edits, threads, reorders, calls, fetcher, deleted }
 }
 
 describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
@@ -332,17 +342,20 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await publishFakeAar(id, `${tag} Unternehmen Probe`, late)
     const r = await syncDiscordMissions(db, rt, 'https://portal.example', new Date(late.getTime() + 60_000), dc.fetcher)
     expect(r.stats).toBe(1)
-    const stats = postsIn('500000000000000003').at(-1)!.body.embeds![0]! as { title: string, description: string, fields: { name: string, value: string }[] }
+    const stats = postsIn('500000000000000003').at(-1)!.body.embeds![0]! as { title: string, description: string, color: number, url: string }
     expect(stats.title).toBe(`Abschlussstatistik: ${tag} Unternehmen Probe`)
     expect(stats.description).toContain(`**${tag}-chef** · Gruppenführer · 3 h`)
     expect(stats.description).toContain(`**${tag}-muster** · Sanitäter · 1,5 h (anteilig)`)
-    const field = (name: string) => stats.fields.find(f => f.name === name)?.value
-    expect(field('Ergebnis')).toBe('Auftrag erfüllt')
-    expect(field('Anwesend')).toBe('2')
-    expect(field('Stunden gesamt')).toBe('4,5 h Einsatz')
-    expect(field('Fehlen')).toContain('1 unentschuldigt')
-    expect(field('Zeus')).toBe(`${tag}-chef`)
-    expect(field('Zusammenfassung')).toBe('Ziel genommen.')
+    expect(stats.description).toContain('**Ergebnis:** Auftrag erfüllt')
+    expect(stats.description).toContain('**Anwesend:** 2')
+    expect(stats.description).toContain('**Stunden gesamt:** 4,5 h Einsatz')
+    expect(stats.description).toContain('**Fehlen:** 1 unentschuldigt')
+    expect(stats.description).toContain(`**Zeus:** ${tag}-chef`)
+    expect(stats.description).toContain('Ziel genommen.')
+    // Leere Angaben fallen weg, Farbe „automatisch“ = Ergebnis
+    expect(stats.description).not.toContain('Abgebrochen')
+    expect(stats.color).toBe(0x3BA55C)
+    expect(stats.url).toMatch(/^https:\/\/portal\.example\/portal\/einsaetze\/\d+$/)
     expect((await mine())!.statsPostedAt).toBeTruthy()
     const r2 = await syncDiscordMissions(db, rt, '', new Date(late.getTime() + 120_000), dc.fetcher)
     expect(r2.stats).toBe(0)
@@ -424,12 +437,36 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect((await syncDiscordMissions(db, rt, '', t0, dc.fetcher)).edited).toBe(0)
 
     // Eigene Vorlage: alle offenen Missions-Nachrichten werden angepasst; leere Zeilen fallen weg
-    await saveMessageTemplates(db, chef, { mission: [{ type: 10, content: 'Neu: {titel}\n**Karte:** {karte}' }], archive: [{ type: 10, content: '{status}: {titel}' }] })
+    const cfgs = defaultMessageConfigs()
+    cfgs['mission.intro'].components = [{ type: 10, content: 'Neu: {titel}\n**Karte:** {karte}' }]
+    cfgs['mission.archive'].components = [{ type: 10, content: '{status}: {titel}' }]
+    await saveMessageConfigs(db, chef, { messages: cfgs })
     const r2 = await syncDiscordMissions(db, rt, '', t0, dc.fetcher)
     expect(r2.edited).toBeGreaterThanOrEqual(2)
     const mine = dc.edits.filter(e => e.channelId === c1).at(-1)!
     expect(mine.body.components).toEqual([{ type: 10, content: `Neu: ${tag} Oben neu` }])
     expect(mine.body).toMatchObject({ content: '', embeds: [], flags: 1 << 15 })
+
+    // Umstellen auf eine normale Nachricht: Bearbeiten lehnt Discord ab, also alte löschen und neu senden
+    cfgs['mission.intro'] = { ...cfgs['mission.intro'], format: 'text', text: 'Text: {titel}' }
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const oldIntro = (await chOf(first)).introMessageId!
+    await syncDiscordMissions(db, rt, '', t0, dc.fetcher)
+    expect(dc.deleted).toContain(oldIntro)
+    const fresh = (await chOf(first)).introMessageId!
+    expect(fresh).not.toBe(oldIntro)
+    expect(dc.messages.find(x => x.id === fresh)!.body.content).toBe(`Text: ${tag} Oben neu`)
+    expect((await syncDiscordMissions(db, rt, '', t0, dc.fetcher)).edited).toBe(0)
+
+    // Erste Nachricht ausgeschaltet: neue Missions-Channels bleiben ohne Vorstellung
+    cfgs['mission.intro'].enabled = false
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const third = await mk('Ohne Vorstellung')
+    missions.push(third)
+    await syncDiscordMissions(db, rt, '', t0, dc.fetcher)
+    const c3 = (await chOf(third)).channelId!
+    expect((await chOf(third)).introMessageId).toBeNull()
+    expect(dc.messages.filter(x => x.channelId === c3).map(x => x.body.content)).toEqual([expect.stringContaining('Anmeldung ist offen')])
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
 
     // Channels aus der Zeit vor den Vorlagen: keine zweite erste Nachricht
@@ -437,7 +474,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const before = dc.messages.filter(m => m.channelId === c2).length
     await syncDiscordMissions(db, rt, '', t0, dc.fetcher)
     expect(dc.messages.filter(m => m.channelId === c2)).toHaveLength(before)
-    await db.update(s.mission).set({ status: 'cancelled' }).where(inArray(s.mission.id, [first, second]))
+    await db.update(s.mission).set({ status: 'cancelled' }).where(inArray(s.mission.id, [first, second, third]))
     await syncDiscordMissions(db, await runtime(), '', t0, dc.fetcher)
     await saveDiscordSettings(db, chef, settings(), KEY)
   })
@@ -491,6 +528,52 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(emb.footer.text).toBe('Ausgabe 2031.03-1 · 02.03.2031')
     const [row] = await db.select().from(s.changelogEntry).where(eq(s.changelogEntry.id, r.insertId))
     expect(row!.discordPostedAt).toBeTruthy()
+  })
+
+  it('persönliche Nachrichten: Direktnachricht, Channel mit Erwähnung, ausgeschaltet nichts', async () => {
+    const cfgs = defaultMessageConfigs()
+    // Personalankündigung als Direktnachricht mit eigenem Text
+    cfgs['person.personnel'] = { ...cfgs['person.personnel'], delivery: 'dm', text: '{name}: {art} zum {rang_neu} (bisher {rang_alt})' }
+    cfgs['person.slotRemoved'] = { ...cfgs['person.slotRemoved'], enabled: true, delivery: 'channel', channelId: '500000000000000009', format: 'v2', components: [{ type: 10, content: '{erwaehnung} raus aus {slot}' }] }
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const rt = await runtime()
+    await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
+    const before = dc.messages.length
+    await promote(db, chef, ids.muster!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    expect(await sendPersonal(db, 'person.slotRemoved', { discordId: did(2) }, { slot: 'Alpha · Sanitäter' })).toBe(true)
+    // Ohne Discord-Konto oder ausgeschaltet: nichts
+    expect(await sendPersonal(db, 'person.slotRemoved', { discordId: null }, {})).toBe(false)
+    expect(await sendPersonal(db, 'person.slotAssigned', { discordId: did(2) }, {})).toBe(false)
+    await processOutbox(db, rt, new Date(), { fetcher: dc.fetcher })
+    const posts = dc.messages.slice(before)
+    const dm = posts.find(x => x.channelId === `9${did(2).slice(-17)}`)!
+    expect(dm.body.content).toBe(`${tag}-muster: befördert zum ${tag} Gefreiter (bisher ${tag} Jäger)`)
+    expect(dc.calls).toContain('POST /users/@me/channels')
+    const ch = posts.find(x => x.channelId === '500000000000000009')!
+    expect(ch.body.flags).toBe(1 << 15)
+    expect(ch.body.components).toEqual([{ type: 10, content: `<@${did(2)}> raus aus Alpha · Sanitäter` }])
+    expect(ch.body.allowed_mentions).toEqual({ parse: [], users: [did(2)] })
+    await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
+    await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
+  })
+
+  it('Schalter aus dem Reiter Nachrichten: Anmeldung offen aus, Server offen ohne Knopf', async () => {
+    const cfgs = defaultMessageConfigs()
+    cfgs['mission.signup'].enabled = false
+    cfgs['mission.serverOpen'].enabled = false
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Ohne Anmeldung`, startsAt: new Date('2031-07-01T19:00:00Z'), endsAt: new Date('2031-07-01T22:00:00Z') }))
+    missions.push(id)
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-06-30T12:00:00Z'), dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    // Nur die erste Nachricht, keine „Anmeldung offen“ (wie früher mit dem Haken unter Einstellungen)
+    expect(dc.messages.filter(x => x.channelId === d!.channelId)).toHaveLength(1)
+    expect(d!.signupPostedAt).toBeNull()
+    await expect(announceServerOpen(db, { ...chef, permissions: ['mission.manage'] }, id, '', new Date('2031-07-01T18:50:00Z'))).rejects.toMatchObject({ status: 409 })
+    await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
+    await syncDiscordMissions(db, rt, '', new Date('2031-06-30T12:01:00Z'), dc.fetcher)
+    await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })
 
   it('Hauptschalter aus: kein Rollen-Abgleich, keine Posts, nichts Neues in der Outbox', async () => {

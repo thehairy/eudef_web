@@ -242,7 +242,7 @@ test.describe('Missionen (Ablauf)', () => {
     const review = page.getByTestId('zeus-review')
     await expect(review).toContainText('Änderung an besetzten Slots')
     await expect(review).toContainText(rookie)
-    await review.getByRole('button', { name: 'Speichern & im Discord ankündigen' }).click()
+    await review.getByRole('button', { name: 'Speichern & Betroffene benachrichtigen' }).click()
     await expect(page.getByTestId('zeus-review')).toHaveCount(0)
     await page.reload()
     await page.getByTestId('zeus-toggle').click()

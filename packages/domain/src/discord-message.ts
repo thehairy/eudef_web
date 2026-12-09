@@ -56,6 +56,8 @@ export const MESSAGE_PLACEHOLDERS = [
 ] as const
 export type MessagePlaceholder = typeof MESSAGE_PLACEHOLDERS[number]['key']
 export type MessageVars = Partial<Record<MessagePlaceholder, string>>
+/** Beliebige Platzhalter-Werte (auch die der übrigen Nachrichten, siehe discord-catalog.ts) */
+export type AnyVars = Readonly<Record<string, string | undefined>>
 
 const EUDEF_ACCENT = 0x8DB8E8
 
@@ -83,31 +85,31 @@ export const DEFAULT_MESSAGE_TEMPLATES: DiscordMessageTemplates = {
 const PLACEHOLDER = /\{([a-z0-9_]+)\}/g
 
 /** Ersetzt {platzhalter}; unbekannte bleiben stehen, damit Tippfehler in der Vorschau auffallen */
-export function fillPlaceholders(text: string, vars: MessageVars): string {
-  return text.replace(PLACEHOLDER, (all, key: string) => (key in vars ? (vars as Record<string, string>)[key] ?? '' : all))
+export function fillPlaceholders(text: string, vars: AnyVars): string {
+  return text.replace(PLACEHOLDER, (all, key: string) => (key in vars ? (vars as Record<string, string | undefined>)[key] ?? '' : all))
 }
 
 /**
  * Text mit Platzhaltern füllen. Eine Zeile, deren Platzhalter alle leer bleiben (z. B. „**Karte:** {karte}“ ohne Karte),
  * fällt ganz weg, damit keine halben Angaben stehen bleiben.
  */
-export function fillText(text: string, vars: MessageVars): string {
+export function fillText(text: string, vars: AnyVars): string {
   return text.split('\n').filter((line) => {
     const keys = [...line.matchAll(PLACEHOLDER)].map(m => m[1]!).filter(k => k in vars)
-    return !keys.length || keys.some(k => (vars as Record<string, string>)[k])
+    return !keys.length || keys.some(k => (vars as Record<string, string | undefined>)[k])
   }).map(line => fillPlaceholders(line, vars)).join('\n')
 }
 
 const isUrl = (u: string) => /^https?:\/\/\S+$/.test(u)
 
-function fillButton(b: DcLinkButton, vars: MessageVars): DcLinkButton | null {
+function fillButton(b: DcLinkButton, vars: AnyVars): DcLinkButton | null {
   const url = fillPlaceholders(b.url, vars).trim()
   if (!isUrl(url)) return null
   const label = fillPlaceholders(b.label ?? '', vars).trim().slice(0, 80)
   return { type: 2, style: 5, url, ...(label ? { label } : {}), ...(b.emoji?.name ? { emoji: { name: b.emoji.name } } : {}) }
 }
 
-function fillChild(c: DcContainerChild, vars: MessageVars): DcContainerChild[] {
+function fillChild(c: DcContainerChild, vars: AnyVars): DcContainerChild[] {
   switch (c.type) {
     case 10: {
       const content = fillText(c.content, vars).trim()
@@ -151,7 +153,7 @@ function tidySeparators<T extends { type: number }>(list: T[]): T[] {
 }
 
 /** Vorlage mit Werten füllen; leere Texte, Bilder ohne Adresse und Knöpfe ohne gültigen Link fallen weg */
-export function renderMessageComponents(template: readonly DcTopLevel[], vars: MessageVars): DcTopLevel[] {
+export function renderMessageComponents(template: readonly DcTopLevel[], vars: AnyVars): DcTopLevel[] {
   const out: DcTopLevel[] = []
   for (const c of template) {
     if (c.type === 17) {

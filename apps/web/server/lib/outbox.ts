@@ -1,6 +1,6 @@
 /**
  * Abarbeiten der Outbox (Tabelle `outbox`) im Minutentakt (Job discord:outbox):
- * - `discord.dm`: Direktnachricht (Gesprächstermine)
+ * - `discord.dm`: Direktnachricht (personenbezogene Nachrichten, siehe discord-messages.ts sendPersonal)
  * - `discord.post`: Nachricht in einen Channel (Changelog, „Server offen“); Channel steht im Auftrag oder kommt aus den Einstellungen
  * - `discord.personnel`: Personalankündigung; alle fälligen Einträge gehen gesammelt als eine Nachricht raus
  *   (nach einer Mission also ein Post mit allen Beförderungen statt vieler einzelner)
@@ -9,8 +9,8 @@
  */
 import { and, asc, eq, inArray, isNotNull, lte, schema as s } from '@eudef/db'
 import type { DiscordRuntime } from './discord-settings.ts'
-import { type Fetcher, type MessageInput, postMessage } from './discord-bot.ts'
-import { type DiscordConfig, sendDirectMessage } from './discord.ts'
+import { type BotConfig, type Fetcher, type MessageInput, postMessage, sendDirect } from './discord-bot.ts'
+import { buildMessage, hasContent, messageConfig } from './discord-messages.ts'
 import type { Db } from './people.ts'
 
 const MAX_ATTEMPTS = 5
@@ -44,9 +44,19 @@ export function personnelLine(p: PersonnelPayload, discordId?: string): string {
   return `• ${who} wurde zum **${p.to}** befördert (bisher ${p.from}).`
 }
 
-/** discordIds: Mitglied → Discord-ID der Personen, die erwähnt werden sollen */
-export function personnelMessage(items: PersonnelPayload[], discordIds: Map<number, string> = new Map()): string {
-  return [`**Personalankündigung**`, ...items.map(p => personnelLine(p, discordIds.get(p.memberId)))].join('\n').slice(0, 2000)
+/** Platzhalter der Personalankündigung: {liste} für den Sammel-Post; {name}, {rang_alt} … nur bei einer Person */
+export function personnelVars(items: PersonnelPayload[], discordIds: Map<number, string> = new Map(), single = false): Record<string, string> {
+  const liste = items.map(p => personnelLine(p, discordIds.get(p.memberId))).join('\n')
+  const one = single ? items[0] : undefined
+  const art = (k?: PersonnelPayload['kind']) => (k === 'demotion' ? 'degradiert' : k === 'revert' ? 'Degradierung zurückgenommen' : 'befördert')
+  return {
+    liste: liste.length > 3800 ? `${liste.slice(0, 3790)}\n…` : liste,
+    name: one?.callsign ?? '',
+    erwaehnung: '',
+    rang_alt: one?.from ?? '',
+    rang_neu: one?.to ?? '',
+    art: one ? art(one.kind) : '',
+  }
 }
 
 /** Bestätigt verknüpfte Discord-Konten der Mitglieder */
@@ -62,14 +72,14 @@ export async function enqueuePost(db: Db, payload: PostPayload, now = new Date()
 }
 
 export interface OutboxDeps {
-  send?: (cfg: DiscordConfig, userId: string, content: string) => Promise<void>
+  send?: (cfg: BotConfig, userId: string, msg: MessageInput) => Promise<unknown>
   fetcher?: Fetcher
 }
 
 type Row = typeof s.outbox.$inferSelect
 
 export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date(), deps: OutboxDeps = {}) {
-  const send = deps.send ?? sendDirectMessage
+  const send = deps.send ?? ((c: BotConfig, id: string, m: MessageInput) => sendDirect(c, id, m, deps.fetcher))
   const rows = await db.select().from(s.outbox)
     .where(and(eq(s.outbox.status, 'pending'), inArray(s.outbox.kind, [...OUTBOX_KINDS]), lte(s.outbox.runAfter, now)))
     .orderBy(asc(s.outbox.id)).limit(50)
@@ -111,12 +121,14 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
     }
     try {
       if (row.kind === 'discord.dm') {
-        const { discordId, content } = row.payload as { discordId?: string, content?: string }
-        if (!discordId || !content) {
+        // Ältere Aufträge tragen nur `content`
+        const { discordId, content, message } = row.payload as { discordId?: string, content?: string, message?: MessageInput }
+        const msg: MessageInput | null = message ?? (content ? { content } : null)
+        if (!discordId || !msg || !hasContent(msg)) {
           await drop(row, 'Ungültiger Auftrag')
           continue
         }
-        await send(cfg, discordId, content)
+        await send({ apiBase: cfg.apiBase, botToken: cfg.botToken }, discordId, msg)
       }
       else {
         const p = row.payload as unknown as PostPayload
@@ -145,13 +157,14 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
       const items = personnel.map(r => r.payload as unknown as PersonnelPayload)
       try {
         const ids = target.mentionMembers ? await confirmedDiscordIds(db, items.map(i => i.memberId)) : new Map<number, string>()
-        await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, target.channelId, {
-          content: personnelMessage(items, ids),
-          pingRoleId: target.pingRoleId || undefined,
-          mentionUserIds: [...ids.values()],
-        }, deps.fetcher)
+        const tpl = await messageConfig(db, 'person.personnel')
+        const msg = tpl
+          ? buildMessage(tpl, personnelVars(items, ids), { pingRoleId: target.pingRoleId || undefined, mentionUserIds: [...ids.values()] })
+          : null
+        // Inzwischen ausgeschaltet: liegen lassen bringt nichts, also erledigt ohne Post
+        if (msg && hasContent(msg)) await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, target.channelId, msg, deps.fetcher)
         await done(personnel.map(r => r.id))
-        sent += personnel.length
+        if (msg) sent += personnel.length
       }
       catch (e) {
         await retry(personnel, e)

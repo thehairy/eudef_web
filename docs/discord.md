@@ -17,7 +17,7 @@ Das klappt auf dem netcup Webhosting genauso wie auf dem Root-Server. Verzögeru
 | Changelog | Knopf „Auf Discord posten“ in 07 Changelog | Changelog-Channel |
 | Personalankündigung | Beförderung und Degradierung (sofort, ausgesprochene Vormerkung, freigegebener AAR-Vorschlag, Sanktion mit Degradierung und deren Rücknahme); ohne Begründung; nicht beim Import | ein gesammelter Post je Minute; die betroffene Person wird per @-Erwähnung gepingt (abschaltbar, nur bestätigt verknüpfte Konten) |
 
-Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen einstellen.
+Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen einstellen. Ob eine Nachricht gesendet wird und wie sie aussieht, steht im Reiter „Nachrichten“ (siehe unten).
 
 ## Einrichten
 
@@ -36,14 +36,36 @@ Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen e
    aus den Feldern, auch ungespeichert). Danach stehen Rollen, Channels und Foren als Auswahl bereit. Funktionen einschalten, Channels wählen, speichern.
 5. **Rollen-Zuordnung** anlegen, mit „Vorschau Abgleich“ prüfen, dann „Rollen abgleichen“ einschalten.
 
-## Nachrichten gestalten (Reiter „Nachrichten“)
+## Nachrichten (Reiter „Nachrichten“)
 
-Erste Nachricht im Missions-Channel und Archiv-Post sind Vorlagen im Format **Components V2** (wie auf
-[discord.builders](https://discord.builders)): Container mit Akzentfarbe, Text mit Markdown, Abschnitt mit Bild oder
-Link-Knopf, Bilder-Galerie, Trenner, Knopfzeilen. Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden je
-Mission gefüllt; eine Zeile, deren Platzhalter alle leer sind, fällt weg, ebenso Knöpfe und Bilder ohne gültige Adresse.
-JSON aus discord.builders lässt sich einfügen und wieder herauskopieren. Gespeicherte Vorlagen gelten ab dem nächsten
-Takt, auch für schon gepostete Missions-Nachrichten (außer Channels, die vor dieser Funktion angelegt wurden).
+Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, Persönlich, Anwärter, Portal). Je Nachricht:
+
+- **An/aus.** Das ist der einzige Schalter für die Nachricht (die alten Haken „Anmeldung offen“, „1st/2nd UP“,
+  „Server offen“, Changelog, Personalankündigung, Bingo sowie Meldung/Entwarnung auf der Statusseite sind dorthin
+  umgezogen). Bis der Reiter einmal gespeichert wurde, gelten die alten Haken weiter.
+- **Format:** normale Nachricht (Text, optional mit Einbettung: Titel, Text, Link, Bild, Fußzeile, Farbe oder
+  „automatisch“) oder **Components V2** (wie auf [discord.builders](https://discord.builders): Container mit Akzentfarbe,
+  Text mit Markdown, Abschnitt mit Bild oder Link-Knopf, Galerie, Trenner, Knopfzeilen; JSON einfügen und kopieren).
+- **Ziel** bei personenbezogenen Nachrichten: Direktnachricht, ein fester Channel oder der Missions-Channel (beide mit
+  `{erwaehnung}` = @Person). Fehlt der Missions-Channel, geht die Nachricht als Direktnachricht.
+  Die Personalankündigung geht im Channel gesammelt (`{liste}`), als Direktnachricht an jede Person einzeln.
+
+Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden gefüllt; eine Zeile, deren Platzhalter alle leer sind,
+fällt weg, ebenso Knöpfe und Bilder ohne gültige Adresse. Die Vorschau zeigt Beispielwerte (nächste Mission).
+Die erste Nachricht im Missions-Channel wird nach einer Änderung beim nächsten Takt bearbeitet; der Wechsel von
+Components V2 zurück zu einer normalen Nachricht geht in Discord nicht per Bearbeiten, dann löscht der Bot die alte und
+sendet sie neu.
+
+Persönliche Slot-Nachrichten (nur veröffentlichte Missionen, nur bestätigt verknüpfte Konten):
+
+| Nachricht | Auslöser | Standard |
+|---|---|---|
+| Slot geändert | Slotliste speichern mit „Betroffene benachrichtigen“: besetzter Slot geändert, gelöscht oder Team ausgeschaltet | an, Direktnachricht |
+| Aus dem Slot genommen | Zeus/Leitung trägt aus oder setzt jemand anderen auf den Slot | aus |
+| In einen Slot eingeteilt | Zeus/Leitung teilt ein (auch fester Inhaber) | aus |
+
+Direktnachrichten kommen nur an, wenn die Person auf dem Server ist und DMs von Servermitgliedern zulässt; sonst
+scheitert der Auftrag in der Outbox (Fehlerprotokoll der Jobs).
 
 Nur **Link-Knöpfe**: Knöpfe mit Aktion (z. B. „Anmelden“ direkt in Discord) bräuchten einen Interactions-Endpunkt, den der
 Bot ohne Gateway nicht hat. Kartenbilder (`{karte_bild}`) sind öffentlich abrufbar, damit Discord sie laden kann.

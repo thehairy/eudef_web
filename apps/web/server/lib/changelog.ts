@@ -18,8 +18,8 @@ import {
 } from '@eudef/domain'
 import { z } from 'zod'
 import { sniffImage } from './briefing-attachments.ts'
+import { buildMessage, messageConfig } from './discord-messages.ts'
 import { loadStoredSettings } from './discord-settings.ts'
-import { EUDEF_COLOR } from './discord-sync.ts'
 import type { PullEntry } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
@@ -333,8 +333,8 @@ async function publishNow(db: Db, id: number, siteUrl: string, now: Date, actor:
 
 /* ---------- Discord ---------- */
 
-/** Ausgabe als Discord-Embed: nur Punkte für alle, nach Art gruppiert, Portal-Links absolut, Titelbild als Bild */
-export function changelogEmbed(e: { title: string, summary: string, edition: string | null, date: string, items: ChangelogItem[], coverImage: string | null }, siteUrl: string) {
+/** Platzhalter einer Ausgabe für die Vorlage „Changelog“: nur Punkte für alle, nach Art gruppiert, Portal-Links absolut */
+export function changelogVars(e: { title: string, summary: string, edition: string | null, date: string, items: ChangelogItem[], coverImage: string | null }, siteUrl: string): Record<string, string> {
   const base = siteUrl.replace(/\/+$/, '')
   const visible = sortChangelogItems(e.items.filter(i => i.visibility === 'all'))
   const parts: string[] = []
@@ -347,24 +347,26 @@ export function changelogEmbed(e: { title: string, summary: string, edition: str
   const text = parts.join('\n\n')
   const [y, m, d] = e.date.split('-')
   return {
-    title: e.title.slice(0, 256),
-    description: text.length > 4000 ? `${text.slice(0, 3990)}\n…` : text,
-    color: EUDEF_COLOR,
-    url: base ? `${base}/portal/changelog` : undefined,
-    image: base && e.coverImage ? { url: `${base}/api/changelog/images/${e.coverImage}` } : undefined,
-    footer: { text: [e.edition ? `Ausgabe ${e.edition}` : '', `${d}.${m}.${y}`].filter(Boolean).join(' · ') },
+    titel: e.title.slice(0, 256),
+    inhalt: text.length > 3900 ? `${text.slice(0, 3890)}\n…` : text,
+    ausgabe: e.edition ? `Ausgabe ${e.edition}` : '',
+    datum: `${d}.${m}.${y}`,
+    fusszeile: [e.edition ? `Ausgabe ${e.edition}` : '', `${d}.${m}.${y}`].filter(Boolean).join(' · '),
+    bild: base && e.coverImage ? `${base}/api/changelog/images/${e.coverImage}` : '',
+    link: base ? `${base}/portal/changelog` : '',
   }
 }
 
 async function queueChangelogPost(db: Db, row: EntryRow, siteUrl: string, now: Date) {
   const st = await loadStoredSettings(db)
   if (!st.enabled) throw new ServiceError('Discord ist im Adminpanel ausgeschaltet.', 409)
-  if (!st.changelog.enabled || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
+  const tpl = await messageConfig(db, 'portal.changelog')
+  if (!tpl || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
   const items = itemsOf(row)
   if (!items.some(i => i.visibility === 'all')) throw new ServiceError('Die Ausgabe hat keinen Punkt für alle; auf Discord erscheinen nur solche.', 409)
   await enqueuePost(db, {
     target: 'changelog',
-    message: { embeds: [changelogEmbed({ ...row, coverImage: isChangelogImageKey(row.coverImage) ? row.coverImage : null, items }, siteUrl)], pingRoleId: st.changelog.pingRoleId || undefined },
+    message: buildMessage(tpl, changelogVars({ ...row, coverImage: isChangelogImageKey(row.coverImage) ? row.coverImage : null, items }, siteUrl), { pingRoleId: st.changelog.pingRoleId || undefined }),
     changelogId: row.id,
   }, now)
 }

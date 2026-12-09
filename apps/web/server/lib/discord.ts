@@ -136,17 +136,3 @@ export async function revokeToken(cfg: DiscordConfig, accessToken: string): Prom
     // Nicht kritisch: Das Token läuft ohnehin ab.
   }
 }
-
-/**
- * Direktnachricht über den Bot. Klappt nur, wenn Bot und Person einen Server teilen und die Person DMs zulässt;
- * Discord antwortet sonst mit 403 (Code 50007). Wirft DiscordError.
- */
-export async function sendDirectMessage(cfg: DiscordConfig, userId: string, content: string): Promise<void> {
-  const headers = { 'Authorization': `Bot ${cfg.botToken}`, 'Content-Type': 'application/json' }
-  const ch = await call(`${cfg.apiBase}/users/@me/channels`, { method: 'POST', headers, body: JSON.stringify({ recipient_id: userId }) })
-  if (!ch.ok) throw new DiscordError(`DM-Kanal nicht erreichbar (${ch.status})`)
-  const { id } = await ch.json() as { id?: string }
-  if (!id) throw new DiscordError('DM-Kanal ohne ID')
-  const res = await call(`${cfg.apiBase}/channels/${id}/messages`, { method: 'POST', headers, body: JSON.stringify({ content: content.slice(0, 2000), allowed_mentions: { parse: [] } }) })
-  if (!res.ok) throw new DiscordError(`DM nicht zugestellt (${res.status})`)
-}

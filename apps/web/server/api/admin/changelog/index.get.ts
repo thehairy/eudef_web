@@ -1,5 +1,6 @@
 import { githubReady } from '../../../lib/changelog-github'
 import { loadChangelogEditor } from '../../../lib/changelog'
+import { messageConfig } from '../../../lib/discord-messages'
 import { loadStoredSettings } from '../../../lib/discord-settings'
 import { loadRepoViews } from '../../../lib/github-repos'
 
@@ -7,12 +8,12 @@ import { loadRepoViews } from '../../../lib/github-repos'
 export default defineEventHandler(async (event) => {
   await requirePermission(event, 'changelog.edit')
   const db = useDb()
-  const discord = await loadStoredSettings(db)
+  const [discord, tpl] = await Promise.all([loadStoredSettings(db), messageConfig(db, 'portal.changelog')])
   const cfg = githubConfig(event)
   return {
     ...(await loadChangelogEditor(db)),
     /** Discord-Kanal unter Verbindungen → Discord eingerichtet */
-    discordReady: Boolean(discord.enabled && discord.changelog.enabled && discord.changelog.channelId),
+    discordReady: Boolean(discord.enabled && tpl && discord.changelog.channelId),
     githubReady: githubReady(cfg),
     repoUrl: githubReady(cfg) ? `https://github.com/${cfg.repo}` : '',
     /** Repos mit Thema und Farbe (Chips an Verweisen und im Eingang) */

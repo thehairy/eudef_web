@@ -1,8 +1,8 @@
-import { MessageTemplatesInput, parseMessageInput, saveMessageTemplates } from '../../../../lib/discord-messages'
+import { MessagesInput, parseMessageInput, saveMessageConfigs } from '../../../../lib/discord-messages'
 
-/** 06.8 Discord → Nachrichten speichern; offene Missions-Channels übernehmen die Änderung beim nächsten Takt */
+/** Discord → Nachrichten speichern; offene Missions-Channels übernehmen eine geänderte erste Nachricht beim nächsten Takt */
 export default defineEventHandler(async (event) => {
   const auth = await requireSuperuser(event)
   const raw = await readBody(event)
-  return { templates: await runService(() => saveMessageTemplates(useDb(), actorOf(auth), parseMessageInput(MessageTemplatesInput, raw))) }
+  return { configs: await runService(() => saveMessageConfigs(useDb(), actorOf(auth), parseMessageInput(MessagesInput, raw))) }
 })
