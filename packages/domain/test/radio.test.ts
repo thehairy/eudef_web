@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
   addLongrangeNet, checkRadio, formatRadioValue, type GroupDef, normalizeListRadio, parseBlockChannel, parseMhz, radioConflicts, radioPlaceholders, radioPlan, type RadioDevice,
-  reportsToOf, slotRadioCard, slotRadioRole, stepRadioValue, suggestRadio,
+  acreRadioDefaults, initialRadioValue, parsePresetValue, reportsToOf, slotRadioCard, slotRadioRole, stepRadioValue, suggestRadio,
 } from '../src/index.ts'
 
 const dev = (id: number, name: string, extra: Partial<RadioDevice> = {}): RadioDevice => ({
-  id, name, isDefault: false, reach: 'kurz', tuning: 'mhz', bandMin: null, bandMax: null, recMin: null, recMax: null, blocks: null, channels: null, ...extra,
+  id, name, isDefault: false, reach: 'kurz', tuning: 'mhz', bandMin: null, bandMax: null, recMin: null, recMax: null, blocks: null, channels: null, stepKhz: null, channelLabel: null, freeLabel: null, ...extra,
 })
 const SR = dev(1, 'PRC-152', { isDefault: true, bandMin: 200, bandMax: 249, recMin: 210, recMax: 240 })
 const LR = dev(2, 'PRC-117F', { isDefault: true, reach: 'lang', bandMin: 300, bandMax: 340, recMin: 305, recMax: 320 })
@@ -132,5 +132,69 @@ describe('Funk: Longrange-Netz anlegen', () => {
     for (let i = 0; i < 6; i++) addLongrangeNet(list, DEVICES)
     expect(list.nets).toHaveLength(8)
     expect(addLongrangeNet(list, DEVICES)).toBeNull()
+  })
+})
+
+describe('Funkplan: ACRE-Geräte mit Kanal oder freier Frequenz', () => {
+  const SEM52 = dev(10, 'SEM 52 SL', { ...acreRadioDefaults('SEM 52 SL') } as Partial<RadioDevice>)
+  const SEM70 = dev(11, 'SEM 70', { ...acreRadioDefaults('SEM 70') } as Partial<RadioDevice>)
+  const PRC77 = dev(12, 'AN/PRC-77', { ...acreRadioDefaults('AN/PRC-77') } as Partial<RadioDevice>)
+
+  it('kennt die Geräte aus dem ACRE-Wiki', () => {
+    expect(SEM52).toMatchObject({ tuning: 'preset', channels: 12, stepKhz: 25, freeLabel: 'Kanal H', bandMin: 46, bandMax: 65.975 })
+    expect(SEM70).toMatchObject({ tuning: 'preset', channels: 999, stepKhz: 25, channelLabel: 'AKW', freeLabel: 'HW' })
+    expect(PRC77).toMatchObject({ tuning: 'mhz', stepKhz: 50, bandMin: 30, bandMax: 75.95 })
+    expect(acreRadioDefaults('BF-888S')).toEqual({})
+  })
+
+  it('liest Kanal und freie Frequenz', () => {
+    expect(parsePresetValue(SEM70, '5')).toEqual({ channel: 5 })
+    expect(parsePresetValue(SEM70, 'AKW 005')).toEqual({ channel: 5 })
+    expect(parsePresetValue(SEM70, 'F:47')).toEqual({ mhz: 47 })
+    expect(parsePresetValue(SEM70, 'HW 47,025')).toEqual({ mhz: 47.025 })
+    expect(parsePresetValue(SEM52, 'Kanal H 50.5')).toEqual({ mhz: 50.5 })
+    expect(parsePresetValue(SEM52, 'Kanal 3')).toEqual({ channel: 3 })
+    expect(parsePresetValue(SEM52, '47.025')).toEqual({ mhz: 47.025 })
+    expect(parsePresetValue(SEM52, 'abc')).toBeNull()
+  })
+
+  it('zeigt Werte wie am Gerät', () => {
+    expect(formatRadioValue(SEM70, '5')).toBe('AKW 005')
+    expect(formatRadioValue(SEM70, 'F:47.025')).toBe('HW · 47.0250 MHz')
+    expect(formatRadioValue(SEM52, '12')).toBe('Kanal 12')
+    expect(formatRadioValue(SEM52, 'F:50')).toBe('Kanal H · 50.0000 MHz')
+  })
+
+  it('prüft Kanalbereich, Band und Raster', () => {
+    expect(checkRadio(SEM52, '12').level).toBe('ok')
+    expect(checkRadio(SEM52, '13').level).toBe('error')
+    expect(checkRadio(SEM70, '999').level).toBe('ok')
+    expect(checkRadio(SEM70, '0').level).toBe('error')
+    expect(checkRadio(SEM70, 'F:47.025').level).toBe('ok')
+    expect(checkRadio(SEM70, 'F:47.01')).toEqual({ level: 'error', text: 'SEM 70 stellt in 25-kHz-Schritten ein, z. B. 47.0000 oder 47.0250.' })
+    expect(checkRadio(SEM52, 'F:70').level).toBe('error')
+    expect(checkRadio(PRC77, '45.05').level).toBe('ok')
+    expect(checkRadio(PRC77, '45.025').level).toBe('error')
+    expect(checkRadio(PRC77, '80').level).toBe('error')
+  })
+
+  it('± folgt Kanal bzw. Raster', () => {
+    expect(stepRadioValue(SEM52, '12', 1)).toBe('12')
+    expect(stepRadioValue(SEM52, '1', -1)).toBe('1')
+    expect(stepRadioValue(SEM70, '41', 1)).toBe('42')
+    expect(stepRadioValue(SEM70, 'F:47.025', 1)).toBe('F:47.0500')
+    expect(stepRadioValue(SEM70, 'F:47.01', -1)).toBe('F:47.0000')
+    expect(stepRadioValue(PRC77, '45.0', -1)).toBe('44.9500')
+    expect(stepRadioValue(PRC77, '45.02', 1)).toBe('45.0500')
+    expect(initialRadioValue(SEM70, 'channel')).toBe('1')
+    expect(initialRadioValue(SEM70, 'free')).toBe('F:30.0000')
+  })
+
+  it('schlägt bei einem Kanal-Gerät Kanäle statt Frequenzen vor', () => {
+    const sem = { ...SEM52, isDefault: true }
+    const { groups } = suggestRadio(GROUPS, { nets: [] }, [sem, LR])
+    const vals = groups.flatMap(g => [g.radio?.sr?.value, ...g.squads.map(q => q.radio?.value)]).filter(Boolean)
+    expect(vals.every(v => /^\d+$/.test(v!))).toBe(true)
+    expect(vals.map(v => checkRadio(sem, v!).level)).not.toContain('error')
   })
 })

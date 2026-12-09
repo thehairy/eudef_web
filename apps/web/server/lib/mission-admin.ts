@@ -4,7 +4,7 @@
  * damit der Import sie nicht still überschreibt.
  */
 import { and, asc, count, eq, isNull, loadPresets, loadSlotList, ne, saveSlotList, savePreset, schema as s, type Database, type StoredGroup } from '@eudef/db'
-import { BIOMES, guessBiome, type LimitScope, type ListRadio, normalizeListRadio } from '@eudef/domain'
+import { acreRadioDefaults, BIOMES, guessBiome, type LimitScope, type ListRadio, normalizeListRadio } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { deleteUploads, storeUpload } from './uploads.ts'
@@ -198,6 +198,10 @@ export async function addCatalogEntry(db: Database, actor: Actor, kind: CatalogK
   if (kind === 'map') {
     const b = biome && BIOMES.some(x => x.key === biome) ? biome : guessBiome(nm)
     id = (await db.insert(s.catalogMap).values({ name: nm, biome: b, sort: Number(n) }))[0].insertId
+  }
+  else if (kind === 'radio') {
+    // Bekannte ACRE-Geräte kommen gleich mit Einstellart, Raster und Band
+    id = (await db.insert(s.catalogRadio).values({ name: nm, sort: Number(n), ...acreRadioDefaults(nm) }))[0].insertId
   }
   else {
     id = (await db.insert(t).values({ name: nm, sort: Number(n) }))[0].insertId

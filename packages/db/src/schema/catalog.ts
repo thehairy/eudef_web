@@ -41,15 +41,23 @@ export const catalogRadio = mysqlTable('catalog_radio', {
   /** Standardgerät je Reichweite: neue Teams bekommen das Kurzstrecken-Gerät, Longrange-Netze das Langstrecken-Gerät */
   isDefault: flag(),
   reach: mysqlEnum(['kurz', 'lang']).notNull().default('kurz'),
-  /** mhz = Frequenz in MHz, kanal = Block und Kanal (z. B. PRC-343) */
-  tuning: mysqlEnum(['mhz', 'kanal']).notNull().default('mhz'),
+  /**
+   * mhz = Frequenz in MHz, kanal = Block und Kanal (z. B. PRC-343), preset = Kanalnummer oder freie Frequenz
+   * (SEM 52 SL: Kanal 1–12 oder Kanal H, SEM 70: AKW 001–999 oder HW)
+   */
+  tuning: mysqlEnum(['mhz', 'kanal', 'preset']).notNull().default('mhz'),
   bandMin: mhz(),
   bandMax: mhz(),
   recMin: mhz(),
   recMax: mhz(),
-  /** Nur Einstellart „kanal“: Anzahl Blöcke und Kanäle je Block */
+  /** Einstellart „kanal“: Anzahl Blöcke und Kanäle je Block; „preset“: Anzahl Kanäle (Blöcke leer) */
   blocks: smallint({ unsigned: true }),
   channels: smallint({ unsigned: true }),
+  /** Raster der Frequenz in kHz (ACRE: SEM 25, PRC-77 50); leer = keine Prüfung */
+  stepKhz: smallint({ unsigned: true }),
+  /** Nur „preset“: Name der Kanalwahl („Kanal“, „AKW“) und der freien Frequenz („Kanal H“, „HW“) */
+  channelLabel: varchar({ length: 16 }),
+  freeLabel: varchar({ length: 16 }),
   sort: sortOrder(),
 })
 

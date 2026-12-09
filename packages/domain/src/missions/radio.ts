@@ -8,7 +8,8 @@ import { type GroupDef, groupShortName } from './types.ts'
  */
 
 export type RadioReach = 'kurz' | 'lang'
-export type RadioTuning = 'mhz' | 'kanal'
+/** mhz = Frequenz, kanal = Block/Kanal (PRC-343), preset = Kanalnummer oder freie Frequenz (SEM 52 SL: 1–12 + Kanal H, SEM 70: AKW 001–999 + HW) */
+export type RadioTuning = 'mhz' | 'kanal' | 'preset'
 
 /** Funkgerät aus dem Katalog (Karten & Loadouts → Funkgeräte) */
 export interface RadioDevice {
@@ -23,6 +24,11 @@ export interface RadioDevice {
   recMax: number | null
   blocks: number | null
   channels: number | null
+  /** Raster der Frequenz in kHz (SEM 25, PRC-77 50); null = keine Prüfung */
+  stepKhz: number | null
+  /** Nur „preset“: Name der Kanalwahl („Kanal“, „AKW“) und der freien Frequenz („Kanal H“, „HW“) */
+  channelLabel: string | null
+  freeLabel: string | null
 }
 
 /** Gerät und Wert eines Netzes: „211.0000“ (MHz) bzw. „2/5“ (Block 2, Kanal 5) */
@@ -64,6 +70,24 @@ export function normalizeListRadio(v: unknown): ListRadio {
     nets.push({ key, name: str(o.name, 64) || 'Longrange', call: str(o.call, 32), radioId: id(o.radioId), value: str(o.value, 32) })
   }
   return { nets }
+}
+
+export type RadioDeviceSettings = Pick<RadioDevice, 'reach' | 'tuning' | 'bandMin' | 'bandMax' | 'recMin' | 'recMax' | 'blocks' | 'channels' | 'stepKhz' | 'channelLabel' | 'freeLabel'>
+
+/**
+ * Einstellung bekannter ACRE-2-Geräte (acre2.idi-systems.com/wiki/radios), wenn ein Gerät neu in den Katalog kommt:
+ * SEM 52 SL 12 Kanäle + Kanal H, SEM 70 AKW 001–999 oder HW, beide im 25-kHz-Raster; PRC-77 im 50-kHz-Raster.
+ */
+const ACRE_RADIOS: { match: RegExp, set: Partial<RadioDeviceSettings> }[] = [
+  { match: /sem\W*52/i, set: { reach: 'kurz', tuning: 'preset', channels: 12, stepKhz: 25, channelLabel: 'Kanal', freeLabel: 'Kanal H', bandMin: 46, bandMax: 65.975 } },
+  { match: /sem\W*70/i, set: { reach: 'kurz', tuning: 'preset', channels: 999, stepKhz: 25, channelLabel: 'AKW', freeLabel: 'HW', bandMin: 30, bandMax: 79.975 } },
+  { match: /prc\W*77/i, set: { reach: 'kurz', tuning: 'mhz', stepKhz: 50, bandMin: 30, bandMax: 75.95 } },
+  { match: /prc\W*152/i, set: { reach: 'kurz', tuning: 'mhz', bandMin: 200, bandMax: 249, recMin: 210, recMax: 240 } },
+  { match: /prc\W*117/i, set: { reach: 'lang', tuning: 'mhz', bandMin: 300, bandMax: 340, recMin: 305, recMax: 320 } },
+]
+
+export function acreRadioDefaults(name: string): Partial<RadioDeviceSettings> {
+  return ACRE_RADIOS.find(r => r.match.test(name))?.set ?? {}
 }
 
 export function defaultDevice(devices: readonly RadioDevice[], reach: RadioReach): RadioDevice | undefined {
@@ -111,19 +135,70 @@ function mhzText(n: number): string {
   return s.endsWith('0') ? s.slice(0, -1) : s
 }
 
-/** Anzeige: „211.0000 MHz“, „Block 2 · Kanal 5“; unbekanntes Format bleibt, wie es ist */
-export function formatRadioValue(device: Pick<RadioDevice, 'tuning'> | undefined, value: string): string {
+type DeviceLike = Partial<Pick<RadioDevice, 'name' | 'tuning' | 'channels' | 'stepKhz' | 'channelLabel' | 'freeLabel' | 'bandMin' | 'recMin'>>
+
+const chLabel = (d: DeviceLike) => d.channelLabel?.trim() || 'Kanal'
+const freeLabel = (d: DeviceLike) => d.freeLabel?.trim() || 'Frei'
+
+export type PresetValue = { channel: number, mhz?: undefined } | { mhz: number, channel?: undefined }
+
+/** So speichert der Editor eine freie Frequenz eines Kanal-Geräts („F:47.0250“), damit 47 nicht als Kanal 47 gilt */
+export const FREE_PREFIX = 'F:'
+
+/**
+ * Wert eines Kanal-Geräts lesen: „5“, „K5“, „AKW 005“ = Kanal; „F:47.025“, „47.025“, „H 47.025“, „HW 47,025“ = freie Frequenz.
+ * Eine Zahl ohne Nachkommastellen ist immer ein Kanal, mit Nachkommastellen eine Frequenz.
+ */
+export function parsePresetValue(device: DeviceLike | undefined, value: string): PresetValue | null {
+  let v = value.trim().toLowerCase()
+  const free = [FREE_PREFIX.toLowerCase(), freeLabel(device ?? {}).toLowerCase(), 'kanal h', 'hw', 'h']
+  const ch = [chLabel(device ?? {}).toLowerCase(), 'kanal', 'akw', 'k']
+  for (const p of free) {
+    if (p && v.startsWith(p) && /^[\s:·]*\d/.test(v.slice(p.length))) {
+      const n = parseMhz(v.slice(p.length).replace(/^[\s:·]+/, ''))
+      return n === null ? null : { mhz: n }
+    }
+  }
+  for (const p of ch) {
+    if (p && v.startsWith(p) && /^[\s:·]*\d+$/.test(v.slice(p.length))) {
+      v = v.slice(p.length).replace(/^[\s:·]+/, '')
+      break
+    }
+  }
+  if (/^\d{1,4}$/.test(v)) return { channel: Number(v) }
+  const n = parseMhz(v)
+  return n === null ? null : { mhz: n }
+}
+
+/** Kanalnummer wie am Gerät: ab 100 Kanälen dreistellig (AKW 005) */
+const channelText = (d: DeviceLike, n: number) => (d.channels && d.channels >= 100 ? String(n).padStart(3, '0') : String(n))
+
+/** Anzeige: „211.0000 MHz“, „Block 2 · Kanal 5“, „AKW 005“, „HW · 47.0250 MHz“; unbekanntes Format bleibt, wie es ist */
+export function formatRadioValue(device: DeviceLike | undefined, value: string): string {
   if (!value) return ''
   if (device?.tuning === 'kanal') {
     const bc = parseBlockChannel(value)
     return bc ? `Block ${bc.block} · Kanal ${bc.channel}` : value
   }
+  if (device?.tuning === 'preset') {
+    const p = parsePresetValue(device, value)
+    if (!p) return value
+    return p.channel !== undefined ? `${chLabel(device)} ${channelText(device, p.channel)}` : `${freeLabel(device)} · ${mhzText(p.mhz)} MHz`
+  }
   const n = parseMhz(value)
   return n === null ? value : `${mhzText(n)} MHz`
 }
 
-/** ± im Editor: MHz in Zehnteln, Kanal um eins (am Blockende in den nächsten Block) */
-export function stepRadioValue(device: Pick<RadioDevice, 'tuning' | 'channels'> | undefined, value: string, delta: 1 | -1): string {
+/** Eine Frequenz um einen Rasterschritt weiter; liegt sie zwischen zwei Rasterwerten, zum nächsten in Richtung delta */
+function stepMhz(n: number, stepKhz: number | null | undefined, delta: 1 | -1): string {
+  if (!stepKhz) return mhzText(Math.max(0, Math.round((n + delta * 0.1) * 100000) / 100000))
+  const units = n * 1000 / stepKhz
+  const next = delta > 0 ? Math.floor(units + 1e-6) + 1 : Math.ceil(units - 1e-6) - 1
+  return mhzText(Math.max(0, Math.round(next * stepKhz * 100) / 100000))
+}
+
+/** ± im Editor: MHz im Raster des Geräts (ohne Raster in Zehnteln), Kanal um eins (am Blockende in den nächsten Block) */
+export function stepRadioValue(device: DeviceLike | undefined, value: string, delta: 1 | -1): string {
   if (device?.tuning === 'kanal') {
     const bc = parseBlockChannel(value) ?? { block: 1, channel: 0 }
     const per = device.channels ?? 99
@@ -133,15 +208,49 @@ export function stepRadioValue(device: Pick<RadioDevice, 'tuning' | 'channels'> 
     if (channel < 1) [block, channel] = [Math.max(1, block - 1), per]
     return `${block}/${channel}`
   }
+  if (device?.tuning === 'preset') {
+    const p = parsePresetValue(device, value)
+    if (!p) return value
+    if (p.channel !== undefined) return String(Math.min(device.channels ?? 999, Math.max(1, p.channel + delta)))
+    return FREE_PREFIX + stepMhz(p.mhz, device.stepKhz, delta)
+  }
   const n = parseMhz(value)
   if (n === null) return value
-  return mhzText(Math.max(0, Math.round((n + delta * 0.1) * 100000) / 100000))
+  return stepMhz(n, device?.stepKhz, delta)
+}
+
+/** Startwert, wenn ± auf ein leeres Feld trifft bzw. die Einstellart wechselt */
+export function initialRadioValue(device: DeviceLike | undefined, mode: 'channel' | 'free' = 'channel'): string {
+  if (device?.tuning === 'kanal') return '1/1'
+  if (device?.tuning === 'preset' && mode === 'channel') return '1'
+  const mhz = mhzText(device?.recMin ?? device?.bandMin ?? 210)
+  return device?.tuning === 'preset' ? FREE_PREFIX + mhz : mhz
 }
 
 export type RadioLevel = 'ok' | 'warn' | 'error' | 'none'
 export interface RadioCheck { level: RadioLevel, text: string }
 
-/** Prüfung gegen Band und Empfehlung des Geräts; sperrt nie, erklärt nur */
+const khzText = (n: number) => String(n).replace('.', ',')
+
+function checkMhz(device: RadioDevice, n: number): RadioCheck {
+  if (device.bandMin !== null && device.bandMax !== null && (n < device.bandMin || n > device.bandMax)) {
+    return { level: 'error', text: `Außerhalb des Bands von ${device.name} (${device.bandMin}–${device.bandMax} MHz).` }
+  }
+  if (device.stepKhz) {
+    const units = n * 1000 / device.stepKhz
+    if (Math.abs(units - Math.round(units)) > 1e-6) {
+      const lo = mhzText(Math.floor(units) * device.stepKhz / 1000)
+      const hi = mhzText(Math.ceil(units) * device.stepKhz / 1000)
+      return { level: 'error', text: `${device.name} stellt in ${khzText(device.stepKhz)}-kHz-Schritten ein, z. B. ${lo} oder ${hi}.` }
+    }
+  }
+  if (device.recMin !== null && device.recMax !== null && (n < device.recMin || n > device.recMax)) {
+    return { level: 'warn', text: `Außerhalb der Empfehlung für ${device.name} (${device.recMin}–${device.recMax} MHz).` }
+  }
+  return { level: 'ok', text: '' }
+}
+
+/** Prüfung gegen Band, Raster und Empfehlung des Geräts; sperrt nie, erklärt nur */
 export function checkRadio(device: RadioDevice | undefined, value: string): RadioCheck {
   if (!value) return { level: 'none', text: '' }
   if (!device) return { level: 'none', text: '' }
@@ -153,15 +262,20 @@ export function checkRadio(device: RadioDevice | undefined, value: string): Radi
     }
     return { level: 'ok', text: '' }
   }
+  if (device.tuning === 'preset') {
+    const p = parsePresetValue(device, value)
+    if (!p) return { level: 'error', text: `${device.name}: ${chLabel(device)} (z. B. ${channelText(device, 1)}) oder ${freeLabel(device)} mit Frequenz (z. B. ${freeLabel(device)} ${initialRadioValue(device, 'free')}).` }
+    if (p.channel !== undefined) {
+      const max = device.channels ?? 999
+      return p.channel < 1 || p.channel > max
+        ? { level: 'error', text: `${device.name} hat ${chLabel(device)} ${channelText(device, 1)}–${channelText(device, max)}.` }
+        : { level: 'ok', text: '' }
+    }
+    return checkMhz(device, p.mhz)
+  }
   const n = parseMhz(value)
   if (n === null) return { level: 'error', text: `Keine Frequenz in MHz erkannt („${value}“).` }
-  if (device.bandMin !== null && device.bandMax !== null && (n < device.bandMin || n > device.bandMax)) {
-    return { level: 'error', text: `Außerhalb des Bands von ${device.name} (${device.bandMin}–${device.bandMax} MHz).` }
-  }
-  if (device.recMin !== null && device.recMax !== null && (n < device.recMin || n > device.recMax)) {
-    return { level: 'warn', text: `Außerhalb der Empfehlung für ${device.name} (${device.recMin}–${device.recMax} MHz).` }
-  }
-  return { level: 'ok', text: '' }
+  return checkMhz(device, n)
 }
 
 /* ---------------------------------------------------------------- Teams und Rollen */
@@ -316,7 +430,11 @@ export function radioPlaceholders(plan: readonly RadioPlanNet[]): Map<string, st
  * Unterstützung ab 221.0. Zeus hat kein eigenes Shortrange-Netz und hört die Longrange-Netze.
  */
 export function suggestRadio<G extends GroupDef>(groups: readonly G[], list: ListRadio, devices: readonly RadioDevice[]): { groups: G[], list: ListRadio } {
-  const sr = defaultDevice(devices, 'kurz')?.id ?? null
+  const srDev = defaultDevice(devices, 'kurz')
+  const sr = srDev?.id ?? null
+  // Kanal-Gerät als Standard (SEM 52 SL, SEM 70): Kanäle der Reihe nach statt Frequenzen
+  let ch = 0
+  const val = (mhz: number) => (srDev?.tuning === 'preset' ? String(Math.min(++ch, srDev.channels ?? 999)) : mhzText(mhz))
   const lrDev = defaultDevice(devices, 'lang')?.id ?? null
   const base = list.nets.length ? list.nets : defaultListRadio(devices).nets
   const nets = base.map((n, i) => ({ ...n, radioId: n.radioId ?? lrDev, value: mhzText(305 + i) }))
@@ -332,8 +450,8 @@ export function suggestRadio<G extends GroupDef>(groups: readonly G[], list: Lis
     else if (g.kind === 'unterstuetzung' && /sani|medic|med\b/i.test(g.name)) f = 225 + med++
     else if (g.kind === 'unterstuetzung') f = 221 + sup++
     else f = 211 + inf++
-    const radio: GroupRadio = { sr: { radioId: sr, value: mhzText(f) }, lr, reportsTo: g.radio?.reportsTo ?? '' }
-    return { ...g, radio, squads: g.squads.map((q, i) => ({ ...q, radio: { radioId: sr, value: mhzText(Math.round((f + (i + 1) / 10) * 10) / 10) } })) }
+    const radio: GroupRadio = { sr: { radioId: sr, value: val(f) }, lr, reportsTo: g.radio?.reportsTo ?? '' }
+    return { ...g, radio, squads: g.squads.map((q, i) => ({ ...q, radio: { radioId: sr, value: val(Math.round((f + (i + 1) / 10) * 10) / 10) } })) }
   })
   return { groups: out, list: { nets } }
 }
