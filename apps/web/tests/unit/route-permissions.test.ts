@@ -67,13 +67,18 @@ describe('Rechte an den API-Routen', () => {
     }
   })
 
-  it('Arsenal: Lesen mit ansehen oder bearbeiten, Jetzt abgleichen mit bearbeiten, Einrichten und Einstellungen nur Superuser', () => {
-    const src = (p: string) => routes.find(r => r.path === `admin/arsenal/${p}`)!.src
-    expect(src('index.get.ts')).toContain(`requireAnyPermission(event, ['arsenal.view', 'arsenal.edit'])`)
-    expect(src('sync.post.ts')).toContain(`requirePermission(event, 'arsenal.edit')`)
-    for (const p of ['setup.post.ts', 'settings.patch.ts']) {
-      expect(src(p), p).toContain('await requireSuperuser(event)')
-      expect(src(p).indexOf('requireSuperuser('), p).toBeLessThan(src(p).indexOf('readValidatedBody('))
+  it('Arsenal: Lesen mit ansehen oder bearbeiten, Schreiben mit bearbeiten, Einrichten, Einstellungen und Import nur Superuser', () => {
+    const under = routes.filter(r => r.path.startsWith('admin/arsenal/'))
+    expect(under.length).toBeGreaterThanOrEqual(16)
+    const superOnly = ['setup.post.ts', 'settings.patch.ts', 'import.post.ts']
+    for (const r of under) {
+      const file = r.path.slice('admin/arsenal/'.length)
+      if (superOnly.includes(file)) expect(r.src, r.path).toContain('await requireSuperuser(event)')
+      else if (r.path.endsWith('.get.ts')) expect(r.src, r.path).toContain(`requireAnyPermission(event, ['arsenal.view', 'arsenal.edit'])`)
+      else expect(r.src, r.path).toContain(`requirePermission(event, 'arsenal.edit')`)
+      const body = r.src.indexOf('readValidatedBody(')
+      const guard = Math.max(r.src.indexOf('requireSuperuser('), r.src.indexOf('requirePermission('), r.src.indexOf('requireAnyPermission('))
+      if (body >= 0) expect(guard, r.path).toBeLessThan(body)
     }
   })
 

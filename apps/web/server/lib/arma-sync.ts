@@ -129,6 +129,9 @@ async function exec(pool: ArmaPool, sql: string, params: unknown[] = []): Promis
 
 const q = (id: string) => `\`${id.replaceAll('`', '``')}\``
 
+/** Für die Arsenal-Seite (lib/arsenal-tables.ts): Lesen, Schreiben, Bezeichner quoten */
+export { exec as armaExec, q as armaId, rowsOf as armaRows }
+
 /** Lesbare Fehlermeldung der Datenbank ohne Zugangsdaten */
 export function armaErrorText(e: unknown): string {
   const err = e as { code?: string, sqlMessage?: string, message?: string }

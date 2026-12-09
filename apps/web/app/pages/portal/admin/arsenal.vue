@@ -3,7 +3,8 @@
  * Adminpanel › Missionen › Arsenal (Punkteshop, Paket 1): Verbindung zur Arma-DB, „Tabellen einrichten“, Rang-Abgleich
  * (Rang + Rang_Zahl je SteamID in die Nutzertabelle) und die Zuordnung Rang → Zahl mit den Stufennamen.
  * Ansehen: „Arsenal ansehen“; Jetzt abgleichen: „Arsenal bearbeiten“; Verbindung, Einrichten, An/Aus, Zuordnung: Superuser.
- * Die Waffenklassen-Tabellen, Spieler-Items und der Import aus dem Arsenal-Script kommen als weitere Reiter dazu.
+ * Reiter Waffenklassen, Spieler-Items und Nutzer lesen und schreiben direkt in der Arma-DB (components/arsenal), der Import
+ * aus dem Arsenal-Script ist nur für Superuser.
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
@@ -32,12 +33,22 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-type Tab = 'abgleich' | 'raenge'
-const TABS: { key: Tab, label: string }[] = [
-  { key: 'abgleich', label: 'Verbindung & Abgleich' },
-  { key: 'raenge', label: 'Ränge & Stufen' },
-]
-const tab = ref<Tab>('abgleich')
+type Tab = 'klassen' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+const TABS = computed(() => [
+  { key: 'klassen' as const, label: 'Waffenklassen' },
+  { key: 'spieler' as const, label: 'Spieler-Items' },
+  { key: 'nutzer' as const, label: 'Nutzer' },
+  { key: 'raenge' as const, label: 'Ränge & Stufen' },
+  { key: 'abgleich' as const, label: 'Verbindung & Abgleich' },
+  ...(data.value?.isSuperuser ? [{ key: 'import' as const, label: 'Import' }] : []),
+])
+/* Reiter in der Adresse (?reiter=), damit Neuladen ihn behält; ohne eingerichtete Tabellen zuerst die Verbindung */
+const route = useRoute()
+const router = useRouter()
+const ready = computed(() => data.value?.db.state === 'ok' && data.value.db.plan.classesReady)
+const fromQuery = String(route.query.reiter ?? '')
+const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Tab : ready.value ? 'klassen' : 'abgleich')
+watch(tab, t => router.replace({ query: { ...route.query, reiter: t } }))
 
 /* Verbindung (Superuser) */
 const conn = reactive({ connection: 'arma', prefix: '' })
@@ -141,7 +152,25 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         testid-prefix="arsenal-tab-"
       />
 
-      <template v-if="tab === 'abgleich'">
+      <ArsenalClasses
+        v-if="tab === 'klassen'"
+        :can-edit="data.canEdit"
+        :stage-names="data.settings.stageNames"
+      />
+      <ArsenalPlayers
+        v-else-if="tab === 'spieler'"
+        :can-edit="data.canEdit"
+      />
+      <ArsenalUsers
+        v-else-if="tab === 'nutzer'"
+        :can-edit="data.canEdit"
+      />
+      <ArsenalImport
+        v-else-if="tab === 'import' && data.isSuperuser"
+        :stage-names="data.settings.stageNames"
+      />
+
+      <template v-else-if="tab === 'abgleich'">
         <EuCard data-testid="arsenal-connection">
           <EuCardHead>
             <EuLabel>VERBINDUNG &amp; EINRICHTUNG</EuLabel>
@@ -418,7 +447,7 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         </EuCard>
       </template>
 
-      <template v-else>
+      <template v-else-if="tab === 'raenge'">
         <EuCard data-testid="arsenal-ranks">
           <EuCardHead>
             <EuLabel>RANG → RANG_ZAHL</EuLabel>

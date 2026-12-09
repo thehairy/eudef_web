@@ -76,7 +76,8 @@ export async function arsenalOverview(db: Db, env: ArmaEnv, viewer: ArsenalViewe
   }
 }
 
-async function requirePool(db: Db, env: ArmaEnv) {
+/** Einstellungen und Pool der Arma-DB, sonst 409 mit Hinweis auf die Verbindung */
+export async function requirePool(db: Db, env: ArmaEnv) {
   const settings = await loadArsenalSettings(db)
   const pool = await armaPool(db, env, settings)
   if (!pool) throw new ServiceError(`Die Verbindung „${settings.connection}“ ist nicht eingerichtet (Entwicklerportal › Datenbank › Verbindungen).`, 409)

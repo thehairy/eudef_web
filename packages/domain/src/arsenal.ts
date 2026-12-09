@@ -26,6 +26,8 @@ export const ARSENAL_CLASSES = [
 ] as const
 
 export type ArsenalClassKey = (typeof ARSENAL_CLASSES)[number]['key']
+/** Schlüssel als nicht leeres Tupel (z. B. für z.enum) */
+export const ARSENAL_CLASS_KEYS = ARSENAL_CLASSES.map(c => c.key) as [ArsenalClassKey, ...ArsenalClassKey[]]
 export const isArsenalClassKey = (v: unknown): v is ArsenalClassKey => typeof v === 'string' && ARSENAL_CLASSES.some(c => c.key === v)
 
 /** Stufen 0–7, Standardnamen (Bild „Waffe nach Rang“, heutige Stufen im SQF) */
