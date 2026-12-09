@@ -6,6 +6,7 @@
  */
 import {
   type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_MAX_INTERVAL_MINUTES, MESSAGE_PING_LABELS,
+  PING_PLACEHOLDER,
   type MessageConfig, type MessageDelivery, type MessageFormat, type MessageKey, type MessagePing, renderedProblems, renderMessage,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -77,7 +78,15 @@ const colorHex = computed({
 })
 
 /* ---------- Vorschau ---------- */
-const vars = computed(() => ({ ...(data.value?.sample.vars ?? {}), ...(def.value?.sample ?? {}) }))
+const pingSample = computed(() => {
+  if (!cur.value || !showPing.value) return ''
+  if (cur.value.ping === 'everyone') return '@everyone'
+  if (cur.value.ping === 'role') return cur.value.pingRoleId ? `@${props.roleName(cur.value.pingRoleId)}` : '@Rolle'
+  return cur.value.ping === 'default' ? '@Ping-Rolle' : ''
+})
+const vars = computed(() => ({ ...(data.value?.sample.vars ?? {}), ...(def.value?.sample ?? {}), ping: pingSample.value }))
+/** {ping} nur, wo gepingt werden kann (nicht in Direktnachrichten) */
+const placeholders = computed(() => [...(def.value?.placeholders ?? []), ...(showPing.value ? [PING_PLACEHOLDER] : [])])
 const rendered = computed(() => (cur.value ? renderMessage(cur.value, vars.value) : {}))
 const problems = computed(() => (cur.value?.enabled ? renderedProblems(rendered.value) : []))
 
@@ -504,7 +513,7 @@ async function sendTest() {
       <EuCard label="PLATZHALTER">
         <div class="flex flex-wrap gap-1.5 px-5 py-3">
           <button
-            v-for="p in def.placeholders"
+            v-for="p in placeholders"
             :key="p.key"
             type="button"
             class="cursor-pointer rounded-sm border border-line-control bg-bg px-1.5 py-0.5 font-mono text-[12px] text-accent-text hover:border-accent"
