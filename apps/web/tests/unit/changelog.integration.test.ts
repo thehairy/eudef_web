@@ -3,7 +3,7 @@
  * PR-Nummern ab 900000, damit echte Einträge im Eingang nicht stören.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
+import { and, createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import {
   changelogInboxAction, changelogViewerOf, createChangelogDraft, deleteChangelogEntry, ensureInboxPull, loadChangelogEditor,
   loadChangelogImage, loadPublishedChangelog, markChangelogSeen, loadChangelogSeen, publishChangelogEntry, publishDueChangelog,
@@ -46,7 +46,7 @@ describe.skipIf(!url)('Changelog gegen MySQL', () => {
     await db.delete(s.changelogPr).where(inArray(s.changelogPr.number, [N, N + 1, N + 2, N + 3]))
     await db.delete(s.changelogEntry).where(like(s.changelogEntry.title, `${tag}%`))
     await db.delete(s.notification).where(like(s.notification.title, `Changelog: ${tag}%`))
-    await db.delete(s.changelogImage).where(eq(s.changelogImage.uploadedById, actor.id))
+    await db.delete(s.upload).where(and(eq(s.upload.kind, 'changelog'), eq(s.upload.uploadedById, actor.id)))
     await db.delete(s.changelogSeen).where(eq(s.changelogSeen.memberId, actor.id))
     await db.delete(s.auditLog).where(eq(s.auditLog.actorId, actor.id))
     await db.delete(s.member).where(eq(s.member.id, actor.id))

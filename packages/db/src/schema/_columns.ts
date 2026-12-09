@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm'
-import { boolean, date, datetime, decimal, int, mysqlEnum, smallint, varchar } from 'drizzle-orm/mysql-core'
+import { boolean, customType, date, datetime, decimal, int, mysqlEnum, smallint, varchar } from 'drizzle-orm/mysql-core'
 
 /**
  * Gemeinsame Spalten-Bausteine.
@@ -43,3 +43,9 @@ export const unlockLevel = () => mysqlEnum(UNLOCK_LEVELS)
 /** Art eines Events (Demo: HAUPTEVENT, OFFDUTY, MANÖVER, AUSBILDUNG) */
 export const EVENT_TYPES = ['main_event', 'off_duty', 'drill', 'training'] as const
 export const eventType = () => mysqlEnum(EVENT_TYPES)
+
+/** MEDIUMBLOB (bis 16 MB) als Buffer */
+export const mediumblob = customType<{ data: Buffer, driverData: Buffer }>({
+  dataType: () => 'mediumblob',
+  fromDriver: v => Buffer.isBuffer(v) ? v : Buffer.from(v as unknown as Uint8Array),
+})

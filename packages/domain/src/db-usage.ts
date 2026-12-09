@@ -26,12 +26,12 @@ export interface DbAreaDef {
 
 /** Reihenfolge = Vorrang: slot_log ist ein Protokoll, auch wenn slot_* sonst zu Missionen gehört */
 export const DB_AREAS: readonly DbAreaDef[] = [
-  { key: 'galerie', label: 'Galerie', hint: 'Einsatz-Galerie mit Bildern', match: ['gallery_*'] },
+  { key: 'galerie', label: 'Galerie', hint: 'Einsatz-Galerie: Angaben, Markierungen, Stimmen (die Bilddaten zählen zu Bilder & Anhänge)', match: ['gallery_*'] },
   {
     key: 'bilder',
     label: 'Bilder & Anhänge',
-    hint: 'Changelog-Bilder, Startseite, Karten, Briefing-Anhänge, Wunsch-Uploads',
-    match: ['changelog_image', 'landing_image', 'catalog_map_image', 'briefing_attachment', 'portal_wish_file', 'rank_insignia'],
+    hint: 'Alle hochgeladenen Dateien (Tabelle upload): Galerie, Changelog, Startseite, Karten, Briefings, Wünsche, Rangabzeichen',
+    match: ['upload', 'briefing_attachment', 'portal_wish_file'],
   },
   {
     key: 'protokolle',
@@ -60,7 +60,7 @@ export const DB_AREAS: readonly DbAreaDef[] = [
       'member', 'member_*', 'record_*', 'rank', 'rank_*', 'promotion_*', 'offense', 'offense_*', 'sanction_*', 'penalty',
       'absence', 'absence_*', 'leave_request', 'drill_absence_request', 'interview_*', 'onboarding', 'onboarding_*',
       'training_*', 'milestone', 'unlock', 'unlock_*', 'career', 'career_*', 'post', 'post_*', 'org_*', 'area', 'area_*',
-      'person_feedback', 'note', 'extra_hours', 'legacy_hours', 'special_time', 'account_setting', 'external_identity',
+      'person_feedback', 'note', 'legacy_hours', 'special_time', 'account_setting', 'external_identity',
       'discord_account', 'discord_claim', 'ts_*', 'skilltree_*', 'import_alias', 'deletion_request', 'dlc_confirmation',
     ],
   },

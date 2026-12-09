@@ -7,6 +7,7 @@ import { and, asc, count, eq, max, schema as s } from '@eudef/db'
 import { activeCalcRules } from './calc-rules.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Db, insigniaOf } from './people.ts'
+import { deleteUploads, storeUpload } from './uploads.ts'
 import { loadPromotionAreaLabels, missionAverage } from './promotions.ts'
 import { dropRoleMappingsOf } from './role-sync.ts'
 
@@ -180,15 +181,17 @@ export async function setInsignia(db: Db, actor: Actor, rankId: number, mime: st
   if (!(INSIGNIA_TYPES as readonly string[]).includes(mime)) throw new ServiceError('Bitte ein Bild wählen (PNG, WebP, JPG oder SVG).')
   const bytes = Math.floor(base64.length * 3 / 4)
   if (bytes > INSIGNIA_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 1 MB.')
-  const [r] = await db.select({ id: s.rank.id }).from(s.rank).where(eq(s.rank.id, rankId))
+  const [r] = await db.select({ id: s.rank.id, old: s.rank.insigniaUploadId }).from(s.rank).where(eq(s.rank.id, rankId))
   if (!r) throw new ServiceError('Diesen Rang gibt es nicht.', 404)
-  await db.insert(s.rankInsignia).values({ rankId, mime, data: base64 }).onDuplicateKeyUpdate({ set: { mime, data: base64 } })
-  await db.update(s.rank).set({ insignia: `/api/ranks/${rankId}/insignia?v=${Date.now().toString(36)}` }).where(eq(s.rank.id, rankId))
+  const uploadId = await storeUpload(db, { kind: 'rank_insignia', mime, data: Buffer.from(base64, 'base64'), uploadedById: actor.id })
+  await db.update(s.rank).set({ insignia: `/api/ranks/${rankId}/insignia?v=${Date.now().toString(36)}`, insigniaUploadId: uploadId }).where(eq(s.rank.id, rankId))
+  await deleteUploads(db, [r.old])
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'ranks.insignia', entity: 'rank', entityId: String(rankId), data: { mime, bytes } })
 }
 
 export async function removeInsignia(db: Db, actor: Actor, rankId: number) {
-  await db.delete(s.rankInsignia).where(eq(s.rankInsignia.rankId, rankId))
-  await db.update(s.rank).set({ insignia: null }).where(eq(s.rank.id, rankId))
+  const [r] = await db.select({ old: s.rank.insigniaUploadId }).from(s.rank).where(eq(s.rank.id, rankId))
+  await db.update(s.rank).set({ insignia: null, insigniaUploadId: null }).where(eq(s.rank.id, rankId))
+  await deleteUploads(db, [r?.old])
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'ranks.insignia.remove', entity: 'rank', entityId: String(rankId), data: {} })
 }

@@ -7,13 +7,14 @@
  * und die einreichende Person bekommt höchstens EINE Systemnachricht (nur, wenn sich für sie Sichtbares ändert).
  * Ein Job setzt Tickets mit „automatisch umsetzen“ auf „Umgesetzt“, sobald alle verknüpften PRs live sind.
  */
-import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, sql } from '@eudef/db'
+import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
 import {
   cleanFileName, DEPLOY_TICKET_MODES, isWishClosed, shipState, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES, WISH_PRIORITY_LABEL,
   WISH_STATUS_LABEL, WISH_STATUSES, wishClientSummary, wishKey, wishNotification, type WishKind, type WishPullState, type WishStatus,
 } from '@eudef/domain'
 import { z } from 'zod'
 import { sniffImage } from './briefing-attachments.ts'
+import { deleteUploads, storeUpload } from './uploads.ts'
 import { type GithubConfig, loadOpenPulls, loadPullList } from './github.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -181,16 +182,18 @@ export async function uploadWishFile(db: Db, actor: Actor, input: UploadInput, n
   if (n >= STAGED_LIMIT) throw new ServiceError('Zu viele Dateien warten aufs Absenden. Bitte erst absenden oder später erneut versuchen.', 429)
   let name = cleanFileName(input.name)
   if (mime === 'text/plain' && !/\.(txt|log)$/i.test(name)) name = `${name.slice(0, 155)}.txt`
-  const [r] = await db.insert(s.portalWishFile).values({ uploaderId: actor.id, name, mime, bytes: buf.length, staged: true, data: buf, createdAt: now })
+  const uploadId = await storeUpload(db, { kind: 'wish', mime, data: buf, uploadedById: actor.id, createdAt: now })
+  const [r] = await db.insert(s.portalWishFile).values({ uploaderId: actor.id, name, uploadId, staged: true, createdAt: now })
   return { id: r.insertId, name, mime, bytes: buf.length }
 }
 
 /** Datei laden: Superuser alles, sonst eigene vorab hochgeladene oder öffentliche Dateien eigener Tickets */
 export async function loadWishFile(db: Db, viewer: { id: number, isSuperuser: boolean }, fileId: number) {
   const [f] = await db.select({
-    name: s.portalWishFile.name, mime: s.portalWishFile.mime, data: s.portalWishFile.data, internal: s.portalWishFile.internal,
+    name: s.portalWishFile.name, mime: s.upload.mime, data: s.upload.data, internal: s.portalWishFile.internal,
     staged: s.portalWishFile.staged, uploaderId: s.portalWishFile.uploaderId, owner: s.portalWish.memberId,
-  }).from(s.portalWishFile).leftJoin(s.portalWish, eq(s.portalWish.id, s.portalWishFile.wishId)).where(eq(s.portalWishFile.id, fileId))
+  }).from(s.portalWishFile).innerJoin(s.upload, eq(s.upload.id, s.portalWishFile.uploadId))
+    .leftJoin(s.portalWish, eq(s.portalWish.id, s.portalWishFile.wishId)).where(eq(s.portalWishFile.id, fileId))
   if (!f) return null
   const may = viewer.isSuperuser
     || (f.staged && f.uploaderId === viewer.id)
@@ -200,14 +203,22 @@ export async function loadWishFile(db: Db, viewer: { id: number, isSuperuser: bo
 
 /** Vorab hochgeladene Datei wieder entfernen (nur eigene, nicht abgeschickte) */
 export async function discardStagedFile(db: Db, actor: Actor, fileId: number) {
-  await db.delete(s.portalWishFile).where(and(eq(s.portalWishFile.id, fileId), eq(s.portalWishFile.uploaderId, actor.id), eq(s.portalWishFile.staged, true)))
+  await removeWishFiles(db, and(eq(s.portalWishFile.id, fileId), eq(s.portalWishFile.uploaderId, actor.id), eq(s.portalWishFile.staged, true)))
   return { ok: true }
 }
 
 /** Nicht abgeschickte Dateien nach einem Tag löschen (Job) */
 export async function purgeStagedWishFiles(db: Db, now = new Date()) {
   const before = new Date(now.getTime() - WISH_FILES.stagedHours * 3600_000)
-  const [r] = await db.delete(s.portalWishFile).where(and(eq(s.portalWishFile.staged, true), lt(s.portalWishFile.createdAt, before)))
+  return removeWishFiles(db, and(eq(s.portalWishFile.staged, true), lt(s.portalWishFile.createdAt, before)))
+}
+
+/** Dateien samt Inhalt löschen (die Daten in `upload` hängen nicht per Cascade an der Datei) */
+async function removeWishFiles(db: Db, where: SQL | undefined) {
+  const rows = await db.select({ uploadId: s.portalWishFile.uploadId }).from(s.portalWishFile).where(where)
+  if (!rows.length) return 0
+  const [r] = await db.delete(s.portalWishFile).where(where)
+  await deleteUploads(db, rows.map(x => x.uploadId))
   return r.affectedRows
 }
 
@@ -216,7 +227,7 @@ export async function deleteWishFile(db: Db, actor: Actor, wishId: number, fileI
   const [f] = await db.select({ name: s.portalWishFile.name, internal: s.portalWishFile.internal }).from(s.portalWishFile)
     .where(and(eq(s.portalWishFile.id, fileId), eq(s.portalWishFile.wishId, wishId)))
   if (!f) throw new ServiceError('Datei nicht gefunden.', 404)
-  await db.delete(s.portalWishFile).where(eq(s.portalWishFile.id, fileId))
+  await removeWishFiles(db, eq(s.portalWishFile.id, fileId))
   await db.insert(s.portalWishEntry).values({ wishId, authorId: actor.id, type: 'event', internal: f.internal, body: `Datei „${f.name}“ entfernt`, createdAt: now })
   return { ok: true }
 }
@@ -357,8 +368,8 @@ export async function myWishes(db: Db, memberId: number, cfg: GithubConfig | nul
   const [entries, files, pulls] = ids.length
     ? await Promise.all([
         db.select().from(s.portalWishEntry).where(and(inArray(s.portalWishEntry.wishId, ids), eq(s.portalWishEntry.internal, false))).orderBy(s.portalWishEntry.createdAt, s.portalWishEntry.id),
-        db.select({ id: s.portalWishFile.id, wishId: s.portalWishFile.wishId, name: s.portalWishFile.name, mime: s.portalWishFile.mime, bytes: s.portalWishFile.bytes, uploaderId: s.portalWishFile.uploaderId })
-          .from(s.portalWishFile).where(and(inArray(s.portalWishFile.wishId, ids), eq(s.portalWishFile.internal, false), eq(s.portalWishFile.staged, false))).orderBy(s.portalWishFile.id),
+        db.select({ id: s.portalWishFile.id, wishId: s.portalWishFile.wishId, name: s.portalWishFile.name, mime: s.upload.mime, bytes: s.upload.bytes, uploaderId: s.portalWishFile.uploaderId })
+          .from(s.portalWishFile).innerJoin(s.upload, eq(s.upload.id, s.portalWishFile.uploadId)).where(and(inArray(s.portalWishFile.wishId, ids), eq(s.portalWishFile.internal, false), eq(s.portalWishFile.staged, false))).orderBy(s.portalWishFile.id),
         db.select().from(s.portalWishPull).where(inArray(s.portalWishPull.wishId, ids)),
       ])
     : [[], [], []]
@@ -433,8 +444,8 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
   const [entries, files, pulls, supers, assigned] = await Promise.all([
     ids.length ? db.select().from(s.portalWishEntry).where(inArray(s.portalWishEntry.wishId, ids)).orderBy(s.portalWishEntry.createdAt, s.portalWishEntry.id) : [],
     ids.length
-      ? db.select({ id: s.portalWishFile.id, wishId: s.portalWishFile.wishId, name: s.portalWishFile.name, mime: s.portalWishFile.mime, bytes: s.portalWishFile.bytes, internal: s.portalWishFile.internal, uploaderId: s.portalWishFile.uploaderId, createdAt: s.portalWishFile.createdAt })
-          .from(s.portalWishFile).where(and(inArray(s.portalWishFile.wishId, ids), eq(s.portalWishFile.staged, false))).orderBy(s.portalWishFile.id)
+      ? db.select({ id: s.portalWishFile.id, wishId: s.portalWishFile.wishId, name: s.portalWishFile.name, mime: s.upload.mime, bytes: s.upload.bytes, internal: s.portalWishFile.internal, uploaderId: s.portalWishFile.uploaderId, createdAt: s.portalWishFile.createdAt })
+          .from(s.portalWishFile).innerJoin(s.upload, eq(s.upload.id, s.portalWishFile.uploadId)).where(and(inArray(s.portalWishFile.wishId, ids), eq(s.portalWishFile.staged, false))).orderBy(s.portalWishFile.id)
       : [],
     ids.length ? db.select().from(s.portalWishPull).where(inArray(s.portalWishPull.wishId, ids)) : [],
     db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
@@ -604,6 +615,7 @@ export async function deleteWish(db: Db, id: number) {
   if (!w) throw new ServiceError('Ticket nicht gefunden.', 404)
   await db.transaction(async (tx) => {
     await retireSeq(tx, w.kind, w.seq)
+    await removeWishFiles(tx, eq(s.portalWishFile.wishId, id))
     await tx.delete(s.portalWish).where(eq(s.portalWish.id, id))
   })
   return { ok: true }

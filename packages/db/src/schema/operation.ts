@@ -116,7 +116,10 @@ export const aarSlot = mysqlTable('aar_slot', {
   unlockLevel: unlockLevel(),
   /** Nicht erschienen */
   noShow: flag(),
-  /** Bei Nicht-Erscheinen: entschuldigt (E) oder unentschuldigt (U); leer = unbekannt (Altdaten) */
+  /**
+   * Nur für Slots ohne Mitglied (Ehemalige aus den Altdaten): entschuldigt (E) oder unentschuldigt (U), leer = unbekannt.
+   * Für Mitglieder steht das Fehlen allein in `absence`; hier bleibt es dann leer.
+   */
   absence: mysqlEnum(['excused', 'unexcused']),
   /** Nachgeslottet: nach / um / neu */
   change: mysqlEnum(['after', 'at', 'new']),
@@ -177,17 +180,6 @@ export const legacyHours = mysqlTable('legacy_hours', {
   areaId: fk().notNull().references(() => area.id, { onDelete: 'cascade' }),
   hours: hours().notNull(),
 }, t => [primaryKey({ columns: [t.memberId, t.areaId] })])
-
-/** Zusätzliche Einsatz- oder Ausbildungsstunden aus AAR und Nachbearbeitung (Demo `extra`) */
-export const extraHours = mysqlTable('extra_hours', {
-  id: pk(),
-  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
-  areaId: fk().notNull().references(() => area.id),
-  kind: mysqlEnum(['operation', 'training']).notNull(),
-  hours: hours().notNull(),
-  operationId: fk().references(() => operation.id, { onDelete: 'cascade' }),
-  createdAt: createdAt(),
-}, t => [index('extra_hours_member_idx').on(t.memberId)])
 
 /** Besondere Zeit: Gutschrift oder Abzug mit Grund (Demo `special`), manuell oder aus Sanktion E1/E2 */
 export const specialTime = mysqlTable('special_time', {

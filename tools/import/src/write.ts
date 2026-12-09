@@ -224,7 +224,8 @@ export async function writePlan(db: Database, plan: ImportPlan, opts: { forceRul
           memberId: idOf(x.callsign),
           displayName: x.displayName,
           noShow: x.noShow,
-          absence: x.noShow ? absenceOfMark(x.mark) : null,
+          /* Fehlen von Mitgliedern steht nur in `absence` (unten); hier nur für Ehemalige ohne Akte */
+          absence: x.noShow && !idOf(x.callsign) ? absenceOfMark(x.mark) : null,
           buddyTeam: x.buddyTeam,
           sort: x.sort,
         }

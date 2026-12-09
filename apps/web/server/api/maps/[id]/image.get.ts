@@ -1,8 +1,11 @@
 import { eq, schema as s } from '@eudef/db'
+import { loadUpload } from '../../../lib/uploads'
 
 /** Kartenbild ausliefern (wie die Rangabzeichen öffentlich; beim Hochladen als PNG/JPG/WebP geprüft) */
 export default defineEventHandler(async (event) => {
-  const [row] = await useDb().select().from(s.catalogMapImage).where(eq(s.catalogMapImage.mapId, idParam(event)))
+  const db = useDb()
+  const [m] = await db.select({ uploadId: s.catalogMap.imageUploadId }).from(s.catalogMap).where(eq(s.catalogMap.id, idParam(event)))
+  const row = await loadUpload(db, m?.uploadId, 'map_image')
   if (!row) throw createError({ statusCode: 404, statusMessage: 'Kein Kartenbild' })
   setResponseHeaders(event, {
     'Content-Type': row.mime,
@@ -10,5 +13,5 @@ export default defineEventHandler(async (event) => {
     'Content-Security-Policy': 'default-src \'none\'; sandbox',
     'X-Content-Type-Options': 'nosniff',
   })
-  return Buffer.from(row.data, 'base64')
+  return row.data
 })

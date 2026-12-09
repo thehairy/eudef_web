@@ -20,6 +20,7 @@ import { guestSettings } from './public-mission.ts'
 import type { Db } from './people.ts'
 import { loadRadioDevices } from './radio.ts'
 import { loadMissionSettings } from './mission-settings.ts'
+import { deleteUploads, missionUploadIds } from './uploads.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -321,5 +322,7 @@ export async function discardMission(db: Database, v: Viewer, missionId: number)
   if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
   if (m.status !== 'rejected' && m.status !== 'draft') throw new ServiceError('Nur abgelehnte Missionen lassen sich verwerfen.', 409)
   if (m.createdById !== v.id && !v.permissions.includes('mission.manage')) throw new ServiceError('Nur der Ersteller kann die Mission verwerfen.', 403)
+  const files = await missionUploadIds(db, missionId)
   await db.delete(s.mission).where(eq(s.mission.id, missionId))
+  await deleteUploads(db, files)
 }

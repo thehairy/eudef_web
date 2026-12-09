@@ -13,5 +13,5 @@ export default defineEventHandler(async (event) => {
     'Content-Security-Policy': 'default-src \'none\'; sandbox',
     'X-Content-Type-Options': 'nosniff',
   })
-  return Buffer.from(row.data, 'base64')
+  return row.data
 })

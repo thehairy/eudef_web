@@ -45,17 +45,12 @@ export async function loadMissionStats(db: Db, missionId: number): Promise<Missi
   const credits = bookings.length
     ? await db.select().from(s.trainingCredit).where(inArray(s.trainingCredit.bookingId, bookings.map(b => b.id)))
     : []
-  const extra = await db.select().from(s.extraHours).where(eq(s.extraHours.operationId, op.id))
   const absences = await db.select({ status: s.absence.status }).from(s.absence).where(eq(s.absence.aarId, aar.id))
 
   const bookingHours = new Map(bookings.map(b => [b.id, Number(b.hours)]))
   const trainingOf = (memberId: number | null) => memberId == null
     ? 0
     : credits.filter(c => c.memberId === memberId).reduce((sum, c) => sum + (bookingHours.get(c.bookingId) ?? 0), 0)
-      + extra.filter(x => x.memberId === memberId && x.kind === 'training').reduce((sum, x) => sum + Number(x.hours), 0)
-  const extraOpOf = (memberId: number | null) => memberId == null
-    ? 0
-    : extra.filter(x => x.memberId === memberId && x.kind === 'operation').reduce((sum, x) => sum + Number(x.hours), 0)
   // Ausbildung und Offduty schreiben keine Einsatzzeit gut (aar.ts); Gutschrift steht dann trotzdem in operation.creditHours
   const opCredit = op.type === 'training' || op.type === 'off_duty' ? 0 : Number(op.creditHours)
 
@@ -73,7 +68,7 @@ export async function loadMissionStats(db: Db, missionId: number): Promise<Missi
     attendees: parts.map(({ p, callsign }) => ({
       name: callsign ?? (p.displayName || 'Ehemaliges Mitglied'),
       role: p.roleName,
-      operationHours: (p.creditHours != null ? Number(p.creditHours) : opCredit) + extraOpOf(p.memberId),
+      operationHours: (p.creditHours != null ? Number(p.creditHours) : opCredit),
       trainingHours: trainingOf(p.memberId),
       partial: p.partial,
     })).sort((a, b) => a.name.localeCompare(b.name, 'de')),

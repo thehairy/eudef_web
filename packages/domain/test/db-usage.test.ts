@@ -14,8 +14,8 @@ const days = (n: number, start: number, step: number): DbDayPoint[] => Array.fro
 
 describe('Entwicklerportal › Datenbank › Bereiche', () => {
   it('ordnet Tabellen Bereichen zu, Protokolle vor Missionen', () => {
-    expect(dbAreaOf('gallery_file')).toBe('galerie')
-    expect(dbAreaOf('changelog_image')).toBe('bilder')
+    expect(dbAreaOf('gallery_image')).toBe('galerie')
+    expect(dbAreaOf('upload')).toBe('bilder')
     expect(dbAreaOf('briefing_attachment')).toBe('bilder')
     expect(dbAreaOf('slot_log')).toBe('protokolle')
     expect(dbAreaOf('slot_assignment')).toBe('missionen')
@@ -31,7 +31,7 @@ describe('Entwicklerportal › Datenbank › Bereiche', () => {
 
   it('summiert je Bereich, größter zuerst, mit Anteil', () => {
     const usage = dbAreaUsage([
-      { name: 'gallery_file', rows: 10, dataBytes: 70 * MB, indexBytes: 0 },
+      { name: 'gallery_tag', rows: 10, dataBytes: 70 * MB, indexBytes: 0 },
       { name: 'gallery_image', rows: 10, dataBytes: 1 * MB, indexBytes: 1 * MB },
       { name: 'audit_log', rows: 100, dataBytes: 20 * MB, indexBytes: 8 * MB },
     ])
@@ -86,13 +86,13 @@ describe('Entwicklerportal › Datenbank › Wachstum', () => {
 
   it('summiert Messungen je Tag, je Bereich oder je Tabelle', () => {
     const rows = [
-      { day: '2026-12-02', table: 'gallery_file', bytes: 5 },
-      { day: '2026-12-01', table: 'gallery_file', bytes: 3 },
+      { day: '2026-12-02', table: 'gallery_image', bytes: 5 },
+      { day: '2026-12-01', table: 'gallery_image', bytes: 3 },
       { day: '2026-12-01', table: 'audit_log', bytes: 2 },
     ]
     expect(dbDayTotals(rows)).toEqual([{ day: '2026-12-01', bytes: 5 }, { day: '2026-12-02', bytes: 5 }])
     expect(dbDayTotals(rows, { area: 'protokolle' })).toEqual([{ day: '2026-12-01', bytes: 2 }])
-    expect(dbDayTotals(rows, { table: 'gallery_file' }).map(p => p.bytes)).toEqual([3, 5])
+    expect(dbDayTotals(rows, { table: 'gallery_image' }).map(p => p.bytes)).toEqual([3, 5])
   })
 
   it('sagt, wie viele Wochen das Kontingent noch reicht', () => {
