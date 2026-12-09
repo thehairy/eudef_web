@@ -14,6 +14,8 @@ export interface MergeMember {
   /** null = GitHub rechnet noch */
   mergeable: boolean | null
   checks: ChecksState
+  /** neuester Testvermerk „fehlerhaft“ (03 GitHub › Test) */
+  broken?: boolean
 }
 
 export interface MergeInput {
@@ -68,6 +70,8 @@ export function mergePlan(input: MergeInput): MergePlan {
   if (red.length) warnings.push(`Checks rot bei ${list(red.map(m => m.number))}.`)
   const running = open.filter(m => m.checks === 'running')
   if (running.length) warnings.push(`Checks laufen noch bei ${list(running.map(m => m.number))}.`)
+  const broken = open.filter(m => m.broken)
+  if (broken.length) warnings.push(`Als fehlerhaft markiert: ${list(broken.map(m => m.number))}.`)
   if (open.some(m => m.mergeable === null)) warnings.push('GitHub prüft noch, ob es Konflikte gibt.')
   return { numbers: open.map(m => m.number), blockers, warnings }
 }
@@ -81,4 +85,47 @@ export function mergeRunText(state: MergeRunState, count: number, message: strin
   if (state === 'enqueued') return `${what} ${count > 1 ? 'stehen' : 'steht'} in der Merge-Warteschlange von GitHub.`
   if (state === 'pending') return 'GitHub merged gerade …'
   return `GitHub hat nicht gemergt${message ? `: ${message}` : '.'}`
+}
+
+/* ---------- Testvermerke ---------- */
+
+export type PullVerdict = 'tested' | 'broken'
+
+export const PULL_VERDICT_LABEL: Record<PullVerdict, string> = { tested: 'Getestet', broken: 'Fehlerhaft' }
+
+export interface PullReviewMark {
+  verdict: PullVerdict
+  headSha: string
+}
+
+/**
+ * Was die Liste und die Schublade zum Testen zeigen: der neueste Vermerk und ob er noch für den aktuellen Stand gilt.
+ * `current` = aktueller Head-Commit des PRs (unbekannt: null, dann gilt der Vermerk als aktuell).
+ */
+export function pullTestState(latest: PullReviewMark | null, current: string | null): { verdict: PullVerdict, outdated: boolean } | null {
+  if (!latest) return null
+  const outdated = !!current && latest.headSha.toLowerCase() !== current.toLowerCase()
+  return { verdict: latest.verdict, outdated }
+}
+
+export interface PullBugDraftInput {
+  number: number
+  title: string
+  url: string
+  sha: string
+  comment: string
+}
+
+/** BUG-Ticket aus einem Vermerk „fehlerhaft“: Titel mit PR-Nummer, Beschreibung = Kommentar + Rückweg zum PR */
+export function pullBugDraft(p: PullBugDraftInput): { title: string, body: string } {
+  const head = `PR #${p.number}: `
+  const room = 150 - head.length
+  const title = head + (p.title.length > room ? `${p.title.slice(0, room - 1)}…` : p.title)
+  const body = [
+    p.comment.trim() || 'Beim Test als fehlerhaft markiert (ohne Kommentar).',
+    '',
+    `Gefunden beim Test von PR #${p.number} (Stand ${p.sha.slice(0, 7)}): ${p.url}`,
+    `→ PR im Entwicklerportal: /entwickler/github?pr=${p.number}`,
+  ].join('\n')
+  return { title, body: body.slice(0, 5000) }
 }

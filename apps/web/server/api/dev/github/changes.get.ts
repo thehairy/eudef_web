@@ -1,5 +1,6 @@
-import { PORTAL_REPO_KEY } from '@eudef/domain'
+import { PORTAL_REPO_KEY, pullTestState } from '@eudef/domain'
 import { changelogStateOfPulls } from '../../../lib/changelog'
+import { latestPullReviews } from '../../../lib/github-pull-reviews'
 import { fillPullInfos, loadPullInfos } from '../../../lib/changelog-github'
 import { changelogStateOfChanges, type DevChange, loadDevChanges } from '../../../lib/github-changes'
 import { portalRepoView } from '../../../lib/github-repos'
@@ -29,7 +30,18 @@ export default defineEventHandler(async (event) => {
   if (force) dropCommitCache(base)
   const set = await loadDevChanges(db, base, useSecretKey(), { repo, force })
   const portalNumbers = set.changes.filter(c => c.repo === PORTAL_REPO_KEY).map(c => c.number!)
-  const [infos, prStates] = await Promise.all([loadPullInfos(db, portalNumbers), changelogStateOfPulls(db, portalNumbers)])
+  const openPortal = set.open.filter(o => o.repo === PORTAL_REPO_KEY)
+  const [infos, prStates, reviews] = await Promise.all([
+    loadPullInfos(db, portalNumbers),
+    changelogStateOfPulls(db, portalNumbers),
+    latestPullReviews(db, [...portalNumbers, ...openPortal.map(o => o.number)]),
+  ])
+  /** Testvermerk (nur Portal-PRs): neuester Vermerk, „älter“ wenn der PR seitdem neue Commits hat */
+  const testOf = (repoKey: string, n: number | null, head: string | null) => {
+    const r = repoKey === PORTAL_REPO_KEY && n ? reviews.get(n) : undefined
+    const st = r ? pullTestState(r, head) : null
+    return r && st ? { ...st, by: r.by, at: r.at, comment: r.comment } : null
+  }
   const states = new Map<string, ClState & { id?: number }>()
   for (const [n, st] of prStates) states.set(`${PORTAL_REPO_KEY}:${n}`, { status: st.status, entryId: st.entryId, edition: st.edition, published: st.entryStatus === 'published' })
   for (const x of set.extras) {
@@ -76,12 +88,15 @@ export default defineEventHandler(async (event) => {
       return {
         ...c,
         info: infoOf(c),
+        test: testOf(c.repo, c.number, null),
         changelog: st ? { status: st.status, entryId: st.entryId, edition: st.edition, published: st.published } : null,
         /** Repo ohne Eingang: Übernehmen geht trotzdem (legt die Änderung an) */
         inbox: c.repo === PORTAL_REPO_KEY ? true : inboxOn.get(c.repo) ?? false,
       }
     }),
-    open: page === 1 ? set.open.filter(o => !q || match({ ...o, ref: String(o.number), label: `#${o.number}` })) : [],
+    open: page === 1
+      ? set.open.filter(o => !q || match({ ...o, ref: String(o.number), label: `#${o.number}` })).map(o => ({ ...o, test: testOf(o.repo, o.number, o.headSha) }))
+      : [],
     total: hits.length,
     hasMore: start + PER_PAGE < hits.length,
     states: set.states.map(s => ({ ...s, week: set.changes.filter(c => c.repo === s.key && new Date(c.at).getTime() >= weekAgo).length })),
