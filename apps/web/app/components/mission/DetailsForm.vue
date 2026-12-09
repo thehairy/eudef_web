@@ -2,7 +2,7 @@
 /**
  * Eckdaten einer Mission, aufgebaut wie die Demo:
  * - `create` (Assistent, Schritt 1): Titel, Typ, Datum/Beginn/Ende, Anmeldung öffnet, Karte, Loadout, Hauptzeus,
- *   Missionsbauer, Modset-Version, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
+ *   Missionsbauer, Modset-Version, Gameserver, zusätzliche DLCs. Weitere Zeus setzt man nicht hier, sondern als feste Besetzung eines Zeus-Slots.
  * - `edit` („Event-Details bearbeiten“): Titel, Art, Datum, Beginn, Ende, Anmeldung öffnet, Karte, Loadout, DLCs.
  *   Neues Datum oder neuer Beginn verschiebt die UPs (leer = Standard relativ zum Beginn, Adminpanel › Missionen › Einstellungen). Die Ausbildung kommt bei `edit`
  *   mit, im Assistenten als eigene Karte.
@@ -24,6 +24,8 @@ export interface DetailsModel {
   loadoutId: number | null
   /** Leer = immer die aktuelle Modset-Version */
   modsetVersion: string
+  /** Arma-3-Server (Verbindungen › Gameserver); null = Standard-Server; fehlt in alten Entwürfen */
+  gameServerId?: number | null
   /** Eigene Discord-Texte (fehlen in alten Entwürfen) */
   announceNote?: string
   reminderNote?: string
@@ -43,6 +45,7 @@ const props = withDefaults(defineProps<{
     maps: { id: number, name: string, biome?: string | null, image?: string | null }[]
     loadouts: { id: number, name: string }[]
     modsetVersions?: { version: string, current: boolean }[]
+    gameservers?: { id: number, name: string, note: string, isDefault: boolean, disabled: boolean }[]
     dlcs: { id: number, name: string }[]
     members: { id: number, callsign: string }[]
     areas: { id: number, code: string, name: string }[]
@@ -53,6 +56,19 @@ const props = withDefaults(defineProps<{
 }>(), { variant: 'create' })
 
 const uid = useId()
+/* Gameserver: leer = Standard-Server; ausgeblendete nur, wenn die Mission ihn schon hat */
+const gameservers = computed(() => (props.lists.gameservers ?? []).filter(g => !g.disabled || g.id === model.value.gameServerId))
+const defaultServer = computed(() => props.lists.gameservers?.find(g => g.isDefault && !g.disabled) ?? null)
+const serverChoice = computed({
+  get: () => (model.value.gameServerId ? String(model.value.gameServerId) : ''),
+  set: (v: string) => {
+    model.value.gameServerId = v ? Number(v) : null
+  },
+})
+const serverNote = computed(() => {
+  const id = model.value.gameServerId ?? defaultServer.value?.id
+  return props.lists.gameservers?.find(g => g.id === id)?.note || 'Adresse, Port und Passwort sehen Mitglieder ab einer Stunde vor Beginn auf der Missionsseite.'
+})
 /* Freitext als eigener Zustand: direkt nach der Wahl ist mapName noch leer, sonst fiele die Auswahl sofort auf „keine“ zurück */
 const freeMode = ref(!model.value.mapId && !!model.value.mapName)
 watch(() => [model.value.mapId, model.value.mapName] as const, ([id, name]) => {
@@ -277,6 +293,29 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           :value="model.modsetVersion"
         >
           {{ model.modsetVersion }} (nicht mehr vorhanden)
+        </option>
+      </EuInput>
+    </EuField>
+
+    <EuField
+      v-if="gameservers.length"
+      label="Gameserver"
+      :hint="serverNote"
+    >
+      <EuInput
+        v-model="serverChoice"
+        as="select"
+        data-testid="mission-gameserver"
+      >
+        <option value="">
+          Standard{{ defaultServer ? ` (${defaultServer.name})` : '' }}
+        </option>
+        <option
+          v-for="g in gameservers"
+          :key="g.id"
+          :value="String(g.id)"
+        >
+          {{ g.name }}{{ g.disabled ? ' (ausgeblendet)' : '' }}
         </option>
       </EuInput>
     </EuField>

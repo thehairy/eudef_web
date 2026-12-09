@@ -1,13 +1,15 @@
 <script setup lang="ts">
 /** Meldungen: laufend, geplant, vorbei (30 Tage), je mit Verlauf; in der Leitung mit Knöpfen über den Slot */
-import { NOTICE_KIND_LABEL, type NoticeKind, type NoticePhase, STATUS_SERVICE_LABEL, type StatusServiceKey, type StatusState } from '@eudef/domain'
+import { NOTICE_KIND_LABEL, type NoticeKind, type NoticePhase, type StatusState } from '@eudef/domain'
 
 export interface NoticeData {
   id: number
   kind: NoticeKind
   title: string
   body: string
-  services: StatusServiceKey[]
+  services: string[]
+  /** Namen der Dienste (Gameserver mit ihrem Namen) */
+  serviceLabels: string[]
   startsAt: string
   endsAt: string | null
   resolvedAt: string | null
@@ -77,10 +79,10 @@ function duration(n: NoticeData) {
           />
           <span>{{ n.title }}</span>
           <span
-            v-for="k in n.services"
+            v-for="(k, i) in n.services"
             :key="k"
             class="rounded-xs border border-line-strong px-1.5 font-mono text-[10px] leading-[1.7] font-medium tracking-[0.06em] text-ink-muted"
-          >{{ STATUS_SERVICE_LABEL[k] }}</span>
+          >{{ n.serviceLabels[i] ?? k }}</span>
           <span
             v-if="duration(n)"
             class="rounded-xs border border-line-strong px-1.5 font-mono text-[10px] leading-[1.7] font-medium text-ink-muted"

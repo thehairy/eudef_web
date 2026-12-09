@@ -76,6 +76,8 @@ export const ADMIN_AREAS = [
   { key: 'discord', group: 'verbindungen', label: 'Discord', superuser: true },
   { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
   /* Anfragen bestätigen alle mit „Meilensteine vergeben“, Adresse und Secrets nur Superuser */
+  /* Arma-3-Server mit Adresse und Passwort (Wunsch thehairy 09.12.2026), Auswahl je Mission */
+  { key: 'gameserver', group: 'verbindungen', label: 'Gameserver', superuser: true },
   { key: 'skilltree', group: 'verbindungen', label: 'Skilltree', permission: 'training.milestones' },
   /* Meldungen schreiben alle mit „Serverstatus: Meldungen schreiben“, Prüfungen und Discord nur Superuser */
   { key: 'status', group: 'verbindungen', label: 'Status', permission: 'status.manage' },

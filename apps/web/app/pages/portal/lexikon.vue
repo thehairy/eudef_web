@@ -13,7 +13,8 @@ const toast = useToast()
 const { data, error, refresh } = await useFetch('/api/lexicon')
 
 const ts = computed(() => String(config.public.teamspeakAddress || ''))
-const server = computed(() => String(config.public.gameserverAddress || ''))
+/* Arma-3-Server aus Verbindungen › Gameserver (ohne Passwort; das steht auf der Missionsseite, sobald der Server offen ist) */
+const { data: servers } = await useFetch('/api/gameservers', { default: () => [] })
 const channel = computed(() => String(config.public.gameserverPasswordChannel || ''))
 
 const copied = ref('')
@@ -111,21 +112,26 @@ const isExternal = (url: string) => url.startsWith('https://')
           </EuButton>
         </EuCard>
         <EuCard
+          v-for="g in servers.length ? servers : [null]"
+          :key="g?.id ?? 0"
           as="div"
           class="flex flex-col gap-2.5 px-5 py-4.5"
           data-testid="lex-server"
         >
-          <EuLabel>GAMESERVER</EuLabel>
-          <StatusTileLine service="gameserver" />
-          <code class="font-mono text-[18px]">{{ server || '–' }}</code>
-          <span class="text-[13px] text-ink-muted">{{ channel ? `Passwort im Discord-Kanal ${channel}` : 'Passwort im Discord' }}</span>
+          <EuLabel>GAMESERVER{{ g && servers.length > 1 ? ` · ${g.name.toUpperCase()}` : '' }}</EuLabel>
+          <StatusTileLine
+            v-if="g"
+            :service="`gs:${g.id}`"
+          />
+          <code class="font-mono text-[18px]">{{ g ? `${g.host}:${g.gamePort}` : '–' }}</code>
+          <span class="text-[13px] text-ink-muted">{{ g?.note ? `${g.note} · ` : '' }}Passwort auf der Missionsseite, sobald der Server offen ist{{ channel ? `, sonst im Discord-Kanal ${channel}` : '' }}</span>
           <EuButton
-            v-if="server"
+            v-if="g"
             size="s"
             class="min-h-10 self-start px-3.5 text-[13px]"
-            @click="copy('srv', server)"
+            @click="copy(`srv-${g.id}`, `${g.host}:${g.gamePort}`)"
           >
-            <template v-if="copied === 'srv'">
+            <template v-if="copied === `srv-${g.id}`">
               Kopiert <EuGlyph name="check" />
             </template>
             <template v-else>

@@ -15,7 +15,7 @@ Anleitung für den Netcup Root-Server. Alles läuft mit Docker Compose aus diese
    - `NUXT_SESSION_COOKIE_SECURE` **weglassen** (Standard `true`).
    - Impressum/Datenschutz: alle `NUXT_PUBLIC_LEGAL_*` (LP-07). Solange etwas fehlt, zeigen beide Seiten den
      Entwurfs-Hinweis.
-   - Gameserver: `NUXT_PUBLIC_GAMESERVER_ADDRESS`, `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (LP-06).
+   - Gameserver: im Adminpanel › Verbindungen › Gameserver (mehrere Server mit IP, Port, Passwort; je Mission einer). `NUXT_PUBLIC_GAMESERVER_ADDRESS` wird nur einmalig als „Hauptserver“ übernommen; `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (LP-06).
    - Discord-Einladung und TeamSpeak nur setzen, wenn sie vom Standard abweichen. Eine leere Zuweisung
      (`NUXT_PUBLIC_DISCORD_INVITE=`) überschreibt den Standard mit nichts.
 3. Starten: `docker compose --profile app up -d --build`. Caddy holt das Zertifikat, sobald die Domain auf den Server zeigt.
@@ -83,7 +83,7 @@ Der Job `status:check` prüft jede Minute (einzeln abschaltbar unter Adminpanel 
 | Dienst | Prüfung | Voraussetzung |
 |---|---|---|
 | TeamSpeak | eigene ServerQuery-Sitzung, `serverinfo` (Nutzer, Slots, Laufzeit, Version) | Zugangsdaten aus Verbindungen › TeamSpeak; ausgehend TCP 10011 |
-| Gameserver | Steam-Abfrage A2S per UDP (Name, Karte, Mission, Spieler, auf Wunsch Namen) | Adresse aus `NUXT_PUBLIC_GAMESERVER_ADDRESS` oder eigener Wert; Abfrage-Port = Spielport + 1 (2302 → 2303); **ausgehend UDP** |
+| Gameserver | Steam-Abfrage A2S per UDP (Name, Karte, Mission, Spieler, auf Wunsch Namen) | je Server mit „Status prüfen“ unter Verbindungen › Gameserver (Dienst `gs:<id>`); Abfrage-Port = Spielport + 1 (2302 → 2303) oder eigener Wert; **ausgehend UDP** |
 | Skilltree | HTTPS-Aufruf der Startseite, langsam ab 1500 ms (einstellbar), Zertifikat höchstens stündlich | Adresse aus Verbindungen › Skilltree oder eigener Wert |
 | Portal | Datenbank (`SELECT 1`) und die Minuten-Jobs | – |
 

@@ -8,7 +8,7 @@ import {
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
-  type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole,
+  type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole, missionGameserver,
 } from '@eudef/domain'
 import {
   buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
@@ -18,6 +18,7 @@ import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
+import { listGameservers, missionServerView } from './gameservers.ts'
 import { loadMissionSettings } from './mission-settings.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
@@ -57,6 +58,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     image: s.catalogMap.image,
     createdById: s.mission.createdById,
     modsetVersion: s.mission.modsetVersion,
+    gameServerId: s.mission.gameServerId,
     signupOpensAt: s.mission.signupOpensAt,
   }).from(s.mission).leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
     // Vorbei und ohne AAR bleiben veröffentlichte Missionen sichtbar, bis der AAR steht (MI-05)
@@ -66,6 +68,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     || (r.status === 'pending_approval' && (approver || manager || r.createdById === v.memberId))
     || (r.status === 'rejected' && (manager || r.createdById === v.memberId)))
   const master = await loadMaster(db)
+  const servers = await listGameservers(db)
   const cards = []
   for (const r of visible) {
     const st = await loadMissionState(db, r.id)
@@ -111,6 +114,11 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       aarPending: r.status === 'published' && missionClosed(r, now),
       /** Modset-Version der Mission, leer = die aktuelle (Dashboard „Bereitschaft“) */
       modsetVersion: r.modsetVersion,
+      /** Arma-3-Server (Name und Adresse, ohne Passwort; das steht auf der Missionsseite) */
+      server: (() => {
+        const g = missionGameserver(servers, r.gameServerId)
+        return g ? { name: g.name, address: `${g.host}:${g.gamePort}` } : null
+      })(),
       /** Anmeldung öffnet (Dashboard „Fristen“), null = sofort offen */
       signupOpensAt: r.signupOpensAt,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
@@ -481,6 +489,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
     /** Fest eingetragene Modset-Version; leer = immer die aktuelle */
     modsetVersion: st.m.modsetVersion,
+    /** Arma-3-Server: gewählter oder Standard; Zugangsdaten erst, wenn er offen ist (Leitung immer) */
+    gameServer: await missionServerView(db, st.m, { manage }, now),
+    gameServerId: st.m.gameServerId,
     /** Eigene Discord-Texte des Missionserstellers */
     announceNote: st.m.announceNote,
     reminderNote: st.m.reminderNote,

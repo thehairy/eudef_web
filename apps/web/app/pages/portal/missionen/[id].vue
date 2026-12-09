@@ -91,6 +91,7 @@ const facts = computed(() => {
     ['Missionsbauer', x.builder?.callsign ?? '–'],
     ['Loadout', x.loadout?.name ?? '–'],
     ['Modset', x.modsetVersion || 'aktuelle Version'],
+    ...(x.gameServer ? [['Server', x.gameServer.connect || x.status !== 'published' ? x.gameServer.name : `${x.gameServer.name} · Zugang ab ${berlinTime(x.gameServer.openFrom)} Uhr`]] : []),
     ...(x.dlcs.length ? [['DLC', x.dlcs.map(d => d.name).join(', ')]] : []),
     ...(x.training ? [['Ausbildung', `${x.training.area} · Ausbilder ${x.training.trainer || x.zeus[0]?.callsign || '–'}`]] : []),
     ...(x.training?.contents.length ? [['Inhalte', x.training.contents.join(' · ')]] : []),
@@ -160,6 +161,7 @@ async function openDetails() {
     mapName: x.map.id ? '' : x.map.name,
     loadoutId: x.loadout?.id ?? null,
     modsetVersion: x.modsetVersion,
+    gameServerId: x.gameServerId,
     announceNote: x.announceNote ?? '',
     reminderNote: x.reminderNote ?? '',
     reminder2Note: x.reminder2Note ?? '',
@@ -699,6 +701,10 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
             </EuButton>
           </span>
         </div>
+        <MissionGameServer
+          v-if="m.gameServer && m.status === 'published'"
+          :server="m.gameServer"
+        />
         <!-- Zweite Zeile nur, wenn es etwas zu sagen gibt -->
         <div
           v-if="statusNotes"
