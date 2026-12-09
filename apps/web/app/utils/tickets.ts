@@ -13,17 +13,18 @@ export {
   TICKET_FIELD_TYPE_LABEL, TICKET_FIELD_TYPES, TICKET_LINK_LABEL, TICKET_LINK_TARGETS, TICKET_PRESET_AUTO, TICKET_PRESET_AUTO_LABEL, TICKET_RULE_TEXT,
   TICKET_RULES, TICKET_SYS_FIELDS, TICKET_SYS_LABEL, TICKET_SYS_MEMBER, TICKET_VISIBILITIES, TICKET_VISIBILITY_LABEL, EPIC_COLORS,
   applyPreset, cleanLabel, defaultTicketConfig, fieldsForKind, fmtFieldValue, matchTicket, missingRequired, newCheckId, openRequiredFor, presetsFor,
-  stageOf, ticketCategory,
+  stageOf, ticketCategory, allowedTargets, checkMove, transitionsFrom, workflowFor, defaultWorkflow, TICKET_REPLY_FROM, TICKET_REPLY_FROM_LABEL,
 } from '@eudef/domain'
 export type {
   TicketCheckItem, TicketComponent, TicketConfig, TicketField, TicketFieldType, TicketFieldValue, TicketFilter, TicketLinkView, TicketPreset,
-  TicketPresetItem, TicketRule, TicketSavedFilter, TicketStage, TicketSysField, TicketVisibility,
+  TicketPresetItem, TicketRule, TicketSavedFilter, TicketStage, TicketSysField, TicketVisibility, TicketTransition, TicketWorkflow,
 } from '@eudef/domain'
 
 type ChipVariant = 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger' | 'gold' | 'rule' | 'free'
 
 /** Chip-Farbe einer Spalte: nach Grundstand, „Im Test“ und eigene aktive Stände lila */
-export function stageVariant(st: Pick<TicketStage, 'id' | 'base'>): ChipVariant {
+export function stageVariant(st: Pick<TicketStage, 'id' | 'base'> & { wait?: boolean }): ChipVariant {
+  if (st.wait) return 'gold'
   if (st.base === 'progress' && st.id !== 'progress') return 'rule'
   return ({ new: 'pending', planned: 'gold', progress: 'ok', done: 'free', declined: 'dim' } as const)[st.base]
 }
@@ -106,6 +107,8 @@ export interface TicketDraft {
   comment: string
   internal: boolean
   files: StagedFile[]
+  /** gewählter Übergang (Knopf), null = Stand frei gewählt */
+  transition: string | null
 }
 
 export function ticketDraftOf(cfg: TicketConfig, w: BoardWish): TicketDraft {
@@ -114,7 +117,7 @@ export function ticketDraftOf(cfg: TicketConfig, w: BoardWish): TicketDraft {
     assigneeIds: w.assignees.map(a => a.id), watcherIds: [...w.watcherIds], pulls: [...w.pulls], autoDone: w.autoDone,
     component: w.component, labels: [...w.labels], fields: { ...w.fields }, checklist: w.checklist.map(x => ({ ...x })),
     epicId: w.epicId, releaseId: w.releaseId, dueOn: w.dueOn, points: w.points, links: w.links.map(l => ({ ...l })),
-    comment: '', internal: false, files: [],
+    comment: '', internal: false, files: [], transition: null,
   }
 }
 

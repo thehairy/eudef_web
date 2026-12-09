@@ -7,7 +7,7 @@
  */
 import { apiError } from '~/utils/format'
 import {
-  fmtDueShort, isOverdue, openRequiredFor, stageVariant, ticketAge, ticketInitials, type TicketStage, ticketStage,
+  allowedTargets, checkMove, fmtDueShort, isOverdue, openRequiredFor, stageVariant, workflowFor, ticketAge, ticketInitials, type TicketStage, ticketStage,
 } from '~/utils/tickets'
 import type { BoardData, BoardWish } from '~/utils/wish-types'
 import { WISH_PRIORITIES, WISH_PRIORITY_LABEL, WISH_PULL_LABEL, wishKeyClass, wishPriorityClass, wishPullVariant } from '~/utils/wishes'
@@ -81,13 +81,36 @@ function onDragStart(e: DragEvent, w: BoardWish) {
   e.dataTransfer?.setData('text/plain', w.key)
   if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move'
 }
+/** Workflow streng: nur diese Spalten nehmen die gezogene Karte an */
+const dragAllowed = computed(() => {
+  const w = props.data.wishes.find(x => x.id === dragId.value)
+  return w ? allowedTargets(cfg.value, workflowFor(cfg.value, w.kind), stageOfW(w).id) : null
+})
+const dropOk = (st: TicketStage) => !dragAllowed.value || dragAllowed.value.includes(st.id)
 function onDrop(st: TicketStage) {
   over.value = null
   const w = props.data.wishes.find(x => x.id === dragId.value)
+  const ok = dropOk(st)
   dragId.value = null
-  if (w && stageOfW(w).id !== st.id) move.value = { wish: w, to: st, comment: '', notify: !!w.by }
+  if (!w || stageOfW(w).id === st.id) return
+  if (!ok) {
+    toast.add({ title: checkMove(cfg.value, w.kind, stageOfW(w).id, st.id, { publicComment: true, hasMember: false }).error ?? 'Wechsel nicht erlaubt.', color: 'warning' })
+    return
+  }
+  move.value = { wish: w, to: st, comment: '', notify: !!w.by }
 }
 const move = ref<{ wish: BoardWish, to: TicketStage, comment: string, notify: boolean } | null>(null)
+const moveHasMember = computed(() => !!move.value?.wish.by && move.value.wish.memberId !== props.myId)
+const moveCheck = computed(() => (move.value
+  ? checkMove(cfg.value, move.value.wish.kind, stageOfW(move.value.wish).id, move.value.to.id, { publicComment: !!move.value.comment.trim(), hasMember: moveHasMember.value })
+  : null))
+const moveNeedsComment = computed(() => !!move.value && checkMove(cfg.value, move.value.wish.kind, stageOfW(move.value.wish).id, move.value.to.id, { publicComment: false, hasMember: moveHasMember.value }).needsComment)
+/** Rückfrage: Nachricht ist Pflicht und geht immer raus */
+watch(moveNeedsComment, (v) => {
+  if (v && move.value) move.value.notify = true
+})
+const waitDays = (w: BoardWish) => Math.floor((Date.now() - new Date(w.stageChangedAt).getTime()) / 86400_000)
+const repliedStage = (w: BoardWish) => workflowFor(cfg.value, w.kind).replyTo === stageOfW(w).id
 const moveOpenReq = computed(() => (move.value ? openRequiredFor(move.value.wish.checklist, move.value.to) : []))
 const moveSees = computed(() => !!move.value && (move.value.to.base !== move.value.wish.status || !!move.value.comment.trim()))
 const moving = ref(false)
@@ -96,7 +119,8 @@ async function doMove() {
   if (!m) return
   moving.value = true
   try {
-    const r = await $fetch<{ notified: boolean }>(`/api/admin/wishes/${m.wish.id}`, { method: 'PATCH', body: { stage: m.to.id, comment: m.comment.trim() || undefined, notify: m.notify } })
+    const body = { stage: m.to.id, comment: m.comment.trim() || undefined, notify: m.notify, transition: moveCheck.value?.transition?.id }
+    const r = await $fetch<{ notified: boolean }>(`/api/admin/wishes/${m.wish.id}`, { method: 'PATCH', body })
     toast.add({ title: `${m.wish.key} → ${m.to.name}${r.notified ? ` · 1 Benachrichtigung an ${m.wish.by}` : ' · ohne Benachrichtigung'}`, color: 'success' })
     move.value = null
     emit('changed')
@@ -207,7 +231,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
           :key="`${lane.key}-${st.id}`"
           class="flex min-h-24 flex-col border"
           :class="[
-            over === `${lane.key}|${st.id}` ? 'border-accent bg-accent-soft' : 'border-line bg-surface-100',
+            over === `${lane.key}|${st.id}` && dropOk(st) ? 'border-accent bg-accent-soft' : 'border-line bg-surface-100',
+            !dropOk(st) ? 'opacity-40' : '',
             lane.label ? 'rounded-md' : 'min-h-[300px] rounded-b-md',
             st.wip && colCount(st) > st.wip ? 'border-t-danger-text' : '',
           ]"
@@ -234,7 +259,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
             >
               <span class="flex items-center gap-2">
                 <span
-                  class="font-mono text-[12px] font-medium tracking-[0.04em]"
+                  class="font-mono text-[12px] font-medium tracking-[0.04em] whitespace-nowrap"
                   :class="wishKeyClass(w.kind)"
                 >{{ w.key }}</span>
                 <EuGlyph
@@ -248,7 +273,16 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
                   size="s"
                   variant="ok"
                 >
-                  NACHFRAGE
+                  {{ repliedStage(w) ? 'ANTWORT' : 'NACHFRAGE' }}
+                </EuChip>
+                <EuChip
+                  v-else-if="stageOfW(w).wait"
+                  size="s"
+                  variant="gold"
+                  :title="`Wartet seit ${waitDays(w)} Tagen auf ${w.by ?? 'die Person'}`"
+                  data-testid="wish-card-waiting"
+                >
+                  WARTET {{ waitDays(w) }}T
                 </EuChip>
                 <span class="ml-auto inline-flex items-center gap-1 font-mono text-[11px] text-ink-muted">
                   <i
@@ -408,7 +442,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
             {{ moveOpenReq.length }} {{ moveOpenReq.length === 1 ? 'Pflichtpunkt' : 'Pflichtpunkte' }} der Checkliste offen: {{ moveOpenReq.map(x => x.t).join(' · ') }}. Verschieben geht trotzdem und steht im Verlauf.
           </EuNotice>
           <template v-if="move.wish.by">
-            <EuField :label="`Nachricht an ${move.wish.by} (optional, kommt in dieselbe Benachrichtigung)`">
+            <EuField :label="moveNeedsComment ? `Nachricht an ${move.wish.by} (Pflicht${move.to.wait ? ': deine Rückfrage' : ''})` : `Nachricht an ${move.wish.by} (optional, kommt in dieselbe Benachrichtigung)`">
               <EuInput
                 v-model="move.comment"
                 as="textarea"
@@ -422,6 +456,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
               <input
                 v-model="move.notify"
                 type="checkbox"
+                :disabled="moveNeedsComment"
                 data-testid="wish-move-notify"
               > {{ move.wish.by }} benachrichtigen
             </label>
@@ -429,7 +464,7 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
               v-if="!moveSees"
               class="m-0 text-[12px] text-ink-dim"
             >
-              {{ move.wish.by }} sieht weiter „{{ { new: 'Neu', planned: 'Eingeplant', progress: 'In Arbeit', done: 'Umgesetzt', declined: 'Abgelehnt' }[move.to.base] }}“; ohne Nachricht gibt es keine Benachrichtigung.
+              {{ move.wish.by }} sieht weiter „{{ move.to.wait ? 'Wartet auf deine Antwort' : { new: 'Neu', planned: 'Eingeplant', progress: 'In Arbeit', done: 'Umgesetzt', declined: 'Abgelehnt' }[move.to.base] }}“; ohne Nachricht gibt es keine Benachrichtigung.
             </p>
           </template>
           <div class="flex justify-end gap-2">
@@ -438,7 +473,8 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
             </EuButton>
             <EuButton
               variant="primary"
-              :disabled="moving"
+              :disabled="moving || !!moveCheck?.error"
+              :title="moveCheck?.error ?? undefined"
               data-testid="wish-move-confirm"
               @click="doMove"
             >
