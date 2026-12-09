@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { inArray, schema } from '@eudef/db'
+import { eq, inArray, like, schema } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
@@ -227,6 +227,74 @@ test.describe('Entwicklerportal › GitHub', () => {
     await page.getByTestId('github-pull').filter({ hasText: 'Testseite: neue Kachel' }).getByTestId('github-pull-detail').click()
     await expect(drawer.getByTestId('pull-state')).toHaveText('Gemergt')
     await expect(drawer.getByTestId('pull-merge')).toHaveCount(0)
+  })
+
+  test('PR testen: getestet mit Kommentar, fehlerhaft mit BUG-Ticket, Warnung beim Mergen, Zurücknehmen', async ({ page }, info) => {
+    await reset('coder', info)
+    const { db, pool } = openDb(url())
+    try {
+      await db.delete(schema.githubPullReview).where(eq(schema.githubPullReview.number, 8))
+      await db.delete(schema.portalWish).where(like(schema.portalWish.title, 'PR #8: %'))
+    }
+    finally {
+      await pool.end()
+    }
+    await login(page, 'coder', info)
+    await page.goto('/entwickler/github?pr=8')
+    const drawer = page.getByTestId('pull-drawer')
+    const box = drawer.getByTestId('pull-test')
+    await expect(box).toContainText('Noch nicht getestet')
+
+    // Getestet mit Kommentar → Verlauf und Chip in der Liste
+    await box.getByTestId('pull-test-tested').click()
+    await box.getByTestId('pull-test-comment').fill('Kacheln auf dem Handy geprüft')
+    await box.getByTestId('pull-test-save').click()
+    await expect(box.getByTestId('pull-test-state')).toHaveText('Getestet')
+    await expect(box.getByTestId('pull-test-entry')).toHaveCount(1)
+    await expect(box.getByTestId('pull-test-entry').first()).toContainText('Kacheln auf dem Handy geprüft')
+    await expect(drawer.getByTestId('pull-merge-warning')).toHaveCount(0)
+    const row = page.getByTestId('github-open-pull').filter({ hasText: 'Kachel-Farben prüfen' })
+    await expect(row.getByTestId('github-test-tested')).toHaveText('Getestet')
+
+    // Fehlerhaft + BUG-Ticket → Ticketnummer im Verlauf, Merge nur noch mit „Trotzdem mergen“
+    await box.getByTestId('pull-test-broken').click()
+    await box.getByTestId('pull-test-comment').fill('Legende fehlt im Dunkelmodus')
+    await expect(box.getByTestId('pull-test-save')).toHaveText('Fehlerhaft + Ticket anlegen')
+    await box.getByTestId('pull-test-save').click()
+    await expect(box.getByTestId('pull-test-state')).toHaveText('Fehlerhaft')
+    await expect(box.getByTestId('pull-test-entry')).toHaveCount(2)
+    const key = await box.getByTestId('pull-test-ticket-link').textContent()
+    expect(key).toMatch(/^BUG-\d+$/)
+    await expect(drawer.getByTestId('pull-merge-warning')).toContainText('Als fehlerhaft markiert: #8.')
+    await expect(drawer.getByTestId('pull-merge-button')).toBeDisabled()
+    await expect(row.getByTestId('github-test-broken')).toHaveText('Fehlerhaft')
+    {
+      const c = openDb(url())
+      try {
+        const [w] = await c.db.select().from(schema.portalWish).where(like(schema.portalWish.title, 'PR #8: %'))
+        expect(w?.kind).toBe('bug')
+        expect(w?.priority).toBe('high')
+        expect(w?.body).toContain('Legende fehlt im Dunkelmodus')
+        expect(w?.body).toContain('/entwickler/github?pr=8')
+        // Kein PR-Link am Ticket: sonst schöbe wishes:ship es mit dem fehlerhaften PR auf „Umgesetzt“
+        expect(await c.db.select().from(schema.portalWishPull).where(eq(schema.portalWishPull.wishId, w!.id))).toHaveLength(0)
+      }
+      finally {
+        await c.pool.end()
+      }
+    }
+    // Der Stack darüber (#10) nimmt #8 mit: auch dort die Warnung
+    await page.goto('/entwickler/github?pr=10')
+    await expect(drawer.getByTestId('pull-merge-warning')).toContainText('Als fehlerhaft markiert: #8.')
+
+    // Zurücknehmen: es gilt wieder „Getestet“, das Ticket bleibt
+    await page.goto('/entwickler/github?pr=8')
+    await box.getByTestId('pull-test-entry').first().getByTestId('pull-test-remove').click()
+    await expect(box.getByTestId('pull-test-entry')).toHaveCount(1)
+    await expect(box.getByTestId('pull-test-state')).toHaveText('Getestet')
+    await expect(drawer.getByTestId('pull-merge-warning')).toHaveCount(0)
+    await page.goto(`/entwickler/tickets?t=${key}`)
+    await expect(page.getByText('Legende fehlt im Dunkelmodus').first()).toBeVisible()
   })
 
   test('Mitglieder ohne Superuser sehen weder Knopf noch Entwicklerportal', async ({ page }, info) => {

@@ -60,6 +60,8 @@ export interface OpenPullEntry {
   draft: boolean
   body: BodyBlock[]
   stack: StackPlace | null
+  /** aktueller Head-Commit (für Testvermerke „älterer Stand“) */
+  headSha: string | null
 }
 
 /** Alle gemergten PRs mit Live-Abgleich (Grundlage für 07.1 und den Changelog-Eingang) */
@@ -233,7 +235,7 @@ export interface GhPull {
   updated_at?: string
   draft?: boolean
   base?: { ref: string }
-  head?: { ref: string }
+  head?: { ref: string, sha?: string }
 }
 
 export interface GhStack {
@@ -601,6 +603,7 @@ export async function loadOpenPulls(cfg: GithubConfig, now = Date.now()): Promis
       draft: Boolean(p.draft),
       body: parseBody(p.body),
       stack: places.get(p.number) ?? null,
+      headSha: p.head?.sha ?? null,
     })),
   }
 }
