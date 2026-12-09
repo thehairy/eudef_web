@@ -31,6 +31,8 @@ export async function tsAdminData(db: Db, env: TsEnvDefaults) {
     .sort((a, b) => (trackOrder.get(a.trackId)! - trackOrder.get(b.trackId)!) || a.sort - b.sort || a.id - b.id)
     .map(r => ({ id: r.id, name: r.name, group: trackName.get(r.trackId) ?? '' }))
 
+  /* Ränge nach Rangfolge (Laufbahn, dann Rang), alles andere alphabetisch */
+  const rankPos = new Map(rankOptions.map((r, i) => [r.id, i]))
   const groupName = new Map((snap?.groups ?? []).map(g => [g.id, g.name]))
   /* Der Schnappschuss hält die Gruppen schon in TeamSpeak-Reihenfolge */
   const groupOrder = new Map((snap?.groups ?? []).map((g, i) => [g.id, i]))
@@ -62,7 +64,7 @@ export async function tsAdminData(db: Db, env: TsEnvDefaults) {
     serverOnline: snap?.clients.length ?? null,
     groups: (snap?.groups ?? []).map(g => ({ id: g.id, name: g.name })),
     channels: snap ? channelTree(snap.channels).map(c => ({ id: c.id, name: c.name, depth: c.depth })) : [],
-    mappings: groupMappings(groupOrder, mappings.map(m => ({ id: m.id, groupId: m.externalId, groupName: groupName.get(m.externalId) ?? null, sourceId: m.rankId ?? m.careerId ?? m.postId ?? m.orgUnitId, ...label(m) }))),
+    mappings: groupMappings(groupOrder, mappings.map(m => ({ id: m.id, groupId: m.externalId, groupName: groupName.get(m.externalId) ?? null, sourceId: m.rankId ?? m.careerId ?? m.postId ?? m.orgUnitId, order: m.rankId ? rankPos.get(m.rankId) : undefined, ...label(m) }))),
     sources: { rank: rankOptions, career: careers, post: posts, orgUnit: units },
     links: links.map((l) => {
       const st = states.get(l.uid)
@@ -78,11 +80,11 @@ export async function tsAdminData(db: Db, env: TsEnvDefaults) {
 }
 
 /** Eine Zeile je Quelle mit allen ihren Servergruppen (Rang → mehrere Gruppen) */
-export function groupMappings<T extends { id: number, groupId: string, groupName: string | null, source: MappingSource, sourceId: number | null, name: string }>(groupOrder: Map<string, number>, rows: T[]) {
-  const out = new Map<string, { key: string, source: MappingSource, sourceId: number | null, name: string, groups: { mappingId: number, groupId: string, groupName: string | null }[] }>()
+export function groupMappings<T extends { id: number, groupId: string, groupName: string | null, source: MappingSource, sourceId: number | null, name: string, order?: number }>(groupOrder: Map<string, number>, rows: T[]) {
+  const out = new Map<string, { key: string, source: MappingSource, sourceId: number | null, name: string, order?: number, groups: { mappingId: number, groupId: string, groupName: string | null }[] }>()
   for (const r of rows) {
     const key = `${r.source}:${r.sourceId ?? ''}`
-    const row = out.get(key) ?? { key, source: r.source, sourceId: r.sourceId, name: r.name, groups: [] }
+    const row = out.get(key) ?? { key, source: r.source, sourceId: r.sourceId, name: r.name, order: r.order, groups: [] }
     row.groups.push({ mappingId: r.id, groupId: r.groupId, groupName: r.groupName })
     out.set(key, row)
   }
@@ -90,7 +92,7 @@ export function groupMappings<T extends { id: number, groupId: string, groupName
   return [...out.values()]
     /* Pills in TeamSpeak-Reihenfolge; unbekannte Gruppen ans Ende */
     .map(r => ({ ...r, groups: r.groups.sort((a, b) => (groupOrder.get(a.groupId) ?? Infinity) - (groupOrder.get(b.groupId) ?? Infinity) || Number(a.groupId) - Number(b.groupId)) }))
-    .sort((a, b) => rank[a.source] - rank[b.source] || a.name.localeCompare(b.name, 'de'))
+    .sort((a, b) => rank[a.source] - rank[b.source] || (a.order ?? Infinity) - (b.order ?? Infinity) || a.name.localeCompare(b.name, 'de'))
 }
 
 export interface MappingInput {

@@ -161,18 +161,20 @@ function sourceText(m: Data['mappings'][number]) {
   if (m.postId) return { kind: KIND_LABEL.post, name: src.posts.find(x => x.id === m.postId)?.name ?? `#${m.postId}` }
   return { kind: KIND_LABEL.orgUnit, name: src.orgUnits.find(x => x.id === m.orgUnitId)?.name ?? `#${m.orgUnitId}` }
 }
-/** Tabelle: nach Quelle (Alle Mitglieder, Rang, Laufbahn, Dienstposten, OE) gruppiert, darin alphabetisch */
+/** Tabelle: nach Quelle (Alle Mitglieder, Rang, Laufbahn, Dienstposten, OE) gruppiert, Ränge nach Rangfolge, sonst alphabetisch */
 const KIND_ORDER: Kind[] = ['member', 'rank', 'career', 'post', 'orgUnit']
 const kindOf = (m: Data['mappings'][number]): Kind => m.isMemberRole ? 'member' : m.rankId ? 'rank' : m.careerId ? 'career' : m.postId ? 'post' : 'orgUnit'
 const mappingGroups = computed(() => {
   if (!data.value) return []
-  const rows = data.value.mappings.map(m => ({ m, kind: kindOf(m), name: sourceText(m).name, role: roleName(m.externalId) }))
+  /* Ränge nach Rangfolge (Server liefert sie so), alles andere alphabetisch */
+  const rankPos = new Map(data.value.sources.ranks.map((r, i) => [r.id, i]))
+  const rows = data.value.mappings.map(m => ({ m, kind: kindOf(m), name: sourceText(m).name, role: roleName(m.externalId), order: m.rankId ? rankPos.get(m.rankId) ?? Infinity : Infinity }))
   return KIND_ORDER
     .map(kind => ({
       kind,
       label: KIND_LABEL[kind],
       rows: rows.filter(r => r.kind === kind)
-        .sort((a, b) => a.name.localeCompare(b.name, 'de') || a.role.localeCompare(b.role, 'de')),
+        .sort((a, b) => a.order - b.order || a.name.localeCompare(b.name, 'de') || a.role.localeCompare(b.role, 'de')),
     }))
     .filter(g => g.rows.length)
 })
