@@ -82,7 +82,7 @@ export const ADMIN_AREAS = [
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
   { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
   { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
-  { key: 'bingo', group: 'portal', label: 'Bingo', superuser: true },
+  { key: 'bingo', group: 'portal', label: 'Bingo', permission: 'bingo.manage' },
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 

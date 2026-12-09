@@ -2,7 +2,8 @@
 /*
  * Dashboard-Zeitachse, Mitte „Jetzt“: hervorgehobene Karte, deren Inhalt vom Moment abhängt (Regeln in
  * @eudef/domain dashboardMoment). Normaler Tag: nur Kopfzeile. Bis 3 h vor Beginn: Countdown und Bereitschaft.
- * Während des Einsatzes: Laufzeit und Trupps aus den In-Game-Channels. Bis 12 h danach: Nachbereitung mit AAR.
+ * Während des Einsatzes (bis die Mission beendet ist, auch überzogen): Laufzeit und Trupps aus den In-Game-Channels.
+ * Bis 12 h nach dem Beenden: Nachbereitung mit AAR.
  * Darunter immer „Wartet auf dich“ (Aufgaben-Karten der Seite als Slot) und „Wer ist da“.
  *
  * Bereitschaft: Slot und TeamSpeak prüft das Portal selbst; Modset und Briefing kann es nicht sehen, die hakt die
@@ -121,6 +122,14 @@ const squads = computed(() => {
   return [...map.values()]
 })
 const ingameCount = computed(() => tsOn.value?.ingame.length ?? 0)
+
+/* Läuft über das geplante Ende hinaus, bis die Leitung beendet (bzw. automatisch nach Einstellung) */
+const overtime = computed(() => {
+  const m = mission.value
+  if (!m || moment.value.kind !== 'live') return ''
+  const min = Math.floor((at.value.getTime() - new Date(m.endsAt).getTime()) / 6e4)
+  return min > 0 ? `${Math.floor(min / 60)}:${pad(min % 60)}` : ''
+})
 
 /* Danach: AAR-Frist, wenn die Person ihn schreibt */
 const myAar = computed(() => (mission.value ? props.aars.find(a => a.id === mission.value!.id) ?? null : null))
@@ -289,7 +298,11 @@ const whoOn = useFeature('dashboard.who')
         data-testid="dash-live"
       >
         <p class="m-0 font-mono text-[12px] text-ink-muted">
-          Ende geplant {{ timeFmt.format(new Date(mission.endsAt)) }} · {{ mission.map || '–' }} · Hauptzeus {{ mission.zeus || '–' }}<template v-if="mission.mine">
+          Ende geplant {{ timeFmt.format(new Date(mission.endsAt)) }}<span
+            v-if="overtime"
+            class="text-gold-text"
+            data-testid="dash-overtime"
+          > (überzogen +{{ overtime }})</span> · {{ mission.map || '–' }} · Hauptzeus {{ mission.zeus || '–' }}<template v-if="mission.mine">
             · du: {{ mission.mySlot }}
           </template>
         </p>

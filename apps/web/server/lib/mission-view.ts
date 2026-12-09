@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, or, schema as s } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
+  abortHoursFor, abortHoursLabel, autoCloseAt, missionClosed, missionRunning, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
@@ -50,6 +50,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     title: s.mission.title,
     startsAt: s.mission.startsAt,
     endsAt: s.mission.endsAt,
+    closedAt: s.mission.closedAt,
     mapName: s.mission.mapName,
     map: s.catalogMap.name,
     biome: s.catalogMap.biome,
@@ -91,7 +92,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       title: r.title,
       startsAt: r.startsAt,
       endsAt: r.endsAt,
-      running: now >= r.startsAt && now < r.endsAt,
+      /** Abgeschlossen seit (Leitung oder automatisch); null = läuft bzw. noch nicht begonnen */
+      closedAt: r.closedAt,
+      running: missionRunning(r, now),
       map: r.map ?? r.mapName,
       biome: r.biome ?? '',
       image: r.image ?? null,
@@ -104,8 +107,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       /** Pflicht-DLCs der Mission, die die Person noch nicht bestätigt hat (Dashboard fragt vor dem „Ja“) */
       missingDlcs: st.dlcIds.filter(d => !confirmed.has(d)).map(d => master.dlcs.get(d) ?? 'DLC'),
       pending: r.status === 'pending_approval' || ps.pending,
-      /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
-      aarPending: r.status === 'published' && now >= r.endsAt,
+      /** Mission beendet, AAR noch nicht veröffentlicht (MI-05) */
+      aarPending: r.status === 'published' && missionClosed(r, now),
       /** Modset-Version der Mission, leer = die aktuelle (Dashboard „Bereitschaft“) */
       modsetVersion: r.modsetVersion,
       /** Anmeldung öffnet (Dashboard „Fristen“), null = sofort offen */
@@ -454,9 +457,13 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     title: st.m.title,
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
-    running: now >= st.m.startsAt && now < st.m.endsAt,
-    /** Vorbei: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
-    over: now >= st.m.endsAt,
+    /** Läuft (auch über das geplante Ende hinaus, bis die Mission beendet ist) */
+    running: missionRunning(st.m, now),
+    /** Beendet: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
+    over: missionClosed(st.m, now),
+    closedAt: st.m.closedAt,
+    /** Schließt das Portal die Mission automatisch ab? Zeitpunkt (Einstellung Missionsende), sonst null = nur die Leitung */
+    autoCloseAt: autoCloseAt(st.m, missionSettings),
     /** Vorzeitig beendet: geplantes Ende; abgebrochen: Zeitpunkt, Grund, Stundenregel */
     plannedEndsAt: st.m.plannedEndsAt,
     abort: st.m.abortedAt ? { at: st.m.abortedAt, reason: st.m.abortReason, hours: st.m.abortHours, hoursLabel: abortHoursLabel(st.m.abortHours) } : null,

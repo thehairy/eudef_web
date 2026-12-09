@@ -975,6 +975,13 @@ async function publish() {
               >
                 {{ f.end.aborted ? 'Abgebrochen' : 'Vorzeitig beendet' }} um {{ f.end.actualEnd }} Uhr (geplant bis {{ f.end.plannedEnd }} Uhr).
               </p>
+              <p
+                v-else-if="f.end.overtime"
+                class="m-0 text-[12px] text-ink-muted"
+                data-testid="aar-overtime"
+              >
+                {{ f.end.aborted ? 'Abgebrochen' : 'Beendet' }} um {{ f.end.actualEnd }} Uhr, geplant war {{ f.end.plannedEnd }} Uhr (überzogen). Das Ende unten ist das tatsächliche; bei Bedarf anpassen.
+              </p>
               <template v-if="d.aborted">
                 <EuField
                   label="Grund (optional)"

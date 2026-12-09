@@ -309,6 +309,8 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       title: input.title.trim().slice(0, 255),
       startsAt: d.startsAt,
       endsAt: d.endsAt,
+      // Ende in die Zukunft verschoben: die abgeschlossene (noch nicht ausgewertete) Mission läuft wieder
+      ...(m.status === 'published' && m.closedAt && d.endsAt > now ? { closedAt: null } : {}),
       mapId: input.mapId,
       mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
       loadoutId: input.loadoutId,

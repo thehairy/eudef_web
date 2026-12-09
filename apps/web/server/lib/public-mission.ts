@@ -9,7 +9,7 @@
 import { eq, schema as s } from '@eudef/db'
 import {
   briefingVars, eventTypeLabel, groupShortName, normalizeBriefing, normalizeSchedule, parseLandingOffset, resolvePlaceholders,
-  scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
+  missionClosed, missionRunning, scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
 } from '@eudef/domain'
 import { loadMaster, loadMissionState, memberNames } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -113,8 +113,8 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
     title: st.m.title,
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
-    running: now >= st.m.startsAt && now < st.m.endsAt,
-    over: now >= st.m.endsAt,
+    running: missionRunning(st.m, now),
+    over: missionClosed(st.m, now),
     map: { name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
     dlcs: st.dlcIds.map(id => master.dlcs.get(id) ?? 'DLC'),
     showNames: settings.showNames,

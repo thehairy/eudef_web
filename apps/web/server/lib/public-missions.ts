@@ -2,7 +2,7 @@
  * „Nächste Einsätze – live aus dem Einsatzportal“ auf der Landingpage.
  * Öffentlich: nur veröffentlichte Missionen, nur Eckdaten (Titel, Art, Termin, Karte, Zeus, Belegung, DLCs).
  */
-import { and, asc, eq, gt, inArray, or, schema as s, sql, type Database } from '@eudef/db'
+import { and, asc, eq, gt, inArray, isNull, or, schema as s, sql, type Database } from '@eudef/db'
 
 export interface PublicMission {
   id: number
@@ -33,8 +33,8 @@ export async function upcomingMissions(db: Database, opts: { limit?: number, now
   }).from(s.mission)
     .leftJoin(s.catalogMap, eq(s.catalogMap.id, s.mission.mapId))
     .leftJoin(s.member, eq(s.member.id, s.mission.builderId))
-    // Laufende Missionen bleiben bis zum Ende sichtbar
-    .where(and(eq(s.mission.status, 'published'), gt(s.mission.endsAt, now)))
+    // Laufende Missionen bleiben sichtbar, bis sie beendet sind (auch in der Überziehung)
+    .where(and(eq(s.mission.status, 'published'), or(isNull(s.mission.closedAt), gt(s.mission.closedAt, now))))
     .orderBy(asc(s.mission.startsAt))
     .limit(opts.limit ?? 3)
   if (rows.length === 0) return []

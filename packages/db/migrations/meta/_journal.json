@@ -540,6 +540,13 @@
       "when": 1796830888156,
       "tag": "0078_presence_live",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "5",
+      "when": 1796841839580,
+      "tag": "0080_mission_closed_at",
+      "breakpoints": true
     }
   ]
 }

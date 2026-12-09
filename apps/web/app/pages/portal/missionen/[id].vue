@@ -187,8 +187,14 @@ async function saveDetails() {
   if (await call('details', detailsBody(details.value), 'Event-Details gespeichert.')) details.value = null
 }
 
-/* Mission beenden: früher fertig oder abgebrochen, danach direkt zum AAR */
+/* Mission beenden: früher fertig, fertig (auch überzogen) oder abgebrochen, danach direkt zum AAR */
 const ending = ref(false)
+/* Aus der Missionsuhr (Überziehung): Formular öffnen und hinscrollen */
+async function openEnd() {
+  ending.value = true
+  await nextTick()
+  document.querySelector('[data-testid="end-form"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 async function ended() {
   ending.value = false
   await refresh()
@@ -326,7 +332,7 @@ useLiveRefresh(
   {
     paused: () => busy.value || !!details.value || ending.value || deleting.value || !!dlcAsk.value || !!editor.value?.dirty,
     fallbackMs: 120_000,
-    at: () => (m.value ? [m.value.startsAt, m.value.endsAt] : []),
+    at: () => (m.value ? [m.value.startsAt, m.value.endsAt, m.value.autoCloseAt] : []),
   },
 )
 const rows = computed(() => {
@@ -470,10 +476,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   Abgebrochen
                 </EuChip>
                 <EuChip
-                  v-else-if="m.plannedEndsAt"
+                  v-else-if="m.plannedEndsAt && new Date(m.endsAt) < new Date(m.plannedEndsAt)"
                   data-testid="chip-ended-early"
                 >
                   Vorzeitig beendet
+                </EuChip>
+                <EuChip
+                  v-else-if="m.plannedEndsAt && new Date(m.endsAt) > new Date(m.plannedEndsAt)"
+                  data-testid="chip-overtime"
+                >
+                  Überzogen
                 </EuChip>
                 <EuChip
                   v-if="m.status === 'rejected'"
@@ -508,6 +520,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               </dl>
             </div>
             <div class="flex flex-wrap items-start gap-2">
+              <MissionClock
+                v-if="m.running"
+                :ends-at="m.endsAt"
+                :auto-close-at="m.autoCloseAt"
+                :can-end="m.perms.end && !ending"
+                @end="openEnd"
+              />
               <EuButton
                 v-if="m.perms.resubmit"
                 variant="primary"
@@ -763,6 +782,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         v-if="ending && m.perms.end"
         :mission-id="m.id"
         :planned-end="berlinTime(m.endsAt)"
+        :overtime="new Date(m.endsAt).getTime() <= Date.now()"
         :options="m.endOptions"
         @close="ending = false"
         @ended="ended"

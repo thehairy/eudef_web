@@ -3,9 +3,9 @@
  * Jede Aktion läuft in einer Transaktion und sperrt die Mission (SELECT … FOR UPDATE), damit zwei gleichzeitige
  * Klicks nacheinander geprüft werden (MI-20). UNIQUE(slot) und UNIQUE(mission, member) sichern zusätzlich ab.
  */
-import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -480,7 +480,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
  */
 export async function autoAssignDue(db: Database, now = new Date(), rng: () => number = Math.random) {
   const due = await db.select({ id: s.mission.id }).from(s.mission)
-    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), gt(s.mission.endsAt, now)))
+    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), isNull(s.mission.closedAt)))
   if (!due.length) return []
   const done = new Set((await db.select({ id: s.auditLog.entityId }).from(s.auditLog)
     .where(and(eq(s.auditLog.action, 'mission.autoassign'), inArray(s.auditLog.entityId, due.map(d => String(d.id)))))).map(d => Number(d.id)))
@@ -854,8 +854,10 @@ export interface EndInput {
 }
 
 /**
- * Mission jetzt beenden: früher fertig oder abgebrochen. Das Ende wird auf jetzt gesetzt, das geplante Ende
- * bleibt in `plannedEndsAt`; damit öffnet der AAR sofort, und die Frist läuft ab dem tatsächlichen Ende.
+ * Mission jetzt beenden: früher fertig, pünktlich, überzogen oder abgebrochen. Das Ende wird auf jetzt gesetzt, das
+ * geplante Ende bleibt in `plannedEndsAt`, `closedAt` schließt die Mission ab; damit öffnet der AAR sofort, und die
+ * Frist läuft ab dem tatsächlichen Ende. Seit 09.12.2026 auch nach dem geplanten Ende (Überziehung), weil die Leitung
+ * Missionen selbst beendet (Einstellung Missionen › Einstellungen › Missionsende).
  * Bei Abbruch merkt sich die Mission Grund und Stundenregel; beides lässt sich im AAR noch ändern.
  */
 export async function endMission(db: Database, v: Viewer, missionId: number, input: EndInput, now = new Date()) {
@@ -864,7 +866,7 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
       throw new ServiceError('Beenden dürfen Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
     }
     if (!canEndEarly(c.st.m, c.now)) {
-      throw new ServiceError(c.now < c.st.m.startsAt ? 'Die Mission hat noch nicht begonnen.' : 'Die Mission läuft nicht (mehr).', 409)
+      throw new ServiceError(c.now < c.st.m.startsAt ? 'Die Mission hat noch nicht begonnen.' : 'Die Mission ist schon beendet.', 409)
     }
     const type = c.st.m.type as EventType
     const options = abortHoursFor(type).map(x => x.key as AbortHours)
@@ -878,8 +880,10 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
       hours = 'none' // Offduty: ohnehin keine Zeiten
     }
     const end = endInstant(c.now)
+    const over = overtimeMinutes(c.st.m, c.now)
     await c.tx.update(s.mission).set({
       endsAt: end,
+      closedAt: end,
       plannedEndsAt: c.st.m.plannedEndsAt ?? c.st.m.endsAt,
       abortedAt: input.aborted ? end : null,
       abortReason: input.aborted ? reason : '',
@@ -888,11 +892,41 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
     }).where(eq(s.mission.id, missionId))
     const text = input.aborted
       ? `${v.callsign} hat die Mission abgebrochen${reason ? `: „${reason}“` : ''}.${options.length && hours ? ` Stunden: ${abortHoursLabel(hours)}.` : ''}`
-      : `${v.callsign} hat die Mission vorzeitig beendet.`
+      : c.now < c.st.m.endsAt
+        ? `${v.callsign} hat die Mission vorzeitig beendet.`
+        : `${v.callsign} hat die Mission beendet${over ? ` (${overrunText(over)} überzogen)` : ''}.`
     await missionLog(c, 'ended', text, v.id)
     await c.tx.insert(s.auditLog).values({ actorId: v.id, action: input.aborted ? 'mission.abort' : 'mission.end', entity: 'mission', entityId: String(missionId), data: { plannedEndsAt: c.st.m.endsAt, endsAt: end, hours, reason } })
     return { endsAt: end }
   }, now)
+}
+
+/** „1:05 Std.“ bzw. „23 Min.“ */
+function overrunText(min: number): string {
+  return min >= 60 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} Std.` : `${min} Min.`
+}
+
+/**
+ * Missionsende automatisch (Job `missions:close` im Minutentakt): Ist „Automatisch abschließen“ unter
+ * Missionen › Einstellungen an, schließt das Portal veröffentlichte Missionen X Minuten nach dem geplanten Ende ab.
+ * Das Ende (`endsAt`) bleibt das geplante; `closedAt` ist der Zeitpunkt laut Einstellung. Ist die Einstellung aus,
+ * beendet nur die Leitung („Mission beenden“).
+ */
+export async function closeMissionsDue(db: Database, now = new Date()): Promise<number[]> {
+  const st = await loadMissionSettings(db)
+  if (!st.autoClose) return []
+  const open = await db.select({ id: s.mission.id, status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt })
+    .from(s.mission)
+    .where(and(eq(s.mission.status, 'published'), isNull(s.mission.closedAt), lte(s.mission.endsAt, now)))
+  const closed: number[] = []
+  for (const m of open) {
+    const at = autoCloseAt(m, st)
+    if (!at || at > now) continue
+    await db.update(s.mission).set({ closedAt: at }).where(and(eq(s.mission.id, m.id), isNull(s.mission.closedAt)))
+    await db.insert(s.missionLog).values({ missionId: m.id, kind: 'ended', text: 'Das Portal hat die Mission automatisch abgeschlossen.', actorId: null, at: now })
+    closed.push(m.id)
+  }
+  return closed
 }
 
 /* ------------------------------------------------------------------ Briefing */

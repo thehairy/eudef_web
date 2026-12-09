@@ -72,7 +72,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   }
   /** Mission in die Vergangenheit verlegen: Tag `daysAgo` vor heute, Beginn/Ende in UTC-Stunden */
   async function moveToPast(missionId: number, startsAt: Date, endsAt: Date) {
-    await db.update(s.mission).set({ startsAt, endsAt }).where(eq(s.mission.id, missionId))
+    await db.update(s.mission).set({ startsAt, endsAt, closedAt: endsAt }).where(eq(s.mission.id, missionId))
   }
   const slotId = async (missionId: number, key: string) => (await loadMissionState(db, missionId))!.slotIdOf.get(key)!
   const aar = (extra: Partial<AarInput> = {}): AarInput => ({

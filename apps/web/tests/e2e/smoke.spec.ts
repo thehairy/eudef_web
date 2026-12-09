@@ -49,7 +49,7 @@ test('Health-Check meldet Datenbank und Hintergrund-Jobs', async ({ request }) =
   const res = await request.get('/api/health')
   const body = await res.json()
   expect(['ok', 'error']).toContain(body.database)
-  expect(body.jobs.map((j: { name: string }) => j.name)).toEqual(['missions:autoassign', 'discord:outbox', 'push:send', 'discord:roles', 'discord:missions', 'bingo:tick', 'teamspeak:sync', 'status:check', 'aar:reminders', 'training:grants', 'skilltree:milestones', 'skilltree:reports', 'changelog:tick', 'wishes:ship', 'sanctions:decay', 'privacy:retention', 'gallery:trash', 'uploads:prune', 'status:prune', 'errors:prune', 'db:snapshot', 'db:log-prune', 'presence:tick', 'dev:view-as'])
+  expect(body.jobs.map((j: { name: string }) => j.name)).toEqual(['missions:autoassign', 'missions:close', 'discord:outbox', 'push:send', 'discord:roles', 'discord:missions', 'bingo:tick', 'teamspeak:sync', 'status:check', 'aar:reminders', 'training:grants', 'skilltree:milestones', 'skilltree:reports', 'changelog:tick', 'wishes:ship', 'sanctions:decay', 'privacy:retention', 'gallery:trash', 'uploads:prune', 'status:prune', 'errors:prune', 'db:snapshot', 'db:log-prune', 'presence:tick', 'dev:view-as'])
   // 503 nur bei Datenbankfehler oder überfälligem Job
   expect(res.ok()).toBe(body.status === 'ok')
   if (process.env.CI) expect(body.status).toBe('ok')

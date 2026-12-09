@@ -6,8 +6,10 @@
  * - Slot-Rotation gegen Dauerbesetzung (eigene Karte mit eigenem Speichern, MissionRotationRules).
  * - Slots ab Missionsbeginn sperren: kein Slotten, Übernehmen oder Austragen mehr. Ja/Später/Nein geht weiter,
  *   ein Nein nimmt den Slot dann nicht mehr weg. Die Leitung kann im Zeus-Modus weiter einteilen.
+ * - Missionsende (Wunsch thehairy 09.12.2026): Standard beendet die Leitung die Mission („Mission beenden“); wahlweise
+ *   schließt das Portal sie automatisch ab, X Stunden/Minuten nach dem geplanten Ende.
  */
-import { DEFAULT_MISSION_SETTINGS, defaultUps, type MissionSettings, offsetText, splitMinutes, toBerlin, UP_OFFSET_MAX_MINUTES } from '@eudef/domain'
+import { AUTO_CLOSE_MAX_MINUTES, DEFAULT_MISSION_SETTINGS, defaultUps, type MissionSettings, offsetText, splitMinutes, toBerlin, UP_OFFSET_MAX_MINUTES } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -20,17 +22,24 @@ type Parts = { days: number, hours: number, minutes: number }
 const up1 = reactive<Parts>(splitMinutes(DEFAULT_MISSION_SETTINGS.up1Before))
 const up2 = reactive<Parts>(splitMinutes(DEFAULT_MISSION_SETTINGS.up2Before))
 const lock = ref(DEFAULT_MISSION_SETTINGS.lockSlotsWhenRunning)
+const autoClose = ref(DEFAULT_MISSION_SETTINGS.autoClose)
+const after = reactive({ hours: Math.floor(DEFAULT_MISSION_SETTINGS.autoCloseAfter / 60), minutes: DEFAULT_MISSION_SETTINGS.autoCloseAfter % 60 })
 watch(() => data.value?.settings, (st) => {
   if (!st) return
+  autoClose.value = st.autoClose
+  Object.assign(after, { hours: Math.floor(st.autoCloseAfter / 60), minutes: st.autoCloseAfter % 60 })
   Object.assign(up1, splitMinutes(st.up1Before))
   Object.assign(up2, splitMinutes(st.up2Before))
   lock.value = st.lockSlotsWhenRunning
 }, { immediate: true })
 
 const total = (p: Parts) => (Number(p.days) || 0) * 1440 + (Number(p.hours) || 0) * 60 + (Number(p.minutes) || 0)
-const form = computed<MissionSettings>(() => ({ up1Before: total(up1), up2Before: total(up2), lockSlotsWhenRunning: lock.value }))
+const afterTotal = computed(() => (Number(after.hours) || 0) * 60 + (Number(after.minutes) || 0))
+const form = computed<MissionSettings>(() => ({ up1Before: total(up1), up2Before: total(up2), lockSlotsWhenRunning: lock.value, autoClose: autoClose.value, autoCloseAfter: afterTotal.value }))
+const afterText = computed(() => (afterTotal.value ? offsetText(afterTotal.value) : 'direkt'))
 const problem = computed(() => {
   const f = form.value
+  if (f.autoCloseAfter < 0 || f.autoCloseAfter > AUTO_CLOSE_MAX_MINUTES) return 'Automatisch abschließen: höchstens 24 Stunden nach dem geplanten Ende.'
   if (f.up1Before > UP_OFFSET_MAX_MINUTES || f.up2Before > UP_OFFSET_MAX_MINUTES) return 'Höchstens 30 Tage vor Beginn.'
   if (f.up2Before > f.up1Before) return 'Der 2nd UP muss nach dem 1st UP liegen (also kürzer vor Beginn).'
   return ''
@@ -186,6 +195,72 @@ const UPS = [
           <span class="pl-6 text-[12px] text-ink-dim">
             Kein Slotten, Übernehmen oder Austragen mehr, sobald die Mission läuft. Ja, Später und Nein gehen weiter,
             ein eingetragener Slot bleibt dabei stehen. Zeus und Leitung können im Zeus-Modus weiter einteilen.
+          </span>
+        </div>
+      </EuCard>
+
+      <EuCard data-testid="mission-settings-close">
+        <EuCardHead>
+          <EuLabel>MISSIONSENDE</EuLabel>
+          <EuChip
+            size="s"
+            :variant="data.settings.autoClose ? 'ok' : 'dim'"
+          >
+            {{ data.settings.autoClose ? 'Automatisch' : 'Durch die Leitung' }}
+          </EuChip>
+        </EuCardHead>
+        <div class="flex flex-col gap-3 px-5 py-4">
+          <p class="m-0 max-w-[760px] text-[13px] text-ink-muted">
+            Eine Mission läuft, bis die Leitung (Hauptzeus, Zeus, Missionsbauer oder „Alle Missionen verwalten“) sie mit
+            „Mission beenden“ abschließt, auch über das geplante Ende hinaus. Erst dann öffnet der AAR, die Bingo-Runde
+            endet und das Dashboard wechselt in die Nachbereitung. Auf der Missionsseite zählt eine Uhr bis zum geplanten
+            Ende herunter und zeigt danach die Überziehung.
+          </p>
+          <EuCheckLabel
+            v-model="autoClose"
+            data-testid="mission-settings-autoclose"
+          >
+            Automatisch abschließen, wenn die Leitung es nicht tut
+          </EuCheckLabel>
+          <div
+            v-if="autoClose"
+            class="flex flex-wrap items-end gap-3 pl-6"
+          >
+            <EuField
+              label="Stunden"
+              class="w-[96px]"
+            >
+              <EuInput
+                v-model.number="after.hours"
+                type="number"
+                min="0"
+                max="24"
+                data-testid="autoclose-hours"
+              />
+            </EuField>
+            <EuField
+              label="Minuten"
+              class="w-[96px]"
+            >
+              <EuInput
+                v-model.number="after.minutes"
+                type="number"
+                min="0"
+                max="59"
+                step="5"
+                data-testid="autoclose-minutes"
+              />
+            </EuField>
+            <span
+              class="pb-3 text-[13px] text-ink-soft"
+              data-testid="autoclose-text"
+            >{{ afterText }} nach dem geplanten Ende</span>
+          </div>
+          <span
+            v-if="autoClose"
+            class="pl-6 text-[12px] text-ink-dim"
+          >
+            Das Ende im AAR bleibt dann das geplante. Beendet die Leitung vorher selbst, gilt ihre Uhrzeit.
           </span>
         </div>
       </EuCard>

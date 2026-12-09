@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * „Mission beenden“: früher fertig oder abgebrochen. Bei Abbruch optional ein Grund und die Stundenregel
+ * „Mission beenden“: früher fertig, fertig (nach dem geplanten Ende, Überziehung) oder abgebrochen. Bei Abbruch optional ein Grund und die Stundenregel
  * (normale Zeit, keine, anteilig, nur Kern-Infanterie). Das Ende wird auf jetzt gesetzt, der AAR öffnet sofort;
  * Grund und Stundenregel lassen sich im AAR noch ändern.
  */
@@ -10,6 +10,8 @@ const props = defineProps<{
   missionId: number
   /** geplantes Ende „HH:MM“ */
   plannedEnd: string
+  /** Geplantes Ende schon vorbei (Überziehung) */
+  overtime?: boolean
   options: { key: string, label: string, hint: string }[]
 }>()
 const emit = defineEmits<{ close: [], ended: [] }>()
@@ -58,7 +60,7 @@ async function submit() {
       >
         Mission beenden
       </h2>
-      <span class="font-mono text-[11px] tracking-[0.04em] text-ink-muted">Geplant bis {{ plannedEnd }} Uhr · das Ende wird auf jetzt gesetzt, der AAR öffnet sofort.</span>
+      <span class="font-mono text-[11px] tracking-[0.04em] text-ink-muted">Geplant bis {{ plannedEnd }} Uhr{{ overtime ? ' (überzogen)' : '' }} · das Ende wird auf jetzt gesetzt, der AAR öffnet sofort.</span>
     </div>
     <div class="flex flex-col gap-4">
       <div
@@ -71,7 +73,7 @@ async function submit() {
           data-testid="end-regular"
           @click="aborted = false"
         >
-          Früher fertig
+          {{ overtime ? 'Fertig' : 'Früher fertig' }}
         </EuButton>
         <EuButton
           :aria-pressed="aborted"

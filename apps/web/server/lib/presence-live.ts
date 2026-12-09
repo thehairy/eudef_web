@@ -5,7 +5,7 @@
  * (presence_sample). Der Job presence:tick zählt und löscht. Regeln und Zeiten: @eudef/domain presence.ts.
  * Bewusst ohne Nitro-Abhängigkeiten (Datenbank und Server-Build als Parameter).
  */
-import { and, count, desc, eq, gt, gte, inArray, isNull, lt, ne, schema as s, sql, type Database } from '@eudef/db'
+import { and, count, desc, eq, gt, gte, inArray, isNull, lt, ne, or, schema as s, sql, type Database } from '@eudef/db'
 import {
   PRESENCE_OFFLINE_MS, PRESENCE_ORDER, PRESENCE_SAMPLE_DAYS, PRESENCE_SAMPLE_MS, PRESENCE_SETTING_KEY, PRESENCE_TRAIL_MS,
   presenceBucket, presenceMissionId, presencePath, presenceSettings, presenceState, type PresenceDevice, type PresenceSettings, type PresenceState,
@@ -243,7 +243,7 @@ export async function loadPresenceBoard(db: Database, serverBuild: string, now =
     for (const m of await db.select({ id: s.mission.id, title: s.mission.title }).from(s.mission).where(inArray(s.mission.id, missionIds))) missions[m.id] = m.title
   }
   const [running] = await db.select({ id: s.mission.id, title: s.mission.title }).from(s.mission)
-    .where(and(eq(s.mission.status, 'published'), lt(s.mission.startsAt, now), gt(s.mission.endsAt, now))).limit(1)
+    .where(and(eq(s.mission.status, 'published'), lt(s.mission.startsAt, now), or(isNull(s.mission.closedAt), gt(s.mission.closedAt, now)))).limit(1)
   const [next] = running
     ? []
     : await db.select({ id: s.mission.id, title: s.mission.title, startsAt: s.mission.startsAt }).from(s.mission)
