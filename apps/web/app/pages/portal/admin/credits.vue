@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /*
  * Adminpanel › Shop › Credits (Punkteshop Paket 2, nur Superuser): Reiter Regeln (Hauptschalter, Quellen, Sätze,
- * Zusätze, Serien, Beträge, globale Events, Slot-Gebühr) und Konten (Stände, Kontoauszug, manuelle Buchung).
+ * Zusätze, Serien, Beträge, globale Events, Slot-Gebühr), Meilensteine (Regeln), Konten (Stände, Kontoauszug, manuelle
+ * Buchung) und Statistik (Umlauf, Mittelwert/Median, Zu- und Abfluss je Quelle und Monat).
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Credits · EUDEF', robots: 'noindex' })
@@ -9,8 +10,13 @@ useSeoMeta({ title: 'Credits · EUDEF', robots: 'noindex' })
 const route = useRoute()
 const router = useRouter()
 const { data, refresh, error } = await useFetch('/api/admin/credits')
-type Tab = 'regeln' | 'konten'
-const tabs: { key: Tab, label: string }[] = [{ key: 'regeln', label: 'Regeln' }, { key: 'konten', label: 'Konten' }]
+type Tab = 'regeln' | 'meilensteine' | 'konten' | 'statistik'
+const tabs: { key: Tab, label: string }[] = [
+  { key: 'regeln', label: 'Regeln' },
+  { key: 'meilensteine', label: 'Meilensteine' },
+  { key: 'konten', label: 'Konten' },
+  { key: 'statistik', label: 'Statistik' },
+]
 const tab = ref<Tab>(tabs.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : 'regeln')
 watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
 </script>
@@ -40,6 +46,8 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           :roles="data.roles"
           @saved="refresh()"
         />
+        <CreditsMilestones v-else-if="tab === 'meilensteine'" />
+        <CreditsStats v-else-if="tab === 'statistik'" />
         <CreditsAccounts
           v-else
           :currency="data.settings.currency"

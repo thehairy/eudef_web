@@ -2,7 +2,7 @@
  * Credits (Punkteshop Paket 2) gegen MySQL: Einstellungen mit Regelständen, Konten ab Rang, Buchen mit Kontostand,
  * Vormerkungen, Nachtprüfung, manuelle Buchung, Abrechnung von Einsätzen (Teilnahme, Rollen-Zusatz, Missionsbauer, AAR,
  * Feedbackbogen, Serie, Nachbuchung nach AAR-Änderung, Storno bei gelöschtem Event, fester Regelstand), Beförderung,
- * Strafe E10 und Slot-Gebühr. Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
+ * Strafe E10, Slot-Gebühr, Meilenstein-Regeln und Grundstatistik. Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
  * laufende Tests unberührt bleiben. Einsätze liegen in 2091. Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -12,6 +12,7 @@ import {
   book, chargeHold, creditsStatement, creditsSummary, loadCreditsSettings, manualBooking, openAccounts, placeHold, releaseHold, saveCreditsSettings, verifyBalances,
 } from '../../server/lib/credits.ts'
 import { bookSanctionCredits, creditPromotion, reconcileCredits, revokeSanctionCredits, syncSlotHolds } from '../../server/lib/credits-sources.ts'
+import { creditStats, deleteCreditRule, evaluateMilestones, myMilestones, saveCreditRule } from '../../server/lib/credit-rules.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 
 const url = process.env.DATABASE_URL
@@ -76,6 +77,7 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     if (saved === undefined) await db.delete(s.setting).where(eq(s.setting.key, CREDITS_SETTING))
     else await db.insert(s.setting).values({ key: CREDITS_SETTING, value: saved }).onDuplicateKeyUpdate({ set: { value: saved } })
     await db.delete(s.notification).where(like(s.notification.dedupeKey, `credits-minus:${ids.a}:%`))
+    await db.delete(s.notification).where(like(s.notification.dedupeKey, `credits-milestone:${ids.a}:%`))
     await db.delete(s.operation).where(like(s.operation.title, `${tag}%`))
     await db.delete(s.mission).where(like(s.mission.title, `${tag}%`))
     await db.delete(s.member).where(inArray(s.member.id, [ids.admin!, ...members()]))
@@ -257,5 +259,71 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     expect(r.slotCharged).toBe(1)
     expect(await creditsSummary(db, ids.a!)).toMatchObject({ balance: before - 7, held: 0 })
     expect((await reconcile()).slotCharged).toBe(0)
+  })
+  it('Meilensteine: Grundstufe zahlt nichts, nächste Schwelle zahlt einmal, Ja/Nein-Bedingung, Neustart, Quelle aus läuft still mit', async () => {
+    const scope = (ruleIds: number[], now = new Date()) => evaluateMilestones(db, now, { memberIds: [ids.a!, ids.b!], ruleIds })
+    const part = async (day: number) => {
+      const o = await operation(day)
+      await db.insert(s.participation).values({ operationId: o.op, memberId: ids.a!, roleId: ids.rifle!, roleName: 'Schütze', areaId: ids.area! })
+    }
+    const base = { name: `${tag} Alle 2 Einsätze`, amount: 40, repeat: true, active: true }
+    await expectError(saveCreditRule(db, actor(), null, { ...base, conditions: [] }), 400)
+    const r1 = await saveCreditRule(db, actor(), null, { ...base, conditions: [{ kind: 'ops_total', value: 2 }] })
+    expect(r1.restart).toBe(true)
+    const before = await balanceOf(ids.a!)
+    expect((await scope([r1.id])).paid).toBe(0)
+    expect(await balanceOf(ids.a!)).toBe(before)
+
+    // Zwei weitere Teilnahmen = nächste Stufe → einmal 40
+    await part(15)
+    await part(16)
+    const hit = await scope([r1.id])
+    expect(hit).toMatchObject({ paid: 1, sum: 40 })
+    expect(await balanceOf(ids.a!)).toBe(before + 40)
+    expect((await scope([r1.id])).paid).toBe(0)
+    const [n] = await db.select({ title: s.notification.title }).from(s.notification).where(like(s.notification.dedupeKey, `credits-milestone:${ids.a}:%`))
+    expect(n?.title).toBe('Meilenstein erreicht')
+
+    // Einmalige Regel mit Ausbildungs-Meilenstein: erst mit dem Haken
+    const ms = await insertId(db.insert(s.milestone).values({ areaId: ids.area!, name: `${tag} Funkschein` }))
+    const r2 = await saveCreditRule(db, actor(), null, { name: `${tag} Funkschein`, amount: 15, repeat: false, active: true, conditions: [{ kind: 'milestone', value: 1, milestoneId: ms }, { kind: 'ops_total', value: 1 }] })
+    expect((await scope([r2.id])).paid).toBe(0)
+    await db.insert(s.memberMilestone).values({ memberId: ids.a!, milestoneId: ms, achievedOn: '2091-05-20' })
+    expect(await scope([r2.id])).toMatchObject({ paid: 1, sum: 15 })
+    expect((await scope([r2.id])).paid).toBe(0)
+
+    // Bedingungen geändert → beginnt beim heutigen Stand, zahlt nichts nach
+    const r1b = await saveCreditRule(db, actor(), r1.id, { ...base, conditions: [{ kind: 'ops_total', value: 1 }] })
+    expect(r1b.restart).toBe(true)
+    expect((await scope([r1.id])).paid).toBe(0)
+    // Nur der Betrag geändert → kein Neustart
+    expect((await saveCreditRule(db, actor(), r1.id, { ...base, amount: 10, conditions: [{ kind: 'ops_total', value: 1 }] })).restart).toBe(false)
+
+    // Quelle aus: Stufe läuft still mit, beim Einschalten wird nichts nachgezahlt
+    const st = await loadCreditsSettings(db)
+    await saveCreditsSettings(db, actor(), { config: { ...st.config, sources: { ...st.config.sources, milestone: false } } })
+    await part(17)
+    const mid = await balanceOf(ids.a!)
+    expect((await scope([r1.id])).paid).toBe(0)
+    await saveCreditsSettings(db, actor(), { config: st.config })
+    expect((await scope([r1.id])).paid).toBe(0)
+    expect(await balanceOf(ids.a!)).toBe(mid)
+    await part(18)
+    expect(await scope([r1.id])).toMatchObject({ paid: 1, sum: 10 })
+
+    // Eigener Fortschritt und Grundstatistik
+    const mine = await myMilestones(db, ids.a!)
+    const one = mine.find(m => m.id === r1.id)
+    expect(one).toMatchObject({ repeat: true, paid: 50 })
+    expect(mine.find(m => m.id === r2.id)).toMatchObject({ done: true, paid: 15 })
+    const stats = await creditStats(db)
+    expect(stats.accounts).toBeGreaterThanOrEqual(3)
+    expect(stats.sources.some(x => x.key === 'milestone')).toBe(true)
+    expect(stats.months).toHaveLength(12)
+
+    // Löschen: gebuchte Credits bleiben
+    await deleteCreditRule(db, actor(), r1.id)
+    await deleteCreditRule(db, actor(), r2.id)
+    expect(await sumOf(ids.a!, 'milestone')).toBe(65)
   })
 })

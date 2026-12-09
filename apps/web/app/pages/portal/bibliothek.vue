@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 08.1 Meine Bibliothek (Punkteshop). Paket 2: Reiter Kontoauszug mit Buchungen und Vormerkungen; die Bibliothek der
+ * 08.1 Meine Bibliothek (Punkteshop). Paket 2: Reiter Kontoauszug mit Buchungen und Vormerkungen und Meilensteine mit eigenem Fortschritt; die Bibliothek der
  * gekauften Items folgt mit dem Katalog (Paket 3). Sichtbar mit dem Feature-Schalter shop.credits.
  */
 definePageMeta({ layout: 'portal' })
@@ -9,8 +9,8 @@ useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
 const on = useFeature('shop.credits')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'konto'
-const tabs: { key: Tab, label: string }[] = [{ key: 'konto', label: 'Kontoauszug' }]
+type Tab = 'konto' | 'meilensteine'
+const tabs: { key: Tab, label: string }[] = [{ key: 'konto', label: 'Kontoauszug' }, { key: 'meilensteine', label: 'Meilensteine' }]
 const tab = ref<Tab>(tabs.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : 'konto')
 watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
 </script>
@@ -40,6 +40,7 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           v-if="tab === 'konto'"
           url="/api/credits/statement"
         />
+        <CreditsMyMilestones v-else />
       </template>
     </div>
   </PortalPage>

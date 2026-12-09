@@ -101,7 +101,7 @@ async function save(extra: { enabled?: boolean } = {}) {
   }
 }
 
-const run = ref<null | { opened: number, operations: number, entries: number, sum: number, slotCharged: number, holdsPlaced: number, holdsReleased: number }>(null)
+const run = ref<null | { opened: number, operations: number, entries: number, sum: number, slotCharged: number, holdsPlaced: number, holdsReleased: number, milestones: number }>(null)
 async function runNow() {
   busy.value = 'run'
   try {
@@ -165,7 +165,7 @@ async function runNow() {
           data-testid="credits-run-result"
         >
           {{ run.operations }} Einsätze geprüft, {{ run.entries }} Buchungen ({{ run.sum >= 0 ? '+' : '' }}{{ run.sum }}), {{ run.opened }} Konten eröffnet,
-          {{ run.holdsPlaced }} Slot-Gebühren vorgemerkt, {{ run.holdsReleased }} freigegeben, {{ run.slotCharged }} abgebucht.
+          {{ run.holdsPlaced }} Slot-Gebühren vorgemerkt, {{ run.holdsReleased }} freigegeben, {{ run.slotCharged }} abgebucht, {{ run.milestones }} Meilensteine ausgezahlt.
         </p>
       </div>
     </EuCard>

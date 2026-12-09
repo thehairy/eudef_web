@@ -13,6 +13,7 @@ import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
 import { verifyBalances } from './credits.ts'
 import { reconcileCredits, syncSlotHolds } from './credits-sources.ts'
+import { evaluateMilestones } from './credit-rules.ts'
 import { pruneQueryLog } from './db-console.ts'
 import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
@@ -418,6 +419,21 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await reconcileCredits(db, now)
       if (res.entries || res.opened || res.slotCharged) console.info(`[credits:reconcile] ${res.opened} Konten eröffnet, ${res.entries} Buchungen (${res.sum}), ${res.slotCharged} Slot-Gebühren`)
+      // Meilensteine nach jedem abgerechneten AAR (und für neue Konten die Grundstufe)
+      const ms = res.entries || res.opened ? await evaluateMilestones(db, now) : null
+      if (ms?.paid) console.info(`[credits:reconcile] ${ms.paid} Meilensteine ausgezahlt (${ms.sum})`)
+      return { ...res, milestones: ms?.paid ?? 0 }
+    },
+  },
+  {
+    // Punkteshop Credits: Meilenstein-Regeln einmal nachts prüfen (Mitgliedsdauer, Ausbildungs-Meilensteine, Nachträge)
+    name: 'credits:milestones',
+    dailyAtUtc: '03:55',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const res = await evaluateMilestones(db, now)
+      if (res.paid || res.baselined) console.info(`[credits:milestones] ${res.paid} ausgezahlt (${res.sum}), ${res.baselined} Grundstufen`)
       return res
     },
   },
