@@ -54,7 +54,8 @@ export const MESSAGE_PLACEHOLDERS = [
   { key: 'gast_link', label: 'Öffentliche Gastansicht der Mission' },
   { key: 'status', label: 'Ausgang (nur Archiv): Abgeschlossen, Abgesagt, Beendet' },
   { key: 'hinweis', label: 'Ankündigungstext des Missionserstellers (leer, wenn keiner)' },
-  { key: 'erinnerung', label: 'Erinnerungstext des Missionserstellers für die UPs (leer, wenn keiner)' },
+  { key: 'erinnerung', label: 'Erinnerung des Missionserstellers zum UP (im Post zum 2nd UP die zum 2nd UP; leer, wenn keine)' },
+  { key: 'erinnerung_2', label: 'Erinnerung des Missionserstellers zum 2nd UP (leer, wenn keine)' },
 ] as const
 export type MessagePlaceholder = typeof MESSAGE_PLACEHOLDERS[number]['key']
 export type MessageVars = Partial<Record<MessagePlaceholder, string>>
@@ -223,6 +224,8 @@ export interface MessageMissionInput {
   /** Eigene Texte des Missionserstellers (Ankündigung bzw. Erinnerung zu den UPs) */
   announceNote?: string
   reminderNote?: string
+  /** Erinnerung zum 2nd UP; im Post zum 2nd UP steht sie in {erinnerung} */
+  reminder2Note?: string
 }
 
 /** Discord-Zeitstempel, den jeder Client in seiner Zeitzone zeigt */
@@ -269,5 +272,6 @@ export function missionMessageVars(m: MessageMissionInput, siteUrl: string): Mes
     status: m.status ? archiveStatusLabel(m.status) : '',
     hinweis: m.announceNote?.trim() ?? '',
     erinnerung: m.reminderNote?.trim() ?? '',
+    erinnerung_2: m.reminder2Note?.trim() ?? '',
   }
 }

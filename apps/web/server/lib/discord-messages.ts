@@ -262,6 +262,7 @@ export const missionMessageColumns = {
   signupOpensAt: s.mission.signupOpensAt,
   announceNote: s.mission.announceNote,
   reminderNote: s.mission.reminderNote,
+  reminder2Note: s.mission.reminder2Note,
 }
 
 export interface MissionMessageRow {
@@ -279,6 +280,7 @@ export interface MissionMessageRow {
   signupOpensAt: Date | null
   announceNote: string
   reminderNote: string
+  reminder2Note: string
 }
 
 export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Date }[], withStatus = false): MessageMissionInput {
@@ -296,6 +298,7 @@ export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Dat
     ups,
     announceNote: m.announceNote,
     reminderNote: m.reminderNote,
+    reminder2Note: m.reminder2Note,
     ...(withStatus ? { status: m.status } : {}),
   }
 }

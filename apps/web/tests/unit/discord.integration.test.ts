@@ -600,21 +600,40 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })
 
+  it('Erinnerung aus der Mission je UP: eine Vorlage, {erinnerung} beim 2nd UP aus dem eigenen Feld', async () => {
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Erinnerung je UP`, startsAt: new Date('2031-09-01T19:00:00Z'), endsAt: new Date('2031-09-01T22:00:00Z'), reminderNote: 'Erst Sanis slotten', reminder2Note: 'Jetzt alle rein' }))
+    missions.push(id)
+    await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-09-01T17:00:00Z') }, { missionId: id, stage: 2, at: new Date('2031-09-01T18:00:00Z') }])
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-09-01T17:01:00Z'), dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    const last = () => dc.messages.filter(x => x.channelId === d!.channelId).at(-1)!.body.content
+    expect(last()).toContain('1st UP')
+    expect(last()).toContain('Erst Sanis slotten')
+    await syncDiscordMissions(db, rt, '', new Date('2031-09-01T18:01:00Z'), dc.fetcher)
+    expect(last()).toContain('2nd UP')
+    expect(last()).toContain('Jetzt alle rein')
+    expect(last()).not.toContain('Erst Sanis slotten')
+    await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
+    await syncDiscordMissions(db, rt, '', new Date('2031-09-01T18:02:00Z'), dc.fetcher)
+  })
+
   it('2nd UP mit eigenem Text (Haken bei 1st UP / 2nd UP)', async () => {
     const cfgs = defaultMessageConfigs()
-    cfgs['mission.uptier'] = { ...cfgs['mission.uptier'], split: true, text: 'EINS {up}' }
-    cfgs['mission.uptier2'] = { ...cfgs['mission.uptier2'], text: 'ZWEI {up}' }
+    cfgs['mission.uptier'] = { ...cfgs['mission.uptier'], split: true, text: 'EINS {up} {erinnerung}' }
+    cfgs['mission.uptier2'] = { ...cfgs['mission.uptier2'], text: 'ZWEI {up} {erinnerung}' }
     await saveMessageConfigs(db, chef, { messages: cfgs })
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Zwei UPs`, startsAt: new Date('2031-08-01T19:00:00Z'), endsAt: new Date('2031-08-01T22:00:00Z') }))
+    // Erinnerung des Missionserstellers je UP: {erinnerung} ist im Post zum 2nd UP die zum 2nd UP
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Zwei UPs`, startsAt: new Date('2031-08-01T19:00:00Z'), endsAt: new Date('2031-08-01T22:00:00Z'), reminderNote: 'R1', reminder2Note: 'R2' }))
     missions.push(id)
     await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-08-01T17:00:00Z') }, { missionId: id, stage: 2, at: new Date('2031-08-01T18:00:00Z') }])
     const rt = await runtime()
     await syncDiscordMissions(db, rt, '', new Date('2031-08-01T17:01:00Z'), dc.fetcher)
     const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
     const posts = () => dc.messages.filter(x => x.channelId === d!.channelId).map(x => x.body.content)
-    expect(posts()).toContain('EINS 1st UP')
+    expect(posts()).toContain('EINS 1st UP R1')
     await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:01:00Z'), dc.fetcher)
-    expect(posts()).toContain('ZWEI 2nd UP')
+    expect(posts()).toContain('ZWEI 2nd UP R2')
     expect(posts().filter(x => x?.startsWith('EINS'))).toHaveLength(1)
     await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
     await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:02:00Z'), dc.fetcher)

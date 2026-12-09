@@ -30,6 +30,11 @@ const HOUR = 3_600_000
 export const MAX_ROLE_CHANGES_PER_RUN = 60
 /** UPs, die länger als das her sind (z. B. nach einer Pause des Bots), werden nicht mehr gepostet */
 const UP_LATE_MS = 2 * HOUR
+
+/** Werte für den UP-Post: {up} und {erinnerung} = Erinnerung des Missionserstellers zu genau diesem UP */
+function upVars<T extends Record<string, string>>(vars: T, stage: number): T & { up: string } {
+  return { ...vars, up: stage === 1 ? '1st UP' : '2nd UP', ...(stage === 2 ? { erinnerung: vars.erinnerung_2 ?? '' } : {}) }
+}
 /** Spätestens so lange nach dem Ende wird der Missions-Channel abgeschlossen (gelöscht), auch ohne AAR */
 export const ARCHIVE_AFTER_MS = 24 * HOUR
 /** Kommt der AAR erst nach dem Abschluss, wird die Abschlussstatistik bis so lange nach Veröffentlichung nachgereicht */
@@ -290,7 +295,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
       const late = now.getTime() - up.at.getTime() > UP_LATE_MS
       await step(`UP „${m.title}“`, async () => {
         const upCfg = upCfgOf(up.stage)
-        const msg = upCfg && !late ? buildMessage(upCfg, { ...varsOf(m.id), up: up.stage === 1 ? '1st UP' : '2nd UP' }, { pingRoleId: ping }) : null
+        const msg = upCfg && !late ? buildMessage(upCfg, upVars(varsOf(m.id), up.stage), { pingRoleId: ping }) : null
         if (msg && hasContent(msg)) {
           await postMessage(cfg, chId, msg, f)
           res.posted++

@@ -162,6 +162,7 @@ async function openDetails() {
     modsetVersion: x.modsetVersion,
     announceNote: x.announceNote ?? '',
     reminderNote: x.reminderNote ?? '',
+    reminder2Note: x.reminder2Note ?? '',
     dlcIds: x.dlcs.map(d => d.id),
     zeusIds: x.zeus.map(z => z.id),
     builderId: x.builder?.id ?? null,
