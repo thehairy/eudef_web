@@ -526,6 +526,13 @@
       "when": 1796808247887,
       "tag": "0076_slot_template_disabled",
       "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "5",
+      "when": 1796818346892,
+      "tag": "0077_mission_discord_notes",
+      "breakpoints": true
     }
   ]
 }

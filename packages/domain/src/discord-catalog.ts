@@ -72,10 +72,10 @@ export const MESSAGE_GROUPS = [
 export type MessageGroup = typeof MESSAGE_GROUPS[number]['key']
 
 export const MESSAGE_KEYS = [
-  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.bingo',
+  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
   'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.personnel',
   'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
-  'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve',
+  'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
   'portal.changelog', 'portal.statusStart', 'portal.statusEnd',
 ] as const
@@ -140,13 +140,14 @@ const PERSON_PH: readonly Placeholder[] = [
 ]
 
 const missionText = '## {titel}\n{typ} {nummer}\n**Beginn:** {beginn} ({beginn_relativ})\n**Ende:** {ende}\n**Karte:** {karte}\n**Modset:** {modset}\n**Anmeldung ab:** {anmeldung_ab}\n{ups}\n{link}'
-const missionV2 = (head: string): DcTopLevel[] => [{
+const missionV2 = (head: string, note = ''): DcTopLevel[] => [{
   type: 17,
   accent_color: EUDEF_ACCENT,
   components: [
     { type: 10, content: `${head}## {titel}\n{typ} {nummer}` },
     { type: 14, divider: true, spacing: 1 },
     { type: 10, content: '**Beginn:** {beginn} ({beginn_relativ})\n**Ende:** {ende}\n**Karte:** {karte}\n**Modset:** {modset}\n**Anmeldung ab:** {anmeldung_ab}\n{ups}' },
+    ...(note ? [{ type: 10 as const, content: note }] : []),
     { type: 1, components: [{ type: 2, style: 5, label: 'Anmeldung & Briefing', url: '{link}' }] },
   ],
 }]
@@ -166,7 +167,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     channelHint: 'Missions-Channel (Kategorie unter Einstellungen → Missions-Channels)',
     placeholders: MISSION_PH,
     sample: {},
-    defaults: cfg(true, missionText, { format: 'v2', components: missionV2('') }),
+    defaults: cfg(true, missionText.replace('\n{link}', '\n{hinweis}\n{link}'), { format: 'v2', components: missionV2('', '{hinweis}') }),
   },
   {
     key: 'mission.signup',
@@ -179,7 +180,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     settingsPing: true,
     placeholders: MISSION_PH,
     sample: {},
-    defaults: cfgS(true, '**Die Anmeldung ist offen.**\nSlots wählen: {link}', { components: v2Of('**Die Anmeldung ist offen.**', { label: 'Slots wählen', url: '{link}' }) }),
+    defaults: cfgS(true, '**Die Anmeldung ist offen.**\n{hinweis}\nSlots wählen: {link}', { components: v2Of('**Die Anmeldung ist offen.**\n{hinweis}', { label: 'Slots wählen', url: '{link}' }) }),
   },
   {
     key: 'mission.uptier',
@@ -192,7 +193,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     settingsPing: true,
     placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, z. B. 1st UP' }],
     sample: { up: '1st UP' },
-    defaults: cfgS(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.'),
+    defaults: cfgS(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.\n{erinnerung}'),
   },
   {
     key: 'mission.serverOpen',
@@ -255,6 +256,35 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
         { type: 10, content: STATS_LINES },
         { type: 10, content: '**Zusammenfassung**\n{zusammenfassung}' },
         { type: 1, components: [{ type: 2, style: 5, label: 'Zum Einsatz', url: '{einsatz_link}' }] },
+      ] }],
+    }),
+  },
+  {
+    key: 'mission.feedbackResult',
+    group: 'mission',
+    label: 'Archiv: Feedback-Ergebnis',
+    description: 'Wenn die erste Feedback-Frist (volle Zeit) vorbei ist, bzw. 7 Tage nach dem AAR ohne Staffel: Bewertungen aus dem Feedback mit Vergleich zur letzten Mission derselben Art, im Archiv (im Forum im Beitrag der Mission). Nur Fragen „in der Statistik“, nicht vertrauliche, ab 3 Bewertungen.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Archiv (Einstellungen → Missions-Channels)',
+    placeholders: [
+      ...MISSION_PH,
+      { key: 'gesamt', label: 'Gesamtbewertung (Mittel der Sterne-Fragen) mit Vergleich, z. B. 3,5 (Vorherige Mission: 4,0)' },
+      { key: 'bewertungen', label: 'Jede Frage mit Wert und Vergleich, je Zeile' },
+      { key: 'abgaben', label: 'Abgegebene Bögen, z. B. 18 von 24' },
+      { key: 'vorher', label: 'Titel der Vergleichsmission (leer ohne)' },
+      { key: 'einsatz_link', label: 'Link zum Einsatz im Portal' },
+    ],
+    sample: {
+      gesamt: '3,5 (European Defence 3: 4,0)', bewertungen: '• Mission insgesamt: 3,5 /5 (European Defence 3: 4,0)\n• Zeus: 4,2 /5 (European Defence 3: 4,1)\n• Ausrüstung passend: 92 %',
+      abgaben: '18 von 24', vorher: 'European Defence 3', einsatz_link: 'https://portal.example/portal/einsaetze/1',
+    },
+    defaults: cfg(true, '', {
+      embed: { title: 'Feedback: {titel}', description: '**Gesamtbewertung:** {gesamt}\n**Abgegeben:** {abgaben}\n\n{bewertungen}', url: '{einsatz_link}', color: null, image: '', footer: '' },
+      components: [{ type: 17, accent_color: EUDEF_ACCENT, components: [
+        { type: 10, content: '## Feedback: {titel}\n**Gesamtbewertung:** {gesamt}\n**Abgegeben:** {abgaben}' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '{bewertungen}' },
       ] }],
     }),
   },
@@ -446,6 +476,26 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     placeholders: [...PERSON_PH, { key: 'aenderung', label: '„in die Reserve versetzt“ oder „aus der Reserve zurück (…)“' }, { key: 'oe', label: 'Neue OE' }, { key: 'von', label: 'Wer versetzt hat' }],
     sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', aenderung: 'in die Reserve versetzt', oe: 'Reserve', von: 'Probe' },
     defaults: cfg(true, '{erwaehnung} Du wurdest von {von} {aenderung}.', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.feedbackOpen',
+    group: 'person',
+    label: 'Feedback offen',
+    description: 'An alle Teilnehmer und Zeus, sobald der AAR veröffentlicht ist: das Feedback kann ausgefüllt werden, mit Frist und Staffel (Missionen › AAR-Gutschrift).',
+    personal: true,
+    deliveries: ['dm', 'mission', 'channel'],
+    channelHint: '',
+    placeholders: [
+      ...MISSION_PH,
+      ...PERSON_PH,
+      { key: 'frist', label: 'Satz mit Frist und Prozent, z. B. „Bitte bis … ausfüllen, dann bekommst du 100 % deiner Zeit.“ (bzw. Pflicht/freiwillig)' },
+      { key: 'frist_datum', label: 'Ende der ersten Stufe (leer ohne Staffel)' },
+      { key: 'staffel', label: 'Alle Stufen, z. B. bis … 100 % · bis … 75 % · danach 0 % (leer ohne Staffel)' },
+      { key: 'pflicht', label: 'Pflicht oder freiwillig' },
+      { key: 'feedback_link', label: 'Link direkt zum Feedbackbogen' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', frist: 'Bitte bis <t:1765922399:f> ausfüllen, dann bekommst du 100 % deiner Zeit.', frist_datum: '<t:1765922399:f>', staffel: 'bis <t:1765922399:f>: 100 % · bis <t:1766527199:f>: 75 % · danach 0 %', pflicht: 'Pflicht', feedback_link: 'https://portal.example/portal/einsaetze/1?feedback=1' },
+    defaults: cfg(true, '{erwaehnung} Der AAR zu **{titel}** ({datum}) ist da, du kannst jetzt dein Feedback abgeben.\n{frist}\nStaffel: {staffel}\n{feedback_link}', { delivery: 'dm' }),
   },
   {
     key: 'candidate.interviewScheduled',

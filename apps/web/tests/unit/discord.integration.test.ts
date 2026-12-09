@@ -322,6 +322,10 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const e = await announceServerOpen(db, zeus, id, '', new Date(t.getTime() + 60_000)).catch((x: unknown) => x)
     expect((e as ServiceError).status).toBe(429)
     await expect(announceServerOpen(db, { ...chef, permissions: [] }, id, '', new Date(t.getTime() + 600_000))).rejects.toMatchObject({ status: 403 })
+    // Frühestens eine Stunde vor Beginn; wer die Mission erstellt hat, darf auch ohne Leitungsrecht
+    await expect(announceServerOpen(db, zeus, id, '', new Date('2031-03-01T17:59:00Z'))).rejects.toMatchObject({ status: 409 })
+    await db.update(s.mission).set({ createdById: chef.id }).where(eq(s.mission.id, id))
+    await announceServerOpen(db, { ...chef, permissions: [] }, id, '', new Date(t.getTime() + 600_000))
     await processOutbox(db, rt, t, { fetcher: dc.fetcher })
     expect(postsIn(d.channelId!).at(-1)!.body.content).toContain('Server ist offen')
 

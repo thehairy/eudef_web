@@ -7,7 +7,7 @@
  * - „Server offen“: Knopf für Zeus und Missionsleitung, Post in den Missions-Channel
  */
 import { eq, schema as s } from '@eudef/db'
-import { SERVER_OPEN_COOLDOWN_MS } from './discord-sync.ts'
+import { SERVER_OPEN_COOLDOWN_MS, SERVER_OPEN_LEAD_MS } from './discord-sync.ts'
 import { loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { canManageMission, loadMissionState } from './mission-data.ts'
@@ -35,8 +35,11 @@ export async function announceServerOpen(db: Db, viewer: Actor & { permissions: 
   if (!st.enabled || !st.missions.enabled || !tpl) throw new ServiceError('„Server offen“ ist im Adminpanel unter Verbindungen → Discord nicht eingeschaltet.', 409)
   const ms = await loadMissionState(db, missionId)
   if (!ms) throw new ServiceError('Mission nicht gefunden.', 404)
-  if (!canManageMission(ms, { memberId: viewer.id, permissions: viewer.permissions })) throw new ServiceError('Das dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+  if (!canManageMission(ms, { memberId: viewer.id, permissions: viewer.permissions }) && ms.m.createdById !== viewer.id) throw new ServiceError('Das dürfen Zeus, Missionsbauer, wer die Mission erstellt hat und „Alle Missionen verwalten“.', 403)
   if (ms.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht.', 409)
+  const from = serverOpenFrom(ms.m.startsAt)
+  if (now < from) throw new ServiceError(`„Server offen“ geht erst ab ${from.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', timeStyle: 'short' })} Uhr (eine Stunde vor Beginn).`, 409)
+  if (now > ms.m.endsAt) throw new ServiceError('Die Mission ist schon vorbei.', 409)
   const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, missionId))
   if (!d?.channelId) throw new ServiceError('Die Mission hat noch keinen Discord-Channel (entsteht im nächsten Minutentakt).', 409)
   if (d.archivedAt) throw new ServiceError('Der Missions-Channel ist schon archiviert.', 409)
@@ -48,11 +51,23 @@ export async function announceServerOpen(db: Db, viewer: Actor & { permissions: 
   return { queued: true }
 }
 
+/** Ab wann „Server offen“ geht */
+export function serverOpenFrom(startsAt: Date): Date {
+  return new Date(startsAt.getTime() - SERVER_OPEN_LEAD_MS)
+}
+
 /** Für die Missionsseite: Kann der Knopf „Server offen“ erscheinen? */
 export async function discordMissionStatus(db: Db, missionId: number) {
   const st = await loadStoredSettings(db)
   const active = st.enabled && st.missions.enabled
-  if (!active) return { serverOpen: false, channel: false, serverOpenAt: null as string | null }
+  if (!active) return { serverOpen: false, channel: false, serverOpenAt: null as string | null, from: null as string | null }
   const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, missionId))
-  return { serverOpen: Boolean(await messageConfig(db, 'mission.serverOpen')), channel: Boolean(d?.channelId && !d.archivedAt), serverOpenAt: d?.serverOpenAt?.toISOString() ?? null }
+  const [m] = await db.select({ startsAt: s.mission.startsAt }).from(s.mission).where(eq(s.mission.id, missionId))
+  return {
+    serverOpen: Boolean(await messageConfig(db, 'mission.serverOpen')),
+    channel: Boolean(d?.channelId && !d.archivedAt),
+    serverOpenAt: d?.serverOpenAt?.toISOString() ?? null,
+    /** Knopf frei ab (eine Stunde vor Beginn) */
+    from: m ? serverOpenFrom(m.startsAt).toISOString() : null,
+  }
 }

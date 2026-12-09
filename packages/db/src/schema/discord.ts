@@ -28,6 +28,8 @@ export const discordMission = mysqlTable('discord_mission', {
   introHash: varchar({ length: 64 }),
   /** Archiv als Forum: Beitrag (Thread) zu dieser Mission, dort landet auch eine spät nachgereichte Statistik */
   archiveThreadId: varchar({ length: 32 }),
+  /** Feedback-Ergebnis (Bewertungen mit Vergleich) nach dem Ende der ersten Feedback-Frist gepostet */
+  feedbackPostedAt: instant(),
 })
 
 /**

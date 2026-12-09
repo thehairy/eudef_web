@@ -214,6 +214,8 @@ export const missionMessageColumns = {
   mapImage: s.catalogMap.image,
   modsetVersion: s.mission.modsetVersion,
   signupOpensAt: s.mission.signupOpensAt,
+  announceNote: s.mission.announceNote,
+  reminderNote: s.mission.reminderNote,
 }
 
 export interface MissionMessageRow {
@@ -229,6 +231,8 @@ export interface MissionMessageRow {
   mapImage: string | null
   modsetVersion: string
   signupOpensAt: Date | null
+  announceNote: string
+  reminderNote: string
 }
 
 export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Date }[], withStatus = false): MessageMissionInput {
@@ -244,6 +248,8 @@ export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Dat
     modsetVersion: m.modsetVersion,
     signupOpensAt: m.signupOpensAt,
     ups,
+    announceNote: m.announceNote,
+    reminderNote: m.reminderNote,
     ...(withStatus ? { status: m.status } : {}),
   }
 }
