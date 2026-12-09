@@ -146,11 +146,16 @@ function useDefault() {
   Object.assign(cur.value, { format: d.format, text: d.text, embed: d.embed, components: d.components })
 }
 const testChannel = ref('')
+const testUser = ref('')
+/** Persönliche Nachricht mit Ziel Direktnachricht: Test an eine Nutzer-ID statt in einen Channel */
+const testDm = computed(() => !!def.value?.personal && cur.value?.delivery === 'dm')
+const testReady = computed(() => (testDm.value ? /^\d{5,32}$/.test(testUser.value.trim()) : !!testChannel.value))
 async function sendTest() {
   busy.value = true
   try {
-    await $fetch('/api/admin/discord/messages/test', { method: 'POST', body: { channelId: testChannel.value, key: key.value, config: cur.value } })
-    toast.add({ title: 'Testnachricht gesendet.', color: 'success' })
+    const target = testDm.value ? { userId: testUser.value.trim() } : { channelId: testChannel.value }
+    await $fetch('/api/admin/discord/messages/test', { method: 'POST', body: { ...target, key: key.value, config: cur.value } })
+    toast.add({ title: testDm.value ? 'Test-Direktnachricht gesendet.' : 'Testnachricht gesendet.', color: 'success' })
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
@@ -484,7 +489,17 @@ async function sendTest() {
 
       <EuCard label="TEST">
         <div class="flex flex-wrap items-center gap-2 px-5 py-3">
+          <EuInput
+            v-if="testDm"
+            v-model="testUser"
+            size="s"
+            inputmode="numeric"
+            placeholder="Discord-Nutzer-ID"
+            aria-label="Discord-Nutzer-ID für die Test-Direktnachricht"
+            data-testid="dc-test-user"
+          />
           <DiscordIdPicker
+            v-else
             v-model="testChannel"
             :options="channelOptions"
             empty="— Channel wählen —"
@@ -492,13 +507,16 @@ async function sendTest() {
           />
           <EuButton
             size="s"
-            :disabled="busy || !testChannel || renderedProblems(rendered).length > 0"
+            :disabled="busy || !testReady || renderedProblems(rendered).length > 0"
             data-testid="dc-test-send"
             @click="sendTest"
           >
             Testnachricht senden
           </EuButton>
-          <span class="text-[12px] text-ink-dim">Sendet den Entwurf (auch ungespeichert) mit den Vorschau-Werten; Erwähnungen pingen dabei niemanden.</span>
+          <span class="text-[12px] text-ink-dim">
+            <template v-if="testDm">Sendet den Entwurf als Direktnachricht an diese ID (Discord: Entwicklermodus an, Rechtsklick auf die Person › „Nutzer-ID kopieren“). Klappt nur, wenn die Person auf dem Server ist und DMs zulässt.</template>
+            <template v-else>Sendet den Entwurf (auch ungespeichert) mit den Vorschau-Werten; Erwähnungen pingen dabei niemanden.</template>
+          </span>
         </div>
       </EuCard>
     </div>
