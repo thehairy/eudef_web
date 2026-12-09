@@ -44,8 +44,27 @@ async function refreshNow() {
 }
 
 const dialog = ref<'create' | 'merge' | null>(null)
-async function onDone(res: DeployDone) {
+/* Aus 09 Tickets › Backlog („Deploy-PR anlegen →“): ?tickets=1,2,3 öffnet den Dialog mit diesen Tickets unter „Schließt“ */
+const route = useRoute()
+const router = useRouter()
+const presetTickets = computed(() => String(route.query.tickets ?? '').split(',').map(Number).filter(n => Number.isInteger(n) && n > 0))
+onMounted(() => {
+  if (!presetTickets.value.length || !data.value) return
+  if (data.value.open) toast.add({ title: `Deploy-PR #${data.value.open.number} ist schon offen. Tickets bitte dort verbinden oder nach dem Merge neu anlegen.`, color: 'warning' })
+  else if (!data.value.waiting) toast.add({ title: 'Der Abgleich mit GitHub fehlt gerade. Bitte gleich erneut versuchen.', color: 'warning' })
+  else if (!data.value.waiting.length) toast.add({ title: 'Nichts zu deployen: alle PRs sind schon live.', color: 'warning' })
+  else if (!data.value.canWrite) toast.add({ title: 'Zum Anlegen braucht es ein GitHub-Token mit Schreibrecht (unten „Dein GitHub-Token“).', color: 'warning' })
+  else dialog.value = 'create'
+})
+function closeDialog() {
   dialog.value = null
+  if (route.query.tickets) {
+    const { tickets: _t, ...rest } = route.query
+    void router.replace({ query: rest })
+  }
+}
+async function onDone(res: DeployDone) {
+  closeDialog()
   if (res.merged) toast.add({ title: 'Gemergt. Der Workflow baut jetzt das Paket, Plesk holt es danach.', color: 'success' })
   else if (res.number) {
     const extra = res.notes?.count ? ` Patchnotes-Entwurf mit ${res.notes.count} ${res.notes.count === 1 ? 'Punkt' : 'Punkten'} liegt in der Redaktion.` : ''
@@ -572,7 +591,8 @@ const stuckMin = computed(() => (data.value?.packageAt ? Math.floor((now.value -
       :migrations="data.migrations"
       :branches="data.branches"
       :open="data.open"
-      @close="dialog = null"
+      :preset-tickets="dialog === 'create' ? presetTickets : undefined"
+      @close="closeDialog"
       @done="onDone"
     />
   </PortalPage>
