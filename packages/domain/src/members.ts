@@ -14,7 +14,7 @@ export const TAKEOVER_RANK_DEFAULT = 'Jäger'
 /** Ohne Einsatz in so vielen Tagen gilt ein Mitglied als inaktiv (MG-03) */
 export const INACTIVE_AFTER_DAYS = 45
 
-export type MemberStatus = 'Aktiv' | 'Inaktiv' | 'Urlaub' | 'Anwärter' | 'Entlassen'
+export type MemberStatus = 'Aktiv' | 'Inaktiv' | 'Ausgeklammert' | 'Urlaub' | 'Anwärter' | 'Entlassen'
 
 /** Filter der Mitgliederliste (MG-02); „Alle“ zeigt alle außer Entlassenen */
 export const MEMBER_FILTERS = [
@@ -23,6 +23,7 @@ export const MEMBER_FILTERS = [
   { key: 'Anwärter', label: 'Anwärter' },
   { key: 'Urlaub', label: 'Urlaub' },
   { key: 'Inaktiv', label: 'Inaktiv >45 T' },
+  { key: 'Ausgeklammert', label: 'Ausgeklammert' },
   { key: 'Entlassen', label: 'Entlassen' },
 ] as const
 
@@ -46,6 +47,8 @@ export interface StatusFacts {
   /** Letzter Einsatz (YYYY-MM-DD) oder null */
   lastActiveOn: string | null
   onLeave: boolean
+  /** Von der Aktivitätsprüfung ausgeklammert: statt „Inaktiv“ gilt „Ausgeklammert“ */
+  activityExempt?: boolean
 }
 
 /** Tag minus n Tage, "YYYY-MM-DD" */
@@ -64,7 +67,7 @@ export function memberStatus(facts: StatusFacts, today: string): MemberStatus {
   if (facts.onLeave) return 'Urlaub'
   if (facts.career === CANDIDATE_CAREER) return 'Anwärter'
   if (facts.lastActiveOn && facts.lastActiveOn >= addDays(today, -INACTIVE_AFTER_DAYS)) return 'Aktiv'
-  return 'Inaktiv'
+  return facts.activityExempt ? 'Ausgeklammert' : 'Inaktiv'
 }
 
 /** Gehört ein Mitglied mit diesem Status in den Filter? (MG-02) */
@@ -73,7 +76,7 @@ export function matchesFilter(status: MemberStatus, filter: MemberFilter): boole
 }
 
 export function countByFilter(statuses: readonly MemberStatus[]): Record<MemberFilter, number> {
-  const counts = { all: 0, Aktiv: 0, Anwärter: 0, Urlaub: 0, Inaktiv: 0, Entlassen: 0 } as Record<MemberFilter, number>
+  const counts = { all: 0, Aktiv: 0, Anwärter: 0, Urlaub: 0, Inaktiv: 0, Ausgeklammert: 0, Entlassen: 0 } as Record<MemberFilter, number>
   for (const s of statuses) {
     counts[s]++
     if (s !== 'Entlassen') counts.all++

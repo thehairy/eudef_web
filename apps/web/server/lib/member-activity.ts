@@ -1,7 +1,7 @@
 /**
  * Inaktive Mitglieder (Recht „Inaktive anschreiben & als aktiv markieren“): Liste der Inaktiven für die Mitgliederliste,
  * Discord-Nachricht nach Vorlage `person.inactive` (einzeln oder an mehrere) und „Als aktiv markieren“ (Zuletzt aktiv =
- * heute). Beides landet im audit_log (`member.activity.contact`, `member.activity.mark`); daraus kommt „zuletzt
+ * heute) und Ausklammern (bleibt inaktiv, zählt aber nicht als „Inaktiv“). Alles landet im audit_log (`member.activity.contact`, `member.activity.mark`); daraus kommt „zuletzt
  * angeschrieben“ bzw. „von Hand markiert“.
  */
 import { and, desc, eq, inArray, schema as s } from '@eudef/db'
@@ -12,6 +12,7 @@ import { type Db, type LastActiveVia, loadPeople, loadPerson, today } from './pe
 
 export const ACTIVITY_CONTACT = 'member.activity.contact'
 export const ACTIVITY_MARK = 'member.activity.mark'
+export const ACTIVITY_EXEMPT = 'member.activity.exempt'
 
 export interface ActivityNote { at: Date, by: string | null }
 
@@ -51,7 +52,8 @@ async function templateState(db: Db) {
 /** Arbeitsbereich „Inaktive“ in der Mitgliederliste */
 export async function inactiveWork(db: Db, now = new Date()) {
   const day = today(now)
-  const people = (await loadPeople(db, { today: day })).filter(p => p.status === 'Inaktiv')
+  const all = await loadPeople(db, { today: day })
+  const people = all.filter(p => p.status === 'Inaktiv')
   const ids = people.map(p => p.id)
   const [contacts, links, template] = await Promise.all([
     lastActivityNotes(db, ACTIVITY_CONTACT, ids),
@@ -64,6 +66,8 @@ export async function inactiveWork(db: Db, now = new Date()) {
   const linked = new Set(links.filter(l => l.confirmedAt).map(l => l.memberId))
   return {
     template,
+    /** Ausgeklammerte, die sonst inaktiv wären (Filter „Ausgeklammert“ in der Liste) */
+    exempted: all.filter(p => p.status === 'Ausgeklammert').length,
     members: people
       .map(p => ({
         id: p.id,
@@ -80,6 +84,10 @@ export async function inactiveWork(db: Db, now = new Date()) {
 
 /** Was das Profil zu „Zuletzt aktiv“ zeigt */
 export async function activityInfo(db: Db, memberId: number, via: LastActiveVia | null, canManage: boolean) {
+  const person = await loadPerson(db, memberId)
+  const exemptBy = person?.activityExempt?.byId
+    ? (await db.select({ callsign: s.member.callsign }).from(s.member).where(eq(s.member.id, person.activityExempt.byId)))[0]?.callsign ?? null
+    : null
   const [mark, contact, discordId] = await Promise.all([
     lastActivityNotes(db, ACTIVITY_MARK, [memberId]),
     canManage ? lastActivityNotes(db, ACTIVITY_CONTACT, [memberId]) : Promise.resolve(new Map<number, ActivityNote>()),
@@ -91,6 +99,8 @@ export async function activityInfo(db: Db, memberId: number, via: LastActiveVia 
     lastContact: contact.get(memberId) ?? null,
     canManage,
     discord: !!discordId,
+    // Grund und wer nur mit dem Recht; dass jemand ausgeklammert ist, zeigt der Status ohnehin allen
+    exempt: person?.activityExempt ? { at: person.activityExempt.at, reason: canManage ? person.activityExempt.reason : '', by: canManage ? exemptBy : null } : null,
     template: canManage ? await templateState(db) : null,
   }
 }
@@ -104,6 +114,19 @@ export async function markActive(db: Db, actor: Actor, memberId: number, now = n
   await db.update(s.member).set({ lastActiveOn: day }).where(eq(s.member.id, memberId))
   await db.insert(s.auditLog).values({ actorId: actor.id, action: ACTIVITY_MARK, entity: 'member', entityId: String(memberId), data: { before: person.lastActiveOn, after: day } })
   return { lastActiveOn: day }
+}
+
+/** Ausklammern (mit Grund) oder wieder einbeziehen */
+export async function setActivityExempt(db: Db, actor: Actor, memberId: number, exempt: boolean, reason: string, now = new Date()) {
+  const person = await loadPerson(db, memberId)
+  if (!person) throw new ServiceError('Mitglied nicht gefunden.', 404)
+  if (exempt && person.dischargedOn) throw new ServiceError('Entlassene Mitglieder lassen sich nicht ausklammern.')
+  const text = reason.trim()
+  await db.update(s.member).set(exempt
+    ? { activityExemptAt: now, activityExemptReason: text, activityExemptById: actor.id }
+    : { activityExemptAt: null, activityExemptReason: '', activityExemptById: null }).where(eq(s.member.id, memberId))
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: ACTIVITY_EXEMPT, entity: 'member', entityId: String(memberId), data: { exempt, reason: exempt ? text : person.activityExempt?.reason ?? null } })
+  return { exempt }
 }
 
 /**
@@ -123,7 +146,7 @@ export async function contactInactive(db: Db, actor: Actor, memberIds: number[],
   const sent: string[] = []
   const skipped: string[] = []
   for (const p of people.sort((a, b) => a.callsign.localeCompare(b.callsign, 'de'))) {
-    if (p.dischargedOn) {
+    if (p.dischargedOn || p.activityExempt) {
       skipped.push(p.callsign)
       continue
     }

@@ -62,6 +62,8 @@ const contactTarget = computed(() => {
     lastContact: h.activity.lastContact,
   }
 })
+const exemptOpen = ref(false)
+const unexempt = () => act('exempt', () => $fetch(`/api/members/${props.memberId}/activity-exempt`, { method: 'POST', body: { exempt: false } }), 'Wieder einbezogen.')
 const markActive = () => act('active', () => $fetch(`/api/members/${props.memberId}/active`, { method: 'POST' }), 'Als aktiv markiert (heute).')
 
 /* Feedback an die Person löschen (nur Superuser) */
@@ -568,7 +570,36 @@ async function unlinkDiscord() {
                   v-if="d.header.activity.lastContact"
                   class="text-[12px] text-ink-dim"
                 >angeschrieben am {{ fmtWhen(d.header.activity.lastContact.at) }}{{ d.header.activity.lastContact.by ? ` von ${d.header.activity.lastContact.by}` : '' }}</span>
+                <EuButton
+                  v-if="!d.header.activity.exempt && !d.header.dischargedOn"
+                  size="s"
+                  variant="ghost"
+                  title="Bleibt im Verband, zählt aber nicht mehr als inaktiv"
+                  data-testid="dossier-exempt"
+                  @click="exemptOpen = true"
+                >Ausklammern</EuButton>
               </span>
+              <span
+                v-if="d.header.activity.exempt"
+                class="mt-1 flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted"
+                data-testid="dossier-exempt-info"
+              >
+                <span>Ausgeklammert seit {{ fmtDay(berlinDate(new Date(d.header.activity.exempt.at))) }}{{ d.header.activity.exempt.by ? ` von ${d.header.activity.exempt.by}` : '' }}{{ d.header.activity.exempt.reason ? `: ${d.header.activity.exempt.reason}` : '' }}</span>
+                <EuButton
+                  v-if="d.header.activity.canManage"
+                  size="s"
+                  :disabled="busy === 'exempt'"
+                  data-testid="dossier-unexempt"
+                  @click="unexempt"
+                >Wieder einbeziehen</EuButton>
+              </span>
+              <ActivityExemptDialog
+                v-if="exemptOpen"
+                :member-id="d.header.id"
+                :callsign="d.header.callsign"
+                @close="exemptOpen = false"
+                @done="exemptOpen = false; refresh()"
+              />
               <InactiveContactDialog
                 v-if="contactOpen && d.header.activity.template"
                 :targets="[contactTarget]"

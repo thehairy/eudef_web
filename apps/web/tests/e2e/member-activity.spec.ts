@@ -49,6 +49,41 @@ test.describe('Inaktive anschreiben & Zuletzt aktiv', () => {
     if (SHOTS) await last.locator('xpath=ancestor::dl').screenshot({ path: `${SHOTS}/profil-${info.project.name}.png` })
   })
 
+  test('Ausklammern aus der Liste, Status, Filter und Zurücknehmen im Profil', async ({ page }, info) => {
+    await reset('idleboss', info)
+    const idler = await reset('idler', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.update(s.member).set({ lastActiveOn: '2026-01-15', activityExemptAt: null, activityExemptReason: '', activityExemptById: null }).where(eq(s.member.id, idler.memberId!))
+    }
+    finally {
+      await pool.end()
+    }
+    const name = who('idler', info).callsign
+    await login(page, 'idleboss', info)
+    await page.goto('/portal/mitglieder')
+    const card = page.getByTestId('work-inactive')
+    await card.getByTestId('inactive-toggle').click()
+    await card.getByTestId('inactive-member').filter({ hasText: name }).getByTestId('inactive-exempt').click()
+    const dialog = page.getByTestId('activity-exempt-dialog')
+    await dialog.getByTestId('activity-exempt-reason').fill('Auslandseinsatz bis Sommer')
+    if (SHOTS) await dialog.screenshot({ path: `${SHOTS}/ausklammern-${info.project.name}.png` })
+    await dialog.getByTestId('activity-exempt-save').click()
+    await expect(card.getByTestId('inactive-member').filter({ hasText: name })).toHaveCount(0)
+    await page.getByTestId('filter-Ausgeklammert').click()
+    await page.getByTestId('member-search').fill(name)
+    const row = page.getByTestId('member-row').filter({ hasText: name })
+    await expect(row.getByTestId('status')).toHaveText('AUSGEKLAMMERT')
+
+    await page.goto(`/portal/mitglieder/${idler.memberId}`)
+    const info2 = page.getByTestId('dossier-exempt-info')
+    await expect(info2).toContainText('Auslandseinsatz bis Sommer')
+    if (SHOTS) await page.getByTestId('dossier-last-active').locator('xpath=ancestor::dl').screenshot({ path: `${SHOTS}/profil-ausgeklammert-${info.project.name}.png` })
+    await info2.getByTestId('dossier-unexempt').click()
+    await expect(page.getByTestId('dossier-exempt-info')).toHaveCount(0)
+    await expect(page.getByTestId('dossier-exempt')).toBeVisible()
+  })
+
   test('ohne Recht keine Liste und keine Knöpfe', async ({ page }, info) => {
     await reset('idler', info)
     const other = await reset('idleboss', info)
