@@ -76,9 +76,17 @@ test.describe('Feedback & Wünsche', () => {
     await drawer.getByTestId('wish-save').click()
     await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Intern: nach Phase 9' })).toBeVisible()
 
+    // Eigene Antwort nachträglich ändern: sofort gespeichert, „bearbeitet“, keine Benachrichtigung
+    const answer = drawer.getByTestId('wish-entry').filter({ hasText: 'Kommt mit dem nächsten Update.' })
+    await answer.getByTestId('wish-entry-edit-open').click()
+    await drawer.getByTestId('wish-entry-edit-body').fill('Kommt mit dem übernächsten Update.')
+    await drawer.getByTestId('wish-entry-edit-save').click()
+    const edited = drawer.getByTestId('wish-entry').filter({ hasText: 'Kommt mit dem übernächsten Update.' })
+    await expect(edited.getByTestId('wish-entry-edited')).toBeVisible()
+
     await member.goto(`/portal/feedback#${key}`)
     await expect(mine.getByTestId('my-wish-status')).toHaveText('Eingeplant')
-    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Kommt mit dem nächsten Update.' })).toBeVisible()
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Kommt mit dem übernächsten Update.' })).toContainText('bearbeitet')
     await expect(mine).not.toContainText('Intern')
     // Genau eine Benachrichtigung für Stand + Antwort
     expect(await inboxOf()).toBe(before + 1)
@@ -87,6 +95,13 @@ test.describe('Feedback & Wünsche', () => {
     await mine.getByTestId('my-wish-reply-body').fill('Gilt auch für die Liste.')
     await mine.getByTestId('my-wish-reply-send').click()
     await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })).toBeVisible()
+    // eigene Nachfrage korrigieren; die Antwort des Teams hat keinen Bearbeiten-Knopf
+    const ask = mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })
+    await ask.getByTestId('my-wish-edit-open').click()
+    await mine.getByTestId('wish-entry-edit-body').fill('Gilt auch für die Liste und den Kalender.')
+    await mine.getByTestId('wish-entry-edit-save').click()
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'Gilt auch für die Liste und den Kalender.' })).toContainText('bearbeitet')
+    await expect(mine.getByTestId('my-wish-entry').filter({ hasText: 'übernächsten' }).getByTestId('my-wish-edit-open')).toHaveCount(0)
 
     // Ziehen in „In Arbeit“: Dialog, ohne Benachrichtigung (HTML-Ziehen gibt es auf Touch nicht; dort Stand im Ticket)
     await admin.goto('/entwickler/tickets')
@@ -103,7 +118,7 @@ test.describe('Feedback & Wünsche', () => {
 
     // Löschen in zwei Schritten
     await admin.getByTestId('wish-card').filter({ hasText: title }).click()
-    await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Gilt auch für die Liste.' })).toBeVisible()
+    await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Gilt auch für die Liste und den Kalender.' })).toBeVisible()
     await drawer.getByRole('button', { name: 'Ticket löschen' }).click()
     await drawer.getByTestId('wish-delete-confirm').click()
     await expect(admin.getByTestId('wish-card').filter({ hasText: title })).toHaveCount(0)

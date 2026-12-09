@@ -488,12 +488,17 @@ async function notifyWatchers(db: Db, actorId: number | null, wishId: number, ke
 }
 
 /** @Rufname in Kommentaren: Glocke an erwähnte Superuser (nicht an sich selbst) */
-async function notifyMentions(db: Db, actor: Actor, text: string, key: string, title: string, skip: readonly number[], now: Date) {
+/** Superuser, die im Text mit @Rufname erwähnt sind (ohne Verfasser und `skip`) */
+async function mentionedSuperusers(db: Db, actor: Actor, text: string, skip: readonly number[]) {
   if (!text.includes('@')) return []
   const rows = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
     .where(and(eq(s.member.isSuperuser, true), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
   const lower = text.toLowerCase()
-  const to = rows.filter(r => r.id !== actor.id && !skip.includes(r.id) && new RegExp(`(^|\\s)@${r.callsign.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'u').test(lower)).map(r => r.id)
+  return rows.filter(r => r.id !== actor.id && !skip.includes(r.id) && new RegExp(`(^|\\s)@${r.callsign.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'u').test(lower)).map(r => r.id)
+}
+
+async function notifyMentions(db: Db, actor: Actor, text: string, key: string, title: string, skip: readonly number[], now: Date) {
+  const to = await mentionedSuperusers(db, actor, text, skip)
   if (!to.length) return []
   await notifyMembers(db, to, { title: `${key} „${title}“: ${actor.callsign} hat dich erwähnt`.slice(0, 160), body: text.slice(0, 500), link: `/entwickler/tickets?t=${key}` }, now)
   return to
@@ -571,7 +576,7 @@ export async function myWishes(db: Db, memberId: number, cfg: GithubConfig | nul
     waiting: !isWishClosed(r.status) && stageOf(tc, r.status, r.stage).wait,
     ship: shipState(pulls.filter(p => p.wishId === r.id).map(p => briefs.get(p.number)?.state ?? 'unknown')),
     entries: entries.filter(e => e.wishId === r.id).map(e => ({
-      id: e.id, type: e.type, body: e.body, createdAt: e.createdAt,
+      id: e.id, type: e.type, body: e.body, createdAt: e.createdAt, editedAt: e.editedAt,
       by: e.authorId === memberId ? 'Du' : e.authorId ? (names.get(e.authorId) ?? 'Gelöschtes Mitglied') : (e.type === 'event' ? 'System' : 'Gelöschtes Mitglied'),
       mine: e.authorId === memberId,
     })),
@@ -651,6 +656,40 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
   return { ok: true, stage: target?.name ?? null }
 }
 
+export const EditEntryInput = z.object({
+  body: z.string().trim().min(1, 'Der Text darf nicht leer sein.').max(5000),
+})
+export type EditEntryInput = z.infer<typeof EditEntryInput>
+
+/**
+ * Eigenen Kommentar nachträglich ändern (Tippfehler, falscher Satz). Ereignisse bleiben unveränderlich, fremde Kommentare
+ * auch. Im Board (`board`) darf ein Superuser seine Notizen und Antworten ändern; die Person auf „Mein Feedback“ nur ihre
+ * eigenen öffentlichen Nachfragen, solange das Ticket offen ist. Niemand bekommt eine Glocke, nur neu @Erwähnte
+ * (wie beim Speichern); der Eintrag trägt danach „bearbeitet“.
+ */
+export async function editWishEntry(db: Db, actor: Actor, wishId: number, entryId: number, input: EditEntryInput, opts: { board: boolean }, now = new Date()) {
+  const [row] = await db.select({ e: s.portalWishEntry, w: { memberId: s.portalWish.memberId, status: s.portalWish.status, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title } })
+    .from(s.portalWishEntry).innerJoin(s.portalWish, eq(s.portalWish.id, s.portalWishEntry.wishId))
+    .where(and(eq(s.portalWishEntry.id, entryId), eq(s.portalWishEntry.wishId, wishId)))
+  if (!row) throw new ServiceError('Eintrag nicht gefunden.', 404)
+  const { e, w } = row
+  if (e.type !== 'comment') throw new ServiceError('Nur Kommentare lassen sich bearbeiten, keine Ereignisse.', 400)
+  if (e.authorId !== actor.id) throw new ServiceError('Nur eigene Kommentare lassen sich bearbeiten.', 403)
+  if (!opts.board) {
+    if (w.memberId !== actor.id || e.internal) throw new ServiceError('Eintrag nicht gefunden.', 404)
+    if (isWishClosed(w.status)) throw new ServiceError('Das Ticket ist abgeschlossen.', 400)
+  }
+  const body = input.body
+  if (body === e.body) return { ok: true, changed: false }
+  await db.update(s.portalWishEntry).set({ body, editedAt: now }).where(eq(s.portalWishEntry.id, entryId))
+  // Nur wer neu dazukommt, bekommt die Erwähnungs-Glocke (die alten haben sie schon)
+  if (opts.board && body.includes('@')) {
+    const before = await mentionedSuperusers(db, actor, e.body, [])
+    await notifyMentions(db, actor, body, wishKey(w.kind, w.seq), w.title, before, now)
+  }
+  return { ok: true, changed: true }
+}
+
 /* ---------- Board (Superuser) ---------- */
 
 /** Alle Tickets fürs Board mit Verlauf, Dateien, PR-Stand, Namen und der Liste der Superuser (Zuständig) */
@@ -726,7 +765,7 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
       statusChangedBy: nameOf(r.statusChangedById),
       pulls: pulls.filter(p => p.wishId === r.id).map(p => briefs.get(p.number)!).sort((a, b) => a.number - b.number),
       entries: entries.filter(e => e.wishId === r.id).map(e => ({
-        id: e.id, type: e.type, internal: e.internal, body: e.body, createdAt: e.createdAt,
+        id: e.id, type: e.type, internal: e.internal, body: e.body, createdAt: e.createdAt, editedAt: e.editedAt, authorId: e.authorId,
         by: e.authorId ? (nameOf(e.authorId) ?? 'Gelöschtes Mitglied') : (e.type === 'event' ? 'System' : 'Gelöschtes Mitglied'),
         fromMember: e.authorId != null && e.authorId === r.memberId,
       })),

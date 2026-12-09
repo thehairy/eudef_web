@@ -631,6 +631,8 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             v-model:draft="d"
             :data="data"
             :wish="wish"
+            :my-id="myId"
+            @changed="emit('saved')"
           />
         </div>
 

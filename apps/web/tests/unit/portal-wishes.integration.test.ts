@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { loadInbox } from '../../server/lib/notifications.ts'
 import {
-  allWishes, checkDeployTickets, createTicket, deleteWish, DeployTicketInput, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
+  allWishes, checkDeployTickets, createTicket, deleteWish, DeployTicketInput, EditEntryInput, editWishEntry, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
   uploadWishFile, WISH_DAILY_LIMIT,
 } from '../../server/lib/portal-wishes.ts'
 
@@ -144,6 +144,60 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     await updateWish(db, me('chef'), w!.id, upd({ status: 'done', notify: false }))
     expect((await myWishes(db, ids.muster))[0]!.canReply).toBe(false)
     await expect(replyToWish(db, me('muster'), w!.id, ReplyInput.parse({ body: 'noch was' }))).rejects.toMatchObject({ status: 400 })
+  })
+
+  it('eigene Kommentare nachträglich ändern: Board für Superuser, offene Nachfragen für die Person', async () => {
+    const { id } = await submitWish(db, me('muster'), input(`${tag} Bearbeiten`))
+    await updateWish(db, me('chef'), id, upd({ status: 'planned', comment: 'Antwrot mit Tippfehler', internal: false }))
+    await updateWish(db, me('chef'), id, upd({ comment: 'Interne Notz', internal: true }))
+    await replyToWish(db, me('muster'), id, ReplyInput.parse({ body: 'Nachfarge' }))
+    const entries = (await find(id)).entries.filter(e => e.type === 'comment')
+    const [pub, note, ask] = entries
+    const ev = (await find(id)).entries.find(e => e.type === 'event')
+    const body = (b: string) => EditEntryInput.parse({ body: b })
+    const inboxBefore = (await loadInbox(db, me('muster'), { readOnly: true })).items.length
+
+    expect(await editWishEntry(db, me('chef'), id, pub!.id, body('Antwort ohne Tippfehler'), { board: true })).toEqual({ ok: true, changed: true })
+    expect(await editWishEntry(db, me('chef'), id, note!.id, body('  Interne Notiz  '), { board: true })).toEqual({ ok: true, changed: true })
+    // gleicher Text: nichts passiert, kein „bearbeitet“
+    expect(await editWishEntry(db, me('chef'), id, note!.id, body('Interne Notiz'), { board: true })).toEqual({ ok: true, changed: false })
+    const after = (await find(id)).entries
+    expect(after.find(e => e.id === pub!.id)).toMatchObject({ body: 'Antwort ohne Tippfehler', authorId: ids.chef })
+    expect(after.find(e => e.id === pub!.id)!.editedAt).not.toBeNull()
+    expect(after.find(e => e.id === note!.id)).toMatchObject({ body: 'Interne Notiz', internal: true })
+    // die Person sieht den neuen Text mit „bearbeitet“, aber keine neue Glocke
+    const mine = (await myWishes(db, ids.muster)).find(w => w.id === id)!
+    expect(mine.entries.find(e => e.id === pub!.id)).toMatchObject({ body: 'Antwort ohne Tippfehler' })
+    expect(mine.entries.find(e => e.id === pub!.id)!.editedAt).not.toBeNull()
+    expect((await loadInbox(db, me('muster'), { readOnly: true })).items.length).toBe(inboxBefore)
+
+    // fremde Kommentare und Ereignisse nicht, auch nicht für Superuser
+    await expect(editWishEntry(db, me('chef'), id, ask!.id, body('x'), { board: true })).rejects.toMatchObject({ status: 403 })
+    await expect(editWishEntry(db, me('chef'), id, ev!.id, body('x'), { board: true })).rejects.toMatchObject({ status: 400 })
+    await expect(editWishEntry(db, me('chef'), id + 999999, pub!.id, body('x'), { board: true })).rejects.toMatchObject({ status: 404 })
+    expect(() => body('   ')).toThrow()
+
+    // die Person: nur eigene Nachfragen, nur solange offen
+    expect(await editWishEntry(db, me('muster'), id, ask!.id, body('Nachfrage'), { board: false })).toMatchObject({ changed: true })
+    await expect(editWishEntry(db, me('muster'), id, pub!.id, body('x'), { board: false })).rejects.toMatchObject({ status: 403 })
+    await expect(editWishEntry(db, me('probe'), id, ask!.id, body('x'), { board: false })).rejects.toMatchObject({ status: 403 })
+    await updateWish(db, me('chef'), id, upd({ status: 'done', notify: false }))
+    await expect(editWishEntry(db, me('muster'), id, ask!.id, body('später'), { board: false })).rejects.toMatchObject({ status: 400 })
+
+    // neu @Erwähnte bekommen eine Glocke, schon Erwähnte nicht noch einmal
+    const helper = (await db.insert(s.member).values({ callsign: `${tag}-helfer`, isSuperuser: true }))[0].insertId
+    try {
+      const count = async () => (await loadInbox(db, { id: helper, callsign: `${tag}-helfer` }, { readOnly: true })).items.length
+      await editWishEntry(db, me('chef'), id, note!.id, body(`Schau mal @${tag}-helfer`), { board: true })
+      expect(await count()).toBe(1)
+      await editWishEntry(db, me('chef'), id, note!.id, body(`Schau bitte mal @${tag}-helfer`), { board: true })
+      expect(await count()).toBe(1)
+    }
+    finally {
+      const r = await db.select({ id: s.notificationReceipt.notificationId }).from(s.notificationReceipt).where(eq(s.notificationReceipt.memberId, helper))
+      if (r.length) await db.delete(s.notification).where(inArray(s.notification.id, r.map(x => x.id)))
+      await db.delete(s.member).where(eq(s.member.id, helper))
+    }
   })
 
   it('eigene Einreichung bearbeiten benachrichtigt nicht; Löschen', async () => {

@@ -122,6 +122,8 @@ export const portalWishEntry = mysqlTable('portal_wish_entry', {
   internal: flag(),
   body: text().notNull(),
   createdAt: createdAt(),
+  /** Zuletzt bearbeitet (nur Kommentare, nur vom Verfasser); null = nie */
+  editedAt: instant(),
 }, t => [index('portal_wish_entry_wish_idx').on(t.wishId, t.createdAt)])
 
 /** Zuständige (nur Superuser), beliebig viele je Ticket */

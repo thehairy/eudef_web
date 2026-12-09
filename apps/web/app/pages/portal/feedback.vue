@@ -33,7 +33,7 @@ interface MyWish {
   ship: 'live' | 'ready' | null
   /** was die Person zusätzlich sieht: Bereich, sichtbare Felder, „Kommt mit“ */
   facts: { label: string, value: string }[]
-  entries: { id: number, type: 'comment' | 'event', body: string, createdAt: string, by: string, mine: boolean }[]
+  entries: { id: number, type: 'comment' | 'event', body: string, createdAt: string, editedAt: string | null, by: string, mine: boolean }[]
   files: { id: number, name: string, mime: string, bytes: number, mine: boolean }[]
 }
 interface FormField { id: string, name: string, type: TicketFieldType, options: string[], required: boolean, help: string }
@@ -45,6 +45,8 @@ interface WishForm {
 
 const route = useRoute()
 const toast = useToast()
+/** eigene Nachfrage, die gerade bearbeitet wird */
+const editingEntry = ref<number | null>(null)
 const { data, refresh } = await useFetch<{ wishes: MyWish[], next: Record<WishKind, string>, form: WishForm }>('/api/wishes')
 
 const from = computed(() => {
@@ -577,10 +579,34 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
                     :class="e.mine ? 'border-line bg-surface-100' : 'border-line border-l-2 border-l-accent bg-surface-200'"
                     data-testid="my-wish-reply"
                   >
-                    <div class="mb-1 font-mono text-[11px] text-ink-dim">
-                      {{ e.by }} · {{ fmtWhen(e.createdAt) }}
+                    <div class="mb-1 flex items-baseline gap-2 font-mono text-[11px] text-ink-dim">
+                      <span class="min-w-0 flex-1">{{ e.by }} · {{ fmtWhen(e.createdAt) }}<span
+                        v-if="e.editedAt"
+                        :title="`Bearbeitet ${fmtWhen(e.editedAt)}`"
+                        data-testid="my-wish-edited"
+                      > · bearbeitet</span></span>
+                      <button
+                        v-if="e.mine && w.canReply && editingEntry !== e.id"
+                        type="button"
+                        class="shrink-0 font-sans text-[12px] font-semibold text-ink-muted hover:text-ink"
+                        aria-label="Nachricht bearbeiten"
+                        data-testid="my-wish-edit-open"
+                        @click="editingEntry = e.id"
+                      >
+                        Bearbeiten
+                      </button>
                     </div>
-                    <div class="whitespace-pre-line text-ink-soft">
+                    <WishEntryEdit
+                      v-if="editingEntry === e.id"
+                      :body="e.body"
+                      :url="`/api/wishes/${w.id}/entries/${e.id}`"
+                      @saved="editingEntry = null; refresh()"
+                      @cancel="editingEntry = null"
+                    />
+                    <div
+                      v-else
+                      class="whitespace-pre-line text-ink-soft"
+                    >
                       {{ e.body }}
                     </div>
                   </div>

@@ -14,6 +14,9 @@ export interface WishEntry {
   internal: boolean
   body: string
   createdAt: string
+  /** zuletzt bearbeitet (nur Kommentare) */
+  editedAt: string | null
+  authorId: number | null
   by: string
   fromMember: boolean
 }
