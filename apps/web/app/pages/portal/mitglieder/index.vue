@@ -4,7 +4,8 @@
  * „Neue Mitglieder“ (MG-04), Urlaubsanträge (MG-05), Discord-Zuordnungen (MG-07), Filter, Suche, Liste (MG-01, MG-02).
  */
 import { countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter, type PresenceState } from '@eudef/domain'
-import { apiError, chip, fmtDay } from '~/utils/format'
+import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
+import type { ContactTarget } from '~/utils/activity'
 
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Mitglieder · EUDEF', robots: 'noindex' })
@@ -76,6 +77,12 @@ async function act(key: string, fn: () => Promise<unknown>, done: string) {
 }
 const decideLeave = (id: number, approve: boolean) =>
   act(`leave-${id}`, () => $fetch(`/api/leave/${id}/decide`, { method: 'POST', body: { approve } }), approve ? 'Urlaub bestätigt.' : 'Urlaub abgelehnt.')
+
+/* Inaktive (Recht person.activity) */
+const inactiveOpen = ref(false)
+const contactTargets = ref<ContactTarget[] | null>(null)
+const markActive = (id: number, name: string) =>
+  act(`active-${id}`, () => $fetch(`/api/members/${id}/active`, { method: 'POST' }), `${name} ist als aktiv markiert (heute).`)
 
 const claimTarget = reactive<Record<number, string>>({})
 const decideClaim = (id: number, accept: boolean) =>
@@ -336,6 +343,80 @@ const allCount = computed(() => rows.value.length)
         </p>
       </EuCard>
 
+      <!-- Inaktive anschreiben, als aktiv markieren (Recht person.activity) -->
+      <EuCard
+        v-if="data.work.inactive?.members.length"
+        aria-label="Inaktive Mitglieder"
+        data-testid="work-inactive"
+      >
+        <template #head>
+          <EuLabel class="text-ink-soft">
+            INAKTIV · SEIT ÜBER 45 TAGEN
+          </EuLabel>
+        </template>
+        <template #aside>
+          <span class="flex items-center gap-2">
+            <span class="font-mono text-[12px] text-ink-muted">{{ data.work.inactive.members.length }}</span>
+            <EuButton
+              size="s"
+              :aria-expanded="inactiveOpen"
+              data-testid="inactive-toggle"
+              @click="inactiveOpen = !inactiveOpen"
+            >{{ inactiveOpen ? 'Einklappen' : 'Anzeigen' }}</EuButton>
+            <EuButton
+              size="s"
+              variant="primary"
+              data-testid="inactive-contact-all"
+              @click="contactTargets = data.work.inactive.members"
+            >Alle anschreiben</EuButton>
+          </span>
+        </template>
+        <ul
+          v-if="inactiveOpen"
+          class="m-0 max-h-[420px] list-none overflow-y-auto p-0"
+        >
+          <li
+            v-for="m in data.work.inactive.members"
+            :key="m.id"
+            class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-t-surface-300 px-5 py-2.5"
+            data-testid="inactive-member"
+          >
+            <span class="flex flex-col text-[14px]">
+              <span>
+                <NuxtLink
+                  :to="`/portal/mitglieder/${m.id}`"
+                  class="font-semibold text-ink no-underline"
+                >{{ m.callsign }}</NuxtLink>
+                <span class="ml-1.5 font-mono text-[12px] text-ink-muted">{{ m.lastActiveOn ? `zuletzt aktiv ${fmtDay(m.lastActiveOn)} · vor ${m.days} Tagen` : 'nie aktiv erfasst' }}</span>
+              </span>
+              <span class="text-[12px] text-ink-dim">{{ m.discord ? '' : 'Kein bestätigtes Discord-Konto · ' }}{{ m.lastContact ? `angeschrieben am ${fmtWhen(m.lastContact.at)}${m.lastContact.by ? ` von ${m.lastContact.by}` : ''}` : 'noch nicht angeschrieben' }}</span>
+            </span>
+            <span class="flex gap-2">
+              <EuButton
+                size="s"
+                :disabled="!m.discord"
+                :title="m.discord ? 'Discord-Nachricht nach Vorlage schicken' : 'Ohne bestätigtes Discord-Konto geht das nicht'"
+                @click="contactTargets = [m]"
+              >Anschreiben</EuButton>
+              <EuButton
+                size="s"
+                :disabled="busy === `active-${m.id}`"
+                title="Zuletzt aktiv auf heute setzen"
+                data-testid="inactive-mark"
+                @click="markActive(m.id, m.callsign)"
+              >Als aktiv markieren</EuButton>
+            </span>
+          </li>
+        </ul>
+      </EuCard>
+      <InactiveContactDialog
+        v-if="contactTargets && data.work.inactive"
+        :targets="contactTargets"
+        :template="data.work.inactive.template"
+        @close="contactTargets = null"
+        @sent="contactTargets = null; refresh()"
+      />
+
       <!-- Filter und Suche -->
       <div class="flex flex-wrap items-center justify-between gap-2.5">
         <div
@@ -462,7 +543,7 @@ const allCount = computed(() => rows.value.length)
         </p>
       </EuCard>
       <p class="m-0 text-[13px] text-ink-dim">
-        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = Einsatz in den letzten 45 Tagen. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
+        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = in den letzten 45 Tagen bei einem Einsatz, eine Rückmeldung zu einer Mission (Ja, Später, Nein) oder von Hand als aktiv markiert. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
       </p>
     </div>
   </PortalPage>

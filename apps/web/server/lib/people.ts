@@ -103,6 +103,8 @@ export interface Person {
   joinedOn: string | null
   lastPromotionOn: string | null
   lastActiveOn: string | null
+  /** Woher „Zuletzt aktiv“ kommt: Einsatz, Rückmeldung zu einer Mission oder Eintrag (von Hand bzw. Mitgliederliste) */
+  lastActiveVia: LastActiveVia | null
   dischargedOn: string | null
   dischargeReason: string | null
   postIds: number[]
@@ -110,9 +112,15 @@ export interface Person {
   status: MemberStatus
 }
 
+export type LastActiveVia = 'operation' | 'signup' | 'entry'
+const VIA_RANK: Record<LastActiveVia, number> = { entry: 0, signup: 1, operation: 2 }
+
+/** Rückmeldungen, die als Aktivität zählen (Reserve und Urlaub setzt das Portal selbst) */
+const ACTIVE_SIGNUPS = ['yes', 'later', 'no'] as const
+
 /**
- * Alle Personen mit Status. „Zuletzt aktiv“ = letzter Einsatz bei einem Hauptevent oder der Wert aus der
- * Mitgliederliste, je nachdem, was später ist (MG-03).
+ * Alle Personen mit Status. „Zuletzt aktiv“ = das Späteste aus letztem Einsatz bei einem Hauptevent, letzter Rückmeldung
+ * zu einer Mission (Ja, Später, Nein) und dem Eintrag in der Akte (Mitgliederliste oder „Als aktiv markieren“) (MG-03).
  */
 export async function loadPeople(db: Db, opts: { ids?: number[], today?: string, ranks?: RankTable } = {}): Promise<Person[]> {
   const day = opts.today ?? today()
@@ -135,7 +143,7 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
   if (!rows.length) return []
   const ids = rows.map(r => r.id)
 
-  const [posts, leaves, lastOps] = await Promise.all([
+  const [posts, leaves, lastOps, lastSignups] = await Promise.all([
     db.select({ memberId: s.memberPost.memberId, postId: s.post.id, name: s.post.name }).from(s.memberPost)
       .innerJoin(s.post, eq(s.post.id, s.memberPost.postId))
       .where(inArray(s.memberPost.memberId, ids))
@@ -146,22 +154,30 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
       .innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
       .where(and(inArray(s.participation.memberId, ids), eq(s.operation.type, 'main_event')))
       .groupBy(s.participation.memberId),
+    db.select({ memberId: s.signup.memberId, last: max(s.signup.updatedAt) }).from(s.signup)
+      .where(and(inArray(s.signup.memberId, ids), inArray(s.signup.status, [...ACTIVE_SIGNUPS])))
+      .groupBy(s.signup.memberId),
   ])
   const postsOf = new Map<number, { postId: number, name: string }[]>()
   for (const p of posts) postsOf.set(p.memberId, [...(postsOf.get(p.memberId) ?? []), p])
   const leavesOf = new Map<number, LeavePeriod[]>()
   for (const l of leaves) leavesOf.set(l.memberId, [...(leavesOf.get(l.memberId) ?? []), l])
   const lastOf = new Map(lastOps.map(o => [o.memberId!, o.last as string | null]))
+  const signupOf = new Map(lastSignups.map(o => [o.memberId, o.last ? berlinDate(o.last) : null]))
 
   return rows.map((r) => {
-    const fromOps = lastOf.get(r.id) ?? null
-    const lastActiveOn = [r.lastActiveOn, fromOps].filter((x): x is string => !!x).sort().at(-1) ?? null
+    const candidates: [string | null | undefined, LastActiveVia][] = [[r.lastActiveOn, 'entry'], [lastOf.get(r.id), 'operation'], [signupOf.get(r.id), 'signup']]
+    // Bei gleichem Tag gewinnt der Einsatz vor der Rückmeldung vor dem Eintrag
+    const latest = candidates.filter((c): c is [string, LastActiveVia] => !!c[0])
+      .sort((a, b) => a[0].localeCompare(b[0]) || VIA_RANK[a[1]] - VIA_RANK[b[1]]).at(-1)
+    const lastActiveOn = latest?.[0] ?? null
     const onLeave = isOnLeave(leavesOf.get(r.id) ?? [], day)
     const mine = postsOf.get(r.id) ?? []
     return {
       ...r,
       rankKey: r.rankId ? ranks.byId.get(r.rankId)?.key ?? -1 : -1,
       lastActiveOn,
+      lastActiveVia: latest?.[1] ?? null,
       postIds: mine.map(p => p.postId),
       posts: mine.map(p => p.name),
       status: memberStatus({ dischargedOn: r.dischargedOn, career: r.career, lastActiveOn, onLeave }, day),
@@ -246,6 +262,7 @@ export async function memberList(db: Db, opts: { today?: string } = {}) {
       staff: staffOf(p.postIds),
       status: p.status,
       lastActiveOn: p.lastActiveOn,
+      lastActiveVia: p.lastActiveVia,
     }))
 }
 

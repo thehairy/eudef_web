@@ -11,6 +11,7 @@ import { trackingOf } from './aar-stats.ts'
 import { candidateStatusOf } from './candidates.ts'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
+import { activityInfo } from './member-activity.ts'
 import { takeoverRank } from './member-admin.ts'
 import { careerReadyMap, evaluatePromotion, promotionInputs, promotionPlans, promotionRequests } from './promotions.ts'
 import { EDITABLE_RECORD_KINDS } from './records.ts'
@@ -50,6 +51,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     firstOperationOn: ops.at(-1)?.date ?? null,
     lastPromotionOn: person.lastPromotionOn,
     lastActiveOn: person.lastActiveOn,
+    /** Herkunft von „Zuletzt aktiv“, von Hand markiert, Anschreiben (Recht person.activity) */
+    activity: await activityInfo(db, memberId, person.lastActiveVia, viewer.permissions.includes('person.activity') && !person.dischargedOn),
     dischargedOn: person.dischargedOn,
     dischargeReason: access.see.sanctions || access.self ? person.dischargeReason : null,
     isSuperuser: person.isSuperuser,

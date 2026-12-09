@@ -1,9 +1,10 @@
+import { inactiveWork } from '../../lib/member-activity'
 import { presenceOf } from '../../lib/presence'
 import { candidates, memberList, openClaims, openLeaveRequests, loadOrgUnits, orgUnitView } from '../../lib/people'
 
 /**
  * 03 Mitglieder (MG-01): Liste für alle Mitglieder, dazu die Arbeitsbereiche je nach Recht:
- * Anwärter aufnehmen, Urlaubsanträge, Discord-Zuordnungen (MG-04, MG-05, MG-07).
+ * Anwärter aufnehmen, Urlaubsanträge, Discord-Zuordnungen (MG-04, MG-05, MG-07), Inaktive anschreiben.
  */
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
@@ -20,6 +21,7 @@ export default defineEventHandler(async (event) => {
       onboard: can('member.onboard') ? { candidates: await candidates(db) } : null,
       leave: can('person.leave') ? await openLeaveRequests(db) : null,
       claims: can('person.discord') ? await openClaims(db) : null,
+      inactive: can('person.activity') ? await inactiveWork(db) : null,
     },
   }
 })
