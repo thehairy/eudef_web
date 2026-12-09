@@ -3,13 +3,13 @@
  * Entwicklerportal › 03 GitHub: ein PR des Portal-Repos im Detail (Schublade rechts). Stand, Checks, Stack, Dateien,
  * Commits, Beschreibung, und Mergen direkt aus dem Portal. Bei gestapelten PRs merged GitHub alles bis hier auf einmal
  * (der oberste nimmt den ganzen Stack mit). Gemergt wird immer mit Merge-Commit; das Ergebnis fragt die Schublade alle
- * 2 Sekunden ab, bis GitHub fertig ist.
+ * 2 Sekunden ab, bis GitHub fertig ist. Darüber der Testvermerk (getestet/fehlerhaft, optional mit BUG-Ticket).
  */
 import { mergeRunText, type MergeRunState } from '@eudef/domain'
 import { apiError, fmtAgo, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ number: number }>()
-const emit = defineEmits<{ close: [], merged: [] }>()
+const emit = defineEmits<{ close: [], merged: [], reviewed: [] }>()
 const toast = useToast()
 
 const { data, error, pending } = useFetch(() => `/api/dev/github/pulls/${props.number}`)
@@ -28,6 +28,11 @@ async function reload() {
   finally {
     reloading.value = false
   }
+}
+
+async function onReviewed() {
+  await reload()
+  emit('reviewed')
 }
 
 const STATE_LABEL = { open: 'Offen', closed: 'Geschlossen', merged: 'Gemergt' } as const
@@ -242,6 +247,15 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey))
           <span v-else>geändert {{ fmtWhen(data.updatedAt) }}</span>
         </div>
       </header>
+
+      <!-- Testvermerk -->
+      <DevPullTest
+        :number="number"
+        :sha="data.head.sha"
+        :reviews="data.reviews"
+        :open="data.state === 'open'"
+        @changed="onReviewed"
+      />
 
       <!-- Mergen -->
       <section

@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "ca412bf7-b9e1-4756-86b0-5c405040927a",
+  "id": "e251d1a4-ffa8-460f-9c43-1a3c7e165b88",
   "prevId": "a6670276-6445-4227-84ad-889d0c0ded8a",
   "tables": {
     "account_setting": {
@@ -895,7 +895,7 @@
         },
         "tuning": {
           "name": "tuning",
-          "type": "enum('mhz','kanal','preset')",
+          "type": "enum('mhz','kanal')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
@@ -939,27 +939,6 @@
         "channels": {
           "name": "channels",
           "type": "smallint unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "step_khz": {
-          "name": "step_khz",
-          "type": "smallint unsigned",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "channel_label": {
-          "name": "channel_label",
-          "type": "varchar(16)",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "free_label": {
-          "name": "free_label",
-          "type": "varchar(16)",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -16802,6 +16781,117 @@
       "compositePrimaryKeys": {
         "github_change_id": {
           "name": "github_change_id",
+          "columns": [
+            "id"
+          ]
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraint": {}
+    },
+    "github_pull_review": {
+      "name": "github_pull_review",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": true
+        },
+        "number": {
+          "name": "number",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "verdict": {
+          "name": "verdict",
+          "type": "enum('tested','broken')",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "comment": {
+          "name": "comment",
+          "type": "varchar(2000)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "''"
+        },
+        "head_sha": {
+          "name": "head_sha",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "member_id": {
+          "name": "member_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "wish_id": {
+          "name": "wish_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "datetime(3)",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "(CURRENT_TIMESTAMP(3))"
+        }
+      },
+      "indexes": {
+        "github_pull_review_number_idx": {
+          "name": "github_pull_review_number_idx",
+          "columns": [
+            "number",
+            "created_at"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "github_pull_review_member_id_member_id_fk": {
+          "name": "github_pull_review_member_id_member_id_fk",
+          "tableFrom": "github_pull_review",
+          "tableTo": "member",
+          "columnsFrom": [
+            "member_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "github_pull_review_wish_id_portal_wish_id_fk": {
+          "name": "github_pull_review_wish_id_portal_wish_id_fk",
+          "tableFrom": "github_pull_review",
+          "tableTo": "portal_wish",
+          "columnsFrom": [
+            "wish_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "github_pull_review_id": {
+          "name": "github_pull_review_id",
           "columns": [
             "id"
           ]
