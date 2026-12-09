@@ -19,8 +19,9 @@ const active = computed(() => data.value?.active ?? null)
 const expired = computed(() => route.query.abgelaufen === '1' && !active.value)
 
 /* Personensuche: nur, wen man ansehen darf (der Server lässt andere Superuser und Entlassene weg); kurz entprellt */
-const q = ref('')
-const query = ref('')
+/* ?q=<Rufname> füllt die Suche vor (z. B. aus 11 Im Portal › „Als … ansehen“) */
+const q = ref(typeof route.query.q === 'string' ? route.query.q : '')
+const query = ref(q.value.trim())
 let debounce: ReturnType<typeof setTimeout> | undefined
 watch(q, (v) => {
   clearTimeout(debounce)

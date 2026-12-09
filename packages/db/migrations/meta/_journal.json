@@ -533,6 +533,13 @@
       "when": 1796818346892,
       "tag": "0077_mission_discord_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "5",
+      "when": 1796830888156,
+      "tag": "0078_presence_live",
+      "breakpoints": true
     }
   ]
 }

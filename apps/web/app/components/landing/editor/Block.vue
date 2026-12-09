@@ -37,6 +37,7 @@ function moveItem(i: number, d: -1 | 1) {
       :items="tabs"
       label="Baustein bearbeiten"
       testid-prefix="landing-tab-"
+      :presence="false"
       class="px-3"
     />
     <div class="flex flex-col gap-4 px-4 py-4">

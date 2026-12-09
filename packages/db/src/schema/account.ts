@@ -1,4 +1,4 @@
-import { boolean, index, json, mysqlEnum, mysqlTable, smallint, varchar } from 'drizzle-orm/mysql-core'
+import { boolean, index, json, mysqlEnum, mysqlTable, primaryKey, smallint, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, flag, fk, instant, pk, updatedAt } from './_columns.ts'
 import { devViewAs } from './dev.ts'
 import { member } from './member.ts'
@@ -102,6 +102,54 @@ export const memberPresence = mysqlTable('member_presence', {
   dashboardSeenAt: instant(),
   /** Beginn des Rückblicks im laufenden Besuch; bleibt beim Neuladen stehen */
   dashboardSince: instant(),
+})
+
+/**
+ * Entwicklerportal › 11 Im Portal: ein offenes Portal-Fenster (Tab) mit Ort, Gerät und Stand. Der Herzschlag schreibt
+ * die Zeile; der Job presence:tick löscht sie 30 Minuten nach dem letzten Herzschlag. Keine IP, kein voller Browser-Kennstring.
+ * `path` ist die Route ohne Abfrage; Kennungen außer Missionen sind durch :id ersetzt (wessen Akte, bleibt offen).
+ */
+export const presenceClient = mysqlTable('presence_client', {
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Zufällige Kennung des Tabs (sessionStorage) */
+  clientId: varchar({ length: 40 }).notNull(),
+  startedAt: instant().notNull(),
+  lastSeenAt: instant().notNull(),
+  lastActiveAt: instant(),
+  /** null = Erfassung von Seite und Reiter ist aus */
+  path: varchar({ length: 160 }),
+  tab: varchar({ length: 160 }),
+  placeSince: instant(),
+  /** Fokus in einem Eingabefeld und kürzlich getippt */
+  typing: flag(),
+  device: mysqlEnum(['desktop', 'phone', 'tablet']).notNull().default('desktop'),
+  browser: varchar({ length: 24 }).notNull().default(''),
+  os: varchar({ length: 24 }).notNull().default(''),
+  viewport: varchar({ length: 16 }).notNull().default(''),
+  /** Als App installiert (PWA, display-mode standalone) */
+  app: flag(),
+  /** Nuxt-Build des Tabs; ≠ Build des Servers = alter Stand */
+  build: varchar({ length: 64 }).notNull().default(''),
+  /** Abstürze, die dieser Tab ans Fehlerprotokoll gemeldet hat */
+  errors: smallint({ unsigned: true }).notNull().default(0),
+  /** „Zum Neuladen auffordern“: die nächste Herzschlag-Antwort sagt dem Tab Bescheid */
+  nudgedAt: instant(),
+}, t => [primaryKey({ columns: [t.memberId, t.clientId] }), index('presence_client_seen_idx').on(t.lastSeenAt)])
+
+/** Spur der letzten 30 Minuten: ein Eintrag je Seiten- oder Reiterwechsel, danach gelöscht */
+export const presenceTrail = mysqlTable('presence_trail', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  path: varchar({ length: 160 }).notNull(),
+  tab: varchar({ length: 160 }),
+  at: instant().notNull(),
+}, t => [index('presence_trail_member_idx').on(t.memberId, t.at), index('presence_trail_at_idx').on(t.at)])
+
+/** Verlauf ohne Namen: höchste Zahl gleichzeitig im Portal je 15 Minuten, 30 Tage */
+export const presenceSample = mysqlTable('presence_sample', {
+  bucket: instant().primaryKey(),
+  online: smallint({ unsigned: true }).notNull().default(0),
+  present: smallint({ unsigned: true }).notNull().default(0),
 })
 
 /**
