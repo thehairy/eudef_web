@@ -3,13 +3,24 @@
  * Schublade › Aktivität: Reiter Alle / Kommentare / Verlauf (neueste oben) und darunter der Kommentar für das nächste
  * Speichern: „An die Person“ geht mit Stand und sichtbaren Feldern in EINE Nachricht, „Interne Notiz“ sehen nur
  * Superuser (@Name gibt einem Superuser eine Glocke). Schnellantworten kommen aus Konfiguration › Vorlagen.
+ * Eigene Kommentare lassen sich nachträglich ändern (sofort gespeichert, ohne Benachrichtigung, mit „bearbeitet“).
  */
 import { fmtWhen } from '~/utils/format'
 import { ticketInitials, type TicketDraft } from '~/utils/tickets'
 import type { BoardData, BoardWish } from '~/utils/wish-types'
 
 const draft = defineModel<TicketDraft>('draft', { required: true })
-const props = defineProps<{ data: BoardData, wish: BoardWish }>()
+const props = defineProps<{ data: BoardData, wish: BoardWish, myId: number | null }>()
+const emit = defineEmits<{ changed: [] }>()
+/** Kommentar, der gerade bearbeitet wird */
+const editing = ref<number | null>(null)
+watch(() => props.wish.id, () => {
+  editing.value = null
+})
+function edited() {
+  editing.value = null
+  emit('changed')
+}
 
 type Tab = 'all' | 'comments' | 'history'
 const tab = ref<Tab>('all')
@@ -159,10 +170,36 @@ const parts = (body: string) => body.split(/(@[\p{L}\d_.-]+)/u).map(t => ({ t, a
             class="min-w-0 flex-1 rounded-sm border px-3 py-2"
             :class="e.internal ? 'border-dashed border-gold-line bg-[rgba(224,164,58,0.08)]' : e.fromMember ? 'border-accent bg-accent-soft' : 'border-line bg-surface-200'"
           >
-            <div class="mb-1 font-mono text-[11px] text-ink-dim">
-              {{ e.by }} · {{ e.internal ? 'intern' : e.fromMember ? 'Nachfrage' : `an ${wish.by ?? 'die Person'}` }} · {{ fmtWhen(e.createdAt) }}
+            <div class="mb-1 flex items-baseline gap-2 font-mono text-[11px] text-ink-dim">
+              <span class="min-w-0 flex-1">
+                {{ e.by }} · {{ e.internal ? 'intern' : e.fromMember ? 'Nachfrage' : `an ${wish.by ?? 'die Person'}` }} · {{ fmtWhen(e.createdAt) }}<span
+                  v-if="e.editedAt"
+                  :title="`Bearbeitet ${fmtWhen(e.editedAt)}`"
+                  data-testid="wish-entry-edited"
+                > · bearbeitet</span>
+              </span>
+              <button
+                v-if="myId !== null && e.authorId === myId && editing !== e.id"
+                type="button"
+                class="shrink-0 font-sans text-[12px] font-semibold text-ink-muted hover:text-ink"
+                :aria-label="`${e.internal ? 'Notiz' : 'Nachricht'} bearbeiten`"
+                data-testid="wish-entry-edit-open"
+                @click="editing = e.id"
+              >
+                Bearbeiten
+              </button>
             </div>
-            <div class="break-words whitespace-pre-line">
+            <WishEntryEdit
+              v-if="editing === e.id"
+              :body="e.body"
+              :url="`/api/admin/wishes/${wish.id}/entries/${e.id}`"
+              @saved="edited"
+              @cancel="editing = null"
+            />
+            <div
+              v-else
+              class="break-words whitespace-pre-line"
+            >
               <span
                 v-for="(p, i) in parts(e.body)"
                 :key="i"

@@ -68,7 +68,9 @@ export async function seedPersonnelMission(db: Database, variant: 1 | 2, name: s
   await takeSlot(db, { id: ids.gunner, callsign: '', permissions: [] }, r.id, 'alpha:1')
   const y = new Date(Date.now() - 864e5).toISOString().slice(0, 10)
   const off = new Date(`${y}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }) === '13' ? 1 : 2
-  await db.update(s.mission).set({ startsAt: new Date(`${y}T${String(19 - off).padStart(2, '0')}:00:00Z`), endsAt: new Date(`${y}T${String(22 - off).padStart(2, '0')}:00:00Z`) }).where(eq(s.mission.id, r.id))
+  const endsAt = new Date(`${y}T${String(22 - off).padStart(2, '0')}:00:00Z`)
+  // Beendet (closedAt): erst dann öffnet der AAR
+  await db.update(s.mission).set({ startsAt: new Date(`${y}T${String(19 - off).padStart(2, '0')}:00:00Z`), endsAt, closedAt: endsAt }).where(eq(s.mission.id, r.id))
   return { id: r.id, title, ids }
 }
 

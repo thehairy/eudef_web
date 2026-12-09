@@ -34,11 +34,13 @@ describe('Missions-Bingo: Verweise und Texte', () => {
 })
 
 describe('Missions-Bingo: Phase', () => {
-  const m = { status: 'published', startsAt: new Date('2026-12-11T19:00:00Z'), endsAt: new Date('2026-12-11T22:00:00Z') }
+  const m = { status: 'published', startsAt: new Date('2026-12-11T19:00:00Z'), endsAt: new Date('2026-12-11T22:00:00Z'), closedAt: new Date('2026-12-11T22:00:00Z') as Date | null }
   it('vor Beginn, während, danach', () => {
     expect(bingoPhase(m, new Date('2026-12-11T18:59:00Z'))).toBe('pre')
     expect(bingoPhase(m, new Date('2026-12-11T19:00:00Z'))).toBe('live')
     expect(bingoPhase(m, new Date('2026-12-11T22:00:00Z'))).toBe('over')
+    // Überziehung: läuft weiter, bis die Mission abgeschlossen ist
+    expect(bingoPhase({ ...m, closedAt: null }, new Date('2026-12-11T22:30:00Z'))).toBe('live')
     expect(bingoPhase({ ...m, status: 'ended' }, new Date('2026-12-11T20:00:00Z'))).toBe('over')
   })
   it('spielt nicht bei Entwürfen und abgesagten Missionen', () => {

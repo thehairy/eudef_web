@@ -8,11 +8,11 @@
 import { fmtBytes } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 import {
-  fieldsForKind, openRequiredFor, presetsFor, sameFieldValue, TICKET_LINK_LABEL, type TicketDraft, ticketDraftOf, ticketStage,
+  checkMove, fieldsForKind, openRequiredFor, presetsFor, sameFieldValue, TICKET_LINK_LABEL, type TicketDraft, ticketDraftOf, ticketStage,
 } from '~/utils/tickets'
 import type { BoardData, BoardWish, WishPull } from '~/utils/wish-types'
 import {
-  WISH_FILES, WISH_KIND_LABEL, WISH_KIND_PREFIX, WISH_PRIORITY_LABEL, WISH_PULL_LABEL, wishKeyClass, wishPullVariant,
+  WISH_KIND_LABEL, WISH_KIND_PREFIX, WISH_PRIORITY_LABEL, WISH_PULL_LABEL, wishKeyClass, wishPullVariant,
 } from '~/utils/wishes'
 
 const props = defineProps<{ wish: BoardWish, data: BoardData, myId: number | null }>()
@@ -53,7 +53,10 @@ const changes = computed<Change[]>(() => {
   const push = (text: string, sees = false) => out.push({ text, sees })
   if (x.kind !== w.kind) push(`Art ${WISH_KIND_LABEL[w.kind]} → ${WISH_KIND_LABEL[x.kind]}: neue Nummer ${WISH_KIND_PREFIX[x.kind]}-…, ${w.key} leitet weiter`, true)
   if (x.title.trim() && x.title.trim() !== w.title) push('Titel', true)
-  if (toStage.value.id !== fromStage.value.id) push(`Stand ${fromStage.value.name} → ${toStage.value.name}`, toStage.value.base !== w.status)
+  if (toStage.value.id !== fromStage.value.id) {
+    const t = moveCheck.value.transition
+    push(`${t ? `${t.name}: ` : ''}Stand ${fromStage.value.name} → ${toStage.value.name}`, toStage.value.base !== w.status || asking.value)
+  }
   if (x.priority !== w.priority) push(`Priorität → ${WISH_PRIORITY_LABEL[x.priority]}`)
   const was = w.assignees.map(a => a.id)
   const added = x.assigneeIds.filter(id => !was.includes(id))
@@ -89,17 +92,25 @@ const ruleNotes = computed(() => {
   const out: string[] = []
   const w = props.wish
   if (dupRule.value) out.push(`Regel Duplikat: Stand → Abgelehnt mit Hinweis auf ${dupRule.value.key}`)
-  if (toStage.value.base === 'progress' && (w.status === 'new' || w.status === 'planned') && sysOn('subtasks')) {
+  if (toStage.value.base === 'progress' && !toStage.value.wait && (w.status === 'new' || w.status === 'planned') && sysOn('subtasks')) {
     for (const p of presetsFor(cfg.value, d.value.kind, d.value.component).filter(p => p.auto === 'progress')) out.push(`Preset „${p.name}“ kommt automatisch dazu`)
   }
   return out
 })
 const dirty = computed(() => changes.value.length > 0)
 const sees = computed(() => changes.value.filter(c => c.sees))
-const notifies = computed(() => !!props.wish.by && (sees.value.length > 0 || !!dupRule.value))
+const notifies = computed(() => !!props.wish.by && !(props.wish.memberId === props.myId) && (sees.value.length > 0 || !!dupRule.value))
 const uploading = computed(() => d.value.files.some(f => !f.id && !f.error))
 /** Offene Pflichtpunkte beim Wechsel nach „Im Test“/„Umgesetzt“: fragen nur nach */
 const openReq = computed(() => (toStage.value.id !== fromStage.value.id ? openRequiredFor(d.value.checklist, toStage.value) : []))
+/** Workflow: streng nur Übergänge, Pflichtnachricht (Rückfrage) – wie der Server prüft */
+const moveCheck = computed(() => checkMove(cfg.value, d.value.kind, fromStage.value.id, toStage.value.id, {
+  transitionId: d.value.transition,
+  publicComment: !!d.value.comment.trim() && !d.value.internal,
+  hasMember: !!props.wish.by && !(props.wish.memberId === props.myId),
+}))
+/** Mit diesem Speichern geht eine Rückfrage an die Person */
+const asking = computed(() => toStage.value.wait && !fromStage.value.wait && !!props.wish.by && !(props.wish.memberId === props.myId))
 const blockedBy = computed(() => d.value.links.filter(l => l.view === 'blockedBy' && l.status !== 'done' && l.status !== 'declined'))
 const epic = computed(() => (sysOn('epic') ? props.data.epics.find(e => e.id === d.value.epicId) ?? null : null))
 
@@ -143,6 +154,7 @@ function bodyOf(): Record<string, unknown> {
   if (x.kind !== w.kind) b.kind = x.kind
   if (x.title.trim() && x.title.trim() !== w.title) b.title = x.title.trim()
   if (toStage.value.id !== fromStage.value.id) b.stage = toStage.value.id
+  if (b.stage && x.transition) b.transition = x.transition
   if (x.priority !== w.priority) b.priority = x.priority
   if (idList(x.assigneeIds) !== idList(w.assignees.map(a => a.id))) b.assigneeIds = x.assigneeIds
   if (x.component !== w.component) b.component = x.component
@@ -610,7 +622,6 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             </ul>
             <WishFilePicker
               v-model="d.files"
-              :max="Math.max(0, WISH_FILES.maxPerTicket - wish.files.length)"
               with-internal
             />
           </section>
@@ -619,6 +630,8 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             v-model:draft="d"
             :data="data"
             :wish="wish"
+            :my-id="myId"
+            @changed="emit('saved')"
           />
         </div>
 
@@ -634,6 +647,14 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
     </div>
 
     <div class="border-t border-line bg-surface-100 px-5 py-3">
+      <EuNotice
+        v-if="moveCheck.error"
+        variant="warn"
+        class="mb-2"
+        data-testid="ticket-move-error"
+      >
+        {{ moveCheck.error }}{{ moveCheck.needsComment ? ` Schreib sie unter Aktivität (nicht als interne Notiz).` : '' }}
+      </EuNotice>
       <EuNotice
         v-if="openReq.length"
         variant="warn"
@@ -656,7 +677,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <span
           class="text-accent-text"
           data-testid="wish-notify-line"
-        ><EuGlyph name="arrow-right" /> {{ notifies ? `genau 1 Benachrichtigung an ${wish.by}${sees.length ? ` (${sees.map(c => c.text.split(':')[0]).join(', ')})` : ''}` : `keine Benachrichtigung an ${wish.by ?? 'die einreichende Person'}` }}</span>
+        ><EuGlyph name="arrow-right" /> {{ notifies ? `genau 1 Benachrichtigung an ${wish.by}${asking ? ' („Rückfrage an dich“)' : ''}${sees.length ? ` (${sees.map(c => c.text.split(':')[0]).join(', ')})` : ''}` : `keine Benachrichtigung an ${wish.by ?? 'die einreichende Person'}` }}</span>
       </div>
       <div class="flex flex-wrap items-center gap-2">
         <EuButton
@@ -698,7 +719,7 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         </EuButton>
         <EuButton
           variant="primary"
-          :disabled="!dirty || busy || uploading"
+          :disabled="!dirty || busy || uploading || !!moveCheck.error"
           data-testid="wish-save"
           @click="save"
         >

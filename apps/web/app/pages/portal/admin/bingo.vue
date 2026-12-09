@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * Adminpanel › Portal & Rechte › Bingo (nur Superuser): Missions-Bingo an/aus (Standard aus), wie viele Einsprüche
+ * Adminpanel › Portal & Rechte › Bingo (Superuser und Recht „Bingo verwalten“): Missions-Bingo an/aus (Standard aus), wie viele Einsprüche
  * eine Meldung zurücknehmen, automatische Felder, Feldpool moderieren. Der Discord-Post mit dem Ergebnis wird wie die
  * anderen Posts unter Verbindungen → Discord eingestellt (Standard aus).
  */
@@ -43,7 +43,7 @@ async function save() {
       v-if="error"
       class="p-6 text-ink-muted"
     >
-      Nur Superuser.
+      Nur mit dem Recht „Bingo verwalten“.
     </EuCard>
     <div
       v-else-if="data"

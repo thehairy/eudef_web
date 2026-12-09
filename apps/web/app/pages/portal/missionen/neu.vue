@@ -226,6 +226,8 @@ const errors = computed(() => [
   ...(warnings.value.some(w => w.max) ? ['Begrenzung überschritten.'] : []),
 ])
 const busy = ref(false)
+/** Kommentar für die Genehmigung (nur wenn die Slotliste eine braucht) */
+const approvalNote = ref('')
 async function publish() {
   busy.value = true
   if (draftTimer) clearTimeout(draftTimer)
@@ -234,7 +236,7 @@ async function publish() {
   try {
     const r = await $fetch('/api/missions', {
       method: 'POST',
-      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value },
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value, approvalNote: issues.value.length ? approvalNote.value : '' },
     })
     published = true
     toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
@@ -563,6 +565,19 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             >
               {{ issues.map(i => i.text).join(' · ') }}
             </EuNotice>
+            <EuField
+              v-if="issues.length"
+              label="Kommentar für die Genehmigung (optional)"
+              hint="Warum brauchst du die Abweichung? Sehen alle, die genehmigen dürfen."
+            >
+              <EuInput
+                v-model="approvalNote"
+                as="textarea"
+                rows="2"
+                maxlength="1000"
+                data-testid="mission-approval-note"
+              />
+            </EuField>
             <EuButton
               variant="primary"
               :disabled="busy || errors.length > 0"

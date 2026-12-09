@@ -63,6 +63,8 @@ export interface MissionCreateInput extends MissionDetailsInput {
   limitsOverridden: boolean
   /** Feste Inhaber aus der Slotliste übernehmen (Standard); mit false startet die Mission ohne feste Besetzung */
   useFixedHolders?: boolean
+  /** Kommentar für die Genehmigung, wenn die Slotliste eine braucht (z. B. Begrenzung bewusst missachtet) */
+  approvalNote?: string
   briefing?: unknown
 }
 
@@ -203,6 +205,8 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         schedule: d.schedule,
         publishedAt: status === 'published' ? now : null,
         limitsOverridden: input.limitsOverridden,
+        approvalNote: status === 'pending_approval' ? (input.approvalNote ?? '').trim().slice(0, 1000) : '',
+        approvalNoteById: status === 'pending_approval' && input.approvalNote?.trim() ? v.id : null,
         sourceTeamSetId: input.teamSetId,
         radio: await missionRadio(tx, input, groups),
         changedById: v.id,
@@ -217,6 +221,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         id = m.id
         await tx.update(s.mission).set(values).where(eq(s.mission.id, id))
         await tx.delete(s.slotAssignment).where(eq(s.slotAssignment.missionId, id))
+        await tx.delete(s.slotGuest).where(eq(s.slotGuest.missionId, id))
         await tx.update(s.missionRejection).set({ seenAt: now }).where(eq(s.missionRejection.missionId, id))
       }
       else {
@@ -309,6 +314,8 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       title: input.title.trim().slice(0, 255),
       startsAt: d.startsAt,
       endsAt: d.endsAt,
+      // Ende in die Zukunft verschoben: die abgeschlossene (noch nicht ausgewertete) Mission läuft wieder
+      ...(m.status === 'published' && m.closedAt && d.endsAt > now ? { closedAt: null } : {}),
       mapId: input.mapId,
       mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
       loadoutId: input.loadoutId,

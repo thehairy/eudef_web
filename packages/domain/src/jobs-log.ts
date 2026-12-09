@@ -72,6 +72,7 @@ const JOB_INFO: Record<string, JobInfo> = {
       return `${de(placed)} verteilt in ${r.length} ${r.length === 1 ? 'Mission' : 'Missionen'}`
     },
   },
+  'missions:close': { text: 'Missionen automatisch abschließen (wenn eingestellt)', fields: { closed: 'abgeschlossen' } },
   'discord:outbox': { text: 'Discord-Nachrichten verschicken', fields: { sent: 'verschickt', failed: 'verworfen' } },
   'push:send': { text: 'Glocke als Web-Push', fields: { sent: 'zugestellt', removed: 'Abos gelöscht', errors: 'Fehler' } },
   'discord:roles': { text: 'Discord-Rollen abgleichen', fields: { applied: 'Rollen geändert', errors: 'Fehler' } },

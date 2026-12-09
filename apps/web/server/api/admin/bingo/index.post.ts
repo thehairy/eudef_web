@@ -8,9 +8,9 @@ const Body = z.object({
   auto: z.object(Object.fromEntries(BINGO_AUTO.map(k => [k, z.boolean()])) as Record<(typeof BINGO_AUTO)[number], z.ZodBoolean>),
 })
 
-/** Missions-Bingo an/aus und Regeln (nur Superuser) */
+/** Missions-Bingo an/aus und Regeln (Superuser und Recht bingo.manage) */
 export default defineEventHandler(async (event) => {
-  const auth = await requireSuperuser(event)
+  const auth = await requirePermission(event, 'bingo.manage')
   const body = await readValidatedBody(event, Body.parse)
   const db = useDb()
   await runService(() => saveBingoSettings(db, actorOf(auth), body as BingoSettings))

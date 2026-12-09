@@ -7,8 +7,8 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, isNull, like, loadSlotList, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
-  approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
-  takeOverSlot, takeSlot, type Viewer, zeusAssign,
+  approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setApprovalNote, setGroupOpen, setReserve, setSignup,
+  takeOverSlot, takeSlot, type Viewer, zeusAssign, zeusGuest, zeusRemove,
 } from '../../server/lib/mission-actions.ts'
 import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, setPresetDisabled, setStandardTeamSet, setTeamSetDisabled, templateData } from '../../server/lib/mission-admin.ts'
 import { createMission, type MissionCreateInput, wizardData } from '../../server/lib/mission-create.ts'
@@ -276,8 +276,24 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     const groups = baseGroups()
     groups.push(group('sierra', 'Sierra', [slot(ids.rifle!)], { kind: 'unterstuetzung', mode: 'on_demand' }))
     const r = await createMission(db, zeus, input({ title: `${tag} Zufall`, groups }))
-    const res = await randomSlot(db, viewer('muster'), r.id, {}, new Date(), () => 0.99)
-    expect(['alpha:0', 'alpha:1', 'alpha:2']).toContain(res.key)
+    // Discord: „Per Zufall eingeteilt“ als Direktnachricht mit dem Slot (Standard an)
+    const dcId = `8${String(Date.now()).padStart(17, '0')}`
+    await db.insert(s.externalIdentity).values({ memberId: ids.muster!, provider: 'discord', externalId: dcId, confirmedAt: new Date() })
+    try {
+      const res = await randomSlot(db, viewer('muster'), r.id, {}, new Date(), () => 0.99)
+      expect(['alpha:0', 'alpha:1', 'alpha:2']).toContain(res.key)
+      const dms = (await db.select().from(s.outbox).where(eq(s.outbox.kind, 'discord.dm')))
+        .filter(o => (o.payload as { discordId?: string }).discordId === dcId)
+      expect(dms).toHaveLength(1)
+      const text = JSON.stringify(dms[0]!.payload)
+      expect(text).toContain('per Zufall')
+      expect(text).toContain('Zufälliger Slot')
+      expect(text).toContain(`${tag} Zufall`)
+      await db.delete(s.outbox).where(inArray(s.outbox.id, dms.map(o => o.id)))
+    }
+    finally {
+      await db.delete(s.externalIdentity).where(eq(s.externalIdentity.externalId, dcId))
+    }
     await setSignup(db, viewer('neu'), r.id, { status: 'yes', comment: '' })
     await setSignup(db, viewer('ersatz'), r.id, { status: 'yes', comment: '' })
     const auto = await autoAssign(db, zeus, r.id)
@@ -306,6 +322,66 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     finally {
       await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
     }
+  })
+
+  it('Kommentar zur Genehmigung: beim Speichern, nachträglich änderbar, nach der Genehmigung weg und im Verlauf', async () => {
+    const limit = await insertId(db.insert(s.slotLimit).values({ scope: 'gruppe', perRole: false, max: 1, note: tag }))
+    await db.insert(s.slotLimitRole).values({ limitId: limit, roleId: ids.medic! })
+    try {
+      const r = await createMission(db, zeus, input({ title: `${tag} Kommentar` }))
+      const groups = await loadSlotList(db, { missionId: r.id })
+      groups.find(g => g.key === 'alpha')!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
+      const ok = await saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: true, announce: false, approvalNote: '  Zweiter Sani für lange Mission  ' })
+      expect(ok.needsApproval).toBe(true)
+      let page = (await missionPage(db, r.id, { memberId: ids.muster!, permissions: ['mission.approve'] }))!
+      expect(page.approval.note).toEqual({ text: 'Zweiter Sani für lange Mission', by: `${tag}-zeus` })
+      await expectError(setApprovalNote(db, viewer('muster', ['mission.approve']), r.id, 'fremd'), 403)
+      await setApprovalNote(db, zeus, r.id, 'Geändert')
+      await approveMission(db, zeus, r.id)
+      page = (await missionPage(db, r.id, { memberId: ids.zeus!, permissions: ALL }))!
+      expect(page.approval.note).toBeNull()
+      expect(page.missionLog.find(l => l.kind === 'approved')!.items).toContain('Kommentar: „Geändert“')
+      await expectError(setApprovalNote(db, zeus, r.id, 'zu spät'), 409)
+      // Mission anlegen mit Kommentar
+      const g = baseGroups()
+      g[1]!.slots[0]!.areaId = ids.areaMed!
+      const r2 = await createMission(db, zeus, input({ title: `${tag} Kommentar 2`, groups: g, approvalNote: 'Bereich bewusst' }))
+      expect(r2.pending).toBe(true)
+      expect((await loadMissionState(db, r2.id))!.m.approvalNote).toBe('Bereich bewusst')
+    }
+    finally {
+      await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
+    }
+  })
+
+  it('Gast per Freitext: belegt den Slot, verdrängt bzw. wird verdrängt, nur die Leitung, Gastname intern', async () => {
+    const r = await createMission(db, zeus, input({ title: `${tag} Gast` }))
+    await takeSlot(db, viewer('muster'), r.id, 'alpha:0')
+    await expectError(zeusGuest(db, viewer('probe', ['mission.create']), r.id, 'alpha:1', 'Gast'), 403)
+    await expectError(zeusGuest(db, zeus, r.id, 'alpha:1', '   '), 400)
+    await zeusGuest(db, zeus, r.id, 'alpha:1', '  Gast   Eins ')
+    // Mitglied auf dem Slot wird durch den Gast ausgetragen
+    await zeusGuest(db, zeus, r.id, 'alpha:0', 'Gast Zwei')
+    let st = (await loadMissionState(db, r.id))!
+    expect(st.guests).toEqual({ 'alpha:0': 'Gast Zwei', 'alpha:1': 'Gast Eins' })
+    expect(st.assignment['alpha:0']).toBeUndefined()
+    await expectError(takeSlot(db, viewer('muster'), r.id, 'alpha:1'), 409, 'besetzt')
+    // Ansicht: Kachel belegt, Gast markiert, fest; Liste zählt den Gast mit
+    const page = (await missionPage(db, r.id, { memberId: ids.muster!, permissions: [] }))!
+    const tile = page.groups.find(g => g.key === 'alpha')!.slots[1]!
+    expect(tile).toMatchObject({ state: 'taken', guest: true, occupant: { id: 0, callsign: 'Gast Eins' }, holder: { chip: 'GAST', fest: true }, action: null })
+    expect(page.participants.some(p => p.callsign === 'Gast Eins')).toBe(false)
+    const card = (await missionList(db, { memberId: ids.muster!, permissions: [] })).upcoming.find(c => c.id === r.id)!
+    expect(card.slots.filled).toBe(3) // Hauptzeus + 2 Gäste
+    // Zeus teilt ein Mitglied auf den Gast-Slot ein → Gast weg; Entfernen nimmt den anderen Gast raus
+    await zeusAssign(db, zeus, r.id, 'alpha:1', ids.muster!)
+    await zeusRemove(db, zeus, r.id, 'alpha:0')
+    st = (await loadMissionState(db, r.id))!
+    expect(st.guests).toEqual({})
+    expect(st.assignment['alpha:1']).toBe(ids.muster)
+    const log = (await missionPage(db, r.id, { memberId: ids.zeus!, permissions: ALL }))!.missionLog.map(l => l.text)
+    expect(log.some(x => x.includes('Gast „Gast Eins“') && x.includes('eingetragen'))).toBe(true)
+    expect(log.some(x => x.includes('Gast „Gast Zwei“') && x.includes('entfernt'))).toBe(true)
   })
 
   it('Zum Missionsbeginn verteilt der Worker alle „Ja“ ohne Slot, genau einmal (MI-25)', async () => {

@@ -35,7 +35,30 @@ const changedKeys = computed(() => new Set(data.value && draft.value
 const key = ref<MessageKey>('mission.intro')
 const def = computed(() => data.value?.catalog.find(d => d.key === key.value) ?? null)
 const cur = computed(() => draft.value?.[key.value] ?? null)
-const groups = computed(() => (data.value?.groups ?? []).map(g => ({ ...g, items: (data.value?.catalog ?? []).filter(d => d.group === g.key) })))
+// Nachrichten mit „eigenem Text“ (z. B. 2nd UP) stehen nicht selbst in der Liste, sondern unter ihrer Hauptnachricht
+const groups = computed(() => (data.value?.groups ?? []).map(g => ({ ...g, items: (data.value?.catalog ?? []).filter(d => d.group === g.key && !d.splitOf) })))
+
+/* ---------- Eigener Text für den zweiten Fall (z. B. 2nd UP) ---------- */
+const baseKey = computed<MessageKey>(() => (def.value?.splitOf as MessageKey | undefined) ?? key.value)
+const splitDef = computed(() => data.value?.catalog.find(d => d.key === baseKey.value)?.split ?? null)
+const splitOn = computed({
+  get: () => !!draft.value?.[baseKey.value].split,
+  set: (on: boolean) => {
+    const sd = splitDef.value
+    if (!draft.value || !sd) return
+    const base = draft.value[baseKey.value]
+    base.split = on
+    const child = draft.value[sd.key as MessageKey]
+    const childDef = data.value?.catalog.find(d => d.key === sd.key)
+    // Beim Einschalten startet der eigene Text mit der bisherigen Vorlage, solange er noch nie geändert wurde
+    if (on && childDef && JSON.stringify(child) === JSON.stringify(childDef.defaults)) {
+      Object.assign(child, clone({ format: base.format, text: base.text, embed: base.embed, components: base.components, ping: base.ping, pingRoleId: base.pingRoleId }))
+    }
+    key.value = on ? sd.key as MessageKey : baseKey.value
+  },
+})
+const splitTabs = computed(() => (splitDef.value ? [{ key: baseKey.value, label: splitDef.value.own }, { key: splitDef.value.key as MessageKey, label: splitDef.value.other }] : []))
+const splitChanged = (d: { key: string, split?: { key: string } }) => changedKeys.value.has(d.key as MessageKey) || (!!d.split && changedKeys.value.has(d.split.key as MessageKey))
 
 const components = computed({
   get: () => cur.value?.components ?? [],
@@ -239,12 +262,12 @@ async function sendTest() {
             :key="d.key"
             type="button"
             class="flex cursor-pointer items-center gap-2 border-l-2 px-4 py-2 text-left text-[14px] hover:bg-surface-200"
-            :class="d.key === key ? 'border-accent bg-surface-200 text-ink' : 'border-transparent text-ink-soft'"
+            :class="d.key === baseKey ? 'border-accent bg-surface-200 text-ink' : 'border-transparent text-ink-soft'"
             :data-testid="`dc-msg-${d.key}`"
             @click="key = d.key"
           >
             <span class="min-w-0 flex-1">{{ d.label }}<span
-              v-if="changedKeys.has(d.key)"
+              v-if="splitChanged(d)"
               class="text-warn-text"
               title="Ungespeichert"
             > •</span></span>
@@ -269,6 +292,30 @@ async function sendTest() {
           <span class="text-[13px] text-ink-muted">{{ def.description }}</span>
         </div>
       </template>
+      <div
+        v-if="splitDef"
+        class="flex flex-col gap-1 border-b border-line px-5 pt-3"
+      >
+        <EuCheckLabel
+          v-model="splitOn"
+          data-testid="dc-msg-split"
+        >
+          {{ splitDef.label }}
+        </EuCheckLabel>
+        <EuTabs
+          v-if="splitOn"
+          v-model="key"
+          :items="splitTabs"
+          label="Fall wählen"
+          testid-prefix="dc-msg-split-"
+          :presence="false"
+          class="-mb-px border-b-0"
+        />
+        <span
+          v-else
+          class="pb-3 text-[12px] text-ink-dim"
+        >Aus: eine Vorlage für {{ splitDef.own }} und {{ splitDef.other }}.</span>
+      </div>
       <div class="flex flex-col gap-4 px-5 py-4">
         <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
           <EuCheckLabel

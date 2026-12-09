@@ -7,9 +7,9 @@
  * und die einreichende Person bekommt höchstens EINE Systemnachricht (nur, wenn sich für sie Sichtbares ändert).
  * Ein Job setzt Tickets mit „automatisch umsetzen“ auf „Umgesetzt“, sobald alle verknüpften PRs live sind.
  */
-import { and, count, desc, eq, gte, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
+import { and, count, desc, eq, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
 import {
-  applyPreset, cleanChecklist, cleanFieldValue, cleanFileName, cleanLabel, DEPLOY_TICKET_MODES, epicKey, fieldsForKind, fmtFieldValue, isWishClosed,
+  applyPreset, checkMove, cleanChecklist, daysSince, replyTarget, waitDue, workflowFor, cleanFieldValue, cleanFileName, cleanLabel, DEPLOY_TICKET_MODES, epicKey, fieldsForKind, fmtFieldValue, isWishClosed,
   linkStore, linkView, missingRequired, openRequiredFor, presetsFor, shipState, stageOf, TICKET_LINK_LABEL, TICKET_LINK_TYPES, TICKET_REMINDER_DAYS,
   type TicketCheckItem, type TicketConfig, type TicketFieldValue, type TicketLinkView, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES,
   WISH_PRIORITY_LABEL, WISH_STATUS_LABEL, WISH_STATUSES, wishClientSummary, wishKey, wishNotification, type WishKind, type WishPriority,
@@ -28,16 +28,9 @@ import type { Db } from './people.ts'
 export { WISH_KIND_LABEL, WISH_KINDS, WISH_STATUS_LABEL, WISH_STATUSES }
 export type { WishKind, WishStatus }
 
-/** Höchstens so viele Einreichungen je Person in 24 Stunden (gegen versehentliches Mehrfach-Absenden und Spam) */
-export const WISH_DAILY_LIMIT = 20
-/** Höchstens so viele Nachfragen je Person in 24 Stunden */
-export const WISH_REPLY_LIMIT = 30
-/** Höchstens so viele hochgeladene, noch nicht abgeschickte Dateien je Person */
-const STAGED_LIMIT = 20
-
 /** Pfad im Einsatz- oder Entwicklerportal, von dem aus eingereicht wurde; alles andere wird verworfen */
 const Page = z.string().trim().max(255).transform(v => (/^\/(?:portal|entwickler)([/?#][\w\-/.?=&%#]*)?$/.test(v) ? v : ''))
-const FileIds = z.array(z.number().int().positive()).max(WISH_FILES.maxPerTicket).default([])
+const FileIds = z.array(z.number().int().positive()).default([])
 
 const Size = z.object({ w: z.number().int().min(0).max(20000), h: z.number().int().min(0).max(20000) })
 /** Browser und Bildschirm beim Einreichen; gespeichert nur bei Fehlern (BUG) */
@@ -55,16 +48,15 @@ const Title = z.string().trim().min(3, 'Bitte einen kurzen Titel angeben (mind. 
 /** Werte eigener Felder (Kennung → Wert; null entfernt); geprüft gegen die Konfiguration */
 const FieldValues = z.record(z.string().regex(/^[a-z0-9_-]{1,32}$/i), z.unknown()).refine(v => Object.keys(v).length <= 60, 'Zu viele Felder.')
 const Day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Datum als JJJJ-MM-TT.')
-const Labels = z.array(z.string().max(40)).max(20).transform(a => [...new Set(a.map(cleanLabel).filter(Boolean))])
+const Labels = z.array(z.string().max(40)).transform(a => [...new Set(a.map(cleanLabel).filter(Boolean))])
 const Body = z.string().trim().min(1, 'Bitte beschreiben, worum es geht.').max(5000)
-const MessageFiles = FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`))
 
 export const SubmitInput = z.object({
   kind: z.enum(WISH_KINDS),
   title: Title,
   body: Body,
   page: Page.default(''),
-  fileIds: MessageFiles,
+  fileIds: FileIds,
   /** fehlt oder ist kaputt: Ticket geht trotzdem durch, nur ohne Umgebung */
   client: ClientInput.nullable().catch(null).default(null),
   /** Felder mit „Person füllt aus“ */
@@ -75,7 +67,7 @@ export const SubmitInput = z.object({
 export type SubmitInput = z.input<typeof SubmitInput>
 
 /** Zuständige: nur Superuser, höchstens 10 */
-const Assignees = z.array(z.number().int().positive()).max(10, 'Höchstens 10 Zuständige.').transform(a => [...new Set(a)])
+const Assignees = z.array(z.number().int().positive()).transform(a => [...new Set(a)])
 
 /** Ticket direkt im Board anlegen (Superuser): mit Priorität, Stand und Zuständigkeit */
 export const CreateInput = z.object({
@@ -85,7 +77,7 @@ export const CreateInput = z.object({
   status: z.enum(['new', 'planned', 'progress']).default('new'),
   priority: z.enum(WISH_PRIORITIES).default('mid'),
   assigneeIds: Assignees.default([]),
-  fileIds: MessageFiles,
+  fileIds: FileIds,
   component: z.string().max(32).nullable().default(null),
   labels: Labels.default([]),
   epicId: z.number().int().positive().nullable().default(null),
@@ -100,7 +92,7 @@ export type CreateInput = z.input<typeof CreateInput>
 
 export const ReplyInput = z.object({
   body: z.string().trim().max(5000).default(''),
-  fileIds: FileIds.pipe(z.array(z.number()).max(WISH_FILES.maxPerMessage, `Höchstens ${WISH_FILES.maxPerMessage} Dateien.`)),
+  fileIds: FileIds,
 })
 export type ReplyInput = z.infer<typeof ReplyInput>
 
@@ -110,22 +102,24 @@ export const UpdateInput = z.object({
   priority: z.enum(WISH_PRIORITIES).optional(),
   /** komplette neue Liste der Zuständigen */
   assigneeIds: Assignees.optional(),
-  pulls: z.array(z.number().int().positive().max(999999)).max(20).optional(),
+  pulls: z.array(z.number().int().positive().max(999999)).optional(),
   autoDone: z.boolean().optional(),
   comment: z.string().trim().max(5000).optional(),
   internal: z.boolean().default(false),
-  files: z.array(z.object({ id: z.number().int().positive(), internal: z.boolean().default(false) })).max(WISH_FILES.maxPerTicket).default([]),
+  files: z.array(z.object({ id: z.number().int().positive(), internal: z.boolean().default(false) })).default([]),
   /** false = still speichern (z. B. beim Verschieben ohne Haken „benachrichtigen“) */
   notify: z.boolean().default(true),
   /** Spalte (Stage aus der Konfiguration); setzt auch den Grundstand. Vorrang vor `status`. */
   stage: z.string().max(32).optional(),
+  /** Übergang aus dem Workflow (Knopf in der Schublade); muss zum Wechsel passen */
+  transition: z.string().max(32).optional(),
   title: Title.optional(),
   component: z.string().max(32).nullable().optional(),
   labels: Labels.optional(),
   /** nur die genannten Felder ändern (null entfernt den Wert) */
   fields: FieldValues.optional(),
   /** ganze Checkliste */
-  checklist: z.array(z.unknown()).max(60).optional(),
+  checklist: z.array(z.unknown()).optional(),
   epicId: z.number().int().positive().nullable().optional(),
   releaseId: z.number().int().positive().nullable().optional(),
   dueOn: Day.nullable().optional(),
@@ -133,7 +127,7 @@ export const UpdateInput = z.object({
   /** komplette neue Liste der Beobachter (Superuser) */
   watcherIds: Assignees.optional(),
   /** komplette neue Liste der Verknüpfungen aus Sicht dieses Tickets */
-  links: z.array(z.object({ view: z.enum([...TICKET_LINK_TYPES, 'blockedBy', 'duplicatedBy']), id: z.number().int().positive() })).max(30).optional(),
+  links: z.array(z.object({ view: z.enum([...TICKET_LINK_TYPES, 'blockedBy', 'duplicatedBy']), id: z.number().int().positive() })).optional(),
   /** Presets jetzt anwenden (Checkliste, Priorität, Labels, Fälligkeit) */
   presetIds: z.array(z.string().max(32)).max(5).optional(),
 })
@@ -185,8 +179,6 @@ async function attachStaged(db: Db, uploaderId: number, wishId: number, files: r
   const rows = await db.select({ id: s.portalWishFile.id }).from(s.portalWishFile)
     .where(and(inArray(s.portalWishFile.id, ids), eq(s.portalWishFile.uploaderId, uploaderId), eq(s.portalWishFile.staged, true)))
   if (rows.length !== ids.length) throw new ServiceError('Eine Datei ist nicht mehr da. Bitte erneut hochladen.', 400)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishFile).where(and(eq(s.portalWishFile.wishId, wishId), eq(s.portalWishFile.staged, false)))
-  if (n + ids.length > WISH_FILES.maxPerTicket) throw new ServiceError(`Höchstens ${WISH_FILES.maxPerTicket} Dateien je Ticket.`, 400)
   for (const f of files) {
     await db.update(s.portalWishFile).set({ wishId, staged: false, internal: f.internal }).where(eq(s.portalWishFile.id, f.id))
   }
@@ -218,8 +210,6 @@ export async function uploadWishFile(db: Db, actor: Actor, input: UploadInput, n
   if (buf.length > WISH_FILES.maxBytes) throw new ServiceError(`Die Datei ist zu groß (höchstens ${WISH_FILES.maxBytes / 1024 / 1024} MB).`, 400)
   const mime = sniffWishFile(buf)
   if (!mime) throw new ServiceError('Erlaubt sind Bilder (PNG, JPG, WebP, GIF), PDF und Textdateien (TXT, LOG).', 400)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishFile).where(and(eq(s.portalWishFile.uploaderId, actor.id), eq(s.portalWishFile.staged, true)))
-  if (n >= STAGED_LIMIT) throw new ServiceError('Zu viele Dateien warten aufs Absenden. Bitte erst absenden oder später erneut versuchen.', 429)
   let name = cleanFileName(input.name)
   if (mime === 'text/plain' && !/\.(txt|log)$/i.test(name)) name = `${name.slice(0, 155)}.txt`
   const uploadId = await storeUpload(db, { kind: 'wish', mime, data: buf, uploadedById: actor.id, createdAt: now })
@@ -355,10 +345,7 @@ const compact = (v: Record<string, TicketFieldValue | null>) => Object.fromEntri
  * `opts.fromSystem`: aus dem Fehlerprotokoll angelegt, Pflichtfelder für die Person gelten dann nicht.
  */
 export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now = new Date(), opts: { flag?: string, fromSystem?: boolean } = {}) {
-  const since = new Date(now.getTime() - 24 * 3600 * 1000)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWish)
-    .where(and(eq(s.portalWish.memberId, actor.id), gte(s.portalWish.createdAt, since)))
-  if (n >= WISH_DAILY_LIMIT) throw new ServiceError(`Du hast heute schon ${WISH_DAILY_LIMIT} Einträge eingereicht. Bitte morgen wieder.`, 429)
+  // Kein Tageslimit für Einreichungen (Wunsch thehairy 09.12.2026)
   const i = SubmitInput.parse(input)
   const cfg = await loadTicketConfig(db)
   // Nur Felder mit „Person füllt aus“; Pflichtfelder davon müssen gesetzt sein (Beta-Rückmeldungen ausgenommen)
@@ -486,12 +473,17 @@ async function notifyWatchers(db: Db, actorId: number | null, wishId: number, ke
 }
 
 /** @Rufname in Kommentaren: Glocke an erwähnte Superuser (nicht an sich selbst) */
-async function notifyMentions(db: Db, actor: Actor, text: string, key: string, title: string, skip: readonly number[], now: Date) {
+/** Superuser, die im Text mit @Rufname erwähnt sind (ohne Verfasser und `skip`) */
+async function mentionedSuperusers(db: Db, actor: Actor, text: string, skip: readonly number[]) {
   if (!text.includes('@')) return []
   const rows = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
     .where(and(eq(s.member.isSuperuser, true), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn)))
   const lower = text.toLowerCase()
-  const to = rows.filter(r => r.id !== actor.id && !skip.includes(r.id) && new RegExp(`(^|\\s)@${r.callsign.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'u').test(lower)).map(r => r.id)
+  return rows.filter(r => r.id !== actor.id && !skip.includes(r.id) && new RegExp(`(^|\\s)@${r.callsign.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\d])`, 'u').test(lower)).map(r => r.id)
+}
+
+async function notifyMentions(db: Db, actor: Actor, text: string, key: string, title: string, skip: readonly number[], now: Date) {
+  const to = await mentionedSuperusers(db, actor, text, skip)
   if (!to.length) return []
   await notifyMembers(db, to, { title: `${key} „${title}“: ${actor.callsign} hat dich erwähnt`.slice(0, 160), body: text.slice(0, 500), link: `/entwickler/tickets?t=${key}` }, now)
   return to
@@ -565,14 +557,28 @@ export async function myWishes(db: Db, memberId: number, cfg: GithubConfig | nul
     createdAt: r.createdAt,
     statusChangedAt: r.statusChangedAt,
     canReply: !isWishClosed(r.status),
+    /** Rückfrage: das Ticket wartet auf die Person */
+    waiting: !isWishClosed(r.status) && stageOf(tc, r.status, r.stage).wait,
     ship: shipState(pulls.filter(p => p.wishId === r.id).map(p => briefs.get(p.number)?.state ?? 'unknown')),
     entries: entries.filter(e => e.wishId === r.id).map(e => ({
-      id: e.id, type: e.type, body: e.body, createdAt: e.createdAt,
+      id: e.id, type: e.type, body: e.body, createdAt: e.createdAt, editedAt: e.editedAt,
       by: e.authorId === memberId ? 'Du' : e.authorId ? (names.get(e.authorId) ?? 'Gelöschtes Mitglied') : (e.type === 'event' ? 'System' : 'Gelöschtes Mitglied'),
       mine: e.authorId === memberId,
     })),
     files: files.filter(f => f.wishId === r.id).map(f => ({ id: f.id, name: f.name, mime: f.mime, bytes: f.bytes, mine: f.uploaderId === memberId })),
   }))
+}
+
+/** Eigene Tickets mit offener Rückfrage (Warte-Stand, noch nicht beantwortet) für „Wartet auf dich“ im Dashboard */
+export async function waitingWishes(db: Db, memberId: number) {
+  const tc = await loadTicketConfig(db)
+  const wait = tc.stages.filter(x => x.wait).map(x => x.id)
+  if (!wait.length) return []
+  const rows = await db.select({ id: s.portalWish.id, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status, stage: s.portalWish.stage })
+    .from(s.portalWish)
+    .where(and(eq(s.portalWish.memberId, memberId), inArray(s.portalWish.stage, wait), eq(s.portalWish.memberReplied, false), inArray(s.portalWish.status, ['new', 'planned', 'progress'])))
+    .orderBy(s.portalWish.stageChangedAt, s.portalWish.id)
+  return rows.filter(r => stageOf(tc, r.status, r.stage).wait).map(r => ({ id: r.id, key: wishKey(r.kind, r.seq), title: r.title }))
 }
 
 /** Nächste Nummer je Art (Vorschau beim Einreichen; bei gleichzeitigen Einreichungen kann es eine höher werden) */
@@ -590,29 +596,79 @@ export async function replyToWish(db: Db, actor: Actor, wishId: number, input: R
   if (!w || w.memberId !== actor.id) throw new ServiceError('Ticket nicht gefunden.', 404)
   if (isWishClosed(w.status)) throw new ServiceError('Das Ticket ist abgeschlossen. Bitte ein neues einreichen.', 400)
   if (!input.body && !input.fileIds.length) throw new ServiceError('Bitte etwas schreiben oder eine Datei anhängen.', 400)
-  const since = new Date(now.getTime() - 24 * 3600 * 1000)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWishEntry)
-    .where(and(eq(s.portalWishEntry.authorId, actor.id), eq(s.portalWishEntry.type, 'comment'), gte(s.portalWishEntry.createdAt, since)))
-  if (n >= WISH_REPLY_LIMIT) throw new ServiceError('Heute schon viele Nachrichten. Bitte morgen wieder.', 429)
   const key = wishKey(w.kind, w.seq)
+  // Workflow: Antwort auf eine Rückfrage schiebt das Ticket zurück (Standard: Rückfrage → Antwort erhalten)
+  const cfg = await loadTicketConfig(db)
+  const cur = stageOf(cfg, w.status, w.stage)
+  const target = replyTarget(cfg, w.kind, cur)
   await db.transaction(async (tx) => {
     const files = await attachStaged(tx, actor.id, wishId, input.fileIds.map(id => ({ id, internal: false })))
     const text = [input.body, files ? `+ ${files} ${files === 1 ? 'Datei' : 'Dateien'}` : ''].filter(Boolean).join('\n\n')
     await tx.insert(s.portalWishEntry).values({ wishId, authorId: actor.id, type: 'comment', body: text, createdAt: now })
-    await tx.update(s.portalWish).set({ memberReplied: true }).where(eq(s.portalWish.id, wishId))
+    const set: Partial<typeof s.portalWish.$inferInsert> = { memberReplied: true, reminderStep: 0 }
+    if (target) {
+      Object.assign(set, { stage: target.id, stageChangedAt: now })
+      if (target.base !== w.status) Object.assign(set, { status: target.base, statusChangedAt: now, statusChangedById: null })
+      const rows: (typeof s.portalWishEntry.$inferInsert)[] = [{ wishId, type: 'event', internal: true, body: `Stand ${cur.name} → ${target.name} (Antwort der Person)`, createdAt: now }]
+      if (target.base !== w.status) rows.push({ wishId, type: 'event', internal: false, body: `Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL[target.base]}`, createdAt: now })
+      await tx.insert(s.portalWishEntry).values(rows)
+    }
+    await tx.update(s.portalWish).set(set).where(eq(s.portalWish.id, wishId))
   })
-  const assignees = (await db.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, wishId)))
+  let assignees = (await db.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, wishId)))
     .map(r => r.id).filter(id => id !== actor.id)
+  // Niemand zuständig: wer zuletzt öffentlich geantwortet hat (meist die Rückfrage), bekommt die Antwort
+  if (!assignees.length) {
+    const [last] = await db.select({ authorId: s.portalWishEntry.authorId }).from(s.portalWishEntry)
+      .where(and(eq(s.portalWishEntry.wishId, wishId), eq(s.portalWishEntry.type, 'comment'), eq(s.portalWishEntry.internal, false), sql`${s.portalWishEntry.authorId} <> ${actor.id}`))
+      .orderBy(desc(s.portalWishEntry.createdAt), desc(s.portalWishEntry.id)).limit(1)
+    const supers = await superuserIds(db)
+    if (last?.authorId && supers.includes(last.authorId)) assignees = [last.authorId]
+  }
+  const what = cur.wait ? 'Antwort' : 'Nachfrage'
   if (assignees.length) {
     await notifyMembers(db, assignees, {
-      title: `${key} „${w.title}“: Nachfrage von ${actor.callsign}`.slice(0, 160),
-      body: input.body || 'Neue Datei im Ticket.',
+      title: `${key} „${w.title}“: ${what} von ${actor.callsign}`.slice(0, 160),
+      body: [input.body || 'Neue Datei im Ticket.', target ? `Stand → ${target.name}` : ''].filter(Boolean).join('\n\n'),
       link: `/entwickler/tickets?t=${key}`,
     }, now)
   }
-  await notifyWatchers(db, actor.id, wishId, key, w.title, `Nachfrage von ${actor.callsign}: ${(input.body || 'neue Datei').slice(0, 300)}`, assignees, now)
-  await db.update(s.portalWish).set({ reminderStep: 0 }).where(eq(s.portalWish.id, wishId))
-  return { ok: true }
+  await notifyWatchers(db, actor.id, wishId, key, w.title, `${what} von ${actor.callsign}: ${(input.body || 'neue Datei').slice(0, 300)}`, assignees, now)
+  return { ok: true, stage: target?.name ?? null }
+}
+
+export const EditEntryInput = z.object({
+  body: z.string().trim().min(1, 'Der Text darf nicht leer sein.').max(5000),
+})
+export type EditEntryInput = z.infer<typeof EditEntryInput>
+
+/**
+ * Eigenen Kommentar nachträglich ändern (Tippfehler, falscher Satz). Ereignisse bleiben unveränderlich, fremde Kommentare
+ * auch. Im Board (`board`) darf ein Superuser seine Notizen und Antworten ändern; die Person auf „Mein Feedback“ nur ihre
+ * eigenen öffentlichen Nachfragen, solange das Ticket offen ist. Niemand bekommt eine Glocke, nur neu @Erwähnte
+ * (wie beim Speichern); der Eintrag trägt danach „bearbeitet“.
+ */
+export async function editWishEntry(db: Db, actor: Actor, wishId: number, entryId: number, input: EditEntryInput, opts: { board: boolean }, now = new Date()) {
+  const [row] = await db.select({ e: s.portalWishEntry, w: { memberId: s.portalWish.memberId, status: s.portalWish.status, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title } })
+    .from(s.portalWishEntry).innerJoin(s.portalWish, eq(s.portalWish.id, s.portalWishEntry.wishId))
+    .where(and(eq(s.portalWishEntry.id, entryId), eq(s.portalWishEntry.wishId, wishId)))
+  if (!row) throw new ServiceError('Eintrag nicht gefunden.', 404)
+  const { e, w } = row
+  if (e.type !== 'comment') throw new ServiceError('Nur Kommentare lassen sich bearbeiten, keine Ereignisse.', 400)
+  if (e.authorId !== actor.id) throw new ServiceError('Nur eigene Kommentare lassen sich bearbeiten.', 403)
+  if (!opts.board) {
+    if (w.memberId !== actor.id || e.internal) throw new ServiceError('Eintrag nicht gefunden.', 404)
+    if (isWishClosed(w.status)) throw new ServiceError('Das Ticket ist abgeschlossen.', 400)
+  }
+  const body = input.body
+  if (body === e.body) return { ok: true, changed: false }
+  await db.update(s.portalWishEntry).set({ body, editedAt: now }).where(eq(s.portalWishEntry.id, entryId))
+  // Nur wer neu dazukommt, bekommt die Erwähnungs-Glocke (die alten haben sie schon)
+  if (opts.board && body.includes('@')) {
+    const before = await mentionedSuperusers(db, actor, e.body, [])
+    await notifyMentions(db, actor, body, wishKey(w.kind, w.seq), w.title, before, now)
+  }
+  return { ok: true, changed: true }
 }
 
 /* ---------- Board (Superuser) ---------- */
@@ -682,13 +738,15 @@ export async function allWishes(db: Db, cfg: GithubConfig | null = null) {
       assignees: assigned.filter(a => a.wishId === r.id).map(a => ({ id: a.memberId, name: nameOf(a.memberId) ?? '?' })),
       autoDone: r.autoDone,
       memberReplied: r.memberReplied,
+      stageChangedAt: r.stageChangedAt ?? r.statusChangedAt ?? r.createdAt,
       createdAt: r.createdAt,
       by: nameOf(r.memberId),
+      memberId: r.memberId,
       statusChangedAt: r.statusChangedAt,
       statusChangedBy: nameOf(r.statusChangedById),
       pulls: pulls.filter(p => p.wishId === r.id).map(p => briefs.get(p.number)!).sort((a, b) => a.number - b.number),
       entries: entries.filter(e => e.wishId === r.id).map(e => ({
-        id: e.id, type: e.type, internal: e.internal, body: e.body, createdAt: e.createdAt,
+        id: e.id, type: e.type, internal: e.internal, body: e.body, createdAt: e.createdAt, editedAt: e.editedAt, authorId: e.authorId,
         by: e.authorId ? (nameOf(e.authorId) ?? 'Gelöschtes Mitglied') : (e.type === 'event' ? 'System' : 'Gelöschtes Mitglied'),
         fromMember: e.authorId != null && e.authorId === r.memberId,
       })),
@@ -765,13 +823,33 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
       toStage = stageOf(cfg, input.status, null)
     }
     const statusChanged = toStage.base !== w.status
+    const comment = input.comment ?? ''
+    /** Ticket wechselt mit diesem Speichern in einen Warte-Stand (Rückfrage an die Person) */
+    let asked = false
+    let selfAssign = false
     if (toStage.id !== fromStage.id || statusChanged) {
+      // Workflow: streng nur Übergänge; Pflichtnachricht (Rückfrage); „mir zuweisen“
+      const mv = checkMove(cfg, kind, fromStage.id, toStage.id, {
+        transitionId: input.transition ?? null,
+        publicComment: !!comment && !input.internal,
+        hasMember: w.memberId !== null && w.memberId !== actor.id,
+      })
+      if (mv.error) throw new ServiceError(mv.error, 400)
+      if (mv.transition) {
+        intern.push(`Übergang „${mv.transition.name}“`)
+        selfAssign = mv.transition.assignMe
+      }
+      asked = toStage.wait && !fromStage.wait && w.memberId !== null && w.memberId !== actor.id
       set.stage = toStage.id
+      set.stageChangedAt = now
+      if (toStage.wait) set.reminderStep = 0
       if (statusChanged) Object.assign(set, { status: toStage.base, statusChangedAt: now, statusChangedById: actor.id })
       const line = `Stand ${fromStage.name} → ${toStage.name}`
       if (statusChanged) pub.push(`Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL[toStage.base]}`)
       if (!statusChanged || fromStage.name !== WISH_STATUS_LABEL[w.status] || toStage.name !== WISH_STATUS_LABEL[toStage.base]) intern.push(line)
+      if (asked) pub.push('Rückfrage an dich')
     }
+    else if (input.transition) throw new ServiceError('Übergang ohne Wechsel des Stands.', 400)
 
     if (input.priority && input.priority !== w.priority) {
       set.priority = input.priority
@@ -824,7 +902,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
     const pre = { checklist, priority: (set.priority ?? w.priority) as WishPriority, labels: (set.labels !== undefined ? set.labels ?? [] : w.labels ?? []) as string[], dueOn: input.dueOn !== undefined ? input.dueOn : w.dueOn }
     const presets = [
       ...(input.presetIds ?? []).map(pid => cfg.presets.find(p => p.id === pid)).filter(p => !!p),
-      ...(statusChanged && toStage.base === 'progress' && (w.status === 'new' || w.status === 'planned') && cfg.sys.subtasks.on
+      ...(statusChanged && toStage.base === 'progress' && !toStage.wait && (w.status === 'new' || w.status === 'planned') && cfg.sys.subtasks.on
         ? presetsFor(cfg, kind, (set.component !== undefined ? set.component : w.component) ?? null).filter(p => p.auto === 'progress' && !(input.presetIds ?? []).includes(p.id))
         : []),
     ]
@@ -879,6 +957,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
     let assignedNow: number[] = []
     const before = (await tx.select({ id: s.portalWishAssignee.memberId }).from(s.portalWishAssignee).where(eq(s.portalWishAssignee.wishId, id))).map(r => r.id)
     let nextAssignees = input.assigneeIds ?? before
+    if (selfAssign && !nextAssignees.includes(actor.id) && supers.includes(actor.id)) nextAssignees = [...nextAssignees, actor.id]
     if (leadIds.length && !nextAssignees.length) {
       nextAssignees = leadIds
       intern.push('Zuständig: Standard der Komponente')
@@ -939,6 +1018,7 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
         duplicateOf = keyOf(dup.to)
         const declined = stageOf(cfg, 'declined', null)
         set.stage = declined.id
+        set.stageChangedAt = now
         Object.assign(set, { status: 'declined', statusChangedAt: now, statusChangedById: actor.id })
         pub.push(`Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL.declined} (Duplikat von ${duplicateOf})`)
       }
@@ -966,7 +1046,6 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
     if (pubFiles) pub.push(`${pubFiles} ${pubFiles === 1 ? 'Datei' : 'Dateien'} angehängt`)
     if (intFiles) intern.push(`${intFiles} ${intFiles === 1 ? 'interne Datei' : 'interne Dateien'} angehängt`)
 
-    const comment = input.comment ?? ''
     if (comment && !input.internal) set.reminderStep = 0
     await tx.update(s.portalWish).set(set).where(eq(s.portalWish.id, id))
     const rows: (typeof s.portalWishEntry.$inferInsert)[] = []
@@ -982,6 +1061,8 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
       statusChanged: finalStatus !== w.status, comment: input.internal ? '' : comment, publicFiles: pubFiles,
       shippedNote: duplicateOf ? `Das gibt es schon als eigenes Ticket (${duplicateOf}); dort geht es weiter.` : undefined,
       changes: visible,
+      asked: asked && !duplicateOf,
+      waiting: !duplicateOf && stageOf(cfg, finalStatus, (set.stage ?? w.stage) as string | null).wait,
     })
     const summary = [...pub, ...intern].join(' · ') || (comment ? `${input.internal ? 'Interne Notiz' : 'Antwort'}: ${comment.slice(0, 200)}` : '')
     const becameCrit = set.priority === 'crit' && finalStatus === 'new'
@@ -1030,6 +1111,7 @@ export async function bulkUpdate(db: Db, actor: Actor, raw: BulkInput, now = new
   const rows = await db.select({ id: s.portalWish.id, labels: s.portalWish.labels }).from(s.portalWish).where(inArray(s.portalWish.id, i.ids))
   const assignees = i.addAssignee ? await db.select().from(s.portalWishAssignee).where(inArray(s.portalWishAssignee.wishId, i.ids)) : []
   let notified = 0
+  const skipped: number[] = []
   for (const r of rows) {
     const u: UpdateInput = { notify: i.notify }
     if (i.stage) u.stage = i.stage
@@ -1041,10 +1123,17 @@ export async function bulkUpdate(db: Db, actor: Actor, raw: BulkInput, now = new
       const cur = assignees.filter(a => a.wishId === r.id).map(a => a.memberId)
       if (!cur.includes(i.addAssignee)) u.assigneeIds = [...cur, i.addAssignee]
     }
-    const res = await updateWish(db, actor, r.id, u, now)
-    if (res.notified) notified++
+    try {
+      const res = await updateWish(db, actor, r.id, u, now)
+      if (res.notified) notified++
+    }
+    catch (e) {
+      // Workflow (streng oder Pflichtnachricht): dieses Ticket auslassen, die anderen trotzdem ändern
+      if (!(e instanceof ServiceError) || e.status !== 400 || rows.length === 1) throw e
+      skipped.push(r.id)
+    }
   }
-  return { updated: rows.length, notified }
+  return { updated: rows.length - skipped.length, notified, skipped: skipped.length }
 }
 
 /** Reihenfolge im Backlog: Liste der Ticket-IDs in neuer Reihenfolge (die übrigen bleiben, wie sie sind) */
@@ -1090,7 +1179,7 @@ export const DeployTicketInput = z.object({
   id: z.number().int().positive(),
   mode: z.enum(DEPLOY_TICKET_MODES),
   /** PRs dieses Deploys, die zum Ticket gehören (werden verknüpft) */
-  pulls: z.array(z.number().int().positive()).max(20).default([]),
+  pulls: z.array(z.number().int().positive()).default([]),
 })
 export type DeployTicketInput = z.infer<typeof DeployTicketInput>
 
@@ -1171,7 +1260,7 @@ export async function runWishShipTick(db: Db, cfg: GithubConfig, now = new Date(
       if (sha === undefined) sha = await currentDeploySha(db)
       const releaseId = tc.sys.release.on ? await liveReleaseFor(db, sha, now) : w.releaseId
       const done = stageOf(tc, 'done', null)
-      await db.update(s.portalWish).set({ status: 'done', stage: done.id, statusChangedAt: now, statusChangedById: null, releaseId }).where(eq(s.portalWish.id, id))
+      await db.update(s.portalWish).set({ status: 'done', stage: done.id, stageChangedAt: now, statusChangedAt: now, statusChangedById: null, releaseId }).where(eq(s.portalWish.id, id))
       await db.insert(s.portalWishEntry).values([
         { wishId: id, type: 'event', internal: false, body: `Ist live · Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL.done}`, createdAt: now },
         { wishId: id, type: 'event', internal: true, body: `PR ${prs} live, automatisch umgesetzt`, createdAt: now },
@@ -1185,8 +1274,8 @@ export async function runWishShipTick(db: Db, cfg: GithubConfig, now = new Date(
     // Gemergt (oder live, aber noch offene Punkte nach dem Deploy): In Arbeit → Im Test
     const allMerged = states.every(x => x === 'merged' || x === 'live')
     const cur = stageOf(tc, w.status, w.stage)
-    if (testStage && tc.rules.merged_test && allMerged && w.status === 'progress' && cur.id !== testStage.id) {
-      await db.update(s.portalWish).set({ stage: testStage.id }).where(eq(s.portalWish.id, id))
+    if (testStage && tc.rules.merged_test && allMerged && w.status === 'progress' && cur.id !== testStage.id && !cur.wait) {
+      await db.update(s.portalWish).set({ stage: testStage.id, stageChangedAt: now }).where(eq(s.portalWish.id, id))
       const why = allLive ? `PR ${prs} live, ${openAfter.length} Punkte nach dem Deploy offen` : `PR ${prs} gemergt, noch nicht live`
       await db.insert(s.portalWishEntry).values({ wishId: id, type: 'event', internal: true, body: `Stand ${cur.name} → ${testStage.name} (${why})`, createdAt: now })
       await notifyWatchers(db, null, id, key, w.title, `Stand → ${testStage.name} (${why})`, [], now)
@@ -1217,14 +1306,18 @@ async function releaseDoneTickets(db: Db, now: Date) {
 /**
  * Zeitregeln (laufen mit dem Takt von wishes:ship):
  * - „Fälligkeit“: morgen fällig und nicht erledigt → einmal Glocke an die Zuständigen (sonst an die Beobachter).
- * - „Erinnerung“: letzte Antwort an die Person ist 14 Tage unbeantwortet → Erinnerung an die Person; nach weiteren
- *   14 Tagen Hinweis an die Zuständigen. Eine Nachfrage der Person oder eine neue Antwort setzt das zurück.
+ * - Warte-Stand (Rückfrage an die Person), Fristen je Workflow:
+ *   „Erinnerung“ (Regel) nach N Tagen an die Person, nach weiteren N Tagen Hinweis an die Zuständigen;
+ *   „ohne Antwort schließen“ nach M Tagen in den eingestellten Stand, mit genau einer Nachricht an die Person.
+ *   Eine Antwort der Person oder ein neuer Wechsel setzt das zurück.
+ * - Gibt es gar keinen Warte-Stand, erinnert die Regel wie früher an eine unbeantwortete Antwort an die Person.
  */
 export async function runTicketRules(db: Db, tc: TicketConfig, now = new Date()) {
   let due = 0
   let reminded = 0
+  let closed = 0
   const open = await db.select().from(s.portalWish).where(inArray(s.portalWish.status, ['new', 'planned', 'progress']))
-  if (!open.length) return { due, reminded }
+  if (!open.length) return { due, reminded, closed }
   const ids = open.map(w => w.id)
   const [assigned, watchers] = await Promise.all([
     db.select().from(s.portalWishAssignee).where(inArray(s.portalWishAssignee.wishId, ids)),
@@ -1247,43 +1340,77 @@ export async function runTicketRules(db: Db, tc: TicketConfig, now = new Date())
       due++
     }
   }
-  if (tc.rules.reminder) {
+
+  const remind = async (w: (typeof open)[number], days: number) => {
+    const key = wishKey(w.kind, w.seq)
+    await notifyMembers(db, [w.memberId!], {
+      title: `${key} „${w.title}“: Rückfrage offen`.slice(0, 160),
+      body: 'Zu deinem Ticket gibt es eine Rückfrage. Antworte bitte unter Feedback & Wünsche.',
+      link: `/portal/feedback#${key}`,
+    }, now)
+    await db.update(s.portalWish).set({ reminderStep: 1 }).where(eq(s.portalWish.id, w.id))
+    await db.insert(s.portalWishEntry).values({ wishId: w.id, type: 'event', internal: true, body: `Erinnerung an die Person verschickt (Rückfrage ${days} Tage offen)`, createdAt: now })
+    reminded++
+  }
+  const escalate = async (w: (typeof open)[number], days: number) => {
+    const key = wishKey(w.kind, w.seq)
+    const to = assigned.filter(a => a.wishId === w.id).map(a => a.memberId)
+    if (to.length) {
+      await notifyMembers(db, to, {
+        title: `${key} „${w.title}“: Person antwortet nicht`.slice(0, 160),
+        body: `Seit ${days} Tagen keine Antwort auf die Rückfrage. Schließen oder nachhaken?`,
+        link: `/entwickler/tickets?t=${key}`,
+      }, now)
+    }
+    await db.update(s.portalWish).set({ reminderStep: 2 }).where(eq(s.portalWish.id, w.id))
+    reminded++
+  }
+
+  // Warte-Stände (Rückfrage)
+  for (const w of open) {
+    const st = stageOf(tc, w.status, w.stage)
+    if (!st.wait || !w.memberId || w.memberReplied) continue
+    const wf = workflowFor(tc, w.kind)
+    const days = daysSince(w.stageChangedAt ?? w.statusChangedAt ?? w.createdAt, now)
+    const step = waitDue(wf, { days, reminderStep: w.reminderStep, reminderRule: tc.rules.reminder })
+    if (step === 'remind') await remind(w, days)
+    else if (step === 'escalate') await escalate(w, days)
+    else if (step === 'close') {
+      const to = tc.stages.find(x => x.id === wf.closeTo)
+      if (!to) continue
+      const key = wishKey(w.kind, w.seq)
+      await db.update(s.portalWish).set({ stage: to.id, status: to.base, stageChangedAt: now, statusChangedAt: now, statusChangedById: null, reminderStep: 0 }).where(eq(s.portalWish.id, w.id))
+      await db.insert(s.portalWishEntry).values([
+        { wishId: w.id, type: 'event', internal: false, body: `Ohne Antwort geschlossen · Stand ${WISH_STATUS_LABEL[w.status]} → ${WISH_STATUS_LABEL[to.base]}`, createdAt: now },
+        { wishId: w.id, type: 'event', internal: true, body: `Stand ${st.name} → ${to.name} (Rückfrage ${days} Tage ohne Antwort, Workflow „${wf.name}“)`, createdAt: now },
+      ])
+      const msg = wishNotification({
+        kind: w.kind, key, title: w.title, status: to.base, statusChanged: true, comment: '', publicFiles: 0,
+        shippedNote: `Auf unsere Rückfrage kam ${days} Tage keine Antwort, deshalb ist das Ticket geschlossen. Ist es noch aktuell, reich es gern neu ein.`,
+      })
+      if (msg) await notifyMembers(db, [w.memberId], { ...msg, link: `/portal/feedback#${key}` }, now)
+      await notifyWatchers(db, null, w.id, key, w.title, `Ohne Antwort geschlossen (${days} Tage) → ${to.name}`, [], now)
+      closed++
+    }
+  }
+
+  // Ohne Warte-Stände: wie früher, letzte Antwort an die Person unbeantwortet
+  if (tc.rules.reminder && !tc.stages.some(x => x.wait)) {
     const waiting = open.filter(w => w.memberId && w.reminderStep < 2 && !w.memberReplied)
     if (waiting.length) {
-      const last = await db.select({ wishId: s.portalWishEntry.wishId, authorId: s.portalWishEntry.authorId, internal: s.portalWishEntry.internal, type: s.portalWishEntry.type, at: s.portalWishEntry.createdAt })
+      const last = await db.select({ wishId: s.portalWishEntry.wishId, authorId: s.portalWishEntry.authorId, at: s.portalWishEntry.createdAt })
         .from(s.portalWishEntry).where(and(inArray(s.portalWishEntry.wishId, waiting.map(w => w.id)), eq(s.portalWishEntry.type, 'comment'), eq(s.portalWishEntry.internal, false)))
         .orderBy(s.portalWishEntry.createdAt, s.portalWishEntry.id)
       for (const w of waiting) {
-        const mine = last.filter(e => e.wishId === w.id)
-        const lastEntry = mine.at(-1)
+        const lastEntry = last.filter(e => e.wishId === w.id).at(-1)
         // Nur wenn die letzte öffentliche Nachricht eine Antwort an die Person war (nicht ihre eigene)
         if (!lastEntry || lastEntry.authorId === w.memberId) continue
-        const days = (now.getTime() - lastEntry.at.getTime()) / 86400_000
-        const key = wishKey(w.kind, w.seq)
-        if (w.reminderStep === 0 && days >= TICKET_REMINDER_DAYS) {
-          await notifyMembers(db, [w.memberId!], {
-            title: `${key} „${w.title}“: Rückfrage offen`.slice(0, 160),
-            body: 'Zu deinem Ticket gibt es eine Rückfrage. Antworte bitte unter Feedback & Wünsche.',
-            link: `/portal/feedback#${key}`,
-          }, now)
-          await db.update(s.portalWish).set({ reminderStep: 1 }).where(eq(s.portalWish.id, w.id))
-          await db.insert(s.portalWishEntry).values({ wishId: w.id, type: 'event', internal: true, body: 'Erinnerung an die Person verschickt (Rückfrage 14 Tage offen)', createdAt: now })
-          reminded++
-        }
-        else if (w.reminderStep === 1 && days >= 2 * TICKET_REMINDER_DAYS) {
-          const to = assigned.filter(a => a.wishId === w.id).map(a => a.memberId)
-          if (to.length) {
-            await notifyMembers(db, to, {
-              title: `${key} „${w.title}“: Person antwortet nicht`.slice(0, 160),
-              body: `Seit ${Math.floor(days)} Tagen keine Antwort auf die Rückfrage. Schließen oder nachhaken?`,
-              link: `/entwickler/tickets?t=${key}`,
-            }, now)
-          }
-          await db.update(s.portalWish).set({ reminderStep: 2 }).where(eq(s.portalWish.id, w.id))
-          reminded++
-        }
+        const days = daysSince(lastEntry.at, now)
+        const every = workflowFor(tc, w.kind).remindDays || TICKET_REMINDER_DAYS
+        if (w.reminderStep === 0 && days >= every) await remind(w, days)
+        else if (w.reminderStep === 1 && days >= 2 * every) await escalate(w, days)
       }
     }
   }
-  return { due, reminded }
+  return { due, reminded, closed }
 }

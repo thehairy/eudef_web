@@ -29,6 +29,12 @@ export const mission = mysqlTable('mission', {
   abortedAt: instant(),
   abortReason: varchar({ length: 512 }).notNull().default(''),
   abortHours: mysqlEnum(ABORT_HOURS),
+  /**
+   * Mission abgeschlossen (beendet): durch die Leitung („Mission beenden“) oder automatisch nach der Einstellung
+   * Missionen › Einstellungen (Job `missions:close`). Erst dann gilt sie als vorbei (AAR, Rückblick); bis dahin läuft
+   * sie, auch über `endsAt` hinaus (Überziehung). Wunsch thehairy 09.12.2026.
+   */
+  closedAt: instant(),
   mapId: fk().references(() => catalogMap.id, { onDelete: 'set null' }),
   /** Karte als Freitext, wenn sie nicht im Katalog steht */
   mapName: varchar({ length: 128 }).notNull().default(''),
@@ -47,6 +53,9 @@ export const mission = mysqlTable('mission', {
   publishedAt: instant(),
   /** „Slotlimits überschreiben“ */
   limitsOverridden: flag(),
+  /** Kommentar des Zeus zur Genehmigung (z. B. warum eine Begrenzung missachtet wird); leer nach Genehmigung/Ablehnung */
+  approvalNote: varchar({ length: 1000 }).notNull().default(''),
+  approvalNoteById: fk().references((): AnyMySqlColumn => member.id, { onDelete: 'set null' }),
   /** Team-Vorlage, aus der die Slotliste stammt (Vergleich für die Genehmigung) */
   sourceTeamSetId: fk().references((): AnyMySqlColumn => teamSet.id, { onDelete: 'set null' }),
   /** Longrange-Netze des Funkplans, beim Erstellen aus der Team-Vorlage kopiert; null = alte Mission (Funk aus dem Briefing) */
@@ -158,6 +167,19 @@ export const slotAssignment = mysqlTable('slot_assignment', {
   uniqueIndex('slot_assignment_slot_uq').on(t.slotId),
   uniqueIndex('slot_assignment_mission_member_uq').on(t.missionId, t.memberId),
 ])
+
+/**
+ * Gast auf einem Slot: Person ohne Mitgliedskonto, vom Zeus per Freitext eingetragen. Belegt den Slot wie ein
+ * Mitglied (UNIQUE(slot)), bekommt aber keine Stunden, Benachrichtigungen oder Rückmeldung.
+ */
+export const slotGuest = mysqlTable('slot_guest', {
+  id: pk(),
+  missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
+  slotId: fk().notNull().references(() => slot.id, { onDelete: 'cascade' }),
+  name: varchar({ length: 64 }).notNull(),
+  assignedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  assignedAt: createdAt(),
+}, t => [uniqueIndex('slot_guest_slot_uq').on(t.slotId), index('slot_guest_mission_idx').on(t.missionId)])
 
 /** Slot-Protokoll: wer wann welchen Slot genommen, verloren oder geändert hat */
 export const slotLog = mysqlTable('slot_log', {

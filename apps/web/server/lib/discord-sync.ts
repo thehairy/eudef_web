@@ -12,7 +12,7 @@
  * - Posts auf Knopfdruck (Changelog, „Server offen“) und die Personalankündigung gehen über die Outbox (outbox.ts).
  */
 import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@eudef/db'
-import { missionMessageVars } from '@eudef/domain'
+import { missionMessageVars, splitMessage } from '@eudef/domain'
 import type { DiscordRuntime } from './discord-settings.ts'
 import {
   addMemberRole, type BotConfig, type ChannelPlacement, channelName, createTextChannel, deleteChannel, deleteMessage, DiscordHttpError,
@@ -206,14 +206,15 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   const on = (k: keyof typeof msgs) => (msgs[k].enabled ? msgs[k] : null)
   const introCfg = on('mission.intro')
   const signupCfg = on('mission.signup')
-  const upCfg = on('mission.uptier')
+  // 2nd UP mit eigenem Text (Haken bei 1st UP / 2nd UP), sonst dieselbe Vorlage
+  const upCfgOf = (stage: number) => splitMessage(msgs, 'mission.uptier', stage === 2)
   const archiveCfg = on('mission.archive')
   const statsCfg = on('mission.stats')
 
-  // 1) Channels für veröffentlichte, noch nicht beendete Missionen
+  // 1) Channels für veröffentlichte, noch nicht beendete Missionen (auch in der Überziehung)
   const open = await db.select({ m: s.mission, d: s.discordMission }).from(s.mission)
     .leftJoin(s.discordMission, eq(s.discordMission.missionId, s.mission.id))
-    .where(and(eq(s.mission.status, 'published'), gt(s.mission.endsAt, now)))
+    .where(and(eq(s.mission.status, 'published'), or(isNull(s.mission.closedAt), gt(s.mission.closedAt, now))))
   const ids = open.map(o => o.m.id)
   const ups = ids.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, ids)) : []
   const upsOf = (id: number) => ups.filter(u => u.missionId === id).sort((a, b) => a.stage - b.stage)
@@ -288,6 +289,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
       if (!col || d?.[col] || up.at > now) continue
       const late = now.getTime() - up.at.getTime() > UP_LATE_MS
       await step(`UP „${m.title}“`, async () => {
+        const upCfg = upCfgOf(up.stage)
         const msg = upCfg && !late ? buildMessage(upCfg, { ...varsOf(m.id), up: up.stage === 1 ? '1st UP' : '2nd UP' }, { pingRoleId: ping }) : null
         if (msg && hasContent(msg)) {
           await postMessage(cfg, chId, msg, f)
@@ -307,12 +309,12 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
     return archiveIsForum
   }
 
-  // 4) Abschluss: AAR geschrieben (ended), abgesagt (auch vor dem Ende) oder 24 h nach Ende.
+  // 4) Abschluss: AAR geschrieben (ended), abgesagt (auch vor dem Ende) oder 24 h nach dem Beenden der Mission.
   //    Mit Archiv: dort eine Zusammenfassung nach der Archiv-Vorlage posten (im Forum als neuer Beitrag). Dann den Missions-Channel löschen.
   const done = await db.select({ m: s.mission, channelId: s.discordMission.channelId, threadId: s.discordMission.archiveThreadId })
     .from(s.discordMission).innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
-    .where(and(isNotNull(s.discordMission.channelId), isNull(s.discordMission.archivedAt), or(lte(s.mission.endsAt, now), eq(s.mission.status, 'cancelled'))))
-  const due = done.filter(x => x.m.status === 'ended' || x.m.status === 'cancelled' || now.getTime() - x.m.endsAt.getTime() >= ARCHIVE_AFTER_MS)
+    .where(and(isNotNull(s.discordMission.channelId), isNull(s.discordMission.archivedAt), or(lte(s.mission.closedAt, now), inArray(s.mission.status, ['ended', 'cancelled']))))
+  const due = done.filter(x => x.m.status === 'ended' || x.m.status === 'cancelled' || (!!x.m.closedAt && now.getTime() - x.m.closedAt.getTime() >= ARCHIVE_AFTER_MS))
   const dueIds = due.map(x => x.m.id)
   const dueUps = dueIds.length ? await db.select().from(s.missionUptier).where(inArray(s.missionUptier.missionId, dueIds)) : []
   const dueRows = await loadMissionMessageRows(db, dueIds)

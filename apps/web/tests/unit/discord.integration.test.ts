@@ -290,7 +290,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const now = new Date('2031-03-01T18:00:00Z')
     const startsAt = new Date('2031-03-01T19:00:00Z')
     const endsAt = new Date('2031-03-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Probe`, startsAt, endsAt, signupOpensAt: new Date('2031-03-01T18:30:00Z') }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Probe`, startsAt, endsAt, closedAt: endsAt, signupOpensAt: new Date('2031-03-01T18:30:00Z') }))
     missions.push(id)
     await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-03-01T19:30:00Z') }, { missionId: id, stage: 2, at: new Date('2031-03-01T20:00:00Z') }])
     const rt = await runtime()
@@ -373,7 +373,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
   it('mit AAR vor Ablauf der 24 h: Zusammenfassung und Abschlussstatistik in einem Post', async () => {
     const startsAt = new Date('2031-05-01T19:00:00Z')
     const endsAt = new Date('2031-05-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Abschluss`, startsAt, endsAt }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Abschluss`, startsAt, endsAt, closedAt: endsAt }))
     missions.push(id)
     const rt = await runtime()
     await syncDiscordMissions(db, rt, '', new Date('2031-05-01T18:00:00Z'), dc.fetcher)
@@ -525,7 +525,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const rt = await runtime()
     const startsAt = new Date('2031-07-01T19:00:00Z')
     const endsAt = new Date('2031-07-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Forum`, startsAt, endsAt }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Forum`, startsAt, endsAt, closedAt: endsAt }))
     missions.push(id)
     await syncDiscordMissions(db, rt, '', new Date('2031-07-01T18:00:00Z'), dc.fetcher)
     // 24 h nach Ende ohne AAR: Beitrag im Forum, kein Post in einem Text-Channel
@@ -597,6 +597,27 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(ch.body.components).toEqual([{ type: 10, content: `<@${did(2)}> raus aus Alpha · Sanitäter` }])
     expect(ch.body.allowed_mentions).toEqual({ parse: [] })
     await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
+    await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
+  })
+
+  it('2nd UP mit eigenem Text (Haken bei 1st UP / 2nd UP)', async () => {
+    const cfgs = defaultMessageConfigs()
+    cfgs['mission.uptier'] = { ...cfgs['mission.uptier'], split: true, text: 'EINS {up}' }
+    cfgs['mission.uptier2'] = { ...cfgs['mission.uptier2'], text: 'ZWEI {up}' }
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Zwei UPs`, startsAt: new Date('2031-08-01T19:00:00Z'), endsAt: new Date('2031-08-01T22:00:00Z') }))
+    missions.push(id)
+    await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-08-01T17:00:00Z') }, { missionId: id, stage: 2, at: new Date('2031-08-01T18:00:00Z') }])
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T17:01:00Z'), dc.fetcher)
+    const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, id))
+    const posts = () => dc.messages.filter(x => x.channelId === d!.channelId).map(x => x.body.content)
+    expect(posts()).toContain('EINS 1st UP')
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:01:00Z'), dc.fetcher)
+    expect(posts()).toContain('ZWEI 2nd UP')
+    expect(posts().filter(x => x?.startsWith('EINS'))).toHaveLength(1)
+    await db.update(s.mission).set({ status: 'cancelled' }).where(eq(s.mission.id, id))
+    await syncDiscordMissions(db, rt, '', new Date('2031-08-01T18:02:00Z'), dc.fetcher)
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })
 

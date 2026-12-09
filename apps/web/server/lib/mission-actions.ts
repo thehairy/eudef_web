@@ -3,9 +3,9 @@
  * Jede Aktion läuft in einer Transaktion und sperrt die Mission (SELECT … FOR UPDATE), damit zwei gleichzeitige
  * Klicks nacheinander geprüft werden (MI-20). UNIQUE(slot) und UNIQUE(mission, member) sichern zusätzlich ab.
  */
-import { and, eq, gt, inArray, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
+import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -98,11 +98,16 @@ async function notifySlot(c: Ctx, key: MessageKey, memberId: number, vars: Recor
   await sendPersonal(c.tx, key, { discordId, missionId: c.st.m.id }, { ...(await missionVarsOf(c.tx, c.st.m.id)), name: names.get(memberId) ?? '', ...vars }, c.now, cfg)
 }
 
-function slotLabel(c: Ctx, key: string): string {
+function slotParts(c: Ctx, key: string): { team: string, rolle: string } | null {
   const [gk, i] = [key.slice(0, key.lastIndexOf(':')), Number(key.slice(key.lastIndexOf(':') + 1))]
   const g = c.st.groups.find(x => x.key === gk)
   const sl = g?.slots[i]
-  return g && sl ? `${groupShortName(g.name)} – ${c.master.roleName(sl.roleId)}` : key
+  return g && sl ? { team: groupShortName(g.name), rolle: c.master.roleName(sl.roleId) } : null
+}
+
+function slotLabel(c: Ctx, key: string): string {
+  const p = slotParts(c, key)
+  return p ? `${p.team} – ${p.rolle}` : key
 }
 
 async function log(c: Ctx, entry: { action: SlotAction, key?: string | null, memberId: number | null, previousMemberId?: number | null, actorId: number | null }) {
@@ -211,9 +216,22 @@ async function removeAssignment(c: Ctx, memberId: number) {
   }
 }
 
+/** Gast vom Slot nehmen (Zeus entfernt ihn oder setzt ein Mitglied dorthin) */
+async function dropGuest(c: Ctx, key: string, actorId: number | null, why = '') {
+  const name = c.st.guests[key]
+  const slotId = c.st.slotIdOf.get(key)
+  if (name === undefined || !slotId) return
+  await c.tx.delete(s.slotGuest).where(eq(s.slotGuest.slotId, slotId))
+  delete c.st.guests[key]
+  const [a] = actorId ? await c.tx.select({ c: s.member.callsign }).from(s.member).where(eq(s.member.id, actorId)) : []
+  await missionLog(c, 'details', `${a ? `Zeus ${a.c}` : 'Zeus'} hat Gast „${name}“ von ${slotLabel(c, key)} entfernt${why}.`, actorId)
+}
+
 async function insertAssignment(c: Ctx, key: string, memberId: number, opts: { by: number | null, zeus?: boolean, random?: boolean }) {
   const slotId = c.st.slotIdOf.get(key)
   if (!slotId) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
+  // Ein Mitglied verdrängt einen Gast (nur über den Zeus möglich: Eintragen und Zufall lassen Gast-Slots aus)
+  if (c.st.guests[key] !== undefined) await dropGuest(c, key, opts.by, ' (Mitglied eingeteilt)')
   await c.tx.insert(s.slotAssignment).values({
     missionId: c.st.m.id,
     slotId,
@@ -426,7 +444,11 @@ export async function leaveSlot(db: Database, v: Viewer, missionId: number, now 
   }, now)
 }
 
-async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number) {
+/**
+ * Per Zufall auf einen freien Slot mit Freigabe. `art` steht in der Discord-Nachricht „Per Zufall eingeteilt“
+ * (Zufälliger Slot, Verteilung durch …, Verteilung zum Missionsbeginn).
+ */
+async function randomFor(c: Ctx, memberId: number, actorId: number | null, action: SlotAction, rng: () => number, art: string) {
   const sl = await buildSlotting(c.tx, c.st, c.master, [memberId], c.now)
   const confirmed = new Set((await c.tx.select({ dlcId: s.dlcConfirmation.dlcId }).from(s.dlcConfirmation)
     .where(and(eq(s.dlcConfirmation.missionId, c.st.m.id), eq(s.dlcConfirmation.memberId, memberId)))).map(x => x.dlcId))
@@ -436,6 +458,7 @@ async function randomFor(c: Ctx, memberId: number, actorId: number | null, actio
   await insertAssignment(c, pick.key, memberId, { by: actorId, random: true })
   await ensureYes(c, memberId)
   await log(c, { action, key: pick.key, memberId, actorId })
+  await notifySlot(c, 'person.slotRandom', memberId, { slot: slotLabel(c, pick.key), ...slotParts(c, pick.key), art })
   return pick.key
 }
 
@@ -447,7 +470,7 @@ export async function randomSlot(db: Database, v: Viewer, missionId: number, opt
     const st = c.st.signups.get(v.id)?.status
     if (st === 'reserve' || st === 'no') throw new ServiceError('Mit dieser Rückmeldung kannst du nicht slotten.', 409)
     await dlcGuard(c, v.id, null, !!opts.dlcConfirmed)
-    const key = await randomFor(c, v.id, v.id, 'random', rng)
+    const key = await randomFor(c, v.id, v.id, 'random', rng, 'Zufälliger Slot')
     if (!key) throw new ServiceError('Kein freier Slot mit deiner Freigabe.', 409)
     return { key }
   }, now)
@@ -468,7 +491,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
         waiting.push(id)
         continue
       }
-      if (await randomFor(c, id, v.id, 'auto', rng)) placed++
+      if (await randomFor(c, id, v.id, 'auto', rng, `Verteilung durch ${v.callsign}`)) placed++
     }
     return { placed, left: todo.length - placed, waiting: waiting.length }
   }, now)
@@ -480,7 +503,7 @@ export async function autoAssign(db: Database, v: Viewer, missionId: number, now
  */
 export async function autoAssignDue(db: Database, now = new Date(), rng: () => number = Math.random) {
   const due = await db.select({ id: s.mission.id }).from(s.mission)
-    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), gt(s.mission.endsAt, now)))
+    .where(and(eq(s.mission.status, 'published'), lte(s.mission.startsAt, now), isNull(s.mission.closedAt)))
   if (!due.length) return []
   const done = new Set((await db.select({ id: s.auditLog.entityId }).from(s.auditLog)
     .where(and(eq(s.auditLog.action, 'mission.autoassign'), inArray(s.auditLog.entityId, due.map(d => String(d.id)))))).map(d => Number(d.id)))
@@ -494,7 +517,7 @@ export async function autoAssignDue(db: Database, now = new Date(), rng: () => n
       for (const mid of todo) {
         const g = await gateFor(c, mid, { ignoreRunning: true })
         if (!g.ok && (g.why === 'ban' || g.why === 'wait' || g.why === 'left')) continue
-        if (await randomFor(c, mid, null, 'auto', rng)) placed++
+        if (await randomFor(c, mid, null, 'auto', rng, 'Verteilung zum Missionsbeginn')) placed++
       }
       await c.tx.insert(s.auditLog).values({ actorId: null, action: 'mission.autoassign', entity: 'mission', entityId: String(id), data: { placed, left: todo.length - placed } })
       return { missionId: id, placed, left: todo.length - placed }
@@ -564,6 +587,38 @@ export async function zeusAssign(db: Database, v: Viewer, missionId: number, key
   }, opts.now)
 }
 
+/** Länge eines Gastnamens */
+export const GUEST_NAME_MAX = 64
+
+/**
+ * Gast per Freitext auf einen Slot setzen (Person ohne Mitgliedskonto, z. B. Gastspieler einer befreundeten Einheit).
+ * Ein Mitglied auf dem Slot wird dabei ausgetragen. Gäste bekommen keine Stunden, Nachrichten oder Rückmeldung.
+ */
+export async function zeusGuest(db: Database, v: Viewer, missionId: number, key: string, rawName: string, now = new Date()) {
+  const name = rawName.replace(/\s+/g, ' ').trim().slice(0, GUEST_NAME_MAX)
+  if (!name) throw new ServiceError('Bitte einen Namen für den Gast eingeben.', 400)
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    if (c.st.m.status === 'ended' || c.st.m.status === 'cancelled') throw new ServiceError('Die Mission ist abgeschlossen.', 409)
+    const slotId = c.st.slotIdOf.get(key)
+    if (!slotId) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
+    const g = c.st.groups.find(x => x.key === key.slice(0, key.lastIndexOf(':')))
+    if (g?.mode === 'off') throw new ServiceError('Das Team ist ausgeschaltet.', 409)
+    const prev = c.st.assignment[key] ?? null
+    if (prev !== null) {
+      await removeAssignment(c, prev)
+      await log(c, { action: 'zeus_remove', key, memberId: prev, actorId: v.id })
+      if (prev !== v.id) await notifySlot(c, 'person.slotRemoved', prev, { slot: slotLabel(c, key), von: v.callsign })
+    }
+    const before = c.st.guests[key]
+    if (before === name) return
+    await c.tx.insert(s.slotGuest).values({ missionId, slotId, name, assignedById: v.id, assignedAt: c.now })
+      .onDuplicateKeyUpdate({ set: { name, assignedById: v.id, assignedAt: c.now } })
+    c.st.guests[key] = name
+    await missionLog(c, 'details', `Zeus ${v.callsign} hat Gast „${name}“ auf ${slotLabel(c, key)} eingetragen${before ? ` (vorher „${before}“)` : ''}.`, v.id)
+  }, now)
+}
+
 export async function zeusConfirm(db: Database, v: Viewer, missionId: number, key: string, now = new Date()) {
   return withMission(db, missionId, async (c) => {
     requireManage(c, v)
@@ -585,6 +640,10 @@ export async function zeusRemove(db: Database, v: Viewer, missionId: number, key
     if (!c.st.slotIdOf.has(key)) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
     const occ = c.st.assignment[key]
     const fixed = slotDefOf(c, key)?.fixedMemberId ?? null
+    if (c.st.guests[key] !== undefined) {
+      await dropGuest(c, key, v.id)
+      return
+    }
     if (occ === undefined && fixed === null) throw new ServiceError('Der Slot ist frei.', 409)
     if (occ !== undefined) {
       await removeAssignment(c, occ)
@@ -674,7 +733,12 @@ export interface SlotEditInput {
   limitsOverridden: boolean
   /** Ankündigung im Discord (bis Phase 9 nur im Missionsverlauf) */
   announce: boolean
+  /** Kommentar für die Genehmigung (nur wenn die Änderung eine braucht); leer = bisheriger Kommentar bleibt */
+  approvalNote?: string
 }
+
+/** Länge des Kommentars zur Genehmigung */
+export const APPROVAL_NOTE_MAX = 1000
 
 /** Vorschau „Prüfen & speichern“ (ME-20): was ändert sich, wer ist betroffen, braucht es eine Genehmigung? */
 export async function previewSlotEdit(db: Database, v: Viewer, missionId: number, input: SlotEditInput) {
@@ -773,8 +837,12 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
       })
       await queueSlotsOpened(c.tx, missionId, opened, c.now)
     }
-    await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id }).where(eq(s.mission.id, missionId))
+    const note = (input.approvalNote ?? '').trim().slice(0, APPROVAL_NOTE_MAX)
+    // Kommentar gilt nur, solange etwas auf Genehmigung wartet
+    const noteSet = r.needsApproval ? (note ? { approvalNote: note, approvalNoteById: v.id } : {}) : { approvalNote: '', approvalNoteById: null }
+    await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id, ...noteSet }).where(eq(s.mission.id, missionId))
     const items = reviewLogItems(r.review)
+    if (r.needsApproval && note) items.push(`Kommentar zur Genehmigung: „${note}“`)
     if (items.length) await missionLog(c, 'slots_changed', `${v.callsign} hat die Slotliste geändert${input.announce && r.review.announcement ? ' · im Discord angekündigt' : ''}:`, v.id, items)
     if (input.announce && r.review.announcement) await missionLog(c, 'announcement', r.review.announcement, v.id)
     for (const d of r.review.deleted) if (d.occupant !== null) await log(c, { action: 'slot_changed', memberId: d.occupant, actorId: v.id })
@@ -794,6 +862,10 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
       for (const it of items) await notifySlot(c, 'person.slotChanged', it.who, { slot: it.slot, aenderung: it.text, von: v.callsign })
     }
     await placeFixedHolders(c, v)
+    // Ausgeschaltete Teams: auch Gäste austragen
+    for (const g of c.st.groups.filter(x => x.mode === 'off')) {
+      for (const i of g.slots.keys()) await dropGuest(c, slotKey(g.key, i), v.id, ' (Team ausgeschaltet)')
+    }
     return { needsApproval: r.needsApproval, announcement: input.announce ? r.review.announcement : '' }
   }, now)
 }
@@ -816,7 +888,9 @@ export async function approveMission(db: Database, v: Viewer, missionId: number,
       await c.tx.update(s.mission).set({ status: 'published', publishedAt: c.now }).where(eq(s.mission.id, missionId))
       await missionLog(c, 'published', 'Mission veröffentlicht.', v.id)
     }
-    await missionLog(c, 'approved', `${v.callsign} hat genehmigt.`, v.id, ps.fresh.map(i => i.text))
+    await c.tx.update(s.mission).set({ approvalNote: '', approvalNoteById: null }).where(eq(s.mission.id, missionId))
+    const note = c.st.m.approvalNote ? [`Kommentar: „${c.st.m.approvalNote}“`] : []
+    await missionLog(c, 'approved', `${v.callsign} hat genehmigt.`, v.id, [...ps.fresh.map(i => i.text), ...note])
   }, now)
 }
 
@@ -830,6 +904,7 @@ export async function rejectMission(db: Database, v: Viewer, missionId: number, 
   if (!why) throw new ServiceError('Bitte begründe die Ablehnung.', 400)
   return withMission(db, missionId, async (c) => {
     await c.tx.insert(s.missionRejection).values({ missionId, reason: why, rejectedById: v.id, rejectedAt: c.now })
+    await c.tx.update(s.mission).set({ approvalNote: '', approvalNoteById: null }).where(eq(s.mission.id, missionId))
     if (!c.st.approval) {
       await c.tx.update(s.mission).set({ status: 'rejected' }).where(eq(s.mission.id, missionId))
       await missionLog(c, 'rejected', `${v.callsign} hat abgelehnt: „${why}“ – zurück an den Ersteller.`, v.id)
@@ -839,6 +914,22 @@ export async function rejectMission(db: Database, v: Viewer, missionId: number, 
     await saveSlotList(c.tx, { missionId }, sanitizeGroups(snap, c.master))
     await missionLog(c, 'reset', `${v.callsign} hat eine Änderung abgelehnt („${why}“) – Slotliste auf den genehmigten Stand zurückgesetzt.`, v.id)
     return { reset: true }
+  }, now)
+}
+
+/**
+ * Kommentar zur Genehmigung nachträglich setzen oder ändern (Leitung der Mission), solange sie auf Genehmigung wartet,
+ * z. B. warum eine Begrenzung missachtet werden soll.
+ */
+export async function setApprovalNote(db: Database, v: Viewer, missionId: number, raw: string, now = new Date()) {
+  return withMission(db, missionId, async (c) => {
+    requireManage(c, v)
+    const pending = c.st.m.status === 'pending_approval' || missionPending(c.st, c.master).pending
+    if (!pending) throw new ServiceError('Die Mission wartet nicht auf Genehmigung.', 409)
+    const note = raw.trim().slice(0, APPROVAL_NOTE_MAX)
+    await c.tx.update(s.mission).set({ approvalNote: note, approvalNoteById: note ? v.id : null }).where(eq(s.mission.id, missionId))
+    await missionLog(c, 'details', note ? `${v.callsign} hat den Kommentar zur Genehmigung geändert: „${note}“` : `${v.callsign} hat den Kommentar zur Genehmigung entfernt.`, v.id)
+    return { note }
   }, now)
 }
 
@@ -854,8 +945,10 @@ export interface EndInput {
 }
 
 /**
- * Mission jetzt beenden: früher fertig oder abgebrochen. Das Ende wird auf jetzt gesetzt, das geplante Ende
- * bleibt in `plannedEndsAt`; damit öffnet der AAR sofort, und die Frist läuft ab dem tatsächlichen Ende.
+ * Mission jetzt beenden: früher fertig, pünktlich, überzogen oder abgebrochen. Das Ende wird auf jetzt gesetzt, das
+ * geplante Ende bleibt in `plannedEndsAt`, `closedAt` schließt die Mission ab; damit öffnet der AAR sofort, und die
+ * Frist läuft ab dem tatsächlichen Ende. Seit 09.12.2026 auch nach dem geplanten Ende (Überziehung), weil die Leitung
+ * Missionen selbst beendet (Einstellung Missionen › Einstellungen › Missionsende).
  * Bei Abbruch merkt sich die Mission Grund und Stundenregel; beides lässt sich im AAR noch ändern.
  */
 export async function endMission(db: Database, v: Viewer, missionId: number, input: EndInput, now = new Date()) {
@@ -864,7 +957,7 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
       throw new ServiceError('Beenden dürfen Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
     }
     if (!canEndEarly(c.st.m, c.now)) {
-      throw new ServiceError(c.now < c.st.m.startsAt ? 'Die Mission hat noch nicht begonnen.' : 'Die Mission läuft nicht (mehr).', 409)
+      throw new ServiceError(c.now < c.st.m.startsAt ? 'Die Mission hat noch nicht begonnen.' : 'Die Mission ist schon beendet.', 409)
     }
     const type = c.st.m.type as EventType
     const options = abortHoursFor(type).map(x => x.key as AbortHours)
@@ -878,8 +971,10 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
       hours = 'none' // Offduty: ohnehin keine Zeiten
     }
     const end = endInstant(c.now)
+    const over = overtimeMinutes(c.st.m, c.now)
     await c.tx.update(s.mission).set({
       endsAt: end,
+      closedAt: end,
       plannedEndsAt: c.st.m.plannedEndsAt ?? c.st.m.endsAt,
       abortedAt: input.aborted ? end : null,
       abortReason: input.aborted ? reason : '',
@@ -888,11 +983,41 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
     }).where(eq(s.mission.id, missionId))
     const text = input.aborted
       ? `${v.callsign} hat die Mission abgebrochen${reason ? `: „${reason}“` : ''}.${options.length && hours ? ` Stunden: ${abortHoursLabel(hours)}.` : ''}`
-      : `${v.callsign} hat die Mission vorzeitig beendet.`
+      : c.now < c.st.m.endsAt
+        ? `${v.callsign} hat die Mission vorzeitig beendet.`
+        : `${v.callsign} hat die Mission beendet${over ? ` (${overrunText(over)} überzogen)` : ''}.`
     await missionLog(c, 'ended', text, v.id)
     await c.tx.insert(s.auditLog).values({ actorId: v.id, action: input.aborted ? 'mission.abort' : 'mission.end', entity: 'mission', entityId: String(missionId), data: { plannedEndsAt: c.st.m.endsAt, endsAt: end, hours, reason } })
     return { endsAt: end }
   }, now)
+}
+
+/** „1:05 Std.“ bzw. „23 Min.“ */
+function overrunText(min: number): string {
+  return min >= 60 ? `${Math.floor(min / 60)}:${String(min % 60).padStart(2, '0')} Std.` : `${min} Min.`
+}
+
+/**
+ * Missionsende automatisch (Job `missions:close` im Minutentakt): Ist „Automatisch abschließen“ unter
+ * Missionen › Einstellungen an, schließt das Portal veröffentlichte Missionen X Minuten nach dem geplanten Ende ab.
+ * Das Ende (`endsAt`) bleibt das geplante; `closedAt` ist der Zeitpunkt laut Einstellung. Ist die Einstellung aus,
+ * beendet nur die Leitung („Mission beenden“).
+ */
+export async function closeMissionsDue(db: Database, now = new Date()): Promise<number[]> {
+  const st = await loadMissionSettings(db)
+  if (!st.autoClose) return []
+  const open = await db.select({ id: s.mission.id, status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt })
+    .from(s.mission)
+    .where(and(eq(s.mission.status, 'published'), isNull(s.mission.closedAt), lte(s.mission.endsAt, now)))
+  const closed: number[] = []
+  for (const m of open) {
+    const at = autoCloseAt(m, st)
+    if (!at || at > now) continue
+    await db.update(s.mission).set({ closedAt: at }).where(and(eq(s.mission.id, m.id), isNull(s.mission.closedAt)))
+    await db.insert(s.missionLog).values({ missionId: m.id, kind: 'ended', text: 'Das Portal hat die Mission automatisch abgeschlossen.', actorId: null, at: now })
+    closed.push(m.id)
+  }
+  return closed
 }
 
 /* ------------------------------------------------------------------ Briefing */
