@@ -76,7 +76,8 @@ onBeforeUnmount(() => clearInterval(timer))
 const pad = (n: number) => String(n).padStart(2, '0')
 const phase = computed(() => {
   const t = now.value ?? 0
-  if (now.value !== null && t >= new Date(mission.value.endsAt).getTime()) return 'over'
+  // Beendet entscheidet der Server (Leitung oder automatisch); über das geplante Ende hinaus läuft sie weiter
+  if (mission.value.over) return 'over'
   if (now.value !== null ? t >= new Date(mission.value.startsAt).getTime() : mission.value.running) return 'running'
   return 'upcoming'
 })

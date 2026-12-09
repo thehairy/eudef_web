@@ -7,6 +7,7 @@
  * - „Server offen“: Knopf für Zeus und Missionsleitung, Post in den Missions-Channel
  */
 import { eq, schema as s } from '@eudef/db'
+import { missionClosed } from '@eudef/domain'
 import { SERVER_OPEN_COOLDOWN_MS, SERVER_OPEN_LEAD_MS } from './discord-sync.ts'
 import { loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -39,7 +40,7 @@ export async function announceServerOpen(db: Db, viewer: Actor & { permissions: 
   if (ms.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht.', 409)
   const from = serverOpenFrom(ms.m.startsAt)
   if (now < from) throw new ServiceError(`„Server offen“ geht erst ab ${from.toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin', timeStyle: 'short' })} Uhr (eine Stunde vor Beginn).`, 409)
-  if (now > ms.m.endsAt) throw new ServiceError('Die Mission ist schon vorbei.', 409)
+  if (missionClosed(ms.m, now)) throw new ServiceError('Die Mission ist schon beendet.', 409)
   const [d] = await db.select().from(s.discordMission).where(eq(s.discordMission.missionId, missionId))
   if (!d?.channelId) throw new ServiceError('Die Mission hat noch keinen Discord-Channel (entsteht im nächsten Minutentakt).', 409)
   if (d.archivedAt) throw new ServiceError('Der Missions-Channel ist schon archiviert.', 409)

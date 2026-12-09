@@ -80,6 +80,8 @@ describe('AAR-Frist (AA-02, AA-03)', () => {
     expect(aarDueState('main_event', end, new Date('2026-11-22T10:00:00Z'))).toMatchObject({ due: true, overdue: false, msLeft: 12 * 3_600_000 })
     expect(aarDueState('main_event', end, new Date('2026-11-23T10:00:00Z')).overdue).toBe(true)
     expect(aarDueState('training', end, new Date('2026-12-23T10:00:00Z')).overdue).toBe(false)
+    // Noch nicht abgeschlossen: nie fällig
+    expect(aarDueState('main_event', null, new Date('2026-12-23T10:00:00Z'))).toMatchObject({ due: false, overdue: false, deadline: null })
   })
 })
 
@@ -192,13 +194,14 @@ describe('06.2 Bereiche (AD-11, AD-25)', () => {
 })
 
 describe('Mission vorzeitig beenden und abbrechen', () => {
-  const m = { status: 'published', startsAt: new Date('2026-12-05T19:00:00Z'), endsAt: new Date('2026-12-05T23:00:00Z') }
+  const m = { status: 'published', startsAt: new Date('2026-12-05T19:00:00Z'), endsAt: new Date('2026-12-05T23:00:00Z'), closedAt: null }
 
-  it('beenden nur veröffentlicht, nach Beginn und vor dem geplanten Ende', () => {
+  it('beenden nur veröffentlicht, nach Beginn und solange nicht abgeschlossen (auch in der Überziehung)', () => {
     expect(canEndEarly(m, new Date('2026-12-05T18:59:00Z'))).toBe(false)
     expect(canEndEarly(m, new Date('2026-12-05T19:00:00Z'))).toBe(true)
     expect(canEndEarly(m, new Date('2026-12-05T22:59:00Z'))).toBe(true)
-    expect(canEndEarly(m, new Date('2026-12-05T23:00:00Z'))).toBe(false)
+    expect(canEndEarly(m, new Date('2026-12-05T23:30:00Z'))).toBe(true)
+    expect(canEndEarly({ ...m, closedAt: new Date('2026-12-05T23:00:00Z') }, new Date('2026-12-05T23:30:00Z'))).toBe(false)
     expect(canEndEarly({ ...m, status: 'ended' }, new Date('2026-12-05T20:00:00Z'))).toBe(false)
   })
 

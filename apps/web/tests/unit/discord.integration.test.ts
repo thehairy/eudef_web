@@ -290,7 +290,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const now = new Date('2031-03-01T18:00:00Z')
     const startsAt = new Date('2031-03-01T19:00:00Z')
     const endsAt = new Date('2031-03-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Probe`, startsAt, endsAt, signupOpensAt: new Date('2031-03-01T18:30:00Z') }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Probe`, startsAt, endsAt, closedAt: endsAt, signupOpensAt: new Date('2031-03-01T18:30:00Z') }))
     missions.push(id)
     await db.insert(s.missionUptier).values([{ missionId: id, stage: 1, at: new Date('2031-03-01T19:30:00Z') }, { missionId: id, stage: 2, at: new Date('2031-03-01T20:00:00Z') }])
     const rt = await runtime()
@@ -373,7 +373,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
   it('mit AAR vor Ablauf der 24 h: Zusammenfassung und Abschlussstatistik in einem Post', async () => {
     const startsAt = new Date('2031-05-01T19:00:00Z')
     const endsAt = new Date('2031-05-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Abschluss`, startsAt, endsAt }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Abschluss`, startsAt, endsAt, closedAt: endsAt }))
     missions.push(id)
     const rt = await runtime()
     await syncDiscordMissions(db, rt, '', new Date('2031-05-01T18:00:00Z'), dc.fetcher)
@@ -525,7 +525,7 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const rt = await runtime()
     const startsAt = new Date('2031-07-01T19:00:00Z')
     const endsAt = new Date('2031-07-01T22:00:00Z')
-    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Forum`, startsAt, endsAt }))
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Forum`, startsAt, endsAt, closedAt: endsAt }))
     missions.push(id)
     await syncDiscordMissions(db, rt, '', new Date('2031-07-01T18:00:00Z'), dc.fetcher)
     // 24 h nach Ende ohne AAR: Beitrag im Forum, kein Post in einem Text-Channel

@@ -32,17 +32,17 @@ export async function trainerFactor(db: Db): Promise<number> {
 
 /* ------------------------------------------------------------------ Ausstehende AARs (AA-02, AA-03, MI-05) */
 
-/** Missionen, die vorbei sind und noch keinen AAR haben; mit `hauptzeusId` nur die eigenen */
+/** Missionen, die abgeschlossen sind und noch keinen AAR haben; mit `hauptzeusId` nur die eigenen */
 export async function pendingAars(db: Db, opts: { hauptzeusId?: number, now?: Date } = {}) {
   const now = opts.now ?? new Date()
-  const rows = await db.select({ id: s.mission.id, title: s.mission.title, type: s.mission.type, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, zeusId: s.missionZeus.memberId })
+  const rows = await db.select({ id: s.mission.id, title: s.mission.title, type: s.mission.type, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt, zeusId: s.missionZeus.memberId })
     .from(s.mission)
     .leftJoin(s.missionZeus, and(eq(s.missionZeus.missionId, s.mission.id), eq(s.missionZeus.position, 1)))
     .leftJoin(s.operation, eq(s.operation.missionId, s.mission.id))
-    .where(and(eq(s.mission.status, 'published'), lte(s.mission.endsAt, now), isNull(s.operation.id)))
+    .where(and(eq(s.mission.status, 'published'), lte(s.mission.closedAt, now), isNull(s.operation.id)))
     .orderBy(asc(s.mission.endsAt))
   return rows.filter(r => opts.hauptzeusId == null || r.zeusId === opts.hauptzeusId).map((r) => {
-    const d = aarDueState(r.type, r.endsAt, now)
+    const d = aarDueState(r.type, r.closedAt, now)
     return { id: r.id, title: r.title, type: r.type, typeLabel: eventTypeLabel(r.type), endsAt: r.endsAt, deadline: d.deadline, overdue: d.overdue, msLeft: d.msLeft }
   })
 }
@@ -97,7 +97,7 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
   const plans = await db.select({ id: s.promotionPlan.id, memberId: s.promotionPlan.memberId, toRank: s.rank.name, by: s.member.callsign })
     .from(s.promotionPlan).innerJoin(s.rank, eq(s.rank.id, s.promotionPlan.toRankId)).leftJoin(s.member, eq(s.member.id, s.promotionPlan.createdById))
     .where(eq(s.promotionPlan.status, 'planned'))
-  const due = aarDueState(st.m.type, st.m.endsAt, now)
+  const due = aarDueState(st.m.type, st.m.closedAt, now)
   return {
     missionId,
     type: st.m.type as EventType,
@@ -111,7 +111,8 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
     defaults: { start: hm(st.m.startsAt), end: hm(aarDefaultEnd(st.m, st.m.abortHours)) },
     /* Vorzeitig beendet bzw. abgebrochen (Vorschlag aus „Mission beenden“, im AAR änderbar) */
     end: {
-      early: !!st.m.plannedEndsAt,
+      early: !!st.m.plannedEndsAt && st.m.endsAt < st.m.plannedEndsAt,
+      overtime: !!st.m.plannedEndsAt && st.m.endsAt > st.m.plannedEndsAt,
       plannedEnd: st.m.plannedEndsAt ? hm(st.m.plannedEndsAt) : hm(st.m.endsAt),
       actualEnd: hm(st.m.endsAt),
       aborted: !!st.m.abortedAt,
@@ -202,7 +203,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     const st = (await loadMissionState(tx, missionId))!
     if (!canManageMission(st, { memberId: v.id, permissions: v.permissions })) throw new ServiceError('Den AAR schreiben Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
     if (st.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht oder schon archiviert.', 409)
-    if (now < st.m.endsAt) throw new ServiceError('Der AAR öffnet erst nach Missionsende.', 409)
+    if (!st.m.closedAt || now < st.m.closedAt) throw new ServiceError('Der AAR öffnet erst, wenn die Mission beendet ist.', 409)
     const [dupe] = await tx.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
     if (dupe) throw new ServiceError('Für diese Mission gibt es schon einen AAR.', 409)
     const master = await loadMaster(tx)
@@ -434,7 +435,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     })
     if (slotRows.length) await tx.insert(s.aarSlot).values(slotRows)
 
-    await tx.update(s.mission).set({ status: 'ended' }).where(eq(s.mission.id, missionId))
+    await tx.update(s.mission).set({ status: 'ended', closedAt: st.m.closedAt ?? now }).where(eq(s.mission.id, missionId))
     await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length, abort: abort?.hours ?? null } })
     return { operationId }
   })

@@ -40,7 +40,7 @@ test.describe('Phase 8: Dashboard und Datenschutz', () => {
       const rejected = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'rejected', title: t('Zurück'), startsAt: at(61), endsAt: at(61.1), createdById: cadet.memberId }))
       await db.insert(s.missionRejection).values({ missionId: rejected, reason: 'Zu wenig Sanitäter', rejectedById: duty.memberId })
       // Manöver von gestern: die Abmeldungen lassen sich auch nach dem Manöver noch entscheiden
-      const drill = await insertId(db.insert(s.mission).values({ type: 'drill', status: 'published', title: t('Manöver'), startsAt: at(-1), endsAt: at(-0.9), createdById: duty.memberId, publishedAt: at(-3) }))
+      const drill = await insertId(db.insert(s.mission).values({ type: 'drill', status: 'published', title: t('Manöver'), startsAt: at(-1), endsAt: at(-0.9), closedAt: at(-0.9), createdById: duty.memberId, publishedAt: at(-3) }))
       await db.insert(s.signup).values([{ missionId: drill, memberId: cadet.memberId!, status: 'no', comment: 'Schicht' }, { missionId: drill, memberId: recruit.memberId!, status: 'no', comment: 'Keine Lust' }])
       await db.insert(s.drillAbsenceRequest).values([
         { missionId: drill, memberId: cadet.memberId!, reason: 'Schicht', requestedById: cadet.memberId },

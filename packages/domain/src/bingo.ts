@@ -93,12 +93,15 @@ export function bingoFieldProblem(text: string, existing: readonly string[] = []
 
 export type BingoPhase = 'off' | 'pre' | 'live' | 'over'
 
-/** Nur veröffentlichte Missionen spielen; vor Beginn „pre“, bis zum (tatsächlichen) Ende „live“, danach „over“ */
-export function bingoPhase(m: { status: string, startsAt: Date, endsAt: Date }, now: Date): BingoPhase {
+/**
+ * Nur veröffentlichte Missionen spielen; vor Beginn „pre“, bis die Mission abgeschlossen ist „live“ (auch in der
+ * Überziehung), danach „over“
+ */
+export function bingoPhase(m: { status: string, startsAt: Date, endsAt: Date, closedAt: Date | null }, now: Date): BingoPhase {
   if (m.status === 'ended') return 'over'
   if (m.status !== 'published') return 'off'
   if (now < m.startsAt) return 'pre'
-  if (now < m.endsAt) return 'live'
+  if (!m.closedAt || now < m.closedAt) return 'live'
   return 'over'
 }
 

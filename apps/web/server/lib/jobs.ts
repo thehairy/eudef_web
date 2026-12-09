@@ -19,7 +19,7 @@ import { purgeGalleryTrash } from './gallery.ts'
 import { purgeInterviewRequests } from './interviews.ts'
 import { bumpLive } from './live.ts'
 import { type JobLogRow, recordTick, type TickSource, writeJobLog } from './job-log.ts'
-import { autoAssignDue } from './mission-actions.ts'
+import { autoAssignDue, closeMissionsDue } from './mission-actions.ts'
 import { processOutbox } from './outbox.ts'
 import { purgeFormerMembers, purgeIpAddresses } from './privacy.ts'
 import { runWishShipTick } from './portal-wishes.ts'
@@ -92,6 +92,20 @@ export const JOBS: JobDef[] = [
       const placed = result.filter(r => r.placed).map(r => `mission:${r.missionId}`)
       if (placed.length) await bumpLive(db, [...placed, 'missions'])
       return result
+    },
+  },
+  {
+    // Missionsende: automatisch abschließen X Minuten nach dem geplanten Ende, wenn unter Missionen › Einstellungen an
+    name: 'missions:close',
+    staleAfterMs: 5 * MINUTE,
+    leaseMs: 5 * MINUTE,
+    async run({ db }, now) {
+      const closed = await closeMissionsDue(db, now)
+      if (closed.length) {
+        console.info(`[missions:close] ${closed.length} Missionen automatisch abgeschlossen`)
+        await bumpLive(db, [...closed.map(id => `mission:${id}`), 'missions'])
+      }
+      return { closed: closed.length }
     },
   },
   {

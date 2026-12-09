@@ -63,8 +63,10 @@ export async function runStatusCheck(db: Database, env: StatusEnv, ts: TsEnvDefa
   if (st.gameserver.offWithoutEvent) {
     const from = new Date(now.getTime() - 36 * 3_600_000)
     const to = new Date(now.getTime() + 36 * 3_600_000)
-    const missions = await db.select({ startsAt: s.mission.startsAt, endsAt: s.mission.endsAt }).from(s.mission)
-      .where(and(inArray(s.mission.status, ['published', 'ended']), gte(s.mission.endsAt, from), lt(s.mission.startsAt, to)))
+    const rows = await db.select({ status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt }).from(s.mission)
+      .where(and(inArray(s.mission.status, ['published', 'ended']), or(gte(s.mission.endsAt, from), isNull(s.mission.closedAt)), lt(s.mission.startsAt, to)))
+    // Überzogene, noch nicht beendete Missionen zählen bis jetzt als Einsatz
+    const missions = rows.map(m => ({ startsAt: m.startsAt, endsAt: m.status === 'published' && !m.closedAt && m.endsAt < now ? now : m.endsAt }))
     offAllowed = gameserverOffAllowed(missions, now, st.gameserver.leadHours)
   }
 

@@ -40,9 +40,12 @@ export function abortHoursFor(type: EventType): readonly (typeof ABORT_HOURS[num
   return type === 'training' ? ABORT_HOURS.filter(x => x.key !== 'core_inf') : ABORT_HOURS
 }
 
-/** Darf die Mission jetzt beendet werden? Nur veröffentlicht, nach Beginn und vor dem geplanten Ende. */
-export function canEndEarly(m: { status: string, startsAt: Date, endsAt: Date }, now: Date): boolean {
-  return m.status === 'published' && now.getTime() >= m.startsAt.getTime() && now.getTime() < m.endsAt.getTime()
+/**
+ * Darf die Mission jetzt beendet werden? Veröffentlicht, nach Beginn und noch nicht abgeschlossen – auch nach dem
+ * geplanten Ende (Überziehung), seit die Leitung Missionen selbst beendet (thehairy 09.12.2026).
+ */
+export function canEndEarly(m: { status: string, startsAt: Date, endsAt: Date, closedAt: Date | null }, now: Date): boolean {
+  return m.status === 'published' && now.getTime() >= m.startsAt.getTime() && !(m.closedAt && m.closedAt.getTime() <= now.getTime())
 }
 
 /** Ende auf die volle Minute abgerundet (AAR rechnet in HH:MM) */
@@ -68,10 +71,14 @@ export function aarDeadline(type: EventType, endsAt: Date): Date | null {
   return aarHasDeadline(type) ? new Date(endsAt.getTime() + AAR_DEADLINE_HOURS * 3_600_000) : null
 }
 
-/** Zustand eines ausstehenden AAR: offen (Restzeit) oder überfällig */
-export function aarDueState(type: EventType, endsAt: Date, now: Date): { due: boolean, deadline: Date | null, overdue: boolean, msLeft: number | null } {
-  const due = now.getTime() >= endsAt.getTime()
-  const deadline = aarDeadline(type, endsAt)
+/**
+ * Zustand eines ausstehenden AAR: offen (Restzeit) oder überfällig. `closedAt` = seit wann die Mission abgeschlossen
+ * ist (Leitung oder automatisch); null = läuft noch, der AAR ist dann nicht fällig.
+ */
+export function aarDueState(type: EventType, closedAt: Date | null, now: Date): { due: boolean, deadline: Date | null, overdue: boolean, msLeft: number | null } {
+  if (!closedAt) return { due: false, deadline: null, overdue: false, msLeft: null }
+  const due = now.getTime() >= closedAt.getTime()
+  const deadline = aarDeadline(type, closedAt)
   const overdue = due && !!deadline && now.getTime() > deadline.getTime()
   return { due, deadline, overdue, msLeft: due && deadline ? deadline.getTime() - now.getTime() : null }
 }

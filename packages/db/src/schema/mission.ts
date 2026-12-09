@@ -29,6 +29,12 @@ export const mission = mysqlTable('mission', {
   abortedAt: instant(),
   abortReason: varchar({ length: 512 }).notNull().default(''),
   abortHours: mysqlEnum(ABORT_HOURS),
+  /**
+   * Mission abgeschlossen (beendet): durch die Leitung („Mission beenden“) oder automatisch nach der Einstellung
+   * Missionen › Einstellungen (Job `missions:close`). Erst dann gilt sie als vorbei (AAR, Rückblick); bis dahin läuft
+   * sie, auch über `endsAt` hinaus (Überziehung). Wunsch thehairy 09.12.2026.
+   */
+  closedAt: instant(),
   mapId: fk().references(() => catalogMap.id, { onDelete: 'set null' }),
   /** Karte als Freitext, wenn sie nicht im Katalog steht */
   mapName: varchar({ length: 128 }).notNull().default(''),
