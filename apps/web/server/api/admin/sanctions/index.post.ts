@@ -32,7 +32,7 @@ const Action = z.discriminatedUnion('type', [
     type: z.literal('stage.save'), offenseId: id, stage: z.number().int().min(1).max(3), exists: z.boolean(), levelId: id,
     minText: text, maxText: text, midText: text,
     allowed: z.array(z.string().max(8)).max(30),
-    auto: z.array(z.object({ code: z.string().max(8), frac: n(99).optional(), weeks: z.number().int().min(0).max(520).optional(), days: z.number().int().min(0).max(3650).optional() })).max(10),
+    auto: z.array(z.object({ code: z.string().max(8), frac: n(99).optional(), weeks: z.number().int().min(0).max(520).optional(), days: z.number().int().min(0).max(3650).optional(), credits: z.number().int().min(0).max(100_000).optional() })).max(10),
   }),
   z.object({ type: z.literal('penalty.update'), id, name: z.string().max(128) }),
 ])

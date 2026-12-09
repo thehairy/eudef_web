@@ -54,7 +54,7 @@ describe('Adminpanel (NV-04, NV-05)', () => {
   })
 
   it('Bereiche: Missionen, Rollen & Bereiche, Personal, Verbindungen, Portal; ein Bereich führt zu seiner ersten erlaubten Seite', () => {
-    expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'rollen', 'personal', 'verbindungen', 'portal'])
+    expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'rollen', 'personal', 'verbindungen', 'portal', 'shop'])
     expect(adminGroupOf('rollen')).toBe('rollen')
     expect(adminHome(['slots.templates'], false, 'rollen')).toBe('rollen')
     expect(adminHome([], true, 'verbindungen')).toBe('discord')

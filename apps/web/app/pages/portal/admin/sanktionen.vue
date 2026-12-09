@@ -93,16 +93,16 @@ function saveStage(o: Offense, st: Stage, patch: Partial<Stage> & { exists?: boo
   return send({
     type: 'stage.save', offenseId: o.id, stage: st.stage, exists: x.exists, levelId: x.levelId ?? lowestLevel.value,
     minText: x.minText, maxText: x.maxText, midText: x.midText, allowed: x.allowed,
-    auto: x.auto.map(a => ({ code: a.code, ...(a.frac != null ? { frac: a.frac } : {}), ...(a.weeks != null ? { weeks: a.weeks } : {}), ...(a.days != null ? { days: a.days } : {}) })),
+    auto: x.auto.map(a => ({ code: a.code, ...(a.frac != null ? { frac: a.frac } : {}), ...(a.weeks != null ? { weeks: a.weeks } : {}), ...(a.days != null ? { days: a.days } : {}), ...(a.credits != null ? { credits: a.credits } : {}) })),
   })
 }
 function addAuto(o: Offense, st: Stage, code: string) {
   if (!code) return
   const eff = effOf(code)
-  const p = eff === 'hE' || eff === 'hA' ? { frac: 1 } : eff === 'rlock' ? { weeks: 4 } : eff === 'ban' || eff === 'noup' ? { days: 14 } : {}
+  const p = eff === 'hE' || eff === 'hA' ? { frac: 1 } : eff === 'rlock' ? { weeks: 4 } : eff === 'ban' || eff === 'noup' ? { days: 14 } : eff === 'credits' ? { credits: 50 } : {}
   return saveStage(o, st, { auto: [...st.auto, { code, ...p }] })
 }
-function setAuto(o: Offense, st: Stage, i: number, k: 'frac' | 'weeks' | 'days', v: string) {
+function setAuto(o: Offense, st: Stage, i: number, k: 'frac' | 'weeks' | 'days' | 'credits', v: string) {
   const auto = st.auto.map(a => ({ ...a }))
   auto[i]![k] = k === 'frac' ? num(v, auto[i]![k] ?? 1) : Math.round(num(v, auto[i]![k] ?? 0))
   return saveStage(o, st, { auto })
@@ -584,6 +584,19 @@ function saveAlert(k: 'streak' | 'count' | 'months', v: string) {
                         class="w-17.5"
                         :value="de(a.frac ?? 1)"
                         @change="setAuto(off, st, i, 'frac', val($event))"
+                      />
+                    </EuField>
+                    <EuField
+                      v-if="effOf(a.code) === 'credits'"
+                      label="Credits"
+                      size="s"
+                    >
+                      <EuInput
+                        size="s"
+                        inputmode="numeric"
+                        class="w-20"
+                        :value="a.credits ?? 0"
+                        @change="setAuto(off, st, i, 'credits', val($event))"
                       />
                     </EuField>
                     <EuField

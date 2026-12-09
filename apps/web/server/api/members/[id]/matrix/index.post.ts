@@ -15,6 +15,7 @@ const Body = z.object({
     events: z.number().int().positive().max(100).optional(),
     roleIds: z.array(z.number().int().positive()).max(100).optional(),
     rankId: z.number().int().positive().optional(),
+    credits: z.number().int().positive().max(100_000).optional(),
   })).max(20),
 })
 

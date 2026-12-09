@@ -82,6 +82,19 @@ describe('Rechte an den API-Routen', () => {
     }
   })
 
+  it('Shop › Credits (Regeln, Konten, manuelle Buchung, Abrechnen) nur für Superuser; eigener Kontoauszug nur angemeldet', () => {
+    const under = routes.filter(r => r.path.startsWith('admin/credits/'))
+    expect(under.length).toBeGreaterThanOrEqual(5)
+    for (const r of under) {
+      expect(r.src, r.path).toContain('await requireSuperuser(event)')
+      const body = r.src.indexOf('readValidatedBody(')
+      if (body >= 0) expect(r.src.indexOf('requireSuperuser('), r.path).toBeLessThan(body)
+    }
+    const own = routes.filter(r => r.path.startsWith('credits/'))
+    expect(own.length).toBeGreaterThanOrEqual(2)
+    for (const r of own) expect(r.src, r.path).toContain('await requireMember(event)')
+  })
+
   it('06.9 Wünsche (alle Einreichungen lesen, bearbeiten, löschen) nur für Superuser', () => {
     const under = routes.filter(r => r.path.startsWith('admin/wishes/'))
     expect(under.length).toBeGreaterThanOrEqual(4)

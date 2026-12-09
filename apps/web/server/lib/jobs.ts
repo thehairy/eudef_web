@@ -11,6 +11,8 @@ import { runFeedbackReminders } from './aar-credit.ts'
 import { type ArmaEnv, runArmaReconcile, runArmaSync } from './arma-sync.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
+import { verifyBalances } from './credits.ts'
+import { reconcileCredits, syncSlotHolds } from './credits-sources.ts'
 import { pruneQueryLog } from './db-console.ts'
 import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
@@ -394,6 +396,41 @@ export const JOBS: JobDef[] = [
       const res = await runArmaReconcile(db, arma, now)
       if (res.rewritten || res.reset || res.expired) console.info(`[arma:reconcile] ${res.rewritten} Abweichungen, ${res.reset} fremde Ränge zurückgesetzt, ${res.expired} abgelaufene Spieler-Items gelöscht`)
       return res
+    },
+  },
+  {
+    // Punkteshop Credits: Slot-Gebühren vormerken bzw. freigeben (aus = offene Vormerkungen freigeben, sonst nichts)
+    name: 'credits:holds',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 3 * MINUTE,
+    async run({ db }, now) {
+      const res = await syncSlotHolds(db, now)
+      if (res.placed || res.released) console.info(`[credits:holds] ${res.placed} vorgemerkt, ${res.released} freigegeben`)
+      return res
+    },
+  },
+  {
+    // Punkteshop Credits: Konten eröffnen, Einsätze gegen den Soll-Stand abrechnen (Nachbuchungen), Slot-Gebühr nach dem AAR
+    name: 'credits:reconcile',
+    everyMs: 5 * MINUTE,
+    staleAfterMs: HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db }, now) {
+      const res = await reconcileCredits(db, now)
+      if (res.entries || res.opened || res.slotCharged) console.info(`[credits:reconcile] ${res.opened} Konten eröffnet, ${res.entries} Buchungen (${res.sum}), ${res.slotCharged} Slot-Gebühren`)
+      return res
+    },
+  },
+  {
+    // Punkteshop Credits: Zwischenspeicher Kontostand gegen das Journal prüfen und korrigieren
+    name: 'credits:verify',
+    dailyAtUtc: '03:40',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db }, now) {
+      const res = await verifyBalances(db, now)
+      if (res.fixed.length) console.warn(`[credits:verify] ${res.fixed.length} Kontostände korrigiert`)
+      return { checked: res.checked, fixed: res.fixed.length }
     },
   },
   {

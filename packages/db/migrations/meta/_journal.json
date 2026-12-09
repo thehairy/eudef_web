@@ -603,6 +603,13 @@
       "when": 1796855979805,
       "tag": "0088_arma_player",
       "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "5",
+      "when": 1796857735043,
+      "tag": "0089_credits",
+      "breakpoints": true
     }
   ]
 }

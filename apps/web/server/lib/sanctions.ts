@@ -10,6 +10,7 @@ import {
   type PenaltyEffect, type PenaltyParams, penaltyText, type PermissionKey, sanctionAt, sanctionedUnlock, sanctionLevelOf, sanctionRulesOf, firstRoleStageN, nextRoleStageText, type SanctionState,
   sanctionWindows, stagePoints, type UnexcusedAbsence, type UnlockCode,
 } from '@eudef/domain'
+import { bookSanctionCredits, revokeSanctionCredits, sanctionCreditsError } from './credits-sources.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster, loadMissionState, type MissionMaster } from './mission-data.ts'
 import { type Db, loadRanks, type RankInfo, today } from './people.ts'
@@ -368,6 +369,11 @@ export async function imposeOffense(db: Db, v: SanctionViewer, memberId: number,
       if (eff === 'roles' && !(q.roleIds?.length && q.roleIds.every(id => master.roles.has(id)))) throw new ServiceError(`${q.code}: Rolle(n) wählen.`, 400)
     }
     if (eff === 'rlock' && !((q.weeks ?? 0) > 0 || q.noEarly)) throw new ServiceError(`${q.code}: Wochen angeben.`, 400)
+    if (eff === 'credits') {
+      if (!(q.credits != null && Number.isInteger(q.credits) && q.credits > 0 && q.credits <= 100_000)) throw new ServiceError(`${q.code}: Betrag in Credits angeben (ganze Zahl über 0).`, 400)
+      const err = await sanctionCreditsError(db, memberId)
+      if (err) throw new ServiceError(`${q.code}: ${err}`, 409)
+    }
     if (eff === 'degrade') {
       const cur = m.rankId ? ranks.byId.get(m.rankId) : null
       const to = q.rankId ? ranks.byId.get(q.rankId) : null
@@ -426,6 +432,11 @@ async function applyPenalties(db: Db, actor: Actor | null, byName: string, membe
         block: eff === 'roles' ? { roleIds: q.roleIds ?? [], days: q.days || 7 } : null,
       }, recordId)
     }
+    if (eff === 'credits' && q.credits) {
+      // Punkteshop E10: ohne Konto (oder Credits aus) bleibt es beim Akteneintrag
+      const entryId = await bookSanctionCredits(db, { memberId, recordId, penaltyId: pen.id, code: q.code, amount: q.credits, offName, byId: actor?.id ?? null }, now)
+      if (entryId) effects.creditEntryId = entryId
+    }
     if (eff === 'expel') {
       effects.expel = await dischargeMember(db, actor, memberId, `Sanktion ${q.code} – ${offName}`, { by: byName }, now)
     }
@@ -468,6 +479,9 @@ export async function revokeOffense(db: Db, v: SanctionViewer | null, memberId: 
   await db.update(s.sanctionManual).set({ revokedAt: now }).where(and(eq(s.sanctionManual.offenseRecordId, recordId), isNull(s.sanctionManual.revokedAt)))
   await db.update(s.rankLock).set({ revokedAt: now }).where(and(eq(s.rankLock.offenseRecordId, recordId), isNull(s.rankLock.revokedAt)))
   for (const p of pens) {
+    if ((p.effects as { creditEntryId?: number } | null)?.creditEntryId) {
+      await revokeSanctionCredits(db, { memberId, recordId, penaltyId: p.penaltyId, offName, byId: actor?.id ?? null }, now)
+    }
     const fx = (p.effects ?? {}) as { expel?: boolean, degrade?: { fromRankId: number | null, toRankId: number, lastPromotionOn: string | null, fromCareerId?: number | null, toCareerId?: number } }
     if (fx.expel) await reinstateMember(db, actor, memberId, by)
     const dg = fx.degrade
