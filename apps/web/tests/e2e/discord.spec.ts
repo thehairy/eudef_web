@@ -128,6 +128,10 @@ test.describe('06.8 Discord', () => {
     await expect(page.getByTestId('dc-msg-mission.signup')).toContainText('Aus')
     // Persönlich: Ziel Channel ohne Channel wird beim Speichern abgelehnt
     await page.getByTestId('dc-msg-person.slotChanged').click()
+    // Ziel Direktnachricht: Test an eine Nutzer-ID statt in einen Channel
+    await expect(page.getByTestId('dc-test-send')).toBeDisabled()
+    await page.getByTestId('dc-test-user').fill('900000000000000123')
+    await expect(page.getByTestId('dc-test-send')).toBeEnabled()
     await page.getByTestId('dc-msg-delivery').selectOption('channel')
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText(/Bitte einen Channel wählen/).first()).toBeVisible()
