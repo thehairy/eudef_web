@@ -3,9 +3,10 @@
  * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED)
  * ein, auch mit Dateien (Knopf „Feedback“ im Seitenkopf, merkt sich die Seite, von der man kam), und sieht die eigenen
  * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Fehler (BUG) bringen Browser und Bildschirmgröße mit. Offene Tickets lassen sich ergänzen (Nachfrage).
+ * Felder mit „Person füllt aus“, Vorlagen und „Welcher Bereich?“ kommen aus der Ticket-Konfiguration (09 Tickets).
  * Alle Tickets sehen nur Superuser im Ticket-Board (Entwicklerportal › 09 Tickets).
  */
-import { fmtBytes } from '@eudef/domain'
+import { deviceGuess, fmtBytes, type TicketFieldType, type TicketFieldValue } from '@eudef/domain'
 import { collectClient } from '~/utils/client-info'
 import { apiError, fmtWhen } from '~/utils/format'
 import {
@@ -28,33 +29,105 @@ interface MyWish {
   statusChangedAt: string | null
   canReply: boolean
   ship: 'live' | 'ready' | null
+  /** was die Person zusätzlich sieht: Bereich, sichtbare Felder, „Kommt mit“ */
+  facts: { label: string, value: string }[]
   entries: { id: number, type: 'comment' | 'event', body: string, createdAt: string, by: string, mine: boolean }[]
   files: { id: number, name: string, mime: string, bytes: number, mine: boolean }[]
+}
+interface FormField { id: string, name: string, type: TicketFieldType, options: string[], required: boolean, help: string }
+interface WishForm {
+  fields: Record<WishKind, FormField[]>
+  templates: Record<WishKind, string>
+  components: { id: string, name: string }[]
 }
 
 const route = useRoute()
 const toast = useToast()
-const { data, refresh } = await useFetch<{ wishes: MyWish[], next: Record<WishKind, string> }>('/api/wishes')
+const { data, refresh } = await useFetch<{ wishes: MyWish[], next: Record<WishKind, string>, form: WishForm }>('/api/wishes')
 
 const from = computed(() => {
   const v = typeof route.query.von === 'string' ? route.query.von : ''
   return /^\/(?:portal|entwickler)(?:[/?#]|$)/.test(v) && !v.startsWith('/portal/feedback') ? v : ''
 })
-const draft = reactive({ kind: 'wish' as WishKind, title: '', body: '', withPage: true, files: [] as StagedFile[] })
+const tplOf = (k: WishKind) => data.value?.form?.templates[k] ?? ''
+const draft = reactive({ kind: 'wish' as WishKind, title: '', body: tplOf('wish'), withPage: true, files: [] as StagedFile[], component: '' })
 const sending = ref(false)
 const uploading = computed(() => draft.files.some(f => !f.id && !f.error))
 
+/* Felder aus der Konfiguration: Werte je Feld-ID (bleiben beim Wechsel der Art erhalten, gesendet werden nur die der Art) */
+const fields = computed(() => data.value?.form?.fields[draft.kind] ?? [])
+const components = computed(() => data.value?.form?.components ?? [])
+const text = reactive<Record<string, string>>({})
+const multi = reactive<Record<string, string[]>>({})
+const flag = reactive<Record<string, boolean>>({})
+function toggleMulti(id: string, o: string, on: boolean) {
+  const cur = multi[id] ?? []
+  multi[id] = on ? [...cur, o] : cur.filter(x => x !== o)
+}
+function fieldValue(f: FormField): TicketFieldValue | null {
+  if (f.type === 'multi') return multi[f.id]?.length ? [...multi[f.id]!] : null
+  if (f.type === 'bool') return flag[f.id] ? true : null
+  const v = (text[f.id] ?? '').trim()
+  if (!v) return null
+  if (f.type === 'number') return Number(v.replace(',', '.'))
+  return v
+}
+/* Platzhalter für Links (als Konstante: ein „//“ im Template-Ausdruck verwirrt vue-tsc) */
+const LINK_HINT = 'https://…'
+const inputType = (t: TicketFieldType) => (t === 'number' ? 'number' : t === 'date' ? 'date' : t === 'link' ? 'url' : 'text')
+
+/* Gerät aus dem Browser vorbelegen (nur bei Fehlern, nur wenn leer) */
+function prefillDevice() {
+  if (draft.kind !== 'bug') return
+  const f = fields.value.find(x => x.id === 'device')
+  if (!f || (text[f.id] ?? '').trim()) return
+  const g = deviceGuess(collectClient())
+  if (g && (f.type !== 'select' || f.options.includes(g))) text[f.id] = g
+}
+onMounted(prefillDevice)
+
+/* Vorlage der Beschreibung: ersetzen, solange die Person nichts geändert hat */
+watch(() => draft.kind, (k, old) => {
+  if (!draft.body.trim() || draft.body === tplOf(old)) draft.body = tplOf(k)
+  prefillDevice()
+})
+
+const problem = ref('')
+function check(): string {
+  const tpl = tplOf(draft.kind)
+  if (tpl && draft.body.trim() === tpl.trim()) return 'Bitte die Beschreibung ausfüllen (die Vorlage ist noch unverändert).'
+  const miss = fields.value.filter(f => f.required && fieldValue(f) === null).map(f => f.name)
+  return miss.length ? `Bitte noch ausfüllen: ${miss.join(', ')}.` : ''
+}
+
 async function submit() {
+  problem.value = check()
+  if (problem.value) return
   sending.value = true
   try {
+    const values: Record<string, TicketFieldValue> = {}
+    for (const f of fields.value) {
+      const v = fieldValue(f)
+      if (v !== null) values[f.id] = v
+    }
     const r = await $fetch<{ id: number, key: string }>('/api/wishes', {
       method: 'POST',
-      body: { kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '', fileIds: draft.files.filter(f => f.id).map(f => f.id), client: draft.kind === 'bug' ? collectClient() : null },
+      body: {
+        kind: draft.kind, title: draft.title, body: draft.body, page: draft.withPage ? from.value : '', fileIds: draft.files.filter(f => f.id).map(f => f.id),
+        client: draft.kind === 'bug' ? collectClient() : null, fields: values, component: components.value.length && draft.component ? draft.component : null,
+      },
     })
     toast.add({ title: `Danke! Dein Ticket ${r.key} ist angekommen.`, color: 'success' })
     draft.title = ''
-    draft.body = ''
+    draft.body = tplOf(draft.kind)
     draft.files = []
+    draft.component = ''
+    for (const f of fields.value) {
+      delete text[f.id]
+      delete multi[f.id]
+      delete flag[f.id]
+    }
+    prefillDevice()
     await refresh()
     openId.value = r.id
   }
@@ -65,6 +138,9 @@ async function submit() {
     sending.value = false
   }
 }
+watch([() => draft.kind, () => draft.body, text, multi, flag], () => {
+  if (problem.value) problem.value = check()
+})
 
 /* Aufgeklapptes Ticket; Sprung aus einer Benachrichtigung (#BUG-7, alt: #w12) */
 const openId = ref<number | null>(null)
@@ -167,6 +243,132 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             />
           </EuField>
           <EuField
+            v-if="components.length"
+            data-testid="wish-component"
+          >
+            <template #label>
+              <span>Welcher Bereich? <span class="text-ink-dim">(optional)</span></span>
+            </template>
+            <EuInput
+              v-model="draft.component"
+              as="select"
+            >
+              <option value="">
+                Weiß ich nicht
+              </option>
+              <option
+                v-for="c in components"
+                :key="c.id"
+                :value="c.id"
+              >
+                {{ c.name }}
+              </option>
+            </EuInput>
+          </EuField>
+          <template
+            v-for="f in fields"
+            :key="f.id"
+          >
+            <!-- Auswahl: bis 5 Optionen als Knöpfe, sonst Liste; Mehrfachauswahl als Haken -->
+            <fieldset
+              v-if="(f.type === 'select' && f.options.length <= 5) || f.type === 'multi'"
+              class="m-0 flex flex-col gap-1.5 border-0 p-0 text-[13px] text-ink-muted"
+              :data-testid="`wish-field-${f.id}`"
+            >
+              <legend class="mb-1.5 p-0">
+                {{ f.name }}<span
+                  v-if="f.required"
+                  class="text-danger-text"
+                > *</span>
+              </legend>
+              <div class="flex flex-wrap gap-x-4 gap-y-2">
+                <label
+                  v-for="o in f.options"
+                  :key="o"
+                  class="inline-flex cursor-pointer items-center gap-2 text-[14px] text-ink-soft"
+                >
+                  <input
+                    v-if="f.type === 'select'"
+                    v-model="text[f.id]"
+                    type="radio"
+                    class="m-0 size-4 cursor-pointer [accent-color:var(--accent)]"
+                    :name="`wish-field-${f.id}`"
+                    :value="o"
+                  >
+                  <EuCheck
+                    v-else
+                    :checked="(multi[f.id] ?? []).includes(o)"
+                    @change="toggleMulti(f.id, o, ($event.target as HTMLInputElement).checked)"
+                  />
+                  {{ o }}
+                </label>
+              </div>
+              <span
+                v-if="f.help"
+                class="text-[12px] text-ink-dim"
+              >{{ f.help }}</span>
+            </fieldset>
+            <div
+              v-else-if="f.type === 'bool'"
+              class="flex flex-col gap-1"
+              :data-testid="`wish-field-${f.id}`"
+            >
+              <EuCheckLabel v-model="flag[f.id]">
+                {{ f.name }}<span
+                  v-if="f.required"
+                  class="text-danger-text"
+                > *</span>
+              </EuCheckLabel>
+              <span
+                v-if="f.help"
+                class="text-[12px] text-ink-dim"
+              >{{ f.help }}</span>
+            </div>
+            <EuField
+              v-else
+              :hint="f.help"
+              :data-testid="`wish-field-${f.id}`"
+            >
+              <template #label>
+                <span>{{ f.name }}<span
+                  v-if="f.required"
+                  class="text-danger-text"
+                > *</span></span>
+              </template>
+              <EuInput
+                v-if="f.type === 'select'"
+                v-model="text[f.id]"
+                as="select"
+              >
+                <option value="">
+                  bitte wählen
+                </option>
+                <option
+                  v-for="o in f.options"
+                  :key="o"
+                  :value="o"
+                >
+                  {{ o }}
+                </option>
+              </EuInput>
+              <EuInput
+                v-else-if="f.type === 'long'"
+                v-model="text[f.id]"
+                as="textarea"
+                rows="3"
+                maxlength="2000"
+              />
+              <EuInput
+                v-else
+                v-model="text[f.id]"
+                :type="inputType(f.type)"
+                :maxlength="f.type === 'text' ? 300 : f.type === 'link' ? 500 : undefined"
+                :step="f.type === 'number' ? 'any' : undefined"
+                :placeholder="f.type === 'link' ? LINK_HINT : undefined"
+              />
+            </EuField>
+          </template>
+          <EuField
             label="Beschreibung"
             :hint="draft.kind === 'bug' ? 'Was hast du gemacht, was ist passiert, was hättest du erwartet? Ein Screenshot hilft sehr.' : 'Je genauer, desto leichter lässt es sich umsetzen.'"
           >
@@ -199,6 +401,13 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
           >
             Bei Fehlern schicken wir Browser, Betriebssystem und Bildschirmgröße mit, damit wir ihn nachstellen können.
           </p>
+          <EuNotice
+            v-if="problem"
+            variant="warn"
+            data-testid="wish-problem"
+          >
+            {{ problem }}
+          </EuNotice>
           <div class="flex justify-end">
             <EuButton
               type="submit"
@@ -252,6 +461,16 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
               >
                 {{ WISH_STATUS_LABEL[w.status] }}
               </EuChip>
+              <span
+                v-if="w.facts?.length"
+                class="basis-full text-[12px] text-ink-muted"
+                data-testid="my-wish-facts"
+              >
+                <template
+                  v-for="(x, i) in w.facts"
+                  :key="x.label"
+                >{{ i ? ' · ' : '' }}{{ x.label }}: <b class="font-medium text-ink-soft">{{ x.value }}</b></template>
+              </span>
             </button>
             <div
               v-if="openId === w.id"

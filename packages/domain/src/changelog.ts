@@ -28,7 +28,7 @@ export interface ChangelogItem {
   prs: number[]
   /** Änderungen aus weiteren Repos (IDs aus github_change), z. B. Mods oder Server-Skripte */
   changes: number[]
-  /** Optionales Bild (Schlüssel aus changelog_image) */
+  /** Optionales Bild (Schlüssel aus upload, Art changelog) */
   image: string | null
 }
 

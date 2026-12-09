@@ -7,6 +7,7 @@ import { and, asc, count, eq, schema as s, type Database } from '@eudef/db'
 import { canManageMission } from './mission-data.ts'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { deleteUploads, loadUpload, storeUpload } from './uploads.ts'
 
 export const ATTACHMENT_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const
 export const ATTACHMENT_MAX_BYTES = 3 * 1024 * 1024
@@ -33,8 +34,8 @@ async function requireBriefingEdit(db: Db, v: Viewer, missionId: number) {
 
 /** Anlagen einer Mission ohne Bilddaten, mit Adresse zum Laden */
 export async function listAttachments(db: Db, missionId: number) {
-  const rows = await db.select({ id: s.briefingAttachment.id, title: s.briefingAttachment.title, bytes: s.briefingAttachment.bytes, createdAt: s.briefingAttachment.createdAt })
-    .from(s.briefingAttachment).where(eq(s.briefingAttachment.missionId, missionId)).orderBy(asc(s.briefingAttachment.sort), asc(s.briefingAttachment.id))
+  const rows = await db.select({ id: s.briefingAttachment.id, title: s.briefingAttachment.title, bytes: s.upload.bytes, createdAt: s.briefingAttachment.createdAt })
+    .from(s.briefingAttachment).innerJoin(s.upload, eq(s.upload.id, s.briefingAttachment.uploadId)).where(eq(s.briefingAttachment.missionId, missionId)).orderBy(asc(s.briefingAttachment.sort), asc(s.briefingAttachment.id))
   return rows.map(r => ({ ...r, url: `/api/missions/${missionId}/attachments/${r.id}` }))
 }
 
@@ -48,18 +49,25 @@ export async function addAttachment(db: Database, v: Viewer, missionId: number, 
   const [n] = await db.select({ n: count() }).from(s.briefingAttachment).where(eq(s.briefingAttachment.missionId, missionId))
   if ((n?.n ?? 0) >= ATTACHMENT_MAX_COUNT) throw new ServiceError(`Höchstens ${ATTACHMENT_MAX_COUNT} Anlagen je Mission.`, 409)
   const title = input.title.trim().slice(0, 128) || 'Lagekarte'
-  const [r] = await db.insert(s.briefingAttachment).values({ missionId, title, mime, bytes: buf.length, data: buf.toString('base64'), sort: n?.n ?? 0, uploadedById: v.id })
-  return { id: r.insertId }
+  return db.transaction(async (tx) => {
+    const uploadId = await storeUpload(tx, { kind: 'briefing', mime, data: buf, uploadedById: v.id })
+    const [r] = await tx.insert(s.briefingAttachment).values({ missionId, title, uploadId, sort: n?.n ?? 0, uploadedById: v.id })
+    return { id: r.insertId }
+  })
 }
 
 export async function removeAttachment(db: Database, v: Viewer, missionId: number, attachmentId: number) {
   await requireBriefingEdit(db, v, missionId)
-  const [r] = await db.delete(s.briefingAttachment).where(and(eq(s.briefingAttachment.id, attachmentId), eq(s.briefingAttachment.missionId, missionId)))
-  if (!r.affectedRows) throw new ServiceError('Anlage nicht gefunden.', 404)
+  const where = and(eq(s.briefingAttachment.id, attachmentId), eq(s.briefingAttachment.missionId, missionId))
+  const [cur] = await db.select({ uploadId: s.briefingAttachment.uploadId }).from(s.briefingAttachment).where(where)
+  if (!cur) throw new ServiceError('Anlage nicht gefunden.', 404)
+  await db.delete(s.briefingAttachment).where(where)
+  await deleteUploads(db, [cur.uploadId])
 }
 
 export async function loadAttachment(db: Db, missionId: number, attachmentId: number) {
-  const [r] = await db.select({ mime: s.briefingAttachment.mime, data: s.briefingAttachment.data, title: s.briefingAttachment.title })
+  const [r] = await db.select({ uploadId: s.briefingAttachment.uploadId, title: s.briefingAttachment.title })
     .from(s.briefingAttachment).where(and(eq(s.briefingAttachment.id, attachmentId), eq(s.briefingAttachment.missionId, missionId)))
-  return r ?? null
+  const file = r ? await loadUpload(db, r.uploadId) : null
+  return r && file ? { ...file, title: r.title } : null
 }

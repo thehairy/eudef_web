@@ -97,7 +97,6 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   }).from(s.participation).innerJoin(s.operation, eq(s.operation.id, s.participation.operationId))
     .where(eq(s.participation.memberId, memberId)).orderBy(desc(s.operation.date))
   const legacy = await db.select().from(s.legacyHours).where(eq(s.legacyHours.memberId, memberId))
-  const extra = await db.select().from(s.extraHours).where(eq(s.extraHours.memberId, memberId))
   const special = await db.select().from(s.specialTime).where(eq(s.specialTime.memberId, memberId)).orderBy(desc(s.specialTime.at))
   const trainings = await db.select({ title: s.trainingBooking.title, date: s.trainingBooking.date, hours: s.trainingBooking.hours, area: s.trainingBooking.areaId })
     .from(s.trainingCredit).innerJoin(s.trainingBooking, eq(s.trainingBooking.id, s.trainingCredit.bookingId)).where(eq(s.trainingCredit.memberId, memberId))
@@ -106,7 +105,6 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     ...parts.map((p): [string, string] => [`Einsatz ${dd(p.date)}`, `${p.title} · ${p.role} · ${areas.get(p.area) ?? '—'} · ${h(p.credit ?? p.opCredit)}`]),
     ...trainings.map((t): [string, string] => [`Ausbildung ${dd(t.date)}`, `${t.title} · ${areas.get(t.area) ?? '—'} · ${h(t.hours)}`]),
     ...legacy.map((l): [string, string] => [`Altstunden ${areas.get(l.areaId) ?? '—'}`, h(l.hours)]),
-    ...extra.map((x): [string, string] => [`Zusätzliche ${x.kind === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} ${ts(x.createdAt)}`, `${areas.get(x.areaId) ?? '—'} · ${h(x.hours)}`]),
     ...special.map((x): [string, string] => [`Besondere Zeit ${ts(x.at)}`, `${areas.get(x.areaId) ?? '—'} · ${Number(x.hours) > 0 ? '+' : ''}${h(x.hours)} · ${x.reason}`]),
   ])
 

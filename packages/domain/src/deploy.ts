@@ -286,3 +286,112 @@ export function deployPullBody(
   lines.push('', '_Angelegt im Entwicklerportal › 02 Deploy (Merge nur per Merge-Commit)._')
   return lines.join('\n')
 }
+
+/* ---------- Tickets im Deploy erkennen ---------- */
+
+/**
+ * Ticketnummern in einem Text (PR-Titel oder -Beschreibung): „WUN-12“, „bug-7“, „FED-3“. Nur mit Bindestrich, damit
+ * „Bug 7“ im Fließtext nicht als Verweis zählt. Ergebnis in Großbuchstaben, ohne Doppelte, in der Reihenfolge im Text.
+ */
+export function findTicketRefs(text: string | null | undefined): string[] {
+  const out: string[] = []
+  for (const m of String(text ?? '').matchAll(/\b(WUN|BUG|FED)-(\d{1,6})\b/gi)) {
+    const key = `${m[1]!.toUpperCase()}-${Number(m[2])}`
+    if (!out.includes(key)) out.push(key)
+  }
+  return out
+}
+
+/**
+ * Welche Tickets nennen die PRs eines Deploys ausdrücklich? Je Ticket die PRs, in deren Titel oder Beschreibung die
+ * Nummer steht (auch die frühere Nummer nach einem Wechsel der Art). `refs` = Ergebnis von findTicketRefs je PR.
+ */
+export function ticketsReferenced<T extends { id: number, key: string, formerKey?: string | null }>(
+  pulls: readonly { number: number, refs: readonly string[] }[],
+  tickets: readonly T[],
+): Map<number, number[]> {
+  const out = new Map<number, number[]>()
+  for (const p of pulls) {
+    for (const ref of p.refs) {
+      const t = tickets.find(x => x.key === ref || x.formerKey === ref)
+      if (!t) continue
+      const list = out.get(t.id) ?? []
+      if (!list.includes(p.number)) out.set(t.id, [...list, p.number].sort((a, b) => a - b))
+    }
+  }
+  return out
+}
+
+/** Füllwörter, die nichts über den Inhalt sagen (deutsch und die üblichen englischen aus PR-Titeln) */
+const STOPWORDS = new Set([
+  'aber', 'alle', 'allem', 'allen', 'aller', 'alles', 'also', 'auch', 'beim', 'bitte', 'damit', 'dann', 'dass', 'dein', 'deine', 'dem',
+  'denn', 'dies', 'diese', 'diesem', 'diesen', 'dieser', 'dieses', 'doch', 'durch', 'eine', 'einem', 'einen', 'einer', 'eines', 'etwas',
+  'fuer', 'für', 'gibt', 'haben', 'hatte', 'hier', 'ihre', 'immer', 'jetzt', 'kann', 'keine', 'kein', 'mehr', 'muss', 'nach', 'nicht',
+  'noch', 'oder', 'ohne', 'schon', 'sein', 'seine', 'sich', 'sind', 'soll', 'sollte', 'sowie', 'über', 'ueber', 'unter', 'viel', 'wenn',
+  'werden', 'wird', 'wieder', 'will', 'weil', 'wurde', 'wäre', 'zwischen', 'neue', 'neuer', 'neues', 'neuen', 'geht', 'gehen', 'statt',
+  'with', 'from', 'into', 'this', 'that', 'when', 'update', 'updates', 'refactor', 'chore', 'feat', 'merge', 'pull', 'request', 'branch',
+])
+const ENDINGS = ['ern', 'en', 'er', 'es', 'e', 'n', 's']
+
+/** Einfacher Wortstamm: Endungen abschneiden, solange vier Buchstaben bleiben („Slotlisten“ = „Slotliste“) */
+function stem(word: string): string {
+  let w = word
+  for (let changed = true; changed;) {
+    changed = false
+    for (const e of ENDINGS) {
+      if (w.endsWith(e) && w.length - e.length >= 4) {
+        w = w.slice(0, -e.length)
+        changed = true
+        break
+      }
+    }
+  }
+  return w
+}
+
+/** Inhaltswörter eines Titels: klein, ohne Satzzeichen, Ticket- und PR-Nummern, Füllwörter und Wörter unter vier Zeichen */
+export function titleWords(text: string): string[] {
+  const clean = text.normalize('NFC').toLowerCase().replace(/\b(wun|bug|fed)-\d+\b/g, ' ').replace(/[^\p{L}\d]+/gu, ' ')
+  const words = clean.split(' ').filter(w => w.length >= 4 && !/^\d+$/.test(w) && !STOPWORDS.has(w))
+  return [...new Set(words.map(stem))]
+}
+
+export interface TicketSuggestion {
+  id: number
+  /** PRs, deren Titel passt */
+  pulls: number[]
+  /** gemeinsame Wörter (Stämme) mit dem besten PR */
+  words: string[]
+}
+
+/** So viele Vorschläge höchstens */
+export const TICKET_SUGGEST_MAX = 5
+
+/**
+ * Vorschläge (nie automatisch verknüpft): Tickets, deren Titel zu einem PR-Titel passt. Passt = mindestens zwei
+ * gemeinsame Inhaltswörter oder mindestens 60 % der Wörter des Ticket-Titels. Beste zuerst, höchstens fünf.
+ */
+export function suggestTickets(
+  pulls: readonly { number: number, title: string }[],
+  tickets: readonly { id: number, title: string }[],
+): TicketSuggestion[] {
+  const prWords = pulls.map(p => ({ number: p.number, words: new Set(titleWords(p.title)) }))
+  const hits: (TicketSuggestion & { score: number, ratio: number })[] = []
+  for (const t of tickets) {
+    const tw = titleWords(t.title)
+    if (!tw.length) continue
+    let best: { words: string[], ratio: number } | null = null
+    const matched: number[] = []
+    for (const p of prWords) {
+      const shared = tw.filter(w => p.words.has(w))
+      const ratio = shared.length / tw.length
+      if (shared.length >= 2 || (shared.length >= 1 && ratio >= 0.6)) {
+        matched.push(p.number)
+        if (!best || shared.length > best.words.length || (shared.length === best.words.length && ratio > best.ratio)) best = { words: shared, ratio }
+      }
+    }
+    if (best) hits.push({ id: t.id, pulls: matched.sort((a, b) => a - b), words: best.words, score: best.words.length, ratio: best.ratio })
+  }
+  return hits.sort((a, b) => b.score - a.score || b.ratio - a.ratio || a.id - b.id).slice(0, TICKET_SUGGEST_MAX)
+    .map(({ id, pulls, words }) => ({ id, pulls, words }))
+}

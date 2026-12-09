@@ -4,34 +4,62 @@
  * erzeugte Beschreibung, beim Mergen was live geht. Bringt der Deploy eine Migration mit, muss eine Datenbank-Sicherung
  * bestätigt sein (Knopf „Sicherung herunterladen“ hakt sie ab, oder Plesk; prüft auch der Server). Gemergt wird immer per Merge-Commit, nie per Squash.
  * Beim Anlegen lassen sich offene Tickets aus dem Ticket-Board verbinden: „Schließt“ (Umgesetzt, sobald die gewählten
- * PRs live sind) oder „Bearbeitet“ (bleibt offen). Vorgeschlagen sind Tickets, die schon mit einem PR dieses Deploys
- * verknüpft sind.
+ * PRs live sind) oder „Bearbeitet“ (bleibt offen). Vorausgewählt sind Tickets, die schon mit einem PR dieses Deploys
+ * verknüpft sind, deren Nummer in einem PR steht oder die aus dem Backlog mitkommen; Wort-Treffer sind nur Vorschläge.
  */
-import { deployPullBody, deployPullTitle } from '@eudef/domain'
+import { deployPullBody, deployPullTitle, suggestTickets, ticketsReferenced } from '@eudef/domain'
 import type { DeployDone } from '~/utils/deploy'
 import { apiError } from '~/utils/format'
 
-interface Pull { number: number, title: string, migrations: string[], changelog: 'open' | 'taken' | 'internal' | null }
+interface Pull { number: number, title: string, migrations: string[], changelog: 'open' | 'taken' | 'internal' | null, refs?: string[] }
 const props = defineProps<{
   mode: 'create' | 'merge'
   waiting: Pull[]
   migrations: string[]
   branches: { branch: string, liveBranch: string, packageBranch: string }
   open: { number: number, title: string, url: string, checks: 'none' | 'running' | 'ok' | 'failed', failedChecks: string[] } | null
+  /** Tickets aus dem Backlog (?tickets=1,2,3): vorausgewählt unter „Schließt“ */
+  presetTickets?: number[]
 }>()
 const emit = defineEmits<{ close: [], done: [result: DeployDone] }>()
 
 /* Tickets */
-interface Ticket { id: number, key: string, title: string, status: string, pulls: number[] }
-interface Pick { id: number, mode: 'close' | 'work', pulls: number[] }
+interface Ticket { id: number, key: string, formerKey: string | null, title: string, status: string, pulls: number[] }
+/** `why`: woher die Auswahl kommt (nur Anzeige) */
+interface TicketPick { id: number, mode: 'close' | 'work', pulls: number[], why: string }
 const waitingNums = props.waiting.map(p => p.number)
 const { data: allTickets } = useLazyFetch<Ticket[]>('/api/dev/deploy/tickets', { default: () => [], server: false, immediate: props.mode === 'create' })
-const picks = ref<Pick[]>([])
+const picks = ref<TicketPick[]>([])
+const nums = (list: readonly number[]) => list.map(n => `#${n}`).join(', ')
+const union = (a: readonly number[], b: readonly number[]) => [...new Set([...a, ...b])].sort((x, y) => x - y)
+/*
+ * Vorauswahl unter „Schließt“: Tickets, die schon mit einem PR des Deploys verknüpft sind, deren Nummer in Titel oder
+ * Beschreibung eines PRs steht (sicher erkannt) und die aus dem Backlog („Nächster Deploy“) mitgegeben wurden.
+ * Treffer nur über Wörter im Titel kommen nie automatisch, sondern stehen unten als Vorschlag zum Anhaken.
+ */
 let suggested = false
+const presetMissing = ref(0)
 watch(allTickets, (list) => {
   if (suggested || !list.length) return
   suggested = true
-  picks.value = list.filter(t => t.pulls.some(n => waitingNums.includes(n))).map(t => ({ id: t.id, mode: 'close', pulls: t.pulls.filter(n => waitingNums.includes(n)) }))
+  const refs = ticketsReferenced(props.waiting.map(p => ({ number: p.number, refs: p.refs ?? [] })), list)
+  const preset = new Set(props.presetTickets ?? [])
+  presetMissing.value = [...preset].filter(id => !list.some(t => t.id === id)).length
+  const out: TicketPick[] = []
+  for (const t of list) {
+    const linked = t.pulls.filter(n => waitingNums.includes(n))
+    const found = refs.get(t.id) ?? []
+    if (!linked.length && !found.length && !preset.has(t.id)) continue
+    let pulls = union(linked, found)
+    if (!pulls.length && waitingNums.length === 1) pulls = [...waitingNums]
+    const why = [
+      found.length ? `erkannt in ${nums(found)}` : '',
+      linked.length ? `verknüpft mit ${nums(linked)}` : '',
+      preset.has(t.id) ? 'aus „Nächster Deploy“' : '',
+    ].filter(Boolean).join(' · ')
+    out.push({ id: t.id, mode: 'close', pulls, why })
+  }
+  picks.value = out
 }, { immediate: true })
 const ticketOf = (id: number) => allTickets.value.find(t => t.id === id)
 const others = computed(() => allTickets.value.filter(t => !picks.value.some(p => p.id === t.id)))
@@ -39,9 +67,15 @@ function addTicket(v: unknown) {
   const id = Number(v)
   if (!id || picks.value.some(p => p.id === id)) return
   const linked = ticketOf(id)?.pulls.filter(n => waitingNums.includes(n)) ?? []
-  picks.value = [...picks.value, { id, mode: 'close', pulls: linked.length ? linked : waitingNums.length === 1 ? [...waitingNums] : [] }]
+  picks.value = [...picks.value, { id, mode: 'close', pulls: linked.length ? linked : waitingNums.length === 1 ? [...waitingNums] : [], why: '' }]
 }
-function togglePull(p: Pick, n: number) {
+/* Vorschläge über gemeinsame Wörter in PR- und Ticket-Titel: nur anzeigen, Übernehmen per Haken */
+const suggestions = computed(() => suggestTickets(props.waiting, others.value).map(s => ({ ...s, ticket: ticketOf(s.id)! })))
+function takeSuggestion(s: { id: number, pulls: number[] }) {
+  if (picks.value.some(p => p.id === s.id)) return
+  picks.value = [...picks.value, { id: s.id, mode: 'close', pulls: [...s.pulls], why: `Vorschlag aus ${nums(s.pulls)}` }]
+}
+function togglePull(p: TicketPick, n: number) {
   p.pulls = p.pulls.includes(n) ? p.pulls.filter(x => x !== n) : [...p.pulls, n].sort((a, b) => a - b)
 }
 const ticketsOk = computed(() => picks.value.every(p => p.mode === 'work' || p.pulls.length > 0))
@@ -64,7 +98,7 @@ async function submit() {
     const res = await $fetch<DeployDone>('/api/dev/deploy', {
       method: 'POST',
       body: props.mode === 'create'
-        ? { op: 'create', title: title.value.trim(), backup: backup.value, notes: notes.value, tickets: picks.value }
+        ? { op: 'create', title: title.value.trim(), backup: backup.value, notes: notes.value, tickets: picks.value.map(p => ({ id: p.id, mode: p.mode, pulls: p.pulls })) }
         : { op: 'merge', number: props.open!.number, backup: backup.value, force: force.value },
     })
     emit('done', res)
@@ -251,7 +285,43 @@ const CHECK = 'mt-0.5 size-4 shrink-0 accent-[var(--accent)]'
               v-if="p.mode === 'close' && !p.pulls.length"
               class="text-danger-text"
             >Zum Schließen mindestens einen PR wählen</span>
+            <span
+              v-if="p.why"
+              class="ml-auto text-ink-dim"
+              data-testid="deploy-ticket-why"
+            >{{ p.why }}</span>
           </div>
+        </div>
+        <p
+          v-if="presetMissing"
+          class="m-0 text-[12.5px] text-ink-dim"
+        >
+          {{ presetMissing === 1 ? '1 Ticket' : `${presetMissing} Tickets` }} aus „Nächster Deploy“ {{ presetMissing === 1 ? 'ist' : 'sind' }} nicht mehr offen.
+        </p>
+        <div
+          v-if="suggestions.length"
+          class="flex flex-col gap-1 rounded-md border border-dashed border-line-strong px-3 py-2"
+          data-testid="deploy-ticket-suggestions"
+        >
+          <span class="text-[12px] text-ink-muted">Vorschläge (ähnliche Wörter im PR-Titel, nur per Haken übernehmen):</span>
+          <label
+            v-for="s in suggestions"
+            :key="s.id"
+            class="flex cursor-pointer items-start gap-2 text-[13px]"
+            data-testid="deploy-ticket-suggestion"
+            :data-key="s.ticket.key"
+          >
+            <input
+              type="checkbox"
+              :class="CHECK"
+              :aria-label="`${s.ticket.key} übernehmen`"
+              @change="takeSuggestion(s)"
+            >
+            <span class="min-w-0 flex-1">
+              <b class="font-mono text-accent-text">{{ s.ticket.key }}</b> {{ s.ticket.title }}
+              <span class="block text-[12px] text-ink-dim">Vorschlag: passt zu {{ s.pulls.map(n => `#${n}`).join(', ') }}</span>
+            </span>
+          </label>
         </div>
         <EuInput
           v-if="others.length"

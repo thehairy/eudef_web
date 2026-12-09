@@ -1,19 +1,14 @@
-import { customType, index, int, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, int, mysqlEnum, mysqlTable, primaryKey, smallint, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, instant, pk } from './_columns.ts'
 import { member } from './member.ts'
 import { mission } from './mission.ts'
+import { upload } from './upload.ts'
 
 /*
  * Einsatz-Galerie (Reiter „04 Bilder“): Bilder je Mission, Markierungen, Stimmen „Bild der Woche“, Meldungen.
- * Die Bilddaten liegen als echte Binärdaten in der Datenbank (Entscheidung 07.12.2026), getrennt von den Metadaten,
+ * Die Bilddaten liegen als echte Binärdaten in `upload` (Entscheidung 07.12.2026), getrennt von den Metadaten,
  * damit Listen sie nie mitladen. Der Browser verkleinert vor dem Hochladen (WebP, EXIF entfällt dabei).
  */
-
-/** MEDIUMBLOB (bis 16 MB) als Buffer */
-const mediumblob = customType<{ data: Buffer, driverData: Buffer }>({
-  dataType: () => 'mediumblob',
-  fromDriver: v => Buffer.isBuffer(v) ? v : Buffer.from(v as unknown as Uint8Array),
-})
 
 export const GALLERY_STATUS = ['visible', 'hidden', 'deleted'] as const
 
@@ -30,6 +25,9 @@ export const galleryImage = mysqlTable('gallery_image', {
   height: smallint({ unsigned: true }).notNull(),
   /** Größe der großen Fassung in Bytes */
   bytes: int({ unsigned: true }).notNull(),
+  /** Bilddaten: große Fassung (lange Seite 2560 px) und Vorschau (480 px) */
+  largeUploadId: fk().notNull().references(() => upload.id),
+  thumbUploadId: fk().notNull().references(() => upload.id),
   status: mysqlEnum(GALLERY_STATUS).notNull().default('visible'),
   createdAt: createdAt(),
   deletedAt: instant(),
@@ -42,15 +40,6 @@ export const galleryImage = mysqlTable('gallery_image', {
   index('gallery_image_status_idx').on(t.status, t.deletedAt),
   index('gallery_image_created_idx').on(t.createdAt),
 ])
-
-/** Bilddaten: große Fassung (lange Seite 2560 px) und Vorschau (480 px) */
-export const galleryFile = mysqlTable('gallery_file', {
-  imageId: fk().notNull().references(() => galleryImage.id, { onDelete: 'cascade' }),
-  variant: mysqlEnum(['large', 'thumb']).notNull(),
-  mime: varchar({ length: 32 }).notNull(),
-  bytes: int({ unsigned: true }).notNull(),
-  data: mediumblob().notNull(),
-}, t => [primaryKey({ columns: [t.imageId, t.variant] })])
 
 /** Wer auf dem Bild ist (nur Teilnehmer des Einsatzes); die Person kann sich selbst entfernen */
 export const galleryTag = mysqlTable('gallery_tag', {

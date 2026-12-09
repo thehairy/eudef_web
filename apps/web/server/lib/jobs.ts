@@ -35,6 +35,7 @@ import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
 import { closeExpiredViews } from './view-as.ts'
+import { pruneUploads } from './uploads.ts'
 
 export interface JobContext {
   db: Database
@@ -285,6 +286,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const n = await purgeGalleryTrash(db, now)
       if (n) console.info(`[gallery:trash] ${n} Bilder endgültig gelöscht`)
+      return n
+    },
+  },
+  {
+    // Hochgeladene Dateien, auf die nichts mehr zeigt (Fachzeile per Cascade gelöscht, abgebrochenes Hochladen), nach einem Tag
+    name: 'uploads:prune',
+    dailyAtUtc: '03:50',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db }, now) {
+      const n = await pruneUploads(db, now)
+      if (n) console.info(`[uploads:prune] ${n} verwaiste Dateien gelöscht`)
       return n
     },
   },

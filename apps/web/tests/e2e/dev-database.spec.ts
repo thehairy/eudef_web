@@ -45,7 +45,7 @@ test.describe('Entwicklerportal › Datenbank', () => {
     const rows = page.getByTestId('db-table-row')
     await expect(rows.first()).toBeVisible()
     expect(await rows.count()).toBeGreaterThan(50)
-    await page.getByTestId('db-table-search').fill('gallery_file')
+    await page.getByTestId('db-table-search').fill('gallery_image')
     await expect(rows).toHaveCount(1)
     await expect(rows.first()).toContainText('Galerie')
     await page.getByTestId('db-table-search').fill('')

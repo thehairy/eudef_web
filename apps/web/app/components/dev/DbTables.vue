@@ -55,7 +55,7 @@ const rows = computed(() => {
 const max = computed(() => Math.max(1, ...props.data.tables.map(t => t.dataBytes + t.indexBytes)))
 const growthKnown = computed(() => props.data.summary.growth.enough)
 const fmtGrowth = (n: number | null) => (n === null ? '–' : Math.abs(n) < 1024 ? '±0' : `${n > 0 ? '+' : '−'}${fmtSize(Math.abs(n))}`)
-const hasBlobs = computed(() => props.data.tables.some(t => t.name === 'gallery_file'))
+const hasBlobs = computed(() => props.data.tables.some(t => t.name === 'upload'))
 </script>
 
 <template>
@@ -159,7 +159,7 @@ const hasBlobs = computed(() => props.data.tables.some(t => t.name === 'gallery_
       v-if="hasBlobs"
       variant="plain"
     >
-      <b>gallery_file</b> hält die Galerie-Bilder als MEDIUMBLOB (große Fassung und Vorschau), Changelog-, Startseiten- und Kartenbilder sowie Briefing-Anhänge liegen als Base64 in ihren Tabellen. Wird es eng: Galerie-Papierkorb kürzer stellen oder Bilder später auf den Webspace auslagern.
+      <b>upload</b> hält alle hochgeladenen Bilder und Dateien als MEDIUMBLOB (Galerie mit großer Fassung und Vorschau, Changelog, Startseite, Karten, Briefings, Wünsche, Rangabzeichen). Wird es eng: Galerie-Papierkorb kürzer stellen oder Bilder später auf den Webspace auslagern.
     </EuNotice>
     <span
       v-if="!growthKnown"

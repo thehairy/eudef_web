@@ -1,4 +1,4 @@
-import { index, int, json, mediumtext, mysqlEnum, mysqlTable, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { index, int, json, mysqlEnum, mysqlTable, varchar } from 'drizzle-orm/mysql-core'
 import { createdAt, day, fk, flag, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 
@@ -30,7 +30,7 @@ export const changelogEntry = mysqlTable('changelog_entry', {
   title: varchar({ length: 255 }).notNull(),
   /** Ein Satz Zusammenfassung, steht auch oben im Discord-Post */
   summary: varchar({ length: 300 }).notNull().default(''),
-  /** Titelbild der Ausgabe (optional): Schlüssel aus changelog_image */
+  /** Titelbild der Ausgabe (optional): Schlüssel aus upload (Art changelog) */
   coverImage: varchar({ length: 48 }),
   /** Nur noch für alte Einträge (Bereich ihrer Punkte) */
   tags: json().$type<string[]>().notNull(),
@@ -85,22 +85,6 @@ export const githubPullInfo = mysqlTable('github_pull_info', {
   migrations: json().$type<string[]>().notNull(),
   fetchedAt: createdAt(),
 })
-
-/**
- * Bilder im Changelog (Titelbild, Bild je Punkt): PNG, JPG oder WebP bis 3 MB. Ausgeliefert über einen zufälligen
- * Schlüssel statt der ID, damit Discord das Bild laden kann, ohne dass sich Bilder durchzählen lassen.
- */
-export const changelogImage = mysqlTable('changelog_image', {
-  id: pk(),
-  key: varchar({ length: 48 }).notNull(),
-  mime: varchar({ length: 32 }).notNull(),
-  bytes: int({ unsigned: true }).notNull(),
-  data: mediumtext().notNull(),
-  uploadedById: fk().references(() => member.id, { onDelete: 'set null' }),
-  createdAt: createdAt(),
-}, t => [
-  uniqueIndex('changelog_image_key_uq').on(t.key),
-])
 
 /** Letzter Besuch im Changelog je Mitglied, für „seit deinem letzten Besuch“ */
 export const changelogSeen = mysqlTable('changelog_seen', {

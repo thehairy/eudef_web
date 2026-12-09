@@ -388,7 +388,6 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
 
     const codeOf = await loadUnlockCodes(tx, master, [...plannedSet], { at: st.m.startsAt })
     const zeusConfirmed = new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key))
-    const absOf = new Map(absences.map(a => [a.memberId, a.status]))
     const seatBySlot = new Map(seatInfo.filter(x => x.slotId != null).map(x => [x.slotId!, x]))
     const slotRows: (typeof s.aarSlot.$inferInsert)[] = []
     st.groups.forEach((g, gi) => {
@@ -415,8 +414,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
           })
         }
         else if (orig != null && !present.has(orig)) {
-          const a = absOf.get(orig)
-          slotRows.push({ ...row, memberId: orig, unlockLevel: level, noShow: true, absence: a === 'excused' || a === 'unexcused' ? a : null })
+          slotRows.push({ ...row, memberId: orig, unlockLevel: level, noShow: true })
         }
         else {
           slotRows.push(row)

@@ -7,6 +7,7 @@ import { and, asc, count, eq, isNull, loadPresets, loadSlotList, ne, saveSlotLis
 import { BIOMES, guessBiome, type LimitScope, type ListRadio, normalizeListRadio } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
+import { deleteUploads, storeUpload } from './uploads.ts'
 import { sanitizeGroups } from './mission-actions.ts'
 import { loadMaster } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -226,18 +227,19 @@ export async function setMapImage(db: Database, actor: Actor, id: number, base64
   if (buf.length > MAP_IMAGE_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 3 MB.', 400)
   const mime = sniffImage(buf)
   if (!mime) throw new ServiceError('Bitte ein Bild wählen (PNG, JPG oder WebP).', 400)
-  const [m] = await db.select({ id: s.catalogMap.id }).from(s.catalogMap).where(eq(s.catalogMap.id, id))
+  const [m] = await db.select({ id: s.catalogMap.id, old: s.catalogMap.imageUploadId }).from(s.catalogMap).where(eq(s.catalogMap.id, id))
   if (!m) throw new ServiceError('Karte nicht gefunden.', 404)
-  const data = buf.toString('base64')
-  await db.insert(s.catalogMapImage).values({ mapId: id, mime, data }).onDuplicateKeyUpdate({ set: { mime, data } })
-  await db.update(s.catalogMap).set({ image: `/api/maps/${id}/image?v=${Date.now().toString(36)}` }).where(eq(s.catalogMap.id, id))
+  const uploadId = await storeUpload(db, { kind: 'map_image', mime, data: buf, uploadedById: actor.id })
+  await db.update(s.catalogMap).set({ image: `/api/maps/${id}/image?v=${Date.now().toString(36)}`, imageUploadId: uploadId }).where(eq(s.catalogMap.id, id))
+  await deleteUploads(db, [m.old])
   await audit(db, actor, 'catalog.map.image', 'catalog_map', id, { mime, bytes: buf.length })
 }
 
 export async function removeMapImage(db: Database, actor: Actor, id: number) {
-  await db.delete(s.catalogMapImage).where(eq(s.catalogMapImage.mapId, id))
-  const res = await db.update(s.catalogMap).set({ image: null }).where(eq(s.catalogMap.id, id))
+  const [m] = await db.select({ old: s.catalogMap.imageUploadId }).from(s.catalogMap).where(eq(s.catalogMap.id, id))
+  const res = await db.update(s.catalogMap).set({ image: null, imageUploadId: null }).where(eq(s.catalogMap.id, id))
   if (!res[0].affectedRows) throw new ServiceError('Karte nicht gefunden.', 404)
+  await deleteUploads(db, [m?.old])
   await audit(db, actor, 'catalog.map.image.remove', 'catalog_map', id, {})
 }
 

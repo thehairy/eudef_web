@@ -4,7 +4,7 @@
  * v-model ist die Liste der Mitglieds-IDs in der Reihenfolge des Hinzufügens.
  */
 const model = defineModel<number[]>({ required: true })
-const props = defineProps<{ superusers: { id: number, name: string }[], myId: number | null, testid?: string }>()
+const props = defineProps<{ superusers: { id: number, name: string }[], myId: number | null, testid?: string, selfLabel?: string, addLabel?: string, inner?: 'watch' }>()
 
 const nameOf = (id: number) => props.superusers.find(s => s.id === id)?.name ?? '?'
 const rest = computed(() => props.superusers.filter(s => !model.value.includes(s.id)))
@@ -32,7 +32,7 @@ function onPick(e: Event) {
       v-for="id in model"
       :key="id"
       class="inline-flex items-center gap-1 rounded-full border border-line-strong bg-surface-300 py-0.5 pr-1 pl-2.5 text-[13px] text-ink"
-      data-testid="wish-assignee-chip"
+      :data-testid="inner === 'watch' ? 'ticket-watcher-chip' : 'wish-assignee-chip'"
     >
       {{ nameOf(id) }}{{ id === myId ? ' (ich)' : '' }}
       <button
@@ -51,8 +51,8 @@ function onPick(e: Event) {
     <select
       v-if="rest.length"
       class="box-border min-h-8 max-w-full min-w-0 rounded-md border border-line-control bg-bg px-2 text-[13px] text-ink-soft [color-scheme:dark]"
-      aria-label="Zuständige Person hinzufügen"
-      data-testid="wish-assignee-add"
+      :aria-label="addLabel ?? 'Zuständige Person hinzufügen'"
+      :data-testid="inner === 'watch' ? 'ticket-watcher-add' : 'wish-assignee-add'"
       @change="onPick"
     >
       <option value="">
@@ -70,10 +70,10 @@ function onPick(e: Event) {
       v-if="canSelf"
       size="s"
       variant="ghost"
-      data-testid="wish-assign-me"
+      :data-testid="inner === 'watch' ? 'ticket-watch-me' : 'wish-assign-me'"
       @click="add(myId!)"
     >
-      Mir zuweisen
+      {{ selfLabel ?? 'Mir zuweisen' }}
     </EuButton>
   </div>
 </template>

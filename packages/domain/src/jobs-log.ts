@@ -104,6 +104,7 @@ const JOB_INFO: Record<string, JobInfo> = {
   'sanctions:decay': { text: 'Punkteabbau der Sanktionsmatrix', unit: 'Vergehen abgebaut' },
   'privacy:retention': { text: 'Löschfristen (IPs, Sitzungen, Akten)', fields: { loginIps: 'Login-IPs', sessions: 'Sitzungen', sessionIps: 'Sitzungs-IPs', former: 'Ehemalige', interviews: 'Terminanfragen' } },
   'gallery:trash': { text: 'Galerie-Papierkorb leeren', unit: 'Bilder gelöscht' },
+  'uploads:prune': { text: 'Verwaiste hochgeladene Dateien löschen', unit: 'Dateien gelöscht' },
   'status:prune': { text: 'Serverstatus-Messwerte kürzen', fields: { samples: 'Messwerte', notices: 'Meldungen' } },
   'errors:prune': { text: 'Fehlerprotokoll kürzen', fields: { events: 'Vorkommen gelöscht', closed: 'erwartete geschlossen' } },
   'db:snapshot': { text: 'Tabellengrößen messen', fields: { tables: 'Tabellen', pruned: 'alte Messungen', migrations: 'neue Migrationen' } },

@@ -170,8 +170,9 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
       name: x.memberId ? nameOf(x.memberId) : x.displayName,
       filled: !!x.memberId || !!x.displayName,
       absent,
-      absence: absent ? (a ? ABSENCE_LABELS[a.status as AbsenceStatus] : x.absence === 'excused' ? 'Entschuldigt' : x.absence === 'unexcused' ? 'Unentschuldigt' : 'Nicht erschienen') : '',
-      absenceStatus: absent ? (a?.status ?? x.absence ?? null) : null,
+      /* Fehlen von Mitgliedern steht nur in `absence`; `aar_slot.absence` nur bei Ehemaligen aus den Altdaten */
+      absence: absent ? (a ? ABSENCE_LABELS[a.status as AbsenceStatus] : !x.memberId && x.absence === 'excused' ? 'Entschuldigt' : !x.memberId && x.absence === 'unexcused' ? 'Unentschuldigt' : 'Nicht erschienen') : '',
+      absenceStatus: absent ? (a?.status ?? (x.memberId ? null : x.absence) ?? null) : null,
       tag: x.change === 'after' ? 'NACHGESLOTTET' : x.change === 'at' ? 'UMGESETZT' : x.change === 'new' ? 'NEUER SLOT' : '',
       from: x.fromDisplayName,
       code: x.unlockLevel ?? '',
@@ -554,7 +555,7 @@ export async function setAbsence(db: Database, v: Viewer, operationId: number, i
       const credit = part.creditHours ?? (op.type === 'training' ? 0 : op.creditHours)
       await tx.insert(s.recordEntry).values({ memberId: input.memberId, date: op.date, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen: nicht erschienen (${ABSENCE_LABELS[input.status]}, −${fmtHours(credit)})`, byId: v.id, byName: v.callsign, operationId })
     }
-    await tx.update(s.aarSlot).set({ noShow: true, absence: input.status }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, input.memberId)))
+    await tx.update(s.aarSlot).set({ noShow: true }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, input.memberId)))
     await tx.insert(s.absence).values({ aarId, memberId: input.memberId, status: input.status, reason, kind: 'slot', roleId: part?.roleId ?? null, roleLabel: roleLabel.slice(0, 128), byId: v.id })
     await editLog(tx, operationId, v, `Fehlen nachgetragen: ${name}${part ? ' (war als Teilnehmer gebucht, ausgetragen)' : ''} (${ABSENCE_LABELS[input.status]}${reason ? `, „${reason}“` : ''})`)
     await syncAutoOffense(tx, operationId, input.memberId)
@@ -584,7 +585,7 @@ export async function attendAbsence(db: Database, v: Viewer, operationId: number
     const areaId = role?.areaId ?? master.areas[0]!.id
     await tx.insert(s.participation).values({ operationId, memberId, roleId: role ? cur.roleId : null, roleName: roleName.slice(0, 64), areaId, creditHours: null, partial: false })
     await tx.delete(s.absence).where(and(eq(s.absence.aarId, aarId), eq(s.absence.memberId, memberId)))
-    await tx.update(s.aarSlot).set({ noShow: false, absence: null }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, memberId)))
+    await tx.update(s.aarSlot).set({ noShow: false }).where(and(eq(s.aarSlot.aarId, aarId), eq(s.aarSlot.memberId, memberId)))
     /* Ausbildungszeit wie die anderen Teilnehmer (volle Zeit), nicht die Ausbilder-Buchung */
     const bookings = await tx.select({ id: s.trainingBooking.id, kind: s.trainingBooking.kind, hours: s.trainingBooking.hours }).from(s.trainingBooking).where(eq(s.trainingBooking.operationId, operationId))
     const full = bookings.filter(b => b.kind === 'training').sort((a, b) => b.hours - a.hours)[0]
@@ -767,7 +768,7 @@ export async function editEvent(db: Database, v: Viewer, operationId: number, in
         const [cur] = await tx.select({ id: s.absence.id }).from(s.absence).where(and(eq(s.absence.aarId, aar.id), eq(s.absence.memberId, o.memberId)))
         if (cur) await tx.update(s.absence).set(values).where(eq(s.absence.id, cur.id))
         else await tx.insert(s.absence).values({ aarId: aar.id, memberId: o.memberId, ...values })
-        await tx.update(s.aarSlot).set({ noShow: true, absence: a.status }).where(and(eq(s.aarSlot.aarId, aar.id), eq(s.aarSlot.memberId, o.memberId)))
+        await tx.update(s.aarSlot).set({ noShow: true }).where(and(eq(s.aarSlot.aarId, aar.id), eq(s.aarSlot.memberId, o.memberId)))
         await tx.insert(s.recordEntry).values({ memberId: o.memberId, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${op.title}“ ausgetragen, nicht erschienen (${ABSENCE_LABELS[a.status]}, ${minus})`, byId: v.id, byName: v.callsign, operationId })
         log.push(`− ${nameOf(o.memberId)} (fehlte: ${ABSENCE_LABELS[a.status]}${reason ? `, „${reason}“` : ''})`)
         continue

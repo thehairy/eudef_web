@@ -42,7 +42,6 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     await db.insert(s.recordEntry).values({ memberId: ids.muster!, date: day, kind: 'SONSTIGES', text: `Teilnahme an „${title}“ nachgetragen`, operationId: op })
     const booking = await insertId(db.insert(s.trainingBooking).values({ title: `${tag} Ausbildung`, kind: 'extra', areaId: ids.area!, hours: 2, date: day, operationId: op }))
     await db.insert(s.trainingCredit).values({ bookingId: booking, memberId: ids.muster! })
-    await db.insert(s.extraHours).values({ memberId: ids.muster!, areaId: ids.area!, kind: 'operation', hours: 1, operationId: op })
     await db.insert(s.eventEdit).values({ operationId: op, byId: ids.chef!, text: 'Probe' })
     // Automatische Sanktion aus dem Fehlen mit Stundenabzug und Akteneintrag
     const auto = await insertId(db.insert(s.offenseRecord).values({ memberId: ids.probe!, offenseId: ids.offense!, stage: 1, at: new Date(), byName: 'System (Matrix)', reason: 'Automatisch', operationId: op, missionId }))
@@ -51,9 +50,9 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     // Von Hand verhängt: bleibt, nur der Verweis fällt weg
     const manual = await insertId(db.insert(s.offenseRecord).values({ memberId: ids.probe!, offenseId: ids.offense!, stage: 1, at: new Date(), byId: ids.chef!, reason: 'Von Hand', missionId }))
     // Galerie: ein Bild im Papierkorb, eins sichtbar mit Datei, Stimme, Gefällt mir, Markierung und Meldung
-    const img = await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1 }))
-    await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1, status: 'deleted', deletedAt: new Date() }))
-    await db.insert(s.galleryFile).values({ imageId: img, variant: 'thumb', mime: 'image/webp', bytes: 1, data: Buffer.from([0]) })
+    const file = () => insertId(db.insert(s.upload).values({ kind: 'gallery', mime: 'image/webp', bytes: 1, data: Buffer.from([0]) }))
+    const img = await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1, largeUploadId: await file(), thumbUploadId: await file() }))
+    await insertId(db.insert(s.galleryImage).values({ missionId, uploaderId: ids.muster!, width: 1, height: 1, bytes: 1, largeUploadId: await file(), thumbUploadId: await file(), status: 'deleted', deletedAt: new Date() }))
     await db.insert(s.galleryVote).values({ week: day, memberId: ids.probe!, imageId: img })
     await db.insert(s.galleryLike).values({ imageId: img, memberId: ids.probe! })
     await db.insert(s.galleryTag).values({ imageId: img, memberId: ids.probe!, byId: ids.muster! })
@@ -112,13 +111,15 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
   })
 
   it('löscht Mission und Einsatz mit Stunden, Fehlen, Feedback, Akteneinträgen und automatischer Sanktion', async () => {
+    const uploadsA = (await db.select({ large: s.galleryImage.largeUploadId, thumb: s.galleryImage.thumbUploadId }).from(s.galleryImage)
+      .where(eq(s.galleryImage.missionId, ids.missionA!))).flatMap(g => [g.large, g.thumb])
+    expect(uploadsA).toHaveLength(4)
     const r = await deleteEvent(db, su(), { missionId: ids.missionA! })
     expect(r.title).toBe(`${tag} Manöver A`)
     expect(await db.select().from(s.mission).where(eq(s.mission.id, ids.missionA!))).toEqual([])
     expect(await db.select().from(s.operation).where(eq(s.operation.id, ids.opA!))).toEqual([])
     expect(await db.select().from(s.signup).where(eq(s.signup.missionId, ids.missionA!))).toEqual([])
     expect(await db.select().from(s.participation).where(eq(s.participation.operationId, ids.opA!))).toEqual([])
-    expect(await db.select().from(s.extraHours).where(eq(s.extraHours.operationId, ids.opA!))).toEqual([])
     expect(await db.select().from(s.trainingBooking).where(eq(s.trainingBooking.id, ids.bookingA!))).toEqual([])
     expect(await db.select().from(s.trainingCredit).where(eq(s.trainingCredit.bookingId, ids.bookingA!))).toEqual([])
     expect(await db.select().from(s.personFeedback).where(eq(s.personFeedback.text, `${tag} zum Event`))).toEqual([])
@@ -131,7 +132,8 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     expect(akte.map(x => x.text)).toEqual([`${tag} anderer Eintrag`])
     // Galerie und Bingo der Mission sind mit weg
     expect(await db.select().from(s.galleryImage).where(eq(s.galleryImage.missionId, ids.missionA!))).toEqual([])
-    expect(await db.select().from(s.galleryFile).where(eq(s.galleryFile.imageId, ids.imgA!))).toEqual([])
+    // Bilddaten in `upload` sind mit weg (hängen nicht per Cascade am Bild)
+    expect(await db.select({ id: s.upload.id }).from(s.upload).where(inArray(s.upload.id, uploadsA))).toEqual([])
     expect(await db.select().from(s.galleryVote).where(eq(s.galleryVote.imageId, ids.imgA!))).toEqual([])
     expect(await db.select().from(s.galleryLike).where(eq(s.galleryLike.imageId, ids.imgA!))).toEqual([])
     expect(await db.select().from(s.galleryTag).where(eq(s.galleryTag.imageId, ids.imgA!))).toEqual([])
