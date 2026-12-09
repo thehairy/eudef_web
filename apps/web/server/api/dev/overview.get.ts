@@ -8,6 +8,7 @@ import { loadFlagsSummary } from '../../lib/feature-flags'
 import { loadDevChanges } from '../../lib/github-changes'
 import { loadRepoViews } from '../../lib/github-repos'
 import { viewAsCount } from '../../lib/view-as'
+import { loadPresenceSummary } from '../../lib/presence-live'
 
 /**
  * Entwicklerportal › 01 Übersicht (nur Superuser): Kennzahlen je Bereich auf einen Blick. Jeder Bereich liefert
@@ -17,7 +18,7 @@ export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()
   const base = githubConfig(event)
-  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage, flags, views, rules] = await Promise.all([
+  const [deploy, repos, set, [prOpen], [chOpen], jobs, dbUsage, flags, views, rules, presence] = await Promise.all([
     loadDeploySummary(db, base, deployConfig(event)).catch((e: Error) => ({ error: e.message })),
     loadRepoViews(db, base),
     loadDevChanges(db, base, useSecretKey()),
@@ -28,6 +29,7 @@ export default defineEventHandler(async (event) => {
     loadFlagsSummary(db),
     viewAsCount(db),
     loadCalcRulesSummary(db).catch((e: Error) => ({ error: e.message })),
+    loadPresenceSummary(db, String(useRuntimeConfig().app.buildId ?? '')),
   ])
   // 05 Fehlerprotokoll: Kachel „Fehler 24 h“ und neue Fehler seit dem laufenden Stand
   if (!('error' in deploy)) await rememberDeployNo(db, buildInfo().commit, deploy.liveNumber).catch(() => {})
@@ -51,5 +53,7 @@ export default defineEventHandler(async (event) => {
     viewAs: { week: views },
     /* 10 Rechenregeln: Schatten, umgeschaltet, ausbaubar */
     rules,
+    /* 11 Im Portal: online, abwesend, auf altem Stand */
+    presence,
   }
 })

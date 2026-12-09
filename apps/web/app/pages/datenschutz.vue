@@ -132,9 +132,20 @@ const cookies = [
     </p>
     <p>
       Für den Online-Status im Portal (grün online, gelb abwesend, grau offline) meldet sich ein geöffnetes Portal-Fenster einmal
-      je Minute. Gespeichert werden nur zwei Zeitpunkte: wann das Fenster zuletzt offen war und wann zuletzt Maus, Tastatur oder
-      Touch benutzt wurden; was du dabei tust, wird nicht erfasst. Den Status sehen nur angemeldete Mitglieder. Die Zeitpunkte
-      werden bei jeder Meldung überschrieben, es entsteht kein Verlauf; sie werden mit deiner Akte gelöscht.
+      je Minute. Für den Status selbst zählen nur zwei Zeitpunkte: wann das Fenster zuletzt offen war und wann zuletzt Maus, Tastatur
+      oder Touch benutzt wurden. Den Status sehen nur angemeldete Mitglieder. Die Zeitpunkte werden bei jeder Meldung überschrieben
+      und mit deiner Akte gelöscht.
+    </p>
+    <p>
+      Damit wir Fehler finden und Updates zu einem ruhigen Zeitpunkt einspielen können, schickt das Fenster dabei außerdem mit:
+      welche Portal-Seite und welcher Reiter offen ist (nur der Name der Seite, bei Personalakten anderer ohne die Person), ob gerade
+      in ein Eingabefeld getippt wird (nur ja/nein), Gerätetyp, Browser- und Betriebssystem-Familie, Fenstergröße, ob das Portal als
+      App installiert ist, mit welchem Stand des Portals das Fenster läuft und wie viele Abstürze es gemeldet hat. Keine IP-Adresse,
+      keine Eingaben, keine Klicks. Das sehen nur die Administratoren mit Superuser-Zugang im Entwicklerportal; Aufrufe dieser
+      Ansicht werden protokolliert. Seitenwechsel der letzten 30 Minuten bleiben als Spur erhalten und werden danach gelöscht,
+      ebenso Fenster, die seit 30 Minuten nicht mehr offen sind. Zusätzlich zählen wir je Viertelstunde, wie viele Mitglieder im
+      Portal waren, ohne Namen, und löschen diese Zahlen nach 30 Tagen. Rechtsgrundlage ist unser berechtigtes Interesse an einem
+      funktionierenden Portal (Art. 6 Abs. 1 lit. f DSGVO).
     </p>
 
     <h2>7. Daten im Einsatzportal</h2>

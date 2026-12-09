@@ -172,6 +172,7 @@ const LINE = { err: 'text-danger-text', app: 'text-ink', dim: 'text-ink-dim' } a
         :items="tabs"
         label="Ansicht"
         testid-prefix="errors-tab-"
+        :presence="false"
       />
 
       <template v-if="tab === 'stack'">

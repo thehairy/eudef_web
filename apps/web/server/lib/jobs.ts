@@ -35,6 +35,7 @@ import { applyTrainingGrants } from './training.ts'
 import type { TsEnvDefaults } from './teamspeak/config.ts'
 import { runTeamspeakSync } from './teamspeak/sync.ts'
 import { closeExpiredViews } from './view-as.ts'
+import { presenceTick } from './presence-live.ts'
 import { pruneUploads } from './uploads.ts'
 
 export interface JobContext {
@@ -349,6 +350,13 @@ export const JOBS: JobDef[] = [
       if (res.deleted) console.info(`[db:log-prune] ${res.deleted} Protokolleinträge gelöscht`)
       return res
     },
+  },
+  {
+    // Entwicklerportal › 11 Im Portal: Verlauf je Viertelstunde zählen, Tabs und Spuren nach 30 Minuten löschen
+    name: 'presence:tick',
+    staleAfterMs: 15 * MINUTE,
+    leaseMs: 2 * MINUTE,
+    run: ({ db }, now) => presenceTick(db, now),
   },
   {
     // Entwicklerportal › 08: abgelaufene Ansichten als Mitglied schließen und protokollieren, auch ohne weiteren Aufruf
