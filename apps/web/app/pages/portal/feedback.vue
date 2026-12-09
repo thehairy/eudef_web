@@ -637,7 +637,6 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
                 </EuField>
                 <WishFilePicker
                   v-model="reply(w.id).files"
-                  :max="3"
                 />
                 <div class="flex justify-end">
                   <EuButton

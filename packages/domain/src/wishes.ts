@@ -37,10 +37,6 @@ export function parseWishKey(text: string): { kind: WishKind, seq: number } | nu
 export const WISH_FILES = {
   /** je Datei; liegt in der Datenbank (MEDIUMBLOB) und geht als Base64 über die Leitung */
   maxBytes: 8 * 1024 * 1024,
-  /** je Ticket insgesamt */
-  maxPerTicket: 10,
-  /** beim Einreichen und je Nachfrage */
-  maxPerMessage: 5,
   /** Hochgeladen, aber nicht abgeschickt: so lange aufheben */
   stagedHours: 24,
   accept: 'image/png,image/jpeg,image/webp,image/gif,application/pdf,text/plain,.log,.txt',

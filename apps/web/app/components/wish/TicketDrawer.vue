@@ -12,7 +12,7 @@ import {
 } from '~/utils/tickets'
 import type { BoardData, BoardWish, WishPull } from '~/utils/wish-types'
 import {
-  WISH_FILES, WISH_KIND_LABEL, WISH_KIND_PREFIX, WISH_PRIORITY_LABEL, WISH_PULL_LABEL, wishKeyClass, wishPullVariant,
+  WISH_KIND_LABEL, WISH_KIND_PREFIX, WISH_PRIORITY_LABEL, WISH_PULL_LABEL, wishKeyClass, wishPullVariant,
 } from '~/utils/wishes'
 
 const props = defineProps<{ wish: BoardWish, data: BoardData, myId: number | null }>()
@@ -622,7 +622,6 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             </ul>
             <WishFilePicker
               v-model="d.files"
-              :max="Math.max(0, WISH_FILES.maxPerTicket - wish.files.length)"
               with-internal
             />
           </section>
