@@ -115,7 +115,7 @@ test.describe('06.8 Discord', () => {
     expect(await blocks.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
-    type Api = { configs: Record<string, { enabled: boolean, format: string, text: string, delivery: string, components: { components: { content?: string }[] }[] }> }
+    type Api = { configs: Record<string, { enabled: boolean, format: string, text: string, delivery: string, split: boolean, components: { components: { content?: string }[] }[] }> }
     const api = await (await page.request.get('/api/admin/discord/messages')).json() as Api
     expect(api.configs['mission.intro']!.components[0]!.components[0]!.content).toBe('## Einsatz: {titel}')
 
@@ -136,11 +136,22 @@ test.describe('06.8 Discord', () => {
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText(/Bitte einen Channel wählen/).first()).toBeVisible()
     await page.getByTestId('dc-msg-delivery').selectOption('mission')
+    // 1st UP / 2nd UP: Haken „Eigener Text für 2nd UP“ öffnet den Reiter 2nd UP mit der bisherigen Vorlage
+    await page.getByTestId('dc-msg-mission.uptier').click()
+    await expect(page.getByTestId('dc-msg-mission.uptier2')).toHaveCount(0)
+    await page.getByTestId('dc-msg-split').click()
+    await expect(page.getByTestId('dc-msg-title')).toHaveText('2nd UP')
+    await page.getByTestId('dc-msg-text').fill('Zweiter Aufruf: {up}')
+    await expect(preview).toContainText('Zweiter Aufruf: 2nd UP')
+    await page.getByTestId('dc-msg-split-mission.uptier').click()
+    await expect(page.getByTestId('dc-msg-title')).toHaveText('1st UP / 2nd UP')
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
     const api2 = await (await page.request.get('/api/admin/discord/messages')).json() as Api
     expect(api2.configs['mission.signup']).toMatchObject({ enabled: false, text: 'Jetzt anmelden: {titel}' })
     expect(api2.configs['person.slotChanged']!.delivery).toBe('mission')
+    expect(api2.configs['mission.uptier']).toMatchObject({ split: true })
+    expect(api2.configs['mission.uptier2']).toMatchObject({ enabled: true, text: 'Zweiter Aufruf: {up}' })
     await page.getByTestId('dc-msg-mission.intro').click()
 
     // JSON aus discord.builders übernehmen: Knöpfe mit Aktion gehen nicht und werden beim Speichern abgelehnt
