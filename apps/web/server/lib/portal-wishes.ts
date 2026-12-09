@@ -830,7 +830,9 @@ async function updateOnce(db: Db, actor: Actor, id: number, input: ParsedUpdate,
     ]
     for (const p of presets) {
       const n = applyPreset(pre, p, now)
-      intern.push(`Preset „${p.name}“ angewendet: ${n} Punkte${(input.presetIds ?? []).includes(p.id) ? '' : ' (Wechsel nach In Arbeit)'}`)
+      const manual = (input.presetIds ?? []).includes(p.id)
+      // automatisch ohne neue Punkte (schon vorhanden): nichts in den Verlauf
+      if (n || manual) intern.push(`Preset „${p.name}“ angewendet: ${n} Punkte${manual ? '' : ' (Wechsel nach In Arbeit)'}`)
     }
     if (presets.length) {
       if (pre.priority !== (set.priority ?? w.priority)) set.priority = pre.priority
