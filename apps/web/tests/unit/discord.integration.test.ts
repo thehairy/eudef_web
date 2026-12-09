@@ -389,6 +389,36 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(r2.stats).toBe(0)
   })
 
+  it('eigener Channel in der Nachricht: Statistik und Personalankündigung dorthin statt in die Einstellungs-Channels', async () => {
+    const cfgs = defaultMessageConfigs()
+    cfgs['mission.stats'] = { ...cfgs['mission.stats'], channelId: '500000000000000011' }
+    cfgs['person.personnel'] = { ...cfgs['person.personnel'], channelId: '500000000000000012' }
+    await saveMessageConfigs(db, chef, { messages: cfgs })
+    const startsAt = new Date('2031-05-08T19:00:00Z')
+    const id = await insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Unternehmen Eigenkanal`, startsAt, endsAt: new Date('2031-05-08T22:00:00Z') }))
+    missions.push(id)
+    const rt = await runtime()
+    await syncDiscordMissions(db, rt, '', new Date('2031-05-08T18:00:00Z'), dc.fetcher)
+    const t = new Date('2031-05-08T23:00:00Z')
+    await publishFakeAar(id, `${tag} Unternehmen Eigenkanal`, t)
+    const before = dc.messages.length
+    const r = await syncDiscordMissions(db, rt, '', new Date(t.getTime() + 60_000), dc.fetcher)
+    expect(r.stats).toBe(1)
+    const posts = dc.messages.slice(before)
+    // Zusammenfassung weiter ins Archiv, Statistik in den eigenen Channel
+    expect(posts.filter(m => m.channelId === '500000000000000003')).toHaveLength(1)
+    expect(posts.find(m => m.channelId === '500000000000000011')!.body.embeds!.map(e => e.title)).toEqual([`Abschlussstatistik: ${tag} Unternehmen Eigenkanal`])
+
+    await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
+    await promote(db, chef, ids.muster!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
+    const b2 = dc.messages.length
+    await processOutbox(db, rt, new Date(), { fetcher: dc.fetcher })
+    const own = dc.messages.slice(b2).filter(m => JSON.stringify(m.body).includes(tag))
+    expect(own.map(m => m.channelId)).toEqual(['500000000000000012'])
+    await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
+    await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
+  })
+
   it('ohne Archiv-Channel: Missions-Channel nach Absage nur löschen', async () => {
     const id = await insertId(db.insert(s.mission).values({ type: 'drill', status: 'published', title: `${tag} Manöver`, startsAt: new Date('2031-04-01T19:00:00Z'), endsAt: new Date('2031-04-01T21:00:00Z') }))
     missions.push(id)
@@ -556,10 +586,14 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const dm = posts.find(x => x.channelId === `9${did(2).slice(-17)}`)!
     expect(dm.body.content).toBe(`${tag}-muster: befördert zum ${tag} Gefreiter (bisher ${tag} Jäger)`)
     expect(dc.calls).toContain('POST /users/@me/channels')
-    const ch = posts.find(x => x.channelId === '500000000000000009')!
+    // Components V2: Ping als eigene Nachricht davor, die V2-Nachricht selbst pingt nicht
+    const inCh = posts.filter(x => x.channelId === '500000000000000009')
+    expect(inCh).toHaveLength(2)
+    expect(inCh[0]!.body).toEqual({ content: `<@${did(2)}>`, allowed_mentions: { parse: [], users: [did(2)] } })
+    const ch = inCh[1]!
     expect(ch.body.flags).toBe(1 << 15)
     expect(ch.body.components).toEqual([{ type: 10, content: `<@${did(2)}> raus aus Alpha · Sanitäter` }])
-    expect(ch.body.allowed_mentions).toEqual({ parse: [], users: [did(2)] })
+    expect(ch.body.allowed_mentions).toEqual({ parse: [] })
     await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })

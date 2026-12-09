@@ -361,11 +361,13 @@ async function queueChangelogPost(db: Db, row: EntryRow, siteUrl: string, now: D
   const st = await loadStoredSettings(db)
   if (!st.enabled) throw new ServiceError('Discord ist im Adminpanel ausgeschaltet.', 409)
   const tpl = await messageConfig(db, 'portal.changelog')
-  if (!tpl || !st.changelog.channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
+  const channelId = tpl?.channelId || st.changelog.channelId
+  if (!tpl || !channelId) throw new ServiceError('Changelog-Posts sind im Adminpanel unter Verbindungen → Discord nicht eingerichtet.', 409)
   const items = itemsOf(row)
   if (!items.some(i => i.visibility === 'all')) throw new ServiceError('Die Ausgabe hat keinen Punkt für alle; auf Discord erscheinen nur solche.', 409)
   await enqueuePost(db, {
     target: 'changelog',
+    channelId,
     message: buildMessage(tpl, changelogVars({ ...row, coverImage: isChangelogImageKey(row.coverImage) ? row.coverImage : null, items }, siteUrl), { pingRoleId: st.changelog.pingRoleId || undefined }),
     changelogId: row.id,
   }, now)
