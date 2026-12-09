@@ -28,8 +28,6 @@ import type { Db } from './people.ts'
 export { WISH_KIND_LABEL, WISH_KINDS, WISH_STATUS_LABEL, WISH_STATUSES }
 export type { WishKind, WishStatus }
 
-/** Höchstens so viele Einreichungen je Person in 24 Stunden (gegen versehentliches Mehrfach-Absenden und Spam) */
-export const WISH_DAILY_LIMIT = 20
 /** Höchstens so viele Nachfragen je Person in 24 Stunden */
 export const WISH_REPLY_LIMIT = 30
 /** Höchstens so viele hochgeladene, noch nicht abgeschickte Dateien je Person */
@@ -355,10 +353,7 @@ const compact = (v: Record<string, TicketFieldValue | null>) => Object.fromEntri
  * `opts.fromSystem`: aus dem Fehlerprotokoll angelegt, Pflichtfelder für die Person gelten dann nicht.
  */
 export async function submitWish(db: Db, actor: Actor, input: SubmitInput, now = new Date(), opts: { flag?: string, fromSystem?: boolean } = {}) {
-  const since = new Date(now.getTime() - 24 * 3600 * 1000)
-  const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(s.portalWish)
-    .where(and(eq(s.portalWish.memberId, actor.id), gte(s.portalWish.createdAt, since)))
-  if (n >= WISH_DAILY_LIMIT) throw new ServiceError(`Du hast heute schon ${WISH_DAILY_LIMIT} Einträge eingereicht. Bitte morgen wieder.`, 429)
+  // Kein Tageslimit für Einreichungen (Wunsch thehairy 09.12.2026)
   const i = SubmitInput.parse(input)
   const cfg = await loadTicketConfig(db)
   // Nur Felder mit „Person füllt aus“; Pflichtfelder davon müssen gesetzt sein (Beta-Rückmeldungen ausgenommen)

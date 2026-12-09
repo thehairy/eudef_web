@@ -6,7 +6,7 @@ import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { loadInbox } from '../../server/lib/notifications.ts'
 import {
   allWishes, checkDeployTickets, createTicket, deleteWish, DeployTicketInput, linkDeployTicket, loadDeployTickets, loadWishFile, myWishes, newWishCount, ReplyInput, replyToWish, SubmitInput, submitWish, UpdateInput, updateWish,
-  uploadWishFile, WISH_DAILY_LIMIT,
+  uploadWishFile,
 } from '../../server/lib/portal-wishes.ts'
 
 const url = process.env.DATABASE_URL
@@ -159,12 +159,9 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     await expect(updateWish(db, me('chef'), id, upd({ status: 'done' }))).rejects.toMatchObject({ status: 404 })
   })
 
-  it(`höchstens ${WISH_DAILY_LIMIT} Einreichungen je Person in 24 Stunden`, async () => {
-    const already = (await myWishes(db, ids.probe)).length
-    for (let i = already; i < WISH_DAILY_LIMIT; i++) await submitWish(db, me('probe'), input(`${tag} Nr ${i}`))
-    await expect(submitWish(db, me('probe'), input(`${tag} zu viel`))).rejects.toMatchObject({ status: 429 })
-    const tomorrow = new Date(Date.now() + 25 * 3600 * 1000)
-    await expect(submitWish(db, me('probe'), input(`${tag} morgen`), tomorrow)).resolves.toHaveProperty('id')
+  it('kein Tageslimit: viele Einreichungen je Person am Stück', async () => {
+    for (let i = 0; i < 25; i++) await submitWish(db, me('probe'), input(`${tag} Nr ${i}`))
+    await expect(submitWish(db, me('probe'), input(`${tag} noch eins`))).resolves.toHaveProperty('id')
     await db.delete(s.portalWish).where(eq(s.portalWish.memberId, ids.probe))
   })
 })
