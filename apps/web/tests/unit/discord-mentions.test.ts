@@ -13,6 +13,18 @@ describe('Discord: allowed_mentions', () => {
     expect(body.allowed_mentions).toEqual({ parse: [], roles: ['111111'] })
   })
 
+  it('{ping} setzt den Ping an diese Stelle statt vorne; ohne Ping fällt die Zeile weg', () => {
+    const c = { ...base(), ping: 'role' as const, pingRoleId: '111111', text: '{name} ist dabei\n-# {ping}' }
+    const body = messageBody(buildMessage(c, { name: 'Muster' }))
+    expect(body.content).toBe('Muster ist dabei\n-# <@&111111>')
+    expect(body.allowed_mentions).toEqual({ parse: [], roles: ['111111'] })
+    expect(messageBody(buildMessage({ ...c, ping: 'none' }, { name: 'Muster' })).content).toBe('Muster ist dabei')
+    // V2: angezeigt im Baustein, gepingt wird weiter mit der Nachricht davor
+    const v2 = buildMessage({ ...c, format: 'v2', components: [{ type: 10, content: 'Los {ping}' }] }, {})
+    expect(v2.components).toEqual([{ type: 10, content: 'Los <@&111111>' }])
+    expect(pingOnlyBody(v2)?.content).toBe('<@&111111>')
+  })
+
   it('in die Vorlage geschriebene Rolle, Person und @here pingen; im Wert eingesetzte nicht', () => {
     const c = { ...base(), ping: 'role' as const, pingRoleId: '111111', text: '||<@&222222>|| <@333333> @here {name}' }
     const body = messageBody(buildMessage(c, { name: '<@&444444> @everyone' }))

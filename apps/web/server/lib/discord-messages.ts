@@ -136,8 +136,11 @@ export async function resetMessageConfigs(db: Db, actor: Actor) {
  * den Einstellungen für „Wie in den Einstellungen“; `dm` = Direktnachricht, nie ein Ping.
  */
 export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { pingRoleId?: string, mentionUserIds?: string[], autoColor?: number, dm?: boolean } = {}): MessageInput {
-  const r = renderMessage(c, vars, { autoColor: extra.autoColor })
   const ping = extra.dm ? {} : resolvePing(c, extra.pingRoleId)
+  // {ping}: der Ping an der Stelle des Platzhalters statt vorne (im Text pingt er dort; in V2 nur zur Anzeige)
+  const pingText = ping.everyone ? '@everyone' : ping.roleId ? `<@&${ping.roleId}>` : ''
+  const r = renderMessage(c, { ...vars, ping: pingText }, { autoColor: extra.autoColor })
+  const pingInline = !!pingText && c.format === 'text' && c.text.includes('{ping}')
   // Erwähnungen, die in der Vorlage selbst stehen (vom Admin geschrieben), dürfen pingen; eingesetzte Werte nicht
   const own = extra.dm ? null : templateMentions(c)
   const users = [...new Set([...(extra.mentionUserIds ?? []), ...(own?.users ?? [])])]
@@ -149,6 +152,7 @@ export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { ping
     ...(r.embeds ? { embeds: r.embeds } : {}),
     ...(ping.everyone ? { pingEveryone: true } : {}),
     ...(ping.roleId ? { pingRoleId: ping.roleId } : {}),
+    ...(pingInline ? { pingInline: true } : {}),
     ...(users.length ? { mentionUserIds: users } : {}),
   }
 }
