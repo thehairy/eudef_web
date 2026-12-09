@@ -86,6 +86,21 @@ Persönlich (Standard Direktnachricht):
 | Urlaub | Antrag bestätigt/abgelehnt, von jemand anderem zurückgenommen oder vorzeitig beendet |
 | Reserve | Versetzung in eine OE der Art „Reserve“ oder aus ihr heraus |
 
+Missionen (seit PR „Missions-Extras“):
+
+- **Eigene Texte des Missionserstellers** im Missionsformular: „Ankündigungstext“ (`{hinweis}`, erste Nachricht und
+  „Anmeldung offen“) und „Erinnerung zu den UPs“ (`{erinnerung}`). Wer die Vorlagen schon gespeichert hat, muss die
+  Platzhalter selbst einfügen oder „Standard“ übernehmen.
+- **Slots geöffnet:** Gruppe „Bei Bedarf“ freigegeben oder nachträglich Slots angelegt (nur veröffentlichte Missionen).
+  Gesammelt (Outbox-Art `discord.slotsOpened`): frühestens 2 Minuten nach dem ersten Öffnen, dann höchstens alle
+  „Abstand“ Minuten (Standard 30) je Mission.
+- **Server offen:** auch für wer die Mission erstellt hat, frühestens eine Stunde vor Beginn.
+- **Feedback offen** (persönlich): mit dem AAR an Teilnehmer und Zeus, die noch nicht abgegeben haben, mit Frist und
+  Staffel aus Missionen › AAR-Gutschrift (`{frist}`, `{staffel}`, `{pflicht}`).
+- **Feedback-Ergebnis** (Archiv): nach dem Ende der ersten Stufe der Staffel (ohne Staffel 7 Tage nach dem AAR).
+  Fragen „in der Statistik“, nicht vertraulich, ab 3 Bewertern; `{gesamt}` = Mittel der Sterne-Fragen, Vergleich mit
+  dem letzten früheren Einsatz derselben Art mit Bewertungen. Ohne genug Bewertungen kein Post.
+
 Direktnachrichten kommen nur an, wenn die Person auf dem Server ist und DMs von Servermitgliedern zulässt; sonst
 scheitert der Auftrag in der Outbox (Fehlerprotokoll der Jobs).
 

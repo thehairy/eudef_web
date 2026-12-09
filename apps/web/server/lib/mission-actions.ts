@@ -11,6 +11,7 @@ import {
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMissionSettings } from './mission-settings.ts'
+import { queueSlotsOpened } from './slots-opened.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import {
   buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, loadUnlockCodes, memberNames, type MissionMaster, missionPending, type MissionState,
@@ -607,6 +608,11 @@ export async function setGroupOpen(db: Database, v: Viewer, missionId: number, g
     if (g.mode !== 'on_demand') throw new ServiceError('Nur Gruppen „bei Bedarf“ lassen sich freigeben.', 400)
     await c.tx.update(s.slotGroup).set({ isOpen: open }).where(eq(s.slotGroup.id, g.id!))
     await missionLog(c, 'details', `${groupShortName(g.name)} ${open ? 'freigegeben' : 'wieder geschlossen'}.`, v.id)
+    // Discord „Slots geöffnet“: die freien Slots der Gruppe
+    if (open && !g.isOpen && c.st.m.status === 'published') {
+      const free = g.slots.map((x, i) => ({ x, key: `${g.key}:${i}` })).filter(({ key }) => c.st.assignment[key] == null)
+      await queueSlotsOpened(c.tx, missionId, [{ group: groupShortName(g.name), roles: free.map(({ x }) => c.master.roleName(x.roleId)) }], c.now)
+    }
   }, now)
 }
 
@@ -755,6 +761,18 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
       .filter(x => x.fixedMemberId && !(x.id && fixedBefore.get(x.id) === `${x.fixedMemberId}:${x.roleId}`))
       .map(x => ({ memberId: x.fixedMemberId!, roleId: x.roleId })))
     await saveSlotList(c.tx, { missionId }, r.next)
+    // Discord „Slots geöffnet“: neue Slots in sichtbaren Teams und Teams, die erst jetzt sichtbar werden
+    if (c.st.m.status === 'published') {
+      const visible = (g: { mode: string, isOpen?: boolean }) => g.mode === 'on' || (g.mode === 'on_demand' && !!g.isOpen)
+      const opened = r.next.filter(visible).map((g) => {
+        const before = c.st.groups.find(x => (g.id && x.id === g.id) || x.key === g.key)
+        const wasVisible = !!before && visible(before)
+        const known = new Set((before?.slots ?? []).map(x => x.id).filter(Boolean))
+        const fresh = wasVisible ? g.slots.filter(x => !x.id || !known.has(x.id)) : g.slots.filter(x => !x.fixedMemberId)
+        return { group: groupShortName(g.name), roles: fresh.map(x => c.master.roleName(x.roleId)) }
+      })
+      await queueSlotsOpened(c.tx, missionId, opened, c.now)
+    }
     await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id }).where(eq(s.mission.id, missionId))
     const items = reviewLogItems(r.review)
     if (items.length) await missionLog(c, 'slots_changed', `${v.callsign} hat die Slotliste geändert${input.announce && r.review.announcement ? ' · im Discord angekündigt' : ''}:`, v.id, items)

@@ -8,7 +8,7 @@ import { and, asc, eq, gt, inArray, isNotNull, schema as s } from '@eudef/db'
 import {
   type DcTopLevel, eventTypeLabel, type LegacySwitches, MESSAGE_CATALOG, MESSAGE_DELIVERIES, MESSAGE_FORMATS, MESSAGE_KEYS,
   type MessageConfig, type MessageConfigs, type MessageKey, type MessageMissionInput, type MessageVars, messageProblems,
-  MESSAGE_PINGS, MESSAGE_MAX_DELAY_DAYS, missionMessageVars, normalizeMessageConfigs, renderMessage, resolvePing, type TemplateVars,
+  MESSAGE_PINGS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_MAX_INTERVAL_MINUTES, missionMessageVars, normalizeMessageConfigs, renderMessage, resolvePing, type TemplateVars,
 } from '@eudef/domain'
 import { z } from 'zod'
 import type { MessageInput } from './discord-bot.ts'
@@ -66,6 +66,7 @@ const ConfigInput = z.object({
   ping: z.enum(MESSAGE_PINGS),
   pingRoleId: Snowflake,
   delayDays: z.number().int().min(0).max(MESSAGE_MAX_DELAY_DAYS),
+  intervalMinutes: z.number().int().min(0).max(MESSAGE_MAX_INTERVAL_MINUTES),
 })
 export const MessagesInput = z.object({
   messages: z.object(Object.fromEntries(MESSAGE_KEYS.map(k => [k, ConfigInput])) as Record<MessageKey, typeof ConfigInput>),

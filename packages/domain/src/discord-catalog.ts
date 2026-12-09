@@ -30,6 +30,8 @@ export const MESSAGE_PING_LABELS: Record<MessagePing, string> = { default: 'Wie 
 
 /** Höchste Wartezeit in Tagen (Sanktionen nach dem Einsatz) */
 export const MESSAGE_MAX_DELAY_DAYS = 60
+/** Höchster Abstand gesammelter Nachrichten in Minuten */
+export const MESSAGE_MAX_INTERVAL_MINUTES = 24 * 60
 
 /** Einbettung einer normalen Nachricht; leere Felder fallen weg, ohne Titel und Text gibt es keine Einbettung */
 export interface EmbedTemplate {
@@ -60,6 +62,8 @@ export interface MessageConfig {
   pingRoleId: string
   /** Nur Nachrichten mit Wartezeit (MessageDef.delay): Tage nach dem Einsatz */
   delayDays: number
+  /** Nur gesammelte Nachrichten (MessageDef.interval): höchstens alle so viele Minuten */
+  intervalMinutes: number
 }
 
 export const MESSAGE_GROUPS = [
@@ -72,7 +76,7 @@ export const MESSAGE_GROUPS = [
 export type MessageGroup = typeof MESSAGE_GROUPS[number]['key']
 
 export const MESSAGE_KEYS = [
-  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
+  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
   'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.personnel',
   'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
   'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen',
@@ -101,6 +105,8 @@ export interface MessageDef {
   settingsPing?: boolean
   /** Wartezeit in Tagen einstellbar (delayDays) mit dieser Erklärung */
   delay?: string
+  /** Abstand in Minuten einstellbar (intervalMinutes) mit dieser Erklärung */
+  interval?: string
   placeholders: readonly Placeholder[]
   /** Beispielwerte für die Vorschau (Missionswerte kommen vom Server dazu) */
   sample: Record<string, string>
@@ -125,7 +131,7 @@ function v2Of(text: string, link?: { label: string, url: string }): DcTopLevel[]
 }
 
 function cfg(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
-  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ping: 'none', pingRoleId: '', delayDays: 0, ...extra }
+  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ping: 'none', pingRoleId: '', delayDays: 0, intervalMinutes: 0, ...extra }
 }
 /** Wie cfg, Ping aus den Einstellungen */
 function cfgS(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
@@ -194,6 +200,20 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, z. B. 1st UP' }],
     sample: { up: '1st UP' },
     defaults: cfgS(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.\n{erinnerung}'),
+  },
+  {
+    key: 'mission.slotsOpened',
+    group: 'mission',
+    label: 'Slots geöffnet',
+    description: 'Wenn Zeus oder Missionsleitung eine Gruppe „Bei Bedarf“ freigibt oder nachträglich Slots anlegt (veröffentlichte Missionen), im Missions-Channel. Gesammelt: höchstens eine Nachricht im eingestellten Abstand.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    settingsPing: true,
+    interval: 'Höchstens alle so viele Minuten eine Nachricht je Mission; was dazwischen geöffnet wird, kommt gesammelt in die nächste.',
+    placeholders: [...MISSION_PH, { key: 'slots', label: 'Geöffnete Slots je Team, je Zeile' }, { key: 'anzahl', label: 'Anzahl geöffneter Slots' }],
+    sample: { slots: '• Bravo: 4 Slots (Schütze, Sanitäter, MG-Schütze, Truppführer)', anzahl: '4' },
+    defaults: cfg(true, '**Neue Slots offen:**\n{slots}\nJetzt slotten: {link}', { ping: 'none', intervalMinutes: 30 }),
   },
   {
     key: 'mission.serverOpen',
@@ -751,10 +771,12 @@ export function normalizeMessageConfigs(value: unknown, legacy: LegacySwitches =
       if ((MESSAGE_PINGS as readonly unknown[]).includes(r.ping)) c.ping = r.ping as MessagePing
       if (typeof r.pingRoleId === 'string' && /^\d{0,32}$/.test(r.pingRoleId)) c.pingRoleId = r.pingRoleId
       if (typeof r.delayDays === 'number' && Number.isFinite(r.delayDays)) c.delayDays = Math.min(MESSAGE_MAX_DELAY_DAYS, Math.max(0, Math.round(r.delayDays)))
+      if (typeof r.intervalMinutes === 'number' && Number.isFinite(r.intervalMinutes)) c.intervalMinutes = Math.min(MESSAGE_MAX_INTERVAL_MINUTES, Math.max(0, Math.round(r.intervalMinutes)))
     }
     if (c.ping === 'default' && !def.settingsPing) c.ping = 'none'
     if (c.ping !== 'role') c.pingRoleId = ''
     if (!def.delay) c.delayDays = 0
+    if (!def.interval) c.intervalMinutes = 0
     if (!def.personal) {
       c.delivery = 'channel'
       c.channelId = ''

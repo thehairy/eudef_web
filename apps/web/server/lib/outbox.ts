@@ -4,6 +4,7 @@
  * - `discord.post`: Nachricht in einen Channel (Changelog, „Server offen“); Channel steht im Auftrag oder kommt aus den Einstellungen
  * - `discord.sanction`: fällige Sanktions-Nachricht (personnel-messages.ts); wird erst jetzt gebaut und als `discord.dm`
  *   bzw. `discord.post` weitergereicht, eine inzwischen zurückgenommene Sanktion fällt weg
+ * - `discord.slotsOpened`: gesammelte „Slots geöffnet“ einer Mission (slots-opened.ts)
  * - `discord.personnel`: Personalankündigung; alle fälligen Einträge gehen gesammelt als eine Nachricht raus
  *   (nach einer Mission also ein Post mit allen Beförderungen statt vieler einzelner)
  *
@@ -18,7 +19,7 @@ import type { Db } from './people.ts'
 const MAX_ATTEMPTS = 5
 const STALE_MS = 24 * 3_600_000
 
-export const OUTBOX_KINDS = ['discord.dm', 'discord.post', 'discord.personnel', 'discord.sanction'] as const
+export const OUTBOX_KINDS = ['discord.dm', 'discord.post', 'discord.personnel', 'discord.sanction', 'discord.slotsOpened'] as const
 
 export interface PostPayload {
   /** 'changelog' = Changelog-Channel aus den Einstellungen; sonst `channelId` */
@@ -119,6 +120,21 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
     }
     if (row.kind === 'discord.personnel') {
       personnel.push(row)
+      continue
+    }
+    if (row.kind === 'discord.slotsOpened') {
+      try {
+        const { slotsOpenedMessage } = await import('./slots-opened.ts')
+        const out = await slotsOpenedMessage(db, row.payload as never, rt.settings.missions.pingRoleId)
+        if (out) {
+          await postMessage({ apiBase: cfg.apiBase, botToken: cfg.botToken }, out.channelId, out.message, deps.fetcher)
+          sent++
+        }
+        await done([row.id])
+      }
+      catch (e) {
+        await retry([row], e)
+      }
       continue
     }
     if (row.kind === 'discord.sanction') {

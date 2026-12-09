@@ -5,7 +5,7 @@
  * Editor, rechts Vorschau mit Beispielwerten, Platzhalter, JSON (nur V2) und Testnachricht. Gespeichert wird alles zusammen.
  */
 import {
-  type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_PING_LABELS,
+  type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_MAX_INTERVAL_MINUTES, MESSAGE_PING_LABELS,
   type MessageConfig, type MessageDelivery, type MessageFormat, type MessageKey, type MessagePing, renderedProblems, renderMessage,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -347,6 +347,29 @@ async function sendTest() {
           class="m-0 text-[12px] text-ink-dim"
         >
           {{ def.delay }}
+        </p>
+        <label
+          v-if="def.interval"
+          class="flex items-center gap-2 text-[13px] text-ink-soft"
+        >
+          Abstand
+          <EuInput
+            v-model.number="cur.intervalMinutes"
+            type="number"
+            size="s"
+            class="w-20"
+            :min="0"
+            :max="MESSAGE_MAX_INTERVAL_MINUTES"
+            aria-label="Abstand in Minuten"
+            data-testid="dc-msg-interval"
+          />
+          Minuten
+        </label>
+        <p
+          v-if="def.interval"
+          class="m-0 text-[12px] text-ink-dim"
+        >
+          {{ def.interval }}
         </p>
         <p class="m-0 text-[12px] text-ink-dim">
           <template v-if="def.personal && cur.delivery === 'dm'">
