@@ -495,7 +495,7 @@ const num = (v: string) => (v === '' ? null : Math.max(0, Number(v) || 0))
           >
             Deaktiviert
           </EuChip>
-          <span class="ml-auto flex gap-1.5">
+          <span class="ml-auto flex flex-wrap gap-1.5">
             <EuButton
               size="s"
               :aria-pressed="openPreset === gi"
