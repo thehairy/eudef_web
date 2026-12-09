@@ -38,7 +38,7 @@ Pings sind aus. Je Ankündigungsart lässt sich optional eine Rolle zum Pingen e
 
 ## Nachrichten (Reiter „Nachrichten“)
 
-Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, Persönlich, Anwärter, Portal). Je Nachricht:
+Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, Personal, Persönlich, Anwärter, Portal). Je Nachricht:
 
 - **An/aus.** Das ist der einzige Schalter für die Nachricht (die alten Haken „Anmeldung offen“, „1st/2nd UP“,
   „Server offen“, Changelog, Personalankündigung, Bingo sowie Meldung/Entwarnung auf der Statusseite sind dorthin
@@ -49,6 +49,8 @@ Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, P
 - **Ziel** bei personenbezogenen Nachrichten: Direktnachricht, ein fester Channel oder der Missions-Channel (beide mit
   `{erwaehnung}` = @Person). Fehlt der Missions-Channel, geht die Nachricht als Direktnachricht.
   Die Personalankündigung geht im Channel gesammelt (`{liste}`), als Direktnachricht an jede Person einzeln.
+- **Ping** im Channel (nie in Direktnachrichten): „Wie in den Einstellungen“ (nur wo es dort eine Ping-Rolle gibt),
+  kein Ping, `@everyone` oder eine Rolle. Die betroffene Person erwähnt `{erwaehnung}` im Text. Testnachrichten pingen nie.
 
 Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden gefüllt; eine Zeile, deren Platzhalter alle leer sind,
 fällt weg, ebenso Knöpfe und Bilder ohne gültige Adresse. Die Vorschau zeigt Beispielwerte (nächste Mission).
@@ -63,6 +65,26 @@ Persönliche Slot-Nachrichten (nur veröffentlichte Missionen, nur bestätigt ve
 | Slot geändert | Slotliste speichern mit „Betroffene benachrichtigen“: besetzter Slot geändert, gelöscht oder Team ausgeschaltet | an, Direktnachricht |
 | Aus dem Slot genommen | Zeus/Leitung trägt aus oder setzt jemand anderen auf den Slot | aus |
 | In einen Slot eingeteilt | Zeus/Leitung teilt ein (auch fester Inhaber) | aus |
+
+Personal (Ankündigung im Channel; ohne eigenen Channel in den Channel der Personalankündigung, ohne Discord-Konto der
+Person ohne Erwähnung):
+
+| Nachricht | Auslöser | Standard |
+|---|---|---|
+| Aufnahme in die Mannschaft | „In die Mannschaft übernehmen“ | an, @everyone |
+| OE-Wechsel | Versetzung in eine andere OE | an, kein Ping, `{erwaehnung}` |
+| Laufbahn und Dienstposten | Laufbahn oder Dienstposten geändert (eine Nachricht je Speichern) | an, kein Ping, `{erwaehnung}` |
+| Slotfreigabe erteilt | Rolle freigeschaltet oder UP-Stufe verbessert (keine Entzüge) | an, kein Ping, `{erwaehnung}` |
+| Personalankündigung | Beförderung, Degradierung, Rücknahme | an, @everyone |
+
+Persönlich (Standard Direktnachricht):
+
+| Nachricht | Auslöser |
+|---|---|
+| Sanktion | von Hand verhängt: sofort; automatisch (unentschuldigt gefehlt): mit dem AAR, frühestens „Wartezeit“ Tage nach Einsatzende (Standard 2). Zurückgenommen vor dem Versand: keine Nachricht. |
+| Zeit gutgeschrieben | besondere Einsatz-/Ausbildungszeit von Hand |
+| Urlaub | Antrag bestätigt/abgelehnt, von jemand anderem zurückgenommen oder vorzeitig beendet |
+| Reserve | Versetzung in eine OE der Art „Reserve“ oder aus ihr heraus |
 
 Direktnachrichten kommen nur an, wenn die Person auf dem Server ist und DMs von Servermitgliedern zulässt; sonst
 scheitert der Auftrag in der Outbox (Fehlerprotokoll der Jobs).

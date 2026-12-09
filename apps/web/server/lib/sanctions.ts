@@ -13,6 +13,7 @@ import {
 import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMaster, loadMissionState, type MissionMaster } from './mission-data.ts'
 import { type Db, loadRanks, type RankInfo, today } from './people.ts'
+import { queueSanctionMessage } from './personnel-messages.ts'
 import { promote } from './promotions.ts'
 import { dischargeMember, logRecord, reinstateMember } from './records.ts'
 
@@ -382,6 +383,7 @@ export async function imposeOffense(db: Db, v: SanctionViewer, memberId: number,
   await applyPenalties(db, v, v.callsign, memberId, recordId, p.offense.name, pens, now)
   await logRecord(db, memberId, 'SANKTION', `Matrix: ${p.offense.name} – Stufe ${p.stage} (+${p.add} Punkte): ${pens.map(x => penaltyText(x, names)).join('; ')}${why ? ` – ${why}` : ''} · durch ${v.callsign}`, v)
   await db.insert(s.auditLog).values({ actorId: v.id, action: 'offense.impose', entity: 'offense_record', entityId: String(recordId), data: { memberId, offense: p.offense.key, stage: p.stage } })
+  await queueSanctionMessage(db, { memberId, recordId, auto: false }, now)
   return { recordId, stage: p.stage, message: await offenseMessageOf(db, memberId, recordId) }
 }
 
@@ -561,6 +563,7 @@ export async function syncAutoOffense(db: Db, operationId: number, memberId: num
   await applyPenalties(db, null, SYSTEM, memberId, recordId, o.name, pens, now)
   const { names } = await penaltyNames(db)
   await logRecord(db, memberId, 'SANKTION', `Matrix: ${o.name} – Stufe ${stage} (+${stagePoints(cfg, stage)} Punkte)${pens.length ? ` – ${pens.map(p => penaltyText(p, names)).join('; ')}` : ''} · automatisch`, null, undefined, operationId)
+  await queueSanctionMessage(db, { memberId, recordId, auto: true, eventEnd: op.endsAt ?? op.startsAt ?? new Date(`${op.date}T22:00:00Z`) }, now)
 }
 
 /** Alle Fehlen eines Einsatzes abgleichen (nach dem AAR und der Nachbearbeitung) */

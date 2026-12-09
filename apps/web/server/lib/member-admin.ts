@@ -9,6 +9,7 @@ import {
   takeOverBlocker, type TechcheckInput, techcheckIssues,
 } from '@eudef/domain'
 import { notifyMembers } from './notifications.ts'
+import { announcePersonnel, notifyPerson } from './personnel-messages.ts'
 import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 
 /** Fachlicher Fehler mit HTTP-Status; `confirm` = Hinweise, die man mit einer Bestätigung übergehen darf */
@@ -299,6 +300,8 @@ export async function takeOver(db: Db, actor: Actor, memberId: number, now = new
     await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${rank.name}.` })
     await audit(tx, actor, 'member.takeover', memberId)
   })
+  const [unit] = person.orgUnitId ? await db.select({ name: s.orgUnit.name }).from(s.orgUnit).where(eq(s.orgUnit.id, person.orgUnitId)) : []
+  await announcePersonnel(db, 'personnel.takeover', memberId, { rang: rank.name, laufbahn: MAIN_CAREER, oe: unit ? oeShortName(unit.name) : '', von: actor.callsign }, now)
 }
 
 /* ------------------------------------------------------------------ Urlaub (MG-05, MG-06) */
@@ -335,6 +338,7 @@ export async function decideLeave(db: Db, actor: Actor, leaveId: number, approve
       link: '/portal/profil',
     }, now)
   })
+  await notifyPerson(db, 'person.leave', l.memberId, { status: approve ? 'bestätigt' : 'abgelehnt', zeitraum: leaveRangeText(l, fmtDay), zurueck: '', von: actor.callsign }, now)
   return l.memberId
 }
 
@@ -364,6 +368,14 @@ export async function endLeave(db: Db, actor: Actor, leaveId: number, returnOn: 
       }, now)
     }
   })
+  if (l.memberId !== actor.id) {
+    await notifyPerson(db, 'person.leave', l.memberId, {
+      status: plan.kind === 'cancel' ? 'zurückgenommen' : 'vorzeitig beendet',
+      zeitraum: range,
+      zurueck: plan.kind === 'cancel' ? '' : `Wieder da ab ${fmtDay(returnOn)}.`,
+      von: actor.callsign,
+    }, now)
+  }
   return plan.kind
 }
 
@@ -452,7 +464,7 @@ export async function updateAssignment(db: Db, actor: Actor, memberId: number, i
   const [careers, posts, units] = await Promise.all([
     db.select({ id: s.career.id, name: s.career.name }).from(s.career),
     loadPosts(db),
-    db.select({ id: s.orgUnit.id, name: s.orgUnit.name }).from(s.orgUnit),
+    db.select({ id: s.orgUnit.id, name: s.orgUnit.name, kind: s.orgUnit.kind }).from(s.orgUnit),
   ])
   const career = careers.find(c => c.id === input.careerId)
   if (!career) throw new ServiceError('Diese Laufbahn gibt es nicht.')
@@ -496,6 +508,38 @@ export async function updateAssignment(db: Db, actor: Actor, memberId: number, i
       careerId: career.id, added: added.map(p => p.id), removed: removed.map(p => p.id), orgUnitId: input.orgUnitId, confirmed: issues,
     })
   })
+
+  /* Discord: Ankündigungen und Reserve-Nachricht (personnel-messages.ts) */
+  const von = actor.callsign
+  if (unitChanged) {
+    const unit = (id: number | null) => units.find(u => u.id === id) ?? null
+    const name = (id: number | null) => (unit(id) ? oeShortName(unit(id)!.name) : 'ohne Zuordnung')
+    await announcePersonnel(db, 'personnel.unit', memberId, { oe_alt: name(person.orgUnitId), oe_neu: name(input.orgUnitId), von })
+    const wasReserve = unit(person.orgUnitId)?.kind === 'reserve'
+    const isReserve = unit(input.orgUnitId)?.kind === 'reserve'
+    if (wasReserve !== isReserve) {
+      await notifyPerson(db, 'person.reserve', memberId, {
+        aenderung: isReserve ? 'in die Reserve versetzt' : `aus der Reserve zurückgeholt (${name(input.orgUnitId)})`,
+        oe: name(input.orgUnitId),
+        von,
+      })
+    }
+  }
+  if (careerChanged || added.length || removed.length) {
+    const lines = [
+      ...(careerChanged ? [`• Laufbahn: ${person.career ?? '–'} → ${career.name}`] : []),
+      ...(added.length ? [`• Neuer Dienstposten: ${added.map(p => p.name).join(', ')}`] : []),
+      ...(removed.length ? [`• Dienstposten abgegeben: ${removed.map(p => p.name).join(', ')}`] : []),
+    ]
+    await announcePersonnel(db, 'personnel.career', memberId, {
+      aenderung: lines.join('\n'),
+      laufbahn_alt: careerChanged ? person.career ?? '–' : '',
+      laufbahn_neu: careerChanged ? career.name : '',
+      posten_neu: added.map(p => p.name).join(', '),
+      posten_weg: removed.map(p => p.name).join(', '),
+      von,
+    })
+  }
   return { changed: true }
 }
 
@@ -519,6 +563,8 @@ export async function setUnlock(db: Db, actor: Actor, memberId: number, roleId: 
 }
 
 const UL_LABEL: Record<string, string> = { '-': 'Keine Freigabe', '2': 'Fest ab 2nd UP', '1': 'Fest ab 1st UP', 'X': 'Freigeschaltet', 'N': 'Verboten' }
+/** Rangfolge der Stufen: Discord-Nachricht nur bei einer Verbesserung */
+const UL_GRADE: Record<string, number> = { '-': 0, 'N': 0, '2': 1, '1': 2, 'X': 3 }
 
 /**
  * Mehrere Slotfreigaben auf einmal speichern (Demo „Freigaben speichern“): ein Akteneintrag „QUALIFIKATION“
@@ -527,7 +573,8 @@ const UL_LABEL: Record<string, string> = { '-': 'Keine Freigabe', '2': 'Fest ab 
 export async function setUnlocks(db: Db, actor: Actor, memberId: number, changes: { roleId: number, level: UnlockLevel | null }[], note = ''): Promise<number> {
   await requirePerson(db, memberId)
   if (!changes.length) return 0
-  return db.transaction(async (tx) => {
+  const granted: string[] = []
+  const n = await db.transaction(async (tx) => {
     const roles = await tx.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, changes.map(c => c.roleId)))
     const current = await tx.select({ roleId: s.unlock.roleId, level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, memberId))
     const lines: string[] = []
@@ -539,10 +586,20 @@ export async function setUnlocks(db: Db, actor: Actor, memberId: number, changes
       if (before === after) continue
       await setUnlock(tx, actor, memberId, c.roleId, c.level)
       lines.push(`${role.name}: ${UL_LABEL[before]} → ${UL_LABEL[after]}`)
+      if ((UL_GRADE[after] ?? 0) > (UL_GRADE[before] ?? 0)) granted.push(`${role.name}\u0000${UL_LABEL[after]}`)
     }
     if (lines.length) {
       await addRecord(tx, actor, { memberId, kind: 'QUALIFIKATION', text: `Slotfreigaben: ${lines.join('; ')}${note.trim() ? ` – ${note.trim()}` : ''}` })
     }
     return lines.length
   })
+  if (granted.length) {
+    const pairs = granted.map(g => g.split('\u0000') as [string, string])
+    await announcePersonnel(db, 'personnel.unlock', memberId, {
+      freigaben: pairs.map(([r, l]) => `• ${r}: ${l}`).join('\n'),
+      rollen: pairs.map(([r]) => r).join(', '),
+      von: actor.callsign,
+    })
+  }
+  return n
 }

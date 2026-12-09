@@ -2,6 +2,8 @@
  * Abarbeiten der Outbox (Tabelle `outbox`) im Minutentakt (Job discord:outbox):
  * - `discord.dm`: Direktnachricht (personenbezogene Nachrichten, siehe discord-messages.ts sendPersonal)
  * - `discord.post`: Nachricht in einen Channel (Changelog, „Server offen“); Channel steht im Auftrag oder kommt aus den Einstellungen
+ * - `discord.sanction`: fällige Sanktions-Nachricht (personnel-messages.ts); wird erst jetzt gebaut und als `discord.dm`
+ *   bzw. `discord.post` weitergereicht, eine inzwischen zurückgenommene Sanktion fällt weg
  * - `discord.personnel`: Personalankündigung; alle fälligen Einträge gehen gesammelt als eine Nachricht raus
  *   (nach einer Mission also ein Post mit allen Beförderungen statt vieler einzelner)
  *
@@ -16,7 +18,7 @@ import type { Db } from './people.ts'
 const MAX_ATTEMPTS = 5
 const STALE_MS = 24 * 3_600_000
 
-export const OUTBOX_KINDS = ['discord.dm', 'discord.post', 'discord.personnel'] as const
+export const OUTBOX_KINDS = ['discord.dm', 'discord.post', 'discord.personnel', 'discord.sanction'] as const
 
 export interface PostPayload {
   /** 'changelog' = Changelog-Channel aus den Einstellungen; sonst `channelId` */
@@ -117,6 +119,18 @@ export async function processOutbox(db: Db, rt: DiscordRuntime, now = new Date()
     }
     if (row.kind === 'discord.personnel') {
       personnel.push(row)
+      continue
+    }
+    if (row.kind === 'discord.sanction') {
+      try {
+        const { deliverSanctionMessage } = await import('./personnel-messages.ts')
+        // Zurückgenommen oder ausgeschaltet: erledigt ohne Nachricht
+        await deliverSanctionMessage(db, row.payload as unknown as { memberId: number, recordId: number }, now)
+        await done([row.id])
+      }
+      catch (e) {
+        await retry([row], e)
+      }
       continue
     }
     try {

@@ -234,6 +234,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
     <DiscordMessageBuilder
       v-if="data && form && tab === 'messages'"
       :channel-options="channelOptions"
+      :role-options="roleOptions"
       :role-name="roleName"
     />
     <div

@@ -263,7 +263,9 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Gefreiter** befördert`)
     expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert`)
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Jäger** degradiert`)
-    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [], users: expect.arrayContaining([did(1), did(2)]) })
+    // Standard-Ping der Personalankündigung: @everyone
+    expect(posts[0]!.body.content).toMatch(/^@everyone /)
+    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: ['everyone'], users: expect.arrayContaining([did(1), did(2)]) })
     expect((posts[0]!.body.allowed_mentions as { users: string[] }).users).toHaveLength(2)
 
     // Ohne Erwähnung und für nicht bestätigte Konten: nur der Rufname
@@ -273,12 +275,12 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     const plain = dc.messages.at(-1)!
     expect(plain.body.content).toContain(`**${tag}-muster** wurde zum`)
-    expect(plain.body.allowed_mentions).toEqual({ parse: [] })
+    expect(plain.body.allowed_mentions).toEqual({ parse: ['everyone'] })
     await saveDiscordSettings(db, chef, settings(), KEY)
     await promote(db, chef, ids.offen!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
     await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     expect(dc.messages.at(-1)!.body.content).toContain(`**${tag}-offen** wurde zum`)
-    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: [] })
+    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: ['everyone'] })
   })
 
   it('legt Missions-Channels an, postet Anmeldung und UPs zum Zeitpunkt und archiviert nach dem Ende', async () => {
