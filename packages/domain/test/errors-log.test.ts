@@ -178,6 +178,8 @@ describe('Entwicklerportal › Fehlerprotokoll › was nicht zählt', () => {
     expect(expectedAfterDeploy({ message: msg, deployStartedAt: new Date(NOW.getTime() - 7 * 3600_000) }, NOW)).toBe(false)
     expect(expectedAfterDeploy({ message: msg, deployStartedAt: null }, NOW)).toBe(false)
     expect(expectedAfterDeploy({ message: 'TypeError: x', staleClient: true }, NOW)).toBe(false)
+    expect(expectedAfterDeploy({ message: 'TypeError: Invalid lazy handler result. It should be a function:', staleServer: true }, NOW)).toBe(true)
+    expect(expectedAfterDeploy({ message: 'TypeError: page.blocks is not iterable', staleServer: false }, NOW)).toBe(false)
   })
 
   it('übergeht 400er, 500er (meldet der Server), Abbrüche, Netzausfälle und fremde Skripte', () => {

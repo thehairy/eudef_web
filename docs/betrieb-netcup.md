@@ -166,5 +166,6 @@ Panel-Secrets ist es nicht nötig.
 Das Paket trägt in der Datei `VERSION` seinen Quell-Commit (volle SHA) und die Bauzeit. `app.cjs` reicht beides als `EUDEF_BUILD` an den Server weiter, dazu die Dauer der Migrationen als `EUDEF_MIGRATE_MS`. So weiß das Portal, mit welchem Stand es läuft, und vergleicht ihn mit dem Kopf von `netcup`:
 
 - Liegt das neue Paket in `deploy-netcup` bereit, das Portal läuft aber nach 15 Minuten noch mit dem alten Stand, zeigt 02 Deploy „Plesk hat nicht geholt“. Dann in Plesk unter Git „Jetzt Pull“ und „Jetzt bereitstellen“.
+- Zwischen „Plesk hat die Dateien getauscht“ und dem Neustart läuft der alte Prozess weiter und lädt Routen aus dem neuen Paket nach. Das ergibt kurz zufällige 500er (z. B. `Invalid lazy handler result`, `page.blocks is not iterable`), auch für Gäste. Das Portal erkennt das (Datei `VERSION` ≠ Start-Stand), führt solche Fehler im Fehlerprotokoll als „erwartet“ und fasst `tmp/restart.txt` selbst an, damit Passenger sofort neu startet.
 - Den ersten Start je Stand hält die Tabelle `deploy_run` fest („bis live“ im Verlauf).
 - Ohne `VERSION` (lokal, Docker) kennt das Portal seinen Stand nicht; 02 Deploy zeigt dann „Stand unbekannt“. Docker kann `EUDEF_BUILD="<sha> <zeit>"` selbst setzen.

@@ -19,6 +19,8 @@ process.env.NODE_ENV ||= 'production'
 
 const versionFile = join(__dirname, 'VERSION')
 if (existsSync(versionFile)) process.env.EUDEF_BUILD = readFileSync(versionFile, 'utf8').trim()
+// Der Server vergleicht später die Datei mit seinem Start-Stand: Plesk tauscht die Dateien im laufenden Betrieb
+process.env.EUDEF_VERSION_FILE = versionFile
 
 const migrateStart = Date.now()
 const migrate = spawnSync(process.execPath, [join(__dirname, 'db', 'src', 'migrate.mjs')], { stdio: 'inherit', env: process.env })
