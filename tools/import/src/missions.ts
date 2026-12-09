@@ -8,7 +8,7 @@
  */
 import { and, eq, inArray, isNull, like, or, sql } from 'drizzle-orm'
 import { type Database, loadSlotList, type SlotListOwner, saveSlotList, savePreset, schema as s, type StoredGroup, type StoredSlot } from '@eudef/db'
-import { approvalIssues, berlinDateTimeToUtc, type GroupDef, nextEventNo, normalizeBriefing, type SlotLimit } from '@eudef/domain'
+import { acreRadioDefaults, approvalIssues, berlinDateTimeToUtc, type GroupDef, nextEventNo, normalizeBriefing, type SlotLimit } from '@eudef/domain'
 import { slug } from './parse.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -54,7 +54,7 @@ export async function writeMissionData(db: Database, json: string, opts: { force
     for (const [i, n] of arr(C.dlcs).map(String).entries()) await tx.insert(s.catalogDlc).values({ name: n, sort: i }).onDuplicateKeyUpdate({ set: { sort: i } })
     for (const [i, n] of arr(C.loadouts).map(String).entries()) await tx.insert(s.catalogLoadout).values({ name: n, sort: i }).onDuplicateKeyUpdate({ set: { sort: i } })
     const radioDefault = str(C.radioDefault)
-    for (const [i, n] of arr(C.radios).map(String).entries()) await tx.insert(s.catalogRadio).values({ name: n, sort: i, isDefault: n === radioDefault }).onDuplicateKeyUpdate({ set: { sort: i } })
+    for (const [i, n] of arr(C.radios).map(String).entries()) await tx.insert(s.catalogRadio).values({ name: n, sort: i, isDefault: n === radioDefault, ...acreRadioDefaults(n) }).onDuplicateKeyUpdate({ set: { sort: i } })
     Object.assign(counts, { Karten: maps.length, DLCs: arr(C.dlcs).length, Loadouts: arr(C.loadouts).length, Funkgeräte: arr(C.radios).length })
     const dlcId = new Map((await tx.select().from(s.catalogDlc)).map(d => [d.name, d.id]))
 

@@ -1,6 +1,6 @@
 import { expect, type Page, test, type TestInfo } from '@playwright/test'
 import { eq, loadSlotList, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
-import { type RadioDevice, suggestRadio } from '@eudef/domain'
+import { acreRadioDefaults, type RadioDevice, suggestRadio } from '@eudef/domain'
 import { createMission } from '../../server/lib/mission-create.ts'
 import { loadRadioDevices } from '../../server/lib/radio.ts'
 import { callsignOf, type PersonKey, variantOf } from './support/fixtures.ts'
@@ -18,6 +18,8 @@ const SR = 'E2E-PRC-152'
 const LR = 'E2E-PRC-117F'
 /** Je Lauf ein eigenes Kanalgerät, weil Desktop und Handy parallel laufen */
 const chOf = (info: TestInfo) => `E2E-PRC-343-${variantOf(info.project.name)}`
+/** Kanal-Gerät wie SEM 70 in ACRE: AKW 001–999 oder HW mit Frequenz im 25-kHz-Raster */
+const semOf = (info: TestInfo) => `E2E-SEM 70-${variantOf(info.project.name)}`
 
 async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>): Promise<T> {
   const { db, pool } = openDb(url())
@@ -45,6 +47,7 @@ async function seed(info: TestInfo, opts: { radio?: boolean } = {}) {
     await dev(SR, { isDefault: true, reach: 'kurz', tuning: 'mhz', bandMin: 200, bandMax: 249, recMin: 210, recMax: 240, blocks: null, channels: null })
     await dev(LR, { isDefault: true, reach: 'lang', tuning: 'mhz', bandMin: 300, bandMax: 340, recMin: 305, recMax: 320, blocks: null, channels: null })
     await dev(chOf(info), { isDefault: false, reach: 'kurz', tuning: 'mhz', bandMin: null, bandMax: null, recMin: null, recMax: null, blocks: null, channels: null })
+    await dev(semOf(info), { isDefault: false, recMin: null, recMax: null, blocks: null, ...acreRadioDefaults('SEM 70') })
     const [role] = await db.select({ id: s.role.id, areaId: s.role.areaId }).from(s.role).where(eq(s.role.slug, 'e2e-schuetze'))
     const [hz] = await db.select({ id: s.role.id }).from(s.role).where(eq(s.role.slug, 'e2e-hauptzeus'))
     const slot = (squadKey: string, roleId = role!.id): StoredGroup['slots'][number] => ({ roleId, areaId: role!.areaId, condition: null, squadKey, fixedMemberId: null, buddyTeam: null, note: '', dlcIds: [] })
@@ -188,6 +191,60 @@ test.describe('Funkplan', () => {
     await expect(box.getByTestId('radio-lr-net')).toHaveCount(2)
     await expect(box.getByRole('textbox', { name: 'Name Longrange-Netz 2', exact: true })).toHaveValue('Longrange 2')
     await expect(lrAlpha).toHaveValue('lr')
+  })
+
+  test('Kanal-Gerät (SEM 70): AKW oder HW, Raster 25 kHz', async ({ page }, info) => {
+    test.skip(info.project.name === 'mobile', 'Verwaltung nur im Desktop-Lauf')
+    await reset('radiozeus', info)
+    const { name, teamSetId } = await seed(info)
+    const SEM = semOf(info)
+    await login(page, 'radiozeus', info)
+
+    // Katalog zeigt Einstellart, Bezeichnungen und Raster
+    await page.goto('/portal/admin/katalog')
+    const row = page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${SEM}` }) })
+    await expect(row.getByRole('combobox', { name: `Einstellung ${SEM}` })).toHaveValue('preset')
+    await expect(row.getByRole('textbox', { name: `Bezeichnung Kanalwahl ${SEM}` })).toHaveValue('AKW')
+    await expect(row.getByRole('textbox', { name: `Bezeichnung freie Frequenz ${SEM}` })).toHaveValue('HW')
+    await expect(row.getByRole('textbox', { name: `Kanäle ${SEM}` })).toHaveValue('999')
+    await expect(row.getByRole('textbox', { name: `Raster ${SEM}` })).toHaveValue('25')
+    await row.screenshot({ path: info.outputPath('funk-katalog-sem70.png') })
+
+    await page.goto('/portal/admin/slotvorlagen')
+    await page.getByTestId('teamset-select').selectOption({ label: name })
+    await page.getByTestId('template-radio').getByTestId('radio-suggest').click()
+    await page.getByRole('combobox', { name: 'Gerät Alpha Team 2' }).selectOption({ label: SEM })
+    const mode = page.getByRole('combobox', { name: 'Einstellung Alpha Team 2' })
+    const field = page.getByRole('textbox', { name: 'Frequenz Alpha Team 2' })
+
+    // Wechsel von MHz auf das Kanal-Gerät: Start mit AKW 1
+    await expect(mode).toHaveValue('channel')
+    await expect(field).toHaveValue('1')
+
+    // HW: Frequenz außerhalb des Rasters ist rot, ± springt ins Raster
+    await mode.selectOption('free')
+    await expect(field).toHaveValue('30.0000')
+    await field.fill('47.01')
+    const team = page.getByTestId('template-team').filter({ hasText: 'Team 2' }).first()
+    await expect(page.getByTestId('team-radio').getByTestId('radio-check').filter({ hasText: '25-kHz-Schritten' })).toHaveAttribute('data-level', 'error')
+    await page.getByRole('button', { name: 'Alpha Team 2 hoch' }).click()
+    await expect(field).toHaveValue('47.0250')
+    await expect(mode).toHaveValue('free')
+    await team.screenshot({ path: info.outputPath('funk-vorlage-sem70-hw.png') })
+
+    // AKW: Kanal 001–999
+    await mode.selectOption('channel')
+    await expect(field).toHaveValue('1')
+    await page.getByRole('button', { name: 'Alpha Team 2 hoch' }).click()
+    await expect(field).toHaveValue('2')
+    await field.fill('1000')
+    await expect(page.getByTestId('team-radio').getByTestId('radio-check').filter({ hasText: 'AKW 001–999' })).toHaveAttribute('data-level', 'error')
+    await field.fill('5')
+    await team.screenshot({ path: info.outputPath('funk-vorlage-sem70-akw.png') })
+    await page.getByTestId('template-save').click()
+    await expect(page.getByText('Vorlage gespeichert.').first()).toBeVisible()
+    const groups = await withDb(db => loadSlotList(db, { teamSetId }))
+    expect(groups.find(g => g.key === 'alpha')!.squads[1]!.radio?.value).toBe('5')
   })
 
   test('Mission: Funkzettel je Slot, Teamführer ändert sein Team, Zeus alle Netze', async ({ browser }, info) => {

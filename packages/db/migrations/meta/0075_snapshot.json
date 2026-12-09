@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "ee2a02db-79ff-471b-a8a0-a5e5ea8f3dbd",
+  "id": "3d2e0357-8e21-4cf3-8987-0cc94bc33961",
   "prevId": "e251d1a4-ffa8-460f-9c43-1a3c7e165b88",
   "tables": {
     "account_setting": {
@@ -895,7 +895,7 @@
         },
         "tuning": {
           "name": "tuning",
-          "type": "enum('mhz','kanal')",
+          "type": "enum('mhz','kanal','preset')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false,
@@ -939,6 +939,27 @@
         "channels": {
           "name": "channels",
           "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "step_khz": {
+          "name": "step_khz",
+          "type": "smallint unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "channel_label": {
+          "name": "channel_label",
+          "type": "varchar(16)",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "free_label": {
+          "name": "free_label",
+          "type": "varchar(16)",
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
@@ -11880,14 +11901,6 @@
           "notNull": false,
           "autoincrement": false
         },
-        "disabled": {
-          "name": "disabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
         "sort": {
           "name": "sort",
           "type": "smallint unsigned",
@@ -12222,14 +12235,6 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
-        },
-        "disabled": {
-          "name": "disabled",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
         },
         "sort": {
           "name": "sort",

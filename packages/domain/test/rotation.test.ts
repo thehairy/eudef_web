@@ -44,7 +44,32 @@ describe('Slot-Rotation: Serie', () => {
   it('Pausen unterbrechen nur auf Wunsch, andere Eventarten zählen nicht', () => {
     const h = [played(slotX(2)), played(null), played(slotX(9), 'training'), played(slotX(2))]
     expect(rotationStreak(rule(), t, h)).toBe(2)
-    expect(rotationStreak(rule({ breakOnSkip: true }), t, h)).toBe(1)
+    expect(rotationStreak(rule({ skipStep: 'reset' }), t, h)).toBe(1)
+    expect(rotationStreak(rule({ skipStep: 'minus' }), t, h)).toBe(1)
+  })
+
+  it('andere Rolle zieht 1 ab statt zurückzusetzen (Beispiel 3× Sani, 1× PA, Sani)', () => {
+    const sani = slotX(2, { team: 'Sani' })
+    const pa = slotX(7, { team: 'PA' })
+    const r = rule({ scope: 'role', otherStep: 'minus' })
+    // neueste zuerst
+    expect(rotationStreak(r, sani, [played(sani), played(sani), played(sani)])).toBe(3)
+    expect(rotationStreak(r, sani, [played(pa), played(sani), played(sani), played(sani)])).toBe(2)
+    expect(rotationStreak(r, sani, [played(sani), played(pa), played(sani), played(sani), played(sani)])).toBe(3)
+    expect(rotationStreak(rule({ scope: 'role' }), sani, [played(sani), played(pa), played(sani), played(sani), played(sani)])).toBe(1)
+    // nie unter 0
+    expect(rotationStreak(r, sani, [played(sani), played(pa), played(pa), played(pa)])).toBe(1)
+  })
+
+  it('Zeitfenster: nur die letzten X Missionen zählen', () => {
+    const h = [played(slotX(2)), played(slotX(2)), played(slotX(2)), played(slotX(2))]
+    expect(rotationStreak(rule({ windowMissions: 3 }), t, h)).toBe(3)
+    expect(rotationStreak(rule({ windowMissions: 3, otherStep: 'minus' }), t, [played(slotX(2)), played(slotX(3)), played(slotX(2)), played(slotX(2)), played(slotX(2))])).toBe(1)
+  })
+
+  it('Altbestand breakOnSkip wird zu „Pause setzt zurück“', () => {
+    expect(normalizeRotationSettings({ rules: [{ id: 'a', breakOnSkip: true }] }).rules[0]).toMatchObject({ skipStep: 'reset', otherStep: 'reset', windowMissions: 0 })
+    expect(rotationSettingsErrors({ enabled: true, rules: [rule({ streak: 4, windowMissions: 3 })] })).toHaveLength(1)
   })
 
   it('Zeus-Einteilung und fester Slot zählen nicht mit (neutral)', () => {
