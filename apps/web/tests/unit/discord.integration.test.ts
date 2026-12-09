@@ -251,8 +251,9 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
   })
 
   it('sammelt Beförderungen und Degradierungen zu einer Personalankündigung', async () => {
-    await promote(db, chef, ids.chef!, { toRankId: ids.r2!, kind: 'regular', reason: 'Test' }, { skipChecks: true, announce: true })
-    await promote(db, chef, ids.muster!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
+    await promote(db, chef, ids.chef!, { toRankId: ids.r2!, kind: 'extraordinary', reason: 'Test', announceReason: { text: 'Starke Führung', by: 'Probe' } }, { skipChecks: true, announce: true })
+    // Degradierung: Begründung nie in der Ankündigung
+    await promote(db, chef, ids.muster!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test', announceReason: { text: 'Geheim', by: 'Probe' } }, { skipChecks: true, announce: true })
     const before = dc.messages.length
     const res = await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     // Andere Testdateien legen parallel eigene Aufträge in dieselbe Outbox: nur die eigenen zählen
@@ -262,7 +263,8 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(posts[0]!.channelId).toBe('500000000000000002')
     // Betroffene werden erwähnt (bestätigt verknüpfte Konten), sonst pingt die Nachricht niemanden
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Gefreiter** befördert`)
-    expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert`)
+    expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert (Starke Führung – von Probe) (bisher ${tag} Jäger).`)
+    expect(posts[0]!.body.content).not.toContain('Geheim')
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Jäger** degradiert`)
     // Standard-Ping der Personalankündigung: @everyone
     expect(posts[0]!.body.content).toMatch(/^@everyone /)

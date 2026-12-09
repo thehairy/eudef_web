@@ -191,6 +191,8 @@ export interface PromoteInput {
   /** „durch X“; null = ohne */
   by?: string | null
   /** Kind des Akteneintrags (Standard: DEGRADIERUNG bzw. BEFÖRDERUNG) */
+  /** Begründung für die Personalankündigung (nur Beförderungen) mit Verfasser; ohne Angabe ohne Begründung */
+  announceReason?: { text: string, by: string | null }
 }
 
 /** Rang setzen und neuen Stichtag, Akteneintrag; prüft Richtung und Begründung */
@@ -228,7 +230,8 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   if (opts.announce && !m.dischargedOn) {
     const [who] = await db.select({ callsign: s.member.callsign }).from(s.member).where(eq(s.member.id, memberId))
     const kind = opts.announce === 'revert' ? 'revert' : input.kind === 'demotion' ? 'demotion' : 'promotion'
-    await announcePromotion(db, { memberId, callsign: who?.callsign ?? '—', from: from?.name ?? '—', to: to.name, kind })
+    const why = kind === 'promotion' ? input.announceReason?.text.trim() : ''
+    await announcePromotion(db, { memberId, callsign: who?.callsign ?? '—', from: from?.name ?? '—', to: to.name, kind, ...(why ? { reason: why, ...(input.announceReason?.by ? { reasonBy: input.announceReason.by } : {}) } : {}) })
   }
   return { from: from?.name ?? '—', to: to.name, fromRankId: from?.id ?? null }
 }
@@ -268,6 +271,7 @@ export async function pronouncePlan(db: Db, actor: Actor, planId: number, where:
     reason: `${q.reason ? `${q.reason} – ` : ''}vorgemerkt von ${q.by ?? '—'}, ausgesprochen ${where} durch ${actor.callsign}`,
     date: opts.date ?? today(now),
     by: null,
+    announceReason: { text: q.reason ?? '', by: q.by },
   }, { skipChecks: true, announce: true })
   await db.update(s.promotionPlan).set({ status: 'pronounced', pronouncedAt: now, pronouncedById: actor.id, pronouncedOperationId: opts.operationId ?? null }).where(eq(s.promotionPlan.id, planId))
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'promotion.pronounce', entity: 'promotion_plan', entityId: String(planId), data: { where } })
@@ -300,6 +304,7 @@ export async function decidePromotion(db: Db, actor: Actor, requestId: number, a
       reason: `vorgeschlagen im AAR „${q.title ?? 'Einsatz'}“, freigegeben durch ${actor.callsign}${why ? ` – ${why}` : ''}`,
       date: today(now),
       by: null,
+      announceReason: { text: why, by: actor.callsign },
     }, { skipChecks: true, announce: true })
   }
   await db.insert(s.auditLog).values({ actorId: actor.id, action: approve ? 'promotion.approve' : 'promotion.reject', entity: 'promotion_request', entityId: String(requestId), data: { reason: why } })

@@ -393,8 +393,11 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
       { key: 'rang_alt', label: 'Bisheriger Rang (nur Direktnachricht)' },
       { key: 'rang_neu', label: 'Neuer Rang (nur Direktnachricht)' },
       { key: 'art', label: 'befördert, degradiert oder Degradierung zurückgenommen (nur Direktnachricht)' },
+      { key: 'grund', label: 'Begründung der Beförderung mit Verfasser, z. B. „Grund – von X“ (nur Direktnachricht; in {liste} steht sie in der Zeile)' },
+      { key: 'grund_text', label: 'Nur die Begründung (nur Direktnachricht)' },
+      { key: 'grund_von', label: 'Wer die Begründung eingetragen hat (nur Direktnachricht)' },
     ],
-    sample: { liste: '• **Muster** (<@100000000000000001>) wurde zum **Gefreiter** befördert (bisher Jäger).', name: '', erwaehnung: '', rang_alt: '', rang_neu: '', art: '' },
+    sample: { liste: '• **Muster** (<@100000000000000001>) wurde zum **Gefreiter** befördert (Herausragende Leistung als Gruppenführer – von Probe) (bisher Jäger).', name: '', erwaehnung: '', rang_alt: '', rang_neu: '', art: '', grund: '', grund_text: '', grund_von: '' },
     defaults: cfg(true, '**Personalankündigung**\n{liste}', { delivery: 'channel', ping: 'everyone' }),
   },
   {
