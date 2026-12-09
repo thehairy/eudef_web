@@ -77,7 +77,10 @@ const KEEP_ID = [/^\/portal\/missionen\/\d+$/, /^\/portal\/einsaetze\/\d+$/]
  * (wessen Personalakte jemand ansieht, bleibt offen); nur Missionen behalten ihre Nummer. Fremde Pfade → null.
  */
 export function presencePath(raw: string): string | null {
-  const path = (raw.split(/[?#]/)[0] ?? '').replace(/\/+$/, '') || '/'
+  let path = raw.split(/[?#]/)[0] ?? ''
+  let end = path.length
+  while (end > 0 && path[end - 1] === '/') end--
+  path = path.slice(0, end) || '/'
   if (!/^\/(portal|entwickler)(\/|$)/.test(path)) return null
   if (KEEP_ID.some(r => r.test(path))) return path
   return path.split('/').map(seg => (/^\d+$/.test(seg) || /^[0-9a-f-]{16,}$/i.test(seg) ? ':id' : seg)).join('/').slice(0, 160)
