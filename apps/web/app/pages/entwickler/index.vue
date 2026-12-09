@@ -113,6 +113,8 @@ const todos = computed<Todo[]>(() => {
       else if (r.mode === 'shadow') out.push({ state: 'warn', to: '/entwickler/rechenregeln', title: `${r.title}: Version ${r.compare} im Schatten`, text: r.changed ? `${pl(r.changed, 'Mitglied weicht', 'Mitglieder weichen')} ab. Vergleichen und umschalten, wenn es passt.` : 'Keine Abweichung zur zählenden Version.' })
     }
   }
+  const pr = data.value?.presence
+  if (pr?.old) out.push({ state: 'warn', to: '/entwickler/im-portal', title: `${pl(pr.old, 'Person läuft', 'Personen laufen')} noch mit dem alten Stand`, text: 'Unter 11 Im Portal zum Neuladen auffordern.' })
   if (g.notInChangelog) out.push({ state: 'warn', to: '/portal/changelog/redaktion?tab=eingang', title: `${g.notInChangelog} ${g.notInChangelog === 1 ? 'Änderung' : 'Änderungen'} nicht im Changelog`, text: 'Im Eingang der Redaktion übernehmen oder als intern markieren.' })
   return out
 })
@@ -221,6 +223,14 @@ const DOT = { ok: 'bg-ok-text', warn: 'bg-warn', err: 'bg-danger-text' } as cons
           :value="rulesTile.value"
           :state="rulesTile.state"
           :sub="rulesTile.sub"
+        />
+        <DevTile
+          v-if="data.presence"
+          to="/entwickler/im-portal"
+          label="Im Portal"
+          :value="`${data.presence.online} online`"
+          :state="data.presence.old ? 'warn' : 'ok'"
+          :sub="`${data.presence.idle} abwesend${data.presence.old ? ` · ${data.presence.old} auf altem Stand` : ''}`"
         />
         <DevTile
           to="/entwickler/ansicht"

@@ -1,7 +1,21 @@
 <script setup lang="ts" generic="T extends string">
 /** Unterstrich-Reiter (Tabs im Design System) für Bereiche einer Seite; aktiver Reiter mit 2px accent-Linie. */
-defineProps<{ items: readonly { key: T, label: string, num?: string }[], label: string, testidPrefix?: string }>()
+const props = withDefaults(defineProps<{ items: readonly { key: T, label: string, num?: string }[], label: string, testidPrefix?: string, presence?: boolean }>(), { testidPrefix: undefined, presence: true })
 const model = defineModel<T>({ required: true })
+
+/* Entwicklerportal › 11 Im Portal: gewählten Reiter für den Herzschlag anmelden (nur im Browser) */
+if (import.meta.client && props.presence) {
+  const tabs = usePresenceTabs()
+  const id = useId() ?? String(Math.random())
+  const current = () => presenceTabLabel(props.items.find(t => t.key === model.value))
+  tabs.value = [...tabs.value, { id, label: current() }]
+  watch(current, (label) => {
+    tabs.value = tabs.value.map(t => (t.id === id ? { id, label } : t))
+  })
+  onBeforeUnmount(() => {
+    tabs.value = tabs.value.filter(t => t.id !== id)
+  })
+}
 </script>
 
 <template>

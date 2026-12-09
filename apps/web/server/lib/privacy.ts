@@ -10,6 +10,7 @@ import {
 } from '@eudef/domain'
 import { galleryPrivacyRows, purgeMemberGallery, uploadCount } from './gallery.ts'
 import { ServiceError } from './member-admin.ts'
+import { presenceOfMember } from './presence-live.ts'
 import type { Db } from './people.ts'
 import { WISH_KIND_LABEL, WISH_STATUS_LABEL } from './portal-wishes.ts'
 
@@ -64,6 +65,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const logins = await db.select().from(s.loginLog).where(eq(s.loginLog.memberId, memberId)).orderBy(desc(s.loginLog.at))
   const sessions = await db.select().from(s.session).where(eq(s.session.memberId, memberId)).orderBy(desc(s.session.lastSeenAt))
   const [presence] = await db.select().from(s.memberPresence).where(eq(s.memberPresence.memberId, memberId))
+  const live = await presenceOfMember(db, memberId)
   add('Konto & Anmeldung', [
     ['Callsign', m.callsign],
     ...ids.map((i): [string, string] => [`${i.provider === 'discord' ? 'Discord' : 'TeamSpeak'}-Verknüpfung`, `${i.displayName || '—'} · ID ${i.externalId} · seit ${ts(i.linkedAt)}${i.via ? ` (${i.via})` : ''}${i.confirmedAt ? '' : ' · unbestätigt'}`]),
@@ -71,9 +73,11 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
     ['E-Mail-Adresse', 'wird nicht erhoben'],
     ['Avatar', 'von Discord, nicht gespeichert'],
     ...sessions.map((x): [string, string] => [`Sitzung seit ${ts(x.createdAt)}`, `${x.device || 'unbekanntes Gerät'}${x.ip ? ` · IP ${x.ip}` : ''} · zuletzt ${ts(x.lastSeenAt)}${x.revokedAt ? ' · beendet' : x.expiresAt < now ? ' · abgelaufen' : ''}`]),
+    ...live.clients.map((c): [string, string] => [`Offenes Portal-Fenster seit ${ts(c.startedAt)}`, `${c.device} · ${c.browser || '—'} · ${c.os || '—'} · ${c.viewport || '—'}${c.app ? ' · App' : ''} · zuletzt ${ts(c.lastSeenAt)}${c.path ? ` · Seite ${c.path}${c.tab ? ` › ${c.tab}` : ''}` : ''}`]),
+    ...live.trail.map((t): [string, string] => [`Seitenwechsel ${ts(t.at)}`, `${t.path}${t.tab ? ` › ${t.tab}` : ''}`]),
     ...(presence ? [['Online-Status', `zuletzt im Portal ${ts(presence.lastSeenAt)} · letzte Eingabe ${presence.lastActiveAt ? ts(presence.lastActiveAt) : '—'}`] as [string, string]] : []),
     ...logins.map((l): [string, string] => [`Anmeldung ${ts(l.at)}`, `${l.device || 'unbekanntes Gerät'}${l.ip ? ` · IP ${l.ip}` : ''}`]),
-  ], 'Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse. IP-Adressen werden nach 90 Tagen gelöscht.')
+  ], 'Anmelde-Protokoll mit Zeit, Gerät und IP-Adresse. IP-Adressen werden nach 90 Tagen gelöscht. Offene Portal-Fenster und Seitenwechsel werden 30 Minuten nach dem letzten Lebenszeichen gelöscht.')
 
   /* Stammdaten */
   const posts = await db.select({ title: s.post.name, since: s.memberPost.since }).from(s.memberPost).innerJoin(s.post, eq(s.post.id, s.memberPost.postId)).where(eq(s.memberPost.memberId, memberId))

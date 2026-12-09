@@ -49,6 +49,9 @@ Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, P
 - **Ziel** bei personenbezogenen Nachrichten: Direktnachricht, ein fester Channel oder der Missions-Channel (beide mit
   `{erwaehnung}` = @Person). Fehlt der Missions-Channel, geht die Nachricht als Direktnachricht.
   Die Personalankündigung geht im Channel gesammelt (`{liste}`), als Direktnachricht an jede Person einzeln.
+  Bei Beförderungen steht die Begründung mit Verfasser in der Zeile („(Grund – von X)“; sofort: wer die Rangänderung
+  einträgt, vorgemerkt: wer vorgemerkt hat, AAR-Vorschlag: wer freigibt). Degradierungen und Sanktionen nie mit Begründung.
+  In der Direktnachricht: `{grund}`, `{grund_text}`, `{grund_von}`.
 - **Channel** bei Archiv, Abschlussstatistik, Feedback-Ergebnis, Bingo, Personalankündigung, Changelog und Status: ohne
   Auswahl der Channel aus den Einstellungen, sonst der gewählte (Statistik und Feedback-Ergebnis dann nicht mehr in den
   Archiv-Beitrag; Forum-Tags nur beim Archiv aus den Einstellungen; die Entwarnung ohne eigenen Channel dorthin, wo die
