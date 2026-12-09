@@ -138,6 +138,8 @@ export interface MessageInput {
   pingRoleId?: string
   /** @everyone pingen (vor pingRoleId) */
   pingEveryone?: boolean
+  /** Der Ping steht schon im Text (Platzhalter {ping}), nicht noch einmal vorne einsetzen */
+  pingInline?: boolean
   /** Personen, die per <@id> im Text gepingt werden dürfen (höchstens 100) */
   mentionUserIds?: string[]
   /** Rollen, die per <@&id> im Text gepingt werden dürfen (aus der Vorlage, höchstens 100) */
@@ -187,7 +189,7 @@ export function messageBody(msg: MessageInput) {
     return { flags: DISCORD_FLAG_COMPONENTS_V2, components: msg.components, allowed_mentions: { parse: [] } }
   }
   const m = mentionsOf(msg)
-  const pingText = msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
+  const pingText = msg.pingInline ? '' : msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
   const ping = pingText ? `${pingText} ` : ''
   const content = `${ping}${msg.content ?? ''}`.trim().slice(0, 2000)
   return {

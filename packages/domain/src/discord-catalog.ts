@@ -87,6 +87,13 @@ export type MessageKey = typeof MESSAGE_KEYS[number]
 
 export interface Placeholder { key: string, label: string }
 
+/**
+ * {ping}: Stelle für den gewählten Ping (@everyone bzw. Rolle). Ohne den Platzhalter steht der Ping vorne. Leer ohne Ping
+ * (die Zeile fällt dann weg, wenn sonst nichts drinsteht). Bei Components V2 zeigt er den Ping nur an, gepingt wird mit
+ * der eigenen Ping-Nachricht davor.
+ */
+export const PING_PLACEHOLDER: Placeholder = { key: 'ping', label: 'Gewählter Ping (@everyone oder Rolle); ohne Platzhalter steht er vorne' }
+
 export interface MessageDef {
   key: MessageKey
   group: MessageGroup

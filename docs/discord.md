@@ -55,6 +55,8 @@ Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, P
   Störung stand). Die Nachrichten im Missions-Channel gehen immer in den Channel der jeweiligen Mission.
 - **Ping** im Channel (nie in Direktnachrichten): „Wie in den Einstellungen“ (nur wo es dort eine Ping-Rolle gibt),
   kein Ping, `@everyone` oder eine Rolle. Die betroffene Person erwähnt `{erwaehnung}` im Text. Selbst in die Vorlage geschriebene Erwähnungen (`<@&Rollen-ID>`, `<@Nutzer-ID>`, `@everyone`) pingen ebenfalls; eingesetzte Werte (z. B. Texte des Missionserstellers) nie. Testnachrichten pingen wie im Echtbetrieb (nur `{erwaehnung}` bleibt Text).
+  Wo der gewählte Ping steht, legt der Platzhalter `{ping}` fest (ohne ihn steht er vorne; ohne Ping bleibt er leer). Bei
+  Components V2 zeigt `{ping}` den Ping nur an.
   Bei Components V2 schickt der Bot die Pings als eigene kurze Nachricht direkt davor (nur Erwähnungen), die V2-Nachricht selbst pingt nicht. Beim Bearbeiten wird nicht erneut gepingt; muss eine Nachricht neu gesendet werden (Wechsel V2 → normal), kommt der Ping erneut.
 
 Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden gefüllt; eine Zeile, deren Platzhalter alle leer sind,
