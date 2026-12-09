@@ -29,7 +29,10 @@ defineProps<{ data: DashboardTasks, part: 'top' | 'waiting' }>()
           :key="a.id"
           class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-5 py-2.5 first:border-t-0"
         >
-          <span class="text-[14px]"><strong>{{ a.title }}</strong> · {{ a.date }}<br><span class="text-[12px] text-ink-muted">{{ a.by }} · {{ a.count }}</span></span>
+          <span class="text-[14px]"><strong>{{ a.title }}</strong> · {{ a.date }}<br><span class="text-[12px] text-ink-muted">{{ a.by }} · {{ a.count }}</span><span
+            v-if="a.note"
+            class="block text-[12px] text-ink-soft"
+          >Kommentar: „{{ a.note }}“</span></span>
           <EuButton
             size="s"
             variant="accent"

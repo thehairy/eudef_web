@@ -188,6 +188,8 @@ export interface MissionState {
   groups: (GroupDef & StoredGroup)[]
   assignment: Assignment
   assignments: AssignmentRow[]
+  /** Gäste (Nicht-Mitglieder) je Slot-Schlüssel: Name */
+  guests: Record<string, string>
   slotIdOf: Map<string, number>
   keyOfSlot: Map<number, string>
   zeusIds: number[]
@@ -204,9 +206,10 @@ export interface MissionState {
 export async function loadMissionState(db: Db, missionId: number): Promise<MissionState | null> {
   const [m] = await db.select().from(s.mission).where(eq(s.mission.id, missionId))
   if (!m) return null
-  const [groups, assignments, zeus, ups, dlcs, signups, approval] = await Promise.all([
+  const [groups, assignments, guestRows, zeus, ups, dlcs, signups, approval] = await Promise.all([
     loadSlotList(db, { missionId }),
     db.select().from(s.slotAssignment).where(eq(s.slotAssignment.missionId, missionId)),
+    db.select({ slotId: s.slotGuest.slotId, name: s.slotGuest.name }).from(s.slotGuest).where(eq(s.slotGuest.missionId, missionId)),
     db.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position)),
     db.select().from(s.missionUptier).where(eq(s.missionUptier.missionId, missionId)).orderBy(asc(s.missionUptier.stage)),
     db.select().from(s.missionDlc).where(eq(s.missionDlc.missionId, missionId)),
@@ -230,6 +233,11 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
     assignment[key] = a.memberId
     rows.push({ key, slotId: a.slotId, memberId: a.memberId, zeusConfirmed: !!a.zeusConfirmedAt, random: a.random })
   }
+  const guests: Record<string, string> = {}
+  for (const x of guestRows) {
+    const key = keyOfSlot.get(x.slotId)
+    if (key && assignment[key] === undefined) guests[key] = x.name
+  }
   /* Weitere Zeus setzt man nicht in den Eckdaten, sondern als feste Besetzung eines Zeus-Slots (wie in der Demo) */
   const fixedOnZeus = groups.flatMap(g => g.slots).filter(x => x.fixedMemberId)
   const zeusRoleIds = fixedOnZeus.length
@@ -246,6 +254,7 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
     groups,
     assignment,
     assignments: rows,
+    guests,
     slotIdOf,
     keyOfSlot,
     zeusIds,
@@ -276,6 +285,7 @@ export async function buildSlotting(db: Db, st: MissionState, master: MissionMas
   return new Slotting({
     groups: st.groups,
     assignment: st.assignment,
+    guests: st.guests,
     zeusConfirmed: new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key)),
     upsPassed: upsPassed(st.ups, now),
     codeOf,

@@ -57,7 +57,9 @@ export async function seedAarMission(db: Database, variant: 1 | 2, name: string,
   const nowB = berlin(new Date())
   const y = Number(nowB.slice(11, 13)) >= 22 ? nowB.slice(0, 10) : berlin(new Date(Date.now() - 864e5)).slice(0, 10)
   const off = new Date(`${y}T12:00:00Z`).toLocaleString('en-US', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' }) === '13' ? 1 : 2
-  await db.update(s.mission).set({ startsAt: new Date(`${y}T${String(19 - off).padStart(2, '0')}:00:00Z`), endsAt: new Date(`${y}T${String(22 - off).padStart(2, '0')}:00:00Z`) }).where(eq(s.mission.id, r.id))
+  const endsAt = new Date(`${y}T${String(22 - off).padStart(2, '0')}:00:00Z`)
+  // Beendet (closedAt): erst dann öffnet der AAR
+  await db.update(s.mission).set({ startsAt: new Date(`${y}T${String(19 - off).padStart(2, '0')}:00:00Z`), endsAt, closedAt: endsAt }).where(eq(s.mission.id, r.id))
   if (!opts.publish) return { id: r.id, title, operationId: null, ids }
 
   const st = (await loadMissionState(db, r.id))!

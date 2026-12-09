@@ -4,7 +4,7 @@
  */
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, or, schema as s } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
+  abortHoursFor, abortHoursLabel, autoCloseAt, missionClosed, missionRunning, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
@@ -50,6 +50,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     title: s.mission.title,
     startsAt: s.mission.startsAt,
     endsAt: s.mission.endsAt,
+    closedAt: s.mission.closedAt,
     mapName: s.mission.mapName,
     map: s.catalogMap.name,
     biome: s.catalogMap.biome,
@@ -91,7 +92,9 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       title: r.title,
       startsAt: r.startsAt,
       endsAt: r.endsAt,
-      running: now >= r.startsAt && now < r.endsAt,
+      /** Abgeschlossen seit (Leitung oder automatisch); null = läuft bzw. noch nicht begonnen */
+      closedAt: r.closedAt,
+      running: missionRunning(r, now),
       map: r.map ?? r.mapName,
       biome: r.biome ?? '',
       image: r.image ?? null,
@@ -104,8 +107,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       /** Pflicht-DLCs der Mission, die die Person noch nicht bestätigt hat (Dashboard fragt vor dem „Ja“) */
       missingDlcs: st.dlcIds.filter(d => !confirmed.has(d)).map(d => master.dlcs.get(d) ?? 'DLC'),
       pending: r.status === 'pending_approval' || ps.pending,
-      /** Mission vorbei, AAR noch nicht veröffentlicht (MI-05) */
-      aarPending: r.status === 'published' && now >= r.endsAt,
+      /** Mission beendet, AAR noch nicht veröffentlicht (MI-05) */
+      aarPending: r.status === 'published' && missionClosed(r, now),
       /** Modset-Version der Mission, leer = die aktuelle (Dashboard „Bereitschaft“) */
       modsetVersion: r.modsetVersion,
       /** Anmeldung öffnet (Dashboard „Fristen“), null = sofort offen */
@@ -224,7 +227,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const noHours = st.m.type === 'off_duty' || st.m.type === 'training'
 
   // Personen, Ränge
-  const memberIds = new Set<number>([...Object.values(st.assignment), ...st.signups.keys(), ...st.zeusIds, ...(st.m.builderId ? [st.m.builderId] : []), ...(st.m.createdById ? [st.m.createdById] : []), ...(st.m.changedById ? [st.m.changedById] : [])])
+  const memberIds = new Set<number>([...Object.values(st.assignment), ...st.signups.keys(), ...st.zeusIds, ...(st.m.builderId ? [st.m.builderId] : []), ...(st.m.createdById ? [st.m.createdById] : []), ...(st.m.changedById ? [st.m.changedById] : []), ...(st.m.approvalNoteById ? [st.m.approvalNoteById] : [])])
   for (const g of st.groups) for (const x of g.slots) if (x.fixedMemberId) memberIds.add(x.fixedMemberId)
   const ranks = await loadRanks(db)
   const people = memberIds.size
@@ -257,10 +260,11 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const key = slotKey(g.key, i)
       const state = sl.state(key)!
       const occ = state.occupant
+      const guest = state.guest
       const holderCode = occ !== null ? codeOf(occ, x.roleId) : '-'
       const myCode = codeOf(v.memberId, x.roleId)
       const holder = occ === null
-        ? null
+        ? guest !== null ? { chip: 'GAST', tone: 'ok' as const, fest: true, info: 'Gast ohne Mitgliedskonto – vom Zeus eingetragen.' } : null
         : x.fixedMemberId === occ
           ? { chip: '✓ FESTER SLOT', tone: 'ok' as const, fest: true, info: 'Fest vergebener Slot – kann nicht überschrieben werden.' }
           : zeusConfirmed.has(key)
@@ -272,7 +276,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       const label = `${groupShortName(g.name)} – ${master.roleName(x.roleId)}`
       if (state.conditionLost) condLost.push(`${label}: ${nameOf(occ)} bleibt eingetragen, Bedingung „${conditionLabel(x.condition, st.groups, master.roleName)}“ ist nicht mehr erfüllt.`)
       const resOther = state.reserved && x.fixedMemberId !== v.memberId
-      const locked = occ === null && !state.open && !state.reserved
+      const locked = occ === null && guest === null && !state.open && !state.reserved
       const join = canSlot && occ === null ? sl.canJoin(v.memberId, key) : null
       const take = canSlot && occ !== null && occ !== v.memberId ? sl.canTakeOver(v.memberId, key) : null
       const action: 'leave' | 'take' | 'join' | null = occ === v.memberId && st.m.status === 'published' && !slotsClosed ? 'leave' : take?.ok ? 'take' : join?.ok ? 'join' : null
@@ -301,9 +305,13 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         dlcIds: x.dlcIds,
         dlcs: x.dlcIds.map(dlcName),
         hours: noHours ? '' : hoursText(master.areas, x.areaId, hours, calc.hours.distribute),
-        state: (occ !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
+        state: (occ !== null || guest !== null ? 'taken' : locked || resOther ? 'lock' : 'free') as SlotTileState,
         sub: locked ? lockReason(g, i, st.groups, master.roleName) : resOther ? `reserviert für ${nameOf(x.fixedMemberId)}` : '',
-        occupant: occ !== null ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false } : null,
+        occupant: occ !== null
+          ? person.get(occ) ?? { id: occ, callsign: 'Ehemaliges Mitglied', rank: '', insignia: null, exempt: false }
+          : guest !== null ? { id: 0, callsign: guest, rank: '', insignia: null, exempt: false } : null,
+        /** Gast (kein Mitglied) auf dem Slot */
+        guest: guest !== null,
         mine: occ === v.memberId,
         holder,
         noUnlock: occ !== null && !holder?.fest && !hasUnlock(holderCode),
@@ -454,9 +462,13 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     title: st.m.title,
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
-    running: now >= st.m.startsAt && now < st.m.endsAt,
-    /** Vorbei: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
-    over: now >= st.m.endsAt,
+    /** Läuft (auch über das geplante Ende hinaus, bis die Mission beendet ist) */
+    running: missionRunning(st.m, now),
+    /** Beendet: AAR-Formular statt Slotting; nach dem AAR das vergangene Event */
+    over: missionClosed(st.m, now),
+    closedAt: st.m.closedAt,
+    /** Schließt das Portal die Mission automatisch ab? Zeitpunkt (Einstellung Missionsende), sonst null = nur die Leitung */
+    autoCloseAt: autoCloseAt(st.m, missionSettings),
     /** Vorzeitig beendet: geplantes Ende; abgebrochen: Zeitpunkt, Grund, Stundenregel */
     plannedEndsAt: st.m.plannedEndsAt,
     abort: st.m.abortedAt ? { at: st.m.abortedAt, reason: st.m.abortReason, hours: st.m.abortHours, hoursLabel: abortHoursLabel(st.m.abortHours) } : null,
@@ -508,6 +520,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       approvedAt: st.approval?.approvedAt ?? null,
       approvedBy: approverName,
       rejection: rej ? { reason: rej.reason, by: rej.by ?? '', at: rej.at } : null,
+      /** Kommentar des Zeus zur Genehmigung (Ticket „Kommentar bei genehmigungspflichtigem Slot“) */
+      note: st.m.approvalNote ? { text: st.m.approvalNote, by: nameOf(st.m.approvalNoteById) } : null,
     },
     me: {
       memberId: v.memberId,

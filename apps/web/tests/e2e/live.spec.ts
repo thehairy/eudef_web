@@ -11,7 +11,7 @@ import { openDb } from './support/seed.ts'
  */
 const dbUrl = () => (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
 
-async function seedMission(title: string, info: Parameters<typeof reset>[1], opts: { running?: boolean } = {}) {
+async function seedMission(title: string, info: Parameters<typeof reset>[1], opts: { running?: boolean, overtime?: boolean } = {}) {
   const v = variantOf(info.project.name)
   const zeus = await reset('livezeus', info)
   const { db, pool } = openDb(dbUrl())
@@ -25,9 +25,12 @@ async function seedMission(title: string, info: Parameters<typeof reset>[1], opt
       dlcIds: [], zeusIds: [zeus.memberId!], builderId: null, teamSetId: null, limitsOverridden: true,
       groups: [{ key: 'alpha', name: 'Alpha', kind: 'gruppe', side: 'BLUFOR', mode: 'on', isOpen: false, note: '', radio: null, squads: [], slots: [slot(), slot(), slot()] }],
     })
-    const times = opts.running
-      ? { startsAt: new Date(Date.now() - 600_000), endsAt: new Date(Date.now() + 3 * 3600_000) }
-      : {}
+    // Überziehung: geplantes Ende vor 23 Minuten, noch nicht beendet
+    const times = opts.overtime
+      ? { startsAt: new Date(Date.now() - 4 * 3600_000), endsAt: new Date(Date.now() - 23 * 60_000) }
+      : opts.running
+        ? { startsAt: new Date(Date.now() - 600_000), endsAt: new Date(Date.now() + 3 * 3600_000) }
+        : {}
     await db.update(s.mission).set({ status: 'published', ...times }).where(eq(s.mission.id, r.id))
     return r.id
   }
@@ -136,11 +139,46 @@ test.describe('Live-Aktualisierung', () => {
       await page.goto(`/portal/missionen/${id}`)
       await page.waitForResponse(r => r.url().includes('/api/live?'))
       await expect(page.getByText(/geplant bis/)).toHaveCount(0)
+      // Missionsuhr zählt bis zum geplanten Ende herunter
+      await expect(page.getByTestId('mission-clock')).toHaveAttribute('data-state', 'running')
+      await expect(page.getByTestId('mission-clock-value')).toHaveText(/^2:\d\d:\d\d$/)
 
       const res = await lead.request.post(`/api/missions/${id}/end`, { data: { aborted: false } })
       expect(res.ok()).toBe(true)
 
       await expect(page.getByText(/geplant bis/)).toBeVisible({ timeout: 15_000 })
+      await expect(page.getByTestId('mission-clock')).toBeHidden()
+    }
+    finally {
+      await lead.context().close()
+      await dropMission(title)
+    }
+  })
+
+  test('Überziehung: Mission läuft nach dem geplanten Ende weiter, die Uhr zählt hoch, die Leitung beendet', async ({ page }, info) => {
+    const title = `E2E Live Lang ${variantOf(info.project.name)}`
+    await reset('liveone', info)
+    const id = await seedMission(title, info, { overtime: true })
+    const lead = await second(page)
+    try {
+      await login(page, 'liveone', info)
+      await login(lead, 'livezeus', info)
+      await page.goto(`/portal/missionen/${id}`)
+      const clock = page.getByTestId('mission-clock')
+      await expect(clock).toHaveAttribute('data-state', 'overtime')
+      await expect(page.getByTestId('mission-clock-value')).toHaveText(/^\+0:2\d:\d\d$/)
+      await expect(clock).toContainText('die Leitung beendet die Mission')
+      // Mitglied ohne Leitung: kein Beenden-Knopf, kein AAR
+      await expect(page.getByTestId('mission-clock-end')).toHaveCount(0)
+
+      await lead.goto(`/portal/missionen/${id}`)
+      await lead.getByTestId('mission-clock-end').click()
+      await expect(lead.getByTestId('end-form')).toBeVisible()
+      await expect(lead.getByTestId('end-regular')).toHaveText('Fertig')
+      await lead.getByTestId('end-submit').click()
+      await expect(lead.getByTestId('mission-clock')).toBeHidden({ timeout: 15_000 })
+      await expect(page.getByTestId('mission-clock')).toBeHidden({ timeout: 15_000 })
+      await expect(page.getByTestId('chip-overtime')).toBeVisible()
     }
     finally {
       await lead.context().close()

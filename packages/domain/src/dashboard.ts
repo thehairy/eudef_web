@@ -47,6 +47,8 @@ export interface MomentMission {
   id: number
   startsAt: Date | string
   endsAt: Date | string
+  /** Abgeschlossen seit; null = läuft weiter, auch über das geplante Ende hinaus; fehlt = Ende ist `endsAt` */
+  closedAt?: Date | string | null
 }
 
 /**
@@ -55,7 +57,7 @@ export interface MomentMission {
  */
 export function dashboardMoment(missions: readonly MomentMission[], now: Date = new Date()): { kind: MomentKind, missionId: number | null } {
   const t = now.getTime()
-  const list = missions.map(m => ({ id: m.id, s: new Date(m.startsAt).getTime(), e: new Date(m.endsAt).getTime() }))
+  const list = missions.map(m => ({ id: m.id, s: new Date(m.startsAt).getTime(), e: m.closedAt === undefined ? new Date(m.endsAt).getTime() : m.closedAt === null ? Number.POSITIVE_INFINITY : new Date(m.closedAt).getTime() }))
   const live = list.filter(m => m.s <= t && t < m.e).sort((a, b) => a.s - b.s)[0]
   if (live) return { kind: 'live', missionId: live.id }
   const pre = list.filter(m => m.s > t && m.s - t <= MOMENT_PRE_MS).sort((a, b) => a.s - b.s)[0]

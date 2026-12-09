@@ -187,8 +187,14 @@ async function saveDetails() {
   if (await call('details', detailsBody(details.value), 'Event-Details gespeichert.')) details.value = null
 }
 
-/* Mission beenden: früher fertig oder abgebrochen, danach direkt zum AAR */
+/* Mission beenden: früher fertig, fertig (auch überzogen) oder abgebrochen, danach direkt zum AAR */
 const ending = ref(false)
+/* Aus der Missionsuhr (Überziehung): Formular öffnen und hinscrollen */
+async function openEnd() {
+  ending.value = true
+  await nextTick()
+  document.querySelector('[data-testid="end-form"]')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+}
 async function ended() {
   ending.value = false
   await refresh()
@@ -204,6 +210,12 @@ async function approve() {
 async function reject() {
   if (!rejectReason.value.trim()) return toast.add({ title: 'Bitte begründe die Ablehnung.', color: 'error' })
   if (await call('reject', { reason: rejectReason.value }, 'Abgelehnt.')) rejectReason.value = ''
+}
+/* Kommentar des Zeus zur Genehmigung: nachträglich setzen oder ändern */
+const noteDraft = ref<string | null>(null)
+async function saveNote() {
+  if (noteDraft.value === null) return
+  if (await call('approval-note', { note: noteDraft.value }, noteDraft.value.trim() ? 'Kommentar gespeichert.' : 'Kommentar entfernt.')) noteDraft.value = null
 }
 
 /* Teilnahme */
@@ -326,7 +338,7 @@ useLiveRefresh(
   {
     paused: () => busy.value || !!details.value || ending.value || deleting.value || !!dlcAsk.value || !!editor.value?.dirty,
     fallbackMs: 120_000,
-    at: () => (m.value ? [m.value.startsAt, m.value.endsAt] : []),
+    at: () => (m.value ? [m.value.startsAt, m.value.endsAt, m.value.autoCloseAt] : []),
   },
 )
 const rows = computed(() => {
@@ -337,7 +349,7 @@ const rows = computed(() => {
     { key: 'sup', label: 'Unterstützung & Fahrzeuge · bei Bedarf', cls: 'grid-cols-[repeat(auto-fill,minmax(280px,1fr))]', groups: g.filter(x => x.category === 'sup') },
   ].filter(r => r.groups.length)
 })
-const occupants = computed(() => Object.fromEntries((m.value?.groups ?? []).flatMap(g => g.slots.filter(s => s.occupant).map(s => [s.key, { id: s.occupant!.id, callsign: s.occupant!.callsign, fest: !!s.holder?.fest, zeusConfirmable: s.zeusConfirmable }]))))
+const occupants = computed(() => Object.fromEntries((m.value?.groups ?? []).flatMap(g => g.slots.filter(s => s.occupant).map(s => [s.key, { id: s.occupant!.id, callsign: s.occupant!.callsign, fest: !!s.holder?.fest, zeusConfirmable: s.zeusConfirmable, guest: s.guest }]))))
 /* Aufträge an Teileinheiten im Briefing: wie die Demo nur die Infanterie */
 /* Funkkreise an der Slotliste (Variante A): Frequenz je Team und Trupp, Longrange-Netz der Führer */
 const radioByGroup = computed(() => {
@@ -470,10 +482,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
                   Abgebrochen
                 </EuChip>
                 <EuChip
-                  v-else-if="m.plannedEndsAt"
+                  v-else-if="m.plannedEndsAt && new Date(m.endsAt) < new Date(m.plannedEndsAt)"
                   data-testid="chip-ended-early"
                 >
                   Vorzeitig beendet
+                </EuChip>
+                <EuChip
+                  v-else-if="m.plannedEndsAt && new Date(m.endsAt) > new Date(m.plannedEndsAt)"
+                  data-testid="chip-overtime"
+                >
+                  Überzogen
                 </EuChip>
                 <EuChip
                   v-if="m.status === 'rejected'"
@@ -508,6 +526,13 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               </dl>
             </div>
             <div class="flex flex-wrap items-start gap-2">
+              <MissionClock
+                v-if="m.running"
+                :ends-at="m.endsAt"
+                :auto-close-at="m.autoCloseAt"
+                :can-end="m.perms.end && !ending"
+                @end="openEnd"
+              />
               <EuButton
                 v-if="m.perms.resubmit"
                 variant="primary"
@@ -763,6 +788,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         v-if="ending && m.perms.end"
         :mission-id="m.id"
         :planned-end="berlinTime(m.endsAt)"
+        :overtime="new Date(m.endsAt).getTime() <= Date.now()"
         :options="m.endOptions"
         @close="ending = false"
         @ended="ended"
@@ -849,6 +875,64 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               </template>
             </li>
           </ul>
+          <div
+            v-if="m.status !== 'rejected' && (m.approval.note || m.perms.manage)"
+            class="flex flex-col gap-2 rounded-md border border-line bg-bg px-3 py-2"
+            data-testid="approval-note"
+          >
+            <template v-if="noteDraft === null">
+              <p
+                v-if="m.approval.note"
+                class="m-0 whitespace-pre-wrap"
+              >
+                <span class="text-ink-muted">Kommentar von {{ m.approval.note.by || '—' }}:</span> „{{ m.approval.note.text }}“
+              </p>
+              <p
+                v-else
+                class="m-0 text-[13px] text-ink-muted"
+              >
+                Noch kein Kommentar zur Genehmigung.
+              </p>
+              <EuButton
+                v-if="m.perms.manage"
+                size="s"
+                variant="ghost"
+                class="self-start"
+                data-testid="approval-note-edit"
+                @click="noteDraft = m.approval.note?.text ?? ''"
+              >
+                {{ m.approval.note ? 'Kommentar ändern' : 'Kommentar hinzufügen' }}
+              </EuButton>
+            </template>
+            <template v-else>
+              <EuField label="Kommentar für die Genehmigung">
+                <EuInput
+                  v-model="noteDraft"
+                  as="textarea"
+                  rows="2"
+                  maxlength="1000"
+                  placeholder="Warum brauchst du die Abweichung?"
+                />
+              </EuField>
+              <div class="flex gap-2">
+                <EuButton
+                  size="s"
+                  variant="primary"
+                  :disabled="busy"
+                  data-testid="approval-note-save"
+                  @click="saveNote"
+                >
+                  Speichern
+                </EuButton>
+                <EuButton
+                  size="s"
+                  @click="noteDraft = null"
+                >
+                  Abbrechen
+                </EuButton>
+              </div>
+            </template>
+          </div>
           <template v-if="m.perms.approve && m.status !== 'rejected'">
             <EuInput
               v-model="rejectReason"

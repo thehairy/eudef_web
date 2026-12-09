@@ -16,6 +16,8 @@ export interface SlotTileData {
   buddyTeam: { n: number, label: string, color: string } | null
   occupant: { id: number, callsign: string, rank: string, insignia: string | null } | null
   mine: boolean
+  /** Gast ohne Mitgliedskonto (vom Zeus per Freitext eingetragen) */
+  guest?: boolean
   holder: { chip: string, fest: boolean, info: string } | null
   noUnlock: boolean
   conditionLost: boolean
@@ -157,6 +159,11 @@ function confirm() {
         v-if="tile.mine"
         class="text-[12px] text-ink-soft"
       >(du)</span>
+      <span
+        v-if="tile.guest"
+        class="text-[12px] text-ink-soft"
+        data-testid="slot-guest"
+      >(Gast)</span>
     </span>
     <span
       v-if="showDetails"

@@ -9,7 +9,7 @@
 import { eq, schema as s } from '@eudef/db'
 import {
   briefingVars, eventTypeLabel, groupShortName, normalizeBriefing, normalizeSchedule, parseLandingOffset, resolvePlaceholders,
-  scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
+  missionClosed, missionRunning, scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
 } from '@eudef/domain'
 import { loadMaster, loadMissionState, memberNames } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -56,13 +56,15 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
 
   const teams: GuestTeam[] = shown.map((g) => {
     const occ = g.slots.map((_, i) => st.assignment[slotKey(g.key, i)] ?? null)
+    // Gäste belegen den Slot, ihr Name bleibt aber intern (keine Mitglieder, keine Zustimmung zur Anzeige)
+    const taken = g.slots.map((_, i) => occ[i] !== null || st.guests[slotKey(g.key, i)] !== undefined)
     return {
       key: g.key,
       name: g.name,
-      filled: occ.filter(x => x !== null).length,
+      filled: taken.filter(Boolean).length,
       total: g.slots.length,
       roles: [...new Set(g.slots.map(x => master.roleName(x.roleId)))],
-      slots: occ.map(x => x !== null),
+      slots: taken,
       names: settings.showNames ? occ.filter((x): x is number => x !== null).map(nameOf).filter(Boolean) : [],
     }
   })
@@ -113,8 +115,8 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
     title: st.m.title,
     startsAt: st.m.startsAt,
     endsAt: st.m.endsAt,
-    running: now >= st.m.startsAt && now < st.m.endsAt,
-    over: now >= st.m.endsAt,
+    running: missionRunning(st.m, now),
+    over: missionClosed(st.m, now),
     map: { name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
     dlcs: st.dlcIds.map(id => master.dlcs.get(id) ?? 'DLC'),
     showNames: settings.showNames,

@@ -29,7 +29,7 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     for (const k of Object.keys(ids) as (keyof typeof ids)[]) {
       ids[k] = (await db.insert(s.member).values({ callsign: `${tag}-${k}` }))[0].insertId
     }
-    missionId = (await db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Op`, startsAt: start, endsAt: end }))[0].insertId
+    missionId = (await db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Op`, startsAt: start, endsAt: end, closedAt: end }))[0].insertId
     await db.insert(s.signup).values((['muster', 'probe', 'test', 'gast'] as const).map(k => ({ missionId, memberId: ids[k], status: 'yes' as const })))
     await saveBingoSettings(db, actor('muster'), { enabled: true, objections: 2, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
   })
@@ -130,14 +130,19 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
   let editId = 0
   it('Portal-Felder: nur Superuser legt an und bearbeitet; Felder von Mitgliedern nicht bearbeitbar; gesperrt in laufender Runde', async () => {
     const su = { ...actor('gast'), isSuperuser: true }
-    await expect(addBingoField(db, actor('test'), { text: `${tag} Funk vergessen`, subjectId: null, portal: true })).rejects.toThrow(/nur Superuser/)
+    await expect(addBingoField(db, actor('test'), { text: `${tag} Funk vergessen`, subjectId: null, portal: true })).rejects.toThrow(/nur die Bingo-Verwaltung/)
     // ohne eigenes Opt-in, ohne Ersteller („Portal“)
     editId = (await addBingoField(db, su, { text: `${tag} Funk vergessen`, subjectId: null, portal: true })).id
     const [created] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, editId))
     expect(created?.createdById).toBeNull()
-    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} anders`, subjectId: null })).rejects.toThrow(/nur Superuser/)
+    await expect(updateBingoField(db, actor('test'), editId, { text: `${tag} anders`, subjectId: null })).rejects.toThrow(/nur die Bingo-Verwaltung/)
     await expect(updateBingoField(db, su, editId, { text: `${tag} Probe yappt`, subjectId: null })).rejects.toThrow(/gibt es schon/)
     await expect(updateBingoField(db, su, editId, { text: `${tag} Funk vergessen`, subjectId: ids.gast })).rejects.toThrow(/spielt nicht mit/)
+    // Recht „Bingo verwalten“ (bingo.manage) reicht wie Superuser
+    const manager = { ...actor('test'), permissions: ['bingo.manage'] }
+    await updateBingoField(db, manager, editId, { text: `${tag} Funk vergessen!`, subjectId: null })
+    await updateBingoField(db, manager, editId, { text: `${tag} Funk vergessen`, subjectId: null })
+    expect((await bingoPool(db, manager)).fields.find(f => f.id === editId)?.canEdit).toBe(true)
     // ein Feld eines Mitglieds: auch der Superuser bearbeitet es nicht
     const [own] = await db.select().from(s.bingoField).where(and(eq(s.bingoField.createdById, ids.muster), like(s.bingoField.text, `${tag}%`)))
     await expect(updateBingoField(db, su, own!.id, { text: `${tag} umgeschrieben`, subjectId: null })).rejects.toThrow(/löschen und neu/)

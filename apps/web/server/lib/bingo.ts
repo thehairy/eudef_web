@@ -10,7 +10,7 @@
  * Hauptschalter im Adminpanel (setting 'bingo', Standard aus): aus = kein Reiter, keine Konto-Karte, keine Runden.
  * Felder über eine Person zählen nur, solange sie selbst mitspielt; schaltet sie Bingo aus, verschwinden sie überall.
  */
-import { and, asc, eq, gte, inArray, isNull, lte, schema as s } from '@eudef/db'
+import { and, asc, eq, gte, inArray, isNull, lte, or, schema as s } from '@eudef/db'
 import {
   autoRef, BINGO_AUTO, BINGO_AUTO_LABEL, BINGO_FREE, BINGO_NEEDED, BINGO_SETTING, type BingoAutoKey, bingoFieldProblem,
   type BingoPhase, bingoPhase, type BingoSettings, cardProgress, dealCard, eligibleRefs, fieldRef, firstBingo,
@@ -76,12 +76,12 @@ const activeAuto = (st: BingoSettings) => BINGO_AUTO.filter(k => st.auto[k])
 
 /* ── Runde und Karten ─────────────────────────────────────────────────────── */
 
-interface MissionRow { id: number, title: string, status: string, startsAt: Date, endsAt: Date, plannedEndsAt: Date | null, abortedAt: Date | null }
+interface MissionRow { id: number, title: string, status: string, startsAt: Date, endsAt: Date, closedAt: Date | null, plannedEndsAt: Date | null, abortedAt: Date | null }
 
 async function loadMission(db: Db, missionId: number): Promise<MissionRow | null> {
   const [m] = await db.select({
     id: s.mission.id, title: s.mission.title, status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt,
-    plannedEndsAt: s.mission.plannedEndsAt, abortedAt: s.mission.abortedAt,
+    closedAt: s.mission.closedAt, plannedEndsAt: s.mission.plannedEndsAt, abortedAt: s.mission.abortedAt,
   }).from(s.mission).where(eq(s.mission.id, missionId))
   return m ?? null
 }
@@ -147,7 +147,7 @@ async function autoReports(db: Db, m: MissionRow, st: BingoSettings, now: Date) 
       if (slots.some(x => !takenIds.has(x.id))) want.push('empty_slot')
     }
   }
-  if (st.auto.ended_early && (m.plannedEndsAt || m.abortedAt)) want.push('ended_early')
+  if (st.auto.ended_early && ((m.plannedEndsAt && m.endsAt < m.plannedEndsAt) || m.abortedAt)) want.push('ended_early')
   if (!want.length) return
   const have = new Set((await db.select({ ref: s.bingoReport.ref }).from(s.bingoReport).where(eq(s.bingoReport.missionId, m.id))).map(r => r.ref))
   for (const k of want) {
@@ -448,17 +448,23 @@ export async function setMyBingo(db: Db, memberId: number, patch: { joined?: boo
   return myBingo(db, memberId)
 }
 
-/** Feldpool für Mitspieler (und Superuser im Adminpanel) */
-export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean }) {
+/** Wer das Bingo verwaltet (Adminpanel › Bingo, Portal-Felder, fremde Felder löschen): Superuser oder Recht `bingo.manage` */
+export type BingoViewer = Actor & { isSuperuser?: boolean, permissions?: readonly string[] }
+export function canManageBingo(v: BingoViewer): boolean {
+  return !!v.isSuperuser || !!v.permissions?.includes('bingo.manage')
+}
+
+/** Feldpool für Mitspieler (und Verwaltung im Adminpanel) */
+export async function bingoPool(db: Db, viewer: BingoViewer) {
   const st = await requireEnabled(db)
   const opted = await optedIn(db)
-  if (!opted.has(viewer.id) && !viewer.isSuperuser) throw new ServiceError('Schalte Bingo erst unter Konto & Datenschutz an.', 403)
+  if (!opted.has(viewer.id) && !canManageBingo(viewer)) throw new ServiceError('Schalte Bingo erst unter Konto & Datenschutz an.', 403)
   const rows = await db.select({ id: s.bingoField.id, text: s.bingoField.text, subjectId: s.bingoField.subjectId, createdById: s.bingoField.createdById, by: s.member.callsign })
     .from(s.bingoField).leftJoin(s.member, eq(s.member.id, s.bingoField.createdById)).orderBy(asc(s.bingoField.text))
   const name = (id: number | null) => (id == null ? null : opted.get(id)?.callsign ?? null)
   return {
     fields: rows
-      // Felder über Personen ohne Bingo sieht niemand (auch kein Superuser: sie sind ausgeblendet, nicht gelöscht)
+      // Felder über Personen ohne Bingo sieht niemand (auch nicht die Verwaltung: sie sind ausgeblendet, nicht gelöscht)
       .filter(f => f.subjectId == null || opted.has(f.subjectId))
       .map(f => ({
         id: f.id,
@@ -467,9 +473,9 @@ export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean 
         aboutMe: f.subjectId === viewer.id,
         by: f.createdById == null ? 'Portal' : f.by ?? 'ehemaliges Mitglied',
         subjectId: f.subjectId,
-        // Bearbeiten nur Portal-Felder (im Adminpanel angelegt) und nur Superuser; eigene Felder löscht man und schlägt neu vor
-        canEdit: !!viewer.isSuperuser && f.createdById == null,
-        canDelete: !!viewer.isSuperuser || f.createdById === viewer.id || f.subjectId === viewer.id,
+        // Bearbeiten nur Portal-Felder (im Adminpanel angelegt) und nur die Bingo-Verwaltung; eigene Felder löscht man und schlägt neu vor
+        canEdit: canManageBingo(viewer) && f.createdById == null,
+        canDelete: canManageBingo(viewer) || f.createdById === viewer.id || f.subjectId === viewer.id,
       })),
     auto: BINGO_AUTO.map(k => ({ key: k, ...BINGO_AUTO_LABEL[k], on: st.auto[k] })),
     people: [...opted.entries()].filter(([id]) => id !== viewer.id).map(([id, p]) => ({ id, callsign: p.callsign })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de')),
@@ -477,13 +483,13 @@ export async function bingoPool(db: Db, viewer: Actor & { isSuperuser?: boolean 
 }
 
 /**
- * Feld vorschlagen (Mitspieler) oder im Adminpanel als Portal-Feld anlegen (`portal`, nur Superuser, ohne Opt-in;
+ * Feld vorschlagen (Mitspieler) oder im Adminpanel als Portal-Feld anlegen (`portal`, nur Bingo-Verwaltung, ohne Opt-in;
  * ohne Ersteller, damit es „Portal“ zeigt und bearbeitbar bleibt).
  */
-export async function addBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, input: { text: string, subjectId: number | null, portal?: boolean }) {
+export async function addBingoField(db: Db, viewer: BingoViewer, input: { text: string, subjectId: number | null, portal?: boolean }) {
   await requireEnabled(db)
   const opted = await optedIn(db)
-  if (input.portal && !viewer.isSuperuser) throw new ServiceError('Portal-Felder legen nur Superuser im Adminpanel an.', 403)
+  if (input.portal && !canManageBingo(viewer)) throw new ServiceError('Portal-Felder legt nur die Bingo-Verwaltung im Adminpanel an.', 403)
   if (!input.portal && !opted.has(viewer.id)) throw new ServiceError('Felder vorschlagen kann, wer Bingo angeschaltet hat.', 403)
   if (input.subjectId != null && !opted.has(input.subjectId)) throw new ServiceError('Über diese Person gibt es keine Felder: Sie spielt nicht mit.', 409)
   const existing = (await db.select({ text: s.bingoField.text }).from(s.bingoField)).map(r => r.text)
@@ -506,15 +512,15 @@ async function inRunningRound(db: Db, ref: string) {
 }
 
 /**
- * Portal-Feld bearbeiten (Text und Person): nur Superuser im Adminpanel. Felder von Mitgliedern sind nicht
+ * Portal-Feld bearbeiten (Text und Person): nur die Bingo-Verwaltung im Adminpanel. Felder von Mitgliedern sind nicht
  * bearbeitbar (löschen und neu vorschlagen). Steht das Feld auf einer Karte einer laufenden Runde, ist es bis
  * zum Rundenende gesperrt, damit sich Meldungen nicht nachträglich ändern.
  */
-export async function updateBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, id: number, input: { text: string, subjectId: number | null }) {
+export async function updateBingoField(db: Db, viewer: BingoViewer, id: number, input: { text: string, subjectId: number | null }) {
   await requireEnabled(db)
   const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, id))
   if (!f) throw new ServiceError('Feld nicht gefunden.', 404)
-  if (!viewer.isSuperuser) throw new ServiceError('Felder bearbeiten nur Superuser im Adminpanel.', 403)
+  if (!canManageBingo(viewer)) throw new ServiceError('Felder bearbeitet nur die Bingo-Verwaltung im Adminpanel.', 403)
   if (f.createdById != null) throw new ServiceError('Felder von Mitgliedern lassen sich nicht bearbeiten: löschen und neu vorschlagen.', 409)
   if (input.subjectId != null && input.subjectId !== f.subjectId && !(await optedIn(db)).has(input.subjectId)) {
     throw new ServiceError('Über diese Person gibt es keine Felder: Sie spielt nicht mit.', 409)
@@ -530,14 +536,14 @@ export async function updateBingoField(db: Db, viewer: Actor & { isSuperuser?: b
   return { ok: true }
 }
 
-export async function deleteBingoField(db: Db, viewer: Actor & { isSuperuser?: boolean }, id: number) {
+export async function deleteBingoField(db: Db, viewer: BingoViewer, id: number) {
   await requireEnabled(db)
   const [f] = await db.select().from(s.bingoField).where(eq(s.bingoField.id, id))
   if (!f) throw new ServiceError('Feld nicht gefunden.', 404)
-  if (!viewer.isSuperuser && f.createdById !== viewer.id && f.subjectId !== viewer.id) throw new ServiceError('Löschen dürfen, wer es vorgeschlagen hat, wer genannt ist, und Superuser.', 403)
+  if (!canManageBingo(viewer) && f.createdById !== viewer.id && f.subjectId !== viewer.id) throw new ServiceError('Löschen dürfen, wer es vorgeschlagen hat, wer genannt ist, und die Bingo-Verwaltung.', 403)
   await db.delete(s.bingoField).where(eq(s.bingoField.id, id))
   await db.delete(s.bingoReport).where(eq(s.bingoReport.ref, fieldRef(id)))
-  if (viewer.isSuperuser && f.createdById !== viewer.id && f.subjectId !== viewer.id) {
+  if (canManageBingo(viewer) && f.createdById !== viewer.id && f.subjectId !== viewer.id) {
     await db.insert(s.auditLog).values({ actorId: viewer.id, action: 'bingo.field.delete', entity: 'bingo_field', entityId: String(id), data: {} })
   }
   return { ok: true }
@@ -580,7 +586,8 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
   const res = { dealt: 0, finished: 0, posted: 0, changed: [] as number[] }
   if (!st.enabled) return res
   const recent = await db.select({ id: s.mission.id }).from(s.mission).where(and(
-    inArray(s.mission.status, ['published', 'ended']), lte(s.mission.startsAt, now), gte(s.mission.endsAt, new Date(now.getTime() - 6 * HOUR)),
+    inArray(s.mission.status, ['published', 'ended']), lte(s.mission.startsAt, now),
+    or(isNull(s.mission.closedAt), gte(s.mission.closedAt, new Date(now.getTime() - 6 * HOUR))),
   ))
   const open = await db.select({ id: s.bingoRound.missionId }).from(s.bingoRound).where(isNull(s.bingoRound.finishedAt))
   const ids = [...new Set([...recent, ...open].map(r => r.id))]

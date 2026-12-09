@@ -8,10 +8,11 @@ import { createDb, eq, inArray, like, schema as s, type StoredGroup } from '@eud
 import { aarDuration } from '@eudef/domain'
 import { type AarInput, aarForm, pendingAars, publishAar } from '../../server/lib/aar.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { endMission, leaveSlot, previewSlotEdit, saveSlotEdit, takeSlot, type Viewer, zeusAssign, zeusRemove } from '../../server/lib/mission-actions.ts'
+import { closeMissionsDue, endMission, leaveSlot, previewSlotEdit, saveSlotEdit, takeSlot, type Viewer, zeusAssign, zeusRemove } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { loadMaster, loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionPage } from '../../server/lib/mission-view.ts'
+import { loadMissionSettings, saveMissionSettings } from '../../server/lib/mission-settings.ts'
 import { promotionAreas } from '../../server/lib/promotions.ts'
 
 const url = process.env.DATABASE_URL
@@ -160,12 +161,61 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
     const id = await running('Kern')
     // Mission ist regulär zu Ende gelaufen, der Abbruch wird erst im AAR vermerkt
     const now = Date.now()
-    await db.update(s.mission).set({ startsAt: new Date(now - 3 * 36e5), endsAt: new Date(now - 36e5) }).where(eq(s.mission.id, id))
+    await db.update(s.mission).set({ startsAt: new Date(now - 3 * 36e5), endsAt: new Date(now - 36e5), closedAt: new Date(now - 36e5) }).where(eq(s.mission.id, id))
     const ki = promotionAreas((await loadMaster(db)).areas).ki
     const r = await publish(id, { hours: 'core_inf', reason: 'Mod-Probleme' })
     expect(r.f.end.early).toBe(false)
     expect(Number(r.op.creditHours)).toBe(2)
     expect(new Set(r.parts.map(p => p.areaId))).toEqual(new Set([ki]))
+  })
+
+  it('Überziehung: nach dem geplanten Ende läuft die Mission weiter, bis die Leitung beendet; AAR erst danach', async () => {
+    const id = await running('Lang')
+    const now = Date.now()
+    const planned = new Date(now - 23 * 60_000)
+    await db.update(s.mission).set({ startsAt: new Date(now - 4 * 36e5), endsAt: planned }).where(eq(s.mission.id, id))
+    // Ohne automatischen Abschluss (Standard): läuft, kein AAR, Beenden geht
+    expect(await closeMissionsDue(db, new Date(now + 5 * 36e5))).not.toContain(id)
+    const page = (await missionPage(db, id, { memberId: ids.zeus!, permissions: ALL }))!
+    expect(page).toMatchObject({ running: true, over: false, autoCloseAt: null })
+    expect(page.perms.end).toBe(true)
+    expect((await aarForm(db, id, viewer('zeus', ALL)))!.open).toBe(false)
+    expect((await pendingAars(db, { hauptzeusId: ids.zeus! })).some(x => x.id === id)).toBe(false)
+    await endMission(db, viewer('zeus', ALL), id, { aborted: false, reason: '', hours: null })
+    const m = (await loadMissionState(db, id))!.m
+    expect(m.plannedEndsAt!.getTime()).toBe(planned.getTime())
+    expect(m.closedAt!.getTime()).toBe(m.endsAt.getTime())
+    expect(m.endsAt.getTime()).toBeGreaterThan(planned.getTime())
+    const logs = await db.select().from(s.missionLog).where(eq(s.missionLog.missionId, id))
+    expect(logs.find(l => l.kind === 'ended')?.text).toContain('überzogen')
+    const f = (await aarForm(db, id, viewer('zeus', ALL)))!
+    expect(f.open).toBe(true)
+    expect(f.end).toMatchObject({ early: false, overtime: true })
+    await db.delete(s.mission).where(eq(s.mission.id, id))
+  })
+
+  it('automatisch abschließen: X Minuten nach dem geplanten Ende, wenn eingestellt', async () => {
+    const id = await running('Auto')
+    const now = Date.now()
+    await db.update(s.mission).set({ startsAt: new Date(now - 4 * 36e5), endsAt: new Date(now - 40 * 60_000) }).where(eq(s.mission.id, id))
+    const before = await loadMissionSettings(db)
+    const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
+    try {
+      await saveMissionSettings(db, actor, { ...before, autoClose: true, autoCloseAfter: 60 })
+      expect(await closeMissionsDue(db, new Date(now))).not.toContain(id)
+      const page = (await missionPage(db, id, { memberId: ids.zeus!, permissions: ALL }, new Date(now)))!
+      expect(page.running).toBe(true)
+      expect(page.autoCloseAt!.getTime()).toBe(page.endsAt.getTime() + 60 * 60_000)
+      expect(await closeMissionsDue(db, new Date(now + 21 * 60_000))).toContain(id)
+      const m = (await loadMissionState(db, id))!.m
+      expect(m.closedAt!.getTime()).toBe(m.endsAt.getTime() + 60 * 60_000)
+      expect(m.plannedEndsAt).toBeNull()
+      expect((await aarForm(db, id, viewer('zeus', ALL), new Date(now + 21 * 60_000)))!.open).toBe(true)
+    }
+    finally {
+      await saveMissionSettings(db, actor, before)
+      await db.delete(s.mission).where(eq(s.mission.id, id))
+    }
   })
 
   // Vor „vergangene Mission“: danach blockiert der offene AAR neue Missionen des Zeus
@@ -214,7 +264,7 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
   it('vergangene Mission: neuer „Fester Inhaber“ sitzt nach dem Speichern im Slot, Vorbesitzer wird verdrängt', async () => {
     const id = await running('Fest')
     const now = Date.now()
-    await db.update(s.mission).set({ startsAt: new Date(now - 30 * 36e5), endsAt: new Date(now - 26 * 36e5) }).where(eq(s.mission.id, id))
+    await db.update(s.mission).set({ startsAt: new Date(now - 30 * 36e5), endsAt: new Date(now - 26 * 36e5), closedAt: new Date(now - 26 * 36e5) }).where(eq(s.mission.id, id))
     const st = (await loadMissionState(db, id))!
     const groups = structuredClone(st.groups) as StoredGroup[]
     groups.find(g => g.key === 'alpha')!.slots[1]!.fixedMemberId = ids.gast!

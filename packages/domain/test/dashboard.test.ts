@@ -38,6 +38,10 @@ describe('Moment für „Jetzt“', () => {
   it('normaler Tag ohne Einsatz in der Nähe', () => {
     expect(dashboardMoment([{ id: 1, startsAt: later(4 * 864e5), endsAt: later(4 * 864e5 + 3 * H) }], now)).toEqual({ kind: 'day', missionId: null })
     expect(dashboardMoment([], now)).toEqual({ kind: 'day', missionId: null })
+    // Überziehung: ohne Abschluss bleibt sie „live“, abgeschlossen zählt die Nachbereitung ab dem Abschluss
+    const over = { id: 7, startsAt: later(-5 * H), endsAt: later(-H) }
+    expect(dashboardMoment([{ ...over, closedAt: null }], now)).toEqual({ kind: 'live', missionId: 7 })
+    expect(dashboardMoment([{ ...over, closedAt: later(-0.5 * H) }], now)).toEqual({ kind: 'post', missionId: 7 })
   })
 
   it('Bereitschaft ab drei Stunden vor Beginn', () => {

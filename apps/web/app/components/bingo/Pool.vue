@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /*
  * Feldpool des Missions-Bingos: Felder vorschlagen (allgemein oder über einen Mitspieler) und löschen
- * (wer es vorgeschlagen hat, wer genannt ist, Superuser). Im Reiter „Bingo“ und im Adminpanel.
- * Im Adminpanel legt der Superuser Portal-Felder an und kann nur diese bearbeiten; Felder von Mitgliedern
+ * (wer es vorgeschlagen hat, wer genannt ist, Bingo-Verwaltung). Im Reiter „Bingo“ und im Adminpanel.
+ * Im Adminpanel legt die Bingo-Verwaltung (Superuser oder Recht bingo.manage) Portal-Felder an und kann nur diese bearbeiten; Felder von Mitgliedern
  * werden gelöscht und neu vorgeschlagen. Neue Felder gelten ab der nächsten Runde; ausgeteilte Karten bleiben.
  * Felder auf Karten einer laufenden Runde lehnt der Server beim Bearbeiten ab.
  */

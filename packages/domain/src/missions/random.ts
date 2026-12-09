@@ -27,7 +27,7 @@ export function freeSlotsFor(sl: Slotting, memberId: number, opts: { dlcMissing?
     const tr = teamRank(g)
     g.slots.forEach((s, i) => {
       const key = slotKey(g.key, i)
-      if (sl.input.assignment[key] !== undefined || !sl.ev.open(g.key, i)) return
+      if (sl.input.assignment[key] !== undefined || sl.guestOf(key) !== null || !sl.ev.open(g.key, i)) return
       if (s.fixedMemberId && s.fixedMemberId !== memberId && !sl.fixedHolderAway(s, key)) return
       if (opts.dlcMissing?.(key)) return
       if (sl.rotationBlock(memberId, key)) return
