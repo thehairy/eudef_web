@@ -104,6 +104,10 @@ export interface WishNotifyInput {
   shippedNote?: string
   /** weitere Änderungen, die die Person sieht (Titel, Bereich, Felder mit „Person sieht“), je Zeile */
   changes?: readonly string[]
+  /** Ticket ist mit diesem Speichern in einen Warte-Stand gewechselt (Rückfrage an die Person) */
+  asked?: boolean
+  /** Ticket wartet (weiter) auf die Person */
+  waiting?: boolean
 }
 
 /**
@@ -113,12 +117,12 @@ export interface WishNotifyInput {
 export function wishNotification(i: WishNotifyInput): { title: string, body: string } | null {
   const comment = i.comment.trim()
   const changes = i.changes ?? []
-  if (!i.statusChanged && !comment && !i.publicFiles && !i.shippedNote && !changes.length) return null
-  const lines = [`Stand: ${WISH_STATUS_LABEL[i.status]}`, ...changes]
+  if (!i.statusChanged && !comment && !i.publicFiles && !i.shippedNote && !changes.length && !i.asked) return null
+  const lines = [`Stand: ${i.waiting || i.asked ? 'Wartet auf deine Antwort' : WISH_STATUS_LABEL[i.status]}`, ...changes]
   if (i.shippedNote) lines.push('', i.shippedNote)
   if (comment) lines.push('', comment)
   if (i.publicFiles) lines.push('', `+ ${i.publicFiles} ${i.publicFiles === 1 ? 'Datei' : 'Dateien'} im Ticket`)
-  const head = i.statusChanged || i.shippedNote ? WISH_STATUS_LABEL[i.status] : comment || i.publicFiles ? 'Neue Antwort' : 'Aktualisiert'
+  const head = i.asked ? 'Rückfrage an dich' : i.statusChanged || i.shippedNote ? WISH_STATUS_LABEL[i.status] : comment || i.publicFiles ? 'Neue Antwort' : 'Aktualisiert'
   return { title: `${i.key} „${i.title}“: ${head}`.slice(0, 160), body: lines.join('\n') }
 }
 

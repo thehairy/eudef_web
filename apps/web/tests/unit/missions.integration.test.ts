@@ -276,8 +276,24 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     const groups = baseGroups()
     groups.push(group('sierra', 'Sierra', [slot(ids.rifle!)], { kind: 'unterstuetzung', mode: 'on_demand' }))
     const r = await createMission(db, zeus, input({ title: `${tag} Zufall`, groups }))
-    const res = await randomSlot(db, viewer('muster'), r.id, {}, new Date(), () => 0.99)
-    expect(['alpha:0', 'alpha:1', 'alpha:2']).toContain(res.key)
+    // Discord: „Per Zufall eingeteilt“ als Direktnachricht mit dem Slot (Standard an)
+    const dcId = `8${String(Date.now()).padStart(17, '0')}`
+    await db.insert(s.externalIdentity).values({ memberId: ids.muster!, provider: 'discord', externalId: dcId, confirmedAt: new Date() })
+    try {
+      const res = await randomSlot(db, viewer('muster'), r.id, {}, new Date(), () => 0.99)
+      expect(['alpha:0', 'alpha:1', 'alpha:2']).toContain(res.key)
+      const dms = (await db.select().from(s.outbox).where(eq(s.outbox.kind, 'discord.dm')))
+        .filter(o => (o.payload as { discordId?: string }).discordId === dcId)
+      expect(dms).toHaveLength(1)
+      const text = JSON.stringify(dms[0]!.payload)
+      expect(text).toContain('per Zufall')
+      expect(text).toContain('Zufälliger Slot')
+      expect(text).toContain(`${tag} Zufall`)
+      await db.delete(s.outbox).where(inArray(s.outbox.id, dms.map(o => o.id)))
+    }
+    finally {
+      await db.delete(s.externalIdentity).where(eq(s.externalIdentity.externalId, dcId))
+    }
     await setSignup(db, viewer('neu'), r.id, { status: 'yes', comment: '' })
     await setSignup(db, viewer('ersatz'), r.id, { status: 'yes', comment: '' })
     const auto = await autoAssign(db, zeus, r.id)

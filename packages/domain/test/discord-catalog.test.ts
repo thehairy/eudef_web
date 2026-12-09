@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  defaultMessageConfigs, MESSAGE_CATALOG, MESSAGE_KEYS, normalizeMessageConfigs, renderedProblems, renderMessage, resolvePing,
+  defaultMessageConfigs, MESSAGE_CATALOG, MESSAGE_KEYS, normalizeMessageConfigs, renderedProblems, renderMessage, resolvePing, splitMessage,
 } from '../src/index.ts'
 
 describe('Discord-Nachrichten: Katalog', () => {
@@ -44,6 +44,32 @@ describe('Discord-Nachrichten: Katalog', () => {
     expect(saved['mission.intro']).toMatchObject({ delivery: 'channel', channelId: '' })
     expect(saved['person.slotChanged'].delivery).toBe('mission')
     expect(saved['person.personnel'].delivery).toBe('channel')
+  })
+})
+
+describe('Discord-Nachrichten: eigener Text für den 2nd UP', () => {
+  it('ohne Haken eine Vorlage für beide UPs, mit Haken eigene Vorlage und eigener Schalter für den 2nd UP', () => {
+    const c = defaultMessageConfigs()
+    c['mission.uptier'].text = 'EINS'
+    c['mission.uptier2'].text = 'ZWEI'
+    expect(splitMessage(c, 'mission.uptier', false)!.text).toBe('EINS')
+    expect(splitMessage(c, 'mission.uptier', true)!.text).toBe('EINS')
+    c['mission.uptier'].split = true
+    expect(splitMessage(c, 'mission.uptier', false)!.text).toBe('EINS')
+    expect(splitMessage(c, 'mission.uptier', true)!.text).toBe('ZWEI')
+    c['mission.uptier2'].enabled = false
+    expect(splitMessage(c, 'mission.uptier', true)).toBeNull()
+    expect(splitMessage(c, 'mission.uptier', false)).not.toBeNull()
+    c['mission.uptier'].enabled = false
+    expect(splitMessage(c, 'mission.uptier', false)).toBeNull()
+  })
+
+  it('der Haken bleibt beim Speichern erhalten, gilt aber nur, wo die Nachricht ihn kennt', () => {
+    const n = normalizeMessageConfigs({ version: 2, messages: { 'mission.uptier': { split: true }, 'mission.signup': { split: true } } })
+    expect(n['mission.uptier'].split).toBe(true)
+    expect(n['mission.signup'].split).toBe(false)
+    expect(normalizeMessageConfigs({})['mission.uptier'].split).toBe(false)
+    expect(MESSAGE_CATALOG.find(d => d.key === 'mission.uptier2')!.splitOf).toBe('mission.uptier')
   })
 })
 
