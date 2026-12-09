@@ -173,7 +173,7 @@ export interface TicketConfig {
 
 export const TICKET_LIMITS = {
   stages: 12, fields: 40, options: 30, components: 30, labels: 60, presets: 30, presetItems: 30, canned: 30, filters: 60,
-  checklist: 60, links: 30, watchers: 10, name: 60, text: 2000,
+  name: 60, text: 2000,
 } as const
 
 /** Kennzeichen der eingebauten Seiten im Entwicklerportal, auf die Preset-Punkte verweisen können */
@@ -544,7 +544,7 @@ let itemSeq = 0
 export const newCheckId = (now = Date.now()) => `${now.toString(36)}${(itemSeq++ % 1296).toString(36).padStart(2, '0')}`
 
 export function cleanChecklist(v: unknown): TicketCheckItem[] | null {
-  if (!Array.isArray(v) || v.length > TICKET_LIMITS.checklist) return null
+  if (!Array.isArray(v)) return null
   const out: TicketCheckItem[] = []
   const seen = new Set<string>()
   for (const x of v) {
@@ -567,7 +567,7 @@ export function cleanChecklist(v: unknown): TicketCheckItem[] | null {
 export function applyPreset<T extends { checklist: TicketCheckItem[], priority: WishPriority, labels: string[], dueOn: string | null }>(t: T, p: TicketPreset, now = new Date()): number {
   const have = new Set(t.checklist.map(x => x.t))
   const add = p.items.filter(i => !have.has(i.t)).map(i => ({ id: newCheckId(now.getTime()), t: i.t, d: false, req: i.req, after: i.after, link: i.link, preset: p.name }))
-  t.checklist = [...t.checklist, ...add].slice(0, TICKET_LIMITS.checklist)
+  t.checklist = [...t.checklist, ...add]
   if (p.priority) t.priority = p.priority
   t.labels = [...new Set([...t.labels, ...p.labels])]
   if (p.dueDays && !t.dueOn) t.dueOn = new Date(now.getTime() + p.dueDays * 86400_000).toISOString().slice(0, 10)

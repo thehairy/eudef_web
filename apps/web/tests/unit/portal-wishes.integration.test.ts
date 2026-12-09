@@ -159,9 +159,15 @@ describe.skipIf(!url)('Feedback & Wünsche (Tickets) gegen MySQL', () => {
     await expect(updateWish(db, me('chef'), id, upd({ status: 'done' }))).rejects.toMatchObject({ status: 404 })
   })
 
-  it('kein Tageslimit: viele Einreichungen je Person am Stück', async () => {
+  it('keine Mengen-Limits: viele Einreichungen, Dateien und Nachfragen am Stück', async () => {
     for (let i = 0; i < 25; i++) await submitWish(db, me('probe'), input(`${tag} Nr ${i}`))
-    await expect(submitWish(db, me('probe'), input(`${tag} noch eins`))).resolves.toHaveProperty('id')
+    const up = async () => (await uploadWishFile(db, me('probe'), { name: 'bild.png', base64: PNG.toString('base64') })).id
+    const fileIds: number[] = []
+    for (let i = 0; i < 25; i++) fileIds.push(await up())
+    const { id } = await submitWish(db, me('probe'), input(`${tag} Viele Dateien`, { fileIds }))
+    expect((await find(id)).files).toHaveLength(25)
+    for (let i = 0; i < 35; i++) await replyToWish(db, me('probe'), id, ReplyInput.parse({ body: `Nachtrag ${i}`, fileIds: i < 3 ? [await up()] : [] }))
+    expect((await find(id)).files).toHaveLength(28)
     await db.delete(s.portalWish).where(eq(s.portalWish.memberId, ids.probe))
   })
 })
