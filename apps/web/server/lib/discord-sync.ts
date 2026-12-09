@@ -299,9 +299,11 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   }
 
   // Archiv-Ziel einmal je Takt nachsehen: Text-Channel (Post) oder Forum (neuer Beitrag je Mission)
+  // Channel aus der Nachricht „Archiv“, sonst aus den Einstellungen
+  const archiveChannelId = archiveCfg?.channelId || ms.archiveChannelId
   let archiveIsForum: boolean | null = null
   const archiveForum = async () => {
-    if (archiveIsForum === null) archiveIsForum = isForum((await getChannel(cfg, ms.archiveChannelId, f)).type)
+    if (archiveIsForum === null) archiveIsForum = isForum((await getChannel(cfg, archiveChannelId, f)).type)
     return archiveIsForum
   }
 
@@ -317,32 +319,37 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   for (const { m, channelId, threadId: knownThread } of due) {
     await step(`Abschluss „${m.title}“`, async () => {
       let statsAt: Date | null = null
-      if (ms.archiveChannelId) {
+      if (archiveChannelId || statsCfg?.channelId) {
         const mups = dueUps.filter(u => u.missionId === m.id).sort((a, b) => a.stage - b.stage)
         const vars = missionMessageVars(messageInput(dueRows.get(m.id)!, mups, true), siteUrl)
         const summary = archiveCfg ? buildMessage(archiveCfg, vars) : null
         const stats = m.status === 'cancelled' || !statsCfg ? null : await loadMissionStats(db, m.id)
-        let target: string | null = ms.archiveChannelId
-        if (knownThread) target = knownThread // Beitrag steht schon, ein Schritt danach war gescheitert
+        // Ohne Archiv-Channel nur die Statistik in ihren eigenen Channel
+        let target: string | null = archiveChannelId || null
+        if (!archiveChannelId) target = null
+        else if (knownThread) target = knownThread // Beitrag steht schon, ein Schritt danach war gescheitert
         else if (!summary || !hasContent(summary)) {
           // Ohne Zusammenfassung: im Forum kein Beitrag (also auch keine Statistik), im Channel nur die Statistik
           if (await archiveForum()) target = null
         }
         else if (await archiveForum()) {
-          const tag = m.status === 'cancelled' ? ms.archiveTagCancelled : ms.archiveTagDone
-          const thread = await startForumThread(cfg, ms.archiveChannelId, { name: archiveThreadName(m), message: summary, tagIds: tag ? [tag] : [] }, f)
+          // Tags gehören zum Forum aus den Einstellungen
+          const tag = archiveChannelId !== ms.archiveChannelId ? '' : m.status === 'cancelled' ? ms.archiveTagCancelled : ms.archiveTagDone
+          const thread = await startForumThread(cfg, archiveChannelId, { name: archiveThreadName(m), message: summary, tagIds: tag ? [tag] : [] }, f)
           target = thread.id
           // Beitrag sofort merken: Scheitert danach etwas, entsteht beim nächsten Takt kein zweiter
           await db.update(s.discordMission).set({ archiveThreadId: thread.id }).where(eq(s.discordMission.missionId, m.id))
           res.posted++
         }
         else {
-          await postMessage(cfg, target, summary, f)
+          await postMessage(cfg, archiveChannelId, summary, f)
           res.posted++
         }
-        const statsMsg = stats && statsCfg && target ? buildMessage(statsCfg, { ...vars, ...statsVars(stats, siteUrl) }, { autoColor: statsColor(stats) }) : null
-        if (statsMsg && hasContent(statsMsg) && target) {
-          await postMessage(cfg, target, statsMsg, f)
+        // Statistik mit eigenem Channel dorthin, sonst zur Zusammenfassung (Beitrag im Forum)
+        const statsTarget = statsCfg?.channelId || target
+        const statsMsg = stats && statsCfg && statsTarget ? buildMessage(statsCfg, { ...vars, ...statsVars(stats, siteUrl) }, { autoColor: statsColor(stats) }) : null
+        if (statsMsg && hasContent(statsMsg) && statsTarget) {
+          await postMessage(cfg, statsTarget, statsMsg, f)
           statsAt = now
           res.stats++
         }
@@ -355,7 +362,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
 
   // 5) AAR erst nach dem Abschluss veröffentlicht (z. B. nach den 24 h): Abschlussstatistik nachreichen,
   //    im Forum in den Beitrag der Mission
-  if (ms.archiveChannelId && statsCfg) {
+  if ((archiveChannelId || statsCfg?.channelId) && statsCfg) {
     const late = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title, threadId: s.discordMission.archiveThreadId }).from(s.discordMission)
       .innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
       .innerJoin(s.operation, eq(s.operation.missionId, s.mission.id))
@@ -364,7 +371,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
         gt(s.aar.finalizedAt, new Date(now.getTime() - LATE_STATS_MS))))
     for (const { missionId, title, threadId } of late) {
       await step(`Abschlussstatistik „${title}“`, async () => {
-        const target = threadId ?? ((await archiveForum()) ? null : ms.archiveChannelId)
+        const target = statsCfg.channelId || (threadId ?? (!archiveChannelId || (await archiveForum()) ? null : archiveChannelId))
         const stats = target ? await loadMissionStats(db, missionId) : null
         const msg = stats ? buildMessage(statsCfg, { ...(await missionVarsOf(db, missionId, siteUrl)), ...statsVars(stats, siteUrl) }, { autoColor: statsColor(stats) }) : null
         if (stats && msg && hasContent(msg)) {
@@ -379,7 +386,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   // 6) Feedback-Ergebnis: nach der ersten Feedback-Frist (ohne Staffel 7 Tage nach dem AAR) Bewertungen mit Vergleich zur
   //    letzten Mission derselben Art, im Forum in den Beitrag der Mission. Ältere als 7 Tage nach Fälligkeit nicht nachholen.
   const resultCfg = on('mission.feedbackResult')
-  if (ms.archiveChannelId && resultCfg) {
+  if ((archiveChannelId || resultCfg?.channelId) && resultCfg) {
     const open = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title, threadId: s.discordMission.archiveThreadId, operationId: s.operation.id, feedbackRequired: s.aar.feedbackRequired, finalizedAt: s.aar.finalizedAt })
       .from(s.discordMission)
       .innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
@@ -391,7 +398,7 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
       const due = await feedbackResultDue(db, { feedbackRequired: r.feedbackRequired, finalizedAt: r.finalizedAt! })
       if (due > now) continue
       await step(`Feedback-Ergebnis „${r.title}“`, async () => {
-        const target = r.threadId ?? ((await archiveForum()) ? null : ms.archiveChannelId)
+        const target = resultCfg.channelId || (r.threadId ?? (!archiveChannelId || (await archiveForum()) ? null : archiveChannelId))
         const late = now.getTime() - due.getTime() > LATE_STATS_MS
         const vars = target && !late ? await feedbackResultVars(db, r.operationId) : null
         const msg = vars ? buildMessage(resultCfg, { ...(await missionVarsOf(db, r.missionId, siteUrl)), ...vars }) : null

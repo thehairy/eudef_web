@@ -611,8 +611,9 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
     res.changed.push(id)
     await announceWinners(db, id, now)
     const target = discord.bingo
-    if (discord.enabled && tpl && target.channelId && d.cards.size) {
-      await enqueuePost(db, { target: 'channel', channelId: target.channelId, message: buildMessage(tpl, resultVars(m, standings(d), d.valid.length, siteUrl), { pingRoleId: target.pingRoleId || undefined }) }, now)
+    const channelId = tpl?.channelId || target.channelId
+    if (discord.enabled && tpl && channelId && d.cards.size) {
+      await enqueuePost(db, { target: 'channel', channelId, message: buildMessage(tpl, resultVars(m, standings(d), d.valid.length, siteUrl), { pingRoleId: target.pingRoleId || undefined }) }, now)
       await db.update(s.bingoRound).set({ postedAt: now }).where(eq(s.bingoRound.missionId, id))
       res.posted++
     }

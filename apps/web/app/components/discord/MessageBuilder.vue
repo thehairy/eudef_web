@@ -50,7 +50,8 @@ const pings = computed(() => (Object.keys(MESSAGE_PING_LABELS) as MessagePing[])
   .filter(k => k !== 'default' || def.value?.settingsPing)
   .map(k => ({ value: k, label: MESSAGE_PING_LABELS[k] })))
 const showPing = computed(() => !(def.value?.personal && cur.value?.delivery === 'dm'))
-const showChannel = computed(() => !!def.value?.personal && cur.value?.delivery === 'channel' && key.value !== 'person.personnel')
+/** Channel wählbar: personenbezogen beim Ziel „Channel“, sonst überall mit Channel aus den Einstellungen als Ersatz */
+const showChannel = computed(() => def.value?.personal ? cur.value?.delivery === 'channel' : !!def.value?.channelFallback)
 
 /* ---------- Einbettung (normale Nachricht) ---------- */
 const EMPTY_EMBED: EmbedTemplate = { title: '', description: '', url: '', color: null, image: '', footer: '' }
@@ -378,8 +379,11 @@ async function sendTest() {
           <template v-else-if="def.personal && cur.delivery === 'mission'">
             Geht in den Channel der Mission und erwähnt die Person ({erwaehnung}). Hat die Mission keinen Channel (mehr), kommt sie als Direktnachricht.
           </template>
-          <template v-else-if="showChannel">
+          <template v-else-if="showChannel && def.personal">
             Geht in {{ def.channelFallback ? `den gewählten Channel, ohne Auswahl in den ${def.channelFallback}` : 'den gewählten Channel' }} und erwähnt die Person ({erwaehnung}).
+          </template>
+          <template v-else-if="showChannel">
+            Geht in den gewählten Channel, ohne Auswahl in den {{ def.channelFallback }}.
           </template>
           <template v-else-if="def.channelHint">
             Wohin: {{ def.channelHint }}.

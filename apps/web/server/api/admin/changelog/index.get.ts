@@ -13,7 +13,7 @@ export default defineEventHandler(async (event) => {
   return {
     ...(await loadChangelogEditor(db)),
     /** Discord-Kanal unter Verbindungen → Discord eingerichtet */
-    discordReady: Boolean(discord.enabled && tpl && discord.changelog.channelId),
+    discordReady: Boolean(discord.enabled && tpl && (tpl.channelId || discord.changelog.channelId)),
     githubReady: githubReady(cfg),
     repoUrl: githubReady(cfg) ? `https://github.com/${cfg.repo}` : '',
     /** Repos mit Thema und Farbe (Chips an Verweisen und im Eingang) */

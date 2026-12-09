@@ -111,7 +111,7 @@ export async function saveMessageConfigs(db: Db, actor: Actor, input: MessagesIn
     const empty = c.format === 'v2' ? !c.components.length : !c.text.trim() && !(c.embed && (c.embed.title.trim() || c.embed.description.trim()))
     if (empty) throw new ServiceError(`„${def.label}“ ist eingeschaltet, aber leer.`, 400)
     if (c.ping === 'role' && !c.pingRoleId) throw new ServiceError(`„${def.label}“: Bitte die Rolle für den Ping wählen.`, 400)
-    if (def.personal && c.delivery === 'channel' && !c.channelId && def.key !== 'person.personnel' && !def.channelFallback) throw new ServiceError(`„${def.label}“: Bitte einen Channel wählen oder Direktnachricht einstellen.`, 400)
+    if (def.personal && c.delivery === 'channel' && !c.channelId && !def.channelFallback) throw new ServiceError(`„${def.label}“: Bitte einen Channel wählen oder Direktnachricht einstellen.`, 400)
   }
   const prev = await loadMessageConfigs(db)
   const value = { version: 2, messages: normalizeMessageConfigs({ messages: input.messages }) }
