@@ -519,6 +519,13 @@
       "when": 1796807785597,
       "tag": "0075_acre_radios",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "5",
+      "when": 1796808247887,
+      "tag": "0076_slot_template_disabled",
+      "breakpoints": true
     }
   ]
 }

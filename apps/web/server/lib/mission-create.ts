@@ -75,7 +75,7 @@ export async function wizardData(db: Db, v: Viewer) {
     db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
       .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign)),
   ])
-  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
+  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, own: t.ownerMemberId !== null, disabled: t.disabled, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
   const presets = await loadPresets(db, null)
   const versions = await modsetVersions(db)
   const ownPresets = ownSlots ? await loadPresets(db, v.id) : []
@@ -89,8 +89,10 @@ export async function wizardData(db: Db, v: Viewer) {
     roles: master.roleList,
     areas: master.areas.map(a => ({ id: a.id, code: a.code, name: a.name, color: a.color })),
     limits: master.limits,
+    /** Deaktivierte Team-Vorlagen kommen mit (`disabled`), weil Entwürfe und Überarbeitungen sie als Bezug für „Bereich geändert“ brauchen; angeboten werden sie nicht */
     teamSets,
-    presets: presets.map(p => ({ ...p, own: false })).concat(ownPresets.map(p => ({ ...p, own: true }))),
+    /** Deaktivierte Presets werden nirgends mehr angeboten */
+    presets: presets.filter(p => !p.disabled).map(p => ({ ...p, own: false })).concat(ownPresets.filter(p => !p.disabled).map(p => ({ ...p, own: true }))),
     members,
     /** „Eigene Team-Vorlagen“: Gruppe/Trupp als eigene Vorlage speichern */
     canOwn: ownSlots,

@@ -31,6 +31,8 @@ export const teamSet = mysqlTable('team_set', {
   ownerMemberId: fk().references(() => member.id, { onDelete: 'cascade' }),
   /** Longrange-Netze (Funkplan); null = noch nie gesetzt */
   radio: json().$type<ListRadio>(),
+  /** Deaktiviert: bleibt gespeichert, wird bei der Missionserstellung aber nicht mehr angeboten */
+  disabled: flag(),
   sort: sortOrder(),
   createdAt: createdAt(),
 })
@@ -57,6 +59,8 @@ export const slotGroup = mysqlTable('slot_group', {
   note: varchar({ length: 512 }).notNull().default(''),
   /** Funk des Teams (Funkplan); null = keine Vorgabe */
   radio: json().$type<GroupRadio>(),
+  /** Nur Presets: deaktiviert = bleibt gespeichert, wird beim Missionsbau aber nicht mehr angeboten */
+  disabled: flag(),
   sort: sortOrder(),
 }, t => [
   index('slot_group_team_set_idx').on(t.teamSetId),

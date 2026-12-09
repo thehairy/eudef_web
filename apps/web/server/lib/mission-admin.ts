@@ -27,7 +27,7 @@ export async function templateData(db: Db, ownerMemberId: number | null) {
   const sets = await db.select().from(s.teamSet)
     .where(ownerMemberId === null ? isNull(s.teamSet.ownerMemberId) : eq(s.teamSet.ownerMemberId, ownerMemberId))
     .orderBy(asc(s.teamSet.sort), asc(s.teamSet.id))
-  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
+  const teamSets = await Promise.all(sets.map(async t => ({ id: t.id, name: t.name, isStandard: t.isStandard, disabled: t.disabled, radio: t.radio ?? null, groups: await loadSlotList(db, { teamSetId: t.id }) })))
   const presets = await loadPresets(db, ownerMemberId)
   const members = await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member)
     .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))
@@ -102,8 +102,20 @@ export async function setStandardTeamSet(db: Database, actor: Actor, id: number)
   return db.transaction(async (tx: Tx) => {
     const t = await ownedSet(tx, id, null)
     await tx.update(s.teamSet).set({ isStandard: false }).where(and(isNull(s.teamSet.ownerMemberId), ne(s.teamSet.id, id)))
-    await tx.update(s.teamSet).set({ isStandard: true }).where(eq(s.teamSet.id, id))
+    // Der Vorschlag muss angeboten werden: eine deaktivierte Vorlage wird dabei wieder aktiv
+    await tx.update(s.teamSet).set({ isStandard: true, disabled: false }).where(eq(s.teamSet.id, id))
     await audit(tx, actor, 'slots.teamset.standard', 'team_set', id, { name: t.name })
+  })
+}
+
+/** Team-Vorlage (de)aktivieren: deaktivierte bleiben gespeichert, werden beim Missionsbau aber nicht angeboten. Der Vorschlag bleibt immer aktiv. */
+export async function setTeamSetDisabled(db: Database, actor: Actor, ownerMemberId: number | null, id: number, disabled: boolean) {
+  return db.transaction(async (tx: Tx) => {
+    const t = await ownedSet(tx, id, ownerMemberId)
+    if (disabled && t.isStandard) throw new ServiceError('Die vorgeschlagene Vorlage lässt sich nicht deaktivieren. Mach erst eine andere zum Vorschlag.', 409)
+    if (t.disabled === disabled) return
+    await tx.update(s.teamSet).set({ disabled }).where(eq(s.teamSet.id, id))
+    await audit(tx, actor, `${ownerMemberId ? 'slots.own' : 'slots.teamset'}.${disabled ? 'disable' : 'enable'}`, 'team_set', id, { name: t.name })
   })
 }
 
@@ -123,6 +135,16 @@ export async function deletePreset(db: Database, actor: Actor, ownerMemberId: nu
   if (!g) throw new ServiceError('Preset nicht gefunden.', 404)
   await db.delete(s.slotGroup).where(eq(s.slotGroup.id, id))
   await audit(db, actor, ownerMemberId ? 'slots.own.preset.delete' : 'slots.preset.delete', 'slot_group', id, { name: g.name })
+}
+
+/** Preset (de)aktivieren: deaktivierte bleiben gespeichert, werden beim Missionsbau und im Zeus-Modus aber nicht angeboten */
+export async function setPresetDisabled(db: Database, actor: Actor, ownerMemberId: number | null, id: number, disabled: boolean) {
+  const [g] = await db.select().from(s.slotGroup).where(and(eq(s.slotGroup.id, id), isNull(s.slotGroup.teamSetId), isNull(s.slotGroup.missionId),
+    ownerMemberId === null ? isNull(s.slotGroup.ownerMemberId) : eq(s.slotGroup.ownerMemberId, ownerMemberId)))
+  if (!g) throw new ServiceError('Preset nicht gefunden.', 404)
+  if (g.disabled === disabled) return
+  await db.update(s.slotGroup).set({ disabled }).where(eq(s.slotGroup.id, id))
+  await audit(db, actor, `${ownerMemberId ? 'slots.own.preset' : 'slots.preset'}.${disabled ? 'disable' : 'enable'}`, 'slot_group', id, { name: g.name })
 }
 
 export interface LimitInput {
