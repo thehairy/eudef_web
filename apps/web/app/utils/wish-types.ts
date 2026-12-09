@@ -1,5 +1,5 @@
 /** Antwort-Formen der Wünsche-API (Board und eigene Tickets) */
-import type { WishClient, WishKind, WishPriority, WishPullState, WishStatus } from '@eudef/domain'
+import type { TicketCheckItem, TicketConfig, TicketFieldValue, TicketLinkView, WishClient, WishKind, WishPriority, WishPullState, WishStatus } from '@eudef/domain'
 
 export interface WishPull {
   number: number
@@ -51,10 +51,56 @@ export interface BoardWish {
   pulls: WishPull[]
   entries: WishEntry[]
   files: WishFileInfo[]
+  /** Spalte im Board (Stage aus der Konfiguration); `status` ist der Grundstand, den die Person sieht */
+  stage: string
+  component: string | null
+  labels: string[]
+  fields: Record<string, TicketFieldValue>
+  checklist: TicketCheckItem[]
+  epicId: number | null
+  releaseId: number | null
+  /** Kalendertag JJJJ-MM-TT */
+  dueOn: string | null
+  points: number | null
+  /** Reihenfolge im Backlog (0 = noch nie sortiert) */
+  rank: number
+  watcherIds: number[]
+  links: TicketLink[]
+}
+
+export interface TicketLink {
+  view: TicketLinkView
+  label: string
+  id: number
+  key: string
+  title: string
+  status: WishStatus
+  stage: string
+}
+
+export interface TicketEpic {
+  id: number
+  key: string
+  title: string
+  color: string
+  body: string
+  closed: boolean
+}
+
+export interface TicketRelease {
+  id: number
+  name: string
+  note: string
+  state: 'next' | 'planned' | 'live'
+  plannedFor: string | null
+  liveAt: string | null
 }
 
 export interface BoardData {
   counts: Record<WishStatus, number>
+  config: TicketConfig
+  epics: TicketEpic[]
+  releases: TicketRelease[]
   superusers: { id: number, name: string }[]
   wishes: BoardWish[]
 }
