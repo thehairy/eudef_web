@@ -505,6 +505,13 @@
       "when": 1796805238220,
       "tag": "0072_wish_jira",
       "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "5",
+      "when": 1796807372715,
+      "tag": "0073_slot_template_disabled",
+      "breakpoints": true
     }
   ]
 }

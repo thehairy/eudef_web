@@ -10,8 +10,8 @@ import {
   approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setGroupOpen, setReserve, setSignup,
   takeOverSlot, takeSlot, type Viewer, zeusAssign,
 } from '../../server/lib/mission-actions.ts'
-import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, templateData } from '../../server/lib/mission-admin.ts'
-import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
+import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, setPresetDisabled, setStandardTeamSet, setTeamSetDisabled, templateData } from '../../server/lib/mission-admin.ts'
+import { createMission, type MissionCreateInput, wizardData } from '../../server/lib/mission-create.ts'
 import { loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionList, missionPage } from '../../server/lib/mission-view.ts'
 
@@ -397,6 +397,43 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect((await templateData(db, null)).teamSets.map(t => t.id)).not.toContain(setId)
     await expectError(deleteTeamSet(db, b, b.id, setId), 404)
     await deleteTeamSet(db, a, a.id, setId)
+  })
+
+  it('Vorlagen deaktivieren: bleiben in der Verwaltung, Presets fehlen beim Missionsbau, der Vorschlag bleibt aktiv', async () => {
+    const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
+    const a = { id: ids.muster!, callsign: `${tag}-muster` }
+    const { id: setId } = await saveTeamSet(db, actor, null, { name: `${tag} Abschaltbar`, groups: baseGroups() })
+    const { id: presetId } = await savePresetGroup(db, actor, null, group('panzer', 'Panzer', [slot(ids.rifle!)]))
+    const { id: ownPresetId } = await savePresetGroup(db, a, a.id, group('heli', 'Heli', [slot(ids.rifle!)]))
+    await setTeamSetDisabled(db, actor, null, setId, true)
+    await setPresetDisabled(db, actor, null, presetId, true)
+    await setPresetDisabled(db, a, a.id, ownPresetId, true)
+    // Verwaltung zeigt sie weiter, markiert
+    const admin = await templateData(db, null)
+    expect(admin.teamSets.find(t => t.id === setId)?.disabled).toBe(true)
+    expect(admin.presets.find(p => p.id === presetId)?.disabled).toBe(true)
+    expect((await templateData(db, a.id)).presets.find(p => p.id === ownPresetId)?.disabled).toBe(true)
+    // Missionsbau: Vorlage als Bezug markiert dabei, Presets gar nicht
+    const wiz = await wizardData(db, viewer('muster', ['mission.create', 'slots.own']))
+    expect(wiz.teamSets.find(t => t.id === setId)?.disabled).toBe(true)
+    expect(wiz.presets.map(p => p.id)).not.toContain(presetId)
+    expect(wiz.presets.map(p => p.id)).not.toContain(ownPresetId)
+    // Speichern ändert den Schalter nicht
+    await savePresetGroup(db, actor, null, { ...group('panzer', 'Panzer 2', [slot(ids.rifle!)]), id: presetId })
+    expect((await templateData(db, null)).presets.find(p => p.id === presetId)?.disabled).toBe(true)
+    // Fremde dürfen nicht, der Vorschlag lässt sich nicht deaktivieren und wird beim Vorschlagen wieder aktiv
+    await expectError(setPresetDisabled(db, viewer('probe'), ids.probe!, ownPresetId, false), 404)
+    let [std] = await db.select({ id: s.teamSet.id }).from(s.teamSet).where(and(isNull(s.teamSet.ownerMemberId), eq(s.teamSet.isStandard, true)))
+    if (!std) std = { id: await insertId(db.insert(s.teamSet).values({ name: `${tag} Standard`, isStandard: true })) }
+    await expectError(setTeamSetDisabled(db, actor, null, std.id, true), 409, 'Vorschlag')
+    await setStandardTeamSet(db, actor, setId)
+    expect((await templateData(db, null)).teamSets.find(t => t.id === setId)).toMatchObject({ isStandard: true, disabled: false })
+    await setStandardTeamSet(db, actor, std.id)
+    // Wieder aktivieren
+    await setPresetDisabled(db, actor, null, presetId, false)
+    expect((await wizardData(db, viewer('muster', ['mission.create']))).presets.map(p => p.id)).toContain(presetId)
+    await deleteTeamSet(db, actor, null, setId)
+    await db.delete(s.slotGroup).where(inArray(s.slotGroup.id, [presetId, ownPresetId]))
   })
 
   it('feste Inhaber aus der Vorlage standardmäßig übernehmen, ohne „Feste Slots verwenden“ nicht', async () => {
