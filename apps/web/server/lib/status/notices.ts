@@ -4,7 +4,7 @@
  * nächsten Takt (Beginn, sobald die Meldung läuft; Ende, sobald sie vorbei ist).
  */
 import { eq, schema as s } from '@eudef/db'
-import { NOTICE_KINDS, STATUS_SERVICES } from '@eudef/domain'
+import { isGameserverKey, NOTICE_KINDS, STATUS_SERVICES } from '@eudef/domain'
 import { z } from 'zod'
 import { type Actor, ServiceError } from '../member-admin.ts'
 import type { Db } from '../people.ts'
@@ -13,7 +13,8 @@ export const NoticeInput = z.object({
   kind: z.enum(NOTICE_KINDS),
   title: z.string().trim().min(3, 'Bitte einen Titel eingeben.').max(160),
   body: z.string().trim().max(4000),
-  services: z.array(z.enum(STATUS_SERVICES)).min(1, 'Bitte mindestens einen Dienst auswählen.'),
+  /** Feste Dienste oder `gs:<id>` je Gameserver */
+  services: z.array(z.string().refine(k => (STATUS_SERVICES as readonly string[]).includes(k) || isGameserverKey(k), 'Unbekannter Dienst.')).min(1, 'Bitte mindestens einen Dienst auswählen.'),
   startsAt: z.coerce.date(),
   endsAt: z.coerce.date().nullable(),
   discordPost: z.boolean(),

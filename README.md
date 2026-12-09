@@ -167,7 +167,7 @@ Modset (Phase 8): `--missions` und der volle Import übernehmen auch das Modset 
 Portal schon gespeichert (05.1 „Modset bearbeiten“), bleibt es mit Hinweis unverändert; `--force-modset` überschreibt es.
 
 Lexikon & Technik (05): TeamSpeak und Gameserver kommen aus `NUXT_PUBLIC_TEAMSPEAK_ADDRESS`,
-`NUXT_PUBLIC_GAMESERVER_ADDRESS` (mit Port) und `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (Discord-Kanal mit dem Passwort).
+Gameserver im Adminpanel › Verbindungen › Gameserver (`NUXT_PUBLIC_GAMESERVER_ADDRESS` nur noch als einmalige Übernahme) und `NUXT_PUBLIC_GAMESERVER_PASSWORD_CHANNEL` (Discord-Kanal mit dem Passwort).
 Der Skilltree (05.2) bettet `NUXT_PUBLIC_SKILLTREE_URL` (Standard `https://lms.eudef.eu`) als iFrame ein.
 Die Guides pflegt im Portal, wer „Modset & optionale Mods bearbeiten“ hat; den Changelog (07) pflegen Superuser.
 

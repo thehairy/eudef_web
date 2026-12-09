@@ -6,10 +6,12 @@
  */
 import { and, eq, gte, inArray, isNull, lt, notInArray, or, schema as s, type Database } from '@eudef/db'
 import {
-  formatOutage, gameserverOffAllowed, maintenanceActive, nextServiceState, NOTICE_KIND_LABEL, noticePhase, type ProbeContext,
-  STATUS_SAMPLE_RETENTION_DAYS, STATUS_SERVICE_LABEL, STATUS_SERVICES, type StatusServiceKey, type StatusState, statusTransition,
+  formatOutage, gameserverIdOf, gameserverKey, gameserverOffAllowed, gameserverQueryPort, maintenanceActive, missionGameserver, nextServiceState,
+  NOTICE_KIND_LABEL, noticePhase, type ProbeContext, STATUS_SAMPLE_RETENTION_DAYS, STATUS_SERVICE_LABEL, STATUS_SERVICES, type StatusServiceKey,
+  type StatusState, statusTransition,
 } from '@eudef/domain'
 import { buildMessage, messageConfig } from '../discord-messages.ts'
+import { ensureLegacyGameserver, type GameServerRow, listGameservers } from '../gameservers.ts'
 import { loadStoredSettings } from '../discord-settings.ts'
 import { notifyMembers, resolveAudience } from '../notifications.ts'
 import { enqueuePost } from '../outbox.ts'
@@ -17,11 +19,18 @@ import type { Db } from '../people.ts'
 import { loadSkilltree } from '../skilltree.ts'
 import type { TsEnvDefaults } from '../teamspeak/config.ts'
 import { type Probe, probeGameserver, probeHttp, probePortal, probeTeamspeak, type ProbeResult } from './probes.ts'
-import { gameserverTarget, loadStatusSettings, type StatusEnv, type StatusSettings } from './settings.ts'
+import { loadStatusSettings, type StatusEnv, type StatusSettings } from './settings.ts'
 
 export interface StatusDeps {
-  /** Für Tests: Prüfungen ersetzen */
-  probes?: Partial<Record<StatusServiceKey, Probe>>
+  /** Für Tests: Prüfungen ersetzen (Schlüssel wie im Status, Gameserver `gs:<id>`) */
+  probes?: Partial<Record<string, Probe>>
+}
+
+/** Anzeigename eines Dienstes; Gameserver mit ihrem Namen */
+export function statusLabel(key: string, servers: readonly Pick<GameServerRow, 'id' | 'name'>[]): string {
+  const gs = gameserverIdOf(key)
+  if (gs !== null) return servers.find(x => x.id === gs)?.name ?? 'Gameserver'
+  return STATUS_SERVICE_LABEL[key as StatusServiceKey] ?? key
 }
 
 type NoticeRow = typeof s.statusNotice.$inferSelect
@@ -32,10 +41,14 @@ async function openNotices(db: Db, now: Date): Promise<NoticeRow[]> {
   return db.select().from(s.statusNotice).where(or(isNull(s.statusNotice.resolvedAt), gte(s.statusNotice.resolvedAt, recent)))
 }
 
-function buildProbes(db: Database, st: StatusSettings, env: StatusEnv, ts: TsEnvDefaults, skilltreeUrl: string, now: Date): Record<StatusServiceKey, Probe | null> {
+function buildProbes(db: Database, st: StatusSettings, servers: readonly GameServerRow[], ts: TsEnvDefaults, skilltreeUrl: string, now: Date): Record<string, Probe | null> {
+  const games = Object.fromEntries(servers.filter(x => x.statusCheck && !x.disabled).map(x => [
+    gameserverKey(x.id),
+    st.gameserver.enabled ? () => probeGameserver({ host: x.host, port: gameserverQueryPort(x) }, { players: st.gameserver.playerList }) : null,
+  ]))
   return {
     teamspeak: st.teamspeak.enabled ? () => probeTeamspeak(db, ts, now) : null,
-    gameserver: st.gameserver.enabled ? () => probeGameserver(gameserverTarget(st, env), { players: st.gameserver.playerList }) : null,
+    ...games,
     skilltree: st.skilltree.enabled
       ? async () => {
         const [row] = await db.select({ info: s.statusService.info }).from(s.statusService).where(eq(s.statusService.key, 'skilltree'))
@@ -54,24 +67,29 @@ async function managers(db: Db) {
 
 export async function runStatusCheck(db: Database, env: StatusEnv, ts: TsEnvDefaults, siteUrl: string, now = new Date(), deps: StatusDeps = {}) {
   const st = await loadStatusSettings(db)
+  await ensureLegacyGameserver(db, env)
+  const servers = await listGameservers(db)
   const skilltree = st.skilltree.url || (await loadSkilltree(db, { defaultUrl: env.skilltreeUrl, secretKey: '' })).url
-  const probes = { ...buildProbes(db, st, env, ts, skilltree, now), ...deps.probes }
+  const probes: Record<string, Probe | null | undefined> = { ...buildProbes(db, st, servers, ts, skilltree, now), ...deps.probes }
   const notices = await openNotices(db, now)
 
-  // Einsatzfenster für den Gameserver: veröffentlichte Missionen von gestern bis morgen
-  let offAllowed = false
+  // Einsatzfenster je Gameserver: veröffentlichte Missionen von gestern bis morgen auf diesem Server (ohne Wahl: Standard)
+  const offAllowed = new Map<number, boolean>()
   if (st.gameserver.offWithoutEvent) {
     const from = new Date(now.getTime() - 36 * 3_600_000)
     const to = new Date(now.getTime() + 36 * 3_600_000)
-    const rows = await db.select({ status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt }).from(s.mission)
+    const rows = await db.select({ status: s.mission.status, startsAt: s.mission.startsAt, endsAt: s.mission.endsAt, closedAt: s.mission.closedAt, gameServerId: s.mission.gameServerId }).from(s.mission)
       .where(and(inArray(s.mission.status, ['published', 'ended']), or(gte(s.mission.endsAt, from), isNull(s.mission.closedAt)), lt(s.mission.startsAt, to)))
-    // Überzogene, noch nicht beendete Missionen zählen bis jetzt als Einsatz
-    const missions = rows.map(m => ({ startsAt: m.startsAt, endsAt: m.status === 'published' && !m.closedAt && m.endsAt < now ? now : m.endsAt }))
-    offAllowed = gameserverOffAllowed(missions, now, st.gameserver.leadHours)
+    for (const srv of servers) {
+      // Überzogene, noch nicht beendete Missionen zählen bis jetzt als Einsatz
+      const missions = rows.filter(m => missionGameserver(servers, m.gameServerId)?.id === srv.id)
+        .map(m => ({ startsAt: m.startsAt, endsAt: m.status === 'published' && !m.closedAt && m.endsAt < now ? now : m.endsAt }))
+      offAllowed.set(srv.id, gameserverOffAllowed(missions, now, st.gameserver.leadHours))
+    }
   }
 
-  const keys = STATUS_SERVICES.filter(k => probes[k])
-  const results = await Promise.all(keys.map(async (k): Promise<[StatusServiceKey, ProbeResult | null]> => {
+  const keys = [...STATUS_SERVICES, ...Object.keys(probes).filter(k => gameserverIdOf(k) !== null)].filter(k => probes[k])
+  const results = await Promise.all(keys.map(async (k): Promise<[string, ProbeResult | null]> => {
     try {
       return [k, await probes[k]!()]
     }
@@ -90,7 +108,8 @@ export async function runStatusCheck(db: Database, env: StatusEnv, ts: TsEnvDefa
   for (const [key, res] of results) {
     if (!res) continue
     const prev = prevRows.get(key)
-    const ctx: ProbeContext = { maintenance: maintenanceActive(notices, key, now), offAllowed: key === 'gameserver' && offAllowed }
+    const gsId = gameserverIdOf(key)
+    const ctx: ProbeContext = { maintenance: maintenanceActive(notices, key, now), offAllowed: gsId !== null && (offAllowed.get(gsId) ?? false) }
     const next = nextServiceState(prev ? { state: prev.state, failCount: prev.failCount } : null, res.outcome, ctx)
     const transition = statusTransition(prev?.state ?? null, next.state)
     const changed = !prev || prev.state !== next.state
@@ -98,7 +117,7 @@ export async function runStatusCheck(db: Database, env: StatusEnv, ts: TsEnvDefa
     const info = res.outcome === 'fail' && prev?.info ? { ...prev.info, stale: true } : res.info
     let noticeId = prev?.noticeId ?? null
 
-    if (transition === 'down') noticeId = await openOutage(db, st, key, prev?.lastOkAt ?? null, now)
+    if (transition === 'down') noticeId = await openOutage(db, st, key, statusLabel(key, servers), prev?.lastOkAt ?? null, now)
     if (transition === 'recovered' && noticeId) {
       await closeOutage(db, noticeId, next.state, now)
       noticeId = null
@@ -120,13 +139,12 @@ export async function runStatusCheck(db: Database, env: StatusEnv, ts: TsEnvDefa
     out[key] = next.state
   }
 
-  const posted = await postNotices(db, st, siteUrl, now)
+  const posted = await postNotices(db, st, servers, siteUrl, now)
   return { states: out, posted }
 }
 
 /** Ausfall erkannt: automatische Störungsmeldung, Glocke an die Zuständigen; Discord über postNotices */
-async function openOutage(db: Db, st: StatusSettings, key: StatusServiceKey, lastOkAt: Date | null, now: Date): Promise<number> {
-  const label = STATUS_SERVICE_LABEL[key]
+async function openOutage(db: Db, st: StatusSettings, key: string, label: string, lastOkAt: Date | null, now: Date): Promise<number> {
   const [res] = await db.insert(s.statusNotice).values({
     kind: 'incident',
     title: `${label} nicht erreichbar`,
@@ -175,7 +193,7 @@ function discordTimeTag(d: Date) {
  * Discord und Glocke für Meldungen: Beginn, sobald sie läuft; Ende (nur mit „Entwarnung posten“), sobald sie vorbei ist.
  * Ohne Bot bzw. Channel passiert nichts und es wird auch nichts nachgeholt.
  */
-async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Date) {
+async function postNotices(db: Db, st: StatusSettings, servers: readonly GameServerRow[], siteUrl: string, now: Date) {
   const discord = await loadStoredSettings(db)
   const [startTpl, endTpl] = await Promise.all([messageConfig(db, 'portal.statusStart'), messageConfig(db, 'portal.statusEnd')])
   // Channel aus der Nachricht, sonst aus Verbindungen → Status; die Entwarnung ohne eigenen Channel dorthin, wo die Meldung stand
@@ -191,7 +209,7 @@ async function postNotices(db: Db, st: StatusSettings, siteUrl: string, now: Dat
   const link = siteUrl ? `${siteUrl.replace(/\/$/, '')}/portal/status` : ''
   for (const n of list) {
     const phase = noticePhase(n, now)
-    const services = n.services.map(k => STATUS_SERVICE_LABEL[k as StatusServiceKey] ?? k).join(', ')
+    const services = n.services.map(k => statusLabel(k, servers)).join(', ')
     if (n.notifyAll && !n.notifiedAt && phase !== 'planned') {
       if (phase === 'active') {
         const ids = await resolveAudience(db, null)

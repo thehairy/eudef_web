@@ -5,7 +5,7 @@
  * - Prüfungen, Discord bei Ausfall und öffentliche Seite (nur Superuser).
  * Prüfung jede Minute im Hintergrund-Takt; ausgefallen erst nach 3 Fehlversuchen in Folge.
  */
-import { NOTICE_KIND_LABEL, NOTICE_KINDS, type NoticeKind, STATUS_SERVICE_LABEL, STATUS_SERVICES, type StatusServiceKey } from '@eudef/domain'
+import { NOTICE_KIND_LABEL, NOTICE_KINDS, type NoticeKind } from '@eudef/domain'
 import type { NoticeData } from '~/components/status/Notices.vue'
 import { apiError } from '~/utils/format'
 
@@ -56,14 +56,15 @@ function roundedNow(addMin = 0) {
   return d
 }
 
-interface Draft { id: number | null, kind: NoticeKind, title: string, body: string, services: StatusServiceKey[], startsAt: string, endsAt: string, discordPost: boolean, notifyAll: boolean }
+interface Draft { id: number | null, kind: NoticeKind, title: string, body: string, services: string[], startsAt: string, endsAt: string, discordPost: boolean, notifyAll: boolean }
 function emptyDraft(): Draft {
   return {
     id: null,
     kind: 'maintenance',
     title: '',
     body: '',
-    services: ['gameserver'],
+    // Vorauswahl: der erste Gameserver (Standard), sonst TeamSpeak
+    services: [data.value?.serviceOptions.find(o => o.key.startsWith('gs:'))?.key ?? 'teamspeak'],
     startsAt: toLocal(roundedNow(60)),
     endsAt: toLocal(roundedNow(120)),
     discordPost: !!data.value?.settings?.discord.channelId,
@@ -77,7 +78,7 @@ watch(() => draft.value.kind, (k) => {
     draft.value.endsAt = ''
   }
 })
-function toggleService(k: StatusServiceKey) {
+function toggleService(k: string) {
   const list = draft.value.services
   draft.value.services = list.includes(k) ? list.filter(x => x !== k) : [...list, k]
 }
@@ -128,12 +129,6 @@ const cfg = computed(() => form.value as Settings)
 watch(() => data.value?.settings, (st) => {
   form.value = st ? JSON.parse(JSON.stringify(st)) as Settings : null
 }, { immediate: true })
-const queryPort = computed({
-  get: () => (form.value?.gameserver.queryPort ?? '') as number | '',
-  set: (v) => {
-    if (form.value) form.value.gameserver.queryPort = v === '' || v === null ? null : Number(v)
-  },
-})
 const saveSettings = () => form.value && call('settings', () => $fetch('/api/admin/status/settings', { method: 'POST', body: form.value }), 'Einstellungen gespeichert. Wirkt ab dem nächsten Takt.')
 
 /* Discord: Channels und Rollen zur Auswahl (wie unter Verbindungen › Discord) */
@@ -255,14 +250,14 @@ const notices = computed(() => data.value?.page.notices ?? [])
                 Betrifft
                 <div class="flex flex-wrap gap-1.5">
                   <EuButton
-                    v-for="k in STATUS_SERVICES"
-                    :key="k"
+                    v-for="o in data.serviceOptions"
+                    :key="o.key"
                     size="s"
-                    :aria-pressed="draft.services.includes(k)"
-                    :data-testid="`status-svc-${k}`"
-                    @click="toggleService(k)"
+                    :aria-pressed="draft.services.includes(o.key)"
+                    :data-testid="`status-svc-${o.key}`"
+                    @click="toggleService(o.key)"
                   >
-                    {{ STATUS_SERVICE_LABEL[k] }}
+                    {{ o.label }}
                   </EuButton>
                 </div>
               </div>
@@ -424,34 +419,17 @@ const notices = computed(() => data.value?.page.notices ?? [])
                 >
                   Prüfen
                 </EuCheckLabel>
-                <div class="flex flex-wrap gap-3">
-                  <EuField
-                    label="Adresse"
-                    :hint="data.defaults.gameserver ? `leer = ${data.defaults.gameserver.split(':')[0]} aus NUXT_PUBLIC_GAMESERVER_ADDRESS` : 'IP oder Name, ohne Port'"
-                  >
-                    <EuInput
-                      v-model="cfg.gameserver.host"
-                      size="s"
-                      maxlength="255"
-                      class="w-56"
-                      data-testid="status-game-host"
-                    />
-                  </EuField>
-                  <EuField
-                    label="Abfrage-Port"
-                    :hint="data.defaults.gameserver ? `leer = ${data.defaults.gameserver.split(':')[1]} (Spielport + 1)` : 'Spielport + 1, meist 2303'"
-                  >
-                    <EuInput
-                      v-model="queryPort"
-                      size="s"
-                      type="number"
-                      min="1"
-                      max="65535"
-                      class="w-28"
-                      data-testid="status-game-port"
-                    />
-                  </EuField>
-                </div>
+                <span
+                  class="text-[12px] text-ink-dim"
+                  data-testid="status-game-servers"
+                >
+                  {{ data.defaults.gameservers ? `${data.defaults.gameservers} mit „Status prüfen“.` : 'Noch kein Server mit „Status prüfen“.' }}
+                  Server, Adressen und Abfrage-Ports unter
+                  <NuxtLink
+                    to="/portal/admin/gameserver"
+                    class="text-accent-text"
+                  >Verbindungen › Gameserver</NuxtLink>.
+                </span>
                 <EuCheckLabel v-model="cfg.gameserver.offWithoutEvent">
                   Aus ohne Einsatz ist normal (zählt als „Aus“, kein Alarm)
                 </EuCheckLabel>

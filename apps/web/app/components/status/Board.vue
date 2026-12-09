@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Ganze Statusseite: Gesamtstatus, Dienste, Meldungen. Für 05.3 (Mitglieder) und /status (öffentlich). */
-import type { OverallState } from '@eudef/domain'
+import { isGameserverKey, type OverallState } from '@eudef/domain'
 import type { NoticeData } from './Notices.vue'
 import type { ServiceData } from './Service.vue'
 import { fmtWhen } from '~/utils/format'
@@ -14,7 +14,7 @@ const banner = computed(() => {
   const d = props.data
   const bad = (st: string) => d.services.filter(s => s.state === st).map(s => s.label)
   const names = (list: string[]) => list.join(', ').replace(/, ([^,]*)$/, ' und $1')
-  const offGame = d.services.some(s => s.key === 'gameserver' && s.state === 'off')
+  const offGame = d.services.some(s => isGameserverKey(s.key) && s.state === 'off')
   switch (d.overall) {
     case 'down': return { state: 'down' as const, title: `Störung: ${names(bad('down'))}`, sub: d.services.length > bad('down').length ? 'Alle anderen Dienste laufen.' : 'Kein Dienst erreichbar.' }
     case 'maint': return { state: 'maint' as const, title: `Wartung: ${names(bad('maint'))}`, sub: 'Details in den Meldungen unten.' }

@@ -3,11 +3,13 @@
  * Karte eines Dienstes auf der Statusseite: Zustand, Kennzahlen, Aktion (Verbinden, IP kopieren …) und Verlauf.
  * Öffentlich ohne Adressen, Namen und Fehlertexte (die liefert der Server dort gar nicht erst).
  */
-import { STATUS_STATE_LABEL, type StatusServiceKey, type StatusState } from '@eudef/domain'
+import { isGameserverKey, STATUS_STATE_LABEL, type StatusState } from '@eudef/domain'
 import { fmtAgo, fmtWhen } from '~/utils/format'
 
 export interface ServiceData {
-  key: StatusServiceKey
+  /** 'teamspeak', 'skilltree', 'portal' oder `gs:<id>` je Gameserver */
+  key: string
+  serverId: number | null
   label: string
   state: StatusState
   since: string
@@ -26,12 +28,13 @@ const info = computed(() => props.service.info)
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null)
 const str = (v: unknown) => (typeof v === 'string' && v ? v : null)
 
-const KIND: Record<StatusServiceKey, string> = {
+const KIND: Record<string, string> = {
   teamspeak: 'TeamSpeak 3 · ServerQuery',
-  gameserver: 'Arma 3 · Steam-Abfrage',
   skilltree: 'Lernplattform · HTTPS-Abruf',
   portal: 'Panel · Eigenprüfung',
 }
+const game = computed(() => isGameserverKey(props.service.key))
+const kindText = computed(() => (game.value ? 'Arma 3 · Steam-Abfrage' : KIND[props.service.key] ?? ''))
 
 const uptime = (sec: number | null) => {
   if (!sec) return null
@@ -44,7 +47,7 @@ interface Kv { label: string, value: string, big?: boolean, unit?: string }
 const kv = computed<Kv[]>(() => {
   const i = info.value
   const up = props.service.state === 'ok' || props.service.state === 'slow' || props.service.state === 'maint'
-  switch (props.service.key) {
+  switch (game.value ? 'gameserver' : props.service.key) {
     case 'teamspeak': {
       const out: Kv[] = []
       if (num(i.online) !== null) out.push({ label: 'Personen', value: String(i.online), big: true, unit: num(i.max) && !pub.value ? `/ ${i.max}` : undefined })
@@ -96,7 +99,7 @@ const why = computed(() => {
   const since = fmtWhen(s.since)
   if (s.state === 'down') {
     if (pub.value) return `Seit ${since} nicht erreichbar. Wir kümmern uns.`
-    const last = s.key === 'gameserver' && str(info.value.mission) ? ` Letzter Stand: ${str(info.value.mission)}${num(info.value.players) !== null ? `, ${info.value.players} Spieler` : ''}.` : ''
+    const last = game.value && str(info.value.mission) ? ` Letzter Stand: ${str(info.value.mission)}${num(info.value.players) !== null ? `, ${info.value.players} Spieler` : ''}.` : ''
     return `Seit ${since} nicht erreichbar (${fmtAgo(s.since).replace(/^vor /, '')}).${last}`
   }
   if (s.state === 'maint') return 'Wartung läuft, siehe Meldungen unten.'
@@ -114,7 +117,7 @@ const tsJoin = computed(() => {
   const [host, port] = tsAddr.value.split(':')
   return host ? `ts3server://${host}${port ? `?port=${port}` : ''}` : ''
 })
-const server = computed(() => String(config.public.gameserverAddress || ''))
+const server = computed(() => str(info.value.address) ?? '')
 const channel = computed(() => String(config.public.gameserverPasswordChannel || ''))
 const copied = ref(false)
 async function copyIp() {
@@ -145,7 +148,7 @@ async function copyIp() {
           v-if="!pub"
           class="mt-0.5 font-mono text-[11px] tracking-[0.04em] text-ink-dim"
         >
-          {{ KIND[service.key] }}
+          {{ kindText }}
         </div>
       </div>
       <StatusChip
@@ -242,7 +245,7 @@ async function copyIp() {
           </EuButton>
           <span class="font-mono text-[11px] text-ink-dim">{{ tsAddr }}</span>
         </template>
-        <template v-else-if="service.key === 'gameserver' && server">
+        <template v-else-if="game && server">
           <EuButton
             size="s"
             @click="copyIp"
@@ -254,7 +257,7 @@ async function copyIp() {
               IP kopieren
             </template>
           </EuButton>
-          <span class="font-mono text-[11px] text-ink-dim">{{ server }} · {{ channel ? `Passwort im Discord-Kanal ${channel}` : 'Passwort im Discord' }}</span>
+          <span class="font-mono text-[11px] text-ink-dim">{{ server }} · Passwort auf der Missionsseite{{ channel ? ` bzw. im Discord-Kanal ${channel}` : '' }}</span>
         </template>
         <template v-else-if="service.key === 'skilltree'">
           <EuButton

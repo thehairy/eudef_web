@@ -7,13 +7,28 @@ import { berlinDate, type IsoDate, toBerlin } from './time.ts'
 
 export const STATUS_SETTING = 'status'
 
-export const STATUS_SERVICES = ['teamspeak', 'gameserver', 'skilltree', 'portal'] as const
+/**
+ * Feste Dienste. Dazu kommt je Arma-3-Server mit „Status prüfen“ ein eigener Dienst `gs:<id>` (gameserver.ts), seit
+ * 09.12.2026 statt des einen Dienstes „gameserver“.
+ */
+export const STATUS_SERVICES = ['teamspeak', 'skilltree', 'portal'] as const
 export type StatusServiceKey = (typeof STATUS_SERVICES)[number]
 export const STATUS_SERVICE_LABEL: Record<StatusServiceKey, string> = {
   teamspeak: 'TeamSpeak',
-  gameserver: 'Gameserver',
   skilltree: 'Skilltree',
   portal: 'Portal',
+}
+
+/** Bisheriger Schlüssel des einen Gameservers (vor 09.12.2026); wird beim ersten Lauf auf `gs:<id>` umgeschrieben */
+export const LEGACY_GAMESERVER_KEY = 'gameserver'
+
+/** Reihenfolge auf der Statusseite: TeamSpeak, Gameserver (in Server-Reihenfolge), Skilltree, Portal */
+export function statusKeyRank(key: string): number {
+  if (key === 'teamspeak') return 0
+  if (key.startsWith('gs:')) return 1
+  if (key === 'skilltree') return 2
+  if (key === 'portal') return 3
+  return 4
 }
 
 /**
@@ -204,7 +219,7 @@ export function noticeEnd(n: NoticeTiming, now: Date): Date | null {
 }
 
 /** Läuft für diesen Dienst gerade eine Wartung? */
-export function maintenanceActive(notices: readonly (NoticeTiming & { services: readonly string[] })[], service: StatusServiceKey, now: Date): boolean {
+export function maintenanceActive(notices: readonly (NoticeTiming & { services: readonly string[] })[], service: string, now: Date): boolean {
   return notices.some(n => n.kind === 'maintenance' && n.services.includes(service) && noticePhase(n, now) === 'active')
 }
 

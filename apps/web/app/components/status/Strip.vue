@@ -1,5 +1,7 @@
 <script setup lang="ts">
 /** Dashboard „Jetzt“: eine Zeile mit allen geprüften Diensten, Link zu 05.3 Serverstatus */
+import { isGameserverKey } from '@eudef/domain'
+
 const { data } = useStatusSummary()
 function text(s: { key: string, label: string, state: string, online: number | null, players: number | null, max: number | null }) {
   if (s.state === 'down') return `${s.label} · weg`
@@ -8,7 +10,7 @@ function text(s: { key: string, label: string, state: string, online: number | n
   if (s.state === 'unknown') return `${s.label} · ?`
   if (s.state === 'slow') return `${s.label} · ${s.key === 'portal' ? 'gestört' : 'langsam'}`
   if (s.key === 'teamspeak' && s.online !== null) return `${s.label} · ${s.online} online`
-  if (s.key === 'gameserver' && s.players !== null) return `${s.label} · ${s.players}${s.max ? `/${s.max}` : ''}`
+  if (isGameserverKey(s.key) && s.players !== null) return `${s.label} · ${s.players}${s.max ? `/${s.max}` : ''}`
   return s.label
 }
 </script>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /** Hinweis über der Dashboard-Karte, wenn ein Dienst ausgefallen ist, eine Wartung läuft oder etwas langsam ist */
-import { STATUS_SERVICE_LABEL, type StatusServiceKey, type StatusState } from '@eudef/domain'
+import type { StatusState } from '@eudef/domain'
 import { fmtWhen } from '~/utils/format'
 
 const { data } = useStatusSummary()
@@ -11,7 +11,7 @@ const alert = computed((): { state: StatusState, text: string } | null => {
   const down = d.services.filter(s => s.state === 'down')
   if (down.length) return { state: 'down', text: `Störung: ${down.map(s => s.label).join(', ')} nicht erreichbar seit ${fmtWhen(down[0]!.since)}.` }
   const maint = d.notices.find(n => n.kind === 'maintenance')
-  if (maint) return { state: 'maint', text: `Wartung: ${maint.title}${maint.endsAt ? ` bis ca. ${tf.format(new Date(maint.endsAt))}` : ''} (${maint.services.map(k => STATUS_SERVICE_LABEL[k as StatusServiceKey] ?? k).join(', ')}).` }
+  if (maint) return { state: 'maint', text: `Wartung: ${maint.title}${maint.endsAt ? ` bis ca. ${tf.format(new Date(maint.endsAt))}` : ''} (${maint.serviceLabels.join(', ')}).` }
   const inc = d.notices.find(n => n.kind === 'incident')
   if (inc) return { state: 'down', text: `Störung: ${inc.title}.` }
   const slow = d.services.filter(s => s.state === 'slow')
