@@ -29,6 +29,9 @@ export async function loadRadioDevices(db: Db): Promise<RadioDevice[]> {
     recMax: r.recMax,
     blocks: r.blocks,
     channels: r.channels,
+    stepKhz: r.stepKhz,
+    channelLabel: r.channelLabel,
+    freeLabel: r.freeLabel,
   }))
 }
 
@@ -52,13 +55,17 @@ export async function radioUsage(db: Db): Promise<Map<number, number>> {
 
 export interface RadioDeviceInput {
   reach: 'kurz' | 'lang'
-  tuning: 'mhz' | 'kanal'
+  tuning: 'mhz' | 'kanal' | 'preset'
   bandMin: number | null
   bandMax: number | null
   recMin: number | null
   recMax: number | null
   blocks: number | null
   channels: number | null
+  /** undefined = gespeicherten Wert behalten */
+  stepKhz?: number | null
+  channelLabel?: string | null
+  freeLabel?: string | null
 }
 
 /**
@@ -84,6 +91,9 @@ export async function updateRadioDevice(db: Database, actor: Actor, id: number, 
       recMax: input.recMax,
       blocks: input.blocks,
       channels: input.channels,
+      stepKhz: input.stepKhz === undefined ? r.stepKhz : input.stepKhz,
+      channelLabel: input.channelLabel === undefined ? r.channelLabel : input.channelLabel?.trim().slice(0, 16) || null,
+      freeLabel: input.freeLabel === undefined ? r.freeLabel : input.freeLabel?.trim().slice(0, 16) || null,
     }
     // Wechselt das Standardgerät die Reichweite, ist es dort nicht mehr automatisch Standard
     const isDefault = r.isDefault && r.reach === input.reach
