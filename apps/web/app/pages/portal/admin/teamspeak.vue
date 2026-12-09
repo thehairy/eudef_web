@@ -101,6 +101,11 @@ watch(() => [form.source, form.sourceId], () => {
 const taken = computed(() => new Set((data.value?.mappings ?? [])
   .find(m => m.source === form.source && (form.source === 'member' || m.sourceId === form.sourceId))
   ?.groups.map(g => g.groupId) ?? []))
+/** Tabelle: nach Quelle gruppiert (der Server sortiert schon nach Quelle, darin alphabetisch) */
+const mappingGroups = computed(() => SOURCES
+  .map(s => ({ source: s.value as Source, label: s.label, rows: (data.value?.mappings ?? []).filter(m => m.source === s.value) }))
+  .filter(g => g.rows.length)
+  .sort((a, b) => (a.source === 'member' ? -1 : 0) - (b.source === 'member' ? -1 : 0)))
 const groupLabel = (id: string) => data.value?.groups.find(g => g.id === id)?.name ?? `#${id}`
 /* Auswahl wie bei den DLCs einer Mission: gewählte Gruppen als Pills, der Rest im Auswahlfeld */
 /* Reihenfolge wie im TeamSpeak-Client (der Server liefert sie schon so), Suche im Feld */
@@ -366,47 +371,64 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="m in data.mappings"
-                :key="m.key"
-                class="border-t border-line align-top"
-                data-testid="ts-mapping-row"
+              <template
+                v-for="sec in mappingGroups"
+                :key="sec.source"
               >
-                <td class="px-3.5 py-2.5">
-                  <span class="mr-2 font-mono text-[10px] tracking-[0.08em] text-ink-dim uppercase">{{ SOURCE_LABEL[m.source] }}</span>{{ m.source === 'member' ? '' : m.name }}
-                </td>
-                <td class="px-3 py-2">
-                  <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0">
-                    <li
-                      v-for="g in m.groups"
-                      :key="g.mappingId"
-                      class="inline-flex min-h-8 items-center gap-2.5 rounded-sm border bg-bg px-2.5 font-mono text-[12px]"
-                      :class="g.groupName ? 'border-line-control text-rule-text' : 'border-warn text-warn-text'"
-                      data-testid="ts-mapping-group"
-                    >
-                      {{ g.groupName ?? `Gruppe #${g.groupId}${data.groups.length ? ' (gibt es nicht mehr)' : ''}` }}
-                      <button
-                        type="button"
-                        class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text disabled:opacity-50"
-                        :aria-label="`${g.groupName ?? g.groupId} von ${m.name} entfernen`"
-                        :disabled="busy === `map-${g.mappingId}`"
-                        @click="removeMapping(g.mappingId)"
-                      >
-                        ×
-                      </button>
-                    </li>
-                  </ul>
-                </td>
-                <td class="px-3.5 py-2 text-right">
-                  <EuButton
-                    size="s"
-                    :aria-label="`Gruppen zu ${m.name} hinzufügen`"
-                    @click="editSource(m.source, m.sourceId)"
+                <tr
+                  class="border-t border-line bg-surface-200"
+                  data-testid="ts-mapping-section"
+                >
+                  <th
+                    scope="colgroup"
+                    colspan="3"
+                    class="px-3.5 py-1.5 text-left font-mono text-[10px] font-medium tracking-[0.08em] text-ink-muted uppercase"
                   >
-                    + Gruppen
-                  </EuButton>
-                </td>
-              </tr>
+                    {{ sec.label }} · {{ sec.rows.length }}
+                  </th>
+                </tr>
+                <tr
+                  v-for="m in sec.rows"
+                  :key="m.key"
+                  class="border-t border-line align-top"
+                  data-testid="ts-mapping-row"
+                >
+                  <td class="px-3.5 py-2.5">
+                    {{ m.source === 'member' ? SOURCE_LABEL.member : m.name }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <ul class="m-0 flex list-none flex-wrap gap-1.5 p-0">
+                      <li
+                        v-for="g in m.groups"
+                        :key="g.mappingId"
+                        class="inline-flex min-h-8 items-center gap-2.5 rounded-sm border bg-bg px-2.5 font-mono text-[12px]"
+                        :class="g.groupName ? 'border-line-control text-rule-text' : 'border-warn text-warn-text'"
+                        data-testid="ts-mapping-group"
+                      >
+                        {{ g.groupName ?? `Gruppe #${g.groupId}${data.groups.length ? ' (gibt es nicht mehr)' : ''}` }}
+                        <button
+                          type="button"
+                          class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-danger-text disabled:opacity-50"
+                          :aria-label="`${g.groupName ?? g.groupId} von ${m.name} entfernen`"
+                          :disabled="busy === `map-${g.mappingId}`"
+                          @click="removeMapping(g.mappingId)"
+                        >
+                          ×
+                        </button>
+                      </li>
+                    </ul>
+                  </td>
+                  <td class="px-3.5 py-2 text-right">
+                    <EuButton
+                      size="s"
+                      :aria-label="`Gruppen zu ${m.name} hinzufügen`"
+                      @click="editSource(m.source, m.sourceId)"
+                    >
+                      + Gruppen
+                    </EuButton>
+                  </td>
+                </tr>
+              </template>
               <tr v-if="!data.mappings.length">
                 <td
                   colspan="3"

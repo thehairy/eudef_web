@@ -161,6 +161,21 @@ function sourceText(m: Data['mappings'][number]) {
   if (m.postId) return { kind: KIND_LABEL.post, name: src.posts.find(x => x.id === m.postId)?.name ?? `#${m.postId}` }
   return { kind: KIND_LABEL.orgUnit, name: src.orgUnits.find(x => x.id === m.orgUnitId)?.name ?? `#${m.orgUnitId}` }
 }
+/** Tabelle: nach Quelle (Alle Mitglieder, Rang, Laufbahn, Dienstposten, OE) gruppiert, darin alphabetisch */
+const KIND_ORDER: Kind[] = ['member', 'rank', 'career', 'post', 'orgUnit']
+const kindOf = (m: Data['mappings'][number]): Kind => m.isMemberRole ? 'member' : m.rankId ? 'rank' : m.careerId ? 'career' : m.postId ? 'post' : 'orgUnit'
+const mappingGroups = computed(() => {
+  if (!data.value) return []
+  const rows = data.value.mappings.map(m => ({ m, kind: kindOf(m), name: sourceText(m).name, role: roleName(m.externalId) }))
+  return KIND_ORDER
+    .map(kind => ({
+      kind,
+      label: KIND_LABEL[kind],
+      rows: rows.filter(r => r.kind === kind)
+        .sort((a, b) => a.name.localeCompare(b.name, 'de') || a.role.localeCompare(b.role, 'de')),
+    }))
+    .filter(g => g.rows.length)
+})
 async function mapping(body: Record<string, unknown>, done: string) {
   try {
     await $fetch('/api/admin/discord/mapping', { method: 'POST', body })
@@ -606,31 +621,48 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="m in data.mappings"
-                :key="m.id"
-                class="border-t border-line"
-                data-testid="discord-mapping"
+              <template
+                v-for="g in mappingGroups"
+                :key="g.kind"
               >
-                <td class="px-5 py-2 text-ink-muted">
-                  {{ sourceText(m).kind }}
-                </td>
-                <td class="px-2 py-2">
-                  {{ sourceText(m).name || '—' }}
-                </td>
-                <td class="px-2 py-2 font-mono text-[13px]">
-                  {{ roleName(m.externalId) }}
-                </td>
-                <td class="py-2 pr-5 pl-2 text-right">
-                  <EuButton
-                    size="s"
-                    variant="danger"
-                    @click="mapping({ op: 'remove', id: m.id }, 'Zuordnung entfernt.')"
+                <tr
+                  class="border-t border-line bg-surface-200"
+                  data-testid="discord-mapping-section"
+                >
+                  <th
+                    scope="colgroup"
+                    colspan="4"
+                    class="px-5 py-1.5 text-left font-mono text-[10px] font-medium tracking-[0.08em] text-ink-muted uppercase"
                   >
-                    Entfernen
-                  </EuButton>
-                </td>
-              </tr>
+                    {{ g.label }} · {{ g.rows.length }}
+                  </th>
+                </tr>
+                <tr
+                  v-for="{ m, name, role } in g.rows"
+                  :key="m.id"
+                  class="border-t border-line"
+                  data-testid="discord-mapping"
+                >
+                  <td class="px-5 py-2 text-ink-muted">
+                    {{ g.label }}
+                  </td>
+                  <td class="px-2 py-2">
+                    {{ name || '—' }}
+                  </td>
+                  <td class="px-2 py-2 font-mono text-[13px]">
+                    {{ role }}
+                  </td>
+                  <td class="py-2 pr-5 pl-2 text-right">
+                    <EuButton
+                      size="s"
+                      variant="danger"
+                      @click="mapping({ op: 'remove', id: m.id }, 'Zuordnung entfernt.')"
+                    >
+                      Entfernen
+                    </EuButton>
+                  </td>
+                </tr>
+              </template>
               <tr
                 v-if="!data.mappings.length"
                 class="border-t border-line"
