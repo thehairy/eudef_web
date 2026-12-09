@@ -3,8 +3,7 @@
  * Fehlen). Gepostet wird sie von syncDiscordMissions in den Archiv-Channel, mit dem Abschluss oder bei spätem AAR danach.
  */
 import { and, eq, inArray, schema as s } from '@eudef/db'
-import { aarResultLabel, abortHoursLabel, eventTypeLabel, fmtHours } from '@eudef/domain'
-import type { Embed } from './discord-bot.ts'
+import { aarResultLabel, abortHoursLabel, fmtHours } from '@eudef/domain'
 import type { Db } from './people.ts'
 
 /** Discord: Beschreibung höchstens 4096 Zeichen, Feld 1024; wir bleiben deutlich darunter (6000 je Nachricht insgesamt) */
@@ -86,8 +85,13 @@ function clip(text: string, max: number): string {
   return text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text
 }
 
-/** Embed „Abschlussstatistik“: Ergebnis, Zeiten, Anwesende mit gutgeschriebenen Stunden, Fehlen */
-export function statsEmbed(st: MissionStats, siteUrl: string): Embed {
+/** Farbe des Ergebnisses für die Einbettung mit Farbe „automatisch“ */
+export function statsColor(st: MissionStats): number {
+  return (st.result && RESULT_COLOR[st.result]) || 0x8DB8E8
+}
+
+/** Platzhalter der Abschlussstatistik (Vorlage „Archiv: Abschlussstatistik“, discord-catalog.ts) */
+export function statsVars(st: MissionStats, siteUrl: string): Record<string, string> {
   const url = siteUrl ? `${siteUrl.replace(/\/+$/, '')}/portal/einsaetze/${st.operationId}` : ''
   const hoursOf = (a: MissionStats['attendees'][number]) => [
     a.operationHours > 0 ? fmtHours(a.operationHours) : '',
@@ -107,22 +111,17 @@ export function statsEmbed(st: MissionStats, siteUrl: string): Embed {
   const sumOp = st.attendees.reduce((x, a) => x + a.operationHours, 0)
   const sumTr = st.attendees.reduce((x, a) => x + a.trainingHours, 0)
   const abs = st.absences
-  const fields: NonNullable<Embed['fields']> = [
-    ...(st.result ? [{ name: 'Ergebnis', value: aarResultLabel(st.result), inline: true }] : []),
-    ...(st.durationHours != null ? [{ name: 'Dauer', value: fmtHours(st.durationHours), inline: true }] : []),
-    { name: 'Anwesend', value: String(st.attendees.length), inline: true },
-    ...(st.creditHours > 0 ? [{ name: 'Einsatzzeit je Person', value: fmtHours(st.creditHours), inline: true }] : []),
-    { name: 'Stunden gesamt', value: [`${fmtHours(sumOp)} Einsatz`, ...(sumTr > 0 ? [`${fmtHours(sumTr)} Ausbildung`] : [])].join('\n'), inline: true },
-    { name: 'Fehlen', value: abs.unexcused + abs.excused + abs.open ? [`${abs.unexcused} unentschuldigt`, `${abs.excused} entschuldigt`, ...(abs.open ? [`${abs.open} offen`] : [])].join('\n') : 'keine', inline: true },
-    ...(st.zeus.length ? [{ name: 'Zeus', value: clip(st.zeus.join(', '), 1000), inline: false }] : []),
-    ...(st.abortHours || st.abortReason ? [{ name: 'Abgebrochen', value: clip([st.abortReason, st.abortHours ? `Stunden: ${abortHoursLabel(st.abortHours)}` : ''].filter(Boolean).join(' · '), 1000), inline: false }] : []),
-    ...(st.summary?.trim() ? [{ name: 'Zusammenfassung', value: clip(st.summary.trim(), SUMMARY_MAX), inline: false }] : []),
-  ]
   return {
-    title: `Abschlussstatistik: ${clip(st.title, 200)}`,
-    url: url || undefined,
-    description: `${eventTypeLabel(st.type as never)}\n\n**Anwesende**\n${lines.join('\n') || 'niemand erfasst'}`,
-    color: (st.result && RESULT_COLOR[st.result]) || 0x8DB8E8,
-    fields,
+    ergebnis: st.result ? aarResultLabel(st.result) : '',
+    dauer: st.durationHours != null ? fmtHours(st.durationHours) : '',
+    anwesend_anzahl: String(st.attendees.length),
+    anwesende: lines.join('\n') || 'niemand erfasst',
+    einsatzzeit: st.creditHours > 0 ? fmtHours(st.creditHours) : '',
+    stunden_gesamt: [`${fmtHours(sumOp)} Einsatz`, ...(sumTr > 0 ? [`${fmtHours(sumTr)} Ausbildung`] : [])].join(', '),
+    fehlen: abs.unexcused + abs.excused + abs.open ? [`${abs.unexcused} unentschuldigt`, `${abs.excused} entschuldigt`, ...(abs.open ? [`${abs.open} offen`] : [])].join(', ') : 'keine',
+    zeus: clip(st.zeus.join(', '), 1000),
+    abbruch: st.abortHours || st.abortReason ? clip([st.abortReason, st.abortHours ? `Stunden: ${abortHoursLabel(st.abortHours)}` : ''].filter(Boolean).join(' · '), 1000) : '',
+    zusammenfassung: st.summary?.trim() ? clip(st.summary.trim(), SUMMARY_MAX) : '',
+    einsatz_link: url,
   }
 }

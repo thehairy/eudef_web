@@ -1,67 +1,103 @@
 <script setup lang="ts">
 /**
- * 06.8 Discord → Nachrichten: Missions-Nachricht und Archiv-Post selbst gestalten (Components V2, wie discord.builders).
- * Links die Bausteine, rechts die Vorschau mit den Werten der nächsten Mission. JSON lässt sich aus discord.builders
- * einfügen und wieder herauskopieren. Gespeicherte Änderungen übernehmen offene Missions-Channels beim nächsten Takt.
+ * Discord → Nachrichten: alle Nachrichten des Portals an einer Stelle. Links die Liste nach Gruppen mit Schalter-Status,
+ * in der Mitte die gewählte Nachricht (an/aus, Format normal oder Components V2, bei personenbezogenen das Ziel) mit
+ * Editor, rechts Vorschau mit Beispielwerten, Platzhalter, JSON (nur V2) und Testnachricht. Gespeichert wird alles zusammen.
  */
-import { type DcTopLevel, type DiscordMessageKind, messageProblems, renderMessageComponents } from '@eudef/domain'
+import {
+  type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, type MessageConfig, type MessageDelivery,
+  type MessageFormat, type MessageKey, renderedProblems, renderMessage,
+} from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 const props = defineProps<{ channelOptions: { id: string, name: string, hint?: string | null }[] | null, roleName: (id: string) => string }>()
 const toast = useToast()
 const { data, refresh } = await useFetch('/api/admin/discord/messages')
 
-const KINDS: { key: DiscordMessageKind, label: string }[] = [
-  { key: 'mission', label: 'Missions-Channel' },
-  { key: 'archive', label: 'Archiv (Channel oder Forum)' },
-]
-const kind = ref<DiscordMessageKind>('mission')
-const draft = ref<Record<DiscordMessageKind, DcTopLevel[]> | null>(null)
+type Configs = Record<MessageKey, MessageConfig>
 function clone<T>(x: T): T {
   return JSON.parse(JSON.stringify(x))
 }
-watch(() => data.value?.templates, (t) => {
-  if (t) draft.value = clone(t) as Record<DiscordMessageKind, DcTopLevel[]>
+const draft = ref<Configs | null>(null)
+watch(() => data.value?.configs, (c) => {
+  if (c) draft.value = clone(c) as Configs
 }, { immediate: true })
-const dirty = computed(() => !!draft.value && !!data.value && JSON.stringify(draft.value) !== JSON.stringify(data.value.templates))
+const dirty = computed(() => !!draft.value && !!data.value && JSON.stringify(draft.value) !== JSON.stringify(data.value.configs))
+const changedKeys = computed(() => new Set(data.value && draft.value
+  ? (Object.keys(draft.value) as MessageKey[]).filter(k => JSON.stringify(draft.value![k]) !== JSON.stringify((data.value!.configs as Configs)[k]))
+  : []))
 
-const current = computed({
-  get: () => draft.value?.[kind.value] ?? [],
-  set: (v) => {
-    if (draft.value) draft.value[kind.value] = v
+const key = ref<MessageKey>('mission.intro')
+const def = computed(() => data.value?.catalog.find(d => d.key === key.value) ?? null)
+const cur = computed(() => draft.value?.[key.value] ?? null)
+const groups = computed(() => (data.value?.groups ?? []).map(g => ({ ...g, items: (data.value?.catalog ?? []).filter(d => d.group === g.key) })))
+
+const components = computed({
+  get: () => cur.value?.components ?? [],
+  set: (v: DcTopLevel[]) => {
+    if (cur.value) cur.value.components = v
   },
 })
-const rendered = computed(() => renderMessageComponents(current.value, data.value?.sample.vars ?? {}))
-const problems = computed(() => messageProblems(rendered.value))
+
+const FORMATS = (Object.keys(MESSAGE_FORMAT_LABELS) as MessageFormat[]).map(k => ({ value: k, label: MESSAGE_FORMAT_LABELS[k] }))
+const deliveries = computed(() => (def.value?.deliveries ?? []).map(k => ({ value: k, label: MESSAGE_DELIVERY_LABELS[k as MessageDelivery] })))
+
+/* ---------- Einbettung (normale Nachricht) ---------- */
+const EMPTY_EMBED: EmbedTemplate = { title: '', description: '', url: '', color: null, image: '', footer: '' }
+const hasEmbed = computed({
+  get: () => !!cur.value?.embed,
+  set: (on: boolean) => {
+    if (!cur.value) return
+    const fromDefault = def.value?.defaults.embed
+    cur.value.embed = on ? clone(fromDefault ?? EMPTY_EMBED) : null
+  },
+})
+const autoColor = computed({
+  get: () => cur.value?.embed?.color == null,
+  set: (on: boolean) => {
+    if (cur.value?.embed) cur.value.embed.color = on ? null : 0x8DB8E8
+  },
+})
+const colorHex = computed({
+  get: () => `#${(cur.value?.embed?.color ?? 0x8DB8E8).toString(16).padStart(6, '0')}`,
+  set: (v: string) => {
+    if (cur.value?.embed) cur.value.embed.color = Number.parseInt(v.slice(1), 16)
+  },
+})
+
+/* ---------- Vorschau ---------- */
+const vars = computed(() => ({ ...(data.value?.sample.vars ?? {}), ...(def.value?.sample ?? {}) }))
+const rendered = computed(() => (cur.value ? renderMessage(cur.value, vars.value) : {}))
+const problems = computed(() => (cur.value?.enabled ? renderedProblems(rendered.value) : []))
 
 /* ---------- Platzhalter an der Schreibmarke einfügen ---------- */
-const token = (key: string) => `{${key}}`
+const token = (k: string) => `{${k}}`
 const lastField = ref<HTMLInputElement | HTMLTextAreaElement | null>(null)
 function onFocus(e: FocusEvent) {
   const el = e.target as HTMLElement
   if ((el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement) && el.hasAttribute('data-ph')) lastField.value = el
 }
-function insert(key: string) {
+function insert(k: string) {
   const el = lastField.value
   if (!el || !el.isConnected) {
-    navigator.clipboard?.writeText(token(key))
-    toast.add({ title: `${token(key)} kopiert. Erst in ein Textfeld klicken, dann wird direkt eingefügt.`, color: 'neutral' })
+    navigator.clipboard?.writeText(token(k))
+    toast.add({ title: `${token(k)} kopiert. Erst in ein Textfeld klicken, dann wird direkt eingefügt.`, color: 'neutral' })
     return
   }
   const start = el.selectionStart ?? el.value.length
   const end = el.selectionEnd ?? start
-  const tok = token(key)
+  const tok = token(k)
   el.value = el.value.slice(0, start) + tok + el.value.slice(end)
   el.dispatchEvent(new Event('input', { bubbles: true }))
   el.focus()
   el.setSelectionRange(start + tok.length, start + tok.length)
 }
 
-/* ---------- JSON (discord.builders) ---------- */
+/* ---------- JSON (discord.builders, nur Components V2) ---------- */
 const jsonOpen = ref(false)
 const jsonText = ref('')
 function openJson() {
-  jsonText.value = JSON.stringify({ flags: 32768, components: current.value }, null, 2)
+  jsonText.value = JSON.stringify({ flags: 32768, components: components.value }, null, 2)
   jsonOpen.value = !jsonOpen.value
 }
 function takeJson() {
@@ -70,7 +106,7 @@ function takeJson() {
     // discord.builders liefert das ganze Nachrichtenobjekt; eine nackte Liste geht auch
     const list = Array.isArray(parsed) ? parsed : (parsed as { components?: unknown }).components
     if (!Array.isArray(list)) throw new Error('Kein Feld „components“ gefunden.')
-    current.value = list as DcTopLevel[]
+    components.value = list as DcTopLevel[]
     toast.add({ title: 'JSON übernommen. Prüfen und speichern nicht vergessen.', color: 'success' })
     jsonOpen.value = false
   }
@@ -79,7 +115,7 @@ function takeJson() {
   }
 }
 async function copyJson() {
-  await navigator.clipboard?.writeText(JSON.stringify({ flags: 32768, components: current.value }, null, 2))
+  await navigator.clipboard?.writeText(JSON.stringify({ flags: 32768, components: components.value }, null, 2))
   toast.add({ title: 'JSON kopiert (zum Einfügen in discord.builders).', color: 'success' })
 }
 
@@ -89,8 +125,8 @@ async function save() {
   if (!draft.value) return
   busy.value = true
   try {
-    await $fetch('/api/admin/discord/messages', { method: 'POST', body: draft.value })
-    toast.add({ title: 'Nachrichten gespeichert. Offene Missions-Channels übernehmen sie beim nächsten Takt.', color: 'success' })
+    await $fetch('/api/admin/discord/messages', { method: 'POST', body: { messages: draft.value } })
+    toast.add({ title: 'Nachrichten gespeichert. Offene Missions-Channels übernehmen die erste Nachricht beim nächsten Takt.', color: 'success' })
     await refresh()
   }
   catch (e) {
@@ -101,16 +137,19 @@ async function save() {
   }
 }
 function discard() {
-  if (data.value) draft.value = clone(data.value.templates) as Record<DiscordMessageKind, DcTopLevel[]>
+  if (data.value) draft.value = clone(data.value.configs) as Configs
 }
+/** Standard nur für Text und Gestaltung; Schalter und Ziel bleiben, wie sie sind */
 function useDefault() {
-  if (data.value && draft.value) draft.value[kind.value] = clone(data.value.defaults[kind.value]) as DcTopLevel[]
+  if (!def.value || !cur.value) return
+  const d = clone(def.value.defaults) as MessageConfig
+  Object.assign(cur.value, { format: d.format, text: d.text, embed: d.embed, components: d.components })
 }
 const testChannel = ref('')
 async function sendTest() {
   busy.value = true
   try {
-    await $fetch('/api/admin/discord/messages/test', { method: 'POST', body: { channelId: testChannel.value, components: current.value } })
+    await $fetch('/api/admin/discord/messages/test', { method: 'POST', body: { channelId: testChannel.value, key: key.value, config: cur.value } })
     toast.add({ title: 'Testnachricht gesendet.', color: 'success' })
   }
   catch (e) {
@@ -124,18 +163,19 @@ async function sendTest() {
 
 <template>
   <div
-    v-if="data && draft"
-    class="grid items-start gap-5 xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]"
+    v-if="data && draft && cur && def"
+    class="grid items-start gap-5 xl:grid-cols-[280px_minmax(0,1fr)] 2xl:grid-cols-[300px_minmax(0,1fr)_minmax(0,1fr)]"
     data-testid="discord-messages"
     @focusin="onFocus"
   >
-    <div class="flex flex-wrap items-center justify-end gap-2 xl:col-span-2">
+    <div class="flex flex-wrap items-center justify-end gap-2 xl:col-span-2 2xl:col-span-3">
       <span
         v-if="dirty"
         class="mr-auto text-[13px] text-warn-text"
-      >Ungespeicherte Änderungen</span>
+      >Ungespeicherte Änderungen ({{ changedKeys.size }} {{ changedKeys.size === 1 ? 'Nachricht' : 'Nachrichten' }})</span>
       <EuButton
         variant="ghost"
+        data-testid="dc-use-default"
         @click="useDefault"
       >
         Standard für diese Nachricht
@@ -155,38 +195,212 @@ async function sendTest() {
         Speichern
       </EuButton>
     </div>
+
+    <EuCard
+      label="NACHRICHTEN"
+      class="flex flex-col xl:row-span-2"
+    >
+      <nav
+        class="flex flex-col py-2"
+        aria-label="Nachrichten"
+      >
+        <template
+          v-for="g in groups"
+          :key="g.key"
+        >
+          <span class="px-4 pt-3 pb-1 font-mono text-[11px] tracking-wider text-ink-dim uppercase">{{ g.label }}</span>
+          <button
+            v-for="d in g.items"
+            :key="d.key"
+            type="button"
+            class="flex cursor-pointer items-center gap-2 border-l-2 px-4 py-2 text-left text-[14px] hover:bg-surface-200"
+            :class="d.key === key ? 'border-accent bg-surface-200 text-ink' : 'border-transparent text-ink-soft'"
+            :data-testid="`dc-msg-${d.key}`"
+            @click="key = d.key"
+          >
+            <span class="min-w-0 flex-1">{{ d.label }}<span
+              v-if="changedKeys.has(d.key)"
+              class="text-warn-text"
+              title="Ungespeichert"
+            > •</span></span>
+            <EuChip
+              size="s"
+              :variant="draft[d.key].enabled ? 'ok' : 'dim'"
+            >
+              {{ draft[d.key].enabled ? 'An' : 'Aus' }}
+            </EuChip>
+          </button>
+        </template>
+      </nav>
+    </EuCard>
+
     <EuCard class="flex flex-col">
       <template #head>
-        <EuTabs
-          v-model="kind"
-          :items="KINDS"
-          label="Welche Nachricht"
-          testid-prefix="dc-kind-"
-          class="-mb-px border-b-0"
-        />
+        <div class="flex flex-col gap-1 px-5 py-4">
+          <strong
+            class="text-[16px] text-ink"
+            data-testid="dc-msg-title"
+          >{{ def.label }}</strong>
+          <span class="text-[13px] text-ink-muted">{{ def.description }}</span>
+        </div>
       </template>
       <div class="flex flex-col gap-4 px-5 py-4">
-        <p class="m-0 text-[13px] text-ink-muted">
-          <template v-if="kind === 'mission'">
-            Erste Nachricht im Missions-Channel. Ändert sich die Mission (Zeit, Karte, UPs) oder diese Vorlage, bearbeitet der Bot die Nachricht beim nächsten Takt.
+        <div class="flex flex-wrap items-center gap-x-6 gap-y-3">
+          <EuCheckLabel
+            v-model="cur.enabled"
+            data-testid="dc-msg-enabled"
+          >
+            Nachricht senden
+          </EuCheckLabel>
+          <label class="flex items-center gap-2 text-[13px] text-ink-soft">
+            Format
+            <DiscordSelect
+              v-model="cur.format"
+              :options="FORMATS"
+              label="Format"
+              data-testid="dc-msg-format"
+            />
+          </label>
+          <label
+            v-if="def.personal"
+            class="flex items-center gap-2 text-[13px] text-ink-soft"
+          >
+            Ziel
+            <DiscordSelect
+              v-model="cur.delivery"
+              :options="deliveries"
+              label="Ziel"
+              data-testid="dc-msg-delivery"
+            />
+          </label>
+          <label
+            v-if="def.personal && cur.delivery === 'channel' && key !== 'person.personnel'"
+            class="flex items-center gap-2 text-[13px] text-ink-soft"
+          >
+            Channel
+            <DiscordIdPicker
+              v-model="cur.channelId"
+              :options="channelOptions"
+              empty="— Channel wählen —"
+              label="Channel"
+            />
+          </label>
+        </div>
+        <p class="m-0 text-[12px] text-ink-dim">
+          <template v-if="def.personal && cur.delivery === 'dm'">
+            Geht als Direktnachricht vom Bot. Das klappt nur, wenn die Person auf dem Server ist und Direktnachrichten von Servermitgliedern zulässt.
           </template>
-          <template v-else>
-            Zusammenfassung nach dem Ende: im Archiv-Channel als Nachricht, im Forum als neuer Beitrag. Die Abschlussstatistik aus dem AAR folgt als eigene Nachricht darunter.
+          <template v-else-if="def.personal && cur.delivery === 'mission'">
+            Geht in den Channel der Mission und erwähnt die Person ({erwaehnung}). Hat die Mission keinen Channel (mehr), kommt sie als Direktnachricht.
+          </template>
+          <template v-else-if="def.personal && cur.delivery === 'channel' && key !== 'person.personnel'">
+            Geht in den gewählten Channel und erwähnt die Person ({erwaehnung}).
+          </template>
+          <template v-else-if="def.channelHint">
+            Wohin: {{ def.channelHint }}.
           </template>
           Zeilen, deren Platzhalter leer bleiben, fallen weg; Knöpfe und Bilder ohne gültige Adresse auch.
         </p>
-        <DiscordBlockList v-model="current" />
+
+        <DiscordBlockList
+          v-if="cur.format === 'v2'"
+          v-model="components"
+        />
+        <template v-else>
+          <EuField label="Text">
+            <EuInput
+              v-model="cur.text"
+              as="textarea"
+              rows="6"
+              data-ph
+              aria-label="Text der Nachricht"
+              data-testid="dc-msg-text"
+            />
+          </EuField>
+          <EuCheckLabel
+            v-model="hasEmbed"
+            data-testid="dc-msg-embed"
+          >
+            Mit Einbettung (Kasten mit Farbleiste)
+          </EuCheckLabel>
+          <div
+            v-if="cur.embed"
+            class="flex flex-col gap-3 rounded-md border border-line p-4"
+          >
+            <EuField label="Titel">
+              <EuInput
+                v-model="cur.embed.title"
+                data-ph
+                aria-label="Titel der Einbettung"
+              />
+            </EuField>
+            <EuField label="Text">
+              <EuInput
+                v-model="cur.embed.description"
+                as="textarea"
+                rows="6"
+                data-ph
+                aria-label="Text der Einbettung"
+              />
+            </EuField>
+            <div class="grid gap-3 md:grid-cols-2 *:min-w-0">
+              <EuField label="Link des Titels">
+                <EuInput
+                  v-model="cur.embed.url"
+                  data-ph
+                  aria-label="Link des Titels"
+                />
+              </EuField>
+              <EuField label="Bild (Adresse)">
+                <EuInput
+                  v-model="cur.embed.image"
+                  data-ph
+                  aria-label="Bild der Einbettung"
+                />
+              </EuField>
+              <EuField label="Fußzeile">
+                <EuInput
+                  v-model="cur.embed.footer"
+                  data-ph
+                  aria-label="Fußzeile"
+                />
+              </EuField>
+              <div class="flex flex-col gap-1.5 text-[13px] text-ink-muted">
+                Farbe
+                <div class="flex h-9 items-center gap-3">
+                  <EuCheckLabel v-model="autoColor">
+                    automatisch
+                  </EuCheckLabel>
+                  <input
+                    v-if="!autoColor"
+                    v-model="colorHex"
+                    type="color"
+                    aria-label="Farbe der Einbettung"
+                    class="h-8 w-12 cursor-pointer rounded-sm border border-line-control bg-bg"
+                  >
+                </div>
+              </div>
+            </div>
+          </div>
+        </template>
       </div>
     </EuCard>
 
-    <div class="flex flex-col gap-5">
+    <div class="flex flex-col gap-5 xl:col-start-2 2xl:col-start-3 2xl:row-start-2">
       <EuCard label="VORSCHAU">
         <template #aside>
           <span class="text-[12px] text-ink-dim">Werte: {{ data.sample.source }}</span>
         </template>
         <div class="flex flex-col gap-3 p-4">
+          <EuNotice
+            v-if="!cur.enabled"
+            variant="info"
+            title="Ausgeschaltet: Diese Nachricht wird nicht gesendet."
+          />
           <DiscordMessagePreview
-            :components="rendered"
+            :components="rendered.components"
+            :content="rendered.content"
+            :embeds="rendered.embeds"
             :role-name="props.roleName"
           />
           <EuNotice
@@ -201,7 +415,7 @@ async function sendTest() {
       <EuCard label="PLATZHALTER">
         <div class="flex flex-wrap gap-1.5 px-5 py-3">
           <button
-            v-for="p in data.placeholders"
+            v-for="p in def.placeholders"
             :key="p.key"
             type="button"
             class="cursor-pointer rounded-sm border border-line-control bg-bg px-1.5 py-0.5 font-mono text-[12px] text-accent-text hover:border-accent"
@@ -213,11 +427,14 @@ async function sendTest() {
           </button>
         </div>
         <p class="m-0 px-5 pb-3 text-[12px] text-ink-dim">
-          Klick fügt an der Schreibmarke des zuletzt gewählten Felds ein. Markdown wie in Discord: **fett**, *kursiv*, ## Überschrift, -# Kleingedrucktes, &gt; Zitat.
+          Klick fügt an der Schreibmarke des zuletzt gewählten Felds ein; Maus darüber zeigt, was drinsteht. Markdown wie in Discord: **fett**, *kursiv*, ## Überschrift, -# Kleingedrucktes, &gt; Zitat.
         </p>
       </EuCard>
 
-      <EuCard label="JSON">
+      <EuCard
+        v-if="cur.format === 'v2'"
+        label="JSON"
+      >
         <template #aside>
           <a
             href="https://discord.builders"
@@ -275,13 +492,13 @@ async function sendTest() {
           />
           <EuButton
             size="s"
-            :disabled="busy || !testChannel || problems.length > 0"
+            :disabled="busy || !testChannel || renderedProblems(rendered).length > 0"
             data-testid="dc-test-send"
             @click="sendTest"
           >
             Testnachricht senden
           </EuButton>
-          <span class="text-[12px] text-ink-dim">Sendet den Entwurf (auch ungespeichert) mit den Vorschau-Werten.</span>
+          <span class="text-[12px] text-ink-dim">Sendet den Entwurf (auch ungespeichert) mit den Vorschau-Werten; Erwähnungen pingen dabei niemanden.</span>
         </div>
       </EuCard>
     </div>

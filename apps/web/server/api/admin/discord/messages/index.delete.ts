@@ -1,7 +1,7 @@
-import { resetMessageTemplates } from '../../../../lib/discord-messages'
+import { resetMessageConfigs } from '../../../../lib/discord-messages'
 
-/** 06.8 Discord → Nachrichten auf den Standard zurücksetzen */
+/** Discord → Nachrichten: alle auf den Standard zurücksetzen */
 export default defineEventHandler(async (event) => {
   const auth = await requireSuperuser(event)
-  return { templates: await runService(() => resetMessageTemplates(useDb(), actorOf(auth))) }
+  return { configs: await runService(() => resetMessageConfigs(useDb(), actorOf(auth))) }
 })

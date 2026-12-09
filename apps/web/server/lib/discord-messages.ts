@@ -1,17 +1,21 @@
 /**
- * Selbst gestaltete Missions-Nachrichten für Discord (Adminpanel → Discord → Nachrichten, nur Superuser):
- * Vorlagen im Components-V2-Format mit Platzhaltern, gespeichert in `setting` unter 'discord.messages'.
- * Die reinen Regeln (Platzhalter, Grenzen) stehen in @eudef/domain (discord-message.ts).
+ * Alle Discord-Nachrichten des Portals (Adminpanel → Discord → Nachrichten, nur Superuser): je Nachricht an/aus, Format
+ * (normal oder Components V2), Vorlage mit Platzhaltern und bei personenbezogenen das Ziel. Gespeichert in `setting`
+ * unter 'discord.messages' als { version: 2, messages }. Katalog und reine Regeln: @eudef/domain (discord-catalog.ts).
  */
 import { createHash } from 'node:crypto'
-import { and, asc, eq, gt, inArray, schema as s } from '@eudef/db'
+import { and, asc, eq, gt, inArray, isNotNull, schema as s } from '@eudef/db'
 import {
-  DEFAULT_MESSAGE_TEMPLATES, type DcTopLevel, type DiscordMessageTemplates, eventTypeLabel, type MessageMissionInput,
-  type MessageVars, messageProblems, missionMessageVars, renderMessageComponents,
+  type DcTopLevel, eventTypeLabel, type LegacySwitches, MESSAGE_CATALOG, MESSAGE_DELIVERIES, MESSAGE_FORMATS, MESSAGE_KEYS,
+  type MessageConfig, type MessageConfigs, type MessageKey, type MessageMissionInput, type MessageVars, messageProblems,
+  missionMessageVars, normalizeMessageConfigs, renderMessage, type TemplateVars,
 } from '@eudef/domain'
 import { z } from 'zod'
+import type { MessageInput } from './discord-bot.ts'
+import { type DiscordSettingsStored, loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { loadStatusSettings, type StatusSettings } from './status/settings.ts'
 
 export const DISCORD_MESSAGES_KEY = 'discord.messages'
 
@@ -42,41 +46,142 @@ export const MessageComponents = z.array(z.discriminatedUnion('type', [Container
     for (const p of messageProblems(list as DcTopLevel[]).filter(x => !x.startsWith('Die Nachricht ist leer'))) ctx.addIssue({ code: 'custom', message: p })
   })
 
-export const MessageTemplatesInput = z.object({ mission: MessageComponents, archive: MessageComponents })
+const Snowflake = z.string().trim().regex(/^(\d{5,32})?$/, 'Discord-IDs bestehen nur aus Ziffern')
+const EmbedInput = z.object({
+  title: z.string().max(256),
+  description: z.string().max(4096),
+  url: Url,
+  color: z.number().int().min(0).max(0xFFFFFF).nullable(),
+  image: Url,
+  footer: z.string().max(512),
+})
+const ConfigInput = z.object({
+  enabled: z.boolean(),
+  format: z.enum(MESSAGE_FORMATS),
+  text: z.string().max(4000),
+  embed: EmbedInput.nullable(),
+  components: MessageComponents,
+  delivery: z.enum(MESSAGE_DELIVERIES),
+  channelId: Snowflake,
+})
+export const MessagesInput = z.object({
+  messages: z.object(Object.fromEntries(MESSAGE_KEYS.map(k => [k, ConfigInput])) as Record<MessageKey, typeof ConfigInput>),
+})
+export type MessagesInput = z.infer<typeof MessagesInput>
 
 /* ------------------------------------------------------------------ Laden und Speichern */
 
-/** Gespeicherte Vorlagen; fehlt eine oder ist sie kaputt, gilt der Standard */
-export function normalizeTemplates(value: unknown): DiscordMessageTemplates {
-  const v = (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-  const one = (k: keyof DiscordMessageTemplates) => {
-    const r = MessageComponents.safeParse(v[k])
-    return r.success && r.data.length ? (r.data as DcTopLevel[]) : DEFAULT_MESSAGE_TEMPLATES[k]
+/** Schalter der Nachrichten aus den Einstellungen von vor dem Reiter „Nachrichten“ (gelten, bis er gespeichert wird) */
+function legacySwitches(d: DiscordSettingsStored, st: StatusSettings): LegacySwitches {
+  return {
+    'mission.signup': d.missions.signupOpen,
+    'mission.uptier': d.missions.uptier,
+    'mission.serverOpen': d.missions.serverOpen,
+    'mission.bingo': d.bingo.enabled,
+    'person.personnel': d.personnel.enabled,
+    'portal.changelog': d.changelog.enabled,
+    'portal.statusStart': st.discord.enabled,
+    'portal.statusEnd': st.discord.enabled && st.discord.recovery,
   }
-  return { mission: one('mission'), archive: one('archive') }
 }
 
-export async function loadMessageTemplates(db: Db): Promise<DiscordMessageTemplates> {
-  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY)).limit(1)
-  return normalizeTemplates(row?.value)
+export async function loadMessageConfigs(db: Db): Promise<MessageConfigs> {
+  const [[row], d, st] = await Promise.all([
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY)).limit(1),
+    loadStoredSettings(db),
+    loadStatusSettings(db),
+  ])
+  return normalizeMessageConfigs(row?.value, legacySwitches(d, st))
 }
 
-export async function saveMessageTemplates(db: Db, actor: Actor, input: z.infer<typeof MessageTemplatesInput>) {
-  for (const k of ['mission', 'archive'] as const) {
-    if (!input[k].length) throw new ServiceError(`Die Vorlage „${k === 'mission' ? 'Missions-Channel' : 'Archiv'}“ ist leer.`, 400)
+/** Eine Nachricht; `null`, wenn sie ausgeschaltet ist */
+export async function messageConfig(db: Db, key: MessageKey): Promise<MessageConfig | null> {
+  const c = (await loadMessageConfigs(db))[key]
+  return c.enabled ? c : null
+}
+
+export async function saveMessageConfigs(db: Db, actor: Actor, input: MessagesInput) {
+  for (const def of MESSAGE_CATALOG) {
+    const c = input.messages[def.key]
+    if (!c.enabled) continue
+    const empty = c.format === 'v2' ? !c.components.length : !c.text.trim() && !(c.embed && (c.embed.title.trim() || c.embed.description.trim()))
+    if (empty) throw new ServiceError(`„${def.label}“ ist eingeschaltet, aber leer.`, 400)
+    if (def.personal && c.delivery === 'channel' && !c.channelId && def.key !== 'person.personnel') throw new ServiceError(`„${def.label}“: Bitte einen Channel wählen oder Direktnachricht einstellen.`, 400)
   }
-  const value = { mission: input.mission, archive: input.archive }
+  const prev = await loadMessageConfigs(db)
+  const value = { version: 2, messages: normalizeMessageConfigs({ messages: input.messages }) }
   await db.insert(s.setting).values({ key: DISCORD_MESSAGES_KEY, value, updatedById: actor.id })
     .onDuplicateKeyUpdate({ set: { value, updatedById: actor.id } })
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'discord.messages', entity: 'setting', entityId: DISCORD_MESSAGES_KEY, data: {} })
-  return value
+  const changed = MESSAGE_KEYS.filter(k => JSON.stringify(prev[k]) !== JSON.stringify(value.messages[k]))
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'discord.messages', entity: 'setting', entityId: DISCORD_MESSAGES_KEY, data: { changed } })
+  return value.messages
 }
 
-/** Zurück zum Standard */
-export async function resetMessageTemplates(db: Db, actor: Actor) {
+/** Alle Nachrichten zurück zum Standard (Schalter wieder aus den alten Einstellungen) */
+export async function resetMessageConfigs(db: Db, actor: Actor) {
   await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'discord.messages.reset', entity: 'setting', entityId: DISCORD_MESSAGES_KEY, data: {} })
-  return DEFAULT_MESSAGE_TEMPLATES
+  return loadMessageConfigs(db)
+}
+
+/* ------------------------------------------------------------------ Nachricht bauen und zustellen */
+
+/** Gefüllte Nachricht im Format für discord-bot.ts (mit erlaubtem Ping) */
+export function buildMessage(c: MessageConfig, vars: TemplateVars, extra: { pingRoleId?: string, mentionUserIds?: string[], autoColor?: number } = {}): MessageInput {
+  const r = renderMessage(c, vars, { autoColor: extra.autoColor })
+  return {
+    ...(r.components ? { components: r.components } : {}),
+    ...(r.content ? { content: r.content } : {}),
+    ...(r.embeds ? { embeds: r.embeds } : {}),
+    ...(extra.pingRoleId ? { pingRoleId: extra.pingRoleId } : {}),
+    ...(extra.mentionUserIds?.length ? { mentionUserIds: extra.mentionUserIds } : {}),
+  }
+}
+
+/** Nachricht mit Inhalt? (Leere Nachrichten lehnt Discord ab) */
+export function hasContent(m: MessageInput): boolean {
+  return Boolean(m.components?.length || m.content?.trim() || m.embeds?.length)
+}
+
+/** Bestätigt verknüpftes Discord-Konto eines Mitglieds */
+export async function discordIdOfMember(db: Db, memberId: number): Promise<string | null> {
+  const [row] = await db.select({ id: s.externalIdentity.externalId }).from(s.externalIdentity)
+    .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'), isNotNull(s.externalIdentity.confirmedAt))).limit(1)
+  return row?.id ?? null
+}
+
+export interface PersonalTarget {
+  /** Discord-Konto der Person; ohne Konto keine Nachricht */
+  discordId: string | null
+  /** Für das Ziel „Missions-Channel“ */
+  missionId?: number
+}
+
+/**
+ * Personenbezogene Nachricht über die Outbox zustellen: als Direktnachricht, in den eingestellten Channel oder in den
+ * Missions-Channel, beide mit Erwähnung ({erwaehnung}). Fehlt der Missions-Channel, geht sie als Direktnachricht.
+ * Ausgeschaltet oder ohne Discord-Konto: nichts. Rückgabe: ob etwas in die Outbox kam.
+ */
+export async function sendPersonal(db: Db, key: MessageKey, to: PersonalTarget, vars: TemplateVars, now = new Date(), cfg?: MessageConfig | null): Promise<boolean> {
+  const c = cfg === undefined ? await messageConfig(db, key) : cfg
+  if (!c || !to.discordId) return false
+  let channelId: string | null = null
+  if (c.delivery === 'channel' && c.channelId) channelId = c.channelId
+  if (c.delivery === 'mission' && to.missionId) {
+    const [d] = await db.select({ channelId: s.discordMission.channelId, archivedAt: s.discordMission.archivedAt }).from(s.discordMission).where(eq(s.discordMission.missionId, to.missionId))
+    if (d?.channelId && !d.archivedAt) channelId = d.channelId
+  }
+  if (channelId) {
+    const message = buildMessage(c, { ...vars, erwaehnung: `<@${to.discordId}>` }, { mentionUserIds: [to.discordId] })
+    if (!hasContent(message)) return false
+    // Wie enqueuePost (outbox.ts), ohne Import im Kreis
+    await db.insert(s.outbox).values({ kind: 'discord.post', payload: { target: 'channel', channelId, message } as unknown as Record<string, unknown>, runAfter: now, createdAt: now })
+    return true
+  }
+  const message = buildMessage(c, { ...vars, erwaehnung: '' })
+  if (!hasContent(message)) return false
+  await db.insert(s.outbox).values({ kind: 'discord.dm', payload: { discordId: to.discordId, message } as unknown as Record<string, unknown>, runAfter: now, createdAt: now })
+  return true
 }
 
 /* ------------------------------------------------------------------ Werte aus der Datenbank */
@@ -136,12 +241,24 @@ export async function loadMissionMessageRows(db: Db, ids: number[]) {
   return new Map(rows.map(r => [r.id, r as MissionMessageRow]))
 }
 
-export function renderFor(template: readonly DcTopLevel[], vars: MessageVars): DcTopLevel[] {
-  return renderMessageComponents(template, vars)
+/**
+ * Adresse des Portals für Links in Nachrichten, die tief im Code entstehen (Slot-Änderungen, Server offen): wie
+ * runtimeConfig.public.siteUrl aus NUXT_PUBLIC_SITE_URL; leer = Zeilen mit {link} fallen weg.
+ */
+export function siteUrlFromEnv(): string {
+  return (process.env.NUXT_PUBLIC_SITE_URL ?? '').trim()
 }
 
-export function hashMessage(components: DcTopLevel[]): string {
-  return createHash('sha256').update(JSON.stringify(components)).digest('hex')
+/** Platzhalter einer Mission (Titel, Termin, Karte, Link …) */
+export async function missionVarsOf(db: Db, missionId: number, siteUrl = siteUrlFromEnv()): Promise<MessageVars> {
+  const row = (await loadMissionMessageRows(db, [missionId])).get(missionId)
+  if (!row) return {}
+  const ups = await db.select({ stage: s.missionUptier.stage, at: s.missionUptier.at }).from(s.missionUptier).where(eq(s.missionUptier.missionId, missionId))
+  return missionMessageVars(messageInput(row, ups), siteUrl)
+}
+
+export function hashMessage(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex')
 }
 
 /**
@@ -182,8 +299,10 @@ export function parseMessageInput<T extends z.ZodType>(schema: T, body: unknown)
   const r = schema.safeParse(body)
   if (r.success) return r.data
   const issue = r.error.issues[0]!
-  const KIND: Record<string, string> = { mission: 'Missions-Channel', archive: 'Archiv' }
-  const parts = issue.path.filter(x => x !== 'components').map(x => (typeof x === 'number' ? `Baustein ${x + 1}` : KIND[String(x)] ?? String(x)))
+  const KIND: Record<string, string> = Object.fromEntries(MESSAGE_CATALOG.map(d => [d.key, d.label]))
+  const FIELD: Record<string, string> = { embed: 'Einbettung', text: 'Text', channelId: 'Channel' }
+  const parts = issue.path.filter(x => x !== 'components' && x !== 'messages')
+    .map(x => (typeof x === 'number' ? `Baustein ${x + 1}` : KIND[String(x)] ?? FIELD[String(x)] ?? String(x)))
   const where = parts.length ? ` (${parts.join(' › ')})` : ''
   throw new ServiceError(`${issue.message}${where}`, 400)
 }

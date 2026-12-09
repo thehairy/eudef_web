@@ -16,6 +16,7 @@ import {
   type BingoPhase, bingoPhase, type BingoSettings, cardProgress, dealCard, eligibleRefs, fieldRef, firstBingo,
   normalizeBingoSettings, parseBingoRef, seedOf,
 } from '@eudef/domain'
+import { buildMessage, messageConfig } from './discord-messages.ts'
 import { loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -556,15 +557,17 @@ export async function bingoAdmin(db: Db) {
 
 /* ── Minutentakt ──────────────────────────────────────────────────────────── */
 
-function resultText(m: MissionRow, table: Standing[], events: number, siteUrl: string): string {
+/** Platzhalter der Vorlage „Bingo: Ergebnis“ */
+function resultVars(m: MissionRow, table: Standing[], events: number, siteUrl: string): Record<string, string> {
   const winners = table.filter(x => x.rank != null).slice(0, 3)
   const time = (d: Date | null) => (d ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(d) : '')
-  const lines = [`**Bingo · ${m.title}**`]
-  if (winners.length) lines.push(winners.map(w => `${w.rank}. **${w.callsign}** (${time(w.bingoAt)} Uhr)`).join(' · '))
-  else lines.push('Kein Bingo diesmal.')
-  lines.push(`${events} Ereignisse · ${table.length} Mitspieler`)
-  if (siteUrl) lines.push(`${siteUrl.replace(/\/+$/, '')}/portal/missionen/${m.id}?tab=bingo`)
-  return lines.join('\n')
+  return {
+    titel: m.title,
+    sieger: winners.length ? winners.map(w => `${w.rank}. **${w.callsign}** (${time(w.bingoAt)} Uhr)`).join(' · ') : 'Kein Bingo diesmal.',
+    ereignisse: String(events),
+    mitspieler: String(table.length),
+    link: siteUrl ? `${siteUrl.replace(/\/+$/, '')}/portal/missionen/${m.id}?tab=bingo` : '',
+  }
 }
 
 /**
@@ -583,6 +586,7 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
   const ids = [...new Set([...recent, ...open].map(r => r.id))]
   if (!ids.length) return res
   const discord = await loadStoredSettings(db)
+  const tpl = await messageConfig(db, 'mission.bingo')
   for (const id of ids) {
     const m = await loadMission(db, id)
     if (!m) continue
@@ -607,8 +611,8 @@ export async function runBingoTick(db: Db, siteUrl: string, now = new Date()) {
     res.changed.push(id)
     await announceWinners(db, id, now)
     const target = discord.bingo
-    if (discord.enabled && target.enabled && target.channelId && d.cards.size) {
-      await enqueuePost(db, { target: 'channel', channelId: target.channelId, message: { content: resultText(m, standings(d), d.valid.length, siteUrl), pingRoleId: target.pingRoleId || undefined } }, now)
+    if (discord.enabled && tpl && target.channelId && d.cards.size) {
+      await enqueuePost(db, { target: 'channel', channelId: target.channelId, message: buildMessage(tpl, resultVars(m, standings(d), d.valid.length, siteUrl), { pingRoleId: target.pingRoleId || undefined }) }, now)
       await db.update(s.bingoRound).set({ postedAt: now }).where(eq(s.bingoRound.missionId, id))
       res.posted++
     }

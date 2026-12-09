@@ -3,7 +3,7 @@
  * - Prüfer = Mitglieder mit „Anwärter aufnehmen“ (member.onboard); sie pflegen im Profil ihre Anwesenheit.
  * - Nicht freigeschaltete Nutzer kreuzen auf der Freischaltungsseite Wunschtermine an.
  * - Ein Prüfer wählt einen Wunsch aus und bestätigt ihn, lehnt die Anfrage ab oder sagt einen Termin ab.
- * Der Anwärter erfährt das auf der Freischaltungsseite und per Discord-DM (Outbox, Task discord:outbox).
+ * Der Anwärter erfährt das auf der Freischaltungsseite und per Discord (Vorlagen unter Discord → Nachrichten, Outbox).
  */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, schema as s } from '@eudef/db'
 import {
@@ -19,6 +19,7 @@ import {
   parseIsoDate,
 } from '@eudef/domain'
 import { loadMemberCard, loadPermissions } from './accounts.ts'
+import { discordIdOfMember, sendPersonal } from './discord-messages.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -179,10 +180,10 @@ export async function cancelByCandidate(db: Db, discordId: string, reason: strin
   await db.update(s.interviewRequest).set({ status: 'cancelled', closedByCandidate: true, closedById: null, reason: reason.trim().slice(0, 500), updatedAt: now })
     .where(eq(s.interviewRequest.id, r.id))
   if (r.status === 'scheduled' && r.interviewerId && r.scheduledAt) {
-    const ext = await discordIdOf(db, r.interviewerId)
-    if (ext) {
-      await enqueueDm(db, ext, `Der Gesprächstermin mit ${r.discordName} am ${interviewWhen(r.scheduledAt)} wurde vom Anwärter abgesagt.${reason.trim() ? ` Grund: ${reason.trim()}` : ''}`, now)
-    }
+    const [who] = await db.select({ callsign: s.member.callsign }).from(s.member).where(eq(s.member.id, r.interviewerId))
+    await sendPersonal(db, 'candidate.interviewCancelledByCandidate', { discordId: await discordIdOfMember(db, r.interviewerId) }, {
+      name: r.discordName, pruefer: who?.callsign ?? '', termin: interviewWhen(r.scheduledAt), grund: reason.trim().slice(0, 500),
+    }, now)
   }
 }
 
@@ -276,7 +277,7 @@ export async function scheduleInterview(db: Db, actor: Actor, requestId: number,
   const [res] = await db.update(s.interviewRequest).set({ status: 'scheduled', scheduledAt: at, interviewerId: actor.id, closedById: null, reason: '', updatedAt: now })
     .where(and(eq(s.interviewRequest.id, r.id), eq(s.interviewRequest.status, 'open')))
   if (res.affectedRows === 0) throw new ServiceError('Jemand anderes hat die Anfrage gerade bearbeitet.', 409)
-  await enqueueDm(db, r.discordId, `Dein Gesprächstermin (Kennenlernen & Techcheck) bei der EUDEF steht: ${interviewWhen(at)} mit ${actor.callsign} auf dem TeamSpeak. Absagen kannst du auf deiner Profilseite im Portal.`, now)
+  await sendPersonal(db, 'candidate.interviewScheduled', { discordId: r.discordId }, { name: r.discordName, termin: interviewWhen(at), pruefer: actor.callsign }, now)
 }
 
 /** Offene Anfrage ablehnen, z. B. weil kein Wunsch passt */
@@ -287,7 +288,7 @@ export async function declineInterview(db: Db, actor: Actor, requestId: number, 
   const [res] = await db.update(s.interviewRequest).set({ status: 'declined', closedById: actor.id, reason: text.slice(0, 500), updatedAt: now })
     .where(and(eq(s.interviewRequest.id, r.id), eq(s.interviewRequest.status, 'open')))
   if (res.affectedRows === 0) throw new ServiceError('Die Anfrage ist nicht mehr offen.', 409)
-  await enqueueDm(db, r.discordId, `Deine Terminanfrage bei der EUDEF wurde abgelehnt: ${text} Du kannst im Portal neue Wunschtermine wählen.`, now)
+  await sendPersonal(db, 'candidate.interviewDeclined', { discordId: r.discordId }, { name: r.discordName, grund: text }, now)
 }
 
 /** Bestätigten Termin absagen (jeder Prüfer, z. B. wenn der eigentliche Prüfer ausfällt) */
@@ -298,21 +299,10 @@ export async function cancelInterview(db: Db, actor: Actor, requestId: number, r
   const [res] = await db.update(s.interviewRequest).set({ status: 'cancelled', closedById: actor.id, closedByCandidate: false, reason: text.slice(0, 500), updatedAt: now })
     .where(and(eq(s.interviewRequest.id, r.id), eq(s.interviewRequest.status, 'scheduled')))
   if (res.affectedRows === 0) throw new ServiceError('Dieser Termin ist nicht mehr bestätigt.', 409)
-  await enqueueDm(db, r.discordId, `Dein Gesprächstermin bei der EUDEF am ${r.scheduledAt ? interviewWhen(r.scheduledAt) : '—'} wurde abgesagt: ${text} Bitte wähle im Portal neue Wunschtermine.`, now)
+  await sendPersonal(db, 'candidate.interviewCancelled', { discordId: r.discordId }, { name: r.discordName, termin: r.scheduledAt ? interviewWhen(r.scheduledAt) : '—', grund: text }, now)
 }
 
 /* ---------- Benachrichtigung und Löschfrist ---------- */
-
-async function discordIdOf(db: Db, memberId: number): Promise<string | null> {
-  const [row] = await db.select({ id: s.externalIdentity.externalId }).from(s.externalIdentity)
-    .where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'discord'), isNotNull(s.externalIdentity.confirmedAt))).limit(1)
-  return row?.id ?? null
-}
-
-/** Discord-DM über die Outbox; versendet vom Task discord:outbox, sobald ein Bot-Token gesetzt ist */
-export async function enqueueDm(db: Db, discordId: string, content: string, now = new Date()) {
-  await db.insert(s.outbox).values({ kind: 'discord.dm', payload: { discordId, content }, runAfter: now, createdAt: now })
-}
 
 /** Anfragen nach Ablauf der Frist löschen (letzte Änderung und Termin länger als 90 Tage her) */
 export async function purgeInterviewRequests(db: Db, now = new Date()): Promise<number> {

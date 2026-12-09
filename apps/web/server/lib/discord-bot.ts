@@ -127,6 +127,7 @@ export interface Embed {
   color?: number
   fields?: { name: string, value: string, inline?: boolean }[]
   footer?: { text: string }
+  image?: { url: string }
   timestamp?: string
 }
 
@@ -189,11 +190,32 @@ export function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput
   return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, messageBody(msg), { fetcher: f })
 }
 
-/** Eigene Nachricht ersetzen. Eine alte Einbettung wird dabei zu Components V2 (content/embeds geleert). */
+/**
+ * Direktnachricht (auch Components V2). Klappt nur, wenn Bot und Person einen Server teilen und die Person DMs zulässt;
+ * Discord antwortet sonst mit 403 (Code 50007).
+ */
+export async function sendDirect(cfg: BotConfig, userId: string, msg: MessageInput, f?: Fetcher) {
+  const ch = await botRequest<{ id: string }>(cfg, 'POST', '/users/@me/channels', { recipient_id: userId }, { fetcher: f })
+  return postMessage(cfg, ch.id, msg, f)
+}
+
+/**
+ * Eigene Nachricht ersetzen. Eine alte Einbettung wird dabei zu Components V2 (content/embeds geleert). Zurück von
+ * Components V2 zu Text lässt Discord nicht zu (400): dann löschen und neu senden (siehe discord-sync.ts).
+ */
 export function editMessage(cfg: BotConfig, channelId: string, messageId: string, msg: MessageInput, f?: Fetcher) {
   const body = messageBody(msg)
   return botRequest<{ id: string }>(cfg, 'PATCH', `/channels/${channelId}/messages/${messageId}`,
     msg.components?.length ? { content: '', embeds: [], ...body } : body, { fetcher: f })
+}
+
+export async function deleteMessage(cfg: BotConfig, channelId: string, messageId: string, f?: Fetcher) {
+  try {
+    await botRequest(cfg, 'DELETE', `/channels/${channelId}/messages/${messageId}`, undefined, { fetcher: f })
+  }
+  catch (e) {
+    if (!(e instanceof DiscordHttpError && e.status === 404)) throw e
+  }
 }
 
 /** Beitrag in einem Forum (oder Medien-Channel) anlegen; die Antwort ist der Thread, seine ID taugt als Channel für Folgeposts */

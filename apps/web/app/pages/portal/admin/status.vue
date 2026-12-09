@@ -66,7 +66,7 @@ function emptyDraft(): Draft {
     services: ['gameserver'],
     startsAt: toLocal(roundedNow(60)),
     endsAt: toLocal(roundedNow(120)),
-    discordPost: !!data.value?.settings?.discord.enabled,
+    discordPost: !!data.value?.settings?.discord.channelId,
     notifyAll: false,
   }
 }
@@ -542,9 +542,6 @@ const notices = computed(() => data.value?.page.notices ?? [])
               </EuButton>
             </EuCardHead>
             <div class="flex flex-col gap-3 px-5 py-4">
-              <EuCheckLabel v-model="cfg.discord.enabled">
-                In Discord posten (Störung erkannt, Wartung beginnt, Entwarnung)
-              </EuCheckLabel>
               <EuField label="Discord-Channel">
                 <DiscordIdPicker
                   v-model="cfg.discord.channelId"
@@ -561,13 +558,10 @@ const notices = computed(() => data.value?.page.notices ?? [])
                   label="Rolle erwähnen"
                 />
               </EuField>
-              <EuCheckLabel v-model="cfg.discord.recovery">
-                Entwarnung posten, wenn der Dienst wieder da ist bzw. die Wartung endet
-              </EuCheckLabel>
               <EuCheckLabel v-model="cfg.bell">
                 Glocke an alle mit „Serverstatus: Meldungen schreiben“, wenn ein Dienst ausfällt
               </EuCheckLabel>
-              <span class="text-[12px] text-ink-dim">Nutzt den Bot aus Verbindungen › Discord (Hauptschalter muss an sein).</span>
+              <span class="text-[12px] text-ink-dim">Nutzt den Bot aus Verbindungen › Discord (Hauptschalter muss an sein). Ob Meldung und Entwarnung gepostet werden und wie sie aussehen: Verbindungen › Discord › Nachrichten (Status).</span>
             </div>
           </EuCard>
           <EuCard data-testid="status-public">

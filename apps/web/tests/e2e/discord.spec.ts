@@ -111,12 +111,33 @@ test.describe('06.8 Discord', () => {
     // Knopf ergänzen und speichern
     await page.getByTestId('dc-add-buttons-nested').first().click()
     // Die Bausteine bleiben in ihrer Spalte: breite Eingabefelder ragten sonst über „Übernehmen“ im JSON-Kasten
-    const blocks = page.getByTestId('discord-messages').locator(':scope > :nth-child(2)')
+    const blocks = page.getByTestId('discord-messages').locator(':scope > :nth-child(3)')
     expect(await blocks.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
     await page.getByTestId('dc-messages-save').click()
     await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
-    const api = await (await page.request.get('/api/admin/discord/messages')).json() as { templates: { mission: { components: { content?: string }[] }[] } }
-    expect(api.templates.mission[0]!.components[0]!.content).toBe('## Einsatz: {titel}')
+    type Api = { configs: Record<string, { enabled: boolean, format: string, text: string, delivery: string, components: { components: { content?: string }[] }[] }> }
+    const api = await (await page.request.get('/api/admin/discord/messages')).json() as Api
+    expect(api.configs['mission.intro']!.components[0]!.components[0]!.content).toBe('## Einsatz: {titel}')
+
+    // Andere Nachricht: ausschalten, Text ändern, normale Nachricht mit Vorschau
+    await page.getByTestId('dc-msg-mission.signup').click()
+    await expect(page.getByTestId('dc-msg-title')).toHaveText('Anmeldung offen')
+    await page.getByTestId('dc-msg-text').fill('Jetzt anmelden: {titel}')
+    await expect(preview).toContainText('Jetzt anmelden: ')
+    await page.getByTestId('dc-msg-enabled').click()
+    await expect(page.getByTestId('dc-msg-mission.signup')).toContainText('Aus')
+    // Persönlich: Ziel Channel ohne Channel wird beim Speichern abgelehnt
+    await page.getByTestId('dc-msg-person.slotChanged').click()
+    await page.getByTestId('dc-msg-delivery').selectOption('channel')
+    await page.getByTestId('dc-messages-save').click()
+    await expect(page.getByText(/Bitte einen Channel wählen/).first()).toBeVisible()
+    await page.getByTestId('dc-msg-delivery').selectOption('mission')
+    await page.getByTestId('dc-messages-save').click()
+    await expect(page.getByText('Nachrichten gespeichert.', { exact: false }).first()).toBeVisible()
+    const api2 = await (await page.request.get('/api/admin/discord/messages')).json() as Api
+    expect(api2.configs['mission.signup']).toMatchObject({ enabled: false, text: 'Jetzt anmelden: {titel}' })
+    expect(api2.configs['person.slotChanged']!.delivery).toBe('mission')
+    await page.getByTestId('dc-msg-mission.intro').click()
 
     // JSON aus discord.builders übernehmen: Knöpfe mit Aktion gehen nicht und werden beim Speichern abgelehnt
     await page.getByTestId('dc-json-toggle').click()
