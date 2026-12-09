@@ -15,6 +15,7 @@ import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes, type M
 import type { Db } from './people.ts'
 import { promotionAreas, pronouncePlan } from './promotions.ts'
 import { syncAutoOffensesOf } from './sanctions.ts'
+import { notifyFeedbackOpen } from './aar-discord.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -183,6 +184,13 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
   }
   catch (e) {
     console.error('[aar] Anwärter-Bewertungen anfragen fehlgeschlagen', e)
+  }
+  /* Discord „Feedback offen“ an Teilnehmer und Zeus (über die Outbox) */
+  try {
+    await notifyFeedbackOpen(db, res.operationId, now)
+  }
+  catch (e) {
+    console.error('[aar] Discord „Feedback offen“ fehlgeschlagen', e)
   }
   return res
 }

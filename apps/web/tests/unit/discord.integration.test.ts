@@ -255,15 +255,18 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await promote(db, chef, ids.muster!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
     const before = dc.messages.length
     const res = await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
-    expect(res.sent).toBe(3)
-    const posts = dc.messages.slice(before)
+    // Andere Testdateien legen parallel eigene Aufträge in dieselbe Outbox: nur die eigenen zählen
+    expect(res.sent).toBeGreaterThanOrEqual(3)
+    const posts = dc.messages.slice(before).filter(m => JSON.stringify(m.body).includes(tag))
     expect(posts).toHaveLength(1)
     expect(posts[0]!.channelId).toBe('500000000000000002')
     // Betroffene werden erwähnt (bestätigt verknüpfte Konten), sonst pingt die Nachricht niemanden
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Gefreiter** befördert`)
     expect(posts[0]!.body.content).toContain(`**${tag}-chef** (<@${did(1)}>) wurde zum **${tag} Gefreiter** befördert`)
     expect(posts[0]!.body.content).toContain(`**${tag}-muster** (<@${did(2)}>) wurde zum **${tag} Jäger** degradiert`)
-    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: [], users: expect.arrayContaining([did(1), did(2)]) })
+    // Standard-Ping der Personalankündigung: @everyone
+    expect(posts[0]!.body.content).toMatch(/^@everyone /)
+    expect(posts[0]!.body.allowed_mentions).toEqual({ parse: ['everyone'], users: expect.arrayContaining([did(1), did(2)]) })
     expect((posts[0]!.body.allowed_mentions as { users: string[] }).users).toHaveLength(2)
 
     // Ohne Erwähnung und für nicht bestätigte Konten: nur der Rufname
@@ -273,12 +276,12 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     const plain = dc.messages.at(-1)!
     expect(plain.body.content).toContain(`**${tag}-muster** wurde zum`)
-    expect(plain.body.allowed_mentions).toEqual({ parse: [] })
+    expect(plain.body.allowed_mentions).toEqual({ parse: ['everyone'] })
     await saveDiscordSettings(db, chef, settings(), KEY)
     await promote(db, chef, ids.offen!, { toRankId: ids.r1!, kind: 'demotion', reason: 'Test' }, { skipChecks: true, announce: true })
     await processOutbox(db, await runtime(), new Date(), { fetcher: dc.fetcher })
     expect(dc.messages.at(-1)!.body.content).toContain(`**${tag}-offen** wurde zum`)
-    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: [] })
+    expect(dc.messages.at(-1)!.body.allowed_mentions).toEqual({ parse: ['everyone'] })
   })
 
   it('legt Missions-Channels an, postet Anmeldung und UPs zum Zeitpunkt und archiviert nach dem Ende', async () => {
@@ -319,6 +322,10 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const e = await announceServerOpen(db, zeus, id, '', new Date(t.getTime() + 60_000)).catch((x: unknown) => x)
     expect((e as ServiceError).status).toBe(429)
     await expect(announceServerOpen(db, { ...chef, permissions: [] }, id, '', new Date(t.getTime() + 600_000))).rejects.toMatchObject({ status: 403 })
+    // Frühestens eine Stunde vor Beginn; wer die Mission erstellt hat, darf auch ohne Leitungsrecht
+    await expect(announceServerOpen(db, zeus, id, '', new Date('2031-03-01T17:59:00Z'))).rejects.toMatchObject({ status: 409 })
+    await db.update(s.mission).set({ createdById: chef.id }).where(eq(s.mission.id, id))
+    await announceServerOpen(db, { ...chef, permissions: [] }, id, '', new Date(t.getTime() + 600_000))
     await processOutbox(db, rt, t, { fetcher: dc.fetcher })
     expect(postsIn(d.channelId!).at(-1)!.body.content).toContain('Server ist offen')
 

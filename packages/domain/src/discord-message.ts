@@ -53,6 +53,8 @@ export const MESSAGE_PLACEHOLDERS = [
   { key: 'link', label: 'Link zur Mission im Portal' },
   { key: 'gast_link', label: 'Öffentliche Gastansicht der Mission' },
   { key: 'status', label: 'Ausgang (nur Archiv): Abgeschlossen, Abgesagt, Beendet' },
+  { key: 'hinweis', label: 'Ankündigungstext des Missionserstellers (leer, wenn keiner)' },
+  { key: 'erinnerung', label: 'Erinnerungstext des Missionserstellers für die UPs (leer, wenn keiner)' },
 ] as const
 export type MessagePlaceholder = typeof MESSAGE_PLACEHOLDERS[number]['key']
 export type MessageVars = Partial<Record<MessagePlaceholder, string>>
@@ -218,6 +220,9 @@ export interface MessageMissionInput {
   signupOpensAt: Date | null
   ups: { stage: number, at: Date }[]
   status?: string
+  /** Eigene Texte des Missionserstellers (Ankündigung bzw. Erinnerung zu den UPs) */
+  announceNote?: string
+  reminderNote?: string
 }
 
 /** Discord-Zeitstempel, den jeder Client in seiner Zeitzone zeigt */
@@ -262,5 +267,7 @@ export function missionMessageVars(m: MessageMissionInput, siteUrl: string): Mes
     link: site ? `${site}/portal/missionen/${m.id}` : '',
     gast_link: site ? `${site}/einsatz/${m.id}` : '',
     status: m.status ? archiveStatusLabel(m.status) : '',
+    hinweis: m.announceNote?.trim() ?? '',
+    erinnerung: m.reminderNote?.trim() ?? '',
   }
 }

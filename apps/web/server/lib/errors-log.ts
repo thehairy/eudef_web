@@ -18,6 +18,7 @@ import { buildInfo } from './deploy.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 import { assignWish, submitWish } from './portal-wishes.ts'
+import { requestRestart, serverIsStale } from './stale-server.ts'
 
 /* ---------- Stand des Servers ---------- */
 
@@ -82,7 +83,10 @@ export async function recordError(db: Db, r: ErrorReport, now = new Date()) {
   const title = cleanMessage(r.message)
   const file = frameLabel(topOwnFrame(r.stack))
   const stack = r.stack ? truncateStack(r.stack) : null
-  const expected = expectedAfterDeploy({ message: r.message, staleClient: r.staleClient, deployStartedAt: await currentDeployStart(db) }, now)
+  // Serverfehler, während schon ein neues Paket auf der Platte liegt: erwartet, und Passenger neu starten lassen
+  const staleServer = r.source === 'server' && await serverIsStale()
+  if (staleServer) void requestRestart()
+  const expected = expectedAfterDeploy({ message: r.message, staleClient: r.staleClient, staleServer, deployStartedAt: await currentDeployStart(db) }, now)
   const facts = { expected, release }
   const latest = { title, location: r.location.slice(0, 255), file, stack, page: r.page, lastSeenAt: now, lastRelease: release, lastDeployNo: deployNo }
 

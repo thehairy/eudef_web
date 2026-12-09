@@ -41,6 +41,9 @@ export interface MissionDetailsInput {
   loadoutId: number | null
   /** Modset-Version für die Mission; leer/fehlend = immer die aktuelle */
   modsetVersion?: string
+  /** Eigene Discord-Texte: Ankündigung ({hinweis}) und Erinnerung zu den UPs ({erinnerung}); fehlend = unverändert */
+  announceNote?: string
+  reminderNote?: string
   dlcIds: number[]
   /** Reihenfolge: erster = Hauptzeus */
   zeusIds: number[]
@@ -193,6 +196,8 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
         loadoutId: input.loadoutId,
         modsetVersion: input.modsetVersion?.trim() ?? '',
+        announceNote: input.announceNote?.trim().slice(0, 1000) ?? '',
+        reminderNote: input.reminderNote?.trim().slice(0, 1000) ?? '',
         builderId: input.builderId,
         signupOpensAt: d.opens,
         schedule: d.schedule,
@@ -308,6 +313,8 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       mapName: input.mapId ? '' : input.mapName.trim().slice(0, 128),
       loadoutId: input.loadoutId,
       ...(input.modsetVersion !== undefined ? { modsetVersion: input.modsetVersion.trim() } : {}),
+      ...(input.announceNote !== undefined ? { announceNote: input.announceNote.trim().slice(0, 1000) } : {}),
+      ...(input.reminderNote !== undefined ? { reminderNote: input.reminderNote.trim().slice(0, 1000) } : {}),
       builderId: input.builderId,
       signupOpensAt: d.opens,
       ...(input.schedule !== undefined ? { schedule: d.schedule } : {}),

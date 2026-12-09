@@ -20,6 +20,19 @@ export const MESSAGE_DELIVERIES = ['dm', 'channel', 'mission'] as const
 export type MessageDelivery = typeof MESSAGE_DELIVERIES[number]
 export const MESSAGE_DELIVERY_LABELS: Record<MessageDelivery, string> = { dm: 'Direktnachricht', channel: 'Channel', mission: 'Missions-Channel' }
 
+/**
+ * Ping einer Nachricht im Channel (in Direktnachrichten nie): wie in den Einstellungen (nur wo es dort eine Ping-Rolle
+ * gibt), keiner, @everyone oder eine gewählte Rolle. Die betroffene Person selbst erwähnt {erwaehnung} im Text.
+ */
+export const MESSAGE_PINGS = ['default', 'none', 'everyone', 'role'] as const
+export type MessagePing = typeof MESSAGE_PINGS[number]
+export const MESSAGE_PING_LABELS: Record<MessagePing, string> = { default: 'Wie in den Einstellungen', none: 'Kein Ping', everyone: '@everyone', role: 'Rolle' }
+
+/** Höchste Wartezeit in Tagen (Sanktionen nach dem Einsatz) */
+export const MESSAGE_MAX_DELAY_DAYS = 60
+/** Höchster Abstand gesammelter Nachrichten in Minuten */
+export const MESSAGE_MAX_INTERVAL_MINUTES = 24 * 60
+
 /** Einbettung einer normalen Nachricht; leere Felder fallen weg, ohne Titel und Text gibt es keine Einbettung */
 export interface EmbedTemplate {
   title: string
@@ -43,10 +56,19 @@ export interface MessageConfig {
   delivery: MessageDelivery
   /** Nur personenbezogen mit Ziel „Channel“ */
   channelId: string
+  /** Ping im Channel */
+  ping: MessagePing
+  /** Nur bei ping = 'role' */
+  pingRoleId: string
+  /** Nur Nachrichten mit Wartezeit (MessageDef.delay): Tage nach dem Einsatz */
+  delayDays: number
+  /** Nur gesammelte Nachrichten (MessageDef.interval): höchstens alle so viele Minuten */
+  intervalMinutes: number
 }
 
 export const MESSAGE_GROUPS = [
   { key: 'mission', label: 'Missionen' },
+  { key: 'personnel', label: 'Personal' },
   { key: 'person', label: 'Persönlich' },
   { key: 'candidate', label: 'Anwärter' },
   { key: 'portal', label: 'Portal' },
@@ -54,8 +76,10 @@ export const MESSAGE_GROUPS = [
 export type MessageGroup = typeof MESSAGE_GROUPS[number]['key']
 
 export const MESSAGE_KEYS = [
-  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.bingo',
+  'mission.intro', 'mission.signup', 'mission.uptier', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
   'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.personnel',
+  'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
+  'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
   'portal.changelog', 'portal.statusStart', 'portal.statusEnd',
 ] as const
@@ -75,6 +99,14 @@ export interface MessageDef {
   deliveries: readonly MessageDelivery[]
   /** Wo der Channel eingestellt wird, wenn er nicht in der Nachricht selbst steht */
   channelHint: string
+  /** Ziel „Channel“ ohne eigenen Channel: dieser Channel aus den Einstellungen (Beschreibung); sonst Pflicht */
+  channelFallback?: string
+  /** Die Einstellungen kennen eine Ping-Rolle für diese Nachricht (Ping „Wie in den Einstellungen“) */
+  settingsPing?: boolean
+  /** Wartezeit in Tagen einstellbar (delayDays) mit dieser Erklärung */
+  delay?: string
+  /** Abstand in Minuten einstellbar (intervalMinutes) mit dieser Erklärung */
+  interval?: string
   placeholders: readonly Placeholder[]
   /** Beispielwerte für die Vorschau (Missionswerte kommen vom Server dazu) */
   sample: Record<string, string>
@@ -99,7 +131,11 @@ function v2Of(text: string, link?: { label: string, url: string }): DcTopLevel[]
 }
 
 function cfg(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
-  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ...extra }
+  return { enabled, format: 'text', text, embed: NO_EMBED, components: v2Of(text), delivery: 'channel', channelId: '', ping: 'none', pingRoleId: '', delayDays: 0, intervalMinutes: 0, ...extra }
+}
+/** Wie cfg, Ping aus den Einstellungen */
+function cfgS(enabled: boolean, text: string, extra: Partial<MessageConfig> = {}): MessageConfig {
+  return cfg(enabled, text, { ping: 'default', ...extra })
 }
 
 const MISSION_PH: readonly Placeholder[] = MESSAGE_PLACEHOLDERS.filter(p => p.key !== 'status')
@@ -110,13 +146,14 @@ const PERSON_PH: readonly Placeholder[] = [
 ]
 
 const missionText = '## {titel}\n{typ} {nummer}\n**Beginn:** {beginn} ({beginn_relativ})\n**Ende:** {ende}\n**Karte:** {karte}\n**Modset:** {modset}\n**Anmeldung ab:** {anmeldung_ab}\n{ups}\n{link}'
-const missionV2 = (head: string): DcTopLevel[] => [{
+const missionV2 = (head: string, note = ''): DcTopLevel[] => [{
   type: 17,
   accent_color: EUDEF_ACCENT,
   components: [
     { type: 10, content: `${head}## {titel}\n{typ} {nummer}` },
     { type: 14, divider: true, spacing: 1 },
     { type: 10, content: '**Beginn:** {beginn} ({beginn_relativ})\n**Ende:** {ende}\n**Karte:** {karte}\n**Modset:** {modset}\n**Anmeldung ab:** {anmeldung_ab}\n{ups}' },
+    ...(note ? [{ type: 10 as const, content: note }] : []),
     { type: 1, components: [{ type: 2, style: 5, label: 'Anmeldung & Briefing', url: '{link}' }] },
   ],
 }]
@@ -136,7 +173,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     channelHint: 'Missions-Channel (Kategorie unter Einstellungen → Missions-Channels)',
     placeholders: MISSION_PH,
     sample: {},
-    defaults: cfg(true, missionText, { format: 'v2', components: missionV2('') }),
+    defaults: cfg(true, missionText.replace('\n{link}', '\n{hinweis}\n{link}'), { format: 'v2', components: missionV2('', '{hinweis}') }),
   },
   {
     key: 'mission.signup',
@@ -146,9 +183,10 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    settingsPing: true,
     placeholders: MISSION_PH,
     sample: {},
-    defaults: cfg(true, '**Die Anmeldung ist offen.**\nSlots wählen: {link}', { components: v2Of('**Die Anmeldung ist offen.**', { label: 'Slots wählen', url: '{link}' }) }),
+    defaults: cfgS(true, '**Die Anmeldung ist offen.**\n{hinweis}\nSlots wählen: {link}', { components: v2Of('**Die Anmeldung ist offen.**\n{hinweis}', { label: 'Slots wählen', url: '{link}' }) }),
   },
   {
     key: 'mission.uptier',
@@ -158,9 +196,24 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    settingsPing: true,
     placeholders: [...MISSION_PH, { key: 'up', label: 'Welcher UP, z. B. 1st UP' }],
     sample: { up: '1st UP' },
-    defaults: cfg(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.'),
+    defaults: cfgS(true, '**{up}:** Slots mit Freigabe „{up}“ sind ab jetzt offen.\n{erinnerung}'),
+  },
+  {
+    key: 'mission.slotsOpened',
+    group: 'mission',
+    label: 'Slots geöffnet',
+    description: 'Wenn Zeus oder Missionsleitung eine Gruppe „Bei Bedarf“ freigibt oder nachträglich Slots anlegt (veröffentlichte Missionen), im Missions-Channel. Gesammelt: höchstens eine Nachricht im eingestellten Abstand.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    settingsPing: true,
+    interval: 'Höchstens alle so viele Minuten eine Nachricht je Mission; was dazwischen geöffnet wird, kommt gesammelt in die nächste.',
+    placeholders: [...MISSION_PH, { key: 'slots', label: 'Geöffnete Slots je Team, je Zeile' }, { key: 'anzahl', label: 'Anzahl geöffneter Slots' }],
+    sample: { slots: '• Bravo: 4 Slots (Schütze, Sanitäter, MG-Schütze, Truppführer)', anzahl: '4' },
+    defaults: cfg(true, '**Neue Slots offen:**\n{slots}\nJetzt slotten: {link}', { ping: 'none', intervalMinutes: 30 }),
   },
   {
     key: 'mission.serverOpen',
@@ -170,9 +223,10 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Missions-Channel, Ping-Rolle der Missions-Channels',
+    settingsPing: true,
     placeholders: [...MISSION_PH, { key: 'notiz', label: 'Zusatztext aus dem Knopf' }, { key: 'von', label: 'Wer den Knopf gedrückt hat' }],
     sample: { notiz: 'Passwort wie immer.', von: 'Muster' },
-    defaults: cfg(true, '**Server ist offen, ihr könnt joinen.**\n{notiz}\n— {von}'),
+    defaults: cfgS(true, '**Server ist offen, ihr könnt joinen.**\n{notiz}\n— {von}'),
   },
   {
     key: 'mission.archive',
@@ -226,6 +280,35 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     }),
   },
   {
+    key: 'mission.feedbackResult',
+    group: 'mission',
+    label: 'Archiv: Feedback-Ergebnis',
+    description: 'Wenn die erste Feedback-Frist (volle Zeit) vorbei ist, bzw. 7 Tage nach dem AAR ohne Staffel: Bewertungen aus dem Feedback mit Vergleich zur letzten Mission derselben Art, im Archiv (im Forum im Beitrag der Mission). Nur Fragen „in der Statistik“, nicht vertrauliche, ab 3 Bewertungen.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Archiv (Einstellungen → Missions-Channels)',
+    placeholders: [
+      ...MISSION_PH,
+      { key: 'gesamt', label: 'Gesamtbewertung (Mittel der Sterne-Fragen) mit Vergleich, z. B. 3,5 (Vorherige Mission: 4,0)' },
+      { key: 'bewertungen', label: 'Jede Frage mit Wert und Vergleich, je Zeile' },
+      { key: 'abgaben', label: 'Abgegebene Bögen, z. B. 18 von 24' },
+      { key: 'vorher', label: 'Titel der Vergleichsmission (leer ohne)' },
+      { key: 'einsatz_link', label: 'Link zum Einsatz im Portal' },
+    ],
+    sample: {
+      gesamt: '3,5 (European Defence 3: 4,0)', bewertungen: '• Mission insgesamt: 3,5 /5 (European Defence 3: 4,0)\n• Zeus: 4,2 /5 (European Defence 3: 4,1)\n• Ausrüstung passend: 92 %',
+      abgaben: '18 von 24', vorher: 'European Defence 3', einsatz_link: 'https://portal.example/portal/einsaetze/1',
+    },
+    defaults: cfg(true, '', {
+      embed: { title: 'Feedback: {titel}', description: '**Gesamtbewertung:** {gesamt}\n**Abgegeben:** {abgaben}\n\n{bewertungen}', url: '{einsatz_link}', color: null, image: '', footer: '' },
+      components: [{ type: 17, accent_color: EUDEF_ACCENT, components: [
+        { type: 10, content: '## Feedback: {titel}\n**Gesamtbewertung:** {gesamt}\n**Abgegeben:** {abgaben}' },
+        { type: 14, divider: true, spacing: 1 },
+        { type: 10, content: '{bewertungen}' },
+      ] }],
+    }),
+  },
+  {
     key: 'mission.bingo',
     group: 'mission',
     label: 'Bingo: Ergebnis',
@@ -233,6 +316,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Bingo-Channel (Einstellungen → Missions-Bingo)',
+    settingsPing: true,
     placeholders: [
       { key: 'titel', label: 'Titel der Mission' },
       { key: 'sieger', label: 'Platz 1–3 mit Uhrzeit (sonst „Kein Bingo diesmal.“)' },
@@ -241,7 +325,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
       { key: 'link', label: 'Link zum Bingo der Mission' },
     ],
     sample: { titel: 'Unternehmen Beispiel', sieger: '1. **Muster** (20:41 Uhr) · 2. **Probe** (20:55 Uhr)', ereignisse: '12', mitspieler: '9', link: 'https://portal.example/portal/missionen/1?tab=bingo' },
-    defaults: cfg(true, '**Bingo · {titel}**\n{sieger}\n{ereignisse} Ereignisse · {mitspieler} Mitspieler\n{link}'),
+    defaults: cfgS(true, '**Bingo · {titel}**\n{sieger}\n{ereignisse} Ereignisse · {mitspieler} Mitspieler\n{link}'),
   },
   {
     key: 'person.slotChanged',
@@ -281,12 +365,13 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
   },
   {
     key: 'person.personnel',
-    group: 'person',
+    group: 'personnel',
     label: 'Personalankündigung',
     description: 'Beförderungen und Degradierungen. Im Channel gehen alle fälligen als eine Nachricht raus ({liste}); als Direktnachricht bekommt jede Person ihre eigene.',
     personal: true,
     deliveries: ['channel', 'dm'],
     channelHint: 'Channel und Ping unter Einstellungen → Personalankündigung',
+    settingsPing: true,
     placeholders: [
       { key: 'liste', label: 'Alle Rangänderungen, je Zeile (in der Direktnachricht nur die eigene)' },
       ...PERSON_PH,
@@ -295,7 +380,142 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
       { key: 'art', label: 'befördert, degradiert oder Degradierung zurückgenommen (nur Direktnachricht)' },
     ],
     sample: { liste: '• **Muster** (<@100000000000000001>) wurde zum **Gefreiter** befördert (bisher Jäger).', name: '', erwaehnung: '', rang_alt: '', rang_neu: '', art: '' },
-    defaults: cfg(true, '**Personalankündigung**\n{liste}', { delivery: 'channel' }),
+    defaults: cfg(true, '**Personalankündigung**\n{liste}', { delivery: 'channel', ping: 'everyone' }),
+  },
+  {
+    key: 'personnel.takeover',
+    group: 'personnel',
+    label: 'Aufnahme in die Mannschaft',
+    description: 'Wenn ein Anwärter übernommen wird (Mitglieder › „In die Mannschaft übernehmen“).',
+    personal: true,
+    deliveries: ['channel', 'dm'],
+    channelHint: '',
+    channelFallback: 'Channel der Personalankündigung',
+    placeholders: [...PERSON_PH, { key: 'rang', label: 'Rang nach der Übernahme' }, { key: 'laufbahn', label: 'Laufbahn' }, { key: 'oe', label: 'OE (leer ohne Zuordnung)' }, { key: 'von', label: 'Wer übernommen hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', rang: 'Jäger', laufbahn: 'Mannschaft', oe: '2. OE', von: 'Probe' },
+    defaults: cfg(true, '**Willkommen in der Mannschaft!**\n{erwaehnung} **{name}** wurde aufgenommen und ist jetzt **{rang}**.', { ping: 'everyone' }),
+  },
+  {
+    key: 'personnel.unit',
+    group: 'personnel',
+    label: 'OE-Wechsel',
+    description: 'Wenn jemand in eine andere OE versetzt wird (Akte › Verwaltung › Laufbahn, Dienstposten, OE).',
+    personal: true,
+    deliveries: ['channel', 'dm'],
+    channelHint: '',
+    channelFallback: 'Channel der Personalankündigung',
+    placeholders: [...PERSON_PH, { key: 'oe_alt', label: 'Bisherige OE' }, { key: 'oe_neu', label: 'Neue OE' }, { key: 'von', label: 'Wer versetzt hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', oe_alt: '1. OE', oe_neu: '2. OE', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} **{name}** wechselt von {oe_alt} zur **{oe_neu}**.'),
+  },
+  {
+    key: 'personnel.career',
+    group: 'personnel',
+    label: 'Laufbahn und Dienstposten',
+    description: 'Wenn sich Laufbahn oder Dienstposten ändern (Akte › Verwaltung). Eine Nachricht je Speichern.',
+    personal: true,
+    deliveries: ['channel', 'dm'],
+    channelHint: '',
+    channelFallback: 'Channel der Personalankündigung',
+    placeholders: [
+      ...PERSON_PH,
+      { key: 'aenderung', label: 'Alle Änderungen, je Zeile' },
+      { key: 'laufbahn_alt', label: 'Bisherige Laufbahn (leer, wenn gleich)' },
+      { key: 'laufbahn_neu', label: 'Neue Laufbahn (leer, wenn gleich)' },
+      { key: 'posten_neu', label: 'Übernommene Dienstposten' },
+      { key: 'posten_weg', label: 'Abgegebene Dienstposten' },
+      { key: 'von', label: 'Wer geändert hat' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', aenderung: '• Laufbahn: Mannschaft → Unteroffiziere\n• Neuer Dienstposten: Truppführer', laufbahn_alt: 'Mannschaft', laufbahn_neu: 'Unteroffiziere', posten_neu: 'Truppführer', posten_weg: '', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} **{name}**\n{aenderung}'),
+  },
+  {
+    key: 'personnel.unlock',
+    group: 'personnel',
+    label: 'Slotfreigabe erteilt',
+    description: 'Wenn jemand für eine Rolle freigeschaltet wird oder ein UP bekommt (Akte › Slotfreigaben). Nur Verbesserungen, keine Entzüge.',
+    personal: true,
+    deliveries: ['channel', 'dm'],
+    channelHint: '',
+    channelFallback: 'Channel der Personalankündigung',
+    placeholders: [...PERSON_PH, { key: 'freigaben', label: 'Rolle und Stufe, je Zeile' }, { key: 'rollen', label: 'Nur die Rollen, mit Komma' }, { key: 'von', label: 'Wer freigegeben hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', freigaben: '• Truppführer: Freigeschaltet\n• Sanitäter: Fest ab 1st UP', rollen: 'Truppführer, Sanitäter', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} **{name}** hat neue Slotfreigaben:\n{freigaben}'),
+  },
+  {
+    key: 'person.sanction',
+    group: 'person',
+    label: 'Sanktion',
+    description: 'An die Person mit der Mitteilung aus der Sanktion. Von Hand verhängt: sofort. Automatisch (unentschuldigt gefehlt): frühestens mit dem Abschluss des AARs und nach der Wartezeit ab Einsatzende; wird sie vorher zurückgenommen, geht nichts raus.',
+    personal: true,
+    deliveries: ['dm', 'channel'],
+    channelHint: '',
+    delay: 'Automatische Sanktionen erst so viele Tage nach dem Ende des Einsatzes senden (0 = gleich mit dem AAR). Bis dahin lassen sich Fehler in der Nachbearbeitung korrigieren.',
+    placeholders: [
+      ...PERSON_PH,
+      { key: 'mitteilung', label: 'Mitteilung wie beim Verhängen (Vergehen, Stufe, Strafen, Begründung)' },
+      { key: 'vergehen', label: 'Vergehen' },
+      { key: 'stufe', label: 'Stufe' },
+      { key: 'art', label: '„automatisch“ oder „durch …“' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', mitteilung: 'Hallo Muster,\ndu hast beim Manöver unentschuldigt gefehlt (Stufe 1). Strafe: Verwarnung.', vergehen: 'Unentschuldigtes Fehlen', stufe: '1', art: 'automatisch' },
+    defaults: cfg(true, '{erwaehnung} {mitteilung}', { delivery: 'dm', delayDays: 2 }),
+  },
+  {
+    key: 'person.specialTime',
+    group: 'person',
+    label: 'Zeit gutgeschrieben',
+    description: 'Wenn jemand von Hand Einsatz- oder Ausbildungszeit gutschreibt oder abzieht (Akte › Stunden › Besondere Zeit). Abzüge aus Sanktionen stehen in der Sanktion.',
+    personal: true,
+    deliveries: ['dm', 'channel'],
+    channelHint: '',
+    placeholders: [...PERSON_PH, { key: 'stunden', label: 'Stunden mit Vorzeichen, z. B. +4 h' }, { key: 'art', label: 'Einsatzzeit oder Ausbildungszeit' }, { key: 'bereich', label: 'Bereich (Kürzel)' }, { key: 'grund', label: 'Grund' }, { key: 'von', label: 'Wer gebucht hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', stunden: '+4 h', art: 'Einsatzzeit', bereich: 'INF', grund: 'Nachtrag Ausbildung', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} {von} hat dir **{stunden} {art}** ({bereich}) gebucht.\nGrund: {grund}', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.leave',
+    group: 'person',
+    label: 'Urlaub',
+    description: 'Wenn ein Urlaubsantrag bestätigt oder abgelehnt wird oder jemand anderes den Urlaub zurücknimmt oder vorzeitig beendet.',
+    personal: true,
+    deliveries: ['dm', 'channel'],
+    channelHint: '',
+    placeholders: [...PERSON_PH, { key: 'status', label: 'bestätigt, abgelehnt, zurückgenommen oder vorzeitig beendet' }, { key: 'zeitraum', label: 'Zeitraum des Urlaubs' }, { key: 'zurueck', label: '„Wieder da ab …“ (nur beim vorzeitigen Ende)' }, { key: 'von', label: 'Wer entschieden hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', status: 'bestätigt', zeitraum: 'vom 20.12.2026 bis 06.01.2027', zurueck: '', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} Dein Urlaub {zeitraum} wurde von {von} **{status}**.\n{zurueck}', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.reserve',
+    group: 'person',
+    label: 'Reserve',
+    description: 'Wenn jemand in die Reserve (OE der Art Reserve) versetzt wird oder aus ihr zurückkommt.',
+    personal: true,
+    deliveries: ['dm', 'channel'],
+    channelHint: '',
+    placeholders: [...PERSON_PH, { key: 'aenderung', label: '„in die Reserve versetzt“ oder „aus der Reserve zurück (…)“' }, { key: 'oe', label: 'Neue OE' }, { key: 'von', label: 'Wer versetzt hat' }],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', aenderung: 'in die Reserve versetzt', oe: 'Reserve', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} Du wurdest von {von} {aenderung}.', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.feedbackOpen',
+    group: 'person',
+    label: 'Feedback offen',
+    description: 'An alle Teilnehmer und Zeus, sobald der AAR veröffentlicht ist: das Feedback kann ausgefüllt werden, mit Frist und Staffel (Missionen › AAR-Gutschrift).',
+    personal: true,
+    deliveries: ['dm', 'mission', 'channel'],
+    channelHint: '',
+    placeholders: [
+      ...MISSION_PH,
+      ...PERSON_PH,
+      { key: 'frist', label: 'Satz mit Frist und Prozent, z. B. „Bitte bis … ausfüllen, dann bekommst du 100 % deiner Zeit.“ (bzw. Pflicht/freiwillig)' },
+      { key: 'frist_datum', label: 'Ende der ersten Stufe (leer ohne Staffel)' },
+      { key: 'staffel', label: 'Alle Stufen, z. B. bis … 100 % · bis … 75 % · danach 0 % (leer ohne Staffel)' },
+      { key: 'pflicht', label: 'Pflicht oder freiwillig' },
+      { key: 'feedback_link', label: 'Link direkt zum Feedbackbogen' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', frist: 'Bitte bis <t:1765922399:f> ausfüllen, dann bekommst du 100 % deiner Zeit.', frist_datum: '<t:1765922399:f>', staffel: 'bis <t:1765922399:f>: 100 % · bis <t:1766527199:f>: 75 % · danach 0 %', pflicht: 'Pflicht', feedback_link: 'https://portal.example/portal/einsaetze/1?feedback=1' },
+    defaults: cfg(true, '{erwaehnung} Der AAR zu **{titel}** ({datum}) ist da, du kannst jetzt dein Feedback abgeben.\n{frist}\nStaffel: {staffel}\n{feedback_link}', { delivery: 'dm' }),
   },
   {
     key: 'candidate.interviewScheduled',
@@ -373,6 +593,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Channel und Ping unter Einstellungen → Changelog',
+    settingsPing: true,
     placeholders: [
       { key: 'titel', label: 'Titel der Ausgabe' },
       { key: 'inhalt', label: 'Zusammenfassung und Punkte nach Art' },
@@ -383,7 +604,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
       { key: 'link', label: 'Link zum Changelog im Portal' },
     ],
     sample: { titel: 'Dezember-Update', inhalt: 'Viele kleine Verbesserungen.\n\n**Neu**\n• Missionen: Slot-Rotation', ausgabe: 'Ausgabe 12', datum: '09.12.2026', fusszeile: 'Ausgabe 12 · 09.12.2026', bild: '', link: 'https://portal.example/portal/changelog' },
-    defaults: cfg(true, '', {
+    defaults: cfgS(true, '', {
       embed: { title: '{titel}', description: '{inhalt}', url: '{link}', color: null, image: '{bild}', footer: '{fusszeile}' },
       components: [{ type: 17, accent_color: EUDEF_ACCENT, components: [
         { type: 10, content: '## {titel}\n{inhalt}' },
@@ -401,6 +622,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     personal: false,
     deliveries: [],
     channelHint: 'Channel und Ping unter Verbindungen → Status',
+    settingsPing: true,
     placeholders: [
       { key: 'kopf', label: 'Symbol und Art mit Titel, z. B. 🔴 Störung: TeamSpeak' },
       { key: 'art', label: 'Störung, Wartung oder Info' },
@@ -412,7 +634,7 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
       { key: 'link', label: 'Link zur Statusseite' },
     ],
     sample: { kopf: '🔧 Wartung: Gameserver-Update', art: 'Wartung', titel: 'Gameserver-Update', dienste: 'Gameserver', seit: '<t:1765306800:f>', bis: ' bis <t:1765314000:f>', text: 'Neues Modset wird aufgespielt.', link: 'https://portal.example/portal/status' },
-    defaults: cfg(true, '**{kopf}**\nBetrifft: {dienste} · seit {seit}{bis}\n{text}\n{link}'),
+    defaults: cfgS(true, '**{kopf}**\nBetrifft: {dienste} · seit {seit}{bis}\n{text}\n{link}'),
   },
   {
     key: 'portal.statusEnd',
@@ -433,6 +655,14 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     defaults: cfg(true, '**{kopf}**\nBetrifft: {dienste} · Dauer {dauer}'),
   },
 ]
+
+/** Ping einer Nachricht im Channel: Rolle, @everyone oder keiner (`settingsRoleId` = Ping-Rolle aus den Einstellungen) */
+export function resolvePing(c: Pick<MessageConfig, 'ping' | 'pingRoleId'>, settingsRoleId?: string): { everyone?: true, roleId?: string } {
+  if (c.ping === 'everyone') return { everyone: true }
+  if (c.ping === 'role') return c.pingRoleId ? { roleId: c.pingRoleId } : {}
+  if (c.ping === 'default' && settingsRoleId) return { roleId: settingsRoleId }
+  return {}
+}
 
 export const MESSAGE_DEFS: Readonly<Record<MessageKey, MessageDef>> = Object.fromEntries(MESSAGE_CATALOG.map(d => [d.key, d])) as Record<MessageKey, MessageDef>
 
@@ -538,7 +768,15 @@ export function normalizeMessageConfigs(value: unknown, legacy: LegacySwitches =
       if (looksLikeComponents(r.components)) c.components = r.components
       if (def.deliveries.includes(r.delivery as MessageDelivery)) c.delivery = r.delivery as MessageDelivery
       if (typeof r.channelId === 'string' && /^\d{0,32}$/.test(r.channelId)) c.channelId = r.channelId
+      if ((MESSAGE_PINGS as readonly unknown[]).includes(r.ping)) c.ping = r.ping as MessagePing
+      if (typeof r.pingRoleId === 'string' && /^\d{0,32}$/.test(r.pingRoleId)) c.pingRoleId = r.pingRoleId
+      if (typeof r.delayDays === 'number' && Number.isFinite(r.delayDays)) c.delayDays = Math.min(MESSAGE_MAX_DELAY_DAYS, Math.max(0, Math.round(r.delayDays)))
+      if (typeof r.intervalMinutes === 'number' && Number.isFinite(r.intervalMinutes)) c.intervalMinutes = Math.min(MESSAGE_MAX_INTERVAL_MINUTES, Math.max(0, Math.round(r.intervalMinutes)))
     }
+    if (c.ping === 'default' && !def.settingsPing) c.ping = 'none'
+    if (c.ping !== 'role') c.pingRoleId = ''
+    if (!def.delay) c.delayDays = 0
+    if (!def.interval) c.intervalMinutes = 0
     if (!def.personal) {
       c.delivery = 'channel'
       c.channelId = ''

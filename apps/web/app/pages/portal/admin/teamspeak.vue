@@ -101,7 +101,7 @@ watch(() => [form.source, form.sourceId], () => {
 const taken = computed(() => new Set((data.value?.mappings ?? [])
   .find(m => m.source === form.source && (form.source === 'member' || m.sourceId === form.sourceId))
   ?.groups.map(g => g.groupId) ?? []))
-/** Tabelle: nach Quelle gruppiert (der Server sortiert schon nach Quelle, darin alphabetisch) */
+/** Tabelle: nach Quelle gruppiert (der Server sortiert schon: Ränge nach Rangfolge, sonst alphabetisch) */
 const mappingGroups = computed(() => SOURCES
   .map(s => ({ source: s.value as Source, label: s.label, rows: (data.value?.mappings ?? []).filter(m => m.source === s.value) }))
   .filter(g => g.rows.length)

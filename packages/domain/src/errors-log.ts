@@ -341,8 +341,14 @@ export interface OccurrenceFacts {
   release: string | null
 }
 
-/** Ladefehler gilt als erwartet: Tab mit anderem Stand als der Server oder kurz nach dem Start eines neuen Stands */
-export function expectedAfterDeploy(i: { message: string, staleClient?: boolean, deployStartedAt?: Date | null }, now: Date): boolean {
+/**
+ * Fehler gilt als erwartet: Ladefehler in einem Tab mit anderem Stand als der Server oder kurz nach dem Start eines
+ * neuen Stands. Dazu jeder Serverfehler, während auf der Platte schon ein neues Paket liegt, der Prozess aber noch
+ * mit dem alten läuft (staleServer): Nachgeladene Teile passen dann nicht zum geladenen Kern, die Meldungen sind
+ * zufällig („Cannot read properties of undefined“, „Invalid lazy handler result“) und verschwinden mit dem Neustart.
+ */
+export function expectedAfterDeploy(i: { message: string, staleClient?: boolean, staleServer?: boolean, deployStartedAt?: Date | null }, now: Date): boolean {
+  if (i.staleServer) return true
   if (!isDeployArtifact(i.message)) return false
   if (i.staleClient) return true
   return !!i.deployStartedAt && now.getTime() - i.deployStartedAt.getTime() < ERROR_LIMITS.expectedWindowMs

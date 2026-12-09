@@ -21,6 +21,7 @@ import {
 } from './discord-bot.ts'
 import { buildMessage, hashMessage, hasContent, loadMessageConfigs, loadMissionMessageRows, messageInput, missionVarsOf } from './discord-messages.ts'
 import { loadMissionStats, statsColor, statsVars } from './discord-stats.ts'
+import { feedbackResultDue, feedbackResultVars } from './aar-discord.ts'
 import type { Db } from './people.ts'
 import { desiredExternalIds, diffRoles, loadMappings, managedExternalIds } from './role-sync.ts'
 
@@ -33,8 +34,12 @@ const UP_LATE_MS = 2 * HOUR
 export const ARCHIVE_AFTER_MS = 24 * HOUR
 /** Kommt der AAR erst nach dem Abschluss, wird die Abschlussstatistik bis so lange nach Veröffentlichung nachgereicht */
 export const LATE_STATS_MS = 7 * 24 * HOUR
+/** Feedback-Ergebnisse von AARs, die länger als das her sind, werden nicht mehr geprüft */
+const FEEDBACK_RESULT_MAX_AGE_MS = 60 * 24 * HOUR
 /** „Server offen“ höchstens alle 5 Minuten */
 export const SERVER_OPEN_COOLDOWN_MS = 5 * 60_000
+/** „Server offen“ frühestens so lange vor dem Beginn (Wunsch Leitung: ab einer Stunde vorher) */
+export const SERVER_OPEN_LEAD_MS = HOUR
 
 export const EUDEF_COLOR = 0x8DB8E8
 /** introHash für Missions-Channels, die vor den eigenen Nachrichten-Vorlagen angelegt wurden (Migration 0036) */
@@ -368,6 +373,34 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
           res.stats++
         }
         await db.update(s.discordMission).set({ statsPostedAt: now }).where(eq(s.discordMission.missionId, missionId))
+      })
+    }
+  }
+  // 6) Feedback-Ergebnis: nach der ersten Feedback-Frist (ohne Staffel 7 Tage nach dem AAR) Bewertungen mit Vergleich zur
+  //    letzten Mission derselben Art, im Forum in den Beitrag der Mission. Ältere als 7 Tage nach Fälligkeit nicht nachholen.
+  const resultCfg = on('mission.feedbackResult')
+  if (ms.archiveChannelId && resultCfg) {
+    const open = await db.select({ missionId: s.discordMission.missionId, title: s.mission.title, threadId: s.discordMission.archiveThreadId, operationId: s.operation.id, feedbackRequired: s.aar.feedbackRequired, finalizedAt: s.aar.finalizedAt })
+      .from(s.discordMission)
+      .innerJoin(s.mission, eq(s.mission.id, s.discordMission.missionId))
+      .innerJoin(s.operation, eq(s.operation.missionId, s.mission.id))
+      .innerJoin(s.aar, eq(s.aar.operationId, s.operation.id))
+      .where(and(isNotNull(s.discordMission.archivedAt), isNull(s.discordMission.feedbackPostedAt), eq(s.aar.status, 'final'),
+        gt(s.aar.finalizedAt, new Date(now.getTime() - FEEDBACK_RESULT_MAX_AGE_MS))))
+    for (const r of open) {
+      const due = await feedbackResultDue(db, { feedbackRequired: r.feedbackRequired, finalizedAt: r.finalizedAt! })
+      if (due > now) continue
+      await step(`Feedback-Ergebnis „${r.title}“`, async () => {
+        const target = r.threadId ?? ((await archiveForum()) ? null : ms.archiveChannelId)
+        const late = now.getTime() - due.getTime() > LATE_STATS_MS
+        const vars = target && !late ? await feedbackResultVars(db, r.operationId) : null
+        const msg = vars ? buildMessage(resultCfg, { ...(await missionVarsOf(db, r.missionId, siteUrl)), ...vars }) : null
+        if (msg && hasContent(msg)) {
+          await postMessage(cfg, target!, msg, f)
+          res.posted++
+        }
+        // Auch ohne Post (zu wenig Bewertungen, kein Ziel) erledigt: sonst prüft jeder Takt erneut
+        await db.update(s.discordMission).set({ feedbackPostedAt: now }).where(eq(s.discordMission.missionId, r.missionId))
       })
     }
   }

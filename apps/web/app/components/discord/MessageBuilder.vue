@@ -5,12 +5,16 @@
  * Editor, rechts Vorschau mit Beispielwerten, Platzhalter, JSON (nur V2) und Testnachricht. Gespeichert wird alles zusammen.
  */
 import {
-  type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, type MessageConfig, type MessageDelivery,
-  type MessageFormat, type MessageKey, renderedProblems, renderMessage,
+  type DcTopLevel, type EmbedTemplate, MESSAGE_DELIVERY_LABELS, MESSAGE_FORMAT_LABELS, MESSAGE_MAX_DELAY_DAYS, MESSAGE_MAX_INTERVAL_MINUTES, MESSAGE_PING_LABELS,
+  type MessageConfig, type MessageDelivery, type MessageFormat, type MessageKey, type MessagePing, renderedProblems, renderMessage,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ channelOptions: { id: string, name: string, hint?: string | null }[] | null, roleName: (id: string) => string }>()
+const props = defineProps<{
+  channelOptions: { id: string, name: string, hint?: string | null }[] | null
+  roleOptions: { id: string, name: string }[] | null
+  roleName: (id: string) => string
+}>()
 const toast = useToast()
 const { data, refresh } = await useFetch('/api/admin/discord/messages')
 
@@ -41,6 +45,12 @@ const components = computed({
 
 const FORMATS = (Object.keys(MESSAGE_FORMAT_LABELS) as MessageFormat[]).map(k => ({ value: k, label: MESSAGE_FORMAT_LABELS[k] }))
 const deliveries = computed(() => (def.value?.deliveries ?? []).map(k => ({ value: k, label: MESSAGE_DELIVERY_LABELS[k as MessageDelivery] })))
+/** Ping nur im Channel; „Wie in den Einstellungen“ nur, wo es dort eine Ping-Rolle gibt */
+const pings = computed(() => (Object.keys(MESSAGE_PING_LABELS) as MessagePing[])
+  .filter(k => k !== 'default' || def.value?.settingsPing)
+  .map(k => ({ value: k, label: MESSAGE_PING_LABELS[k] })))
+const showPing = computed(() => !(def.value?.personal && cur.value?.delivery === 'dm'))
+const showChannel = computed(() => !!def.value?.personal && cur.value?.delivery === 'channel' && key.value !== 'person.personnel')
 
 /* ---------- Einbettung (normale Nachricht) ---------- */
 const EMPTY_EMBED: EmbedTemplate = { title: '', description: '', url: '', color: null, image: '', footer: '' }
@@ -279,18 +289,88 @@ async function sendTest() {
             />
           </label>
           <label
-            v-if="def.personal && cur.delivery === 'channel' && key !== 'person.personnel'"
+            v-if="showChannel"
             class="flex items-center gap-2 text-[13px] text-ink-soft"
           >
             Channel
             <DiscordIdPicker
               v-model="cur.channelId"
               :options="channelOptions"
-              empty="— Channel wählen —"
+              :empty="def.channelFallback ? `— ${def.channelFallback} —` : '— Channel wählen —'"
               label="Channel"
             />
           </label>
+          <label
+            v-if="showPing"
+            class="flex items-center gap-2 text-[13px] text-ink-soft"
+          >
+            Ping
+            <DiscordSelect
+              v-model="cur.ping"
+              :options="pings"
+              label="Ping"
+              data-testid="dc-msg-ping"
+            />
+          </label>
+          <label
+            v-if="showPing && cur.ping === 'role'"
+            class="flex items-center gap-2 text-[13px] text-ink-soft"
+          >
+            Rolle
+            <DiscordIdPicker
+              v-model="cur.pingRoleId"
+              :options="roleOptions"
+              empty="— Rolle wählen —"
+              label="Ping-Rolle"
+            />
+          </label>
+          <label
+            v-if="def.delay"
+            class="flex items-center gap-2 text-[13px] text-ink-soft"
+          >
+            Wartezeit
+            <EuInput
+              v-model.number="cur.delayDays"
+              type="number"
+              size="s"
+              class="w-20"
+              :min="0"
+              :max="MESSAGE_MAX_DELAY_DAYS"
+              aria-label="Wartezeit in Tagen"
+              data-testid="dc-msg-delay"
+            />
+            Tage
+          </label>
         </div>
+        <p
+          v-if="def.delay"
+          class="m-0 text-[12px] text-ink-dim"
+        >
+          {{ def.delay }}
+        </p>
+        <label
+          v-if="def.interval"
+          class="flex items-center gap-2 text-[13px] text-ink-soft"
+        >
+          Abstand
+          <EuInput
+            v-model.number="cur.intervalMinutes"
+            type="number"
+            size="s"
+            class="w-20"
+            :min="0"
+            :max="MESSAGE_MAX_INTERVAL_MINUTES"
+            aria-label="Abstand in Minuten"
+            data-testid="dc-msg-interval"
+          />
+          Minuten
+        </label>
+        <p
+          v-if="def.interval"
+          class="m-0 text-[12px] text-ink-dim"
+        >
+          {{ def.interval }}
+        </p>
         <p class="m-0 text-[12px] text-ink-dim">
           <template v-if="def.personal && cur.delivery === 'dm'">
             Geht als Direktnachricht vom Bot. Das klappt nur, wenn die Person auf dem Server ist und Direktnachrichten von Servermitgliedern zulässt.
@@ -298,8 +378,8 @@ async function sendTest() {
           <template v-else-if="def.personal && cur.delivery === 'mission'">
             Geht in den Channel der Mission und erwähnt die Person ({erwaehnung}). Hat die Mission keinen Channel (mehr), kommt sie als Direktnachricht.
           </template>
-          <template v-else-if="def.personal && cur.delivery === 'channel' && key !== 'person.personnel'">
-            Geht in den gewählten Channel und erwähnt die Person ({erwaehnung}).
+          <template v-else-if="showChannel">
+            Geht in {{ def.channelFallback ? `den gewählten Channel, ohne Auswahl in den ${def.channelFallback}` : 'den gewählten Channel' }} und erwähnt die Person ({erwaehnung}).
           </template>
           <template v-else-if="def.channelHint">
             Wohin: {{ def.channelHint }}.
