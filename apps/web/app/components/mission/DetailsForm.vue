@@ -27,6 +27,7 @@ export interface DetailsModel {
   /** Eigene Discord-Texte (fehlen in alten Entwürfen) */
   announceNote?: string
   reminderNote?: string
+  reminder2Note?: string
   dlcIds: number[]
   zeusIds: number[]
   builderId: number | null
@@ -83,6 +84,12 @@ const reminderNote = computed({
   get: () => model.value.reminderNote ?? '',
   set: (v: string) => {
     model.value.reminderNote = v
+  },
+})
+const reminder2Note = computed({
+  get: () => model.value.reminder2Note ?? '',
+  set: (v: string) => {
+    model.value.reminder2Note = v
   },
 })
 const currentModset = computed(() => props.lists.modsetVersions?.find(v => v.current)?.version ?? '')
@@ -395,8 +402,8 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         />
       </EuField>
       <EuField
-        label="Discord: Erinnerung zu den UPs (optional)"
-        hint="Steht im Post zum 1st und 2nd UP (Platzhalter {erinnerung})."
+        label="Discord: Erinnerung zum 1st UP (optional)"
+        hint="Steht im Post zum 1st UP (Platzhalter {erinnerung})."
       >
         <EuInput
           v-model="reminderNote"
@@ -404,6 +411,18 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           rows="3"
           maxlength="1000"
           data-testid="mission-reminder-note"
+        />
+      </EuField>
+      <EuField
+        label="Discord: Erinnerung zum 2nd UP (optional)"
+        hint="Steht im Post zum 2nd UP (Platzhalter {erinnerung})."
+      >
+        <EuInput
+          v-model="reminder2Note"
+          as="textarea"
+          rows="3"
+          maxlength="1000"
+          data-testid="mission-reminder2-note"
         />
       </EuField>
     </div>

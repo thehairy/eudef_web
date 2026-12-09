@@ -45,9 +45,13 @@ export const mission = mysqlTable('mission', {
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */
   signupOpensAt: instant(),
-  /** Eigene Texte des Missionserstellers für Discord: Ankündigung ({hinweis}) und Erinnerung zu den UPs ({erinnerung}) */
+  /**
+   * Eigene Texte des Missionserstellers für Discord: Ankündigung ({hinweis}) und Erinnerung zum 1st UP bzw. 2nd UP
+   * ({erinnerung} im jeweiligen UP-Post)
+   */
   announceNote: varchar({ length: 1000 }).notNull().default(''),
   reminderNote: varchar({ length: 1000 }).notNull().default(''),
+  reminder2Note: varchar({ length: 1000 }).notNull().default(''),
   /** Eigener „Ablauf des Abends“ (Schritte relativ zu Beginn/Ende); null = Standard aus der Landingpage (06.10) */
   schedule: json().$type<{ at: string, title: string, text: string }[]>(),
   publishedAt: instant(),

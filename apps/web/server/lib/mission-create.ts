@@ -44,6 +44,8 @@ export interface MissionDetailsInput {
   /** Eigene Discord-Texte: Ankündigung ({hinweis}) und Erinnerung zu den UPs ({erinnerung}); fehlend = unverändert */
   announceNote?: string
   reminderNote?: string
+  /** Erinnerung zum 2nd UP ({erinnerung} im Post zum 2nd UP); fehlend = unverändert */
+  reminder2Note?: string
   dlcIds: number[]
   /** Reihenfolge: erster = Hauptzeus */
   zeusIds: number[]
@@ -200,6 +202,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         modsetVersion: input.modsetVersion?.trim() ?? '',
         announceNote: input.announceNote?.trim().slice(0, 1000) ?? '',
         reminderNote: input.reminderNote?.trim().slice(0, 1000) ?? '',
+        reminder2Note: input.reminder2Note?.trim().slice(0, 1000) ?? '',
         builderId: input.builderId,
         signupOpensAt: d.opens,
         schedule: d.schedule,
@@ -322,6 +325,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
       ...(input.modsetVersion !== undefined ? { modsetVersion: input.modsetVersion.trim() } : {}),
       ...(input.announceNote !== undefined ? { announceNote: input.announceNote.trim().slice(0, 1000) } : {}),
       ...(input.reminderNote !== undefined ? { reminderNote: input.reminderNote.trim().slice(0, 1000) } : {}),
+      ...(input.reminder2Note !== undefined ? { reminder2Note: input.reminder2Note.trim().slice(0, 1000) } : {}),
       builderId: input.builderId,
       signupOpensAt: d.opens,
       ...(input.schedule !== undefined ? { schedule: d.schedule } : {}),

@@ -484,6 +484,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     /** Eigene Discord-Texte des Missionserstellers */
     announceNote: st.m.announceNote,
     reminderNote: st.m.reminderNote,
+    reminder2Note: st.m.reminder2Note,
     dlcs: st.dlcIds.map(id => ({ id, name: dlcName(id) })),
     ups: st.ups,
     upsPassed: ups,

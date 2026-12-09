@@ -51,6 +51,7 @@ export const DetailsSchema = z.object({
   modsetVersion: z.string().max(32).optional(),
   announceNote: z.string().max(1000).optional(),
   reminderNote: z.string().max(1000).optional(),
+  reminder2Note: z.string().max(1000).optional(),
   dlcIds: z.array(z.number().int().positive()).max(30),
   zeusIds: z.array(z.number().int().positive()).max(10),
   builderId: z.number().int().positive().nullable(),
