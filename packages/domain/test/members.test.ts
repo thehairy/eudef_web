@@ -13,6 +13,10 @@ describe('Status eines Mitglieds (MG-03)', () => {
     expect(memberStatus({ ...base, lastActiveOn: addDays(today, -45) }, today)).toBe('Aktiv')
     expect(memberStatus({ ...base, lastActiveOn: addDays(today, -46) }, today)).toBe('Inaktiv')
     expect(memberStatus({ ...base, lastActiveOn: null }, today)).toBe('Inaktiv')
+    // Ausgeklammert ersetzt nur „Inaktiv“; wer wieder aktiv ist oder Urlaub hat, zeigt das
+    expect(memberStatus({ ...base, lastActiveOn: null, activityExempt: true }, today)).toBe('Ausgeklammert')
+    expect(memberStatus({ ...base, lastActiveOn: addDays(today, -1), activityExempt: true }, today)).toBe('Aktiv')
+    expect(memberStatus({ ...base, onLeave: true, activityExempt: true }, today)).toBe('Urlaub')
   })
 
   it('Entlassen vor Urlaub vor Anwärter', () => {
@@ -31,7 +35,7 @@ describe('Filter der Mitgliederliste (MG-02)', () => {
   })
 
   it('zählt je Filter', () => {
-    expect(countByFilter(['Aktiv', 'Aktiv', 'Inaktiv', 'Entlassen', 'Urlaub', 'Anwärter'])).toEqual({ all: 5, Aktiv: 2, Anwärter: 1, Urlaub: 1, Inaktiv: 1, Entlassen: 1 })
+    expect(countByFilter(['Aktiv', 'Aktiv', 'Inaktiv', 'Entlassen', 'Urlaub', 'Anwärter'])).toEqual({ all: 5, Aktiv: 2, Anwärter: 1, Urlaub: 1, Inaktiv: 1, Ausgeklammert: 0, Entlassen: 1 })
   })
 })
 
