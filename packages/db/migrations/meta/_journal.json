@@ -579,8 +579,8 @@
     {
       "idx": 84,
       "version": "5",
-      "when": 1796854450791,
-      "tag": "0084_gameservers",
+      "when": 1796854510075,
+      "tag": "0084_member_activity_exempt",
       "breakpoints": true
     }
   ]
