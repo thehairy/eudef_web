@@ -40,6 +40,30 @@ async function act(key: string, fn: () => Promise<unknown>, done?: string) {
   }
 }
 
+/* Zuletzt aktiv: Herkunft, „Als aktiv markieren“, Anschreiben (Recht person.activity) */
+const todayDay = berlinDate(new Date())
+const activityVia = computed(() => {
+  const a = d.value?.header.activity
+  if (!a || !d.value?.header.lastActiveOn) return ''
+  if (a.via === 'operation') return 'Einsatz'
+  if (a.via === 'signup') return 'Rückmeldung zu einer Mission'
+  if (a.marked && berlinDate(new Date(a.marked.at)) === d.value.header.lastActiveOn) return `von Hand markiert${a.marked.by ? ` (${a.marked.by})` : ''}`
+  return 'Eintrag in der Mitgliederliste'
+})
+const contactOpen = ref(false)
+const contactTarget = computed(() => {
+  const h = d.value!.header
+  return {
+    id: h.id,
+    callsign: h.callsign,
+    lastActiveOn: h.lastActiveOn,
+    days: h.lastActiveOn ? Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${h.lastActiveOn}T00:00:00Z`)) / 86_400_000) : null,
+    discord: h.activity.discord,
+    lastContact: h.activity.lastContact,
+  }
+})
+const markActive = () => act('active', () => $fetch(`/api/members/${props.memberId}/active`, { method: 'POST' }), 'Als aktiv markiert (heute).')
+
 /* Feedback an die Person löschen (nur Superuser) */
 const fbDel = ref<number | null>(null)
 const fbBusy = computed(() => busy.value === 'fb-del')
@@ -512,8 +536,46 @@ async function unlinkDiscord() {
             </dd>
             <dt class="text-ink-dim">
               Zuletzt aktiv
-            </dt><dd class="font-mono text-[13px] m-0">
-              {{ d.header.lastActiveOn ? fmtDay(d.header.lastActiveOn) : '—' }}
+            </dt><dd
+              class="m-0"
+              data-testid="dossier-last-active"
+            >
+              <span class="font-mono text-[13px]">{{ d.header.lastActiveOn ? fmtDay(d.header.lastActiveOn) : '—' }}</span>
+              <span
+                v-if="activityVia"
+                class="ml-1.5 text-[12px] text-ink-dim"
+              >{{ activityVia }}</span>
+              <span
+                v-if="d.header.activity.canManage"
+                class="mt-1 flex flex-wrap items-center gap-1.5"
+              >
+                <EuButton
+                  size="s"
+                  :disabled="busy === 'active' || d.header.lastActiveOn === todayDay"
+                  :title="d.header.lastActiveOn === todayDay ? 'Ist heute schon aktiv' : 'Zuletzt aktiv auf heute setzen'"
+                  data-testid="dossier-mark-active"
+                  @click="markActive"
+                >Als aktiv markieren</EuButton>
+                <EuButton
+                  v-if="d.header.status === 'Inaktiv' && d.header.activity.template"
+                  size="s"
+                  :disabled="!d.header.activity.discord"
+                  :title="d.header.activity.discord ? 'Discord-Nachricht nach Vorlage schicken' : 'Ohne bestätigtes Discord-Konto geht das nicht'"
+                  data-testid="dossier-contact"
+                  @click="contactOpen = true"
+                >Per Discord anschreiben</EuButton>
+                <span
+                  v-if="d.header.activity.lastContact"
+                  class="text-[12px] text-ink-dim"
+                >angeschrieben am {{ fmtWhen(d.header.activity.lastContact.at) }}{{ d.header.activity.lastContact.by ? ` von ${d.header.activity.lastContact.by}` : '' }}</span>
+              </span>
+              <InactiveContactDialog
+                v-if="contactOpen && d.header.activity.template"
+                :targets="[contactTarget]"
+                :template="d.header.activity.template"
+                @close="contactOpen = false"
+                @sent="contactOpen = false; refresh()"
+              />
             </dd>
             <dt class="text-ink-dim">
               Nächster Rang

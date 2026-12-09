@@ -40,7 +40,7 @@ interface Form {
 }
 type Tab = 'settings' | 'messages'
 const TABS: { key: Tab, label: string }[] = [{ key: 'settings', label: 'Einstellungen' }, { key: 'messages', label: 'Nachrichten' }]
-const tab = ref<Tab>('settings')
+const tab = ref<Tab>(useRoute().query.tab === 'messages' ? 'messages' : 'settings')
 const form = ref<Form | null>(null)
 const botToken = ref('')
 const clientSecret = ref('')
