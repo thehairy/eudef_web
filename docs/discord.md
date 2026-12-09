@@ -51,6 +51,7 @@ Hier stehen **alle** Discord-Nachrichten des Portals, nach Gruppen (Missionen, P
   Die Personalankündigung geht im Channel gesammelt (`{liste}`), als Direktnachricht an jede Person einzeln.
 - **Ping** im Channel (nie in Direktnachrichten): „Wie in den Einstellungen“ (nur wo es dort eine Ping-Rolle gibt),
   kein Ping, `@everyone` oder eine Rolle. Die betroffene Person erwähnt `{erwaehnung}` im Text. Selbst in die Vorlage geschriebene Erwähnungen (`<@&Rollen-ID>`, `<@Nutzer-ID>`, `@everyone`) pingen ebenfalls; eingesetzte Werte (z. B. Texte des Missionserstellers) nie. Testnachrichten pingen wie im Echtbetrieb (nur `{erwaehnung}` bleibt Text).
+  Bei Components V2 schickt der Bot die Pings als eigene kurze Nachricht direkt davor (nur Erwähnungen), die V2-Nachricht selbst pingt nicht. Beim Bearbeiten wird nicht erneut gepingt; muss eine Nachricht neu gesendet werden (Wechsel V2 → normal), kommt der Ping erneut.
 
 Platzhalter wie `{titel}`, `{beginn}`, `{karte}`, `{link}` werden gefüllt; eine Zeile, deren Platzhalter alle leer sind,
 fällt weg, ebenso Knöpfe und Bilder ohne gültige Adresse. Die Vorschau zeigt Beispielwerte (nächste Mission).

@@ -148,25 +148,52 @@ export interface MessageInput {
   components?: DcTopLevel[]
 }
 
-/** Nachrichtenkörper für Senden, Bearbeiten und Forenbeiträge */
-export function messageBody(msg: MessageInput) {
-  const pingText = msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
+/** Erlaubte Pings einer Nachricht (Auswahl, Erwähnungen aus der Vorlage, erwähnte Personen) */
+function mentionsOf(msg: MessageInput) {
   const roles = [...new Set([...(msg.pingRoleId && !msg.pingEveryone ? [msg.pingRoleId] : []), ...(msg.mentionRoleIds ?? [])])].slice(0, 100)
-  const allowed_mentions = {
-    parse: msg.pingEveryone || msg.mentionEveryone ? ['everyone'] : [],
-    ...(roles.length ? { roles } : {}),
-    ...(msg.mentionUserIds?.length ? { users: [...new Set(msg.mentionUserIds)].slice(0, 100) } : {}),
+  const users = [...new Set(msg.mentionUserIds ?? [])].slice(0, 100)
+  const everyone = !!(msg.pingEveryone || msg.mentionEveryone)
+  return { roles, users, everyone }
+}
+
+function allowedMentions(m: ReturnType<typeof mentionsOf>) {
+  return {
+    parse: m.everyone ? ['everyone'] : [],
+    ...(m.roles.length ? { roles: m.roles } : {}),
+    ...(m.users.length ? { users: m.users } : {}),
   }
+}
+
+/**
+ * Components V2 kennen kein `content`, dort pingt nichts zuverlässig. Soll eine V2-Nachricht pingen, geht vorher eine
+ * eigene Nachricht nur mit den Pings raus (Auswahl, Rollen/Personen/@everyone aus der Vorlage); die V2-Nachricht selbst
+ * pingt dann nicht noch einmal. `null` = kein Ping nötig.
+ */
+export function pingOnlyBody(msg: MessageInput) {
+  if (!msg.components?.length) return null
+  const m = mentionsOf(msg)
+  if (!m.everyone && !m.roles.length && !m.users.length) return null
+  const parts = [
+    ...(msg.pingEveryone || msg.mentionEveryone ? ['@everyone'] : []),
+    ...m.roles.map(r => `<@&${r}>`),
+    ...m.users.map(u => `<@${u}>`),
+  ]
+  return { content: parts.join(' ').slice(0, 2000), allowed_mentions: allowedMentions(m) }
+}
+
+/** Nachrichtenkörper für Senden, Bearbeiten und Forenbeiträge (bei Components V2 ohne Ping, siehe pingOnlyBody) */
+export function messageBody(msg: MessageInput) {
   if (msg.components?.length) {
-    const ping: DcTopLevel[] = pingText ? [{ type: 10, content: pingText }] : []
-    return { flags: DISCORD_FLAG_COMPONENTS_V2, components: [...ping, ...msg.components], allowed_mentions }
+    return { flags: DISCORD_FLAG_COMPONENTS_V2, components: msg.components, allowed_mentions: { parse: [] } }
   }
+  const m = mentionsOf(msg)
+  const pingText = msg.pingEveryone ? '@everyone' : msg.pingRoleId ? `<@&${msg.pingRoleId}>` : ''
   const ping = pingText ? `${pingText} ` : ''
   const content = `${ping}${msg.content ?? ''}`.trim().slice(0, 2000)
   return {
     ...(content ? { content } : {}),
     ...(msg.embeds?.length ? { embeds: msg.embeds.slice(0, 10) } : {}),
-    allowed_mentions,
+    allowed_mentions: allowedMentions(m),
   }
 }
 
@@ -194,7 +221,10 @@ export function getChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
   return botRequest<GuildChannel>(cfg, 'GET', `/channels/${channelId}`, undefined, { fetcher: f })
 }
 
-export function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput, f?: Fetcher) {
+/** Nachricht senden; Components V2 mit Ping: erst die Ping-Nachricht, dann die eigentliche (deren ID kommt zurück) */
+export async function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput, f?: Fetcher) {
+  const ping = pingOnlyBody(msg)
+  if (ping) await botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, ping, { fetcher: f })
   return botRequest<{ id: string }>(cfg, 'POST', `/channels/${channelId}/messages`, messageBody(msg), { fetcher: f })
 }
 
@@ -227,12 +257,16 @@ export async function deleteMessage(cfg: BotConfig, channelId: string, messageId
 }
 
 /** Beitrag in einem Forum (oder Medien-Channel) anlegen; die Antwort ist der Thread, seine ID taugt als Channel für Folgeposts */
-export function startForumThread(cfg: BotConfig, forumId: string, input: { name: string, message: MessageInput, tagIds?: string[] }, f?: Fetcher) {
-  return botRequest<{ id: string }>(cfg, 'POST', `/channels/${forumId}/threads`, {
+/** Forenbeitrag; bei Components V2 mit Ping folgt die Ping-Nachricht im Beitrag (der Beitrag muss mit der Nachricht beginnen) */
+export async function startForumThread(cfg: BotConfig, forumId: string, input: { name: string, message: MessageInput, tagIds?: string[] }, f?: Fetcher) {
+  const thread = await botRequest<{ id: string }>(cfg, 'POST', `/channels/${forumId}/threads`, {
     name: input.name.slice(0, 100) || 'Mission',
     message: messageBody(input.message),
     ...(input.tagIds?.length ? { applied_tags: input.tagIds.slice(0, 5) } : {}),
   }, { reason: 'EUDEF-Portal: Missions-Archiv', fetcher: f })
+  const ping = pingOnlyBody(input.message)
+  if (ping) await botRequest<{ id: string }>(cfg, 'POST', `/channels/${thread.id}/messages`, ping, { fetcher: f })
+  return thread
 }
 
 /** Wohin ein neuer Channel in seiner Kategorie kommt */

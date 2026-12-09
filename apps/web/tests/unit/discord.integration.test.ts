@@ -556,10 +556,14 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     const dm = posts.find(x => x.channelId === `9${did(2).slice(-17)}`)!
     expect(dm.body.content).toBe(`${tag}-muster: befördert zum ${tag} Gefreiter (bisher ${tag} Jäger)`)
     expect(dc.calls).toContain('POST /users/@me/channels')
-    const ch = posts.find(x => x.channelId === '500000000000000009')!
+    // Components V2: Ping als eigene Nachricht davor, die V2-Nachricht selbst pingt nicht
+    const inCh = posts.filter(x => x.channelId === '500000000000000009')
+    expect(inCh).toHaveLength(2)
+    expect(inCh[0]!.body).toEqual({ content: `<@${did(2)}>`, allowed_mentions: { parse: [], users: [did(2)] } })
+    const ch = inCh[1]!
     expect(ch.body.flags).toBe(1 << 15)
     expect(ch.body.components).toEqual([{ type: 10, content: `<@${did(2)}> raus aus Alpha · Sanitäter` }])
-    expect(ch.body.allowed_mentions).toEqual({ parse: [], users: [did(2)] })
+    expect(ch.body.allowed_mentions).toEqual({ parse: [] })
     await db.update(s.member).set({ rankId: ids.r1! }).where(eq(s.member.id, ids.muster!))
     await db.delete(s.setting).where(eq(s.setting.key, DISCORD_MESSAGES_KEY))
   })

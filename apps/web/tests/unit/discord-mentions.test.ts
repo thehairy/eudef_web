@@ -1,7 +1,7 @@
 /** allowed_mentions: Ping-Auswahl und in der Vorlage geschriebene Erwähnungen pingen, eingesetzte Werte nicht */
 import { describe, expect, it } from 'vitest'
 import { defaultMessageConfigs } from '@eudef/domain'
-import { messageBody } from '../../server/lib/discord-bot.ts'
+import { messageBody, pingOnlyBody } from '../../server/lib/discord-bot.ts'
 import { buildMessage } from '../../server/lib/discord-messages.ts'
 
 const base = () => defaultMessageConfigs()['personnel.takeover']
@@ -21,10 +21,15 @@ describe('Discord: allowed_mentions', () => {
     expect(body.allowed_mentions.users).toEqual(['333333'])
   })
 
-  it('Components V2: Erwähnungen in Textbausteinen zählen', () => {
-    const c = { ...base(), format: 'v2' as const, components: [{ type: 17 as const, components: [{ type: 10 as const, content: '<@&555555> {name}' }] }] }
-    const body = messageBody(buildMessage(c, { name: 'Muster' }))
-    expect(body.allowed_mentions).toMatchObject({ roles: ['555555'] })
+  it('Components V2: Pings als eigene Nachricht davor, die V2-Nachricht selbst pingt nicht', () => {
+    const c = { ...base(), format: 'v2' as const, ping: 'everyone' as const, components: [{ type: 17 as const, components: [{ type: 10 as const, content: '<@&555555> {name}' }] }] }
+    const msg = buildMessage(c, { name: 'Muster' }, { mentionUserIds: ['777777'] })
+    expect(pingOnlyBody(msg)).toEqual({ content: '@everyone <@&555555> <@777777>', allowed_mentions: { parse: ['everyone'], roles: ['555555'], users: ['777777'] } })
+    const body = messageBody(msg)
+    expect(body.allowed_mentions).toEqual({ parse: [] })
+    expect(JSON.stringify(body)).not.toContain('@everyone')
+    // Ohne Ping keine zusätzliche Nachricht
+    expect(pingOnlyBody(buildMessage({ ...c, ping: 'none', components: [{ type: 10 as const, content: '{name}' }] }, { name: 'Muster' }))).toBeNull()
   })
 
   it('Direktnachricht: nie ein Ping', () => {
