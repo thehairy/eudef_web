@@ -540,6 +540,13 @@
       "when": 1796830888156,
       "tag": "0078_presence_live",
       "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "5",
+      "when": 1796841785795,
+      "tag": "0081_slot_guest_approval_note",
+      "breakpoints": true
     }
   ]
 }

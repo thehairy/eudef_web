@@ -213,6 +213,18 @@ describe('Slotten, Übernehmen, feste Slots (MI-14, MI-15, SR-05, SR-06, SR-08)'
     expect(new Slotting(input(cond)).canJoin(7, 'bravo:0')).toMatchObject({ ok: true })
   })
 
+  it('Gast (Freitext) belegt den Slot: kein Eintragen, Übernehmen oder Zufall, zählt für Bedingungen', () => {
+    const cond = [group('alpha', [slot(1), slot(1)]), group('bravo', [slot(1, { condition: { k: 'full', teams: ['alpha'] } })])]
+    const sl = new Slotting(input(cond, { assignment: { 'alpha:0': 3 }, guests: { 'alpha:1': 'Gastspieler' } }))
+    expect(sl.state('alpha:1')).toMatchObject({ occupant: null, guest: 'Gastspieler', open: true, reserved: false })
+    expect(sl.canJoin(2, 'alpha:1')).toMatchObject({ ok: false, reason: 'Der Slot ist schon besetzt.' })
+    expect(sl.canTakeOver(2, 'alpha:1')).toMatchObject({ ok: false })
+    expect(freeSlotsFor(sl, 2).map(x => x.key)).toEqual(['bravo:0'])
+    // Alpha gilt mit dem Gast als voll → Bravo ist offen
+    expect(sl.canJoin(2, 'bravo:0')).toMatchObject({ ok: true })
+    expect(new Slotting(input(cond, { assignment: { 'alpha:0': 3 } })).canJoin(2, 'bravo:0')).toMatchObject({ ok: false })
+  })
+
   it('Grundfreigabe: Einsteigerslots darf jeder fest besetzen (SR-09)', () => {
     const sl = new Slotting(input(groups, { assignment: { 'alpha:1': 9 } }))
     expect(sl.holderFirmness('alpha:1')).toMatchObject({ fest: true })

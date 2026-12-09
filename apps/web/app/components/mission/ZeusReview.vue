@@ -19,6 +19,8 @@ type Row = { kind: Kind, title: string, detail: string, count: number }
 
 const props = defineProps<{ data: ZeusReviewData, groups: StoredGroup[], busy: boolean }>()
 const announce = defineModel<boolean>('announce', { required: true })
+/** Kommentar für die Genehmigung, z. B. warum eine Begrenzung missachtet wird */
+const approvalNote = defineModel<string>('approvalNote', { default: '' })
 const emit = defineEmits<{ save: [], back: [] }>()
 
 const KIND: Record<Kind, { chip: string, variant: 'danger' | 'gold' | 'free' | 'muted' }> = {
@@ -119,6 +121,20 @@ const teams = computed(() => {
     >
       {{ data.approvalIssues.join(' · ') }} – bis zur Genehmigung sind Anmeldung und Slotten gesperrt.
     </EuNotice>
+    <EuField
+      v-if="data.needsApproval"
+      label="Kommentar für die Genehmigung (optional)"
+      hint="Warum brauchst du die Abweichung? Sehen alle, die genehmigen dürfen."
+    >
+      <EuInput
+        v-model="approvalNote"
+        as="textarea"
+        rows="2"
+        maxlength="1000"
+        placeholder="z. B. Zweiter Sanitäter, weil die Mission lange ohne Nachschub läuft"
+        data-testid="zeus-approval-note"
+      />
+    </EuField>
 
     <ul
       v-if="teams.length"
