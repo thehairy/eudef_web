@@ -532,6 +532,10 @@ async function purgeMember(tx: Db, memberId: number, alias: string, keepGallery 
   if (personal.length) await tx.delete(s.notification).where(inArray(s.notification.id, personal))
   // Tickets bleiben ohne Namen; Browser und Bildschirm aus Fehlermeldungen gehen mit
   await tx.update(s.portalWish).set({ client: null }).where(eq(s.portalWish.memberId, memberId))
+  // Spenden: Betrag bleibt für das Spendenziel, ohne Namen und Notiz (member_id wird beim Löschen leer)
+  await tx.update(s.donation).set({ named: false, note: '' }).where(eq(s.donation.memberId, memberId))
+  // Marktplatz: eigene Angebote gehen vom Markt; laufende Aufträge kann der Käufer stornieren und bekommt dann alles zurück
+  await tx.update(s.shopProduct).set({ status: 'disabled' }).where(eq(s.shopProduct.sellerId, memberId))
   await tx.delete(s.member).where(eq(s.member.id, memberId))
   return { replaced }
 }

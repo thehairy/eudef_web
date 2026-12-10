@@ -81,7 +81,7 @@ export const MESSAGE_KEYS = [
   'mission.intro', 'mission.signup', 'mission.uptier', 'mission.uptier2', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
   'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.slotRandom', 'person.personnel',
   'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
-  'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen', 'person.inactive',
+  'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen', 'person.inactive', 'person.shop',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
   'portal.changelog', 'portal.statusStart', 'portal.statusEnd',
 ] as const
@@ -578,6 +578,23 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     ],
     sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', zuletzt: '20.10.2026', tage: '50', zusatz: 'Am Samstag ist Kampagnenstart, wir würden uns freuen!', von: 'Probe', link: 'https://portal.example/portal/missionen' },
     defaults: cfg(true, '{erwaehnung} Hallo {name}, wir haben dich seit dem {zuletzt} nicht mehr bei uns gesehen. Ist alles in Ordnung? Schau gern wieder vorbei oder gib uns kurz Bescheid, wenn du gerade keine Zeit hast.\n{zusatz}\nNächste Einsätze: {link}\n– {von}', { delivery: 'dm' }),
+  },
+  {
+    key: 'person.shop',
+    group: 'person',
+    label: 'Shop',
+    description: 'Zusätzlich zur Glocke bei allem, was den eigenen Shop betrifft: Kauf bestätigt oder abgelehnt, Abo verlängert, pausiert oder abgelaufen, Erstattung, jeder Schritt einer Anfrage (individuelle Items, Dienstleistungen) und bald ablaufende Fristen. Standard aus.',
+    personal: true,
+    deliveries: ['dm', 'channel'],
+    channelHint: '',
+    placeholders: [
+      ...PERSON_PH,
+      { key: 'titel', label: 'Kurztitel wie in der Glocke, z. B. „Kauf bestätigt“' },
+      { key: 'text', label: 'Text wie in der Glocke' },
+      { key: 'link', label: 'Link ins Portal (Bibliothek oder Anfrage)' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', titel: 'Neues Angebot', text: '„Uniform-Reskin“: 400 Credits, etwa 2 Wochen.', link: 'https://portal.example/portal/bibliothek?reiter=anfragen' },
+    defaults: cfg(false, '{erwaehnung} **{titel}**\n{text}\n{link}', { delivery: 'dm' }),
   },
   {
     key: 'person.feedbackOpen',

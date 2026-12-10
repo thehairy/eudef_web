@@ -22,7 +22,7 @@ export async function announcePersonnel(db: Db, key: 'personnel.takeover' | 'per
 }
 
 /** Persönliche Nachricht an ein Mitglied (Direktnachricht oder Channel mit Erwähnung) */
-export async function notifyPerson(db: Db, key: 'person.specialTime' | 'person.leave' | 'person.reserve' | 'person.sanction', memberId: number, vars: Record<string, string>, now = new Date()) {
+export async function notifyPerson(db: Db, key: 'person.specialTime' | 'person.leave' | 'person.reserve' | 'person.sanction' | 'person.shop', memberId: number, vars: Record<string, string>, now = new Date()) {
   const st = await loadStoredSettings(db)
   if (!st.enabled) return false
   return sendPersonal(db, key, { discordId: await discordIdOfMember(db, memberId) }, { name: await callsignOf(db, memberId), ...vars }, now)

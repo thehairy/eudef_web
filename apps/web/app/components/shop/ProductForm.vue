@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PRODUCT_TYPES, type ProductDraft, WEAPON_POOLS } from '@eudef/domain'
+import { DEFAULT_REQUEST_TERMS, PRODUCT_TYPES, type ProductDraft, type RequestTerms, WEAPON_POOLS } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 /*
@@ -14,6 +14,8 @@ const props = defineProps<{
   currency: string
   /** Adresse des Produktbilds (nur beim Bearbeiten) */
   image?: string | null
+  /** Wählbare zuständige Personen für Dienstleistungen (Recht „Dienstleistungen verwalten“) */
+  providers?: { id: number, callsign: string }[]
 }>()
 const emit = defineEmits<{ saved: [id: number], cancel: [], image: [] }>()
 const toast = useToast()
@@ -26,6 +28,10 @@ const blank = (): ProductDraft => ({
 })
 const d = ref<ProductDraft>(JSON.parse(JSON.stringify(props.initial ?? blank())) as ProductDraft)
 if (d.value.periodDays == null) d.value.periodDays = 30
+/* Anfrage-Bedingungen (Individuell und Dienstleistung); leere Runden/Frist = Shop-Einstellung */
+const terms = reactive<RequestTerms>(JSON.parse(JSON.stringify(d.value.terms ?? DEFAULT_REQUEST_TERMS)) as RequestTerms)
+const tn = reactive({ maxRounds: terms.maxRounds?.toString() ?? '', deadlineDays: terms.deadlineDays?.toString() ?? '', providerId: terms.providerId?.toString() ?? '' })
+const isRequest = computed(() => d.value.type === 'custom' || d.value.type === 'service')
 /* Zahlenfelder als Text (leer = keine Grenze) */
 const n = reactive({
   price: String(d.value.price), minPrice: d.value.minPrice?.toString() ?? '', maxPrice: d.value.maxPrice?.toString() ?? '',
@@ -131,6 +137,9 @@ async function save() {
     periodDays: d.value.type === 'subscription' ? d.value.periodDays : null,
     availableFrom: d.value.availableFrom || null,
     availableTo: d.value.availableTo || null,
+    terms: isRequest.value
+      ? { ...terms, maxRounds: toInt(tn.maxRounds), deadlineDays: toInt(tn.deadlineDays), providerId: d.value.type === 'service' && tn.providerId ? Number(tn.providerId) : null }
+      : undefined,
   }
   try {
     const res = props.id == null
@@ -621,6 +630,168 @@ const arma = computed(() => d.value.type !== 'service')
             außerhalb unsichtbar (sonst „ab … erhältlich“)
           </EuCheckLabel>
         </div>
+      </section>
+
+      <section
+        v-if="isRequest"
+        class="flex flex-col gap-3 border-t border-line pt-4"
+        data-testid="product-terms"
+      >
+        <EuLabel>{{ d.type === 'custom' ? 'ANFRAGE UND PRÜFUNG' : 'ANFRAGE UND VERHANDLUNG' }}</EuLabel>
+        <p class="m-0 text-[12px] text-ink-dim">
+          {{ d.type === 'custom'
+            ? 'Der Preis oben ist der Festpreis. Bis zur Freischaltung sind die Credits nur vorgemerkt. Die Ablehnungsgebühr wird nur fällig, wenn der Prüfer sie beim Ablehnen ankreuzt oder der Käufer die Frist verstreichen lässt.'
+            : 'Der Preis oben ist der Richtpreis (VHB). Die Anfragegebühr wird sofort abgebucht und nicht erstattet; der vereinbarte Preis wird bei Zustimmung abgebucht.' }}
+        </p>
+        <div class="flex flex-wrap items-end gap-3">
+          <EuField
+            v-if="d.type === 'custom'"
+            :label="`Ablehnungsgebühr (${currency})`"
+            class="w-52"
+          >
+            <EuInput
+              v-model.number="terms.rejectionFee"
+              type="number"
+              min="0"
+              data-testid="product-rejection-fee"
+            />
+          </EuField>
+          <template v-else>
+            <EuField
+              :label="`Anfragegebühr (${currency})`"
+              class="w-52"
+            >
+              <EuInput
+                v-model.number="terms.requestFee"
+                type="number"
+                min="0"
+                data-testid="product-request-fee"
+              />
+            </EuField>
+            <EuField
+              label="Erstattung bei Storno in Planung (%)"
+              class="w-64"
+              hint="In Arbeit gibt es nichts zurück."
+            >
+              <EuInput
+                v-model.number="terms.planningRefundPct"
+                type="number"
+                min="0"
+                max="100"
+              />
+            </EuField>
+          </template>
+          <EuField
+            label="Verhandlungsrunden"
+            class="w-44"
+            hint="Leer = Shop-Einstellung"
+          >
+            <EuInput
+              v-model="tn.maxRounds"
+              inputmode="numeric"
+              data-testid="product-rounds"
+            />
+          </EuField>
+          <EuField
+            label="Antwortfrist (Tage)"
+            class="w-44"
+            hint="Leer = Shop-Einstellung"
+          >
+            <EuInput
+              v-model="tn.deadlineDays"
+              inputmode="numeric"
+            />
+          </EuField>
+        </div>
+        <template v-if="d.type === 'service'">
+          <div class="flex flex-wrap items-end gap-3">
+            <EuField
+              label="Zuständig"
+              class="w-64"
+              hint="Leer = jeder mit „Dienstleistungen verwalten“"
+            >
+              <EuInput
+                v-model="tn.providerId"
+                as="select"
+                data-testid="product-provider"
+              >
+                <option value="">
+                  alle Bearbeiter
+                </option>
+                <option
+                  v-for="m in providers ?? []"
+                  :key="m.id"
+                  :value="String(m.id)"
+                >
+                  {{ m.callsign }}
+                </option>
+              </EuInput>
+            </EuField>
+            <EuCheckLabel
+              v-model="terms.linkItem"
+              class="pb-2.5"
+            >
+              Beim Abschluss ein Item in die Spieler-Items legen können
+            </EuCheckLabel>
+          </div>
+          <div class="flex flex-wrap items-end gap-3">
+            <EuField
+              label="Priorität hoch: Aufschlag"
+              class="w-52"
+            >
+              <EuInput
+                v-model="terms.prioHigh.mode"
+                as="select"
+              >
+                <option value="pct">
+                  in Prozent
+                </option>
+                <option value="fixed">
+                  fester Betrag
+                </option>
+              </EuInput>
+            </EuField>
+            <EuField
+              :label="terms.prioHigh.mode === 'pct' ? 'Prozent' : currency"
+              class="w-28"
+              hint="0 = nicht wählbar"
+            >
+              <EuInput
+                v-model.number="terms.prioHigh.value"
+                type="number"
+                min="0"
+                data-testid="product-prio-high"
+              />
+            </EuField>
+            <EuField
+              label="Priorität niedrig: Abschlag"
+              class="w-52"
+            >
+              <EuInput
+                v-model="terms.prioLow.mode"
+                as="select"
+              >
+                <option value="pct">
+                  in Prozent
+                </option>
+                <option value="fixed">
+                  fester Betrag
+                </option>
+              </EuInput>
+            </EuField>
+            <EuField
+              :label="terms.prioLow.mode === 'pct' ? 'Prozent' : currency"
+              class="w-28"
+              hint="0 = nicht wählbar"
+            >
+              <EuInput
+                v-model.number="terms.prioLow.value"
+                type="number"
+                min="0"
+              />
+            </EuField>
+          </div>
+        </template>
       </section>
 
       <div class="flex gap-2 border-t border-line pt-4">

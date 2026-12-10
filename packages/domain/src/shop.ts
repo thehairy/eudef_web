@@ -1,4 +1,5 @@
 import { ARSENAL_CLASSES } from './arsenal.ts'
+import type { RequestTerms } from './shop-requests.ts'
 
 /*
  * Punkteshop, Paket 3: Katalog, Warenkorb und Bibliothek. Reine Regeln ohne Datenbank: Einstellungen, Produkttypen,
@@ -58,7 +59,36 @@ export interface ShopSettings {
   renewNoticeDays: number
   /** Staffel für die Erstattung nach Besitzdauer (aufsteigend nach Tagen); danach 0 % */
   removalRefund: RefundStep[]
+  /** Anfragen (Paket 4): Verhandlungsrunden, wenn das Produkt nichts eigenes festlegt */
+  requestRounds: number
+  /** Anfragen: Tage für eine Antwort, sonst abgelehnt */
+  requestDeadlineDays: number
+  /** Anfragen: Hinweis so viele Stunden vor Ablauf der Frist; 0 = aus */
+  requestReminderHours: number
+  /** Geschenke (Paket 5): Credits, die jemand je Kalendermonat verschenken darf; 0 = keine Grenze */
+  giftCreditsMonthly: number
+  /** Geschenke: Gebühr auf verschenkte Credits in Prozent (zahlt der Schenker; geht verloren) */
+  giftFeePct: number
+  /** Geschenke: unbeantwortet nach so vielen Tagen abgelehnt */
+  giftExpiryDays: number
+  /** Marktplatz (Paket 6): Gebühr in Prozent auf das, was der Anbieter bekommt (geht verloren) */
+  marketFeePct: number
+  /** Marktplatz: Höchstpreis je Angebot und je vereinbartem Preis */
+  marketMaxPrice: number
+  /** Marktplatz: was angeboten werden darf (Text für Anbieter und Prüfer) */
+  marketRules: string
+  /** Marktplatz: wer Streit klärt */
+  marketMediator: MarketMediator
 }
+
+/** Wer auf dem Marktplatz Streit klärt: ein Recht oder nur Superuser */
+export const MARKET_MEDIATORS = [
+  { key: 'shop.purchases', label: 'Käufe bestätigen und erstatten' },
+  { key: 'shop.services', label: 'Dienstleistungen verwalten' },
+  { key: 'superuser', label: 'nur Superuser' },
+] as const
+export type MarketMediator = (typeof MARKET_MEDIATORS)[number]['key']
+export const DEFAULT_MARKET_RULES = 'Nur Dienstleistungen für Arma 3, zum Beispiel Reskins, Missionsbau, Skripte oder Ausbildung. Kein Echtgeld, keine Inhalte Dritter ohne Erlaubnis.'
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   minRankId: null,
@@ -66,6 +96,16 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   cartReminderHours: 24,
   renewNoticeDays: 3,
   removalRefund: [{ days: 7, pct: 100 }, { days: 30, pct: 50 }, { days: 90, pct: 25 }],
+  requestRounds: 3,
+  requestDeadlineDays: 7,
+  requestReminderHours: 24,
+  giftCreditsMonthly: 500,
+  giftFeePct: 0,
+  giftExpiryDays: 14,
+  marketFeePct: 10,
+  marketMaxPrice: 1000,
+  marketRules: DEFAULT_MARKET_RULES,
+  marketMediator: 'shop.purchases',
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => {
@@ -84,6 +124,16 @@ export function normalizeShopSettings(raw: unknown): ShopSettings {
     cartReminderHours: int(r.cartReminderHours, DEFAULT_SHOP_SETTINGS.cartReminderHours, 0, 24 * 30),
     renewNoticeDays: int(r.renewNoticeDays, DEFAULT_SHOP_SETTINGS.renewNoticeDays, 0, 60),
     removalRefund: [...steps].sort((a, b) => a.days - b.days),
+    requestRounds: int(r.requestRounds, DEFAULT_SHOP_SETTINGS.requestRounds, 1, 20),
+    requestDeadlineDays: int(r.requestDeadlineDays, DEFAULT_SHOP_SETTINGS.requestDeadlineDays, 1, 90),
+    requestReminderHours: int(r.requestReminderHours, DEFAULT_SHOP_SETTINGS.requestReminderHours, 0, 24 * 14),
+    giftCreditsMonthly: int(r.giftCreditsMonthly, DEFAULT_SHOP_SETTINGS.giftCreditsMonthly, 0, 1_000_000),
+    giftFeePct: int(r.giftFeePct, DEFAULT_SHOP_SETTINGS.giftFeePct, 0, 100),
+    giftExpiryDays: int(r.giftExpiryDays, DEFAULT_SHOP_SETTINGS.giftExpiryDays, 1, 90),
+    marketFeePct: int(r.marketFeePct, DEFAULT_SHOP_SETTINGS.marketFeePct, 0, 100),
+    marketMaxPrice: int(r.marketMaxPrice, DEFAULT_SHOP_SETTINGS.marketMaxPrice, 1, 1_000_000),
+    marketRules: typeof r.marketRules === 'string' ? r.marketRules.trim().slice(0, 2000) : DEFAULT_SHOP_SETTINGS.marketRules,
+    marketMediator: MARKET_MEDIATORS.some(m => m.key === r.marketMediator) ? r.marketMediator as MarketMediator : DEFAULT_SHOP_SETTINGS.marketMediator,
   }
 }
 
@@ -124,6 +174,8 @@ export interface ProductDraft {
   availableFrom: string | null
   availableTo: string | null
   hiddenOutside: boolean
+  /** Individuelle Items und Dienstleistungen (Paket 4); fehlt = Standardwerte */
+  terms?: RequestTerms
 }
 
 export const PRODUCT_LIMITS = { price: 1_000_000, classes: 30, className: 255, name: 128, description: 4000, days: 3650, tags: 20 } as const
@@ -184,9 +236,13 @@ export function seasonState(p: { type: string, availableFrom: string | null, ava
   return 'open'
 }
 
-/** Im Shop zu sehen? Deaktivierte nie, saisonale außerhalb des Fensters je nach Einstellung */
-export function productVisible(p: { status: string, type: string, availableFrom: string | null, availableTo: string | null, hiddenOutside: boolean }, today: string): boolean {
+/**
+ * Im Shop zu sehen? Deaktivierte nie, saisonale außerhalb des Fensters je nach Einstellung, Marktplatz-Angebote nur
+ * freigegeben und solange es den Anbieter gibt
+ */
+export function productVisible(p: { status: string, type: string, availableFrom: string | null, availableTo: string | null, hiddenOutside: boolean, marketStatus?: string | null, sellerId?: number | null }, today: string): boolean {
   if (p.status !== 'active') return false
+  if (p.marketStatus != null && (p.marketStatus !== 'approved' || p.sellerId == null)) return false
   const st = seasonState(p, today)
   return st === 'always' || st === 'open' || !p.hiddenOutside
 }
@@ -234,6 +290,8 @@ export interface CheckoutContext {
   items: readonly { productId: number, status: string, trial: boolean }[]
   /** Namen für Voraussetzungen */
   productName: (id: number) => string
+  /** Preis nach Events, Aktionen und Gutschein je Produkt (Paket 5); fehlt = Listenpreis. Die Testphase bleibt 0. */
+  prices?: Readonly<Record<number, number>>
 }
 
 export interface CheckoutLine {
@@ -292,7 +350,7 @@ export function checkCheckout(products: readonly CheckoutProduct[], ctx: Checkou
       if (!has) fail(`Voraussetzung: „${ctx.productName(p.requiresProductId)}“ ${p.requiresMode === 'own' ? 'besitzen' : 'schon einmal gekauft haben'}.`)
     }
     const trial = trialApplies(p, ctx.items)
-    lines.push({ productId: p.id, price: trial ? 0 : p.price, trialDays: trial ? p.trialDays : 0 })
+    lines.push({ productId: p.id, price: trial ? 0 : (ctx.prices?.[p.id] ?? p.price), trialDays: trial ? p.trialDays : 0 })
   }
   const total = lines.reduce((a, l) => a + l.price, 0)
   if (ctx.account && ctx.balance >= 0 && total > ctx.available) errors.push(`Nicht genug verfügbare Credits: ${total.toLocaleString('de-DE')} nötig, ${ctx.available.toLocaleString('de-DE')} verfügbar.`)

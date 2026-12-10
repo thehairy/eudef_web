@@ -14,6 +14,7 @@ import { runChangelogTick } from './changelog-github.ts'
 import { verifyBalances } from './credits.ts'
 import { reconcileCredits, syncSlotHolds } from './credits-sources.ts'
 import { evaluateMilestones } from './credit-rules.ts'
+import { runMonthlyClose } from './credit-regulators.ts'
 import { runShopArma } from './shop-arma.ts'
 import { runShopTick } from './shop-library.ts'
 import { pruneQueryLog } from './db-console.ts'
@@ -439,6 +440,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await evaluateMilestones(db, now)
       if (res.paid || res.baselined) console.info(`[credits:milestones] ${res.paid} ausgezahlt (${res.sum}), ${res.baselined} Grundstufen`)
+      return res
+    },
+  },
+  {
+    // Punkteshop Regler: Monatsabschluss (Zinsen, Verfall, Index-Stand, Preisautomatik); arbeitet nur, wenn der letzte Monat fehlt
+    name: 'credits:monthly',
+    dailyAtUtc: '04:05',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 20 * MINUTE,
+    async run({ db }, now) {
+      const res = await runMonthlyClose(db, now)
+      if (res) console.info(`[credits:monthly] ${res.period}: ${res.interest.count} Zinsen (+${res.interest.sum}), ${res.decay.count} Verfall (−${res.decay.sum}), Index ${res.index ?? '–'}, ${res.priceChanges} Preise`)
       return res
     },
   },

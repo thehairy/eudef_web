@@ -34,6 +34,18 @@ export const ProductBody = z.object({
   availableFrom: day,
   availableTo: day,
   hiddenOutside: z.boolean(),
+  /** Anfragen (Paket 4); die Grenzen setzt normalizeRequestTerms */
+  terms: z.object({
+    rejectionFee: z.number().int().min(0).max(1_000_000),
+    requestFee: z.number().int().min(0).max(1_000_000),
+    planningRefundPct: z.number().int().min(0).max(100),
+    maxRounds: z.number().int().min(1).max(20).nullable(),
+    deadlineDays: z.number().int().min(1).max(90).nullable(),
+    providerId: z.number().int().positive().nullable(),
+    prioHigh: z.object({ mode: z.enum(['pct', 'fixed']), value: z.number().int().min(0).max(1_000_000) }),
+    prioLow: z.object({ mode: z.enum(['pct', 'fixed']), value: z.number().int().min(0).max(1_000_000) }),
+    linkItem: z.boolean(),
+  }).optional(),
 })
 
 export const AmountReason = z.object({
