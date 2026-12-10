@@ -20,6 +20,7 @@ const ASK = 'E2E-Anfrage'
 const PROMO = 'E2E-Rabatt'
 const COUPON = 'E2EWINTER'
 const MARKET = 'E2E-Markt'
+const REG = 'E2E-Regler'
 /** datetime-local in Berliner Zeit */
 const berlinInput = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T').slice(0, 16)
 
@@ -892,6 +893,113 @@ test.describe('Credits', () => {
         await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
         await db.delete(s.shopRequest).where(inArray(s.shopRequest.memberId, people))
         await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${MARKET}%`))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      })
+    }
+  })
+
+  test('Regler: Gebühren, Verfall, Zinsen, Bezugs-Item, Preisautomatik, Vorschlag übernehmen, erweiterte Statistik', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const banker = await reset('banker', info)
+    const saver = await reset('saver', info)
+    const people = [banker.memberId!, saver.memberId!]
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    const keys = ['credits', 'shop', 'credits.regulators']
+    // Erfundener Verlauf für den Index (nur Zeilen dieses Tests, erkennbar am Zeitpunkt)
+    const MARK = new Date('2000-01-01T00:00:00Z')
+    const HISTORY = [['2026-06', 10000], ['2026-07', 10320], ['2026-08', 10750], ['2026-09', 11240], ['2026-10', 11810], ['2026-11', 12260]] as const
+    const old = new Date(Date.now() - 100 * 24 * 3600 * 1000)
+    const ids = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, keys))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${REG}%`))
+      await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+      await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      const base = { description: 'Testprodukt für die Regler.', type: 'permanent' as const, createdAt: old }
+      const ins = async (v: { name: string, price: number, minPrice?: number, maxPrice?: number }) =>
+        (await db.insert(s.shopProduct).values({ ...base, ...v }))[0].insertId
+      const rankId = (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, saver.memberId!)))[0]!.rankId!
+      return {
+        rankId,
+        ref: await ins({ name: `${REG} Feldflasche`, price: 50 }),
+        net: await ins({ name: `${REG} Tarnnetz`, price: 100, minPrice: 80, maxPrice: 150 }),
+        helmet: await ins({ name: `${REG} Helm`, price: 60 }),
+      }
+    })
+    try {
+      await login(page, 'banker', info)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: ids.rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      for (const [memberId, amount] of [[banker.memberId, 2600], [saver.memberId, 300]] as const) {
+        expect((await page.request.post('/api/admin/credits/manual', { data: { memberId, amount, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      }
+
+      await page.goto('/portal/admin/credits?reiter=regler')
+      await expect(page.getByTestId('reg-suggestions')).toBeVisible()
+      // Ohne Bezugs-Item schlägt das Panel eines vor
+      await expect(page.getByTestId('reg-suggestion').filter({ hasText: 'Bezugs-Item wählen' })).toBeVisible()
+      await page.getByTestId('reg-fee-gift').fill('5')
+      await page.getByTestId('reg-decay-enabled').click()
+      await page.getByTestId('reg-decay-pct').fill('2,5')
+      await page.getByTestId('reg-decay-allowance').fill('1000')
+      await page.getByTestId('reg-interest-enabled').click()
+      await page.getByTestId('reg-interest-pct').fill('1')
+      await page.getByTestId('reg-interest-max').fill('500')
+      await page.getByTestId('reg-interest-cap').fill('5')
+      await page.getByTestId('reg-index-product').selectOption(String(ids.ref))
+      await page.getByTestId('reg-auto-enabled').click()
+      await page.getByTestId('reg-save').click()
+      await expect(toast(page, 'Gespeichert.')).toBeVisible()
+      await expect(page.getByTestId('reg-index-value')).toContainText('100')
+      await expect(page.getByTestId('reg-decay-preview')).toContainText(/Kont(o|en), −/)
+      // Bezugs-Item steht in der Liste ohne Knopf; Tarnnetz bekommt die Preisautomatik
+      await expect(page.getByTestId('reg-auto-product').filter({ hasText: `${REG} Feldflasche` })).toHaveCount(0)
+      const net = page.getByTestId('reg-auto-product').filter({ hasText: `${REG} Tarnnetz` })
+      await net.getByTestId('reg-auto-toggle').click()
+      await expect(toast(page, 'Preisautomatik an.')).toBeVisible()
+      await expect(net.getByTestId('reg-auto-toggle')).toHaveText('Automatik aus')
+      await expect(net.getByTestId('reg-auto-next')).toHaveText('100')
+      // Ladenhüter: Preis aus dem Vorschlag übernehmen
+      const lazy = page.getByTestId('reg-suggestion').filter({ hasText: `„${REG} Helm“ verkauft sich nicht` })
+      await expect(lazy.getByTestId('reg-suggestion-apply')).toHaveText('Preis 48 übernehmen')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/regler.png`, fullPage: true })
+      await lazy.getByTestId('reg-suggestion-apply').click()
+      await expect(toast(page, 'Preis auf 48 gesetzt.')).toBeVisible()
+      await expect(lazy).toHaveCount(0)
+      // Gespeichert: Gebühr in den Shop-Einstellungen, Regler nach dem Neuladen
+      expect((await (await page.request.get('/api/admin/shop/settings')).json()).settings.giftFeePct).toBe(5)
+      await page.reload()
+      await expect(page.getByTestId('reg-decay-pct')).toHaveValue('2,5')
+      await expect(page.getByTestId('reg-index-product')).toHaveValue(String(ids.ref))
+      // Ungültig: Preis über dem Höchstpreis, Preisautomatik ohne Grenzen
+      expect((await page.request.post('/api/admin/credits/regulators/price', { data: { productId: ids.net, price: 151 } })).status()).toBe(400)
+      expect((await page.request.post('/api/admin/credits/regulators/auto', { data: { productId: ids.helmet, on: true } })).status()).toBe(400)
+
+      // Erweiterte Statistik mit erfundenem Index-Verlauf
+      await withDb(async (db) => {
+        await db.insert(s.creditPeriod).ignore().values(HISTORY.map(([period, indexBp], i) => ({ period, accounts: 20 + i, total: 4000 + i * 450, median: 180 + i * 12, refProductId: ids.ref, refPrice: 50, indexBp, decaySum: i * 40, interestSum: 30, ranAt: MARK })))
+      })
+      await page.getByTestId('credits-tab-statistik').click()
+      await expect(page.getByTestId('credits-stats-flows')).toContainText('Manuelle Buchung')
+      await expect(page.getByTestId('credits-stats-distribution')).toBeVisible()
+      await expect(page.getByTestId('credits-stats-index-bar')).toHaveCount(HISTORY.length)
+      await expect(page.getByTestId('credits-stats-index')).toContainText(`${REG} Feldflasche`)
+      await expect(page.getByTestId('credits-stats-price').filter({ hasText: `${REG} Helm` })).toContainText('60 → 48')
+      await expect(page.getByTestId('credits-stats-price').filter({ hasText: `${REG} Helm` })).toContainText('Vorschlag')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/statistik-erweitert.png`, fullPage: true })
+
+      // Nur Superuser
+      await page.context().clearCookies()
+      await login(page, 'saver', info)
+      expect((await page.request.get('/api/admin/credits/regulators')).status()).toBe(403)
+      expect((await page.request.patch('/api/admin/credits/regulators', { data: { decay: { enabled: false, pct: 1, allowance: 0 } } })).status()).toBe(403)
+      expect((await page.request.post('/api/admin/credits/regulators/price', { data: { productId: ids.helmet, price: 1 } })).status()).toBe(403)
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.creditPeriod).where(eq(s.creditPeriod.ranAt, MARK))
+        await db.delete(s.setting).where(inArray(s.setting.key, keys))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${REG}%`))
         await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
         await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
       })

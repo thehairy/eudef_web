@@ -108,6 +108,15 @@ const JOB_INFO: Record<string, JobInfo> = {
   'credits:holds': { text: 'Credits: Slot-Gebühren vormerken und freigeben', fields: { placed: 'vorgemerkt', released: 'freigegeben' } },
   'credits:reconcile': { text: 'Credits: Konten eröffnen und Einsätze abrechnen', fields: { opened: 'Konten eröffnet', operations: 'Einsätze geprüft', entries: 'Buchungen', sum: 'Summe', slotCharged: 'Slot-Gebühren abgebucht', milestones: 'Meilensteine ausgezahlt' } },
   'credits:milestones': { text: 'Credits: Meilenstein-Regeln prüfen und auszahlen', fields: { checked: 'Prüfungen', baselined: 'Grundstufen gesetzt', paid: 'ausgezahlt', sum: 'Summe' } },
+  'credits:monthly': {
+    text: 'Credits: Monatsabschluss (Zinsen, Verfall, Inflationsindex, Preisautomatik)',
+    format: (r) => {
+      if (r == null) return 'nichts fällig'
+      const x = r as { period?: string, interest?: { count: number, sum: number }, decay?: { count: number, sum: number }, index?: number | null, priceChanges?: number }
+      if (typeof x !== 'object' || !x.period) return null
+      return `${x.period}: Zinsen ${x.interest?.count ?? 0} (+${de(x.interest?.sum ?? 0)}), Verfall ${x.decay?.count ?? 0} (−${de(x.decay?.sum ?? 0)}), Index ${x.index != null ? de(x.index) : '–'}, ${x.priceChanges ?? 0} Preise geändert`
+    },
+  },
   'shop:tick': { text: 'Shop: Fristen, Abos, Anfragen, Geschenke und Warenkorb-Erinnerung', fields: { autoRejected: 'automatisch abgelehnt', renewed: 'Abos verlängert', paused: 'pausiert', resumed: 'fortgesetzt', expired: 'abgelaufen', notices: 'Erinnerungen', cartReminders: 'Warenkorb-Erinnerungen', requestsExpired: 'Anfragen ohne Antwort abgelehnt', requestReminders: 'Anfrage-Fristen erinnert', giftsExpired: 'Geschenke abgelaufen' } },
   'credits:verify': { text: 'Credits: Kontostände gegen das Journal prüfen', fields: { checked: 'Konten geprüft', fixed: 'korrigiert' } },
   'arma:reconcile': { text: 'Arsenal: nächtlicher Abgleich mit der Arma-DB', fields: { rewritten: 'Abweichungen', reset: 'fremde Ränge zurückgesetzt', expired: 'abgelaufene Spieler-Items' } },

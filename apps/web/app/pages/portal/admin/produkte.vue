@@ -304,6 +304,15 @@ async function saveSettings() {
                   >
                     {{ tagName(t) }}
                   </EuChip>
+                  <EuChip
+                    v-if="p.autoPrice"
+                    size="s"
+                    variant="rule"
+                    title="Der Preis folgt dem Inflationsindex (Credits › Regler). Ein Preis von Hand gilt als neuer Ausgangspreis."
+                    data-testid="catalog-auto-price"
+                  >
+                    Preisautomatik
+                  </EuChip>
                   <span class="ml-auto font-mono text-[13px] text-ink">{{ priceText(p.draft, cur) }}</span>
                 </div>
                 <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-muted">

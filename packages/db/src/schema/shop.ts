@@ -183,6 +183,13 @@ export const shopProduct = mysqlTable('shop_product', {
   marketNote: varchar({ length: 512 }).notNull().default(''),
   marketReviewedById: fk().references(() => member.id, { onDelete: 'set null' }),
   marketReviewedAt: instant(),
+  /**
+   * Paket 6, Regler: Preisautomatik. Der Preis folgt dem Inflationsindex innerhalb von Mindest- und Höchstpreis, gerechnet
+   * vom Ausgangspreis und Index (× 100) beim Einschalten bzw. bei der letzten Preisänderung von Hand.
+   */
+  autoPrice: flag(),
+  autoBasePrice: int({ unsigned: true }),
+  autoBaseIndex: int({ unsigned: true }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
@@ -496,3 +503,39 @@ export const donation = mysqlTable('donation', {
   index('donation_received_idx').on(t.receivedOn),
   index('donation_member_idx').on(t.memberId),
 ])
+
+/*
+ * Punkteshop, Paket 6: Regler. Monatsabschluss je Kalendermonat (Berlin): Verfall und Zinsen gebucht, Stand des
+ * Inflationsindex (Umlauf je Konto gegen den Preis des Bezugs-Items), Preisautomatik. Die Zeile ist zugleich die Marke
+ * „Monat erledigt“; Buchungen sind über ihren Schlüssel gegen doppelte Läufe geschützt. Regeln: @eudef/domain credit-regulators.ts.
+ */
+export const creditPeriod = mysqlTable('credit_period', {
+  /** Abgeschlossener Monat „YYYY-MM“ */
+  period: varchar({ length: 7 }).primaryKey(),
+  accounts: int({ unsigned: true }).notNull().default(0),
+  /** Credits im Umlauf und Median je Konto nach Verfall und Zinsen */
+  total: int().notNull().default(0),
+  median: int().notNull().default(0),
+  refProductId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  refPrice: int({ unsigned: true }),
+  /** Index × 100 (10000 = 100,00); null ohne Bezugs-Item oder Basis */
+  indexBp: int({ unsigned: true }),
+  decayCount: int({ unsigned: true }).notNull().default(0),
+  decaySum: int().notNull().default(0),
+  interestCount: int({ unsigned: true }).notNull().default(0),
+  interestSum: int().notNull().default(0),
+  priceChanges: int({ unsigned: true }).notNull().default(0),
+  ranAt: createdAt(),
+})
+
+/** Preisverlauf eines Produkts: von Hand, durch die Preisautomatik oder aus einem Vorschlag im Regler-Panel */
+export const shopPriceChange = mysqlTable('shop_price_change', {
+  id: pk(),
+  productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  oldPrice: int({ unsigned: true }).notNull(),
+  newPrice: int({ unsigned: true }).notNull(),
+  source: mysqlEnum(['manual', 'auto', 'suggestion']).notNull(),
+  indexBp: int({ unsigned: true }),
+  actorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  at: createdAt(),
+}, t => [index('shop_price_change_product_idx').on(t.productId, t.at), index('shop_price_change_at_idx').on(t.at)])

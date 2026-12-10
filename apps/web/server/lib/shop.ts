@@ -13,6 +13,7 @@ import {
   trialApplies, type WeaponScope,
 } from '@eudef/domain'
 import { book, loadCreditsSettings, placeHold } from './credits.ts'
+import { afterProductSaved } from './credit-regulators.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
@@ -194,6 +195,8 @@ export async function catalogAdmin(db: Db) {
       image: productImageUrl(p),
       owners: owners.find(o => o.productId === p.id)?.n ?? 0,
       season: seasonText(p, day),
+      /** Paket 6: Preis folgt dem Inflationsindex (Adminpanel › Shop › Credits › Regler) */
+      autoPrice: p.autoPrice,
       draft: draftOf(p, classes.get(p.id) ?? [], tagMap.get(p.id) ?? []),
     })),
   }
@@ -248,6 +251,7 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     providerId: d.type === 'service' ? t.providerId : null, prioHighMode: t.prioHigh.mode, prioHighValue: t.prioHigh.value, prioLowMode: t.prioLow.mode,
     prioLowValue: t.prioLow.value, linkItem: t.linkItem,
   }
+  let before: { price: number } | null = null
   const productId = await db.transaction(async (tx) => {
     let pid = id
     if (pid == null) {
@@ -255,8 +259,9 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
       pid = (ins as unknown as { insertId: number }).insertId
     }
     else {
-      const [before] = await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(eq(s.shopProduct.id, pid)).limit(1)
-      if (!before) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+      const [row] = await tx.select({ price: s.shopProduct.price }).from(s.shopProduct).where(eq(s.shopProduct.id, pid)).limit(1)
+      if (!row) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+      before = row
       await tx.update(s.shopProduct).set(values).where(eq(s.shopProduct.id, pid))
       await tx.delete(s.shopProductClass).where(eq(s.shopProductClass.productId, pid))
       await tx.delete(s.shopProductTag).where(eq(s.shopProductTag.productId, pid))
@@ -265,6 +270,7 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     if (d.tagIds.length) await tx.insert(s.shopProductTag).values(d.tagIds.map(tagId => ({ productId: pid!, tagId })))
     return pid
   })
+  await afterProductSaved(db, actor.id, productId, before, d)
   await db.insert(s.auditLog).values({ actorId: actor.id, action: id == null ? 'shop.product.create' : 'shop.product.update', entity: 'shop_product', entityId: String(productId), data: { ...d } })
   return { id: productId }
 }

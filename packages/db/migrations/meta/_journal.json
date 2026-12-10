@@ -645,6 +645,13 @@
       "when": 1796867501290,
       "tag": "0094_shop_market",
       "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "5",
+      "when": 1796869352515,
+      "tag": "0095_shop_regulators",
+      "breakpoints": true
     }
   ]
 }
