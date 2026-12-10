@@ -48,13 +48,14 @@ export const memberPost = mysqlTable('member_post', {
 }, t => [primaryKey({ columns: [t.memberId, t.postId] }), index('member_post_post_idx').on(t.postId)])
 
 /**
- * Externe Identität: Discord heute, TeamSpeak-UID später (Demo `discord`).
+ * Externe Identität: Discord, TeamSpeak-UID und SteamID64 (Demo `discord`).
  * Login sucht nur über (provider, external_id), nie über den Anzeigenamen.
+ * Steam (Punkteshop/Arsenal): SteamID64 aus der Steam-Anmeldung (OpenID), je Mitglied höchstens eine und umgekehrt.
  */
 export const externalIdentity = mysqlTable('external_identity', {
   id: pk(),
   memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
-  provider: mysqlEnum(['discord', 'teamspeak']).notNull(),
+  provider: mysqlEnum(['discord', 'teamspeak', 'steam']).notNull(),
   externalId: varchar({ length: 64 }).notNull(),
   displayName: varchar({ length: 128 }).notNull().default(''),
   /** Wie die Verknüpfung entstand, z. B. „erste Anmeldung“, „Zuordnung durch Verwaltung“ */

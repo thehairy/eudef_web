@@ -49,6 +49,7 @@ export default defineConfig({
         NUXT_PUBLIC_TEAMSPEAK_ADDRESS: 'ts.example.invalid',
         NUXT_GITHUB_API_BASE: `${mock}/github`,
         NUXT_STEAM_API_BASE: `${mock}/steam`,
+        NUXT_STEAM_OPENID_URL: `${mock}/steam/openid/login`,
         NUXT_PLANOPS_BASE: `${mock}/planops`,
         NUXT_GITHUB_REPO: 'muster/portal',
         // Die TeamSpeak-Attrappe kennt keinen Flood-Schutz

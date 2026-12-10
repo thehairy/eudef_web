@@ -2,7 +2,7 @@
  * Discord-Attrappe für die Browser-Tests (OAuth2-Autorisierung, Token, Benutzer, Server-Mitgliedschaft) und ein paar
  * Bot-Endpunkte für 06.8 Discord (Bot, Server, Rollen, Channels; Bot-Token beliebig).
  * Wen die Attrappe anmeldet, steht im Cookie `discord_mock` des Testbrowsers (Discord-ID oder „deny“).
- * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen). Unter /github zusätzlich eine GitHub-Attrappe fürs Entwicklerportal (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig; weitere Repos muster/mods und muster/skripte).
+ * Unter /steam eine Steam-Attrappe (Workshop-Beschreibungen, Steam-Anmeldung per OpenID). Unter /github zusätzlich eine GitHub-Attrappe fürs Entwicklerportal (gemergte PRs, ihre Commits, Abgleich mit dem ausgerollten Zweig; weitere Repos muster/mods und muster/skripte).
  * Unter /planops eine PLANOPS-Attrappe (Vorschaubild einer Lagekarte, Karte 4711 mit Token „e2e-lesen-4711“).
  * Start: node tests/e2e/support/discord-mock.ts
  */
@@ -344,6 +344,44 @@ const server = createServer(async (req, res) => {
   }
   if (req.method === 'GET' && url.pathname === '/github/repos/muster/portal/compare/netcup...main') {
     return json(res, 200, { commits: [ghCommit(ghSha(3), 'Merge pull request #3'), ghCommit(ghSha(2), 'Musterliste sortierbar (#2)')] })
+  }
+
+  // Steam-Anmeldung (OpenID 2.0) für „Mit Steam verknüpfen“: welche SteamID sich meldet, steht im Cookie `steam_mock`
+  // (erfundene SteamID64 oder „cancel“); bestätigt wird nur, was diese Attrappe selbst signiert hat
+  if (req.method === 'GET' && url.pathname === '/steam/openid/login') {
+    const returnTo = url.searchParams.get('openid.return_to') ?? ''
+    const back = new URL(returnTo)
+    const who = cookie(req, 'steam_mock') ?? '76561190000000001'
+    const ns = 'http://specs.openid.net/auth/2.0'
+    if (who === 'cancel') {
+      back.searchParams.set('openid.ns', ns)
+      back.searchParams.set('openid.mode', 'cancel')
+    }
+    else {
+      const id = `https://steamcommunity.com/openid/id/${who}`
+      const values: Record<string, string> = {
+        'openid.ns': ns,
+        'openid.mode': 'id_res',
+        'openid.op_endpoint': `http://127.0.0.1:${MOCK_PORT}/steam/openid/login`,
+        'openid.claimed_id': id,
+        'openid.identity': id,
+        'openid.return_to': returnTo,
+        'openid.response_nonce': `${new Date().toISOString().slice(0, 19)}Ze2e`,
+        'openid.assoc_handle': '1234567890',
+        'openid.signed': 'signed,op_endpoint,claimed_id,identity,return_to,response_nonce,assoc_handle',
+        'openid.sig': `e2e-${who}`,
+      }
+      for (const [k, v] of Object.entries(values)) back.searchParams.set(k, v)
+    }
+    res.writeHead(302, { Location: back.toString() })
+    return res.end()
+  }
+  if (req.method === 'POST' && url.pathname === '/steam/openid/login') {
+    const body = await readBody(req)
+    const who = /\/(\d+)$/.exec(body.get('openid.claimed_id') ?? '')?.[1]
+    const valid = body.get('openid.mode') === 'check_authentication' && !!who && body.get('openid.sig') === `e2e-${who}`
+    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    return res.end(`ns:http://specs.openid.net/auth/2.0\nis_valid:${valid ? 'true' : 'false'}\n`)
   }
 
   // Steam-Attrappe für die vorgestellten Mods der Landingpage (900001 bekannt, alles andere „nicht gefunden“)

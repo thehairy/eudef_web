@@ -8,6 +8,7 @@
  */
 import { and, eq, isNull, lt, or, schema as s, type Database } from '@eudef/db'
 import { runFeedbackReminders } from './aar-credit.ts'
+import { type ArmaEnv, runArmaReconcile, runArmaSync } from './arma-sync.ts'
 import { runBingoTick } from './bingo.ts'
 import { runChangelogTick } from './changelog-github.ts'
 import { pruneQueryLog } from './db-console.ts'
@@ -53,6 +54,8 @@ export interface JobContext {
   skilltree?: SkilltreeEnv
   /** 05.3 Serverstatus: Vorbelegung von Gameserver- und Skilltree-Adresse */
   status?: StatusEnv
+  /** Arsenal-Abgleich: Portal-Datenbank-URLs und Schlüssel, um die Zugangsdaten der Arma-Verbindung zu lesen */
+  arma?: ArmaEnv
 }
 
 export interface JobDef {
@@ -166,6 +169,21 @@ export const JOBS: JobDef[] = [
       const res = await runBingoTick(db, siteUrl, now)
       if (res.changed.length) await bumpLive(db, res.changed.map(id => `mission:${id}`))
       if (res.dealt || res.finished) console.info(`[bingo:tick] ${res.dealt} Runden ausgeteilt, ${res.finished} abgeschlossen, ${res.posted} auf Discord`)
+      return res
+    },
+  },
+  {
+    // Arsenal: Rang und Rang_Zahl je SteamID in die Arma-DB (nur Unterschiede; aus = sofort fertig). Ausfall der Arma-DB:
+    // Wartezeit wächst bis 30 min, darum großzügig „stale“
+    name: 'arma:sync',
+    staleAfterMs: 6 * HOUR,
+    leaseMs: 5 * MINUTE,
+    async run({ db, arma }, now) {
+      if (!arma) return null
+      const res = await runArmaSync(db, arma, now)
+      if (res.written || res.reset || res.moved || res.purged || res.failed) {
+        console.info(`[arma:sync] ${res.written} geschrieben, ${res.reset} zurückgesetzt, ${res.moved} umgezogen, ${res.purged} gelöscht, ${res.failed} Fehler`)
+      }
       return res
     },
   },
@@ -362,6 +380,19 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await pruneQueryLog(db, now)
       if (res.deleted) console.info(`[db:log-prune] ${res.deleted} Protokolleinträge gelöscht`)
+      return res
+    },
+  },
+  {
+    // Arsenal: nächtlicher Abgleich mit der Arma-DB (Abweichungen zurückschreiben, abgelaufene Spieler-Items löschen)
+    name: 'arma:reconcile',
+    dailyAtUtc: '04:50',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 15 * MINUTE,
+    async run({ db, arma }, now) {
+      if (!arma) return null
+      const res = await runArmaReconcile(db, arma, now)
+      if (res.rewritten || res.reset || res.expired) console.info(`[arma:reconcile] ${res.rewritten} Abweichungen, ${res.reset} fremde Ränge zurückgesetzt, ${res.expired} abgelaufene Spieler-Items gelöscht`)
       return res
     },
   },

@@ -8,7 +8,7 @@ export const GUILD_ID = '900000000000000900'
 export const OTHER_GUILD_ID = '900000000000000800'
 export const MEMBER_ROLE_ID = '900000000000000950'
 
-export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher' | 'bughunter' | 'bugwatcher' | 'dbkeeper' | 'dbwatcher' | 'flagger' | 'flagtester' | 'flagmember' | 'viewer' | 'viewed' | 'sqlkeeper' | 'sqlwatcher' | 'dbwriter' | 'dbreader' | 'dbarma' | 'aspirant' | 'tutor' | 'assessor' | 'missionwart' | 'slotgast' | 'ruler' | 'rulewatcher' | 'livezeus' | 'liveone' | 'livetwo' | 'ticketboss' | 'portalwatch' | 'portalgast' | 'idleboss' | 'idler'
+export type PersonKey = 'found' | 'newbie' | 'claimer' | 'active' | 'discharged' | 'norole' | 'chief' | 'soldier' | 'leader' | 'trooper' | 'admin' | 'rookie' | 'planner' | 'private' | 'marshal' | 'grenadier' | 'medic' | 'scout' | 'techie' | 'chronist' | 'reader' | 'commander' | 'musketeer' | 'gunner' | 'duty' | 'cadet' | 'recruit' | 'warden' | 'leaver' | 'curator' | 'praised' | 'examiner' | 'applicant' | 'veteran' | 'coder' | 'bystander' | 'reviewer' | 'promotee' | 'onlooker' | 'herald' | 'tsadmin' | 'tsuser' | 'crier' | 'listener' | 'wisher' | 'keeper' | 'lurker' | 'napper' | 'instructor' | 'trainee' | 'scribe' | 'newsreader' | 'pusher' | 'lmsadmin' | 'lmsmentor' | 'learner' | 'chronicler' | 'yearling' | 'squadmate' | 'mapreader' | 'mapzeus' | 'radiozeus' | 'radiolead' | 'radiocrew' | 'galshooter' | 'galmate' | 'galmod' | 'bingoboss' | 'bingoplayer' | 'bingomate' | 'statusboss' | 'statusviewer' | 'questioner' | 'deployer' | 'deploywatcher' | 'jobber' | 'jobwatcher' | 'bughunter' | 'bugwatcher' | 'dbkeeper' | 'dbwatcher' | 'flagger' | 'flagtester' | 'flagmember' | 'viewer' | 'viewed' | 'sqlkeeper' | 'sqlwatcher' | 'dbwriter' | 'dbreader' | 'dbarma' | 'aspirant' | 'tutor' | 'assessor' | 'missionwart' | 'slotgast' | 'ruler' | 'rulewatcher' | 'livezeus' | 'liveone' | 'livetwo' | 'ticketboss' | 'portalwatch' | 'portalgast' | 'idleboss' | 'idler' | 'steamer' | 'steamtwin' | 'armorer' | 'armwatcher'
 
 export interface Person {
   key: PersonKey
@@ -189,6 +189,12 @@ export const PEOPLE: Record<PersonKey, Person> = {
   // nur member-activity.spec.ts: Inaktive anschreiben und als aktiv markieren (Recht person.activity)
   idleboss: { key: 'idleboss', name: 'Spieß', record: 'confirmed', onServer: true, memberRole: true, permissions: ['person.activity'] },
   idler: { key: 'idler', name: 'Schläfer', record: 'confirmed', onServer: true, memberRole: true },
+  // nur steam.spec.ts: Steam-Verknüpfung im Konto (Feature-Schalter shop.arsenal auf Superuser) und ein zweites Konto
+  steamer: { key: 'steamer', name: 'Dampfer', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  steamtwin: { key: 'steamtwin', name: 'Zwilling', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  // nur arsenal.spec.ts: Adminpanel › Missionen › Arsenal (Superuser und „Arsenal ansehen“)
+  armorer: { key: 'armorer', name: 'Waffenmeister', record: 'confirmed', onServer: true, memberRole: true, superuser: true },
+  armwatcher: { key: 'armwatcher', name: 'Zeugwart', record: 'confirmed', onServer: true, memberRole: true, permissions: ['arsenal.view'] },
 }
 
 const KEYS = Object.keys(PEOPLE) as PersonKey[]

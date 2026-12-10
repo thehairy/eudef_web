@@ -36,6 +36,8 @@ const label = (k: string | null | undefined) => (k ? STATUS_LABEL[k] ?? k : '—
  * Alle personenbezogenen Daten, die das Portal zu einem Mitglied speichert, in Abschnitten wie die Demo (`gdprReport`).
  * Abweichung: Feedback an die Person steht ohne Absender (DS-09, Rechte Dritter).
  */
+const PROVIDER_LABEL: Record<typeof s.externalIdentity.$inferSelect['provider'], string> = { discord: 'Discord', teamspeak: 'TeamSpeak', steam: 'Steam' }
+
 export async function privacyReport(db: Db, memberId: number, now = new Date()): Promise<PrivacyReport> {
   const [m] = await db.select({
     callsign: s.member.callsign, joinedOn: s.member.joinedOn, lastActiveOn: s.member.lastActiveOn, lastPromotionOn: s.member.lastPromotionOn,
@@ -68,7 +70,7 @@ export async function privacyReport(db: Db, memberId: number, now = new Date()):
   const live = await presenceOfMember(db, memberId)
   add('Konto & Anmeldung', [
     ['Callsign', m.callsign],
-    ...ids.map((i): [string, string] => [`${i.provider === 'discord' ? 'Discord' : 'TeamSpeak'}-Verknüpfung`, `${i.displayName || '—'} · ID ${i.externalId} · seit ${ts(i.linkedAt)}${i.via ? ` (${i.via})` : ''}${i.confirmedAt ? '' : ' · unbestätigt'}`]),
+    ...ids.map((i): [string, string] => [`${PROVIDER_LABEL[i.provider]}-Verknüpfung`, `${i.displayName || '—'} · ID ${i.externalId} · seit ${ts(i.linkedAt)}${i.via ? ` (${i.via})` : ''}${i.confirmedAt ? '' : ' · unbestätigt'}`]),
     ...accounts.map((a): [string, string] => ['Discord-Konto beim letzten Login', `${a.name} (@${a.username}) · auf dem Server: ${a.onServer ? 'ja' : 'nein'} · Mitglieder-Rolle: ${a.hasMemberRole ? 'ja' : 'nein'} · geprüft ${ts(a.checkedAt)}`]),
     ['E-Mail-Adresse', 'wird nicht erhoben'],
     ['Avatar', 'von Discord, nicht gespeichert'],

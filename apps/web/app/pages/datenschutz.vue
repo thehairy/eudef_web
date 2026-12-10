@@ -22,6 +22,7 @@ const INTERVIEW_RETENTION_DAYS = 90
 const cookies = [
   { name: 'eudef_session', purpose: 'Hält dich im Portal angemeldet. Enthält nur eine zufällige Kennung.', duration: 'Bis zum Schließen des Browsers, mit „Angemeldet bleiben“ 30 Tage ab der letzten Nutzung' },
   { name: 'eudef_oauth', purpose: 'Schützt die Anmeldung über Discord vor gefälschten Rücksprüngen.', duration: 'Höchstens 10 Minuten, wird nach der Anmeldung gelöscht' },
+  { name: 'eudef_steam', purpose: 'Schützt die Verknüpfung mit Steam vor gefälschten Rücksprüngen.', duration: 'Höchstens 10 Minuten, wird nach der Rückkehr von Steam gelöscht' },
 ]
 </script>
 
@@ -173,6 +174,16 @@ const cookies = [
       Abo wird dann gelöscht, ebenso wenn der Push-Dienst es für abgelaufen erklärt, und spätestens mit deiner Akte.
     </p>
     <p>
+      Dein Steam-Konto kannst du freiwillig auf deiner Kontoseite verknüpfen. Mit „Mit Steam verknüpfen“ leitet dich das Portal
+      zur Anmeldung bei Steam (steamcommunity.com) weiter; dort gilt die Datenschutzerklärung von Valve, Valve sitzt in den USA.
+      Steam teilt dem Portal nur deine SteamID64 mit, wir speichern sie mit dem Zeitpunkt der Verknüpfung, kein Passwort und
+      keine Daten aus deinem Steam-Profil. Die SteamID64 schreibt das Portal zusammen mit deinem Rangkürzel und der Rangstufe in
+      die Datenbank unseres Arma-3-Servers, damit das Arsenal im Spiel die Ausrüstung deines Rangs freigibt; später kommen dort
+      im Shop gekaufte Gegenstände hinzu. Rechtsgrundlage ist die Organisation des Spielbetriebs (Art. 6 Abs. 1 lit. b DSGVO).
+      Löst du die Verknüpfung, löschen wir die SteamID64 im Portal und setzen Rang und Rangstufe in der Arma-3-Datenbank zurück;
+      mit deiner Akte löschen wir auch deine Zeilen dort.
+    </p>
+    <p>
       Lagekarten im Briefing zeichnen die Zeus im Dienst PLANOPS (maps.plan-ops.fr). Das Vorschaubild holt das Portal selbst
       und liefert es aus; beim Ansehen hast du dabei keinen Kontakt zu PLANOPS. Erst wenn du „Live-Karte öffnen“ wählst und
       „Karte laden“ bestätigst, lädt dein Browser die Karte direkt von maps.plan-ops.fr. Dabei erhält PLANOPS deine IP-Adresse
@@ -203,7 +214,8 @@ const cookies = [
     <p>
       Sichtbar sind die Daten nur für angemeldete Mitglieder, vieles davon nur für Mitglieder mit dem passenden Recht. Wir geben sie
       nicht an Dritte weiter. Außer netcup als Hoster (Abschnitt 2) und, wenn du Push einschaltest, dem Push-Dienst deines Browsers
-      gibt es keine Empfänger; PLANOPS erhält Daten nur direkt von deinem Browser, wenn du die Live-Karte lädst. Wir selbst
+      gibt es keine Empfänger; PLANOPS erhält Daten nur direkt von deinem Browser, wenn du die Live-Karte lädst, Steam nur, wenn
+      du dein Steam-Konto verknüpfst. Wir selbst
       übermitteln sonst keine Daten in Länder außerhalb der EU.
     </p>
 

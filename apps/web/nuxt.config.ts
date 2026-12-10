@@ -71,9 +71,13 @@ export default defineNuxtConfig({
      * Entwicklerportal › 03 GitHub (NUXT_GITHUB_*): Portal-Repo, PRs in `branch`; was `liveBranch` noch fehlt, ist „noch nicht live“.
      * Token optional (öffentliches Repo), hebt das Abfragelimit von 60 auf 5000 je Stunde.
      */
-    /** Steam Web API für die Workshop-Beschreibungen vorgestellter Mods (NUXT_STEAM_API_BASE nur für Tests) */
+    /**
+     * Steam Web API für die Workshop-Beschreibungen vorgestellter Mods (NUXT_STEAM_API_BASE nur für Tests);
+     * Steam-Anmeldung (OpenID) für „Mit Steam verknüpfen“ im Konto (NUXT_STEAM_OPENID_URL nur für Tests)
+     */
     steam: {
       apiBase: 'https://api.steampowered.com',
+      openidUrl: 'https://steamcommunity.com/openid/login',
     },
     /** Lagekarte: Adresse, von der der Server Vorschaubilder holt (NUXT_PLANOPS_BASE nur für Tests) */
     planops: {
