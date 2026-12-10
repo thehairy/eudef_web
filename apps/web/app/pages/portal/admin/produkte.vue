@@ -105,7 +105,10 @@ async function saveTags() {
 
 /* ------------------------------------------------------------------ Einstellungen */
 const { data: st, refresh: refreshSettings } = await useFetch('/api/admin/shop/settings')
-const sf = reactive({ minRankId: '' as string, requireSteam: true, cartReminderHours: '24', renewNoticeDays: '3', removalRefund: [] as RefundStep[] })
+const sf = reactive({
+  minRankId: '' as string, requireSteam: true, cartReminderHours: '24', renewNoticeDays: '3', removalRefund: [] as RefundStep[],
+  requestRounds: '3', requestDeadlineDays: '7', requestReminderHours: '24',
+})
 watch(() => st.value?.settings, (v) => {
   if (!v) return
   sf.minRankId = v.minRankId == null ? '' : String(v.minRankId)
@@ -113,6 +116,9 @@ watch(() => st.value?.settings, (v) => {
   sf.cartReminderHours = String(v.cartReminderHours)
   sf.renewNoticeDays = String(v.renewNoticeDays)
   sf.removalRefund = v.removalRefund.map(x => ({ ...x }))
+  sf.requestRounds = String(v.requestRounds)
+  sf.requestDeadlineDays = String(v.requestDeadlineDays)
+  sf.requestReminderHours = String(v.requestReminderHours)
 }, { immediate: true })
 async function saveSettings() {
   busy.value = 'settings'
@@ -125,6 +131,9 @@ async function saveSettings() {
         cartReminderHours: Math.trunc(Number(sf.cartReminderHours) || 0),
         renewNoticeDays: Math.trunc(Number(sf.renewNoticeDays) || 0),
         removalRefund: sf.removalRefund.map(x => ({ days: Math.trunc(Number(x.days) || 0), pct: Math.trunc(Number(x.pct) || 0) })),
+        requestRounds: Math.max(1, Math.trunc(Number(sf.requestRounds) || 0)),
+        requestDeadlineDays: Math.max(1, Math.trunc(Number(sf.requestDeadlineDays) || 0)),
+        requestReminderHours: Math.trunc(Number(sf.requestReminderHours) || 0),
       },
     })
     toast.add({ title: 'Einstellungen gespeichert.', color: 'success' })
@@ -168,6 +177,7 @@ async function saveSettings() {
             :products="productOptions.filter(p => p.id !== editing)"
             :currency="cur"
             :image="editProduct?.image ?? null"
+            :providers="data.providers"
             @saved="saved"
             @cancel="editing = null"
             @image="refresh()"
@@ -501,6 +511,44 @@ async function saveSettings() {
                   inputmode="numeric"
                 />
               </EuField>
+            </div>
+            <div class="flex flex-col gap-2">
+              <EuLabel>ANFRAGEN (INDIVIDUELLE ITEMS UND DIENSTLEISTUNGEN)</EuLabel>
+              <p class="m-0 text-[12px] text-ink-dim">
+                Standardwerte; ein Produkt kann eigene Runden und Fristen haben. Läuft die Frist beim Käufer ab, wird die
+                Anfrage abgelehnt (bei individuellen Items mit Ablehnungsgebühr), beim Bearbeiter ohne Gebühr.
+              </p>
+              <div class="flex flex-wrap gap-3">
+                <EuField
+                  label="Verhandlungsrunden"
+                  class="w-44"
+                >
+                  <EuInput
+                    v-model="sf.requestRounds"
+                    inputmode="numeric"
+                    data-testid="shop-setting-rounds"
+                  />
+                </EuField>
+                <EuField
+                  label="Antwortfrist (Tage)"
+                  class="w-44"
+                >
+                  <EuInput
+                    v-model="sf.requestDeadlineDays"
+                    inputmode="numeric"
+                  />
+                </EuField>
+                <EuField
+                  label="Erinnerung vor Fristende (Std.)"
+                  class="w-56"
+                  hint="0 = keine Erinnerung"
+                >
+                  <EuInput
+                    v-model="sf.requestReminderHours"
+                    inputmode="numeric"
+                  />
+                </EuField>
+              </div>
             </div>
             <EuCheckLabel v-model="sf.requireSteam">
               Kaufen nur mit verknüpftem Steam-Konto (Items landen per SteamID in der Arma-DB)

@@ -16,6 +16,7 @@ import { openDb } from './support/seed.ts'
 const SHOTS = process.env.CREDITS_SHOTS_DIR
 const RULE = 'E2E-Regel'
 const SHOP = 'E2E-Shop'
+const ASK = 'E2E-Anfrage'
 
 /** Erfundenes Produktbild: PNG mit Farbverlauf in Oliv (16:9) */
 function testPng(w = 320, h = 180): Buffer {
@@ -303,6 +304,164 @@ test.describe('Credits', () => {
         await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SHOP}%`))
         // Die Statistik im ersten Test zählt alle Buchungen: eigene wieder weg
         await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, [keeper.memberId!, shopper.memberId!]))
+      })
+    }
+  })
+
+  test('Anfragen: individuelles Item prüfen und Dienstleistung verhandeln', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${ASK}%`))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+    })
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    const flags = ['shop.credits', 'shop.catalog', 'shop.requests']
+    try {
+      await login(page, 'shopkeeper', info)
+      for (const key of flags) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 400, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/shop/settings', { data: { minRankId: rankId, requireSteam: false } })).status()).toBe(200)
+
+      // Individuelles Item über die Schnittstelle (Festpreis 150, Ablehnungsgebühr 20)
+      const custom: ProductDraft = {
+        name: `${ASK} Eigene Waffe`, description: 'Wünsch dir eine Waffe aus dem Modset.', type: 'custom', tagIds: [], classNames: [], scope: 'alle',
+        scopeClasses: [], alwaysAllowed: false, price: 150, minPrice: null, maxPrice: null, limitPerMember: null, stock: null, requiresProductId: null,
+        requiresMode: 'own', confirm: false, confirmDays: 3, returnable: false, returnDays: 7, refundMode: 'pct', refundValue: 100, periodDays: null,
+        trialDays: 0, trialOnce: true, resumeMode: 'auto', availableFrom: null, availableTo: null, hiddenOutside: true,
+        terms: { rejectionFee: 20, requestFee: 0, planningRefundPct: 50, maxRounds: null, deadlineDays: null, providerId: null, prioHigh: { mode: 'pct', value: 0 }, prioLow: { mode: 'pct', value: 0 }, linkItem: true },
+      }
+      expect((await page.request.post('/api/admin/shop/products', { data: custom })).status()).toBe(200)
+      // Dienstleistung im Formular: Richtpreis 200, Anfragegebühr 10, Priorität hoch +50 %
+      await page.goto('/portal/admin/produkte')
+      await page.getByTestId('catalog-new').click()
+      await page.getByTestId('product-name').fill(`${ASK} Missionsbau`)
+      await page.getByTestId('product-type').selectOption('service')
+      await page.getByTestId('product-description').fill('Eine Mission nach deinen Wünschen.')
+      await page.getByTestId('product-price').fill('200')
+      await expect(page.getByTestId('product-terms')).toBeVisible()
+      await page.getByTestId('product-request-fee').fill('10')
+      await page.getByTestId('product-prio-high').fill('50')
+      if (SHOTS_SHOP) await page.getByTestId('product-terms').screenshot({ path: `${SHOTS_SHOP}/anfrage-produkt-bedingungen.png` })
+      await page.getByTestId('product-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+
+      // Mitglied fragt beides an
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(ASK)
+      const cards = page.getByTestId('shop-product')
+      await expect(cards).toHaveCount(2)
+      await cards.filter({ hasText: 'Eigene Waffe' }).getByTestId('shop-request').click()
+      const form = page.getByTestId('shop-request-form')
+      await form.getByTestId('shop-request-title').fill('Testgewehr Mk2')
+      await form.getByTestId('shop-request-class').fill('e2e_custom_rifle')
+      await form.getByTestId('shop-request-description').fill('Ein erfundenes Gewehr für den Test.')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/anfrage-individuell-formular.png`, fullPage: true })
+      await form.getByTestId('shop-request-submit').click()
+      await expect(page).toHaveURL(/reiter=anfragen&anfrage=\d+/)
+      await expect(page.getByTestId('request-thread')).toBeVisible()
+      await expect(page.getByTestId('request-status')).toHaveText('In Prüfung')
+
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(ASK)
+      await cards.filter({ hasText: 'Missionsbau' }).getByTestId('shop-request').click()
+      await form.getByTestId('shop-request-title').fill('Kampagnenauftakt')
+      await form.getByTestId('shop-request-description').fill('Eine Nachtmission mit zwei Trupps und Funkplan.')
+      await form.getByTestId('shop-request-priority').selectOption('high')
+      await expect(form.getByTestId('shop-request-submit')).toContainText('10')
+      await form.getByTestId('shop-request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Angefragt')
+      // 150 vorgemerkt, 10 Anfragegebühr abgebucht
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { available: number }).available).toBe(240)
+
+      // Prüfer schlägt eine Limitierung vor, Mitglied nimmt an
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/admin/individuell')
+      await page.getByTestId('request-row').filter({ hasText: 'Testgewehr Mk2' }).click()
+      await expect(page.getByTestId('request-class')).toHaveText('e2e_custom_rifle')
+      await page.getByTestId('request-act-limit').click()
+      await page.getByTestId('request-pool-DMR').click()
+      await page.getByTestId('request-comment').fill('Nur als DMR umsetzbar.')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/anfrage-individuell-pruefen.png`, fullPage: true })
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Limitierung vorgeschlagen')
+
+      // Anbieter macht das erste Angebot
+      await page.goto('/portal/admin/dienstleistungen')
+      await page.getByTestId('request-row').filter({ hasText: 'Kampagnenauftakt' }).click()
+      await page.getByTestId('request-act-take').click()
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-act-offer')).toBeVisible()
+      await page.getByTestId('request-act-offer').click()
+      await page.getByTestId('request-price-input').fill('100')
+      await page.getByTestId('request-estimate').fill('2 Wochen')
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Angebot liegt vor')
+      await expect(page.getByTestId('request-offer')).toContainText('150')
+
+      // Mitglied nimmt beides an
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=anfragen')
+      await page.getByTestId('request-row').filter({ hasText: 'Testgewehr Mk2' }).click()
+      await page.getByTestId('request-act-accept').click()
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Freigeschaltet')
+      await page.getByTestId('request-row').filter({ hasText: 'Kampagnenauftakt' }).click()
+      await page.getByTestId('request-act-agree').click()
+      await expect(page.getByTestId('request-hint')).toContainText('150')
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('In Planung')
+      // 400 − 150 − 10 − 150
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { balance: number }).balance).toBe(90)
+      // Fremde Verwaltung bleibt zu
+      expect((await page.request.get('/api/admin/shop/requests?kind=custom')).status()).toBe(403)
+
+      // Anbieter pflegt den Zeitplan und beginnt
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/admin/dienstleistungen')
+      await page.getByTestId('request-row').filter({ hasText: 'Kampagnenauftakt' }).click()
+      await page.getByTestId('request-steps-edit').click()
+      await page.getByTestId('request-step-title').first().fill('Skizze und Briefing')
+      await page.getByTestId('request-step-add').click()
+      await page.getByTestId('request-step-title').nth(1).fill('Bau im Editor')
+      await page.getByTestId('request-steps-save').click()
+      await expect(page.getByTestId('request-step')).toHaveCount(2)
+      await page.getByTestId('request-act-start').click()
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('In Arbeit')
+      await expect(page.getByTestId('request-entry')).toHaveCount(6)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/anfrage-dienstleistung.png`, fullPage: true })
+
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=items')
+      await expect(page.getByTestId('library-item').filter({ hasText: 'Testgewehr Mk2' })).toBeVisible()
+      await page.goto('/portal/bibliothek?reiter=anfragen')
+      await page.getByTestId('request-row').filter({ hasText: 'Kampagnenauftakt' }).click()
+      await expect(page.getByTestId('request-step')).toHaveCount(2)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/anfrage-bibliothek.png`, fullPage: true })
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, flags))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+        await db.delete(s.shopRequest).where(inArray(s.shopRequest.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${ASK}%`))
+        await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditHold).where(inArray(s.creditHold.memberId, [keeper.memberId!, shopper.memberId!]))
         await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, [keeper.memberId!, shopper.memberId!]))
         await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, [keeper.memberId!, shopper.memberId!]))
       })

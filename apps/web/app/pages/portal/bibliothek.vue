@@ -1,6 +1,7 @@
 <script setup lang="ts">
 /*
  * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
+ * Anfragen (individuelle Items und Dienstleistungen verhandeln und verfolgen; Schalter shop.requests),
  * Kontoauszug (Buchungen und Vormerkungen) und Meilensteine mit eigenem Fortschritt. Sichtbar mit dem Schalter shop.credits.
  */
 definePageMeta({ layout: 'portal' })
@@ -8,11 +9,13 @@ useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
 
 const on = useFeature('shop.credits')
 const shop = useFeature('shop.catalog')
+const requests = useFeature('shop.requests')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'items' | 'konto' | 'meilensteine'
+type Tab = 'items' | 'anfragen' | 'konto' | 'meilensteine'
 const tabs = computed(() => [
   ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
+  ...(shop.value && requests.value ? [{ key: 'anfragen' as const, label: 'Anfragen' }] : []),
   { key: 'konto' as const, label: 'Kontoauszug' },
   { key: 'meilensteine' as const, label: 'Meilensteine' },
 ])
@@ -44,6 +47,10 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
         <ShopLibrary
           v-if="tab === 'items'"
           url="/api/shop/library"
+        />
+        <ShopRequests
+          v-else-if="tab === 'anfragen'"
+          role="buyer"
         />
         <CreditsStatement
           v-else-if="tab === 'konto'"

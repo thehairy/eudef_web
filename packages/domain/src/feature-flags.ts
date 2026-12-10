@@ -69,6 +69,13 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.requests',
+    title: 'Punkteshop: Anfragen',
+    description: 'Individuelle Items und Dienstleistungen im Shop anfragen, verhandeln und unter Meine Bibliothek › Anfragen verfolgen. Braucht den Shop (shop.catalog). Die Seiten Adminpanel › Shop › Individuelle Items und Dienstleistungen hängen nur an ihren Rechten.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -148,6 +155,8 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
+  // vor shop.catalog: der erste Treffer zählt
+  { key: 'shop.requests', path: /^\/api\/shop\/requests(?:\?|\/|$)/ },
   { key: 'shop.catalog', path: /^\/api\/shop(?:\?|\/|$)/ },
 ]
 

@@ -5,12 +5,15 @@ import { apiError } from '~/utils/format'
 /*
  * 08 Shop (Punkteshop Paket 3): Katalog mit Suche, Typ- und Tag-Filter, Details je Produkt und Warenkorb. Gekauft wird
  * der ganze Korb oder nichts; Produkte mit Bestätigungspflicht werden vorgemerkt. Individuelle Items und
- * Dienstleistungen laufen als Anfrage (Paket 4). Sichtbar mit dem Feature-Schalter shop.catalog.
+ * Dienstleistungen laufen als Anfrage (Schalter shop.requests). Sichtbar mit dem Feature-Schalter shop.catalog.
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Shop · EUDEF', robots: 'noindex' })
 
 const on = useFeature('shop.catalog')
+const requestsOn = useFeature('shop.requests')
+const asking = ref<number | null>(null)
+const isRequest = (t: string) => t === 'custom' || t === 'service'
 const toast = useToast()
 const route = useRoute()
 const { refresh: refreshBalance } = useCredits()
@@ -254,7 +257,7 @@ watch(() => cart.value?.lines.length, () => {
                 >
                   <div class="flex items-start justify-between gap-3">
                     <span class="text-[15px] font-semibold">{{ p.name }}</span>
-                    <span class="shrink-0 font-mono text-[13px] text-accent-text tabular-nums">{{ priceText(p, cur) }}</span>
+                    <span class="shrink-0 font-mono text-[13px] text-accent-text tabular-nums">{{ priceText(p, cur) }}{{ p.type === 'service' ? ' VHB' : '' }}</span>
                   </div>
                   <div class="flex flex-wrap gap-1.5">
                     <EuChip size="s">
@@ -312,14 +315,22 @@ watch(() => cart.value?.lines.length, () => {
                   <div v-if="p.classNames.length">
                     <span class="text-ink-muted">Klassennamen:</span> <span class="font-mono text-[12px]">{{ p.classNames.join(', ') }}</span>
                   </div>
-                  <div><span class="text-ink-muted">Im Arsenal:</span> {{ scopeText(p.scope, p.scopeClasses) }}{{ p.alwaysAllowed ? ', auch in Missionen ohne Spieler-Items' : '' }}</div>
+                  <div v-if="p.type !== 'service'">
+                    <span class="text-ink-muted">Im Arsenal:</span> {{ scopeText(p.scope, p.scopeClasses) }}{{ p.alwaysAllowed ? ', auch in Missionen ohne Spieler-Items' : '' }}
+                  </div>
+                  <div v-if="p.type === 'service' && p.request?.fee">
+                    <span class="text-ink-muted">Anfragegebühr:</span> {{ p.request.fee.toLocaleString('de-DE') }} {{ cur }} (nicht erstattet)
+                  </div>
+                  <div v-if="p.type === 'custom' && p.request?.rejectionFee">
+                    <span class="text-ink-muted">Ablehnungsgebühr:</span> {{ p.request.rejectionFee.toLocaleString('de-DE') }} {{ cur }}
+                  </div>
                   <div v-if="p.periodDays">
                     <span class="text-ink-muted">Abo:</span> {{ p.periodDays }} Tage, verlängert sich automatisch (abschaltbar)
                   </div>
                   <div v-if="p.confirm">
                     <span class="text-ink-muted">Bestätigung:</span> Der Kauf wird geprüft; bis dahin sind die Credits vorgemerkt.
                   </div>
-                  <div>
+                  <div v-if="p.type !== 'service'">
                     <span class="text-ink-muted">Rückgabe:</span> {{ p.returnable ? `binnen ${p.returnDays} Tagen, Erstattung ${p.refund}` : 'nicht möglich' }}
                   </div>
                   <div v-if="p.limitPerMember">
@@ -329,11 +340,36 @@ watch(() => cart.value?.lines.length, () => {
                     <span class="text-ink-muted">Voraussetzung:</span> „{{ p.requires.name }}“ {{ p.requires.mode === 'own' ? 'besitzen' : 'schon einmal gekauft haben' }}
                   </div>
                 </div>
-                <div class="mt-auto flex justify-end gap-2 border-t border-line px-5 py-2.5">
+                <ShopRequestNew
+                  v-if="asking === p.id"
+                  :product="p"
+                  :currency="cur"
+                  @cancel="asking = null"
+                />
+                <div
+                  v-else
+                  class="mt-auto flex justify-end gap-2 border-t border-line px-5 py-2.5"
+                >
+                  <template v-if="isRequest(p.type)">
+                    <span
+                      v-if="!requestsOn"
+                      class="self-center text-[12px] text-ink-muted"
+                    >Anfragen sind noch nicht freigeschaltet</span>
+                    <EuButton
+                      v-else
+                      size="s"
+                      variant="primary"
+                      :disabled="!data.access.rankOk || (p.type === 'custom' && !data.access.steamOk) || p.left === 0"
+                      data-testid="shop-request"
+                      @click="asking = p.id"
+                    >
+                      Anfragen
+                    </EuButton>
+                  </template>
                   <span
-                    v-if="!p.buyable"
+                    v-else-if="!p.buyable"
                     class="self-center text-[12px] text-ink-muted"
-                  >{{ p.type === 'custom' || p.type === 'service' ? 'als Anfrage (folgt)' : 'gerade nicht kaufbar' }}</span>
+                  >gerade nicht kaufbar</span>
                   <EuButton
                     v-else-if="inCart(p.id)"
                     size="s"

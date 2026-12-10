@@ -7,6 +7,9 @@ const Body = z.object({
   cartReminderHours: z.number().int().min(0).max(720).optional(),
   renewNoticeDays: z.number().int().min(0).max(60).optional(),
   removalRefund: z.array(z.object({ days: z.number().int().min(0).max(3650), pct: z.number().int().min(0).max(100) })).max(10).optional(),
+  requestRounds: z.number().int().min(1).max(20).optional(),
+  requestDeadlineDays: z.number().int().min(1).max(90).optional(),
+  requestReminderHours: z.number().int().min(0).max(336).optional(),
 })
 
 /** Shop-Einstellungen speichern (nur Superuser) */

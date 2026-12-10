@@ -159,6 +159,20 @@ export const shopProduct = mysqlTable('shop_product', {
   availableFrom: day(),
   availableTo: day(),
   hiddenOutside: boolean().notNull().default(true),
+  /* Anfragen (Paket 4): individuelle Items und Dienstleistungen */
+  rejectionFee: int({ unsigned: true }).notNull().default(0),
+  requestFee: int({ unsigned: true }).notNull().default(0),
+  planningRefundPct: int({ unsigned: true }).notNull().default(50),
+  /** null = Shop-Einstellung */
+  maxRounds: int({ unsigned: true }),
+  deadlineDays: int({ unsigned: true }),
+  /** Dienstleistung: zuständige Person; null = jeder mit „Dienstleistungen verwalten“ */
+  providerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  prioHighMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  prioHighValue: int({ unsigned: true }).notNull().default(0),
+  prioLowMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  prioLowValue: int({ unsigned: true }).notNull().default(0),
+  linkItem: boolean().notNull().default(true),
   sort: int({ unsigned: true }).notNull().default(0),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
@@ -258,3 +272,86 @@ export const shopArmaItem = mysqlTable('shop_arma_item', {
   until: instant(),
   syncedAt: createdAt(),
 }, t => [primaryKey({ columns: [t.itemId, t.className] })])
+
+/*
+ * Punkteshop, Paket 4: Anfragen (individuelle Items und Dienstleistungen). Gebühren, Runden, Frist und Priorität sind beim
+ * Anlegen vom Produkt übernommen; spätere Änderungen am Produkt gelten nur für neue Anfragen.
+ */
+export const shopRequest = mysqlTable('shop_request', {
+  id: pk(),
+  kind: mysqlEnum(['custom', 'service']).notNull(),
+  productId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  productName: varchar({ length: 128 }).notNull(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Zuständig: Dienstleistung = Anbieter; individuell = zuletzt prüfende Person */
+  providerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  status: mysqlEnum(['open', 'planning', 'working', 'prerelease', 'done', 'rejected', 'cancelled']).notNull().default('open'),
+  /** Wer ist am Zug (nur im Stand open) */
+  turn: mysqlEnum(['buyer', 'provider']).notNull().default('provider'),
+  infoRequested: flag(),
+  title: varchar({ length: 128 }).notNull(),
+  description: text().notNull(),
+  /** Individuell: Klassenname (der Prüfer darf ihn beim Freischalten korrigieren) */
+  className: varchar({ length: 255 }).notNull().default(''),
+  /** Individuell: vorgeschlagene bzw. vereinbarte Limitierung */
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  priority: mysqlEnum(['normal', 'high', 'low']).notNull().default('normal'),
+  prioMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  /** Aufschlag (hoch) bzw. Abschlag (niedrig) laut Produkt beim Anlegen */
+  prioValue: int({ unsigned: true }).notNull().default(0),
+  /** Individuell: Festpreis (vorgemerkt); Dienstleistung: VHB-Preis des Produkts */
+  price: int({ unsigned: true }).notNull().default(0),
+  /** Dienstleistung: letztes Angebot des Anbieters (ohne Priorität) */
+  offerPrice: int({ unsigned: true }),
+  offerEstimate: varchar({ length: 128 }).notNull().default(''),
+  /** Dienstleistung: letzter Gegenvorschlag des Käufers */
+  counterPrice: int({ unsigned: true }),
+  /** Dienstleistung: gezahlte Anfragegebühr */
+  fee: int({ unsigned: true }).notNull().default(0),
+  rejectionFee: int({ unsigned: true }).notNull().default(0),
+  refundPct: int({ unsigned: true }).notNull().default(0),
+  linkItem: boolean().notNull().default(true),
+  /** Abgebuchter Preis (Freischaltung bzw. Zustimmung) */
+  paid: int().notNull().default(0),
+  refunded: int().notNull().default(0),
+  round: int({ unsigned: true }).notNull().default(0),
+  maxRounds: int({ unsigned: true }).notNull(),
+  deadlineDays: int({ unsigned: true }).notNull(),
+  dueAt: instant(),
+  remindedAt: instant(),
+  /** Freigeschaltetes bzw. verknüpftes Item in der Bibliothek */
+  itemId: fk().references(() => shopPurchaseItem.id, { onDelete: 'set null' }),
+  prereleaseUrl: varchar({ length: 512 }).notNull().default(''),
+  closedAt: instant(),
+  closeReason: varchar({ length: 512 }).notNull().default(''),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [
+  index('shop_request_member_idx').on(t.memberId, t.status),
+  index('shop_request_kind_idx').on(t.kind, t.status, t.dueAt),
+  index('shop_request_provider_idx').on(t.providerId, t.status),
+])
+
+/** Verlauf einer Anfrage: Kommentare, Angebote, Gegenvorschläge, Limitierungen, Statuswechsel (nur Anfügen) */
+export const shopRequestEntry = mysqlTable('shop_request_entry', {
+  id: pk(),
+  requestId: fk().notNull().references(() => shopRequest.id, { onDelete: 'cascade' }),
+  authorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  role: mysqlEnum(['buyer', 'provider', 'system']).notNull(),
+  kind: varchar({ length: 16 }).notNull(),
+  text: text().notNull(),
+  price: int(),
+  data: json(),
+  createdAt: createdAt(),
+}, t => [index('shop_request_entry_request_idx').on(t.requestId, t.createdAt)])
+
+/** Zeitplan einer Dienstleistung: Schritte mit Datum und Stand, die der Käufer sieht */
+export const shopRequestStep = mysqlTable('shop_request_step', {
+  id: pk(),
+  requestId: fk().notNull().references(() => shopRequest.id, { onDelete: 'cascade' }),
+  title: varchar({ length: 128 }).notNull(),
+  dueOn: day(),
+  status: mysqlEnum(['open', 'doing', 'done']).notNull().default('open'),
+  sort: int({ unsigned: true }).notNull().default(0),
+}, t => [index('shop_request_step_request_idx').on(t.requestId, t.sort)])

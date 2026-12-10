@@ -5,9 +5,10 @@
  * über den Spiegel in shop-arma.ts in die Arma-DB, Bibliothek, Abos und Rückgabe stehen in shop-library.ts.
  * Regeln: @eudef/domain shop.ts.
  */
-import { and, asc, desc, eq, inArray, schema as s, sql } from '@eudef/db'
+import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  priorityLabel, priorityOptions, priorityText, type RequestTerms,
   type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
   trialApplies, type WeaponScope,
 } from '@eudef/domain'
@@ -15,6 +16,7 @@ import { book, loadCreditsSettings, placeHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
+import { shopNotify } from './shop-notify.ts'
 import { type Db, loadRanks, today } from './people.ts'
 import { deleteUploads, storeUpload } from './uploads.ts'
 
@@ -120,6 +122,26 @@ function draftOf(p: ProductRow, classNames: string[], tagIds: number[]): Product
     requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, confirm: p.confirm, confirmDays: p.confirmDays, returnable: p.returnable,
     returnDays: p.returnDays, refundMode: p.refundMode, refundValue: p.refundValue, periodDays: p.periodDays, trialDays: p.trialDays, trialOnce: p.trialOnce,
     resumeMode: p.resumeMode, availableFrom: p.availableFrom, availableTo: p.availableTo, hiddenOutside: p.hiddenOutside,
+    terms: termsOf(p),
+  }
+}
+
+/** Was Käufer vor einer Anfrage wissen müssen: Gebühren, Erstattung, wählbare Prioritäten */
+function requestInfo(p: ProductRow, currency: string) {
+  const t = termsOf(p)
+  return {
+    fee: p.type === 'service' ? t.requestFee : 0,
+    rejectionFee: p.type === 'custom' ? t.rejectionFee : 0,
+    refundPct: t.planningRefundPct,
+    priorities: priorityOptions(t).map(k => ({ key: k, label: priorityLabel(k), text: k === 'normal' ? '' : priorityText(k === 'high' ? t.prioHigh : t.prioLow, k, currency) })),
+  }
+}
+
+/** Bedingungen für Anfragen aus der Produktzeile */
+export function termsOf(p: ProductRow): RequestTerms {
+  return {
+    rejectionFee: p.rejectionFee, requestFee: p.requestFee, planningRefundPct: p.planningRefundPct, maxRounds: p.maxRounds, deadlineDays: p.deadlineDays,
+    providerId: p.providerId, prioHigh: { mode: p.prioHighMode, value: p.prioHighValue }, prioLow: { mode: p.prioLowMode, value: p.prioLowValue }, linkItem: p.linkItem,
   }
 }
 
@@ -141,9 +163,14 @@ export async function catalogAdmin(db: Db) {
       : [],
   ])
   const day = today()
+  const providerIds = await resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['shop.services'] })
+  const providers = providerIds.length
+    ? await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, providerIds)).orderBy(asc(s.member.callsign))
+    : []
   return {
     currency: credits.currency,
     tags,
+    providers,
     products: products.map(p => ({
       id: p.id,
       status: p.status,
@@ -185,12 +212,21 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
   const err = productError(d)
   if (err) throw new ServiceError(err, 400)
   await checkProductRefs(db, id, d)
+  const t = normalizeRequestTerms(input.terms ?? DEFAULT_REQUEST_TERMS)
+  if (d.type === 'service' && t.providerId != null) {
+    const [m] = await db.select({ id: s.member.id }).from(s.member).where(and(eq(s.member.id, t.providerId), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).limit(1)
+    if (!m) throw new ServiceError('Die zuständige Person gibt es nicht (mehr).', 400)
+  }
+  d.terms = t
   const values = {
     name: d.name, description: d.description, type: d.type, price: d.price, minPrice: d.minPrice, maxPrice: d.maxPrice, scope: d.scope,
     scopeClasses: d.scopeClasses.join(','), alwaysAllowed: d.alwaysAllowed, limitPerMember: d.limitPerMember, stock: d.stock,
     requiresProductId: d.requiresProductId, requiresMode: d.requiresMode, confirm: d.confirm, confirmDays: d.confirmDays, returnable: d.returnable,
     returnDays: d.returnDays, refundMode: d.refundMode, refundValue: d.refundValue, periodDays: d.periodDays, trialDays: d.trialDays,
     trialOnce: d.trialOnce, resumeMode: d.resumeMode, availableFrom: d.availableFrom, availableTo: d.availableTo, hiddenOutside: d.hiddenOutside,
+    rejectionFee: t.rejectionFee, requestFee: t.requestFee, planningRefundPct: t.planningRefundPct, maxRounds: t.maxRounds, deadlineDays: t.deadlineDays,
+    providerId: d.type === 'service' ? t.providerId : null, prioHighMode: t.prioHigh.mode, prioHighValue: t.prioHigh.value, prioLowMode: t.prioLow.mode,
+    prioLowValue: t.prioLow.value, linkItem: t.linkItem,
   }
   const productId = await db.transaction(async (tx) => {
     let pid = id
@@ -279,6 +315,7 @@ export async function shopView(db: Db, memberId: number) {
         requires: p.requiresProductId != null ? { name: nameOf.get(p.requiresProductId) ?? 'unbekannt', mode: p.requiresMode } : null,
         season: seasonText(p, day),
         buyable: CART_TYPES.includes(p.type) && st !== 'before' && st !== 'after',
+        request: p.type === 'custom' || p.type === 'service' ? requestInfo(p, credits.currency) : null,
         owned: owned.length > 0,
         ownedStatus: owned[0]?.status ?? null,
       }
@@ -422,7 +459,7 @@ export async function remindCarts(db: Db, now = new Date()): Promise<number> {
   const rows = await db.select({ memberId: s.shopCartItem.memberId, n: sql<number>`COUNT(*)`.mapWith(Number) }).from(s.shopCartItem)
     .where(and(sql`${s.shopCartItem.remindedAt} IS NULL`, sql`${s.shopCartItem.addedAt} <= ${due}`)).groupBy(s.shopCartItem.memberId)
   for (const r of rows) {
-    await notifyMembers(db, [r.memberId], {
+    await shopNotify(db, [r.memberId], {
       title: 'Dein Warenkorb wartet',
       body: `Im Shop liegen noch ${r.n} Produkt${r.n === 1 ? '' : 'e'} in deinem Warenkorb.`,
       link: '/portal/shop?warenkorb=1',

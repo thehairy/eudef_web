@@ -9,7 +9,8 @@ import {
 } from '@eudef/domain'
 import { book, chargeHold, loadCreditsSettings, releaseHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
-import { notifyMembers } from './notifications.ts'
+import { shopNotify } from './shop-notify.ts'
+import { runRequestTick } from './shop-requests.ts'
 import type { Db } from './people.ts'
 import { loadShopSettings, logPurchase, remindCarts } from './shop.ts'
 
@@ -142,7 +143,7 @@ async function endItem(db: Db, it: Item, x: { status: 'returned' | 'removed' | '
   if (x.status === 'returned') await giveBackStock(db, it.productId)
   await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: x.action, actorId: x.actorId, amount: refund, note: x.note }, now)
   if (x.notify) {
-    await notifyMembers(db, [it.memberId], { title: x.notify, body: `„${it.name}“${refund ? `: ${formatCredits(refund)} Credits erstattet` : ''}. ${x.note}`.trim(), link: LINK, dedupeKey: `shop-end:${it.id}:${x.status}` }, now)
+    await shopNotify(db, [it.memberId], { title: x.notify, body: `„${it.name}“${refund ? `: ${formatCredits(refund)} Credits erstattet` : ''}. ${x.note}`.trim(), link: LINK, dedupeKey: `shop-end:${it.id}:${x.status}` }, now)
   }
   return refund
 }
@@ -160,7 +161,7 @@ export async function confirmItem(db: Db, actor: Actor, itemId: number, now = ne
   if (!(changed[0] as unknown as { affectedRows: number }).affectedRows) throw new ServiceError('Dieser Kauf hat sich gerade geändert. Bitte neu laden.', 409)
   if (it.price > 0) await chargeHold(db, { memberId: it.memberId, kind: 'purchase', ref: `item:${it.id}`, source: 'purchase', note: `Kauf bestätigt: ${it.name}`, fallback: it.price }, now)
   await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'confirmed', actorId: actor.id, amount: it.price }, now)
-  await notifyMembers(db, [it.memberId], { title: 'Kauf bestätigt', body: `„${it.name}“ ist jetzt aktiv.`, link: LINK, dedupeKey: `shop-confirm:${it.id}` }, now)
+  await shopNotify(db, [it.memberId], { title: 'Kauf bestätigt', body: `„${it.name}“ ist jetzt aktiv.`, link: LINK, dedupeKey: `shop-confirm:${it.id}` }, now)
   return { ok: true }
 }
 
@@ -176,7 +177,7 @@ export async function rejectItem(db: Db, actor: Actor | null, itemId: number, re
   await releaseHold(db, it.memberId, 'purchase', `item:${it.id}`, now)
   await giveBackStock(db, it.productId)
   await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: actor ? 'rejected' : 'rejected.auto', actorId: actor?.id ?? null, note: why }, now)
-  await notifyMembers(db, [it.memberId], { title: 'Kauf abgelehnt', body: `„${it.name}“ wurde abgelehnt: ${why} Die vorgemerkten Credits sind wieder frei.`, link: LINK, dedupeKey: `shop-reject:${it.id}` }, now)
+  await shopNotify(db, [it.memberId], { title: 'Kauf abgelehnt', body: `„${it.name}“ wurde abgelehnt: ${why} Die vorgemerkten Credits sind wieder frei.`, link: LINK, dedupeKey: `shop-reject:${it.id}` }, now)
   return { ok: true }
 }
 
@@ -298,6 +299,8 @@ export interface ShopTickResult {
   expired: number
   notices: number
   cartReminders: number
+  requestsExpired: number
+  requestReminders: number
 }
 
 /**
@@ -306,7 +309,7 @@ export interface ShopTickResult {
  * wieder aufnehmen, an den Ablauf erinnern, liegen gebliebene Warenkörbe einmal melden.
  */
 export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: readonly number[] } = {}): Promise<ShopTickResult> {
-  const out: ShopTickResult = { autoRejected: 0, renewed: 0, paused: 0, resumed: 0, expired: 0, notices: 0, cartReminders: 0 }
+  const out: ShopTickResult = { autoRejected: 0, renewed: 0, paused: 0, resumed: 0, expired: 0, notices: 0, cartReminders: 0, requestsExpired: 0, requestReminders: 0 }
   const scope = opts.memberIds ? inArray(s.shopPurchaseItem.memberId, opts.memberIds.length ? [...opts.memberIds] : [0]) : undefined
   const st = await loadShopSettings(db)
 
@@ -333,7 +336,7 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
       if (!it.autoRenew || !live) {
         await db.update(s.shopPurchaseItem).set({ status: 'expired', endedAt: it.expiresAt }).where(eq(s.shopPurchaseItem.id, it.id))
         await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'expired' }, now)
-        await notifyMembers(db, [it.memberId], { title: 'Abo abgelaufen', body: `„${it.name}“ ist abgelaufen. Verlängern geht in der Bibliothek.`, link: LINK, dedupeKey: `shop-expired:${it.id}:${it.expiresAt.toISOString()}` }, now)
+        await shopNotify(db, [it.memberId], { title: 'Abo abgelaufen', body: `„${it.name}“ ist abgelaufen. Verlängern geht in der Bibliothek.`, link: LINK, dedupeKey: `shop-expired:${it.id}:${it.expiresAt.toISOString()}` }, now)
         out.expired++
         continue
       }
@@ -341,7 +344,7 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
       if (bal.balance < 0 || bal.available < p!.price) {
         await db.update(s.shopPurchaseItem).set({ status: 'paused', pausedAt: now }).where(eq(s.shopPurchaseItem.id, it.id))
         await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'paused', note: bal.balance < 0 ? 'Konto im Minus' : 'nicht genug Credits' }, now)
-        await notifyMembers(db, [it.memberId], {
+        await shopNotify(db, [it.memberId], {
           title: 'Abo pausiert',
           body: `„${it.name}“ ist pausiert: ${bal.balance < 0 ? 'dein Konto ist im Minus' : `für die Verlängerung fehlen Credits (${formatCredits(p!.price)} nötig)`}. ${p!.resumeMode === 'auto' ? 'Es läuft von selbst weiter, sobald genug da ist.' : 'Fortsetzen geht in der Bibliothek.'}`,
           link: LINK,
@@ -354,7 +357,7 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
       await book(db, { memberId: it.memberId, amount: -p!.price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${it.expiresAt.toISOString()}` }, now)
       await db.update(s.shopPurchaseItem).set({ expiresAt: until, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
       await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', amount: p!.price, note: `automatisch bis ${until.toISOString().slice(0, 10)}` }, now)
-      await notifyMembers(db, [it.memberId], { title: 'Abo verlängert', body: `„${it.name}“ läuft jetzt bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })} (${formatCredits(p!.price)} Credits).`, link: LINK, dedupeKey: `shop-renewed:${it.id}:${it.expiresAt.toISOString()}` }, now)
+      await shopNotify(db, [it.memberId], { title: 'Abo verlängert', body: `„${it.name}“ läuft jetzt bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })} (${formatCredits(p!.price)} Credits).`, link: LINK, dedupeKey: `shop-renewed:${it.id}:${it.expiresAt.toISOString()}` }, now)
       out.renewed++
       continue
     }
@@ -365,13 +368,13 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
       await book(db, { memberId: it.memberId, amount: -p!.price, source: 'subscription', ref: `item:${it.id}`, note: `Abo fortgesetzt: ${it.name}`, dedupeKey: `renew:${it.id}:${(it.pausedAt ?? now).toISOString()}` }, now)
       await db.update(s.shopPurchaseItem).set({ status: 'active', expiresAt: until, pausedAt: null, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
       await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'resumed', amount: p!.price }, now)
-      await notifyMembers(db, [it.memberId], { title: 'Abo läuft wieder', body: `„${it.name}“ läuft wieder bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })}.`, link: LINK, dedupeKey: `shop-resumed:${it.id}:${now.toISOString()}` }, now)
+      await shopNotify(db, [it.memberId], { title: 'Abo läuft wieder', body: `„${it.name}“ läuft wieder bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })}.`, link: LINK, dedupeKey: `shop-resumed:${it.id}:${now.toISOString()}` }, now)
       out.resumed++
       continue
     }
     if (it.status === 'active' && it.expiresAt && st.renewNoticeDays > 0 && !it.noticeAt && it.expiresAt.getTime() - now.getTime() <= st.renewNoticeDays * 86_400_000) {
       const when = it.expiresAt.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })
-      await notifyMembers(db, [it.memberId], {
+      await shopNotify(db, [it.memberId], {
         title: it.autoRenew && live ? 'Abo wird bald verlängert' : 'Abo läuft bald ab',
         body: it.autoRenew && live ? `„${it.name}“ wird am ${when} für ${formatCredits(p!.price)} Credits verlängert.` : `„${it.name}“ läuft am ${when} ab.`,
         link: LINK,
@@ -382,5 +385,6 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
     }
   }
   if (!opts.memberIds) out.cartReminders = await remindCarts(db, now)
+  Object.assign(out, await runRequestTick(db, now, opts))
   return out
 }

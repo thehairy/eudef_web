@@ -1,4 +1,5 @@
 import { ARSENAL_CLASSES } from './arsenal.ts'
+import type { RequestTerms } from './shop-requests.ts'
 
 /*
  * Punkteshop, Paket 3: Katalog, Warenkorb und Bibliothek. Reine Regeln ohne Datenbank: Einstellungen, Produkttypen,
@@ -58,6 +59,12 @@ export interface ShopSettings {
   renewNoticeDays: number
   /** Staffel für die Erstattung nach Besitzdauer (aufsteigend nach Tagen); danach 0 % */
   removalRefund: RefundStep[]
+  /** Anfragen (Paket 4): Verhandlungsrunden, wenn das Produkt nichts eigenes festlegt */
+  requestRounds: number
+  /** Anfragen: Tage für eine Antwort, sonst abgelehnt */
+  requestDeadlineDays: number
+  /** Anfragen: Hinweis so viele Stunden vor Ablauf der Frist; 0 = aus */
+  requestReminderHours: number
 }
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
@@ -66,6 +73,9 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   cartReminderHours: 24,
   renewNoticeDays: 3,
   removalRefund: [{ days: 7, pct: 100 }, { days: 30, pct: 50 }, { days: 90, pct: 25 }],
+  requestRounds: 3,
+  requestDeadlineDays: 7,
+  requestReminderHours: 24,
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => {
@@ -84,6 +94,9 @@ export function normalizeShopSettings(raw: unknown): ShopSettings {
     cartReminderHours: int(r.cartReminderHours, DEFAULT_SHOP_SETTINGS.cartReminderHours, 0, 24 * 30),
     renewNoticeDays: int(r.renewNoticeDays, DEFAULT_SHOP_SETTINGS.renewNoticeDays, 0, 60),
     removalRefund: [...steps].sort((a, b) => a.days - b.days),
+    requestRounds: int(r.requestRounds, DEFAULT_SHOP_SETTINGS.requestRounds, 1, 20),
+    requestDeadlineDays: int(r.requestDeadlineDays, DEFAULT_SHOP_SETTINGS.requestDeadlineDays, 1, 90),
+    requestReminderHours: int(r.requestReminderHours, DEFAULT_SHOP_SETTINGS.requestReminderHours, 0, 24 * 14),
   }
 }
 
@@ -124,6 +137,8 @@ export interface ProductDraft {
   availableFrom: string | null
   availableTo: string | null
   hiddenOutside: boolean
+  /** Individuelle Items und Dienstleistungen (Paket 4); fehlt = Standardwerte */
+  terms?: RequestTerms
 }
 
 export const PRODUCT_LIMITS = { price: 1_000_000, classes: 30, className: 255, name: 128, description: 4000, days: 3650, tags: 20 } as const
