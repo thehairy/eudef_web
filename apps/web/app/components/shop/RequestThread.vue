@@ -127,6 +127,7 @@ const modifying = ref(false)
 const mf = reactive({ className: '', scope: 'alle' as 'alle' | 'nur' | 'ausser', scopeClasses: [] as string[], comment: '' })
 function startModify() {
   modifying.value = !modifying.value
+  itemAct.value = null
   Object.assign(mf, { className: r.value?.className ?? '', scope: (r.value?.scope ?? 'alle') as 'alle' | 'nur' | 'ausser', scopeClasses: [...(r.value?.scopeClasses ?? [])], comment: '' })
 }
 function toggleModifyPool(p: string) {
@@ -140,6 +141,42 @@ async function saveModify() {
     await $fetch(`${base.value}/item`, { method: 'POST', body: { className: mf.className, scope: mf.scope, scopeClasses: mf.scope === 'alle' ? [] : mf.scopeClasses, comment: mf.comment } })
     toast.add({ title: 'Item geändert.', description: 'Im Spiel nach dem nächsten Abgleich.', color: 'success' })
     modifying.value = false
+    await refresh()
+    emit('changed')
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+/* WUN-36: freigeschaltetes Item deaktivieren, wieder aktivieren, löschen (Prüfer) */
+type ItemStateAction = 'disable' | 'enable' | 'remove'
+const unlocked = computed(() => r.value?.unlocked ?? null)
+const ITEM_CHIP: Record<string, 'ok' | 'danger' | 'dim' | 'gold'> = { active: 'ok', disabled: 'danger', ended: 'dim', gift: 'gold' }
+const itemSection = computed(() => !!r.value && (r.value.canModify || (r.value.canItemState && !!unlocked.value)))
+const itemAct = ref<ItemStateAction | null>(null)
+const ia = reactive({ reason: '', refund: '0', sure: false })
+const iaRefund = computed(() => Math.trunc(Number(ia.refund.replace(',', '.')) || 0))
+function startItemAct(a: ItemStateAction) {
+  itemAct.value = itemAct.value === a ? null : a
+  modifying.value = false
+  Object.assign(ia, { reason: '', refund: '0', sure: false })
+}
+async function saveItemAct() {
+  const a = itemAct.value
+  if (!a) return
+  busy.value = true
+  try {
+    const res = await $fetch<{ refund: number }>(`${base.value}/item-state`, { method: 'POST', body: { action: a, reason: ia.reason, ...(a === 'remove' ? { refund: iaRefund.value } : {}) } })
+    toast.add({
+      title: a === 'disable' ? 'Item deaktiviert.' : a === 'enable' ? 'Item wieder aktiv.' : 'Item gelöscht.',
+      description: a === 'remove' ? (res.refund ? `${num(res.refund)} ${cur.value} erstattet.` : undefined) : 'Im Spiel nach dem nächsten Abgleich.',
+      color: 'success',
+    })
+    itemAct.value = null
     await refresh()
     emit('changed')
   }
@@ -489,6 +526,18 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             data-testid="request-prerelease"
           >{{ r.prereleaseUrl }}</a>
         </div>
+        <div
+          v-if="unlocked && unlocked.state !== 'active'"
+          data-testid="request-item-info"
+        >
+          <span class="text-ink-muted">Item:</span> {{ unlocked.label }}<template v-if="unlocked.at">
+            seit {{ fmtWhen(unlocked.at) }}
+          </template><template v-if="unlocked.note">
+            · {{ unlocked.note }}
+          </template><template v-if="unlocked.state === 'disabled'">
+            <span class="text-ink-muted"> (nicht im Arsenal)</span>
+          </template>
+        </div>
         <div v-if="r.itemId">
           <NuxtLink
             :to="role === 'buyer' ? '/portal/bibliothek?reiter=items' : `/portal/admin/kaeufe?reiter=bibliothek&mitglied=${r.buyer.id}`"
@@ -499,25 +548,145 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
         </div>
       </div>
 
-      <!-- Freigeschaltetes Item ändern (Prüfer) -->
+      <!-- Freigeschaltetes Item (Prüfer): ändern, deaktivieren, wieder aktivieren, löschen (WUN-36) -->
       <section
-        v-if="r.canModify"
+        v-if="itemSection"
         class="flex flex-col gap-3 border-t border-line pt-3"
         data-testid="request-modify"
       >
         <div class="flex flex-wrap items-center gap-2">
-          <EuLabel>ITEM ÄNDERN</EuLabel>
-          <EuButton
+          <EuLabel>FREIGESCHALTETES ITEM</EuLabel>
+          <EuChip
+            v-if="unlocked"
             size="s"
-            :variant="modifying ? 'primary' : 'secondary'"
-            class="ml-auto"
-            :aria-expanded="modifying"
-            data-testid="request-modify-open"
-            @click="startModify()"
+            :variant="ITEM_CHIP[unlocked.state] ?? 'muted'"
+            data-testid="request-item-state"
           >
-            Klassenname oder Limitierung ändern
-          </EuButton>
+            {{ unlocked.label }}
+          </EuChip>
+          <span
+            v-if="unlocked?.owner"
+            class="text-[12px] text-ink-muted"
+          >bei {{ unlocked.owner }}</span>
+          <div class="ml-auto flex flex-wrap gap-2">
+            <EuButton
+              v-if="r.canModify"
+              size="s"
+              :variant="modifying ? 'primary' : 'secondary'"
+              :aria-expanded="modifying"
+              data-testid="request-modify-open"
+              @click="startModify()"
+            >
+              Klassenname oder Limitierung ändern
+            </EuButton>
+            <template v-if="r.canItemState && unlocked">
+              <EuButton
+                v-if="unlocked.state === 'active'"
+                size="s"
+                :variant="itemAct === 'disable' ? 'primary' : 'secondary'"
+                :aria-expanded="itemAct === 'disable'"
+                data-testid="request-item-disable"
+                @click="startItemAct('disable')"
+              >
+                Deaktivieren
+              </EuButton>
+              <EuButton
+                v-if="unlocked.state === 'disabled'"
+                size="s"
+                :variant="itemAct === 'enable' ? 'primary' : 'secondary'"
+                :aria-expanded="itemAct === 'enable'"
+                data-testid="request-item-enable"
+                @click="startItemAct('enable')"
+              >
+                Wieder aktivieren
+              </EuButton>
+              <EuButton
+                v-if="unlocked.state !== 'ended'"
+                size="s"
+                :variant="itemAct === 'remove' ? 'primary' : 'ghost'"
+                :aria-expanded="itemAct === 'remove'"
+                data-testid="request-item-remove"
+                @click="startItemAct('remove')"
+              >
+                Löschen
+              </EuButton>
+            </template>
+          </div>
         </div>
+        <form
+          v-if="itemAct && unlocked"
+          class="flex flex-col gap-3 rounded-md border border-line bg-bg-deep p-3"
+          data-testid="item-state-form"
+          @submit.prevent="saveItemAct"
+        >
+          <div class="flex flex-wrap items-start gap-3">
+            <EuField
+              :label="itemAct === 'enable' ? 'Kommentar (optional)' : 'Grund (sehen Käufer und Besitzer)'"
+              class="min-w-64 flex-1"
+            >
+              <EuInput
+                v-model="ia.reason"
+                as="textarea"
+                rows="2"
+                :maxlength="500"
+                :required="itemAct !== 'enable'"
+                data-testid="item-state-reason"
+              />
+            </EuField>
+            <EuField
+              v-if="itemAct === 'remove' && unlocked.state !== 'gift'"
+              :label="`Erstattung in ${cur} (höchstens ${num(unlocked.maxRefund)})`"
+              class="w-56"
+            >
+              <EuInput
+                v-model="ia.refund"
+                inputmode="numeric"
+                class="font-mono"
+                data-testid="item-state-refund"
+              />
+            </EuField>
+          </div>
+          <p class="m-0 text-[12px] text-ink-muted">
+            <template v-if="itemAct === 'disable'">
+              Das Item bleibt in der Bibliothek, fehlt aber nach dem nächsten Abgleich im Arsenal, bis du es wieder aktivierst. Käufer und Besitzer bekommen eine Nachricht.
+            </template>
+            <template v-else-if="itemAct === 'enable'">
+              Das Item kommt mit dem nächsten Abgleich wieder ins Arsenal.
+            </template>
+            <template v-else-if="unlocked.state === 'gift'">
+              Das Geschenk ist noch nicht angenommen: Löschen zieht es zurück, die vorgemerkten Credits von {{ r.buyer.callsign }} werden wieder frei.
+            </template>
+            <template v-else>
+              Das Item endet als „Entfernt“ und verschwindet mit dem nächsten Abgleich aus dem Arsenal. Das lässt sich nicht rückgängig machen.
+              Eine Erstattung geht an {{ r.buyer.callsign }}. Anfrage, Verlauf und Kaufprotokoll bleiben.
+            </template>
+          </p>
+          <EuCheckLabel
+            v-if="itemAct === 'remove'"
+            v-model="ia.sure"
+            data-testid="item-state-sure"
+          >
+            Ja, endgültig löschen
+          </EuCheckLabel>
+          <div class="flex gap-2">
+            <EuButton
+              type="submit"
+              size="s"
+              :variant="itemAct === 'remove' ? 'danger' : 'primary'"
+              :disabled="busy || (itemAct === 'remove' && !ia.sure)"
+              data-testid="item-state-save"
+            >
+              {{ itemAct === 'disable' ? 'Deaktivieren' : itemAct === 'enable' ? 'Wieder aktivieren' : 'Löschen' }}
+            </EuButton>
+            <EuButton
+              size="s"
+              variant="ghost"
+              @click="itemAct = null"
+            >
+              Abbrechen
+            </EuButton>
+          </div>
+        </form>
         <form
           v-if="modifying"
           class="flex flex-col gap-3 rounded-md border border-line bg-bg-deep p-3"

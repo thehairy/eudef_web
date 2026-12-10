@@ -7,7 +7,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, itemChangeError, OWNED_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
+  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, giftStatusLabel, itemChangeError, itemStatusLabel, OWNED_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
   priorityOptions, priorityPrice, priorityRank, priorityText, productVisible, requestActions, type RequestAction, type RequestKind, type RequestRole,
   type RequestState, type RequestStep, requestStatusLabel, roundsExhausted, scopeText, serviceCancelRefund, stepsError, type WeaponScope, WEAPON_POOLS,
 } from '@eudef/domain'
@@ -264,6 +264,10 @@ export async function requestView(db: Db, id: number, viewer: RequestActor, role
     canModify: role === 'provider' && r.kind === 'custom' && r.status === 'done' && (viewer.isSuperuser || viewer.permissions.includes('shop.custom'))
       && (await unlockedTarget(db, r)).ok,
     giftMessage: r.giftMessage,
+    /** WUN-36: Stand des freigeschalteten Items (aktiv, deaktiviert, gelöscht, Geschenk offen) für alle Seiten */
+    unlocked: await unlockedInfo(db, r),
+    /** WUN-36: Prüfer darf das freigeschaltete Item deaktivieren, wieder aktivieren und löschen */
+    canItemState: role === 'provider' && r.kind === 'custom' && r.status === 'done' && (viewer.isSuperuser || viewer.permissions.includes('shop.custom')),
     /** Was ein Storno durch den Käufer jetzt zurückgäbe */
     cancelRefund: r.market ? marketCancel(r, 'buyer').buyer : r.kind === 'service' ? serviceCancelRefund(r, 'buyer') : 0,
     /** Marktplatz: Gebühr, gehaltener Betrag, Aufteilung bei Storno und Abschluss, Streit */
@@ -311,7 +315,17 @@ export async function requestsAdmin(db: Db, kind: RequestKind, viewer: RequestAc
     loadCreditsSettings(db),
   ])
   const names = await namesOf(db, rows.flatMap(r => [r.memberId, r.providerId]))
-  const list = rows.map(r => ({ ...summaryOf(r, names), providerTurn: r.status !== 'open' || r.turn === 'provider' }))
+  // WUN-36: deaktivierte bzw. gelöschte Items in der Liste kennzeichnen
+  const itemIds = rows.map(r => r.itemId).filter((x): x is number => x != null)
+  const items = itemIds.length
+    ? await db.select({ id: s.shopPurchaseItem.id, status: s.shopPurchaseItem.status, disabledAt: s.shopPurchaseItem.disabledAt }).from(s.shopPurchaseItem).where(inArray(s.shopPurchaseItem.id, itemIds))
+    : []
+  const itemState = (id: number | null) => {
+    const i = id != null ? items.find(x => x.id === id) : null
+    if (!i) return null
+    return !OWNED_STATUSES.includes(i.status) ? 'removed' as const : i.disabledAt ? 'disabled' as const : null
+  }
+  const list = rows.map(r => ({ ...summaryOf(r, names), providerTurn: r.status !== 'open' || r.turn === 'provider', itemState: itemState(r.itemId) }))
   if (filter !== 'closed') {
     list.sort((a, b) => priorityRank(a.priority) - priorityRank(b.priority) || Number(b.providerTurn) - Number(a.providerTurn)
       || (a.dueAt ?? '9999').localeCompare(b.dueAt ?? '9999') || a.id - b.id)
@@ -748,6 +762,53 @@ export async function changeUnlockedItem(db: Db, actor: RequestActor, id: number
   const body = `„${r.title}“: ${what}.${target.giftId ? ' Das Geschenk ist noch offen.' : ' Im Spiel nach dem nächsten Abgleich.'}${comment ? ` ${comment.slice(0, 120)}` : ''}`
   await shopNotify(db, [...new Set([target.ownerId, r.memberId])], { title: 'Individuelles Item geändert', body, link: target.giftId ? '/portal/bibliothek?reiter=geschenke' : '/portal/bibliothek?reiter=items' }, now)
   return { ok: true }
+}
+
+/* ------------------------------------------------------------------ WUN-36: Stand des freigeschalteten Items */
+
+type ItemRow = typeof s.shopPurchaseItem.$inferSelect
+export interface Unlocked { item: ItemRow | null, gift: { id: number, status: string, toId: number } | null }
+
+/** Item einer freigeschalteten Anfrage (auch aus einem angenommenen Geschenk) bzw. das Geschenk, solange es keins gibt */
+export async function unlockedOf(db: Db, r: Req): Promise<Unlocked> {
+  if (r.kind !== 'custom' || r.status !== 'done') return { item: null, gift: null }
+  let itemId = r.itemId
+  let gift: Unlocked['gift'] = null
+  if (itemId == null && r.giftToId != null) {
+    const [g] = await db.select({ id: s.shopGift.id, status: s.shopGift.status, toId: s.shopGift.toId, itemId: s.shopGift.itemId }).from(s.shopGift)
+      .where(eq(s.shopGift.requestId, r.id)).orderBy(desc(s.shopGift.id)).limit(1)
+    if (g) gift = { id: g.id, status: g.status, toId: g.toId }
+    itemId = g?.itemId ?? null
+  }
+  if (itemId == null) return { item: null, gift }
+  const [item] = await db.select().from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.id, itemId)).limit(1)
+  return { item: item ?? null, gift: item ? null : gift }
+}
+
+async function unlockedInfo(db: Db, r: Req) {
+  const u = await unlockedOf(db, r)
+  if (u.item) {
+    const i = u.item
+    const owned = OWNED_STATUSES.includes(i.status)
+    const state = !owned ? 'ended' as const : i.disabledAt ? 'disabled' as const : 'active' as const
+    return {
+      state,
+      label: state === 'ended' ? itemStatusLabel(i.status) : state === 'disabled' ? 'Deaktiviert' : 'Aktiv',
+      note: state === 'disabled' ? i.disabledNote : '',
+      at: (state === 'disabled' ? i.disabledAt : state === 'ended' ? i.endedAt : null)?.toISOString() ?? null,
+      ownerId: i.memberId,
+      owner: i.memberId === r.memberId ? null : (await namesOf(db, [i.memberId])).get(i.memberId) ?? 'gelöscht',
+      paid: i.price,
+      refunded: i.refunded,
+      /** Höchste Erstattung beim Löschen (gezahlter Preis abzüglich Erstattetem) */
+      maxRefund: owned ? Math.max(0, i.price - i.refunded) : 0,
+    }
+  }
+  if (u.gift) {
+    const open = u.gift.status === 'open'
+    return { state: open ? 'gift' as const : 'ended' as const, label: open ? 'Geschenk offen' : `Geschenk ${giftStatusLabel(u.gift.status).toLowerCase()}`, note: '', at: null, ownerId: u.gift.toId, owner: null, paid: 0, refunded: 0, maxRefund: 0 }
+  }
+  return null
 }
 
 /* ------------------------------------------------------------------ Takt */

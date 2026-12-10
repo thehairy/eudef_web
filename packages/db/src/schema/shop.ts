@@ -283,6 +283,9 @@ export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
   expiresAt: instant(),
   pausedAt: instant(),
   endedAt: instant(),
+  /** WUN-36: vom Prüfer deaktiviert (bleibt in der Bibliothek, aber nicht im Arsenal), mit Grund */
+  disabledAt: instant(),
+  disabledNote: varchar({ length: 512 }).notNull().default(''),
   /** Bisher erstattet */
   refunded: int().notNull().default(0),
   noticeAt: instant(),

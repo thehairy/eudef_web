@@ -88,6 +88,9 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         expiresAt: i.expiresAt?.toISOString() ?? null,
         confirmBy: i.confirmBy?.toISOString() ?? null,
         endedAt: i.endedAt?.toISOString() ?? null,
+        /** WUN-36: vom Prüfer deaktiviert (nicht im Arsenal) */
+        disabledAt: i.status === 'active' ? i.disabledAt?.toISOString() ?? null : null,
+        disabledNote: i.disabledNote,
         trial: i.trial,
         autoRenew: i.autoRenew,
         refunded: i.refunded,
@@ -152,18 +155,21 @@ export async function returnItem(db: Db, memberId: number, itemId: number, now =
  * Item beenden (zurückgegeben, entfernt, nicht mehr erhältlich) mit Erstattung. Bedingungen prüft der Aufrufer.
  * Die Zeilen in der Arma-DB entfernt der nächste Abgleich.
  */
-async function endItem(db: Db, it: Item, x: { status: 'returned' | 'removed' | 'unavailable', refund: number, actorId: number | null, action: string, note: string, notify?: string }, now: Date) {
+async function endItem(db: Db, it: Item, x: { status: 'returned' | 'removed' | 'unavailable', refund: number, actorId: number | null, action: string, note: string, notify?: string, refundTo?: number }, now: Date) {
   const refund = Math.max(0, Math.min(x.refund, it.price - it.refunded))
+  // Erstattung an den Besitzer, außer der Aufrufer nennt den Zahler (Geschenk aus einer Anfrage, WUN-36)
+  const to = x.refundTo ?? it.memberId
   const changed = await db.update(s.shopPurchaseItem).set({ status: x.status, endedAt: now, refunded: it.refunded + refund })
     .where(and(eq(s.shopPurchaseItem.id, it.id), inArray(s.shopPurchaseItem.status, ['active', 'paused', 'expired'])))
   if (!(changed[0] as unknown as { affectedRows: number }).affectedRows) throw new ServiceError('Dieser Kauf hat sich gerade geändert. Bitte neu laden.', 409)
   if (refund > 0) {
-    await book(db, { memberId: it.memberId, amount: refund, source: 'refund', ref: `item:${it.id}`, note: `Erstattung: ${it.name}`, reason: x.note, byId: x.actorId, dedupeKey: `refund:${it.id}:${x.status}` }, now)
+    await book(db, { memberId: to, amount: refund, source: 'refund', ref: `item:${it.id}`, note: `Erstattung: ${it.name}`, reason: x.note, byId: x.actorId, dedupeKey: `refund:${it.id}:${x.status}` }, now)
   }
   if (x.status === 'returned') await giveBackStock(db, it.productId)
-  await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: x.action, actorId: x.actorId, amount: refund, note: x.note }, now)
+  await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: x.action, actorId: x.actorId, amount: refund, note: x.note, data: to !== it.memberId ? { refundTo: to } : null }, now)
   if (x.notify) {
-    await shopNotify(db, [it.memberId], { title: x.notify, body: `„${it.name}“${refund ? `: ${formatCredits(refund)} Credits erstattet` : ''}. ${x.note}`.trim(), link: LINK, dedupeKey: `shop-end:${it.id}:${x.status}` }, now)
+    const mine = refund && to === it.memberId
+    await shopNotify(db, [it.memberId], { title: x.notify, body: `„${it.name}“${mine ? `: ${formatCredits(refund)} Credits erstattet` : ''}. ${x.note}`.trim(), link: LINK, dedupeKey: `shop-end:${it.id}:${x.status}` }, now)
   }
   return refund
 }
@@ -212,8 +218,11 @@ export async function refundItem(db: Db, actor: Actor, itemId: number, input: { 
   return { refund }
 }
 
-/** Ganz entfernen (nur Superuser): auch ohne Rückgaberecht, Erstattung frei wählbar, steht im Protokoll */
-export async function removeItem(db: Db, actor: Actor, itemId: number, input: { amount: number, reason: string }, now = new Date()) {
+/**
+ * Ganz entfernen (Superuser; freigeschaltete individuelle Items auch der Prüfer, WUN-36): auch ohne Rückgaberecht,
+ * Erstattung frei wählbar bis zum gezahlten Preis (`refundTo`: an wen, Standard Besitzer), steht im Protokoll.
+ */
+export async function removeItem(db: Db, actor: Actor, itemId: number, input: { amount: number, reason: string, refundTo?: number }, now = new Date()) {
   const it = await itemOf(db, itemId)
   if (it.status === 'pending') {
     await rejectItem(db, actor, itemId, input.reason, now)
@@ -222,8 +231,8 @@ export async function removeItem(db: Db, actor: Actor, itemId: number, input: { 
   if (!['active', 'paused', 'expired'].includes(it.status)) throw new ServiceError('Dieser Kauf ist schon beendet.', 409)
   if (input.reason.trim().length < 3) throw new ServiceError('Bitte einen Grund angeben.', 400)
   if (input.amount < 0 || input.amount > it.price - it.refunded) throw new ServiceError(`Höchstens ${formatCredits(it.price - it.refunded)} erstatten (gezahlter Preis).`, 400)
-  const refund = await endItem(db, it, { status: 'removed', refund: input.amount, actorId: actor.id, action: 'removed', note: input.reason.trim(), notify: 'Kauf entfernt' }, now)
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.item.remove', entity: 'shop_purchase_item', entityId: String(it.id), data: { memberId: it.memberId, refund, reason: input.reason.trim() } })
+  const refund = await endItem(db, it, { status: 'removed', refund: input.amount, actorId: actor.id, action: 'removed', note: input.reason.trim(), notify: 'Kauf entfernt', refundTo: input.refundTo }, now)
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.item.remove', entity: 'shop_purchase_item', entityId: String(it.id), data: { memberId: it.memberId, refund, refundTo: input.refundTo ?? it.memberId, reason: input.reason.trim() } })
   return { refund }
 }
 
@@ -288,6 +297,7 @@ export async function purchasesAdmin(db: Db, q: { status?: string, memberId?: nu
       id: i.id, memberId: i.memberId, callsign, name: i.name, type: i.type, status: i.status, statusLabel: itemStatusLabel(i.status), price: i.price,
       refunded: i.refunded, classNames: i.classNames, boughtAt: i.createdAt.toISOString(), confirmBy: i.confirmBy?.toISOString() ?? null,
       expiresAt: i.expiresAt?.toISOString() ?? null, endedAt: i.endedAt?.toISOString() ?? null, trial: i.trial,
+      disabledAt: i.status === 'active' ? i.disabledAt?.toISOString() ?? null : null, disabledNote: i.disabledNote,
     })),
   }
 }

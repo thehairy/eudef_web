@@ -673,6 +673,13 @@
       "when": 1796911150036,
       "tag": "0098_shop_product_draft",
       "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "5",
+      "when": 1796912024946,
+      "tag": "0099_shop_item_disabled",
+      "breakpoints": true
     }
   ]
 }
