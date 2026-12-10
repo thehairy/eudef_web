@@ -46,9 +46,10 @@ const cartOpen = ref(route.query.warenkorb === '1')
 
 const shown = computed(() => {
   const term = q.value.trim().toLowerCase()
-  const list = (data.value?.products ?? []).filter(p => (!type.value || p.type === type.value)
+  // „Marktplatz“ = Angebote von Mitgliedern (Paket 6)
+  const list = (data.value?.products ?? []).filter(p => (!type.value || (type.value === 'market' ? !!p.seller : p.type === type.value))
     && (tagId.value == null || p.tagIds.includes(tagId.value))
-    && (!term || [p.name, p.description, ...p.classNames].some(x => x.toLowerCase().includes(term))))
+    && (!term || [p.name, p.description, ...p.classNames, p.seller?.callsign ?? ''].some(x => x.toLowerCase().includes(term))))
   return [...list].sort((a, b) => sort.value === 'name' ? a.name.localeCompare(b.name, 'de') : sort.value === 'price' ? a.price - b.price : b.price - a.price)
 })
 const tagName = (id: number) => data.value?.tags.find(t => t.id === id)?.name ?? ''
@@ -192,6 +193,12 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
               >
                 {{ t.label }}
               </option>
+              <option
+                v-if="data?.products.some(p => p.seller)"
+                value="market"
+              >
+                Marktplatz
+              </option>
             </EuInput>
           </EuField>
           <EuField
@@ -292,6 +299,14 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                   <div class="flex flex-wrap gap-1.5">
                     <EuChip size="s">
                       {{ productTypeLabel(p.type) }}
+                    </EuChip>
+                    <EuChip
+                      v-if="p.seller"
+                      size="s"
+                      variant="rule"
+                      data-testid="shop-product-seller"
+                    >
+                      Marktplatz · von {{ p.seller.callsign }}
                     </EuChip>
                     <EuChip
                       v-if="p.discount && p.price < p.listPrice"
@@ -418,6 +433,12 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                       v-if="!requestsOn"
                       class="self-center text-[12px] text-ink-muted"
                     >Anfragen sind noch nicht freigeschaltet</span>
+                    <NuxtLink
+                      v-else-if="p.seller?.mine"
+                      to="/portal/bibliothek?reiter=marktplatz"
+                      class="self-center text-[12px] text-accent-text underline"
+                      data-testid="shop-own-offer"
+                    >Dein Angebot</NuxtLink>
                     <EuButton
                       v-else
                       size="s"

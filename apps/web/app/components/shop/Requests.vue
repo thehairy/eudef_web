@@ -4,16 +4,17 @@ import { fmtWhen } from '~/utils/format'
 /*
  * Anfragen-Liste mit geöffneter Anfrage daneben. Käufer (`buyer`): eigene Anfragen unter Meine Bibliothek › Anfragen.
  * Verwaltung (`provider` mit `kind`): Adminpanel › Shop › Individuelle Items bzw. Dienstleistungen, aktive nach Priorität
- * und Frist sortiert. Die offene Anfrage steht in der Adresse (?anfrage=<id>), damit Glocke und Discord dorthin verlinken.
+ * und Frist sortiert. Anbieter auf dem Marktplatz (`seller`): Aufträge an mich unter Meine Bibliothek › Marktplatz.
+ * Die offene Anfrage steht in der Adresse (?anfrage=<id>), damit Glocke und Discord dorthin verlinken.
  */
-const props = defineProps<{ role: 'buyer' | 'provider', kind?: 'custom' | 'service' }>()
+const props = defineProps<{ role: 'buyer' | 'provider' | 'seller', kind?: 'custom' | 'service' }>()
 const route = useRoute()
 const router = useRouter()
 
 type Filter = 'active' | 'mine' | 'closed'
 const filter = ref<Filter>('active')
-const url = computed(() => (props.role === 'buyer' ? '/api/shop/requests' : '/api/admin/shop/requests'))
-const query = computed(() => (props.role === 'buyer' ? {} : { kind: props.kind, filter: filter.value }))
+const url = computed(() => (props.role === 'buyer' ? '/api/shop/requests' : props.role === 'seller' ? '/api/shop/market/requests' : '/api/admin/shop/requests'))
+const query = computed(() => (props.role === 'provider' ? { kind: props.kind, filter: filter.value } : {}))
 interface Row {
   id: number
   kind: string
@@ -29,6 +30,8 @@ interface Row {
   updatedAt: string
   myTurn?: boolean
   providerTurn?: boolean
+  market?: boolean
+  dispute?: string | null
 }
 const { data, refresh, error } = await useFetch<{ currency: string, open?: number, requests: Row[] }>(url, { query })
 
@@ -38,12 +41,13 @@ watch(() => route.query.anfrage, (v) => {
   selected.value = Number(v) || null
 })
 const CLOSED = ['done', 'rejected', 'cancelled']
-const hideClosed = ref(props.role === 'buyer')
+const hideClosed = ref(props.role !== 'provider')
 const rows = computed(() => (data.value?.requests ?? []).filter(x => !hideClosed.value || !CLOSED.includes(x.status) || x.id === selected.value))
 const CHIP: Record<string, 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger' | 'gold'> = {
   open: 'pending', planning: 'reserve', working: 'reserve', prerelease: 'gold', done: 'ok', rejected: 'danger', cancelled: 'dim',
 }
-const turn = (x: Row) => (props.role === 'buyer' ? x.myTurn : x.providerTurn && !CLOSED.includes(x.status))
+const turn = (x: Row) => (props.role === 'provider' ? x.providerTurn && !CLOSED.includes(x.status) : x.myTurn)
+const chipOf = (x: Row) => (x.dispute && !CLOSED.includes(x.status) ? 'danger' : CHIP[x.status] ?? 'muted')
 </script>
 
 <template>
@@ -91,7 +95,7 @@ const turn = (x: Row) => (props.role === 'buyer' ? x.myTurn : x.providerTurn && 
             class="m-0 text-[14px] text-ink-muted"
             data-testid="requests-empty"
           >
-            {{ role === 'buyer' ? 'Noch keine Anfragen. Individuelle Items und Dienstleistungen fragst du im Shop an.' : 'Keine Anfragen.' }}
+            {{ role === 'buyer' ? 'Noch keine Anfragen. Individuelle Items und Dienstleistungen fragst du im Shop an.' : role === 'seller' ? 'Noch keine Aufträge.' : 'Keine Anfragen.' }}
           </p>
           <button
             v-for="x in rows"
@@ -107,7 +111,7 @@ const turn = (x: Row) => (props.role === 'buyer' ? x.myTurn : x.providerTurn && 
               <span class="text-[14px] font-semibold">{{ x.title }}</span>
               <EuChip
                 size="s"
-                :variant="CHIP[x.status] ?? 'muted'"
+                :variant="chipOf(x)"
                 class="shrink-0"
               >
                 {{ x.statusLabel }}
@@ -115,8 +119,15 @@ const turn = (x: Row) => (props.role === 'buyer' ? x.myTurn : x.providerTurn && 
             </div>
             <div class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-ink-muted">
               <span>{{ x.productName }}</span>
-              <span v-if="role === 'provider'">· {{ x.buyer.callsign }}</span>
+              <span v-if="role !== 'buyer'">· {{ x.buyer.callsign }}</span>
               <span v-else-if="x.provider">· {{ x.provider.callsign }}</span>
+              <EuChip
+                v-if="role === 'buyer' && x.market"
+                size="s"
+                variant="rule"
+              >
+                Marktplatz
+              </EuChip>
               <EuChip
                 v-if="x.priority !== 'normal'"
                 size="s"
@@ -129,7 +140,7 @@ const turn = (x: Row) => (props.role === 'buyer' ? x.myTurn : x.providerTurn && 
                 size="s"
                 variant="gold"
               >
-                {{ role === 'buyer' ? 'Du bist am Zug' : 'wartet' }}
+                {{ role === 'provider' ? 'wartet' : 'Du bist am Zug' }}
               </EuChip>
             </div>
             <span

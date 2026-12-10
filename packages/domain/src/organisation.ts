@@ -98,6 +98,8 @@ export const ADMIN_AREAS = [
   { key: 'aktionen', group: 'shop', label: 'Aktionen & Gutscheine', superuser: true },
   { key: 'credits', group: 'shop', label: 'Credits', superuser: true },
   { key: 'spenden', group: 'shop', label: 'Spenden', superuser: true },
+  /* Paket 6: Angebote freigeben (Dienstleistungen verwalten), Streit klären (Standard: Käufe bestätigen und erstatten) */
+  { key: 'marktplatz', group: 'shop', label: 'Marktplatz', permission: 'shop.services', also: ['shop.purchases'] },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']

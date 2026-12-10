@@ -31,10 +31,15 @@ export interface RequestState {
   infoRequested: boolean
   /** Dienstleistung: Hat der Anbieter schon ein Angebot gemacht? */
   hasOffer: boolean
+  /** Marktplatz (Paket 6): Anbieter ist ein Mitglied, das Geld liegt bis zum Abschluss beim Portal */
+  market?: boolean
+  /** Marktplatz: offener Streit, gemeldet von Käufer oder Anbieter */
+  dispute?: RequestRole | null
 }
 
 /** Anzeige des Stands, je Art und wer am Zug ist */
-export function requestStatusLabel(r: Pick<RequestState, 'kind' | 'status' | 'turn' | 'infoRequested' | 'hasOffer'>): string {
+export function requestStatusLabel(r: Pick<RequestState, 'kind' | 'status' | 'turn' | 'infoRequested' | 'hasOffer' | 'dispute'>): string {
+  if (r.dispute && !CLOSED_REQUEST_STATUSES.includes(r.status)) return 'Streitfall'
   if (r.status === 'open') {
     if (r.kind === 'custom') return r.turn === 'provider' ? 'In Prüfung' : 'Limitierung vorgeschlagen'
     if (r.infoRequested) return 'Weitere Infos benötigt'
@@ -54,6 +59,8 @@ export const REQUEST_ACTIONS = [
   'unlock', 'limit', 'reject', 'accept', 'decline',
   // Dienstleistung
   'offer', 'info', 'answer', 'counter', 'agree', 'steps', 'start', 'prerelease', 'complete',
+  // Marktplatz: Streit melden bzw. selbst zurückziehen
+  'dispute', 'undispute',
 ] as const
 export type RequestAction = (typeof REQUEST_ACTIONS)[number]
 
@@ -64,6 +71,7 @@ export function requestActionLabel(a: RequestAction, kind: RequestKind): string 
     reject: 'Ablehnen', accept: 'Limitierung annehmen', decline: 'Ablehnen mit Gegenvorschlag', offer: 'Angebot machen',
     info: 'Weitere Infos anfordern', answer: 'Antworten', counter: 'Gegenvorschlag', agree: 'Angebot annehmen',
     steps: 'Zeitplan bearbeiten', start: 'Arbeit beginnen', prerelease: 'Testversion bereitstellen', complete: kind === 'custom' ? 'Freischalten' : 'Abschließen',
+    dispute: 'Streit melden', undispute: 'Streit zurückziehen',
   }
   return map[a]
 }
@@ -73,6 +81,7 @@ export const REQUEST_ENTRY_LABELS: Readonly<Record<string, string>> = {
   request: 'Anfrage', comment: 'Kommentar', take: 'Übernommen', cancel: 'Storniert', unlock: 'Freigeschaltet', limit: 'Limitierung',
   reject: 'Abgelehnt', accept: 'Angenommen', decline: 'Abgelehnt', offer: 'Angebot', info: 'Rückfrage', answer: 'Antwort',
   counter: 'Gegenvorschlag', agree: 'Zugestimmt', steps: 'Zeitplan', status: 'Stand', prerelease: 'Testversion', complete: 'Abgeschlossen',
+  dispute: 'Streit gemeldet', undispute: 'Streit zurückgezogen', resolve: 'Streit geklärt', dismiss: 'Streit abgewiesen', payout: 'Auszahlung',
 }
 
 /**
@@ -81,6 +90,7 @@ export const REQUEST_ENTRY_LABELS: Readonly<Record<string, string>> = {
  */
 export function requestActions(r: RequestState, role: RequestRole, assigned = true): RequestAction[] {
   if (CLOSED_REQUEST_STATUSES.includes(r.status)) return []
+  if (r.kind === 'service' && r.market) return marketActions(r, role)
   if (r.kind === 'custom') {
     if (role === 'provider') return r.turn === 'provider' ? ['unlock', 'limit', 'reject', 'comment'] : ['reject', 'comment']
     return r.turn === 'buyer' ? ['accept', 'decline', 'comment', 'cancel'] : ['comment', 'cancel']
@@ -93,6 +103,17 @@ export function requestActions(r: RequestState, role: RequestRole, assigned = tr
   }
   if (r.status === 'open' && r.turn === 'buyer') return r.infoRequested ? ['answer', 'comment', 'cancel'] : (r.hasOffer ? ['agree', 'counter', 'comment', 'cancel'] : ['comment', 'cancel'])
   return ['comment', 'cancel']
+}
+
+/**
+ * Marktplatz: wie eine Dienstleistung, aber immer zugeteilt (der Anbieter ist das Mitglied). Nach der Zahlung kann jede
+ * Seite Streit melden; solange er offen ist, geht nur noch Kommentieren, wer gemeldet hat, kann ihn zurückziehen, und der
+ * Anbieter kann weiter stornieren (der Käufer bekommt dann alles zurück).
+ */
+function marketActions(r: RequestState, role: RequestRole): RequestAction[] {
+  const base = requestActions({ ...r, market: false }, role, true)
+  if (r.dispute) return [...(r.dispute === role ? ['undispute' as const] : []), ...(role === 'provider' ? ['cancel' as const] : []), 'comment']
+  return r.status === 'open' ? base : [...base.filter(a => a !== 'cancel'), 'dispute', 'cancel']
 }
 
 /** Preis mit Priorität: hoch = Aufschlag, niedrig = Abschlag (in % oder fest), nie unter 0 */

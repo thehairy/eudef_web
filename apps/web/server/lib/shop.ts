@@ -165,7 +165,8 @@ export function termsOf(p: ProductRow): RequestTerms {
 /** Alle Produkte mit Formularwerten, Tags, verkauften und aktiven Stück */
 export async function catalogAdmin(db: Db) {
   const [products, tags, credits] = await Promise.all([
-    db.select().from(s.shopProduct).orderBy(asc(s.shopProduct.status), asc(s.shopProduct.sort), asc(s.shopProduct.name)),
+    // Marktplatz-Angebote verwalten ihre Anbieter (Adminpanel › Shop › Marktplatz gibt sie frei)
+    db.select().from(s.shopProduct).where(isNull(s.shopProduct.marketStatus)).orderBy(asc(s.shopProduct.status), asc(s.shopProduct.sort), asc(s.shopProduct.name)),
     listTags(db),
     loadCreditsSettings(db),
   ])
@@ -226,6 +227,10 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
   }
   const err = productError(d)
   if (err) throw new ServiceError(err, 400)
+  if (id != null) {
+    const [own] = await db.select({ market: s.shopProduct.marketStatus }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)
+    if (own?.market != null) throw new ServiceError('Marktplatz-Angebote ändert nur ihr Anbieter.', 409)
+  }
   await checkProductRefs(db, id, d)
   const t = normalizeRequestTerms(input.terms ?? DEFAULT_REQUEST_TERMS)
   if (d.type === 'service' && t.providerId != null) {
@@ -285,7 +290,7 @@ export async function saveTags(db: Db, actor: Actor, input: { tags: { id: number
 /* ------------------------------------------------------------------ Shop für Mitglieder */
 
 /** Sichtbare Produkte mit Stand für die Person (besitzt, im Warenkorb, Testphase, warum nicht kaufbar) */
-export async function shopView(db: Db, memberId: number) {
+export async function shopView(db: Db, memberId: number, opts: { market?: boolean } = {}) {
   const [access, credits, rows, tags, cart, items] = await Promise.all([
     shopAccess(db, memberId),
     loadCreditsSettings(db),
@@ -296,8 +301,11 @@ export async function shopView(db: Db, memberId: number) {
   ])
   const now = new Date()
   const day = today(now)
-  const visible = rows.filter(p => productVisible(p, day))
+  // Marktplatz-Angebote nur mit Schalter shop.market
+  const visible = rows.filter(p => productVisible(p, day) && (opts.market || p.marketStatus == null))
   const rules = await loadDiscounts(db, now)
+  const sellerIds = [...new Set(visible.map(p => p.sellerId).filter((x): x is number => x != null))]
+  const sellers = new Map(sellerIds.length ? (await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, sellerIds))).map(m => [m.id, m.callsign]) : [])
   const [{ classes, tags: tagMap }, priced] = await Promise.all([productExtras(db, visible.map(p => p.id)), pricesOf(db, visible, now, { rules })])
   const nameOf = new Map(rows.map(p => [p.id, p.name]))
   const mine = items.filter((i): i is typeof i & { productId: number } => i.productId != null)
@@ -342,6 +350,8 @@ export async function shopView(db: Db, memberId: number) {
         request: p.type === 'custom' || p.type === 'service' ? requestInfo(p, credits.currency) : null,
         owned: owned.length > 0,
         ownedStatus: owned[0]?.status ?? null,
+        /** Marktplatz: Angebot eines Mitglieds (eigene lassen sich nicht anfragen) */
+        seller: p.sellerId != null ? { callsign: sellers.get(p.sellerId) ?? '', mine: p.sellerId === memberId } : null,
       }
     }),
   }

@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { REQUEST_ENTRY_LABELS, type RequestAction, requestActionLabel, type RequestStep, STEP_STATUSES, WEAPON_POOLS } from '@eudef/domain'
+import { REQUEST_ENTRY_LABELS, type RequestAction, requestActionLabel, type RequestStep, splitEscrow, STEP_STATUSES, WEAPON_POOLS } from '@eudef/domain'
 import { apiError, fmtDay, fmtWhen } from '~/utils/format'
 
 /*
  * Eine Anfrage (individuelles Item oder Dienstleistung) mit Eckdaten, Zeitplan, Verlauf und den Schritten, die die
  * ansehende Person gerade gehen darf. Käufer (`buyer`) sehen sie unter Meine Bibliothek › Anfragen, Prüfer und Anbieter
- * (`provider`) im Adminpanel › Shop. Welche Knöpfe erscheinen, entscheidet der Server (`actions`).
+ * (`provider`) im Adminpanel › Shop. Marktplatz (Paket 6): der Anbieter (`seller`) unter Meine Bibliothek › Marktplatz,
+ * Prüfer und Streitklärung (`mediator`) im Adminpanel › Shop › Marktplatz. Welche Knöpfe erscheinen, entscheidet der
+ * Server (`actions`; beim Streitklären `mediate`).
  */
-const props = defineProps<{ id: number, role: 'buyer' | 'provider' }>()
+const props = defineProps<{ id: number, role: 'buyer' | 'provider' | 'seller' | 'mediator' }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
-const base = computed(() => (props.role === 'buyer' ? `/api/shop/requests/${props.id}` : `/api/admin/shop/requests/${props.id}`))
+const BASES = { buyer: '/api/shop/requests', provider: '/api/admin/shop/requests', seller: '/api/shop/market/requests', mediator: '/api/admin/shop/market/requests' } as const
+const base = computed(() => `${BASES[props.role]}/${props.id}`)
+/** Seite im Ablauf: Käufer oder Anbieter (auch Anbieter auf dem Marktplatz und Streitklärung) */
+const side = computed(() => (props.role === 'buyer' ? 'buyer' : 'provider'))
 /* Käufer und Anbieter bekommen dieselbe Form (requestView) */
 const { data: r, refresh, error } = await useFetch(() => base.value as '/api/shop/requests/:id', { key: `request-${props.role}-${props.id}` })
 const { refresh: refreshBalance } = useCredits()
@@ -20,12 +25,13 @@ const num = (n: number) => n.toLocaleString('de-DE')
 const CHIP: Record<string, 'ok' | 'pending' | 'reserve' | 'muted' | 'dim' | 'danger' | 'gold'> = {
   open: 'pending', planning: 'reserve', working: 'reserve', prerelease: 'gold', done: 'ok', rejected: 'danger', cancelled: 'dim',
 }
-const myTurn = computed(() => !!r.value && r.value.status === 'open' && r.value.turn === props.role)
+const myTurn = computed(() => !!r.value && props.role !== 'mediator' && r.value.status === 'open' && r.value.turn === side.value && !r.value.dispute)
+const live = computed(() => !!r.value && !['done', 'rejected', 'cancelled'].includes(r.value.status))
 /* Schritte mit eigenem Formular; Kommentar und Zeitplan haben feste Plätze */
 const buttons = computed(() => (r.value?.actions ?? []).filter(a => a !== 'comment' && a !== 'steps'))
 const canComment = computed(() => (r.value?.actions ?? []).includes('comment'))
 const canSteps = computed(() => (r.value?.actions ?? []).includes('steps'))
-const variantOf = (a: RequestAction) => (['cancel', 'reject', 'decline'].includes(a) ? 'ghost' : ['unlock', 'accept', 'agree', 'offer', 'complete', 'answer', 'take'].includes(a) ? 'primary' : 'secondary')
+const variantOf = (a: RequestAction) => (['cancel', 'reject', 'decline', 'dispute', 'undispute'].includes(a) ? 'ghost' : ['unlock', 'accept', 'agree', 'offer', 'complete', 'answer', 'take'].includes(a) ? 'primary' : 'secondary')
 
 /* Formular eines Schritts */
 const open = ref<RequestAction | null>(null)
@@ -43,8 +49,12 @@ function togglePool(p: string) {
   if (i >= 0) f.scopeClasses.splice(i, 1)
   else f.scopeClasses.push(p)
 }
-const needsComment = (a: RequestAction) => ['reject', 'decline', 'info', 'answer', 'comment'].includes(a)
-const commentLabel = (a: RequestAction) => ({ reject: 'Begründung', decline: 'Gegenvorschlag oder Begründung', info: 'Rückfrage an den Käufer', answer: 'Deine Antwort' } as Record<string, string>)[a] ?? 'Kommentar (optional)'
+const needsComment = (a: RequestAction) => ['reject', 'decline', 'info', 'answer', 'comment', 'dispute'].includes(a)
+const commentLabel = (a: RequestAction) => ({
+  reject: 'Begründung', decline: 'Gegenvorschlag oder Begründung', info: 'Rückfrage an den Käufer', answer: 'Deine Antwort',
+  dispute: 'Was ist das Problem? (geht an die andere Seite und an die Streitklärung)',
+} as Record<string, string>)[a] ?? 'Kommentar (optional)'
+const dangerous = (a: RequestAction) => a === 'cancel' || a === 'reject' || a === 'dispute'
 
 const busy = ref(false)
 async function send(action: RequestAction, extra: Record<string, unknown> = {}) {
@@ -54,7 +64,7 @@ async function send(action: RequestAction, extra: Record<string, unknown> = {}) 
     toast.add({ title: 'Gespeichert.', color: 'success' })
     open.value = null
     note.value = ''
-    await Promise.all([refresh(), props.role === 'buyer' ? refreshBalance() : Promise.resolve()])
+    await Promise.all([refresh(), props.role === 'buyer' || props.role === 'seller' ? refreshBalance() : Promise.resolve()])
     emit('changed')
   }
   catch (e) {
@@ -83,9 +93,21 @@ const hint = computed(() => {
   const x = r.value
   const a = open.value
   if (!x || !a) return ''
+  const m = x.marketInfo
+  if (m) {
+    if (a === 'cancel' && side.value === 'provider') return `Der Käufer bekommt alles zurück (${num(m.escrow)} ${cur.value}), du bekommst nichts.`
+    if (a === 'cancel') {
+      const c = m.cancelBuyer
+      if (!m.escrow) return 'Es ist noch nichts bezahlt, es fällt nichts an.'
+      return c.buyer ? `Du bekommst ${num(c.buyer)} ${cur.value} zurück, ${num(c.seller)} ${cur.value} gehen an den Anbieter.` : `Du bekommst nichts zurück, die Arbeit hat begonnen: ${num(c.seller)} ${cur.value} gehen an den Anbieter.`
+    }
+    if (a === 'complete') return `Du bekommst ${num(m.complete.seller)} ${cur.value} gutgeschrieben (Marktplatzgebühr ${m.feePct} % = ${num(m.complete.fee)} ${cur.value}).`
+    if (a === 'agree') return `${num(x.offerTotal ?? 0)} ${cur.value} werden jetzt abgebucht und vom Portal verwahrt, bis der Anbieter abschließt.`
+    if (a === 'dispute') return 'Bis zur Klärung geht nur noch Kommentieren. Die Streitklärung teilt den verwahrten Betrag auf oder weist den Streit ab.'
+  }
   if (a === 'cancel') {
     if (x.kind === 'custom') return 'Die vorgemerkten Credits werden frei, es fällt keine Gebühr an.'
-    if (props.role === 'provider') return `Der Käufer bekommt alles zurück, auch die Anfragegebühr (${num(x.paid + x.fee)} ${cur.value}).`
+    if (side.value === 'provider') return `Der Käufer bekommt alles zurück, auch die Anfragegebühr (${num(x.paid + x.fee)} ${cur.value}).`
     return x.cancelRefund ? `Du bekommst ${num(x.cancelRefund)} ${cur.value} zurück; die Anfragegebühr bleibt.` : 'Du bekommst nichts zurück (Anfragegebühr bzw. Arbeit hat begonnen).'
   }
   if (a === 'agree') return `${num(x.offerTotal ?? 0)} ${cur.value} werden jetzt abgebucht.`
@@ -99,6 +121,28 @@ const hint = computed(() => {
 
 /* Kommentar unten */
 const note = ref('')
+
+/* Streit klären (nur Adminpanel › Marktplatz, wer laut Einstellung darf) */
+const mediate = computed(() => !!(r.value as { mediate?: boolean } | null)?.mediate)
+const md = reactive({ buyer: '', comment: '' })
+const mdBuyer = computed(() => Math.trunc(Number(md.buyer.replace(',', '.')) || 0))
+const mdSplit = computed(() => (r.value?.marketInfo ? splitEscrow(r.value.marketInfo.escrow, mdBuyer.value, r.value.marketInfo.feePct) : null))
+async function settle(action: 'resolve' | 'dismiss') {
+  busy.value = true
+  try {
+    await $fetch(`${base.value}/dispute`, { method: 'POST', body: { action, buyer: mdBuyer.value, comment: md.comment } })
+    toast.add({ title: action === 'resolve' ? 'Streit geklärt.' : 'Streit abgewiesen.', color: 'success' })
+    md.comment = ''
+    await refresh()
+    emit('changed')
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
 
 /* Zeitplan */
 const editSteps = ref(false)
@@ -129,10 +173,10 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
   >
     <EuCardHead>
       <div class="flex min-w-0 flex-wrap items-center gap-2">
-        <EuLabel>{{ r.kind === 'custom' ? 'INDIVIDUELLES ITEM' : 'DIENSTLEISTUNG' }} #{{ r.id }}</EuLabel>
+        <EuLabel>{{ r.kind === 'custom' ? 'INDIVIDUELLES ITEM' : r.market ? 'MARKTPLATZ' : 'DIENSTLEISTUNG' }} #{{ r.id }}</EuLabel>
         <EuChip
           size="s"
-          :variant="CHIP[r.status] ?? 'muted'"
+          :variant="r.dispute && live ? 'danger' : CHIP[r.status] ?? 'muted'"
           data-testid="request-status"
         >
           {{ r.statusLabel }}
@@ -279,7 +323,111 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             {{ num(r.refunded) }} {{ cur }}
           </dd>
         </div>
+        <template v-if="r.marketInfo">
+          <div class="flex justify-between gap-3 border-b border-line pb-1.5">
+            <dt class="text-ink-muted">
+              Marktplatzgebühr
+            </dt>
+            <dd class="m-0 tabular-nums">
+              {{ r.marketInfo.feePct }} % <span class="text-ink-muted">vom Anteil des Anbieters</span>
+            </dd>
+          </div>
+          <div
+            v-if="r.marketInfo.escrow"
+            class="flex justify-between gap-3 border-b border-line pb-1.5"
+          >
+            <dt class="text-ink-muted">
+              Verwahrt (Treuhand)
+            </dt>
+            <dd
+              class="m-0 font-mono tabular-nums"
+              data-testid="request-escrow"
+            >
+              {{ num(r.marketInfo.escrow) }} {{ cur }}
+            </dd>
+          </div>
+          <div
+            v-if="r.marketInfo.payout || r.marketInfo.fee"
+            class="flex justify-between gap-3 border-b border-line pb-1.5"
+          >
+            <dt class="text-ink-muted">
+              An Anbieter ausgezahlt
+            </dt>
+            <dd
+              class="m-0 font-mono tabular-nums"
+              data-testid="request-payout"
+            >
+              {{ num(r.marketInfo.payout) }} {{ cur }}<span class="font-sans text-ink-muted"> · Gebühr {{ num(r.marketInfo.fee) }}</span>
+            </dd>
+          </div>
+        </template>
       </dl>
+
+      <EuNotice
+        v-if="r.dispute && live"
+        variant="warn"
+        title="Streitfall"
+        data-testid="request-dispute"
+      >
+        Gemeldet von {{ r.dispute === 'buyer' ? 'Käufer' : 'Anbieter' }}{{ r.marketInfo?.disputeAt ? ` am ${fmtWhen(r.marketInfo.disputeAt)}` : '' }}.
+        Bis zur Klärung geht nur noch Kommentieren; {{ num(r.marketInfo?.escrow ?? 0) }} {{ cur }} bleiben verwahrt.
+      </EuNotice>
+
+      <!-- Streit klären -->
+      <section
+        v-if="mediate && r.marketInfo && mdSplit"
+        class="flex flex-col gap-3 rounded-md border border-line bg-bg-deep p-3"
+        data-testid="request-mediate"
+      >
+        <EuLabel>STREIT KLÄREN</EuLabel>
+        <div class="flex flex-wrap items-start gap-3">
+          <EuField
+            :label="`Käufer bekommt zurück (von ${num(r.marketInfo.escrow)} ${cur})`"
+            class="w-64"
+          >
+            <EuInput
+              v-model="md.buyer"
+              inputmode="numeric"
+              data-testid="mediate-buyer"
+            />
+          </EuField>
+          <p
+            class="m-0 self-end pb-2.5 text-[13px] text-ink-soft"
+            data-testid="mediate-split"
+          >
+            Käufer {{ num(mdSplit.buyer) }} · Anbieter {{ num(mdSplit.seller) }} · Gebühr {{ num(mdSplit.fee) }} {{ cur }}
+          </p>
+        </div>
+        <EuField label="Begründung (sehen beide Seiten)">
+          <EuInput
+            v-model="md.comment"
+            as="textarea"
+            rows="2"
+            :maxlength="2000"
+            data-testid="mediate-comment"
+          />
+        </EuField>
+        <div class="flex flex-wrap gap-2">
+          <EuButton
+            size="s"
+            variant="primary"
+            :disabled="busy || md.comment.trim().length < 3"
+            data-testid="mediate-resolve"
+            @click="settle('resolve')"
+          >
+            Aufteilen und abschließen
+          </EuButton>
+          <EuButton
+            size="s"
+            variant="ghost"
+            :disabled="busy || md.comment.trim().length < 3"
+            data-testid="mediate-dismiss"
+            @click="settle('dismiss')"
+          >
+            Abweisen, Auftrag läuft weiter
+          </EuButton>
+        </div>
+      </section>
 
       <div class="flex flex-col gap-1.5 text-[13px] text-ink-soft">
         <p class="m-0 whitespace-pre-line">
@@ -457,7 +605,7 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             :key="a"
             size="s"
             :variant="open === a ? 'primary' : variantOf(a)"
-            :class="a === 'cancel' || a === 'reject' ? 'text-danger-text' : ''"
+            :class="dangerous(a) ? 'text-danger-text' : ''"
             :aria-expanded="open === a"
             :data-testid="`request-act-${a}`"
             @click="start(a)"
@@ -589,8 +737,8 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             <EuButton
               type="submit"
               size="s"
-              :variant="open === 'cancel' || open === 'reject' ? 'secondary' : 'primary'"
-              :class="open === 'cancel' || open === 'reject' ? 'text-danger-text' : ''"
+              :variant="dangerous(open!) ? 'secondary' : 'primary'"
+              :class="dangerous(open!) ? 'text-danger-text' : ''"
               :disabled="busy"
               data-testid="request-submit"
             >

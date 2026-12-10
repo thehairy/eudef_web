@@ -91,6 +91,13 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
   },
   {
+    key: 'shop.market',
+    title: 'Punkteshop: Marktplatz',
+    description: 'Angebote von Mitgliedern im Shop (Chip „Marktplatz“) und unter Meine Bibliothek der Reiter Marktplatz: eigene Angebote einstellen (Recht „Auf dem Marktplatz anbieten“) und Aufträge bearbeiten. Braucht Anfragen (shop.requests). Adminpanel › Shop › Marktplatz hängt nur an den Rechten.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
     key: 'shop.donations',
     title: 'Punkteshop: Spenden',
     description: 'Spendenziel mit Fortschritt und Spenden-Knöpfen auf Dashboard und Shop (je nach Einstellung) und unter Meine Bibliothek der Reiter Spenden. Der Baustein „Spendenziel“ der Startseite erscheint nur, wenn der Schalter für alle gilt. Adminpanel › Shop › Spenden (Superuser) hängt nicht an diesem Schalter.',
@@ -179,6 +186,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'shop.donations', path: /^\/api\/donations(?:\?|\/|$)/ },
   // vor shop.catalog: der erste Treffer zählt
   { key: 'shop.requests', path: /^\/api\/shop\/requests(?:\?|\/|$)/ },
+  { key: 'shop.market', path: /^\/api\/shop\/market(?:\?|\/|$)/ },
   { key: 'shop.gifts', path: /^\/api\/shop\/gifts(?:\?|\/|$)/ },
   { key: 'shop.catalog', path: /^\/api\/shop(?:\?|\/|$)/ },
 ]

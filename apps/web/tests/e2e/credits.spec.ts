@@ -19,6 +19,7 @@ const SHOP = 'E2E-Shop'
 const ASK = 'E2E-Anfrage'
 const PROMO = 'E2E-Rabatt'
 const COUPON = 'E2EWINTER'
+const MARKET = 'E2E-Markt'
 /** datetime-local in Berliner Zeit */
 const berlinInput = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T').slice(0, 16)
 
@@ -733,6 +734,151 @@ test.describe('Credits', () => {
         await db.delete(s.donation).where(eq(s.donation.memberId, shopper.memberId!))
         await db.delete(s.featureFlag).where(eq(s.featureFlag.key, 'shop.donations'))
         await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+      })
+    }
+  })
+
+  test('Marktplatz: Angebot einstellen und freigeben, Auftrag mit Treuhand, Streit klären', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const banker = await reset('banker', info)
+    const people = [keeper.memberId!, shopper.memberId!, banker.memberId!]
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopRequest).where(inArray(s.shopRequest.memberId, people))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${MARKET}%`))
+      await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+      await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+    })
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    const flags = ['shop.credits', 'shop.catalog', 'shop.requests', 'shop.market']
+    const balanceOf = (id: number) => withDb(async db => (await db.select({ b: s.creditBalance.balance }).from(s.creditBalance).where(eq(s.creditBalance.memberId, id)))[0]?.b ?? 0)
+    try {
+      await login(page, 'shopkeeper', info)
+      for (const key of flags) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 400, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/shop/settings', { data: { minRankId: rankId, requireSteam: false, marketFeePct: 10, marketMaxPrice: 1000 } })).status()).toBe(200)
+
+      // Anbieter stellt ein Angebot ein
+      await page.goto('/portal/bibliothek?reiter=marktplatz')
+      await expect(page.getByTestId('market-rules')).toContainText('10 % Marktplatzgebühr')
+      await page.getByTestId('market-new').click()
+      await page.getByTestId('market-name').fill(`${MARKET} Uniform-Reskin`)
+      await page.getByTestId('market-description').fill('Ich passe eine Uniform nach euren Wünschen an, mit Abzeichen und Namensband.')
+      await page.getByTestId('market-price').fill('150')
+      await page.getByTestId('market-refund').fill('50')
+      await page.getByTestId('market-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      const mine = page.getByTestId('market-offer').filter({ hasText: `${MARKET} Uniform-Reskin` })
+      await expect(mine.getByTestId('market-offer-status')).toHaveText('Wartet auf Freigabe')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/marktplatz-angebote.png`, fullPage: true })
+
+      // Jemand anderes gibt frei
+      await page.context().clearCookies()
+      await login(page, 'banker', info)
+      await page.goto('/portal/admin/marktplatz')
+      const pending = page.getByTestId('market-admin-offer').filter({ hasText: `${MARKET} Uniform-Reskin` })
+      await expect(pending).toContainText(keeper.callsign)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/marktplatz-freigabe.png`, fullPage: true })
+      await pending.getByTestId('market-approve').click()
+      await expect(toast(page, 'Freigegeben.')).toBeVisible()
+
+      // Mitglied sieht das Angebot im Shop und fragt an
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(MARKET)
+      const card = page.getByTestId('shop-product').filter({ hasText: 'Uniform-Reskin' })
+      await expect(card.getByTestId('shop-product-seller')).toHaveText(`Marktplatz · von ${keeper.callsign}`)
+      await card.getByTestId('shop-request').click()
+      const form = page.getByTestId('shop-request-form')
+      await expect(form.getByTestId('shop-request-market')).toContainText('verwahrt')
+      await form.getByTestId('shop-request-title').fill('Wüstenuniform Trupp 2')
+      await form.getByTestId('shop-request-description').fill('Bitte in Wüstentarn mit unserem Truppabzeichen auf dem Arm.')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/marktplatz-shop.png`, fullPage: true })
+      await form.getByTestId('shop-request-submit').click()
+      await expect(page).toHaveURL(/reiter=anfragen&anfrage=\d+/)
+      await expect(page.getByTestId('request-status')).toHaveText('Angefragt')
+
+      // Anbieter macht das erste Angebot unter Meine Bibliothek › Marktplatz › Aufträge
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/bibliothek?reiter=marktplatz&teil=auftraege')
+      await page.getByTestId('request-row').filter({ hasText: 'Wüstenuniform Trupp 2' }).click()
+      await page.getByTestId('request-act-offer').click()
+      await page.getByTestId('request-price-input').fill('120')
+      await page.getByTestId('request-estimate').fill('1 Woche')
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Angebot liegt vor')
+
+      // Mitglied stimmt zu: 120 werden abgebucht und verwahrt
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=anfragen')
+      await page.getByTestId('request-row').filter({ hasText: 'Wüstenuniform Trupp 2' }).click()
+      await page.getByTestId('request-act-agree').click()
+      await expect(page.getByTestId('request-hint')).toContainText('verwahrt')
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('In Planung')
+      await expect(page.getByTestId('request-escrow')).toContainText('120')
+      expect(await balanceOf(shopper.memberId!)).toBe(280)
+
+      // Anbieter beginnt, Mitglied meldet Streit
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/bibliothek?reiter=marktplatz&teil=auftraege')
+      await page.getByTestId('request-row').filter({ hasText: 'Wüstenuniform Trupp 2' }).click()
+      await page.getByTestId('request-act-start').click()
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('In Arbeit')
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=anfragen')
+      await page.getByTestId('request-row').filter({ hasText: 'Wüstenuniform Trupp 2' }).click()
+      await page.getByTestId('request-act-dispute').click()
+      await page.getByTestId('request-comment').fill('Seit einer Woche keine Rückmeldung, die Testversion fehlt.')
+      await page.getByTestId('request-submit').click()
+      await expect(page.getByTestId('request-status')).toHaveText('Streitfall')
+      await expect(page.getByTestId('request-dispute')).toBeVisible()
+      await expect(page.getByTestId('request-act-undispute')).toBeVisible()
+      await expect(page.getByTestId('request-act-cancel')).toHaveCount(0)
+
+      // Streitklärung teilt auf: Käufer 60 zurück, Anbieter 60 − 6 Gebühr
+      await page.context().clearCookies()
+      await login(page, 'banker', info)
+      await page.goto('/portal/admin/marktplatz?reiter=auftraege')
+      await page.getByTestId('market-only-disputes').click()
+      await page.getByTestId('market-request-row').filter({ hasText: 'Wüstenuniform Trupp 2' }).click()
+      await page.getByTestId('mediate-buyer').fill('60')
+      await expect(page.getByTestId('mediate-split')).toContainText('Käufer 60 · Anbieter 54 · Gebühr 6')
+      await page.getByTestId('mediate-comment').fill('Halb fertig, der Rest kommt nicht mehr. Fair geteilt.')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/marktplatz-streit.png`, fullPage: true })
+      await page.getByTestId('mediate-resolve').click()
+      await expect(toast(page, 'Streit geklärt.')).toBeVisible()
+      await expect(page.getByTestId('request-status')).toHaveText('Abgeschlossen')
+      await expect(page.getByTestId('request-payout')).toContainText('54')
+      expect(await balanceOf(shopper.memberId!)).toBe(340)
+      expect(await balanceOf(keeper.memberId!)).toBe(54)
+      // Ohne Recht kein Zugriff auf die Verwaltung
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      expect((await page.request.get('/api/admin/shop/market')).status()).toBe(403)
+      expect((await page.request.post('/api/shop/market/offers', { data: { name: 'x', description: 'x', price: 1, refundPct: 0 } })).status()).toBe(403)
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, flags))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+        await db.delete(s.shopRequest).where(inArray(s.shopRequest.memberId, people))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${MARKET}%`))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
       })
     }
   })

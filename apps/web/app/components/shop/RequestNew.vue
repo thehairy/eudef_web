@@ -14,6 +14,8 @@ const props = defineProps<{
     type: string
     price: number
     request: { fee: number, rejectionFee: number, refundPct: number, priorities: { key: string, label: string, text: string }[] } | null
+    /** Marktplatz (Paket 6): Angebot eines Mitglieds */
+    seller?: { callsign: string } | null
   }
   currency: string
 }>()
@@ -184,6 +186,12 @@ async function submit() {
         </li>
         <li>Richtpreis {{ num(product.price) }} {{ currency }} (VHB). Du bekommst ein Angebot und kannst zustimmen oder einen Gegenvorschlag machen; abgebucht wird erst bei Zustimmung.</li>
         <li>Storno in der Planung: {{ product.request?.refundPct ?? 0 }} % zurück, in Arbeit nichts.</li>
+        <li
+          v-if="product.seller"
+          data-testid="shop-request-market"
+        >
+          Marktplatz: Anbieter ist {{ product.seller.callsign }}. Das Portal verwahrt deine Zahlung bis zum Abschluss; gibt es Streit, kannst du ihn melden und die Streitklärung teilt auf.
+        </li>
       </template>
     </ul>
     <div class="flex gap-2">

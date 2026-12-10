@@ -5,9 +5,9 @@
  * Freigeschaltete bzw. verknüpfte Items landen als gekauftes Item in der Bibliothek und über den Spiegel in der Arma-DB.
  * Jeder Schritt steht im Verlauf (shop_request_entry) und meldet sich per Glocke (Käufer zusätzlich Discord „Shop“).
  */
-import { and, asc, desc, eq, inArray, isNotNull, lte, ne, schema as s, sql } from '@eudef/db'
+import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, CLOSED_REQUEST_STATUSES, formatCredits, limitError, newRequestError, type PermissionKey, priorityLabel,
+  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
   priorityOptions, priorityPrice, priorityRank, priorityText, productVisible, requestActions, type RequestAction, type RequestKind, type RequestRole,
   type RequestState, type RequestStep, requestStatusLabel, roundsExhausted, scopeText, serviceCancelRefund, stepsError, type WeaponScope, WEAPON_POOLS,
 } from '@eudef/domain'
@@ -27,11 +27,15 @@ export interface RequestActor { id: number, callsign: string, isSuperuser: boole
 const REF = (id: number) => `request:${id}`
 export const requestLink = (id: number) => `/portal/bibliothek?reiter=anfragen&anfrage=${id}`
 export const requestAdminLink = (kind: RequestKind, id: number) => `/portal/admin/${kind === 'custom' ? 'individuell' : 'dienstleistungen'}?anfrage=${id}`
+/** Marktplatz: der Anbieter (Mitglied) bearbeitet Aufträge unter Meine Bibliothek › Marktplatz */
+export const marketSellerLink = (id: number) => `/portal/bibliothek?reiter=marktplatz&anfrage=${id}`
+export const marketAdminLink = (id: number) => `/portal/admin/marktplatz?reiter=auftraege&anfrage=${id}`
+const providerLink = (r: Req) => (r.market ? marketSellerLink(r.id) : requestAdminLink(r.kind, r.id))
 export const REQUEST_PERMISSION: Record<RequestKind, PermissionKey> = { custom: 'shop.custom', service: 'shop.services' }
 const KIND_LABEL: Record<RequestKind, string> = { custom: 'Individuelles Item', service: 'Dienstleistung' }
 
 const poolsOf = (v: string) => v.split(',').map(x => x.trim()).filter(x => WEAPON_POOLS.includes(x))
-const stateOf = (r: Req): RequestState => ({ kind: r.kind, status: r.status, turn: r.turn, infoRequested: r.infoRequested, hasOffer: r.offerPrice != null })
+const stateOf = (r: Req): RequestState => ({ kind: r.kind, status: r.status, turn: r.turn, infoRequested: r.infoRequested, hasOffer: r.offerPrice != null, market: r.market, dispute: r.dispute })
 const prioRule = (r: Req) => ({ mode: r.prioMode, value: r.prioValue })
 /** Preis einer Dienstleistung mit Priorität (Angebot bzw. Gegenvorschlag) */
 const withPriority = (r: Req, base: number) => priorityPrice(base, r.priority, prioRule(r), prioRule(r))
@@ -41,7 +45,7 @@ async function balanceOf(db: Db, memberId: number) {
   return { account: !!b, balance: b?.balance ?? 0, available: availableCredits(b?.balance ?? 0, b?.held ?? 0) }
 }
 
-async function requestOf(db: Db, id: number): Promise<Req> {
+export async function requestOf(db: Db, id: number): Promise<Req> {
   const [r] = await db.select().from(s.shopRequest).where(eq(s.shopRequest.id, id)).limit(1)
   if (!r) throw new ServiceError('Diese Anfrage gibt es nicht.', 404)
   return r
@@ -52,19 +56,26 @@ export async function requestStaff(db: Db, kind: RequestKind): Promise<number[]>
   return resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: [REQUEST_PERMISSION[kind]] })
 }
 
-async function addEntry(db: Db, requestId: number, e: { authorId: number | null, role: 'buyer' | 'provider' | 'system', kind: string, text: string, price?: number | null, data?: Record<string, unknown> | null }, now: Date) {
+export async function addEntry(db: Db, requestId: number, e: { authorId: number | null, role: 'buyer' | 'provider' | 'system', kind: string, text: string, price?: number | null, data?: Record<string, unknown> | null }, now: Date) {
   await db.insert(s.shopRequestEntry).values({ requestId, authorId: e.authorId, role: e.role, kind: e.kind, text: e.text.slice(0, 4000), price: e.price ?? null, data: e.data ?? null, createdAt: now })
   await db.update(s.shopRequest).set({ updatedAt: now }).where(eq(s.shopRequest.id, requestId))
 }
 
-/** Glocke an die Gegenseite: Käufer (mit Discord „Shop“) oder Anbieter bzw. alle Bearbeiter dieser Art */
-async function tell(db: Db, r: Req, to: RequestRole, title: string, body: string, now: Date, dedupe?: string) {
+/**
+ * Glocke an die Gegenseite: Käufer (mit Discord „Shop“) oder Anbieter bzw. alle Bearbeiter dieser Art; auf dem
+ * Marktplatz ist der Anbieter ein Mitglied und bekommt dieselbe Shop-Nachricht wie ein Käufer
+ */
+export async function tell(db: Db, r: Req, to: RequestRole, title: string, body: string, now: Date, dedupe?: string) {
   if (to === 'buyer') {
     await shopNotify(db, [r.memberId], { title, body, link: requestLink(r.id), dedupeKey: dedupe }, now)
     return
   }
+  if (r.market) {
+    if (r.providerId) await shopNotify(db, [r.providerId], { title, body, link: providerLink(r), dedupeKey: dedupe }, now)
+    return
+  }
   const ids = r.providerId ? [r.providerId] : (await requestStaff(db, r.kind)).filter(id => id !== r.memberId)
-  if (ids.length) await notifyMembers(db, ids, { title, body, link: requestAdminLink(r.kind, r.id), dedupeKey: dedupe }, now)
+  if (ids.length) await notifyMembers(db, ids, { title, body, link: providerLink(r), dedupeKey: dedupe }, now)
 }
 
 /* ------------------------------------------------------------------ Anlegen */
@@ -81,7 +92,7 @@ export interface NewRequestInput {
 }
 
 /** Anfrage stellen: individuell = Preis vormerken, Dienstleistung = Anfragegebühr sofort abbuchen */
-export async function createRequest(db: Db, memberId: number, input: NewRequestInput, now = new Date()) {
+export async function createRequest(db: Db, memberId: number, input: NewRequestInput, now = new Date(), opts: { market?: boolean } = { market: true }) {
   const [p] = await db.select().from(s.shopProduct).where(eq(s.shopProduct.id, input.productId)).limit(1)
   if (!p || !productVisible(p, today(now))) throw new ServiceError('Dieses Produkt gibt es nicht (mehr).', 404)
   if (p.type !== 'custom' && p.type !== 'service') throw new ServiceError('Dieses Produkt kauft man über den Warenkorb.', 409)
@@ -95,6 +106,10 @@ export async function createRequest(db: Db, memberId: number, input: NewRequestI
   if (!access.rankOk) throw new ServiceError('Den Shop kannst du erst ab dem eingestellten Rang nutzen.', 403)
   if (kind === 'custom' && !access.steamOk) throw new ServiceError('Bitte zuerst dein Steam-Konto im Profil verknüpfen, damit das Item im Arsenal ankommt.', 403)
   const terms = termsOf(p)
+  // Marktplatz: Anbieter ist das Mitglied, das das Angebot eingestellt hat
+  const market = p.marketStatus != null
+  if (market && !opts.market) throw new ServiceError('Dieses Produkt gibt es nicht (mehr).', 404)
+  if (market && p.sellerId === memberId) throw new ServiceError('Dein eigenes Angebot kannst du nicht anfragen.', 409)
   const priority = kind === 'service' ? (input.priority ?? 'normal') : 'normal'
   if (!priorityOptions(terms).includes(priority)) throw new ServiceError('Diese Priorität gibt es bei diesem Produkt nicht.', 400)
   const st = await loadShopSettings(db)
@@ -128,10 +143,11 @@ export async function createRequest(db: Db, memberId: number, input: NewRequestI
     if (need > available) throw new ServiceError(`Nicht genug verfügbare Credits: ${formatCredits(need)} nötig, ${formatCredits(available)} verfügbar.`, 409)
     const rule = priority === 'high' ? terms.prioHigh : terms.prioLow
     const [ins] = await tx.insert(s.shopRequest).values({
-      kind, productId: p.id, productName: p.name, memberId, providerId: kind === 'service' ? terms.providerId : null, status: 'open', turn: 'provider',
+      kind, productId: p.id, productName: p.name, memberId, providerId: market ? p.sellerId : kind === 'service' ? terms.providerId : null, status: 'open', turn: 'provider',
       title, description, className: kind === 'custom' ? className : '', priority, prioMode: rule.mode, prioValue: priority === 'normal' ? 0 : rule.value,
       price, fee: kind === 'service' ? terms.requestFee : 0, rejectionFee: kind === 'custom' ? terms.rejectionFee : 0,
       giftToId, giftMessage: giftToId != null ? (input.giftMessage ?? '').trim().slice(0, 500) : '',
+      market, marketFeePct: market ? st.marketFeePct : 0,
       refundPct: terms.planningRefundPct, linkItem: terms.linkItem, maxRounds: terms.maxRounds ?? st.requestRounds,
       deadlineDays: terms.deadlineDays ?? st.requestDeadlineDays, dueAt: new Date(now.getTime() + (terms.deadlineDays ?? st.requestDeadlineDays) * 86_400_000),
       createdAt: now, updatedAt: now,
@@ -151,7 +167,7 @@ export async function createRequest(db: Db, memberId: number, input: NewRequestI
     return rid
   })
   const r = await requestOf(db, id)
-  await tell(db, r, 'provider', `Neue Anfrage: ${KIND_LABEL[kind]}`, `„${title}“ (${p.name})${kind === 'service' && priority !== 'normal' ? `, Priorität ${priorityLabel(priority)}` : ''}.`, now, `request-new:${id}`)
+  await tell(db, r, 'provider', market ? 'Neuer Auftrag auf dem Marktplatz' : `Neue Anfrage: ${KIND_LABEL[kind]}`, `„${title}“ (${p.name})${kind === 'service' && priority !== 'normal' ? `, Priorität ${priorityLabel(priority)}` : ''}.`, now, `request-new:${id}`)
   return { id }
 }
 
@@ -188,6 +204,8 @@ function summaryOf(r: Req, names: Map<number, string>) {
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
     closedAt: r.closedAt?.toISOString() ?? null,
+    market: r.market,
+    dispute: r.dispute,
   }
 }
 
@@ -195,12 +213,16 @@ function summaryOf(r: Req, names: Map<number, string>) {
 function viewerActions(r: Req, viewer: RequestActor, role: RequestRole): RequestAction[] {
   if (role === 'buyer') return viewer.id === r.memberId ? requestActions(stateOf(r), 'buyer') : []
   if (!canProvide(r, viewer)) return []
+  // Marktplatz: nur der Anbieter selbst handelt; Prüfer und Streitklärer kommentieren (Streit klären: shop-market.ts)
+  if (r.market && r.providerId !== viewer.id) return CLOSED_REQUEST_STATUSES.includes(r.status) ? [] : ['comment']
   // Bei einer zugeteilten Dienstleistung handeln nur die zuständige Person und Superuser; andere Bearbeiter kommentieren
   if (r.kind === 'service' && r.providerId && r.providerId !== viewer.id && !viewer.isSuperuser) return CLOSED_REQUEST_STATUSES.includes(r.status) ? [] : ['comment']
   return requestActions(stateOf(r), 'provider', r.kind === 'custom' || r.providerId != null)
 }
 
 function canProvide(r: Req, viewer: RequestActor) {
+  if (r.market && r.memberId === viewer.id) return false
+  if (r.market) return r.providerId === viewer.id || viewer.isSuperuser || viewer.permissions.includes('shop.services') || viewer.permissions.includes('shop.purchases')
   return viewer.isSuperuser || viewer.permissions.includes(REQUEST_PERMISSION[r.kind]) || r.providerId === viewer.id
 }
 
@@ -240,7 +262,19 @@ export async function requestView(db: Db, id: number, viewer: RequestActor, role
     giftTo: r.giftToId != null ? (await namesOf(db, [r.giftToId])).get(r.giftToId) ?? 'gelöscht' : null,
     giftMessage: r.giftMessage,
     /** Was ein Storno durch den Käufer jetzt zurückgäbe */
-    cancelRefund: r.kind === 'service' ? serviceCancelRefund(r, 'buyer') : 0,
+    cancelRefund: r.market ? marketCancel(r, 'buyer').buyer : r.kind === 'service' ? serviceCancelRefund(r, 'buyer') : 0,
+    /** Marktplatz: Gebühr, gehaltener Betrag, Aufteilung bei Storno und Abschluss, Streit */
+    marketInfo: r.market
+      ? {
+          feePct: r.marketFeePct,
+          escrow: escrowOf(r),
+          payout: r.payout,
+          fee: r.marketFee,
+          cancelBuyer: marketCancel(r, 'buyer'),
+          complete: completeSplit(escrowOf(r), r.marketFeePct),
+          disputeAt: r.disputeAt?.toISOString() ?? null,
+        }
+      : null,
     entries: entries.map(e => ({
       id: e.id, role: e.role, kind: e.kind, text: e.text, price: e.price, data: e.data as Record<string, unknown> | null,
       author: e.authorId ? names.get(e.authorId) ?? 'gelöscht' : 'Portal', at: e.createdAt.toISOString(),
@@ -264,6 +298,8 @@ export async function requestsAdmin(db: Db, kind: RequestKind, viewer: RequestAc
   const closed = [...CLOSED_REQUEST_STATUSES]
   const where = and(
     eq(s.shopRequest.kind, kind),
+    // Marktplatz-Aufträge laufen zwischen Mitgliedern (Adminpanel › Shop › Marktplatz)
+    eq(s.shopRequest.market, false),
     filter === 'closed' ? inArray(s.shopRequest.status, closed) : sql`${s.shopRequest.status} NOT IN (${sql.join(closed.map(c => sql`${c}`), sql`, `)})`,
     filter === 'mine' ? eq(s.shopRequest.providerId, viewer.id) : undefined,
   )
@@ -298,9 +334,12 @@ export interface RequestActionInput {
 }
 
 /** Stand nur ändern, wenn er sich seit dem Laden nicht geändert hat (gleichzeitige Klicks) */
-async function move(db: Db, r: Req, set: Partial<typeof s.shopRequest.$inferInsert>, now: Date) {
+export async function move(db: Db, r: Req, set: Partial<typeof s.shopRequest.$inferInsert>, now: Date) {
   const [res] = await db.update(s.shopRequest).set({ ...set, updatedAt: now })
-    .where(and(eq(s.shopRequest.id, r.id), eq(s.shopRequest.status, r.status), eq(s.shopRequest.turn, r.turn), eq(s.shopRequest.round, r.round)))
+    .where(and(
+      eq(s.shopRequest.id, r.id), eq(s.shopRequest.status, r.status), eq(s.shopRequest.turn, r.turn), eq(s.shopRequest.round, r.round),
+      r.dispute ? eq(s.shopRequest.dispute, r.dispute) : isNull(s.shopRequest.dispute),
+    ))
   if (!(res as unknown as { affectedRows: number }).affectedRows) throw new ServiceError('Die Anfrage hat sich inzwischen geändert. Bitte neu laden.', 409)
 }
 
@@ -358,6 +397,47 @@ async function closeRejected(db: Db, r: Req, reason: string, opts: { fee: boolea
   return fee
 }
 
+/* ------------------------------------------------------------------ Marktplatz (Paket 6) */
+
+/** Aufteilung bei Storno jetzt (gehaltener Betrag, Erstattungsanteil des Angebots, Gebühr laut Stand beim Anfragen) */
+export const marketCancel = (r: Req, by: RequestRole) => cancelSplit({ status: r.status, escrow: escrowOf(r), refundPct: r.refundPct, feePct: r.marketFeePct }, by)
+
+/** Wer auf dem Marktplatz Streit klärt (Einstellung): Personen mit dem Recht oder nur Superuser */
+export async function marketMediatorIds(db: Db): Promise<number[]> {
+  const st = await loadShopSettings(db)
+  if (st.marketMediator !== 'superuser') return resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: [st.marketMediator] })
+  const su = await db.select({ id: s.member.id }).from(s.member).where(eq(s.member.isSuperuser, true))
+  return resolveAudience(db, { careerIds: [], postIds: [], memberIds: su.map(x => x.id), permissions: [] })
+}
+
+/** Glocke an alle, die Streit klären dürfen, außer den Beteiligten */
+export async function tellMediators(db: Db, r: Req, title: string, body: string, now: Date, dedupe?: string) {
+  const ids = (await marketMediatorIds(db)).filter(id => id !== r.memberId && id !== r.providerId)
+  if (ids.length) await notifyMembers(db, ids, { title, body, link: marketAdminLink(r.id), dedupeKey: dedupe }, now)
+}
+
+/**
+ * Marktplatz: gehaltenen Betrag aufteilen (Käufer zurück, Anbieter nach Gebühr) und den Stand im selben Zug setzen.
+ * Gibt es den Anbieter nicht mehr, bekommt der Käufer alles. `why` macht die Buchungen eindeutig.
+ */
+export async function settleMarket(db: Db, r: Req, split: MarketSplit, set: Partial<typeof s.shopRequest.$inferInsert>, why: 'cancel' | 'done' | 'resolve', actorId: number | null, now: Date): Promise<MarketSplit> {
+  const sp = r.providerId ? split : { buyer: split.buyer + split.seller + split.fee, seller: 0, fee: 0 }
+  await db.transaction(async (tx) => {
+    await move(tx, r, { ...set, refunded: r.refunded + sp.buyer, payout: r.payout + sp.seller, marketFee: r.marketFee + sp.fee }, now)
+    if (sp.buyer > 0) await book(tx, { memberId: r.memberId, amount: sp.buyer, source: 'refund', ref: REF(r.id), note: `Marktplatz: ${r.title}`, dedupeKey: `market-${why}-b:${r.id}` }, now)
+    if (sp.seller > 0) await book(tx, { memberId: r.providerId!, amount: sp.seller, source: 'market', ref: REF(r.id), note: `Marktplatz: ${r.title}${sp.fee ? ` (Gebühr ${formatCredits(sp.fee)})` : ''}`, dedupeKey: `market-${why}-s:${r.id}` }, now)
+  })
+  if (sp.seller > 0) {
+    await logPurchase(db, { memberId: r.providerId, action: 'market.payout', actorId, amount: sp.seller, note: `Marktplatz-Auszahlung: ${r.title}`, data: { requestId: r.id, fee: sp.fee, buyerId: r.memberId } }, now)
+  }
+  return sp
+}
+
+const splitText = (sp: MarketSplit) => [
+  sp.buyer ? `${formatCredits(sp.buyer)} Credits zurück an den Käufer` : '',
+  sp.seller ? `${formatCredits(sp.seller)} Credits an den Anbieter${sp.fee ? ` (Gebühr ${formatCredits(sp.fee)})` : ''}` : '',
+].filter(Boolean).join(', ')
+
 /**
  * Einen Schritt ausführen. `role` sagt, als wer: buyer = über /api/shop/requests (nur die eigene Anfrage),
  * provider = über das Adminpanel (Recht der Art, Superuser bzw. zuständige Person).
@@ -392,6 +472,18 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
         await closeRejected(db, r, comment || 'vom Käufer storniert', { fee: false, actorId: actor.id, status: 'cancelled' }, now)
         await addEntry(db, r.id, { ...me, kind: 'cancel', text: comment || 'Storniert.' }, now)
         await tell(db, r, 'provider', 'Anfrage storniert', `${t} wurde vom Käufer storniert.`, now)
+        break
+      }
+      if (r.market) {
+        const sp = await settleMarket(db, r, marketCancel(r, role), {
+          status: 'cancelled', dueAt: null, closedAt: now, dispute: null,
+          closeReason: (comment || (role === 'buyer' ? 'vom Käufer storniert' : 'vom Anbieter storniert')).slice(0, 512),
+        }, 'cancel', actor.id, now)
+        await addEntry(db, r.id, { ...me, kind: 'cancel', text: comment || 'Storniert.', price: sp.buyer || null, data: { ...sp } }, now)
+        await logPurchase(db, { memberId: r.memberId, action: 'request.cancelled', actorId: actor.id, amount: sp.buyer || null, note: `${r.title}: ${role === 'buyer' ? 'Käufer' : 'Anbieter'} storniert (Marktplatz)`, data: { requestId: r.id, ...sp } }, now)
+        const money = splitText(sp)
+        await tell(db, r, other, 'Auftrag storniert', `${t} wurde ${role === 'buyer' ? 'vom Käufer' : 'vom Anbieter'} storniert${money ? `: ${money}` : ''}.${comment ? ` ${comment}` : ''}`, now)
+        if (r.dispute) await tellMediators(db, r, 'Streit erledigt', `${t} wurde storniert, der Streit ist damit erledigt.`, now)
         break
       }
       const refund = serviceCancelRefund(r, role)
@@ -458,6 +550,10 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
       const estimate = (input.estimate ?? '').trim()
       if (!estimate) throw new ServiceError('Bitte die geschätzte Zeit angeben.', 400)
       if (roundsExhausted(r.round, r.maxRounds)) throw new ServiceError(`Es gibt keine Runde mehr (höchstens ${r.maxRounds}).`, 409)
+      if (r.market) {
+        const max = (await loadShopSettings(db)).marketMaxPrice
+        if (withPriority(r, price) > max) throw new ServiceError(`Auf dem Marktplatz höchstens ${formatCredits(max)} Credits.`, 400)
+      }
       await move(db, r, { offerPrice: price, offerEstimate: estimate.slice(0, 128), turn: 'buyer', round: r.round + 1, infoRequested: false, providerId: r.providerId ?? actor.id, dueAt: due(r, now), remindedAt: null }, now)
       const total = withPriority(r, price)
       await addEntry(db, r.id, { ...me, kind: 'offer', text: comment, price, data: { estimate, total } }, now)
@@ -507,7 +603,9 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
       if (r.productId) await db.update(s.shopProduct).set({ sold: sql`${s.shopProduct.sold} + 1` }).where(eq(s.shopProduct.id, r.productId))
       await addEntry(db, r.id, { ...me, kind: 'agree', text: comment || 'Angebot angenommen.', price: total }, now)
       await logPurchase(db, { memberId: r.memberId, action: 'request.agreed', actorId: actor.id, amount: total, note: `Dienstleistung vereinbart: ${r.title}`, data: { requestId: r.id } }, now)
-      await tell(db, r, 'provider', 'Angebot angenommen', `${t}: ${formatCredits(total)} Credits sind bezahlt. Jetzt planen.`, now)
+      await tell(db, r, 'provider', 'Angebot angenommen', r.market
+        ? `${t}: ${formatCredits(total)} Credits sind bezahlt und liegen beim Portal, bis du abschließt. Jetzt planen.`
+        : `${t}: ${formatCredits(total)} Credits sind bezahlt. Jetzt planen.`, now)
       break
     }
     case 'steps': {
@@ -538,6 +636,14 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
       break
     }
     case 'complete': {
+      if (r.market) {
+        const sp = await settleMarket(db, r, completeSplit(escrowOf(r), r.marketFeePct), { status: 'done', closedAt: now }, 'done', actor.id, now)
+        await addEntry(db, r.id, { ...me, kind: 'complete', text: comment || 'Abgeschlossen.' }, now)
+        if (sp.seller || sp.fee) await addEntry(db, r.id, { authorId: null, role: 'system', kind: 'payout', text: `${splitText(sp)}.`, price: sp.seller, data: { ...sp } }, now)
+        await logPurchase(db, { memberId: r.memberId, action: 'request.done', actorId: actor.id, note: `Marktplatz-Auftrag abgeschlossen: ${r.title}`, data: { requestId: r.id } }, now)
+        await tell(db, r, 'buyer', 'Auftrag abgeschlossen', `${t} ist fertig.${comment ? ` ${comment.slice(0, 120)}` : ''}`, now, `request-done:${r.id}`)
+        break
+      }
       const classNames = [...new Set((input.classNames ?? []).map(c => c.trim()).filter(Boolean))]
       if (classNames.length && !r.linkItem) throw new ServiceError('Bei diesem Produkt wird kein Item verknüpft.', 400)
       const bad = classNames.find(c => !/^[\w.-]{1,255}$/.test(c))
@@ -555,6 +661,22 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
       await addEntry(db, r.id, { ...me, kind: 'complete', text: comment || 'Abgeschlossen.', data: classNames.length ? { classNames } : null }, now)
       await logPurchase(db, { memberId: r.memberId, action: 'request.done', actorId: actor.id, note: `Dienstleistung abgeschlossen: ${r.title}`, data: { requestId: r.id } }, now)
       await tell(db, r, 'buyer', 'Dienstleistung abgeschlossen', `${t} ist fertig.${classNames.length ? ' Das Item steht in deiner Bibliothek.' : ''}${comment ? ` ${comment.slice(0, 120)}` : ''}`, now, `request-done:${r.id}`)
+      break
+    }
+    /* ---------------- Marktplatz: Streit */
+    case 'dispute': {
+      const text = need(input.comment, 'eine Beschreibung des Problems')
+      await move(db, r, { dispute: role, disputeAt: now }, now)
+      await addEntry(db, r.id, { ...me, kind: 'dispute', text }, now)
+      await tell(db, r, other, 'Streit gemeldet', `${t}: ${text.slice(0, 160)} Bis zur Klärung geht nur noch Kommentieren.`, now)
+      await tellMediators(db, r, 'Streit auf dem Marktplatz', `${t} (${role === 'buyer' ? 'Käufer' : 'Anbieter'} meldet): ${text.slice(0, 160)}`, now, `market-dispute:${r.id}:${now.toISOString()}`)
+      break
+    }
+    case 'undispute': {
+      await move(db, r, { dispute: null, disputeAt: null }, now)
+      await addEntry(db, r.id, { ...me, kind: 'undispute', text: comment || 'Streit zurückgezogen.' }, now)
+      await tell(db, r, other, 'Streit zurückgezogen', `${t}: es geht normal weiter.`, now)
+      await tellMediators(db, r, 'Streit zurückgezogen', `${t}: der Streit wurde zurückgezogen.`, now)
       break
     }
     default:

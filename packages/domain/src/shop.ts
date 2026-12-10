@@ -71,7 +71,24 @@ export interface ShopSettings {
   giftFeePct: number
   /** Geschenke: unbeantwortet nach so vielen Tagen abgelehnt */
   giftExpiryDays: number
+  /** Marktplatz (Paket 6): Gebühr in Prozent auf das, was der Anbieter bekommt (geht verloren) */
+  marketFeePct: number
+  /** Marktplatz: Höchstpreis je Angebot und je vereinbartem Preis */
+  marketMaxPrice: number
+  /** Marktplatz: was angeboten werden darf (Text für Anbieter und Prüfer) */
+  marketRules: string
+  /** Marktplatz: wer Streit klärt */
+  marketMediator: MarketMediator
 }
+
+/** Wer auf dem Marktplatz Streit klärt: ein Recht oder nur Superuser */
+export const MARKET_MEDIATORS = [
+  { key: 'shop.purchases', label: 'Käufe bestätigen und erstatten' },
+  { key: 'shop.services', label: 'Dienstleistungen verwalten' },
+  { key: 'superuser', label: 'nur Superuser' },
+] as const
+export type MarketMediator = (typeof MARKET_MEDIATORS)[number]['key']
+export const DEFAULT_MARKET_RULES = 'Nur Dienstleistungen für Arma 3, zum Beispiel Reskins, Missionsbau, Skripte oder Ausbildung. Kein Echtgeld, keine Inhalte Dritter ohne Erlaubnis.'
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   minRankId: null,
@@ -85,6 +102,10 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   giftCreditsMonthly: 500,
   giftFeePct: 0,
   giftExpiryDays: 14,
+  marketFeePct: 10,
+  marketMaxPrice: 1000,
+  marketRules: DEFAULT_MARKET_RULES,
+  marketMediator: 'shop.purchases',
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => {
@@ -109,6 +130,10 @@ export function normalizeShopSettings(raw: unknown): ShopSettings {
     giftCreditsMonthly: int(r.giftCreditsMonthly, DEFAULT_SHOP_SETTINGS.giftCreditsMonthly, 0, 1_000_000),
     giftFeePct: int(r.giftFeePct, DEFAULT_SHOP_SETTINGS.giftFeePct, 0, 100),
     giftExpiryDays: int(r.giftExpiryDays, DEFAULT_SHOP_SETTINGS.giftExpiryDays, 1, 90),
+    marketFeePct: int(r.marketFeePct, DEFAULT_SHOP_SETTINGS.marketFeePct, 0, 100),
+    marketMaxPrice: int(r.marketMaxPrice, DEFAULT_SHOP_SETTINGS.marketMaxPrice, 1, 1_000_000),
+    marketRules: typeof r.marketRules === 'string' ? r.marketRules.trim().slice(0, 2000) : DEFAULT_SHOP_SETTINGS.marketRules,
+    marketMediator: MARKET_MEDIATORS.some(m => m.key === r.marketMediator) ? r.marketMediator as MarketMediator : DEFAULT_SHOP_SETTINGS.marketMediator,
   }
 }
 
@@ -211,9 +236,13 @@ export function seasonState(p: { type: string, availableFrom: string | null, ava
   return 'open'
 }
 
-/** Im Shop zu sehen? Deaktivierte nie, saisonale außerhalb des Fensters je nach Einstellung */
-export function productVisible(p: { status: string, type: string, availableFrom: string | null, availableTo: string | null, hiddenOutside: boolean }, today: string): boolean {
+/**
+ * Im Shop zu sehen? Deaktivierte nie, saisonale außerhalb des Fensters je nach Einstellung, Marktplatz-Angebote nur
+ * freigegeben und solange es den Anbieter gibt
+ */
+export function productVisible(p: { status: string, type: string, availableFrom: string | null, availableTo: string | null, hiddenOutside: boolean, marketStatus?: string | null, sellerId?: number | null }, today: string): boolean {
   if (p.status !== 'active') return false
+  if (p.marketStatus != null && (p.marketStatus !== 'approved' || p.sellerId == null)) return false
   const st = seasonState(p, today)
   return st === 'always' || st === 'open' || !p.hiddenOutside
 }

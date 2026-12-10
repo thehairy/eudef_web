@@ -3,7 +3,8 @@
  * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
  * Anfragen (individuelle Items und Dienstleistungen verhandeln und verfolgen; Schalter shop.requests),
  * Geschenke (annehmen, ablehnen, Credits verschenken; Schalter shop.gifts), Kontoauszug (Buchungen und Vormerkungen)
- * und Meilensteine mit eigenem Fortschritt (Schalter shop.credits) sowie Spenden (Schalter shop.donations).
+ * und Meilensteine mit eigenem Fortschritt (Schalter shop.credits), Spenden (Schalter shop.donations) und Marktplatz
+ * (eigene Angebote und Aufträge an mich; Schalter shop.market).
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
@@ -14,12 +15,14 @@ const on = computed(() => credits.value || donations.value)
 const shop = useFeature('shop.catalog')
 const requests = useFeature('shop.requests')
 const gifts = useFeature('shop.gifts')
+const market = useFeature('shop.market')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'items' | 'anfragen' | 'geschenke' | 'konto' | 'meilensteine' | 'spenden'
+type Tab = 'items' | 'anfragen' | 'marktplatz' | 'geschenke' | 'konto' | 'meilensteine' | 'spenden'
 const tabs = computed(() => [
   ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
   ...(shop.value && requests.value ? [{ key: 'anfragen' as const, label: 'Anfragen' }] : []),
+  ...(shop.value && requests.value && market.value ? [{ key: 'marktplatz' as const, label: 'Marktplatz' }] : []),
   ...(gifts.value ? [{ key: 'geschenke' as const, label: 'Geschenke' }] : []),
   ...(credits.value ? [{ key: 'konto' as const, label: 'Kontoauszug' }, { key: 'meilensteine' as const, label: 'Meilensteine' }] : []),
   ...(donations.value ? [{ key: 'spenden' as const, label: 'Spenden' }] : []),
@@ -57,6 +60,7 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           v-else-if="tab === 'anfragen'"
           role="buyer"
         />
+        <ShopMarket v-else-if="tab === 'marktplatz'" />
         <ShopGifts v-else-if="tab === 'geschenke'" />
         <CreditsStatement
           v-else-if="tab === 'konto'"

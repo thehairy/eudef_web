@@ -174,10 +174,19 @@ export const shopProduct = mysqlTable('shop_product', {
   prioLowValue: int({ unsigned: true }).notNull().default(0),
   linkItem: boolean().notNull().default(true),
   sort: int({ unsigned: true }).notNull().default(0),
+  /**
+   * Paket 6, Marktplatz: Angebot eines Mitglieds (Dienstleistung, Anbieter = Verkäufer). Erscheint nur freigegeben;
+   * jede Änderung setzt es zurück auf „wartet“. Ohne Verkäufer (gelöscht) nie sichtbar.
+   */
+  sellerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  marketStatus: mysqlEnum(['pending', 'approved', 'rejected']),
+  marketNote: varchar({ length: 512 }).notNull().default(''),
+  marketReviewedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  marketReviewedAt: instant(),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, t => [index('shop_product_status_idx').on(t.status, t.type)])
+}, t => [index('shop_product_status_idx').on(t.status, t.type), index('shop_product_seller_idx').on(t.sellerId)])
 
 export const shopProductClass = mysqlTable('shop_product_class', {
   productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
@@ -334,6 +343,14 @@ export const shopRequest = mysqlTable('shop_request', {
   giftToId: fk().references(() => member.id, { onDelete: 'set null' }),
   giftMessage: varchar({ length: 500 }).notNull().default(''),
   prereleaseUrl: varchar({ length: 512 }).notNull().default(''),
+  /** Paket 6, Marktplatz: Gebühr in Prozent (Stand beim Anfragen), Auszahlung an den Anbieter und verlorene Gebühr */
+  market: flag(),
+  marketFeePct: int({ unsigned: true }).notNull().default(0),
+  payout: int().notNull().default(0),
+  marketFee: int().notNull().default(0),
+  /** Marktplatz: offener Streit (wer ihn gemeldet hat) */
+  dispute: mysqlEnum(['buyer', 'provider']),
+  disputeAt: instant(),
   closedAt: instant(),
   closeReason: varchar({ length: 512 }).notNull().default(''),
   createdAt: createdAt(),
@@ -342,6 +359,7 @@ export const shopRequest = mysqlTable('shop_request', {
   index('shop_request_member_idx').on(t.memberId, t.status),
   index('shop_request_kind_idx').on(t.kind, t.status, t.dueAt),
   index('shop_request_provider_idx').on(t.providerId, t.status),
+  index('shop_request_market_idx').on(t.market, t.status),
 ])
 
 /** Verlauf einer Anfrage: Kommentare, Angebote, Gegenvorschläge, Limitierungen, Statuswechsel (nur Anfügen) */

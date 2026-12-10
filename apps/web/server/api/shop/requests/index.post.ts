@@ -10,5 +10,7 @@ export default defineEventHandler(async (event) => {
   if (body.giftToId != null && !await featureEnabled(db, 'shop.gifts', { id: auth.memberId, isSuperuser: auth.card.isSuperuser })) {
     throw createError({ statusCode: 403, statusMessage: 'Geschenke sind noch nicht freigeschaltet.' })
   }
-  return runService(() => createRequest(db, auth.memberId, body))
+  const viewer = { id: auth.memberId, isSuperuser: auth.card.isSuperuser }
+  const market = await featureEnabled(db, 'shop.market', viewer)
+  return runService(() => createRequest(db, auth.memberId, body, new Date(), { market }))
 })

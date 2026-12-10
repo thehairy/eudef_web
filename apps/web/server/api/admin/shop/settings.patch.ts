@@ -13,6 +13,10 @@ const Body = z.object({
   giftCreditsMonthly: z.number().int().min(0).max(1_000_000).optional(),
   giftFeePct: z.number().int().min(0).max(100).optional(),
   giftExpiryDays: z.number().int().min(1).max(90).optional(),
+  marketFeePct: z.number().int().min(0).max(100).optional(),
+  marketMaxPrice: z.number().int().min(1).max(1_000_000).optional(),
+  marketRules: z.string().max(2000).optional(),
+  marketMediator: z.enum(['shop.purchases', 'shop.services', 'superuser']).optional(),
 })
 
 /** Shop-Einstellungen speichern (nur Superuser) */
