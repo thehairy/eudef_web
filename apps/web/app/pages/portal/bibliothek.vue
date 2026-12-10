@@ -1,17 +1,22 @@
 <script setup lang="ts">
 /*
- * 08.1 Meine Bibliothek (Punkteshop). Paket 2: Reiter Kontoauszug mit Buchungen und Vormerkungen und Meilensteine mit eigenem Fortschritt; die Bibliothek der
- * gekauften Items folgt mit dem Katalog (Paket 3). Sichtbar mit dem Feature-Schalter shop.credits.
+ * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
+ * Kontoauszug (Buchungen und Vormerkungen) und Meilensteine mit eigenem Fortschritt. Sichtbar mit dem Schalter shop.credits.
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
 
 const on = useFeature('shop.credits')
+const shop = useFeature('shop.catalog')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'konto' | 'meilensteine'
-const tabs: { key: Tab, label: string }[] = [{ key: 'konto', label: 'Kontoauszug' }, { key: 'meilensteine', label: 'Meilensteine' }]
-const tab = ref<Tab>(tabs.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : 'konto')
+type Tab = 'items' | 'konto' | 'meilensteine'
+const tabs = computed(() => [
+  ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
+  { key: 'konto' as const, label: 'Kontoauszug' },
+  { key: 'meilensteine' as const, label: 'Meilensteine' },
+])
+const tab = ref<Tab>(tabs.value.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : tabs.value[0]!.key)
 watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
 </script>
 
@@ -36,8 +41,12 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           label="Meine Bibliothek"
           testid-prefix="library-tab-"
         />
+        <ShopLibrary
+          v-if="tab === 'items'"
+          url="/api/shop/library"
+        />
         <CreditsStatement
-          v-if="tab === 'konto'"
+          v-else-if="tab === 'konto'"
           url="/api/credits/statement"
         />
         <CreditsMyMilestones v-else />

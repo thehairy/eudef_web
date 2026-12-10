@@ -610,6 +610,13 @@
       "when": 1796857735043,
       "tag": "0089_credits",
       "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "5",
+      "when": 1796860169850,
+      "tag": "0090_shop",
+      "breakpoints": true
     }
   ]
 }

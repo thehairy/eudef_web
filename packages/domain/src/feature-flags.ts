@@ -62,6 +62,13 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.catalog',
+    title: 'Punkteshop: Shop und Bibliothek',
+    description: 'Navigation „08 Shop“ mit Katalog und Warenkorb, Kaufen und unter Meine Bibliothek der Reiter Items (Abos verlängern, zurückgeben). Braucht Credits (shop.credits). Die Seiten Adminpanel › Shop › Katalog und Käufe hängen nur an ihren Rechten.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -141,6 +148,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
+  { key: 'shop.catalog', path: /^\/api\/shop(?:\?|\/|$)/ },
 ]
 
 /** Schalter, hinter dem ein API-Pfad liegt (null = keiner) */

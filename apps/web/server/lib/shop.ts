@@ -1,0 +1,408 @@
+/**
+ * Punkteshop, Paket 3: Einstellungen, Katalog (Produkte und Tags verwalten), Shop-Ansicht für Mitglieder, Warenkorb
+ * und Kauf. Ein Warenkorb ist eine Buchung (alles oder nichts): Produkte ohne Bestätigungspflicht werden in derselben
+ * Transaktion abgebucht und sofort aktiv, Produkte mit Bestätigungspflicht werden vorgemerkt. Die Spieler-Items kommen
+ * über den Spiegel in shop-arma.ts in die Arma-DB, Bibliothek, Abos und Rückgabe stehen in shop-library.ts.
+ * Regeln: @eudef/domain shop.ts.
+ */
+import { and, asc, desc, eq, inArray, schema as s, sql } from '@eudef/db'
+import {
+  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
+  trialApplies, type WeaponScope,
+} from '@eudef/domain'
+import { book, loadCreditsSettings, placeHold } from './credits.ts'
+import { type Actor, ServiceError } from './member-admin.ts'
+import { notifyMembers, resolveAudience } from './notifications.ts'
+import { type Db, loadRanks, today } from './people.ts'
+
+/* ------------------------------------------------------------------ Einstellungen */
+
+export async function loadShopSettings(db: Db): Promise<ShopSettings> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, SHOP_SETTING)).limit(1)
+  return normalizeShopSettings(row?.value)
+}
+
+export async function saveShopSettings(db: Db, actor: Actor, patch: Partial<ShopSettings>): Promise<ShopSettings> {
+  const before = await loadShopSettings(db)
+  if (patch.minRankId != null && !(await loadRanks(db)).byId.has(patch.minRankId)) throw new ServiceError('Diesen Rang gibt es nicht mehr.', 400)
+  const next = normalizeShopSettings({ ...before, ...patch })
+  await db.insert(s.setting).values({ key: SHOP_SETTING, value: next, updatedById: actor.id }).onDuplicateKeyUpdate({ set: { value: next, updatedById: actor.id } })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.settings', entity: 'setting', entityId: SHOP_SETTING, data: { ...next } })
+  return next
+}
+
+/** Darf die Person den Shop nutzen? Shop ab Rang (Standard Jäger), aktiv, kein Platzhalter; Steam getrennt geprüft */
+export async function shopAccess(db: Db, memberId: number, settings?: ShopSettings) {
+  const st = settings ?? await loadShopSettings(db)
+  const [ranks, [m], [steam]] = await Promise.all([
+    loadRanks(db),
+    db.select({ kind: s.member.kind, rankId: s.member.rankId, dischargedOn: s.member.dischargedOn }).from(s.member).where(eq(s.member.id, memberId)).limit(1),
+    db.select({ id: s.externalIdentity.externalId }).from(s.externalIdentity).where(and(eq(s.externalIdentity.memberId, memberId), eq(s.externalIdentity.provider, 'steam'))).limit(1),
+  ])
+  const min = st.minRankId ? ranks.byId.get(st.minRankId) : ranks.list.find(r => r.name === TAKEOVER_RANK_DEFAULT)
+  const own = m?.rankId ? ranks.byId.get(m.rankId) : undefined
+  const rankOk = !!m && m.kind === 'person' && !m.dischargedOn && !!own && (!min || own.key >= min.key)
+  return { rankOk, steamOk: !st.requireSteam || !!steam, steamLinked: !!steam, minRank: min?.name ?? null, settings: st }
+}
+
+/** Personen mit dem Recht „Käufe bestätigen und erstatten“ (und Superuser) */
+export async function purchaseStaff(db: Db): Promise<number[]> {
+  return resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['shop.purchases'] })
+}
+
+/** Eintrag im Kaufprotokoll (nur Anfügen) */
+export async function logPurchase(db: Db, e: { memberId: number | null, purchaseId?: number | null, itemId?: number | null, action: string, actorId?: number | null, amount?: number | null, note?: string, data?: unknown }, now = new Date()) {
+  await db.insert(s.shopPurchaseLog).values({
+    memberId: e.memberId, purchaseId: e.purchaseId ?? null, itemId: e.itemId ?? null, action: e.action, actorId: e.actorId ?? null,
+    amount: e.amount ?? null, note: (e.note ?? '').slice(0, 512), data: e.data ?? null, at: now,
+  })
+}
+
+/* ------------------------------------------------------------------ Produkte laden */
+
+export type ProductRow = typeof s.shopProduct.$inferSelect
+
+const poolsOf = (v: string) => v.split(',').map(x => x.trim()).filter(Boolean)
+
+async function productExtras(db: Db, ids: number[]) {
+  if (!ids.length) return { classes: new Map<number, string[]>(), tags: new Map<number, number[]>() }
+  const [cls, tags] = await Promise.all([
+    db.select().from(s.shopProductClass).where(inArray(s.shopProductClass.productId, ids)).orderBy(asc(s.shopProductClass.sort), asc(s.shopProductClass.className)),
+    db.select().from(s.shopProductTag).where(inArray(s.shopProductTag.productId, ids)),
+  ])
+  const classes = new Map<number, string[]>()
+  for (const c of cls) classes.set(c.productId, [...classes.get(c.productId) ?? [], c.className])
+  const tagMap = new Map<number, number[]>()
+  for (const t of tags) tagMap.set(t.productId, [...tagMap.get(t.productId) ?? [], t.tagId])
+  return { classes, tags: tagMap }
+}
+
+export async function listTags(db: Db) {
+  return db.select().from(s.shopTag).orderBy(asc(s.shopTag.sort), asc(s.shopTag.name))
+}
+
+function draftOf(p: ProductRow, classNames: string[], tagIds: number[]): ProductDraft {
+  return {
+    name: p.name, description: p.description, type: p.type, tagIds, classNames, scope: p.scope, scopeClasses: poolsOf(p.scopeClasses),
+    alwaysAllowed: p.alwaysAllowed, price: p.price, minPrice: p.minPrice, maxPrice: p.maxPrice, limitPerMember: p.limitPerMember, stock: p.stock,
+    requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, confirm: p.confirm, confirmDays: p.confirmDays, returnable: p.returnable,
+    returnDays: p.returnDays, refundMode: p.refundMode, refundValue: p.refundValue, periodDays: p.periodDays, trialDays: p.trialDays, trialOnce: p.trialOnce,
+    resumeMode: p.resumeMode, availableFrom: p.availableFrom, availableTo: p.availableTo, hiddenOutside: p.hiddenOutside,
+  }
+}
+
+/* ------------------------------------------------------------------ Katalog verwalten (Recht shop.catalog) */
+
+/** Alle Produkte mit Formularwerten, Tags, verkauften und aktiven Stück */
+export async function catalogAdmin(db: Db) {
+  const [products, tags, credits] = await Promise.all([
+    db.select().from(s.shopProduct).orderBy(asc(s.shopProduct.status), asc(s.shopProduct.sort), asc(s.shopProduct.name)),
+    listTags(db),
+    loadCreditsSettings(db),
+  ])
+  const ids = products.map(p => p.id)
+  const [{ classes, tags: tagMap }, owners] = await Promise.all([
+    productExtras(db, ids),
+    ids.length
+      ? db.select({ productId: s.shopPurchaseItem.productId, n: sql<number>`COUNT(*)`.mapWith(Number) }).from(s.shopPurchaseItem)
+          .where(and(inArray(s.shopPurchaseItem.productId, ids), inArray(s.shopPurchaseItem.status, ['pending', 'active', 'paused']))).groupBy(s.shopPurchaseItem.productId)
+      : [],
+  ])
+  const day = today()
+  return {
+    currency: credits.currency,
+    tags,
+    products: products.map(p => ({
+      id: p.id,
+      status: p.status,
+      sold: p.sold,
+      owners: owners.find(o => o.productId === p.id)?.n ?? 0,
+      season: seasonText(p, day),
+      draft: draftOf(p, classes.get(p.id) ?? [], tagMap.get(p.id) ?? []),
+    })),
+  }
+}
+
+async function checkProductRefs(db: Db, id: number | null, d: ProductDraft) {
+  if (d.tagIds.length) {
+    const found = await db.select({ id: s.shopTag.id }).from(s.shopTag).where(inArray(s.shopTag.id, d.tagIds))
+    if (found.length !== new Set(d.tagIds).size) throw new ServiceError('Einen der Tags gibt es nicht mehr.', 400)
+  }
+  if (d.requiresProductId != null) {
+    if (d.requiresProductId === id) throw new ServiceError('Ein Produkt kann nicht sich selbst voraussetzen.', 400)
+    const [req] = await db.select({ id: s.shopProduct.id }).from(s.shopProduct).where(eq(s.shopProduct.id, d.requiresProductId)).limit(1)
+    if (!req) throw new ServiceError('Das vorausgesetzte Produkt gibt es nicht mehr.', 400)
+  }
+}
+
+/** Produkt anlegen oder ändern; Änderungen gelten für neue Käufe (gekaufte Items behalten ihren Stand) */
+export async function saveProduct(db: Db, actor: Actor, id: number | null, input: ProductDraft) {
+  const d: ProductDraft = {
+    ...input,
+    name: input.name.trim(),
+    description: input.description.trim(),
+    classNames: [...new Set(input.classNames.map(c => c.trim()).filter(Boolean))],
+    tagIds: [...new Set(input.tagIds)],
+    scopeClasses: input.scope === 'alle' ? [] : [...new Set(input.scopeClasses)],
+    periodDays: input.type === 'subscription' ? input.periodDays : null,
+    trialDays: input.type === 'subscription' ? input.trialDays : 0,
+    availableFrom: input.type === 'seasonal' ? input.availableFrom : null,
+    availableTo: input.type === 'seasonal' ? input.availableTo : null,
+  }
+  const err = productError(d)
+  if (err) throw new ServiceError(err, 400)
+  await checkProductRefs(db, id, d)
+  const values = {
+    name: d.name, description: d.description, type: d.type, price: d.price, minPrice: d.minPrice, maxPrice: d.maxPrice, scope: d.scope,
+    scopeClasses: d.scopeClasses.join(','), alwaysAllowed: d.alwaysAllowed, limitPerMember: d.limitPerMember, stock: d.stock,
+    requiresProductId: d.requiresProductId, requiresMode: d.requiresMode, confirm: d.confirm, confirmDays: d.confirmDays, returnable: d.returnable,
+    returnDays: d.returnDays, refundMode: d.refundMode, refundValue: d.refundValue, periodDays: d.periodDays, trialDays: d.trialDays,
+    trialOnce: d.trialOnce, resumeMode: d.resumeMode, availableFrom: d.availableFrom, availableTo: d.availableTo, hiddenOutside: d.hiddenOutside,
+  }
+  const productId = await db.transaction(async (tx) => {
+    let pid = id
+    if (pid == null) {
+      const [ins] = await tx.insert(s.shopProduct).values({ ...values, createdById: actor.id })
+      pid = (ins as unknown as { insertId: number }).insertId
+    }
+    else {
+      const [before] = await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(eq(s.shopProduct.id, pid)).limit(1)
+      if (!before) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+      await tx.update(s.shopProduct).set(values).where(eq(s.shopProduct.id, pid))
+      await tx.delete(s.shopProductClass).where(eq(s.shopProductClass.productId, pid))
+      await tx.delete(s.shopProductTag).where(eq(s.shopProductTag.productId, pid))
+    }
+    if (d.classNames.length) await tx.insert(s.shopProductClass).values(d.classNames.map((className, sort) => ({ productId: pid!, className, sort })))
+    if (d.tagIds.length) await tx.insert(s.shopProductTag).values(d.tagIds.map(tagId => ({ productId: pid!, tagId })))
+    return pid
+  })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: id == null ? 'shop.product.create' : 'shop.product.update', entity: 'shop_product', entityId: String(productId), data: { ...d } })
+  return { id: productId }
+}
+
+/** Tags anlegen, umbenennen, sortieren, löschen (Produkte verlieren den Tag) */
+export async function saveTags(db: Db, actor: Actor, input: { tags: { id: number | null, name: string }[], removed: number[] }) {
+  const names = input.tags.map(t => t.name.trim())
+  if (names.some(n => !n || n.length > 48)) throw new ServiceError('Tags brauchen einen Namen (höchstens 48 Zeichen).', 400)
+  if (new Set(names.map(n => n.toLowerCase())).size !== names.length) throw new ServiceError('Ein Tag steht doppelt.', 400)
+  await db.transaction(async (tx) => {
+    if (input.removed.length) await tx.delete(s.shopTag).where(inArray(s.shopTag.id, input.removed))
+    // Erst umbenennen auf vorläufige Namen, damit Tauschen nicht am eindeutigen Namen scheitert
+    for (const t of input.tags) if (t.id != null) await tx.update(s.shopTag).set({ name: `~${t.id}~` }).where(eq(s.shopTag.id, t.id))
+    for (const [sort, t] of input.tags.entries()) {
+      if (t.id != null) await tx.update(s.shopTag).set({ name: t.name.trim(), sort }).where(eq(s.shopTag.id, t.id))
+      else await tx.insert(s.shopTag).values({ name: t.name.trim(), sort })
+    }
+  })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.tags', entity: 'shop_tag', entityId: '', data: input })
+  return listTags(db)
+}
+
+/* ------------------------------------------------------------------ Shop für Mitglieder */
+
+/** Sichtbare Produkte mit Stand für die Person (besitzt, im Warenkorb, Testphase, warum nicht kaufbar) */
+export async function shopView(db: Db, memberId: number) {
+  const [access, credits, rows, tags, cart, items] = await Promise.all([
+    shopAccess(db, memberId),
+    loadCreditsSettings(db),
+    db.select().from(s.shopProduct).where(eq(s.shopProduct.status, 'active')).orderBy(asc(s.shopProduct.sort), asc(s.shopProduct.name)),
+    listTags(db),
+    db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId)),
+    db.select({ productId: s.shopPurchaseItem.productId, status: s.shopPurchaseItem.status, trial: s.shopPurchaseItem.trial }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, memberId)),
+  ])
+  const day = today()
+  const visible = rows.filter(p => productVisible(p, day))
+  const { classes, tags: tagMap } = await productExtras(db, visible.map(p => p.id))
+  const nameOf = new Map(rows.map(p => [p.id, p.name]))
+  const mine = items.filter((i): i is typeof i & { productId: number } => i.productId != null)
+  return {
+    currency: credits.currency,
+    access: { rankOk: access.rankOk, steamOk: access.steamOk, steamLinked: access.steamLinked, minRank: access.minRank, requireSteam: access.settings.requireSteam },
+    tags,
+    cart: cart.map(c => c.productId),
+    products: visible.map((p) => {
+      const owned = mine.filter(i => i.productId === p.id && OWNED_STATUSES.includes(i.status))
+      const st = seasonState(p, day)
+      return {
+        id: p.id,
+        name: p.name,
+        description: p.description,
+        type: p.type,
+        price: p.price,
+        periodDays: p.periodDays,
+        trialDays: trialApplies(p, mine) ? p.trialDays : 0,
+        tagIds: tagMap.get(p.id) ?? [],
+        classNames: classes.get(p.id) ?? [],
+        scope: p.scope as WeaponScope,
+        scopeClasses: poolsOf(p.scopeClasses),
+        alwaysAllowed: p.alwaysAllowed,
+        confirm: p.confirm,
+        returnable: p.returnable,
+        returnDays: p.returnDays,
+        refund: p.refundMode === 'pct' ? `${p.refundValue} %` : `${p.refundValue.toLocaleString('de-DE')} ${credits.currency}`,
+        limitPerMember: p.limitPerMember,
+        left: p.stock != null ? Math.max(0, p.stock - p.sold) : null,
+        requires: p.requiresProductId != null ? { name: nameOf.get(p.requiresProductId) ?? 'unbekannt', mode: p.requiresMode } : null,
+        season: seasonText(p, day),
+        buyable: CART_TYPES.includes(p.type) && st !== 'before' && st !== 'after',
+        owned: owned.length > 0,
+        ownedStatus: owned[0]?.status ?? null,
+      }
+    }),
+  }
+}
+
+/* ------------------------------------------------------------------ Warenkorb */
+
+export async function addToCart(db: Db, memberId: number, productId: number, now = new Date()) {
+  const [p] = await db.select().from(s.shopProduct).where(eq(s.shopProduct.id, productId)).limit(1)
+  if (!p || !productVisible(p, today(now))) throw new ServiceError('Dieses Produkt gibt es nicht (mehr).', 404)
+  if (!CART_TYPES.includes(p.type)) throw new ServiceError('Dieses Produkt läuft als Anfrage, nicht über den Warenkorb.', 409)
+  await db.insert(s.shopCartItem).ignore().values({ memberId, productId, addedAt: now })
+  return cartView(db, memberId, now)
+}
+
+export async function removeFromCart(db: Db, memberId: number, productId: number, now = new Date()) {
+  await db.delete(s.shopCartItem).where(and(eq(s.shopCartItem.memberId, memberId), eq(s.shopCartItem.productId, productId)))
+  return cartView(db, memberId, now)
+}
+
+async function checkoutInput(db: Db, memberId: number, productIds: number[]) {
+  const [products, items, [bal], all] = await Promise.all([
+    productIds.length ? db.select().from(s.shopProduct).where(inArray(s.shopProduct.id, productIds)) : [],
+    db.select({ productId: s.shopPurchaseItem.productId, status: s.shopPurchaseItem.status, trial: s.shopPurchaseItem.trial }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, memberId)),
+    db.select({ balance: s.creditBalance.balance, held: s.creditBalance.held }).from(s.creditBalance).where(eq(s.creditBalance.memberId, memberId)).limit(1),
+    db.select({ id: s.shopProduct.id, name: s.shopProduct.name }).from(s.shopProduct),
+  ])
+  return { products, items: items.filter((i): i is typeof i & { productId: number } => i.productId != null), bal, nameOf: new Map(all.map(p => [p.id, p.name])) }
+}
+
+const asCheckout = (p: ProductRow): CheckoutProduct => ({
+  id: p.id, name: p.name, type: p.type, status: p.status, price: p.price, limitPerMember: p.limitPerMember, stock: p.stock, sold: p.sold,
+  requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, availableFrom: p.availableFrom, availableTo: p.availableTo,
+  periodDays: p.periodDays, trialDays: p.trialDays, trialOnce: p.trialOnce,
+})
+
+/** Warenkorb mit Prüfung (dieselbe wie beim Kauf) */
+export async function cartView(db: Db, memberId: number, now = new Date()) {
+  const cart = await db.select({ productId: s.shopCartItem.productId, addedAt: s.shopCartItem.addedAt }).from(s.shopCartItem)
+    .where(eq(s.shopCartItem.memberId, memberId)).orderBy(asc(s.shopCartItem.addedAt))
+  const [access, credits, input] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db), checkoutInput(db, memberId, cart.map(c => c.productId))])
+  const balance = input.bal?.balance ?? 0
+  const available = availableCredits(balance, input.bal?.held ?? 0)
+  const ordered = cart.map(c => input.products.find(p => p.id === c.productId)).filter((p): p is ProductRow => !!p)
+  const check = checkCheckout(ordered.map(asCheckout), {
+    today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance, available, items: input.items,
+    productName: id => input.nameOf.get(id) ?? 'unbekannt',
+  })
+  return {
+    currency: credits.currency,
+    available,
+    lines: ordered.map((p) => {
+      const l = check.lines.find(x => x.productId === p.id)!
+      return { productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm, error: check.productErrors[p.id] ?? null }
+    }),
+    total: check.total,
+    errors: check.errors,
+    ok: check.ok,
+  }
+}
+
+/**
+ * Kaufen: der ganze Warenkorb oder nichts. Prüft unter Sperre des Kontos erneut (Doppelklick, zwei Tabs), legt den Kauf
+ * mit allen Items an, bucht den sofort fälligen Teil in einer Buchung ab und merkt Produkte mit Bestätigungspflicht vor.
+ * `expect` = Produkt-IDs, die die Person gesehen hat; weicht der Korb ab, wird nichts gekauft.
+ */
+export async function checkout(db: Db, memberId: number, expect: number[], now = new Date()) {
+  const cart = await db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
+  const ids = cart.map(c => c.productId)
+  if ([...ids].sort().join(',') !== [...expect].sort().join(',')) throw new ServiceError('Der Warenkorb hat sich geändert. Bitte noch einmal prüfen.', 409)
+  const [access, credits] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db)])
+  if (!credits.enabled) throw new ServiceError('Credits sind gerade ausgeschaltet.', 409)
+
+  const res = await db.transaction(async (tx) => {
+    // Konto sperren: parallele Käufe derselben Person warten hier
+    await tx.select({ id: s.creditBalance.memberId }).from(s.creditBalance).where(eq(s.creditBalance.memberId, memberId)).for('update')
+    const input = await checkoutInput(tx, memberId, ids)
+    // Gesamtstückzahl: Produkte sperren, damit zwei Käufer nicht das letzte Stück bekommen
+    if (ids.length) await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(inArray(s.shopProduct.id, ids)).for('update')
+    const products = ids.map(id => input.products.find(p => p.id === id)).filter((p): p is ProductRow => !!p)
+    const balance = input.bal?.balance ?? 0
+    const check = checkCheckout(products.map(asCheckout), {
+      today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance,
+      available: availableCredits(balance, input.bal?.held ?? 0), items: input.items, productName: id => input.nameOf.get(id) ?? 'unbekannt',
+    })
+    if (!check.ok) {
+      const first = check.errors[0] ?? Object.entries(check.productErrors).map(([id, e]) => `„${input.nameOf.get(Number(id))}“: ${e}`)[0]
+      throw new ServiceError(first ?? 'Kauf nicht möglich.', 409)
+    }
+    const { classes } = await productExtras(tx, ids)
+    const [ins] = await tx.insert(s.shopPurchase).values({ memberId, total: check.total, createdAt: now })
+    const purchaseId = (ins as unknown as { insertId: number }).insertId
+    const acc = { immediate: 0, held: [] as { itemId: number, price: number, name: string }[], names: [] as string[] }
+    for (const p of products) {
+      const line = check.lines.find(l => l.productId === p.id)!
+      const pending = p.confirm
+      const [it] = await tx.insert(s.shopPurchaseItem).values({
+        purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, status: pending ? 'pending' : 'active',
+        classNames: classes.get(p.id) ?? [], scope: p.scope, scopeClasses: p.scopeClasses, alwaysAllowed: p.alwaysAllowed, trial: line.trialDays > 0,
+        autoRenew: true, confirmBy: pending ? plusDays(now, p.confirmDays) : null, startedAt: pending ? null : now,
+        expiresAt: !pending && p.type === 'subscription' ? plusDays(now, line.trialDays || p.periodDays || 30) : null, createdAt: now,
+      })
+      const itemId = (it as unknown as { insertId: number }).insertId
+      await tx.update(s.shopProduct).set({ sold: sql`${s.shopProduct.sold} + 1` }).where(eq(s.shopProduct.id, p.id))
+      if (pending) acc.held.push({ itemId, price: line.price, name: p.name })
+      else acc.immediate += line.price
+      acc.names.push(p.name)
+      await logPurchase(tx, { memberId, purchaseId, itemId, action: pending ? 'ordered' : 'bought', actorId: memberId, amount: line.price, note: line.trialDays ? `Testphase ${line.trialDays} Tage` : '' }, now)
+    }
+    if (acc.immediate > 0) {
+      const entryId = await book(tx, { memberId, amount: -acc.immediate, source: 'purchase', ref: `purchase:${purchaseId}`, note: `Kauf: ${products.filter(p => !p.confirm).map(p => p.name).join(', ')}`.slice(0, 255), dedupeKey: `purchase:${purchaseId}` }, now)
+      await tx.update(s.shopPurchase).set({ entryId }).where(eq(s.shopPurchase.id, purchaseId))
+    }
+    for (const h of acc.held) {
+      if (h.price > 0) await placeHold(tx, { memberId, kind: 'purchase', ref: `item:${h.itemId}`, amount: h.price, note: `Kauf wartet auf Bestätigung: ${h.name}` }, now)
+    }
+    await tx.delete(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
+    return { purchaseId, total: check.total, pending: acc.held.length, names: acc.names }
+  })
+  if (res.pending) {
+    const staff = (await purchaseStaff(db)).filter(id => id !== memberId)
+    if (staff.length) {
+      await notifyMembers(db, staff, {
+        title: 'Shop: Kauf wartet auf Bestätigung',
+        body: `${res.pending} Item${res.pending === 1 ? '' : 's'} aus einem neuen Kauf warten auf Bestätigung.`,
+        link: '/portal/admin/kaeufe',
+        dedupeKey: `shop-pending:${res.purchaseId}`,
+      }, now)
+    }
+  }
+  return res
+}
+
+/** Einmalige Erinnerung an einen liegen gebliebenen Warenkorb (Job shop:tick) */
+export async function remindCarts(db: Db, now = new Date()): Promise<number> {
+  const st = await loadShopSettings(db)
+  if (!st.cartReminderHours) return 0
+  const due = new Date(now.getTime() - st.cartReminderHours * 3_600_000)
+  const rows = await db.select({ memberId: s.shopCartItem.memberId, n: sql<number>`COUNT(*)`.mapWith(Number) }).from(s.shopCartItem)
+    .where(and(sql`${s.shopCartItem.remindedAt} IS NULL`, sql`${s.shopCartItem.addedAt} <= ${due}`)).groupBy(s.shopCartItem.memberId)
+  for (const r of rows) {
+    await notifyMembers(db, [r.memberId], {
+      title: 'Dein Warenkorb wartet',
+      body: `Im Shop liegen noch ${r.n} Produkt${r.n === 1 ? '' : 'e'} in deinem Warenkorb.`,
+      link: '/portal/shop?warenkorb=1',
+      dedupeKey: `shop-cart:${r.memberId}:${now.toISOString().slice(0, 10)}`,
+    }, now)
+    await db.update(s.shopCartItem).set({ remindedAt: now }).where(and(eq(s.shopCartItem.memberId, r.memberId), sql`${s.shopCartItem.remindedAt} IS NULL`))
+  }
+  return rows.length
+}
+
+/** Letzte Käufe einer Person (für die Statistik und Tests) */
+export async function recentPurchases(db: Db, memberId: number, limit = 20) {
+  return db.select().from(s.shopPurchase).where(eq(s.shopPurchase.memberId, memberId)).orderBy(desc(s.shopPurchase.createdAt)).limit(limit)
+}
+
+export { CLASS_NAME_RE }

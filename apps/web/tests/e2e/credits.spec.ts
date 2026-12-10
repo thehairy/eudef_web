@@ -1,5 +1,6 @@
 import { expect, type Page, test } from '@playwright/test'
 import { eq, inArray, like, schema as s } from '@eudef/db'
+import type { ProductDraft } from '@eudef/domain'
 import { login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
@@ -13,6 +14,7 @@ import { openDb } from './support/seed.ts'
 
 const SHOTS = process.env.CREDITS_SHOTS_DIR
 const RULE = 'E2E-Regel'
+const SHOP = 'E2E-Shop'
 const DB_URL = (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="title"]').filter({ hasText: text })
 const desktop = (name: string) => name !== 'mobile'
@@ -28,6 +30,9 @@ async function withDb<T>(fn: (db: ReturnType<typeof openDb>['db']) => Promise<T>
 }
 
 test.describe('Credits', () => {
+  // Beide Tests ändern die gemeinsamen Einstellungen credits/shop und die Feature-Schalter: nacheinander
+  test.describe.configure({ mode: 'serial' })
+
   test('Superuser schaltet Credits ein, bucht von Hand und sieht Kontostand und Kontoauszug', async ({ page }, info) => {
     test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
     const me = await reset('banker', info)
@@ -143,6 +148,119 @@ test.describe('Credits', () => {
         await db.delete(s.setting).where(eq(s.setting.key, 'credits'))
         await db.delete(s.featureFlag).where(eq(s.featureFlag.key, 'shop.credits'))
         await db.delete(s.creditRule).where(like(s.creditRule.name, `${RULE}%`))
+      })
+    }
+  })
+
+  test('Shop: Superuser legt Produkte an, Mitglied kauft, Bibliothek, Bestätigung und Protokoll', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SHOP}%`))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+    })
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    try {
+      await login(page, 'shopkeeper', info)
+      for (const key of ['shop.credits', 'shop.catalog']) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 300, reason: 'Startguthaben Test' } })).status()).toBe(200)
+
+      // Einstellungen: ohne Steam kaufen (die Attrappe hat keine Arma-DB)
+      await page.goto('/portal/admin/produkte?reiter=einstellungen')
+      await page.getByTestId('catalog-settings').getByText('Kaufen nur mit verknüpftem Steam-Konto').click()
+      await page.getByTestId('shop-settings-save').click()
+      await expect(toast(page, 'Einstellungen gespeichert.')).toBeVisible()
+
+      // Produkt im Formular anlegen
+      await page.getByTestId('catalog-tab-produkte').click()
+      await page.getByTestId('catalog-new').click()
+      await page.getByTestId('product-name').fill(`${SHOP} Tarnmuster`)
+      await page.getByTestId('product-description').fill('Ein erfundenes Tarnmuster für den Test.')
+      await page.getByTestId('product-class-input').fill('e2e_camo_01')
+      await page.getByTestId('product-class-add').click()
+      await expect(page.getByTestId('product-class')).toHaveText(/e2e_camo_01/)
+      await page.getByTestId('product-price').fill('120')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-produkt-formular.png`, fullPage: true })
+      await page.getByTestId('product-save').click()
+      await expect(toast(page, 'Gespeichert.')).toBeVisible()
+      // Zweites Produkt mit Bestätigung über die Schnittstelle
+      const special: ProductDraft = {
+        name: `${SHOP} Sonderwaffe`, description: 'Nur nach Freigabe.', type: 'permanent', tagIds: [], classNames: ['e2e_rifle_01'], scope: 'nur',
+        scopeClasses: ['DMR'], alwaysAllowed: false, price: 80, minPrice: null, maxPrice: null, limitPerMember: 1, stock: 5, requiresProductId: null,
+        requiresMode: 'own', confirm: true, confirmDays: 3, returnable: true, returnDays: 7, refundMode: 'pct', refundValue: 50, periodDays: null,
+        trialDays: 0, trialOnce: true, resumeMode: 'auto', availableFrom: null, availableTo: null, hiddenOutside: true,
+      }
+      expect((await page.request.post('/api/admin/shop/products', { data: special })).status()).toBe(200)
+      // Ungültiges Produkt lehnt der Server ab
+      expect((await page.request.post('/api/admin/shop/products', { data: { ...special, name: `${SHOP} Kaputt`, classNames: ['mit leerzeichen'] } })).status()).toBe(400)
+      await page.reload()
+      await expect(page.getByTestId('catalog-product').filter({ hasText: SHOP })).toHaveCount(2)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-katalog.png`, fullPage: true })
+
+      // Mitglied kauft beides (alles oder nichts)
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(SHOP)
+      const cards = page.getByTestId('shop-product')
+      await expect(cards).toHaveCount(2)
+      for (const name of ['Tarnmuster', 'Sonderwaffe']) {
+        await cards.filter({ hasText: name }).getByTestId('shop-add').click()
+        await expect(page.getByTestId('shop-cart-line').filter({ hasText: name })).toBeVisible()
+      }
+      await expect(page.getByTestId('shop-cart-total')).toContainText('200')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-warenkorb.png`, fullPage: true })
+      await page.getByTestId('shop-buy').click()
+      await expect(page.getByTestId('shop-buy')).toContainText('Jetzt für 200')
+      await page.getByTestId('shop-buy').click()
+      await expect(toast(page, 'Gekauft.')).toBeVisible()
+      // Schon im Besitz: kein zweiter Kauf über die Schnittstelle
+      const camoId = (await (await page.request.get('/api/shop')).json() as { products: { id: number, name: string }[] }).products.find(p => p.name.endsWith('Tarnmuster'))!.id
+      expect((await page.request.post('/api/shop/cart', { data: { productId: camoId } })).status()).toBe(200)
+      expect((await page.request.post('/api/shop/checkout', { data: { productIds: [camoId] } })).ok()).toBe(false)
+      expect((await page.request.delete(`/api/shop/cart/${camoId}`)).status()).toBe(200)
+
+      await page.goto('/portal/bibliothek?reiter=items')
+      const items = page.getByTestId('library-item')
+      await expect(items.filter({ hasText: 'Tarnmuster' }).getByTestId('library-item-status')).toHaveText(/Aktiv/i)
+      await expect(items.filter({ hasText: 'Sonderwaffe' }).getByTestId('library-item-status')).toHaveText(/Wartet auf Bestätigung/i)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-bibliothek.png`, fullPage: true })
+      // 120 abgebucht, 80 vorgemerkt
+      await page.goto('/portal/bibliothek?reiter=konto')
+      await expect(page.getByTestId('credits-available')).toContainText('100')
+      // Keine Verwaltung für Mitglieder
+      expect((await page.request.get('/api/admin/shop/products')).status()).toBe(403)
+      expect((await page.request.get('/api/admin/shop/purchases')).status()).toBe(403)
+
+      // Superuser bestätigt, Protokoll
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/admin/kaeufe')
+      const row = page.getByTestId('purchase-row').filter({ hasText: `${SHOP} Sonderwaffe` })
+      await expect(row).toContainText(shopper.callsign)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-kaeufe-offen.png`, fullPage: true })
+      await row.getByTestId('purchase-confirm').click()
+      await expect(toast(page, 'Bestätigt.')).toBeVisible()
+      await expect(row).toHaveCount(0)
+      await page.getByTestId('purchases-tab-protokoll').click()
+      await expect(page.getByTestId('purchases-log-row').filter({ hasText: 'Bestätigt' }).first()).toContainText(keeper.callsign)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-protokoll.png`, fullPage: true })
+      await page.getByTestId('purchases-tab-bibliothek').click()
+      await page.getByTestId('purchases-library-member').selectOption(String(shopper.memberId))
+      await expect(page.getByTestId('library-item')).toHaveCount(2)
+      await expect(page.getByTestId('library-admin-refund').first()).toBeVisible()
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, ['shop.credits', 'shop.catalog']))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SHOP}%`))
       })
     }
   })

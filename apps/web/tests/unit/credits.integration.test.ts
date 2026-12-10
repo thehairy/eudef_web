@@ -78,6 +78,7 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     else await db.insert(s.setting).values({ key: CREDITS_SETTING, value: saved }).onDuplicateKeyUpdate({ set: { value: saved } })
     await db.delete(s.notification).where(like(s.notification.dedupeKey, `credits-minus:${ids.a}:%`))
     await db.delete(s.notification).where(like(s.notification.dedupeKey, `credits-milestone:${ids.a}:%`))
+    await db.delete(s.creditRule).where(like(s.creditRule.name, `${tag}%`))
     await db.delete(s.operation).where(like(s.operation.title, `${tag}%`))
     await db.delete(s.mission).where(like(s.mission.title, `${tag}%`))
     await db.delete(s.member).where(inArray(s.member.id, [ids.admin!, ...members()]))

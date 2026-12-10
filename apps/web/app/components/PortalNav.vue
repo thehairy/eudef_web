@@ -24,7 +24,8 @@ const items = computed(() => {
   if (dev.value) return viewAs.value ? DEV_NAV.filter(i => i.to === '/entwickler/ansicht') : DEV_NAV
   if (isMember.value && member.value) {
     const perms = member.value.permissions as string[]
-    return visibleNav(PORTAL_NAV, key => perms.includes(key), member.value.isSuperuser)
+    const on = 'features' in props.me ? props.me.features?.on ?? [] : []
+    return visibleNav(PORTAL_NAV, key => perms.includes(key), member.value.isSuperuser, key => (on as string[]).includes(key))
   }
   if (props.me.state === 'discharged') return []
   return [{ no: '04', label: 'Mein Profil', to: '/portal/freischaltung' }]

@@ -91,6 +91,8 @@ export const ADMIN_AREAS = [
   { key: 'bingo', group: 'portal', label: 'Bingo', permission: 'bingo.manage' },
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },
   /* Punkteshop Paket 2: Regeln, Konten, manuelle Buchung */
+  { key: 'produkte', group: 'shop', label: 'Katalog', permission: 'shop.catalog' },
+  { key: 'kaeufe', group: 'shop', label: 'Käufe', permission: 'shop.purchases' },
   { key: 'credits', group: 'shop', label: 'Credits', superuser: true },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 

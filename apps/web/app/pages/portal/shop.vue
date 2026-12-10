@@ -1,0 +1,435 @@
+<script setup lang="ts">
+import { PRODUCT_TYPES, priceText, productTypeLabel, scopeText } from '@eudef/domain'
+import { apiError } from '~/utils/format'
+
+/*
+ * 08 Shop (Punkteshop Paket 3): Katalog mit Suche, Typ- und Tag-Filter, Details je Produkt und Warenkorb. Gekauft wird
+ * der ganze Korb oder nichts; Produkte mit Bestätigungspflicht werden vorgemerkt. Individuelle Items und
+ * Dienstleistungen laufen als Anfrage (Paket 4). Sichtbar mit dem Feature-Schalter shop.catalog.
+ */
+definePageMeta({ layout: 'portal' })
+useSeoMeta({ title: 'Shop · EUDEF', robots: 'noindex' })
+
+const on = useFeature('shop.catalog')
+const toast = useToast()
+const route = useRoute()
+const { refresh: refreshBalance } = useCredits()
+const { data, refresh, error } = await useFetch('/api/shop', { immediate: on.value })
+const { data: cart, refresh: refreshCart } = await useFetch('/api/shop/cart', { immediate: on.value })
+
+const q = ref('')
+const type = ref('')
+const tagId = ref<number | null>(null)
+const sort = ref<'name' | 'price' | 'priceDesc'>('name')
+const open = ref<number | null>(null)
+const cartOpen = ref(route.query.warenkorb === '1')
+
+const shown = computed(() => {
+  const term = q.value.trim().toLowerCase()
+  const list = (data.value?.products ?? []).filter(p => (!type.value || p.type === type.value)
+    && (tagId.value == null || p.tagIds.includes(tagId.value))
+    && (!term || [p.name, p.description, ...p.classNames].some(x => x.toLowerCase().includes(term))))
+  return [...list].sort((a, b) => sort.value === 'name' ? a.name.localeCompare(b.name, 'de') : sort.value === 'price' ? a.price - b.price : b.price - a.price)
+})
+const tagName = (id: number) => data.value?.tags.find(t => t.id === id)?.name ?? ''
+const inCart = (id: number) => (cart.value?.lines ?? []).some(l => l.productId === id)
+const cur = computed(() => data.value?.currency ?? 'Credits')
+const blocked = computed(() => !!data.value && (!data.value.access.rankOk || !data.value.access.steamOk))
+
+const busy = ref(false)
+async function add(id: number) {
+  busy.value = true
+  try {
+    cart.value = await $fetch('/api/shop/cart', { method: 'POST', body: { productId: id } })
+    cartOpen.value = true
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+async function remove(id: number) {
+  try {
+    cart.value = await $fetch(`/api/shop/cart/${id}`, { method: 'DELETE' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+}
+const confirmBuy = ref(false)
+async function buy() {
+  if (!cart.value) return
+  if (!confirmBuy.value) {
+    confirmBuy.value = true
+    return
+  }
+  busy.value = true
+  try {
+    const res = await $fetch('/api/shop/checkout', { method: 'POST', body: { productIds: cart.value.lines.map(l => l.productId) } })
+    toast.add({
+      title: 'Gekauft.',
+      description: res.pending ? `${res.pending} Item${res.pending === 1 ? '' : 's'} wartet auf Bestätigung, die Credits sind vorgemerkt.` : 'Die Items kommen mit dem nächsten Abgleich ins Arsenal.',
+      color: 'success',
+    })
+    confirmBuy.value = false
+    cartOpen.value = false
+    await Promise.all([refresh(), refreshCart(), refreshBalance()])
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+    await refreshCart()
+  }
+  finally {
+    busy.value = false
+  }
+}
+watch(() => cart.value?.lines.length, () => {
+  confirmBuy.value = false
+})
+</script>
+
+<template>
+  <PortalPage
+    title="Shop"
+    crumb="Shop"
+  >
+    <div class="flex max-w-[1200px] flex-col gap-5">
+      <EuNotice
+        v-if="!on"
+        variant="info"
+        title="Noch nicht freigeschaltet"
+        data-testid="shop-off"
+      >
+        Der Shop ist noch nicht für dich freigeschaltet.
+      </EuNotice>
+      <EuNotice
+        v-else-if="error"
+        variant="danger"
+        title="Nicht geladen"
+      >
+        {{ error.message }}
+      </EuNotice>
+      <template v-else-if="data">
+        <EuNotice
+          v-if="!data.access.rankOk"
+          variant="info"
+          title="Noch nicht kaufbar"
+          data-testid="shop-rank"
+        >
+          Kaufen kannst du ab dem Rang {{ data.access.minRank ?? 'aus den Einstellungen' }}. Stöbern geht schon.
+        </EuNotice>
+        <EuNotice
+          v-else-if="!data.access.steamOk"
+          variant="warn"
+          title="Steam-Konto fehlt"
+          data-testid="shop-steam"
+        >
+          Die Items landen per SteamID im Arsenal. Bitte zuerst unter
+          <NuxtLink
+            to="/portal/konto"
+            class="underline"
+          >Konto</NuxtLink> dein Steam-Konto verknüpfen.
+        </EuNotice>
+
+        <div class="flex flex-wrap items-end gap-3">
+          <EuField
+            label="Suche"
+            class="min-w-60 flex-1"
+          >
+            <EuInput
+              v-model="q"
+              type="search"
+              placeholder="Name, Beschreibung oder Klassenname"
+              data-testid="shop-search"
+            />
+          </EuField>
+          <EuField
+            label="Typ"
+            class="w-44"
+          >
+            <EuInput
+              v-model="type"
+              as="select"
+              data-testid="shop-type"
+            >
+              <option value="">
+                Alle
+              </option>
+              <option
+                v-for="t in PRODUCT_TYPES"
+                :key="t.key"
+                :value="t.key"
+              >
+                {{ t.label }}
+              </option>
+            </EuInput>
+          </EuField>
+          <EuField
+            label="Sortierung"
+            class="w-44"
+          >
+            <EuInput
+              v-model="sort"
+              as="select"
+            >
+              <option value="name">
+                Name
+              </option>
+              <option value="price">
+                Preis aufsteigend
+              </option>
+              <option value="priceDesc">
+                Preis absteigend
+              </option>
+            </EuInput>
+          </EuField>
+          <EuButton
+            :variant="cartOpen ? 'primary' : 'secondary'"
+            :aria-pressed="cartOpen"
+            data-testid="shop-cart-toggle"
+            @click="cartOpen = !cartOpen"
+          >
+            Warenkorb ({{ cart?.lines.length ?? 0 }})
+          </EuButton>
+        </div>
+        <div
+          v-if="data.tags.length"
+          class="flex flex-wrap gap-2"
+        >
+          <EuButton
+            size="s"
+            :variant="tagId == null ? 'primary' : 'ghost'"
+            @click="tagId = null"
+          >
+            Alle Tags
+          </EuButton>
+          <EuButton
+            v-for="t in data.tags"
+            :key="t.id"
+            size="s"
+            :variant="tagId === t.id ? 'primary' : 'ghost'"
+            :data-testid="`shop-tag-${t.id}`"
+            @click="tagId = tagId === t.id ? null : t.id"
+          >
+            {{ t.name }}
+          </EuButton>
+        </div>
+
+        <div class="grid items-start gap-5 min-[1100px]:grid-cols-[1fr_340px]">
+          <div
+            class="flex flex-col gap-3"
+            :class="cartOpen ? '' : 'min-[1100px]:col-span-2'"
+          >
+            <p
+              v-if="!shown.length"
+              class="m-0 text-[14px] text-ink-muted"
+              data-testid="shop-empty"
+            >
+              {{ data.products.length ? 'Nichts gefunden.' : 'Im Katalog ist noch nichts.' }}
+            </p>
+            <div class="grid gap-3 min-[700px]:grid-cols-2">
+              <EuCard
+                v-for="p in shown"
+                :key="p.id"
+                class="flex flex-col"
+                data-testid="shop-product"
+              >
+                <button
+                  type="button"
+                  class="flex cursor-pointer flex-col gap-2 border-0 bg-transparent px-5 pt-4 pb-3 text-left text-ink"
+                  :aria-expanded="open === p.id"
+                  @click="open = open === p.id ? null : p.id"
+                >
+                  <div class="flex items-start justify-between gap-3">
+                    <span class="text-[15px] font-semibold">{{ p.name }}</span>
+                    <span class="shrink-0 font-mono text-[13px] text-accent-text tabular-nums">{{ priceText(p, cur) }}</span>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5">
+                    <EuChip size="s">
+                      {{ productTypeLabel(p.type) }}
+                    </EuChip>
+                    <EuChip
+                      v-for="t in p.tagIds"
+                      :key="t"
+                      size="s"
+                      variant="dim"
+                    >
+                      {{ tagName(t) }}
+                    </EuChip>
+                    <EuChip
+                      v-if="p.owned"
+                      size="s"
+                      variant="ok"
+                    >
+                      {{ p.ownedStatus === 'pending' ? 'wartet' : 'im Besitz' }}
+                    </EuChip>
+                    <EuChip
+                      v-if="p.trialDays"
+                      size="s"
+                      variant="gold"
+                    >
+                      {{ p.trialDays }} Tage gratis testen
+                    </EuChip>
+                    <EuChip
+                      v-if="p.season"
+                      size="s"
+                      variant="pending"
+                    >
+                      {{ p.season }}
+                    </EuChip>
+                    <EuChip
+                      v-if="p.left !== null"
+                      size="s"
+                      :variant="p.left ? 'muted' : 'danger'"
+                    >
+                      {{ p.left ? `noch ${p.left}` : 'ausverkauft' }}
+                    </EuChip>
+                  </div>
+                  <p class="m-0 line-clamp-2 text-[13px] text-ink-muted">
+                    {{ p.description }}
+                  </p>
+                </button>
+                <div
+                  v-if="open === p.id"
+                  class="flex flex-col gap-1.5 border-t border-line px-5 py-3 text-[13px] text-ink-soft"
+                  data-testid="shop-product-details"
+                >
+                  <p class="m-0 whitespace-pre-line">
+                    {{ p.description }}
+                  </p>
+                  <div v-if="p.classNames.length">
+                    <span class="text-ink-muted">Klassennamen:</span> <span class="font-mono text-[12px]">{{ p.classNames.join(', ') }}</span>
+                  </div>
+                  <div><span class="text-ink-muted">Im Arsenal:</span> {{ scopeText(p.scope, p.scopeClasses) }}{{ p.alwaysAllowed ? ', auch in Missionen ohne Spieler-Items' : '' }}</div>
+                  <div v-if="p.periodDays">
+                    <span class="text-ink-muted">Abo:</span> {{ p.periodDays }} Tage, verlängert sich automatisch (abschaltbar)
+                  </div>
+                  <div v-if="p.confirm">
+                    <span class="text-ink-muted">Bestätigung:</span> Der Kauf wird geprüft; bis dahin sind die Credits vorgemerkt.
+                  </div>
+                  <div>
+                    <span class="text-ink-muted">Rückgabe:</span> {{ p.returnable ? `binnen ${p.returnDays} Tagen, Erstattung ${p.refund}` : 'nicht möglich' }}
+                  </div>
+                  <div v-if="p.limitPerMember">
+                    <span class="text-ink-muted">Kaufgrenze:</span> höchstens {{ p.limitPerMember }}× je Mitglied
+                  </div>
+                  <div v-if="p.requires">
+                    <span class="text-ink-muted">Voraussetzung:</span> „{{ p.requires.name }}“ {{ p.requires.mode === 'own' ? 'besitzen' : 'schon einmal gekauft haben' }}
+                  </div>
+                </div>
+                <div class="mt-auto flex justify-end gap-2 border-t border-line px-5 py-2.5">
+                  <span
+                    v-if="!p.buyable"
+                    class="self-center text-[12px] text-ink-muted"
+                  >{{ p.type === 'custom' || p.type === 'service' ? 'als Anfrage (folgt)' : 'gerade nicht kaufbar' }}</span>
+                  <EuButton
+                    v-else-if="inCart(p.id)"
+                    size="s"
+                    variant="ghost"
+                    @click="remove(p.id)"
+                  >
+                    Aus dem Warenkorb
+                  </EuButton>
+                  <EuButton
+                    v-else
+                    size="s"
+                    variant="primary"
+                    :disabled="busy || p.owned || blocked"
+                    data-testid="shop-add"
+                    @click="add(p.id)"
+                  >
+                    In den Warenkorb
+                  </EuButton>
+                </div>
+              </EuCard>
+            </div>
+          </div>
+
+          <EuCard
+            v-if="cartOpen && cart"
+            class="min-[1100px]:sticky min-[1100px]:top-4"
+            data-testid="shop-cart"
+          >
+            <EuCardHead><EuLabel>WARENKORB</EuLabel></EuCardHead>
+            <p
+              v-if="!cart.lines.length"
+              class="m-0 px-5 py-4 text-[13px] text-ink-muted"
+            >
+              Leer.
+            </p>
+            <ul
+              v-else
+              class="m-0 flex list-none flex-col p-0"
+            >
+              <li
+                v-for="l in cart.lines"
+                :key="l.productId"
+                class="flex flex-col gap-1 border-b border-line px-5 py-2.5 text-[13px]"
+                data-testid="shop-cart-line"
+              >
+                <div class="flex items-start justify-between gap-2">
+                  <span class="font-semibold">{{ l.name }}</span>
+                  <span class="font-mono tabular-nums">{{ l.price.toLocaleString('de-DE') }}</span>
+                </div>
+                <div class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-muted">
+                  <span>
+                    {{ productTypeLabel(l.type) }}<template v-if="l.trialDays"> · {{ l.trialDays }} Tage Testphase, danach {{ l.listPrice.toLocaleString('de-DE') }}</template><template v-if="l.confirm"> · wird geprüft</template>
+                  </span>
+                  <button
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-muted underline"
+                    @click="remove(l.productId)"
+                  >
+                    entfernen
+                  </button>
+                </div>
+                <span
+                  v-if="l.error"
+                  class="text-[12px] text-danger-text"
+                  data-testid="shop-cart-line-error"
+                >{{ l.error }}</span>
+              </li>
+            </ul>
+            <div class="flex flex-col gap-2 px-5 py-3 text-[13px]">
+              <div class="flex justify-between">
+                <span class="text-ink-muted">Summe</span><span
+                  class="font-mono font-semibold tabular-nums"
+                  data-testid="shop-cart-total"
+                >{{ cart.total.toLocaleString('de-DE') }} {{ cur }}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-ink-muted">Verfügbar</span><span class="font-mono tabular-nums">{{ cart.available.toLocaleString('de-DE') }} {{ cur }}</span>
+              </div>
+              <p
+                v-for="(e, i) in cart.errors.filter(x => !x.includes('leer'))"
+                :key="i"
+                class="m-0 text-[12px] text-danger-text"
+                data-testid="shop-cart-error"
+              >
+                {{ e }}
+              </p>
+              <EuButton
+                variant="primary"
+                :disabled="busy || !cart.ok"
+                data-testid="shop-buy"
+                @click="buy"
+              >
+                {{ confirmBuy ? `Jetzt für ${cart.total.toLocaleString('de-DE')} ${cur} kaufen` : 'Kaufen' }}
+              </EuButton>
+              <p
+                v-if="confirmBuy"
+                class="m-0 text-[12px] text-ink-muted"
+              >
+                Der ganze Warenkorb wird in einer Buchung gekauft. Noch einmal tippen zum Bestätigen.
+              </p>
+            </div>
+          </EuCard>
+        </div>
+      </template>
+    </div>
+  </PortalPage>
+</template>

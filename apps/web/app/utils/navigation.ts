@@ -1,4 +1,4 @@
-import { ADMIN_GROUPS, adminGroupPermissions, type PermissionKey } from '@eudef/domain'
+import { ADMIN_GROUPS, adminGroupPermissions, type FeatureKey, type PermissionKey } from '@eudef/domain'
 
 export interface PortalNavItem {
   /** Kennziffer wie in der Funktionsdokumentation */
@@ -13,6 +13,8 @@ export interface PortalNavItem {
   superuser?: boolean
   /** Unterpunkte (die folgenden sub-Einträge) ein- und ausklappbar, standardmäßig eingeklappt */
   collapsible?: boolean
+  /** Nur mit diesem Feature-Schalter (Entwicklerportal › 07 Feature-Schalter) */
+  feature?: FeatureKey
 }
 
 export interface PortalNavGroup {
@@ -48,6 +50,9 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '07', label: 'Changelog', to: '/portal/changelog' },
   // Der GitHub-Changelog (bisher 07.1) steht jetzt im Entwicklerportal unter 03 GitHub
   { no: '07.1', label: 'Redaktion', to: '/portal/changelog/redaktion', sub: true, anyOf: ['changelog.edit'] },
+  // Punkteshop (bis zum Start hinter Feature-Schaltern)
+  { no: '08', label: 'Shop', to: '/portal/shop', feature: 'shop.catalog' },
+  { no: '08.1', label: 'Meine Bibliothek', to: '/portal/bibliothek', sub: true, feature: 'shop.credits' },
 ]
 
 /**
@@ -69,8 +74,9 @@ export const DEV_NAV: PortalNavItem[] = [
 ]
 
 /** Filtert die Navigation nach den wirksamen Rechten. Der Server prüft unabhängig davon jede Aktion. */
-export function visibleNav(items: PortalNavItem[], can: (key: PermissionKey) => boolean, isSuperuser: boolean): PortalNavItem[] {
+export function visibleNav(items: PortalNavItem[], can: (key: PermissionKey) => boolean, isSuperuser: boolean, feature: (key: FeatureKey) => boolean = () => true): PortalNavItem[] {
   return items.filter((item) => {
+    if (item.feature && !feature(item.feature)) return false
     if (!item.anyOf && !item.superuser) return true
     if (item.superuser && isSuperuser) return true
     return (item.anyOf ?? []).some(can)

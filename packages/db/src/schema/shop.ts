@@ -1,5 +1,5 @@
-import { boolean, index, int, json, mysqlEnum, mysqlTable, primaryKey, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
-import { createdAt, fk, flag, instant, pk } from './_columns.ts'
+import { boolean, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uniqueIndex, varchar } from 'drizzle-orm/mysql-core'
+import { createdAt, day, fk, flag, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { operation } from './operation.ts'
 
@@ -110,3 +110,148 @@ export const creditRuleAward = mysqlTable('credit_rule_award', {
   paid: int().notNull().default(0),
   at: createdAt(),
 }, t => [primaryKey({ columns: [t.ruleId, t.memberId, t.level] })])
+
+/* ------------------------------------------------------------------ Paket 3: Katalog, Warenkorb, Bibliothek */
+
+/** Freie Tags für Produkte (zum Start Uniform, Waffe, Item) */
+export const shopTag = mysqlTable('shop_tag', {
+  id: pk(),
+  name: varchar({ length: 48 }).notNull().unique(),
+  sort: int({ unsigned: true }).notNull().default(0),
+})
+
+/**
+ * Produkt im Katalog. Bündelt einen oder mehrere Arma-Klassennamen (shop_product_class); ein Kauf schreibt je
+ * Klassenname eine Zeile in die Spieler-Items. Preise in ganzen Credits. Regeln: @eudef/domain shop.ts.
+ */
+export const shopProduct = mysqlTable('shop_product', {
+  id: pk(),
+  name: varchar({ length: 128 }).notNull(),
+  description: text().notNull(),
+  type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom', 'service']).notNull(),
+  status: mysqlEnum(['active', 'disabled']).notNull().default('active'),
+  price: int({ unsigned: true }).notNull(),
+  minPrice: int({ unsigned: true }),
+  maxPrice: int({ unsigned: true }),
+  /** Waffenklassen der Spieler-Items: alle, nur bestimmte, alle außer bestimmten (Pool-Namen, komma-getrennt) */
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  /** Gilt auch in Missionen, die Spieler-Items abschalten */
+  alwaysAllowed: flag(),
+  limitPerMember: int({ unsigned: true }),
+  stock: int({ unsigned: true }),
+  sold: int({ unsigned: true }).notNull().default(0),
+  requiresProductId: fk(),
+  requiresMode: mysqlEnum(['own', 'bought']).notNull().default('own'),
+  confirm: flag(),
+  confirmDays: int({ unsigned: true }).notNull().default(3),
+  returnable: flag(),
+  returnDays: int({ unsigned: true }).notNull().default(7),
+  refundMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  refundValue: int({ unsigned: true }).notNull().default(100),
+  periodDays: int({ unsigned: true }),
+  trialDays: int({ unsigned: true }).notNull().default(0),
+  trialOnce: boolean().notNull().default(true),
+  resumeMode: mysqlEnum(['auto', 'click']).notNull().default('auto'),
+  availableFrom: day(),
+  availableTo: day(),
+  hiddenOutside: boolean().notNull().default(true),
+  sort: int({ unsigned: true }).notNull().default(0),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('shop_product_status_idx').on(t.status, t.type)])
+
+export const shopProductClass = mysqlTable('shop_product_class', {
+  productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  className: varchar({ length: 255 }).notNull(),
+  sort: int({ unsigned: true }).notNull().default(0),
+}, t => [primaryKey({ columns: [t.productId, t.className] })])
+
+export const shopProductTag = mysqlTable('shop_product_tag', {
+  productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  tagId: fk().notNull().references(() => shopTag.id, { onDelete: 'cascade' }),
+}, t => [primaryKey({ columns: [t.productId, t.tagId] }), index('shop_product_tag_tag_idx').on(t.tagId)])
+
+/** Warenkorb; `reminded_at` = einmalige Erinnerung verschickt */
+export const shopCartItem = mysqlTable('shop_cart_item', {
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  addedAt: createdAt(),
+  remindedAt: instant(),
+}, t => [primaryKey({ columns: [t.memberId, t.productId] })])
+
+/** Ein Kauf = ein Warenkorb, eine Buchung (alles oder nichts) */
+export const shopPurchase = mysqlTable('shop_purchase', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  total: int().notNull(),
+  /** Sofort abgebuchter Teil (ohne Bestätigungspflicht) */
+  entryId: fk(),
+  createdAt: createdAt(),
+}, t => [index('shop_purchase_member_idx').on(t.memberId, t.createdAt)])
+
+/**
+ * Ein gekauftes Item mit Stand, Ablauf und Abo-Stand. Name, Typ, Klassennamen und Beschränkungen sind beim Kauf
+ * festgeschrieben (spätere Änderungen am Produkt gelten nur für neue Käufe).
+ */
+export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
+  id: pk(),
+  purchaseId: fk().notNull().references(() => shopPurchase.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  productId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  name: varchar({ length: 128 }).notNull(),
+  type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom', 'service']).notNull(),
+  price: int().notNull(),
+  status: mysqlEnum(['pending', 'active', 'paused', 'expired', 'returned', 'removed', 'rejected', 'unavailable']).notNull(),
+  classNames: json().$type<string[]>().notNull(),
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  alwaysAllowed: flag(),
+  /** Abo in der Testphase gekauft */
+  trial: flag(),
+  autoRenew: boolean().notNull().default(true),
+  /** Bestätigungsfrist (Status pending) */
+  confirmBy: instant(),
+  /** Besitz seit (Kauf bzw. Bestätigung) */
+  startedAt: instant(),
+  /** Ende der Laufzeit (Abo) */
+  expiresAt: instant(),
+  pausedAt: instant(),
+  endedAt: instant(),
+  /** Bisher erstattet */
+  refunded: int().notNull().default(0),
+  noticeAt: instant(),
+  createdAt: createdAt(),
+}, t => [
+  index('shop_purchase_item_member_idx').on(t.memberId, t.status),
+  index('shop_purchase_item_product_idx').on(t.productId, t.status),
+  index('shop_purchase_item_status_idx').on(t.status, t.expiresAt),
+])
+
+/** Kaufprotokoll: nur Anfügen (kein Ändern, kein Löschen über das Portal) */
+export const shopPurchaseLog = mysqlTable('shop_purchase_log', {
+  id: pk(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  purchaseId: fk(),
+  itemId: fk(),
+  action: varchar({ length: 32 }).notNull(),
+  actorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  amount: int(),
+  note: varchar({ length: 512 }).notNull().default(''),
+  data: json(),
+  at: createdAt(),
+}, t => [index('shop_purchase_log_member_idx').on(t.memberId, t.at), index('shop_purchase_log_item_idx').on(t.itemId)])
+
+/**
+ * Spiegel der Shop-Zeilen in den Spieler-Items der Arma-DB (zuletzt geschrieben). Der Abgleich vergleicht den Soll-Stand
+ * (aktive Items mit Steam-Verknüpfung) mit diesem Spiegel und schreibt nur Unterschiede; fällt die Arma-DB aus, bleibt
+ * der Unterschied stehen und wird später geschrieben.
+ */
+export const shopArmaItem = mysqlTable('shop_arma_item', {
+  itemId: fk().notNull().references(() => shopPurchaseItem.id, { onDelete: 'cascade' }),
+  className: varchar({ length: 255 }).notNull(),
+  steamId: varchar({ length: 32 }).notNull(),
+  until: instant(),
+  syncedAt: createdAt(),
+}, t => [primaryKey({ columns: [t.itemId, t.className] })])
