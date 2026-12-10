@@ -5,7 +5,7 @@
  * - Offline: Seitenaufrufe gehen immer ans Netz; nur wenn das fehlschlägt, kommt die Seite /offline.html.
  *   Sonst wird nichts zwischengespeichert, damit nach einem Update nie alte Stände hängen bleiben.
  */
-const OFFLINE_CACHE = 'eudef-offline-v1'
+const OFFLINE_CACHE = 'eudef-offline-v2'
 const OFFLINE_URL = '/offline.html'
 
 self.addEventListener('install', (event) => {
