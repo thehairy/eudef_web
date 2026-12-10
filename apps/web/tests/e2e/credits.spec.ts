@@ -1,3 +1,4 @@
+import { crc32, deflateSync } from 'node:zlib'
 import { expect, type Page, test } from '@playwright/test'
 import { eq, inArray, like, schema as s } from '@eudef/db'
 import type { ProductDraft } from '@eudef/domain'
@@ -15,6 +16,33 @@ import { openDb } from './support/seed.ts'
 const SHOTS = process.env.CREDITS_SHOTS_DIR
 const RULE = 'E2E-Regel'
 const SHOP = 'E2E-Shop'
+
+/** Erfundenes Produktbild: PNG mit Farbverlauf in Oliv (16:9) */
+function testPng(w = 320, h = 180): Buffer {
+  const chunk = (type: string, data: Buffer) => {
+    const len = Buffer.alloc(4)
+    len.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'ascii'), data])
+    const crc = Buffer.alloc(4)
+    crc.writeUInt32BE(crc32(body))
+    return Buffer.concat([len, body, crc])
+  }
+  const head = Buffer.alloc(13)
+  head.writeUInt32BE(w, 0)
+  head.writeUInt32BE(h, 4)
+  head[8] = 8
+  head[9] = 2
+  const raw = Buffer.alloc((w * 3 + 1) * h)
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const o = y * (w * 3 + 1) + 1 + x * 3
+      raw[o] = 60 + Math.round((x / w) * 60)
+      raw[o + 1] = 75 + Math.round((y / h) * 50)
+      raw[o + 2] = 40
+    }
+  }
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]), chunk('IHDR', head), chunk('IDAT', deflateSync(raw)), chunk('IEND', Buffer.alloc(0))])
+}
 const DB_URL = (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
 const toast = (page: Page, text: string | RegExp) => page.locator('[data-slot="title"]').filter({ hasText: text })
 const desktop = (name: string) => name !== 'mobile'
@@ -119,7 +147,8 @@ test.describe('Credits', () => {
 
       await page.getByTestId('credits-tab-statistik').click()
       await expect(page.getByTestId('credits-stats-total')).toBeVisible()
-      await expect(page.getByTestId('credits-stats-source').filter({ hasText: 'Manuell' })).toContainText('+50')
+      // Die Statistik zählt alle Konten der Datenbank (auch aus anderen Läufen): nur das Vorzeichen prüfen
+      await expect(page.getByTestId('credits-stats-source').filter({ hasText: 'Manuell' })).toContainText(/\+\d/)
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/credits-statistik.png`, fullPage: true })
 
       await page.goto('/portal/bibliothek?reiter=meilensteine')
@@ -170,8 +199,10 @@ test.describe('Credits', () => {
       expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
       expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 300, reason: 'Startguthaben Test' } })).status()).toBe(200)
 
-      // Einstellungen: ohne Steam kaufen (die Attrappe hat keine Arma-DB)
+      // Einstellungen: ohne Steam kaufen (die Attrappe hat keine Arma-DB), Shop ab dem Rang der Testperson
       await page.goto('/portal/admin/produkte?reiter=einstellungen')
+      // Shop ab dem Rang der Testperson (andere Tests legen evtl. einen „Jäger“ an)
+      await page.getByTestId('shop-setting-rank').selectOption(String(rankId))
       await page.getByTestId('catalog-settings').getByText('Kaufen nur mit verknüpftem Steam-Konto').click()
       await page.getByTestId('shop-settings-save').click()
       await expect(toast(page, 'Einstellungen gespeichert.')).toBeVisible()
@@ -187,7 +218,15 @@ test.describe('Credits', () => {
       await page.getByTestId('product-price').fill('120')
       if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/shop-produkt-formular.png`, fullPage: true })
       await page.getByTestId('product-save').click()
-      await expect(toast(page, 'Gespeichert.')).toBeVisible()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      // Bild direkt danach im offenen Formular
+      await page.getByTestId('product-image-file').setInputFiles({ name: 'tarnmuster.png', mimeType: 'image/png', buffer: testPng() })
+      await expect(toast(page, 'Bild gespeichert.')).toBeVisible()
+      await expect(page.getByTestId('product-image')).toBeVisible()
+      // Kein Bild: Text statt PNG
+      const fake = await page.request.get('/api/admin/shop/products')
+      const camo = ((await fake.json()) as { products: { id: number, draft: { name: string } }[] }).products.find(p => p.draft.name === `${SHOP} Tarnmuster`)!
+      expect((await page.request.post(`/api/admin/shop/products/${camo.id}/image`, { data: { data: Buffer.from('kein Bild').toString('base64') } })).status()).toBe(400)
       // Zweites Produkt mit Bestätigung über die Schnittstelle
       const special: ProductDraft = {
         name: `${SHOP} Sonderwaffe`, description: 'Nur nach Freigabe.', type: 'permanent', tagIds: [], classNames: ['e2e_rifle_01'], scope: 'nur',
@@ -209,6 +248,7 @@ test.describe('Credits', () => {
       await page.getByTestId('shop-search').fill(SHOP)
       const cards = page.getByTestId('shop-product')
       await expect(cards).toHaveCount(2)
+      await expect(cards.filter({ hasText: 'Tarnmuster' }).getByTestId('shop-product-image')).toBeVisible()
       for (const name of ['Tarnmuster', 'Sonderwaffe']) {
         await cards.filter({ hasText: name }).getByTestId('shop-add').click()
         await expect(page.getByTestId('shop-cart-line').filter({ hasText: name })).toBeVisible()
@@ -261,6 +301,10 @@ test.describe('Credits', () => {
         await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, ['shop.credits', 'shop.catalog']))
         await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
         await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SHOP}%`))
+        // Die Statistik im ersten Test zählt alle Buchungen: eigene wieder weg
+        await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, [keeper.memberId!, shopper.memberId!]))
       })
     }
   })

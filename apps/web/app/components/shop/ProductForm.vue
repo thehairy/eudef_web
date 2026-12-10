@@ -12,8 +12,10 @@ const props = defineProps<{
   tags: { id: number, name: string }[]
   products: { id: number, name: string }[]
   currency: string
+  /** Adresse des Produktbilds (nur beim Bearbeiten) */
+  image?: string | null
 }>()
-const emit = defineEmits<{ saved: [id: number], cancel: [] }>()
+const emit = defineEmits<{ saved: [id: number], cancel: [], image: [] }>()
 const toast = useToast()
 
 const blank = (): ProductDraft => ({
@@ -64,6 +66,56 @@ function toggleTag(id: number) {
   const i = d.value.tagIds.indexOf(id)
   if (i >= 0) d.value.tagIds.splice(i, 1)
   else d.value.tagIds.push(id)
+}
+
+/* Produktbild: erst nach dem ersten Speichern (braucht die ID) */
+const imageUrl = ref<string | null>(props.image ?? null)
+const imageBusy = ref(false)
+async function uploadImage(e: Event) {
+  const el = e.target as HTMLInputElement
+  const f = el.files?.[0]
+  el.value = ''
+  if (!f || props.id == null) return
+  if (!/^image\/(?:png|jpeg|webp)$/.test(f.type)) {
+    toast.add({ title: 'Bitte ein Bild wählen (PNG, JPG oder WebP).', color: 'error' })
+    return
+  }
+  if (f.size > 3 * 1024 * 1024) {
+    toast.add({ title: 'Das Bild ist größer als 3 MB.', color: 'error' })
+    return
+  }
+  const buf = new Uint8Array(await f.arrayBuffer())
+  let bin = ''
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000))
+  imageBusy.value = true
+  try {
+    const r = await $fetch(`/api/admin/shop/products/${props.id}/image`, { method: 'POST', body: { data: btoa(bin) } })
+    imageUrl.value = r.image
+    toast.add({ title: 'Bild gespeichert.', color: 'success' })
+    emit('image')
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+  finally {
+    imageBusy.value = false
+  }
+}
+async function removeImage() {
+  if (props.id == null) return
+  imageBusy.value = true
+  try {
+    await $fetch(`/api/admin/shop/products/${props.id}/image`, { method: 'DELETE' })
+    imageUrl.value = null
+    toast.add({ title: 'Bild entfernt.', color: 'success' })
+    emit('image')
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+  finally {
+    imageBusy.value = false
+  }
 }
 
 const busy = ref(false)
@@ -146,6 +198,46 @@ const arma = computed(() => d.value.type !== 'service')
             data-testid="product-description"
           />
         </EuField>
+        <div class="flex flex-wrap items-center gap-3">
+          <EuLabel>BILD</EuLabel>
+          <img
+            v-if="imageUrl"
+            :src="imageUrl"
+            alt="Produktbild"
+            class="h-20 w-36 rounded-md border border-line object-cover"
+            data-testid="product-image"
+          >
+          <template v-if="id != null">
+            <label
+              class="inline-flex min-h-8.5 cursor-pointer items-center rounded-md border border-line-control px-3 text-[13px] font-semibold text-ink"
+              :class="{ 'pointer-events-none opacity-60': imageBusy }"
+            >
+              {{ imageUrl ? 'Bild ersetzen' : 'Bild hochladen' }}
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                class="sr-only"
+                data-testid="product-image-file"
+                @change="uploadImage"
+              >
+            </label>
+            <EuButton
+              v-if="imageUrl"
+              size="s"
+              variant="ghost"
+              class="text-danger-text"
+              :disabled="imageBusy"
+              @click="removeImage"
+            >
+              Bild entfernen
+            </EuButton>
+            <span class="text-[12px] text-ink-dim">PNG, JPG oder WebP bis 3 MB, am besten 16:9</span>
+          </template>
+          <span
+            v-else
+            class="text-[12px] text-ink-dim"
+          >Ein Bild lässt sich nach dem ersten Speichern hochladen.</span>
+        </div>
         <div
           v-if="tags.length"
           class="flex flex-wrap items-center gap-2"

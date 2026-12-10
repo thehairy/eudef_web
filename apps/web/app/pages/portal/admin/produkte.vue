@@ -41,10 +41,12 @@ const productOptions = computed(() => (data.value?.products ?? []).map(p => ({ i
 
 /** null = Liste, 0 = neues Produkt, sonst die ID in Bearbeitung */
 const editing = ref<number | null>(null)
-const editDraft = computed(() => (editing.value ? data.value?.products.find(p => p.id === editing.value)?.draft ?? null : null))
-async function saved() {
-  editing.value = null
+const editProduct = computed(() => (editing.value ? data.value?.products.find(p => p.id === editing.value) ?? null : null))
+const editDraft = computed(() => editProduct.value?.draft ?? null)
+/** Neues Produkt bleibt danach im Formular offen, damit sich gleich ein Bild hochladen lässt */
+async function saved(id: number) {
   await refresh()
+  editing.value = editing.value === 0 ? id : null
 }
 
 const busy = ref<string | null>(null)
@@ -165,8 +167,10 @@ async function saveSettings() {
             :tags="data.tags"
             :products="productOptions.filter(p => p.id !== editing)"
             :currency="cur"
+            :image="editProduct?.image ?? null"
             @saved="saved"
             @cancel="editing = null"
+            @image="refresh()"
           />
           <template v-else>
             <p class="m-0 max-w-225 text-[14px] leading-normal text-ink-soft">
@@ -258,6 +262,12 @@ async function saveSettings() {
                 data-testid="catalog-product"
               >
                 <div class="flex flex-wrap items-center gap-2.5">
+                  <img
+                    v-if="p.image"
+                    :src="p.image"
+                    alt=""
+                    class="h-9 w-16 rounded border border-line object-cover"
+                  >
                   <b class="text-[15px] text-ink">{{ p.draft.name }}</b>
                   <EuChip size="s">
                     {{ productTypeLabel(p.draft.type) }}

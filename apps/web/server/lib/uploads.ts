@@ -54,6 +54,7 @@ const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
   { kind: 'briefing', table: 'briefing_attachment', columns: ['upload_id'] },
   { kind: 'gallery', table: 'gallery_image', columns: ['large_upload_id', 'thumb_upload_id'] },
   { kind: 'wish', table: 'portal_wish_file', columns: ['upload_id'] },
+  { kind: 'shop_product', table: 'shop_product', columns: ['image_upload_id'] },
 ]
 
 /**

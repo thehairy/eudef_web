@@ -238,6 +238,14 @@ watch(() => cart.value?.lines.length, () => {
                 class="flex flex-col"
                 data-testid="shop-product"
               >
+                <img
+                  v-if="p.image"
+                  :src="p.image"
+                  :alt="p.name"
+                  loading="lazy"
+                  class="aspect-[16/9] w-full rounded-t-md object-cover"
+                  data-testid="shop-product-image"
+                >
                 <button
                   type="button"
                   class="flex cursor-pointer flex-col gap-2 border-0 bg-transparent px-5 pt-4 pb-3 text-left text-ink"

@@ -2,6 +2,7 @@ import { boolean, index, int, json, mysqlEnum, mysqlTable, primaryKey, text, uni
 import { createdAt, day, fk, flag, instant, pk, updatedAt } from './_columns.ts'
 import { member } from './member.ts'
 import { operation } from './operation.ts'
+import { upload } from './upload.ts'
 
 /*
  * Punkteshop, Paket 2: Credits. Jede Bewegung ist eine Buchung im Journal (credit_entry); korrigiert wird per
@@ -128,6 +129,8 @@ export const shopProduct = mysqlTable('shop_product', {
   id: pk(),
   name: varchar({ length: 128 }).notNull(),
   description: text().notNull(),
+  /** Produktbild (optional, PNG/JPG/WebP bis 3 MB) in `upload` (Art shop_product) */
+  imageUploadId: fk().references(() => upload.id),
   type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom', 'service']).notNull(),
   status: mysqlEnum(['active', 'disabled']).notNull().default('active'),
   price: int({ unsigned: true }).notNull(),

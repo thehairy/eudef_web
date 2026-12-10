@@ -1,7 +1,7 @@
 {
   "version": "5",
   "dialect": "mysql",
-  "id": "83f422ed-04ac-47c0-aa14-18b0988e093b",
+  "id": "1659d0a0-e071-4348-8a2d-f4fa79475c82",
   "prevId": "d51c8ef4-c6e7-4c2d-b627-0b2aa744e061",
   "tables": {
     "account_setting": {
@@ -19022,7 +19022,7 @@
         },
         "kind": {
           "name": "kind",
-          "type": "enum('rank_insignia','map_image','briefing','changelog','landing','gallery','wish')",
+          "type": "enum('rank_insignia','map_image','briefing','changelog','landing','gallery','wish','shop_product')",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -19942,6 +19942,13 @@
           "notNull": true,
           "autoincrement": false
         },
+        "image_upload_id": {
+          "name": "image_upload_id",
+          "type": "int unsigned",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
         "type": {
           "name": "type",
           "type": "enum('permanent','subscription','seasonal','custom','service')",
@@ -20183,6 +20190,19 @@
         }
       },
       "foreignKeys": {
+        "shop_product_image_upload_id_upload_id_fk": {
+          "name": "shop_product_image_upload_id_upload_id_fk",
+          "tableFrom": "shop_product",
+          "tableTo": "upload",
+          "columnsFrom": [
+            "image_upload_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "shop_product_created_by_id_member_id_fk": {
           "name": "shop_product_created_by_id_member_id_fk",
           "tableFrom": "shop_product",

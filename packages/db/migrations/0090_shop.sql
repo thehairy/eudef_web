@@ -19,6 +19,7 @@ CREATE TABLE `shop_product` (
 	`id` int unsigned AUTO_INCREMENT NOT NULL,
 	`name` varchar(128) NOT NULL,
 	`description` text NOT NULL,
+	`image_upload_id` int unsigned,
 	`type` enum('permanent','subscription','seasonal','custom','service') NOT NULL,
 	`status` enum('active','disabled') NOT NULL DEFAULT 'active',
 	`price` int unsigned NOT NULL,
@@ -122,9 +123,11 @@ CREATE TABLE `shop_tag` (
 	CONSTRAINT `shop_tag_name_unique` UNIQUE(`name`)
 );
 --> statement-breakpoint
+ALTER TABLE `upload` MODIFY COLUMN `kind` enum('rank_insignia','map_image','briefing','changelog','landing','gallery','wish','shop_product') NOT NULL;--> statement-breakpoint
 ALTER TABLE `shop_arma_item` ADD CONSTRAINT `shop_arma_item_item_id_shop_purchase_item_id_fk` FOREIGN KEY (`item_id`) REFERENCES `shop_purchase_item`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `shop_cart_item` ADD CONSTRAINT `shop_cart_item_member_id_member_id_fk` FOREIGN KEY (`member_id`) REFERENCES `member`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `shop_cart_item` ADD CONSTRAINT `shop_cart_item_product_id_shop_product_id_fk` FOREIGN KEY (`product_id`) REFERENCES `shop_product`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE `shop_product` ADD CONSTRAINT `shop_product_image_upload_id_upload_id_fk` FOREIGN KEY (`image_upload_id`) REFERENCES `upload`(`id`) ON DELETE no action ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `shop_product` ADD CONSTRAINT `shop_product_created_by_id_member_id_fk` FOREIGN KEY (`created_by_id`) REFERENCES `member`(`id`) ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `shop_product_class` ADD CONSTRAINT `shop_product_class_product_id_shop_product_id_fk` FOREIGN KEY (`product_id`) REFERENCES `shop_product`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE `shop_product_tag` ADD CONSTRAINT `shop_product_tag_product_id_shop_product_id_fk` FOREIGN KEY (`product_id`) REFERENCES `shop_product`(`id`) ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

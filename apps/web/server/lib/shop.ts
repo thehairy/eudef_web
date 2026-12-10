@@ -13,8 +13,10 @@ import {
 } from '@eudef/domain'
 import { book, loadCreditsSettings, placeHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
 import { type Db, loadRanks, today } from './people.ts'
+import { deleteUploads, storeUpload } from './uploads.ts'
 
 /* ------------------------------------------------------------------ Einstellungen */
 
@@ -78,6 +80,35 @@ async function productExtras(db: Db, ids: number[]) {
   return { classes, tags: tagMap }
 }
 
+/** Adresse des Produktbilds; die Upload-ID im Query hält den Browser-Cache beim Austausch aktuell */
+export const productImageUrl = (p: { id: number, imageUploadId: number | null }) => (p.imageUploadId ? `/api/shop-products/${p.id}/image?v=${p.imageUploadId}` : null)
+
+export const PRODUCT_IMAGE_MAX_BYTES = 3 * 1024 * 1024
+
+/** Produktbild hochladen (PNG, JPG, WebP bis 3 MB); ersetzt ein vorhandenes */
+export async function setProductImage(db: Db, actor: Actor, id: number, base64: string) {
+  const buf = Buffer.from(base64, 'base64')
+  if (!buf.length) throw new ServiceError('Bitte ein Bild wählen.', 400)
+  if (buf.length > PRODUCT_IMAGE_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 3 MB.', 400)
+  const mime = sniffImage(buf)
+  if (!mime) throw new ServiceError('Bitte ein Bild wählen (PNG, JPG oder WebP).', 400)
+  const [p] = await db.select({ id: s.shopProduct.id, old: s.shopProduct.imageUploadId }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)
+  if (!p) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+  const uploadId = await storeUpload(db, { kind: 'shop_product', mime, data: buf, uploadedById: actor.id })
+  await db.update(s.shopProduct).set({ imageUploadId: uploadId }).where(eq(s.shopProduct.id, id))
+  await deleteUploads(db, [p.old])
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.product.image', entity: 'shop_product', entityId: String(id), data: { mime, bytes: buf.length } })
+  return { image: productImageUrl({ id, imageUploadId: uploadId }) }
+}
+
+export async function removeProductImage(db: Db, actor: Actor, id: number) {
+  const [p] = await db.select({ old: s.shopProduct.imageUploadId }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)
+  if (!p) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+  await db.update(s.shopProduct).set({ imageUploadId: null }).where(eq(s.shopProduct.id, id))
+  await deleteUploads(db, [p.old])
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'shop.product.image.remove', entity: 'shop_product', entityId: String(id), data: {} })
+}
+
 export async function listTags(db: Db) {
   return db.select().from(s.shopTag).orderBy(asc(s.shopTag.sort), asc(s.shopTag.name))
 }
@@ -117,6 +148,7 @@ export async function catalogAdmin(db: Db) {
       id: p.id,
       status: p.status,
       sold: p.sold,
+      image: productImageUrl(p),
       owners: owners.find(o => o.productId === p.id)?.n ?? 0,
       season: seasonText(p, day),
       draft: draftOf(p, classes.get(p.id) ?? [], tagMap.get(p.id) ?? []),
@@ -228,6 +260,7 @@ export async function shopView(db: Db, memberId: number) {
         id: p.id,
         name: p.name,
         description: p.description,
+        image: productImageUrl(p),
         type: p.type,
         price: p.price,
         periodDays: p.periodDays,
