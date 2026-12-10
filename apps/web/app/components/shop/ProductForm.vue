@@ -4,7 +4,9 @@ import { apiError } from '~/utils/format'
 
 /*
  * Adminpanel › Shop › Katalog: Formular eines Produkts. Klassennamen per Suche in den Waffenklassen-Tabellen der
- * Arma-DB oder frei eingetragen. Änderungen gelten für neue Käufe; gekaufte Items behalten ihren Stand.
+ * Arma-DB oder frei eingetragen. Preis, Laufzeit und Rückgabe gelten für neue Käufe; Name, Klassennamen, Waffenklassen
+ * und „immer erlaubt“ ziehen bei gekauften Items nach (WUN-34). Neue Produkte speichern sich automatisch als Entwurf
+ * (BUG-14, wie „Mission erstellen“).
  */
 const props = defineProps<{
   id: number | null
@@ -16,8 +18,10 @@ const props = defineProps<{
   image?: string | null
   /** Wählbare zuständige Personen für Dienstleistungen (Recht „Dienstleistungen verwalten“) */
   providers?: { id: number, callsign: string }[]
+  /** Neues Produkt aus diesem Entwurf (BUG-14); `initial` ist dann sein Stand */
+  draftId?: number | null
 }>()
-const emit = defineEmits<{ saved: [id: number], cancel: [], image: [] }>()
+const emit = defineEmits<{ saved: [id: number], cancel: [], image: [], draft: [state: { id: number | null, body: ProductDraft }] }>()
 const toast = useToast()
 
 const blank = (): ProductDraft => ({
@@ -137,9 +141,9 @@ async function removeImage() {
 }
 
 const busy = ref(false)
-async function save() {
-  busy.value = true
-  const body: ProductDraft = {
+/** Was gespeichert würde (auch der Stand eines Entwurfs) */
+function buildBody(): ProductDraft {
+  return {
     ...d.value,
     price: toInt(n.price) ?? 0,
     minPrice: toInt(n.minPrice),
@@ -154,10 +158,22 @@ async function save() {
       ? { ...terms, maxRounds: toInt(tn.maxRounds), deadlineDays: toInt(tn.deadlineDays), providerId: d.value.type === 'service' && tn.providerId ? Number(tn.providerId) : null }
       : undefined,
   }
+}
+async function save() {
+  busy.value = true
+  const body = buildBody()
   try {
+    if (draftTimer) clearTimeout(draftTimer)
+    draftTimer = null
+    if (draftRun) await draftRun
     const res = props.id == null
-      ? await $fetch('/api/admin/shop/products', { method: 'POST', body })
+      ? await $fetch('/api/admin/shop/products', { method: 'POST', body: { ...body, draftId: draftId.value ?? undefined } })
       : await $fetch(`/api/admin/shop/products/${props.id}`, { method: 'PATCH', body })
+    if (props.id == null) {
+      // Der Server hat den Entwurf gelöscht
+      done = true
+      draftId.value = null
+    }
     const followed = 'followed' in res ? res.followed : 0
     toast.add({
       title: 'Gespeichert.',
@@ -174,6 +190,100 @@ async function save() {
   }
 }
 const arma = computed(() => d.value.type !== 'service')
+
+/*
+ * BUG-14: Entwurf eines neuen Produkts wie bei „Mission erstellen“: 1,5 s nach der letzten Änderung speichern, sofort beim
+ * Verlassen der Seite oder des Reiters, beim Schließen des Tabs per keepalive. Bloßes Öffnen legt keinen Entwurf an.
+ */
+const draftId = ref<number | null>(props.draftId ?? null)
+const draftSaving = ref(false)
+const draftSavedAt = ref<Date | null>(null)
+const draftError = ref('')
+let savedSig = JSON.stringify(buildBody())
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+let draftRun: Promise<void> | null = null
+/** Produkt angelegt oder Entwurf verworfen: nichts mehr speichern */
+let done = false
+async function saveDraft() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  if (props.id != null || done) return
+  if (draftRun) await draftRun
+  const body = buildBody()
+  const sig = JSON.stringify(body)
+  if (sig === savedSig || done) return
+  draftSaving.value = true
+  draftRun = (async () => {
+    try {
+      const data = { draft: JSON.parse(sig) as ProductDraft }
+      const r = draftId.value
+        ? await $fetch(`/api/admin/shop/product-drafts/${draftId.value}`, { method: 'PUT', body: { data } })
+        : await $fetch('/api/admin/shop/product-drafts', { method: 'POST', body: { data } })
+      savedSig = sig
+      draftError.value = ''
+      draftSavedAt.value = new Date(r.updatedAt)
+      draftId.value = r.id
+      emit('draft', { id: r.id, body })
+    }
+    catch (e) {
+      draftError.value = apiError(e).message
+    }
+    finally {
+      draftSaving.value = false
+      draftRun = null
+    }
+  })()
+  await draftRun
+}
+if (props.id == null) {
+  watch([d, n, terms, tn], () => {
+    if (draftTimer) clearTimeout(draftTimer)
+    draftTimer = setTimeout(saveDraft, 1500)
+  }, { deep: true })
+  onBeforeRouteLeave(() => {
+    void saveDraft()
+  })
+  const flush = () => {
+    if (done || !draftTimer) return
+    const sig = JSON.stringify(buildBody())
+    if (sig === savedSig) return
+    const body = JSON.stringify({ data: { draft: JSON.parse(sig) as unknown } })
+    void fetch(draftId.value ? `/api/admin/shop/product-drafts/${draftId.value}` : '/api/admin/shop/product-drafts', {
+      method: draftId.value ? 'PUT' : 'POST', body, headers: { 'content-type': 'application/json' }, keepalive: true, credentials: 'same-origin',
+    })
+  }
+  onMounted(() => {
+    window.addEventListener('pagehide', flush)
+    // Was Felder beim Aufbau selbst setzen, ist noch keine Änderung
+    void nextTick(() => {
+      if (!draftTimer) return
+      clearTimeout(draftTimer)
+      draftTimer = null
+      savedSig = JSON.stringify(buildBody())
+    })
+  })
+  onBeforeUnmount(() => {
+    window.removeEventListener('pagehide', flush)
+    // Reiter gewechselt oder Abbrechen: Stand mitgeben (die Seite öffnet ihn wieder) und speichern
+    if (!done) {
+      emit('draft', { id: draftId.value, body: buildBody() })
+      void saveDraft()
+    }
+  })
+}
+const draftTime = computed(() => (draftSavedAt.value ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(draftSavedAt.value) : ''))
+const discardAsk = ref(false)
+async function discardDraft() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+  done = true
+  if (draftRun) await draftRun
+  if (draftId.value) await $fetch(`/api/admin/shop/product-drafts/${draftId.value}`, { method: 'DELETE' }).catch(() => null)
+  draftId.value = null
+  toast.add({ title: 'Entwurf verworfen.', color: 'success' })
+  emit('draft', { id: null, body: blank() })
+  emit('cancel')
+}
 </script>
 
 <template>
@@ -937,8 +1047,32 @@ const arma = computed(() => d.value.type !== 'service')
           variant="ghost"
           @click="emit('cancel')"
         >
-          Abbrechen
+          {{ id == null && draftId ? 'Schließen (Entwurf bleibt)' : 'Abbrechen' }}
         </EuButton>
+        <template v-if="id == null && draftId">
+          <EuButton
+            v-if="!discardAsk"
+            variant="ghost"
+            data-testid="product-draft-discard"
+            @click="discardAsk = true"
+          >
+            Entwurf verwerfen
+          </EuButton>
+          <EuButton
+            v-else
+            variant="danger"
+            data-testid="product-draft-discard-confirm"
+            @click="discardDraft"
+          >
+            Wirklich verwerfen
+          </EuButton>
+        </template>
+        <span
+          v-if="id == null"
+          class="ml-auto self-center text-[12px]"
+          :class="draftError ? 'text-danger-text' : 'text-ink-muted'"
+          data-testid="product-draft-state"
+        >{{ draftError ? `Entwurf nicht gespeichert: ${draftError}` : draftSaving ? 'Entwurf wird gespeichert …' : draftTime ? `Entwurf gespeichert ${draftTime} Uhr` : 'Wird beim Bearbeiten automatisch als Entwurf gespeichert.' }}</span>
       </div>
     </form>
   </EuCard>

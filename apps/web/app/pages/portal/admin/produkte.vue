@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { PRODUCT_TYPES, priceText, productTypeLabel, type RefundStep } from '@eudef/domain'
+import { PRODUCT_TYPES, type ProductDraft, priceText, productTypeLabel, type RefundStep } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 /*
@@ -42,10 +42,58 @@ const productOptions = computed(() => (data.value?.products ?? []).map(p => ({ i
 /** null = Liste, 0 = neues Produkt, sonst die ID in Bearbeitung */
 const editing = ref<number | null>(null)
 const editProduct = computed(() => (editing.value ? data.value?.products.find(p => p.id === editing.value) ?? null : null))
-const editDraft = computed(() => editProduct.value?.draft ?? null)
+/*
+ * BUG-14: Entwürfe neuer Produkte. Das Formular speichert selbst; die Seite merkt sich den letzten Stand (Reiterwechsel)
+ * und den Entwurf in der Adresse (?entwurf=<id>), damit Zurück-Navigation und Neuladen ihn wieder öffnen.
+ */
+const newDraft = ref<{ id: number | null, body: ProductDraft | null }>({ id: null, body: null })
+const { data: drafts, refresh: refreshDrafts } = await useFetch('/api/admin/shop/product-drafts', { default: () => [] })
+const editDraft = computed(() => (editing.value === 0 ? newDraft.value.body : editProduct.value?.draft ?? null))
+function startNew() {
+  newDraft.value = { id: null, body: null }
+  editing.value = 0
+}
+async function resumeDraft(id: number) {
+  try {
+    const r = await $fetch(`/api/admin/shop/product-drafts/${id}`)
+    newDraft.value = { id: r.id, body: r.data.draft as unknown as ProductDraft }
+    editing.value = 0
+    tab.value = 'produkte'
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+    void router.replace({ query: { ...route.query, entwurf: undefined } })
+  }
+}
+function onDraft(st: { id: number | null, body: ProductDraft }) {
+  // Nach Schließen oder Speichern meldet das Formular beim Abbau noch einmal: dann nichts mehr übernehmen
+  if (editing.value !== 0) return
+  newDraft.value = st
+  if (st.id && route.query.entwurf !== String(st.id)) void router.replace({ query: { ...route.query, entwurf: String(st.id) } })
+  if (!st.id && route.query.entwurf) void router.replace({ query: { ...route.query, entwurf: undefined } })
+}
+function closeForm() {
+  editing.value = null
+  void refreshDrafts()
+  if (route.query.entwurf) void router.replace({ query: { ...route.query, entwurf: undefined } })
+}
+const askDraftDelete = ref<number | null>(null)
+async function deleteDraft(id: number) {
+  await $fetch(`/api/admin/shop/product-drafts/${id}`, { method: 'DELETE' }).catch(() => null)
+  askDraftDelete.value = null
+  toast.add({ title: 'Entwurf gelöscht.', color: 'success' })
+  await refreshDrafts()
+}
+if (Number(route.query.entwurf) > 0) await resumeDraft(Number(route.query.entwurf))
+const draftTime = (iso: string | Date) => new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(iso))
 /** Neues Produkt bleibt danach im Formular offen, damit sich gleich ein Bild hochladen lässt */
 async function saved(id: number) {
   await refresh()
+  if (editing.value === 0) {
+    newDraft.value = { id: null, body: null }
+    void refreshDrafts()
+    if (route.query.entwurf) void router.replace({ query: { ...route.query, entwurf: undefined } })
+  }
   editing.value = editing.value === 0 ? id : null
 }
 
@@ -185,17 +233,20 @@ async function saveSettings() {
             :currency="cur"
             :image="editProduct?.image ?? null"
             :providers="data.providers"
+            :draft-id="editing === 0 ? newDraft.id : null"
             @saved="saved"
-            @cancel="editing = null"
+            @cancel="closeForm"
             @image="refresh()"
+            @draft="onDraft"
           />
           <template v-else>
             <p class="m-0 max-w-225 text-[14px] leading-normal text-ink-soft">
               Produkte erscheinen unter <NuxtLink
                 to="/portal/shop"
                 class="text-accent-text"
-              >08 Shop</NuxtLink>, solange sie aktiv und in ihrer Saison sind. Änderungen gelten für neue Käufe; gekaufte
-              Items behalten Preis und Klassennamen. Wer ein Produkt deaktiviert, entscheidet, ob Käufer es behalten.
+              >08 Shop</NuxtLink>, solange sie aktiv und in ihrer Saison sind. Preis, Laufzeit und Rückgabe gelten für neue
+              Käufe; Name, Klassennamen, Waffenklassen und „immer erlaubt“ ziehen bei gekauften Items nach. Wer ein Produkt
+              deaktiviert, entscheidet, ob Käufer es behalten. Neue Produkte speichern sich beim Bearbeiten als Entwurf.
             </p>
             <div class="flex flex-wrap items-end gap-3">
               <EuField
@@ -255,11 +306,64 @@ async function saveSettings() {
                 variant="primary"
                 size="s"
                 data-testid="catalog-new"
-                @click="editing = 0"
+                @click="startNew"
               >
                 Neues Produkt
               </EuButton>
             </div>
+            <EuCard
+              v-if="drafts.length"
+              data-testid="catalog-drafts"
+            >
+              <EuCardHead>
+                <EuLabel>MEINE ENTWÜRFE</EuLabel>
+                <span class="text-[12px] text-ink-dim">nur für dich sichtbar</span>
+              </EuCardHead>
+              <ul class="m-0 flex list-none flex-col p-0">
+                <li
+                  v-for="dr in drafts"
+                  :key="dr.id"
+                  class="flex flex-wrap items-center gap-2.5 border-b border-line px-5 py-2.5 text-[13px] last:border-b-0"
+                  data-testid="catalog-draft"
+                >
+                  <b class="text-ink">{{ dr.name || 'Ohne Namen' }}</b>
+                  <EuChip
+                    v-if="dr.type"
+                    size="s"
+                  >
+                    {{ productTypeLabel(dr.type) }}
+                  </EuChip>
+                  <span class="text-ink-muted">zuletzt {{ draftTime(dr.updatedAt) }} Uhr</span>
+                  <span class="ml-auto flex gap-2">
+                    <EuButton
+                      size="s"
+                      variant="primary"
+                      data-testid="catalog-draft-resume"
+                      @click="resumeDraft(dr.id)"
+                    >
+                      Fortsetzen
+                    </EuButton>
+                    <EuButton
+                      v-if="askDraftDelete !== dr.id"
+                      size="s"
+                      variant="ghost"
+                      @click="askDraftDelete = dr.id"
+                    >
+                      Löschen
+                    </EuButton>
+                    <EuButton
+                      v-else
+                      size="s"
+                      variant="danger"
+                      data-testid="catalog-draft-delete"
+                      @click="deleteDraft(dr.id)"
+                    >
+                      Wirklich löschen
+                    </EuButton>
+                  </span>
+                </li>
+              </ul>
+            </EuCard>
             <EuCard data-testid="catalog-products">
               <EuCardHead>
                 <EuLabel>PRODUKTE</EuLabel>

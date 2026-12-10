@@ -666,6 +666,13 @@
       "when": 1796910446776,
       "tag": "0097_shop_sub_terms",
       "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "5",
+      "when": 1796911150036,
+      "tag": "0098_shop_product_draft",
+      "breakpoints": true
     }
   ]
 }

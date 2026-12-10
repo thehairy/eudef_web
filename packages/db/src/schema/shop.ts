@@ -221,6 +221,20 @@ export const shopCartItem = mysqlTable('shop_cart_item', {
   remindedAt: instant(),
 }, t => [primaryKey({ columns: [t.memberId, t.productId] })])
 
+/**
+ * BUG-14: Entwurf eines neuen Produkts (Formular-Stand, automatisch gespeichert wie bei „Mission erstellen“). Gehört genau
+ * einer Person; beim Anlegen des Produkts wird er gelöscht.
+ */
+export const shopProductDraft = mysqlTable('shop_product_draft', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  name: varchar({ length: 128 }).notNull().default(''),
+  type: varchar({ length: 16 }).notNull().default(''),
+  data: json().notNull(),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('shop_product_draft_member_idx').on(t.memberId)])
+
 /** Ein Kauf = ein Warenkorb, eine Buchung (alles oder nichts) */
 export const shopPurchase = mysqlTable('shop_purchase', {
   id: pk(),
