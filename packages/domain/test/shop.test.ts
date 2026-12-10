@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
-  type CheckoutContext, type CheckoutProduct, type ProductDraft, checkCheckout, normalizeShopSettings, priceText, productError, productVisible,
-  removalRefundPct, returnRefund, scopeText, seasonState, seasonText, trialApplies,
+  applyTerm, type CheckoutContext, type CheckoutProduct, type ProductDraft, checkCheckout, normalizeShopSettings, priceText, productError, productVisible,
+  removalRefundPct, returnRefund, scopeText, seasonState, seasonText, subscriptionTerms, termPrice, trialApplies,
 } from '../src/shop.ts'
+import { bestPrice, type DiscountRule } from '../src/shop-discounts.ts'
 
 const draft = (over: Partial<ProductDraft> = {}): ProductDraft => ({
   name: 'Testgewehr', description: '', type: 'permanent', tagIds: [], classNames: ['test_rifle_01'], scope: 'alle', scopeClasses: [],
@@ -155,5 +156,51 @@ describe('Texte', () => {
     expect(scopeText('nur', ['DMR', 'Sniper'])).toBe('nur in DMR, Sniper')
     expect(scopeText('ausser', ['MG'])).toBe('in allen außer MG')
     expect(scopeText('alle', [])).toBe('in allen Waffenklassen')
+  })
+})
+
+describe('Abo-Laufzeiten (WUN-35)', () => {
+  const sub = { type: 'subscription', price: 180, minPrice: 90, periodDays: 180, periodOptions: [{ days: 365, pct: -20 }, { days: 90, pct: 10 }, { days: 30, pct: 25 }] }
+
+  it('rechnet den Preis anteilig nach Tagen mit Faktor, kaufmännisch gerundet (Beispiel aus dem Wunsch)', () => {
+    expect(termPrice(180, 180, 365, -20)).toBe(292)
+    expect(termPrice(180, 180, 180, 0)).toBe(180)
+    expect(termPrice(180, 180, 90, 10)).toBe(99)
+    expect(termPrice(180, 180, 30, 25)).toBe(38)
+    expect(termPrice(0, 30, 365, -20)).toBe(0)
+  })
+
+  it('listet alle Laufzeiten kürzeste zuerst, die Hauptlaufzeit mit Produktpreis', () => {
+    expect(subscriptionTerms(sub).map(t => [t.days, t.price, t.main])).toEqual([[30, 38, false], [90, 99, false], [180, 180, true], [365, 292, false]])
+    expect(subscriptionTerms({ ...sub, periodOptions: null })).toHaveLength(1)
+    expect(subscriptionTerms({ ...sub, type: 'permanent' })).toEqual([])
+  })
+
+  it('applyTerm: Preis, Tage und Mindestpreis im selben Verhältnis; unbekannte Laufzeit = Hauptlaufzeit', () => {
+    expect(applyTerm(sub, 365)).toMatchObject({ price: 292, periodDays: 365, minPrice: 146, onlyPct: true })
+    expect(applyTerm(sub, 180)).toMatchObject({ price: 180, periodDays: 180, minPrice: 90, onlyPct: false })
+    expect(applyTerm(sub, 7)).toMatchObject({ price: 180, periodDays: 180, onlyPct: false })
+    expect(applyTerm(sub, null)).toMatchObject({ price: 180, onlyPct: false })
+  })
+
+  it('fester Sonderpreis nur für die Hauptlaufzeit, Prozent-Rabatte für alle', () => {
+    const now = new Date('2026-12-10T12:00:00Z')
+    const rule = (over: Partial<DiscountRule>): DiscountRule => ({
+      id: 1, kind: 'offer', title: 'Aktion', mode: 'price', value: 100, productIds: [5], tagIds: [], types: [], startsAt: null, endsAt: null, stock: null, sold: 0, active: true, ...over,
+    })
+    const target = (days: number | null) => ({ ...applyTerm(sub, days), id: 5, tagIds: [] })
+    expect(bestPrice(target(null), [rule({})], now).price).toBe(100)
+    expect(bestPrice(target(365), [rule({})], now).price).toBe(292)
+    expect(bestPrice(target(365), [rule({ kind: 'event', mode: 'pct', value: 10, productIds: [] })], now).price).toBe(263)
+  })
+
+  it('prüft die Laufzeiten beim Speichern', () => {
+    const base = { type: 'subscription' as const, periodDays: 180, price: 180 }
+    expect(productError(draft({ ...base, periodOptions: sub.periodOptions }))).toBeNull()
+    expect(productError(draft({ ...base, periodOptions: [{ days: 180, pct: 5 }] }))).toContain('Hauptlaufzeit')
+    expect(productError(draft({ ...base, periodOptions: [{ days: 30, pct: 5 }, { days: 30, pct: 9 }] }))).toContain('doppelt')
+    expect(productError(draft({ ...base, periodOptions: [{ days: 0, pct: 5 }] }))).toContain('zwischen 1 und 3650')
+    expect(productError(draft({ ...base, periodOptions: [{ days: 30, pct: -95 }] }))).toContain('Faktor')
+    expect(productError(draft({ ...base, periodOptions: Array.from({ length: 9 }, (_, i) => ({ days: i + 1, pct: 0 })) }))).toContain('Höchstens 8')
   })
 })

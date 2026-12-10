@@ -659,6 +659,27 @@
       "when": 1796896976098,
       "tag": "0096_mission_limits_free",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "5",
+      "when": 1796910446776,
+      "tag": "0097_shop_sub_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "5",
+      "when": 1796911150036,
+      "tag": "0098_shop_product_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "5",
+      "when": 1796912024946,
+      "tag": "0099_shop_item_disabled",
+      "breakpoints": true
     }
   ]
 }

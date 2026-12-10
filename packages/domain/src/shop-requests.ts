@@ -82,7 +82,7 @@ export const REQUEST_ENTRY_LABELS: Readonly<Record<string, string>> = {
   reject: 'Abgelehnt', accept: 'Angenommen', decline: 'Abgelehnt', offer: 'Angebot', info: 'Rückfrage', answer: 'Antwort',
   counter: 'Gegenvorschlag', agree: 'Zugestimmt', steps: 'Zeitplan', status: 'Stand', prerelease: 'Testversion', complete: 'Abgeschlossen',
   dispute: 'Streit gemeldet', undispute: 'Streit zurückgezogen', resolve: 'Streit geklärt', dismiss: 'Streit abgewiesen', payout: 'Auszahlung',
-  modify: 'Item geändert',
+  modify: 'Item geändert', disable: 'Item deaktiviert', enable: 'Item wieder aktiv', remove: 'Item gelöscht',
 }
 
 /**

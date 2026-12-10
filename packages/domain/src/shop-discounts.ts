@@ -59,6 +59,8 @@ export interface PriceTarget {
   price: number
   minPrice: number | null
   tagIds: readonly number[]
+  /** Nebenlaufzeit eines Abos (WUN-35): ein fester Sonderpreis gilt nur für die Hauptlaufzeit, Prozente für alle */
+  onlyPct?: boolean
 }
 
 export interface PriceResult {
@@ -102,6 +104,7 @@ export function bestPrice(p: PriceTarget, rules: readonly DiscountRule[], now: D
   for (const d of rules) {
     if (!discountLive(d, now) || !matchesTargets(d, p)) continue
     if (d.kind === 'offer' && (opts.offers === false || !d.productIds.includes(p.id))) continue
+    if (d.mode === 'price' && p.onlyPct) continue
     const raw = d.kind === 'offer' && d.mode === 'price' ? d.value : pctOff(p.price, d.value)
     const price = Math.max(floor, Math.min(p.price, raw))
     if (price < best.price) best = { price, listPrice: p.price, rule: { id: d.id, kind: d.kind, title: d.title } }

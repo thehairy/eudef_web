@@ -214,6 +214,15 @@ function submitAdmin() {
                     {{ i.statusLabel }}
                   </EuChip>
                   <EuChip
+                    v-if="i.disabledAt"
+                    size="s"
+                    variant="danger"
+                    :title="i.disabledNote"
+                    data-testid="library-item-disabled"
+                  >
+                    Deaktiviert
+                  </EuChip>
+                  <EuChip
                     size="s"
                     variant="dim"
                   >
@@ -247,6 +256,14 @@ function submitAdmin() {
                   </template>
                   <template v-if="i.endedAt && !['active', 'paused', 'pending'].includes(i.status)">
                     · beendet {{ fmtWhen(i.endedAt) }}
+                  </template>
+                </div>
+                <div
+                  v-if="i.disabledAt"
+                  class="mt-0.5 text-[12px] text-danger-text"
+                >
+                  Deaktiviert seit {{ fmtWhen(i.disabledAt) }}, nicht im Arsenal<template v-if="i.disabledNote">
+                    : {{ i.disabledNote }}
                   </template>
                 </div>
                 <div class="mt-0.5 font-mono text-[11px] text-ink-dim">

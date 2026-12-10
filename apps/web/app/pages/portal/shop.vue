@@ -86,11 +86,31 @@ const inCart = (id: number) => (cart.value?.lines ?? []).some(l => l.productId =
 const cur = computed(() => data.value?.currency ?? 'Credits')
 const blocked = computed(() => !!data.value && (!data.value.access.rankOk || !data.value.access.steamOk))
 
+/* WUN-35: Abo-Laufzeit je Produkt (Auswahl auf der Karte; im Warenkorb die dort gewählte) */
+type ShopProduct = NonNullable<typeof data.value>['products'][number]
+const termPick = reactive<Record<number, number>>({})
+function termOf(p: ShopProduct) {
+  if (!p.terms.length) return null
+  const days = termPick[p.id] ?? p.cartDays ?? p.terms.find(t => t.main)!.days
+  return p.terms.find(t => t.days === days) ?? p.terms.find(t => t.main)!
+}
+/** Preis, Listenpreis und Tage, wie sie die Karte zeigt (gewählte Laufzeit) */
+function shownPrice(p: ShopProduct) {
+  const t = termOf(p)
+  return t ? { price: t.price, listPrice: t.listPrice, periodDays: t.days } : { price: p.price, listPrice: p.listPrice, periodDays: p.periodDays }
+}
+async function pickTerm(p: ShopProduct, days: number) {
+  termPick[p.id] = days
+  if (inCart(p.id)) await add(p.id, days)
+}
+
 const busy = ref(false)
-async function add(id: number) {
+async function add(id: number, periodDays?: number | null) {
   busy.value = true
   try {
-    cart.value = await $fetch('/api/shop/cart', { method: 'POST', body: { productId: id } })
+    const p = data.value?.products.find(x => x.id === id)
+    const days = periodDays ?? (p ? termOf(p)?.days ?? null : null)
+    cart.value = await $fetch('/api/shop/cart', { method: 'POST', body: { productId: id, periodDays: days } })
     if (coupon.value) await refreshCart()
     cartOpen.value = true
     await refresh()
@@ -320,10 +340,10 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                       class="shrink-0 text-right font-mono text-[13px] text-accent-text tabular-nums"
                       data-testid="shop-product-price"
                     ><s
-                      v-if="p.price < p.listPrice"
+                      v-if="shownPrice(p).price < shownPrice(p).listPrice"
                       class="mr-1.5 text-ink-dim"
                       data-testid="shop-product-list-price"
-                    >{{ num(p.listPrice) }}</s>{{ priceText(p, cur) }}{{ p.type === 'service' ? ' VHB' : '' }}</span>
+                    >{{ num(shownPrice(p).listPrice) }}</s>{{ priceText({ ...p, ...shownPrice(p) }, cur) }}{{ p.type === 'service' ? ' VHB' : '' }}</span>
                   </div>
                   <div class="flex flex-wrap gap-1.5">
                     <EuChip size="s">
@@ -410,7 +430,10 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                     <span class="text-ink-muted">Ablehnungsgebühr:</span> {{ p.request.rejectionFee.toLocaleString('de-DE') }} {{ cur }}
                   </div>
                   <div v-if="p.periodDays">
-                    <span class="text-ink-muted">Abo:</span> {{ p.periodDays }} Tage, verlängert sich automatisch (abschaltbar)
+                    <span class="text-ink-muted">Abo:</span> {{ shownPrice(p).periodDays }} Tage, verlängert sich automatisch in derselben Laufzeit (abschaltbar)
+                  </div>
+                  <div v-if="p.terms.length">
+                    <span class="text-ink-muted">Laufzeiten:</span> {{ p.terms.map(t => `${t.days} Tage ${num(t.price)} ${cur}`).join(' · ') }}
                   </div>
                   <div v-if="p.confirm">
                     <span class="text-ink-muted">Bestätigung:</span> Der Kauf wird geprüft; bis dahin sind die Credits vorgemerkt.
@@ -457,6 +480,24 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                   >
                     Verschenken
                   </EuButton>
+                  <EuInput
+                    v-if="p.terms.length && p.buyable && !p.owned"
+                    :model-value="termOf(p)?.days"
+                    as="select"
+                    size="s"
+                    class="w-48"
+                    aria-label="Laufzeit"
+                    data-testid="shop-term"
+                    @update:model-value="v => pickTerm(p, Number(v))"
+                  >
+                    <option
+                      v-for="t in p.terms"
+                      :key="t.days"
+                      :value="t.days"
+                    >
+                      {{ t.days }} Tage · {{ num(t.price) }} {{ cur }}
+                    </option>
+                  </EuInput>
                   <template v-if="isRequest(p.type)">
                     <span
                       v-if="!requestsOn"
@@ -542,8 +583,26 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
                 >{{ l.discountNote }}</span>
                 <div class="flex flex-wrap items-center justify-between gap-2 text-[12px] text-ink-muted">
                   <span>
-                    {{ productTypeLabel(l.type) }}<template v-if="l.trialDays"> · {{ l.trialDays }} Tage Testphase, danach {{ l.listPrice.toLocaleString('de-DE') }}</template><template v-if="l.confirm"> · wird geprüft</template>
+                    {{ productTypeLabel(l.type) }}<template v-if="l.periodDays && !l.terms.length"> · {{ l.periodDays }} Tage</template><template v-if="l.trialDays"> · {{ l.trialDays }} Tage Testphase, danach {{ l.listPrice.toLocaleString('de-DE') }}</template><template v-if="l.confirm"> · wird geprüft</template>
                   </span>
+                  <EuInput
+                    v-if="l.terms.length"
+                    :model-value="l.periodDays"
+                    as="select"
+                    size="s"
+                    class="w-44"
+                    aria-label="Laufzeit"
+                    data-testid="shop-cart-term"
+                    @update:model-value="v => add(l.productId, Number(v))"
+                  >
+                    <option
+                      v-for="t in l.terms"
+                      :key="t.days"
+                      :value="t.days"
+                    >
+                      {{ t.days }} Tage · {{ num(t.price) }}
+                    </option>
+                  </EuInput>
                   <button
                     type="button"
                     class="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-ink-muted underline"

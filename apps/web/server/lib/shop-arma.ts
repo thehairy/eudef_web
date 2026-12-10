@@ -39,7 +39,7 @@ interface Want {
 const key = (itemId: number, className: string) => `${itemId}|${className.toLowerCase()}`
 const sameUntil = (a: Date | null, b: Date | null) => (a?.getTime() ?? null) === (b?.getTime() ?? null)
 
-/** Soll-Stand: aktive, nicht abgelaufene Items mit Steam-Verknüpfung (Entlassene verlieren die Zeilen) */
+/** Soll-Stand: aktive, nicht abgelaufene, nicht deaktivierte Items mit Steam-Verknüpfung (Entlassene verlieren die Zeilen) */
 export async function shopArmaWants(db: Db, now = new Date(), scope?: readonly number[]): Promise<Want[]> {
   const rows = await db.select({
     item: s.shopPurchaseItem, steamId: s.externalIdentity.externalId, callsign: s.member.callsign,
@@ -48,6 +48,8 @@ export async function shopArmaWants(db: Db, now = new Date(), scope?: readonly n
     .innerJoin(s.externalIdentity, and(eq(s.externalIdentity.memberId, s.shopPurchaseItem.memberId), eq(s.externalIdentity.provider, 'steam')))
     .where(and(
       eq(s.shopPurchaseItem.status, 'active'),
+      // WUN-36: vom Prüfer deaktiviert = raus aus dem Arsenal, bis es wieder aktiv ist
+      isNull(s.shopPurchaseItem.disabledAt),
       or(isNull(s.shopPurchaseItem.expiresAt), gt(s.shopPurchaseItem.expiresAt, now)),
       isNull(s.member.dischargedOn),
       scope ? inArray(s.shopPurchaseItem.memberId, scope.length ? [...scope] : [0]) : undefined,

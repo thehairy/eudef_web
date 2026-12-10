@@ -3,7 +3,8 @@
  * Gebühr, Frist beim Käufer mit Gebühr und beim Prüfer ohne) und Dienstleistungen (Anfragegebühr, Priorität, erstes Angebot
  * vom Anbieter, Rückfrage sperrt Zustimmen, Gegenvorschlag, Runden, Zustimmung bucht ab, Zeitplan, In Arbeit, Prerelease,
  * Abschluss mit Item, Storno durch Käufer und Anbieter), Rechte je Art, nachträgliche Änderung freigeschalteter Items
- * (Paket 6). Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
+ * (Paket 6), freigeschaltete Items deaktivieren, wieder aktivieren und löschen (WUN-36). Ohne DATABASE_URL übersprungen.
+ * Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
@@ -14,6 +15,8 @@ import { saveProduct, saveShopSettings } from '../../server/lib/shop.ts'
 import { planShopArma } from '../../server/lib/shop-arma.ts'
 import { libraryView, runShopTick } from '../../server/lib/shop-library.ts'
 import { actOnRequest, changeUnlockedItem, createRequest, myRequests, type RequestActor, requestsAdmin, requestView } from '../../server/lib/shop-requests.ts'
+import { setUnlockedItemState } from '../../server/lib/shop-request-items.ts'
+import { acceptGift, myGifts } from '../../server/lib/shop-gifts.ts'
 
 const url = process.env.DATABASE_URL
 const DAY = 86_400_000
@@ -259,5 +262,81 @@ describe.skipIf(!url)('Shop-Anfragen gegen MySQL', { timeout: 60_000 }, () => {
     expect((await requestView(db, id, reviewer(), 'provider')).canModify).toBe(false)
     await expectError(changeUnlockedItem(db, reviewer(), id, { className: `${tag}_x`, scope: 'alle', scopeClasses: [] }), 409)
     await db.delete(s.shopArmaItem).where(eq(s.shopArmaItem.itemId, itemId))
+  })
+
+  it('Freigeschaltetes individuelles Item deaktivieren, wieder aktivieren, löschen; Geschenk zurückziehen (WUN-36)', async () => {
+    const pid = (await saveProduct(db, actor(), null, draft({ name: `${tag} Abschaltbar`, type: 'custom', classNames: [], price: 150, terms: DEFAULT_REQUEST_TERMS }))).id
+    await book(db, { memberId: ids.a!, amount: 600, source: 'manual', note: 'Aufstocken' })
+    const { id } = await createRequest(db, ids.a!, { productId: pid, title: 'Abschaltbar', description: 'Wird deaktiviert.', className: `${tag}_off` })
+    await actOnRequest(db, reviewer(), id, 'provider', { action: 'unlock' })
+    let v = await requestView(db, id, reviewer(), 'provider')
+    expect(v.canItemState).toBe(true)
+    expect(v.unlocked).toMatchObject({ state: 'active', maxRefund: 150, owner: null })
+    expect((await requestView(db, id, buyer(ids.a!), 'buyer')).canItemState).toBe(false)
+    const itemId = v.itemId!
+    // Spiegel tut so, als stünde die Zeile schon in der Arma-DB
+    await db.insert(s.shopArmaItem).values({ itemId, className: `${tag}_off`, steamId: 'x', until: null })
+
+    // Ohne Recht nicht, ohne Grund nicht, Aktivieren nur wenn deaktiviert
+    const noRight: RequestActor = { id: ids.helper!, callsign: 'x', isSuperuser: false, permissions: ['shop.services'] }
+    await expectError(setUnlockedItemState(db, noRight, id, { action: 'disable', reason: 'Test' }), 403)
+    await expectError(setUnlockedItemState(db, reviewer(), id, { action: 'disable' }), 400, 'Grund')
+    await expectError(setUnlockedItemState(db, reviewer(), id, { action: 'enable' }), 409, 'nicht deaktiviert')
+
+    // Deaktivieren: bleibt in der Bibliothek, der Abgleich nimmt die Zeile aus der Arma-DB
+    await setUnlockedItemState(db, reviewer(), id, { action: 'disable', reason: 'Modell fehlerhaft' })
+    let plan = await planShopArma(db, new Date(), [ids.a!])
+    expect(plan.remove).toContainEqual({ itemId, className: `${tag}_off` })
+    expect(plan.insert.some(w => w.itemId === itemId)).toBe(false)
+    const lib = (await libraryView(db, ids.a!)).items.find(i => i.id === itemId)!
+    expect(lib).toMatchObject({ status: 'active', disabledNote: 'Modell fehlerhaft' })
+    expect(lib.disabledAt).not.toBeNull()
+    expect((await requestsAdmin(db, 'custom', reviewer(), 'closed')).requests.find(x => x.id === id)?.itemState).toBe('disabled')
+    expect((await requestView(db, id, buyer(ids.a!), 'buyer')).unlocked).toMatchObject({ state: 'disabled', label: 'Deaktiviert', note: 'Modell fehlerhaft' })
+    await expectError(setUnlockedItemState(db, reviewer(), id, { action: 'disable', reason: 'nochmal' }), 409, 'schon deaktiviert')
+    // Ändern geht auch im deaktivierten Zustand
+    expect((await requestView(db, id, reviewer(), 'provider')).canModify).toBe(true)
+
+    // Wieder aktiv: der Abgleich schreibt die Zeile neu
+    await db.delete(s.shopArmaItem).where(eq(s.shopArmaItem.itemId, itemId))
+    await setUnlockedItemState(db, reviewer(), id, { action: 'enable' })
+    plan = await planShopArma(db, new Date(), [ids.a!])
+    expect(plan.insert.some(w => w.itemId === itemId && w.className === `${tag}_off`)).toBe(true)
+    expect((await libraryView(db, ids.a!)).items.find(i => i.id === itemId)?.disabledAt).toBeNull()
+
+    // Löschen mit Teil-Erstattung an den Käufer; Anfrage und Verlauf bleiben
+    const before = await balance(ids.a!)
+    await expectError(setUnlockedItemState(db, reviewer(), id, { action: 'remove', reason: 'Fällt weg', refund: 151 }), 400, 'Höchstens')
+    const res = await setUnlockedItemState(db, reviewer(), id, { action: 'remove', reason: 'Fällt weg', refund: 100 })
+    expect(res.refund).toBe(100)
+    expect(await balance(ids.a!)).toBe(before + 100)
+    expect((await libraryView(db, ids.a!)).items.find(i => i.id === itemId)).toMatchObject({ status: 'removed', refunded: 100, disabledAt: null })
+    v = await requestView(db, id, reviewer(), 'provider')
+    expect(v).toMatchObject({ status: 'done', canModify: false, refunded: 100, unlocked: { state: 'ended', label: 'Entfernt', maxRefund: 0 } })
+    expect(v.entries.map(e => e.kind)).toEqual(expect.arrayContaining(['disable', 'enable', 'remove']))
+    expect((await requestsAdmin(db, 'custom', reviewer(), 'closed')).requests.find(x => x.id === id)?.itemState).toBe('removed')
+    await expectError(setUnlockedItemState(db, reviewer(), id, { action: 'remove', reason: 'nochmal' }), 409, 'schon gelöscht')
+
+    // Geschenk noch offen: nur Löschen (zieht das Geschenk zurück, Vormerkung beim Schenker frei)
+    const g = await createRequest(db, ids.a!, { productId: pid, title: 'Geschenk weg', description: '', className: `${tag}_g`, giftToId: ids.b! })
+    const avail = await available(ids.a!)
+    await actOnRequest(db, reviewer(), g.id, 'provider', { action: 'unlock' })
+    expect((await requestView(db, g.id, reviewer(), 'provider')).unlocked).toMatchObject({ state: 'gift', label: 'Geschenk offen' })
+    await expectError(setUnlockedItemState(db, reviewer(), g.id, { action: 'disable', reason: 'Test' }), 409, 'nur löschen')
+    await setUnlockedItemState(db, reviewer(), g.id, { action: 'remove', reason: 'Doch nicht' })
+    expect(await available(ids.a!)).toBe(avail + 150)
+    expect((await requestView(db, g.id, reviewer(), 'provider')).unlocked).toMatchObject({ state: 'ended', label: 'Geschenk zurückgezogen' })
+    expect((await myGifts(db, ids.b!)).received.find(x => x.name === 'Geschenk weg')?.status).toBe('withdrawn')
+
+    // Geschenk angenommen, dann gelöscht: Erstattung an den Schenker, nicht an den Besitzer
+    const h = await createRequest(db, ids.a!, { productId: pid, title: 'Geschenk da', description: '', className: `${tag}_h`, giftToId: ids.b! })
+    await actOnRequest(db, reviewer(), h.id, 'provider', { action: 'unlock' })
+    await acceptGift(db, ids.b!, (await myGifts(db, ids.b!)).received.find(x => x.name === 'Geschenk da')!.id)
+    expect((await requestView(db, h.id, reviewer(), 'provider')).unlocked).toMatchObject({ state: 'active', owner: `${tag}-Zweit` })
+    const [a0, b0] = [await balance(ids.a!), await balance(ids.b!)]
+    await setUnlockedItemState(db, reviewer(), h.id, { action: 'remove', reason: 'Weg damit', refund: 150 })
+    expect(await balance(ids.a!)).toBe(a0 + 150)
+    expect(await balance(ids.b!)).toBe(b0)
+    expect((await libraryView(db, ids.b!)).items.find(i => i.name === 'Geschenk da')?.status).toBe('removed')
   })
 })

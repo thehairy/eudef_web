@@ -254,6 +254,18 @@ export async function declineGift(db: Db, memberId: number, id: number, now = ne
   return { ok: true }
 }
 
+/**
+ * WUN-36: Prüfer zieht das noch offene Geschenk aus einer freigeschalteten Anfrage zurück (Item löschen, bevor es
+ * angenommen ist). Die Vormerkung beim Schenker wird frei; Schenker und Beschenkter hören davon.
+ */
+export async function withdrawRequestGift(db: Db, actorId: number, id: number, reason: string, now = new Date()) {
+  const g = await giftOf(db, id)
+  if (g.requestId == null) throw new ServiceError('Dieses Geschenk gehört zu keiner Anfrage.', 409)
+  await giveBack(db, g, 'withdrawn', actorId, now)
+  await shopNotify(db, [g.toId], { title: 'Geschenk zurückgezogen', body: `„${g.name}“ wurde gelöscht und ist kein Geschenk mehr. ${reason}`.trim(), link: GIFT_LINK, dedupeKey: `gift-done:${g.id}` }, now)
+  return { ok: true }
+}
+
 export async function withdrawGift(db: Db, memberId: number, id: number, now = new Date()) {
   const g = await giftOf(db, id)
   if (g.fromId !== memberId) throw new ServiceError('Dieses Geschenk gibt es nicht.', 404)
