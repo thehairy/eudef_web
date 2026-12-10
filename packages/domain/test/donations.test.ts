@@ -57,6 +57,10 @@ describe('Spenden: Einstellungen und Eingaben', () => {
     expect(donationSettingsError(st({ enabled: true, buttons: [{ label: '5 €', url: 'https://www.paypal.me/x/5' }] }))).toMatch(/Geld bekommt/)
     expect(donationSettingsError(st({ enabled: true, recipient: 'Erfundene Person' }))).toMatch(/mindestens einen Knopf/)
     expect(donationSettingsError(st({ buttons: [{ label: '5 €', url: 'http://unsicher.example' }] }))).toMatch(/https/)
+    expect(donationSettingsError(st({ buttons: [{ label: '5 €', url: 'https://localhost/x' }] }))).toMatch(/https/)
+    expect(donationSettingsError(st({ buttons: [{ label: '5 €', url: 'https://www.paypal.me/x y' }] }))).toMatch(/https/)
+    expect(donationSettingsError(st({ buttons: [{ label: '5 €', url: `https://${'!.'.repeat(20_000)} ` }] }))).toMatch(/https/)
+    expect(donationSettingsError(st({ buttons: [{ label: '5 €', url: 'https://ko-fi.com/beispiel' }] }))).toBeNull()
     expect(donationSettingsError(st({ enabled: true, recipient: 'Erfundene Person', buttons: [{ label: '5 €', url: 'https://www.paypal.me/x/5' }] }))).toBeNull()
   })
   it('bereinigt Werte', () => {

@@ -119,10 +119,22 @@ export function normalizeDonationSettings(raw: unknown): DonationSettings {
   }
 }
 
+/** https-Link mit Punkt im Hostnamen, ohne Leerzeichen. Per URL-Parser statt Regex (CodeQL: Regex mit Rückverfolgung) */
+function isHttpsLink(v: string): boolean {
+  if (!v || v.length > 500 || /\s/.test(v)) return false
+  try {
+    const u = new URL(v)
+    return u.protocol === 'https:' && u.hostname.includes('.') && !u.hostname.startsWith('.') && !u.hostname.endsWith('.')
+  }
+  catch {
+    return false
+  }
+}
+
 export function donationSettingsError(s: DonationSettings): string | null {
   for (const b of s.buttons) {
     if (!b.label) return 'Jeder Knopf braucht eine Beschriftung.'
-    if (!/^https:\/\/[^\s/]+\.[^\s]+$/.test(b.url)) return `„${b.label}“: Bitte einen https-Link angeben.`
+    if (!isHttpsLink(b.url)) return `„${b.label}“: Bitte einen https-Link angeben.`
   }
   if (s.enabled && !s.recipient) return 'Bitte angeben, wer das Geld bekommt (Pflichtangabe für Impressum und Datenschutz).'
   if (s.enabled && !s.buttons.length) return 'Bitte mindestens einen Knopf mit Link anlegen.'
