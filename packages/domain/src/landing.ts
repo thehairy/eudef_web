@@ -259,6 +259,12 @@ export const LANDING_BLOCKS = {
     variants: [{ key: 'leiste', label: 'Leiste' }],
     fields: [eyebrow, heading(false)],
   },
+  donations: {
+    name: 'Spendenziel', group: 'Live aus dem Portal', desc: 'Fortschritt des Spendenziels',
+    live: 'Ziel und Summe des laufenden Zeitraums aus Adminpanel › Shop › Spenden, ohne Namen. Erscheint nur, wenn Spenden eingeschaltet sind, „Startseite“ als Ort gewählt und die Summe öffentlich ist und der Schalter shop.donations für alle gilt. Spenden können nur Mitglieder; der Button führt ins Portal.',
+    variants: [{ key: 'leiste', label: 'Fortschritt' }],
+    fields: [eyebrow, heading(false), intro, { key: 'button', label: 'Button', max: 30, hint: 'Leer = „Im Portal spenden“' }],
+  },
 } as const satisfies Record<string, LandingBlockSpec>
 
 export type LandingBlockType = keyof typeof LANDING_BLOCKS

@@ -31,6 +31,11 @@ export const CREDIT_SOURCES = [
   { key: 'purchase', label: 'Kauf' },
   { key: 'subscription', label: 'Abo-Verlängerung' },
   { key: 'refund', label: 'Erstattung' },
+  { key: 'request', label: 'Anfrage' },
+  { key: 'gift', label: 'Geschenk' },
+  { key: 'market', label: 'Marktplatz' },
+  { key: 'interest', label: 'Zinsen' },
+  { key: 'decay', label: 'Verfall' },
 ] as const satisfies readonly { key: string, label: string }[]
 export type CreditSource = (typeof CREDIT_SOURCES)[number]['key']
 

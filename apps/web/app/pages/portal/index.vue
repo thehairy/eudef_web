@@ -267,6 +267,8 @@ const stats = computed(() => {
         <PromotionDashboardPanels />
         <!-- Feature-Schalter dashboard.tickets (07 Feature-Schalter); ohne Schalter unsichtbar -->
         <DashboardMyTickets />
+        <!-- Spenden (Schalter shop.donations, Ort „Dashboard“ in den Spenden-Einstellungen) -->
+        <ShopDonations place="dashboard" />
       </DashboardNow>
       <DashboardAhead :aars="aars" />
     </div>

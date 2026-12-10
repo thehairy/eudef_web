@@ -228,7 +228,14 @@ function submitAdmin() {
                   </EuChip>
                 </div>
                 <div class="mt-1 text-[12px] text-ink-muted">
-                  Gekauft {{ fmtWhen(i.boughtAt) }} · {{ i.price.toLocaleString('de-DE') }} {{ cur }}
+                  <template v-if="i.giftFrom">
+                    <span data-testid="library-gift-from">Geschenk von {{ i.giftFrom }}</span>, {{ fmtWhen(i.boughtAt) }}
+                  </template>
+                  <template v-else>
+                    Gekauft {{ fmtWhen(i.boughtAt) }} · {{ i.price.toLocaleString('de-DE') }} {{ cur }}<template v-if="i.discountNote">
+                      ({{ i.discountNote }})
+                    </template>
+                  </template>
                   <template v-if="i.refunded">
                     · {{ i.refunded.toLocaleString('de-DE') }} erstattet
                   </template>
@@ -243,7 +250,11 @@ function submitAdmin() {
                   </template>
                 </div>
                 <div class="mt-0.5 font-mono text-[11px] text-ink-dim">
-                  {{ i.classNames.join(', ') }}
+                  {{ i.classNames.join(', ') }}<span
+                    v-if="i.scopeText"
+                    class="font-sans"
+                    data-testid="library-item-scope"
+                  > · im Arsenal {{ i.scopeText }}</span>
                 </div>
               </div>
               <div

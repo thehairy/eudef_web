@@ -617,6 +617,41 @@
       "when": 1796861955341,
       "tag": "0090_shop",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "5",
+      "when": 1796862860244,
+      "tag": "0091_shop_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "5",
+      "when": 1796864687740,
+      "tag": "0092_shop_promos",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "5",
+      "when": 1796866249467,
+      "tag": "0093_donations",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "5",
+      "when": 1796867501290,
+      "tag": "0094_shop_market",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "5",
+      "when": 1796869352515,
+      "tag": "0095_shop_regulators",
+      "breakpoints": true
     }
   ]
 }

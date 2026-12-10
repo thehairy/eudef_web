@@ -69,6 +69,41 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.requests',
+    title: 'Punkteshop: Anfragen',
+    description: 'Individuelle Items und Dienstleistungen im Shop anfragen, verhandeln und unter Meine Bibliothek › Anfragen verfolgen. Braucht den Shop (shop.catalog). Die Seiten Adminpanel › Shop › Individuelle Items und Dienstleistungen hängen nur an ihren Rechten.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
+    key: 'shop.gifts',
+    title: 'Punkteshop: Geschenke',
+    description: 'Credits und Items verschenken (Knopf „Verschenken“ im Shop, individuelle Items als Geschenk anfragen) und unter Meine Bibliothek › Geschenke annehmen oder ablehnen. Braucht den Shop (shop.catalog).',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
+    key: 'shop.coupons',
+    title: 'Punkteshop: Gutscheine',
+    description: 'Feld „Gutschein“ im Warenkorb. Events und Aktionen (Adminpanel › Shop › Aktionen & Gutscheine, nur Superuser) wirken auf die Preise, sobald sie angelegt sind, und hängen nicht an diesem Schalter.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
+    key: 'shop.market',
+    title: 'Punkteshop: Marktplatz',
+    description: 'Angebote von Mitgliedern im Shop (Chip „Marktplatz“) und unter Meine Bibliothek der Reiter Marktplatz: eigene Angebote einstellen (Recht „Auf dem Marktplatz anbieten“) und Aufträge bearbeiten. Braucht Anfragen (shop.requests). Adminpanel › Shop › Marktplatz hängt nur an den Rechten.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
+    key: 'shop.donations',
+    title: 'Punkteshop: Spenden',
+    description: 'Spendenziel mit Fortschritt und Spenden-Knöpfen auf Dashboard und Shop (je nach Einstellung) und unter Meine Bibliothek der Reiter Spenden. Der Baustein „Spendenziel“ der Startseite erscheint nur, wenn der Schalter für alle gilt. Adminpanel › Shop › Spenden (Superuser) hängt nicht an diesem Schalter.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -148,6 +183,11 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
+  { key: 'shop.donations', path: /^\/api\/donations(?:\?|\/|$)/ },
+  // vor shop.catalog: der erste Treffer zählt
+  { key: 'shop.requests', path: /^\/api\/shop\/requests(?:\?|\/|$)/ },
+  { key: 'shop.market', path: /^\/api\/shop\/market(?:\?|\/|$)/ },
+  { key: 'shop.gifts', path: /^\/api\/shop\/gifts(?:\?|\/|$)/ },
   { key: 'shop.catalog', path: /^\/api\/shop(?:\?|\/|$)/ },
 ]
 

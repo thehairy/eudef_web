@@ -92,8 +92,14 @@ export const ADMIN_AREAS = [
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },
   /* Punkteshop Paket 2: Regeln, Konten, manuelle Buchung */
   { key: 'produkte', group: 'shop', label: 'Katalog', permission: 'shop.catalog' },
+  { key: 'individuell', group: 'shop', label: 'Individuelle Items', permission: 'shop.custom' },
+  { key: 'dienstleistungen', group: 'shop', label: 'Dienstleistungen', permission: 'shop.services' },
   { key: 'kaeufe', group: 'shop', label: 'Käufe', permission: 'shop.purchases' },
+  { key: 'aktionen', group: 'shop', label: 'Aktionen & Gutscheine', superuser: true },
   { key: 'credits', group: 'shop', label: 'Credits', superuser: true },
+  { key: 'spenden', group: 'shop', label: 'Spenden', superuser: true },
+  /* Paket 6: Angebote freigeben (Dienstleistungen verwalten), Streit klären (Standard: Käufe bestätigen und erstatten) */
+  { key: 'marktplatz', group: 'shop', label: 'Marktplatz', permission: 'shop.services', also: ['shop.purchases'] },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']

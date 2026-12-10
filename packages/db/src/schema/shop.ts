@@ -159,11 +159,41 @@ export const shopProduct = mysqlTable('shop_product', {
   availableFrom: day(),
   availableTo: day(),
   hiddenOutside: boolean().notNull().default(true),
+  /* Anfragen (Paket 4): individuelle Items und Dienstleistungen */
+  rejectionFee: int({ unsigned: true }).notNull().default(0),
+  requestFee: int({ unsigned: true }).notNull().default(0),
+  planningRefundPct: int({ unsigned: true }).notNull().default(50),
+  /** null = Shop-Einstellung */
+  maxRounds: int({ unsigned: true }),
+  deadlineDays: int({ unsigned: true }),
+  /** Dienstleistung: zuständige Person; null = jeder mit „Dienstleistungen verwalten“ */
+  providerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  prioHighMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  prioHighValue: int({ unsigned: true }).notNull().default(0),
+  prioLowMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  prioLowValue: int({ unsigned: true }).notNull().default(0),
+  linkItem: boolean().notNull().default(true),
   sort: int({ unsigned: true }).notNull().default(0),
+  /**
+   * Paket 6, Marktplatz: Angebot eines Mitglieds (Dienstleistung, Anbieter = Verkäufer). Erscheint nur freigegeben;
+   * jede Änderung setzt es zurück auf „wartet“. Ohne Verkäufer (gelöscht) nie sichtbar.
+   */
+  sellerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  marketStatus: mysqlEnum(['pending', 'approved', 'rejected']),
+  marketNote: varchar({ length: 512 }).notNull().default(''),
+  marketReviewedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  marketReviewedAt: instant(),
+  /**
+   * Paket 6, Regler: Preisautomatik. Der Preis folgt dem Inflationsindex innerhalb von Mindest- und Höchstpreis, gerechnet
+   * vom Ausgangspreis und Index (× 100) beim Einschalten bzw. bei der letzten Preisänderung von Hand.
+   */
+  autoPrice: flag(),
+  autoBasePrice: int({ unsigned: true }),
+  autoBaseIndex: int({ unsigned: true }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
-}, t => [index('shop_product_status_idx').on(t.status, t.type)])
+}, t => [index('shop_product_status_idx').on(t.status, t.type), index('shop_product_seller_idx').on(t.sellerId)])
 
 export const shopProductClass = mysqlTable('shop_product_class', {
   productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
@@ -191,6 +221,9 @@ export const shopPurchase = mysqlTable('shop_purchase', {
   total: int().notNull(),
   /** Sofort abgebuchter Teil (ohne Bestätigungspflicht) */
   entryId: fk(),
+  /** Paket 5: eingelöster Gutschein und Ersparnis gegenüber den Listenpreisen */
+  couponId: fk(),
+  discount: int().notNull().default(0),
   createdAt: createdAt(),
 }, t => [index('shop_purchase_member_idx').on(t.memberId, t.createdAt)])
 
@@ -206,6 +239,11 @@ export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
   name: varchar({ length: 128 }).notNull(),
   type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom', 'service']).notNull(),
   price: int().notNull(),
+  /** Paket 5: Listenpreis beim Kauf und was den Preis gesenkt hat (Event, Aktion, Gutschein) */
+  listPrice: int(),
+  discountNote: varchar({ length: 160 }).notNull().default(''),
+  /** Paket 5: Geschenk, aus dem das Item stammt (nicht zurückgebbar) */
+  giftId: fk(),
   status: mysqlEnum(['pending', 'active', 'paused', 'expired', 'returned', 'removed', 'rejected', 'unavailable']).notNull(),
   classNames: json().$type<string[]>().notNull(),
   scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
@@ -258,3 +296,246 @@ export const shopArmaItem = mysqlTable('shop_arma_item', {
   until: instant(),
   syncedAt: createdAt(),
 }, t => [primaryKey({ columns: [t.itemId, t.className] })])
+
+/*
+ * Punkteshop, Paket 4: Anfragen (individuelle Items und Dienstleistungen). Gebühren, Runden, Frist und Priorität sind beim
+ * Anlegen vom Produkt übernommen; spätere Änderungen am Produkt gelten nur für neue Anfragen.
+ */
+export const shopRequest = mysqlTable('shop_request', {
+  id: pk(),
+  kind: mysqlEnum(['custom', 'service']).notNull(),
+  productId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  productName: varchar({ length: 128 }).notNull(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Zuständig: Dienstleistung = Anbieter; individuell = zuletzt prüfende Person */
+  providerId: fk().references(() => member.id, { onDelete: 'set null' }),
+  status: mysqlEnum(['open', 'planning', 'working', 'prerelease', 'done', 'rejected', 'cancelled']).notNull().default('open'),
+  /** Wer ist am Zug (nur im Stand open) */
+  turn: mysqlEnum(['buyer', 'provider']).notNull().default('provider'),
+  infoRequested: flag(),
+  title: varchar({ length: 128 }).notNull(),
+  description: text().notNull(),
+  /** Individuell: Klassenname (der Prüfer darf ihn beim Freischalten korrigieren) */
+  className: varchar({ length: 255 }).notNull().default(''),
+  /** Individuell: vorgeschlagene bzw. vereinbarte Limitierung */
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  priority: mysqlEnum(['normal', 'high', 'low']).notNull().default('normal'),
+  prioMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  /** Aufschlag (hoch) bzw. Abschlag (niedrig) laut Produkt beim Anlegen */
+  prioValue: int({ unsigned: true }).notNull().default(0),
+  /** Individuell: Festpreis (vorgemerkt); Dienstleistung: VHB-Preis des Produkts */
+  price: int({ unsigned: true }).notNull().default(0),
+  /** Dienstleistung: letztes Angebot des Anbieters (ohne Priorität) */
+  offerPrice: int({ unsigned: true }),
+  offerEstimate: varchar({ length: 128 }).notNull().default(''),
+  /** Dienstleistung: letzter Gegenvorschlag des Käufers */
+  counterPrice: int({ unsigned: true }),
+  /** Dienstleistung: gezahlte Anfragegebühr */
+  fee: int({ unsigned: true }).notNull().default(0),
+  rejectionFee: int({ unsigned: true }).notNull().default(0),
+  refundPct: int({ unsigned: true }).notNull().default(0),
+  linkItem: boolean().notNull().default(true),
+  /** Abgebuchter Preis (Freischaltung bzw. Zustimmung) */
+  paid: int().notNull().default(0),
+  refunded: int().notNull().default(0),
+  round: int({ unsigned: true }).notNull().default(0),
+  maxRounds: int({ unsigned: true }).notNull(),
+  deadlineDays: int({ unsigned: true }).notNull(),
+  dueAt: instant(),
+  remindedAt: instant(),
+  /** Freigeschaltetes bzw. verknüpftes Item in der Bibliothek */
+  itemId: fk().references(() => shopPurchaseItem.id, { onDelete: 'set null' }),
+  /** Paket 5: individuelles Item als Geschenk (beim Freischalten wird daraus ein Geschenk) */
+  giftToId: fk().references(() => member.id, { onDelete: 'set null' }),
+  giftMessage: varchar({ length: 500 }).notNull().default(''),
+  prereleaseUrl: varchar({ length: 512 }).notNull().default(''),
+  /** Paket 6, Marktplatz: Gebühr in Prozent (Stand beim Anfragen), Auszahlung an den Anbieter und verlorene Gebühr */
+  market: flag(),
+  marketFeePct: int({ unsigned: true }).notNull().default(0),
+  payout: int().notNull().default(0),
+  marketFee: int().notNull().default(0),
+  /** Marktplatz: offener Streit (wer ihn gemeldet hat) */
+  dispute: mysqlEnum(['buyer', 'provider']),
+  disputeAt: instant(),
+  closedAt: instant(),
+  closeReason: varchar({ length: 512 }).notNull().default(''),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [
+  index('shop_request_member_idx').on(t.memberId, t.status),
+  index('shop_request_kind_idx').on(t.kind, t.status, t.dueAt),
+  index('shop_request_provider_idx').on(t.providerId, t.status),
+  index('shop_request_market_idx').on(t.market, t.status),
+])
+
+/** Verlauf einer Anfrage: Kommentare, Angebote, Gegenvorschläge, Limitierungen, Statuswechsel (nur Anfügen) */
+export const shopRequestEntry = mysqlTable('shop_request_entry', {
+  id: pk(),
+  requestId: fk().notNull().references(() => shopRequest.id, { onDelete: 'cascade' }),
+  authorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  role: mysqlEnum(['buyer', 'provider', 'system']).notNull(),
+  kind: varchar({ length: 16 }).notNull(),
+  text: text().notNull(),
+  price: int(),
+  data: json(),
+  createdAt: createdAt(),
+}, t => [index('shop_request_entry_request_idx').on(t.requestId, t.createdAt)])
+
+/** Zeitplan einer Dienstleistung: Schritte mit Datum und Stand, die der Käufer sieht */
+export const shopRequestStep = mysqlTable('shop_request_step', {
+  id: pk(),
+  requestId: fk().notNull().references(() => shopRequest.id, { onDelete: 'cascade' }),
+  title: varchar({ length: 128 }).notNull(),
+  dueOn: day(),
+  status: mysqlEnum(['open', 'doing', 'done']).notNull().default('open'),
+  sort: int({ unsigned: true }).notNull().default(0),
+}, t => [index('shop_request_step_request_idx').on(t.requestId, t.sort)])
+
+/*
+ * Punkteshop, Paket 5: Events und Aktionen (Rabatte), Gutscheine mit Einlösungen, Geschenke. Verwaltung nur Superuser.
+ */
+export const shopDiscount = mysqlTable('shop_discount', {
+  id: pk(),
+  kind: mysqlEnum(['event', 'offer']).notNull(),
+  title: varchar({ length: 128 }).notNull(),
+  mode: mysqlEnum(['pct', 'price']).notNull().default('pct'),
+  value: int({ unsigned: true }).notNull(),
+  productIds: json().$type<number[]>().notNull(),
+  tagIds: json().$type<number[]>().notNull(),
+  types: json().$type<string[]>().notNull(),
+  startsAt: instant(),
+  endsAt: instant(),
+  /** Aktion: Stückzahl (null = unbegrenzt) und verkauft */
+  stock: int({ unsigned: true }),
+  sold: int({ unsigned: true }).notNull().default(0),
+  active: boolean().notNull().default(true),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('shop_discount_active_idx').on(t.active, t.endsAt)])
+
+export const shopCoupon = mysqlTable('shop_coupon', {
+  id: pk(),
+  code: varchar({ length: 32 }).notNull(),
+  title: varchar({ length: 128 }).notNull().default(''),
+  mode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  value: int({ unsigned: true }).notNull(),
+  productIds: json().$type<number[]>().notNull(),
+  tagIds: json().$type<number[]>().notNull(),
+  types: json().$type<string[]>().notNull(),
+  /** Leer = alle, die den Shop nutzen dürfen */
+  memberIds: json().$type<number[]>().notNull(),
+  startsAt: instant(),
+  endsAt: instant(),
+  maxTotal: int({ unsigned: true }),
+  maxPerMember: int({ unsigned: true }),
+  used: int({ unsigned: true }).notNull().default(0),
+  active: boolean().notNull().default(true),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [uniqueIndex('shop_coupon_code_uq').on(t.code)])
+
+export const shopCouponRedemption = mysqlTable('shop_coupon_redemption', {
+  id: pk(),
+  couponId: fk().notNull().references(() => shopCoupon.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  purchaseId: fk().references(() => shopPurchase.id, { onDelete: 'set null' }),
+  amount: int().notNull(),
+  createdAt: createdAt(),
+}, t => [index('shop_coupon_redemption_idx').on(t.couponId, t.memberId)])
+
+/** Geschenk: Credits oder ein Item; bis zur Antwort sind die Credits des Schenkers vorgemerkt (Art gift, Bezug gift:<id>) */
+export const shopGift = mysqlTable('shop_gift', {
+  id: pk(),
+  kind: mysqlEnum(['credits', 'item']).notNull(),
+  fromId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  toId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Credits: Betrag und Gebühr; Item: Preis (nach Events) */
+  amount: int({ unsigned: true }).notNull().default(0),
+  fee: int({ unsigned: true }).notNull().default(0),
+  productId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  name: varchar({ length: 128 }).notNull().default(''),
+  type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom']),
+  classNames: json().$type<string[]>(),
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  alwaysAllowed: flag(),
+  periodDays: int({ unsigned: true }),
+  listPrice: int(),
+  discountNote: varchar({ length: 160 }).notNull().default(''),
+  /** Individuelles Item: die Anfrage des Schenkers */
+  requestId: fk().references(() => shopRequest.id, { onDelete: 'set null' }),
+  message: varchar({ length: 500 }).notNull().default(''),
+  status: mysqlEnum(['open', 'accepted', 'declined', 'expired', 'withdrawn']).notNull().default('open'),
+  expiresAt: instant(),
+  answeredAt: instant(),
+  itemId: fk().references(() => shopPurchaseItem.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [
+  index('shop_gift_to_idx').on(t.toId, t.status),
+  index('shop_gift_from_idx').on(t.fromId, t.createdAt),
+  index('shop_gift_status_idx').on(t.status, t.expiresAt),
+])
+
+/*
+ * Punkteshop, Paket 6: Spenden. Ein Superuser trägt jeden Eingang ein (Betrag und Gebühr in Cent). Spenden kaufen
+ * nichts; sie zählen nur für das Spendenziel. Ohne Mitglied = nicht zugeordnet; namentlich gedankt wird nur mit
+ * Zustimmung (named), die das Mitglied selbst ändern kann. Beim Löschen eines Mitglieds bleibt der Betrag ohne Namen.
+ */
+export const donation = mysqlTable('donation', {
+  id: pk(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  amount: int({ unsigned: true }).notNull(),
+  fee: int({ unsigned: true }).notNull().default(0),
+  receivedOn: day().notNull(),
+  method: mysqlEnum(['paypal', 'transfer', 'other']).notNull().default('paypal'),
+  /** z. B. Transaktionsnummer von PayPal; eindeutig, damit nichts doppelt eingetragen wird */
+  reference: varchar({ length: 64 }),
+  named: flag(),
+  note: varchar({ length: 500 }).notNull().default(''),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [
+  uniqueIndex('donation_reference_uq').on(t.reference),
+  index('donation_received_idx').on(t.receivedOn),
+  index('donation_member_idx').on(t.memberId),
+])
+
+/*
+ * Punkteshop, Paket 6: Regler. Monatsabschluss je Kalendermonat (Berlin): Verfall und Zinsen gebucht, Stand des
+ * Inflationsindex (Umlauf je Konto gegen den Preis des Bezugs-Items), Preisautomatik. Die Zeile ist zugleich die Marke
+ * „Monat erledigt“; Buchungen sind über ihren Schlüssel gegen doppelte Läufe geschützt. Regeln: @eudef/domain credit-regulators.ts.
+ */
+export const creditPeriod = mysqlTable('credit_period', {
+  /** Abgeschlossener Monat „YYYY-MM“ */
+  period: varchar({ length: 7 }).primaryKey(),
+  accounts: int({ unsigned: true }).notNull().default(0),
+  /** Credits im Umlauf und Median je Konto nach Verfall und Zinsen */
+  total: int().notNull().default(0),
+  median: int().notNull().default(0),
+  refProductId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  refPrice: int({ unsigned: true }),
+  /** Index × 100 (10000 = 100,00); null ohne Bezugs-Item oder Basis */
+  indexBp: int({ unsigned: true }),
+  decayCount: int({ unsigned: true }).notNull().default(0),
+  decaySum: int().notNull().default(0),
+  interestCount: int({ unsigned: true }).notNull().default(0),
+  interestSum: int().notNull().default(0),
+  priceChanges: int({ unsigned: true }).notNull().default(0),
+  ranAt: createdAt(),
+})
+
+/** Preisverlauf eines Produkts: von Hand, durch die Preisautomatik oder aus einem Vorschlag im Regler-Panel */
+export const shopPriceChange = mysqlTable('shop_price_change', {
+  id: pk(),
+  productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  oldPrice: int({ unsigned: true }).notNull(),
+  newPrice: int({ unsigned: true }).notNull(),
+  source: mysqlEnum(['manual', 'auto', 'suggestion']).notNull(),
+  indexBp: int({ unsigned: true }),
+  actorId: fk().references(() => member.id, { onDelete: 'set null' }),
+  at: createdAt(),
+}, t => [index('shop_price_change_product_idx').on(t.productId, t.at), index('shop_price_change_at_idx').on(t.at)])

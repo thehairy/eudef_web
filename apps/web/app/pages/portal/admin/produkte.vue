@@ -105,7 +105,11 @@ async function saveTags() {
 
 /* ------------------------------------------------------------------ Einstellungen */
 const { data: st, refresh: refreshSettings } = await useFetch('/api/admin/shop/settings')
-const sf = reactive({ minRankId: '' as string, requireSteam: true, cartReminderHours: '24', renewNoticeDays: '3', removalRefund: [] as RefundStep[] })
+const sf = reactive({
+  minRankId: '' as string, requireSteam: true, cartReminderHours: '24', renewNoticeDays: '3', removalRefund: [] as RefundStep[],
+  requestRounds: '3', requestDeadlineDays: '7', requestReminderHours: '24',
+  giftCreditsMonthly: '500', giftFeePct: '0', giftExpiryDays: '14',
+})
 watch(() => st.value?.settings, (v) => {
   if (!v) return
   sf.minRankId = v.minRankId == null ? '' : String(v.minRankId)
@@ -113,6 +117,12 @@ watch(() => st.value?.settings, (v) => {
   sf.cartReminderHours = String(v.cartReminderHours)
   sf.renewNoticeDays = String(v.renewNoticeDays)
   sf.removalRefund = v.removalRefund.map(x => ({ ...x }))
+  sf.requestRounds = String(v.requestRounds)
+  sf.requestDeadlineDays = String(v.requestDeadlineDays)
+  sf.requestReminderHours = String(v.requestReminderHours)
+  sf.giftCreditsMonthly = String(v.giftCreditsMonthly)
+  sf.giftFeePct = String(v.giftFeePct)
+  sf.giftExpiryDays = String(v.giftExpiryDays)
 }, { immediate: true })
 async function saveSettings() {
   busy.value = 'settings'
@@ -125,6 +135,12 @@ async function saveSettings() {
         cartReminderHours: Math.trunc(Number(sf.cartReminderHours) || 0),
         renewNoticeDays: Math.trunc(Number(sf.renewNoticeDays) || 0),
         removalRefund: sf.removalRefund.map(x => ({ days: Math.trunc(Number(x.days) || 0), pct: Math.trunc(Number(x.pct) || 0) })),
+        requestRounds: Math.max(1, Math.trunc(Number(sf.requestRounds) || 0)),
+        requestDeadlineDays: Math.max(1, Math.trunc(Number(sf.requestDeadlineDays) || 0)),
+        requestReminderHours: Math.trunc(Number(sf.requestReminderHours) || 0),
+        giftCreditsMonthly: Math.trunc(Number(sf.giftCreditsMonthly) || 0),
+        giftFeePct: Math.min(100, Math.trunc(Number(sf.giftFeePct) || 0)),
+        giftExpiryDays: Math.max(1, Math.trunc(Number(sf.giftExpiryDays) || 0)),
       },
     })
     toast.add({ title: 'Einstellungen gespeichert.', color: 'success' })
@@ -168,6 +184,7 @@ async function saveSettings() {
             :products="productOptions.filter(p => p.id !== editing)"
             :currency="cur"
             :image="editProduct?.image ?? null"
+            :providers="data.providers"
             @saved="saved"
             @cancel="editing = null"
             @image="refresh()"
@@ -286,6 +303,15 @@ async function saveSettings() {
                     variant="free"
                   >
                     {{ tagName(t) }}
+                  </EuChip>
+                  <EuChip
+                    v-if="p.autoPrice"
+                    size="s"
+                    variant="rule"
+                    title="Der Preis folgt dem Inflationsindex (Credits › Regler). Ein Preis von Hand gilt als neuer Ausgangspreis."
+                    data-testid="catalog-auto-price"
+                  >
+                    Preisautomatik
                   </EuChip>
                   <span class="ml-auto font-mono text-[13px] text-ink">{{ priceText(p.draft, cur) }}</span>
                 </div>
@@ -501,6 +527,83 @@ async function saveSettings() {
                   inputmode="numeric"
                 />
               </EuField>
+            </div>
+            <div class="flex flex-col gap-2">
+              <EuLabel>ANFRAGEN (INDIVIDUELLE ITEMS UND DIENSTLEISTUNGEN)</EuLabel>
+              <p class="m-0 text-[12px] text-ink-dim">
+                Standardwerte; ein Produkt kann eigene Runden und Fristen haben. Läuft die Frist beim Käufer ab, wird die
+                Anfrage abgelehnt (bei individuellen Items mit Ablehnungsgebühr), beim Bearbeiter ohne Gebühr.
+              </p>
+              <div class="flex flex-wrap gap-3">
+                <EuField
+                  label="Verhandlungsrunden"
+                  class="w-44"
+                >
+                  <EuInput
+                    v-model="sf.requestRounds"
+                    inputmode="numeric"
+                    data-testid="shop-setting-rounds"
+                  />
+                </EuField>
+                <EuField
+                  label="Antwortfrist (Tage)"
+                  class="w-44"
+                >
+                  <EuInput
+                    v-model="sf.requestDeadlineDays"
+                    inputmode="numeric"
+                  />
+                </EuField>
+                <EuField
+                  label="Erinnerung vor Fristende (Std.)"
+                  class="w-56"
+                  hint="0 = keine Erinnerung"
+                >
+                  <EuInput
+                    v-model="sf.requestReminderHours"
+                    inputmode="numeric"
+                  />
+                </EuField>
+              </div>
+            </div>
+            <div class="flex flex-col gap-2">
+              <EuLabel>GESCHENKE</EuLabel>
+              <p class="m-0 text-[12px] text-ink-dim">
+                Die Credits des Schenkers sind vorgemerkt, bis der Beschenkte annimmt. Ablehnen, Ablauf und Zurückziehen geben
+                alles zurück, auch die Gebühr.
+              </p>
+              <div class="flex flex-wrap gap-3">
+                <EuField
+                  label="Credits je Monat verschenken"
+                  class="w-56"
+                  hint="0 = keine Grenze"
+                >
+                  <EuInput
+                    v-model="sf.giftCreditsMonthly"
+                    inputmode="numeric"
+                    data-testid="shop-setting-gift-monthly"
+                  />
+                </EuField>
+                <EuField
+                  label="Gebühr auf Credits (%)"
+                  class="w-44"
+                  hint="zahlt der Schenker"
+                >
+                  <EuInput
+                    v-model="sf.giftFeePct"
+                    inputmode="numeric"
+                  />
+                </EuField>
+                <EuField
+                  label="Unbeantwortet abgelehnt nach (Tage)"
+                  class="w-64"
+                >
+                  <EuInput
+                    v-model="sf.giftExpiryDays"
+                    inputmode="numeric"
+                  />
+                </EuField>
+              </div>
             </div>
             <EuCheckLabel v-model="sf.requireSteam">
               Kaufen nur mit verknüpftem Steam-Konto (Items landen per SteamID in der Arma-DB)

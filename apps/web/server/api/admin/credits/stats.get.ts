@@ -1,7 +1,13 @@
 import { creditStats } from '../../../lib/credit-rules'
+import { extendedCreditStats } from '../../../lib/credit-stats'
 
-/** Grundstatistik: Umlauf, Mittelwert und Median, Zu- und Abfluss je Quelle und Monat (nur Superuser) */
+/**
+ * Statistik (nur Superuser): Umlauf, Mittelwert und Median, Zu- und Abfluss je Quelle und Monat; seit Paket 6 dazu
+ * Verteilung, meistgekaufte Produkte, Umsatz nach Bereich, Inflationsindex und Preisänderungen (`extra`).
+ */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
-  return creditStats(useDb())
+  const db = useDb()
+  const [base, extra] = await Promise.all([creditStats(db), extendedCreditStats(db)])
+  return { ...base, extra }
 })

@@ -5,16 +5,20 @@
  * über den Spiegel in shop-arma.ts in die Arma-DB, Bibliothek, Abos und Rückgabe stehen in shop-library.ts.
  * Regeln: @eudef/domain shop.ts.
  */
-import { and, asc, desc, eq, inArray, schema as s, sql } from '@eudef/db'
+import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeCode, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  priorityLabel, priorityOptions, priorityText, type RequestTerms,
   type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
   trialApplies, type WeaponScope,
 } from '@eudef/domain'
 import { book, loadCreditsSettings, placeHold } from './credits.ts'
+import { afterProductSaved } from './credit-regulators.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
+import { shopNotify } from './shop-notify.ts'
+import { loadDiscounts, priceCart, pricesOf } from './shop-discounts.ts'
 import { type Db, loadRanks, today } from './people.ts'
 import { deleteUploads, storeUpload } from './uploads.ts'
 
@@ -46,6 +50,20 @@ export async function shopAccess(db: Db, memberId: number, settings?: ShopSettin
   const own = m?.rankId ? ranks.byId.get(m.rankId) : undefined
   const rankOk = !!m && m.kind === 'person' && !m.dischargedOn && !!own && (!min || own.key >= min.key)
   return { rankOk, steamOk: !st.requireSteam || !!steam, steamLinked: !!steam, minRank: min?.name ?? null, settings: st }
+}
+
+/** Alle, die den Shop nutzen dürfen (Auswahl beim Schenken), alphabetisch */
+export async function shopMembers(db: Db) {
+  const st = await loadShopSettings(db)
+  const [ranks, rows] = await Promise.all([
+    loadRanks(db),
+    db.select({ id: s.member.id, callsign: s.member.callsign, rankId: s.member.rankId }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))),
+  ])
+  const min = st.minRankId ? ranks.byId.get(st.minRankId) : ranks.list.find(r => r.name === TAKEOVER_RANK_DEFAULT)
+  return rows.filter((m) => {
+    const own = m.rankId ? ranks.byId.get(m.rankId) : undefined
+    return !!own && (!min || own.key >= min.key)
+  }).map(({ id, callsign }) => ({ id, callsign })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de'))
 }
 
 /** Personen mit dem Recht „Käufe bestätigen und erstatten“ (und Superuser) */
@@ -120,6 +138,26 @@ function draftOf(p: ProductRow, classNames: string[], tagIds: number[]): Product
     requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, confirm: p.confirm, confirmDays: p.confirmDays, returnable: p.returnable,
     returnDays: p.returnDays, refundMode: p.refundMode, refundValue: p.refundValue, periodDays: p.periodDays, trialDays: p.trialDays, trialOnce: p.trialOnce,
     resumeMode: p.resumeMode, availableFrom: p.availableFrom, availableTo: p.availableTo, hiddenOutside: p.hiddenOutside,
+    terms: termsOf(p),
+  }
+}
+
+/** Was Käufer vor einer Anfrage wissen müssen: Gebühren, Erstattung, wählbare Prioritäten */
+function requestInfo(p: ProductRow, currency: string) {
+  const t = termsOf(p)
+  return {
+    fee: p.type === 'service' ? t.requestFee : 0,
+    rejectionFee: p.type === 'custom' ? t.rejectionFee : 0,
+    refundPct: t.planningRefundPct,
+    priorities: priorityOptions(t).map(k => ({ key: k, label: priorityLabel(k), text: k === 'normal' ? '' : priorityText(k === 'high' ? t.prioHigh : t.prioLow, k, currency) })),
+  }
+}
+
+/** Bedingungen für Anfragen aus der Produktzeile */
+export function termsOf(p: ProductRow): RequestTerms {
+  return {
+    rejectionFee: p.rejectionFee, requestFee: p.requestFee, planningRefundPct: p.planningRefundPct, maxRounds: p.maxRounds, deadlineDays: p.deadlineDays,
+    providerId: p.providerId, prioHigh: { mode: p.prioHighMode, value: p.prioHighValue }, prioLow: { mode: p.prioLowMode, value: p.prioLowValue }, linkItem: p.linkItem,
   }
 }
 
@@ -128,7 +166,8 @@ function draftOf(p: ProductRow, classNames: string[], tagIds: number[]): Product
 /** Alle Produkte mit Formularwerten, Tags, verkauften und aktiven Stück */
 export async function catalogAdmin(db: Db) {
   const [products, tags, credits] = await Promise.all([
-    db.select().from(s.shopProduct).orderBy(asc(s.shopProduct.status), asc(s.shopProduct.sort), asc(s.shopProduct.name)),
+    // Marktplatz-Angebote verwalten ihre Anbieter (Adminpanel › Shop › Marktplatz gibt sie frei)
+    db.select().from(s.shopProduct).where(isNull(s.shopProduct.marketStatus)).orderBy(asc(s.shopProduct.status), asc(s.shopProduct.sort), asc(s.shopProduct.name)),
     listTags(db),
     loadCreditsSettings(db),
   ])
@@ -141,9 +180,14 @@ export async function catalogAdmin(db: Db) {
       : [],
   ])
   const day = today()
+  const providerIds = await resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['shop.services'] })
+  const providers = providerIds.length
+    ? await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, providerIds)).orderBy(asc(s.member.callsign))
+    : []
   return {
     currency: credits.currency,
     tags,
+    providers,
     products: products.map(p => ({
       id: p.id,
       status: p.status,
@@ -151,6 +195,8 @@ export async function catalogAdmin(db: Db) {
       image: productImageUrl(p),
       owners: owners.find(o => o.productId === p.id)?.n ?? 0,
       season: seasonText(p, day),
+      /** Paket 6: Preis folgt dem Inflationsindex (Adminpanel › Shop › Credits › Regler) */
+      autoPrice: p.autoPrice,
       draft: draftOf(p, classes.get(p.id) ?? [], tagMap.get(p.id) ?? []),
     })),
   }
@@ -184,14 +230,28 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
   }
   const err = productError(d)
   if (err) throw new ServiceError(err, 400)
+  if (id != null) {
+    const [own] = await db.select({ market: s.shopProduct.marketStatus }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)
+    if (own?.market != null) throw new ServiceError('Marktplatz-Angebote ändert nur ihr Anbieter.', 409)
+  }
   await checkProductRefs(db, id, d)
+  const t = normalizeRequestTerms(input.terms ?? DEFAULT_REQUEST_TERMS)
+  if (d.type === 'service' && t.providerId != null) {
+    const [m] = await db.select({ id: s.member.id }).from(s.member).where(and(eq(s.member.id, t.providerId), eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).limit(1)
+    if (!m) throw new ServiceError('Die zuständige Person gibt es nicht (mehr).', 400)
+  }
+  d.terms = t
   const values = {
     name: d.name, description: d.description, type: d.type, price: d.price, minPrice: d.minPrice, maxPrice: d.maxPrice, scope: d.scope,
     scopeClasses: d.scopeClasses.join(','), alwaysAllowed: d.alwaysAllowed, limitPerMember: d.limitPerMember, stock: d.stock,
     requiresProductId: d.requiresProductId, requiresMode: d.requiresMode, confirm: d.confirm, confirmDays: d.confirmDays, returnable: d.returnable,
     returnDays: d.returnDays, refundMode: d.refundMode, refundValue: d.refundValue, periodDays: d.periodDays, trialDays: d.trialDays,
     trialOnce: d.trialOnce, resumeMode: d.resumeMode, availableFrom: d.availableFrom, availableTo: d.availableTo, hiddenOutside: d.hiddenOutside,
+    rejectionFee: t.rejectionFee, requestFee: t.requestFee, planningRefundPct: t.planningRefundPct, maxRounds: t.maxRounds, deadlineDays: t.deadlineDays,
+    providerId: d.type === 'service' ? t.providerId : null, prioHighMode: t.prioHigh.mode, prioHighValue: t.prioHigh.value, prioLowMode: t.prioLow.mode,
+    prioLowValue: t.prioLow.value, linkItem: t.linkItem,
   }
+  let before: { price: number } | null = null
   const productId = await db.transaction(async (tx) => {
     let pid = id
     if (pid == null) {
@@ -199,8 +259,9 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
       pid = (ins as unknown as { insertId: number }).insertId
     }
     else {
-      const [before] = await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(eq(s.shopProduct.id, pid)).limit(1)
-      if (!before) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+      const [row] = await tx.select({ price: s.shopProduct.price }).from(s.shopProduct).where(eq(s.shopProduct.id, pid)).limit(1)
+      if (!row) throw new ServiceError('Dieses Produkt gibt es nicht mehr.', 404)
+      before = row
       await tx.update(s.shopProduct).set(values).where(eq(s.shopProduct.id, pid))
       await tx.delete(s.shopProductClass).where(eq(s.shopProductClass.productId, pid))
       await tx.delete(s.shopProductTag).where(eq(s.shopProductTag.productId, pid))
@@ -209,6 +270,7 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     if (d.tagIds.length) await tx.insert(s.shopProductTag).values(d.tagIds.map(tagId => ({ productId: pid!, tagId })))
     return pid
   })
+  await afterProductSaved(db, actor.id, productId, before, d)
   await db.insert(s.auditLog).values({ actorId: actor.id, action: id == null ? 'shop.product.create' : 'shop.product.update', entity: 'shop_product', entityId: String(productId), data: { ...d } })
   return { id: productId }
 }
@@ -234,7 +296,7 @@ export async function saveTags(db: Db, actor: Actor, input: { tags: { id: number
 /* ------------------------------------------------------------------ Shop für Mitglieder */
 
 /** Sichtbare Produkte mit Stand für die Person (besitzt, im Warenkorb, Testphase, warum nicht kaufbar) */
-export async function shopView(db: Db, memberId: number) {
+export async function shopView(db: Db, memberId: number, opts: { market?: boolean } = {}) {
   const [access, credits, rows, tags, cart, items] = await Promise.all([
     shopAccess(db, memberId),
     loadCreditsSettings(db),
@@ -243,9 +305,14 @@ export async function shopView(db: Db, memberId: number) {
     db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId)),
     db.select({ productId: s.shopPurchaseItem.productId, status: s.shopPurchaseItem.status, trial: s.shopPurchaseItem.trial }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, memberId)),
   ])
-  const day = today()
-  const visible = rows.filter(p => productVisible(p, day))
-  const { classes, tags: tagMap } = await productExtras(db, visible.map(p => p.id))
+  const now = new Date()
+  const day = today(now)
+  // Marktplatz-Angebote nur mit Schalter shop.market
+  const visible = rows.filter(p => productVisible(p, day) && (opts.market || p.marketStatus == null))
+  const rules = await loadDiscounts(db, now)
+  const sellerIds = [...new Set(visible.map(p => p.sellerId).filter((x): x is number => x != null))]
+  const sellers = new Map(sellerIds.length ? (await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, sellerIds))).map(m => [m.id, m.callsign]) : [])
+  const [{ classes, tags: tagMap }, priced] = await Promise.all([productExtras(db, visible.map(p => p.id)), pricesOf(db, visible, now, { rules })])
   const nameOf = new Map(rows.map(p => [p.id, p.name]))
   const mine = items.filter((i): i is typeof i & { productId: number } => i.productId != null)
   return {
@@ -256,13 +323,20 @@ export async function shopView(db: Db, memberId: number) {
     products: visible.map((p) => {
       const owned = mine.filter(i => i.productId === p.id && OWNED_STATUSES.includes(i.status))
       const st = seasonState(p, day)
+      const pr = priced.get(p.id)!
+      const rule = pr.rule ? rules.find(r => r.id === pr.rule!.id) ?? null : null
       return {
         id: p.id,
         name: p.name,
         description: p.description,
         image: productImageUrl(p),
         type: p.type,
-        price: p.price,
+        /** Preis nach Event bzw. Aktion; listPrice = regulärer Preis */
+        price: pr.price,
+        listPrice: p.price,
+        discount: rule
+          ? { kind: rule.kind, title: rule.title, endsAt: rule.endsAt?.toISOString() ?? null, left: rule.kind === 'offer' && rule.stock != null ? Math.max(0, rule.stock - rule.sold) : null }
+          : null,
         periodDays: p.periodDays,
         trialDays: trialApplies(p, mine) ? p.trialDays : 0,
         tagIds: tagMap.get(p.id) ?? [],
@@ -279,8 +353,11 @@ export async function shopView(db: Db, memberId: number) {
         requires: p.requiresProductId != null ? { name: nameOf.get(p.requiresProductId) ?? 'unbekannt', mode: p.requiresMode } : null,
         season: seasonText(p, day),
         buyable: CART_TYPES.includes(p.type) && st !== 'before' && st !== 'after',
+        request: p.type === 'custom' || p.type === 'service' ? requestInfo(p, credits.currency) : null,
         owned: owned.length > 0,
         ownedStatus: owned[0]?.status ?? null,
+        /** Marktplatz: Angebot eines Mitglieds (eigene lassen sich nicht anfragen) */
+        seller: p.sellerId != null ? { callsign: sellers.get(p.sellerId) ?? '', mine: p.sellerId === memberId } : null,
       }
     }),
   }
@@ -318,27 +395,36 @@ const asCheckout = (p: ProductRow): CheckoutProduct => ({
 })
 
 /** Warenkorb mit Prüfung (dieselbe wie beim Kauf) */
-export async function cartView(db: Db, memberId: number, now = new Date()) {
+export async function cartView(db: Db, memberId: number, now = new Date(), coupon: string | null = null) {
   const cart = await db.select({ productId: s.shopCartItem.productId, addedAt: s.shopCartItem.addedAt }).from(s.shopCartItem)
     .where(eq(s.shopCartItem.memberId, memberId)).orderBy(asc(s.shopCartItem.addedAt))
   const [access, credits, input] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db), checkoutInput(db, memberId, cart.map(c => c.productId))])
   const balance = input.bal?.balance ?? 0
   const available = availableCredits(balance, input.bal?.held ?? 0)
   const ordered = cart.map(c => input.products.find(p => p.id === c.productId)).filter((p): p is ProductRow => !!p)
+  const pricing = await priceCart(db, memberId, ordered, input.items, coupon, now)
   const check = checkCheckout(ordered.map(asCheckout), {
     today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance, available, items: input.items,
-    productName: id => input.nameOf.get(id) ?? 'unbekannt',
+    productName: id => input.nameOf.get(id) ?? 'unbekannt', prices: pricing.prices,
   })
   return {
     currency: credits.currency,
     available,
     lines: ordered.map((p) => {
       const l = check.lines.find(x => x.productId === p.id)!
-      return { productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm, error: check.productErrors[p.id] ?? null }
+      const pl = pricing.lines.get(p.id)!
+      return {
+        productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm,
+        discountNote: l.trialDays ? '' : pl.note, error: check.productErrors[p.id] ?? null,
+      }
     }),
     total: check.total,
+    /** Ersparnis gegenüber den Listenpreisen (Events, Aktionen, Gutschein) */
+    discount: pricing.discount,
+    coupon: pricing.coupon,
+    couponError: pricing.couponError,
     errors: check.errors,
-    ok: check.ok,
+    ok: check.ok && !pricing.couponError,
   }
 }
 
@@ -347,7 +433,7 @@ export async function cartView(db: Db, memberId: number, now = new Date()) {
  * mit allen Items an, bucht den sofort fälligen Teil in einer Buchung ab und merkt Produkte mit Bestätigungspflicht vor.
  * `expect` = Produkt-IDs, die die Person gesehen hat; weicht der Korb ab, wird nichts gekauft.
  */
-export async function checkout(db: Db, memberId: number, expect: number[], now = new Date()) {
+export async function checkout(db: Db, memberId: number, expect: number[], now = new Date(), opts: { coupon?: string | null, total?: number } = {}) {
   const cart = await db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
   const ids = cart.map(c => c.productId)
   if ([...ids].sort().join(',') !== [...expect].sort().join(',')) throw new ServiceError('Der Warenkorb hat sich geändert. Bitte noch einmal prüfen.', 409)
@@ -361,24 +447,39 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
     // Gesamtstückzahl: Produkte sperren, damit zwei Käufer nicht das letzte Stück bekommen
     if (ids.length) await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(inArray(s.shopProduct.id, ids)).for('update')
     const products = ids.map(id => input.products.find(p => p.id === id)).filter((p): p is ProductRow => !!p)
+    // Aktionen (Stückzahl) und Gutschein sperren, dann Preise unter Sperre neu rechnen
+    await tx.select({ id: s.shopDiscount.id }).from(s.shopDiscount).where(and(eq(s.shopDiscount.kind, 'offer'), eq(s.shopDiscount.active, true))).for('update')
+    if (opts.coupon) await tx.select({ id: s.shopCoupon.id }).from(s.shopCoupon).where(eq(s.shopCoupon.code, normalizeCode(opts.coupon))).for('update')
+    const pricing = await priceCart(tx, memberId, products, input.items, opts.coupon ?? null, now)
+    if (pricing.couponError) throw new ServiceError(pricing.couponError, 409)
     const balance = input.bal?.balance ?? 0
     const check = checkCheckout(products.map(asCheckout), {
       today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance,
       available: availableCredits(balance, input.bal?.held ?? 0), items: input.items, productName: id => input.nameOf.get(id) ?? 'unbekannt',
+      prices: pricing.prices,
     })
     if (!check.ok) {
       const first = check.errors[0] ?? Object.entries(check.productErrors).map(([id, e]) => `„${input.nameOf.get(Number(id))}“: ${e}`)[0]
       throw new ServiceError(first ?? 'Kauf nicht möglich.', 409)
     }
+    if (opts.total != null && opts.total !== check.total) throw new ServiceError(`Der Preis hat sich geändert (jetzt ${check.total.toLocaleString('de-DE')} Credits). Bitte noch einmal prüfen.`, 409)
     const { classes } = await productExtras(tx, ids)
-    const [ins] = await tx.insert(s.shopPurchase).values({ memberId, total: check.total, createdAt: now })
+    const [ins] = await tx.insert(s.shopPurchase).values({ memberId, total: check.total, couponId: pricing.coupon?.id ?? null, discount: pricing.discount, createdAt: now })
     const purchaseId = (ins as unknown as { insertId: number }).insertId
+    if (pricing.coupon) {
+      await tx.insert(s.shopCouponRedemption).values({ couponId: pricing.coupon.id, memberId, purchaseId, amount: pricing.coupon.off, createdAt: now })
+      await tx.update(s.shopCoupon).set({ used: sql`${s.shopCoupon.used} + 1` }).where(eq(s.shopCoupon.id, pricing.coupon.id))
+    }
     const acc = { immediate: 0, held: [] as { itemId: number, price: number, name: string }[], names: [] as string[] }
     for (const p of products) {
       const line = check.lines.find(l => l.productId === p.id)!
+      const pl = pricing.lines.get(p.id)!
       const pending = p.confirm
+      // Aktion: ein Stück weniger (nicht in der Testphase)
+      if (!line.trialDays && pl.base.rule?.kind === 'offer') await tx.update(s.shopDiscount).set({ sold: sql`${s.shopDiscount.sold} + 1` }).where(eq(s.shopDiscount.id, pl.base.rule.id))
       const [it] = await tx.insert(s.shopPurchaseItem).values({
-        purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, status: pending ? 'pending' : 'active',
+        purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, listPrice: p.price, discountNote: line.trialDays ? '' : pl.note,
+        status: pending ? 'pending' : 'active',
         classNames: classes.get(p.id) ?? [], scope: p.scope, scopeClasses: p.scopeClasses, alwaysAllowed: p.alwaysAllowed, trial: line.trialDays > 0,
         autoRenew: true, confirmBy: pending ? plusDays(now, p.confirmDays) : null, startedAt: pending ? null : now,
         expiresAt: !pending && p.type === 'subscription' ? plusDays(now, line.trialDays || p.periodDays || 30) : null, createdAt: now,
@@ -388,7 +489,7 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
       if (pending) acc.held.push({ itemId, price: line.price, name: p.name })
       else acc.immediate += line.price
       acc.names.push(p.name)
-      await logPurchase(tx, { memberId, purchaseId, itemId, action: pending ? 'ordered' : 'bought', actorId: memberId, amount: line.price, note: line.trialDays ? `Testphase ${line.trialDays} Tage` : '' }, now)
+      await logPurchase(tx, { memberId, purchaseId, itemId, action: pending ? 'ordered' : 'bought', actorId: memberId, amount: line.price, note: line.trialDays ? `Testphase ${line.trialDays} Tage` : pl.note ? `${pl.note} (statt ${p.price.toLocaleString('de-DE')})` : '' }, now)
     }
     if (acc.immediate > 0) {
       const entryId = await book(tx, { memberId, amount: -acc.immediate, source: 'purchase', ref: `purchase:${purchaseId}`, note: `Kauf: ${products.filter(p => !p.confirm).map(p => p.name).join(', ')}`.slice(0, 255), dedupeKey: `purchase:${purchaseId}` }, now)
@@ -422,7 +523,7 @@ export async function remindCarts(db: Db, now = new Date()): Promise<number> {
   const rows = await db.select({ memberId: s.shopCartItem.memberId, n: sql<number>`COUNT(*)`.mapWith(Number) }).from(s.shopCartItem)
     .where(and(sql`${s.shopCartItem.remindedAt} IS NULL`, sql`${s.shopCartItem.addedAt} <= ${due}`)).groupBy(s.shopCartItem.memberId)
   for (const r of rows) {
-    await notifyMembers(db, [r.memberId], {
+    await shopNotify(db, [r.memberId], {
       title: 'Dein Warenkorb wartet',
       body: `Im Shop liegen noch ${r.n} Produkt${r.n === 1 ? '' : 'e'} in deinem Warenkorb.`,
       link: '/portal/shop?warenkorb=1',
