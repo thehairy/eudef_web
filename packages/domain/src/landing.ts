@@ -311,9 +311,52 @@ export interface LandingBlock {
   items: Record<string, string>[]
 }
 
+/* ------------------------------------------------------------------ Seitenhintergrund */
+
+/** Effekt hinter der ganzen Seite unterhalb des Kopfbereichs (Mockup 10.12.2026) */
+export const LANDING_BACKGROUNDS = [
+  { key: 'none', label: 'Ohne', desc: 'Flache dunkle Fläche wie bisher' },
+  { key: 'raster', label: 'Raster', desc: 'Raster aus dem Kopfbereich läuft weiter, Maus-Licht' },
+  { key: 'topo', label: 'Lagekarte', desc: 'Höhenlinien, Planquadrate und Lageleiste' },
+  { key: 'licht', label: 'Lichtkegel', desc: 'Blau und Gold, wandern je Abschnitt' },
+  { key: 'flagge', label: 'Flagge', desc: 'Flagge bleibt weichgezeichnet stehen' },
+  { key: 'sterne', label: 'Sternenfeld', desc: 'Treibende Lichtpunkte, goldene Sterne' },
+] as const
+
+export type LandingBackgroundFx = (typeof LANDING_BACKGROUNDS)[number]['key']
+
+export const LANDING_BG_STRENGTHS = [
+  { key: 1, label: 'Dezent' },
+  { key: 2, label: 'Normal' },
+  { key: 3, label: 'Kräftig' },
+] as const
+
+export interface LandingBackground {
+  fx: LandingBackgroundFx
+  /** Stärke 1 dezent, 2 normal, 3 kräftig */
+  k: 1 | 2 | 3
+  /** Abschnitte beim Scrollen einblenden */
+  reveal: boolean
+  /** Karten leicht durchsichtig, damit der Effekt durchscheint */
+  glass: boolean
+}
+
+export function defaultLandingBackground(): LandingBackground {
+  return { fx: 'none', k: 2, reveal: false, glass: false }
+}
+
+export function normalizeLandingBackground(raw: unknown): LandingBackground {
+  const r = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
+  const fx = LANDING_BACKGROUNDS.find(b => b.key === r.fx)?.key ?? 'none'
+  const k = r.k === 1 || r.k === 3 ? r.k : 2
+  return { fx, k, reveal: r.reveal === true, glass: r.glass === true }
+}
+
 export interface LandingPage {
   v: 1
   blocks: LandingBlock[]
+  /** Fehlt in Ständen vor dem 10.12.2026; `normalizeLandingPage` ergänzt „Ohne“ */
+  bg: LandingBackground
 }
 
 /* ------------------------------------------------------------------ Bereinigen */
@@ -418,7 +461,8 @@ export function normalizeLandingPage(raw: unknown): LandingPage {
   }
   hero ??= defaultLandingPage().blocks[0]!
   hero = { ...hero, on: true, aud: 'all', from: '', to: '' }
-  return { v: 1, blocks: [hero, ...rest].slice(0, LANDING_MAX_BLOCKS) }
+  const bg = normalizeLandingBackground(raw && typeof raw === 'object' ? (raw as { bg?: unknown }).bg : undefined)
+  return { v: 1, blocks: [hero, ...rest].slice(0, LANDING_MAX_BLOCKS), bg }
 }
 
 /* ------------------------------------------------------------------ Prüfliste */
@@ -577,6 +621,7 @@ export function defaultLandingPage(): LandingPage {
   const block = (b: Partial<LandingBlock> & Pick<LandingBlock, 'id' | 'type' | 'variant'>): LandingBlock => ({ on: true, bg: 'std', aud: 'all', from: '', to: '', menu: '', f: {}, items: [], ...b })
   return {
     v: 1,
+    bg: defaultLandingBackground(),
     blocks: [
       block({ id: 'top', type: 'hero', variant: 'video', f: {
         eyebrow: '// ARMA 3 · MILSIM-CLAN · GEGRÜNDET 11/2023',

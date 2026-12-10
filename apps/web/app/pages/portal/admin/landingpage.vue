@@ -6,7 +6,7 @@
  * öffentlich wird erst mit „Veröffentlichen“, Fehler der Prüfliste sperren. Jede Veröffentlichung ist eine Version.
  */
 import {
-  LANDING_BLOCK_TYPES, LANDING_GROUPS, LANDING_MAX_BLOCKS, landingBlockTitle, landingIssues, landingSpec,
+  LANDING_BACKGROUNDS, LANDING_BG_STRENGTHS, LANDING_BLOCK_TYPES, LANDING_GROUPS, LANDING_MAX_BLOCKS, landingBlockTitle, landingIssues, landingSpec,
   newLandingBlock, normalizeLandingPage, visibleLandingBlocks,
   type LandingBlock, type LandingBlockType, type LandingPage,
 } from '@eudef/domain'
@@ -146,6 +146,7 @@ const library = computed(() => {
 
 /* ---------- Vorschau ---------- */
 const view = reactive({ member: false, phone: false })
+const previewScroller = ref<HTMLElement | null>(null)
 const [{ data: missions }, { data: featured }, { data: live }] = await Promise.all([
   useFetch('/api/public/missions', { default: () => [] }),
   useFetch('/api/public/featured-mods', { default: () => [] }),
@@ -405,6 +406,66 @@ async function restore(id: number) {
             </p>
           </EuCard>
 
+          <EuCard
+            label="HINTERGRUND"
+            data-testid="landing-background"
+          >
+            <template #aside>
+              <span class="text-[12px] text-ink-muted">Hinter der Seite beim Scrollen</span>
+            </template>
+            <div
+              v-if="page"
+              class="flex flex-col gap-4 px-4 py-3.5"
+            >
+              <div
+                role="radiogroup"
+                aria-label="Hintergrund-Effekt"
+                class="grid gap-2 sm:grid-cols-3"
+              >
+                <button
+                  v-for="o in LANDING_BACKGROUNDS"
+                  :key="o.key"
+                  type="button"
+                  role="radio"
+                  :aria-checked="page.bg.fx === o.key"
+                  class="cursor-pointer rounded-md border border-line-control bg-bg px-3 py-2.5 text-left text-ink aria-checked:border-accent aria-checked:bg-accent-soft"
+                  :data-testid="`landing-bg-${o.key}`"
+                  @click="page.bg.fx = o.key"
+                >
+                  <span class="block text-[13px] font-semibold">{{ o.label }}</span>
+                  <span class="block text-[12px] text-ink-muted">{{ o.desc }}</span>
+                </button>
+              </div>
+              <div class="flex flex-wrap items-center justify-between gap-3">
+                <span class="text-[13px] text-ink-soft">Stärke</span>
+                <span class="flex gap-1.5">
+                  <EuButton
+                    v-for="s in LANDING_BG_STRENGTHS"
+                    :key="s.key"
+                    size="s"
+                    :aria-pressed="page.bg.k === s.key"
+                    :disabled="page.bg.fx === 'none'"
+                    :data-testid="`landing-bg-k${s.key}`"
+                    @click="page.bg.k = s.key"
+                  >{{ s.label }}</EuButton>
+                </span>
+              </div>
+              <EuCheckLabel
+                v-model="page.bg.reveal"
+                data-testid="landing-bg-reveal"
+              >
+                Abschnitte beim Scrollen einblenden
+              </EuCheckLabel>
+              <EuCheckLabel
+                v-model="page.bg.glass"
+                :disabled="page.bg.fx === 'none'"
+                data-testid="landing-bg-glass"
+              >
+                Karten leicht durchsichtig (Glas), damit der Hintergrund durchscheint
+              </EuCheckLabel>
+            </div>
+          </EuCard>
+
           <EuCard label="BAUSTEINE">
             <ol class="m-0 flex list-none flex-col p-0">
               <li
@@ -538,21 +599,32 @@ async function restore(id: number) {
               >Handy</EuButton>
             </span>
           </template>
-          <div class="max-h-[calc(100dvh-6rem)] overflow-auto bg-bg-deep">
+          <div
+            ref="previewScroller"
+            class="max-h-[calc(100dvh-6rem)] overflow-auto bg-bg-deep"
+          >
             <div
               class="mx-auto bg-bg font-sans text-[16px] leading-[1.55] text-ink"
-              :class="view.phone ? 'max-w-[390px] border-x border-line' : ''"
+              :class="[view.phone ? 'max-w-[390px] border-x border-line' : '', { 'lfx-reveal': page?.bg.reveal, 'lfx-glass': page?.bg.glass && page?.bg.fx !== 'none' }]"
               data-testid="landing-preview"
+              data-landing-root
             >
-              <SiteHeader
-                links
-                :menu="previewMenu"
+              <LandingBackdrop
+                v-if="page"
+                :bg="page.bg"
+                :scroller="previewScroller"
               />
-              <LandingBlocks
-                :blocks="previewBlocks"
-                :src="src"
-              />
-              <div class="h-24" />
+              <div class="relative z-1">
+                <SiteHeader
+                  links
+                  :menu="previewMenu"
+                />
+                <LandingBlocks
+                  :blocks="previewBlocks"
+                  :src="src"
+                />
+                <div class="h-24" />
+              </div>
             </div>
           </div>
         </EuCard>
