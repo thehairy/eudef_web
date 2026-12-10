@@ -295,6 +295,19 @@ test.describe('Entwicklerportal › GitHub', () => {
     await expect(drawer.getByTestId('pull-merge-warning')).toHaveCount(0)
     await page.goto(`/entwickler/tickets?t=${key}`)
     await expect(page.getByText('Legende fehlt im Dunkelmodus').first()).toBeVisible()
+
+    // Filter „Test“: #8 ist getestet, taucht also nur unter „Getestet“ auf, nicht unter „Ungetestet“/„Fehlerhaft“
+    await page.goto('/entwickler/github')
+    const openRow = page.getByTestId('github-open-pull').filter({ hasText: 'Kachel-Farben prüfen' })
+    await expect(openRow).toHaveCount(1)
+    await page.getByTestId('github-test-filter-tested').click()
+    await expect(openRow).toHaveCount(1)
+    await page.getByTestId('github-test-filter-untested').click()
+    await expect(openRow).toHaveCount(0)
+    await page.getByTestId('github-test-filter-broken').click()
+    await expect(openRow).toHaveCount(0)
+    await page.getByTestId('github-test-filter-all').click()
+    await expect(openRow).toHaveCount(1)
   })
 
   test('Mitglieder ohne Superuser sehen weder Knopf noch Entwicklerportal', async ({ page }, info) => {
