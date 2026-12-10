@@ -13,6 +13,7 @@ export default defineEventHandler(async (event) => {
   }
   catch (error) {
     console.error('[public/landing]', error)
-    return { blocks: visibleLandingBlocks(defaultLandingPage(), { member, today: landingToday() }) }
+    const page = defaultLandingPage()
+    return { blocks: visibleLandingBlocks(page, { member, today: landingToday() }), bg: page.bg }
   }
 })

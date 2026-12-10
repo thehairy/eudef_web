@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   defaultLandingPage, LANDING_BLOCK_TYPES, LANDING_BLOCKS, LANDING_MAX_BLOCKS, landingFields, landingImageIds, landingIssues, landingSpec, newLandingBlock,
-  normalizeLandingPage, parseLandingOffset, safeLandingHref, visibleLandingBlocks, youtubeId, type LandingPage,
+  normalizeLandingBackground, normalizeLandingPage, parseLandingOffset, safeLandingHref, visibleLandingBlocks, youtubeId, type LandingPage,
 } from '../src/landing.ts'
 
 const TODAY = '2026-12-06'
@@ -26,6 +26,20 @@ describe('Startstand', () => {
       expect(b.variant).toBe(LANDING_BLOCKS[type].variants[0].key)
       expect(b.items.length).toBe(landingSpec(type).list?.min ?? 0)
     }
+  })
+})
+
+describe('normalizeLandingBackground', () => {
+  it('ergänzt „Ohne“ für ältere Stände ohne Hintergrund', () => {
+    expect(normalizeLandingPage({ blocks: page().blocks }).bg).toEqual({ fx: 'none', k: 2, reveal: false, glass: false })
+  })
+  it('behält gültige Werte und verwirft unbekannte', () => {
+    expect(normalizeLandingBackground({ fx: 'topo', k: 3, reveal: true, glass: true })).toEqual({ fx: 'topo', k: 3, reveal: true, glass: true })
+    expect(normalizeLandingBackground({ fx: 'video', k: 9, reveal: 'ja', glass: 1 })).toEqual({ fx: 'none', k: 2, reveal: false, glass: false })
+  })
+  it('bleibt beim Speichern erhalten', () => {
+    const p = { ...page(), bg: { fx: 'sterne' as const, k: 1 as const, reveal: true, glass: false } }
+    expect(normalizeLandingPage(p).bg).toEqual(p.bg)
   })
 })
 
