@@ -8,6 +8,9 @@ import { openDb } from './support/seed.ts'
  * Push-Dienst des Browsers (Google), den es im Test nicht gibt; das Abo wird deshalb direkt über die API angelegt.
  */
 test.describe('Portal als App', () => {
+  // Beide Konto-Tests nutzen die Testperson „pusher“; reset() meldet sie ab, deshalb nacheinander
+  test.describe.configure({ mode: 'serial' })
+
   test('Manifest, Symbole und Service Worker', async ({ page, request }) => {
     await page.goto('/')
     const href = await page.locator('link[rel="manifest"]').getAttribute('href')
@@ -56,5 +59,41 @@ test.describe('Portal als App', () => {
     await expect(devices).toContainText('Push an auf 1 Gerät')
     await devices.getByRole('button', { name: 'Entfernen' }).click()
     await expect(devices).toBeHidden()
+  })
+
+  /*
+   * BUG-15: Am Handy blieb der Schalter grau, ohne Meldung. Die Browser-Schritte werden hier nachgestellt
+   * (Abfrage geschlossen, Push-Dienst verweigert); der Schalter muss wieder frei sein und die Karte den Grund zeigen.
+   */
+  test('Push einschalten: Fehler sichtbar statt grauer Schalter', async ({ page }, info) => {
+    test.skip(!hasDb, 'braucht DATABASE_URL')
+    await reset('pusher', info)
+    await page.addInitScript(() => {
+      const w = window as unknown as { __perm: NotificationPermission }
+      w.__perm = 'default'
+      Object.defineProperty(Notification, 'permission', { get: () => 'default', configurable: true })
+      Notification.requestPermission = async () => w.__perm
+      PushManager.prototype.getSubscription = async () => null
+      PushManager.prototype.subscribe = async () => {
+        throw new DOMException('Registration failed - push service error', 'AbortError')
+      }
+    })
+    await login(page, 'pusher', info)
+    await page.goto('/portal/konto')
+    const card = page.getByTestId('push-settings')
+    const toggle = card.getByTestId('push-toggle')
+    await expect(toggle).toHaveText('Aus')
+
+    await toggle.click()
+    await expect(card.getByTestId('push-error')).toContainText('ohne Benachrichtigungen zu erlauben')
+    await expect(toggle).toBeEnabled()
+
+    await page.evaluate(() => {
+      (window as unknown as { __perm: NotificationPermission }).__perm = 'granted'
+    })
+    await toggle.click()
+    await expect(card.getByTestId('push-error')).toContainText('kein Push-Abo anlegen (AbortError')
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).toHaveText('Aus')
   })
 })

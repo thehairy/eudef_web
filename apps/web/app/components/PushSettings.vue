@@ -5,7 +5,7 @@
  * dann aus der App heraus einschalten (Apple erlaubt Push nur dort, ab iOS 16.4).
  */
 import { apiError, fmtWhen } from '~/utils/format'
-import type { PushSupport } from '~/composables/usePwa'
+import { PushSetupError, type PushSupport } from '~/composables/usePwa'
 
 type Device = { id: number, label: string, endpointHash: string, createdAt: string, lastSuccessAt: string | null }
 
@@ -21,6 +21,8 @@ const thisHash = ref<string | null>(null)
 const standalone = ref(false)
 const ios = ref(false)
 const busy = ref(false)
+/* Letzter Fehler beim Ein-/Ausschalten, sichtbar in der Karte (ein Toast allein geht auf dem Handy leicht unter) */
+const error = ref<string | null>(null)
 
 async function hashOf(endpoint: string): Promise<string> {
   const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(endpoint))
@@ -44,13 +46,18 @@ const others = computed(() => (data.value?.devices ?? []).filter(d => d.endpoint
 
 async function run(fn: () => Promise<void>) {
   busy.value = true
+  error.value = null
   try {
     await fn()
   }
   catch (e) {
     // Fehler des Browsers (z. B. Push-Dienst nicht erreichbar) haben keinen HTTP-Status
     const fromApi = typeof (e as { statusCode?: number }).statusCode === 'number'
-    toast.add({ title: fromApi ? apiError(e).message : `Das hat nicht geklappt: ${(e as Error).message}`, color: 'error' })
+    error.value = e instanceof PushSetupError
+      ? e.message
+      : fromApi ? apiError(e).message : `Das hat nicht geklappt: ${(e as Error).message || String(e)}`
+    console.warn('[pwa] Push:', e)
+    toast.add({ title: error.value, color: 'error' })
   }
   finally {
     busy.value = false
@@ -60,9 +67,14 @@ async function run(fn: () => Promise<void>) {
 }
 
 const enable = () => run(async () => {
-  if (!data.value?.publicKey) return
+  if (!data.value?.publicKey) throw new Error('Push ist auf dem Server noch nicht eingerichtet.')
   const res = await pwa.enable(data.value.publicKey)
+  // „Blockiert“ zeigt die Karte danach ohnehin als Hinweis (push-blocked), deshalb dort nur der Toast
   if (res === 'denied') toast.add({ title: 'Benachrichtigungen sind für das Portal blockiert. Erlaube sie in den Einstellungen des Browsers bzw. des Geräts.', color: 'warning' })
+  else if (res === 'dismissed') {
+    error.value = 'Die Abfrage wurde geschlossen, ohne Benachrichtigungen zu erlauben. Tippe noch einmal auf den Schalter und wähle „Erlauben“.'
+    toast.add({ title: error.value, color: 'warning' })
+  }
   else toast.add({ title: 'Push auf diesem Gerät eingeschaltet.', color: 'success' })
 })
 const disable = () => run(async () => {
@@ -144,9 +156,17 @@ async function install() {
           :disabled="busy"
           @click="enabledHere ? disable() : enable()"
         >
-          {{ enabledHere ? 'An' : 'Aus' }}
+          {{ busy ? '…' : enabledHere ? 'An' : 'Aus' }}
         </EuButton>
       </div>
+      <p
+        v-if="error"
+        class="m-0 text-[13px] text-danger-text"
+        role="alert"
+        data-testid="push-error"
+      >
+        {{ error }}
+      </p>
       <p
         v-if="support === 'ios-browser'"
         class="m-0 text-[13px] text-warn-text"

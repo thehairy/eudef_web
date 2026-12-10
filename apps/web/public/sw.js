@@ -9,7 +9,12 @@ const OFFLINE_CACHE = 'eudef-offline-v1'
 const OFFLINE_URL = '/offline.html'
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(OFFLINE_CACHE).then(c => c.addAll([OFFLINE_URL, '/icons/icon-192.png'])).then(() => self.skipWaiting()))
+  // Schlägt das Vorladen der Offline-Seite fehl (z. B. Funkloch beim ersten Öffnen am Handy), darf die Installation
+  // trotzdem nicht scheitern: sonst wird der Worker nie aktiv und Push lässt sich nicht einschalten (BUG-15).
+  event.waitUntil(caches.open(OFFLINE_CACHE)
+    .then(c => c.addAll([OFFLINE_URL, '/icons/icon-192.png']))
+    .catch(e => console.warn('[sw] Offline-Seite nicht vorgeladen:', e))
+    .then(() => self.skipWaiting()))
 })
 
 self.addEventListener('activate', (event) => {
