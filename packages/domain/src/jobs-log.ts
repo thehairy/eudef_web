@@ -97,17 +97,18 @@ const JOB_INFO: Record<string, JobInfo> = {
     },
   },
   'arma:sync': {
-    text: 'Arsenal: Ränge in die Arma-DB',
+    text: 'Arsenal: Ränge und Shop-Items in die Arma-DB',
     format: (r) => {
       const x = r as { skipped?: string } | null
       if (!x || typeof x !== 'object' || !x.skipped) return null
       return ({ 'off': 'ausgeschaltet', 'wait': 'wartet nach Fehler', 'no-connection': 'keine Verbindung', 'not-ready': 'Tabellen nicht eingerichtet' } as Record<string, string>)[x.skipped] ?? null
     },
-    fields: { planned: 'offen', written: 'geschrieben', reset: 'zurückgesetzt', moved: 'umgezogen', purged: 'gelöscht', failed: 'Fehler' },
+    fields: { planned: 'offen', written: 'geschrieben', reset: 'zurückgesetzt', moved: 'umgezogen', purged: 'gelöscht', failed: 'Fehler', shopInserted: 'Shop-Items neu', shopUpdated: 'Shop-Items geändert', shopRemoved: 'Shop-Items entfernt' },
   },
   'credits:holds': { text: 'Credits: Slot-Gebühren vormerken und freigeben', fields: { placed: 'vorgemerkt', released: 'freigegeben' } },
   'credits:reconcile': { text: 'Credits: Konten eröffnen und Einsätze abrechnen', fields: { opened: 'Konten eröffnet', operations: 'Einsätze geprüft', entries: 'Buchungen', sum: 'Summe', slotCharged: 'Slot-Gebühren abgebucht', milestones: 'Meilensteine ausgezahlt' } },
   'credits:milestones': { text: 'Credits: Meilenstein-Regeln prüfen und auszahlen', fields: { checked: 'Prüfungen', baselined: 'Grundstufen gesetzt', paid: 'ausgezahlt', sum: 'Summe' } },
+  'shop:tick': { text: 'Shop: Fristen, Abos und Warenkorb-Erinnerung', fields: { autoRejected: 'automatisch abgelehnt', renewed: 'Abos verlängert', paused: 'pausiert', resumed: 'fortgesetzt', expired: 'abgelaufen', notices: 'Erinnerungen', cartReminders: 'Warenkorb-Erinnerungen' } },
   'credits:verify': { text: 'Credits: Kontostände gegen das Journal prüfen', fields: { checked: 'Konten geprüft', fixed: 'korrigiert' } },
   'arma:reconcile': { text: 'Arsenal: nächtlicher Abgleich mit der Arma-DB', fields: { rewritten: 'Abweichungen', reset: 'fremde Ränge zurückgesetzt', expired: 'abgelaufene Spieler-Items' } },
   'aar:reminders': { text: 'AAR-Erinnerungen vor dem Stufenwechsel', unit: 'Erinnerungen' },
