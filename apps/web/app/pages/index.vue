@@ -3,7 +3,7 @@
  * Öffentliche Landingpage aus Bausteinen (Editor 06.10 Landingpage). Optik wie EUDEF-Paket/1-Demo/Boards/Main.dc.html,
  * serverseitig gerendert. Ohne Datenbank erscheint der Startstand der Bausteine.
  */
-import { defaultLandingPage, type LandingBlock } from '@eudef/domain'
+import { defaultLandingPage, type LandingBackground, type LandingBlock } from '@eudef/domain'
 import { landingMenu, type LandingLiveData, type LandingSources } from '~/utils/landing'
 
 // „Arma 3 MilSim“ steht vorn im Titel: danach suchen Spieler (SEO), der Name allein findet nur, wer uns schon kennt
@@ -53,7 +53,7 @@ const { me, refresh } = useAuth()
 // „Zum Portal“ statt „Member-Login“, wenn angemeldet; die Seite bleibt ohne Datenbank benutzbar
 await useAsyncData('landing:me', () => refresh().catch(() => null))
 const [{ data: page }, { data: missions }, { data: featured }, { data: live }] = await Promise.all([
-  useFetch<{ blocks: LandingBlock[] }>('/api/public/landing', { default: () => ({ blocks: defaultLandingPage().blocks }) }),
+  useFetch<{ blocks: LandingBlock[], bg?: LandingBackground }>('/api/public/landing', { default: () => ({ blocks: defaultLandingPage().blocks, bg: defaultLandingPage().bg }) }),
   useFetch('/api/public/missions', { default: () => [] }),
   // Im Modset-Editor für die Landingpage markierte Mods, Beschreibung aus dem Steam Workshop (vom Server geholt)
   useFetch('/api/public/featured-mods', { default: () => [] }),
@@ -61,6 +61,7 @@ const [{ data: page }, { data: missions }, { data: featured }, { data: live }] =
 ])
 
 const blocks = computed(() => page.value.blocks)
+const bg = computed(() => page.value.bg ?? defaultLandingPage().bg)
 const src = computed<LandingSources>(() => ({ missions: missions.value, featured: featured.value, live: live.value }))
 const menu = computed(() => landingMenu(blocks.value))
 
@@ -73,21 +74,24 @@ const loginLabel = computed(() => (loggedIn.value ? 'Zum Portal' : 'Member-Login
 <template>
   <div
     class="text-ink min-h-[100vh] bg-bg font-sans text-[16px] leading-[1.55]"
+    :class="{ 'lfx-reveal': bg.reveal, 'lfx-glass': bg.glass && bg.fx !== 'none' }"
+    data-landing-root
   >
+    <LandingBackdrop :bg="bg" />
     <SiteHeader
       links
       sticky
       :menu="menu"
     />
 
-    <main>
+    <main class="relative z-1">
       <LandingBlocks
         :blocks="blocks"
         :src="src"
       />
     </main>
 
-    <footer class="mt-32 border-t border-t-line bg-bg-deep">
+    <footer class="relative z-1 mt-32 border-t border-t-line bg-bg-deep">
       <div class="max-w-[1440px] my-0 mx-auto px-8 pt-14 pb-8 box-border grid grid-cols-[repeat(auto-fit,minmax(220px,1fr))] gap-10">
         <div>
           <div class="flex items-center gap-3">

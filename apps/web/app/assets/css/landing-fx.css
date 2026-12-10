@@ -1,0 +1,68 @@
+/*
+ * Hintergrund der Landingpage beim Scrollen (Editor › Landingpage › Hintergrund, Komponente LandingBackdrop).
+ * Wie .hero-bg in demo.css: Verläufe, Masken und Keyframes, die als Tailwind-Klassen unlesbar würden.
+ * Laufzeitwerte (--lfx-py Versatz, --lfx-mx/--lfx-my Maus, --lfx-fs Zoom) setzt die Komponente.
+ */
+.lfx { --lfx-k: 1; }
+.lfx[data-k="1"] { --lfx-k: .6; }
+.lfx[data-k="3"] { --lfx-k: 1.6; }
+.lfx-layer { position: absolute; inset: 0; }
+
+/* Raster läuft weiter, unter der Maus blau */
+.lfx-grid, .lfx-grid-glow {
+  position: absolute; inset: -128px 0;
+  background-image:
+    repeating-linear-gradient(0deg, rgb(70 82 104 / calc(.42 * var(--lfx-k))) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(90deg, rgb(70 82 104 / calc(.42 * var(--lfx-k))) 0 1px, transparent 1px 64px);
+  transform: translateY(var(--lfx-py, 0px));
+}
+.lfx-grid-glow {
+  background-image:
+    repeating-linear-gradient(0deg, rgb(110 165 225 / calc(.7 * var(--lfx-k))) 0 1px, transparent 1px 64px),
+    repeating-linear-gradient(90deg, rgb(110 165 225 / calc(.7 * var(--lfx-k))) 0 1px, transparent 1px 64px);
+  mask-image: radial-gradient(circle 260px at var(--lfx-mx, -999px) calc(var(--lfx-my, -999px) + 128px - var(--lfx-py, 0px)), #000 0%, transparent 100%);
+}
+.lfx-spot { background: radial-gradient(circle 420px at var(--lfx-mx, -999px) var(--lfx-my, -999px), rgb(74 134 197 / calc(.1 * var(--lfx-k))), transparent 70%); }
+.lfx-vignette { background: radial-gradient(ellipse at 50% 50%, transparent 35%, rgb(11 13 16 / .85) 100%); }
+
+/* Lagekarte */
+.lfx-map { position: absolute; inset: -20% -5%; background-repeat: repeat; background-size: 1400px auto; opacity: calc(1 * var(--lfx-k)); transform: translateY(var(--lfx-py, 0px)); }
+.lfx-map-shade { background: linear-gradient(90deg, rgb(15 17 21 / .1), rgb(15 17 21 / .45) 55%, rgb(15 17 21 / .1)); }
+.lfx-rail-bar { position: absolute; left: 12px; top: 84px; bottom: 40px; width: 1px; background: var(--line); }
+.lfx-rail-bar > i { position: absolute; left: 0; top: 0; width: 1px; height: var(--lfx-prog, 0%); background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+.lfx-rail-tag { position: absolute; left: 22px; top: calc(84px + var(--lfx-tag, 0px)); transition: top .5s cubic-bezier(.2, .7, .2, 1); }
+
+/* Lichtkegel */
+.lfx-orb { position: absolute; left: 0; top: 0; border-radius: 50%; filter: blur(110px); transition: left 2.4s cubic-bezier(.2, .7, .2, 1), top 2.4s cubic-bezier(.2, .7, .2, 1); }
+.lfx-orb-1 { width: 900px; height: 900px; background: rgb(74 134 197 / calc(.3 * var(--lfx-k))); }
+.lfx-orb-2 { width: 640px; height: 640px; background: rgb(240 195 106 / calc(.1 * var(--lfx-k))); }
+.lfx-orb-3 { width: 1100px; height: 700px; background: rgb(40 70 140 / calc(.3 * var(--lfx-k))); }
+.lfx-grain { opacity: .9; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
+
+/* Flagge */
+.lfx-flag { position: absolute; inset: -6%; width: 112%; height: 112%; object-fit: cover; filter: blur(calc(9px / var(--lfx-k))) saturate(1.25); opacity: calc(.6 * var(--lfx-k)); transform: scale(var(--lfx-fs, 1.05)); }
+.lfx-flag-shade { background: linear-gradient(180deg, rgb(15 17 21 / .4), rgb(15 17 21 / .72)), radial-gradient(ellipse at 50% 50%, transparent 30%, rgb(11 13 16 / .9) 100%); }
+
+/* Karten leicht durchsichtig, damit der Hintergrund durchscheint */
+.lfx-glass [data-testid^="landing-block-"] .bg-surface-200 { background-color: color-mix(in srgb, var(--surface-200) 72%, transparent); backdrop-filter: blur(6px); }
+.lfx-glass [data-testid^="landing-block-"].bg-surface-100 { background-color: color-mix(in srgb, var(--surface-100) 70%, transparent); }
+.lfx-glass footer { background-color: color-mix(in srgb, var(--bg-deep) 86%, transparent); backdrop-filter: blur(8px); }
+
+/* Abschnitte beim Scrollen einblenden: nur CSS (Scroll-Zeitleiste), Browser ohne Unterstützung zeigen alles sofort */
+@supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+    .lfx-reveal [data-testid^="landing-block-"] > div > * {
+      animation: lfx-in linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 70%;
+    }
+  }
+}
+@keyframes lfx-in {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lfx-orb, .lfx-rail-tag { transition: none; }
+}

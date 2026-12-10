@@ -150,7 +150,7 @@ export async function loadLandingImage(db: Db, id: number) {
 /** Öffentliche Sicht: nur heute sichtbare Bausteine für Gäste bzw. Mitglieder */
 export async function publicLanding(db: Db, opts: { member: boolean, now?: Date }) {
   const { page } = await loadPublishedLanding(db)
-  return { blocks: visibleLandingBlocks(page, { member: opts.member, today: landingToday(opts.now) }) }
+  return { blocks: visibleLandingBlocks(page, { member: opts.member, today: landingToday(opts.now) }), bg: page.bg }
 }
 
 /** Anzahl veröffentlichter Versionen (für Tests und die Übersicht) */

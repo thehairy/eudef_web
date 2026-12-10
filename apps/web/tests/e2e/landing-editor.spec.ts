@@ -93,6 +93,36 @@ test.describe('06.10 Landingpage', () => {
     }
   })
 
+  test('Hintergrund beim Scrollen wählen und veröffentlichen', async ({ page }, info) => {
+    test.skip(variantOf(info.project.name) !== 1, 'Landingpage gibt es nur einmal: nur im Desktop-Lauf')
+    await cleanup()
+    try {
+      await reset('herald', info)
+      await login(page, 'herald', info)
+      await page.goto('/portal/admin/landingpage')
+      const card = page.getByTestId('landing-background')
+      await expect(card.getByTestId('landing-bg-none')).toHaveAttribute('aria-checked', 'true')
+      await expect(page.getByTestId('landing-preview').getByTestId('landing-backdrop')).toHaveCount(0)
+
+      await card.getByTestId('landing-bg-topo').click()
+      await card.getByTestId('landing-bg-k3').click()
+      await card.getByTestId('landing-bg-glass').click()
+      await expect(page.getByTestId('landing-preview').getByTestId('landing-backdrop')).toHaveAttribute('data-fx', 'topo')
+      await expect(page.getByTestId('landing-save-status')).toHaveText(/Entwurf gespeichert/)
+      await page.getByTestId('landing-publish').click()
+      await expect(page.getByTestId('landing-state')).toHaveText(/Veröffentlicht/)
+
+      const pub = await (await page.request.get('/api/public/landing')).json() as { bg: unknown }
+      expect(pub.bg).toEqual({ fx: 'topo', k: 3, reveal: false, glass: true })
+      await page.goto('/')
+      await expect(page.getByTestId('landing-backdrop')).toHaveAttribute('data-fx', 'topo')
+      await expect(page.locator('[data-landing-root]')).toHaveClass(/lfx-glass/)
+    }
+    finally {
+      await cleanup()
+    }
+  })
+
   test('ohne Recht kein Zugriff', async ({ page }, info) => {
     await reset('recruit', info)
     await login(page, 'recruit', info)

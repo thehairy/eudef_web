@@ -2,6 +2,7 @@
 @import "@nuxt/ui";
 @import "@eudef/ui-tokens/theme.css";
 @import "./demo.css";
+@import "./landing-fx.css";
 
 /* Schriften des Design Systems, lokal ausgeliefert (latin + latin-ext) */
 @import "@fontsource/rajdhani/latin-600.css";
