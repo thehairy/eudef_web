@@ -12,14 +12,15 @@ import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import type { ZeusReviewData } from '~/components/mission/ZeusReview.vue'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ missionId: number, manageAll: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
+const props = defineProps<{ missionId: number, manageAll: boolean, canApprove?: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
 const groups = ref<StoredGroup[]>([])
 const limitsOverridden = ref(false)
+const limitsFree = ref(false)
 const base = ref('')
-const dirty = computed(() => JSON.stringify([groups.value, limitsOverridden.value]) !== base.value)
+const dirty = computed(() => JSON.stringify([groups.value, limitsOverridden.value, limitsFree.value]) !== base.value)
 defineExpose({ dirty })
 
 const { data: raw, refresh: refreshRaw } = await useFetch(() => `/api/missions/${props.missionId}/slots`, { key: `slots-${props.missionId}` })
@@ -29,7 +30,8 @@ watch(raw, (r) => {
   if (!r) return
   groups.value = structuredClone(toRaw(r.groups)) as StoredGroup[]
   limitsOverridden.value = r.limitsOverridden
-  base.value = JSON.stringify([groups.value, limitsOverridden.value])
+  limitsFree.value = r.limitsFree
+  base.value = JSON.stringify([groups.value, limitsOverridden.value, limitsFree.value])
 }, { immediate: true })
 const listEditor = ref<{ close: () => void } | null>(null)
 const roleName = (id: number) => lists.value?.roles.find(r => r.id === id)?.name ?? '?'
@@ -77,11 +79,11 @@ const announce = ref(true)
 /* Kommentar für die Genehmigung (nur sichtbar, wenn die Änderung eine braucht) */
 const approvalNote = ref('')
 /* Wer nach dem Prüfen weiter ändert, muss neu prüfen: sonst passt der Rückblick nicht mehr zum Stand */
-watch([groups, limitsOverridden], () => (review.value = null), { deep: true })
+watch([groups, limitsOverridden, limitsFree], () => (review.value = null), { deep: true })
 async function check() {
   busy.value = true
   try {
-    review.value = await $fetch<ZeusReviewData>(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, preview: true } })
+    review.value = await $fetch<ZeusReviewData>(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, preview: true } })
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
@@ -93,7 +95,7 @@ async function check() {
 async function save() {
   busy.value = true
   try {
-    await $fetch(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, announce: announce.value, approvalNote: review.value?.needsApproval ? approvalNote.value : '' } })
+    await $fetch(`/api/missions/${props.missionId}/slots`, { method: 'POST', body: { groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, announce: announce.value, approvalNote: review.value?.needsApproval ? approvalNote.value : '' } })
     review.value = null
     approvalNote.value = ''
     listEditor.value?.close()
@@ -112,6 +114,7 @@ function discard() {
   if (!raw.value) return
   groups.value = structuredClone(toRaw(raw.value.groups)) as StoredGroup[]
   limitsOverridden.value = raw.value.limitsOverridden
+  limitsFree.value = raw.value.limitsFree
   review.value = null
   listEditor.value?.close()
 }
@@ -177,13 +180,15 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
           {{ p.own ? 'Eigenes Preset' : 'Preset' }}: {{ p.name }} ({{ p.slots.length }} Slots)
         </option>
       </EuInput>
-      <EuCheckLabel
-        v-if="manageAll"
-        v-model="limitsOverridden"
-      >
-        Slotlimits überschreiben (Abweichungen brauchen Genehmigung)
-      </EuCheckLabel>
     </div>
+    <MissionSlotSettings
+      v-model:overridden="limitsOverridden"
+      v-model:free="limitsFree"
+      :can-override="manageAll"
+      :can-approve="!!canApprove"
+      :free-approved="!!raw?.limitsFreeApproved && limitsFree"
+      class="mb-4"
+    />
 
     <MissionSlotListEditor
       v-if="lists"

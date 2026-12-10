@@ -273,7 +273,7 @@ export function signupOf(st: MissionState, memberId: number): SignupStatus | nul
 }
 
 export function missionPending(st: MissionState, master: MissionMaster): PendingState {
-  const issues = approvalIssues(st.groups, st.m.limitsOverridden, st.ref, approvalContext(master))
+  const issues = approvalIssues(st.groups, st.m.limitsOverridden, st.ref, approvalContext(master), st.m.limitsFree)
   return pendingState(issues, st.approval?.approvedKeys ?? null)
 }
 

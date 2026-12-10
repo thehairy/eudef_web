@@ -9,7 +9,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import { ARSENAL_CLASSES, ARSENAL_DEFAULTS, type ArsenalSettings, armaSetupPlan, arsenalTable, arsenalUserTable } from '@eudef/domain'
 import {
-  ARSENAL_SETTING_KEY, ARSENAL_STATE_KEY, type ArmaEnv, inspectArma, loadArsenalSettings, loadSyncState, runArmaReconcile, runArmaSetup, runArmaSync,
+  ARSENAL_SETTING_KEY, ARSENAL_STATE_KEY, type ArmaEnv, inspectArma, loadArsenalSettings, loadSyncState, rankNumberTable, runArmaReconcile, runArmaSetup, runArmaSync,
 } from '../../server/lib/arma-sync.ts'
 import { updateArsenalSettings } from '../../server/lib/arsenal-admin.ts'
 
@@ -180,6 +180,30 @@ describe.skipIf(!url)('Arsenal-Abgleich gegen MySQL', { timeout: 60_000 }, () =>
       await db.delete(s.setting).where(eq(s.setting.key, ARSENAL_SETTING_KEY))
       if (before !== undefined) await db.insert(s.setting).values({ key: ARSENAL_SETTING_KEY, value: before as Record<string, unknown> })
       await db.delete(s.auditLog).where(eq(s.auditLog.entityId, ARSENAL_SETTING_KEY))
+    }
+  })
+
+  it('Reiter Ränge: Rangfolge wie in der Mitgliederliste, nicht nach Position je Rangtabelle', async () => {
+    // Zwei Rangtabellen derselben Gruppe mit je zwei Rängen: früher kamen erst beide Positionen 0, dann beide Positionen 1
+    const upper = await insertId(db.insert(s.rankGroup).values({ key: `${tag}o`.slice(-16), name: `${tag} Obere`, color: '#888888', sort: 60_001 }))
+    const lower = await insertId(db.insert(s.rankGroup).values({ key: `${tag}u`.slice(-16), name: `${tag} Untere`, color: '#888888', sort: 60_000 }))
+    const t1 = await insertId(db.insert(s.rankTrack).values({ code: `${tag}`.slice(-3) + '1', name: `${tag} Track 1`, careerId: ids.career!, sort: 60_000 }))
+    const t2 = await insertId(db.insert(s.rankTrack).values({ code: `${tag}`.slice(-3) + '2', name: `${tag} Track 2`, careerId: ids.career!, sort: 60_001 }))
+    const r = (trackId: number, groupId: number, name: string, sort: number) => insertId(db.insert(s.rank).values({ trackId, groupId, name: `${tag} ${name}`, sort }))
+    const made = [
+      await r(t2, upper, 'Hauptmann', 1),
+      await r(t1, lower, 'Soldat', 0),
+      await r(t2, upper, 'Leutnant', 0),
+      await r(t1, lower, 'Gefreiter', 1),
+    ]
+    try {
+      const names = (await rankNumberTable(db, settings)).filter(x => made.includes(x.id)).map(x => x.name.slice(tag.length + 1))
+      expect(names).toEqual(['Soldat', 'Gefreiter', 'Leutnant', 'Hauptmann'])
+    }
+    finally {
+      await db.delete(s.rank).where(inArray(s.rank.id, made))
+      await db.delete(s.rankTrack).where(inArray(s.rankTrack.id, [t1, t2]))
+      await db.delete(s.rankGroup).where(inArray(s.rankGroup.id, [upper, lower]))
     }
   })
 

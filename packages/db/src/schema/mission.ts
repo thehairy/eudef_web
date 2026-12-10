@@ -60,6 +60,8 @@ export const mission = mysqlTable('mission', {
   publishedAt: instant(),
   /** „Slotlimits überschreiben“ */
   limitsOverridden: flag(),
+  /** „Ohne Genehmigung“ zu „Slotlimits überschreiben“ (Spezialevents): einmal genehmigt, danach brauchen Begrenzungs-Verstöße keine Genehmigung mehr */
+  limitsFree: flag(),
   /** Kommentar des Zeus zur Genehmigung (z. B. warum eine Begrenzung missachtet wird); leer nach Genehmigung/Ablehnung */
   approvalNote: varchar({ length: 1000 }).notNull().default(''),
   approvalNoteById: fk().references((): AnyMySqlColumn => member.id, { onDelete: 'set null' }),
