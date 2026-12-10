@@ -34,7 +34,7 @@ export interface StageInput {
   maxText: string
   midText: string
   allowed: string[]
-  auto: { code: string, frac?: number, weeks?: number, days?: number }[]
+  auto: { code: string, frac?: number, weeks?: number, days?: number, credits?: number }[]
 }
 
 export type SanctionAction
@@ -117,7 +117,7 @@ async function runSanction(db: Db, actor: Actor, a: SanctionAction): Promise<{ i
         const penaltyId = idOf(code)
         if (!penaltyId) throw new ServiceError(`Unbekannte Strafe ${code}.`)
         const au = a.auto.find(x => x.code === code)
-        const params = au ? Object.fromEntries(Object.entries({ frac: au.frac, weeks: au.weeks, days: au.days }).filter(([, x]) => x != null)) : null
+        const params = au ? Object.fromEntries(Object.entries({ frac: au.frac, weeks: au.weeks, days: au.days, credits: au.credits }).filter(([, x]) => x != null)) : null
         return { offenseId: a.offenseId, stage: a.stage, penaltyId, automatic: !!au, params }
       })
       if (rows.length) await db.insert(s.offenseStagePenalty).values(rows)

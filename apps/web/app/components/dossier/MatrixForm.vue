@@ -38,7 +38,7 @@ const rankGroups = computed(() => {
 })
 const prop = ref<Proposal | null>(null)
 const f = reactive({ off: '', ref: '', why: '' })
-interface PenDraft { on: boolean, hours: string, areaId: string, dur: string, mode: 'days' | 'events', weeks: string, noEarly: boolean, roleIds: number[], rankId: string }
+interface PenDraft { on: boolean, hours: string, areaId: string, dur: string, mode: 'days' | 'events', weeks: string, noEarly: boolean, roleIds: number[], rankId: string, credits: string }
 const pens = reactive<Record<string, PenDraft>>({})
 const done = ref('')
 const err = ref('')
@@ -61,7 +61,7 @@ async function propose() {
   try {
     prop.value = await $fetch<Proposal>(`/api/members/${props.memberId}/matrix`, { query: { offense: f.off, ref: f.ref } })
     for (const code of prop.value.cfg.allowed) {
-      pens[code] = { on: false, hours: '', areaId: String(data.value?.areas[0]?.id ?? ''), dur: '', mode: 'days', weeks: '', noEarly: false, roleIds: [], rankId: String(data.value?.lowerRanks[0]?.id ?? '') }
+      pens[code] = { on: false, hours: '', areaId: String(data.value?.areas[0]?.id ?? ''), dur: '', mode: 'days', weeks: '', noEarly: false, roleIds: [], rankId: String(data.value?.lowerRanks[0]?.id ?? ''), credits: '' }
     }
   }
   catch (e) {
@@ -94,6 +94,7 @@ async function submit() {
     if (eff === 'roles') q.roleIds = v.roleIds
     if (eff === 'rlock') Object.assign(q, { weeks: Math.round(num(v.weeks)), noEarly: v.noEarly })
     if (eff === 'degrade') q.rankId = Number(v.rankId)
+    if (eff === 'credits') q.credits = Math.round(num(v.credits))
     return q
   })
   busy.value = true
@@ -261,6 +262,17 @@ async function submit() {
                   v-if="pens[code]?.on"
                   class="flex flex-wrap items-end gap-2"
                 >
+                  <EuField
+                    v-if="penOf(code)?.effect === 'credits'"
+                    label="Credits"
+                    size="s"
+                  ><EuInput
+                    v-model="pens[code].credits"
+                    size="s"
+                    inputmode="numeric"
+                    class="w-24"
+                    :data-testid="`pen-${code}-credits`"
+                  /></EuField>
                   <template v-if="penOf(code)?.effect === 'hE' || penOf(code)?.effect === 'hA'">
                     <EuField
                       label="Stunden"

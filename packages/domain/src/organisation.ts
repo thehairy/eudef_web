@@ -52,6 +52,8 @@ export const ADMIN_GROUPS = [
   { key: 'personal', no: '06.3', label: 'Personal' },
   { key: 'verbindungen', no: '06.4', label: 'Verbindungen' },
   { key: 'portal', no: '06.5', label: 'Portal & Rechte' },
+  /* Punkteshop (Plan 09.12.2026): Katalog, Anfragen, Käufe, Aktionen, Credits, Statistik, Spenden */
+  { key: 'shop', no: '06.6', label: 'Shop' },
 ] as const satisfies readonly { key: string, no: string, label: string }[]
 
 export type AdminGroupKey = (typeof ADMIN_GROUPS)[number]['key']
@@ -88,6 +90,8 @@ export const ADMIN_AREAS = [
   { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
   { key: 'bingo', group: 'portal', label: 'Bingo', permission: 'bingo.manage' },
   { key: 'galerie', group: 'portal', label: 'Galerie', permission: 'gallery.moderate' },
+  /* Punkteshop Paket 2: Regeln, Konten, manuelle Buchung */
+  { key: 'credits', group: 'shop', label: 'Credits', superuser: true },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 
 export type AdminAreaKey = (typeof ADMIN_AREAS)[number]['key']
