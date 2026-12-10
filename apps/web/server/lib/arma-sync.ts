@@ -16,7 +16,7 @@ import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import {
   ARSENAL_CLASSES, ARSENAL_SP_PLAYER, type ArmaAction, type ArmaHave, type ArmaSetupPlan, type ArmaTableInfo,
   armaRetryDelayMs, armaSetupPlan, armaSyncReady, armaWantOf, type ArsenalSettings, arsenalSettingsFrom, arsenalTable,
-  arsenalUserTable, planArmaSync, rankNumberOf, rankLabelForArma,
+  arsenalUserTable, planArmaSync, rankNumberOf, rankLabelForArma, rankOrderKeys,
 } from '@eudef/domain'
 import { connectionUrls, listConnections } from './db-connections.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -462,7 +462,14 @@ export async function runArmaReconcile(db: Db, env: ArmaEnv, now = new Date(), o
 /* ------------------------------------------------------------------ Ansicht fürs Adminpanel */
 
 /** Portal-Ränge mit Kürzel für die Arma-DB und Rang_Zahl (Zuordnung prüfen) */
+/** Ränge in Rangfolge wie in der Mitgliederliste (Ranggruppe, dann Rangtabellen hintereinander), niedrigster zuerst */
 export async function rankNumberTable(db: Db, settings: ArsenalSettings) {
-  const ranks = await db.select({ id: s.rank.id, name: s.rank.name, abbr: s.rank.abbr, sort: s.rank.sort }).from(s.rank)
-  return ranks.sort((a, b) => a.sort - b.sort || a.id - b.id).map(r => ({ id: r.id, name: r.name, label: rankLabelForArma(r), number: rankNumberOf(r, settings.rankNumbers) }))
+  const ranks = await db.select({
+    id: s.rank.id, name: s.rank.name, abbr: s.rank.abbr, sort: s.rank.sort, trackSort: s.rankTrack.sort, groupSort: s.rankGroup.sort,
+  }).from(s.rank)
+    .innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId))
+    .innerJoin(s.rankGroup, eq(s.rankGroup.id, s.rank.groupId))
+  const keys = rankOrderKeys(ranks)
+  return ranks.sort((a, b) => keys.get(a.id)! - keys.get(b.id)!)
+    .map(r => ({ id: r.id, name: r.name, label: rankLabelForArma(r), number: rankNumberOf(r, settings.rankNumbers) }))
 }
