@@ -122,6 +122,35 @@ const hint = computed(() => {
 /* Kommentar unten */
 const note = ref('')
 
+/* Freigeschaltetes individuelles Item ändern (Prüfer, Paket 6) */
+const modifying = ref(false)
+const mf = reactive({ className: '', scope: 'alle' as 'alle' | 'nur' | 'ausser', scopeClasses: [] as string[], comment: '' })
+function startModify() {
+  modifying.value = !modifying.value
+  Object.assign(mf, { className: r.value?.className ?? '', scope: (r.value?.scope ?? 'alle') as 'alle' | 'nur' | 'ausser', scopeClasses: [...(r.value?.scopeClasses ?? [])], comment: '' })
+}
+function toggleModifyPool(p: string) {
+  const i = mf.scopeClasses.indexOf(p)
+  if (i >= 0) mf.scopeClasses.splice(i, 1)
+  else mf.scopeClasses.push(p)
+}
+async function saveModify() {
+  busy.value = true
+  try {
+    await $fetch(`${base.value}/item`, { method: 'POST', body: { className: mf.className, scope: mf.scope, scopeClasses: mf.scope === 'alle' ? [] : mf.scopeClasses, comment: mf.comment } })
+    toast.add({ title: 'Item geändert.', description: 'Im Spiel nach dem nächsten Abgleich.', color: 'success' })
+    modifying.value = false
+    await refresh()
+    emit('changed')
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+
 /* Streit klären (nur Adminpanel › Marktplatz, wer laut Einstellung darf) */
 const mediate = computed(() => !!(r.value as { mediate?: boolean } | null)?.mediate)
 const md = reactive({ buyer: '', comment: '' })
@@ -469,6 +498,111 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
           </NuxtLink>
         </div>
       </div>
+
+      <!-- Freigeschaltetes Item ändern (Prüfer) -->
+      <section
+        v-if="r.canModify"
+        class="flex flex-col gap-3 border-t border-line pt-3"
+        data-testid="request-modify"
+      >
+        <div class="flex flex-wrap items-center gap-2">
+          <EuLabel>ITEM ÄNDERN</EuLabel>
+          <EuButton
+            size="s"
+            :variant="modifying ? 'primary' : 'secondary'"
+            class="ml-auto"
+            :aria-expanded="modifying"
+            data-testid="request-modify-open"
+            @click="startModify()"
+          >
+            Klassenname oder Limitierung ändern
+          </EuButton>
+        </div>
+        <form
+          v-if="modifying"
+          class="flex flex-col gap-3 rounded-md border border-line bg-bg-deep p-3"
+          @submit.prevent="saveModify"
+        >
+          <div class="flex flex-wrap items-start gap-3">
+            <EuField
+              label="Klassenname"
+              class="min-w-64 flex-1"
+            >
+              <EuInput
+                v-model="mf.className"
+                class="font-mono"
+                data-testid="modify-class"
+              />
+            </EuField>
+            <EuField
+              label="Im Arsenal"
+              class="w-64"
+            >
+              <EuInput
+                v-model="mf.scope"
+                as="select"
+                data-testid="modify-scope"
+              >
+                <option value="alle">
+                  in allen Waffenklassen
+                </option>
+                <option value="nur">
+                  nur in diesen Waffenklassen
+                </option>
+                <option value="ausser">
+                  in allen außer diesen
+                </option>
+              </EuInput>
+            </EuField>
+          </div>
+          <div
+            v-if="mf.scope !== 'alle'"
+            class="flex flex-wrap gap-1.5"
+          >
+            <EuButton
+              v-for="p in WEAPON_POOLS"
+              :key="p"
+              size="s"
+              :variant="mf.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+              :aria-pressed="mf.scopeClasses.includes(p)"
+              :data-testid="`modify-pool-${p}`"
+              @click="toggleModifyPool(p)"
+            >
+              {{ p }}
+            </EuButton>
+          </div>
+          <EuField label="Kommentar für den Käufer (optional)">
+            <EuInput
+              v-model="mf.comment"
+              as="textarea"
+              rows="2"
+              :maxlength="2000"
+              data-testid="modify-comment"
+            />
+          </EuField>
+          <p class="m-0 text-[12px] text-ink-muted">
+            Das Item in der Bibliothek ändert sich sofort, im Spiel nach dem nächsten Abgleich mit der Arma-DB. Käufer und Besitzer bekommen eine Nachricht.
+          </p>
+          <div class="flex gap-2">
+            <EuButton
+              type="submit"
+              size="s"
+              variant="primary"
+              :disabled="busy"
+              data-testid="modify-save"
+            >
+              Ändern
+            </EuButton>
+            <EuButton
+              size="s"
+              variant="ghost"
+              @click="modifying = false"
+            >
+              Abbrechen
+            </EuButton>
+          </div>
+        </form>
+      </section>
 
       <!-- Zeitplan (Dienstleistung) -->
       <section

@@ -250,7 +250,11 @@ function submitAdmin() {
                   </template>
                 </div>
                 <div class="mt-0.5 font-mono text-[11px] text-ink-dim">
-                  {{ i.classNames.join(', ') }}
+                  {{ i.classNames.join(', ') }}<span
+                    v-if="i.scopeText"
+                    class="font-sans"
+                    data-testid="library-item-scope"
+                  > · im Arsenal {{ i.scopeText }}</span>
                 </div>
               </div>
               <div

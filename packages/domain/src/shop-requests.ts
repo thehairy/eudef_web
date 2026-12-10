@@ -82,6 +82,7 @@ export const REQUEST_ENTRY_LABELS: Readonly<Record<string, string>> = {
   reject: 'Abgelehnt', accept: 'Angenommen', decline: 'Abgelehnt', offer: 'Angebot', info: 'Rückfrage', answer: 'Antwort',
   counter: 'Gegenvorschlag', agree: 'Zugestimmt', steps: 'Zeitplan', status: 'Stand', prerelease: 'Testversion', complete: 'Abgeschlossen',
   dispute: 'Streit gemeldet', undispute: 'Streit zurückgezogen', resolve: 'Streit geklärt', dismiss: 'Streit abgewiesen', payout: 'Auszahlung',
+  modify: 'Item geändert',
 }
 
 /**
@@ -234,6 +235,17 @@ export function limitError(scope: WeaponScope, classes: readonly string[]): stri
   if (!classes.length) return 'Bitte mindestens eine Waffenklasse wählen.'
   if (classes.some(c => !WEAPON_POOLS.includes(c))) return 'Unbekannte Waffenklasse.'
   return null
+}
+
+/**
+ * Paket 6: freigeschaltetes individuelles Item nachträglich ändern (nur Prüfer). Anders als beim Vorschlag ist „alle“
+ * erlaubt (Limitierung aufheben). null = in Ordnung.
+ */
+export function itemChangeError(input: { className: string, scope: WeaponScope, scopeClasses: readonly string[] }): string | null {
+  const c = input.className.trim()
+  if (!/^[\w.-]{1,255}$/.test(c)) return `„${c}“ ist kein gültiger Klassenname (Buchstaben, Ziffern, _ . -).`
+  if (input.scope === 'alle') return null
+  return limitError(input.scope, input.scopeClasses)
 }
 
 /** Zeitplan-Schritt einer Dienstleistung */

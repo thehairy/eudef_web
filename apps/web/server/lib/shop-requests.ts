@@ -7,7 +7,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
+  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, itemChangeError, OWNED_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
   priorityOptions, priorityPrice, priorityRank, priorityText, productVisible, requestActions, type RequestAction, type RequestKind, type RequestRole,
   type RequestState, type RequestStep, requestStatusLabel, roundsExhausted, scopeText, serviceCancelRefund, stepsError, type WeaponScope, WEAPON_POOLS,
 } from '@eudef/domain'
@@ -260,6 +260,9 @@ export async function requestView(db: Db, id: number, viewer: RequestActor, role
     prereleaseUrl: r.prereleaseUrl,
     closeReason: r.closeReason,
     giftTo: r.giftToId != null ? (await namesOf(db, [r.giftToId])).get(r.giftToId) ?? 'gelöscht' : null,
+    /** Paket 6: Prüfer kann das freigeschaltete Item noch ändern (Klassenname, Limitierung) */
+    canModify: role === 'provider' && r.kind === 'custom' && r.status === 'done' && (viewer.isSuperuser || viewer.permissions.includes('shop.custom'))
+      && (await unlockedTarget(db, r)).ok,
     giftMessage: r.giftMessage,
     /** Was ein Storno durch den Käufer jetzt zurückgäbe */
     cancelRefund: r.market ? marketCancel(r, 'buyer').buyer : r.kind === 'service' ? serviceCancelRefund(r, 'buyer') : 0,
@@ -682,6 +685,68 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
     default:
       throw new ServiceError('Unbekannter Schritt.', 400)
   }
+  return { ok: true }
+}
+
+/* ------------------------------------------------------------------ Paket 6: freigeschaltetes Item ändern */
+
+type ItemTarget = { ok: true, itemId: number, ownerId: number, giftId: null } | { ok: true, itemId: null, ownerId: number, giftId: number } | { ok: false, reason: string }
+
+/** Was eine Änderung trifft: das Item in der Bibliothek oder ein noch offenes Geschenk (dann das Geschenk selbst) */
+async function unlockedTarget(db: Db, r: Req): Promise<ItemTarget> {
+  let itemId = r.itemId
+  if (itemId == null && r.giftToId != null) {
+    const [g] = await db.select({ id: s.shopGift.id, status: s.shopGift.status, itemId: s.shopGift.itemId, toId: s.shopGift.toId }).from(s.shopGift)
+      .where(eq(s.shopGift.requestId, r.id)).orderBy(desc(s.shopGift.id)).limit(1)
+    if (!g) return { ok: false, reason: 'Zu dieser Anfrage gibt es kein Item.' }
+    if (g.status === 'open') return { ok: true, itemId: null, ownerId: g.toId, giftId: g.id }
+    if (g.status !== 'accepted' || g.itemId == null) return { ok: false, reason: 'Das Geschenk wurde nicht angenommen; es gibt kein Item.' }
+    itemId = g.itemId
+  }
+  if (itemId == null) return { ok: false, reason: 'Zu dieser Anfrage gibt es kein Item.' }
+  const [item] = await db.select({ status: s.shopPurchaseItem.status, memberId: s.shopPurchaseItem.memberId }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.id, itemId)).limit(1)
+  if (!item || !OWNED_STATUSES.includes(item.status)) return { ok: false, reason: 'Das Item ist nicht mehr in der Bibliothek.' }
+  return { ok: true, itemId, ownerId: item.memberId, giftId: null }
+}
+
+export interface ItemChangeInput { className: string, scope: WeaponScope, scopeClasses: string[], comment?: string }
+
+/**
+ * Freigeschaltetes individuelles Item ändern (Klassenname, Limitierung; Recht „Individuelle Items prüfen“). Das Item in
+ * der Bibliothek ändert sich sofort; der Spiegel schreibt es beim nächsten Abgleich neu in die Arma-DB (neuer Klassenname:
+ * alte Zeile raus, neue rein; gleiche Klasse: Zeile wird neu geschrieben). Steht im Verlauf, Besitzer und Käufer hören davon.
+ */
+export async function changeUnlockedItem(db: Db, actor: RequestActor, id: number, input: ItemChangeInput, now = new Date()) {
+  if (!actor.isSuperuser && !actor.permissions.includes('shop.custom')) throw new ServiceError('Fehlende Berechtigung', 403)
+  const r = await requestOf(db, id)
+  if (r.kind !== 'custom' || r.status !== 'done') throw new ServiceError('Ändern geht nur bei freigeschalteten individuellen Items.', 409)
+  const className = input.className.trim()
+  const scope = input.scope
+  const classes = scope === 'alle' ? [] : [...new Set(input.scopeClasses)]
+  const err = itemChangeError({ className, scope, scopeClasses: classes })
+  if (err) throw new ServiceError(err, 400)
+  const target = await unlockedTarget(db, r)
+  if (!target.ok) throw new ServiceError(target.reason, 409)
+  const before = { className: r.className, scope: r.scope as WeaponScope, scopeClasses: poolsOf(r.scopeClasses) }
+  if (before.className === className && before.scope === scope && before.scopeClasses.join(',') === classes.join(',')) throw new ServiceError('Es hat sich nichts geändert.', 400)
+  const set = { scope, scopeClasses: classes.join(',') }
+  await db.transaction(async (tx) => {
+    if (target.itemId != null) {
+      await tx.update(s.shopPurchaseItem).set({ classNames: [className], ...set }).where(eq(s.shopPurchaseItem.id, target.itemId))
+      // Gleicher Klassenname: Spiegelzeile vergessen, damit der Abgleich sie mit neuer Limitierung neu schreibt
+      await tx.delete(s.shopArmaItem).where(and(eq(s.shopArmaItem.itemId, target.itemId), eq(s.shopArmaItem.className, className)))
+    }
+    else {
+      await tx.update(s.shopGift).set({ classNames: [className], ...set }).where(eq(s.shopGift.id, target.giftId))
+    }
+    await tx.update(s.shopRequest).set({ className, ...set, updatedAt: now }).where(eq(s.shopRequest.id, r.id))
+  })
+  const what = `Klassenname ${className}, im Arsenal ${scopeText(scope, classes)}`
+  const comment = (input.comment ?? '').trim().slice(0, 2000)
+  await addEntry(db, r.id, { authorId: actor.id, role: 'provider', kind: 'modify', text: `${what}.${comment ? `\n${comment}` : ''}`, data: { before, after: { className, scope, scopeClasses: classes } } }, now)
+  await logPurchase(db, { memberId: target.ownerId, itemId: target.itemId, action: 'request.modified', actorId: actor.id, note: `Individuelles Item geändert: ${r.title} (${what})`, data: { requestId: r.id, before } }, now)
+  const body = `„${r.title}“: ${what}.${target.giftId ? ' Das Geschenk ist noch offen.' : ' Im Spiel nach dem nächsten Abgleich.'}${comment ? ` ${comment.slice(0, 120)}` : ''}`
+  await shopNotify(db, [...new Set([target.ownerId, r.memberId])], { title: 'Individuelles Item geändert', body, link: target.giftId ? '/portal/bibliothek?reiter=geschenke' : '/portal/bibliothek?reiter=items' }, now)
   return { ok: true }
 }
 

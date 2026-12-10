@@ -2,7 +2,8 @@
  * Punkteshop Paket 4 gegen MySQL: Anfragen. Individuelle Items (Vormerkung, Limitierung, Runden, Annehmen, Ablehnen mit
  * Gebühr, Frist beim Käufer mit Gebühr und beim Prüfer ohne) und Dienstleistungen (Anfragegebühr, Priorität, erstes Angebot
  * vom Anbieter, Rückfrage sperrt Zustimmen, Gegenvorschlag, Runden, Zustimmung bucht ab, Zeitplan, In Arbeit, Prerelease,
- * Abschluss mit Item, Storno durch Käufer und Anbieter), Rechte je Art. Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
+ * Abschluss mit Item, Storno durch Käufer und Anbieter), Rechte je Art, nachträgliche Änderung freigeschalteter Items
+ * (Paket 6). Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
@@ -12,7 +13,7 @@ import { ServiceError } from '../../server/lib/member-admin.ts'
 import { saveProduct, saveShopSettings } from '../../server/lib/shop.ts'
 import { planShopArma } from '../../server/lib/shop-arma.ts'
 import { libraryView, runShopTick } from '../../server/lib/shop-library.ts'
-import { actOnRequest, createRequest, myRequests, type RequestActor, requestsAdmin, requestView } from '../../server/lib/shop-requests.ts'
+import { actOnRequest, changeUnlockedItem, createRequest, myRequests, type RequestActor, requestsAdmin, requestView } from '../../server/lib/shop-requests.ts'
 
 const url = process.env.DATABASE_URL
 const DAY = 86_400_000
@@ -219,5 +220,44 @@ describe.skipIf(!url)('Shop-Anfragen gegen MySQL', { timeout: 60_000 }, () => {
       await actOnRequest(db, buyer(ids.b!), c.id, 'buyer', { action: 'counter', price: 10 })
     }
     expect((await requestView(db, c.id, buyer(ids.b!), 'buyer')).status).toBe('rejected')
+  })
+
+  it('Freigeschaltetes individuelles Item ändern: Klassenname und Limitierung, Spiegel schreibt neu', async () => {
+    const { id } = await createRequest(db, ids.b!, { productId: ids.custom!, title: 'Änderbar', description: 'Wird später geändert.', className: `${tag}_old` })
+    await actOnRequest(db, reviewer(), id, 'provider', { action: 'unlock' })
+    let v = await requestView(db, id, reviewer(), 'provider')
+    expect(v.canModify).toBe(true)
+    expect((await requestView(db, id, buyer(ids.b!), 'buyer')).canModify).toBe(false)
+    const itemId = v.itemId!
+    let plan = await planShopArma(db, new Date(), [ids.b!])
+    expect(plan.insert.some(w => w.itemId === itemId && w.className === `${tag}_old`)).toBe(true)
+    // Spiegel tut so, als stünde die Zeile schon in der Arma-DB
+    await db.insert(s.shopArmaItem).values({ itemId, className: `${tag}_old`, steamId: 'x', until: null })
+    // Ohne Recht nicht, ungültig nicht, ohne Änderung nicht
+    const noRight: RequestActor = { id: ids.helper!, callsign: 'x', isSuperuser: false, permissions: ['shop.services'] }
+    await expectError(changeUnlockedItem(db, noRight, id, { className: `${tag}_new`, scope: 'alle', scopeClasses: [] }), 403)
+    await expectError(changeUnlockedItem(db, reviewer(), id, { className: 'mit leerzeichen', scope: 'alle', scopeClasses: [] }), 400)
+    await expectError(changeUnlockedItem(db, reviewer(), id, { className: `${tag}_old`, scope: 'nur', scopeClasses: [] }), 400, 'Waffenklasse')
+    await expectError(changeUnlockedItem(db, reviewer(), id, { className: `${tag}_old`, scope: 'alle', scopeClasses: [] }), 400, 'nichts geändert')
+    // Neuer Klassenname mit Limitierung: alte Zeile raus, neue rein
+    await changeUnlockedItem(db, reviewer(), id, { className: `${tag}_new`, scope: 'nur', scopeClasses: ['DMR'], comment: 'Neue Version im Modset.' })
+    const item = (await libraryView(db, ids.b!)).items.find(i => i.id === itemId)!
+    expect(item).toMatchObject({ classNames: [`${tag}_new`], scopeText: 'nur in DMR' })
+    plan = await planShopArma(db, new Date(), [ids.b!])
+    expect(plan.remove).toContainEqual({ itemId, className: `${tag}_old` })
+    expect(plan.insert.some(w => w.itemId === itemId && w.className === `${tag}_new` && w.scopeClasses === 'DMR')).toBe(true)
+    // Gleicher Klassenname, nur Limitierung: Spiegelzeile wird vergessen und neu geschrieben
+    await db.insert(s.shopArmaItem).values({ itemId, className: `${tag}_new`, steamId: 'x', until: null })
+    await changeUnlockedItem(db, reviewer(), id, { className: `${tag}_new`, scope: 'ausser', scopeClasses: ['MG'] })
+    plan = await planShopArma(db, new Date(), [ids.b!])
+    expect(plan.insert.some(w => w.itemId === itemId && w.scope === 'ausser' && w.scopeClasses === 'MG')).toBe(true)
+    v = await requestView(db, id, buyer(ids.b!), 'buyer')
+    expect(v).toMatchObject({ className: `${tag}_new`, scope: 'ausser', scopeText: 'in allen außer MG' })
+    expect(v.entries.filter(e => e.kind === 'modify')).toHaveLength(2)
+    // Nicht mehr in der Bibliothek: keine Änderung
+    await db.update(s.shopPurchaseItem).set({ status: 'removed' }).where(eq(s.shopPurchaseItem.id, itemId))
+    expect((await requestView(db, id, reviewer(), 'provider')).canModify).toBe(false)
+    await expectError(changeUnlockedItem(db, reviewer(), id, { className: `${tag}_x`, scope: 'alle', scopeClasses: [] }), 409)
+    await db.delete(s.shopArmaItem).where(eq(s.shopArmaItem.itemId, itemId))
   })
 })

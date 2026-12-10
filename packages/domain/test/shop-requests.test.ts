@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  DEFAULT_REQUEST_TERMS, limitError, newRequestError, normalizeRequestTerms, priorityLabel, priorityOptions, priorityPrice, priorityRank, priorityText,
+  DEFAULT_REQUEST_TERMS, itemChangeError, limitError, newRequestError, normalizeRequestTerms, priorityLabel, priorityOptions, priorityPrice, priorityRank, priorityText,
   REQUEST_ACTIONS, REQUEST_ENTRY_LABELS, requestActionLabel, requestActions, type RequestState, requestStatusLabel, roundsExhausted, serviceCancelRefund,
   serviceKeepOnCancel, stepsError,
 } from '../src/shop-requests.ts'
@@ -108,5 +108,12 @@ describe('Anfragen: Eingaben', () => {
     expect(stepsError([{ title: 'Skizze', dueOn: '10.12.2026', status: 'open' }])).toContain('Datum')
     expect(stepsError([{ title: 'Skizze', dueOn: '2026-12-10', status: 'done' }])).toBeNull()
     expect(stepsError(Array.from({ length: 31 }, () => ({ title: 'x', dueOn: null, status: 'open' as const })))).toContain('30')
+  })
+
+  it('Änderung eines freigeschalteten Items: gültiger Klassenname, Limitierung aufheben erlaubt', () => {
+    expect(itemChangeError({ className: 'rhs_weap_m4', scope: 'alle', scopeClasses: [] })).toBeNull()
+    expect(itemChangeError({ className: 'mit leerzeichen', scope: 'alle', scopeClasses: [] })).toContain('kein gültiger')
+    expect(itemChangeError({ className: 'x', scope: 'nur', scopeClasses: [] })).toContain('mindestens eine')
+    expect(itemChangeError({ className: 'x', scope: 'ausser', scopeClasses: ['DMR'] })).toBeNull()
   })
 })
