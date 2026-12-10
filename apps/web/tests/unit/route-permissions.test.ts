@@ -67,6 +67,21 @@ describe('Rechte an den API-Routen', () => {
     }
   })
 
+  it('Arsenal: Lesen mit ansehen oder bearbeiten, Schreiben mit bearbeiten, Einrichten, Einstellungen und Import nur Superuser', () => {
+    const under = routes.filter(r => r.path.startsWith('admin/arsenal/'))
+    expect(under.length).toBeGreaterThanOrEqual(16)
+    const superOnly = ['setup.post.ts', 'settings.patch.ts', 'import.post.ts']
+    for (const r of under) {
+      const file = r.path.slice('admin/arsenal/'.length)
+      if (superOnly.includes(file)) expect(r.src, r.path).toContain('await requireSuperuser(event)')
+      else if (r.path.endsWith('.get.ts')) expect(r.src, r.path).toContain(`requireAnyPermission(event, ['arsenal.view', 'arsenal.edit'])`)
+      else expect(r.src, r.path).toContain(`requirePermission(event, 'arsenal.edit')`)
+      const body = r.src.indexOf('readValidatedBody(')
+      const guard = Math.max(r.src.indexOf('requireSuperuser('), r.src.indexOf('requirePermission('), r.src.indexOf('requireAnyPermission('))
+      if (body >= 0) expect(guard, r.path).toBeLessThan(body)
+    }
+  })
+
   it('06.9 Wünsche (alle Einreichungen lesen, bearbeiten, löschen) nur für Superuser', () => {
     const under = routes.filter(r => r.path.startsWith('admin/wishes/'))
     expect(under.length).toBeGreaterThanOrEqual(4)

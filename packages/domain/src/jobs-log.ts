@@ -96,6 +96,16 @@ const JOB_INFO: Record<string, JobInfo> = {
       return `${n} ${n === 1 ? 'Dienst' : 'Dienste'} geprüft${x.posted ? `, ${x.posted} auf Discord` : ''}`
     },
   },
+  'arma:sync': {
+    text: 'Arsenal: Ränge in die Arma-DB',
+    format: (r) => {
+      const x = r as { skipped?: string } | null
+      if (!x || typeof x !== 'object' || !x.skipped) return null
+      return ({ 'off': 'ausgeschaltet', 'wait': 'wartet nach Fehler', 'no-connection': 'keine Verbindung', 'not-ready': 'Tabellen nicht eingerichtet' } as Record<string, string>)[x.skipped] ?? null
+    },
+    fields: { planned: 'offen', written: 'geschrieben', reset: 'zurückgesetzt', moved: 'umgezogen', purged: 'gelöscht', failed: 'Fehler' },
+  },
+  'arma:reconcile': { text: 'Arsenal: nächtlicher Abgleich mit der Arma-DB', fields: { rewritten: 'Abweichungen', reset: 'fremde Ränge zurückgesetzt', expired: 'abgelaufene Spieler-Items' } },
   'aar:reminders': { text: 'AAR-Erinnerungen vor dem Stufenwechsel', unit: 'Erinnerungen' },
   'training:grants': { text: 'Freigaben aus dem Ausbildungscenter', unit: 'Freigaben vergeben' },
   'skilltree:milestones': { text: 'LMS hakt Meilensteine ab', fields: { awarded: 'Meilensteine', granted: 'Freigaben', checked: 'geprüft', errors: 'Fehler' } },
