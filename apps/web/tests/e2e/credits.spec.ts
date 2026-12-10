@@ -588,6 +588,13 @@ test.describe('Credits', () => {
       await expect(page.getByTestId('shop-coupon-off')).toContainText('30')
       await expect(page.getByTestId('shop-cart-total')).toContainText('200')
       await expect(page.getByTestId('shop-cart-discount')).toContainText('100')
+      // WUN-33: Der Gutschein übersteht einen Seitenwechsel, solange er gilt
+      const couponStored = () => page.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('eu-shop-coupon:')).map(k => localStorage.getItem(k)))
+      expect(await couponStored()).toEqual([COUPON])
+      await page.goto('/portal/bibliothek')
+      await page.goto('/portal/shop?warenkorb=1')
+      await expect(page.getByTestId('shop-coupon-off')).toContainText('30')
+      await expect(page.getByTestId('shop-cart-total')).toContainText('200')
       if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/rabatt-warenkorb.png`, fullPage: true })
       if (SHOTS_SHOP) await page.getByTestId('shop-cart').screenshot({ path: `${SHOTS_SHOP}/rabatt-warenkorb-nah.png` })
       // Preis geändert: Kauf mit falscher Summe bricht ab
@@ -600,6 +607,12 @@ test.describe('Credits', () => {
       await expect(helm.getByTestId('shop-product-discount')).toContainText('Winter')
       expect(((await (await page.request.get('/api/credits/summary')).json()) as { balance: number }).balance).toBe(300)
       expect(((await (await page.request.get(`/api/shop/cart?coupon=${COUPON}`)).json()) as { couponError: string | null }).couponError).toContain('schon einmal')
+      // Nach dem Kauf vergessen; ein gemerkter, nicht mehr gültiger Gutschein wird beim nächsten Laden vergessen
+      expect(await couponStored()).toEqual([])
+      await page.evaluate(([key, code]) => localStorage.setItem(key, code), [`eu-shop-coupon:${shopper.memberId}`, COUPON] as const)
+      await page.goto('/portal/shop?warenkorb=1')
+      await expect(page.getByTestId('shop-cart')).toBeVisible()
+      await expect.poll(couponStored).toEqual([])
       await page.goto('/portal/bibliothek?reiter=items')
       await expect(page.getByTestId('library-item').filter({ hasText: 'Helm' })).toContainText('Restposten')
 

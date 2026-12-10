@@ -25,9 +25,33 @@ const toast = useToast()
 const route = useRoute()
 const { refresh: refreshBalance } = useCredits()
 const { data, refresh, error } = await useFetch('/api/shop', { immediate: on.value })
-/** Gutschein: eingetippt (couponInput) und angewandt (coupon); der Warenkorb rechnet ihn ein, solange er gilt */
-const couponInput = ref('')
-const coupon = ref<string | null>(null)
+/**
+ * Gutschein: eingetippt (couponInput) und angewandt (coupon); der Warenkorb rechnet ihn ein, solange er gilt.
+ * Der Browser merkt ihn sich je Mitglied (WUN-33), damit er Seiten- und Tab-Wechsel übersteht. Vergessen wird er,
+ * wenn er nicht mehr gilt (abgelaufen, aufgebraucht, …), beim Entfernen und nach dem Kauf. Passt er gerade auf nichts
+ * im Warenkorb, bleibt er gemerkt.
+ */
+const { me } = useAuth()
+const couponKey = computed(() => (me.value && 'member' in me.value && me.value.member ? `eu-shop-coupon:${me.value.member.id}` : null))
+function rememberCoupon(code: string | null) {
+  if (!import.meta.client || !couponKey.value) return
+  try {
+    if (code) localStorage.setItem(couponKey.value, code)
+    else localStorage.removeItem(couponKey.value)
+  }
+  catch { /* Speicher gesperrt (privater Modus): dann eben nur bis zum Seitenwechsel */ }
+}
+function rememberedCoupon(): string | null {
+  if (!import.meta.client || !couponKey.value) return null
+  try {
+    return localStorage.getItem(couponKey.value)
+  }
+  catch {
+    return null
+  }
+}
+const coupon = ref<string | null>(rememberedCoupon())
+const couponInput = ref(coupon.value ?? '')
 const { data: cart, refresh: refreshCart } = await useFetch('/api/shop/cart', { immediate: on.value, query: computed(() => (coupon.value ? { coupon: coupon.value } : {})) })
 function applyCoupon() {
   coupon.value = couponInput.value.trim() || null
@@ -35,7 +59,12 @@ function applyCoupon() {
 function dropCoupon() {
   coupon.value = null
   couponInput.value = ''
+  rememberCoupon(null)
 }
+watch(() => [cart.value?.coupon?.code, cart.value?.couponValid] as const, ([code, valid]) => {
+  if (code) rememberCoupon(code)
+  else if (coupon.value && valid === false) rememberCoupon(null)
+}, { immediate: true })
 
 const q = ref('')
 const type = ref('')

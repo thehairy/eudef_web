@@ -474,6 +474,8 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
     for (const p of products) {
       const line = check.lines.find(l => l.productId === p.id)!
       const pl = pricing.lines.get(p.id)!
+    /** Gutschein gilt noch (der Browser darf ihn sich weiter merken), auch wenn er auf nichts im Warenkorb passt */
+    couponValid: pricing.couponValid,
       const pending = p.confirm
       // Aktion: ein Stück weniger (nicht in der Testphase)
       if (!line.trialDays && pl.base.rule?.kind === 'offer') await tx.update(s.shopDiscount).set({ sold: sql`${s.shopDiscount.sold} + 1` }).where(eq(s.shopDiscount.id, pl.base.rule.id))
