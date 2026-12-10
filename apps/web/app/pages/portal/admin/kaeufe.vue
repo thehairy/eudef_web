@@ -89,6 +89,7 @@ const ACTION: Record<string, string> = {
   'renewed': 'Verlängert', 'paused': 'Pausiert', 'resumed': 'Fortgesetzt', 'expired': 'Abgelaufen', 'returned': 'Zurückgegeben',
   'refunded': 'Erstattet', 'removed': 'Entfernt', 'unavailable': 'Nicht mehr erhältlich', 'autorenew.on': 'Auto-Verlängerung an',
   'autorenew.off': 'Auto-Verlängerung aus', 'product.modified': 'Produkt geändert', 'request.modified': 'Item geändert',
+  'item.disabled': 'Item deaktiviert', 'item.enabled': 'Item wieder aktiv',
 }
 </script>
 
@@ -194,6 +195,14 @@ const ACTION: Record<string, string> = {
                   :variant="CHIP[i.status] ?? 'muted'"
                 >
                   {{ i.statusLabel }}
+                </EuChip>
+                <EuChip
+                  v-if="i.disabledAt"
+                  size="s"
+                  variant="danger"
+                  :title="i.disabledNote"
+                >
+                  Deaktiviert
                 </EuChip>
                 <EuChip
                   v-if="i.trial"

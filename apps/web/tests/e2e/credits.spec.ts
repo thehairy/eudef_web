@@ -463,16 +463,53 @@ test.describe('Credits', () => {
       await expect(toast(page, 'Item geändert.')).toBeVisible()
       await expect(page.getByTestId('request-class')).toHaveText('e2e_custom_rifle_mk3')
 
+      // WUN-36: Prüfer deaktiviert das Item (Grund Pflicht), aktiviert es wieder und deaktiviert es erneut
+      await expect(page.getByTestId('request-item-state')).toHaveText('Aktiv')
+      await page.getByTestId('request-item-disable').click()
+      await page.getByTestId('item-state-reason').fill('Modell wird überarbeitet.')
+      await page.getByTestId('item-state-save').click()
+      await expect(toast(page, 'Item deaktiviert.')).toBeVisible()
+      await expect(page.getByTestId('request-item-state')).toHaveText('Deaktiviert')
+      await expect(page.getByTestId('request-item-info')).toContainText('Modell wird überarbeitet.')
+      await expect(page.getByTestId('request-row').filter({ hasText: 'Testgewehr Mk2' }).getByTestId('request-row-item-state')).toHaveText('Item deaktiviert')
+      await page.getByTestId('request-item-enable').click()
+      await page.getByTestId('item-state-save').click()
+      await expect(page.getByTestId('request-item-state')).toHaveText('Aktiv')
+      await page.getByTestId('request-item-disable').click()
+      await page.getByTestId('item-state-reason').fill('Modell wird überarbeitet.')
+      if (SHOTS_SHOP) await page.getByTestId('request-thread').screenshot({ path: `${SHOTS_SHOP}/anfrage-item-deaktivieren.png` })
+      await page.getByTestId('item-state-save').click()
+      await expect(page.getByTestId('request-item-state')).toHaveText('Deaktiviert')
+
       await page.context().clearCookies()
       await login(page, 'shopper', info)
       await page.goto('/portal/bibliothek?reiter=items')
       const rifle = page.getByTestId('library-item').filter({ hasText: 'Testgewehr Mk2' })
       await expect(rifle).toContainText('e2e_custom_rifle_mk3')
       await expect(rifle.getByTestId('library-item-scope')).toContainText('im Arsenal nur in DMR, MG')
+      await expect(rifle.getByTestId('library-item-disabled')).toBeVisible()
+      await expect(rifle).toContainText('Modell wird überarbeitet.')
       await page.goto('/portal/bibliothek?reiter=anfragen')
       await page.getByTestId('request-row').filter({ hasText: 'Kampagnenauftakt' }).click()
       await expect(page.getByTestId('request-step')).toHaveCount(2)
       if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/anfrage-bibliothek.png`, fullPage: true })
+
+      // WUN-36: Prüfer löscht das Item endgültig mit Teil-Erstattung (erst nach Bestätigung per Haken)
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/admin/individuell')
+      await page.getByTestId('requests-filter-closed').click()
+      await page.getByTestId('request-row').filter({ hasText: 'Testgewehr Mk2' }).click()
+      await page.getByTestId('request-item-remove').click()
+      await page.getByTestId('item-state-reason').fill('Item fällt aus dem Modset.')
+      await page.getByTestId('item-state-refund').fill('10')
+      await expect(page.getByTestId('item-state-save')).toBeDisabled()
+      await page.getByTestId('item-state-sure').click()
+      await page.getByTestId('item-state-save').click()
+      await expect(toast(page, 'Item gelöscht.')).toBeVisible()
+      await expect(page.getByTestId('request-item-state')).toHaveText('Entfernt')
+      await expect(page.getByTestId('request-item-remove')).toHaveCount(0)
+      await expect(page.getByTestId('request-row').filter({ hasText: 'Testgewehr Mk2' }).getByTestId('request-row-item-state')).toHaveText('Item gelöscht')
     }
     finally {
       await withDb(async (db) => {
@@ -1013,6 +1050,99 @@ test.describe('Credits', () => {
         await db.delete(s.creditPeriod).where(eq(s.creditPeriod.ranAt, MARK))
         await db.delete(s.setting).where(inArray(s.setting.key, keys))
         await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${REG}%`))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      })
+    }
+  })
+
+  test('Abo-Laufzeiten mit Vorschau, Wahl im Shop und Produkt-Entwurf (WUN-35, BUG-14)', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const people = [keeper.memberId!, shopper.memberId!]
+    const SUB = 'E2E-Laufzeit'
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SUB}%`))
+      await db.delete(s.shopProductDraft).where(eq(s.shopProductDraft.memberId, keeper.memberId!))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+    })
+    try {
+      await login(page, 'shopkeeper', info)
+      for (const key of ['shop.credits', 'shop.catalog']) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 400, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/shop/settings', { data: { minRankId: rankId, requireSteam: false } })).status()).toBe(200)
+
+      // Neues Abo im Formular: zwei weitere Laufzeiten, die Vorschau rechnet wie im Wunsch
+      await page.goto('/portal/admin/produkte')
+      await page.getByTestId('catalog-new').click()
+      await expect(page.getByTestId('product-draft-state')).toContainText('automatisch als Entwurf')
+      await page.getByTestId('product-name').fill(`${SUB} Funkabo`)
+      await page.getByTestId('product-type').selectOption('subscription')
+      await page.getByTestId('product-class-input').fill('e2e_radio_sub')
+      await page.getByTestId('product-class-add').click()
+      await page.getByTestId('product-price').fill('180')
+      await page.getByTestId('product-period').fill('180')
+      await page.getByTestId('product-term-add').click()
+      await page.getByTestId('product-term-days-0').fill('30')
+      await page.getByTestId('product-term-pct-0').fill('25')
+      await page.getByTestId('product-term-add').click()
+      await page.getByTestId('product-term-days-1').fill('365')
+      await page.getByTestId('product-term-pct-1').fill('-20')
+      await expect(page.getByTestId('product-term-row')).toHaveText([/30 Tage.*38 Credits/, /180 Tage · Hauptlaufzeit.*180 Credits/, /365 Tage.*292 Credits/])
+
+      // BUG-14: der Entwurf übersteht das Verlassen der Seite
+      await expect(page).toHaveURL(/entwurf=\d+/)
+      const draftOf = async () => {
+        const list = (await (await page.request.get('/api/admin/shop/product-drafts')).json()) as { id: number }[]
+        if (!list[0]) return null
+        return ((await (await page.request.get(`/api/admin/shop/product-drafts/${list[0].id}`)).json()) as { data: { draft: { periodOptions?: { days: number }[] } } }).data.draft
+      }
+      await expect.poll(async () => (await draftOf())?.periodOptions?.map(o => o.days)).toEqual([30, 365])
+      await page.goto('/portal/shop')
+      await page.goto('/portal/admin/produkte')
+      const draftRow = page.getByTestId('catalog-draft').filter({ hasText: `${SUB} Funkabo` })
+      await expect(draftRow).toContainText('Abo')
+      await draftRow.getByTestId('catalog-draft-resume').click()
+      await expect(page.getByTestId('product-name')).toHaveValue(`${SUB} Funkabo`)
+      await expect(page.getByTestId('product-term-row')).toHaveCount(3)
+      await page.getByTestId('product-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      await expect.poll(async () => (await (await page.request.get('/api/admin/shop/product-drafts')).json() as unknown[]).length).toBe(0)
+
+      // Mitglied wählt die Laufzeit auf der Karte und im Warenkorb
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(SUB)
+      const card = page.getByTestId('shop-product').filter({ hasText: 'Funkabo' })
+      await expect(card.getByTestId('shop-product-price')).toContainText('180 Credits / 180 Tage')
+      await card.getByTestId('shop-term').selectOption('30')
+      await expect(card.getByTestId('shop-product-price')).toContainText('38 Credits / 30 Tage')
+      await card.getByTestId('shop-add').click()
+      const line = page.getByTestId('shop-cart-line').filter({ hasText: 'Funkabo' })
+      await expect(page.getByTestId('shop-cart-total')).toContainText('38')
+      await line.getByTestId('shop-cart-term').selectOption('365')
+      await expect(page.getByTestId('shop-cart-total')).toContainText('292')
+      await page.getByTestId('shop-buy').click()
+      await expect(page.getByTestId('shop-buy')).toContainText('Jetzt für 292')
+      await page.getByTestId('shop-buy').click()
+      await expect(toast(page, 'Gekauft.')).toBeVisible()
+      const [item] = await withDb(db => db.select().from(s.shopPurchaseItem).where(like(s.shopPurchaseItem.name, `${SUB}%`)))
+      expect(item).toMatchObject({ memberId: shopper.memberId, price: 292, periodDays: 365 })
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, ['shop.credits', 'shop.catalog']))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${SUB}%`))
+        await db.delete(s.shopProductDraft).where(eq(s.shopProductDraft.memberId, keeper.memberId!))
+        await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, people))
         await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
         await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
       })

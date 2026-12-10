@@ -28,6 +28,8 @@ export const ProductBody = z.object({
   refundMode: z.enum(['pct', 'fixed']),
   refundValue: z.number().int().min(0).max(1_000_000),
   periodDays: z.number().int().min(1).max(3650).nullable(),
+  /** WUN-35: weitere Abo-Laufzeiten mit Faktor in Prozent; die Grenzen prüft productError */
+  periodOptions: z.array(z.object({ days: z.number().int(), pct: z.number().int() })).max(20).optional(),
   trialDays: z.number().int().min(0).max(3650),
   trialOnce: z.boolean(),
   resumeMode: z.enum(['auto', 'click']),

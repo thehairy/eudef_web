@@ -32,6 +32,8 @@ interface Row {
   providerTurn?: boolean
   market?: boolean
   dispute?: string | null
+  /** WUN-36: freigeschaltetes Item deaktiviert bzw. gelöscht (nur Adminpanel) */
+  itemState?: 'disabled' | 'removed' | null
 }
 const { data, refresh, error } = await useFetch<{ currency: string, open?: number, requests: Row[] }>(url, { query })
 
@@ -141,6 +143,14 @@ const chipOf = (x: Row) => (x.dispute && !CLOSED.includes(x.status) ? 'danger' :
                 variant="gold"
               >
                 {{ role === 'provider' ? 'wartet' : 'Du bist am Zug' }}
+              </EuChip>
+              <EuChip
+                v-if="x.itemState"
+                size="s"
+                :variant="x.itemState === 'disabled' ? 'danger' : 'dim'"
+                data-testid="request-row-item-state"
+              >
+                {{ x.itemState === 'disabled' ? 'Item deaktiviert' : 'Item gelöscht' }}
               </EuChip>
             </div>
             <span

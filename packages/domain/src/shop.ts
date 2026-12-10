@@ -168,6 +168,8 @@ export interface ProductDraft {
   refundMode: 'pct' | 'fixed'
   refundValue: number
   periodDays: number | null
+  /** Abo: weitere Laufzeiten mit Faktor (WUN-35); fehlt = keine */
+  periodOptions?: PeriodOption[]
   trialDays: number
   trialOnce: boolean
   resumeMode: 'auto' | 'click'
@@ -217,12 +219,73 @@ export function productError(p: ProductDraft): string | null {
   if (p.type === 'subscription') {
     if (p.periodDays == null || !days(p.periodDays, 1)) return 'Ein Abo braucht eine Laufzeit von mindestens 1 Tag.'
     if (!days(p.trialDays, 0)) return 'Die Testphase muss 0 oder mehr Tage sein.'
+    const err = periodOptionsError(p.periodOptions ?? [], p.periodDays, p.price)
+    if (err) return err
   }
   if (p.type === 'seasonal') {
     if (!p.availableFrom || !p.availableTo) return 'Ein saisonales Produkt braucht ein Zeitfenster (von und bis).'
     if (p.availableFrom > p.availableTo) return 'Das Zeitfenster endet vor seinem Beginn.'
   }
   if (p.tagIds.length > PRODUCT_LIMITS.tags) return `Höchstens ${PRODUCT_LIMITS.tags} Tags.`
+  return null
+}
+
+/* ------------------------------------------------------------------ Abo-Laufzeiten (WUN-35) */
+
+/** Weitere Laufzeit eines Abos: Tage und Faktor in Prozent (negativ = günstiger je Tag, positiv = teurer) */
+export interface PeriodOption { days: number, pct: number }
+export const PERIOD_OPTION_LIMITS = { count: 8, pctMin: -90, pctMax: 500 } as const
+
+/**
+ * Preis einer Laufzeit: Hauptpreis anteilig nach Tagen, dann der Faktor, kaufmännisch auf ganze Credits gerundet.
+ * Beispiel Hauptlaufzeit 180 Tage zu 180: 365 Tage −20 % = 292, 90 Tage +10 % = 99, 30 Tage +25 % = 38.
+ */
+export function termPrice(price: number, mainDays: number, days: number, pct: number): number {
+  if (mainDays <= 0) return price
+  return Math.max(0, Math.round((price * days * (100 + pct)) / (mainDays * 100)))
+}
+
+export interface SubscriptionTerm {
+  days: number
+  pct: number
+  /** Listenpreis der Laufzeit */
+  price: number
+  /** Hauptlaufzeit: ihr Preis ist der Produktpreis */
+  main: boolean
+}
+
+type TermSource = { type: string, price: number, periodDays: number | null, periodOptions?: readonly PeriodOption[] | null }
+
+/** Alle Laufzeiten eines Abos, kürzeste zuerst; ohne Abo leer */
+export function subscriptionTerms(p: TermSource): SubscriptionTerm[] {
+  if (p.type !== 'subscription' || !p.periodDays) return []
+  const main = p.periodDays
+  const extra = (p.periodOptions ?? []).filter(o => o.days !== main)
+    .map(o => ({ days: o.days, pct: o.pct, price: termPrice(p.price, main, o.days, o.pct), main: false }))
+  return [{ days: main, pct: 0, price: p.price, main: true }, ...extra].sort((a, b) => a.days - b.days)
+}
+
+/**
+ * Produkt mit gewählter Laufzeit: Preis, Tage und Mindestpreis (im selben Verhältnis wie der Preis) der Laufzeit.
+ * Unbekannte oder keine Laufzeit = Hauptlaufzeit; so laufen Warenkorb, Kauf und Verlängerung mit demselben Code.
+ */
+export function applyTerm<P extends TermSource & { minPrice: number | null }>(p: P, days: number | null | undefined): P & { onlyPct: boolean } {
+  const t = days == null ? undefined : subscriptionTerms(p).find(x => x.days === days && !x.main)
+  if (!t) return { ...p, onlyPct: false }
+  const minPrice = p.minPrice == null || p.price <= 0 ? p.minPrice : Math.min(t.price, Math.round((p.minPrice * t.price) / p.price))
+  return { ...p, price: t.price, minPrice, periodDays: t.days, onlyPct: true }
+}
+
+export function periodOptionsError(options: readonly PeriodOption[], mainDays: number, price: number): string | null {
+  if (options.length > PERIOD_OPTION_LIMITS.count) return `Höchstens ${PERIOD_OPTION_LIMITS.count} weitere Laufzeiten.`
+  const seen = new Set<number>([mainDays])
+  for (const o of options) {
+    if (!Number.isInteger(o.days) || o.days < 1 || o.days > PRODUCT_LIMITS.days) return 'Eine Laufzeit muss zwischen 1 und 3650 Tagen liegen.'
+    if (seen.has(o.days)) return o.days === mainDays ? 'Eine weitere Laufzeit hat dieselben Tage wie die Hauptlaufzeit.' : `Die Laufzeit ${o.days} Tage steht doppelt.`
+    seen.add(o.days)
+    if (!Number.isInteger(o.pct) || o.pct < PERIOD_OPTION_LIMITS.pctMin || o.pct > PERIOD_OPTION_LIMITS.pctMax) return `Der Faktor muss eine ganze Zahl zwischen ${PERIOD_OPTION_LIMITS.pctMin} und +${PERIOD_OPTION_LIMITS.pctMax} % sein.`
+    if (termPrice(price, mainDays, o.days, o.pct) > PRODUCT_LIMITS.price) return 'Der Preis einer Laufzeit wird zu hoch.'
+  }
   return null
 }
 

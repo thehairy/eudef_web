@@ -1,4 +1,4 @@
-import { PORTAL_REPO_KEY, pullTestState } from '@eudef/domain'
+import { PORTAL_REPO_KEY, PULL_TEST_FILTERS, type PullTestFilter, pullTestBucket, pullTestState } from '@eudef/domain'
 import { changelogStateOfPulls } from '../../../lib/changelog'
 import { latestPullReviews } from '../../../lib/github-pull-reviews'
 import { fillPullInfos, loadPullInfos } from '../../../lib/changelog-github'
@@ -15,7 +15,8 @@ interface ClState { status: 'open' | 'taken' | 'internal', entryId: number | nul
  * Entwicklerportal › 03 GitHub, nur für Superuser: Änderungen aller Repos (Portal + weitere) in einer Liste, je
  * Änderung Thema (Repo), Live-Stand, beim Portal Umfang und Migrationen, dazu der Stand im Changelog.
  * `?repo=portal|<id>` grenzt auf ein Repo ein, `?q=` sucht, `?filter=pending|migration|nochangelog`, `?page=2` lädt
- * die nächsten 30. `?refresh=1` fragt GitHub sofort neu (höchstens alle 30 Sekunden je Repo).
+ * die nächsten 30. `?test=untested|tested|broken` zeigt nur Portal-PRs mit diesem Testvermerk (offene wie gemergte).
+ * `?refresh=1` fragt GitHub sofort neu (höchstens alle 30 Sekunden je Repo).
  */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
@@ -25,6 +26,7 @@ export default defineEventHandler(async (event) => {
   const repo = String(query.repo ?? 'all').slice(0, 20) || 'all'
   const force = query.refresh === '1' || query.refresh === 'true'
   const filter: Filter = FILTERS.includes(query.filter as Filter) ? query.filter as Filter : 'all'
+  const test: PullTestFilter = PULL_TEST_FILTERS.includes(query.test as PullTestFilter) ? query.test as PullTestFilter : 'all'
   const base = githubConfig(event)
   const db = useDb()
   if (force) dropCommitCache(base)
@@ -65,7 +67,20 @@ export default defineEventHandler(async (event) => {
   for (const v of [await portalRepoView(db, base), ...set.extras.map(x => x.view)]) theme.set(v.key, v.theme.toLowerCase())
   const match = (c: { number: number | null, ref: string, label: string, title: string, author: string, body: DevChange['body'], repo: string }) =>
     !q || matchesPull({ number: c.number ?? 0, title: `${c.title}\n${c.label}\n${theme.get(c.repo) ?? ''}`, author: c.author, body: c.body }, q)
-  const hits = set.changes.filter(c => match(c) && keep(c))
+  /** Testfilter: nur PRs des Portal-Repos tragen Vermerke, alles andere fällt bei einem Testfilter raus */
+  const bucketOf = (repoKey: string, kind: 'pull' | 'commit', n: number | null, head: string | null) =>
+    repoKey === PORTAL_REPO_KEY && kind === 'pull' && n ? pullTestBucket(testOf(repoKey, n, head)) : null
+  const keepTest = (b: ReturnType<typeof bucketOf>) => test === 'all' || b === test
+  const listed = set.changes.filter(c => match(c) && keep(c))
+  const openBase = set.open.filter(o => !q || match({ ...o, ref: String(o.number), label: `#${o.number}` }))
+  const buckets = [
+    ...listed.map(c => bucketOf(c.repo, c.kind, c.number, null)),
+    ...openBase.map(o => bucketOf(o.repo, 'pull', o.number, o.headSha)),
+  ]
+  /** Zahlen je Testfilter (Suche und übriger Filter gelten, der Testfilter selbst nicht) */
+  const testCounts = { all: buckets.length, untested: 0, tested: 0, broken: 0 }
+  for (const b of buckets) if (b) testCounts[b] += 1
+  const hits = listed.filter(c => keepTest(bucketOf(c.repo, c.kind, c.number, null)))
   const start = (page - 1) * PER_PAGE
   const slice = hits.slice(start, start + PER_PAGE)
   // Angaben sichtbarer Portal-PRs sofort nachladen (nur mit Token, höchstens 5 je Aufruf; den Rest holt der Minutentakt)
@@ -95,9 +110,10 @@ export default defineEventHandler(async (event) => {
       }
     }),
     open: page === 1
-      ? set.open.filter(o => !q || match({ ...o, ref: String(o.number), label: `#${o.number}` })).map(o => ({ ...o, test: testOf(o.repo, o.number, o.headSha) }))
+      ? openBase.filter(o => keepTest(bucketOf(o.repo, 'pull', o.number, o.headSha))).map(o => ({ ...o, test: testOf(o.repo, o.number, o.headSha) }))
       : [],
     total: hits.length,
+    testCounts,
     hasMore: start + PER_PAGE < hits.length,
     states: set.states.map(s => ({ ...s, week: set.changes.filter(c => c.repo === s.key && new Date(c.at).getTime() >= weekAgo).length })),
     pendingCount: set.states.every(s => s.pendingCount === null) ? null : set.states.reduce((n, s) => n + (s.pendingCount ?? 0), 0),
