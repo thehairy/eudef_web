@@ -208,7 +208,7 @@ describe('Galerie als Diashow', () => {
     expect(normalizeLandingPage({ blocks: [hero, { ...g, f: { interval: '1' } }] }).blocks[1]!.f.interval).toBe('6')
     expect(landingFields(g).map(x => x.key)).toContain('interval')
     expect(landingFields({ type: 'gallery', variant: 'raster' }).map(x => x.key)).not.toContain('interval')
-    expect(landingIssues({ v: 1, blocks: [hero, g] }, TODAY)).toEqual([])
+    expect(landingIssues({ ...page(), blocks: [hero, g] }, TODAY)).toEqual([])
   })
 })
 
