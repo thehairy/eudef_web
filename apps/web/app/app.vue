@@ -5,6 +5,7 @@
     <NuxtLayout>
       <NuxtPage />
     </NuxtLayout>
+    <ClientOnly><AppIdle /></ClientOnly>
   </UApp>
 </template>
 
