@@ -624,6 +624,13 @@
       "when": 1796862860244,
       "tag": "0091_shop_requests",
       "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "5",
+      "when": 1796864687740,
+      "tag": "0092_shop_promos",
+      "breakpoints": true
     }
   ]
 }

@@ -108,6 +108,7 @@ const { data: st, refresh: refreshSettings } = await useFetch('/api/admin/shop/s
 const sf = reactive({
   minRankId: '' as string, requireSteam: true, cartReminderHours: '24', renewNoticeDays: '3', removalRefund: [] as RefundStep[],
   requestRounds: '3', requestDeadlineDays: '7', requestReminderHours: '24',
+  giftCreditsMonthly: '500', giftFeePct: '0', giftExpiryDays: '14',
 })
 watch(() => st.value?.settings, (v) => {
   if (!v) return
@@ -119,6 +120,9 @@ watch(() => st.value?.settings, (v) => {
   sf.requestRounds = String(v.requestRounds)
   sf.requestDeadlineDays = String(v.requestDeadlineDays)
   sf.requestReminderHours = String(v.requestReminderHours)
+  sf.giftCreditsMonthly = String(v.giftCreditsMonthly)
+  sf.giftFeePct = String(v.giftFeePct)
+  sf.giftExpiryDays = String(v.giftExpiryDays)
 }, { immediate: true })
 async function saveSettings() {
   busy.value = 'settings'
@@ -134,6 +138,9 @@ async function saveSettings() {
         requestRounds: Math.max(1, Math.trunc(Number(sf.requestRounds) || 0)),
         requestDeadlineDays: Math.max(1, Math.trunc(Number(sf.requestDeadlineDays) || 0)),
         requestReminderHours: Math.trunc(Number(sf.requestReminderHours) || 0),
+        giftCreditsMonthly: Math.trunc(Number(sf.giftCreditsMonthly) || 0),
+        giftFeePct: Math.min(100, Math.trunc(Number(sf.giftFeePct) || 0)),
+        giftExpiryDays: Math.max(1, Math.trunc(Number(sf.giftExpiryDays) || 0)),
       },
     })
     toast.add({ title: 'Einstellungen gespeichert.', color: 'success' })
@@ -545,6 +552,45 @@ async function saveSettings() {
                 >
                   <EuInput
                     v-model="sf.requestReminderHours"
+                    inputmode="numeric"
+                  />
+                </EuField>
+              </div>
+            </div>
+            <div class="flex flex-col gap-2">
+              <EuLabel>GESCHENKE</EuLabel>
+              <p class="m-0 text-[12px] text-ink-dim">
+                Die Credits des Schenkers sind vorgemerkt, bis der Beschenkte annimmt. Ablehnen, Ablauf und Zurückziehen geben
+                alles zurück, auch die Gebühr.
+              </p>
+              <div class="flex flex-wrap gap-3">
+                <EuField
+                  label="Credits je Monat verschenken"
+                  class="w-56"
+                  hint="0 = keine Grenze"
+                >
+                  <EuInput
+                    v-model="sf.giftCreditsMonthly"
+                    inputmode="numeric"
+                    data-testid="shop-setting-gift-monthly"
+                  />
+                </EuField>
+                <EuField
+                  label="Gebühr auf Credits (%)"
+                  class="w-44"
+                  hint="zahlt der Schenker"
+                >
+                  <EuInput
+                    v-model="sf.giftFeePct"
+                    inputmode="numeric"
+                  />
+                </EuField>
+                <EuField
+                  label="Unbeantwortet abgelehnt nach (Tage)"
+                  class="w-64"
+                >
+                  <EuInput
+                    v-model="sf.giftExpiryDays"
                     inputmode="numeric"
                   />
                 </EuField>

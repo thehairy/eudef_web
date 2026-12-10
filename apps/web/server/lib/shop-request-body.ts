@@ -12,6 +12,8 @@ export const NewRequestBody = z.object({
   description: z.string().max(4000),
   className: z.string().max(255).optional(),
   priority: z.enum(['normal', 'high', 'low']).optional(),
+  giftToId: z.number().int().positive().nullable().optional(),
+  giftMessage: z.string().max(500).optional(),
 })
 
 export const RequestActionBody = z.object({

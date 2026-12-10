@@ -10,6 +10,8 @@ import {
 import { book, chargeHold, loadCreditsSettings, releaseHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { shopNotify } from './shop-notify.ts'
+import { eventPrice, pricesOf } from './shop-discounts.ts'
+import { expireGifts } from './shop-gifts.ts'
 import { runRequestTick } from './shop-requests.ts'
 import type { Db } from './people.ts'
 import { loadShopSettings, logPurchase, remindCarts } from './shop.ts'
@@ -54,11 +56,17 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         db.select({ productId: s.shopProductTag.productId, name: s.shopTag.name }).from(s.shopProductTag).innerJoin(s.shopTag, eq(s.shopTag.id, s.shopProductTag.tagId)).where(inArray(s.shopProductTag.productId, pids)),
       ])
     : [[], []]
+  const renew = await pricesOf(db, products.filter(p => p.type === 'subscription'), now, { offers: false })
+  const giftIds = [...new Set(items.map(i => i.giftId).filter((x): x is number => x != null))]
+  const gifts = giftIds.length
+    ? await db.select({ id: s.shopGift.id, from: s.member.callsign }).from(s.shopGift).innerJoin(s.member, eq(s.member.id, s.shopGift.fromId)).where(inArray(s.shopGift.id, giftIds))
+    : []
   return {
     currency: credits.currency,
     items: items.map((i) => {
       const p = products.find(x => x.id === i.productId) ?? null
-      const refund = p && i.startedAt ? returnRefund({ status: i.status, price: i.price, startedAt: i.startedAt }, p, now) : null
+      // Geschenke gibt man nicht zurück (der Schenker hat gezahlt)
+      const refund = p && i.startedAt && i.giftId == null ? returnRefund({ status: i.status, price: i.price, startedAt: i.startedAt }, p, now) : null
       const sub = i.type === 'subscription'
       return {
         id: i.id,
@@ -78,13 +86,16 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         trial: i.trial,
         autoRenew: i.autoRenew,
         refunded: i.refunded,
-        renewPrice: sub && p?.status === 'active' ? p.price : null,
+        renewPrice: sub && p?.status === 'active' ? renew.get(p.id)?.price ?? p.price : null,
+        listPrice: i.listPrice,
+        discountNote: i.discountNote,
+        giftFrom: i.giftId != null ? gifts.find(g => g.id === i.giftId)?.from ?? 'gelöscht' : null,
         periodDays: sub ? p?.periodDays ?? null : null,
         resumeMode: sub ? p?.resumeMode ?? 'auto' : null,
         canRenew: sub && p?.status === 'active' && ['active', 'paused', 'expired'].includes(i.status),
         canToggle: sub && ['active', 'paused'].includes(i.status),
         returnRefund: refund,
-        returnUntil: p?.returnable && i.startedAt ? plusDays(i.startedAt, p.returnDays).toISOString() : null,
+        returnUntil: p?.returnable && i.startedAt && i.giftId == null ? plusDays(i.startedAt, p.returnDays).toISOString() : null,
       }
     }),
   }
@@ -98,13 +109,15 @@ export async function renewItem(db: Db, memberId: number, itemId: number, now = 
   const p = await productOf(db, it.productId)
   if (!p || p.status !== 'active' || !p.periodDays) throw new ServiceError('Dieses Abo ist nicht mehr erhältlich.', 409)
   const bal = await balanceOf(db, memberId)
+  // Verlängerung zum Preis nach Events (Aktionen und Gutscheine gelten nur beim Kauf)
+  const { price, rule } = await eventPrice(db, p, now)
   if (bal.balance < 0) throw new ServiceError('Dein Konto ist im Minus. Solange kannst du nichts verlängern.', 409)
-  if (bal.available < p.price) throw new ServiceError(`Nicht genug verfügbare Credits: ${formatCredits(p.price)} nötig, ${formatCredits(bal.available)} verfügbar.`, 409)
+  if (bal.available < price) throw new ServiceError(`Nicht genug verfügbare Credits: ${formatCredits(price)} nötig, ${formatCredits(bal.available)} verfügbar.`, 409)
   const from = it.status === 'active' && it.expiresAt && it.expiresAt > now ? it.expiresAt : now
   const until = plusDays(from, p.periodDays)
-  await book(db, { memberId, amount: -p.price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${from.toISOString()}` }, now)
+  await book(db, { memberId, amount: -price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${from.toISOString()}` }, now)
   await db.update(s.shopPurchaseItem).set({ status: 'active', expiresAt: until, pausedAt: null, endedAt: null, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
-  await logPurchase(db, { memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', actorId: memberId, amount: p.price, note: `bis ${until.toISOString().slice(0, 10)}` }, now)
+  await logPurchase(db, { memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', actorId: memberId, amount: price, note: `bis ${until.toISOString().slice(0, 10)}${rule ? `, Event ${rule.title}` : ''}` }, now)
   return { expiresAt: until.toISOString() }
 }
 
@@ -122,8 +135,8 @@ export async function returnItem(db: Db, memberId: number, itemId: number, now =
   const it = await itemOf(db, itemId)
   if (it.memberId !== memberId) throw new ServiceError('Das ist nicht dein Kauf.', 403)
   const p = await productOf(db, it.productId)
-  const refund = p && it.startedAt ? returnRefund({ status: it.status, price: it.price, startedAt: it.startedAt }, p, now) : null
-  if (refund == null) throw new ServiceError('Dieses Item lässt sich nicht (mehr) zurückgeben.', 409)
+  const refund = p && it.startedAt && it.giftId == null ? returnRefund({ status: it.status, price: it.price, startedAt: it.startedAt }, p, now) : null
+  if (refund == null) throw new ServiceError(it.giftId != null ? 'Geschenke lassen sich nicht zurückgeben.' : 'Dieses Item lässt sich nicht (mehr) zurückgeben.', 409)
   await endItem(db, it, { status: 'returned', refund, actorId: memberId, action: 'returned', note: 'Rückgabe durch das Mitglied' }, now)
   return { refund }
 }
@@ -301,6 +314,7 @@ export interface ShopTickResult {
   cartReminders: number
   requestsExpired: number
   requestReminders: number
+  giftsExpired: number
 }
 
 /**
@@ -309,7 +323,7 @@ export interface ShopTickResult {
  * wieder aufnehmen, an den Ablauf erinnern, liegen gebliebene Warenkörbe einmal melden.
  */
 export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: readonly number[] } = {}): Promise<ShopTickResult> {
-  const out: ShopTickResult = { autoRejected: 0, renewed: 0, paused: 0, resumed: 0, expired: 0, notices: 0, cartReminders: 0, requestsExpired: 0, requestReminders: 0 }
+  const out: ShopTickResult = { autoRejected: 0, renewed: 0, paused: 0, resumed: 0, expired: 0, notices: 0, cartReminders: 0, requestsExpired: 0, requestReminders: 0, giftsExpired: 0 }
   const scope = opts.memberIds ? inArray(s.shopPurchaseItem.memberId, opts.memberIds.length ? [...opts.memberIds] : [0]) : undefined
   const st = await loadShopSettings(db)
 
@@ -341,12 +355,13 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
         continue
       }
       const bal = await balanceOf(db, it.memberId)
-      if (bal.balance < 0 || bal.available < p!.price) {
+      const price = (await eventPrice(db, p!, now)).price
+      if (bal.balance < 0 || bal.available < price) {
         await db.update(s.shopPurchaseItem).set({ status: 'paused', pausedAt: now }).where(eq(s.shopPurchaseItem.id, it.id))
         await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'paused', note: bal.balance < 0 ? 'Konto im Minus' : 'nicht genug Credits' }, now)
         await shopNotify(db, [it.memberId], {
           title: 'Abo pausiert',
-          body: `„${it.name}“ ist pausiert: ${bal.balance < 0 ? 'dein Konto ist im Minus' : `für die Verlängerung fehlen Credits (${formatCredits(p!.price)} nötig)`}. ${p!.resumeMode === 'auto' ? 'Es läuft von selbst weiter, sobald genug da ist.' : 'Fortsetzen geht in der Bibliothek.'}`,
+          body: `„${it.name}“ ist pausiert: ${bal.balance < 0 ? 'dein Konto ist im Minus' : `für die Verlängerung fehlen Credits (${formatCredits(price)} nötig)`}. ${p!.resumeMode === 'auto' ? 'Es läuft von selbst weiter, sobald genug da ist.' : 'Fortsetzen geht in der Bibliothek.'}`,
           link: LINK,
           dedupeKey: `shop-paused:${it.id}:${it.expiresAt.toISOString()}`,
         }, now)
@@ -354,20 +369,21 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
         continue
       }
       const until = plusDays(it.expiresAt, p!.periodDays!)
-      await book(db, { memberId: it.memberId, amount: -p!.price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${it.expiresAt.toISOString()}` }, now)
+      await book(db, { memberId: it.memberId, amount: -price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${it.expiresAt.toISOString()}` }, now)
       await db.update(s.shopPurchaseItem).set({ expiresAt: until, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
-      await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', amount: p!.price, note: `automatisch bis ${until.toISOString().slice(0, 10)}` }, now)
-      await shopNotify(db, [it.memberId], { title: 'Abo verlängert', body: `„${it.name}“ läuft jetzt bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })} (${formatCredits(p!.price)} Credits).`, link: LINK, dedupeKey: `shop-renewed:${it.id}:${it.expiresAt.toISOString()}` }, now)
+      await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', amount: price, note: `automatisch bis ${until.toISOString().slice(0, 10)}` }, now)
+      await shopNotify(db, [it.memberId], { title: 'Abo verlängert', body: `„${it.name}“ läuft jetzt bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })} (${formatCredits(price)} Credits).`, link: LINK, dedupeKey: `shop-renewed:${it.id}:${it.expiresAt.toISOString()}` }, now)
       out.renewed++
       continue
     }
     if (it.status === 'paused' && live && it.autoRenew && p!.resumeMode === 'auto') {
       const bal = await balanceOf(db, it.memberId)
-      if (bal.balance < 0 || bal.available < p!.price) continue
+      const price = (await eventPrice(db, p!, now)).price
+      if (bal.balance < 0 || bal.available < price) continue
       const until = plusDays(now, p!.periodDays!)
-      await book(db, { memberId: it.memberId, amount: -p!.price, source: 'subscription', ref: `item:${it.id}`, note: `Abo fortgesetzt: ${it.name}`, dedupeKey: `renew:${it.id}:${(it.pausedAt ?? now).toISOString()}` }, now)
+      await book(db, { memberId: it.memberId, amount: -price, source: 'subscription', ref: `item:${it.id}`, note: `Abo fortgesetzt: ${it.name}`, dedupeKey: `renew:${it.id}:${(it.pausedAt ?? now).toISOString()}` }, now)
       await db.update(s.shopPurchaseItem).set({ status: 'active', expiresAt: until, pausedAt: null, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
-      await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'resumed', amount: p!.price }, now)
+      await logPurchase(db, { memberId: it.memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'resumed', amount: price }, now)
       await shopNotify(db, [it.memberId], { title: 'Abo läuft wieder', body: `„${it.name}“ läuft wieder bis ${until.toLocaleDateString('de-DE', { timeZone: 'Europe/Berlin' })}.`, link: LINK, dedupeKey: `shop-resumed:${it.id}:${now.toISOString()}` }, now)
       out.resumed++
       continue
@@ -386,5 +402,6 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
   }
   if (!opts.memberIds) out.cartReminders = await remindCarts(db, now)
   Object.assign(out, await runRequestTick(db, now, opts))
+  out.giftsExpired = await expireGifts(db, now, opts)
   return out
 }

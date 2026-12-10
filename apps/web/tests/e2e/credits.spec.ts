@@ -17,6 +17,10 @@ const SHOTS = process.env.CREDITS_SHOTS_DIR
 const RULE = 'E2E-Regel'
 const SHOP = 'E2E-Shop'
 const ASK = 'E2E-Anfrage'
+const PROMO = 'E2E-Rabatt'
+const COUPON = 'E2EWINTER'
+/** datetime-local in Berliner Zeit */
+const berlinInput = (d: Date) => d.toLocaleString('sv-SE', { timeZone: 'Europe/Berlin' }).replace(' ', 'T').slice(0, 16)
 
 /** Erfundenes Produktbild: PNG mit Farbverlauf in Oliv (16:9) */
 function testPng(w = 320, h = 180): Buffer {
@@ -461,6 +465,200 @@ test.describe('Credits', () => {
         await db.delete(s.shopRequest).where(inArray(s.shopRequest.memberId, [keeper.memberId!, shopper.memberId!]))
         await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${ASK}%`))
         await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditHold).where(inArray(s.creditHold.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, [keeper.memberId!, shopper.memberId!]))
+      })
+    }
+  })
+
+  test('Rabatte und Geschenke: Event, Aktion, Gutschein, Credits und Item verschenken', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${PROMO}%`))
+      await db.delete(s.shopDiscount).where(like(s.shopDiscount.title, `${PROMO}%`))
+      await db.delete(s.shopCoupon).where(eq(s.shopCoupon.code, COUPON))
+      const r = (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+      // Beide dürfen den Shop nutzen (Schenker und Beschenkter)
+      await db.update(s.member).set({ rankId: r }).where(eq(s.member.id, keeper.memberId!))
+      return r
+    })
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    const flags = ['shop.credits', 'shop.catalog', 'shop.gifts', 'shop.coupons']
+    try {
+      await login(page, 'shopkeeper', info)
+      for (const key of flags) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: shopper.memberId, amount: 500, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: keeper.memberId, amount: 100, reason: 'Startguthaben Test' } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/shop/settings', { data: { minRankId: rankId, requireSteam: false } })).status()).toBe(200)
+
+      const base: ProductDraft = {
+        name: '', description: 'Erfundenes Produkt für den Test.', type: 'permanent', tagIds: [], classNames: [], scope: 'alle', scopeClasses: [],
+        alwaysAllowed: false, price: 0, minPrice: null, maxPrice: null, limitPerMember: null, stock: null, requiresProductId: null, requiresMode: 'own',
+        confirm: false, confirmDays: 3, returnable: false, returnDays: 7, refundMode: 'pct', refundValue: 100, periodDays: null, trialDays: 0,
+        trialOnce: true, resumeMode: 'auto', availableFrom: null, availableTo: null, hiddenOutside: true,
+      }
+      for (const [name, cls, price, minPrice] of [['Helm', 'e2e_helmet_01', 100, null], ['Weste', 'e2e_vest_01', 200, 150], ['Abzeichen', 'e2e_patch_01', 40, null]] as const) {
+        expect((await page.request.post('/api/admin/shop/products', { data: { ...base, name: `${PROMO} ${name}`, classNames: [cls], price, minPrice } })).status()).toBe(200)
+      }
+      const ids = Object.fromEntries(((await (await page.request.get('/api/admin/shop/products')).json()) as { products: { id: number, draft: { name: string } }[] }).products
+        .filter(p => p.draft.name.startsWith(PROMO)).map(p => [p.draft.name.slice(PROMO.length + 1), p.id])) as Record<'Helm' | 'Weste' | 'Abzeichen', number>
+      // Aktion über die Schnittstelle: Helm für 70, nur 1 Stück
+      expect((await page.request.post('/api/admin/shop/discounts', {
+        data: { kind: 'offer', title: `${PROMO} Restposten`, mode: 'price', value: 70, productIds: [ids.Helm], tagIds: [], types: [], startsAt: null, endsAt: null, stock: 1, active: true },
+      })).status()).toBe(200)
+
+      // Event im Formular: −20 % auf Helm und Weste, eine Woche
+      await page.goto('/portal/admin/aktionen')
+      await page.getByTestId('discount-new').click()
+      await page.getByTestId('discount-title').fill(`${PROMO} Winter`)
+      await page.getByTestId('discount-value').fill('20')
+      await page.getByTestId('discount-start').fill(berlinInput(new Date(Date.now() - 3_600_000)))
+      await page.getByTestId('discount-end').fill(berlinInput(new Date(Date.now() + 7 * 86_400_000)))
+      for (const id of [ids.Helm, ids.Weste]) await page.getByTestId('discount-products').locator('select').selectOption(String(id))
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/rabatt-event-formular.png`, fullPage: true })
+      await page.getByTestId('discount-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      const ev = page.getByTestId('discount-row').filter({ hasText: `${PROMO} Winter` })
+      await expect(ev.getByTestId('discount-state')).toHaveText('Läuft')
+      await expect(ev).toContainText('−20 %')
+      // Gutschein: 30 Credits fest, einmal je Mitglied
+      await page.getByTestId('discounts-tab-gutscheine').click()
+      await page.getByTestId('discount-new').click()
+      await page.getByTestId('discount-code').fill(COUPON.toLowerCase())
+      await page.getByTestId('discount-mode').selectOption('fixed')
+      await page.getByTestId('discount-value').fill('30')
+      await page.getByTestId('discount-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      await expect(page.getByTestId('discount-row').filter({ hasText: COUPON })).toContainText('0 eingelöst')
+      // Doppelter Code geht nicht
+      expect((await page.request.post('/api/admin/shop/coupons', {
+        data: { code: COUPON, title: '', mode: 'pct', value: 10, productIds: [], tagIds: [], types: [], memberIds: [], startsAt: null, endsAt: null, maxTotal: null, maxPerMember: 1, active: true },
+      })).status()).toBe(409)
+
+      // Mitglied: Helm 70 (Aktion schlägt Event), Weste 160 (Event), Abzeichen 40
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      expect((await page.request.get('/api/admin/shop/discounts')).status()).toBe(403)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(PROMO)
+      const cards = page.getByTestId('shop-product')
+      await expect(cards).toHaveCount(3)
+      const helm = cards.filter({ hasText: 'Helm' })
+      await expect(helm.getByTestId('shop-product-list-price')).toHaveText('100')
+      await expect(helm.getByTestId('shop-product-price')).toContainText('70 Credits')
+      await expect(helm.getByTestId('shop-product-discount')).toContainText('noch 1')
+      await expect(cards.filter({ hasText: 'Weste' }).getByTestId('shop-product-price')).toContainText('160 Credits')
+      await expect(cards.filter({ hasText: 'Abzeichen' }).getByTestId('shop-product-list-price')).toHaveCount(0)
+      for (const name of ['Helm', 'Weste']) {
+        await cards.filter({ hasText: name }).getByTestId('shop-add').click()
+        await expect(page.getByTestId('shop-cart-line').filter({ hasText: name })).toBeVisible()
+      }
+      await expect(page.getByTestId('shop-cart-total')).toContainText('230')
+      // Gutschein: 30 fest, teuerste zuerst; die Weste stößt bei 150 an den Mindestpreis, der Rest geht auf den Helm
+      await page.getByTestId('shop-coupon-input').fill('falsch')
+      await page.getByTestId('shop-coupon-apply').click()
+      await expect(page.getByTestId('shop-coupon-error')).toContainText('gibt es nicht')
+      await expect(page.getByTestId('shop-buy')).toBeDisabled()
+      await page.getByTestId('shop-coupon-input').fill(COUPON.toLowerCase())
+      await page.getByTestId('shop-coupon-apply').click()
+      await expect(page.getByTestId('shop-coupon-off')).toContainText('30')
+      await expect(page.getByTestId('shop-cart-total')).toContainText('200')
+      await expect(page.getByTestId('shop-cart-discount')).toContainText('100')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/rabatt-warenkorb.png`, fullPage: true })
+      if (SHOTS_SHOP) await page.getByTestId('shop-cart').screenshot({ path: `${SHOTS_SHOP}/rabatt-warenkorb-nah.png` })
+      // Preis geändert: Kauf mit falscher Summe bricht ab
+      expect((await page.request.post('/api/shop/checkout', { data: { productIds: [ids.Helm, ids.Weste], coupon: COUPON, total: 199 } })).status()).toBe(409)
+      await page.getByTestId('shop-buy').click()
+      await expect(page.getByTestId('shop-buy')).toContainText('Jetzt für 200')
+      await page.getByTestId('shop-buy').click()
+      await expect(toast(page, 'Gekauft.')).toBeVisible()
+      // Aktion ausverkauft: Helm wieder mit Event-Preis; Gutschein schon eingelöst
+      await expect(helm.getByTestId('shop-product-discount')).toContainText('Winter')
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { balance: number }).balance).toBe(300)
+      expect(((await (await page.request.get(`/api/shop/cart?coupon=${COUPON}`)).json()) as { couponError: string | null }).couponError).toContain('schon einmal')
+      await page.goto('/portal/bibliothek?reiter=items')
+      await expect(page.getByTestId('library-item').filter({ hasText: 'Helm' })).toContainText('Restposten')
+
+      // Credits verschenken
+      await page.goto('/portal/bibliothek?reiter=geschenke')
+      await page.getByTestId('gift-credits').click()
+      await page.getByTestId('gift-to').selectOption(String(keeper.memberId))
+      await page.getByTestId('gift-amount').fill('50')
+      await page.getByTestId('gift-message').fill('Danke fürs Aufbauen!')
+      await expect(page.getByTestId('gift-hint')).toContainText('noch 500 von 500')
+      await page.getByTestId('gift-submit').click()
+      await expect(toast(page, 'Verschenkt.')).toBeVisible()
+      await expect(page.getByTestId('gift-sent').first()).toContainText('Offen')
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { available: number }).available).toBe(250)
+
+      // Superuser nimmt an und verschenkt ein Item zurück
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/bibliothek?reiter=geschenke')
+      const got = page.getByTestId('gift-received').filter({ hasText: '50 Credits' })
+      await expect(got).toContainText(shopper.callsign)
+      await expect(got.getByTestId('gift-message-text')).toHaveText('Danke fürs Aufbauen!')
+      await got.getByTestId('gift-accept').click()
+      await expect(toast(page, 'Angenommen.')).toBeVisible()
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { balance: number }).balance).toBe(150)
+      await page.goto('/portal/shop')
+      await page.getByTestId('shop-search').fill(PROMO)
+      await cards.filter({ hasText: 'Abzeichen' }).getByTestId('shop-gift').click()
+      await page.getByTestId('gift-form').getByTestId('gift-to').selectOption(String(shopper.memberId))
+      await page.getByTestId('gift-form').getByTestId('gift-message').fill('Für den Ärmel.')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/geschenk-item.png`, fullPage: true })
+      await page.getByTestId('gift-submit').click()
+      await expect(toast(page, 'Verschenkt.')).toBeVisible()
+      // Schon im Besitz: Weste lässt sich nicht verschenken
+      expect((await page.request.post('/api/shop/gifts', { data: { kind: 'item', toId: shopper.memberId, productId: ids.Weste } })).status()).toBe(409)
+
+      // Mitglied nimmt das Item an
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=geschenke')
+      const item = page.getByTestId('gift-received').filter({ hasText: 'Abzeichen' })
+      await expect(item).toContainText(keeper.callsign)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/geschenk-bibliothek.png`, fullPage: true })
+      await item.getByTestId('gift-accept').click()
+      await expect(toast(page, 'Angenommen.')).toBeVisible()
+      await page.goto('/portal/bibliothek?reiter=items')
+      await expect(page.getByTestId('library-item').filter({ hasText: 'Abzeichen' }).getByTestId('library-gift-from')).toContainText(keeper.callsign)
+      // Guthaben des Mitglieds unverändert (der Schenker zahlt)
+      expect(((await (await page.request.get('/api/credits/summary')).json()) as { balance: number }).balance).toBe(250)
+
+      // Verwaltung zeigt die Einlösung
+      await page.context().clearCookies()
+      await login(page, 'shopkeeper', info)
+      await page.goto('/portal/admin/aktionen?reiter=gutscheine')
+      const c = page.getByTestId('discount-row').filter({ hasText: COUPON })
+      await expect(c).toContainText('1 eingelöst')
+      await c.getByTestId('coupon-redemptions-toggle').click()
+      await expect(page.getByTestId('coupon-redemptions')).toContainText(shopper.callsign)
+      // Eingelöste Gutscheine lassen sich nicht löschen
+      await c.getByTestId('discount-delete').click()
+      await c.getByTestId('discount-delete-confirm').click()
+      await expect(toast(page, /schon eingelöst|eingelöst/)).toBeVisible()
+      await page.getByTestId('discounts-tab-aktionen').click()
+      await expect(page.getByTestId('discount-row').filter({ hasText: 'Restposten' }).getByTestId('discount-state')).toHaveText('Ausverkauft')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/rabatt-aktionen.png`, fullPage: true })
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, flags))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+        await db.delete(s.shopGift).where(inArray(s.shopGift.fromId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, [keeper.memberId!, shopper.memberId!]))
+        await db.delete(s.shopCoupon).where(eq(s.shopCoupon.code, COUPON))
+        await db.delete(s.shopDiscount).where(like(s.shopDiscount.title, `${PROMO}%`))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${PROMO}%`))
         await db.delete(s.creditHold).where(inArray(s.creditHold.memberId, [keeper.memberId!, shopper.memberId!]))
         await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, [keeper.memberId!, shopper.memberId!]))
         await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, [keeper.memberId!, shopper.memberId!]))

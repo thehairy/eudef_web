@@ -205,6 +205,9 @@ export const shopPurchase = mysqlTable('shop_purchase', {
   total: int().notNull(),
   /** Sofort abgebuchter Teil (ohne Bestätigungspflicht) */
   entryId: fk(),
+  /** Paket 5: eingelöster Gutschein und Ersparnis gegenüber den Listenpreisen */
+  couponId: fk(),
+  discount: int().notNull().default(0),
   createdAt: createdAt(),
 }, t => [index('shop_purchase_member_idx').on(t.memberId, t.createdAt)])
 
@@ -220,6 +223,11 @@ export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
   name: varchar({ length: 128 }).notNull(),
   type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom', 'service']).notNull(),
   price: int().notNull(),
+  /** Paket 5: Listenpreis beim Kauf und was den Preis gesenkt hat (Event, Aktion, Gutschein) */
+  listPrice: int(),
+  discountNote: varchar({ length: 160 }).notNull().default(''),
+  /** Paket 5: Geschenk, aus dem das Item stammt (nicht zurückgebbar) */
+  giftId: fk(),
   status: mysqlEnum(['pending', 'active', 'paused', 'expired', 'returned', 'removed', 'rejected', 'unavailable']).notNull(),
   classNames: json().$type<string[]>().notNull(),
   scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
@@ -322,6 +330,9 @@ export const shopRequest = mysqlTable('shop_request', {
   remindedAt: instant(),
   /** Freigeschaltetes bzw. verknüpftes Item in der Bibliothek */
   itemId: fk().references(() => shopPurchaseItem.id, { onDelete: 'set null' }),
+  /** Paket 5: individuelles Item als Geschenk (beim Freischalten wird daraus ein Geschenk) */
+  giftToId: fk().references(() => member.id, { onDelete: 'set null' }),
+  giftMessage: varchar({ length: 500 }).notNull().default(''),
   prereleaseUrl: varchar({ length: 512 }).notNull().default(''),
   closedAt: instant(),
   closeReason: varchar({ length: 512 }).notNull().default(''),
@@ -355,3 +366,90 @@ export const shopRequestStep = mysqlTable('shop_request_step', {
   status: mysqlEnum(['open', 'doing', 'done']).notNull().default('open'),
   sort: int({ unsigned: true }).notNull().default(0),
 }, t => [index('shop_request_step_request_idx').on(t.requestId, t.sort)])
+
+/*
+ * Punkteshop, Paket 5: Events und Aktionen (Rabatte), Gutscheine mit Einlösungen, Geschenke. Verwaltung nur Superuser.
+ */
+export const shopDiscount = mysqlTable('shop_discount', {
+  id: pk(),
+  kind: mysqlEnum(['event', 'offer']).notNull(),
+  title: varchar({ length: 128 }).notNull(),
+  mode: mysqlEnum(['pct', 'price']).notNull().default('pct'),
+  value: int({ unsigned: true }).notNull(),
+  productIds: json().$type<number[]>().notNull(),
+  tagIds: json().$type<number[]>().notNull(),
+  types: json().$type<string[]>().notNull(),
+  startsAt: instant(),
+  endsAt: instant(),
+  /** Aktion: Stückzahl (null = unbegrenzt) und verkauft */
+  stock: int({ unsigned: true }),
+  sold: int({ unsigned: true }).notNull().default(0),
+  active: boolean().notNull().default(true),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [index('shop_discount_active_idx').on(t.active, t.endsAt)])
+
+export const shopCoupon = mysqlTable('shop_coupon', {
+  id: pk(),
+  code: varchar({ length: 32 }).notNull(),
+  title: varchar({ length: 128 }).notNull().default(''),
+  mode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
+  value: int({ unsigned: true }).notNull(),
+  productIds: json().$type<number[]>().notNull(),
+  tagIds: json().$type<number[]>().notNull(),
+  types: json().$type<string[]>().notNull(),
+  /** Leer = alle, die den Shop nutzen dürfen */
+  memberIds: json().$type<number[]>().notNull(),
+  startsAt: instant(),
+  endsAt: instant(),
+  maxTotal: int({ unsigned: true }),
+  maxPerMember: int({ unsigned: true }),
+  used: int({ unsigned: true }).notNull().default(0),
+  active: boolean().notNull().default(true),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [uniqueIndex('shop_coupon_code_uq').on(t.code)])
+
+export const shopCouponRedemption = mysqlTable('shop_coupon_redemption', {
+  id: pk(),
+  couponId: fk().notNull().references(() => shopCoupon.id, { onDelete: 'cascade' }),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  purchaseId: fk().references(() => shopPurchase.id, { onDelete: 'set null' }),
+  amount: int().notNull(),
+  createdAt: createdAt(),
+}, t => [index('shop_coupon_redemption_idx').on(t.couponId, t.memberId)])
+
+/** Geschenk: Credits oder ein Item; bis zur Antwort sind die Credits des Schenkers vorgemerkt (Art gift, Bezug gift:<id>) */
+export const shopGift = mysqlTable('shop_gift', {
+  id: pk(),
+  kind: mysqlEnum(['credits', 'item']).notNull(),
+  fromId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  toId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  /** Credits: Betrag und Gebühr; Item: Preis (nach Events) */
+  amount: int({ unsigned: true }).notNull().default(0),
+  fee: int({ unsigned: true }).notNull().default(0),
+  productId: fk().references(() => shopProduct.id, { onDelete: 'set null' }),
+  name: varchar({ length: 128 }).notNull().default(''),
+  type: mysqlEnum(['permanent', 'subscription', 'seasonal', 'custom']),
+  classNames: json().$type<string[]>(),
+  scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
+  scopeClasses: varchar({ length: 255 }).notNull().default(''),
+  alwaysAllowed: flag(),
+  periodDays: int({ unsigned: true }),
+  listPrice: int(),
+  discountNote: varchar({ length: 160 }).notNull().default(''),
+  /** Individuelles Item: die Anfrage des Schenkers */
+  requestId: fk().references(() => shopRequest.id, { onDelete: 'set null' }),
+  message: varchar({ length: 500 }).notNull().default(''),
+  status: mysqlEnum(['open', 'accepted', 'declined', 'expired', 'withdrawn']).notNull().default('open'),
+  expiresAt: instant(),
+  answeredAt: instant(),
+  itemId: fk().references(() => shopPurchaseItem.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+}, t => [
+  index('shop_gift_to_idx').on(t.toId, t.status),
+  index('shop_gift_from_idx').on(t.fromId, t.createdAt),
+  index('shop_gift_status_idx').on(t.status, t.expiresAt),
+])

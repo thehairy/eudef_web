@@ -95,6 +95,7 @@ export const ADMIN_AREAS = [
   { key: 'individuell', group: 'shop', label: 'Individuelle Items', permission: 'shop.custom' },
   { key: 'dienstleistungen', group: 'shop', label: 'Dienstleistungen', permission: 'shop.services' },
   { key: 'kaeufe', group: 'shop', label: 'Käufe', permission: 'shop.purchases' },
+  { key: 'aktionen', group: 'shop', label: 'Aktionen & Gutscheine', superuser: true },
   { key: 'credits', group: 'shop', label: 'Credits', superuser: true },
 ] as const satisfies readonly { key: string, group: AdminGroupKey, label: string, superuser?: true, permission?: PermissionKey, also?: readonly PermissionKey[] }[]
 

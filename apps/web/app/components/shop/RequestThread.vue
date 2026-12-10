@@ -292,6 +292,13 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
           >{{ r.className }}</span>
           <span class="text-ink-muted"> · im Arsenal {{ r.scopeText }}</span>
         </div>
+        <div
+          v-if="r.giftTo"
+          data-testid="request-gift-to"
+        >
+          <span class="text-ink-muted">Geschenk für:</span> {{ r.giftTo }}{{ r.giftMessage ? ` – „${r.giftMessage}“` : '' }}
+          <span class="text-ink-muted">(nach der Freischaltung muss {{ r.giftTo }} annehmen)</span>
+        </div>
         <div v-if="r.closeReason && (r.status === 'rejected' || r.status === 'cancelled')">
           <span class="text-ink-muted">Grund:</span> {{ r.closeReason }}
         </div>

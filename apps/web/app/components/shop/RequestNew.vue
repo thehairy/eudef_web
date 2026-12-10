@@ -4,6 +4,8 @@ import { apiError } from '~/utils/format'
 /*
  * 08 Shop: individuelles Item oder Dienstleistung anfragen. Individuell: Name, Klassenname, Beschreibung; der Festpreis
  * wird nur vorgemerkt. Dienstleistung: Titel, Beschreibung, Priorität; die Anfragegebühr wird sofort abgebucht.
+ * Individuelle Items lassen sich verschenken (Schalter shop.gifts): Der Schenker verhandelt und zahlt, nach der
+ * Freischaltung muss der Beschenkte annehmen.
  */
 const props = defineProps<{
   product: {
@@ -21,7 +23,18 @@ const { refresh: refreshBalance } = useCredits()
 const custom = computed(() => props.product.type === 'custom')
 const num = (n: number) => n.toLocaleString('de-DE')
 
-const f = reactive({ title: '', className: '', description: '', priority: 'normal' })
+const f = reactive({ title: '', className: '', description: '', priority: 'normal', gift: false, giftToId: '', giftMessage: '' })
+const giftsOn = useFeature('shop.gifts')
+const recipients = ref<{ id: number, callsign: string }[]>([])
+watch(() => f.gift, async (on) => {
+  if (!on || recipients.value.length) return
+  try {
+    recipients.value = (await $fetch('/api/shop/gifts/recipients')).members
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+})
 const busy = ref(false)
 async function submit() {
   busy.value = true
@@ -34,6 +47,8 @@ async function submit() {
         description: f.description,
         className: custom.value ? f.className : undefined,
         priority: custom.value ? undefined : f.priority as 'normal' | 'high' | 'low',
+        giftToId: custom.value && f.gift && f.giftToId ? Number(f.giftToId) : undefined,
+        giftMessage: custom.value && f.gift ? f.giftMessage.trim() || undefined : undefined,
       },
     })
     toast.add({ title: 'Angefragt.', description: custom.value ? 'Die Credits sind vorgemerkt, bis geprüft ist.' : 'Du bekommst eine Nachricht, sobald ein Angebot da ist.', color: 'success' })
@@ -86,6 +101,53 @@ async function submit() {
         data-testid="shop-request-description"
       />
     </EuField>
+    <template v-if="custom && giftsOn">
+      <EuCheckLabel
+        v-model="f.gift"
+        data-testid="shop-request-gift"
+      >
+        Als Geschenk für ein anderes Mitglied
+      </EuCheckLabel>
+      <div
+        v-if="f.gift"
+        class="flex flex-col gap-3 border-l-2 border-line pl-3"
+      >
+        <EuField
+          label="Für"
+          class="max-w-96"
+        >
+          <EuInput
+            v-model="f.giftToId"
+            as="select"
+            required
+            data-testid="shop-request-gift-to"
+          >
+            <option
+              value=""
+              disabled
+            >
+              Mitglied wählen
+            </option>
+            <option
+              v-for="m in recipients"
+              :key="m.id"
+              :value="String(m.id)"
+            >
+              {{ m.callsign }}
+            </option>
+          </EuInput>
+        </EuField>
+        <EuField label="Nachricht (optional)">
+          <EuInput
+            v-model="f.giftMessage"
+            as="textarea"
+            rows="2"
+            :maxlength="500"
+            data-testid="shop-request-gift-message"
+          />
+        </EuField>
+      </div>
+    </template>
     <EuField
       v-if="!custom && (product.request?.priorities.length ?? 0) > 1"
       label="Priorität"
@@ -112,6 +174,9 @@ async function submit() {
           Bei Ablehnung kann eine Gebühr von {{ num(product.request.rejectionFee) }} {{ currency }} anfallen, ebenso wenn du eine Frist verstreichen lässt.
         </li>
         <li>Der Prüfer kann eine Limitierung auf Waffenklassen vorschlagen; du nimmst sie an oder lehnst ab.</li>
+        <li v-if="f.gift">
+          Du verhandelst und zahlst. Nach der Freischaltung muss das Mitglied das Geschenk annehmen; lehnt es ab, bekommst du die Credits zurück.
+        </li>
       </template>
       <template v-else>
         <li v-if="product.request?.fee">

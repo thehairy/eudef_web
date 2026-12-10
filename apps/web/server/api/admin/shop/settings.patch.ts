@@ -10,6 +10,9 @@ const Body = z.object({
   requestRounds: z.number().int().min(1).max(20).optional(),
   requestDeadlineDays: z.number().int().min(1).max(90).optional(),
   requestReminderHours: z.number().int().min(0).max(336).optional(),
+  giftCreditsMonthly: z.number().int().min(0).max(1_000_000).optional(),
+  giftFeePct: z.number().int().min(0).max(100).optional(),
+  giftExpiryDays: z.number().int().min(1).max(90).optional(),
 })
 
 /** Shop-Einstellungen speichern (nur Superuser) */

@@ -7,7 +7,7 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
+  availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeCode, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
   priorityLabel, priorityOptions, priorityText, type RequestTerms,
   type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
   trialApplies, type WeaponScope,
@@ -17,6 +17,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
 import { shopNotify } from './shop-notify.ts'
+import { loadDiscounts, priceCart, pricesOf } from './shop-discounts.ts'
 import { type Db, loadRanks, today } from './people.ts'
 import { deleteUploads, storeUpload } from './uploads.ts'
 
@@ -48,6 +49,20 @@ export async function shopAccess(db: Db, memberId: number, settings?: ShopSettin
   const own = m?.rankId ? ranks.byId.get(m.rankId) : undefined
   const rankOk = !!m && m.kind === 'person' && !m.dischargedOn && !!own && (!min || own.key >= min.key)
   return { rankOk, steamOk: !st.requireSteam || !!steam, steamLinked: !!steam, minRank: min?.name ?? null, settings: st }
+}
+
+/** Alle, die den Shop nutzen dürfen (Auswahl beim Schenken), alphabetisch */
+export async function shopMembers(db: Db) {
+  const st = await loadShopSettings(db)
+  const [ranks, rows] = await Promise.all([
+    loadRanks(db),
+    db.select({ id: s.member.id, callsign: s.member.callsign, rankId: s.member.rankId }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))),
+  ])
+  const min = st.minRankId ? ranks.byId.get(st.minRankId) : ranks.list.find(r => r.name === TAKEOVER_RANK_DEFAULT)
+  return rows.filter((m) => {
+    const own = m.rankId ? ranks.byId.get(m.rankId) : undefined
+    return !!own && (!min || own.key >= min.key)
+  }).map(({ id, callsign }) => ({ id, callsign })).sort((a, b) => a.callsign.localeCompare(b.callsign, 'de'))
 }
 
 /** Personen mit dem Recht „Käufe bestätigen und erstatten“ (und Superuser) */
@@ -279,9 +294,11 @@ export async function shopView(db: Db, memberId: number) {
     db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId)),
     db.select({ productId: s.shopPurchaseItem.productId, status: s.shopPurchaseItem.status, trial: s.shopPurchaseItem.trial }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, memberId)),
   ])
-  const day = today()
+  const now = new Date()
+  const day = today(now)
   const visible = rows.filter(p => productVisible(p, day))
-  const { classes, tags: tagMap } = await productExtras(db, visible.map(p => p.id))
+  const rules = await loadDiscounts(db, now)
+  const [{ classes, tags: tagMap }, priced] = await Promise.all([productExtras(db, visible.map(p => p.id)), pricesOf(db, visible, now, { rules })])
   const nameOf = new Map(rows.map(p => [p.id, p.name]))
   const mine = items.filter((i): i is typeof i & { productId: number } => i.productId != null)
   return {
@@ -292,13 +309,20 @@ export async function shopView(db: Db, memberId: number) {
     products: visible.map((p) => {
       const owned = mine.filter(i => i.productId === p.id && OWNED_STATUSES.includes(i.status))
       const st = seasonState(p, day)
+      const pr = priced.get(p.id)!
+      const rule = pr.rule ? rules.find(r => r.id === pr.rule!.id) ?? null : null
       return {
         id: p.id,
         name: p.name,
         description: p.description,
         image: productImageUrl(p),
         type: p.type,
-        price: p.price,
+        /** Preis nach Event bzw. Aktion; listPrice = regulärer Preis */
+        price: pr.price,
+        listPrice: p.price,
+        discount: rule
+          ? { kind: rule.kind, title: rule.title, endsAt: rule.endsAt?.toISOString() ?? null, left: rule.kind === 'offer' && rule.stock != null ? Math.max(0, rule.stock - rule.sold) : null }
+          : null,
         periodDays: p.periodDays,
         trialDays: trialApplies(p, mine) ? p.trialDays : 0,
         tagIds: tagMap.get(p.id) ?? [],
@@ -355,27 +379,36 @@ const asCheckout = (p: ProductRow): CheckoutProduct => ({
 })
 
 /** Warenkorb mit Prüfung (dieselbe wie beim Kauf) */
-export async function cartView(db: Db, memberId: number, now = new Date()) {
+export async function cartView(db: Db, memberId: number, now = new Date(), coupon: string | null = null) {
   const cart = await db.select({ productId: s.shopCartItem.productId, addedAt: s.shopCartItem.addedAt }).from(s.shopCartItem)
     .where(eq(s.shopCartItem.memberId, memberId)).orderBy(asc(s.shopCartItem.addedAt))
   const [access, credits, input] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db), checkoutInput(db, memberId, cart.map(c => c.productId))])
   const balance = input.bal?.balance ?? 0
   const available = availableCredits(balance, input.bal?.held ?? 0)
   const ordered = cart.map(c => input.products.find(p => p.id === c.productId)).filter((p): p is ProductRow => !!p)
+  const pricing = await priceCart(db, memberId, ordered, input.items, coupon, now)
   const check = checkCheckout(ordered.map(asCheckout), {
     today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance, available, items: input.items,
-    productName: id => input.nameOf.get(id) ?? 'unbekannt',
+    productName: id => input.nameOf.get(id) ?? 'unbekannt', prices: pricing.prices,
   })
   return {
     currency: credits.currency,
     available,
     lines: ordered.map((p) => {
       const l = check.lines.find(x => x.productId === p.id)!
-      return { productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm, error: check.productErrors[p.id] ?? null }
+      const pl = pricing.lines.get(p.id)!
+      return {
+        productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm,
+        discountNote: l.trialDays ? '' : pl.note, error: check.productErrors[p.id] ?? null,
+      }
     }),
     total: check.total,
+    /** Ersparnis gegenüber den Listenpreisen (Events, Aktionen, Gutschein) */
+    discount: pricing.discount,
+    coupon: pricing.coupon,
+    couponError: pricing.couponError,
     errors: check.errors,
-    ok: check.ok,
+    ok: check.ok && !pricing.couponError,
   }
 }
 
@@ -384,7 +417,7 @@ export async function cartView(db: Db, memberId: number, now = new Date()) {
  * mit allen Items an, bucht den sofort fälligen Teil in einer Buchung ab und merkt Produkte mit Bestätigungspflicht vor.
  * `expect` = Produkt-IDs, die die Person gesehen hat; weicht der Korb ab, wird nichts gekauft.
  */
-export async function checkout(db: Db, memberId: number, expect: number[], now = new Date()) {
+export async function checkout(db: Db, memberId: number, expect: number[], now = new Date(), opts: { coupon?: string | null, total?: number } = {}) {
   const cart = await db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
   const ids = cart.map(c => c.productId)
   if ([...ids].sort().join(',') !== [...expect].sort().join(',')) throw new ServiceError('Der Warenkorb hat sich geändert. Bitte noch einmal prüfen.', 409)
@@ -398,24 +431,39 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
     // Gesamtstückzahl: Produkte sperren, damit zwei Käufer nicht das letzte Stück bekommen
     if (ids.length) await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(inArray(s.shopProduct.id, ids)).for('update')
     const products = ids.map(id => input.products.find(p => p.id === id)).filter((p): p is ProductRow => !!p)
+    // Aktionen (Stückzahl) und Gutschein sperren, dann Preise unter Sperre neu rechnen
+    await tx.select({ id: s.shopDiscount.id }).from(s.shopDiscount).where(and(eq(s.shopDiscount.kind, 'offer'), eq(s.shopDiscount.active, true))).for('update')
+    if (opts.coupon) await tx.select({ id: s.shopCoupon.id }).from(s.shopCoupon).where(eq(s.shopCoupon.code, normalizeCode(opts.coupon))).for('update')
+    const pricing = await priceCart(tx, memberId, products, input.items, opts.coupon ?? null, now)
+    if (pricing.couponError) throw new ServiceError(pricing.couponError, 409)
     const balance = input.bal?.balance ?? 0
     const check = checkCheckout(products.map(asCheckout), {
       today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance,
       available: availableCredits(balance, input.bal?.held ?? 0), items: input.items, productName: id => input.nameOf.get(id) ?? 'unbekannt',
+      prices: pricing.prices,
     })
     if (!check.ok) {
       const first = check.errors[0] ?? Object.entries(check.productErrors).map(([id, e]) => `„${input.nameOf.get(Number(id))}“: ${e}`)[0]
       throw new ServiceError(first ?? 'Kauf nicht möglich.', 409)
     }
+    if (opts.total != null && opts.total !== check.total) throw new ServiceError(`Der Preis hat sich geändert (jetzt ${check.total.toLocaleString('de-DE')} Credits). Bitte noch einmal prüfen.`, 409)
     const { classes } = await productExtras(tx, ids)
-    const [ins] = await tx.insert(s.shopPurchase).values({ memberId, total: check.total, createdAt: now })
+    const [ins] = await tx.insert(s.shopPurchase).values({ memberId, total: check.total, couponId: pricing.coupon?.id ?? null, discount: pricing.discount, createdAt: now })
     const purchaseId = (ins as unknown as { insertId: number }).insertId
+    if (pricing.coupon) {
+      await tx.insert(s.shopCouponRedemption).values({ couponId: pricing.coupon.id, memberId, purchaseId, amount: pricing.coupon.off, createdAt: now })
+      await tx.update(s.shopCoupon).set({ used: sql`${s.shopCoupon.used} + 1` }).where(eq(s.shopCoupon.id, pricing.coupon.id))
+    }
     const acc = { immediate: 0, held: [] as { itemId: number, price: number, name: string }[], names: [] as string[] }
     for (const p of products) {
       const line = check.lines.find(l => l.productId === p.id)!
+      const pl = pricing.lines.get(p.id)!
       const pending = p.confirm
+      // Aktion: ein Stück weniger (nicht in der Testphase)
+      if (!line.trialDays && pl.base.rule?.kind === 'offer') await tx.update(s.shopDiscount).set({ sold: sql`${s.shopDiscount.sold} + 1` }).where(eq(s.shopDiscount.id, pl.base.rule.id))
       const [it] = await tx.insert(s.shopPurchaseItem).values({
-        purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, status: pending ? 'pending' : 'active',
+        purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, listPrice: p.price, discountNote: line.trialDays ? '' : pl.note,
+        status: pending ? 'pending' : 'active',
         classNames: classes.get(p.id) ?? [], scope: p.scope, scopeClasses: p.scopeClasses, alwaysAllowed: p.alwaysAllowed, trial: line.trialDays > 0,
         autoRenew: true, confirmBy: pending ? plusDays(now, p.confirmDays) : null, startedAt: pending ? null : now,
         expiresAt: !pending && p.type === 'subscription' ? plusDays(now, line.trialDays || p.periodDays || 30) : null, createdAt: now,
@@ -425,7 +473,7 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
       if (pending) acc.held.push({ itemId, price: line.price, name: p.name })
       else acc.immediate += line.price
       acc.names.push(p.name)
-      await logPurchase(tx, { memberId, purchaseId, itemId, action: pending ? 'ordered' : 'bought', actorId: memberId, amount: line.price, note: line.trialDays ? `Testphase ${line.trialDays} Tage` : '' }, now)
+      await logPurchase(tx, { memberId, purchaseId, itemId, action: pending ? 'ordered' : 'bought', actorId: memberId, amount: line.price, note: line.trialDays ? `Testphase ${line.trialDays} Tage` : pl.note ? `${pl.note} (statt ${p.price.toLocaleString('de-DE')})` : '' }, now)
     }
     if (acc.immediate > 0) {
       const entryId = await book(tx, { memberId, amount: -acc.immediate, source: 'purchase', ref: `purchase:${purchaseId}`, note: `Kauf: ${products.filter(p => !p.confirm).map(p => p.name).join(', ')}`.slice(0, 255), dedupeKey: `purchase:${purchaseId}` }, now)

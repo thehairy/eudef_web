@@ -2,7 +2,8 @@
 /*
  * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
  * Anfragen (individuelle Items und Dienstleistungen verhandeln und verfolgen; Schalter shop.requests),
- * Kontoauszug (Buchungen und Vormerkungen) und Meilensteine mit eigenem Fortschritt. Sichtbar mit dem Schalter shop.credits.
+ * Geschenke (annehmen, ablehnen, Credits verschenken; Schalter shop.gifts), Kontoauszug (Buchungen und Vormerkungen)
+ * und Meilensteine mit eigenem Fortschritt. Sichtbar mit dem Schalter shop.credits.
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
@@ -10,12 +11,14 @@ useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
 const on = useFeature('shop.credits')
 const shop = useFeature('shop.catalog')
 const requests = useFeature('shop.requests')
+const gifts = useFeature('shop.gifts')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'items' | 'anfragen' | 'konto' | 'meilensteine'
+type Tab = 'items' | 'anfragen' | 'geschenke' | 'konto' | 'meilensteine'
 const tabs = computed(() => [
   ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
   ...(shop.value && requests.value ? [{ key: 'anfragen' as const, label: 'Anfragen' }] : []),
+  ...(gifts.value ? [{ key: 'geschenke' as const, label: 'Geschenke' }] : []),
   { key: 'konto' as const, label: 'Kontoauszug' },
   { key: 'meilensteine' as const, label: 'Meilensteine' },
 ])
@@ -52,6 +55,7 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           v-else-if="tab === 'anfragen'"
           role="buyer"
         />
+        <ShopGifts v-else-if="tab === 'geschenke'" />
         <CreditsStatement
           v-else-if="tab === 'konto'"
           url="/api/credits/statement"

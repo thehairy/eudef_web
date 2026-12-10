@@ -17,6 +17,8 @@ import { notifyMembers, resolveAudience } from './notifications.ts'
 import { type Db, today } from './people.ts'
 import { loadShopSettings, logPurchase, shopAccess, termsOf } from './shop.ts'
 import { shopNotify } from './shop-notify.ts'
+import { eventPrice } from './shop-discounts.ts'
+import { giftFromRequest } from './shop-gifts.ts'
 
 type Req = typeof s.shopRequest.$inferSelect
 
@@ -73,6 +75,9 @@ export interface NewRequestInput {
   description: string
   className?: string
   priority?: 'normal' | 'high' | 'low'
+  /** Paket 5: individuelles Item als Geschenk für diese Person */
+  giftToId?: number | null
+  giftMessage?: string
 }
 
 /** Anfrage stellen: individuell = Preis vormerken, Dienstleistung = Anfragegebühr sofort abbuchen */
@@ -93,6 +98,16 @@ export async function createRequest(db: Db, memberId: number, input: NewRequestI
   const priority = kind === 'service' ? (input.priority ?? 'normal') : 'normal'
   if (!priorityOptions(terms).includes(priority)) throw new ServiceError('Diese Priorität gibt es bei diesem Produkt nicht.', 400)
   const st = await loadShopSettings(db)
+  // Individuell: Festpreis nach Events (Aktionen und Gutscheine gelten nur im Warenkorb)
+  const priced = kind === 'custom' ? await eventPrice(db, p, now) : null
+  const price = priced?.price ?? p.price
+  const giftToId = input.giftToId ?? null
+  if (giftToId != null) {
+    if (kind !== 'custom') throw new ServiceError('Dienstleistungen lassen sich nicht verschenken.', 409)
+    if (giftToId === memberId) throw new ServiceError('Dir selbst kannst du nichts schenken.', 400)
+    const to = await shopAccess(db, giftToId)
+    if (!to.rankOk) throw new ServiceError('Diese Person darf den Shop noch nicht nutzen und kann nicht beschenkt werden.', 409)
+  }
 
   const id = await db.transaction(async (tx) => {
     // Zeilensperren: Konto und Produkt, damit Kaufgrenze und Stückzahl auch bei gleichzeitigen Anfragen halten
@@ -109,20 +124,21 @@ export async function createRequest(db: Db, memberId: number, input: NewRequestI
       if ((mineReq?.n ?? 0) >= prod!.limit) throw new ServiceError(`Höchstens ${prod!.limit}× je Mitglied.`, 409)
     }
     const available = availableCredits(bal.balance, bal.held)
-    const need = kind === 'custom' ? p.price : terms.requestFee
+    const need = kind === 'custom' ? price : terms.requestFee
     if (need > available) throw new ServiceError(`Nicht genug verfügbare Credits: ${formatCredits(need)} nötig, ${formatCredits(available)} verfügbar.`, 409)
     const rule = priority === 'high' ? terms.prioHigh : terms.prioLow
     const [ins] = await tx.insert(s.shopRequest).values({
       kind, productId: p.id, productName: p.name, memberId, providerId: kind === 'service' ? terms.providerId : null, status: 'open', turn: 'provider',
       title, description, className: kind === 'custom' ? className : '', priority, prioMode: rule.mode, prioValue: priority === 'normal' ? 0 : rule.value,
-      price: p.price, fee: kind === 'service' ? terms.requestFee : 0, rejectionFee: kind === 'custom' ? terms.rejectionFee : 0,
+      price, fee: kind === 'service' ? terms.requestFee : 0, rejectionFee: kind === 'custom' ? terms.rejectionFee : 0,
+      giftToId, giftMessage: giftToId != null ? (input.giftMessage ?? '').trim().slice(0, 500) : '',
       refundPct: terms.planningRefundPct, linkItem: terms.linkItem, maxRounds: terms.maxRounds ?? st.requestRounds,
       deadlineDays: terms.deadlineDays ?? st.requestDeadlineDays, dueAt: new Date(now.getTime() + (terms.deadlineDays ?? st.requestDeadlineDays) * 86_400_000),
       createdAt: now, updatedAt: now,
     })
     const rid = (ins as unknown as { insertId: number }).insertId
     if (kind === 'custom') {
-      await placeHold(tx, { memberId, kind: 'request', ref: REF(rid), amount: p.price, note: `Individuelles Item: ${title}` }, now)
+      await placeHold(tx, { memberId, kind: 'request', ref: REF(rid), amount: price, note: `Individuelles Item: ${title}${priced?.rule ? ` (Event ${priced.rule.title})` : ''}` }, now)
     }
     else if (terms.requestFee > 0) {
       await book(tx, { memberId, amount: -terms.requestFee, source: 'request', ref: REF(rid), note: `Anfragegebühr: ${title}`, dedupeKey: `request-fee:${rid}` }, now)
@@ -221,6 +237,8 @@ export async function requestView(db: Db, id: number, viewer: RequestActor, role
     itemId: r.itemId,
     prereleaseUrl: r.prereleaseUrl,
     closeReason: r.closeReason,
+    giftTo: r.giftToId != null ? (await namesOf(db, [r.giftToId])).get(r.giftToId) ?? 'gelöscht' : null,
+    giftMessage: r.giftMessage,
     /** Was ein Storno durch den Käufer jetzt zurückgäbe */
     cancelRefund: r.kind === 'service' ? serviceCancelRefund(r, 'buyer') : 0,
     entries: entries.map(e => ({
@@ -307,12 +325,23 @@ async function grantItem(db: Db, r: Req, x: { classNames: string[], scope: Weapo
 }
 
 /** Individuelles Item freischalten: Vormerkung abbuchen, Item mit Limitierung in die Bibliothek */
-async function unlockCustom(db: Db, r: Req, actorId: number, scope: WeaponScope, scopeClasses: string[], className: string, now: Date) {
+async function unlockCustom(db: Db, r: Req, actorId: number, scope: WeaponScope, scopeClasses: string[], className: string, now: Date): Promise<{ gift: boolean }> {
+  if (r.giftToId != null) {
+    // Geschenk: erst die Anfrage abschließen (Sperre), dann wird aus der Vormerkung ein Geschenk für die andere Person
+    await move(db, r, { status: 'done', className, scope, scopeClasses: scope === 'alle' ? '' : scopeClasses.join(','), dueAt: null, closedAt: now }, now)
+    const giftId = await giftFromRequest(db, r, { className, scope, scopeClasses }, now)
+    await logPurchase(db, { memberId: r.memberId, action: 'request.gift', actorId, amount: r.price, note: `Individuelles Item freigeschaltet, wartet als Geschenk: ${r.title}`, data: { requestId: r.id, giftId } }, now)
+    return { gift: true }
+  }
   const entryId = await chargeHold(db, { memberId: r.memberId, kind: 'request', ref: REF(r.id), source: 'request', note: `Individuelles Item: ${r.title}`, fallback: r.price }, now)
   const { purchaseId, itemId } = await grantItem(db, r, { classNames: [className], scope, scopeClasses, price: r.price, entryId }, now)
   await move(db, r, { status: 'done', itemId, paid: r.price, className, scope, scopeClasses: scope === 'alle' ? '' : scopeClasses.join(','), dueAt: null, closedAt: now }, now)
   await logPurchase(db, { memberId: r.memberId, purchaseId, itemId, action: 'request.unlocked', actorId, amount: r.price, note: `Individuelles Item freigeschaltet: ${r.title} (${scopeText(scope, scopeClasses)})` }, now)
+  return { gift: false }
 }
+const unlockedText = (r: Req, t: string, gift: boolean) => (gift
+  ? `${t} ist freigeschaltet und wartet jetzt als Geschenk auf die Antwort. Bis dahin bleiben die Credits vorgemerkt.`
+  : `${t} ist freigeschaltet (${formatCredits(r.price)} Credits abgebucht).`)
 
 /** Ablehnen bzw. ablaufen lassen; individuell: Vormerkung frei, optional Ablehnungsgebühr */
 async function closeRejected(db: Db, r: Req, reason: string, opts: { fee: boolean, actorId: number | null, status?: 'rejected' | 'cancelled' }, now: Date) {
@@ -377,10 +406,10 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
     case 'unlock': {
       const className = (input.className ?? r.className).trim()
       if (!/^[\w.-]{1,255}$/.test(className)) throw new ServiceError(`„${className}“ ist kein gültiger Klassenname.`, 400)
-      await unlockCustom(db, r, actor.id, 'alle', [], className, now)
+      const { gift } = await unlockCustom(db, r, actor.id, 'alle', [], className, now)
       await addEntry(db, r.id, { ...me, kind: 'unlock', text: comment || 'Freigeschaltet.', data: { className } }, now)
       await db.update(s.shopRequest).set({ providerId: actor.id }).where(eq(s.shopRequest.id, r.id))
-      await tell(db, r, 'buyer', 'Individuelles Item freigeschaltet', `${t} ist freigeschaltet (${formatCredits(r.price)} Credits abgebucht).${comment ? ` ${comment}` : ''}`, now, `request-done:${r.id}`)
+      await tell(db, r, 'buyer', 'Individuelles Item freigeschaltet', `${unlockedText(r, t, gift)}${comment ? ` ${comment}` : ''}`, now, `request-done:${r.id}`)
       break
     }
     case 'limit': {
@@ -401,10 +430,10 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
       break
     }
     case 'accept': {
-      await unlockCustom(db, r, actor.id, r.scope as WeaponScope, poolsOf(r.scopeClasses), r.className, now)
+      const { gift } = await unlockCustom(db, r, actor.id, r.scope as WeaponScope, poolsOf(r.scopeClasses), r.className, now)
       await addEntry(db, r.id, { ...me, kind: 'accept', text: comment || 'Limitierung angenommen.' }, now)
       await tell(db, r, 'provider', 'Limitierung angenommen', `${t} ist freigeschaltet.`, now)
-      await tell(db, r, 'buyer', 'Individuelles Item freigeschaltet', `${t} ist freigeschaltet (${formatCredits(r.price)} Credits abgebucht).`, now, `request-done:${r.id}`)
+      await tell(db, r, 'buyer', 'Individuelles Item freigeschaltet', unlockedText(r, t, gift), now, `request-done:${r.id}`)
       break
     }
     case 'decline': {

@@ -76,6 +76,20 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.gifts',
+    title: 'Punkteshop: Geschenke',
+    description: 'Credits und Items verschenken (Knopf „Verschenken“ im Shop, individuelle Items als Geschenk anfragen) und unter Meine Bibliothek › Geschenke annehmen oder ablehnen. Braucht den Shop (shop.catalog).',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
+  {
+    key: 'shop.coupons',
+    title: 'Punkteshop: Gutscheine',
+    description: 'Feld „Gutschein“ im Warenkorb. Events und Aktionen (Adminpanel › Shop › Aktionen & Gutscheine, nur Superuser) wirken auf die Preise, sobald sie angelegt sind, und hängen nicht an diesem Schalter.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -157,6 +171,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
   // vor shop.catalog: der erste Treffer zählt
   { key: 'shop.requests', path: /^\/api\/shop\/requests(?:\?|\/|$)/ },
+  { key: 'shop.gifts', path: /^\/api\/shop\/gifts(?:\?|\/|$)/ },
   { key: 'shop.catalog', path: /^\/api\/shop(?:\?|\/|$)/ },
 ]
 

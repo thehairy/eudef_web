@@ -65,6 +65,12 @@ export interface ShopSettings {
   requestDeadlineDays: number
   /** Anfragen: Hinweis so viele Stunden vor Ablauf der Frist; 0 = aus */
   requestReminderHours: number
+  /** Geschenke (Paket 5): Credits, die jemand je Kalendermonat verschenken darf; 0 = keine Grenze */
+  giftCreditsMonthly: number
+  /** Geschenke: Gebühr auf verschenkte Credits in Prozent (zahlt der Schenker; geht verloren) */
+  giftFeePct: number
+  /** Geschenke: unbeantwortet nach so vielen Tagen abgelehnt */
+  giftExpiryDays: number
 }
 
 export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
@@ -76,6 +82,9 @@ export const DEFAULT_SHOP_SETTINGS: ShopSettings = {
   requestRounds: 3,
   requestDeadlineDays: 7,
   requestReminderHours: 24,
+  giftCreditsMonthly: 500,
+  giftFeePct: 0,
+  giftExpiryDays: 14,
 }
 
 const int = (v: unknown, d: number, min: number, max: number) => {
@@ -97,6 +106,9 @@ export function normalizeShopSettings(raw: unknown): ShopSettings {
     requestRounds: int(r.requestRounds, DEFAULT_SHOP_SETTINGS.requestRounds, 1, 20),
     requestDeadlineDays: int(r.requestDeadlineDays, DEFAULT_SHOP_SETTINGS.requestDeadlineDays, 1, 90),
     requestReminderHours: int(r.requestReminderHours, DEFAULT_SHOP_SETTINGS.requestReminderHours, 0, 24 * 14),
+    giftCreditsMonthly: int(r.giftCreditsMonthly, DEFAULT_SHOP_SETTINGS.giftCreditsMonthly, 0, 1_000_000),
+    giftFeePct: int(r.giftFeePct, DEFAULT_SHOP_SETTINGS.giftFeePct, 0, 100),
+    giftExpiryDays: int(r.giftExpiryDays, DEFAULT_SHOP_SETTINGS.giftExpiryDays, 1, 90),
   }
 }
 
@@ -249,6 +261,8 @@ export interface CheckoutContext {
   items: readonly { productId: number, status: string, trial: boolean }[]
   /** Namen für Voraussetzungen */
   productName: (id: number) => string
+  /** Preis nach Events, Aktionen und Gutschein je Produkt (Paket 5); fehlt = Listenpreis. Die Testphase bleibt 0. */
+  prices?: Readonly<Record<number, number>>
 }
 
 export interface CheckoutLine {
@@ -307,7 +321,7 @@ export function checkCheckout(products: readonly CheckoutProduct[], ctx: Checkou
       if (!has) fail(`Voraussetzung: „${ctx.productName(p.requiresProductId)}“ ${p.requiresMode === 'own' ? 'besitzen' : 'schon einmal gekauft haben'}.`)
     }
     const trial = trialApplies(p, ctx.items)
-    lines.push({ productId: p.id, price: trial ? 0 : p.price, trialDays: trial ? p.trialDays : 0 })
+    lines.push({ productId: p.id, price: trial ? 0 : (ctx.prices?.[p.id] ?? p.price), trialDays: trial ? p.trialDays : 0 })
   }
   const total = lines.reduce((a, l) => a + l.price, 0)
   if (ctx.account && ctx.balance >= 0 && total > ctx.available) errors.push(`Nicht genug verfügbare Credits: ${total.toLocaleString('de-DE')} nötig, ${ctx.available.toLocaleString('de-DE')} verfügbar.`)
