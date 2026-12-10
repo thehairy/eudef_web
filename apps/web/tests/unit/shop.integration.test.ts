@@ -253,6 +253,42 @@ describe.skipIf(!url)('Shop gegen MySQL', { timeout: 60_000 }, () => {
     expect(Number(left[0]!.n)).toBe(0)
   })
 
+  it('Produkt ändern: gekaufte Items und ihre Arma-Zeilen ziehen nach, Preis nicht (WUN-34)', async () => {
+    const now = new Date()
+    const scope = [ids.a!, ids.b!]
+    const sync = () => runShopArma(db, null, now, { pool, settings: arsenal, scope })
+    const base = { name: `${tag} Funkgerät`, price: 5, classNames: [`${tag}_funk_a`, `${tag}_funk_b`] }
+    const pid = (await saveProduct(db, actor(), null, draft(base))).id
+    await addToCart(db, ids.a!, pid)
+    await checkout(db, ids.a!, [pid])
+    const [item] = await db.select().from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.productId, pid))
+    expect(await sync()).toMatchObject({ inserted: 2, removed: 0 })
+
+    // Nur der Preis: nichts zieht nach, nichts wird neu geschrieben
+    expect((await saveProduct(db, actor(), pid, draft({ ...base, price: 6 }))).followed).toBe(0)
+    expect(await sync()).toMatchObject({ inserted: 0, updated: 0, removed: 0 })
+
+    // Name, Klassennamen (b raus, c dazu), Waffenklassen und „immer erlaubt“
+    const after = { ...base, name: `${tag} Funkgerät II`, price: 7, classNames: [`${tag}_funk_a`, `${tag}_funk_c`], scope: 'nur' as const, scopeClasses: ['DMR', 'MG'], alwaysAllowed: true }
+    expect((await saveProduct(db, actor(), pid, draft(after))).followed).toBe(1)
+    const [changed] = await db.select().from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.id, item!.id))
+    expect(changed).toMatchObject({ name: after.name, classNames: after.classNames, scope: 'nur', scopeClasses: 'DMR,MG', alwaysAllowed: true, price: 5 })
+    expect(await sync()).toMatchObject({ inserted: 2, removed: 1 })
+    const [rows] = await pool.query(`SELECT Klassenname, Bezeichnung, Alle, Nur_Waffenklassen, Immer_erlaubt FROM ${players} WHERE Portal_Ref = ? ORDER BY Klassenname`, [`shop:${item!.id}`]) as unknown as [{ Klassenname: string, Bezeichnung: string, Alle: number, Nur_Waffenklassen: string | null, Immer_erlaubt: number }[]]
+    expect(rows.map(r => [r.Klassenname, r.Bezeichnung, r.Alle, r.Nur_Waffenklassen, r.Immer_erlaubt])).toEqual([
+      [`${tag}_funk_a`, after.name, 0, 'DMR,MG', 1],
+      [`${tag}_funk_c`, after.name, 0, 'DMR,MG', 1],
+    ])
+    expect((await purchaseLog(db, { memberId: ids.a! })).rows.some(r => r.action === 'product.modified')).toBe(true)
+
+    // Beendete Items behalten den Stand des Kaufs
+    await removeItem(db, actor(), item!.id, { amount: 0, reason: 'Test' })
+    expect(await sync()).toMatchObject({ removed: 2 })
+    expect((await saveProduct(db, actor(), pid, draft({ ...after, classNames: [`${tag}_funk_d`] }))).followed).toBe(0)
+    const [ended] = await db.select({ classNames: s.shopPurchaseItem.classNames }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.id, item!.id))
+    expect(ended!.classNames).toEqual(after.classNames)
+  })
+
   it('Deaktivieren: behalten oder verlieren mit Erstattung nach Besitzdauer; Protokoll hält alles fest', async () => {
     await addToCart(db, ids.b!, ids.perm!)
     await checkout(db, ids.b!, [ids.perm!])

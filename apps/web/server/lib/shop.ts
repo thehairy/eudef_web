@@ -214,7 +214,55 @@ async function checkProductRefs(db: Db, id: number | null, d: ProductDraft) {
   }
 }
 
-/** Produkt anlegen oder ändern; Änderungen gelten für neue Käufe (gekaufte Items behalten ihren Stand) */
+/** Was ein gekauftes Item im Arsenal ausmacht (Bezeichnung, Klassennamen, Waffenklassen, immer erlaubt) */
+interface ArmaFields { name: string, classNames: string[], scope: 'alle' | 'nur' | 'ausser', scopeClasses: string, alwaysAllowed: boolean }
+const sameClasses = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((c, i) => c === b[i])
+const armaFieldsDiffer = (a: ArmaFields, b: ArmaFields) => a.name !== b.name || !sameClasses(a.classNames, b.classNames) || a.scope !== b.scope
+  || a.scopeClasses !== b.scopeClasses || a.alwaysAllowed !== b.alwaysAllowed
+/** Gekaufte Items, die einer Produktänderung folgen: alles, was (wieder) im Arsenal stehen kann; Beendetes bleibt Stand des Kaufs */
+const FOLLOW_STATUSES = ['pending', 'active', 'paused', 'expired'] as const
+
+/**
+ * WUN-34: Gekaufte Items und offene Geschenke eines Warenkorb-Produkts übernehmen Bezeichnung, Klassennamen,
+ * Waffenklassen und „immer erlaubt“ vom Produkt. Der Spiegel schreibt die Arma-DB beim nächsten Abgleich neu (wie beim
+ * Ändern individueller Items): neue Klassennamen kommen dazu, entfernte gehen raus, bleibende Zeilen werden neu
+ * geschrieben, wenn sich mehr als die Klassennamen geändert hat. Preis, Laufzeit und Rückgabe bleiben Stand des Kaufs.
+ */
+async function followProductChange(db: Db, actorId: number, productId: number, after: ArmaFields, now: Date): Promise<number> {
+  const items = await db.select({
+    id: s.shopPurchaseItem.id, memberId: s.shopPurchaseItem.memberId, purchaseId: s.shopPurchaseItem.purchaseId, name: s.shopPurchaseItem.name,
+    classNames: s.shopPurchaseItem.classNames, scope: s.shopPurchaseItem.scope, scopeClasses: s.shopPurchaseItem.scopeClasses, alwaysAllowed: s.shopPurchaseItem.alwaysAllowed,
+  }).from(s.shopPurchaseItem).where(and(
+    eq(s.shopPurchaseItem.productId, productId),
+    inArray(s.shopPurchaseItem.type, [...CART_TYPES]),
+    inArray(s.shopPurchaseItem.status, [...FOLLOW_STATUSES]),
+  ))
+  const changed = items.filter(it => armaFieldsDiffer(it, after))
+  const set = { name: after.name, classNames: after.classNames, scope: after.scope, scopeClasses: after.scopeClasses, alwaysAllowed: after.alwaysAllowed }
+  for (const it of changed) {
+    await db.transaction(async (tx) => {
+      await tx.update(s.shopPurchaseItem).set(set).where(eq(s.shopPurchaseItem.id, it.id))
+      // Bleibende Klassennamen: Spiegelzeile vergessen, damit der Abgleich sie mit Bezeichnung und Limitierung neu schreibt
+      const rest = { ...it, classNames: after.classNames }
+      if (armaFieldsDiffer(rest, after) && after.classNames.length) {
+        await tx.delete(s.shopArmaItem).where(and(eq(s.shopArmaItem.itemId, it.id), inArray(s.shopArmaItem.className, after.classNames)))
+      }
+    })
+    await logPurchase(db, {
+      memberId: it.memberId, purchaseId: it.purchaseId, itemId: it.id, action: 'product.modified', actorId,
+      note: `Produkt geändert: ${after.classNames.join(', ') || 'keine Klassennamen'}`,
+      data: { before: { name: it.name, classNames: it.classNames, scope: it.scope, scopeClasses: it.scopeClasses, alwaysAllowed: it.alwaysAllowed } },
+    }, now)
+  }
+  // Offene Geschenke werden beim Annehmen zum Item: dann gleich mit dem neuen Stand
+  await db.update(s.shopGift).set(set).where(and(eq(s.shopGift.productId, productId), eq(s.shopGift.kind, 'item'), eq(s.shopGift.status, 'open'), inArray(s.shopGift.type, ['permanent', 'subscription', 'seasonal'])))
+  return changed.length
+}
+
+/**
+ * Produkt anlegen oder ändern. Preis, Laufzeit und Rückgabe gelten für neue Käufe; Bezeichnung, Klassennamen,
+ * Waffenklassen und „immer erlaubt“ ziehen bei gekauften Items nach (WUN-34, `followed` = Anzahl angepasster Items).
+ */
 export async function saveProduct(db: Db, actor: Actor, id: number | null, input: ProductDraft) {
   const d: ProductDraft = {
     ...input,
@@ -271,8 +319,11 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     return pid
   })
   await afterProductSaved(db, actor.id, productId, before, d)
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: id == null ? 'shop.product.create' : 'shop.product.update', entity: 'shop_product', entityId: String(productId), data: { ...d } })
-  return { id: productId }
+  const followed = id != null && CART_TYPES.includes(d.type)
+    ? await followProductChange(db, actor.id, productId, { name: d.name, classNames: d.classNames, scope: d.scope, scopeClasses: d.scopeClasses.join(','), alwaysAllowed: d.alwaysAllowed }, new Date())
+    : 0
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: id == null ? 'shop.product.create' : 'shop.product.update', entity: 'shop_product', entityId: String(productId), data: { ...d, followed } })
+  return { id: productId, followed }
 }
 
 /** Tags anlegen, umbenennen, sortieren, löschen (Produkte verlieren den Tag) */
@@ -423,6 +474,8 @@ export async function cartView(db: Db, memberId: number, now = new Date(), coupo
     discount: pricing.discount,
     coupon: pricing.coupon,
     couponError: pricing.couponError,
+    /** Gutschein gilt noch (der Browser darf ihn sich weiter merken), auch wenn er auf nichts im Warenkorb passt */
+    couponValid: pricing.couponValid,
     errors: check.errors,
     ok: check.ok && !pricing.couponError,
   }
@@ -474,8 +527,6 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
     for (const p of products) {
       const line = check.lines.find(l => l.productId === p.id)!
       const pl = pricing.lines.get(p.id)!
-    /** Gutschein gilt noch (der Browser darf ihn sich weiter merken), auch wenn er auf nichts im Warenkorb passt */
-    couponValid: pricing.couponValid,
       const pending = p.confirm
       // Aktion: ein Stück weniger (nicht in der Testphase)
       if (!line.trialDays && pl.base.rule?.kind === 'offer') await tx.update(s.shopDiscount).set({ sold: sql`${s.shopDiscount.sold} + 1` }).where(eq(s.shopDiscount.id, pl.base.rule.id))

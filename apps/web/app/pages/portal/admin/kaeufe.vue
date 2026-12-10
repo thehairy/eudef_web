@@ -88,7 +88,7 @@ const ACTION: Record<string, string> = {
   'bought': 'Gekauft', 'ordered': 'Bestellt (wartet)', 'confirmed': 'Bestätigt', 'rejected': 'Abgelehnt', 'rejected.auto': 'Abgelehnt (Frist)',
   'renewed': 'Verlängert', 'paused': 'Pausiert', 'resumed': 'Fortgesetzt', 'expired': 'Abgelaufen', 'returned': 'Zurückgegeben',
   'refunded': 'Erstattet', 'removed': 'Entfernt', 'unavailable': 'Nicht mehr erhältlich', 'autorenew.on': 'Auto-Verlängerung an',
-  'autorenew.off': 'Auto-Verlängerung aus',
+  'autorenew.off': 'Auto-Verlängerung aus', 'product.modified': 'Produkt geändert', 'request.modified': 'Item geändert',
 }
 </script>
 

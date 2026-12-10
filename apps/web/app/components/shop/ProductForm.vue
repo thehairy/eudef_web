@@ -145,7 +145,12 @@ async function save() {
     const res = props.id == null
       ? await $fetch('/api/admin/shop/products', { method: 'POST', body })
       : await $fetch(`/api/admin/shop/products/${props.id}`, { method: 'PATCH', body })
-    toast.add({ title: 'Gespeichert.', color: 'success' })
+    const followed = 'followed' in res ? res.followed : 0
+    toast.add({
+      title: 'Gespeichert.',
+      description: followed ? `${followed} gekaufte${followed === 1 ? 's Item' : ' Items'} angepasst, im Spiel nach dem nächsten Abgleich.` : undefined,
+      color: 'success',
+    })
     emit('saved', res.id)
   }
   catch (e) {
@@ -372,6 +377,14 @@ const arma = computed(() => d.value.type !== 'service')
             immer erlaubt (auch in Missionen ohne Spieler-Items)
           </EuCheckLabel>
         </div>
+        <p
+          v-if="id != null && ['permanent', 'subscription', 'seasonal'].includes(d.type)"
+          class="m-0 text-[12px] text-ink-muted"
+          data-testid="product-follow-hint"
+        >
+          Name, Klassennamen, Waffenklassen und „immer erlaubt“ gelten auch für bereits gekaufte Items und offene
+          Geschenke (im Spiel nach dem nächsten Abgleich). Preis, Laufzeit und Rückgabe bleiben beim Stand des Kaufs.
+        </p>
       </section>
 
       <section class="flex flex-col gap-3 border-t border-line pt-4">
