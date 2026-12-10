@@ -11,6 +11,7 @@
   img { width: 96px; height: 96px; }
   h1 { margin: 0; font-size: 22px; letter-spacing: .04em; text-transform: uppercase; }
   p { margin: 0; color: #9aa3ad; font-size: 15px; max-width: 320px; line-height: 1.5; }
+  .idle { position: fixed; right: 12px; bottom: 8px; width: 48px; height: 32px; opacity: .35; }
   button { min-height: 44px; padding: 0 20px; border-radius: 6px; border: 0; background: #4a86c5; color: #0f1115; font-weight: 600; font-size: 15px; cursor: pointer; }
 </style>
 </head>
@@ -21,5 +22,6 @@
   <p>Das Einsatzportal braucht Internet. Sobald du wieder online bist, geht es hier weiter.</p>
   <button type="button" onclick="location.reload()">Erneut versuchen</button>
 </main>
+<svg class="idle" viewBox="0 0 120 80" aria-hidden="true"><ellipse cx="58" cy="48" rx="42" ry="22" fill="#8a5a36"/><ellipse cx="94" cy="36" rx="20" ry="15" fill="#946240"/><rect x="100" y="30" width="16" height="14" rx="6" fill="#946240"/><ellipse cx="88" cy="22" rx="5" ry="4" fill="#6e4528"/><circle cx="100" cy="31" r="2.2" fill="#1a1a1a"/><rect x="28" y="62" width="9" height="14" rx="3" fill="#6e4528"/><rect x="70" y="62" width="9" height="14" rx="3" fill="#6e4528"/><rect x="84" y="62" width="9" height="14" rx="3" fill="#6e4528"/><path d="M104 22 l4 -5 m-2 7 l6 -3" stroke="#9aa3ad" stroke-width="1.5" fill="none"/></svg>
 </body>
 </html>
