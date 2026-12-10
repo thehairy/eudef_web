@@ -459,14 +459,15 @@ test.describe('Missionen (Ablauf)', () => {
     await page.request.put('/api/briefing-templates/own', { data: { templates: { blocks: [], phases: [] } } })
   })
 
-  test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
+  test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht, ohne Genehmigung für alle (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
     await people(info)
     await login(page, 'admin', info)
     await page.goto('/portal/missionen/neu')
     await page.getByRole('button', { name: 'Ausbildung' }).click()
     await expect(page.getByText('2 · AUSBILDUNG')).toBeVisible()
     await expect(page.getByText('4 · BRIEFING / OPORD', { exact: false })).toBeVisible()
-    await expect(page.getByText('Slotlimits für diese Mission überschreiben')).toBeVisible()
+    await expect(page.getByTestId('limits-override')).toBeEnabled()
+    await expect(page.getByTestId('limits-free')).toBeEnabled()
 
     // Team ändern, dann Vorlage wechseln → Rückfrage
     const team = page.getByTestId('wizard-team').first()
@@ -487,7 +488,11 @@ test.describe('Missionen (Ablauf)', () => {
     await login(leader, 'planner', info)
     await leader.goto('/portal/missionen/neu')
     await expect(leader.getByTestId('mission-title')).toBeVisible()
-    await expect(leader.getByText('Slotlimits für diese Mission überschreiben')).toHaveCount(0)
+    // Ohne „Alle Missionen verwalten“: kein reines Überschreiben, „Ohne Genehmigung“ geht (wird genehmigt)
+    await expect(leader.getByTestId('limits-override')).toBeDisabled()
+    await leader.getByTestId('limits-free').check()
+    await expect(leader.getByTestId('limits-override')).toBeChecked()
+    await expect(leader.getByTestId('slot-settings')).toContainText('Einmal genehmigen')
     await ctx.close()
   })
 

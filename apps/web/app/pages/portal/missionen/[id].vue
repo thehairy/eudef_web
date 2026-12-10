@@ -877,7 +877,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
               class="flex list-none gap-2"
               :class="i.fresh ? '' : 'text-ink-muted'"
             >
-              <span class="font-mono text-warn-text">{{ i.kind === 'lim' ? '!' : '~' }}</span>{{ i.text }}<template v-if="i.fresh && !m.approval.neverApproved">
+              <span class="font-mono text-warn-text">{{ i.kind === 'area' ? '~' : '!' }}</span>{{ i.text }}<template v-if="i.fresh && !m.approval.neverApproved">
                 (neu)
               </template>
             </li>
@@ -1025,17 +1025,18 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         />
 
         <p
-          v-if="!zeusMode && m.limitsOverridden && m.perms.manageAll"
+          v-if="!zeusMode && m.limitsOverridden && (m.perms.manageAll || (m.limitsFree && m.perms.manage))"
           class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
           data-testid="limits-off"
         >
-          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>Der Zeus hat die Begrenzungen für diese Mission deaktiviert.
+          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>{{ m.limitsFree ? 'Für diese Mission gelten keine Begrenzungen (ohne Genehmigung, z. B. Spezialevent).' : 'Der Zeus hat die Begrenzungen für diese Mission deaktiviert.' }}
         </p>
         <MissionZeusEditor
           v-if="zeusMode"
           ref="editor"
           :mission-id="m.id"
           :manage-all="m.perms.manageAll"
+          :can-approve="m.perms.approve"
           :occupants="occupants"
           @changed="refresh"
         />

@@ -506,6 +506,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     changedBy: nameOf(st.m.changedById),
     training: training ? { areaId: training.areaId, area: master.areas.find(a => a.id === training.areaId)?.name ?? '', trainer: nameOf(training.trainerId), trainerId: training.trainerId, contents: training.contents, skills: trainingSkills } : null,
     limitsOverridden: st.m.limitsOverridden,
+    limitsFree: st.m.limitsFree,
     teamSetId: st.m.sourceTeamSetId,
     perms: {
       manage,

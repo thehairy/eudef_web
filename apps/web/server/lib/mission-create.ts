@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  approvalIssues, type EventType, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
+  approvalIssues, type EventType, LIMITS_FREE_KEY, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
   defaultListRadio, hasRadio, type ListRadio, normalizeListRadio,
 } from '@eudef/domain'
@@ -66,6 +66,8 @@ export interface MissionCreateInput extends MissionDetailsInput {
   /** Longrange-Netze; fehlt es, kommen sie aus der Team-Vorlage */
   radio?: ListRadio | null
   limitsOverridden: boolean
+  /** „Ohne Genehmigung“ (Spezialevent): schließt „Slotlimits überschreiben“ ein, braucht selbst einmal eine Genehmigung */
+  limitsFree?: boolean
   /** Feste Inhaber aus der Slotliste übernehmen (Standard); mit false startet die Mission ohne feste Besetzung */
   useFixedHolders?: boolean
   /** Kommentar für die Genehmigung, wenn die Slotliste eine braucht (z. B. Begrenzung bewusst missachtet) */
@@ -178,7 +180,10 @@ async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
  */
 export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
   if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
-  if (input.limitsOverridden && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
+  // „Ohne Genehmigung“ darf jeder Ersteller setzen (wird genehmigt), es schließt das Überschreiben ein
+  const limitsFree = input.limitsFree === true
+  const limitsOverridden = input.limitsOverridden || limitsFree
+  if (limitsOverridden && !limitsFree && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
   const block = await aarBlock(db, v.id, now)
   if (block) throw new ServiceError(`Dein AAR zu „${block.title}“ ist überfällig. Erst den AAR veröffentlichen, dann eine neue Mission anlegen.`, 409)
   const d = dates(input, await loadMissionSettings(db))
@@ -198,7 +203,9 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
       const groups = sanitizeGroups(input.useFixedHolders !== false ? input.groups : withoutFixedHolders(input.groups), master)
       if (!groups.some(g => g.slots.length)) throw new ServiceError('Die Slotliste ist leer.', 400)
       const ref = input.teamSetId ? await loadSlotList(tx, { teamSetId: input.teamSetId }) : null
-      const ps = pendingState(approvalIssues(groups, input.limitsOverridden, ref, approvalContext(master)), null)
+      // Wer selbst genehmigen darf, braucht für „Ohne Genehmigung“ keinen Genehmigungsschritt
+      const preApproved = limitsFree && v.permissions.includes('mission.approve') ? [LIMITS_FREE_KEY] : []
+      const ps = pendingState(approvalIssues(groups, limitsOverridden, ref, approvalContext(master), limitsFree), preApproved)
       // Ohne Abweichung gilt die Liste als genehmigt (leere Schlüssel), sonst wartet sie
       const status = ps.pending ? 'pending_approval' : 'published'
       const values = {
@@ -219,7 +226,8 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         signupOpensAt: d.opens,
         schedule: d.schedule,
         publishedAt: status === 'published' ? now : null,
-        limitsOverridden: input.limitsOverridden,
+        limitsOverridden,
+        limitsFree,
         approvalNote: status === 'pending_approval' ? (input.approvalNote ?? '').trim().slice(0, 1000) : '',
         approvalNoteById: status === 'pending_approval' && input.approvalNote?.trim() ? v.id : null,
         sourceTeamSetId: input.teamSetId,
@@ -249,8 +257,9 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
       await writeUps(tx, id, d.up1, d.up2)
       await saveSlotList(tx, { missionId: id }, groups)
       if (!ps.pending) {
-        await tx.insert(s.missionApproval).values({ missionId: id, snapshot: groups, approvedKeys: [], approvedById: null, approvedAt: null })
-          .onDuplicateKeyUpdate({ set: { snapshot: groups, approvedKeys: [] } })
+        const self = preApproved.length ? { approvedById: v.id, approvedAt: now } : { approvedById: null, approvedAt: null }
+        await tx.insert(s.missionApproval).values({ missionId: id, snapshot: groups, approvedKeys: preApproved, ...self })
+          .onDuplicateKeyUpdate({ set: { snapshot: groups, approvedKeys: preApproved, ...self } })
       }
       else {
         await tx.delete(s.missionApproval).where(eq(s.missionApproval.missionId, id))

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, isNull, like, loadSlotList, saveSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import {
-  approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, randomSlot, rejectMission, saveSlotEdit, setApprovalNote, setGroupOpen, setReserve, setSignup,
+  approveMission, autoAssign, autoAssignDue, decideAbsence, editParticipation, leaveSlot, previewSlotEdit, randomSlot, rejectMission, saveSlotEdit, setApprovalNote, setGroupOpen, setReserve, setSignup,
   takeOverSlot, takeSlot, type Viewer, zeusAssign, zeusGuest, zeusRemove,
 } from '../../server/lib/mission-actions.ts'
 import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, setPresetDisabled, setStandardTeamSet, setTeamSetDisabled, templateData } from '../../server/lib/mission-admin.ts'
@@ -319,6 +319,49 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
       await expectError(saveSlotEdit(db, viewer('zeus', ['mission.create']), r.id, { groups, limitsOverridden: true, announce: false }), 403)
       const ok = await saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: true, announce: false })
       expect(ok.needsApproval).toBe(true)
+    }
+    finally {
+      await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
+    }
+  })
+
+  it('„Ohne Genehmigung“: jeder Ersteller, einmal genehmigen, danach keine Limit-Genehmigung; Genehmiger direkt', async () => {
+    const limit = await insertId(db.insert(s.slotLimit).values({ scope: 'gruppe', perRole: false, max: 1, note: tag }))
+    await db.insert(s.slotLimitRole).values({ limitId: limit, roleId: ids.medic! })
+    try {
+      const two = () => {
+        const g = baseGroups()
+        g[1]!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
+        return g
+      }
+      // Ersteller ohne „Alle Missionen verwalten“: reines Überschreiben verboten, „Ohne Genehmigung“ erlaubt, aber genehmigungspflichtig
+      const creator = viewer('zeus', ['mission.create'])
+      await expectError(createMission(db, creator, input({ title: `${tag} Frei 0`, groups: two(), limitsOverridden: true })), 403)
+      const r = await createMission(db, creator, input({ title: `${tag} Frei`, groups: two(), limitsOverridden: false, limitsFree: true }))
+      expect(r.pending).toBe(true)
+      let st = (await loadMissionState(db, r.id))!
+      expect([st.m.limitsOverridden, st.m.limitsFree]).toEqual([true, true])
+      await approveMission(db, zeus, r.id)
+      // Nach der Genehmigung: weiterer Sani ohne neue Genehmigung
+      const groups = await loadSlotList(db, { missionId: r.id })
+      groups.find(g => g.key === 'alpha')!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
+      const ok = await saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: true, announce: false })
+      expect(ok.needsApproval).toBe(false)
+      st = (await loadMissionState(db, r.id))!
+      expect(st.m.status).toBe('published')
+      expect(st.m.limitsFree).toBe(true)
+      // Genehmiger: sofort veröffentlicht
+      const r2 = await createMission(db, zeus, input({ title: `${tag} Frei 2`, groups: two(), limitsOverridden: false, limitsFree: true }))
+      expect(r2.pending).toBe(false)
+      // Zeus-Modus: Leitung ohne Genehmigungsrecht schaltet es ein → braucht Genehmigung; Genehmiger direkt
+      const r3 = await createMission(db, zeus, input({ title: `${tag} Frei 3` }))
+      const g3 = await loadSlotList(db, { missionId: r3.id })
+      const lead = viewer('zeus', ['mission.create'])
+      const pre = await previewSlotEdit(db, lead, r3.id, { groups: g3, limitsOverridden: true, limitsFree: true, announce: false })
+      expect(pre.needsApproval).toBe(true)
+      await expectError(saveSlotEdit(db, lead, r3.id, { groups: g3, limitsOverridden: true, announce: false }), 403)
+      const self = await saveSlotEdit(db, zeus, r3.id, { groups: g3, limitsOverridden: true, limitsFree: true, announce: false })
+      expect(self.needsApproval).toBe(false)
     }
     finally {
       await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
