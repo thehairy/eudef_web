@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { type MergeMember, mergePlan, mergeRunText, pullBugDraft, pullTestState } from '../src/github-merge.ts'
+import { type MergeMember, mergePlan, mergeRunText, pullBugDraft, pullTestBucket, pullTestState } from '../src/github-merge.ts'
 
 const m = (number: number, over: Partial<MergeMember> = {}): MergeMember => ({ number, state: 'open', draft: false, mergeable: true, checks: 'ok', ...over })
 const pull = (number: number, over: Partial<MergeMember> = {}, base = 'main') => ({ ...m(number, over), base })
@@ -75,5 +75,15 @@ describe('Entwicklerportal › PR-Testvermerke', () => {
     expect(d.body).toContain('Stand abcdef1')
     expect(d.body).toContain('/entwickler/github?pr=12')
     expect(pullBugDraft({ number: 3, title: 'T', url: 'u', sha: 's', comment: '' }).body).toContain('ohne Kommentar')
+  })
+})
+
+describe('Entwicklerportal › Testfilter', () => {
+  it('ohne Vermerk oder mit älterem Vermerk ungetestet, sonst der neueste Vermerk', () => {
+    expect(pullTestBucket(null)).toBe('untested')
+    expect(pullTestBucket({ verdict: 'tested', outdated: true })).toBe('untested')
+    expect(pullTestBucket({ verdict: 'broken', outdated: true })).toBe('untested')
+    expect(pullTestBucket({ verdict: 'tested', outdated: false })).toBe('tested')
+    expect(pullTestBucket({ verdict: 'broken', outdated: false })).toBe('broken')
   })
 })

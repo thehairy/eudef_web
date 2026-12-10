@@ -5,10 +5,11 @@
  * Repos. Portal-PRs mit Umfang und Migrationen, PRs mit aufklappbaren Commits, Commit-Repos je Commit ein Eintrag.
  * „Noch nicht live“ = noch nicht im Release-Zweig (Portal: ausgerollter Zweig), ohne Release-Zweig gleich live.
  * „In Entwurf übernehmen“ legt einen Punkt im neuesten Changelog-Entwurf an. Gestapelte PRs tragen „STACK 2/3“.
- * Portal-PRs tragen ihren Testvermerk („GETESTET“/„FEHLERHAFT“, ggf. „älterer Stand“), gesetzt in der Schublade.
+ * Portal-PRs tragen ihren Testvermerk („GETESTET“/„FEHLERHAFT“, ggf. „älterer Stand“), gesetzt in der Schublade;
+ * Filter „Test“ zeigt nur ungetestete, getestete oder fehlerhafte Portal-PRs.
  * „Aktualisieren“ fragt GitHub sofort neu statt nach bis zu 10 Minuten (je Repo höchstens alle 30 Sekunden).
  */
-import { berlinDate, formatGermanDate } from '@eudef/domain'
+import { berlinDate, formatGermanDate, PULL_TEST_FILTER_LABEL, PULL_TEST_FILTERS, type PullTestFilter } from '@eudef/domain'
 import { apiError, fmtSlotTime, fmtWhen } from '~/utils/format'
 import { stackRows } from '~/utils/github-stacks'
 import { themeHex } from '~/utils/github-theme'
@@ -33,7 +34,9 @@ const FILTERS = [
   { key: 'migration', label: 'Mit Migration' },
   { key: 'nochangelog', label: 'Nicht im Changelog' },
 ] as const
-const { data, error, pending, refresh } = useFetch('/api/dev/github/changes', { query: { q, filter, repo } })
+/* Testvermerk (nur Portal-PRs), wirkt auf offene und gemergte PRs; „älter“ zählt als ungetestet */
+const test = ref<PullTestFilter>('all')
+const { data, error, pending, refresh } = useFetch('/api/dev/github/changes', { query: { q, filter, repo, test } })
 /* Gesamtzahlen je Repo für die Karten (ohne Filter), getrennt von der gefilterten Liste */
 const { data: totals, refresh: refreshTotals } = useFetch('/api/dev/github/changes', { query: { repo: 'all' }, pick: ['states'] })
 
@@ -70,7 +73,7 @@ async function refreshNow() {
   refreshing.value = true
   const before = data.value?.fetchedAt
   try {
-    const r = await $fetch('/api/dev/github/changes', { query: { q: q.value, filter: filter.value, repo: repo.value, refresh: 1 } })
+    const r = await $fetch('/api/dev/github/changes', { query: { q: q.value, filter: filter.value, repo: repo.value, test: test.value, refresh: 1 } })
     data.value = r
     for (const k of Object.keys(commits)) delete commits[k]
     void refreshTotals()
@@ -121,7 +124,7 @@ async function loadMore() {
   loading.value = true
   moreError.value = ''
   try {
-    const next = await $fetch('/api/dev/github/changes', { query: { page: page.value + 1, q: q.value, filter: filter.value, repo: repo.value } })
+    const next = await $fetch('/api/dev/github/changes', { query: { page: page.value + 1, q: q.value, filter: filter.value, repo: repo.value, test: test.value } })
     page.value += 1
     extra.value.push(...next.changes)
     hasMore.value = next.hasMore
@@ -343,6 +346,27 @@ async function openCommits(c: Change, ev: Event) {
           {{ f.label }}
         </EuButton>
       </div>
+      <div
+        class="flex flex-wrap items-center gap-2"
+        role="group"
+        aria-label="Testvermerk"
+        title="Nur PRs des Portal-Repos. Ein Vermerk auf einem älteren Stand zählt als ungetestet."
+      >
+        <span class="font-mono text-[11px] tracking-[0.08em] text-ink-muted uppercase">Test</span>
+        <EuButton
+          v-for="t in PULL_TEST_FILTERS"
+          :key="t"
+          size="s"
+          :aria-pressed="test === t"
+          :data-testid="`github-test-filter-${t}`"
+          @click="test = t"
+        >
+          {{ PULL_TEST_FILTER_LABEL[t] }}<span
+            v-if="data?.testCounts"
+            class="ml-1.5 text-ink-dim"
+          >{{ data.testCounts[t] }}</span>
+        </EuButton>
+      </div>
       <EuField
         label="Suche"
         class="ml-auto w-full max-w-[340px]"
@@ -455,7 +479,7 @@ async function openCommits(c: Change, ev: Event) {
       v-if="!days.length"
       class="m-0 rounded-md border border-dashed border-line-strong p-5 text-[14px] text-ink-muted"
     >
-      {{ q || filter !== 'all' ? 'Keine Änderungen für diesen Filter.' : 'Noch keine Änderungen.' }}
+      {{ q || filter !== 'all' || test !== 'all' ? 'Keine Änderungen für diesen Filter.' : 'Noch keine Änderungen.' }}
     </p>
 
     <section

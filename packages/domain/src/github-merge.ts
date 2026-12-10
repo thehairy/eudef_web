@@ -108,6 +108,20 @@ export function pullTestState(latest: PullReviewMark | null, current: string | n
   return { verdict: latest.verdict, outdated }
 }
 
+/** 03 GitHub: Filter nach Testvermerk. Gilt nur für Portal-PRs; Commits und andere Repos fallen bei allem außer „Alle“ raus. */
+export const PULL_TEST_FILTERS = ['all', 'untested', 'tested', 'broken'] as const
+export type PullTestFilter = (typeof PULL_TEST_FILTERS)[number]
+export const PULL_TEST_FILTER_LABEL: Record<PullTestFilter, string> = { all: 'Alle', untested: 'Ungetestet', tested: 'Getestet', broken: 'Fehlerhaft' }
+
+/**
+ * Einordnung eines PRs für den Testfilter: ohne Vermerk oder mit Vermerk auf einem älteren Stand (seitdem neue
+ * Commits) gilt er als ungetestet, sonst zählt der neueste Vermerk.
+ */
+export function pullTestBucket(test: { verdict: PullVerdict, outdated: boolean } | null): Exclude<PullTestFilter, 'all'> {
+  if (!test || test.outdated) return 'untested'
+  return test.verdict
+}
+
 export interface PullBugDraftInput {
   number: number
   title: string
