@@ -14,7 +14,8 @@ import type { Db } from './people.ts'
 
 type DiscountRow = typeof s.shopDiscount.$inferSelect
 type CouponRow = typeof s.shopCoupon.$inferSelect
-type ProductRow = typeof s.shopProduct.$inferSelect
+/** Produkt, ggf. in einer Abo-Nebenlaufzeit (applyTerm: Preis und Tage der Laufzeit, onlyPct) */
+type ProductRow = typeof s.shopProduct.$inferSelect & { onlyPct?: boolean }
 
 export const ruleOf = (r: DiscountRow): DiscountRule => ({
   id: r.id, kind: r.kind, title: r.title, mode: r.mode, value: r.value, productIds: r.productIds ?? [], tagIds: r.tagIds ?? [],
@@ -41,8 +42,9 @@ export async function tagsOf(db: Db, ids: readonly number[]): Promise<Map<number
   return map
 }
 
-export const targetOf = (p: Pick<ProductRow, 'id' | 'type' | 'price' | 'minPrice'>, tags: Map<number, number[]>): PriceTarget =>
-  ({ id: p.id, type: p.type, price: p.price, minPrice: p.minPrice, tagIds: tags.get(p.id) ?? [] })
+/** `onlyPct`: Abo in einer Nebenlaufzeit (applyTerm), dort gilt kein fester Sonderpreis */
+export const targetOf = (p: Pick<ProductRow, 'id' | 'type' | 'price' | 'minPrice'> & { onlyPct?: boolean }, tags: Map<number, number[]>): PriceTarget =>
+  ({ id: p.id, type: p.type, price: p.price, minPrice: p.minPrice, tagIds: tags.get(p.id) ?? [], onlyPct: p.onlyPct })
 
 /** Preise mehrerer Produkte nach Events und Aktionen */
 export async function pricesOf(db: Db, products: readonly ProductRow[], now = new Date(), opts: { offers?: boolean, rules?: DiscountRule[] } = {}): Promise<Map<number, PriceResult>> {

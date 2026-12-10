@@ -153,6 +153,11 @@ export const shopProduct = mysqlTable('shop_product', {
   refundMode: mysqlEnum(['pct', 'fixed']).notNull().default('pct'),
   refundValue: int({ unsigned: true }).notNull().default(100),
   periodDays: int({ unsigned: true }),
+  /**
+   * WUN-35: weitere Abo-Laufzeiten neben der Hauptlaufzeit (periodDays, für sie gilt price). Preis je Laufzeit:
+   * price × Tage ÷ periodDays × (1 + pct ÷ 100), gerundet (@eudef/domain subscriptionTerms). null/leer = nur die Hauptlaufzeit.
+   */
+  periodOptions: json().$type<{ days: number, pct: number }[]>(),
   trialDays: int({ unsigned: true }).notNull().default(0),
   trialOnce: boolean().notNull().default(true),
   resumeMode: mysqlEnum(['auto', 'click']).notNull().default('auto'),
@@ -210,6 +215,8 @@ export const shopProductTag = mysqlTable('shop_product_tag', {
 export const shopCartItem = mysqlTable('shop_cart_item', {
   memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
   productId: fk().notNull().references(() => shopProduct.id, { onDelete: 'cascade' }),
+  /** Abo: gewählte Laufzeit in Tagen (WUN-35); null = Hauptlaufzeit */
+  periodDays: int({ unsigned: true }),
   addedAt: createdAt(),
   remindedAt: instant(),
 }, t => [primaryKey({ columns: [t.memberId, t.productId] })])
@@ -249,6 +256,8 @@ export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
   scope: mysqlEnum(['alle', 'nur', 'ausser']).notNull().default('alle'),
   scopeClasses: varchar({ length: 255 }).notNull().default(''),
   alwaysAllowed: flag(),
+  /** Abo: Laufzeit dieses Items in Tagen (WUN-35, gilt auch für Verlängerungen); null = Hauptlaufzeit des Produkts */
+  periodDays: int({ unsigned: true }),
   /** Abo in der Testphase gekauft */
   trial: flag(),
   autoRenew: boolean().notNull().default(true),

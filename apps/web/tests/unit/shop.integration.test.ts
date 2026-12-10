@@ -289,6 +289,39 @@ describe.skipIf(!url)('Shop gegen MySQL', { timeout: 60_000 }, () => {
     expect(ended!.classNames).toEqual(after.classNames)
   })
 
+  it('Abo mit mehreren Laufzeiten: Wahl im Warenkorb, Kauf und Verlängerung in derselben Laufzeit (WUN-35)', async () => {
+    const now = new Date()
+    const pid = (await saveProduct(db, actor(), null, draft({
+      name: `${tag} Funkabo`, type: 'subscription', price: 180, periodDays: 180, classNames: [`${tag}_funkabo`],
+      periodOptions: [{ days: 365, pct: -20 }, { days: 30, pct: 25 }],
+    }))).id
+    const shown = (await shopView(db, ids.a!)).products.find(p => p.id === pid)!
+    expect(shown.terms.map(t => [t.days, t.price, t.main])).toEqual([[30, 38, false], [180, 180, true], [365, 292, false]])
+    await expectError(addToCart(db, ids.a!, pid, now, 45), 400, 'Laufzeit')
+    await addToCart(db, ids.a!, pid, now, 30)
+    let cart = await cartView(db, ids.a!, now)
+    expect(cart.lines.find(l => l.productId === pid)).toMatchObject({ price: 38, listPrice: 38, periodDays: 30 })
+    // Laufzeit im Warenkorb wechseln: dieselbe Zeile, neuer Preis
+    cart = await addToCart(db, ids.a!, pid, now, 365)
+    expect(cart.lines.filter(l => l.productId === pid)).toHaveLength(1)
+    expect(cart.lines.find(l => l.productId === pid)).toMatchObject({ price: 292, periodDays: 365 })
+    await book(db, { memberId: ids.a!, amount: 700, source: 'manual', note: 'Aufladung Laufzeiten' })
+    const before = await available(ids.a!)
+    await checkout(db, ids.a!, cart.lines.map(l => l.productId), now)
+    expect(await available(ids.a!)).toBe(before - 292)
+    const [item] = await db.select().from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.productId, pid))
+    expect(item).toMatchObject({ price: 292, listPrice: 292, periodDays: 365 })
+    expect(Math.round((item!.expiresAt!.getTime() - now.getTime()) / DAY)).toBe(365)
+    // Bibliothek und Verlängerung bleiben bei 365 Tagen zum Preis der Laufzeit
+    const lib = (await itemsOf(ids.a!)).find(i => i.id === item!.id)!
+    expect(lib).toMatchObject({ periodDays: 365, renewPrice: 292 })
+    await renewItem(db, ids.a!, item!.id, now)
+    expect(await available(ids.a!)).toBe(before - 584)
+    const [renewed] = await db.select({ expiresAt: s.shopPurchaseItem.expiresAt }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.id, item!.id))
+    expect(Math.round((renewed!.expiresAt!.getTime() - now.getTime()) / DAY)).toBe(730)
+    await removeItem(db, actor(), item!.id, { amount: 0, reason: 'Test' })
+  })
+
   it('Deaktivieren: behalten oder verlieren mit Erstattung nach Besitzdauer; Protokoll hält alles fest', async () => {
     await addToCart(db, ids.b!, ids.perm!)
     await checkout(db, ids.b!, [ids.perm!])

@@ -5,13 +5,13 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, lte, or, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, formatCredits, itemStatusLabel, OWNED_STATUSES, ownedDays, plusDays, productTypeLabel, removalRefundPct, returnRefund,
-  scopeText, WEAPON_POOLS,
+  applyTerm, availableCredits, bestPrice, formatCredits, itemStatusLabel, OWNED_STATUSES, ownedDays, plusDays, productTypeLabel, removalRefundPct,
+  returnRefund, scopeText, WEAPON_POOLS,
 } from '@eudef/domain'
 import { book, chargeHold, loadCreditsSettings, releaseHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { shopNotify } from './shop-notify.ts'
-import { eventPrice, pricesOf } from './shop-discounts.ts'
+import { eventPrice, loadDiscounts, tagsOf, targetOf } from './shop-discounts.ts'
 import { expireGifts } from './shop-gifts.ts'
 import { runRequestTick } from './shop-requests.ts'
 import type { Db } from './people.ts'
@@ -57,7 +57,9 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         db.select({ productId: s.shopProductTag.productId, name: s.shopTag.name }).from(s.shopProductTag).innerJoin(s.shopTag, eq(s.shopTag.id, s.shopProductTag.tagId)).where(inArray(s.shopProductTag.productId, pids)),
       ])
     : [[], []]
-  const renew = await pricesOf(db, products.filter(p => p.type === 'subscription'), now, { offers: false })
+  // Verlängerungspreis je Item in seiner Laufzeit (WUN-35), nach Events ohne Aktionen
+  const [rules, tagMap] = await Promise.all([loadDiscounts(db, now), tagsOf(db, pids)])
+  const renewPrice = (p: Product, days: number | null) => bestPrice(targetOf(applyTerm(p, days), tagMap), rules, now, { offers: false }).price
   const giftIds = [...new Set(items.map(i => i.giftId).filter((x): x is number => x != null))]
   const gifts = giftIds.length
     ? await db.select({ id: s.shopGift.id, from: s.member.callsign }).from(s.shopGift).innerJoin(s.member, eq(s.member.id, s.shopGift.fromId)).where(inArray(s.shopGift.id, giftIds))
@@ -89,11 +91,11 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         trial: i.trial,
         autoRenew: i.autoRenew,
         refunded: i.refunded,
-        renewPrice: sub && p?.status === 'active' ? renew.get(p.id)?.price ?? p.price : null,
+        renewPrice: sub && p?.status === 'active' ? renewPrice(p, i.periodDays) : null,
         listPrice: i.listPrice,
         discountNote: i.discountNote,
         giftFrom: i.giftId != null ? gifts.find(g => g.id === i.giftId)?.from ?? 'gelöscht' : null,
-        periodDays: sub ? p?.periodDays ?? null : null,
+        periodDays: sub ? (p ? applyTerm(p, i.periodDays).periodDays : i.periodDays) : null,
         resumeMode: sub ? p?.resumeMode ?? 'auto' : null,
         canRenew: sub && p?.status === 'active' && ['active', 'paused', 'expired'].includes(i.status),
         canToggle: sub && ['active', 'paused'].includes(i.status),
@@ -109,15 +111,17 @@ export async function renewItem(db: Db, memberId: number, itemId: number, now = 
   const it = await itemOf(db, itemId)
   if (it.memberId !== memberId) throw new ServiceError('Das ist nicht dein Kauf.', 403)
   if (it.type !== 'subscription' || !['active', 'paused', 'expired'].includes(it.status)) throw new ServiceError('Nur laufende, pausierte oder abgelaufene Abos lassen sich verlängern.', 409)
-  const p = await productOf(db, it.productId)
-  if (!p || p.status !== 'active' || !p.periodDays) throw new ServiceError('Dieses Abo ist nicht mehr erhältlich.', 409)
+  const row = await productOf(db, it.productId)
+  if (!row || row.status !== 'active' || !row.periodDays) throw new ServiceError('Dieses Abo ist nicht mehr erhältlich.', 409)
+  // Laufzeit des Items (WUN-35); gibt es sie am Produkt nicht mehr, gilt die Hauptlaufzeit
+  const p = applyTerm(row, it.periodDays)
   const bal = await balanceOf(db, memberId)
   // Verlängerung zum Preis nach Events (Aktionen und Gutscheine gelten nur beim Kauf)
   const { price, rule } = await eventPrice(db, p, now)
   if (bal.balance < 0) throw new ServiceError('Dein Konto ist im Minus. Solange kannst du nichts verlängern.', 409)
   if (bal.available < price) throw new ServiceError(`Nicht genug verfügbare Credits: ${formatCredits(price)} nötig, ${formatCredits(bal.available)} verfügbar.`, 409)
   const from = it.status === 'active' && it.expiresAt && it.expiresAt > now ? it.expiresAt : now
-  const until = plusDays(from, p.periodDays)
+  const until = plusDays(from, p.periodDays ?? row.periodDays)
   await book(db, { memberId, amount: -price, source: 'subscription', ref: `item:${it.id}`, note: `Abo verlängert: ${it.name}`, dedupeKey: `renew:${it.id}:${from.toISOString()}` }, now)
   await db.update(s.shopPurchaseItem).set({ status: 'active', expiresAt: until, pausedAt: null, endedAt: null, noticeAt: null }).where(eq(s.shopPurchaseItem.id, it.id))
   await logPurchase(db, { memberId, itemId: it.id, purchaseId: it.purchaseId, action: 'renewed', actorId: memberId, amount: price, note: `bis ${until.toISOString().slice(0, 10)}${rule ? `, Event ${rule.title}` : ''}` }, now)
@@ -171,7 +175,8 @@ export async function confirmItem(db: Db, actor: Actor, itemId: number, now = ne
   const it = await itemOf(db, itemId)
   if (it.status !== 'pending') throw new ServiceError('Dieser Kauf wartet nicht (mehr) auf Bestätigung.', 409)
   const p = await productOf(db, it.productId)
-  const days = it.type === 'subscription' ? (it.trial ? p?.trialDays : p?.periodDays) || p?.periodDays || 30 : null
+  const main = p ? applyTerm(p, it.periodDays).periodDays : it.periodDays
+  const days = it.type === 'subscription' ? (it.trial ? p?.trialDays : main) || main || 30 : null
   const changed = await db.update(s.shopPurchaseItem).set({ status: 'active', startedAt: now, confirmBy: null, expiresAt: days ? plusDays(now, days) : null })
     .where(and(eq(s.shopPurchaseItem.id, it.id), eq(s.shopPurchaseItem.status, 'pending')))
   if (!(changed[0] as unknown as { affectedRows: number }).affectedRows) throw new ServiceError('Dieser Kauf hat sich gerade geändert. Bitte neu laden.', 409)
@@ -347,7 +352,9 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
     if (p) products.set(id, p)
   }
   for (const it of subs) {
-    const p = it.productId != null ? products.get(it.productId) ?? null : null
+    const row = it.productId != null ? products.get(it.productId) ?? null : null
+    // Laufzeit des Items (WUN-35): Preis und Tage der gewählten Laufzeit, sonst Hauptlaufzeit
+    const p = row ? applyTerm(row, it.periodDays) : null
     const live = !!p && p.status === 'active' && !!p.periodDays
     if (it.status === 'active' && it.expiresAt && it.expiresAt <= now) {
       if (!it.autoRenew || !live) {

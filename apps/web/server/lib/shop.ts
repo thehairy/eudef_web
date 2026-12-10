@@ -10,7 +10,7 @@ import {
   availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeCode, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
   priorityLabel, priorityOptions, priorityText, type RequestTerms,
   type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
-  trialApplies, type WeaponScope,
+  applyTerm, bestPrice, subscriptionTerms, trialApplies, type WeaponScope,
 } from '@eudef/domain'
 import { book, loadCreditsSettings, placeHold } from './credits.ts'
 import { afterProductSaved } from './credit-regulators.ts'
@@ -18,7 +18,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { sniffImage } from './briefing-attachments.ts'
 import { notifyMembers, resolveAudience } from './notifications.ts'
 import { shopNotify } from './shop-notify.ts'
-import { loadDiscounts, priceCart, pricesOf } from './shop-discounts.ts'
+import { loadDiscounts, priceCart, pricesOf, targetOf } from './shop-discounts.ts'
 import { type Db, loadRanks, today } from './people.ts'
 import { deleteUploads, storeUpload } from './uploads.ts'
 
@@ -137,6 +137,7 @@ function draftOf(p: ProductRow, classNames: string[], tagIds: number[]): Product
     alwaysAllowed: p.alwaysAllowed, price: p.price, minPrice: p.minPrice, maxPrice: p.maxPrice, limitPerMember: p.limitPerMember, stock: p.stock,
     requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, confirm: p.confirm, confirmDays: p.confirmDays, returnable: p.returnable,
     returnDays: p.returnDays, refundMode: p.refundMode, refundValue: p.refundValue, periodDays: p.periodDays, trialDays: p.trialDays, trialOnce: p.trialOnce,
+    periodOptions: p.periodOptions ?? [],
     resumeMode: p.resumeMode, availableFrom: p.availableFrom, availableTo: p.availableTo, hiddenOutside: p.hiddenOutside,
     terms: termsOf(p),
   }
@@ -272,6 +273,7 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     tagIds: [...new Set(input.tagIds)],
     scopeClasses: input.scope === 'alle' ? [] : [...new Set(input.scopeClasses)],
     periodDays: input.type === 'subscription' ? input.periodDays : null,
+    periodOptions: input.type === 'subscription' ? [...(input.periodOptions ?? [])].sort((a, b) => a.days - b.days) : [],
     trialDays: input.type === 'subscription' ? input.trialDays : 0,
     availableFrom: input.type === 'seasonal' ? input.availableFrom : null,
     availableTo: input.type === 'seasonal' ? input.availableTo : null,
@@ -294,6 +296,7 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     scopeClasses: d.scopeClasses.join(','), alwaysAllowed: d.alwaysAllowed, limitPerMember: d.limitPerMember, stock: d.stock,
     requiresProductId: d.requiresProductId, requiresMode: d.requiresMode, confirm: d.confirm, confirmDays: d.confirmDays, returnable: d.returnable,
     returnDays: d.returnDays, refundMode: d.refundMode, refundValue: d.refundValue, periodDays: d.periodDays, trialDays: d.trialDays,
+    periodOptions: d.periodOptions?.length ? d.periodOptions : null,
     trialOnce: d.trialOnce, resumeMode: d.resumeMode, availableFrom: d.availableFrom, availableTo: d.availableTo, hiddenOutside: d.hiddenOutside,
     rejectionFee: t.rejectionFee, requestFee: t.requestFee, planningRefundPct: t.planningRefundPct, maxRounds: t.maxRounds, deadlineDays: t.deadlineDays,
     providerId: d.type === 'service' ? t.providerId : null, prioHighMode: t.prioHigh.mode, prioHighValue: t.prioHigh.value, prioLowMode: t.prioLow.mode,
@@ -353,7 +356,7 @@ export async function shopView(db: Db, memberId: number, opts: { market?: boolea
     loadCreditsSettings(db),
     db.select().from(s.shopProduct).where(eq(s.shopProduct.status, 'active')).orderBy(asc(s.shopProduct.sort), asc(s.shopProduct.name)),
     listTags(db),
-    db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId)),
+    db.select({ productId: s.shopCartItem.productId, periodDays: s.shopCartItem.periodDays }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId)),
     db.select({ productId: s.shopPurchaseItem.productId, status: s.shopPurchaseItem.status, trial: s.shopPurchaseItem.trial }).from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, memberId)),
   ])
   const now = new Date()
@@ -389,6 +392,14 @@ export async function shopView(db: Db, memberId: number, opts: { market?: boolea
           ? { kind: rule.kind, title: rule.title, endsAt: rule.endsAt?.toISOString() ?? null, left: rule.kind === 'offer' && rule.stock != null ? Math.max(0, rule.stock - rule.sold) : null }
           : null,
         periodDays: p.periodDays,
+        /**
+         * WUN-35: wählbare Laufzeiten (kürzeste zuerst) mit Preis nach Event bzw. Aktion; ein fester Sonderpreis gilt nur
+         * für die Hauptlaufzeit. Leer = keine Wahl. `cartDays` = Laufzeit im Warenkorb.
+         */
+        terms: subscriptionTerms(p).length > 1
+          ? subscriptionTerms(p).map(t => ({ days: t.days, pct: t.pct, main: t.main, listPrice: t.price, price: t.main ? pr.price : bestPrice(targetOf(applyTerm(p, t.days), tagMap), rules, now).price }))
+          : [],
+        cartDays: cart.find(c => c.productId === p.id)?.periodDays ?? null,
         trialDays: trialApplies(p, mine) ? p.trialDays : 0,
         tagIds: tagMap.get(p.id) ?? [],
         classNames: classes.get(p.id) ?? [],
@@ -416,11 +427,15 @@ export async function shopView(db: Db, memberId: number, opts: { market?: boolea
 
 /* ------------------------------------------------------------------ Warenkorb */
 
-export async function addToCart(db: Db, memberId: number, productId: number, now = new Date()) {
+/** In den Warenkorb; Abo mit gewählter Laufzeit (null = Hauptlaufzeit). Liegt es schon drin, ändert sich nur die Laufzeit. */
+export async function addToCart(db: Db, memberId: number, productId: number, now = new Date(), periodDays: number | null = null) {
   const [p] = await db.select().from(s.shopProduct).where(eq(s.shopProduct.id, productId)).limit(1)
   if (!p || !productVisible(p, today(now))) throw new ServiceError('Dieses Produkt gibt es nicht (mehr).', 404)
   if (!CART_TYPES.includes(p.type)) throw new ServiceError('Dieses Produkt läuft als Anfrage, nicht über den Warenkorb.', 409)
-  await db.insert(s.shopCartItem).ignore().values({ memberId, productId, addedAt: now })
+  const term = periodDays == null ? null : subscriptionTerms(p).find(t => t.days === periodDays)
+  if (periodDays != null && !term) throw new ServiceError('Diese Laufzeit gibt es bei diesem Produkt nicht (mehr).', 400)
+  const days = term && !term.main ? term.days : null
+  await db.insert(s.shopCartItem).values({ memberId, productId, periodDays: days, addedAt: now }).onDuplicateKeyUpdate({ set: { periodDays: days } })
   return cartView(db, memberId, now)
 }
 
@@ -439,6 +454,15 @@ async function checkoutInput(db: Db, memberId: number, productIds: number[]) {
   return { products, items: items.filter((i): i is typeof i & { productId: number } => i.productId != null), bal, nameOf: new Map(all.map(p => [p.id, p.name])) }
 }
 
+/** Produkt mit gewählter Abo-Laufzeit (applyTerm) */
+type TermedProduct = ProductRow & { onlyPct: boolean }
+
+/** Laufzeiten zur Auswahl im Warenkorb (leer = keine Wahl) */
+const termChoices = (p: ProductRow) => {
+  const terms = subscriptionTerms(p)
+  return terms.length > 1 ? terms.map(t => ({ days: t.days, price: t.price, main: t.main })) : []
+}
+
 const asCheckout = (p: ProductRow): CheckoutProduct => ({
   id: p.id, name: p.name, type: p.type, status: p.status, price: p.price, limitPerMember: p.limitPerMember, stock: p.stock, sold: p.sold,
   requiresProductId: p.requiresProductId, requiresMode: p.requiresMode, availableFrom: p.availableFrom, availableTo: p.availableTo,
@@ -447,12 +471,16 @@ const asCheckout = (p: ProductRow): CheckoutProduct => ({
 
 /** Warenkorb mit Prüfung (dieselbe wie beim Kauf) */
 export async function cartView(db: Db, memberId: number, now = new Date(), coupon: string | null = null) {
-  const cart = await db.select({ productId: s.shopCartItem.productId, addedAt: s.shopCartItem.addedAt }).from(s.shopCartItem)
+  const cart = await db.select({ productId: s.shopCartItem.productId, periodDays: s.shopCartItem.periodDays, addedAt: s.shopCartItem.addedAt }).from(s.shopCartItem)
     .where(eq(s.shopCartItem.memberId, memberId)).orderBy(asc(s.shopCartItem.addedAt))
   const [access, credits, input] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db), checkoutInput(db, memberId, cart.map(c => c.productId))])
   const balance = input.bal?.balance ?? 0
   const available = availableCredits(balance, input.bal?.held ?? 0)
-  const ordered = cart.map(c => input.products.find(p => p.id === c.productId)).filter((p): p is ProductRow => !!p)
+  // Abo-Laufzeit (WUN-35): Preis, Mindestpreis und Tage der gewählten Laufzeit; alles danach rechnet damit
+  const ordered = cart.map((c) => {
+    const p = input.products.find(x => x.id === c.productId)
+    return p ? applyTerm(p, c.periodDays) : null
+  }).filter((p): p is TermedProduct => !!p)
   const pricing = await priceCart(db, memberId, ordered, input.items, coupon, now)
   const check = checkCheckout(ordered.map(asCheckout), {
     today: today(now), rankOk: access.rankOk, steamOk: access.steamOk, account: !!input.bal, balance, available, items: input.items,
@@ -467,6 +495,8 @@ export async function cartView(db: Db, memberId: number, now = new Date(), coupo
       return {
         productId: p.id, name: p.name, type: p.type, price: l.price, listPrice: p.price, trialDays: l.trialDays, periodDays: p.periodDays, confirm: p.confirm,
         discountNote: l.trialDays ? '' : pl.note, error: check.productErrors[p.id] ?? null,
+        /** Wählbare Laufzeiten mit Listenpreis (leer = keine Wahl) */
+        terms: termChoices(input.products.find(x => x.id === p.id)!),
       }
     }),
     total: check.total,
@@ -487,7 +517,7 @@ export async function cartView(db: Db, memberId: number, now = new Date(), coupo
  * `expect` = Produkt-IDs, die die Person gesehen hat; weicht der Korb ab, wird nichts gekauft.
  */
 export async function checkout(db: Db, memberId: number, expect: number[], now = new Date(), opts: { coupon?: string | null, total?: number } = {}) {
-  const cart = await db.select({ productId: s.shopCartItem.productId }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
+  const cart = await db.select({ productId: s.shopCartItem.productId, periodDays: s.shopCartItem.periodDays }).from(s.shopCartItem).where(eq(s.shopCartItem.memberId, memberId))
   const ids = cart.map(c => c.productId)
   if ([...ids].sort().join(',') !== [...expect].sort().join(',')) throw new ServiceError('Der Warenkorb hat sich geändert. Bitte noch einmal prüfen.', 409)
   const [access, credits] = await Promise.all([shopAccess(db, memberId), loadCreditsSettings(db)])
@@ -499,7 +529,10 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
     const input = await checkoutInput(tx, memberId, ids)
     // Gesamtstückzahl: Produkte sperren, damit zwei Käufer nicht das letzte Stück bekommen
     if (ids.length) await tx.select({ id: s.shopProduct.id }).from(s.shopProduct).where(inArray(s.shopProduct.id, ids)).for('update')
-    const products = ids.map(id => input.products.find(p => p.id === id)).filter((p): p is ProductRow => !!p)
+    const products = cart.map((c) => {
+      const p = input.products.find(x => x.id === c.productId)
+      return p ? applyTerm(p, c.periodDays) : null
+    }).filter((p): p is TermedProduct => !!p)
     // Aktionen (Stückzahl) und Gutschein sperren, dann Preise unter Sperre neu rechnen
     await tx.select({ id: s.shopDiscount.id }).from(s.shopDiscount).where(and(eq(s.shopDiscount.kind, 'offer'), eq(s.shopDiscount.active, true))).for('update')
     if (opts.coupon) await tx.select({ id: s.shopCoupon.id }).from(s.shopCoupon).where(eq(s.shopCoupon.code, normalizeCode(opts.coupon))).for('update')
@@ -534,6 +567,7 @@ export async function checkout(db: Db, memberId: number, expect: number[], now =
         purchaseId, memberId, productId: p.id, name: p.name, type: p.type, price: line.price, listPrice: p.price, discountNote: line.trialDays ? '' : pl.note,
         status: pending ? 'pending' : 'active',
         classNames: classes.get(p.id) ?? [], scope: p.scope, scopeClasses: p.scopeClasses, alwaysAllowed: p.alwaysAllowed, trial: line.trialDays > 0,
+        periodDays: p.type === 'subscription' && p.onlyPct ? p.periodDays : null,
         autoRenew: true, confirmBy: pending ? plusDays(now, p.confirmDays) : null, startedAt: pending ? null : now,
         expiresAt: !pending && p.type === 'subscription' ? plusDays(now, line.trialDays || p.periodDays || 30) : null, createdAt: now,
       })

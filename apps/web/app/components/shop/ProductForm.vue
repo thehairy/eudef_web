@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DEFAULT_REQUEST_TERMS, PRODUCT_TYPES, type ProductDraft, type RequestTerms, WEAPON_POOLS } from '@eudef/domain'
+import { DEFAULT_REQUEST_TERMS, PERIOD_OPTION_LIMITS, PRODUCT_TYPES, type ProductDraft, type RequestTerms, subscriptionTerms, WEAPON_POOLS } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 /*
@@ -28,6 +28,18 @@ const blank = (): ProductDraft => ({
 })
 const d = ref<ProductDraft>(JSON.parse(JSON.stringify(props.initial ?? blank())) as ProductDraft)
 if (d.value.periodDays == null) d.value.periodDays = 30
+if (!d.value.periodOptions) d.value.periodOptions = []
+/* WUN-35: weitere Abo-Laufzeiten; Vorschau rechnet wie der Server (subscriptionTerms) */
+const termOptions = computed(() => (d.value.periodOptions ?? []).filter(o => Number.isInteger(o.days) && o.days > 0 && Number.isInteger(o.pct)))
+const termPreview = computed(() => subscriptionTerms({ type: 'subscription', price: toInt(n.price) ?? 0, periodDays: d.value.periodDays, periodOptions: termOptions.value }))
+function addTerm() {
+  const main = d.value.periodDays ?? 30
+  const used = new Set([main, ...(d.value.periodOptions ?? []).map(o => o.days)])
+  const days = [30, 90, 180, 365, 7, 14, 60].find(x => !used.has(x)) ?? main * 2
+  d.value.periodOptions = [...(d.value.periodOptions ?? []), { days, pct: days > main ? -10 : 10 }]
+}
+const perDay = (price: number, days: number) => (days ? (price / days).toLocaleString('de-DE', { maximumFractionDigits: 2 }) : '–')
+const pctText = (pct: number) => (pct === 0 ? '±0 %' : `${pct > 0 ? '+' : '−'}${Math.abs(pct)} %`)
 /* Anfrage-Bedingungen (Individuell und Dienstleistung); leere Runden/Frist = Shop-Einstellung */
 const terms = reactive<RequestTerms>(JSON.parse(JSON.stringify(d.value.terms ?? DEFAULT_REQUEST_TERMS)) as RequestTerms)
 const tn = reactive({ maxRounds: terms.maxRounds?.toString() ?? '', deadlineDays: terms.deadlineDays?.toString() ?? '', providerId: terms.providerId?.toString() ?? '' })
@@ -135,6 +147,7 @@ async function save() {
     limitPerMember: toInt(n.limitPerMember),
     stock: toInt(n.stock),
     periodDays: d.value.type === 'subscription' ? d.value.periodDays : null,
+    periodOptions: d.value.type === 'subscription' ? (d.value.periodOptions ?? []).map(o => ({ days: Number(o.days), pct: Number(o.pct) || 0 })) : [],
     availableFrom: d.value.availableFrom || null,
     availableTo: d.value.availableTo || null,
     terms: isRequest.value
@@ -563,7 +576,7 @@ const arma = computed(() => d.value.type !== 'service')
         <EuLabel>ABO</EuLabel>
         <div class="flex flex-wrap items-end gap-3">
           <EuField
-            label="Laufzeit (Tage), Preis gilt je Laufzeit"
+            label="Hauptlaufzeit (Tage), der Preis gilt für sie"
             class="w-64"
           >
             <EuInput
@@ -605,6 +618,110 @@ const arma = computed(() => d.value.type !== 'service')
               </option>
             </EuInput>
           </EuField>
+        </div>
+        <div
+          class="flex flex-col gap-2"
+          data-testid="product-terms"
+        >
+          <span class="text-[12px] text-ink-muted">
+            Weitere Laufzeiten: Preis der Hauptlaufzeit anteilig nach Tagen, dann der Faktor (−20 = 20 % günstiger je Tag,
+            +25 = 25 % teurer), auf ganze {{ currency }} gerundet. Mitglieder wählen beim Kauf; Verlängerungen bleiben bei
+            der gewählten Laufzeit.
+          </span>
+          <div
+            v-for="(o, i) in d.periodOptions"
+            :key="i"
+            class="flex flex-wrap items-end gap-2"
+          >
+            <EuField
+              label="Tage"
+              class="w-28"
+            >
+              <EuInput
+                v-model.number="o.days"
+                type="number"
+                min="1"
+                :data-testid="`product-term-days-${i}`"
+              />
+            </EuField>
+            <EuField
+              label="Faktor (%)"
+              class="w-28"
+            >
+              <EuInput
+                v-model.number="o.pct"
+                type="number"
+                :min="PERIOD_OPTION_LIMITS.pctMin"
+                :max="PERIOD_OPTION_LIMITS.pctMax"
+                :data-testid="`product-term-pct-${i}`"
+              />
+            </EuField>
+            <EuButton
+              size="s"
+              variant="ghost"
+              :data-testid="`product-term-remove-${i}`"
+              @click="d.periodOptions!.splice(i, 1)"
+            >
+              Entfernen
+            </EuButton>
+          </div>
+          <div>
+            <EuButton
+              size="s"
+              variant="secondary"
+              :disabled="(d.periodOptions?.length ?? 0) >= PERIOD_OPTION_LIMITS.count"
+              data-testid="product-term-add"
+              @click="addTerm"
+            >
+              Laufzeit hinzufügen
+            </EuButton>
+          </div>
+          <table
+            v-if="termPreview.length > 1"
+            class="w-full max-w-xl border-collapse text-[13px]"
+            data-testid="product-term-preview"
+          >
+            <thead>
+              <tr class="text-left font-mono text-[10px] tracking-[0.12em] text-ink-muted uppercase">
+                <th class="py-1.5 pr-3 font-medium">
+                  Vorschau
+                </th>
+                <th class="py-1.5 pr-3 font-medium">
+                  Faktor
+                </th>
+                <th class="py-1.5 pr-3 text-right font-medium">
+                  Preis
+                </th>
+                <th class="py-1.5 text-right font-medium">
+                  je Tag
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr
+                v-for="t in termPreview"
+                :key="t.days"
+                class="border-t border-line"
+                data-testid="product-term-row"
+              >
+                <td class="py-1.5 pr-3">
+                  {{ t.days }} Tage<span
+                    v-if="t.main"
+                    class="text-ink-muted"
+                  > · Hauptlaufzeit</span>
+                </td>
+                <td class="py-1.5 pr-3 font-mono text-ink-soft">
+                  {{ t.main ? '–' : pctText(t.pct) }}
+                </td>
+                <td class="py-1.5 pr-3 text-right font-mono tabular-nums">
+                  {{ t.price.toLocaleString('de-DE') }} {{ currency }}
+                </td>
+                <td class="py-1.5 text-right font-mono text-ink-soft tabular-nums">
+                  {{ perDay(t.price, t.days) }}
+                </td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </section>
 
