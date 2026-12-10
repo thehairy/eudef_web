@@ -162,6 +162,8 @@ export async function pastOperations(db: Db, opts: { offset?: number, limit?: nu
   const [{ total } = { total: 0 }] = await db.select({ total: count() }).from(s.operation).where(where)
   const rows = await db.select({
     id: s.operation.id,
+    /** Mission aus dem Portal; null = importierter Einsatz (lässt sich nicht als Entwurf kopieren) */
+    missionId: s.operation.missionId,
     eventNo: s.operation.eventNo,
     type: s.operation.type,
     title: s.operation.title,
@@ -522,6 +524,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       end: manage && canEndEarly(st.m, now),
       ownTemplates: v.permissions.includes('slots.own'),
       resubmit: st.m.status === 'rejected' && (st.m.createdById === v.memberId || v.permissions.includes('mission.manage')),
+      /** Mission als neuen Entwurf kopieren (wer Missionen erstellen darf) */
+      copyDraft: v.permissions.includes('mission.create'),
       /** Mission samt Einsatz löschen (nur Superuser) */
       deleteEvent: !!v.isSuperuser,
     },

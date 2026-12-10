@@ -5,6 +5,8 @@
  * „Mission veröffentlichen“. Mit ?von=<id> wird eine abgelehnte Mission überarbeitet und erneut eingereicht.
  * Neue Missionen werden beim Bearbeiten automatisch als Entwurf gespeichert (?entwurf=<id>), auch beim Verlassen der
  * Seite; die Entwürfe stehen unter „Missionen“ und werden beim Veröffentlichen gelöscht.
+ * Mit ?kopie=<id> wird eine bestehende Portal-Mission (z. B. eine alte) als neuer Entwurf übernommen: alles außer
+ * Termin, UPs und Anmeldestart; Zeus und Missionsbauer sind wie bei einer neuen Mission man selbst.
  */
 import type { StoredGroup } from '@eudef/db'
 import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
@@ -19,6 +21,8 @@ const toast = useToast()
 const { me } = useAuth()
 const myId = computed(() => (me.value && 'member' in me.value ? me.value.member?.id ?? null : null))
 const fromId = computed(() => Number(route.query.von) || null)
+/* Kopie einer bestehenden Mission als neuer Entwurf; nur beim ersten Laden, danach steht ?entwurf in der Adresse */
+const copyId = fromId.value || route.query.entwurf ? null : Number(route.query.kopie) || null
 
 const { data: lists, refresh: refreshLists } = await useFetch('/api/missions/wizard', { key: 'mission-wizard' })
 const details = ref<DetailsModel>(emptyDetails())
@@ -89,17 +93,26 @@ else if (lists.value && !fromId.value) {
   details.value.builderId = myId.value
   details.value.loadoutId = lists.value.loadouts[0]?.id ?? null
 }
-if (fromId.value) {
+/* Abgelehnte Mission überarbeiten (?von) oder Mission als neuen Entwurf kopieren (?kopie) */
+const copySource = ref<{ title: string, eventNo: number | null } | null>(null)
+const copyFailed = ref(false)
+const sourceId = fromId.value ?? copyId
+if (sourceId) {
+  const copy = !fromId.value
   const [page, raw] = await Promise.all([
-    $fetch(`/api/missions/${fromId.value}`).catch(() => null),
-    $fetch(`/api/missions/${fromId.value}/slots`).catch(() => null),
+    $fetch(`/api/missions/${sourceId}`).catch(() => null),
+    $fetch(`/api/missions/${sourceId}/slots`).catch(() => null),
   ])
+  if (copy && !(page && raw)) copyFailed.value = true
   if (page && raw) {
+    if (copy) copySource.value = { title: page.title, eventNo: page.eventNo }
     details.value = {
-      type: page.type, title: page.title, date: berlinDay(page.startsAt), start: berlinTime(page.startsAt), end: berlinTime(page.endsAt),
-      up1: berlinLocal(page.ups[0]), up2: berlinLocal(page.ups[1]), signupOpensAt: berlinLocal(page.signupOpensAt),
-      mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, modsetVersion: page.modsetVersion, gameServerId: page.gameServerId, dlcIds: page.dlcs.map(d => d.id),
-      zeusIds: page.zeus.slice(0, 1).map(z => z.id), builderId: page.builder?.id ?? null,
+      ...emptyDetails(),
+      type: page.type, title: copy ? `${page.title} (Kopie)` : page.title, date: copy ? '' : berlinDay(page.startsAt), start: berlinTime(page.startsAt), end: berlinTime(page.endsAt),
+      up1: copy ? '' : berlinLocal(page.ups[0]), up2: copy ? '' : berlinLocal(page.ups[1]), signupOpensAt: copy ? '' : berlinLocal(page.signupOpensAt),
+      mapId: page.map.id, mapName: page.map.id ? '' : page.map.name, loadoutId: page.loadout?.id ?? null, modsetVersion: copy ? '' : page.modsetVersion, gameServerId: page.gameServerId, dlcIds: page.dlcs.map(d => d.id),
+      ...(copy ? { announceNote: page.announceNote, reminderNote: page.reminderNote, reminder2Note: page.reminder2Note } : {}),
+      zeusIds: copy ? (myId.value ? [myId.value] : []) : page.zeus.slice(0, 1).map(z => z.id), builderId: copy ? myId.value : page.builder?.id ?? null,
       training: page.training ? { areaId: page.training.areaId, trainerId: page.training.trainerId, contents: [...page.training.contents], skills: page.training.skills.map(k => ({ ...k })) } : null,
       schedule: page.schedule ? page.schedule.map(s => ({ ...s })) : null,
     }
@@ -140,7 +153,10 @@ async function saveDraft() {
       draftSavedAt.value = new Date(r.updatedAt)
       if (!draftId.value) {
         draftId.value = r.id
-        if (route.path === '/portal/missionen/neu') await navigateTo({ query: { ...route.query, entwurf: String(r.id) } }, { replace: true })
+        if (route.path === '/portal/missionen/neu') {
+          const { kopie: _, ...query } = route.query
+          await navigateTo({ query: { ...query, entwurf: String(r.id) } }, { replace: true })
+        }
       }
     }
     catch (e) {
@@ -173,6 +189,12 @@ if (!fromId.value) {
     window.addEventListener('pagehide', flush)
     // Was die Formulare beim Aufbau selbst setzen, ist noch keine Änderung: bloßes Öffnen legt keinen Entwurf an
     void nextTick(() => {
+      // Kopie einer Mission: gleich als Entwurf anlegen, damit sie unter „Meine Entwürfe“ steht
+      if (copySource.value && !draftId.value) {
+        savedSig = ''
+        void saveDraft()
+        return
+      }
       if (!draftTimer) return
       clearTimeout(draftTimer)
       draftTimer = null
@@ -294,6 +316,22 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
       data-testid="draft-missing"
     >
       Diesen Entwurf gibt es nicht mehr (veröffentlicht oder gelöscht). Du startest eine neue Mission.
+    </EuNotice>
+    <EuNotice
+      v-if="copySource"
+      variant="info"
+      class="mb-5"
+      data-testid="copy-notice"
+    >
+      Kopie von {{ copySource.eventNo ? `#${copySource.eventNo} ` : '' }}„{{ copySource.title }}“: Slotliste, Briefing und Eckdaten sind übernommen, als Entwurf gespeichert. Leg noch Datum, UPs und Anmeldestart fest.
+    </EuNotice>
+    <EuNotice
+      v-if="copyFailed"
+      variant="warn"
+      class="mb-5"
+      data-testid="copy-missing"
+    >
+      Diese Mission lässt sich nicht kopieren (gelöscht oder für dich nicht sichtbar). Du startest eine neue Mission.
     </EuNotice>
     <EuNotice
       v-if="lists?.aarBlock"
