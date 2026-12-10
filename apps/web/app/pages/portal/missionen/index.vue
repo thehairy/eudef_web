@@ -258,7 +258,7 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
           <thead>
             <tr class="text-left">
               <th
-                v-for="h in ['Datum', 'Einsatz', 'Karte', 'Zeus', 'Teiln.']"
+                v-for="h in ['Datum', 'Einsatz', 'Karte', 'Zeus', 'Teiln.', ...(data?.canCreate ? [''] : [])]"
                 :key="h"
                 class="border-b border-line px-5 py-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
               >
@@ -309,10 +309,25 @@ const cards = computed(() => [...(data.value?.waiting ?? []), ...(data.value?.up
               <td class="px-5 py-3 font-mono">
                 {{ p.participants }}
               </td>
+              <td
+                v-if="data?.canCreate"
+                class="px-5 py-2 text-right"
+              >
+                <EuButton
+                  v-if="p.missionId"
+                  size="s"
+                  variant="ghost"
+                  :to="`/portal/missionen/neu?kopie=${p.missionId}`"
+                  title="Slotliste, Briefing und Eckdaten in einen neuen Entwurf übernehmen"
+                  :data-testid="`past-copy-${p.id}`"
+                >
+                  Als Entwurf kopieren
+                </EuButton>
+              </td>
             </tr>
             <tr v-if="!past.length">
               <td
-                colspan="5"
+                :colspan="data?.canCreate ? 6 : 5"
                 class="px-5 py-4 text-ink-muted"
               >
                 {{ pastQuery.trim() ? 'Kein vergangener Einsatz passt zur Suche.' : 'Noch keine vergangenen Einsätze.' }}

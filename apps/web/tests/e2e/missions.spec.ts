@@ -103,6 +103,22 @@ test.describe('Missionen', () => {
     await page.goto('/portal/missionen')
     await expect(page.getByTestId('mission-create')).toBeVisible()
     await expect(page.getByTestId('mission-drafts')).toHaveCount(0)
+
+    // Bestehende Mission als neuen Entwurf kopieren: Termin leer, Kopie sofort unter „Meine Entwürfe“
+    await page.getByRole('link', { name: `${title} Teil 1` }).first().click()
+    await page.getByTestId('mission-actions').click()
+    await page.getByTestId('mission-copy-draft').click()
+    await expect(page.getByTestId('copy-notice')).toBeVisible()
+    await expect(page).toHaveURL(/entwurf=\d+/)
+    await expect(page).not.toHaveURL(/kopie=/)
+    await expect(page.getByTestId('mission-title')).toHaveValue(`${title} Teil 1 (Kopie)`)
+    await expect(page.getByTestId('mission-date')).toHaveValue('')
+    await page.getByRole('link', { name: 'Alle Missionen' }).click()
+    const copied = page.getByTestId('mission-draft').filter({ hasText: `${title} Teil 1 (Kopie)` })
+    await expect(copied).toBeVisible()
+    await copied.getByTestId('draft-delete').click()
+    await copied.getByTestId('draft-delete-confirm').click()
+    await expect(page.getByTestId('mission-drafts')).toHaveCount(0)
   })
 
   test('Zusagen, Slot nehmen, mit zwei Klicks austragen; Slot-Protokoll (MI-10, MI-14, MI-16, MI-19)', async ({ page }, info) => {
