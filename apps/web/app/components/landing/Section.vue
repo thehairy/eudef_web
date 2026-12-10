@@ -3,7 +3,7 @@
  * Ein Baustein der Landingpage außer dem Kopfbereich (06.10). Kopf (Kennzeile + Überschrift) und Hintergrund
  * sind für alle gleich; der Inhalt hängt von Art und Layout-Variante ab. Alles nur mit Design-System-Tokens.
  */
-import { type LandingBlock, safeLandingHref } from '@eudef/domain'
+import { formatEuro, type LandingBlock, safeLandingHref } from '@eudef/domain'
 import { landingImageUrl, paragraphs, type LandingSources } from '~/utils/landing'
 
 const props = defineProps<{ block: LandingBlock, src: LandingSources }>()
@@ -475,6 +475,49 @@ const quotes = computed(() => (v.value === 'gross' ? b.value.items.slice(0, 1) :
         >
           <span class="font-display text-[56px] font-bold leading-none">{{ src.live.online.ingame }}</span>
           <span class="text-[14px] text-ink-muted">gerade im Einsatz</span>
+        </div>
+      </div>
+
+      <!-- Spendenziel -->
+      <div
+        v-else-if="b.type === 'donations' && src.live.donations"
+        class="flex flex-col gap-4 rounded-md border border-line bg-surface-200 px-6 py-5"
+        data-testid="landing-donations"
+      >
+        <p
+          v-if="f.text"
+          class="m-0 max-w-[720px] text-ink-soft whitespace-pre-line"
+        >
+          {{ f.text }}
+        </p>
+        <div class="flex flex-wrap items-baseline justify-between gap-3">
+          <span class="font-mono text-[12px] uppercase tracking-wider text-ink-muted">Spendenziel {{ src.live.donations.label }}</span>
+          <span class="font-display text-[32px] font-bold leading-none">
+            {{ formatEuro(src.live.donations.counted) }} <span class="text-[18px] font-normal text-ink-muted">von {{ formatEuro(src.live.donations.goal) }}</span>
+          </span>
+        </div>
+        <div
+          class="h-3 overflow-hidden rounded-full bg-bg-deep"
+          role="progressbar"
+          :aria-valuenow="Math.min(100, src.live.donations.pct)"
+          aria-valuemin="0"
+          aria-valuemax="100"
+          :aria-label="`Spendenziel zu ${src.live.donations.pct} % erreicht`"
+        >
+          <div
+            class="h-full rounded-full"
+            :class="src.live.donations.reached ? 'bg-ok-text' : 'bg-accent'"
+            :style="{ width: `${Math.min(100, src.live.donations.pct)}%` }"
+          />
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <span class="text-[14px] text-ink-muted">{{ src.live.donations.reached ? 'Ziel erreicht. Danke!' : `${src.live.donations.pct} % erreicht` }}</span>
+          <EuButton
+            variant="primary"
+            to="/portal/bibliothek?reiter=spenden"
+          >
+            {{ f.button || 'Im Portal spenden' }}
+          </EuButton>
         </div>
       </div>
     </div>

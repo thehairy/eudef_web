@@ -665,4 +665,75 @@ test.describe('Credits', () => {
       })
     }
   })
+
+  test('Spenden: Superuser richtet ein und trägt ein, Mitglied sieht Ziel und eigene Spende', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    await withDb(async (db) => {
+      await db.delete(s.setting).where(eq(s.setting.key, 'donations'))
+      await db.delete(s.donation).where(eq(s.donation.memberId, shopper.memberId!))
+    })
+    const SHOTS_SHOP = process.env.SHOP_SHOTS_DIR
+    try {
+      await login(page, 'shopkeeper', info)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key: 'shop.donations', stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: shopper.memberId } })).status()).toBe(200)
+
+      // Einstellungen: Empfänger, Knopf, Ziel 50 €, Bonus
+      await page.goto('/portal/admin/spenden?reiter=einstellungen')
+      await page.getByTestId('donations-enabled').click()
+      await page.getByTestId('donations-settings-save').click()
+      await expect(toast(page, /Geld bekommt/)).toBeVisible()
+      await page.getByTestId('donations-recipient').fill('Erfundene Vereinskasse')
+      await page.getByTestId('donations-button-add').click()
+      await page.getByTestId('donations-button-label').fill('5 € spenden')
+      await page.getByTestId('donations-button-url').fill('https://www.paypal.me/erfunden/5')
+      await page.getByTestId('donations-goal-amount').fill('50')
+      await page.getByTestId('donations-bonus-enabled').click()
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/spenden-einstellungen.png`, fullPage: true })
+      await page.getByTestId('donations-settings-save').click()
+      await expect(toast(page, 'Einstellungen gespeichert.')).toBeVisible()
+
+      // Eingang: 30 € von der Testperson, Gebühr wird vorgeschlagen
+      await page.getByTestId('donations-tab-eingaenge').click()
+      await page.getByTestId('donation-member').selectOption(String(shopper.memberId))
+      await page.getByTestId('donation-amount').fill('30')
+      await page.getByTestId('donation-amount').blur()
+      await expect(page.getByTestId('donation-fee')).toHaveValue('1,10')
+      await page.getByTestId('donation-save').click()
+      await expect(toast(page, /^Gespeichert\.$/)).toBeVisible()
+      const row = page.getByTestId('donation-row').filter({ hasText: shopper.callsign })
+      await expect(row).toContainText('30 €')
+      await expect(row).toContainText('anonym')
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/spenden-eingaenge.png`, fullPage: true })
+      await page.getByTestId('donations-tab-ziele').click()
+      await expect(page.getByTestId('donations-goal')).toContainText('60 %')
+
+      // Mitglied: Ziel, Knopf, eigene Spende, Zustimmung zur Nennung
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      expect((await page.request.get('/api/admin/donations')).status()).toBe(403)
+      await page.goto('/portal')
+      await expect(page.getByTestId('donations-dashboard')).toContainText('30 € von 50 €')
+      await page.goto('/portal/bibliothek?reiter=spenden')
+      const card = page.getByTestId('donations-library')
+      await expect(card.getByTestId('donations-progress')).toHaveText('30 € von 50 €')
+      await expect(card.getByTestId('donations-button')).toHaveAttribute('href', 'https://www.paypal.me/erfunden/5')
+      await expect(card.getByTestId('donations-bonus')).toContainText('200 %')
+      await expect(card.getByTestId('donation-mine')).toContainText('30 €')
+      await card.getByTestId('donation-named').click()
+      await expect(toast(page, 'Du wirst beim Spendenziel genannt.')).toBeVisible()
+      await expect(card.getByTestId('donations-donors')).toContainText(shopper.callsign)
+      if (SHOTS_SHOP) await page.screenshot({ path: `${SHOTS_SHOP}/spenden-bibliothek.png`, fullPage: true })
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(eq(s.setting.key, 'donations'))
+        await db.delete(s.donation).where(eq(s.donation.memberId, shopper.memberId!))
+        await db.delete(s.featureFlag).where(eq(s.featureFlag.key, 'shop.donations'))
+        await db.delete(s.featureTester).where(eq(s.featureTester.memberId, shopper.memberId!))
+      })
+    }
+  })
 })

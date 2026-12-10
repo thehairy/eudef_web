@@ -611,6 +611,7 @@ watch(() => [cart.value?.lines.length, cart.value?.total], () => {
             </div>
           </EuCard>
         </div>
+        <ShopDonations place="shop" />
       </template>
     </div>
   </PortalPage>

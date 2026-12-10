@@ -453,3 +453,28 @@ export const shopGift = mysqlTable('shop_gift', {
   index('shop_gift_from_idx').on(t.fromId, t.createdAt),
   index('shop_gift_status_idx').on(t.status, t.expiresAt),
 ])
+
+/*
+ * Punkteshop, Paket 6: Spenden. Ein Superuser trägt jeden Eingang ein (Betrag und Gebühr in Cent). Spenden kaufen
+ * nichts; sie zählen nur für das Spendenziel. Ohne Mitglied = nicht zugeordnet; namentlich gedankt wird nur mit
+ * Zustimmung (named), die das Mitglied selbst ändern kann. Beim Löschen eines Mitglieds bleibt der Betrag ohne Namen.
+ */
+export const donation = mysqlTable('donation', {
+  id: pk(),
+  memberId: fk().references(() => member.id, { onDelete: 'set null' }),
+  amount: int({ unsigned: true }).notNull(),
+  fee: int({ unsigned: true }).notNull().default(0),
+  receivedOn: day().notNull(),
+  method: mysqlEnum(['paypal', 'transfer', 'other']).notNull().default('paypal'),
+  /** z. B. Transaktionsnummer von PayPal; eindeutig, damit nichts doppelt eingetragen wird */
+  reference: varchar({ length: 64 }),
+  named: flag(),
+  note: varchar({ length: 500 }).notNull().default(''),
+  createdById: fk().references(() => member.id, { onDelete: 'set null' }),
+  createdAt: createdAt(),
+  updatedAt: updatedAt(),
+}, t => [
+  uniqueIndex('donation_reference_uq').on(t.reference),
+  index('donation_received_idx').on(t.receivedOn),
+  index('donation_member_idx').on(t.memberId),
+])

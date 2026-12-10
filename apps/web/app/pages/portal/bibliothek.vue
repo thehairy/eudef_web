@@ -3,26 +3,28 @@
  * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
  * Anfragen (individuelle Items und Dienstleistungen verhandeln und verfolgen; Schalter shop.requests),
  * Geschenke (annehmen, ablehnen, Credits verschenken; Schalter shop.gifts), Kontoauszug (Buchungen und Vormerkungen)
- * und Meilensteine mit eigenem Fortschritt. Sichtbar mit dem Schalter shop.credits.
+ * und Meilensteine mit eigenem Fortschritt (Schalter shop.credits) sowie Spenden (Schalter shop.donations).
  */
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Meine Bibliothek · EUDEF', robots: 'noindex' })
 
-const on = useFeature('shop.credits')
+const credits = useFeature('shop.credits')
+const donations = useFeature('shop.donations')
+const on = computed(() => credits.value || donations.value)
 const shop = useFeature('shop.catalog')
 const requests = useFeature('shop.requests')
 const gifts = useFeature('shop.gifts')
 const route = useRoute()
 const router = useRouter()
-type Tab = 'items' | 'anfragen' | 'geschenke' | 'konto' | 'meilensteine'
+type Tab = 'items' | 'anfragen' | 'geschenke' | 'konto' | 'meilensteine' | 'spenden'
 const tabs = computed(() => [
   ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
   ...(shop.value && requests.value ? [{ key: 'anfragen' as const, label: 'Anfragen' }] : []),
   ...(gifts.value ? [{ key: 'geschenke' as const, label: 'Geschenke' }] : []),
-  { key: 'konto' as const, label: 'Kontoauszug' },
-  { key: 'meilensteine' as const, label: 'Meilensteine' },
+  ...(credits.value ? [{ key: 'konto' as const, label: 'Kontoauszug' }, { key: 'meilensteine' as const, label: 'Meilensteine' }] : []),
+  ...(donations.value ? [{ key: 'spenden' as const, label: 'Spenden' }] : []),
 ])
-const tab = ref<Tab>(tabs.value.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : tabs.value[0]!.key)
+const tab = ref<Tab>(tabs.value.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : tabs.value[0]?.key ?? 'konto')
 watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
 </script>
 
@@ -60,7 +62,11 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           v-else-if="tab === 'konto'"
           url="/api/credits/statement"
         />
-        <CreditsMyMilestones v-else />
+        <ShopDonations
+          v-else-if="tab === 'spenden'"
+          place="library"
+        />
+        <CreditsMyMilestones v-else-if="tab === 'meilensteine'" />
       </template>
     </div>
   </PortalPage>

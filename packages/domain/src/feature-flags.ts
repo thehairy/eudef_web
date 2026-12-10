@@ -90,6 +90,13 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.donations',
+    title: 'Punkteshop: Spenden',
+    description: 'Spendenziel mit Fortschritt und Spenden-Knöpfen auf Dashboard und Shop (je nach Einstellung) und unter Meine Bibliothek der Reiter Spenden. Der Baustein „Spendenziel“ der Startseite erscheint nur, wenn der Schalter für alle gilt. Adminpanel › Shop › Spenden (Superuser) hängt nicht an diesem Schalter.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -169,6 +176,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
+  { key: 'shop.donations', path: /^\/api\/donations(?:\?|\/|$)/ },
   // vor shop.catalog: der erste Treffer zählt
   { key: 'shop.requests', path: /^\/api\/shop\/requests(?:\?|\/|$)/ },
   { key: 'shop.gifts', path: /^\/api\/shop\/gifts(?:\?|\/|$)/ },

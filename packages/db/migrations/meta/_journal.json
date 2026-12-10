@@ -631,6 +631,13 @@
       "when": 1796864687740,
       "tag": "0092_shop_promos",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "5",
+      "when": 1796866249467,
+      "tag": "0093_donations",
+      "breakpoints": true
     }
   ]
 }
