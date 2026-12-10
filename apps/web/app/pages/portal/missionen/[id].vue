@@ -118,6 +118,7 @@ const actions = computed(() => {
     list.push({ key: 'guest', label: 'Gastansicht öffnen', testid: 'guest-view', to: `/einsatz/${x.id}` })
     list.push({ key: 'copy', label: guestCopied.value ? 'Link kopiert' : 'Link für Gäste kopieren', icon: guestCopied.value ? 'check' : undefined, testid: 'guest-link-copy' })
   }
+  if (x.perms.copyDraft) list.push({ key: 'draft', label: 'Als Entwurf kopieren', testid: 'mission-copy-draft', to: `/portal/missionen/neu?kopie=${x.id}` })
   if (x.perms.editDetails && !details.value) list.push({ key: 'edit', label: 'Event-Details bearbeiten', icon: 'pencil', testid: 'details-edit' })
   if (x.perms.end && !ending.value) list.push({ key: 'end', label: '■ Mission beenden', testid: 'mission-end' })
   if (x.perms.deleteEvent && !deleting.value) list.push({ key: 'delete', label: 'Event löschen', testid: 'mission-delete', danger: true })
@@ -128,6 +129,12 @@ async function runAction(key: string, e: MouseEvent) {
     e.preventDefault()
     actionsOpen.value = false
     await navigateTo(`/einsatz/${m.value!.id}`)
+    return
+  }
+  if (key === 'draft') {
+    e.preventDefault()
+    actionsOpen.value = false
+    await navigateTo(`/portal/missionen/neu?kopie=${m.value!.id}`)
     return
   }
   if (key === 'copy') {
