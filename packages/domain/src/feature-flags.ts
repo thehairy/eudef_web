@@ -55,6 +55,13 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'shop.credits',
+    title: 'Punkteshop: Credits',
+    description: 'Kontostand oben neben der Glocke und der Kontoauszug unter Meine Bibliothek. Gebucht wird unabhängig davon, sobald unter Adminpanel › Shop › Credits der Hauptschalter an ist; dieser Schalter regelt nur, wer es sieht.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -133,6 +140,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'briefing.tacmap', path: /^\/api\/missions\/\d+\/map-preview(?:\?|$)/ },
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
+  { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
 ]
 
 /** Schalter, hinter dem ein API-Pfad liegt (null = keiner) */

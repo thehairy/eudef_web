@@ -10,6 +10,7 @@ import {
 import { announcePromotion } from './discord-announce.ts'
 import { creditedParticipations } from './aar-credit.ts'
 import { calcOr } from './calc-rules.ts'
+import { creditPromotion } from './credits-sources.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -219,6 +220,8 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   await logRecord(db, memberId, input.kind === 'demotion' ? 'DEGRADIERUNG' : 'BEFÖRDERUNG',
     promotionRecordText(input.kind, { from: from?.name ?? '—', to: to.name, reason, by: by ?? undefined, label: input.label }), actor, day)
   if (actor) await db.insert(s.auditLog).values({ actorId: actor.id, action: 'member.rank', entity: 'member', entityId: String(memberId), data: { from: from?.id ?? null, to: to.id, kind: input.kind } })
+  // Punkteshop: Credits beim Erreichen eines höheren Rangs (einmal je Rang; nicht bei Rücknahme einer Degradierung)
+  if (input.kind !== 'demotion' && opts.announce !== 'revert' && !m.dischargedOn && (!from || to.key > from.key)) await creditPromotion(db, memberId, to.id)
   // Systemnachricht im Benachrichtigungscenter (nicht bei Entlassenen)
   if (!m.dischargedOn) {
     await notifyMembers(db, [memberId], {

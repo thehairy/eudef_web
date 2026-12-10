@@ -475,7 +475,7 @@ export function sanctionLevelOf(perms: readonly PermissionKey[], missionZeus = f
 }
 
 /** Wirkung einer Strafe aus dem Katalog */
-export type PenaltyEffect = 'none' | 'hE' | 'hA' | 'degrade' | 'ban' | 'noup' | 'expel' | 'rlock' | 'roles' | 'ingame'
+export type PenaltyEffect = 'none' | 'hE' | 'hA' | 'degrade' | 'ban' | 'noup' | 'expel' | 'rlock' | 'roles' | 'ingame' | 'credits'
 
 export const PENALTY_EFFECTS: { key: PenaltyEffect, text: string }[] = [
   { key: 'none', text: 'nur Akteneintrag' },
@@ -488,6 +488,8 @@ export const PENALTY_EFFECTS: { key: PenaltyEffect, text: string }[] = [
   { key: 'rlock', text: 'Rangsperre bis Datum' },
   { key: 'roles', text: 'sperrt einzelne Rollen' },
   { key: 'ingame', text: 'nur im Spiel (Zeus)' },
+  /* Punkteshop: Strafe E10, darf ins Minus führen */
+  { key: 'credits', text: 'zieht Credits ab' },
 ]
 
 export function isPenaltyEffect(v: string): v is PenaltyEffect {
@@ -505,6 +507,8 @@ export interface PenaltyParams {
   events?: number
   roleIds?: number[]
   rankId?: number
+  /** E10: abgezogene Credits */
+  credits?: number
 }
 
 /** „E1 Abzug Eventzeit: 2 h Kern-Infanterie“ (Demo `penText`) */
@@ -517,6 +521,7 @@ export function penaltyText(p: PenaltyParams, names: { penalty: (code: string) =
   if (p.events) t += `: ${p.events} ${p.events === 1 ? 'Event' : 'Events'}`
   if (p.roleIds?.length) t += ` (${p.roleIds.map(names.role).join(', ')})`
   if (p.rankId != null) t += ` → ${names.rank(p.rankId)}`
+  if (p.credits) t += `: ${p.credits} Credits`
   return t
 }
 
@@ -545,6 +550,8 @@ export interface AutoPenalty {
   frac?: number
   weeks?: number
   days?: number
+  /** E10: fester Abzug */
+  credits?: number
 }
 
 export function autoPenaltyParams(auto: readonly AutoPenalty[], input: { durationHours: number, trainingAreaId: number | null, mainAreaId: number }): PenaltyParams[] {
@@ -556,6 +563,7 @@ export function autoPenaltyParams(auto: readonly AutoPenalty[], input: { duratio
     }
     if (q.weeks) p.weeks = q.weeks
     if (q.days) p.days = q.days
+    if (q.credits) p.credits = q.credits
     return p
   })
 }
