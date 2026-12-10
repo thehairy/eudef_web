@@ -70,6 +70,8 @@ export interface CartPricing {
   lines: Map<number, { listPrice: number, base: PriceResult, couponOff: number, note: string }>
   coupon: { id: number, code: string, title: string, off: number } | null
   couponError: string | null
+  /** Gutschein gibt es und die Person darf ihn jetzt einlösen (auch wenn er auf nichts im Warenkorb passt) */
+  couponValid: boolean
   /** Ersparnis gegenüber den Listenpreisen (ohne Testphase) */
   discount: number
 }
@@ -103,6 +105,7 @@ export async function priceCart(db: Db, memberId: number, products: readonly Pro
   for (const p of products) prices[p.id] = base.get(p.id)!.price
   let coupon: CartPricing['coupon'] = null
   let couponErr: string | null = null
+  let couponValid = false
   let cut: Record<number, number> = {}
   if (code) {
     const c = await findCoupon(db, code)
@@ -110,6 +113,7 @@ export async function priceCart(db: Db, memberId: number, products: readonly Pro
     else {
       const used = await couponUsedBy(db, c.id, memberId)
       couponErr = couponError(couponOf(c), memberId, used, now)
+      couponValid = !couponErr
       if (!couponErr) {
         const res = applyCoupon(products.filter(p => !trial.has(p.id)).map(p => ({ target: targetOf(p, tags), price: prices[p.id]! })), couponOf(c))
         if (!res.off) couponErr = 'Der Gutschein gilt für nichts im Warenkorb.'
@@ -127,7 +131,7 @@ export async function priceCart(db: Db, memberId: number, products: readonly Pro
     return [p.id, { listPrice: p.price, base: b, couponOff: off, note: discountNote(b, coupon, off) }]
   }))
   const discount = products.filter(p => !trial.has(p.id)).reduce((a, p) => a + p.price - prices[p.id]!, 0)
-  return { prices, lines, coupon, couponError: couponErr, discount }
+  return { prices, lines, coupon, couponError: couponErr, couponValid, discount }
 }
 
 export async function findCoupon(db: Db, code: string): Promise<CouponRow | null> {
