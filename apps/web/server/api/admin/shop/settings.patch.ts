@@ -1,0 +1,17 @@
+import { z } from 'zod'
+import { saveShopSettings } from '../../../lib/shop'
+
+const Body = z.object({
+  minRankId: z.number().int().positive().nullable().optional(),
+  requireSteam: z.boolean().optional(),
+  cartReminderHours: z.number().int().min(0).max(720).optional(),
+  renewNoticeDays: z.number().int().min(0).max(60).optional(),
+  removalRefund: z.array(z.object({ days: z.number().int().min(0).max(3650), pct: z.number().int().min(0).max(100) })).max(10).optional(),
+})
+
+/** Shop-Einstellungen speichern (nur Superuser) */
+export default defineEventHandler(async (event) => {
+  const auth = await requireSuperuser(event)
+  const body = await readValidatedBody(event, Body.parse)
+  return runService(() => saveShopSettings(useDb(), actorOf(auth), body))
+})

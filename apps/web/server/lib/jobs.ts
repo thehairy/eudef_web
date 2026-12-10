@@ -14,6 +14,8 @@ import { runChangelogTick } from './changelog-github.ts'
 import { verifyBalances } from './credits.ts'
 import { reconcileCredits, syncSlotHolds } from './credits-sources.ts'
 import { evaluateMilestones } from './credit-rules.ts'
+import { runShopArma } from './shop-arma.ts'
+import { runShopTick } from './shop-library.ts'
 import { pruneQueryLog } from './db-console.ts'
 import { snapshotDbSizes } from './db-usage.ts'
 import type { DiscordRuntime } from './discord-settings.ts'
@@ -187,7 +189,10 @@ export const JOBS: JobDef[] = [
       if (res.written || res.reset || res.moved || res.purged || res.failed) {
         console.info(`[arma:sync] ${res.written} geschrieben, ${res.reset} zurückgesetzt, ${res.moved} umgezogen, ${res.purged} gelöscht, ${res.failed} Fehler`)
       }
-      return res
+      // Punkteshop: gekaufte Items (Spieler-Items) nach dem Rang, damit ein Steam-Wechsel schon umgezogen ist
+      const shop = res.skipped ? null : await runShopArma(db, arma, now)
+      if (shop && (shop.inserted || shop.updated || shop.removed)) console.info(`[arma:sync] Shop: ${shop.inserted} neu, ${shop.updated} geändert, ${shop.removed} entfernt`)
+      return shop ? { ...res, shopInserted: shop.inserted, shopUpdated: shop.updated, shopRemoved: shop.removed } : res
     },
   },
   {
@@ -434,6 +439,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await evaluateMilestones(db, now)
       if (res.paid || res.baselined) console.info(`[credits:milestones] ${res.paid} ausgezahlt (${res.sum}), ${res.baselined} Grundstufen`)
+      return res
+    },
+  },
+  {
+    // Punkteshop: Bestätigungsfristen, Abos (verlängern, pausieren, ablaufen, fortsetzen, Erinnerung), Warenkorb-Erinnerung
+    name: 'shop:tick',
+    everyMs: 5 * MINUTE,
+    staleAfterMs: HOUR,
+    leaseMs: 10 * MINUTE,
+    async run({ db }, now) {
+      const res = await runShopTick(db, now)
+      if (Object.values(res).some(Boolean)) console.info(`[shop:tick] ${JSON.stringify(res)}`)
       return res
     },
   },
