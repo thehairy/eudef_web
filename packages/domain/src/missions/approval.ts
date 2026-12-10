@@ -6,10 +6,15 @@ import { type GroupDef, groupShortName } from './types.ts'
  * (1) echtem Verstoß gegen Begrenzungen mit „Slotlimits überschreiben“ oder
  * (2) einem Slot-Bereich, der von der Team-Vorlage abweicht (ohne Vorlage: Standardbereich der Rolle).
  * Genehmigte Abweichungen bleiben genehmigt; nur neue brauchen eine neue Genehmigung.
+ * „Ohne Genehmigung“ (limitsFree, z. B. Spezialevents) ersetzt die einzelnen Begrenzungs-Verstöße durch einen
+ * Punkt: Ist er einmal genehmigt, brauchen weitere Verstöße keine Genehmigung mehr. Bereichsabweichungen bleiben.
  */
 
+/** Schlüssel des einen Genehmigungspunkts für „Slotlimits ohne Genehmigung“ */
+export const LIMITS_FREE_KEY = 'lim|free'
+
 export interface ApprovalIssue {
-  kind: 'lim' | 'area'
+  kind: 'lim' | 'free' | 'area'
   key: string
   text: string
 }
@@ -25,9 +30,12 @@ export interface ApprovalContext {
 /**
  * @param ref Vergleichsgruppen der Team-Vorlage; `null` = eigene Vorlage oder keine → Standardbereich der Rolle
  */
-export function approvalIssues(groups: readonly GroupDef[], limitsOverridden: boolean, ref: readonly GroupDef[] | null, ctx: ApprovalContext): ApprovalIssue[] {
+export function approvalIssues(groups: readonly GroupDef[], limitsOverridden: boolean, ref: readonly GroupDef[] | null, ctx: ApprovalContext, limitsFree = false): ApprovalIssue[] {
   const out: ApprovalIssue[] = []
-  if (limitsOverridden) {
+  if (limitsFree) {
+    out.push({ kind: 'free', key: LIMITS_FREE_KEY, text: 'Slotlimits ohne Genehmigung – Begrenzungen gelten für diese Mission nicht (z. B. Spezialevent)' })
+  }
+  else if (limitsOverridden) {
     for (const w of checkLimits(groups, ctx.limits, ctx.roleName)) {
       out.push({ kind: 'lim', key: `lim|${w.key}|${w.max ? 'max' : 'min'}`, text: `Begrenzung missachtet – ${w.text}` })
     }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  approvalIssues, briefingVars, checkLimits, conditionLabel, conditionProblems, mapConditionRefs, rekeyGroup, removeGroupRefs, removeSlotRefs, swapSlotRefs, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
+  approvalIssues, LIMITS_FREE_KEY, briefingVars, checkLimits, conditionLabel, conditionProblems, mapConditionRefs, rekeyGroup, removeGroupRefs, removeSlotRefs, swapSlotRefs, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
   evaluateMission, firmness, formatLevels, freeSlotsFor, levelsAtLeast, parseLevels, unlockRuleText, type GroupDef, hoursText, mapArtUrl, maxBlocked, missionDates, missionRequiredErrors,
   nextEventNo, openPlaceholders, pendingState, pickRandom, resolvePlaceholders, reviewLogItems, slotGate, type SlotDef, type SlotLimit,
   Slotting, type SlottingInput, type UnlockCode, type UnlockContext, varMap,
@@ -417,6 +417,19 @@ describe('Begrenzungen und Genehmigung (ME-10 bis ME-18)', () => {
     expect(approvalIssues(groups, false, groups, ctx)).toEqual([])
     const over = approvalIssues(groups, true, groups, ctx)
     expect(over.map(i => i.kind)).toEqual(['lim'])
+  })
+
+  it('„Ohne Genehmigung“: ein Punkt statt einzelner Verstöße, danach keine neue Genehmigung für Begrenzungen', () => {
+    const free = approvalIssues(groups, true, groups, ctx, true)
+    expect(free.map(i => i.key)).toEqual([LIMITS_FREE_KEY])
+    // auch ohne echten Verstoß braucht die Einstellung selbst eine Genehmigung
+    expect(approvalIssues([group('alpha', [slot(3)])], true, null, ctx, true).map(i => i.kind)).toEqual(['free'])
+    // weitere Verstöße nach der Genehmigung: nichts Neues
+    const more = approvalIssues([...groups, group('beta', [slot(9), slot(9)])], true, groups, ctx, true)
+    expect(pendingState(more, [LIMITS_FREE_KEY]).pending).toBe(false)
+    // Bereichsabweichungen brauchen weiter eine Genehmigung
+    const area = approvalIssues([group('alpha', [slot(3, { areaId: 10 }), slot(1)])], true, groups, ctx, true)
+    expect(pendingState(area, [LIMITS_FREE_KEY]).fresh.map(i => i.kind)).toEqual(['area'])
   })
 
   it('abweichender Bereich gegenüber Vorlage bzw. Standard der Rolle', () => {

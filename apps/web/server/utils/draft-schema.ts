@@ -13,6 +13,7 @@ export const DraftDataSchema = z.object({
   teamSetId: z.number().int().positive().nullable().optional(),
   groups: z.array(z.unknown()).max(40).optional(),
   limitsOverridden: z.boolean().optional(),
+  limitsFree: z.boolean().optional(),
   useFixed: z.boolean().optional(),
   briefing: z.record(z.string(), z.unknown()).optional(),
 }).passthrough()

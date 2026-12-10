@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -731,6 +731,8 @@ function limitErrors(base: readonly GroupDef[], next: readonly GroupDef[], maste
 export interface SlotEditInput {
   groups: StoredGroup[]
   limitsOverridden: boolean
+  /** „Ohne Genehmigung“ (Spezialevent); fehlt es, bleibt der bisherige Stand */
+  limitsFree?: boolean
   /** Ankündigung im Discord (bis Phase 9 nur im Missionsverlauf) */
   announce: boolean
   /** Kommentar für die Genehmigung (nur wenn die Änderung eine braucht); leer = bisheriger Kommentar bleibt */
@@ -748,8 +750,17 @@ export async function previewSlotEdit(db: Database, v: Viewer, missionId: number
   })
 }
 
+/** Wirksame Limit-Einstellung: „Ohne Genehmigung“ schließt das Überschreiben ein */
+function limitMode(c: Ctx, input: SlotEditInput) {
+  const free = input.limitsFree ?? c.st.m.limitsFree
+  return { free, overridden: input.limitsOverridden || free }
+}
+
 async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
-  if (input.limitsOverridden !== c.st.m.limitsOverridden && !v.permissions.includes('mission.manage')) {
+  const lm = limitMode(c, input)
+  // Reines Überschreiben (ohne „Ohne Genehmigung“) bleibt „Alle Missionen verwalten“ vorbehalten; „Ohne Genehmigung“ darf die Leitung setzen
+  const plain = (o: boolean, f: boolean) => o && !f
+  if (plain(lm.overridden, lm.free) !== plain(c.st.m.limitsOverridden, c.st.m.limitsFree) && !v.permissions.includes('mission.manage')) {
     throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“ umschalten.', 403)
   }
   const next = sanitizeGroups(input.groups, c.master)
@@ -760,8 +771,12 @@ async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
     memberName: id => names.get(id) ?? 'Ehemaliges Mitglied',
     heading: c.st.m.title,
   })
-  const limits = input.limitsOverridden ? [] : limitErrors(c.st.groups, next, c.master)
-  const after = missionPending({ ...c.st, groups: next as MissionState['groups'], m: { ...c.st.m, limitsOverridden: input.limitsOverridden } }, c.master)
+  const limits = lm.overridden ? [] : limitErrors(c.st.groups, next, c.master)
+  // Wer selbst genehmigen darf, schaltet „Ohne Genehmigung“ ohne Genehmigungsschritt ein
+  const selfFree = lm.free && !c.st.m.limitsFree && v.permissions.includes('mission.approve') && !!c.st.approval
+  const st = { ...c.st, groups: next as MissionState['groups'], m: { ...c.st.m, limitsOverridden: lm.overridden, limitsFree: lm.free } }
+  if (selfFree) st.approval = { ...c.st.approval!, approvedKeys: [...c.st.approval!.approvedKeys, LIMITS_FREE_KEY] }
+  const after = missionPending(st, c.master)
   /* Neu gesetzte feste Inhaber: wer beim Speichern eingeteilt bzw. verdrängt wird */
   const before = new Map(c.st.groups.flatMap(g => g.slots).filter(x => x.id).map(x => [x.id!, x.fixedMemberId]))
   const moves: string[] = []
@@ -777,7 +792,7 @@ async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
       moves.push(`${hn.get(x.fixedMemberId) ?? 'Mitglied'} wird fest auf ${label} eingeteilt${occ ? ` (statt ${names.get(occ) ?? 'Ehemaliges Mitglied'})` : ''}.`)
     })
   }
-  return { next, review: rv, fixedMoves: moves, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text) }
+  return { next, review: rv, fixedMoves: moves, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text), limits: lm, selfFree }
 }
 
 /**
@@ -840,7 +855,15 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
     const note = (input.approvalNote ?? '').trim().slice(0, APPROVAL_NOTE_MAX)
     // Kommentar gilt nur, solange etwas auf Genehmigung wartet
     const noteSet = r.needsApproval ? (note ? { approvalNote: note, approvalNoteById: v.id } : {}) : { approvalNote: '', approvalNoteById: null }
-    await c.tx.update(s.mission).set({ limitsOverridden: input.limitsOverridden, changedById: v.id, ...noteSet }).where(eq(s.mission.id, missionId))
+    await c.tx.update(s.mission).set({ limitsOverridden: r.limits.overridden, limitsFree: r.limits.free, changedById: v.id, ...noteSet }).where(eq(s.mission.id, missionId))
+    if (r.selfFree) {
+      await c.tx.update(s.missionApproval).set({ approvedKeys: [...c.st.approval!.approvedKeys, LIMITS_FREE_KEY] }).where(eq(s.missionApproval.missionId, missionId))
+    }
+    if (r.limits.free !== c.st.m.limitsFree) {
+      await missionLog(c, 'slots_changed', r.limits.free
+        ? `${v.callsign} hat „Slotlimits ohne Genehmigung“ eingeschaltet${r.selfFree ? ' (selbst genehmigt)' : ''}.`
+        : `${v.callsign} hat „Slotlimits ohne Genehmigung“ ausgeschaltet.`, v.id)
+    }
     const items = reviewLogItems(r.review)
     if (r.needsApproval && note) items.push(`Kommentar zur Genehmigung: „${note}“`)
     if (items.length) await missionLog(c, 'slots_changed', `${v.callsign} hat die Slotliste geändert${input.announce && r.review.announcement ? ' · im Discord angekündigt' : ''}:`, v.id, items)
@@ -912,6 +935,10 @@ export async function rejectMission(db: Database, v: Viewer, missionId: number, 
     }
     const snap = c.st.approval.snapshot as StoredGroup[]
     await saveSlotList(c.tx, { missionId }, sanitizeGroups(snap, c.master))
+    // Noch nicht genehmigtes „Ohne Genehmigung“ fällt mit zurück
+    if (c.st.m.limitsFree && !c.st.approval.approvedKeys.includes(LIMITS_FREE_KEY)) {
+      await c.tx.update(s.mission).set({ limitsFree: false }).where(eq(s.mission.id, missionId))
+    }
     await missionLog(c, 'reset', `${v.callsign} hat eine Änderung abgelehnt („${why}“) – Slotliste auf den genehmigten Stand zurückgesetzt.`, v.id)
     return { reset: true }
   }, now)

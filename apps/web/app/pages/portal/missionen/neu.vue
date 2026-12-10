@@ -7,7 +7,7 @@
  * Seite; die Entwürfe stehen unter „Missionen“ und werden beim Veröffentlichen gelöscht.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
+import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -25,11 +25,14 @@ const details = ref<DetailsModel>(emptyDetails())
 const teamSetId = ref<number | null>(null)
 const groups = ref<StoredGroup[]>([])
 const limitsOverridden = ref(false)
+/** „Ohne Genehmigung“ (Spezialevents): schließt das Überschreiben ein, braucht einmal eine Genehmigung */
+const limitsFree = ref(false)
 /** Feste Inhaber aus der Vorlage übernehmen – standardmäßig an; ohne Haken startet die Mission ohne feste Besetzung */
 const useFixed = ref(true)
 const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
 const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
+const canApprove = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.approve')))
 
 /* Deaktivierte Vorlagen werden nicht angeboten; nur die eines Entwurfs bzw. einer Überarbeitung bleibt sichtbar */
 const offeredSets = computed(() => (lists.value?.teamSets ?? []).filter(t => !t.disabled || t.id === teamSetId.value))
@@ -63,7 +66,7 @@ function pickSet(e: Event) {
 /* Entwurf fortsetzen (?entwurf=<id>); bei überarbeiteten abgelehnten Missionen gibt es keine Entwürfe */
 const draftId = ref<number | null>(fromId.value ? null : Number(route.query.entwurf) || null)
 const draftMissing = ref(false)
-interface DraftState { details: DetailsModel, teamSetId: number | null, groups: StoredGroup[], limitsOverridden: boolean, useFixed: boolean, briefing: Briefing }
+interface DraftState { details: DetailsModel, teamSetId: number | null, groups: StoredGroup[], limitsOverridden: boolean, limitsFree?: boolean, useFixed: boolean, briefing: Briefing }
 const draft = draftId.value ? await $fetch(`/api/mission-drafts/${draftId.value}`).catch(() => null) : null
 if (draftId.value && !draft) {
   draftId.value = null
@@ -76,6 +79,7 @@ if (draft && lists.value) {
   groups.value = d.groups ?? []
   setSig.value = JSON.stringify(setGroups(teamSetId.value))
   limitsOverridden.value = d.limitsOverridden ?? false
+  limitsFree.value = d.limitsFree ?? false
   useFixed.value = d.useFixed ?? true
   briefing.value = d.briefing ?? {}
 }
@@ -103,12 +107,13 @@ if (fromId.value) {
     groups.value = (raw.groups as StoredGroup[]).map(g => ({ ...g, id: undefined, slots: g.slots.map(s => ({ ...s, id: undefined })) }))
     setSig.value = JSON.stringify(groups.value)
     limitsOverridden.value = raw.limitsOverridden
+    limitsFree.value = raw.limitsFree
     briefing.value = page.briefing.data
   }
 }
 
 /* Automatisch als Entwurf speichern: 1,5 s nach der letzten Änderung, sofort beim Verlassen der Seite */
-const draftState = (): DraftState => ({ details: details.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixed: useFixed.value, briefing: briefing.value })
+const draftState = (): DraftState => ({ details: details.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixed: useFixed.value, briefing: briefing.value })
 let savedSig = JSON.stringify(draftState())
 const draftSaving = ref(false)
 const draftSavedAt = ref<Date | null>(draft ? new Date(draft.updatedAt) : null)
@@ -149,7 +154,7 @@ async function saveDraft() {
   await draftRun
 }
 if (!fromId.value) {
-  watch([details, teamSetId, groups, limitsOverridden, useFixed, briefing], () => {
+  watch([details, teamSetId, groups, limitsOverridden, limitsFree, useFixed, briefing], () => {
     if (draftTimer) clearTimeout(draftTimer)
     draftTimer = setTimeout(saveDraft, 1500)
   }, { deep: true })
@@ -215,7 +220,7 @@ const issues = computed(() => {
     roleName,
     areaName: id => lists.value?.areas.find(a => a.id === id)?.code ?? '–',
     stdArea: id => lists.value?.roles.find(r => r.id === id)?.areaId ?? 0,
-  }), null).fresh
+  }, limitsFree.value), canApprove.value && limitsFree.value ? [LIMITS_FREE_KEY] : null).fresh
 })
 const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v: 'off', l: 'Aus' }] as const
 
@@ -236,7 +241,7 @@ async function publish() {
   try {
     const r = await $fetch('/api/missions', {
       method: 'POST',
-      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value, approvalNote: issues.value.length ? approvalNote.value : '' },
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value, approvalNote: issues.value.length ? approvalNote.value : '' },
     })
     published = true
     toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
@@ -380,34 +385,15 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 Abbrechen
               </EuButton>
             </div>
-            <div class="rounded-md border border-line bg-surface-200 p-3">
-              <EuCheckLabel
-                v-model="useFixed"
-                data-testid="use-fixed"
-              >
-                <strong class="text-ink">Feste Slots verwenden</strong>
-              </EuCheckLabel>
-              <p class="m-0 mt-1 text-[12px] text-ink-soft">
-                <template v-if="fixedCount">
-                  {{ fixedCount === 1 ? 'Ein Slot hat' : `${fixedCount} Slots haben` }} einen festen Inhaber.
-                  {{ useFixed ? 'Sie werden beim Veröffentlichen fest eingeteilt.' : 'Ohne Haken startet die Mission ohne diese festen Inhaber; alle Slots sind frei.' }}
-                </template>
-                <template v-else>
-                  Diese Slotliste hat keine festen Inhaber.{{ useFixed ? ' Feste Inhaber lassen sich unter „Slots bearbeiten“ eintragen.' : '' }}
-                </template>
-              </p>
-            </div>
-            <div
-              v-if="canOverride"
-              class="rounded-md border border-warn bg-warn-soft p-3"
-            >
-              <EuCheckLabel v-model="limitsOverridden">
-                <strong class="text-ink">Slotlimits für diese Mission überschreiben</strong>
-              </EuCheckLabel>
-              <p class="m-0 mt-1 text-[12px] text-ink-soft">
-                Die Begrenzungen aus den Slotvorlagen (z. B. max. 1 Sanitäter pro Gruppe) werden dann nicht mehr geprüft. Echte Verstöße brauchen eine Genehmigung.
-              </p>
-            </div>
+            <MissionSlotSettings
+              v-model:fixed="useFixed"
+              v-model:overridden="limitsOverridden"
+              v-model:free="limitsFree"
+              show-fixed
+              :fixed-count="fixedCount"
+              :can-override="canOverride"
+              :can-approve="canApprove"
+            />
             <EuNotice
               v-for="(w, n) in warnings"
               :key="n"

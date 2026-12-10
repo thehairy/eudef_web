@@ -1,5 +1,5 @@
 import { and, eq, isNull, loadSlotList, schema as s } from '@eudef/db'
-import { hasUnlock } from '@eudef/domain'
+import { hasUnlock, LIMITS_FREE_KEY } from '@eudef/domain'
 import { ASSIGN_ANY } from '../../../lib/mission-actions'
 import { canManageMission, loadMaster, loadMissionState, loadUnlockCodes } from '../../../lib/mission-data'
 
@@ -22,5 +22,5 @@ export default defineEventHandler(async (event) => {
     const roles = [...new Set(groups.flatMap(g => g.slots.map(x => x.roleId)))]
     assignable = Object.fromEntries(roles.map(r => [r, members.filter(m => hasUnlock(codeOf(m, r)))]))
   }
-  return { groups, limitsOverridden: st.m.limitsOverridden, assignment: st.assignment, assignable }
+  return { groups, limitsOverridden: st.m.limitsOverridden, limitsFree: st.m.limitsFree, limitsFreeApproved: !!st.approval?.approvedKeys.includes(LIMITS_FREE_KEY), assignment: st.assignment, assignable }
 })

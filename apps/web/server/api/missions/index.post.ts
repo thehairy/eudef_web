@@ -9,6 +9,8 @@ const Body = DetailsSchema.extend({
   groups: GroupsSchema,
   radio: ListRadioSchema.nullable().optional(),
   limitsOverridden: z.boolean(),
+  /** „Ohne Genehmigung“ (Spezialevent) */
+  limitsFree: z.boolean().default(false),
   useFixedHolders: z.boolean().default(true),
   /** Kommentar für die Genehmigung (nur wenn die Slotliste eine braucht) */
   approvalNote: z.string().max(1000).optional(),

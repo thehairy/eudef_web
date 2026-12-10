@@ -1,0 +1,1 @@
+ALTER TABLE `mission` ADD `limits_free` boolean DEFAULT false NOT NULL;
