@@ -11,96 +11,15 @@
       @animationend="done"
     >
       <svg
-        viewBox="0 0 120 80"
-        class="h-16 w-24"
+        viewBox="0 0 16 12"
+        class="h-18 w-24"
+        shape-rendering="crispEdges"
       >
-        <ellipse
-          cx="58"
-          cy="48"
-          rx="42"
-          ry="22"
-          fill="#8a5a36"
-        />
-        <ellipse
-          cx="94"
-          cy="36"
-          rx="20"
-          ry="15"
-          fill="#946240"
-        />
-        <rect
-          x="100"
-          y="30"
-          width="16"
-          height="14"
-          rx="6"
-          fill="#946240"
-        />
-        <ellipse
-          cx="88"
-          cy="22"
-          rx="5"
-          ry="4"
-          fill="#6e4528"
-        />
-        <circle
-          cx="100"
-          cy="31"
-          r="2.2"
-          fill="#1a1a1a"
-        />
-        <ellipse
-          cx="114"
-          cy="36"
-          rx="2.4"
-          ry="1.8"
-          fill="#3b2516"
-        />
-        <rect
-          x="28"
-          y="62"
-          width="9"
-          height="14"
-          rx="3"
-          fill="#6e4528"
-        />
-        <rect
-          x="46"
-          y="64"
-          width="9"
-          height="12"
-          rx="3"
-          fill="#6e4528"
-        />
-        <rect
-          x="70"
-          y="62"
-          width="9"
-          height="14"
-          rx="3"
-          fill="#6e4528"
-        />
-        <rect
-          x="84"
-          y="62"
-          width="9"
-          height="14"
-          rx="3"
-          fill="#6e4528"
-        />
-        <circle
-          v-if="mode === 'peek'"
-          cx="94"
-          cy="16"
-          r="7"
-          fill="#f28c28"
-        />
         <path
-          v-if="mode === 'peek'"
-          d="M94 9 q3 -5 7 -4"
-          stroke="#3d7a32"
-          stroke-width="2"
-          fill="none"
+          v-for="part in sprite"
+          :key="part.fill"
+          :d="part.d"
+          :fill="part.fill"
         />
       </svg>
     </div>
@@ -124,6 +43,33 @@ type Mode = 'walk' | 'peek' | 'word' | null
 
 const mode = ref<Mode>(null)
 const word = ['g', 'o', 'o', 'o', 'o', 'o', 'r', 't']
+const palette: Record<string, string> = {
+  B: '#8a5a36', H: '#946240', D: '#6e4528', E: '#1a1a1a', N: '#3b2516', O: '#f28c28', G: '#3d7a32',
+}
+const base = [
+  '................',
+  '................',
+  '..........D.D...',
+  '.........HHHHHH.',
+  '...BBBBBBHHEHHHH',
+  '..BBBBBBBHHHHHHN',
+  '.BBBBBBBBBHHHHHN',
+  '.BBBBBBBBBBHHHH.',
+  '.BBBBBBBBBBBB...',
+  '..BBBBBBBBBBB...',
+  '..DD.DD...DD.DD.',
+  '..DD.DD...DD.DD.',
+]
+const top = ['............G...', '...........OOO..', '..........DOOO..']
+function toPaths(rows: string[]) {
+  const out: Record<string, string> = {}
+  rows.forEach((row, y) => [...row].forEach((c, x) => {
+    if (palette[c]) out[c] = `${out[c] ?? ''}M${x} ${y}h1v1h-1z`
+  }))
+  return Object.entries(out).map(([c, d]) => ({ fill: palette[c]!, d }))
+}
+const sprites = { walk: toPaths(base), peek: toPaths([...top, ...base.slice(3)]) }
+const sprite = computed(() => (mode.value === 'peek' ? sprites.peek : sprites.walk))
 const seq = 'capybara'
 const seqAlt = 'kapibara'
 let typed = ''
@@ -184,7 +130,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .app-idle-walk { left: 0; animation: app-idle-walk 6s linear forwards; }
-.app-idle-walk svg { animation: app-idle-bob .35s ease-in-out infinite alternate; }
+.app-idle-walk svg { animation: app-idle-bob .4s steps(2) infinite; }
 .app-idle-peek { right: 2rem; animation: app-idle-peek 3.2s ease-in-out forwards; }
 .app-idle-letter { animation: app-idle-wave 1.1s ease-in-out 3, app-idle-fade 4s ease-in-out forwards; }
 .app-idle-letter[data-i="1"] { animation-delay: .08s, 0s; }
@@ -196,7 +142,8 @@ onBeforeUnmount(() => {
 .app-idle-letter[data-i="7"] { animation-delay: .56s, 0s; }
 
 @keyframes app-idle-walk { from { transform: translateX(-8rem); } to { transform: translateX(calc(100vw + 2rem)); } }
-@keyframes app-idle-bob { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+.app-idle-walk { animation-timing-function: steps(90); }
+@keyframes app-idle-bob { from { transform: translateY(0); } to { transform: translateY(-12px); } }
 @keyframes app-idle-peek { 0%, 100% { transform: translateY(100%); } 25%, 75% { transform: translateY(10%); } }
 @keyframes app-idle-wave { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-10px); } }
 @keyframes app-idle-fade { 0% { opacity: 0; } 15%, 80% { opacity: 1; } 100% { opacity: 0; } }
