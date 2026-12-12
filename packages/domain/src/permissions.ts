@@ -98,7 +98,7 @@ export function mayUseMissionType(permissions: readonly string[], type: string):
 
 /**
  * Funktionen, die es vor ihrer Abspaltung nicht gab: Wer laut Altbestand (Demo-Import) die alte Funktion hat,
- * bekommt die neuen dazu – so wie die Migration 0101 es für das laufende Portal getan hat.
+ * bekommt die neuen dazu – so wie die Migration 0105 es für das laufende Portal getan hat.
  */
 export const SPLIT_PERMISSIONS: Readonly<Partial<Record<PermissionKey, readonly PermissionKey[]>>> = {
   'mission.create': ['mission.training', 'mission.drill'],
