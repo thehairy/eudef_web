@@ -1,0 +1,196 @@
+# Automatische Labels für PRs nach main (Workflow: .github/workflows/labeler.yml).
+# Labels werden nur hinzugefügt, nie entfernt: von Hand gesetzte bleiben stehen.
+# Bugfix, Feature und Stack setzt man weiter von Hand.
+
+Migration:
+  - changed-files:
+      - any-glob-to-any-file: ['packages/db/migrations/*.sql']
+
+Missionen:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'packages/domain/src/missions/**'
+          - '**/*[Mm]ission*'
+          - '**/*[Mm]ission*/**'
+          - 'apps/web/app/pages/portal/missionen/**'
+          - 'apps/web/app/pages/portal/einsaetze/**'
+          - 'apps/web/app/pages/einsatz/**'
+          - 'apps/web/app/components/mission/{Zeus,Details,End,Clock,Schedule,Training,MapPicker}*'
+          - 'apps/web/server/api/admin/{catalog,mission-settings}/**'
+          - 'apps/web/app/pages/portal/admin/{aktionen,katalog,einstellungen}.vue'
+
+Slots:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*[Ss]lot*'
+          - '**/*[Ss]lot*/**'
+          - '**/*{[Uu]nlock,[Rr]otation,[Pp]reset,[Ll]imits,[Cc]onditions}*'
+          - 'apps/web/app/components/mission/{Template,GroupCard,ConditionPart,SkillPass}*'
+          - 'apps/web/app/pages/portal/admin/{presets,begrenzungen,slotvorlagen}.vue'
+          - 'apps/web/app/pages/portal/vorlagen.vue'
+
+Briefing:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*[Bb]riefing*'
+          - '**/*[Bb]riefing*/**'
+          - '**/*{[Rr]adio,[Tt]acmap,[Mm]aps}*'
+          - 'apps/web/server/api/maps/**'
+
+AAR:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{aar,Aar,AAR}*'
+          - '**/*{aar,Aar,AAR}*/**'
+          - '**/*hours*'
+          - 'apps/web/server/api/feedback/**'
+          - 'apps/web/server/lib/feedback-admin.ts'
+          - '**/PersonFeedback*'
+          - 'apps/web/app/pages/portal/feedback.vue'
+          - 'apps/web/app/pages/portal/admin/aar-*.vue'
+
+Personal:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{member,Member,dossier,Dossier,people,candidate,Candidate,interview,Interview,leave,Leave,absence,techcheck,activity,Activity,Inactive,personnel}*'
+          - '**/*{members,dossier,candidates,interviews,leave}/**'
+          - 'apps/web/app/pages/portal/mitglieder/**'
+          - 'apps/web/app/pages/portal/{profil,oes,organigramm}.vue'
+          - 'apps/web/app/pages/portal/admin/{anwaerter,organisation}.vue'
+          - '**/*{org-,Org,organisation}*'
+          - 'tools/accounts/**'
+
+Beförderung:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{promotion,Promotion,sanction,Sanction,rank,Rank}*'
+          - '**/*{promotion,sanction,rank}*/**'
+          - 'apps/web/app/pages/portal/befoerderungen.vue'
+          - 'apps/web/app/pages/portal/admin/{sanktionen,raenge}.vue'
+
+Rechte:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{rights,Rights,permission,Permission,role,Role,access,milestone,Milestone,areas,Area}*'
+          - '**/*{rights,roles,areas,training,milestones}/**'
+          - 'apps/web/server/lib/training.ts'
+          - 'apps/web/app/pages/portal/admin/{rechte,rollen,\[bereich\]}.vue'
+          - 'apps/web/app/pages/portal/freischaltung.vue'
+
+Punkteshop:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{shop,Shop,credit,Credit,arsenal,Arsenal,arma,Arma,donation,Donation,claims}*'
+          - '**/*{shop,shop-products,credits,arsenal,donations,claims}/**'
+          - 'apps/web/app/pages/portal/{shop,bibliothek}.vue'
+          - 'apps/web/app/pages/portal/admin/{arsenal,credits,dienstleistungen,individuell,kaeufe,marktplatz,produkte,spenden}.vue'
+
+Dashboard:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{dashboard,Dashboard,notification,Notification,live,Live,presence,Presence,year-review,YearReview}*'
+          - '**/*{dashboard,notifications,live,presence,year-review}/**'
+          - 'apps/web/app/pages/portal/{index,benachrichtigungen,statistik}.vue'
+          - 'apps/web/app/pages/portal/admin/jahresrueckblick.vue'
+
+Discord:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*[Dd]iscord*'
+          - '**/*[Dd]iscord*/**'
+          - 'apps/web/server/lib/outbox.ts'
+
+TeamSpeak:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{teamspeak,Teamspeak,TeamSpeak}*'
+          - '**/*teamspeak*/**'
+
+Gameserver:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{gameserver,GameServer,Gameserver,modset,Modset,workshop,ServerOpen,stale-server}*'
+          - '**/*{gameservers,modset}/**'
+          - 'apps/web/server/lib/status/**'
+          - 'apps/web/server/api/{status,admin/status}/**'
+          - 'apps/web/server/api/{public,dev}/status*'
+          - 'apps/web/app/components/status/**'
+          - 'apps/web/app/pages/{status,portal/status}.vue'
+          - 'packages/domain/src/status.ts'
+          - 'apps/web/app/pages/portal/admin/{gameserver,status}.vue'
+
+Skilltree:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{skilltree,Skilltree}*'
+          - '**/*skilltree*/**'
+
+Entwicklerportal:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/web/app/pages/entwickler/**'
+          - 'apps/web/app/components/{dev,github}/**'
+          - 'apps/web/server/api/dev/**'
+          - '**/*{github,deploy,db-,dev-,jobs,job-log,errors,feature-flags,FeatureBeta,view-as,ViewAs,calc-rules}*'
+
+Tickets:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{wish,Wish,ticket,Ticket}*'
+          - '**/*{wish,wishes,ticket,tickets}/**'
+          - 'apps/web/app/pages/portal/admin/wuensche.vue'
+
+Landingpage:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{landing,Landing,public}*'
+          - '**/*landing*/**'
+          - 'apps/web/server/api/public/**'
+          - 'apps/web/app/pages/{index,status,impressum,datenschutz,login}.vue'
+          - 'apps/web/app/components/{SiteHeader,SiteFooter,Legal}*'
+          - '**/{robots,sitemap}*'
+
+Changelog:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{changelog,Changelog,patchnotes,lexicon,Lexicon}*'
+          - '**/*{changelog,lexicon}/**'
+          - 'apps/web/app/pages/portal/lexikon.vue'
+
+Galerie:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{gallery,Gallery}*'
+          - '**/*gallery*/**'
+          - 'apps/web/app/pages/portal/admin/galerie.vue'
+
+PWA:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '**/*{push,Push,pwa,manifest,service-worker,sw.,offline,AppIdle,PortalNav,device}*'
+          - '**/*push*/**'
+
+Design:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'apps/web/app/components/eu/**'
+          - 'packages/ui-tokens/**'
+          - 'apps/web/app/assets/**'
+          - '**/*.css'
+
+Import:
+  - changed-files:
+      - any-glob-to-any-file:
+          - 'tools/import/**'
+
+CI/Infra:
+  - changed-files:
+      - any-glob-to-any-file:
+          - '.github/**'
+          - 'ops/**'
+          - 'docker-compose.yml'
+          - 'package.json'
+          - 'pnpm-*.yaml'
+          - '**/tsconfig*.json'
+          - 'eslint.config.mjs'
+          - 'vitest.config.ts'

@@ -1,0 +1,3 @@
+# Deploy-PRs (main → netcup) enthalten alles, deshalb nur dieses Label.
+Deploy:
+  - base-branch: ['^netcup$']
