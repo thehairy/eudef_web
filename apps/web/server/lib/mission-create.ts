@@ -180,10 +180,10 @@ async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
  */
 export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
   if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
-  // „Ohne Genehmigung“ darf jeder Ersteller setzen (wird genehmigt), es schließt das Überschreiben ein
+  // Überschreiten und „Spezialevent ohne Slotlimits“ darf jeder Ersteller setzen; echte Verstöße bzw. das Spezialevent
+  // werden genehmigt (approvalIssues). „Spezialevent“ schließt das Überschreiten ein
   const limitsFree = input.limitsFree === true
   const limitsOverridden = input.limitsOverridden || limitsFree
-  if (limitsOverridden && !limitsFree && !v.permissions.includes('mission.manage')) throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“.', 403)
   const block = await aarBlock(db, v.id, now)
   if (block) throw new ServiceError(`Dein AAR zu „${block.title}“ ist überfällig. Erst den AAR veröffentlichen, dann eine neue Mission anlegen.`, 409)
   const d = dates(input, await loadMissionSettings(db))
