@@ -1181,6 +1181,8 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :mission-id="m.id"
           :date-text="dateText"
           :time-text="`${berlinTime(m.endsAt)} Uhr`"
+          :start-text="`${berlinTime(m.startsAt)} Uhr`"
+          :phase="m.over ? 'over' : m.running ? 'running' : 'before'"
           @published="aarPublished"
         />
         <MissionSkillPass

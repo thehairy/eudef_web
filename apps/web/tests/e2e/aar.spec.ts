@@ -122,6 +122,43 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     expect(row?.extra).toBe(true)
   })
 
+  test('AAR während der Mission: Anwesenheit eintragen, Zwischenstand auf dem Server, Veröffentlichen erst nach dem Ende (WUN-46)', async ({ page }, info) => {
+    await people(info)
+    const m = await seed(info, 'Laufend')
+    // Läuft seit einer Stunde, Ende in zwei Stunden
+    await withDb(db => db.update(s.mission).set({ startsAt: new Date(Date.now() - 36e5), endsAt: new Date(Date.now() + 2 * 36e5), closedAt: null }).where(eq(s.mission.id, m.id)))
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/missionen/${m.id}?tab=aar`)
+    await expect(page.getByTestId('aar-running')).toBeVisible()
+    await expect(page.getByTestId('aar-publish')).toBeDisabled()
+    await expect(page.getByTestId('aar-publish-later')).toBeVisible()
+
+    // Feldscher fehlt, Grenadier kommt jetzt
+    const med = name('medic', info)
+    const gren = name('grenadier', info)
+    await page.getByTestId(`aar-toggle-${med}`).click()
+    await page.getByTestId(`aar-time-${gren}`).click()
+    await page.getByTestId(`aar-from-now-${gren}`).click()
+    await expect(page.getByTestId(`aar-from-${gren}`)).toHaveValue(/^\d{2}:\d{2}$/)
+    await expect(page.getByTestId('aar-save-state')).toContainText('ZWISCHENSTAND', { timeout: 10_000 })
+
+    // Zwischenstand kommt vom Server, nicht aus dem Browser
+    await page.evaluate(() => localStorage.clear())
+    await page.reload()
+    await expect(page.getByTestId(`aar-toggle-${med}`)).toHaveText(/Erschienen/)
+    await expect(page.getByTestId('aar-save-state')).toContainText(name('marshal', info))
+
+    // Mission beendet: Veröffentlichen frei, Zwischenstand danach gelöscht
+    await withDb(db => db.update(s.mission).set({ startsAt: new Date(Date.now() - 3 * 36e5), endsAt: new Date(Date.now() - 6e4), closedAt: new Date(Date.now() - 6e4) }).where(eq(s.mission.id, m.id)))
+    await page.reload()
+    await expect(page.getByTestId('aar-running')).toHaveCount(0)
+    await expect(page.getByTestId(`aar-toggle-${med}`)).toHaveText(/Erschienen/)
+    await page.getByTestId('aar-result-fulfilled').click()
+    await page.getByTestId('aar-publish').click()
+    await expect(page.getByTestId('event-report-stats')).toBeVisible()
+    expect(await withDb(db => db.select().from(s.aarDraft).where(eq(s.aarDraft.missionId, m.id)))).toHaveLength(0)
+  })
+
   test('AAR-Entwurf übernimmt spätere Änderungen an der Slotliste', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Entwurf')

@@ -275,3 +275,16 @@ export const missionDraftAttachment = mysqlTable('mission_draft_attachment', {
   sort: sortOrder(),
   createdAt: createdAt(),
 }, t => [index('mission_draft_attachment_draft_idx').on(t.draftId)])
+
+/**
+ * Zwischenstand des AAR (Wunsch WUN-46): ab Missionsbeginn füllen Hauptzeus, Missionsbauer und „Alle Missionen
+ * verwalten“ Anwesenheit, Verlauf usw. schon während der Mission aus. Ein Stand je Mission, gemeinsam für alle
+ * Berechtigten; `rev` erkennt gleichzeitiges Speichern. Wird beim Veröffentlichen gelöscht.
+ */
+export const aarDraft = mysqlTable('aar_draft', {
+  missionId: fk().primaryKey().references(() => mission.id, { onDelete: 'cascade' }),
+  data: json().notNull(),
+  rev: int({ unsigned: true }).notNull().default(1),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+})

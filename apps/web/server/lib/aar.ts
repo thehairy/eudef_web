@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, isNull, lte, schema as s, type Database } from '
 import {
   aarAbsentees, aarCredit, aarDefaultEnd, type AbortHours, abortHoursFor, abortHoursLabel, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
   eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
-  FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault,
+  FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, missionRunning,
 } from '@eudef/domain'
 import { requestCandidateReviews } from './candidates.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -98,11 +98,17 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
     .from(s.promotionPlan).innerJoin(s.rank, eq(s.rank.id, s.promotionPlan.toRankId)).leftJoin(s.member, eq(s.member.id, s.promotionPlan.createdById))
     .where(eq(s.promotionPlan.status, 'planned'))
   const due = aarDueState(st.m.type, st.m.closedAt, now)
+  /* WUN-46: Ab Missionsbeginn darf der AAR schon ausgefüllt werden (Zwischenstand), veröffentlicht wird erst nach dem Ende */
+  const running = !op && missionRunning(st.m, now)
+  const draft = may ? await loadAarDraft(db, missionId) : null
   return {
     missionId,
     type: st.m.type as EventType,
     title: st.m.title,
-    open: due.due && !op && st.m.status === 'published',
+    open: (due.due || running) && !op && st.m.status === 'published',
+    running,
+    canPublish: due.due && !op && st.m.status === 'published',
+    draft,
     published: !!op,
     operationId: op?.id ?? null,
     mayEdit: may,
@@ -140,6 +146,57 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
     /* Wer die Mission leitet, darf vorgemerkte Beförderungen immer aussprechen (GR-05). Vorschlagen im AAR gibt es nicht mehr. */
     canPronounce: v.permissions.includes('promo.propose') || may,
   }
+}
+
+/* ------------------------------------------------------------------ Zwischenstand (WUN-46) */
+
+export interface AarDraftInfo {
+  data: unknown
+  rev: number
+  updatedAt: Date
+  updatedBy: string
+}
+
+async function loadAarDraft(db: Db, missionId: number): Promise<AarDraftInfo | null> {
+  const [r] = await db.select({ data: s.aarDraft.data, rev: s.aarDraft.rev, updatedAt: s.aarDraft.updatedAt, by: s.member.callsign })
+    .from(s.aarDraft).leftJoin(s.member, eq(s.member.id, s.aarDraft.updatedById)).where(eq(s.aarDraft.missionId, missionId))
+  return r ? { data: r.data, rev: r.rev, updatedAt: r.updatedAt, updatedBy: r.by ?? '' } : null
+}
+
+/** Darf der Zwischenstand jetzt gespeichert werden? Ab Missionsbeginn bis zum Veröffentlichen, nur wer den AAR schreibt. */
+async function draftGate(db: Database, v: Viewer, missionId: number, now: Date) {
+  const st = await loadMissionState(db, missionId)
+  if (!st) throw new ServiceError('Mission nicht gefunden.', 404)
+  if (!canManageMission(st, { memberId: v.id, permissions: v.permissions })) throw new ServiceError('Den AAR schreiben Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
+  if (st.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht oder schon archiviert.', 409)
+  if (now < st.m.startsAt) throw new ServiceError('Den AAR kannst du ab Missionsbeginn ausfüllen.', 409)
+  const [op] = await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
+  if (op) throw new ServiceError('Der AAR ist schon veröffentlicht.', 409)
+}
+
+/**
+ * Zwischenstand speichern. `rev` ist der Stand, auf dem der Browser aufbaut (0 = noch keiner); hat inzwischen
+ * jemand anderes gespeichert, kommt `conflict` mit dem aktuellen Stand zurück, statt ihn still zu überschreiben.
+ * `force` überschreibt bewusst.
+ */
+export async function saveAarDraft(db: Database, v: Viewer, missionId: number, input: { data: unknown, rev: number, force?: boolean }, now = new Date()): Promise<{ draft: AarDraftInfo, conflict: boolean }> {
+  await draftGate(db, v, missionId, now)
+  const size = JSON.stringify(input.data ?? null).length
+  if (size > 500_000) throw new ServiceError('Der Zwischenstand ist zu groß.', 413)
+  return db.transaction(async (tx: Tx) => {
+    const [cur] = await tx.select({ rev: s.aarDraft.rev }).from(s.aarDraft).where(eq(s.aarDraft.missionId, missionId)).for('update')
+    if (!input.force && (cur?.rev ?? 0) !== input.rev) return { draft: (await loadAarDraft(tx, missionId))!, conflict: true }
+    const rev = (cur?.rev ?? 0) + 1
+    if (cur) await tx.update(s.aarDraft).set({ data: input.data, rev, updatedById: v.id, updatedAt: now }).where(eq(s.aarDraft.missionId, missionId))
+    else await tx.insert(s.aarDraft).values({ missionId, data: input.data, rev, updatedById: v.id, updatedAt: now })
+    return { draft: (await loadAarDraft(tx, missionId))!, conflict: false }
+  })
+}
+
+/** Zwischenstand verwerfen („Entwurf verwerfen“) */
+export async function deleteAarDraft(db: Database, v: Viewer, missionId: number, now = new Date()): Promise<void> {
+  await draftGate(db, v, missionId, now)
+  await db.delete(s.aarDraft).where(eq(s.aarDraft.missionId, missionId))
 }
 
 /* ------------------------------------------------------------------ Veröffentlichen (AA-29) */
@@ -203,9 +260,11 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     const st = (await loadMissionState(tx, missionId))!
     if (!canManageMission(st, { memberId: v.id, permissions: v.permissions })) throw new ServiceError('Den AAR schreiben Hauptzeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
     if (st.m.status !== 'published') throw new ServiceError('Die Mission ist nicht veröffentlicht oder schon archiviert.', 409)
-    if (!st.m.closedAt || now < st.m.closedAt) throw new ServiceError('Der AAR öffnet erst, wenn die Mission beendet ist.', 409)
+    if (!st.m.closedAt || now < st.m.closedAt) throw new ServiceError('Veröffentlichen kannst du den AAR erst, wenn die Mission beendet ist.', 409)
     const [dupe] = await tx.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, missionId))
     if (dupe) throw new ServiceError('Für diese Mission gibt es schon einen AAR.', 409)
+    /* Der Zwischenstand ist mit dem Veröffentlichen erledigt */
+    await tx.delete(s.aarDraft).where(eq(s.aarDraft.missionId, missionId))
     const master = await loadMaster(tx)
     const type = st.m.type as EventType
     const day = berlinDate(st.m.startsAt)
