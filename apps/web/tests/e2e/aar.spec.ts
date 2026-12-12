@@ -204,6 +204,34 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await expect(page.getByTestId('event-page')).toContainText('E2E-Serverabsturz · Stunden: Nur Kern-Infanterie')
   })
 
+  test('Faktor ohne „Alle Missionen verwalten“: AAR braucht Genehmigung, bis dahin Faktor 1 (WUN-47)', async ({ page, browser }, info) => {
+    await people(info)
+    const m = await seed(info, 'Faktor')
+    await login(page, 'marshal', info)
+    await page.goto(`/portal/missionen/${m.id}?tab=aar`)
+    await expect(page.getByTestId('aar-form')).toBeVisible()
+    await expect(page.getByTestId('aar-factor-approval')).toHaveCount(0)
+    await page.getByTestId('aar-factor').fill('2')
+    await expect(page.getByTestId('aar-factor-approval')).toContainText('braucht ein Faktor ≠ 1 eine Genehmigung')
+    await page.getByTestId('aar-publish').click()
+    await expect(page.getByTestId('factor-request')).toContainText('Faktor 2 wartet auf Genehmigung')
+    await expect(page.getByTestId('factor-approve')).toHaveCount(0)
+    const opId = await withDb(async db => (await db.select({ id: s.operation.id }).from(s.operation).where(eq(s.operation.missionId, m.id)))[0]!.id)
+    const credit = () => withDb(async db => (await db.select({ h: s.operation.creditHours }).from(s.operation).where(eq(s.operation.id, opId)))[0]!.h)
+    expect(await credit()).toBe(3)
+
+    // „Alle Missionen verwalten“ (hier Superuser) sieht den Antrag im Dashboard und genehmigt beim Einsatz
+    const chief = await browser.newPage()
+    await login(chief, 'chief', info)
+    await chief.goto('/portal')
+    await expect(chief.getByTestId('dash-factor-requests')).toContainText(m.title)
+    await chief.goto(`/portal/einsaetze/${opId}`)
+    await chief.getByTestId('factor-approve').click()
+    await expect(chief.getByTestId('factor-request-done')).toContainText('Faktor 2 genehmigt')
+    expect(await credit()).toBe(6)
+    await chief.close()
+  })
+
   test('Vergangenes Event: Feedbackbogen in der Testphase (nichts zurückgehalten), Auswertung, Feedback an Personen, Dossier (FB-01, FB-03, FB-09, AA-23, AA-30, DO-05, DO-06)', async ({ page }, info) => {
     await people(info)
     const m = await seed(info, 'Feedback', true)

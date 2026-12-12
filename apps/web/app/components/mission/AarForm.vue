@@ -6,7 +6,7 @@
  * (gemeinsam für alle, die den AAR schreiben) und im Browser zwischengelagert; veröffentlicht wird nach Missionsende.
  */
 import {
-  AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, type EventType, factorValid, FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, fmtHours, partCredit,
+  AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, type EventType, factorNeedsApproval, factorValid, FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, fmtHours, partCredit,
 } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 import { berlinTime } from '~/utils/mission'
@@ -292,6 +292,8 @@ const fbRequired = computed({
   set: (v: boolean) => { d.feedbackRequired = v },
 })
 const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor, false, abortRule.value))
+/* WUN-47: Faktor ≠ 1 ohne „Alle Missionen verwalten“ wartet auf Genehmigung */
+const factorPending = computed(() => !!f.value && factorNeedsApproval(type.value, d.factor, abortRule.value, f.value.factorFree))
 const timeBad = computed(() => !/^\d{1,2}:\d{2}$/.test(d.start) || !/^\d{1,2}:\d{2}$/.test(d.end))
 const rowCredit = (r: Row) => (r.from || r.to) ? partCredit(d.start, d.end, r.from, r.to, credit.value.factor) : credit.value.credit
 const present = computed(() => d.rows.filter(r => r.present))
@@ -497,7 +499,7 @@ async function publish() {
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
-    toast.add({ title: 'AAR veröffentlicht', color: 'success' })
+    toast.add({ title: factorPending.value ? 'AAR veröffentlicht – der Faktor wartet auf Genehmigung, bis dahin zählt Faktor 1' : 'AAR veröffentlicht', color: 'success' })
     emit('published', res.operationId)
   }
   catch (e) {
@@ -1286,6 +1288,13 @@ async function publish() {
                 class="m-0 text-[13px] text-warn-text"
               >
                 Faktor ungültig – es wird 1 verwendet.
+              </p>
+              <p
+                v-else-if="factorPending"
+                class="m-0 text-[13px] text-warn-text"
+                data-testid="aar-factor-approval"
+              >
+                Ohne „Alle Missionen verwalten“ braucht ein Faktor ≠ 1 eine Genehmigung. Der AAR wird trotzdem veröffentlicht, bis zur Genehmigung zählt Faktor 1.
               </p>
             </template>
             <p

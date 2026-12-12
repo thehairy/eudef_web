@@ -10,6 +10,7 @@ import { addMonths, berlinDate } from '@eudef/domain'
 import { openInterviewCount } from './interviews.ts'
 import { loadMaster, loadMissionState, memberNames, missionPending } from './mission-data.ts'
 import { unreadFeedback } from './feedback-admin.ts'
+import { pendingFactorRequests } from './aar-factor.ts'
 import { waitingWishes } from './portal-wishes.ts'
 import type { Db } from './people.ts'
 
@@ -59,6 +60,11 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
         const by = m.changedById && m.changedById !== m.createdById ? `von ${names.get(m.changedById) ?? '—'} geändert` : `von ${names.get(m.createdById ?? 0) ?? '—'} erstellt`
         return { id: m.id, title: m.title, date: dayLabel(m.startsAt), by, count: n === 1 ? '1 Punkt' : `${n} Punkte`, note: m.approvalNote }
       })
+    : []
+
+  /* WUN-47: Faktor im AAR wartet auf Genehmigung („Alle Missionen verwalten“) */
+  const factorRequests = can('mission.manage')
+    ? (await pendingFactorRequests(db)).map(r => ({ ...r, date: dayLabel(r.date) }))
     : []
 
   /* DB-07 Eigene Missionen: warten auf Genehmigung oder wurden zurückgegeben */
@@ -145,7 +151,7 @@ export async function dashboardTasks(db: Db, v: DashboardViewer, now = new Date(
   /* Rückfragen zu eigenen Tickets (Warte-Stand im Ticket-Workflow) */
   const ticketQuestions = await waitingWishes(db, v.memberId)
 
-  return { approvals, waiting, returned, absences, deletions, interviews, lastAar, feedback, ticketQuestions }
+  return { approvals, factorRequests, waiting, returned, absences, deletions, interviews, lastAar, feedback, ticketQuestions }
 }
 
 export type DashboardTasks = Awaited<ReturnType<typeof dashboardTasks>>

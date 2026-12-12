@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * Dashboard-Karten aus /api/dashboard, Markup aus Panel.dc.html („01 DASHBOARD“): offene Genehmigungen (DB-08),
- * zurückgegebene und wartende eigene Missionen (DB-07), DSGVO-Löschaufträge (DB-13), Terminanfragen von Anwärtern. Jede Karte nur mit Inhalt (DB-14).
+ * Faktor im AAR zur Genehmigung (WUN-47), zurückgegebene und wartende eigene Missionen (DB-07), DSGVO-Löschaufträge (DB-13), Terminanfragen von Anwärtern. Jede Karte nur mit Inhalt (DB-14).
  * `part` trennt die Blöcke, damit das Dashboard die Reihenfolge der Demo halten kann.
  */
 import type { DashboardTasks } from '../../../server/lib/dashboard'
@@ -37,6 +37,34 @@ defineProps<{ data: DashboardTasks, part: 'top' | 'waiting' }>()
             size="s"
             variant="accent"
             :to="`/portal/missionen/${a.id}`"
+          >
+            Prüfen
+          </EuButton>
+        </li>
+      </ul>
+    </section>
+    <section
+      v-if="data.factorRequests.length"
+      aria-label="Faktor im AAR wartet auf Genehmigung"
+      class="rounded-md border border-gold-line bg-surface-200"
+      data-testid="dash-factor-requests"
+    >
+      <div class="border-b border-line px-5 py-3">
+        <EuLabel class="text-gold-text">
+          FAKTOR IM AAR · {{ data.factorRequests.length === 1 ? '1 EINSATZ WARTET' : `${data.factorRequests.length} EINSÄTZE WARTEN` }} AUF GENEHMIGUNG
+        </EuLabel>
+      </div>
+      <ul class="m-0 list-none p-0">
+        <li
+          v-for="r in data.factorRequests"
+          :key="r.operationId"
+          class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line px-5 py-2.5 first:border-t-0"
+        >
+          <span class="text-[14px]"><strong>{{ r.title }}</strong> · {{ r.date }}<br><span class="text-[12px] text-ink-muted">Faktor {{ String(r.factor).replace('.', ',') }} beantragt von {{ r.by }} · bis dahin zählt Faktor 1</span></span>
+          <EuButton
+            size="s"
+            variant="accent"
+            :to="`/portal/einsaetze/${r.operationId}`"
           >
             Prüfen
           </EuButton>

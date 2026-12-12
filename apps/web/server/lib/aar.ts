@@ -7,7 +7,7 @@ import { and, asc, eq, inArray, isNull, lte, schema as s, type Database } from '
 import {
   aarAbsentees, aarCredit, aarDefaultEnd, type AbortHours, abortHoursFor, abortHoursLabel, aarDueState, type AarResult, aarWindow, attendanceInstant, berlinDate, type DrillCandidate, type EventType,
   eventTypeLabel, fmtHours, groupShortName, partCredit, promotionEventType, slotKey, trainerFactorOf,
-  FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, missionRunning,
+  FEEDBACK_ALWAYS_REQUIRED, factorNeedsApproval, factorOf, feedbackRequiredDefault, missionRunning,
 } from '@eudef/domain'
 import { requestCandidateReviews } from './candidates.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -16,6 +16,7 @@ import type { Db } from './people.ts'
 import { promotionAreas, pronouncePlan } from './promotions.ts'
 import { syncAutoOffensesOf } from './sanctions.ts'
 import { notifyFeedbackOpen } from './aar-discord.ts'
+import { factorPendingNote, notifyFactorRequest } from './aar-factor.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -128,6 +129,8 @@ export async function aarForm(db: Db, missionId: number, v: Viewer, now = new Da
       kiAreaId: promotionAreas(master.areas, master.promotionAreaIds).ki,
     },
     trainerFactor: await trainerFactor(db),
+    /** WUN-47: Faktor frei setzen nur mit „Alle Missionen verwalten“, sonst wartet ein Faktor ≠ 1 auf Genehmigung */
+    factorFree: v.permissions.includes('mission.manage'),
     trainerId: st.m.type === 'training'
       ? (await db.select({ id: s.missionTraining.trainerId }).from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId)))[0]?.id ?? st.zeusIds[0] ?? null
       : null,
@@ -250,10 +253,19 @@ export async function publishAar(db: Database, v: Viewer, missionId: number, inp
   catch (e) {
     console.error('[aar] Discord „Feedback offen“ fehlgeschlagen', e)
   }
-  return res
+  /* WUN-47: Faktor wartet auf Genehmigung → Glocke an alle mit „Alle Missionen verwalten“ */
+  if (res.factorPending) {
+    try {
+      await notifyFactorRequest(db, res.operationId, v, now)
+    }
+    catch (e) {
+      console.error('[aar] Benachrichtigung „Faktor wartet auf Genehmigung“ fehlgeschlagen', e)
+    }
+  }
+  return { operationId: res.operationId }
 }
 
-function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInput, now: Date): Promise<{ operationId: number }> {
+function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInput, now: Date): Promise<{ operationId: number, factorPending: boolean }> {
   return db.transaction(async (tx: Tx) => {
     const [row] = await tx.select({ id: s.mission.id }).from(s.mission).where(eq(s.mission.id, missionId)).for('update')
     if (!row) throw new ServiceError('Mission nicht gefunden.', 404)
@@ -280,7 +292,10 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     if (abort && abortOpts.length && (!abort.hours || !abortOpts.includes(abort.hours))) throw new ServiceError('Abgebrochen: Bitte wählen, wie die Stunden gutgeschrieben werden.', 400)
     /* Offduty schreibt ohnehin nichts gut: als „Keine Zeit“ vermerken, damit der Abbruch erkennbar bleibt */
     if (abort && !abortOpts.length) abort.hours = 'none'
-    const c = aarCredit(type, input.start, input.end, input.factor, false, abort?.hours ?? null)
+    /* WUN-47: Ohne „Alle Missionen verwalten“ wartet ein Faktor ≠ 1 auf Genehmigung; bis dahin zählt Faktor 1 */
+    const factorPending = factorNeedsApproval(type, input.factor, abort?.hours ?? null, v.permissions.includes('mission.manage'))
+    const requested = factorOf(input.factor)
+    const c = aarCredit(type, input.start, input.end, factorPending ? 1 : input.factor, false, abort?.hours ?? null)
     /* „Nur Kern-Infanterie“: alle Teilnehmer im Bereich KI statt im Slot-Bereich */
     const kiArea = abort?.hours === 'core_inf' ? promotionAreas(master.areas, master.promotionAreaIds).ki : null
     const tf = await trainerFactor(tx)
@@ -401,6 +416,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     if (type === 'off_duty') notes.push('Offduty: keine Zeiten gutgeschrieben (Freigabe in der Nachbearbeitung möglich)')
     else if (abort?.hours === 'none') notes.push('Keine Einsatzzeit gutgeschrieben (abgebrochen)')
     else if (c.factor !== 1) notes.push(`Faktor ${String(c.factor).replace('.', ',')} auf die Missionszeit gutgeschrieben (${fmtHours(c.credit)})`)
+    if (factorPending) notes.push(factorPendingNote(requested))
     if (partial.length) notes.push(`Anteilige Einsatzzeit: ${partial.join(', ')}`)
 
     /* Vorgemerkte Beförderungen aussprechen (nur abgehakte; Hauptevent und Manöver). Wer die Mission leitet, darf das immer (GR-05). */
@@ -432,6 +448,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
       abortReason: abort?.reason ?? '',
       authorId: v.id,
       finalizedAt: now,
+      ...(factorPending ? { factorRequest: requested, factorStatus: 'pending' as const } : {}),
     })
     const aarId = (aarRes as { insertId: number }).insertId
     const tl = input.timeline.filter(t => t.text.trim())
@@ -495,7 +512,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     if (slotRows.length) await tx.insert(s.aarSlot).values(slotRows)
 
     await tx.update(s.mission).set({ status: 'ended', closedAt: st.m.closedAt ?? now }).where(eq(s.mission.id, missionId))
-    await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length, abort: abort?.hours ?? null } })
-    return { operationId }
+    await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length, abort: abort?.hours ?? null, factorRequest: factorPending ? requested : null } })
+    return { operationId, factorPending }
   })
 }
