@@ -591,7 +591,8 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             </EuNotice>
             <EuField
               v-if="issues.length"
-              label="Kommentar für die Genehmigung (optional)"
+              label="Kommentar für die Genehmigung"
+              optional
               hint="Warum brauchst du die Abweichung? Sehen alle, die genehmigen dürfen."
             >
               <EuInput
@@ -666,7 +667,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               </template>
             </div>
             <p class="m-0 text-[12px] text-ink-muted">
-              Titel, Datum, Endzeit und Karte sind Pflicht. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet, feste Inhaber nur mit „Feste Slots verwenden“.
+              Pflicht (*) sind Titel, Typ, Datum, Beginn, Ende, Karte und Hauptzeus, bei Ausbildungen auch der Bereich. Nach dem Veröffentlichen ist die Anmeldung offen; der Hauptzeus ist automatisch geslottet, feste Inhaber nur mit „Feste Slots verwenden“.
             </p>
           </div>
         </EuCard>
