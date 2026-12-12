@@ -95,6 +95,8 @@ export const personFeedback = mysqlTable('person_feedback', {
   missionTitle: varchar({ length: 255 }).notNull().default(''),
   /** Von der Person auf dem Dashboard als gelesen markiert (NULL = neu) */
   readAt: instant(),
+  /** Anonym abgegeben: die Person sieht den Absender nicht; er bleibt gespeichert (Moderation, „Feedback mit Namen einsehen“, DSGVO) */
+  anonymous: flag(),
 }, t => [index('person_feedback_to_idx').on(t.toMemberId)])
 
 /** Fehlen je Event (Demo `absence`): unentschuldigt / entschuldigt / Abmeldung offen */

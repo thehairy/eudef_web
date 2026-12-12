@@ -1183,7 +1183,20 @@ async function unlinkDiscord() {
                       :to="`/portal/mitglieder/${f.fromId}`"
                       class="text-ink no-underline hover:underline"
                     >{{ f.from }}</NuxtLink>
+                    <span
+                      v-else-if="f.anonymous"
+                      class="text-ink-muted"
+                      data-testid="dossier-fb-anonymous"
+                    >Anonym</span>
                     <span v-else>Ehemaliges Mitglied</span>
+                    <EuChip
+                      v-if="f.anonymous && f.fromId"
+                      size="s"
+                      class="ml-1.5"
+                      title="Die Person sieht den Absender nicht"
+                    >
+                      Anonym
+                    </EuChip>
                   </td>
                   <td class="px-3 py-2.25">
                     <NuxtLink

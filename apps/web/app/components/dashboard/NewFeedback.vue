@@ -64,7 +64,7 @@ async function markRead(ids: number[]) {
         <span class="min-w-0 flex-[1_1_240px] text-[13px]">
           <span class="whitespace-pre-line">{{ f.text }}</span><br>
           <span class="text-[12px] text-ink-muted">
-            von {{ f.from }} · {{ f.date }}<template v-if="f.title">
+            {{ f.anonymous ? 'Anonym' : `von ${f.from}` }} · {{ f.date }}<template v-if="f.title">
               · <NuxtLink
                 v-if="f.operationId"
                 :to="`/portal/einsaetze/${f.operationId}`"

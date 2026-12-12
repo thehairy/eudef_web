@@ -3,6 +3,7 @@
  * Feedback durch Superuser (Pflicht-Feedback zu einem Event und Feedback an Personen).
  */
 import { and, asc, eq, inArray, isNull, schema as s, type Database } from '@eudef/db'
+import { hideAnonymousSender } from './event.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -23,12 +24,13 @@ export async function unreadFeedback(db: Db, memberId: number) {
     from: s.member.callsign,
     title: s.personFeedback.missionTitle,
     operationId: s.aar.operationId,
+    anonymous: s.personFeedback.anonymous,
   }).from(s.personFeedback)
     .leftJoin(s.member, eq(s.member.id, s.personFeedback.fromMemberId))
     .leftJoin(s.aar, eq(s.aar.id, s.personFeedback.aarId))
     .where(and(eq(s.personFeedback.toMemberId, memberId), isNull(s.personFeedback.readAt)))
     .orderBy(asc(s.personFeedback.at), asc(s.personFeedback.id))
-  return rows.map(r => ({ ...r, from: r.fromId ? r.from ?? 'Mitglied' : 'Ehemaliges Mitglied' }))
+  return rows.map(hideAnonymousSender).map(r => ({ ...r, from: r.anonymous ? 'Anonym' : r.fromId ? r.from ?? 'Mitglied' : 'Ehemaliges Mitglied' }))
 }
 
 /** Als gelesen markieren: ein Eintrag oder alle (ids leer); nur eigenes Feedback */

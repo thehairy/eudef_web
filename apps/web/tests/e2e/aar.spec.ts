@@ -202,6 +202,13 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.getByTestId('pfb-text').fill('E2E-Saubere Aufklärung')
     await page.getByTestId('pfb-send').click()
     await expect(page.getByTestId('person-feedback-form')).toHaveCount(0)
+    // Dasselbe anonym (WUN-39): der Hinweis sagt, wer den Absender noch sieht
+    await page.getByTestId(`pfb-${scout}`).click()
+    await page.getByTestId('pfb-text').fill('E2E-Anonymer Hinweis')
+    await page.getByTestId('pfb-anonymous').click()
+    await expect(page.getByTestId('pfb-visibility')).toContainText('sieht nicht, von wem es kommt')
+    await page.getByTestId('pfb-send').click()
+    await expect(page.getByTestId('person-feedback-form')).toHaveCount(0)
 
     // Eigenes Dossier: Einsatz mit Stunden und AAR-Link
     await page.goto('/portal/profil')
@@ -216,8 +223,11 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     await page.goto('/portal/profil')
     await expect(page.getByTestId('dossier-held')).toHaveCount(0)
     await page.getByTestId('tab-fb').click()
-    await expect(page.getByTestId('dossier-fb-row')).toContainText('E2E-Saubere Aufklärung')
-    await expect(page.getByTestId('dossier-fb-row')).toContainText(name('grenadier', info))
+    const named = page.getByTestId('dossier-fb-row').filter({ hasText: 'E2E-Saubere Aufklärung' })
+    await expect(named).toContainText(name('grenadier', info))
+    const anon = page.getByTestId('dossier-fb-row').filter({ hasText: 'E2E-Anonymer Hinweis' })
+    await expect(anon.getByTestId('dossier-fb-anonymous')).toHaveText('Anonym')
+    await expect(anon).not.toContainText(name('grenadier', info))
     // AAR Schritt 6: anonyme Bewertungen aus Feedbackbögen, hier die Wahl zum besten Spieler
     const track = page.getByTestId('dossier-aar-tracking')
     await expect(track.getByTestId('track-player')).toBeVisible()
