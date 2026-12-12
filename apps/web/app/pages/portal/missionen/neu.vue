@@ -243,6 +243,23 @@ async function attachmentsApi(): Promise<string | null> {
   return `/api/mission-drafts/${draftId.value}/attachments`
 }
 
+/* Eigenes Missionsbild (WUN-44): wie die Anlagen am Entwurf, beim Überarbeiten direkt an der Mission */
+const cover = ref<string | null>(null)
+if (fromId.value) {
+  const page = await $fetch(`/api/missions/${fromId.value}`).catch(() => null)
+  cover.value = page?.hasCover ? page.map.image : null
+}
+else cover.value = draft?.cover ?? null
+const coverMap = computed(() => {
+  const m = lists.value?.maps.find(x => x.id === details.value.mapId)
+  return { name: mapName.value, biome: m?.biome ?? null, image: m?.image ?? null }
+})
+async function coverApi(): Promise<string | null> {
+  if (fromId.value) return `/api/missions/${fromId.value}/cover`
+  const base = await attachmentsApi()
+  return base ? base.replace(/\/attachments$/, '/cover') : null
+}
+
 /* Slotliste */
 const openGroup = ref<number | null>(null)
 function addGroup(e: Event) {
@@ -384,6 +401,14 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               v-model="details"
               :lists="lists"
             />
+            <div class="mt-5 border-t border-line pt-5">
+              <MissionCoverField
+                :image="cover"
+                :map="coverMap"
+                :api="coverApi"
+                @changed="(x: string | null) => cover = x"
+              />
+            </div>
           </div>
         </EuCard>
 

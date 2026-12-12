@@ -836,6 +836,14 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :lists="lists"
           variant="edit"
         />
+        <div class="mt-5 border-t border-line pt-5">
+          <MissionCoverField
+            :image="m.hasCover ? m.map.image : null"
+            :map="{ name: m.map.name, biome: m.map.biome, image: lists.maps.find(x => x.id === m!.map.id)?.image ?? null }"
+            :api="async () => `/api/missions/${m!.id}/cover`"
+            @changed="refresh()"
+          />
+        </div>
         <div class="mt-5 flex justify-end gap-2">
           <EuButton @click="details = null">
             Abbrechen

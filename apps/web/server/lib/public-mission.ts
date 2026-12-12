@@ -11,6 +11,7 @@ import {
   briefingVars, eventTypeLabel, groupShortName, normalizeBriefing, normalizeSchedule, parseLandingOffset, resolvePlaceholders,
   missionClosed, missionRunning, scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
 } from '@eudef/domain'
+import { missionImage } from './mission-cover.ts'
 import { loadMaster, loadMissionState, memberNames } from './mission-data.ts'
 import type { Db } from './people.ts'
 
@@ -117,7 +118,7 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
     endsAt: st.m.endsAt,
     running: missionRunning(st.m, now),
     over: missionClosed(st.m, now),
-    map: { name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
+    map: { name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: missionImage(st.m.id, st.m.coverUploadId, map?.image) },
     dlcs: st.dlcIds.map(id => master.dlcs.get(id) ?? 'DLC'),
     showNames: settings.showNames,
     zeus: settings.showNames ? nameOf(st.zeusIds[0]) || null : null,

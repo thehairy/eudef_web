@@ -2,6 +2,7 @@ import { z } from 'zod'
 import type { StoredGroup } from '@eudef/db'
 import { createMission } from '../../lib/mission-create'
 import { adoptDraftAttachments } from '../../lib/briefing-attachments'
+import { adoptDraftCover } from '../../lib/mission-cover'
 import { deleteDraft } from '../../lib/mission-drafts'
 
 const Body = DetailsSchema.extend({
@@ -28,8 +29,9 @@ export default defineEventHandler(async (event) => {
   const { draftId, ...input } = body
   const r = await runService(() => createMission(useDb(), viewerOf(auth), { ...input, groups: input.groups as StoredGroup[] }))
   if (draftId) {
-    // Schon beim Erstellen hochgeladene Briefing-Anlagen (WUN-45) gehen an die Mission, bevor der Entwurf wegfällt
+    // Schon beim Erstellen hochgeladene Briefing-Anlagen (WUN-45) und das Missionsbild (WUN-44) gehen an die Mission, bevor der Entwurf wegfällt
     await adoptDraftAttachments(useDb(), auth.memberId, draftId, r.id)
+    await adoptDraftCover(useDb(), auth.memberId, draftId, r.id)
     await deleteDraft(useDb(), auth.memberId, draftId)
   }
   return r

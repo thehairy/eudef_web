@@ -24,7 +24,7 @@ export function sniffImage(buf: Buffer): (typeof ATTACHMENT_TYPES)[number] | nul
 }
 
 /** Base64 auspacken und prüfen: nicht leer, höchstens 3 MB, echter Bildkopf */
-function checkImage(base64: string) {
+export function checkImage(base64: string) {
   const buf = Buffer.from(base64, 'base64')
   if (!buf.length) throw new ServiceError('Bitte ein Bild wählen.', 400)
   if (buf.length > ATTACHMENT_MAX_BYTES) throw new ServiceError('Das Bild ist größer als 3 MB.', 400)
@@ -33,7 +33,7 @@ function checkImage(base64: string) {
   return { buf, mime }
 }
 
-async function requireBriefingEdit(db: Db, v: Viewer, missionId: number) {
+export async function requireBriefingEdit(db: Db, v: Viewer, missionId: number) {
   const [m] = await db.select({ id: s.mission.id, status: s.mission.status, builderId: s.mission.builderId }).from(s.mission).where(eq(s.mission.id, missionId))
   if (!m) throw new ServiceError('Mission nicht gefunden.', 404)
   const zeusIds = (await db.select({ id: s.missionZeus.memberId }).from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId))).map(z => z.id)

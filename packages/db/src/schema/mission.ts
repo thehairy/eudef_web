@@ -44,6 +44,8 @@ export const mission = mysqlTable('mission', {
   modsetVersion: varchar({ length: 32 }).notNull().default(''),
   /** Arma-3-Server der Mission; null = Standard-Server (Verbindungen › Gameserver) */
   gameServerId: fk().references(() => gameServer.id, { onDelete: 'set null' }),
+  /** Eigenes Missionsbild (WUN-44); ersetzt überall das Kartenbild, leer = Kartenbild bzw. Kartenmotiv */
+  coverUploadId: fk().references(() => upload.id),
   builderId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */
@@ -255,6 +257,8 @@ export const missionDraft = mysqlTable('mission_draft', {
   day: varchar({ length: 10 }).notNull().default(''),
   type: eventType().notNull(),
   data: json().notNull(),
+  /** Missionsbild des Entwurfs (WUN-44), geht beim Veröffentlichen an die Mission */
+  coverUploadId: fk().references(() => upload.id),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, t => [index('mission_draft_member_idx').on(t.memberId)])

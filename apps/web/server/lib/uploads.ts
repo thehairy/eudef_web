@@ -35,13 +35,14 @@ export async function deleteUploads(db: Db, ids: (number | null | undefined)[]) 
   if (list.length) await db.delete(s.upload).where(inArray(s.upload.id, list))
 }
 
-/** Dateien einer Mission (Galerie, Briefing-Anlagen): vor dem Löschen der Mission holen, danach mit deleteUploads entfernen */
+/** Dateien einer Mission (Galerie, Briefing-Anlagen, Missionsbild): vor dem Löschen der Mission holen, danach mit deleteUploads entfernen */
 export async function missionUploadIds(db: Db, missionId: number): Promise<number[]> {
-  const [gallery, briefing] = await Promise.all([
+  const [gallery, briefing, cover] = await Promise.all([
     db.select({ large: s.galleryImage.largeUploadId, thumb: s.galleryImage.thumbUploadId }).from(s.galleryImage).where(eq(s.galleryImage.missionId, missionId)),
     db.select({ id: s.briefingAttachment.uploadId }).from(s.briefingAttachment).where(eq(s.briefingAttachment.missionId, missionId)),
+    db.select({ id: s.mission.coverUploadId }).from(s.mission).where(eq(s.mission.id, missionId)),
   ])
-  return [...gallery.flatMap(g => [g.large, g.thumb]), ...briefing.map(b => b.id)]
+  return [...gallery.flatMap(g => [g.large, g.thumb]), ...briefing.map(b => b.id), ...cover.flatMap(c => (c.id ? [c.id] : []))]
 }
 
 /**
@@ -56,6 +57,8 @@ const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
   { kind: 'gallery', table: 'gallery_image', columns: ['large_upload_id', 'thumb_upload_id'] },
   { kind: 'wish', table: 'portal_wish_file', columns: ['upload_id'] },
   { kind: 'shop_product', table: 'shop_product', columns: ['image_upload_id'] },
+  { kind: 'mission_cover', table: 'mission', columns: ['cover_upload_id'] },
+  { kind: 'mission_cover', table: 'mission_draft', columns: ['cover_upload_id'] },
 ]
 
 /**

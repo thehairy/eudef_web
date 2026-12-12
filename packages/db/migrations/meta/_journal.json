@@ -694,6 +694,13 @@
       "when": 1797080900000,
       "tag": "0102_mission_draft_attachment",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "5",
+      "when": 1797081387388,
+      "tag": "0103_mission_cover",
+      "breakpoints": true
     }
   ]
 }

@@ -1,7 +1,7 @@
 /**
  * Phase 8 gegen eine echte MySQL: Dashboard-Aufgaben (DB-04, DB-07 bis DB-09, DB-13, DB-14), DSGVO-Auskunft (DS-03),
  * Löschaufträge (DS-04, DS-05), Löschung mit Platzhalter und Protokoll (DS-06 bis DS-08), Löschung 12 Monate nach dem
- * Austritt (DS-12), Löschfrist für IP-Adressen (DS-02) und Briefing-Anlagen (ME-33, im Entwurf WUN-45).
+ * Austritt (DS-12), Löschfrist für IP-Adressen (DS-02) und Briefing-Anlagen (ME-33, im Entwurf WUN-45) und das eigene Missionsbild (WUN-44).
  * Ohne DATABASE_URL übersprungen. Nur erfundene Personen mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -13,7 +13,8 @@ import {
 } from '../../server/lib/briefing-attachments.ts'
 import { dashboardTasks } from '../../server/lib/dashboard.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { deleteDraft, saveDraft } from '../../server/lib/mission-drafts.ts'
+import { adoptDraftCover, loadDraftCover, loadMissionCover, missionImage, setDraftCover, setMissionCover } from '../../server/lib/mission-cover.ts'
+import { deleteDraft, getDraft, saveDraft } from '../../server/lib/mission-drafts.ts'
 import {
   deletionOverview, executeDeletion, myDeletionState, privacyReport, purgeFormerMembers, purgeIpAddresses, requestDeletion, textMentions,
   withdrawDeletion,
@@ -297,5 +298,46 @@ describe.skipIf(!url)('Phase 8: Dashboard und Datenschutz gegen MySQL', () => {
     const [u] = await db.select({ uploadId: s.missionDraftAttachment.uploadId }).from(s.missionDraftAttachment).where(eq(s.missionDraftAttachment.id, a3))
     await deleteDraft(db, ids.chef!, d2)
     expect(await db.select().from(s.upload).where(eq(s.upload.id, u!.uploadId))).toEqual([])
+  })
+
+  it('Eigenes Missionsbild: ersetzt das Kartenbild, Entwurf übernimmt es beim Veröffentlichen (WUN-44)', async () => {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const uploadOf = async (id: number) => (await db.select({ c: s.mission.coverUploadId }).from(s.mission).where(eq(s.mission.id, id)))[0]!.c
+    expect(missionImage(5, null, '/api/maps/1/image')).toBe('/api/maps/1/image')
+    expect(missionImage(5, 9, '/api/maps/1/image')).toBe('/api/missions/5/cover?v=9')
+    expect(missionImage(5, null, null)).toBeNull()
+
+    const mission = ids.pending!
+    await db.update(s.mission).set({ builderId: ids.chef }).where(eq(s.mission.id, mission))
+    const builder = { id: ids.chef!, permissions: [] }
+    await expectError(setMissionCover(db, { id: ids.solo!, permissions: [] }, mission, PNG), 403)
+    await expectError(setMissionCover(db, builder, mission, Buffer.from('<svg/>').toString('base64')), 400, 'PNG, JPG oder WebP')
+    const first = await setMissionCover(db, builder, mission, PNG)
+    const firstUpload = await uploadOf(mission)
+    expect(first.image).toBe(`/api/missions/${mission}/cover?v=${firstUpload}`)
+    // Noch nicht veröffentlicht: nur für Mitglieder
+    expect((await loadMissionCover(db, mission))?.public).toBe(false)
+    // Neues Bild ersetzt das alte, die alte Datei ist weg
+    await setMissionCover(db, builder, mission, PNG)
+    expect(await uploadOf(mission)).not.toBe(firstUpload)
+    expect(await db.select().from(s.upload).where(eq(s.upload.id, firstUpload!))).toEqual([])
+    await setMissionCover(db, builder, mission, null)
+    expect(await uploadOf(mission)).toBeNull()
+    expect(await loadMissionCover(db, mission)).toBeNull()
+
+    // Entwurf: nur eigene; beim Veröffentlichen an die Mission
+    const { id: draft } = await saveDraft(db, ids.chef!, null, { details: { type: 'main_event', title: `${tag} Bild`, date: '' } })
+    await expectError(setDraftCover(db, ids.solo!, draft, PNG), 404)
+    const d = await setDraftCover(db, ids.chef!, draft, PNG)
+    expect((await getDraft(db, ids.chef!, draft)).cover).toBe(d.image)
+    expect((await loadDraftCover(db, ids.chef!, draft))?.mime).toBe('image/png')
+    expect(await loadDraftCover(db, ids.solo!, draft)).toBeNull()
+    expect(await adoptDraftCover(db, ids.solo!, draft, mission)).toBe(false)
+    expect(await adoptDraftCover(db, ids.chef!, draft, mission)).toBe(true)
+    expect(await uploadOf(mission)).not.toBeNull()
+    expect((await getDraft(db, ids.chef!, draft)).cover).toBeNull()
+    await deleteDraft(db, ids.chef!, draft)
+    expect((await loadMissionCover(db, mission))?.mime).toBe('image/png')
+    await setMissionCover(db, builder, mission, null)
   })
 })
