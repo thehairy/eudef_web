@@ -59,7 +59,7 @@ export async function seedPersonnelMission(db: Database, variant: 1 | 2, name: s
     await db.insert(s.unlock).values({ memberId: m, roleId: role!.id, level: 'X' }).onDuplicateKeyUpdate({ set: { level: 'X' } })
   }
   const date = new Date(Date.now() + 20 * 864e5).toISOString().slice(0, 10)
-  const commander = { id: ids.commander, callsign: callsignOf('commander', variant), permissions: ['mission.create'] }
+  const commander = { id: ids.commander, callsign: callsignOf('commander', variant), permissions: ['mission.create', 'mission.training', 'mission.drill'] }
   const r = await createMission(db, commander, {
     type: 'main_event', title, date, start: '19:00', end: '22:00', mapId: null, mapName: 'E2E-Insel', loadoutId: null, dlcIds: [],
     zeusIds: [ids.commander], builderId: ids.commander, teamSetId: null, groups, limitsOverridden: false,

@@ -488,6 +488,11 @@ test.describe('Missionen (Ablauf)', () => {
     await login(leader, 'planner', info)
     await leader.goto('/portal/missionen/neu')
     await expect(leader.getByTestId('mission-title')).toBeVisible()
+    // Nur „Missionen erstellen“: Hauptevent und Offduty, aber weder Ausbildung noch Manöver (FED-8)
+    const types = leader.getByRole('group', { name: 'Typ' })
+    await expect(types.getByRole('button', { name: 'Hauptevent' })).toBeVisible()
+    await expect(types.getByRole('button', { name: 'Ausbildung' })).toHaveCount(0)
+    await expect(types.getByRole('button', { name: 'Manöver' })).toHaveCount(0)
     // Ohne „Alle Missionen verwalten“: Überschreiten geht (mit Genehmigung), Spezialevent ebenso
     await expect(leader.getByTestId('limits-override')).toBeEnabled()
     await leader.getByTestId('limits-override').check()

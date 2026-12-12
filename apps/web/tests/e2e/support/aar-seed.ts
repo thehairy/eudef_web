@@ -44,7 +44,7 @@ export async function seedAarMission(db: Database, variant: 1 | 2, name: string,
   }
   const d = new Date(Date.now() + 20 * 864e5)
   const date = d.toISOString().slice(0, 10)
-  const marshal = { id: ids.marshal!, callsign: callsignOf('marshal', variant), permissions: ['mission.create'] }
+  const marshal = { id: ids.marshal!, callsign: callsignOf('marshal', variant), permissions: ['mission.create', 'mission.training', 'mission.drill'] }
   const r = await createMission(db, marshal, {
     type: 'main_event', title, date, start: '19:00', end: '22:00', mapId: null, mapName: 'E2E-Insel', loadoutId: null, dlcIds: [],
     zeusIds: [ids.marshal!], builderId: ids.marshal!, teamSetId: null, groups, limitsOverridden: false,

@@ -36,6 +36,7 @@ const useFixed = ref(true)
 const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
 const canApprove = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.approve')))
+const myPermissions = computed(() => (me.value && 'member' in me.value ? me.value.member?.permissions ?? [] : []))
 
 /* Deaktivierte Vorlagen werden nicht angeboten; nur die eines Entwurfs bzw. einer Überarbeitung bleibt sichtbar */
 const offeredSets = computed(() => (lists.value?.teamSets ?? []).filter(t => !t.disabled || t.id === teamSetId.value))
@@ -400,6 +401,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             <MissionDetailsForm
               v-model="details"
               :lists="lists"
+              :permissions="myPermissions"
             />
             <div class="mt-5 border-t border-line pt-5">
               <MissionCoverField

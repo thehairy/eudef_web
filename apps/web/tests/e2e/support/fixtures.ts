@@ -44,7 +44,7 @@ export const PEOPLE: Record<PersonKey, Person> = {
     record: 'confirmed',
     onServer: true,
     memberRole: true,
-    permissions: ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'slots.own', 'slots.templates', 'catalog.edit'],
+    permissions: ['mission.create', 'mission.training', 'mission.drill', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'slots.own', 'slots.templates', 'catalog.edit'],
   },
   rookie: { key: 'rookie', name: 'Kadett', record: 'confirmed', onServer: true, memberRole: true },
   // nur missions-flow.spec.ts (Einsatzleiter/Funker gehören missions.spec.ts, das parallel läuft)

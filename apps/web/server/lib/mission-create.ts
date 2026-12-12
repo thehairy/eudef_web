@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, save
 import {
   approvalIssues, type EventType, LIMITS_FREE_KEY, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
-  defaultListRadio, hasRadio, type ListRadio, normalizeListRadio,
+  defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio,
 } from '@eudef/domain'
 import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
@@ -180,6 +180,7 @@ async function writeUps(tx: Tx, missionId: number, up1: Date, up2: Date) {
  */
 export async function createMission(db: Database, v: Viewer, input: MissionCreateInput, now = new Date()): Promise<{ id: number, pending: boolean }> {
   if (!v.permissions.includes('mission.create')) throw new ServiceError('Keine Berechtigung, Missionen zu erstellen.', 403)
+  assertMissionType(v, input.type)
   // Überschreiten und „Spezialevent ohne Slotlimits“ darf jeder Ersteller setzen; echte Verstöße bzw. das Spezialevent
   // werden genehmigt (approvalIssues). „Spezialevent“ schließt das Überschreiten ein
   const limitsFree = input.limitsFree === true
@@ -307,6 +308,12 @@ async function missionRadio(db: Db, input: MissionCreateInput, groups: StoredGro
   return hasRadio(groups, null) ? defaultListRadio(await loadRadioDevices(db)) : null
 }
 
+/** Ausbildung und Manöver brauchen neben „Missionen erstellen“ eine eigene Funktion (FED-8) */
+function assertMissionType(v: Viewer, type: EventType) {
+  if (mayUseMissionType(v.permissions, type)) return
+  throw new ServiceError(`Für ${type === 'training' ? 'Ausbildungen' : 'Manöver'} fehlt dir die Funktion „${type === 'training' ? 'Ausbildungen erstellen' : 'Manöver erstellen'}“.`, 403)
+}
+
 export function withoutFixedHolders(groups: StoredGroup[]): StoredGroup[] {
   return groups.map(g => ({ ...g, slots: g.slots.map(x => ({ ...x, fixedMemberId: null })) }))
 }
@@ -332,6 +339,8 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
     /* Wie in der Demo ändert „Event-Details bearbeiten“ weder Hauptzeus noch Missionsbauer */
     const stored = (await tx.select().from(s.missionZeus).where(eq(s.missionZeus.missionId, missionId)).orderBy(asc(s.missionZeus.position))).map(z => z.memberId)
     input = { ...input, zeusIds: stored.length ? stored : input.zeusIds, builderId: m.builderId }
+    // Typ unverändert lassen geht immer; wechseln nur auf einen Typ, den man auch anlegen darf
+    if (input.type !== m.type) assertMissionType(v, input.type)
     await validRefs(tx, input, m.gameServerId)
     await tx.update(s.mission).set({
       type: input.type,

@@ -11,7 +11,7 @@ import {
   takeOverSlot, takeSlot, type Viewer, zeusAssign, zeusGuest, zeusRemove,
 } from '../../server/lib/mission-actions.ts'
 import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, setPresetDisabled, setStandardTeamSet, setTeamSetDisabled, templateData } from '../../server/lib/mission-admin.ts'
-import { createMission, type MissionCreateInput, wizardData } from '../../server/lib/mission-create.ts'
+import { createMission, type MissionCreateInput, updateDetails, wizardData } from '../../server/lib/mission-create.ts'
 import { loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionList, missionPage } from '../../server/lib/mission-view.ts'
 
@@ -22,7 +22,7 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
   const tag = `x${Date.now().toString(36)}`
   const ids: Record<string, number> = {}
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
-  const ALL = ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'catalog.edit']
+  const ALL = ['mission.create', 'mission.training', 'mission.drill', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'catalog.edit']
   let zeus: Viewer
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
   const future = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
@@ -225,6 +225,18 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect((await loadMissionState(db, r2.id))!.m.status).toBe('rejected')
     const again = await createMission(db, zeus, input({ title: `${tag} Abweichung 2`, missionId: r2.id }))
     expect(again).toEqual({ id: r2.id, pending: false })
+  })
+
+  it('Ausbildung und Manöver nur mit eigener Funktion; Typ wechseln ebenso, unverändert lassen geht (FED-8)', async () => {
+    const creator = viewer('zeus', ['mission.create'])
+    await expectError(createMission(db, creator, input({ type: 'drill', title: `${tag} Typ Manöver` })), 403, 'Manöver erstellen')
+    await expectError(createMission(db, creator, input({ type: 'training', title: `${tag} Typ Ausbildung` })), 403, 'Ausbildungen erstellen')
+    const main = await createMission(db, creator, input({ title: `${tag} Typ Hauptevent` }))
+    await expectError(updateDetails(db, creator, main.id, input({ type: 'drill', title: `${tag} Typ Hauptevent` })), 403, 'Manöver erstellen')
+    const drill = await createMission(db, viewer('zeus', ['mission.create', 'mission.drill']), input({ type: 'drill', title: `${tag} Typ Manöver 2` }))
+    // Ohne die Funktion bleibt ein bestehendes Manöver bearbeitbar, solange der Typ bleibt
+    await updateDetails(db, creator, drill.id, input({ type: 'drill', title: `${tag} Typ Manöver 2b` }))
+    expect((await loadMissionState(db, drill.id))!.m.title).toBe(`${tag} Typ Manöver 2b`)
   })
 
   it('Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt (SR-27, SR-28, MI-21)', async () => {

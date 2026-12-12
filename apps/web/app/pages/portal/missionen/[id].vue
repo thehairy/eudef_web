@@ -13,6 +13,8 @@ import type { GroupRadioLabels } from '~/components/mission/GroupCard.vue'
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
+const { me } = useAuth()
+const myPermissions = computed(() => (me.value && 'member' in me.value ? me.value.member?.permissions ?? [] : []))
 const toast = useToast()
 const { data: m, refresh, error } = await useFetch(() => `/api/missions/${id.value}`, { key: `mission-${id.value}` })
 useSeoMeta({ title: () => `${m.value?.title ?? 'Mission'} · EUDEF`, robots: 'noindex' })
@@ -835,6 +837,7 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           v-model="details"
           :lists="lists"
           variant="edit"
+          :permissions="myPermissions"
         />
         <div class="mt-5 border-t border-line pt-5">
           <MissionCoverField

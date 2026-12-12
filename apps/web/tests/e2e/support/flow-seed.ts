@@ -74,7 +74,7 @@ export async function seedFlowMission(db: Database, variant: 1 | 2, name: string
   }
   const d = new Date(Date.now() + (opts.days ?? 30) * 24 * 3600_000)
   const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-  const r = await createMission(db, { id: creator, callsign: callsignOf(opts.creator ?? 'admin', variant), permissions: ['mission.create'] }, {
+  const r = await createMission(db, { id: creator, callsign: callsignOf(opts.creator ?? 'admin', variant), permissions: ['mission.create', 'mission.training', 'mission.drill'] }, {
     type: opts.type ?? 'main_event',
     title,
     date,

@@ -708,6 +708,13 @@
       "when": 1797081500000,
       "tag": "0104_aar_draft",
       "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "5",
+      "when": 1797081587210,
+      "tag": "0105_mission_type_rights",
+      "breakpoints": true
     }
   ]
 }
