@@ -7,6 +7,7 @@ const emit = defineEmits<{ done: [], cancel: [] }>()
 const toast = useToast()
 const kind = ref<'praise' | 'criticism'>('praise')
 const text = ref('')
+const anonymous = ref(false)
 const busy = ref(false)
 const err = ref('')
 async function send() {
@@ -16,9 +17,10 @@ async function send() {
   }
   busy.value = true
   try {
-    await $fetch(`/api/members/${props.memberId}/feedback`, { method: 'POST', body: { kind: kind.value, text: text.value, operationId: props.operationId ?? null } })
+    await $fetch(`/api/members/${props.memberId}/feedback`, { method: 'POST', body: { kind: kind.value, text: text.value, operationId: props.operationId ?? null, anonymous: anonymous.value } })
     toast.add({ title: `Feedback an ${props.name} gesendet`, color: 'success' })
     text.value = ''
+    anonymous.value = false
     err.value = ''
     emit('done')
   }
@@ -61,8 +63,22 @@ async function send() {
         :placeholder="kind === 'praise' ? 'Was war gut?' : 'Was sollte anders laufen?'"
         data-testid="pfb-text"
       />
-      <p class="m-0 text-[12px] text-ink-dim">
-        Sehen nur {{ name }} und wer „Feedback mit Namen einsehen“ hat – mit dir als Absender.
+      <EuCheckLabel
+        v-model="anonymous"
+        data-testid="pfb-anonymous"
+      >
+        Anonym abgeben
+      </EuCheckLabel>
+      <p
+        class="m-0 text-[12px] text-ink-dim"
+        data-testid="pfb-visibility"
+      >
+        <template v-if="anonymous">
+          {{ name }} sieht nicht, von wem es kommt. Wer „Feedback mit Namen einsehen“ hat, sieht dich weiter als Absender (gegen Missbrauch).
+        </template>
+        <template v-else>
+          Sehen nur {{ name }} und wer „Feedback mit Namen einsehen“ hat – mit dir als Absender.
+        </template>
       </p>
       <p
         v-if="err"
