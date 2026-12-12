@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Gs as e,Hs as t,Ic as n,R as r,Ws as i,hc as a,ic as o,uc as s,y as c}from"#entry";import{t as l}from"./BnAFeILC.js";var u={__name:`UIcon`,props:{name:{type:null,required:!0},mode:{type:String,required:!1},size:{type:[String,Number],required:!1},customize:{type:[Function,Boolean,null],required:!1}},setup(u){let d=u,f=r(t(()=>({mode:d.mode,size:d.size,customize:d.customize})));return(t,r)=>typeof u.name==`string`?(s(),i(n(l),o({key:0,name:u.name},n(f)),null,16,[`name`])):n(c)(u.name)?e(``,!0):(s(),i(a(u.name),{key:1}))}};export{u as t};

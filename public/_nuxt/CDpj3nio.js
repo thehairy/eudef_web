@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{ds as e}from"#entry";function t(){return e(`presence-tabs`,()=>[])}function n(e){if(!e)return``;let t=e.label.replace(/\s*\(\d+\)\s*$/,``).replace(/\s+\d+$/,``).trim();return e.num?`${e.num} ${t}`:t}export{t as n,n as t};

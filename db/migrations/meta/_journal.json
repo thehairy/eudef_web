@@ -1,0 +1,727 @@
+{
+  "version": "7",
+  "dialect": "mysql",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "5",
+      "when": 1796402751694,
+      "tag": "0000_init",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "5",
+      "when": 1796405136506,
+      "tag": "0001_rank_name_per_track",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "5",
+      "when": 1796407082063,
+      "tag": "0002_auth_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "5",
+      "when": 1796415583683,
+      "tag": "0003_record_kind_qualifikation",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "5",
+      "when": 1796422377008,
+      "tag": "0004_missions",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "5",
+      "when": 1796467680343,
+      "tag": "0005_unlock_rule_if_levels",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "5",
+      "when": 1796467681289,
+      "tag": "0006_unlock_rule_drop_min_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "5",
+      "when": 1796475754912,
+      "tag": "0007_slot_log_group_off",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "5",
+      "when": 1796476692450,
+      "tag": "0008_import_records_weeks",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "5",
+      "when": 1796479986943,
+      "tag": "0009_aar_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "5",
+      "when": 1796489955360,
+      "tag": "0010_phase7_sanctions",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "5",
+      "when": 1796496949212,
+      "tag": "0011_briefing_attachment",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "5",
+      "when": 1796508084279,
+      "tag": "0012_mission_end_abort",
+      "breakpoints": true
+    },
+    {
+      "idx": 13,
+      "version": "5",
+      "when": 1796514389771,
+      "tag": "0013_theme_accents",
+      "breakpoints": true
+    },
+    {
+      "idx": 14,
+      "version": "5",
+      "when": 1796516261949,
+      "tag": "0014_event_delete_feedback_read",
+      "breakpoints": true
+    },
+    {
+      "idx": 15,
+      "version": "5",
+      "when": 1796516916976,
+      "tag": "0015_interview_appointments",
+      "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "5",
+      "when": 1796518789040,
+      "tag": "0016_group_kind_training",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "5",
+      "when": 1796520748353,
+      "tag": "0017_catalog_map_image",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "5",
+      "when": 1796521511437,
+      "tag": "0018_mission_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "5",
+      "when": 1796558138306,
+      "tag": "0019_job_run",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "5",
+      "when": 1796574292684,
+      "tag": "0021_discord",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "5",
+      "when": 1796575962532,
+      "tag": "0022_teamspeak",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "5",
+      "when": 1796576693042,
+      "tag": "0023_notifications",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "5",
+      "when": 1796578933667,
+      "tag": "0024_notification_audience",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "5",
+      "when": 1796579962875,
+      "tag": "0025_role_locked_all",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "5",
+      "when": 1796582535272,
+      "tag": "0026_modset_versions",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "5",
+      "when": 1796583400903,
+      "tag": "0027_unlock_rule_rank",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "5",
+      "when": 1796584092685,
+      "tag": "0028_portal_wishes",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "5",
+      "when": 1796585537270,
+      "tag": "0029_discord_stats",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "5",
+      "when": 1796586428239,
+      "tag": "0030_landing_page",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "5",
+      "when": 1796587294225,
+      "tag": "0031_member_presence",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "5",
+      "when": 1796588990837,
+      "tag": "0032_mission_schedule",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "5",
+      "when": 1796590005210,
+      "tag": "0033_member_briefing_template",
+      "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "5",
+      "when": 1796591757467,
+      "tag": "0034_training_center",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "5",
+      "when": 1796593772846,
+      "tag": "0035_training_condition_or",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "5",
+      "when": 1796594636293,
+      "tag": "0036_discord_messages",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "5",
+      "when": 1796599868356,
+      "tag": "0037_dashboard_recap",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "5",
+      "when": 1796602615135,
+      "tag": "0038_changelog_editions",
+      "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "5",
+      "when": 1796603645322,
+      "tag": "0039_push_subscription",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "5",
+      "when": 1796604430925,
+      "tag": "0040_skilltree_link",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "5",
+      "when": 1796642246019,
+      "tag": "0041_funkplan",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "5",
+      "when": 1796644056442,
+      "tag": "0042_galerie",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "5",
+      "when": 1796648169215,
+      "tag": "0043_mission_bingo",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "5",
+      "when": 1796653997946,
+      "tag": "0044_wish_tickets",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "5",
+      "when": 1796657019211,
+      "tag": "0045_serverstatus",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "5",
+      "when": 1796657956992,
+      "tag": "0046_skilltree_milestones",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "5",
+      "when": 1796662657169,
+      "tag": "0047_skilltree_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "5",
+      "when": 1796667551361,
+      "tag": "0048_aar_questions",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "5",
+      "when": 1796669789400,
+      "tag": "0049_area_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 50,
+      "version": "5",
+      "when": 1796670349594,
+      "tag": "0050_aar_credit_tiers",
+      "breakpoints": true
+    },
+    {
+      "idx": 51,
+      "version": "5",
+      "when": 1796670749282,
+      "tag": "0051_gallery_like",
+      "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "5",
+      "when": 1796676289961,
+      "tag": "0052_mission_skills",
+      "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "5",
+      "when": 1796718408169,
+      "tag": "0053_aar_mission_questions",
+      "breakpoints": true
+    },
+    {
+      "idx": 54,
+      "version": "5",
+      "when": 1796718569408,
+      "tag": "0054_github_repos",
+      "breakpoints": true
+    },
+    {
+      "idx": 55,
+      "version": "5",
+      "when": 1796718570986,
+      "tag": "0055_deploy_run",
+      "breakpoints": true
+    },
+    {
+      "idx": 56,
+      "version": "5",
+      "when": 1796718572510,
+      "tag": "0056_job_run_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 57,
+      "version": "5",
+      "when": 1796718574018,
+      "tag": "0057_error_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "5",
+      "when": 1796718575255,
+      "tag": "0058_db_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "5",
+      "when": 1796718576690,
+      "tag": "0059_feature_flags",
+      "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "5",
+      "when": 1796718578060,
+      "tag": "0060_dev_view_as",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "5",
+      "when": 1796718580982,
+      "tag": "0061_db_console",
+      "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "5",
+      "when": 1796718582292,
+      "tag": "0062_db_write",
+      "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "5",
+      "when": 1796722583072,
+      "tag": "0063_aar_lead",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "5",
+      "when": 1796731332801,
+      "tag": "0064_aar_role_equipment",
+      "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "5",
+      "when": 1796733445378,
+      "tag": "0065_wish_client",
+      "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "5",
+      "when": 1796743143672,
+      "tag": "0066_aar_candidates",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "5",
+      "when": 1796758702807,
+      "tag": "0067_wish_assignees",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "5",
+      "when": 1796767874519,
+      "tag": "0068_aar_fachfuehrung",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "5",
+      "when": 1796769414593,
+      "tag": "0069_live_rev",
+      "breakpoints": true
+    },
+    {
+      "idx": 70,
+      "version": "5",
+      "when": 1796772091931,
+      "tag": "0070_dopplungen_fehlen_extra_hours",
+      "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "5",
+      "when": 1796772357401,
+      "tag": "0071_uploads",
+      "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "5",
+      "when": 1796805238220,
+      "tag": "0072_wish_jira",
+      "breakpoints": true
+    },
+    {
+      "idx": 73,
+      "version": "5",
+      "when": 1796807066139,
+      "tag": "0073_pull_review",
+      "breakpoints": true
+    },
+    {
+      "idx": 75,
+      "version": "5",
+      "when": 1796807785597,
+      "tag": "0075_acre_radios",
+      "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "5",
+      "when": 1796808247887,
+      "tag": "0076_slot_template_disabled",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "5",
+      "when": 1796818346892,
+      "tag": "0077_mission_discord_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "5",
+      "when": 1796830888156,
+      "tag": "0078_presence_live",
+      "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "5",
+      "when": 1796835054972,
+      "tag": "0079_wish_stage_changed",
+      "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "5",
+      "when": 1796841758574,
+      "tag": "0080_wish_entry_edited",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "5",
+      "when": 1796844680535,
+      "tag": "0081_slot_guest_approval_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 82,
+      "version": "5",
+      "when": 1796845518853,
+      "tag": "0082_mission_closed_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 83,
+      "version": "5",
+      "when": 1796850228808,
+      "tag": "0083_mission_reminder2_note",
+      "breakpoints": true
+    },
+    {
+      "idx": 84,
+      "version": "5",
+      "when": 1796854510075,
+      "tag": "0084_member_activity_exempt",
+      "breakpoints": true
+    },
+    {
+      "idx": 86,
+      "version": "5",
+      "when": 1796855829853,
+      "tag": "0086_gameservers",
+      "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "5",
+      "when": 1796855973956,
+      "tag": "0087_external_identity_steam",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "5",
+      "when": 1796855979805,
+      "tag": "0088_arma_player",
+      "breakpoints": true
+    },
+    {
+      "idx": 89,
+      "version": "5",
+      "when": 1796857735043,
+      "tag": "0089_credits",
+      "breakpoints": true
+    },
+    {
+      "idx": 90,
+      "version": "5",
+      "when": 1796861955341,
+      "tag": "0090_shop",
+      "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "5",
+      "when": 1796862860244,
+      "tag": "0091_shop_requests",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "5",
+      "when": 1796864687740,
+      "tag": "0092_shop_promos",
+      "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "5",
+      "when": 1796866249467,
+      "tag": "0093_donations",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "5",
+      "when": 1796867501290,
+      "tag": "0094_shop_market",
+      "breakpoints": true
+    },
+    {
+      "idx": 95,
+      "version": "5",
+      "when": 1796869352515,
+      "tag": "0095_shop_regulators",
+      "breakpoints": true
+    },
+    {
+      "idx": 96,
+      "version": "5",
+      "when": 1796896976098,
+      "tag": "0096_mission_limits_free",
+      "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "5",
+      "when": 1796910446776,
+      "tag": "0097_shop_sub_terms",
+      "breakpoints": true
+    },
+    {
+      "idx": 98,
+      "version": "5",
+      "when": 1796911150036,
+      "tag": "0098_shop_product_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 99,
+      "version": "5",
+      "when": 1796912024946,
+      "tag": "0099_shop_item_disabled",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "5",
+      "when": 1797080782303,
+      "tag": "0101_person_feedback_anonymous",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "5",
+      "when": 1797080900000,
+      "tag": "0102_mission_draft_attachment",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "5",
+      "when": 1797081387388,
+      "tag": "0103_mission_cover",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "5",
+      "when": 1797081500000,
+      "tag": "0104_aar_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "5",
+      "when": 1797081587210,
+      "tag": "0105_mission_type_rights",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "5",
+      "when": 1797081700000,
+      "tag": "0106_aar_factor_approval",
+      "breakpoints": true
+    }
+  ]
+}

@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import"./BoIGozAS.js";import{Qs as e,Ws as t,Xs as n,ps as r,uc as i,wc as a}from"#entry";import{t as o}from"./Bh4DVxr0.js";import{t as s}from"./DwucX4n_.js";var c=e({__name:`presets`,setup(e){return r({title:`Presets · EUDEF`,robots:`noindex`}),(e,r)=>(i(),t(o,{title:`Presets`},{default:a(()=>[n(s,{api:`/api/admin/slots`,admin:``,only:`presets`})]),_:1}))}});export{c as default};

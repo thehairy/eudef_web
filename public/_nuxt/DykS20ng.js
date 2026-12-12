@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Ks as e,mc as t,t as n,uc as r}from"#entry";var i={},a={class:`min-h-dvh bg-bg-deep`};function o(n,i){return r(),e(`div`,a,[t(n.$slots,`default`)])}var s=n(i,[[`render`,o]]);export{s as default};

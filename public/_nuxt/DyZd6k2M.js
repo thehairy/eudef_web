@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import"./BoIGozAS.js";import{Cc as e,Ks as t,Qs as n,uc as r,vs as i,ys as a}from"#entry";var o=n({__name:`aar-statistik`,async setup(n){let o,s,c=a();return[o,s]=e(()=>i({path:`/portal/statistik`,query:c.query},{replace:!0})),await o,s(),(e,n)=>(r(),t(`div`))}});export{o as default};

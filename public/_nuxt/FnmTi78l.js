@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Bc as e,Qs as t,Ws as n,hc as r,mc as i,uc as a,wc as o}from"#entry";var s=Object.assign(t({__name:`Stats`,props:{min:{},as:{}},setup(t){return(s,c)=>(a(),n(r(t.as??`div`),{class:`grid gap-px overflow-hidden rounded-md border border-line bg-line`,style:e({gridTemplateColumns:`repeat(auto-fit, minmax(${t.min??`170px`}, 1fr))`})},{default:o(()=>[i(s.$slots,`default`)]),_:3},8,[`style`]))}}),{__name:`EuStats`});export{s as t};
