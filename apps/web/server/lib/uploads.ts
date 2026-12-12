@@ -52,6 +52,7 @@ const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
   { kind: 'rank_insignia', table: 'rank', columns: ['insignia_upload_id'] },
   { kind: 'map_image', table: 'catalog_map', columns: ['image_upload_id'] },
   { kind: 'briefing', table: 'briefing_attachment', columns: ['upload_id'] },
+  { kind: 'briefing', table: 'mission_draft_attachment', columns: ['upload_id'] },
   { kind: 'gallery', table: 'gallery_image', columns: ['large_upload_id', 'thumb_upload_id'] },
   { kind: 'wish', table: 'portal_wish_file', columns: ['upload_id'] },
   { kind: 'shop_product', table: 'shop_product', columns: ['image_upload_id'] },
@@ -64,9 +65,11 @@ const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
 export async function pruneUploads(db: Db, now = new Date()) {
   const cutoff = new Date(now.getTime() - 86_400_000)
   let removed = 0
-  for (const ref of REFERENCES) {
-    const used = sql.join(ref.columns.map(c => sql`SELECT ${sql.identifier(c)} FROM ${sql.identifier(ref.table)} WHERE ${sql.identifier(c)} IS NOT NULL`), sql` UNION `)
-    const [res] = await db.delete(s.upload).where(and(eq(s.upload.kind, ref.kind), lt(s.upload.createdAt, cutoff), sql`${s.upload.id} NOT IN (${used})`))
+  // Eine Art kann aus mehreren Tabellen verwiesen werden (Briefing: Mission und Entwurf) → je Art alle Verweise vereinen
+  for (const kind of new Set(REFERENCES.map(r => r.kind))) {
+    const refs = REFERENCES.filter(r => r.kind === kind).flatMap(r => r.columns.map(c => ({ table: r.table, column: c })))
+    const used = sql.join(refs.map(r => sql`SELECT ${sql.identifier(r.column)} FROM ${sql.identifier(r.table)} WHERE ${sql.identifier(r.column)} IS NOT NULL`), sql` UNION `)
+    const [res] = await db.delete(s.upload).where(and(eq(s.upload.kind, kind), lt(s.upload.createdAt, cutoff), sql`${s.upload.id} NOT IN (${used})`))
     removed += res.affectedRows
   }
   return removed

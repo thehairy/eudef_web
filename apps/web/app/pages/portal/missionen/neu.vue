@@ -214,6 +214,35 @@ async function discardDraft() {
   await navigateTo('/portal/missionen')
 }
 
+/*
+ * Briefing-Anlagen schon beim Erstellen (WUN-45), z. B. Aufklärungsbilder: Sie hängen am eigenen Entwurf (beim ersten
+ * Hochladen wird er angelegt) und gehen beim Veröffentlichen an die Mission. Beim Überarbeiten (?von) gibt es die
+ * Mission schon, dort gelten ihre Anlagen direkt.
+ */
+type Attachment = { id: number, title: string, url: string }
+const attachments = ref<Attachment[]>([])
+async function loadAttachments() {
+  if (fromId.value) {
+    const page = await $fetch(`/api/missions/${fromId.value}`).catch(() => null)
+    attachments.value = page?.briefing.attachments ?? []
+  }
+  else if (draftId.value) attachments.value = await $fetch<Attachment[]>(`/api/mission-drafts/${draftId.value}/attachments`).catch(() => [])
+  else attachments.value = []
+}
+await loadAttachments()
+async function attachmentsApi(): Promise<string | null> {
+  if (fromId.value) return `/api/missions/${fromId.value}/attachments`
+  if (!draftId.value) {
+    savedSig = ''
+    await saveDraft()
+  }
+  if (!draftId.value) {
+    toast.add({ title: draftError.value || 'Entwurf konnte nicht angelegt werden.', color: 'error' })
+    return null
+  }
+  return `/api/mission-drafts/${draftId.value}/attachments`
+}
+
 /* Slotliste */
 const openGroup = ref<number | null>(null)
 function addGroup(e: Event) {
@@ -546,7 +575,10 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               :nets="[]"
               :teams="briefTeams"
               :updated-at="null"
+              :attachments="attachments"
+              :attachments-api="attachmentsApi"
               @update="(b: Briefing) => briefing = b"
+              @saved="loadAttachments"
             />
           </div>
         </EuCard>
@@ -581,6 +613,13 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               </dt><dd class="m-0">
                 {{ slotCount.on }} aktiv · {{ slotCount.demand }} bei Bedarf
               </dd>
+              <template v-if="attachments.length">
+                <dt class="text-ink-muted">
+                  Anlagen
+                </dt><dd class="m-0">
+                  {{ attachments.length }} {{ attachments.length === 1 ? 'Bild' : 'Bilder' }}
+                </dd>
+              </template>
             </dl>
             <EuNotice
               v-if="issues.length"

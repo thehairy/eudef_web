@@ -29,6 +29,8 @@ const props = defineProps<{
   draft?: boolean
   /** Lagekarte / Operationsskizze (ME-33) */
   attachments?: { id: number, title: string, url: string }[]
+  /** Im Assistenten (WUN-45): liefert die Anlagen-Adresse des Entwurfs und legt ihn bei Bedarf erst an; null = abbrechen */
+  attachmentsApi?: () => Promise<string | null>
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
@@ -45,6 +47,7 @@ function readBase64(file: File): Promise<string> {
     fr.readAsDataURL(file)
   })
 }
+const attBase = async () => (props.attachmentsApi ? props.attachmentsApi() : `/api/missions/${props.missionId}/attachments`)
 async function upload(e: Event) {
   const input = e.target as HTMLInputElement
   const file = input.files?.[0]
@@ -57,7 +60,9 @@ async function upload(e: Event) {
   attBusy.value = true
   try {
     const title = attTitle.value.trim() || file.name.replace(/\.[^.]+$/, '')
-    await $fetch(`/api/missions/${props.missionId}/attachments`, { method: 'POST', body: { title, data: await readBase64(file) } })
+    const base = await attBase()
+    if (!base) return
+    await $fetch(base, { method: 'POST', body: { title, data: await readBase64(file) } })
     attTitle.value = ''
     toast.add({ title: 'Anlage hochgeladen.', color: 'success' })
     emit('saved')
@@ -72,7 +77,9 @@ async function upload(e: Event) {
 async function removeAtt(id: number) {
   attBusy.value = true
   try {
-    await $fetch(`/api/missions/${props.missionId}/attachments/${id}`, { method: 'DELETE' })
+    const base = await attBase()
+    if (!base) return
+    await $fetch(`${base}/${id}`, { method: 'DELETE' })
     emit('saved')
   }
   catch (err) {
@@ -1055,90 +1062,94 @@ function insertVar(name: string) {
             :can-edit="canEdit"
           />
         </div>
-        <EuCard
-          label="ANLAGEN"
-          data-testid="briefing-attachments"
-          :class="edit ? '' : '-order-1'"
-        >
-          <div class="flex flex-col gap-2.5 px-4 pt-3">
-            <figure
-              v-for="a in attachments ?? []"
-              :key="a.id"
-              class="m-0 flex flex-col gap-1.5"
-              data-testid="briefing-attachment"
-            >
-              <a
-                :href="a.url"
-                target="_blank"
-                rel="noopener"
-                class="block overflow-hidden rounded-md border border-line bg-bg"
-              >
-                <img
-                  :src="a.url"
-                  :alt="a.title"
-                  loading="lazy"
-                  class="block w-full object-contain"
-                  :class="edit ? 'max-h-60' : 'max-h-[420px]'"
-                >
-              </a>
-              <figcaption class="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
-                <span>{{ a.title }}</span>
-                <EuButton
-                  v-if="canEdit"
-                  size="s"
-                  variant="danger"
-                  :disabled="attBusy"
-                  :aria-label="`Anlage ${a.title} entfernen`"
-                  @click="removeAtt(a.id)"
-                >
-                  Entfernen
-                </EuButton>
-              </figcaption>
-            </figure>
-            <div
-              v-if="!attachments?.length && !canEdit && !data.map"
-              class="flex h-24 items-center justify-center rounded-md border border-dashed border-line-strong font-mono text-[11px] text-ink-dim"
-            >
-              Keine Lagekarte hinterlegt
-            </div>
-            <div
-              v-if="canEdit"
-              class="flex flex-col gap-2 rounded-md border border-dashed border-line-strong p-3"
-            >
-              <EuInput
-                v-model="attTitle"
-                size="s"
-                aria-label="Titel der Anlage"
-                placeholder="Titel, z. B. Lagekarte oder Operationsskizze"
-              />
-              <input
-                ref="fileInput"
-                type="file"
-                accept="image/png,image/jpeg,image/webp"
-                class="hidden"
-                data-testid="attachment-file"
-                @change="upload"
-              >
-              <EuButton
-                size="s"
-                class="self-start"
-                :disabled="attBusy"
-                @click="fileInput?.click()"
-              >
-                Bild hochladen (PNG, JPG, WebP, max. 3 MB)
-              </EuButton>
-            </div>
-          </div>
-          <EuButton
-            variant="ghost"
-            size="s"
-            :to="modsetVersion ? `/portal/modset?version=${encodeURIComponent(modsetVersion)}` : '/portal/modset'"
-            class="mx-4 my-2 self-start text-[14px] font-normal"
-          >
-            Modset-Preset (HTML){{ modsetVersion ? ` ${modsetVersion}` : '' }} <EuGlyph name="arrow-right" />
-          </EuButton>
-        </EuCard>
       </template>
+      <EuCard
+        label="ANLAGEN"
+        data-testid="briefing-attachments"
+        :class="edit ? '' : '-order-1'"
+      >
+        <div
+          class="flex flex-col gap-2.5 px-4 pt-3"
+          :class="draft ? 'pb-3' : ''"
+        >
+          <figure
+            v-for="a in attachments ?? []"
+            :key="a.id"
+            class="m-0 flex flex-col gap-1.5"
+            data-testid="briefing-attachment"
+          >
+            <a
+              :href="a.url"
+              target="_blank"
+              rel="noopener"
+              class="block overflow-hidden rounded-md border border-line bg-bg"
+            >
+              <img
+                :src="a.url"
+                :alt="a.title"
+                loading="lazy"
+                class="block w-full object-contain"
+                :class="edit ? 'max-h-60' : 'max-h-[420px]'"
+              >
+            </a>
+            <figcaption class="flex items-center justify-between gap-2 text-[12px] text-ink-muted">
+              <span>{{ a.title }}</span>
+              <EuButton
+                v-if="canEdit"
+                size="s"
+                variant="danger"
+                :disabled="attBusy"
+                :aria-label="`Anlage ${a.title} entfernen`"
+                @click="removeAtt(a.id)"
+              >
+                Entfernen
+              </EuButton>
+            </figcaption>
+          </figure>
+          <div
+            v-if="!attachments?.length && !canEdit && !data.map"
+            class="flex h-24 items-center justify-center rounded-md border border-dashed border-line-strong font-mono text-[11px] text-ink-dim"
+          >
+            Keine Lagekarte hinterlegt
+          </div>
+          <div
+            v-if="canEdit"
+            class="flex flex-col gap-2 rounded-md border border-dashed border-line-strong p-3"
+          >
+            <EuInput
+              v-model="attTitle"
+              size="s"
+              aria-label="Titel der Anlage"
+              placeholder="Titel, z. B. Lagekarte oder Operationsskizze"
+            />
+            <input
+              ref="fileInput"
+              type="file"
+              accept="image/png,image/jpeg,image/webp"
+              class="hidden"
+              data-testid="attachment-file"
+              @change="upload"
+            >
+            <EuButton
+              size="s"
+              class="self-start"
+              :disabled="attBusy"
+              @click="fileInput?.click()"
+            >
+              Bild hochladen (PNG, JPG, WebP, max. 3 MB)
+            </EuButton>
+          </div>
+        </div>
+        <EuButton
+          v-if="!draft"
+          variant="ghost"
+          size="s"
+          :to="modsetVersion ? `/portal/modset?version=${encodeURIComponent(modsetVersion)}` : '/portal/modset'"
+          class="mx-4 my-2 self-start text-[14px] font-normal"
+        >
+          Modset-Preset (HTML){{ modsetVersion ? ` ${modsetVersion}` : '' }} <EuGlyph name="arrow-right" />
+        </EuButton>
+      </EuCard>
       <EuCard
         v-if="canEdit"
         label="PLATZHALTER"

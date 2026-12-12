@@ -258,3 +258,16 @@ export const missionDraft = mysqlTable('mission_draft', {
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, t => [index('mission_draft_member_idx').on(t.memberId)])
+
+/**
+ * Briefing-Anlagen eines Entwurfs (z. B. Aufklärungsbilder, WUN-45): schon beim Erstellen hochladen; beim
+ * Veröffentlichen wandern sie als `briefing_attachment` an die neue Mission. Fallen mit dem Entwurf weg.
+ */
+export const missionDraftAttachment = mysqlTable('mission_draft_attachment', {
+  id: pk(),
+  draftId: fk().notNull().references(() => missionDraft.id, { onDelete: 'cascade' }),
+  title: varchar({ length: 128 }).notNull(),
+  uploadId: fk().notNull().references(() => upload.id),
+  sort: sortOrder(),
+  createdAt: createdAt(),
+}, t => [index('mission_draft_attachment_draft_idx').on(t.draftId)])

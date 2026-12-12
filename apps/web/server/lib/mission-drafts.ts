@@ -7,6 +7,7 @@ import { and, count, desc, eq, schema as s } from '@eudef/db'
 import type { EventType } from '@eudef/domain'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { deleteUploads } from './uploads.ts'
 
 /** Obergrenze je Person, damit das automatische Speichern keine Tabelle füllt */
 export const MAX_DRAFTS = 50
@@ -58,7 +59,12 @@ export async function copyDraft(db: Db, memberId: number, id: number) {
   return saveDraft(db, memberId, null, data)
 }
 
+/** Entwurf löschen; Briefing-Anlagen fallen per Cascade weg, ihre Dateien löschen wir gleich mit */
 export async function deleteDraft(db: Db, memberId: number, id: number) {
+  const uploads = await db.select({ id: s.missionDraftAttachment.uploadId }).from(s.missionDraftAttachment)
+    .innerJoin(s.missionDraft, eq(s.missionDraft.id, s.missionDraftAttachment.draftId))
+    .where(and(eq(s.missionDraftAttachment.draftId, id), eq(s.missionDraft.memberId, memberId)))
   const [r] = await db.delete(s.missionDraft).where(and(eq(s.missionDraft.id, id), eq(s.missionDraft.memberId, memberId)))
+  await deleteUploads(db, uploads.map(u => u.id))
   return r.affectedRows > 0
 }

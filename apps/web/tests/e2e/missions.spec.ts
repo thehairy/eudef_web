@@ -121,6 +121,43 @@ test.describe('Missionen', () => {
     await expect(page.getByTestId('mission-drafts')).toHaveCount(0)
   })
 
+  test('Mission erstellen: Aufklärungsbild ans Briefing hängen, legt Entwurf an und geht beim Veröffentlichen mit (WUN-45)', async ({ page }, info) => {
+    await reset('leader', info)
+    const title = `E2E-Anlage ${variantOf(info.project.name)}`
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    await db.delete(schema.mission).where(eq(schema.mission.title, title)).finally(() => pool.end())
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await login(page, 'leader', info)
+    await page.goto('/portal/missionen/neu')
+    await expect(page.getByTestId('draft-status')).toContainText('automatisch als Entwurf')
+
+    // Erstes Bild legt den Entwurf an, auch ohne andere Änderung
+    const box = page.getByTestId('briefing-attachments')
+    await box.getByRole('textbox', { name: 'Titel der Anlage' }).fill('Aufklärung Nord')
+    await box.getByTestId('attachment-file').setInputFiles({ name: 'aufklaerung.png', mimeType: 'image/png', buffer: PNG })
+    const fig = box.getByTestId('briefing-attachment')
+    await expect(fig.getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
+    await expect(page).toHaveURL(/entwurf=\d+/)
+    await box.getByTestId('attachment-file').setInputFiles({ name: 'weg.png', mimeType: 'image/png', buffer: PNG })
+    await expect(fig).toHaveCount(2)
+    await fig.filter({ hasText: 'weg' }).getByRole('button', { name: 'Anlage weg entfernen' }).click()
+    await expect(fig).toHaveCount(1)
+
+    // Nach dem Neuladen noch da
+    await page.reload()
+    await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Aufklärung Nord' })).toBeVisible()
+
+    await page.getByTestId('mission-title').fill(title)
+    await page.getByTestId('mission-date').fill(inDays(27))
+    await page.getByTestId('mission-map').click()
+    await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
+    await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
+    await page.getByTestId('mission-publish').click()
+    await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
+    await page.goto(`${new URL(page.url()).pathname}?tab=brief`)
+    await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
+  })
+
   test('Zusagen, Slot nehmen, mit zwei Klicks austragen; Slot-Protokoll (MI-10, MI-14, MI-16, MI-19)', async ({ page }, info) => {
     await reset('leader', info)
     await reset('trooper', info)
