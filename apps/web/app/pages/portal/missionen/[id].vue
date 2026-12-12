@@ -1032,17 +1032,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         />
 
         <p
-          v-if="!zeusMode && m.limitsOverridden && (m.perms.manageAll || (m.limitsFree && m.perms.manage))"
+          v-if="!zeusMode && m.limitsOverridden && m.perms.manage"
           class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
           data-testid="limits-off"
         >
-          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>{{ m.limitsFree ? 'Für diese Mission gelten keine Begrenzungen (ohne Genehmigung, z. B. Spezialevent).' : 'Der Zeus hat die Begrenzungen für diese Mission deaktiviert.' }}
+          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>{{ m.limitsFree ? 'Spezialevent: Für diese Mission gelten keine Begrenzungen.' : 'Slotlimits dürfen überschritten werden; echte Verstöße brauchen eine Genehmigung.' }}
         </p>
         <MissionZeusEditor
           v-if="zeusMode"
           ref="editor"
           :mission-id="m.id"
-          :manage-all="m.perms.manageAll"
           :can-approve="m.perms.approve"
           :occupants="occupants"
           @changed="refresh"

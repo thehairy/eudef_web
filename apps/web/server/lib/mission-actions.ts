@@ -758,11 +758,7 @@ function limitMode(c: Ctx, input: SlotEditInput) {
 
 async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
   const lm = limitMode(c, input)
-  // Reines Überschreiben (ohne „Ohne Genehmigung“) bleibt „Alle Missionen verwalten“ vorbehalten; „Ohne Genehmigung“ darf die Leitung setzen
-  const plain = (o: boolean, f: boolean) => o && !f
-  if (plain(lm.overridden, lm.free) !== plain(c.st.m.limitsOverridden, c.st.m.limitsFree) && !v.permissions.includes('mission.manage')) {
-    throw new ServiceError('„Slotlimits überschreiben“ darf nur „Alle Missionen verwalten“ umschalten.', 403)
-  }
+  // Überschreiten und Spezialevent darf jede Leitung umschalten; echte Verstöße gehen über approvalIssues zur Genehmigung
   const next = sanitizeGroups(input.groups, c.master)
   const names = await memberNames(c.tx, Object.values(c.st.assignment))
   const rv = editReview(c.st.groups, c.st.assignment, next, {
@@ -861,8 +857,8 @@ export async function saveSlotEdit(db: Database, v: Viewer, missionId: number, i
     }
     if (r.limits.free !== c.st.m.limitsFree) {
       await missionLog(c, 'slots_changed', r.limits.free
-        ? `${v.callsign} hat „Slotlimits ohne Genehmigung“ eingeschaltet${r.selfFree ? ' (selbst genehmigt)' : ''}.`
-        : `${v.callsign} hat „Slotlimits ohne Genehmigung“ ausgeschaltet.`, v.id)
+        ? `${v.callsign} hat „Spezialevent ohne Slotlimits“ eingeschaltet${r.selfFree ? ' (selbst genehmigt)' : ''}.`
+        : `${v.callsign} hat „Spezialevent ohne Slotlimits“ ausgeschaltet.`, v.id)
     }
     const items = reviewLogItems(r.review)
     if (r.needsApproval && note) items.push(`Kommentar zur Genehmigung: „${note}“`)

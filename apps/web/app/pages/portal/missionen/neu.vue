@@ -29,13 +29,12 @@ const details = ref<DetailsModel>(emptyDetails())
 const teamSetId = ref<number | null>(null)
 const groups = ref<StoredGroup[]>([])
 const limitsOverridden = ref(false)
-/** „Ohne Genehmigung“ (Spezialevents): schließt das Überschreiben ein, braucht einmal eine Genehmigung */
+/** „Spezialevent ohne Slotlimits“ (limitsFree): schließt das Überschreiben ein, braucht einmal eine Genehmigung */
 const limitsFree = ref(false)
 /** Feste Inhaber aus der Vorlage übernehmen – standardmäßig an; ohne Haken startet die Mission ohne feste Besetzung */
 const useFixed = ref(true)
 const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
-const canOverride = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.manage')))
 const canApprove = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.approve')))
 
 /* Deaktivierte Vorlagen werden nicht angeboten; nur die eines Entwurfs bzw. einer Überarbeitung bleibt sichtbar */
@@ -250,7 +249,7 @@ const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v
 const errors = computed(() => [
   ...missionRequiredErrors({ title: details.value.title, map: details.value.mapId ? 'x' : details.value.mapName, date: details.value.date, end: details.value.end }),
   ...(details.value.zeusIds.length ? [] : ['Hauptzeus fehlt.']),
-  ...(warnings.value.some(w => w.max) ? ['Begrenzung überschritten.'] : []),
+  ...(warnings.value.some(w => w.max) ? ['Begrenzung überschritten. Zum Überschreiten oben „Slotlimits überschreiten“ anhaken, dann geht die Mission zur Genehmigung.'] : []),
 ])
 const busy = ref(false)
 /** Kommentar für die Genehmigung (nur wenn die Slotliste eine braucht) */
@@ -429,7 +428,6 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               v-model:free="limitsFree"
               show-fixed
               :fixed-count="fixedCount"
-              :can-override="canOverride"
               :can-approve="canApprove"
             />
             <EuNotice
@@ -442,7 +440,9 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
                 name="x"
               /><template v-else>
                 !
-              </template> {{ w.text }}
+              </template> {{ w.text }}<template v-if="w.max">
+                · Mehr Slots? Oben „Slotlimits überschreiten“ anhaken, die Mission geht dann zur Genehmigung.
+              </template>
             </EuNotice>
             <div
               v-for="(g, gi) in groups"

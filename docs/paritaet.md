@@ -227,7 +227,7 @@ AA-10 (1 → 6), DS-09 (4 → 6), DO-04 (4 → 7), GR-03 (4 → 8).
 | [x] | ME-10 | Begrenzungen je Mission, Team, Gruppe, Trupp oder Führung | 5 | V (`packages/domain/test/missions.test.ts`: Begrenzungen und Genehmigung) |
 | [x] | ME-11 | Rolle, die ein Maximum überschreiten würde, ist im Editor nicht wählbar | 5 | V (`packages/domain/test/missions.test.ts`: Maximum sperrt die Rolle im Editor) |
 | [x] | ME-12 | Fehlende Mindestzahl als Warnung „! Mindestzahl fehlt“ | 5 | V (`packages/domain/test/missions.test.ts`: fehlende Mindestzahl als Warnung) |
-| [x] | ME-13 | „Slotlimits überschreiben“ hebt die Sperre auf, macht die Mission genehmigungspflichtig | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Begrenzung: neuer Slot über dem Maximum) |
+| [x] | ME-13 | „Slotlimits überschreiten“ (jeder Ersteller) hebt die Sperre auf, macht die Mission bei echtem Verstoß genehmigungspflichtig | 5 | V (`apps/web/tests/unit/missions.integration.test.ts`: Begrenzung: neuer Slot über dem Maximum) |
 | [x] | ME-14 | Genehmigungspflicht nur bei echtem Verstoß gegen Begrenzungen oder abweichendem Slot-Bereich | 5 | V (`packages/domain/test/missions.test.ts`: abweichender Bereich gegenüber Vorlage) |
 | [x] | ME-15 | Genehmigen/Ablehnen mit „Abweichende Slotlisten genehmigen“; Ablehnen nur mit Begründung | 5 | P (`apps/web/tests/e2e/missions-flow.spec.ts`: Genehmigung) |
 | [x] | ME-16 | Genehmigte Abweichung bleibt genehmigt; nur neue Abweichungen brauchen neue Genehmigung | 5 | V (`packages/domain/test/missions.test.ts`: genehmigte Abweichung bleibt genehmigt) |
