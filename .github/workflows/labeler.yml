@@ -1,0 +1,27 @@
+name: Labels
+
+# pull_request_target, damit das Token Labels setzen darf. Der Workflow checkt
+# keinen PR-Code aus und führt keinen aus, er liest nur die geänderten Pfade.
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Bereiche nach geänderten Dateien
+        if: github.base_ref != 'netcup'
+        uses: actions/labeler@v7
+        with:
+          configuration-path: .github/labeler.yml
+      - name: Deploy
+        if: github.base_ref == 'netcup'
+        uses: actions/labeler@v7
+        with:
+          configuration-path: .github/labeler-deploy.yml
