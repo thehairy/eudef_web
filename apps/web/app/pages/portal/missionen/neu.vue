@@ -36,6 +36,7 @@ const useFixed = ref(true)
 const fixedCount = computed(() => groups.value.reduce((n, g) => n + g.slots.filter(s => s.fixedMemberId).length, 0))
 const briefing = ref<Briefing>({})
 const canApprove = computed(() => !!(me.value && 'member' in me.value && me.value.member?.permissions.includes('mission.approve')))
+const myPermissions = computed(() => (me.value && 'member' in me.value ? me.value.member?.permissions ?? [] : []))
 
 /* Deaktivierte Vorlagen werden nicht angeboten; nur die eines Entwurfs bzw. einer Überarbeitung bleibt sichtbar */
 const offeredSets = computed(() => (lists.value?.teamSets ?? []).filter(t => !t.disabled || t.id === teamSetId.value))
@@ -214,6 +215,52 @@ async function discardDraft() {
   await navigateTo('/portal/missionen')
 }
 
+/*
+ * Briefing-Anlagen schon beim Erstellen (WUN-45), z. B. Aufklärungsbilder: Sie hängen am eigenen Entwurf (beim ersten
+ * Hochladen wird er angelegt) und gehen beim Veröffentlichen an die Mission. Beim Überarbeiten (?von) gibt es die
+ * Mission schon, dort gelten ihre Anlagen direkt.
+ */
+type Attachment = { id: number, title: string, url: string }
+const attachments = ref<Attachment[]>([])
+async function loadAttachments() {
+  if (fromId.value) {
+    const page = await $fetch(`/api/missions/${fromId.value}`).catch(() => null)
+    attachments.value = page?.briefing.attachments ?? []
+  }
+  else if (draftId.value) attachments.value = await $fetch<Attachment[]>(`/api/mission-drafts/${draftId.value}/attachments`).catch(() => [])
+  else attachments.value = []
+}
+await loadAttachments()
+async function attachmentsApi(): Promise<string | null> {
+  if (fromId.value) return `/api/missions/${fromId.value}/attachments`
+  if (!draftId.value) {
+    savedSig = ''
+    await saveDraft()
+  }
+  if (!draftId.value) {
+    toast.add({ title: draftError.value || 'Entwurf konnte nicht angelegt werden.', color: 'error' })
+    return null
+  }
+  return `/api/mission-drafts/${draftId.value}/attachments`
+}
+
+/* Eigenes Missionsbild (WUN-44): wie die Anlagen am Entwurf, beim Überarbeiten direkt an der Mission */
+const cover = ref<string | null>(null)
+if (fromId.value) {
+  const page = await $fetch(`/api/missions/${fromId.value}`).catch(() => null)
+  cover.value = page?.hasCover ? page.map.image : null
+}
+else cover.value = draft?.cover ?? null
+const coverMap = computed(() => {
+  const m = lists.value?.maps.find(x => x.id === details.value.mapId)
+  return { name: mapName.value, biome: m?.biome ?? null, image: m?.image ?? null }
+})
+async function coverApi(): Promise<string | null> {
+  if (fromId.value) return `/api/missions/${fromId.value}/cover`
+  const base = await attachmentsApi()
+  return base ? base.replace(/\/attachments$/, '/cover') : null
+}
+
 /* Slotliste */
 const openGroup = ref<number | null>(null)
 function addGroup(e: Event) {
@@ -354,7 +401,16 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
             <MissionDetailsForm
               v-model="details"
               :lists="lists"
+              :permissions="myPermissions"
             />
+            <div class="mt-5 border-t border-line pt-5">
+              <MissionCoverField
+                :image="cover"
+                :map="coverMap"
+                :api="coverApi"
+                @changed="(x: string | null) => cover = x"
+              />
+            </div>
           </div>
         </EuCard>
 
@@ -546,7 +602,10 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               :nets="[]"
               :teams="briefTeams"
               :updated-at="null"
+              :attachments="attachments"
+              :attachments-api="attachmentsApi"
               @update="(b: Briefing) => briefing = b"
+              @saved="loadAttachments"
             />
           </div>
         </EuCard>
@@ -581,6 +640,13 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               </dt><dd class="m-0">
                 {{ slotCount.on }} aktiv · {{ slotCount.demand }} bei Bedarf
               </dd>
+              <template v-if="attachments.length">
+                <dt class="text-ink-muted">
+                  Anlagen
+                </dt><dd class="m-0">
+                  {{ attachments.length }} {{ attachments.length === 1 ? 'Bild' : 'Bilder' }}
+                </dd>
+              </template>
             </dl>
             <EuNotice
               v-if="issues.length"

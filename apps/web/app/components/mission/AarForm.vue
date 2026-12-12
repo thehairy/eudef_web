@@ -1,18 +1,24 @@
 <script setup lang="ts">
 /*
- * After Action Report (AA-04 ff.): öffnet nach Missionsende für Hauptzeus, Missionsbauer und „Alle Missionen
- * verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
- * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Entwurf bleibt bis zum Veröffentlichen im Browser.
+ * After Action Report (AA-04 ff.): öffnet ab Missionsbeginn (WUN-46) für Hauptzeus, Missionsbauer und „Alle
+ * Missionen verwalten“. Besetzung kommt aus der Slotliste; Anwesenheit, Nachslotten, Umsetzen, Kommen/Gehen, Fehlen,
+ * Verlauf, Gutschrift und vorgemerkte Beförderungen. Der Zwischenstand wird automatisch auf dem Server gespeichert
+ * (gemeinsam für alle, die den AAR schreiben) und im Browser zwischengelagert; veröffentlicht wird nach Missionsende.
  */
 import {
-  AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, type EventType, factorValid, FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, fmtHours, partCredit,
+  AAR_RESULTS, aarAbsentees, aarCredit, type AbortHours, type AbsenceStatus, type EventType, factorNeedsApproval, factorValid, FEEDBACK_ALWAYS_REQUIRED, feedbackRequiredDefault, fmtHours, partCredit,
 } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
+import { berlinTime } from '~/utils/mission'
 
-const props = defineProps<{ missionId: number, dateText: string, timeText: string }>()
+const props = defineProps<{ missionId: number, dateText: string, timeText: string, startText?: string, phase?: string }>()
 const emit = defineEmits<{ published: [operationId: number] }>()
 const toast = useToast()
-const { data: f, error } = await useFetch(() => `/api/missions/${props.missionId}/aar`, { key: `aar-${props.missionId}` })
+const { data: f, error, refresh: refreshForm } = await useFetch(() => `/api/missions/${props.missionId}/aar`, { key: `aar-${props.missionId}` })
+/* Beginn und Ende der Mission (Live-Aktualisierung der Einsatzseite): Formular öffnet bzw. „Veröffentlichen“ wird frei */
+watch(() => props.phase, (a, b) => {
+  if (a !== b) void refreshForm()
+})
 
 interface Row {
   memberId: number
@@ -45,28 +51,108 @@ interface Draft {
   /** Feedback ist Pflicht (nur Eventarten ohne feste Pflicht); leer = Standard der Eventart */
   feedbackRequired?: boolean | null
   extraFeedback?: boolean
+  /** Vorschläge des Servers beim letzten Laden (Ende, Abbruch): ändern sie sich nach Missionsende, wandern sie in unberührte Felder nach */
+  basis?: Basis
 }
+interface Basis { start: string, end: string, aborted: boolean, reason: string, hours: string | null }
+/** Zwischenlager im Browser: Stand des Servers (rev), auf dem die Eingaben aufbauen, und ob sie noch nicht gespeichert sind */
+interface Local { v: 2, rev: number, dirty: boolean, data: Draft }
 
 const d = reactive<Draft>({ result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null, extraFeedback: false })
 const draftKey = computed(() => `eudef-aar-${props.missionId}`)
+
+/* Zwischenstand (WUN-46): Server ist die Quelle, der Browser puffert ungespeicherte Eingaben */
+const rev = ref(0)
+const saveState = ref<'' | 'saving' | 'saved' | 'error'>('')
+const savedInfo = ref<{ at: string, by: string } | null>(null)
+type ServerDraft = { data: unknown, rev: number, updatedAt: string | Date, updatedBy: string }
+/** Jemand anderes hat zwischendurch gespeichert: dessen Stand und die eigenen Eingaben */
+const conflict = ref<{ theirs: ServerDraft, mine: Draft } | null>(null)
+let lastJson = ''
+let saveTimer: ReturnType<typeof setTimeout> | null = null
+
+function readLocal(): Local | null {
+  if (!import.meta.client) return null
+  try {
+    const raw = localStorage.getItem(draftKey.value)
+    if (!raw) return null
+    const x = JSON.parse(raw) as Local | Draft
+    // Älteres Format (nur im Browser): als ungespeicherte Eingaben ohne Serverstand behandeln
+    return 'v' in x && x.v === 2 ? x : { v: 2, rev: 0, dirty: true, data: x as Draft }
+  }
+  catch {
+    return null
+  }
+}
+function writeLocal(dirty: boolean) {
+  if (import.meta.client) localStorage.setItem(draftKey.value, JSON.stringify({ v: 2, rev: rev.value, dirty, data: d } satisfies Local))
+}
+function emptyDraft(): Draft {
+  return { result: null, summary: '', timeline: [], start: '', end: '', factor: '1', rows: [], absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null, feedbackRequired: null, extraFeedback: false }
+}
+function apply(data: Draft) {
+  Object.assign(d, emptyDraft(), data)
+  syncPlanned()
+  syncBasis()
+  lastJson = JSON.stringify(d)
+}
+function setSaved(x: ServerDraft) {
+  rev.value = x.rev
+  savedInfo.value = { at: berlinTime(x.updatedAt), by: x.updatedBy }
+}
 function initDraft() {
   const x = f.value
   if (!x) return
-  try {
-    const saved = import.meta.client ? localStorage.getItem(draftKey.value) : null
-    if (saved) {
-      Object.assign(d, JSON.parse(saved) as Draft)
-      syncPlanned()
-      return
-    }
+  const server = x.draft as ServerDraft | null
+  const local = readLocal()
+  if (local?.dirty && local.rev === (server?.rev ?? 0)) {
+    // Ungespeicherte Eingaben auf dem aktuellen Serverstand: weiter damit, gleich speichern
+    rev.value = local.rev
+    if (server) setSaved(server)
+    apply(local.data)
+    lastJson = ''
+    scheduleSave()
+    return
   }
-  catch { /* kaputter Entwurf: neu anlegen */ }
-  d.start = x.defaults.start
-  d.end = x.defaults.end
-  d.aborted = x.end.aborted
-  d.abortReason = x.end.reason
-  d.abortHours = x.end.hours
-  d.rows = x.planned.map(p => ({ memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }))
+  if (server) {
+    setSaved(server)
+    apply(server.data as Draft)
+    if (local?.dirty) conflict.value = { theirs: server, mine: local.data }
+    writeLocal(false)
+    return
+  }
+  rev.value = 0
+  const fresh = emptyDraft()
+  fresh.start = x.defaults.start
+  fresh.end = x.defaults.end
+  fresh.aborted = x.end.aborted
+  fresh.abortReason = x.end.reason
+  fresh.abortHours = x.end.hours
+  fresh.rows = x.planned.map(p => ({ memberId: p.memberId, planned: true, present: true, slotId: p.slotId, newSlot: null, areaId: null, from: '', to: '', change: '' }))
+  fresh.basis = basisNow()
+  Object.assign(d, fresh)
+  lastJson = JSON.stringify(d)
+}
+function basisNow(): Basis | undefined {
+  const x = f.value
+  return x ? { start: x.defaults.start, end: x.defaults.end, aborted: x.end.aborted, reason: x.end.reason, hours: x.end.hours } : undefined
+}
+/**
+ * Vorschläge nachziehen: Wer den AAR während der Mission anfängt, kennt das echte Ende und einen Abbruch noch nicht.
+ * Felder, die noch auf dem alten Vorschlag stehen, übernehmen den neuen; selbst geänderte bleiben.
+ */
+function syncBasis() {
+  const now = basisNow()
+  if (!now) return
+  const b = d.basis
+  if (b) {
+    if (d.start === b.start) d.start = now.start
+    if (d.end === b.end) d.end = now.end
+    if (!!d.aborted === b.aborted) d.aborted = now.aborted
+    if ((d.abortReason ?? '') === b.reason) d.abortReason = now.reason
+    if ((d.abortHours ?? null) === b.hours) d.abortHours = now.hours
+  }
+  d.basis = now
 }
 /**
  * Entwurf an die aktuelle Slotliste anpassen: Wer inzwischen umgeslottet, neu eingeteilt oder ausgetragen wurde,
@@ -89,16 +175,89 @@ function syncPlanned() {
   const late = d.rows.filter(r => !r.planned && !plannedIds.has(r.memberId) && (r.slotId == null || !taken.has(r.slotId)))
   d.rows = [...planned, ...late]
 }
+const editable = computed(() => !!f.value?.open && !!f.value.mayEdit)
 onMounted(initDraft)
 watch(f, initDraft)
 watch(d, () => {
-  if (import.meta.client && f.value?.open) localStorage.setItem(draftKey.value, JSON.stringify(d))
+  if (!import.meta.client || !editable.value) return
+  if (JSON.stringify(d) === lastJson) return
+  writeLocal(true)
+  scheduleSave()
 }, { deep: true })
-function resetDraft() {
+function scheduleSave(delay = 1500) {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void saveNow(), delay)
+}
+async function saveNow(force = false) {
+  saveTimer = null
+  if (!editable.value || (conflict.value && !force)) return
+  const json = JSON.stringify(d)
+  saveState.value = 'saving'
+  try {
+    const res = await $fetch<{ draft: ServerDraft, conflict: boolean }>(`/api/missions/${props.missionId}/aar-draft`, {
+      method: 'PUT',
+      body: { data: JSON.parse(json), rev: rev.value, force },
+    })
+    if (res.conflict) {
+      conflict.value = { theirs: res.draft, mine: JSON.parse(json) as Draft }
+      saveState.value = ''
+      return
+    }
+    setSaved(res.draft)
+    conflict.value = null
+    lastJson = json
+    // Während des Speicherns weitergetippt: lokal ungespeichert lassen, der Watcher speichert nach
+    writeLocal(JSON.stringify(d) !== json)
+    saveState.value = 'saved'
+  }
+  catch {
+    saveState.value = 'error'
+    if (editable.value) scheduleSave(10_000)
+  }
+}
+/* Konflikt lösen: Stand der anderen Person übernehmen oder den eigenen bewusst darüberschreiben */
+function takeTheirs() {
+  const c = conflict.value
+  if (!c) return
+  conflict.value = null
+  setSaved(c.theirs)
+  apply(c.theirs.data as Draft)
+  writeLocal(false)
+}
+async function keepMine() {
+  const c = conflict.value
+  if (!c) return
+  apply(c.mine)
+  await saveNow(true)
+}
+onBeforeUnmount(() => {
+  if (saveTimer) {
+    clearTimeout(saveTimer)
+    void saveNow()
+  }
+})
+async function resetDraft() {
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
+  conflict.value = null
   if (import.meta.client) localStorage.removeItem(draftKey.value)
-  Object.assign(d, { result: null, summary: '', timeline: [], factor: '1', absences: {}, extra: [], pronounce: [], aborted: false, abortReason: '', abortHours: null })
+  if (rev.value) {
+    try {
+      await $fetch(`/api/missions/${props.missionId}/aar-draft`, { method: 'DELETE' })
+    }
+    catch (e) {
+      toast.add({ title: apiError(e).message, color: 'error' })
+      return
+    }
+  }
+  rev.value = 0
+  savedInfo.value = null
+  saveState.value = ''
+  if (f.value) f.value.draft = null
   initDraft()
 }
+/* Kommen/Gehen während der Mission: aktuelle Uhrzeit eintragen */
+const nowHm = () => berlinTime(new Date())
 
 /* Nachschlagen */
 const nameOf = (id: number) => f.value?.members.find(m => m.id === id)?.callsign ?? 'Ehemaliges Mitglied'
@@ -133,6 +292,8 @@ const fbRequired = computed({
   set: (v: boolean) => { d.feedbackRequired = v },
 })
 const credit = computed(() => aarCredit(type.value, d.start, d.end, d.factor, false, abortRule.value))
+/* WUN-47: Faktor ≠ 1 ohne „Alle Missionen verwalten“ wartet auf Genehmigung */
+const factorPending = computed(() => !!f.value && factorNeedsApproval(type.value, d.factor, abortRule.value, f.value.factorFree))
 const timeBad = computed(() => !/^\d{1,2}:\d{2}$/.test(d.start) || !/^\d{1,2}:\d{2}$/.test(d.end))
 const rowCredit = (r: Row) => (r.from || r.to) ? partCredit(d.start, d.end, r.from, r.to, credit.value.factor) : credit.value.credit
 const present = computed(() => d.rows.filter(r => r.present))
@@ -311,6 +472,12 @@ async function publish() {
     toast.add({ title: 'Abgebrochen: Bitte wählen, wie die Stunden gutgeschrieben werden.', color: 'error' })
     return
   }
+  if (!f.value?.canPublish) {
+    toast.add({ title: 'Veröffentlichen geht erst nach Missionsende.', color: 'error' })
+    return
+  }
+  if (saveTimer) clearTimeout(saveTimer)
+  saveTimer = null
   busy.value = true
   try {
     const res = await $fetch<{ operationId: number }>(`/api/missions/${props.missionId}/aar`, {
@@ -332,7 +499,7 @@ async function publish() {
       },
     })
     if (import.meta.client) localStorage.removeItem(draftKey.value)
-    toast.add({ title: 'AAR veröffentlicht', color: 'success' })
+    toast.add({ title: factorPending.value ? 'AAR veröffentlicht – der Faktor wartet auf Genehmigung, bis dahin zählt Faktor 1' : 'AAR veröffentlicht', color: 'success' })
     emit('published', res.operationId)
   }
   catch (e) {
@@ -379,10 +546,10 @@ async function publish() {
     <div class="flex flex-col gap-2 p-6">
       <EuLabel>AFTER ACTION REPORT · NOCH NICHT VERFÜGBAR</EuLabel>
       <h2 class="m-0 font-display text-[22px] font-semibold">
-        Wird nach dem Einsatz am {{ dateText }} angelegt
+        Wird beim Einsatz am {{ dateText }} angelegt
       </h2>
       <p class="m-0 text-ink-muted">
-        Nach Missionsende ({{ timeText }}) öffnet sich hier das AAR-Formular für Hauptzeus und Missionsbauer. Die Besetzung aus der Slotliste wird übernommen.
+        Ab Missionsbeginn{{ startText ? ` (${startText})` : '' }} öffnet sich hier das AAR-Formular für Hauptzeus und Missionsbauer – Anwesenheit und Verlauf lassen sich schon während der Mission eintragen. Veröffentlicht wird nach Missionsende ({{ timeText }}). Die Besetzung aus der Slotliste wird übernommen.
       </p>
     </div>
   </EuCard>
@@ -403,20 +570,64 @@ async function publish() {
   >
     <div class="flex flex-wrap items-center justify-between gap-3">
       <p class="m-0 text-[14px] text-ink-soft">
-        AAR-Entwurf · Einsatz beendet. Nur Zeus, Missionsbauer und wer „Alle Missionen verwalten“ hat, sehen dieses Formular.
+        AAR-Entwurf · {{ f.running ? 'Mission läuft' : 'Einsatz beendet' }}. Nur Zeus, Missionsbauer und wer „Alle Missionen verwalten“ hat, sehen dieses Formular.
         <span
           v-if="f.deadline"
           :class="f.overdue ? 'text-danger-text' : 'text-warn-text'"
         >Frist: {{ fmtWhen(f.deadline) }}{{ f.overdue ? ' – überschritten, neue Missionen sind gesperrt' : '' }}.</span>
       </p>
-      <EuButton
-        variant="ghost"
-        size="s"
-        @click="resetDraft"
-      >
-        Entwurf verwerfen
-      </EuButton>
+      <div class="flex flex-wrap items-center gap-3">
+        <span
+          class="font-mono text-[11px]"
+          :class="saveState === 'error' ? 'text-danger-text' : 'text-ink-muted'"
+          data-testid="aar-save-state"
+        >
+          <template v-if="saveState === 'saving'">SPEICHERT …</template>
+          <template v-else-if="saveState === 'error'">NICHT GESPEICHERT – NEUER VERSUCH GLEICH</template>
+          <template v-else-if="savedInfo">ZWISCHENSTAND {{ savedInfo.at }}{{ savedInfo.by ? ` · ${savedInfo.by}` : '' }}</template>
+        </span>
+        <EuButton
+          variant="ghost"
+          size="s"
+          data-testid="aar-reset"
+          @click="resetDraft"
+        >
+          Entwurf verwerfen
+        </EuButton>
+      </div>
     </div>
+
+    <EuNotice
+      v-if="f.running"
+      variant="info"
+      data-testid="aar-running"
+    >
+      Die Mission läuft. Trag Anwesenheit, Kommen/Gehen und Verlauf schon jetzt ein – alles wird automatisch zwischengespeichert, auch für die anderen, die den AAR schreiben. Veröffentlichen geht nach Missionsende; Ende und Stunden kannst du dann noch anpassen.
+    </EuNotice>
+    <EuNotice
+      v-if="conflict"
+      variant="warn"
+      data-testid="aar-conflict"
+    >
+      <div class="flex flex-wrap items-center gap-3">
+        <span>{{ conflict.theirs.updatedBy || 'Jemand anderes' }} hat den AAR um {{ berlinTime(conflict.theirs.updatedAt) }} gespeichert. Deine letzten Eingaben sind noch nicht gespeichert.</span>
+        <EuButton
+          size="s"
+          data-testid="aar-conflict-theirs"
+          @click="takeTheirs"
+        >
+          Deren Stand laden
+        </EuButton>
+        <EuButton
+          size="s"
+          variant="ghost"
+          data-testid="aar-conflict-mine"
+          @click="keepMine"
+        >
+          Meinen Stand behalten
+        </EuButton>
+      </div>
+    </EuNotice>
 
     <!-- Kennzahlen wie im veröffentlichten Einsatzbericht; die Felder darunter füllen sie -->
     <section
@@ -594,6 +805,22 @@ async function publish() {
                         :data-testid="`aar-to-${nameOf(r.memberId)}`"
                       />
                     </EuField>
+                    <template v-if="f.running">
+                      <EuButton
+                        size="s"
+                        :data-testid="`aar-from-now-${nameOf(r.memberId)}`"
+                        @click="r.from = nowHm()"
+                      >
+                        Kommt jetzt
+                      </EuButton>
+                      <EuButton
+                        size="s"
+                        :data-testid="`aar-to-now-${nameOf(r.memberId)}`"
+                        @click="r.to = nowHm()"
+                      >
+                        Geht jetzt
+                      </EuButton>
+                    </template>
                     <EuButton
                       size="s"
                       variant="ghost"
@@ -1062,6 +1289,13 @@ async function publish() {
               >
                 Faktor ungültig – es wird 1 verwendet.
               </p>
+              <p
+                v-else-if="factorPending"
+                class="m-0 text-[13px] text-warn-text"
+                data-testid="aar-factor-approval"
+              >
+                Ohne „Alle Missionen verwalten“ braucht ein Faktor ≠ 1 eine Genehmigung. Der AAR wird trotzdem veröffentlicht, bis zur Genehmigung zählt Faktor 1.
+              </p>
             </template>
             <p
               v-else-if="type === 'off_duty'"
@@ -1240,12 +1474,17 @@ async function publish() {
         <EuButton
           variant="primary"
           size="l"
-          :disabled="busy"
+          :disabled="busy || !f.canPublish"
           data-testid="aar-publish"
           @click="publish"
         >
           AAR veröffentlichen
         </EuButton>
+        <span
+          v-if="!f.canPublish"
+          class="text-[12px] text-warn-text"
+          data-testid="aar-publish-later"
+        >Veröffentlichen geht nach Missionsende ({{ timeText }}).</span>
         <span class="text-[12px] text-ink-dim">Danach wird die Mission archiviert. Die Einsatzzeit wird jedem Teilnehmer gutgeschrieben, sobald er sein Feedback abgegeben hat.</span>
       </aside>
     </div>

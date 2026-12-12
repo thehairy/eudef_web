@@ -27,7 +27,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   const ids: Record<string, number> = {}
   const PEOPLE = ['zeus', 'muster', 'probe', 'neu', 'vorl', 'chef', 'gast', 'ausb', 'anw']
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
-  const ALL = ['mission.create', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
+  const ALL = ['mission.create', 'mission.training', 'mission.drill', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
   const nameOfKey = (id: number) => `${tag}-${Object.keys(ids).find(k => ids[k] === id && PEOPLE.includes(k))}`
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
   /** Feedbackbogen aus den mitgelieferten Fragen (Schlüssel mission, zeus, team, lead, best, worst, good) */

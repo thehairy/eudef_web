@@ -95,6 +95,15 @@ export function factorValid(v: string | number | null | undefined): boolean {
   return f > 0 && f <= 5
 }
 
+/**
+ * WUN-47: Braucht der Faktor eine Genehmigung? Frei setzen darf ihn nur „Alle Missionen verwalten“; ohne das Recht
+ * wartet ein gültiger Faktor ≠ 1 auf Genehmigung. Offduty und „Abgebrochen, keine Zeit“ schreiben ohnehin nichts gut.
+ */
+export function factorNeedsApproval(type: EventType, factor: string | number | null | undefined, abort: AbortHours | null, mayManageAll: boolean): boolean {
+  if (mayManageAll || type === 'off_duty' || abort === 'none') return false
+  return factorOf(factor) !== 1
+}
+
 const minutes = (s: string | null | undefined): number | null => {
   if (!s) return null
   const t = parseTime(s)

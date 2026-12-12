@@ -87,6 +87,15 @@ export const aar = mysqlTable('aar', {
   authorId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdAt: createdAt(),
   finalizedAt: instant(),
+  /**
+   * WUN-47: Faktor ≠ 1 ohne „Alle Missionen verwalten“ braucht eine Genehmigung. Bis dahin zählt Faktor 1;
+   * `factorRequest` ist der beantragte Faktor, `factorStatus` leer = keine Genehmigung nötig.
+   */
+  factorRequest: factor(),
+  factorStatus: mysqlEnum(['pending', 'approved', 'rejected']),
+  factorDecidedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  factorDecidedAt: instant(),
+  factorDecisionReason: varchar({ length: 512 }).notNull().default(''),
 }, t => [check('aar_credit_factor_chk', sql`${t.creditFactor} > 0 AND ${t.creditFactor} <= 5`)])
 
 /** Verlauf: Zeitleiste mit Uhrzeit und Ereignis */

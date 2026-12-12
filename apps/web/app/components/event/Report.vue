@@ -202,6 +202,14 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       </EuButton>
     </section>
 
+    <!-- WUN-47: Faktor im AAR wartet auf Genehmigung bzw. wurde entschieden -->
+    <EventFactorRequest
+      v-if="ev.factorRequest"
+      :operation-id="ev.id"
+      :data="ev.factorRequest"
+      @changed="refresh"
+    />
+
     <!-- Feedbackbogen (Pflicht oder freiwillig) -->
     <EventFeedbackForm
       v-if="ev.feedback.mine && 'others' in ev.feedback"

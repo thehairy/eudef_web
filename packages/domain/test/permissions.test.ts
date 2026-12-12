@@ -1,11 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { effectivePermissions, type GrantTable } from '../src/effective-permissions.ts'
-import { PERMISSION_KEYS, PERMISSIONS, SANCTION_LEVELS, isPermissionKey } from '../src/permissions.ts'
+import { mayUseMissionType, PERMISSION_KEYS, PERMISSIONS, SANCTION_LEVELS, isPermissionKey, withSplitPermissions } from '../src/permissions.ts'
 
 describe('Rechte-Katalog', () => {
-  it('enthält die 34 Funktionen der Demo, changelog.edit, teamspeak.manage, promo.review, notify.send, landing.edit, training.milestones, gallery.moderate, status.manage, aar.questions, aar.candidate.decide, candidate.mentor, slots.assignAny, bingo.manage, person.activity, arsenal.view, arsenal.edit, shop.catalog, shop.purchases, shop.custom, shop.services und shop.market, ohne Doppelte', () => {
-    expect(PERMISSIONS).toHaveLength(55)
-    expect(new Set(PERMISSION_KEYS).size).toBe(55)
+  it('enthält die 34 Funktionen der Demo, changelog.edit, teamspeak.manage, promo.review, notify.send, landing.edit, training.milestones, gallery.moderate, status.manage, aar.questions, aar.candidate.decide, candidate.mentor, slots.assignAny, bingo.manage, person.activity, arsenal.view, arsenal.edit, shop.catalog, shop.purchases, shop.custom, shop.services, shop.market, mission.training und mission.drill, ohne Doppelte', () => {
+    expect(PERMISSIONS).toHaveLength(57)
+    expect(new Set(PERMISSION_KEYS).size).toBe(57)
+  })
+
+  it('Ausbildung und Manöver brauchen ihre eigene Funktion, Hauptevent und Offduty nicht (FED-8)', () => {
+    expect(mayUseMissionType(['mission.create'], 'main_event')).toBe(true)
+    expect(mayUseMissionType(['mission.create'], 'off_duty')).toBe(true)
+    expect(mayUseMissionType(['mission.create'], 'training')).toBe(false)
+    expect(mayUseMissionType(['mission.create'], 'drill')).toBe(false)
+    expect(mayUseMissionType(['mission.create', 'mission.training'], 'training')).toBe(true)
+    expect(mayUseMissionType(['mission.create', 'mission.training'], 'drill')).toBe(false)
+  })
+
+  it('Altbestand: „Missionen erstellen“ bringt die abgespaltenen Funktionen mit', () => {
+    expect(withSplitPermissions(['mission.create', 'slots.own']).sort()).toEqual(['mission.create', 'mission.drill', 'mission.training', 'slots.own'])
+    expect(withSplitPermissions(['slots.own'])).toEqual(['slots.own'])
   })
 
   it('jede Sanktionsebene hat ihr Recht', () => {
@@ -29,7 +43,7 @@ const grants: GrantTable = {
 describe('Wirksame Rechte', () => {
   it('Superuser hat alle Funktionen', () => {
     const eff = effectivePermissions({ isSuperuser: true, career: 'Mannschaft', posts: [] }, grants)
-    expect(eff.size).toBe(55)
+    expect(eff.size).toBe(57)
     expect(eff.get('mission.approve')).toEqual([{ kind: 'superuser' }])
   })
 

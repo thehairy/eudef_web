@@ -13,6 +13,7 @@ import { leadOf } from './aar-lead.ts'
 import { previousEventValues } from './aar-stats.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
+import { factorRequestView } from './aar-factor.ts'
 import { candidateEventView } from './candidates.ts'
 import { topImages } from './gallery.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -365,6 +366,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     result: aarResultLabel(aar?.result),
     /** Abgebrochen: Stundenregel und Grund (leer = nicht abgebrochen) */
     abort: aar?.abortHours ? { hours: aar.abortHours, hoursLabel: abortHoursLabel(aar.abortHours), reason: aar.abortReason } : null,
+    /** WUN-47: beantragter Faktor (wartet auf Genehmigung, genehmigt oder abgelehnt); null = keine Genehmigung nötig */
+    factorRequest: aar ? await factorRequestView(db, aar, v) : null,
     summary: aar?.summary ?? '',
     notes: aar?.notes ?? [],
     timeline: timeline.map(t => ({ time: t.time, text: t.text })),

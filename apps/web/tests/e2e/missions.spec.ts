@@ -121,6 +121,87 @@ test.describe('Missionen', () => {
     await expect(page.getByTestId('mission-drafts')).toHaveCount(0)
   })
 
+  test('Mission erstellen: Aufklärungsbild ans Briefing hängen, legt Entwurf an und geht beim Veröffentlichen mit (WUN-45)', async ({ page }, info) => {
+    await reset('leader', info)
+    const title = `E2E-Anlage ${variantOf(info.project.name)}`
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    await db.delete(schema.mission).where(eq(schema.mission.title, title)).finally(() => pool.end())
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await login(page, 'leader', info)
+    await page.goto('/portal/missionen/neu')
+    await expect(page.getByTestId('draft-status')).toContainText('automatisch als Entwurf')
+
+    // Erstes Bild legt den Entwurf an, auch ohne andere Änderung
+    const box = page.getByTestId('briefing-attachments')
+    await box.getByRole('textbox', { name: 'Titel der Anlage' }).fill('Aufklärung Nord')
+    await box.getByTestId('attachment-file').setInputFiles({ name: 'aufklaerung.png', mimeType: 'image/png', buffer: PNG })
+    const fig = box.getByTestId('briefing-attachment')
+    await expect(fig.getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
+    await expect(page).toHaveURL(/entwurf=\d+/)
+    await box.getByTestId('attachment-file').setInputFiles({ name: 'weg.png', mimeType: 'image/png', buffer: PNG })
+    await expect(fig).toHaveCount(2)
+    await fig.filter({ hasText: 'weg' }).getByRole('button', { name: 'Anlage weg entfernen' }).click()
+    await expect(fig).toHaveCount(1)
+
+    // Nach dem Neuladen noch da
+    await page.reload()
+    await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Aufklärung Nord' })).toBeVisible()
+
+    await page.getByTestId('mission-title').fill(title)
+    await page.getByTestId('mission-date').fill(inDays(27))
+    await page.getByTestId('mission-map').click()
+    await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
+    await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
+    await page.getByTestId('mission-publish').click()
+    await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
+    await page.goto(`${new URL(page.url()).pathname}?tab=brief`)
+    await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
+  })
+
+  test('Eigenes Missionsbild beim Erstellen: ersetzt das Kartenbild in Liste, Missionsseite und Gastansicht (WUN-44)', async ({ page }, info) => {
+    await reset('leader', info)
+    const title = `E2E-Missionsbild ${variantOf(info.project.name)}`
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    await db.delete(schema.mission).where(eq(schema.mission.title, title)).finally(() => pool.end())
+    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+    await login(page, 'leader', info)
+    await page.goto('/portal/missionen/neu')
+    const cover = page.getByTestId('mission-cover')
+    await expect(cover).toContainText('KARTENBILD')
+    await cover.getByTestId('mission-cover-file').setInputFiles({ name: 'bild.png', mimeType: 'image/png', buffer: PNG })
+    await expect(cover.getByTestId('mission-cover-preview')).toHaveAttribute('src', /\/api\/mission-drafts\/\d+\/cover\?v=\d+/)
+    await expect(cover).not.toContainText('KARTENBILD')
+    await expect(page).toHaveURL(/entwurf=\d+/)
+
+    await page.getByTestId('mission-title').fill(title)
+    await page.getByTestId('mission-date').fill(inDays(28))
+    await page.getByTestId('mission-map').click()
+    await page.getByRole('listbox').getByRole('option', { name: E2E_MAP, exact: true }).click()
+    await page.getByTestId('teamset').selectOption({ label: E2E_TEAM_SET })
+    await page.getByTestId('mission-publish').click()
+    await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
+    const id = Number(new URL(page.url()).pathname.split('/').pop())
+    const coverSrc = new RegExp(`/api/missions/${id}/cover\\?v=\\d+`)
+    await expect(page.getByTestId('mission-head').locator('img').first()).toHaveAttribute('src', coverSrc)
+    await expect(page.getByTestId('mission-head').locator('img').first()).toHaveJSProperty('naturalWidth', 1)
+
+    // Gastansicht lädt das Bild ohne Anmeldung
+    const guest = await page.context().browser()!.newPage()
+    const res = await guest.request.get(`/api/missions/${id}/cover?v=1`)
+    expect(res.status()).toBe(200)
+    expect(res.headers()['content-type']).toBe('image/png')
+    await guest.goto(`/einsatz/${id}`)
+    await expect(guest.locator(`img[src*="/api/missions/${id}/cover"]`).first()).toBeVisible()
+    await guest.close()
+
+    // In Event-Details entfernen: wieder Kartenbild
+    await page.getByTestId('mission-actions').click()
+    await page.getByTestId('details-edit').click()
+    await page.getByTestId('mission-cover-remove').click()
+    await expect(page.getByTestId('mission-cover')).toContainText('KARTENBILD')
+    await expect(page.getByTestId('mission-head').locator('img').first()).not.toHaveAttribute('src', coverSrc)
+  })
+
   test('Zusagen, Slot nehmen, mit zwei Klicks austragen; Slot-Protokoll (MI-10, MI-14, MI-16, MI-19)', async ({ page }, info) => {
     await reset('leader', info)
     await reset('trooper', info)

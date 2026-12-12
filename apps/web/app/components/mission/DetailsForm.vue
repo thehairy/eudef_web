@@ -8,7 +8,7 @@
  *   mit, im Assistenten als eigene Karte.
  * 1st/2nd UP stehen nur in der Zusammenfassung. Unten der „Ablauf des Abends“ für die Gastansicht (Standard oder eigener).
  */
-import { dlcWarning, EVENT_TYPES, type EventType, type ScheduleStep } from '@eudef/domain'
+import { dlcWarning, EVENT_TYPES, type EventType, mayUseMissionType, type ScheduleStep } from '@eudef/domain'
 
 export interface DetailsModel {
   type: EventType
@@ -53,7 +53,16 @@ const props = withDefaults(defineProps<{
     scheduleDefault?: ScheduleStep[]
   }
   variant?: 'create' | 'edit'
-}>(), { variant: 'create' })
+  /** Funktionen des Nutzers: Ausbildung und Manöver nur mit eigener Funktion (FED-8); fehlt = alle Typen */
+  permissions?: readonly string[]
+}>(), { variant: 'create', permissions: undefined })
+
+/* Gesperrte Typen ausblenden; der mitgebrachte Typ (Entwurf, Kopie, bestehende Mission) bleibt sichtbar */
+const initialType = model.value.type
+const mayType = (t: EventType) => !props.permissions || mayUseMissionType(props.permissions, t)
+const types = computed(() => EVENT_TYPES.filter(t => mayType(t.key) || t.key === initialType))
+/* Im Assistenten immer, beim Bearbeiten nur nach einem Wechsel: der Server lehnt den Typ ab */
+const typeLocked = computed(() => !mayType(model.value.type) && (props.variant === 'create' || model.value.type !== initialType))
 
 const uid = useId()
 /* Gameserver: leer = Standard-Server; ausgeblendete nur, wenn die Mission ihn schon hat */
@@ -161,7 +170,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         as="select"
       >
         <option
-          v-for="t in EVENT_TYPES"
+          v-for="t in types"
           :key="t.key"
           :value="t.key"
         >
@@ -180,7 +189,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       <div class="flex flex-wrap gap-2">
         <!-- Farbe der Art: gewählt gefüllt, sonst als Kante links (datengetrieben) -->
         <button
-          v-for="t in EVENT_TYPES"
+          v-for="t in types"
           :key="t.key"
           type="button"
           class="min-h-10 cursor-pointer rounded-sm border border-l-[3px] border-line-control bg-bg px-3.5 font-mono text-[12px] uppercase tracking-[0.12em] text-ink-soft"
@@ -191,6 +200,11 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           {{ t.label }}
         </button>
       </div>
+      <span
+        v-if="typeLocked"
+        class="text-danger-text"
+        data-testid="mission-type-locked"
+      >Für den Typ {{ EVENT_TYPES.find(x => x.key === model.type)?.label }} fehlt dir die Funktion „{{ model.type === 'training' ? 'Ausbildungen erstellen' : 'Manöver erstellen' }}“. Bitte einen anderen Typ wählen.</span>
     </div>
 
     <EuField

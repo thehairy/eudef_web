@@ -12,7 +12,7 @@ import { member } from './member.ts'
  * Cascade, z. B. Mission gelöscht), räumt der Job `uploads:prune` die verwaiste Datei nach einem Tag ab.
  */
 
-export const UPLOAD_KINDS = ['rank_insignia', 'map_image', 'briefing', 'changelog', 'landing', 'gallery', 'wish', 'shop_product'] as const
+export const UPLOAD_KINDS = ['rank_insignia', 'map_image', 'briefing', 'changelog', 'landing', 'gallery', 'wish', 'shop_product', 'mission_cover'] as const
 export type UploadKind = (typeof UPLOAD_KINDS)[number]
 
 export const upload = mysqlTable('upload', {

@@ -13,6 +13,8 @@ import type { GroupRadioLabels } from '~/components/mission/GroupCard.vue'
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
+const { me } = useAuth()
+const myPermissions = computed(() => (me.value && 'member' in me.value ? me.value.member?.permissions ?? [] : []))
 const toast = useToast()
 const { data: m, refresh, error } = await useFetch(() => `/api/missions/${id.value}`, { key: `mission-${id.value}` })
 useSeoMeta({ title: () => `${m.value?.title ?? 'Mission'} · EUDEF`, robots: 'noindex' })
@@ -835,7 +837,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           v-model="details"
           :lists="lists"
           variant="edit"
+          :permissions="myPermissions"
         />
+        <div class="mt-5 border-t border-line pt-5">
+          <MissionCoverField
+            :image="m.hasCover ? m.map.image : null"
+            :map="{ name: m.map.name, biome: m.map.biome, image: lists.maps.find(x => x.id === m!.map.id)?.image ?? null }"
+            :api="async () => `/api/missions/${m!.id}/cover`"
+            @changed="refresh()"
+          />
+        </div>
         <div class="mt-5 flex justify-end gap-2">
           <EuButton @click="details = null">
             Abbrechen
@@ -1173,6 +1184,8 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :mission-id="m.id"
           :date-text="dateText"
           :time-text="`${berlinTime(m.endsAt)} Uhr`"
+          :start-text="`${berlinTime(m.startsAt)} Uhr`"
+          :phase="m.over ? 'over' : m.running ? 'running' : 'before'"
           @published="aarPublished"
         />
         <MissionSkillPass

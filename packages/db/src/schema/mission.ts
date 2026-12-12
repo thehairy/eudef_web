@@ -44,6 +44,8 @@ export const mission = mysqlTable('mission', {
   modsetVersion: varchar({ length: 32 }).notNull().default(''),
   /** Arma-3-Server der Mission; null = Standard-Server (Verbindungen › Gameserver) */
   gameServerId: fk().references(() => gameServer.id, { onDelete: 'set null' }),
+  /** Eigenes Missionsbild (WUN-44); ersetzt überall das Kartenbild, leer = Kartenbild bzw. Kartenmotiv */
+  coverUploadId: fk().references(() => upload.id),
   builderId: fk().references(() => member.id, { onDelete: 'set null' }),
   createdById: fk().references(() => member.id, { onDelete: 'set null' }),
   /** Anmeldung (Slots) öffnet */
@@ -255,6 +257,34 @@ export const missionDraft = mysqlTable('mission_draft', {
   day: varchar({ length: 10 }).notNull().default(''),
   type: eventType().notNull(),
   data: json().notNull(),
+  /** Missionsbild des Entwurfs (WUN-44), geht beim Veröffentlichen an die Mission */
+  coverUploadId: fk().references(() => upload.id),
   createdAt: createdAt(),
   updatedAt: updatedAt(),
 }, t => [index('mission_draft_member_idx').on(t.memberId)])
+
+/**
+ * Briefing-Anlagen eines Entwurfs (z. B. Aufklärungsbilder, WUN-45): schon beim Erstellen hochladen; beim
+ * Veröffentlichen wandern sie als `briefing_attachment` an die neue Mission. Fallen mit dem Entwurf weg.
+ */
+export const missionDraftAttachment = mysqlTable('mission_draft_attachment', {
+  id: pk(),
+  draftId: fk().notNull().references(() => missionDraft.id, { onDelete: 'cascade' }),
+  title: varchar({ length: 128 }).notNull(),
+  uploadId: fk().notNull().references(() => upload.id),
+  sort: sortOrder(),
+  createdAt: createdAt(),
+}, t => [index('mission_draft_attachment_draft_idx').on(t.draftId)])
+
+/**
+ * Zwischenstand des AAR (Wunsch WUN-46): ab Missionsbeginn füllen Hauptzeus, Missionsbauer und „Alle Missionen
+ * verwalten“ Anwesenheit, Verlauf usw. schon während der Mission aus. Ein Stand je Mission, gemeinsam für alle
+ * Berechtigten; `rev` erkennt gleichzeitiges Speichern. Wird beim Veröffentlichen gelöscht.
+ */
+export const aarDraft = mysqlTable('aar_draft', {
+  missionId: fk().primaryKey().references(() => mission.id, { onDelete: 'cascade' }),
+  data: json().notNull(),
+  rev: int({ unsigned: true }).notNull().default(1),
+  updatedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  updatedAt: updatedAt(),
+})
