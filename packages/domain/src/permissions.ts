@@ -8,12 +8,14 @@ export interface PermissionDefinition {
 /**
  * Die Funktionen (Berechtigungen) des Portals: die 34 der Demo (Stand 04.12.2026, Quelle Demo-Datenbestand `perms`)
  * plus `changelog.edit` (05.12.2026, in der Demo pflegten nur Superuser den Changelog), `teamspeak.manage`, `promo.review`
- * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) `aar.questions` (07.12.2026, AAR-Fragenkatalog), `aar.candidate.decide` und `candidate.mentor` (08.12.2026, Anwärter-Bewertung), `slots.assignAny` (08.12.2026, Einteilen ohne Freigabe), `bingo.manage` (09.12.2026, Bingo-Verwaltung), `arsenal.view` und `arsenal.edit` (09.12.2026, Arsenal), `shop.catalog` und `shop.purchases` (10.12.2026, Punkteshop), `shop.custom` und `shop.services` (10.12.2026, Shop-Anfragen), `shop.market` (10.12.2026, Marktplatz). Reihenfolge = Anzeige in 06 Rechte.
+ * (06.12.2026, 03.3 Beförderungen), `notify.send` (06.12.2026, Benachrichtigungscenter) `landing.edit` (06.12.2026, Landingpage-Baukasten) `training.milestones` (06.12.2026, Ausbildungscenter) `gallery.moderate` (07.12.2026, Einsatz-Galerie) `status.manage` (07.12.2026, Serverstatus) `aar.questions` (07.12.2026, AAR-Fragenkatalog), `aar.candidate.decide` und `candidate.mentor` (08.12.2026, Anwärter-Bewertung), `slots.assignAny` (08.12.2026, Einteilen ohne Freigabe), `bingo.manage` (09.12.2026, Bingo-Verwaltung), `arsenal.view` und `arsenal.edit` (09.12.2026, Arsenal), `shop.catalog` und `shop.purchases` (10.12.2026, Punkteshop), `shop.custom` und `shop.services` (10.12.2026, Shop-Anfragen), `shop.market` (10.12.2026, Marktplatz), `mission.training` und `mission.drill` (12.12.2026, Missionstyp je Recht). Reihenfolge = Anzeige in 06 Rechte.
  * Die Datenbank-Tabelle `permission` wird aus dieser Liste befüllt; Code prüft nur gegen diese Schlüssel.
  */
 export const PERMISSIONS = [
   { key: 'mission.approve', name: 'Abweichende Slotlisten genehmigen', area: 'Missionen', description: 'Missionen genehmigen oder mit Begründung ablehnen, deren Slotliste Begrenzungen missachtet („Slotlimits überschreiben“ mit echtem Verstoß) oder den Bereich eines Slots gegenüber der Team-Vorlage ändert. Das gilt auch für eigene Missionen.' },
-  { key: 'mission.create', name: 'Missionen erstellen', area: 'Missionen' },
+  { key: 'mission.create', name: 'Missionen erstellen', area: 'Missionen', description: 'Neue Missionen im Assistenten anlegen. Hauptevents und Offduties gehen damit immer; Ausbildungen und Manöver brauchen zusätzlich ihre eigene Funktion.' },
+  { key: 'mission.training', name: 'Ausbildungen erstellen', area: 'Missionen', description: 'Zusammen mit „Missionen erstellen“: Typ Ausbildung im Assistenten wählen und die Art einer Mission auf Ausbildung ändern.' },
+  { key: 'mission.drill', name: 'Manöver erstellen', area: 'Missionen', description: 'Zusammen mit „Missionen erstellen“: Typ Manöver im Assistenten wählen und die Art einer Mission auf Manöver ändern.' },
   { key: 'slots.own', name: 'Eigene Team-Vorlagen', area: 'Missionen', description: 'Eigene Gruppen- und Trupp-Vorlagen anlegen und beim Missionsbau nutzen – nur für einen selbst sichtbar.' },
   { key: 'mission.manage', name: 'Alle Missionen verwalten', area: 'Missionen', description: 'Briefing, Slots, Zeus-Modus und AAR jeder Mission. Eigene Missionen (Hauptzeus, Zeus, Missionsbauer) gehen immer.' },
   { key: 'slots.assignAny', name: 'Ohne Freigabe einteilen', area: 'Missionen', description: 'Im Zeus-Modus andere auf Slots setzen (auch als festen Inhaber) oder bestätigen, für deren Rolle sie keine Freigabe haben. Ohne diese Funktion geht das nur mit Freigabe – auch für den Hauptzeus.' },
@@ -77,6 +79,35 @@ const keySet: ReadonlySet<string> = new Set(PERMISSION_KEYS)
 
 export function isPermissionKey(value: string): value is PermissionKey {
   return keySet.has(value)
+}
+
+/**
+ * Missionstypen, die neben „Missionen erstellen“ eine eigene Funktion brauchen (FED-8). Hauptevent und Offduty
+ * sind frei. Die Typen als Zeichenketten, damit diese Datei nicht von missions/ abhängt.
+ */
+export const MISSION_TYPE_PERMISSION: Readonly<Record<string, PermissionKey>> = {
+  training: 'mission.training',
+  drill: 'mission.drill',
+}
+
+/** Darf jemand mit diesen Funktionen eine Mission dieses Typs anlegen bzw. auf diesen Typ ändern? */
+export function mayUseMissionType(permissions: readonly string[], type: string): boolean {
+  const need = MISSION_TYPE_PERMISSION[type]
+  return !need || permissions.includes(need)
+}
+
+/**
+ * Funktionen, die es vor ihrer Abspaltung nicht gab: Wer laut Altbestand (Demo-Import) die alte Funktion hat,
+ * bekommt die neuen dazu – so wie die Migration 0105 es für das laufende Portal getan hat.
+ */
+export const SPLIT_PERMISSIONS: Readonly<Partial<Record<PermissionKey, readonly PermissionKey[]>>> = {
+  'mission.create': ['mission.training', 'mission.drill'],
+}
+
+export function withSplitPermissions(keys: Iterable<string>): string[] {
+  const out = new Set(keys)
+  for (const k of [...out]) for (const extra of SPLIT_PERMISSIONS[k as PermissionKey] ?? []) out.add(extra)
+  return [...out]
 }
 
 /** Sanktionsebenen der Matrix, höchste zuerst. Eine höhere Ebene darf alles, was die niedrigeren dürfen. */

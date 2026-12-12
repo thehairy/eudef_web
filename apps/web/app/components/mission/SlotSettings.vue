@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /**
  * Slot-Einstellungen einer Mission als drei Kacheln im Kopf der Slotliste (Assistent und Zeus-Modus):
- * Feste Slots verwenden · Slotlimits überschreiben · Ohne Genehmigung (Spezialevents).
- * „Ohne Genehmigung“ darf jede Leitung setzen; es schließt das Überschreiben ein und braucht selbst einmal eine
- * Genehmigung, außer man darf selbst genehmigen. Reines Überschreiben bleibt „Alle Missionen verwalten“ vorbehalten.
+ * Feste Slots verwenden · Slotlimits überschreiten · Spezialevent ohne Slotlimits.
+ * Beide Limit-Kacheln darf jeder Ersteller bzw. jede Leitung setzen. „Überschreiten“: echte Verstöße gehen vor dem
+ * Veröffentlichen zur Genehmigung (jede neue Abweichung erneut). „Spezialevent“ schließt das Überschreiten ein und wird
+ * einmal genehmigt, danach brauchen Verstöße keine Genehmigung mehr; wer selbst genehmigen darf, setzt es direkt.
  */
 const fixed = defineModel<boolean>('fixed', { default: true })
 const overridden = defineModel<boolean>('overridden', { required: true })
@@ -12,8 +13,6 @@ const props = defineProps<{
   /** Kachel „Feste Slots verwenden“ zeigen (nur im Assistenten) */
   showFixed?: boolean
   fixedCount?: number
-  /** Reines Überschreiben (Recht „Alle Missionen verwalten“) */
-  canOverride: boolean
   /** Darf selbst genehmigen: „Ohne Genehmigung“ gilt dann sofort */
   canApprove: boolean
   /** „Ohne Genehmigung“ ist für diese Mission schon genehmigt (Zeus-Modus) */
@@ -33,7 +32,6 @@ function setOverridden(on: boolean) {
 function setFree(on: boolean) {
   free.value = on
   if (on) overridden.value = true
-  else if (!props.canOverride) overridden.value = false
 }
 
 const tile = (state: 'std' | 'warn' | 'gold') => [
@@ -47,11 +45,14 @@ const fixedText = computed(() => {
   return `${has} einen festen Inhaber. ${fixed.value ? 'Sie werden beim Veröffentlichen fest eingeteilt.' : 'Ohne Haken startet die Mission ohne diese festen Inhaber; alle Slots sind frei.'}`
 })
 const overrideText = computed(() => {
-  if (!props.canOverride && !free.value) return 'Nur mit „Alle Missionen verwalten“. Für Spezialevents geht „Ohne Genehmigung“.'
-  if (free.value) return 'Durch „Ohne Genehmigung“ aufgehoben: Die Begrenzungen werden beim Bauen nicht geprüft.'
+  if (free.value) return 'Schon enthalten in „Spezialevent“: Die Begrenzungen werden beim Bauen nicht geprüft.'
   return overridden.value
-    ? 'Die Begrenzungen werden beim Bauen nicht mehr geprüft. Echte Verstöße brauchen eine Genehmigung.'
-    : 'Begrenzungen aus den Slotvorlagen (z. B. max. 1 Sanitäter pro Gruppe) werden geprüft. Überschrittene Maxima sperren das Speichern.'
+    ? 'Die Begrenzungen sperren das Speichern nicht mehr. Wird eine echte Grenze überschritten, geht die Mission vor dem Veröffentlichen zur Genehmigung, bei späteren Änderungen jedes Mal neu.'
+    : 'Begrenzungen aus den Slotvorlagen (z. B. max. 1 Sanitäter pro Gruppe) werden geprüft; zu viele Slots sperren das Speichern. Haken setzen, um mehr zu bauen und das genehmigen zu lassen.'
+})
+const overrideChip = computed(() => {
+  if (free.value) return { text: 'Durch Spezialevent', variant: 'muted' as const }
+  return overridden.value ? { text: 'Mit Genehmigung', variant: 'pending' as const } : { text: 'Geprüft', variant: 'muted' as const }
 })
 const freeChip = computed(() => {
   if (!free.value) return { text: 'Aus', variant: 'muted' as const }
@@ -59,10 +60,10 @@ const freeChip = computed(() => {
   return { text: 'Einmal genehmigen', variant: 'pending' as const }
 })
 const freeText = computed(() => {
-  if (!free.value) return 'Für Spezialevents: Begrenzungen gelten für diese Mission nicht. Das wird einmal genehmigt, danach brauchen Verstöße keine Genehmigung mehr.'
-  if (props.freeApproved) return 'Genehmigt: Verstöße gegen Begrenzungen brauchen keine Genehmigung mehr. Bereichsabweichungen weiterhin schon.'
+  if (!free.value) return 'Für Spezialevents: Begrenzungen gelten für diese Mission gar nicht. Wird einmal genehmigt, danach brauchen auch spätere Änderungen an den Slots keine Genehmigung mehr.'
+  if (props.freeApproved) return 'Genehmigt: Verstöße gegen Begrenzungen brauchen keine Genehmigung mehr. Abweichende Bereiche weiterhin schon.'
   if (props.canApprove) return 'Gilt sofort, weil du selbst genehmigen darfst. Der Missionsverlauf vermerkt es.'
-  return 'Die Mission geht einmal zur Genehmigung. Danach brauchen Verstöße gegen Begrenzungen keine Genehmigung mehr.'
+  return 'Die Mission geht vor dem Veröffentlichen einmal zur Genehmigung. Danach brauchen Verstöße gegen Begrenzungen keine Genehmigung mehr.'
 })
 </script>
 
@@ -111,21 +112,19 @@ const freeText = computed(() => {
         </span>
         <span class="text-[12.5px] leading-[1.45] text-ink-soft">{{ fixedText }}</span>
       </label>
-      <label
-        :class="[tile(overridden ? 'warn' : 'std'), !canOverride && 'cursor-not-allowed']"
-      >
+      <label :class="tile(overridden ? 'warn' : 'std')">
         <span class="flex flex-wrap items-center gap-2.5">
           <EuCheck
             :checked="overridden"
-            :disabled="!canOverride"
+            :disabled="free"
             data-testid="limits-override"
             @change="setOverridden(($event.target as HTMLInputElement).checked)"
           />
-          <strong class="text-[14px] text-ink">Slotlimits überschreiben</strong>
+          <strong class="text-[14px] text-ink">Slotlimits überschreiten</strong>
           <EuChip
             size="s"
-            :variant="overridden ? 'reserve' : 'muted'"
-          >{{ overridden ? 'Aufgehoben' : 'Geprüft' }}</EuChip>
+            :variant="overrideChip.variant"
+          >{{ overrideChip.text }}</EuChip>
         </span>
         <span class="text-[12.5px] leading-[1.45] text-ink-soft">{{ overrideText }}</span>
       </label>
@@ -136,7 +135,7 @@ const freeText = computed(() => {
             data-testid="limits-free"
             @change="setFree(($event.target as HTMLInputElement).checked)"
           />
-          <strong class="text-[14px] text-ink">Ohne Genehmigung</strong>
+          <strong class="text-[14px] text-ink">Spezialevent ohne Slotlimits</strong>
           <EuChip
             size="s"
             :variant="freeChip.variant"

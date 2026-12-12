@@ -1,15 +1,20 @@
 /**
  * Phase 8 gegen eine echte MySQL: Dashboard-Aufgaben (DB-04, DB-07 bis DB-09, DB-13, DB-14), DSGVO-Auskunft (DS-03),
  * Löschaufträge (DS-04, DS-05), Löschung mit Platzhalter und Protokoll (DS-06 bis DS-08), Löschung 12 Monate nach dem
- * Austritt (DS-12), Löschfrist für IP-Adressen (DS-02) und Briefing-Anlagen (ME-33).
+ * Austritt (DS-12), Löschfrist für IP-Adressen (DS-02) und Briefing-Anlagen (ME-33, im Entwurf WUN-45) und das eigene Missionsbild (WUN-44).
  * Ohne DATABASE_URL übersprungen. Nur erfundene Personen mit Lauf-Präfix.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { addMonths, berlinDate } from '@eudef/domain'
-import { addAttachment, listAttachments, loadAttachment, removeAttachment } from '../../server/lib/briefing-attachments.ts'
+import {
+  addAttachment, addDraftAttachment, adoptDraftAttachments, listAttachments, listDraftAttachments, loadAttachment, loadDraftAttachment, removeAttachment,
+  removeDraftAttachment,
+} from '../../server/lib/briefing-attachments.ts'
 import { dashboardTasks } from '../../server/lib/dashboard.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
+import { adoptDraftCover, loadDraftCover, loadMissionCover, missionImage, setDraftCover, setMissionCover } from '../../server/lib/mission-cover.ts'
+import { deleteDraft, getDraft, saveDraft } from '../../server/lib/mission-drafts.ts'
 import {
   deletionOverview, executeDeletion, myDeletionState, privacyReport, purgeFormerMembers, purgeIpAddresses, requestDeletion, textMentions,
   withdrawDeletion,
@@ -254,5 +259,85 @@ describe.skipIf(!url)('Phase 8: Dashboard und Datenschutz gegen MySQL', () => {
     await expectError(removeAttachment(db, { id: ids.solo!, permissions: [] }, mission, id), 403)
     await removeAttachment(db, builder, mission, id)
     expect((await listAttachments(db, mission)).map(a => a.title)).toEqual(['Lagekarte'])
+  })
+
+  it('Briefing-Anlagen im Entwurf: nur eigene, gehen beim Veröffentlichen an die Mission (WUN-45)', async () => {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const data = { details: { type: 'main_event' as const, title: `${tag} Entwurf`, date: '' } }
+    const { id: draft } = await saveDraft(db, ids.chef!, null, data)
+    await expectError(addDraftAttachment(db, ids.solo!, draft, { title: 'Aufklärung', base64: PNG }), 404)
+    await expectError(addDraftAttachment(db, ids.chef!, draft, { title: 'x', base64: Buffer.from('GIF89a').toString('base64') }), 400, 'PNG, JPG oder WebP')
+    const { id: a1 } = await addDraftAttachment(db, ids.chef!, draft, { title: ' Aufklärung Nord ', base64: PNG })
+    const { id: a2 } = await addDraftAttachment(db, ids.chef!, draft, { title: 'Aufklärung Süd', base64: PNG })
+    const list = await listDraftAttachments(db, ids.chef!, draft)
+    expect(list.map(a => a.title)).toEqual(['Aufklärung Nord', 'Aufklärung Süd'])
+    expect(list[0]!.url).toBe(`/api/mission-drafts/${draft}/attachments/${a1}`)
+    expect((await loadDraftAttachment(db, ids.chef!, draft, a1))?.mime).toBe('image/png')
+    // Fremde sehen weder Liste noch Bild
+    await expectError(listDraftAttachments(db, ids.solo!, draft), 404)
+    expect(await loadDraftAttachment(db, ids.solo!, draft, a1)).toBeNull()
+    await expectError(removeDraftAttachment(db, ids.solo!, draft, a2), 404)
+    await removeDraftAttachment(db, ids.chef!, draft, a2)
+
+    // Veröffentlichen: Anlage hängt hinter die vorhandenen der Mission, dieselbe Datei
+    const mission = ids.pending!
+    const before = (await listAttachments(db, mission)).length
+    const [src] = await db.select({ uploadId: s.missionDraftAttachment.uploadId }).from(s.missionDraftAttachment).where(eq(s.missionDraftAttachment.id, a1))
+    expect(await adoptDraftAttachments(db, ids.solo!, draft, mission)).toBe(0)
+    expect(await adoptDraftAttachments(db, ids.chef!, draft, mission)).toBe(1)
+    const after = await listAttachments(db, mission)
+    expect(after.map(a => a.title).slice(before)).toEqual(['Aufklärung Nord'])
+    const [moved] = await db.select({ uploadId: s.briefingAttachment.uploadId }).from(s.briefingAttachment).where(eq(s.briefingAttachment.id, after.at(-1)!.id))
+    expect(moved!.uploadId).toBe(src!.uploadId)
+    expect(await deleteDraft(db, ids.chef!, draft)).toBe(true)
+    expect((await loadAttachment(db, mission, after.at(-1)!.id))?.mime).toBe('image/png')
+
+    // Entwurf verwerfen: Dateien der Anlagen verschwinden mit
+    const { id: d2 } = await saveDraft(db, ids.chef!, null, data)
+    const { id: a3 } = await addDraftAttachment(db, ids.chef!, d2, { title: 'Weg', base64: PNG })
+    const [u] = await db.select({ uploadId: s.missionDraftAttachment.uploadId }).from(s.missionDraftAttachment).where(eq(s.missionDraftAttachment.id, a3))
+    await deleteDraft(db, ids.chef!, d2)
+    expect(await db.select().from(s.upload).where(eq(s.upload.id, u!.uploadId))).toEqual([])
+  })
+
+  it('Eigenes Missionsbild: ersetzt das Kartenbild, Entwurf übernimmt es beim Veröffentlichen (WUN-44)', async () => {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+    const uploadOf = async (id: number) => (await db.select({ c: s.mission.coverUploadId }).from(s.mission).where(eq(s.mission.id, id)))[0]!.c
+    expect(missionImage(5, null, '/api/maps/1/image')).toBe('/api/maps/1/image')
+    expect(missionImage(5, 9, '/api/maps/1/image')).toBe('/api/missions/5/cover?v=9')
+    expect(missionImage(5, null, null)).toBeNull()
+
+    const mission = ids.pending!
+    await db.update(s.mission).set({ builderId: ids.chef }).where(eq(s.mission.id, mission))
+    const builder = { id: ids.chef!, permissions: [] }
+    await expectError(setMissionCover(db, { id: ids.solo!, permissions: [] }, mission, PNG), 403)
+    await expectError(setMissionCover(db, builder, mission, Buffer.from('<svg/>').toString('base64')), 400, 'PNG, JPG oder WebP')
+    const first = await setMissionCover(db, builder, mission, PNG)
+    const firstUpload = await uploadOf(mission)
+    expect(first.image).toBe(`/api/missions/${mission}/cover?v=${firstUpload}`)
+    // Noch nicht veröffentlicht: nur für Mitglieder
+    expect((await loadMissionCover(db, mission))?.public).toBe(false)
+    // Neues Bild ersetzt das alte, die alte Datei ist weg
+    await setMissionCover(db, builder, mission, PNG)
+    expect(await uploadOf(mission)).not.toBe(firstUpload)
+    expect(await db.select().from(s.upload).where(eq(s.upload.id, firstUpload!))).toEqual([])
+    await setMissionCover(db, builder, mission, null)
+    expect(await uploadOf(mission)).toBeNull()
+    expect(await loadMissionCover(db, mission)).toBeNull()
+
+    // Entwurf: nur eigene; beim Veröffentlichen an die Mission
+    const { id: draft } = await saveDraft(db, ids.chef!, null, { details: { type: 'main_event', title: `${tag} Bild`, date: '' } })
+    await expectError(setDraftCover(db, ids.solo!, draft, PNG), 404)
+    const d = await setDraftCover(db, ids.chef!, draft, PNG)
+    expect((await getDraft(db, ids.chef!, draft)).cover).toBe(d.image)
+    expect((await loadDraftCover(db, ids.chef!, draft))?.mime).toBe('image/png')
+    expect(await loadDraftCover(db, ids.solo!, draft)).toBeNull()
+    expect(await adoptDraftCover(db, ids.solo!, draft, mission)).toBe(false)
+    expect(await adoptDraftCover(db, ids.chef!, draft, mission)).toBe(true)
+    expect(await uploadOf(mission)).not.toBeNull()
+    expect((await getDraft(db, ids.chef!, draft)).cover).toBeNull()
+    await deleteDraft(db, ids.chef!, draft)
+    expect((await loadMissionCover(db, mission))?.mime).toBe('image/png')
+    await setMissionCover(db, builder, mission, null)
   })
 })

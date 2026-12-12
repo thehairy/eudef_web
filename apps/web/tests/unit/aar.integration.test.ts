@@ -13,6 +13,7 @@ import {
 import { PROMOTION_AREAS_SETTING } from '../../server/lib/promotions.ts'
 import { accountsOf, addSpecialTime, memberHours, saveAreas, setPromotionDate, areasAdmin } from '../../server/lib/hours.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
+import { unreadFeedback } from '../../server/lib/feedback-admin.ts'
 import { takeSlot, type Viewer } from '../../server/lib/mission-actions.ts'
 import { createMission, type MissionCreateInput } from '../../server/lib/mission-create.ts'
 import { loadMissionState } from '../../server/lib/mission-data.ts'
@@ -26,7 +27,7 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
   const ids: Record<string, number> = {}
   const PEOPLE = ['zeus', 'muster', 'probe', 'neu', 'vorl', 'chef', 'gast', 'ausb', 'anw']
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
-  const ALL = ['mission.create', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
+  const ALL = ['mission.create', 'mission.training', 'mission.drill', 'mission.manage', 'event.edit', 'event.offduty', 'feedback.view', 'feedback.worst', 'person.hours', 'promo.propose']
   const nameOfKey = (id: number) => `${tag}-${Object.keys(ids).find(k => ids[k] === id && PEOPLE.includes(k))}`
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
   /** Feedbackbogen aus den mitgelieferten Fragen (Schlüssel mission, zeus, team, lead, best, worst, good) */
@@ -252,6 +253,16 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect((await personFeedbackOf(db, viewer('probe'), ids.probe!))!.map(f => [f.text, f.from, f.operationId])).toEqual([['Saubere Funkdisziplin', `${tag}-muster`, ids.op1]])
     expect(await personFeedbackOf(db, viewer('neu'), ids.probe!)).toBeNull()
     expect(await personFeedbackOf(db, viewer('chef', ['feedback.view']), ids.probe!)).toHaveLength(1)
+  })
+
+  it('Anonymes Feedback: die Person sieht den Absender nie, „Feedback mit Namen einsehen“ schon (WUN-39)', async () => {
+    await givePersonFeedback(db, viewer('muster'), ids.zeus!, { kind: 'criticism', text: 'Funk zu leise', operationId: ids.op1!, anonymous: true })
+    const own = (await personFeedbackOf(db, viewer('zeus', ['feedback.view']), ids.zeus!))!.find(f => f.text === 'Funk zu leise')!
+    expect([own.anonymous, own.fromId, own.from]).toEqual([true, null, null])
+    const unread = (await unreadFeedback(db, ids.zeus!)).find(f => f.text === 'Funk zu leise')!
+    expect([unread.fromId, unread.from]).toEqual([null, 'Anonym'])
+    const mod = (await personFeedbackOf(db, viewer('chef', ['feedback.view']), ids.zeus!))!.find(f => f.text === 'Funk zu leise')!
+    expect([mod.anonymous, mod.fromId, mod.from]).toEqual([true, ids.muster, `${tag}-muster`])
   })
 
   it('Fehlen umstellen, nachtragen (auch für Geslottete), löschen, „doch teilgenommen“ (AA-19, AA-28, AA-25)', async () => {

@@ -459,7 +459,7 @@ test.describe('Missionen (Ablauf)', () => {
     await page.request.put('/api/briefing-templates/own', { data: { templates: { blocks: [], phases: [] } } })
   })
 
-  test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits nur mit Recht, ohne Genehmigung für alle (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
+  test('Assistent: Ausbildung als eigener Schritt, Briefing-Schritt, Vorlage wechseln mit Rückfrage, Slotlimits überschreiten und Spezialevent für alle (ME-03, ME-05, ME-29, ME-23)', async ({ page }, info) => {
     await people(info)
     await login(page, 'admin', info)
     await page.goto('/portal/missionen/neu')
@@ -488,10 +488,18 @@ test.describe('Missionen (Ablauf)', () => {
     await login(leader, 'planner', info)
     await leader.goto('/portal/missionen/neu')
     await expect(leader.getByTestId('mission-title')).toBeVisible()
-    // Ohne „Alle Missionen verwalten“: kein reines Überschreiben, „Ohne Genehmigung“ geht (wird genehmigt)
-    await expect(leader.getByTestId('limits-override')).toBeDisabled()
+    // Nur „Missionen erstellen“: Hauptevent und Offduty, aber weder Ausbildung noch Manöver (FED-8)
+    const types = leader.getByRole('group', { name: 'Typ' })
+    await expect(types.getByRole('button', { name: 'Hauptevent' })).toBeVisible()
+    await expect(types.getByRole('button', { name: 'Ausbildung' })).toHaveCount(0)
+    await expect(types.getByRole('button', { name: 'Manöver' })).toHaveCount(0)
+    // Ohne „Alle Missionen verwalten“: Überschreiten geht (mit Genehmigung), Spezialevent ebenso
+    await expect(leader.getByTestId('limits-override')).toBeEnabled()
+    await leader.getByTestId('limits-override').check()
+    await expect(leader.getByTestId('slot-settings')).toContainText('Mit Genehmigung')
     await leader.getByTestId('limits-free').check()
     await expect(leader.getByTestId('limits-override')).toBeChecked()
+    await expect(leader.getByTestId('limits-override')).toBeDisabled()
     await expect(leader.getByTestId('slot-settings')).toContainText('Einmal genehmigen')
     await ctx.close()
   })

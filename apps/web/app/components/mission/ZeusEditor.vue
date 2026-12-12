@@ -12,7 +12,7 @@ import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import type { ZeusReviewData } from '~/components/mission/ZeusReview.vue'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ missionId: number, manageAll: boolean, canApprove?: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
+const props = defineProps<{ missionId: number, canApprove?: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
@@ -184,7 +184,6 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
     <MissionSlotSettings
       v-model:overridden="limitsOverridden"
       v-model:free="limitsFree"
-      :can-override="manageAll"
       :can-approve="!!canApprove"
       :free-approved="!!raw?.limitsFreeApproved && limitsFree"
       class="mb-4"

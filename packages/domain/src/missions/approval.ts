@@ -33,7 +33,7 @@ export interface ApprovalContext {
 export function approvalIssues(groups: readonly GroupDef[], limitsOverridden: boolean, ref: readonly GroupDef[] | null, ctx: ApprovalContext, limitsFree = false): ApprovalIssue[] {
   const out: ApprovalIssue[] = []
   if (limitsFree) {
-    out.push({ kind: 'free', key: LIMITS_FREE_KEY, text: 'Slotlimits ohne Genehmigung – Begrenzungen gelten für diese Mission nicht (z. B. Spezialevent)' })
+    out.push({ kind: 'free', key: LIMITS_FREE_KEY, text: 'Spezialevent ohne Slotlimits – Begrenzungen gelten für diese Mission nicht' })
   }
   else if (limitsOverridden) {
     for (const w of checkLimits(groups, ctx.limits, ctx.roleName)) {

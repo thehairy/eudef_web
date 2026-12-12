@@ -179,7 +179,8 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
     const page = (await missionPage(db, id, { memberId: ids.zeus!, permissions: ALL }))!
     expect(page).toMatchObject({ running: true, over: false, autoCloseAt: null })
     expect(page.perms.end).toBe(true)
-    expect((await aarForm(db, id, viewer('zeus', ALL)))!.open).toBe(false)
+    // Ausfüllen geht schon während der Mission (WUN-46), Veröffentlichen erst nach dem Beenden
+    expect(await aarForm(db, id, viewer('zeus', ALL))).toMatchObject({ open: true, running: true, canPublish: false })
     expect((await pendingAars(db, { hauptzeusId: ids.zeus! })).some(x => x.id === id)).toBe(false)
     await endMission(db, viewer('zeus', ALL), id, { aborted: false, reason: '', hours: null })
     const m = (await loadMissionState(db, id))!.m
@@ -189,7 +190,7 @@ describe.skipIf(!url)('Mission vorzeitig beenden und abbrechen gegen MySQL', () 
     const logs = await db.select().from(s.missionLog).where(eq(s.missionLog.missionId, id))
     expect(logs.find(l => l.kind === 'ended')?.text).toContain('überzogen')
     const f = (await aarForm(db, id, viewer('zeus', ALL)))!
-    expect(f.open).toBe(true)
+    expect(f).toMatchObject({ open: true, running: false, canPublish: true })
     expect(f.end).toMatchObject({ early: false, overtime: true })
     await db.delete(s.mission).where(eq(s.mission.id, id))
   })

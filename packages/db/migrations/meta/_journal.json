@@ -680,6 +680,48 @@
       "when": 1796912024946,
       "tag": "0099_shop_item_disabled",
       "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "5",
+      "when": 1797080782303,
+      "tag": "0101_person_feedback_anonymous",
+      "breakpoints": true
+    },
+    {
+      "idx": 102,
+      "version": "5",
+      "when": 1797080900000,
+      "tag": "0102_mission_draft_attachment",
+      "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "5",
+      "when": 1797081387388,
+      "tag": "0103_mission_cover",
+      "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "5",
+      "when": 1797081500000,
+      "tag": "0104_aar_draft",
+      "breakpoints": true
+    },
+    {
+      "idx": 105,
+      "version": "5",
+      "when": 1797081587210,
+      "tag": "0105_mission_type_rights",
+      "breakpoints": true
+    },
+    {
+      "idx": 106,
+      "version": "5",
+      "when": 1797081700000,
+      "tag": "0106_aar_factor_approval",
+      "breakpoints": true
     }
   ]
 }

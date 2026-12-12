@@ -13,6 +13,8 @@ import type { GroupRadioLabels } from '~/components/mission/GroupCard.vue'
 definePageMeta({ layout: 'portal' })
 const route = useRoute()
 const id = computed(() => Number(route.params.id))
+const { me } = useAuth()
+const myPermissions = computed(() => (me.value && 'member' in me.value ? me.value.member?.permissions ?? [] : []))
 const toast = useToast()
 const { data: m, refresh, error } = await useFetch(() => `/api/missions/${id.value}`, { key: `mission-${id.value}` })
 useSeoMeta({ title: () => `${m.value?.title ?? 'Mission'} · EUDEF`, robots: 'noindex' })
@@ -835,7 +837,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           v-model="details"
           :lists="lists"
           variant="edit"
+          :permissions="myPermissions"
         />
+        <div class="mt-5 border-t border-line pt-5">
+          <MissionCoverField
+            :image="m.hasCover ? m.map.image : null"
+            :map="{ name: m.map.name, biome: m.map.biome, image: lists.maps.find(x => x.id === m!.map.id)?.image ?? null }"
+            :api="async () => `/api/missions/${m!.id}/cover`"
+            @changed="refresh()"
+          />
+        </div>
         <div class="mt-5 flex justify-end gap-2">
           <EuButton @click="details = null">
             Abbrechen
@@ -1032,17 +1043,16 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         />
 
         <p
-          v-if="!zeusMode && m.limitsOverridden && (m.perms.manageAll || (m.limitsFree && m.perms.manage))"
+          v-if="!zeusMode && m.limitsOverridden && m.perms.manage"
           class="mb-4 rounded-md border border-danger-text bg-danger-soft px-3 py-2 text-[13px] text-danger-text"
           data-testid="limits-off"
         >
-          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>{{ m.limitsFree ? 'Für diese Mission gelten keine Begrenzungen (ohne Genehmigung, z. B. Spezialevent).' : 'Der Zeus hat die Begrenzungen für diese Mission deaktiviert.' }}
+          <strong class="mr-1.5 font-mono text-[11px] tracking-[0.08em]">SLOTLIMITS AUS</strong>{{ m.limitsFree ? 'Spezialevent: Für diese Mission gelten keine Begrenzungen.' : 'Slotlimits dürfen überschritten werden; echte Verstöße brauchen eine Genehmigung.' }}
         </p>
         <MissionZeusEditor
           v-if="zeusMode"
           ref="editor"
           :mission-id="m.id"
-          :manage-all="m.perms.manageAll"
           :can-approve="m.perms.approve"
           :occupants="occupants"
           @changed="refresh"
@@ -1174,6 +1184,8 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
           :mission-id="m.id"
           :date-text="dateText"
           :time-text="`${berlinTime(m.endsAt)} Uhr`"
+          :start-text="`${berlinTime(m.startsAt)} Uhr`"
+          :phase="m.over ? 'over' : m.running ? 'running' : 'before'"
           @published="aarPublished"
         />
         <MissionSkillPass

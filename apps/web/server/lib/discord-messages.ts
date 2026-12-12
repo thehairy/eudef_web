@@ -14,6 +14,7 @@ import { z } from 'zod'
 import type { MessageInput } from './discord-bot.ts'
 import { type DiscordSettingsStored, loadStoredSettings } from './discord-settings.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { missionImage } from './mission-cover.ts'
 import type { Db } from './people.ts'
 import { loadStatusSettings, type StatusSettings } from './status/settings.ts'
 
@@ -258,6 +259,7 @@ export const missionMessageColumns = {
   mapName: s.mission.mapName,
   catalogMap: s.catalogMap.name,
   mapImage: s.catalogMap.image,
+  coverUploadId: s.mission.coverUploadId,
   modsetVersion: s.mission.modsetVersion,
   signupOpensAt: s.mission.signupOpensAt,
   announceNote: s.mission.announceNote,
@@ -276,6 +278,8 @@ export interface MissionMessageRow {
   mapName: string
   catalogMap: string | null
   mapImage: string | null
+  /** Eigenes Missionsbild (WUN-44), ersetzt im Platzhalter {karte_bild} das Kartenbild */
+  coverUploadId?: number | null
   modsetVersion: string
   signupOpensAt: Date | null
   announceNote: string
@@ -292,7 +296,7 @@ export function messageInput(m: MissionMessageRow, ups: { stage: number, at: Dat
     startsAt: m.startsAt,
     endsAt: m.endsAt,
     mapName: m.catalogMap ?? m.mapName,
-    mapImageUrl: m.mapImage ?? '',
+    mapImageUrl: missionImage(m.id, m.coverUploadId, m.mapImage) ?? '',
     modsetVersion: m.modsetVersion,
     signupOpensAt: m.signupOpensAt,
     ups,

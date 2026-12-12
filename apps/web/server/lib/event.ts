@@ -13,6 +13,7 @@ import { leadOf } from './aar-lead.ts'
 import { previousEventValues } from './aar-stats.ts'
 import { loadQuestions, storedAnswers } from './aar-questions.ts'
 import { trainerFactor } from './aar.ts'
+import { factorRequestView } from './aar-factor.ts'
 import { candidateEventView } from './candidates.ts'
 import { topImages } from './gallery.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -365,6 +366,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
     result: aarResultLabel(aar?.result),
     /** Abgebrochen: Stundenregel und Grund (leer = nicht abgebrochen) */
     abort: aar?.abortHours ? { hours: aar.abortHours, hoursLabel: abortHoursLabel(aar.abortHours), reason: aar.abortReason } : null,
+    /** WUN-47: beantragter Faktor (wartet auf Genehmigung, genehmigt oder abgelehnt); null = keine Genehmigung nötig */
+    factorRequest: aar ? await factorRequestView(db, aar, v) : null,
     summary: aar?.summary ?? '',
     notes: aar?.notes ?? [],
     timeline: timeline.map(t => ({ time: t.time, text: t.text })),
@@ -479,7 +482,7 @@ export async function submitFeedback(db: Database, v: Viewer, operationId: numbe
 
 /* ------------------------------------------------------------------ Feedback an Personen (FB-09, FB-10) */
 
-export async function givePersonFeedback(db: Db, v: Viewer, toMemberId: number, input: { kind: 'praise' | 'criticism', text: string, operationId: number | null }) {
+export async function givePersonFeedback(db: Db, v: Viewer, toMemberId: number, input: { kind: 'praise' | 'criticism', text: string, operationId: number | null, anonymous?: boolean }) {
   if (toMemberId === v.id) throw new ServiceError('Feedback an dich selbst geht nicht.', 400)
   const text = input.text.trim()
   if (!text) throw new ServiceError('Bitte kurz schreiben, worum es geht.', 400)
@@ -493,13 +496,17 @@ export async function givePersonFeedback(db: Db, v: Viewer, toMemberId: number, 
     aarId = x.aarId
     title = x.title
   }
-  await db.insert(s.personFeedback).values({ toMemberId, fromMemberId: v.id, kind: input.kind, text: text.slice(0, 2000), aarId, missionTitle: title })
+  /* Anonym: der Absender bleibt gespeichert (Missbrauch, Löschen, DSGVO-Auskunft des Absenders), nur die Person sieht ihn nicht */
+  await db.insert(s.personFeedback).values({ toMemberId, fromMemberId: v.id, kind: input.kind, text: text.slice(0, 2000), aarId, missionTitle: title, anonymous: !!input.anonymous })
 }
 
-/** Feedback an eine Person: nur die Person selbst und „Feedback mit Namen einsehen“ (FB-10) */
+/**
+ * Feedback an eine Person: nur die Person selbst und „Feedback mit Namen einsehen“ (FB-10). Bei anonymem Feedback sieht
+ * die Person selbst den Absender nie, auch wenn sie das Recht hat; andere mit dem Recht sehen ihn mit dem Vermerk „anonym“.
+ */
 export async function personFeedbackOf(db: Db, v: Viewer, memberId: number) {
   if (memberId !== v.id && !v.permissions.includes('feedback.view')) return null
-  return db.select({
+  const rows = await db.select({
     id: s.personFeedback.id,
     at: s.personFeedback.at,
     kind: s.personFeedback.kind,
@@ -508,10 +515,17 @@ export async function personFeedbackOf(db: Db, v: Viewer, memberId: number) {
     from: s.member.callsign,
     title: s.personFeedback.missionTitle,
     operationId: s.aar.operationId,
+    anonymous: s.personFeedback.anonymous,
   }).from(s.personFeedback)
     .leftJoin(s.member, eq(s.member.id, s.personFeedback.fromMemberId))
     .leftJoin(s.aar, eq(s.aar.id, s.personFeedback.aarId))
     .where(eq(s.personFeedback.toMemberId, memberId)).orderBy(desc(s.personFeedback.at), desc(s.personFeedback.id))
+  return memberId === v.id ? rows.map(hideAnonymousSender) : rows
+}
+
+/** Absender anonymen Feedbacks für die Person selbst entfernen */
+export function hideAnonymousSender<T extends { anonymous: boolean, fromId: number | null, from: string | null }>(r: T): T {
+  return r.anonymous ? { ...r, fromId: null, from: null } : r
 }
 
 /* ------------------------------------------------------------------ Fehlen bearbeiten (AA-19, AA-28) */

@@ -2,7 +2,7 @@
  * Ansichten für 02 Missionen: Liste (anstehend, wartend, vergangen) und Einsatzseite einer Mission aus Sicht
  * eines Mitglieds (Slot-Kacheln mit Zustand und möglicher Aktion, Rückmeldungen, Genehmigung, Protokolle).
  */
-import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, or, schema as s } from '@eudef/db'
+import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, max, or, schema as s } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, autoCloseAt, missionClosed, missionRunning, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
   hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
@@ -18,6 +18,7 @@ import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
+import { missionImage } from './mission-cover.ts'
 import { listGameservers, missionServerView } from './gameservers.ts'
 import { loadMissionSettings } from './mission-settings.ts'
 import { type Db, insigniaOf, loadRanks } from './people.ts'
@@ -56,6 +57,7 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
     map: s.catalogMap.name,
     biome: s.catalogMap.biome,
     image: s.catalogMap.image,
+    coverUploadId: s.mission.coverUploadId,
     createdById: s.mission.createdById,
     modsetVersion: s.mission.modsetVersion,
     gameServerId: s.mission.gameServerId,
@@ -100,7 +102,8 @@ export async function missionList(db: Db, v: ViewerInfo, now = new Date()) {
       running: missionRunning(r, now),
       map: r.map ?? r.mapName,
       biome: r.biome ?? '',
-      image: r.image ?? null,
+      /** Eigenes Missionsbild (WUN-44) vor Kartenbild */
+      image: missionImage(r.id, r.coverUploadId, r.image),
       zeus,
       slots: { filled: sl.ev.filled, total: sl.ev.filled + sl.ev.free },
       mine: !!myKey,
@@ -164,6 +167,8 @@ export async function pastOperations(db: Db, opts: { offset?: number, limit?: nu
     id: s.operation.id,
     /** Mission aus dem Portal; null = importierter Einsatz (lässt sich nicht als Entwurf kopieren) */
     missionId: s.operation.missionId,
+    // Aggregiert wegen GROUP BY (je Einsatz höchstens eine Mission)
+    coverUploadId: max(s.mission.coverUploadId),
     eventNo: s.operation.eventNo,
     type: s.operation.type,
     title: s.operation.title,
@@ -171,6 +176,7 @@ export async function pastOperations(db: Db, opts: { offset?: number, limit?: nu
     map: s.operation.mapName,
     participants: count(s.participation.memberId),
   }).from(s.operation).leftJoin(s.participation, eq(s.participation.operationId, s.operation.id))
+    .leftJoin(s.mission, eq(s.mission.id, s.operation.missionId))
     .where(where)
     .groupBy(s.operation.id).orderBy(desc(s.operation.date), desc(s.operation.id)).limit(limit).offset(offset)
   const zeus = rows.length
@@ -191,7 +197,7 @@ export async function pastOperations(db: Db, opts: { offset?: number, limit?: nu
         typeLabel: eventTypeLabel(p.type),
         typeColor: typeColor(p.type),
         biome: maps.get(p.map)?.biome ?? '',
-        image: maps.get(p.map)?.image ?? null,
+        image: p.missionId ? missionImage(p.missionId, p.coverUploadId, maps.get(p.map)?.image) : maps.get(p.map)?.image ?? null,
         zeus: z?.callsign ?? z?.name ?? '',
       }
     }),
@@ -487,7 +493,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
     signupOpensAt: st.m.signupOpensAt,
     /** Eigener Ablauf des Abends; null = Standard aus der Landingpage */
     schedule: normalizeSchedule(st.m.schedule),
-    map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: map?.image ?? null },
+    map: { id: map?.id ?? null, name: map?.name ?? st.m.mapName, biome: map?.biome ?? '', image: missionImage(st.m.id, st.m.coverUploadId, map?.image) },
+    /** Eigenes Missionsbild gesetzt (WUN-44); `map.image` zeigt es dann schon */
+    hasCover: !!st.m.coverUploadId,
     loadout: loadout ? { id: loadout.id, name: loadout.name } : null,
     /** Fest eingetragene Modset-Version; leer = immer die aktuelle */
     modsetVersion: st.m.modsetVersion,

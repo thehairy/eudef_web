@@ -9,7 +9,7 @@
 import { and, eq, inArray, isNotNull, like, or, sql } from 'drizzle-orm'
 import type { Database } from '@eudef/db'
 import { schema as s } from '@eudef/db'
-import { effectivePermissions, PERMISSIONS, type PermissionKey } from '@eudef/domain'
+import { effectivePermissions, PERMISSIONS, type PermissionKey, withSplitPermissions } from '@eudef/domain'
 import type { DemoOrgData } from './sources/demo-data.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
@@ -220,7 +220,8 @@ export async function writeOrg(db: Database, org: DemoOrgData, opts: { aliases?:
     if (grantMemberIds.length) await tx.delete(s.permissionGrant).where(inArray(s.permissionGrant.memberId, grantMemberIds))
     const grants: { permissionId: number, careerId?: number, postId?: number, memberId?: number }[] = []
     const push = (keys: string[], target: { careerId?: number, postId?: number, memberId?: number }) => {
-      for (const k of new Set(keys)) {
+      // Der Altbestand kennt abgespaltene Funktionen noch nicht: „Missionen erstellen“ bringt Ausbildung/Manöver mit
+      for (const k of withSplitPermissions(keys)) {
         const id = permissionId.get(k)
         if (id) grants.push({ permissionId: id, ...target })
       }
@@ -326,7 +327,7 @@ export function demoPermissions(org: DemoOrgData): Map<string, Set<PermissionKey
       { isSuperuser: org.superusers.includes(name), career: org.memberCareers[name] ?? null, posts: org.memberPosts[name] ?? [] },
       { byCareer: org.grants.careers, byPost: org.grants.posts, direct: org.grants.members[name] ?? [] },
     )
-    out.set(name, new Set(eff.keys()))
+    out.set(name, new Set(withSplitPermissions(eff.keys()) as PermissionKey[]))
   }
   return out
 }

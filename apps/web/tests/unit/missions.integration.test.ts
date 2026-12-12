@@ -11,7 +11,7 @@ import {
   takeOverSlot, takeSlot, type Viewer, zeusAssign, zeusGuest, zeusRemove,
 } from '../../server/lib/mission-actions.ts'
 import { addCatalogEntry, deleteTeamSet, removeCatalogEntry, saveTeamSet, savePresetGroup, setPresetDisabled, setStandardTeamSet, setTeamSetDisabled, templateData } from '../../server/lib/mission-admin.ts'
-import { createMission, type MissionCreateInput, wizardData } from '../../server/lib/mission-create.ts'
+import { createMission, type MissionCreateInput, updateDetails, wizardData } from '../../server/lib/mission-create.ts'
 import { loadMissionState } from '../../server/lib/mission-data.ts'
 import { missionList, missionPage } from '../../server/lib/mission-view.ts'
 
@@ -22,7 +22,7 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
   const tag = `x${Date.now().toString(36)}`
   const ids: Record<string, number> = {}
   const insertId = async (q: Promise<[{ insertId: number }, unknown]>) => (await q)[0].insertId
-  const ALL = ['mission.create', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'catalog.edit']
+  const ALL = ['mission.create', 'mission.training', 'mission.drill', 'mission.manage', 'mission.approve', 'signup.offConfirm', 'signup.reserve', 'catalog.edit']
   let zeus: Viewer
   const viewer = (key: string, perms: string[] = []): Viewer => ({ id: ids[key]!, callsign: `${tag}-${key}`, permissions: perms })
   const future = (days: number) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10)
@@ -227,6 +227,18 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(again).toEqual({ id: r2.id, pending: false })
   })
 
+  it('Ausbildung und Manöver nur mit eigener Funktion; Typ wechseln ebenso, unverändert lassen geht (FED-8)', async () => {
+    const creator = viewer('zeus', ['mission.create'])
+    await expectError(createMission(db, creator, input({ type: 'drill', title: `${tag} Typ Manöver` })), 403, 'Manöver erstellen')
+    await expectError(createMission(db, creator, input({ type: 'training', title: `${tag} Typ Ausbildung` })), 403, 'Ausbildungen erstellen')
+    const main = await createMission(db, creator, input({ title: `${tag} Typ Hauptevent` }))
+    await expectError(updateDetails(db, creator, main.id, input({ type: 'drill', title: `${tag} Typ Hauptevent` })), 403, 'Manöver erstellen')
+    const drill = await createMission(db, viewer('zeus', ['mission.create', 'mission.drill']), input({ type: 'drill', title: `${tag} Typ Manöver 2` }))
+    // Ohne die Funktion bleibt ein bestehendes Manöver bearbeitbar, solange der Typ bleibt
+    await updateDetails(db, creator, drill.id, input({ type: 'drill', title: `${tag} Typ Manöver 2b` }))
+    expect((await loadMissionState(db, drill.id))!.m.title).toBe(`${tag} Typ Manöver 2b`)
+  })
+
   it('Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt (SR-27, SR-28, MI-21)', async () => {
     const r = await createMission(db, zeus, input({ type: 'drill', title: `${tag} Manöver` }))
     await setSignup(db, viewer('muster'), r.id, { status: 'no', comment: '' })
@@ -308,7 +320,7 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(st.assignments.find(a => a.key === 'sierra:0')!.zeusConfirmed).toBe(true)
   })
 
-  it('Begrenzung: neuer Slot über dem Maximum wird abgelehnt, mit „Slotlimits überschreiben“ genehmigungspflichtig (ME-08 ff.)', async () => {
+  it('Begrenzung: neuer Slot über dem Maximum wird abgelehnt, mit „Slotlimits überschreiten“ genehmigungspflichtig (ME-08 ff.)', async () => {
     const limit = await insertId(db.insert(s.slotLimit).values({ scope: 'gruppe', perRole: false, max: 1, note: tag }))
     await db.insert(s.slotLimitRole).values({ limitId: limit, roleId: ids.medic! })
     try {
@@ -316,7 +328,8 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
       const groups = await loadSlotList(db, { missionId: r.id })
       groups.find(g => g.key === 'alpha')!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
       await expectError(saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: false, announce: false }), 409, 'Begrenzung')
-      await expectError(saveSlotEdit(db, viewer('zeus', ['mission.create']), r.id, { groups, limitsOverridden: true, announce: false }), 403)
+      // Überschreiten darf auch die Leitung ohne „Alle Missionen verwalten“ (genehmigungspflichtig)
+      expect((await previewSlotEdit(db, viewer('zeus', ['mission.create']), r.id, { groups, limitsOverridden: true, announce: false })).needsApproval).toBe(true)
       const ok = await saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: true, announce: false })
       expect(ok.needsApproval).toBe(true)
     }
@@ -334,9 +347,15 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
         g[1]!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
         return g
       }
-      // Ersteller ohne „Alle Missionen verwalten“: reines Überschreiben verboten, „Ohne Genehmigung“ erlaubt, aber genehmigungspflichtig
+      // Ersteller ohne „Alle Missionen verwalten“: Überschreiten erlaubt, echter Verstoß wartet auf Genehmigung
       const creator = viewer('zeus', ['mission.create'])
-      await expectError(createMission(db, creator, input({ title: `${tag} Frei 0`, groups: two(), limitsOverridden: true })), 403)
+      const r0 = await createMission(db, creator, input({ title: `${tag} Frei 0`, groups: two(), limitsOverridden: true }))
+      expect(r0.pending).toBe(true)
+      expect((await loadMissionState(db, r0.id))!.m.limitsOverridden).toBe(true)
+      // Überschreiten ohne echten Verstoß: sofort veröffentlicht
+      const r00 = await createMission(db, creator, input({ title: `${tag} Frei 00`, limitsOverridden: true }))
+      expect(r00.pending).toBe(false)
+      // „Spezialevent ohne Slotlimits“ erlaubt, aber genehmigungspflichtig
       const r = await createMission(db, creator, input({ title: `${tag} Frei`, groups: two(), limitsOverridden: false, limitsFree: true }))
       expect(r.pending).toBe(true)
       let st = (await loadMissionState(db, r.id))!
@@ -359,7 +378,13 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
       const lead = viewer('zeus', ['mission.create'])
       const pre = await previewSlotEdit(db, lead, r3.id, { groups: g3, limitsOverridden: true, limitsFree: true, announce: false })
       expect(pre.needsApproval).toBe(true)
-      await expectError(saveSlotEdit(db, lead, r3.id, { groups: g3, limitsOverridden: true, announce: false }), 403)
+      // Leitung ohne „Alle Missionen verwalten“ darf überschreiten; ein echter Verstoß braucht dann eine Genehmigung
+      const over = await previewSlotEdit(db, lead, r3.id, { groups: g3, limitsOverridden: true, announce: false })
+      expect(over.needsApproval).toBe(false)
+      const g3v = structuredClone(g3)
+      g3v.find(g => g.key === 'alpha')!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }), slot(ids.medic!, { areaId: ids.areaMed! }))
+      const overV = await previewSlotEdit(db, lead, r3.id, { groups: g3v, limitsOverridden: true, announce: false })
+      expect(overV.needsApproval).toBe(true)
       const self = await saveSlotEdit(db, zeus, r3.id, { groups: g3, limitsOverridden: true, limitsFree: true, announce: false })
       expect(self.needsApproval).toBe(false)
     }
