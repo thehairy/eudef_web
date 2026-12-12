@@ -46,7 +46,10 @@ function removeSkill(i: number) {
 
 <template>
   <div class="grid grid-cols-2 gap-x-4 gap-y-4 max-md:grid-cols-1">
-    <EuField label="Bereich der Ausbildung">
+    <EuField
+      label="Bereich der Ausbildung"
+      required
+    >
       <EuInput
         v-model.number="training.areaId"
         as="select"
@@ -60,7 +63,10 @@ function removeSkill(i: number) {
         </option>
       </EuInput>
     </EuField>
-    <EuField label="Ausbilder">
+    <EuField
+      label="Ausbilder"
+      optional
+    >
       <EuInput
         v-model.number="training.trainerId"
         as="select"
@@ -78,9 +84,10 @@ function removeSkill(i: number) {
       </EuInput>
     </EuField>
     <EuField
-      label="Inhalte (eine Zeile pro Inhalt)"
+      label="Inhalte"
+      optional
       class="col-span-2 max-md:col-span-1"
-      hint="Teilnehmer erhalten die Zeit als Ausbildungszeit in diesem Bereich, der Ausbilder das 0,5-Fache – keine Einsatzzeit."
+      hint="Eine Zeile pro Inhalt. Teilnehmer erhalten die Zeit als Ausbildungszeit in diesem Bereich, der Ausbilder das 0,5-Fache – keine Einsatzzeit."
     >
       <EuInput
         v-model="contents"
@@ -92,6 +99,7 @@ function removeSkill(i: number) {
     <EuField
       v-if="catalog?.projects.length"
       label="Skilltree-Skills"
+      optional
       class="col-span-2 max-md:col-span-1"
       hint="Nach dem AAR hakt der Ausbilder je Teilnehmer „bestanden“ ab; das Portal trägt den Skill dann mit dem Datum der Mission im Skilltree ein."
     >

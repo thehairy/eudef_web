@@ -141,6 +141,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
   >
     <EuField
       :label="variant === 'edit' ? 'Titel' : 'Titel der Mission'"
+      required
       class="col-span-2 max-sm:col-span-1"
     >
       <EuInput
@@ -153,6 +154,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
     <EuField
       v-if="variant === 'edit'"
       label="Art"
+      required
     >
       <EuInput
         v-model="model.type"
@@ -174,7 +176,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       role="group"
       aria-labelledby="mission-type-label"
     >
-      <span id="mission-type-label">Typ</span>
+      <span id="mission-type-label">Typ<EuFieldMark required /></span>
       <div class="flex flex-wrap gap-2">
         <!-- Farbe der Art: gewählt gefüllt, sonst als Kante links (datengetrieben) -->
         <button
@@ -191,7 +193,10 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       </div>
     </div>
 
-    <EuField label="Datum">
+    <EuField
+      label="Datum"
+      required
+    >
       <EuInput
         v-model="model.date"
         type="date"
@@ -202,13 +207,19 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       v-if="variant === 'create'"
       class="grid grid-cols-2 gap-4"
     >
-      <EuField label="Beginn">
+      <EuField
+        label="Beginn"
+        required
+      >
         <EuInput
           v-model="model.start"
           type="time"
         />
       </EuField>
-      <EuField label="Ende">
+      <EuField
+        label="Ende"
+        required
+      >
         <EuInput
           v-model="model.end"
           type="time"
@@ -216,13 +227,19 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       </EuField>
     </div>
     <template v-else>
-      <EuField label="Beginn">
+      <EuField
+        label="Beginn"
+        required
+      >
         <EuInput
           v-model="model.start"
           type="time"
         />
       </EuField>
-      <EuField label="Ende">
+      <EuField
+        label="Ende"
+        required
+      >
         <EuInput
           v-model="model.end"
           type="time"
@@ -232,6 +249,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
 
     <EuField
       label="Anmeldung (Slots) öffnet"
+      optional
       :hint="variant === 'create' ? 'Leer = sofort mit der Veröffentlichung. Zu- und Absagen geht immer; Slots erst ab diesem Zeitpunkt.' : undefined"
     >
       <EuInput
@@ -241,7 +259,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
     </EuField>
     <!-- Kein <label>: die Auswahlliste enthält eigene Bedienelemente -->
     <div class="flex flex-col gap-1.5 text-[13px] text-ink-muted">
-      <span :id="`${uid}-map`">Karte</span>
+      <span :id="`${uid}-map`">Karte<EuFieldMark required /></span>
       <MissionMapPicker
         v-model="mapChoice"
         :maps="lists.maps"
@@ -254,7 +272,10 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         aria-label="Name der Karte"
       />
     </div>
-    <EuField :label="variant === 'edit' ? 'Loadout' : 'Loadout / Flagge'">
+    <EuField
+      :label="variant === 'edit' ? 'Loadout' : 'Loadout / Flagge'"
+      optional
+    >
       <EuInput
         v-model.number="model.loadoutId"
         as="select"
@@ -272,7 +293,10 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       </EuInput>
     </EuField>
 
-    <EuField label="Modset-Version">
+    <EuField
+      label="Modset-Version"
+      optional
+    >
       <EuInput
         v-model="model.modsetVersion"
         as="select"
@@ -300,6 +324,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
     <EuField
       v-if="gameservers.length"
       label="Gameserver"
+      optional
       :hint="serverNote"
     >
       <EuInput
@@ -321,7 +346,10 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
     </EuField>
 
     <template v-if="variant === 'create'">
-      <EuField label="Hauptzeus">
+      <EuField
+        label="Hauptzeus"
+        required
+      >
         <EuInput
           v-model.number="mainZeus"
           as="select"
@@ -339,7 +367,10 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
           </option>
         </EuInput>
       </EuField>
-      <EuField label="Missionsbauer">
+      <EuField
+        label="Missionsbauer"
+        optional
+      >
         <EuInput
           v-model.number="model.builderId"
           as="select"
@@ -364,7 +395,7 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       role="group"
       aria-labelledby="mission-dlc-label"
     >
-      <span id="mission-dlc-label">Zusätzliche DLCs (Pflicht für alle)</span>
+      <span id="mission-dlc-label">Zusätzliche DLCs<EuFieldMark optional /></span>
       <div
         class="flex flex-wrap items-center gap-2"
         data-testid="mission-dlcs"
@@ -429,7 +460,8 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : 'col-span-2 max-md:col-span-1'"
     >
       <EuField
-        label="Discord: Ankündigungstext (optional)"
+        label="Discord: Ankündigungstext"
+        optional
         hint="Steht in der ersten Nachricht im Missions-Channel und bei „Anmeldung offen“ (Platzhalter {hinweis})."
       >
         <EuInput
@@ -441,7 +473,8 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         />
       </EuField>
       <EuField
-        label="Discord: Erinnerung zum 1st UP (optional)"
+        label="Discord: Erinnerung zum 1st UP"
+        optional
         hint="Steht im Post zum 1st UP (Platzhalter {erinnerung})."
       >
         <EuInput
@@ -453,7 +486,8 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
         />
       </EuField>
       <EuField
-        label="Discord: Erinnerung zum 2nd UP (optional)"
+        label="Discord: Erinnerung zum 2nd UP"
+        optional
         hint="Steht im Post zum 2nd UP (Platzhalter {erinnerung})."
       >
         <EuInput
@@ -472,5 +506,16 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       :lists="lists"
       class="col-span-5 max-lg:col-span-2 max-sm:col-span-1"
     />
+
+    <p
+      class="m-0 text-[12px] text-ink-muted"
+      :class="variant === 'edit' ? 'col-span-5 max-lg:col-span-2 max-sm:col-span-1' : 'col-span-2 max-md:col-span-1'"
+      data-testid="required-legend"
+    >
+      <span
+        class="text-accent-text"
+        aria-hidden="true"
+      >*</span> Pflichtfeld
+    </p>
   </div>
 </template>
