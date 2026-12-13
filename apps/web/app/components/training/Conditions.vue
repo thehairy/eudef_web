@@ -2,8 +2,9 @@
 /*
  * Ausbildungscenter: Liste von Bedingungen (Stunden, Einsätze, Meilenstein) mit UND/ODER, wie bei den bedingten
  * Freigaben. Genutzt für Ausbildungsregeln und für Skilltree-Meldungen. Bearbeitet die übergebene Liste direkt.
+ * Reihenfolge per ▲▼ oder Ziehen am Griff; die Verknüpfungen UND/ODER bleiben dabei an ihrer Position (moveCondition).
  */
-import { type RuleCondition, ruleConditionsText } from '@eudef/domain'
+import { moveCondition, type RuleCondition, ruleConditionsText } from '@eudef/domain'
 
 interface Area { id: number, name: string }
 interface Role { id: number, name: string, areaId: number, disabled: boolean }
@@ -40,6 +41,7 @@ const milestonesByArea = computed(() => props.areas.map(a => ({ ...a, items: pro
 const roleName = (id: number) => props.roles.find(r => r.id === id)?.name ?? 'Unbekannte Rolle'
 const areaName = (id: number) => props.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
 const milestoneName = (id: number) => props.milestones.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
+const ORD = 'flex h-3.5 w-5 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-[11px] text-ink-dim hover:text-ink disabled:cursor-not-allowed disabled:opacity-30'
 const labels = { role: roleName, area: areaName, milestone: milestoneName }
 const summary = computed(() => (list.value.length ? `Wenn ${ruleConditionsText(list.value, labels)}` : 'Noch keine Bedingung.'))
 
@@ -72,6 +74,35 @@ function add() {
   const c = defaultCondition('operation')
   if (c) list.value.push(c)
 }
+/** Verschieben: ▲▼ oder Ziehen am Griff (nur Maus) */
+function move(from: number, to: number) {
+  if (to < 0 || to >= list.value.length || from === to) return
+  list.value = moveCondition(list.value, from, to)
+}
+const dragFrom = ref<number | null>(null)
+const dragOver = ref<number | null>(null)
+function onDragStart(e: DragEvent, i: number) {
+  dragFrom.value = i
+  if (!e.dataTransfer) return
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', String(i))
+  const row = (e.target as HTMLElement).closest('[data-condition-row]')
+  if (row) e.dataTransfer.setDragImage(row, 16, 16)
+}
+function onDragOver(e: DragEvent, i: number) {
+  if (dragFrom.value === null) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dragOver.value = i
+}
+function onDrop(i: number) {
+  if (dragFrom.value !== null) move(dragFrom.value, i)
+  onDragEnd()
+}
+function onDragEnd() {
+  dragFrom.value = null
+  dragOver.value = null
+}
 function setAmount(c: RuleCondition, e: Event) {
   const raw = (e.target as HTMLInputElement).value.replace(',', '.')
   const v = Number(raw)
@@ -89,9 +120,45 @@ function setAmount(c: RuleCondition, e: Event) {
     <div
       v-for="(c, ci) in list"
       :key="ci"
-      class="flex flex-wrap items-center gap-2"
+      class="flex flex-wrap items-center gap-2 rounded-sm"
+      :class="[dragFrom === ci && 'opacity-50', dragOver === ci && dragFrom !== ci && 'outline-1 outline-dashed outline-accent']"
+      data-condition-row
       :data-testid="`${tid}-condition`"
+      @dragover="onDragOver($event, ci)"
+      @dragleave="dragOver === ci && (dragOver = null)"
+      @drop.prevent="onDrop(ci)"
     >
+      <span
+        v-if="list.length > 1"
+        class="flex items-center gap-0.5"
+      >
+        <span
+          class="cursor-grab px-0.5 text-ink-dim hover:text-ink max-sm:hidden"
+          draggable="true"
+          title="Ziehen, um die Reihenfolge zu ändern"
+          aria-hidden="true"
+          @dragstart="onDragStart($event, ci)"
+          @dragend="onDragEnd"
+        ><EuGlyph name="grip" /></span>
+        <span class="flex flex-col">
+          <button
+            type="button"
+            :class="ORD"
+            :disabled="ci === 0"
+            :aria-label="`Bedingung ${ci + 1} nach oben`"
+            :data-testid="`${tid}-condition-up`"
+            @click="move(ci, ci - 1)"
+          ><EuGlyph name="chevron-up" /></button>
+          <button
+            type="button"
+            :class="ORD"
+            :disabled="ci === list.length - 1"
+            :aria-label="`Bedingung ${ci + 1} nach unten`"
+            :data-testid="`${tid}-condition-down`"
+            @click="move(ci, ci + 1)"
+          ><EuGlyph name="chevron-down" /></button>
+        </span>
+      </span>
       <span
         v-if="ci === 0"
         class="w-14 text-center font-mono text-[11px] text-ink-dim"

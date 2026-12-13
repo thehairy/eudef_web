@@ -57,6 +57,24 @@ export function conditionGroups<T extends { or?: boolean }>(list: readonly T[]):
   return out
 }
 
+/**
+ * Bedingung von Position `from` nach `to` verschieben (neue Liste). Die Verknüpfungen UND/ODER bleiben an ihrer
+ * Position stehen, nur die Bedingungen wandern: aus „A UND B ODER C“ wird beim Tausch von B und C „A UND C ODER B“.
+ */
+export function moveCondition<T extends { or?: boolean }>(list: readonly T[], from: number, to: number): T[] {
+  const n = list.length
+  if (from < 0 || from >= n || to < 0 || to >= n || from === to) return [...list]
+  const joins = list.map(c => !!c.or)
+  const items = list.map(c => ({ ...c }))
+  const [moved] = items.splice(from, 1)
+  items.splice(to, 0, moved!)
+  for (const [i, c] of items.entries()) {
+    if (i > 0 && joins[i]) c.or = true
+    else delete c.or
+  }
+  return items
+}
+
 /** Regel mit Bedingungen aus dem Ausbildungscenter (wird einmalig vergeben statt live berechnet) */
 export const isGrantRule = (r: UnlockRule) => (r.conditions?.length ?? 0) > 0
 
