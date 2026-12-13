@@ -98,7 +98,7 @@ const TOPIC_ID = /^[a-z0-9-]{1,24}$/
 export function clanWishTopicId(name: string, taken: readonly string[] = []): string {
   const base = name.toLowerCase()
     .replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 20) || 'thema'
+    .split(/[^a-z0-9]+/).filter(Boolean).join('-').slice(0, 20).replace(/-$/, '') || 'thema'
   let id = base
   for (let n = 2; taken.includes(id); n++) id = `${base}-${n}`
   return id
