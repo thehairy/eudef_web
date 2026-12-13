@@ -200,8 +200,11 @@ async function playedHint(db: Db, rule: CandidateRule) {
     rule.roles.length ? db.select({ name: s.role.name }).from(s.role).where(inArray(s.role.id, rule.roles)) : [],
     rule.areas.length ? db.select({ code: s.area.code }).from(s.area).where(inArray(s.area.id, rule.areas)) : [],
   ])
-  const list = [...roles.map(r => r.name).sort((a, b) => a.localeCompare(b, 'de')), ...areas.map(a => `Bereich ${a.code}`)]
-  return `Bewertet wird nur, wer im Event als ${list.join(' oder ') || 'passende Rolle'} gespielt hat.`
+  const parts = [
+    roles.length ? `als ${roles.map(r => r.name).sort((a, b) => a.localeCompare(b, 'de')).join(' oder ')}` : '',
+    areas.length ? `in einer Rolle aus ${areas.map(a => a.code).join(', ')}` : '',
+  ].filter(Boolean)
+  return `Für dieses Event gibt es keine Bewertung: Dein Rang wird nur bewertet, wenn du ${parts.join(' oder ') || 'eine passende Rolle'} gespielt hast (Zeus zählt nicht).`
 }
 
 /** Bewertung abgeben oder ändern (bis zur Prüfung) */
