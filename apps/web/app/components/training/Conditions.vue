@@ -1,13 +1,16 @@
 <script setup lang="ts">
 /*
- * Ausbildungscenter: Liste von Bedingungen (Stunden, Einsätze, Meilenstein) mit UND/ODER, wie bei den bedingten
+ * Ausbildungscenter: Liste von Bedingungen (Stunden, Einsätze, Meilenstein, Skilltree-Skill) mit UND/ODER, wie bei den bedingten
  * Freigaben. Genutzt für Ausbildungsregeln und für Skilltree-Meldungen. Bearbeitet die übergebene Liste direkt.
+ * Reihenfolge per ▲▼ oder Ziehen am Griff; die Verknüpfungen UND/ODER bleiben dabei an ihrer Position (moveCondition).
  */
-import { type RuleCondition, ruleConditionsText } from '@eudef/domain'
+import { moveCondition, type RuleCondition, ruleConditionsText } from '@eudef/domain'
 
 interface Area { id: number, name: string }
 interface Role { id: number, name: string, areaId: number, disabled: boolean }
 interface Milestone { id: number, name: string, areaId: number }
+/** Abzeichen und Skills je Skilltree-Projekt (GET /api/admin/skilltree/milestones/catalog) */
+interface Catalog { projectId: string, name: string, areaId: number | null, badges: { id: string, name: string }[], skills: { id: string, name: string, subject: string }[], error: string | null }
 
 const props = defineProps<{
   areas: Area[]
@@ -19,7 +22,13 @@ const props = defineProps<{
   excludeRoleId?: number | null
   /** Präfix der Test-IDs (tc = Ausbildungsregel) */
   testid?: string
+  /**
+   * Skilltree-Skill als Bedingung (WUN-52): gesetzt = Art „Skilltree-Skill“ anbieten. `catalog` lädt die Elternseite
+   * auf Anfrage (`needCatalog`), null = noch nicht geladen.
+   */
+  skilltree?: { catalog: Catalog[] | null, busy: boolean } | null
 }>()
+const emit = defineEmits<{ needCatalog: [] }>()
 const list = defineModel<RuleCondition[]>({ required: true })
 
 const toast = useToast()
@@ -31,8 +40,11 @@ const KINDS = [
   { key: 'training', label: 'Ausbildungszeit im Bereich' },
   { key: 'areaEvents', label: 'Einsätze im Bereich' },
   { key: 'milestone', label: 'Meilenstein' },
+  { key: 'lms', label: 'Skilltree-Skill' },
 ] as const
 type KindKey = (typeof KINDS)[number]['key']
+/* „Skilltree-Skill“ nur mit eingerichteter Anbindung; eine schon gespeicherte Bedingung bleibt sichtbar */
+const kindsFor = (c: RuleCondition) => KINDS.filter(k => k.key !== 'lms' || props.skilltree || c.kind === 'lms')
 const kindOf = (c: RuleCondition): KindKey => c.kind === 'areaHours' ? c.type : c.kind
 const activeRoles = computed(() => props.roles.filter(r => !r.disabled))
 const rolesByArea = computed(() => props.areas.map(a => ({ ...a, items: activeRoles.value.filter(r => r.areaId === a.id).sort((x, y) => x.name.localeCompare(y.name, 'de')) })).filter(a => a.items.length))
@@ -40,6 +52,7 @@ const milestonesByArea = computed(() => props.areas.map(a => ({ ...a, items: pro
 const roleName = (id: number) => props.roles.find(r => r.id === id)?.name ?? 'Unbekannte Rolle'
 const areaName = (id: number) => props.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich'
 const milestoneName = (id: number) => props.milestones.find(m => m.id === id)?.name ?? 'Unbekannter Meilenstein'
+const ORD = 'flex h-3.5 w-5 cursor-pointer items-center justify-center border-0 bg-transparent p-0 text-[11px] text-ink-dim hover:text-ink disabled:cursor-not-allowed disabled:opacity-30'
 const labels = { role: roleName, area: areaName, milestone: milestoneName }
 const summary = computed(() => (list.value.length ? `Wenn ${ruleConditionsText(list.value, labels)}` : 'Noch keine Bedingung.'))
 
@@ -61,6 +74,10 @@ function defaultCondition(kind: KindKey): RuleCondition | null {
     return { kind: 'milestone', milestoneId: m.id }
   }
   if (kind === 'areaEvents') return areaId ? { kind: 'areaEvents', areaId, count: 1 } : null
+  if (kind === 'lms') {
+    emit('needCatalog')
+    return { kind: 'lms', projectId: suggestProject() ?? '', item: 'skill', ref: '', name: '' }
+  }
   return areaId ? { kind: 'areaHours', areaId, type: kind, hours: 10 } : null
 }
 function setKind(i: number, kind: KindKey) {
@@ -72,6 +89,70 @@ function add() {
   const c = defaultCondition('operation')
   if (c) list.value.push(c)
 }
+/* ---------- Skilltree-Skill (WUN-52) ---------- */
+type LmsCondition = Extract<RuleCondition, { kind: 'lms' }>
+/** Projekt des Bereichs vorschlagen, sonst das erste */
+function suggestProject() {
+  const cat = props.skilltree?.catalog
+  return (cat?.find(p => p.areaId === props.areaId) ?? cat?.[0])?.projectId
+}
+// Katalog kam erst nach dem Anlegen: leeres Projekt nachtragen
+watch(() => props.skilltree?.catalog, () => {
+  for (const c of list.value) if (c.kind === 'lms' && !c.projectId) c.projectId = suggestProject() ?? ''
+})
+const projectOf = (c: LmsCondition) => props.skilltree?.catalog?.find(p => p.projectId === c.projectId) ?? null
+/** Skills nach Thema gruppiert, dazu die Abzeichen */
+function lmsGroups(c: LmsCondition) {
+  const p = projectOf(c)
+  if (!p) return []
+  const subjects = [...new Set(p.skills.map(k => k.subject))]
+  return [
+    ...subjects.map(sub => ({ label: sub, items: p.skills.filter(k => k.subject === sub).map(k => ({ value: `skill|${k.id}`, name: k.name })) })),
+    ...(p.badges.length ? [{ label: 'Abzeichen', items: p.badges.map(b => ({ value: `badge|${b.id}`, name: b.name })) }] : []),
+  ]
+}
+/** Gespeicherter Skill fehlt in der Liste (Katalog nicht geladen oder im LMS umbenannt/gelöscht): trotzdem anzeigen */
+const lmsMissing = (c: LmsCondition) => !!c.ref && !lmsGroups(c).some(g => g.items.some(i => i.value === `${c.item}|${c.ref}`))
+function setLmsProject(c: LmsCondition, projectId: string) {
+  if (c.projectId === projectId) return
+  Object.assign(c, { projectId, ref: '', name: '' })
+}
+function setLmsItem(c: LmsCondition, value: string) {
+  const [item, ref] = value.split('|') as ['skill' | 'badge', string]
+  const p = projectOf(c)
+  const name = (item === 'badge' ? p?.badges.find(b => b.id === ref)?.name : p?.skills.find(k => k.id === ref)?.name) ?? ref
+  Object.assign(c, { item, ref, name })
+}
+
+/** Verschieben: ▲▼ oder Ziehen am Griff (nur Maus) */
+function move(from: number, to: number) {
+  if (to < 0 || to >= list.value.length || from === to) return
+  list.value = moveCondition(list.value, from, to)
+}
+const dragFrom = ref<number | null>(null)
+const dragOver = ref<number | null>(null)
+function onDragStart(e: DragEvent, i: number) {
+  dragFrom.value = i
+  if (!e.dataTransfer) return
+  e.dataTransfer.effectAllowed = 'move'
+  e.dataTransfer.setData('text/plain', String(i))
+  const row = (e.target as HTMLElement).closest('[data-condition-row]')
+  if (row) e.dataTransfer.setDragImage(row, 16, 16)
+}
+function onDragOver(e: DragEvent, i: number) {
+  if (dragFrom.value === null) return
+  e.preventDefault()
+  if (e.dataTransfer) e.dataTransfer.dropEffect = 'move'
+  dragOver.value = i
+}
+function onDrop(i: number) {
+  if (dragFrom.value !== null) move(dragFrom.value, i)
+  onDragEnd()
+}
+function onDragEnd() {
+  dragFrom.value = null
+  dragOver.value = null
+}
 function setAmount(c: RuleCondition, e: Event) {
   const raw = (e.target as HTMLInputElement).value.replace(',', '.')
   const v = Number(raw)
@@ -79,7 +160,7 @@ function setAmount(c: RuleCondition, e: Event) {
     c.count = Number.isInteger(v) && v > 0 ? v : c.count
     return
   }
-  if (c.kind === 'milestone') return
+  if (c.kind === 'milestone' || c.kind === 'lms') return
   c.hours = Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : c.hours
 }
 </script>
@@ -89,9 +170,45 @@ function setAmount(c: RuleCondition, e: Event) {
     <div
       v-for="(c, ci) in list"
       :key="ci"
-      class="flex flex-wrap items-center gap-2"
+      class="flex flex-wrap items-center gap-2 rounded-sm"
+      :class="[dragFrom === ci && 'opacity-50', dragOver === ci && dragFrom !== ci && 'outline-1 outline-dashed outline-accent']"
+      data-condition-row
       :data-testid="`${tid}-condition`"
+      @dragover="onDragOver($event, ci)"
+      @dragleave="dragOver === ci && (dragOver = null)"
+      @drop.prevent="onDrop(ci)"
     >
+      <span
+        v-if="list.length > 1"
+        class="flex items-center gap-0.5"
+      >
+        <span
+          class="cursor-grab px-0.5 text-ink-dim hover:text-ink max-sm:hidden"
+          draggable="true"
+          title="Ziehen, um die Reihenfolge zu ändern"
+          aria-hidden="true"
+          @dragstart="onDragStart($event, ci)"
+          @dragend="onDragEnd"
+        ><EuGlyph name="grip" /></span>
+        <span class="flex flex-col">
+          <button
+            type="button"
+            :class="ORD"
+            :disabled="ci === 0"
+            :aria-label="`Bedingung ${ci + 1} nach oben`"
+            :data-testid="`${tid}-condition-up`"
+            @click="move(ci, ci - 1)"
+          ><EuGlyph name="chevron-up" /></button>
+          <button
+            type="button"
+            :class="ORD"
+            :disabled="ci === list.length - 1"
+            :aria-label="`Bedingung ${ci + 1} nach unten`"
+            :data-testid="`${tid}-condition-down`"
+            @click="move(ci, ci + 1)"
+          ><EuGlyph name="chevron-down" /></button>
+        </span>
+      </span>
       <span
         v-if="ci === 0"
         class="w-14 text-center font-mono text-[11px] text-ink-dim"
@@ -117,14 +234,14 @@ function setAmount(c: RuleCondition, e: Event) {
         @change="setKind(ci, ($event.target as HTMLSelectElement).value as KindKey)"
       >
         <option
-          v-for="k in KINDS"
+          v-for="k in kindsFor(c)"
           :key="k.key"
           :value="k.key"
         >
           {{ k.label }}
         </option>
       </EuInput>
-      <template v-if="c.kind !== 'milestone'">
+      <template v-if="c.kind !== 'milestone' && c.kind !== 'lms'">
         <span class="text-[13px] text-ink-soft">mind.</span>
         <EuInput
           size="s"
@@ -176,6 +293,70 @@ function setAmount(c: RuleCondition, e: Event) {
           {{ a.name }}
         </option>
       </EuInput>
+      <template v-else-if="c.kind === 'lms'">
+        <EuInput
+          as="select"
+          size="s"
+          class="w-48 max-w-full"
+          :value="c.projectId"
+          aria-label="Skilltree-Projekt"
+          :data-testid="`${tid}-condition-lms-project`"
+          @focus="emit('needCatalog')"
+          @change="setLmsProject(c, ($event.target as HTMLSelectElement).value)"
+        >
+          <option
+            v-if="!projectOf(c)"
+            :value="c.projectId"
+          >
+            {{ skilltree?.busy ? 'Lädt …' : c.projectId || 'Projekt wählen …' }}
+          </option>
+          <option
+            v-for="p in skilltree?.catalog ?? []"
+            :key="p.projectId"
+            :value="p.projectId"
+          >
+            {{ p.name }}
+          </option>
+        </EuInput>
+        <EuInput
+          as="select"
+          size="s"
+          class="w-72 max-w-full"
+          :value="c.ref ? `${c.item}|${c.ref}` : ''"
+          aria-label="Skill oder Abzeichen im Skilltree"
+          :data-testid="`${tid}-condition-lms-item`"
+          @focus="emit('needCatalog')"
+          @change="setLmsItem(c, ($event.target as HTMLSelectElement).value)"
+        >
+          <option
+            v-if="!c.ref"
+            value=""
+            disabled
+          >
+            {{ skilltree?.busy ? 'Lädt …' : projectOf(c)?.error ?? 'Skill wählen …' }}
+          </option>
+          <option
+            v-if="lmsMissing(c)"
+            :value="`${c.item}|${c.ref}`"
+          >
+            {{ c.name || c.ref }}
+          </option>
+          <optgroup
+            v-for="g in lmsGroups(c)"
+            :key="g.label"
+            :label="g.label"
+          >
+            <option
+              v-for="i in g.items"
+              :key="i.value"
+              :value="i.value"
+            >
+              {{ i.name }}
+            </option>
+          </optgroup>
+        </EuInput>
+        <span class="text-[13px] text-ink-soft">abgeschlossen</span>
+      </template>
       <EuInput
         v-else
         v-model="c.milestoneId"

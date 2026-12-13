@@ -627,6 +627,8 @@ async function remove(m: Milestone) {
                   :milestones="data?.milestones ?? []"
                   :area-id="r.areaId"
                   :exclude-role-id="r.id"
+                  :skilltree="data?.skilltree ? { catalog, busy: catalogBusy } : null"
+                  @need-catalog="loadCatalog"
                 />
               </div>
               <div

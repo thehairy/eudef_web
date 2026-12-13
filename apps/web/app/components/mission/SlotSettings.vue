@@ -5,6 +5,7 @@
  * Beide Limit-Kacheln darf jeder Ersteller bzw. jede Leitung setzen. „Überschreiten“: echte Verstöße gehen vor dem
  * Veröffentlichen zur Genehmigung (jede neue Abweichung erneut). „Spezialevent“ schließt das Überschreiten ein und wird
  * einmal genehmigt, danach brauchen Verstöße keine Genehmigung mehr; wer selbst genehmigen darf, setzt es direkt.
+ * Offduty (`advisory`, WUN-41): Begrenzungen sind nur ein Hinweis, statt der beiden Limit-Kacheln steht eine Info-Kachel.
  */
 const fixed = defineModel<boolean>('fixed', { default: true })
 const overridden = defineModel<boolean>('overridden', { required: true })
@@ -17,9 +18,11 @@ const props = defineProps<{
   canApprove: boolean
   /** „Ohne Genehmigung“ ist für diese Mission schon genehmigt (Zeus-Modus) */
   freeApproved?: boolean
+  /** Offduty: Begrenzungen nur als Hinweis, keine Limit-Schalter */
+  advisory?: boolean
 }>()
 
-const changed = computed(() => (props.showFixed && !fixed.value) || overridden.value || free.value)
+const changed = computed(() => (props.showFixed && !fixed.value) || (!props.advisory && (overridden.value || free.value)))
 const reset = () => {
   fixed.value = true
   overridden.value = false
@@ -92,7 +95,7 @@ const freeText = computed(() => {
     </div>
     <div
       class="grid grid-cols-1 gap-3"
-      :class="showFixed ? 'lg:grid-cols-3' : 'lg:grid-cols-2'"
+      :class="showFixed && !advisory ? 'lg:grid-cols-3' : 'lg:grid-cols-2'"
     >
       <label
         v-if="showFixed"
@@ -112,7 +115,25 @@ const freeText = computed(() => {
         </span>
         <span class="text-[12.5px] leading-[1.45] text-ink-soft">{{ fixedText }}</span>
       </label>
-      <label :class="tile(overridden ? 'warn' : 'std')">
+      <div
+        v-if="advisory"
+        :class="tile('std')"
+        class="cursor-default"
+        data-testid="limits-advisory"
+      >
+        <span class="flex flex-wrap items-center gap-2.5">
+          <strong class="text-[14px] text-ink">Slotlimits nur als Hinweis</strong>
+          <EuChip
+            size="s"
+            variant="muted"
+          >Offduty</EuChip>
+        </span>
+        <span class="text-[12.5px] leading-[1.45] text-ink-soft">Offdutys werden nicht gewertet: Begrenzungen aus den Slotvorlagen (z. B. max. 1 Sanitäter pro Gruppe) werden nur angezeigt. Mehr Slots sperren nichts und brauchen keine Genehmigung. Abweichende Bereiche brauchen weiterhin eine.</span>
+      </div>
+      <label
+        v-if="!advisory"
+        :class="tile(overridden ? 'warn' : 'std')"
+      >
         <span class="flex flex-wrap items-center gap-2.5">
           <EuCheck
             :checked="overridden"
@@ -128,7 +149,10 @@ const freeText = computed(() => {
         </span>
         <span class="text-[12.5px] leading-[1.45] text-ink-soft">{{ overrideText }}</span>
       </label>
-      <label :class="tile(free ? 'gold' : 'std')">
+      <label
+        v-if="!advisory"
+        :class="tile(free ? 'gold' : 'std')"
+      >
         <span class="flex flex-wrap items-center gap-2.5">
           <EuCheck
             :checked="free"

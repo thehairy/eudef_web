@@ -195,6 +195,24 @@ test.describe('Skilltree-Anbindung', () => {
     await editor.getByTestId('tc-lms-save').click()
     await expect(msRow.getByTestId('tc-milestone-lms')).toHaveText('Skilltree: SITREP')
     await shot(admin, '6-ausbildungscenter-skilltree')
+    // WUN-52: Skilltree-Skill direkt als Bedingung einer Ausbildungsregel (nur Editor; Vergabe prüft der Integrationstest,
+    // Speichern hier würde mit training.spec an der globalen Regelliste kollidieren)
+    {
+      const role = area.getByTestId('tc-role').first()
+      await role.getByRole('button').first().click()
+      await role.getByTestId('tc-rule-add').click()
+      const rule = role.getByTestId('tc-rule').last()
+      const cond = rule.getByTestId('tc-condition').first()
+      await cond.getByRole('combobox', { name: 'Art der Bedingung' }).selectOption('lms')
+      await expect(cond.getByTestId('tc-condition-lms-project')).toHaveValue('e2e-grundausbildung')
+      await cond.getByTestId('tc-condition-lms-item').selectOption('skill|sitrep')
+      await expect(rule).toContainText('Wenn Skilltree-Skill „SITREP“')
+      await cond.getByTestId('tc-condition-lms-item').selectOption('badge|funker')
+      await expect(rule).toContainText('Wenn Skilltree-Abzeichen „Funker“')
+      await rule.scrollIntoViewIfNeeded()
+      await shot(admin, '6b-regel-skilltree-skill')
+      await rule.getByRole('button', { name: 'Regel löschen' }).click()
+    }
     // Phase 4: Skilltree-Meldung „wenn Meilenstein“ – vor dem Abgleich anlegen, damit die Meldung erst danach fällig wird
     await area.getByTestId('tc-report-add').click()
     const rEd = area.getByTestId('tc-report-editor')

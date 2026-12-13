@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { conditionProgress, deriveUnlock, pendingGrants, ruleConditionText, type TrainingProgress, type UnlockCode, type UnlockContext, type UnlockRule, unlockRuleText } from '../src/index.ts'
+import { conditionProgress, deriveUnlock, lmsKey, pendingGrants, ruleConditionText, type TrainingProgress, type UnlockCode, type UnlockContext, type UnlockRule, unlockRuleText } from '../src/index.ts'
 
 /* Ausbildungscenter: Regeln mit Stunden-/Meilenstein-Bedingungen werden einmalig vergeben, nicht live berechnet */
 const ctx = (own: [number, UnlockCode][] = [], rules: UnlockRule[] = [], extra: Partial<UnlockContext> = {}): UnlockContext => ({
@@ -96,5 +96,19 @@ describe('Ausbildungscenter-Regeln', () => {
     expect(unlockRuleText(grenadier, labels)).toBe('Wenn mind. 20 h als R1 und Meilenstein „M9“, dann R2 mindestens Freigeschaltet')
     expect(unlockRuleText(rule({ ifRoleId: 1, ifLevels: ['X'], rankIds: [7], rankMode: 'or', conditions: [{ kind: 'milestone', milestoneId: 9 }] }), labels))
       .toBe('Wenn (R1 mindestens Freigeschaltet oder Rang Rang7) und Meilenstein „M9“, dann R2 mindestens Freigeschaltet')
+  })
+})
+
+describe('Skilltree-Skill als Bedingung (WUN-52)', () => {
+  const c = { kind: 'lms', projectId: 'grund', item: 'skill', ref: 'prc152', name: 'PRC-152' } as const
+  it('erfüllt nur mit erreichtem Skill im selben Projekt', () => {
+    const p = { roleHours: new Map(), areas: new Map(), milestones: new Set<number>() }
+    expect(conditionProgress(c, p)).toEqual({ have: 0, need: 1, met: false })
+    expect(conditionProgress(c, { ...p, lms: new Set([lmsKey('anders', 'skill', 'prc152')]) }).met).toBe(false)
+    expect(conditionProgress(c, { ...p, lms: new Set([lmsKey('grund', 'skill', 'prc152')]) })).toEqual({ have: 1, need: 1, met: true })
+  })
+  it('Text nennt Skill bzw. Abzeichen', () => {
+    expect(ruleConditionText(c, { role: () => '' })).toBe('Skilltree-Skill „PRC-152“')
+    expect(ruleConditionText({ ...c, item: 'badge', name: '' }, { role: () => '' })).toBe('Skilltree-Abzeichen „prc152“')
   })
 })

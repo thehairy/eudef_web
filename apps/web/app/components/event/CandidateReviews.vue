@@ -16,6 +16,8 @@ interface Own {
   reviews: { id: number, reviewer: string, kind: string, status: 'requested' | 'submitted' | 'declined' }[]
   canRequest: { id: number, name: string, kind: string }[]
   verdict: { counts: boolean, comment: string } | null
+  /** Rolle passte nicht zur Regel des Rangs: Grund statt Anfrage */
+  notPlayed: string | null
 }
 const props = defineProps<{ data: { aarId: number, toReview: Review[], own: Own | null } }>()
 const emit = defineEmits<{ saved: [] }>()
@@ -301,10 +303,17 @@ const hintOpen = ref<number | null>(null)
           </li>
         </ul>
         <p
-          v-else
+          v-else-if="!data.own.notPlayed"
           class="m-0 text-[13px] text-ink-muted"
         >
           Noch niemand angefragt.
+        </p>
+        <p
+          v-if="data.own.notPlayed"
+          class="m-0 text-[13px] text-ink-muted"
+          data-testid="cand-own-not-played"
+        >
+          {{ data.own.notPlayed }}
         </p>
         <div
           v-if="!data.own.verdict && data.own.canRequest.length"

@@ -186,6 +186,7 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
       v-model:free="limitsFree"
       :can-approve="!!canApprove"
       :free-approved="!!raw?.limitsFreeApproved && limitsFree"
+      :advisory="!!raw?.limitsAdvisory"
       class="mb-4"
     />
 

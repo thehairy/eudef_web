@@ -12,6 +12,7 @@ import { candidateStatusOf } from './candidates.ts'
 import { personFeedbackOf } from './event.ts'
 import { memberHours } from './hours.ts'
 import { activityInfo } from './member-activity.ts'
+import { presenceOf } from './presence.ts'
 import { takeoverRank } from './member-admin.ts'
 import { careerReadyMap, evaluatePromotion, promotionInputs, promotionPlans, promotionRequests } from './promotions.ts'
 import { EDITABLE_RECORD_KINDS } from './records.ts'
@@ -33,7 +34,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   const person = await loadPerson(db, memberId, { ranks, today: day })
   if (!person) return null
   const access = dossierAccess(viewer.permissions, viewer.memberId === memberId, !!viewer.isSuperuser)
-  const [units, ops, staffOf] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId), staffBadges(db)])
+  const [units, ops, staffOf, presence] = await Promise.all([loadOrgUnits(db), operationsOf(db, memberId), staffBadges(db), presenceOf(db, [memberId], now)])
   const unit = person.orgUnitId ? units.find(u => u.id === person.orgUnitId) : units.find(u => u.kind === 'unassigned')
   const rank = person.rankId ? ranks.byId.get(person.rankId) : null
 
@@ -53,6 +54,12 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     lastActiveOn: person.lastActiveOn,
     /** Herkunft von „Zuletzt aktiv“, von Hand markiert, Anschreiben (Recht person.activity) */
     activity: await activityInfo(db, memberId, person.lastActiveVia, viewer.permissions.includes('person.activity') && !person.dischargedOn),
+    /** Zuletzt im Portal (Herzschlag, WUN-48); wie der Online-Punkt in 03 Mitglieder für alle sichtbar */
+    portal: {
+      state: presence.get(memberId)?.state ?? 'offline',
+      lastSeenAt: presence.get(memberId)?.lastSeenAt ?? null,
+      lastActiveAt: presence.get(memberId)?.lastActiveAt ?? null,
+    },
     dischargedOn: person.dischargedOn,
     dischargeReason: access.see.sanctions || access.self ? person.dischargeReason : null,
     isSuperuser: person.isSuperuser,

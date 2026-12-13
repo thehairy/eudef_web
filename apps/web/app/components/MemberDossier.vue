@@ -5,7 +5,7 @@
  * Beförderungsstand, Dienstakte mit Korrektur, Sanktionen, Matrix und die Formulare der Verwaltung liegen in components/dossier.
  */
 import { berlinDate, fmtHours, isTechcheckStep, postRequirementIssues } from '@eudef/domain'
-import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
+import { apiError, chip, fmtAgo, fmtDay, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ memberId: number }>()
 const toast = useToast()
@@ -51,6 +51,21 @@ const activityVia = computed(() => {
   return 'Eintrag in der Mitgliederliste'
 })
 const contactOpen = ref(false)
+
+/* Zuletzt im Portal (WUN-48): Stand beim Laden, Online-Status jede Minute aus dem gemeinsamen Portal-Stand */
+const { byId: livePresence, data: livePresenceData } = usePortalPresence()
+/** „vor 12 Min.“, „vor 3 Std.“, danach in Tagen (Datum und Uhrzeit stehen schon davor) */
+function portalAgo(at: string | Date) {
+  const days = Math.floor((Date.now() - new Date(at).getTime()) / 86_400_000)
+  return days < 1 ? fmtAgo(at) : `vor ${days} ${days === 1 ? 'Tag' : 'Tagen'}`
+}
+const portal = computed(() => {
+  const h = d.value?.header
+  if (!h) return null
+  const live = livePresenceData.value ? livePresence.value.get(h.id) : undefined
+  const state = livePresenceData.value ? (live?.state ?? 'offline') : h.portal.state
+  return { state, lastSeenAt: h.portal.lastSeenAt, idleSince: live?.lastActiveAt ?? h.portal.lastActiveAt }
+})
 const contactTarget = computed(() => {
   const h = d.value!.header
   return {
@@ -607,6 +622,38 @@ async function unlinkDiscord() {
                 @close="contactOpen = false"
                 @sent="contactOpen = false; refresh()"
               />
+            </dd>
+            <dt class="text-ink-dim">
+              Zuletzt im Portal
+            </dt><dd
+              v-if="portal"
+              class="m-0 flex flex-wrap items-center gap-1.5"
+              data-testid="dossier-last-portal"
+            >
+              <PresenceDot
+                :state="portal.state"
+                :last-seen-at="portal.lastSeenAt"
+                :idle-since="portal.idleSince"
+              />
+              <span
+                v-if="portal.state === 'online'"
+                class="text-[13px] text-ok-text"
+              >Gerade online</span>
+              <template v-else-if="portal.state === 'idle'">
+                <span class="text-[13px] text-warn-text">Im Portal, abwesend</span>
+                <span
+                  v-if="portal.idleSince"
+                  class="text-[12px] text-ink-dim"
+                >keine Eingabe seit {{ fmtAgo(portal.idleSince).replace(/^vor /, '') }}</span>
+              </template>
+              <template v-else-if="portal.lastSeenAt">
+                <span class="font-mono text-[13px]">{{ fmtWhen(portal.lastSeenAt) }}</span>
+                <span class="text-[12px] text-ink-dim">{{ portalAgo(portal.lastSeenAt) }}</span>
+              </template>
+              <span
+                v-else
+                class="text-[13px] text-ink-muted"
+              >Noch nie</span>
             </dd>
             <dt class="text-ink-dim">
               Nächster Rang

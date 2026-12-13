@@ -11,7 +11,7 @@ export default defineEventHandler(async (event) => {
   const input = { ...body, groups: body.groups as StoredGroup[] }
   if (body.preview) {
     const r = await runService(() => previewSlotEdit(useDb(), viewerOf(auth), idParam(event), input))
-    return { review: r.review, limitErrors: r.limitErrors, needsApproval: r.needsApproval, approvalIssues: r.approvalIssues }
+    return { review: r.review, limitErrors: r.limitErrors, limitHints: r.limitHints, needsApproval: r.needsApproval, approvalIssues: r.approvalIssues }
   }
   return runService(() => saveSlotEdit(useDb(), viewerOf(auth), idParam(event), input))
 })

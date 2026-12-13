@@ -6,6 +6,7 @@
  * - Slot-Rotation gegen Dauerbesetzung (eigene Karte mit eigenem Speichern, MissionRotationRules).
  * - Slots ab Missionsbeginn sperren: kein Slotten, Übernehmen oder Austragen mehr. Ja/Später/Nein geht weiter,
  *   ein Nein nimmt den Slot dann nicht mehr weg. Die Leitung kann im Zeus-Modus weiter einteilen.
+ * - Missionsvorplanung (WUN-49): bis wann im Kalender 02.3 vorgeplant werden darf (eigene Karte, ändern nur Superuser).
  * - Missionsende (Wunsch thehairy 09.12.2026): Standard beendet die Leitung die Mission („Mission beenden“); wahlweise
  *   schließt das Portal sie automatisch ab, X Stunden/Minuten nach dem geplanten Ende.
  */
@@ -277,6 +278,10 @@ const UPS = [
       </div>
     </form>
     <MissionRotationRules
+      v-if="data && !error"
+      class="mt-5"
+    />
+    <MissionCalendarLimit
       v-if="data && !error"
       class="mt-5"
     />

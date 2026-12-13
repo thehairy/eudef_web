@@ -9,6 +9,7 @@ import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Data
 import { formatLevels, type LeadLevel, type RankMode, roleKey, type RuleCondition, type UnlockCode } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { toUnlockRules } from './mission-data.ts'
+import { loadStoredSkilltree } from './skilltree.ts'
 import { dropRulesUsing } from './milestones.ts'
 import { type Db, loadRanks } from './people.ts'
 
@@ -275,6 +276,7 @@ function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.
   // Die erste Bedingung hat keine Vorgängerin: ihr ODER zählt nicht
   const orBefore = sort > 0 && !!c.or
   if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
+  if (c.kind === 'lms') return { ruleId, kind: 'lms', lmsProjectId: c.projectId, lmsKind: c.item, lmsRef: c.ref, lmsName: c.name, orBefore, sort }
   if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
   if (c.kind === 'roleEvents') return { ruleId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
   if (c.kind === 'areaEvents') return { ruleId, kind: 'area_events', areaId: c.areaId, hours: c.count, orBefore, sort }
@@ -304,12 +306,15 @@ const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
  * (siehe deriveUnlock). Der Mitglieder-Import überschreibt sie danach nur noch mit --force-rules.
  */
 export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], version?: string) {
-  const [roleRows, rankRows, areaRows, msRows] = await Promise.all([
+  const [roleRows, rankRows, areaRows, msRows, skilltree, lmsRows] = await Promise.all([
     db.select({ id: s.role.id }).from(s.role),
     db.select({ id: s.rank.id }).from(s.rank),
     db.select({ id: s.area.id }).from(s.area),
     db.select({ id: s.milestone.id }).from(s.milestone),
+    loadStoredSkilltree(db),
+    db.select({ p: s.unlockRuleCondition.lmsProjectId }).from(s.unlockRuleCondition).where(eq(s.unlockRuleCondition.kind, 'lms')),
   ])
+  const lmsProjects = new Set([...skilltree.projects.map(p => p.projectId), ...lmsRows.map(r => r.p ?? '')].filter(Boolean))
   const roleIds = new Set(roleRows.map(r => r.id))
   const rankIdSet = new Set(rankRows.map(r => r.id))
   const areaIds = new Set(areaRows.map(r => r.id))
@@ -322,6 +327,13 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
       if (c.kind === 'milestone') {
         if (!msIds.has(c.milestoneId)) throw new ServiceError(`Regel #${n}: Unbekannter Meilenstein.`, 400)
         return c
+      }
+      if (c.kind === 'lms') {
+        const ref = c.ref.trim()
+        if (!ref) throw new ServiceError(`Regel #${n}: Bitte einen Skill oder ein Abzeichen aus dem Skilltree wählen.`, 400)
+        // Eingerichtete Projekte; dazu solche, die schon in Regeln stehen (Projekt inzwischen entfernt → Regel bleibt speicherbar)
+        if (!lmsProjects.has(c.projectId)) throw new ServiceError(`Regel #${n}: Dieses Skilltree-Projekt ist im Portal nicht eingerichtet.`, 400)
+        return { ...c, ref, name: (c.name.trim() || ref).slice(0, 256) }
       }
       if (c.kind === 'roleEvents') {
         if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei den Einsätzen.`, 400)
@@ -353,7 +365,9 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
     return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions }
   })
-  await db.transaction(async (tx) => {
+  // Neu greifende bedingte Freigaben auf Discord ankündigen (WUN-56)
+  const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
+  await withRuleAnnouncements(db, undefined, actor.callsign, () => db.transaction(async (tx) => {
     if (version !== undefined && rulesVersion(await loadRuleRows(tx, true)) !== version) {
       throw new ServiceError('Die Regeln wurden inzwischen von jemand anderem geändert. Bitte neu laden.', 409)
     }
@@ -366,5 +380,5 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
       if (r.conditions.length) await tx.insert(s.unlockRuleCondition).values(r.conditions.map((c, sort) => conditionRow(ruleId, c, sort)))
     }
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'roles.rules.save', entity: 'unlock_rule', entityId: null, data: { count: clean.length } })
-  })
+  }))
 }

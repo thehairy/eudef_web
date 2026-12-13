@@ -2,17 +2,19 @@
  * Skilltree Phase 3: Das LMS hakt Meilensteine im Portal ab. Im Ausbildungscenter bekommt ein Meilenstein optional
  * Projekt + Abzeichen oder Skill aus dem LMS; der Job `skilltree:milestones` (alle 15 Minuten, dazu „Jetzt abgleichen“)
  * prüft die bestätigt verknüpften Konten und trägt Erreichtes einmalig ein. Bedingte Freigaben laufen danach wie
- * beim Abhaken von Hand.
+ * beim Abhaken von Hand. Derselbe Lauf holt Skills/Abzeichen, die bedingte Freigaben direkt als Bedingung nutzen (WUN-52).
  */
 import { eq, schema as s, type Database } from '@eudef/db'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { type Fetcher, findSkilltreeMilestones, loadSkilltree, type SkilltreeEnv } from './skilltree.ts'
-import { awardSkilltreeMilestones } from './training.ts'
+import { awardSkilltreeMilestones, recordLmsAchievements } from './training.ts'
 
 export async function runSkilltreeMilestones(db: Database, env: SkilltreeEnv, fetcher: Fetcher = fetch, now = new Date()) {
   const found = await findSkilltreeMilestones(db, env, fetcher)
   const res = found.awards.length ? await awardSkilltreeMilestones(db, found.awards, now) : { awarded: 0, members: 0, granted: 0 }
-  return { checked: found.checked, errors: found.errors, ...res }
+  // Skills/Abzeichen als direkte Bedingung (WUN-52); Freigaben danach wie bei Meilensteinen
+  const lms = found.achievements.length ? await recordLmsAchievements(db, found.achievements, now) : { skills: 0, granted: 0 }
+  return { checked: found.checked, errors: found.errors, ...res, skills: lms.skills, granted: res.granted + lms.granted }
 }
 
 export interface MilestoneLmsInput { projectId: string, kind: 'badge' | 'skill', ref: string, name: string }

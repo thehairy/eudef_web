@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
-  berlinDate, conditionProgress, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
+  berlinDate, conditionProgress, lmsKey, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
   UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type CalcRules,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
@@ -62,6 +62,19 @@ async function milestonesOf(db: Db, memberIds: number[]) {
   return out
 }
 
+/** Im Skilltree erreichte Skills/Abzeichen mehrerer Mitglieder (Schlüssel `lmsKey`) */
+async function lmsOf(db: Db, memberIds: number[]) {
+  const out = new Map<number, Set<string>>()
+  if (!memberIds.length) return out
+  const rows = await db.select().from(s.memberLmsAchievement).where(inArray(s.memberLmsAchievement.memberId, memberIds))
+  for (const r of rows) {
+    let set = out.get(r.memberId)
+    if (!set) out.set(r.memberId, set = new Set())
+    set.add(lmsKey(r.lmsProjectId, r.lmsKind, r.lmsRef))
+  }
+  return out
+}
+
 /**
  * Stand für die Ausbildungscenter-Bedingungen. Einsatzzeit im Bereich = Stundenkonto inkl. Altstunden, Weitergaben und
  * besonderer Zeiten (Wunsch thehairy: alle Stunden im Bereich, egal woher); Ausbildungszeit = Ausbildungszeit des Kontos.
@@ -69,7 +82,7 @@ async function milestonesOf(db: Db, memberIds: number[]) {
  */
 export async function trainingProgress(db: Db, memberIds: number[], calc?: CalcRules) {
   const C = await calcOr(db, calc)
-  const [{ master, accounts }, roleHours, milestones] = await Promise.all([accountsOf(db, memberIds, C), roleHoursOf(db, memberIds, C), milestonesOf(db, memberIds)])
+  const [{ master, accounts }, roleHours, milestones, lms] = await Promise.all([accountsOf(db, memberIds, C), roleHoursOf(db, memberIds, C), milestonesOf(db, memberIds), lmsOf(db, memberIds)])
   const out = new Map<number, TrainingProgress>()
   for (const id of memberIds) {
     out.set(id, {
@@ -78,6 +91,7 @@ export async function trainingProgress(db: Db, memberIds: number[], calc?: CalcR
       areaEvents: roleHours.areaEvents.get(id) ?? new Map(),
       areas: accounts.get(id) ?? new Map(),
       milestones: milestones.get(id) ?? new Set(),
+      lms: lms.get(id) ?? new Set(),
     })
   }
   return { master, progress: out }
@@ -126,9 +140,14 @@ export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[]
   return { members, pending, master, labels }
 }
 
-export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null } = {}, now = new Date()): Promise<number> {
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string } = {}, now = new Date()): Promise<number> {
   const { members, pending, master, labels } = await pendingTrainingGrants(db, { memberIds: opts.memberIds })
   if (!master || !labels) return 0
+  // Discord (WUN-56): vergebene Stufen und Regeln, die dadurch neu greifen, je Person in einer Ankündigung
+  const { announceRuleLines, ruleGains, unlockSnapshot } = await import('./rule-unlocks.ts')
+  const memberIds = members.filter(m => pending.get(m.id)?.length).map(m => m.id)
+  const before = memberIds.length ? await unlockSnapshot(db, memberIds).catch(() => null) : null
+  const announce = new Map<number, { role: string, level: string, why: string }[]>()
   let n = 0
   for (const m of members) {
     const list = pending.get(m.id)
@@ -141,6 +160,9 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
         await tx.insert(s.unlockGrant).values({ memberId: m.id, roleId: g.roleId, level: g.level as 'X' | '1' | '2', at: now })
           .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', at: now } })
         lines.push(`${master.roleName(g.roleId)}: ${UNLOCK_LABELS[g.level]} (${unlockConditionText(g.rule, labels)})`)
+        let list = announce.get(m.id)
+        if (!list) announce.set(m.id, list = [])
+        list.push({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.level], why: unlockConditionText(g.rule, labels) })
       }
       await tx.insert(s.recordEntry).values({
         memberId: m.id,
@@ -158,6 +180,21 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
       }, now)
     })
     n += list.length
+  }
+  if (announce.size) {
+    try {
+      if (before) {
+        const granted = new Set([...pending].flatMap(([id, l]) => l.map(g => `${id}:${g.roleId}`)))
+        const gains = ruleGains(before, await unlockSnapshot(db, memberIds), (id, roleId) => granted.has(`${id}:${roleId}`))
+        for (const [id, list] of gains) {
+          announce.get(id)?.push(...list.map(g => ({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.code], why: unlockConditionText(g.rule, labels) })))
+        }
+      }
+      await announceRuleLines(db, announce, opts.von ?? 'Ausbildungscenter', now)
+    }
+    catch (e) {
+      console.error('[training] Discord-Ankündigung', e)
+    }
   }
   return n
 }
@@ -208,7 +245,8 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
     }
     for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
-      parts.push({ text: ruleConditionText(c, labels), have: c.kind === 'milestone' ? null : x.have, need: c.kind === 'milestone' ? null : x.need, met: x.met, unit: c.kind === 'milestone' ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
+      const yesNo = c.kind === 'milestone' || c.kind === 'lms'
+      parts.push({ text: ruleConditionText(c, labels), have: yesNo ? null : x.have, need: yesNo ? null : x.need, met: x.met, unit: yesNo ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
     }
     return {
       ruleId: r.id,
@@ -320,7 +358,7 @@ export async function setMemberMilestone(db: Database, actor: Actor, memberId: n
     }, now)
     return true
   })
-  const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id }, now) : 0
+  const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id, von: actor.callsign }, now) : 0
   return { changed, granted }
 }
 
@@ -359,4 +397,21 @@ export async function awardSkilltreeMilestones(db: Database, awards: { memberId:
   }
   const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
   return { awarded, members: touched.size, granted }
+}
+
+/**
+ * Im LMS erreichte Skills/Abzeichen eintragen, die bedingte Freigaben direkt abfragen (WUN-52). Einmalig: bleibt, auch
+ * wenn das LMS es später zurücknimmt. Danach die Regeln der Betroffenen anwenden (Akteneintrag und Glocke kommen mit
+ * der Freigabe).
+ */
+export async function recordLmsAchievements(db: Database, list: { memberId: number, projectId: string, kind: 'badge' | 'skill', ref: string, achievedOn: string }[], now = new Date()) {
+  const touched = new Set<number>()
+  for (const a of list) {
+    const day = [berlinDate(new Date(a.achievedOn)), berlinDate(now)].sort()[0]!
+    const res = await db.insert(s.memberLmsAchievement).ignore()
+      .values({ memberId: a.memberId, lmsProjectId: a.projectId, lmsKind: a.kind, lmsRef: a.ref, achievedOn: day })
+    if (res[0].affectedRows) touched.add(a.memberId)
+  }
+  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
+  return { skills: list.length, granted }
 }
