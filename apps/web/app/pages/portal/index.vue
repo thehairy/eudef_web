@@ -265,6 +265,8 @@ const stats = computed(() => {
         />
         <SanctionAbsenceAlerts />
         <PromotionDashboardPanels />
+        <!-- Wunschwand (WUN-51): Wunsch droppen + Gerade gewünscht -->
+        <DashboardClanWishes />
         <!-- Feature-Schalter dashboard.tickets (07 Feature-Schalter); ohne Schalter unsichtbar -->
         <DashboardMyTickets />
         <!-- Spenden (Schalter shop.donations, Ort „Dashboard“ in den Spenden-Einstellungen) -->

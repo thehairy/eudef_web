@@ -402,6 +402,8 @@ const TEXT_FIELDS: TextField[] = [
   { table: s.notification, cols: ['title', 'body'], where: 'Benachrichtigungen' },
   { table: s.portalWish, cols: ['title', 'body'], where: 'Feedback & Wünsche' },
   { table: s.portalWishEntry, cols: ['body'], where: 'Feedback & Wünsche (Verlauf)' },
+  { table: s.clanWish, cols: ['text', 'answer', 'hiddenReason'], where: 'Wunschwand' },
+  { table: s.clanWishComment, cols: ['text'], where: 'Wunschwand (Kommentare)' },
   { table: s.promotionRequest, cols: ['reason', 'decisionReason'], where: 'Beförderungen' },
   { table: s.promotionPlan, cols: ['reason'], where: 'Beförderungen' },
   { table: s.offenseRecord, cols: ['reason', 'byName'], where: 'Sanktionen' },

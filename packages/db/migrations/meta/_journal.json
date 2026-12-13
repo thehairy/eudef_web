@@ -736,6 +736,13 @@
       "when": 1797170329808,
       "tag": "0108_lms_skill_condition",
       "breakpoints": true
+    },
+    {
+      "idx": 109,
+      "version": "5",
+      "when": 1797171417492,
+      "tag": "0110_clan_wish",
+      "breakpoints": true
     }
   ]
 }

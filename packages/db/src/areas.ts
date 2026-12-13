@@ -9,6 +9,7 @@ import * as account from './schema/account.ts'
 import * as bingo from './schema/bingo.ts'
 import * as catalog from './schema/catalog.ts'
 import * as changelog from './schema/changelog.ts'
+import * as clanWish from './schema/clan-wish.ts'
 import * as dev from './schema/dev.ts'
 import * as discord from './schema/discord.ts'
 import * as feedback from './schema/feedback.ts'
@@ -35,6 +36,7 @@ const FILES: readonly [label: string, mod: Record<string, unknown>][] = [
   ['Bingo', bingo],
   ['Katalog & Modset', catalog],
   ['Changelog', changelog],
+  ['Wunschwand', clanWish],
   ['Entwickler', dev],
   ['Discord', discord],
   ['Feedback & AAR-Fragen', feedback],

@@ -83,7 +83,7 @@ export const MESSAGE_KEYS = [
   'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock', 'personnel.unlockRule',
   'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen', 'person.inactive', 'person.shop',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
-  'portal.changelog', 'portal.statusStart', 'portal.statusEnd',
+  'portal.changelog', 'portal.statusStart', 'portal.statusEnd', 'portal.clanWish',
 ] as const
 export type MessageKey = typeof MESSAGE_KEYS[number]
 
@@ -775,6 +775,24 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     ],
     sample: { kopf: '🟢 Wartung beendet: Gameserver-Update', titel: 'Gameserver-Update', dienste: 'Gameserver', dauer: '1 h 55 min', link: 'https://portal.example/portal/status' },
     defaults: cfg(true, '**{kopf}**\nBetrifft: {dienste} · Dauer {dauer}'),
+  },
+  {
+    key: 'portal.clanWish',
+    group: 'portal',
+    label: 'Wunschwand: neuer Wunsch',
+    description: 'Wenn jemand einen Wunsch auf die Wunschwand schreibt. Bei „ohne meinen Namen“ steht „Anonym“ statt des Namens. Ohne Channel kein Post.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Channel hier in der Nachricht wählen',
+    channelFallback: 'kein Post',
+    placeholders: [
+      { key: 'text', label: 'Text des Wunsches' },
+      { key: 'thema', label: 'Thema mit Trenner, z. B. „ · Ausbildung“ (leer ohne Thema)' },
+      { key: 'von', label: 'Rufname oder „Anonym“' },
+      { key: 'link', label: 'Link zum Wunsch im Portal' },
+    ],
+    sample: { text: 'Einmal im Monat eine Nachtmission mit NVG-Pflicht.', thema: ' · Missionen & Kampagnen', von: 'Muster', link: 'https://portal.example/portal/wunschwand#wunsch-12' },
+    defaults: cfg(false, '💡 **Neuer Wunsch auf der Wunschwand**{thema}\n> {text}\n— {von} · +1 geben: {link}'),
   },
 ]
 
