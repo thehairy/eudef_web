@@ -56,7 +56,7 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '08', label: 'Shop', to: '/portal/shop', feature: 'shop.catalog' },
   { no: '08.1', label: 'Meine Bibliothek', to: '/portal/bibliothek', sub: true, feature: 'shop.credits' },
   // WUN-51: allgemeine Wünsche an Clan und Server ohne Ticket
-  { no: '09', label: 'Wunschwand', to: '/portal/wunschwand' },
+  { no: '09', label: 'Wunschwand', to: '/portal/wunschwand', feature: 'portal.wunschwand' },
 ]
 
 /**

@@ -6,9 +6,10 @@ import { hasDb, login, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
- * Wunschwand (WUN-51): ein Mitglied schreibt über den Kopf-Knopf „Wunsch“ einen anonymen Wunsch, die Verwaltung
- * (Recht „Wunschwand verwalten“, kein Superuser) sieht den Namen, gibt +1, kommentiert und setzt Stand + Antwort.
- * Das Mitglied sieht Antwort und Glocke, auf dem Dashboard die Karte „Wunsch droppen“. Die Einstellungen sind global,
+ * Wunschwand (WUN-51, Feature-Schalter portal.wunschwand, hier auf „Alle“): ein Mitglied schreibt über den Kopf-Knopf
+ * „Wunsch“ einen anonymen Wunsch, die Verwaltung (Recht „Wunschwand verwalten“, kein Superuser) sieht den Namen, gibt +1,
+ * kommentiert und setzt Stand + Antwort. Das Mitglied sieht die Antwort, die Pinnwand und auf dem Dashboard die Karte
+ * „Gerade gewünscht“. Die Einstellungen sind global,
  * deshalb prüft nur der Desktop-Lauf das Adminpanel. Mit SHOTS=<Ordner> entstehen Bildschirmfotos.
  */
 const SHOTS = process.env.SHOTS
@@ -32,10 +33,14 @@ test.describe('Wunschwand', () => {
     try {
       await db.delete(s.clanWish).where(like(s.clanWish.text, `E2E-Wunsch-${v}-%`))
       await db.delete(s.setting).where(eq(s.setting.key, 'clanWishes'))
+      // Feature-Schalter portal.wunschwand für alle (bleibt stehen: der Handy-Lauf läuft parallel)
+      await db.insert(s.featureFlag).values({ key: 'portal.wunschwand', stage: 'all', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'all' } })
     }
     finally {
       await pool.end()
     }
+    // der Server merkt sich die Schalter 5 s
+    await page.waitForTimeout(5_500)
     const fan = await reset('wallfan', info)
     await reset('wallboss', info)
 
