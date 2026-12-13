@@ -104,6 +104,14 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'portal.wunschwand',
+    title: 'Wunschwand',
+    description: 'Allgemeine Wünsche an Clan und Server ohne Ticket (WUN-51): Navigation „09 Wunschwand“ mit Liste und Pinnwand, Karte „Gerade gewünscht“ auf dem Dashboard und Knopf „Wunsch“ im Seitenkopf. Aus: die Wunschwand-API antwortet nicht, also auch kein Discord-Post. Adminpanel › Personal › Wunschwand bleibt mit dem Recht „Wunschwand verwalten“ erreichbar (Reiter nur sichtbar, wenn der Schalter für dich gilt), damit Themen und Einstellungen vorbereitet werden können.',
+    area: 'Portal',
+    defaultStage: 'off',
+    pr: 347,
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',
@@ -180,6 +188,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'missions.bingo', path: /^\/api\/(?:missions\/\d+\/bingo|bingo\/)/ },
   { key: 'missions.gallery', path: /^\/api\/(?:missions\/\d+\/gallery|gallery\/\d+\/?(?:\?|$))/ },
   { key: 'briefing.tacmap', path: /^\/api\/missions\/\d+\/map-preview(?:\?|$)/ },
+  { key: 'portal.wunschwand', path: /^\/api\/clan-wishes(?:\?|\/|$)/ },
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },

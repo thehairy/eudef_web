@@ -15,6 +15,7 @@ const width = computed(() => `${props.maxWidth ?? 2560}px`)
 const { short } = useNextMission()
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
+const wallOn = useFeature('portal.wunschwand')
 const isSuperuser = computed(() => me.value?.state === 'member' && !!me.value.member?.isSuperuser)
 /* Unter 900px wandern Feedback und Glocke in die Kopfleiste des Layouts (neben den Menüknopf) */
 const narrow = ref(false)
@@ -158,7 +159,7 @@ const crumb = computed(() => {
             </NuxtLink>
             <!-- Wunschwand (WUN-51); auf dem Handy reichen Menü 09 und die Dashboard-Karte, die Kopfleiste ist dort voll -->
             <NuxtLink
-              v-if="isMember && !dev"
+              v-if="isMember && !dev && wallOn"
               :to="{ path: '/portal/wunschwand', query: { neu: '' } }"
               :class="[BTN, 'max-[899px]:hidden']"
               title="Wunsch an EUDEF auf die Wunschwand schreiben"
