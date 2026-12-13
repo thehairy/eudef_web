@@ -1,5 +1,4 @@
--- WUN-51 Wunschwand: allgemeine Wünsche an Clan und Server ohne Ticket (Wünsche, +1, Kommentare). Nummer 0110,
--- weil 0109 für den Missionskalender (WUN-49) reserviert ist.
+-- WUN-51 Wunschwand: allgemeine Wünsche an Clan und Server ohne Ticket (Wünsche, +1, Kommentare).
 CREATE TABLE `clan_wish` (
 	`id` int unsigned AUTO_INCREMENT NOT NULL,
 	`author_id` int unsigned,
