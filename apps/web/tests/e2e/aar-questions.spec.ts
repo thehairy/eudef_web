@@ -34,7 +34,9 @@ test.describe('AAR-Fragenkatalog', () => {
 
     const label = `E2E-Frage ${info.project.name} ${Date.now().toString(36)}`
     await root.getByTestId('aarq-new-equipment').click()
-    const ed = page.getByTestId('aarq-editor')
+    // WUN-50: der Editor steht inline im Abschnitt, nicht am Seitenende
+    const ed = root.getByTestId('aarq-section-equipment').getByTestId('aarq-editor')
+    await expect(ed).toBeVisible()
     await ed.getByTestId('aarq-label').fill(label)
     await ed.getByTestId('aarq-hint').fill('Erklärung zur Frage')
     await ed.getByTestId('aarq-type').selectOption('text')
@@ -46,7 +48,9 @@ test.describe('AAR-Fragenkatalog', () => {
     await expect(row).toContainText('Freitext')
 
     await row.getByTestId('aarq-edit').click()
-    await expect(page.getByTestId('aarq-label')).toHaveValue(label)
+    // Beim Bearbeiten ersetzt der Editor die Zeile an ihrer Stelle
+    await expect(root.getByTestId('aarq-section-equipment').getByTestId('aarq-label')).toHaveValue(label)
+    await expect(root.getByTestId('aarq-row').filter({ hasText: label })).toHaveCount(0)
     await page.getByTestId('aarq-delete').click()
     await expect(root.getByTestId('aarq-row').filter({ hasText: label })).toHaveCount(0)
   })
