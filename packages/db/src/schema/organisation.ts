@@ -75,6 +75,9 @@ export const rank = mysqlTable('rank', {
   candidateReviewers: json().$type<string[]>(),
   candidateRequired: json().$type<string[]>(),
   candidateEvents: smallint({ unsigned: true }),
+  /** Bewertung nur nach einem Slot mit diesen Rollen oder in diesen Bereichen (WUN-55); leer = immer */
+  candidateRoles: json().$type<number[]>(),
+  candidateAreas: json().$type<number[]>(),
   sort: sortOrder(),
 }, t => [uniqueIndex('rank_track_name_uq').on(t.trackId, t.name), index('rank_track_sort_idx').on(t.trackId, t.sort)])
 

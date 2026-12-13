@@ -55,10 +55,12 @@ function setMentor(memberId: number, v: unknown) {
 }
 
 /* Bogen je Rang */
-interface RuleEdit { form: 'none' | 'full' | 'simple', optional: boolean, reviewers: CandidateReviewerKind[], required: CandidateReviewerKind[], events: number | null }
+interface RuleEdit { form: 'none' | 'full' | 'simple', optional: boolean, reviewers: CandidateReviewerKind[], required: CandidateReviewerKind[], events: number | null, roles: number[], areas: number[] }
+const roleOpts = computed(() => (data.value?.roles ?? []).map(r => ({ value: r.id, label: r.name })))
+const areaOpts = computed(() => (data.value?.areas ?? []).map(a => ({ value: a.id, label: `${a.code} · ${a.name}` })))
 const rules = reactive<Record<number, RuleEdit>>({})
 watch(() => data.value?.ranks, (list) => {
-  for (const r of list ?? []) rules[r.id] = { form: r.rule.form, optional: r.rule.optional, reviewers: [...r.rule.reviewers], required: [...r.rule.required], events: r.rule.events }
+  for (const r of list ?? []) rules[r.id] = { form: r.rule.form, optional: r.rule.optional, reviewers: [...r.rule.reviewers], required: [...r.rule.required], events: r.rule.events, roles: [...r.rule.roles], areas: [...r.rule.areas] }
 }, { immediate: true })
 const tracks = computed(() => {
   const out: { name: string, ranks: NonNullable<typeof data.value>['ranks'] }[] = []
@@ -385,6 +387,30 @@ function saveRule(id: number, name: string) {
                   empty="Niemand (dann fragt der Anwärter selbst an)"
                   :testid="`cand-rule-required-${r.id}`"
                 />
+                <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
+                  <EuChipSelect
+                    v-model="rules[r.id]!.roles"
+                    label="Nur wenn gespielt als Rolle"
+                    :options="roleOpts"
+                    add="Rolle hinzufügen"
+                    empty="Jede Rolle"
+                    :testid="`cand-rule-roles-${r.id}`"
+                  />
+                  <EuChipSelect
+                    v-model="rules[r.id]!.areas"
+                    label="… oder als Rolle im Bereich"
+                    :options="areaOpts"
+                    add="Bereich hinzufügen"
+                    empty="Jeder Bereich"
+                    :testid="`cand-rule-areas-${r.id}`"
+                  />
+                </div>
+                <p
+                  v-if="rules[r.id]!.roles.length || rules[r.id]!.areas.length"
+                  class="m-0 text-[12px] text-ink-muted"
+                >
+                  Bewertet wird nur, wer im Event einen passenden Slot gespielt hat. Als Zeus gibt es keine Bewertung.
+                </p>
               </div>
               <div class="flex justify-end md:col-span-2">
                 <EuButton

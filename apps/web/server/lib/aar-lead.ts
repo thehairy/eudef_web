@@ -12,6 +12,7 @@ export interface LeadSlotRow {
   groupSort: number
   squadKey: string
   roleName: string
+  roleId?: number | null
   noShow: boolean
   leadLevel: LeadSlot['leadLevel']
   name: string | null
@@ -35,6 +36,7 @@ export function leadSlotsOf(rows: readonly LeadSlotRow[], opts: { zeus: readonly
       groupName: r.groupName,
       squad: r.squadKey,
       roleName: r.roleName,
+      roleId: r.roleId ?? null,
       leadLevel: r.leadLevel,
       areaId: r.areaId ?? null,
       leadAreaId: r.leadAreaId ?? null,
@@ -51,6 +53,7 @@ export async function leadSlotsFor(db: Db, aarId: number, zeus: readonly number[
     groupSort: s.aarSlot.groupSort,
     squadKey: s.aarSlot.squadKey,
     roleName: s.aarSlot.roleName,
+    roleId: s.aarSlot.roleId,
     noShow: s.aarSlot.noShow,
     leadLevel: s.role.leadLevel,
     leadAreaId: s.role.leadAreaId,

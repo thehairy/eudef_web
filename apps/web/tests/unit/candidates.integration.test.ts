@@ -158,4 +158,23 @@ describe.skipIf(!url)('Anwärter-Bewertung gegen MySQL', () => {
     expect(await candidateStatusOf(db, ids.fhj!, viewer('sch'))).toBeNull()
     expect((await err(candidateAdmin(db, viewer('sch'))))?.status).toBe(403)
   })
+
+  it('WUN-55: Bewertung nur nach passender Rolle oder passendem Bereich', async () => {
+    const admin = viewer('pruefer', ['ranks.edit'])
+    const base = { form: 'full', optional: true, reviewers: ['main_zeus', 'participant'], required: [], events: null } as const
+    expect((await err(saveCandidateRule(db, admin, ids.rOfh!, { ...base, reviewers: [...base.reviewers], required: [], roles: [999_999_999] })))?.message).toContain('existiert nicht')
+    // Nur als Zugführer: der Oberfähnrich hat Schütze gespielt
+    await saveCandidateRule(db, admin, ids.rOfh!, { ...base, reviewers: [...base.reviewers], required: [], roles: [ids.roleZg!] })
+    const own = (await candidateEventView(db, ids.aar!, viewer('ofh')))!.own!
+    expect(own.canRequest).toEqual([])
+    expect(own.notPlayed).toContain(`${tag} ZgFhr`)
+    expect((await err(requestReview(db, viewer('ofh'), ids.aar!, ids.sch!)))?.status).toBe(403)
+    // Bereich passt: wieder bewertbar
+    await saveCandidateRule(db, admin, ids.rOfh!, { ...base, reviewers: [...base.reviewers], required: [], roles: [ids.roleZg!], areas: [ids.area!] })
+    const again = (await candidateEventView(db, ids.aar!, viewer('ofh')))!.own!
+    expect(again.notPlayed).toBeNull()
+    expect(again.canRequest.length).toBeGreaterThan(0)
+    const [r] = await db.select({ roles: s.rank.candidateRoles, areas: s.rank.candidateAreas }).from(s.rank).where(eq(s.rank.id, ids.rOfh!))
+    expect(r).toEqual({ roles: [ids.roleZg], areas: [ids.area] })
+  })
 })
