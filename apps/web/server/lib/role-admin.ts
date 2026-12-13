@@ -353,7 +353,9 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
     return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions }
   })
-  await db.transaction(async (tx) => {
+  // Neu greifende bedingte Freigaben auf Discord ankündigen (WUN-56)
+  const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
+  await withRuleAnnouncements(db, undefined, actor.callsign, () => db.transaction(async (tx) => {
     if (version !== undefined && rulesVersion(await loadRuleRows(tx, true)) !== version) {
       throw new ServiceError('Die Regeln wurden inzwischen von jemand anderem geändert. Bitte neu laden.', 409)
     }
@@ -366,5 +368,5 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
       if (r.conditions.length) await tx.insert(s.unlockRuleCondition).values(r.conditions.map((c, sort) => conditionRow(ruleId, c, sort)))
     }
     await tx.insert(s.auditLog).values({ actorId: actor.id, action: 'roles.rules.save', entity: 'unlock_rule', entityId: null, data: { count: clean.length } })
-  })
+  }))
 }

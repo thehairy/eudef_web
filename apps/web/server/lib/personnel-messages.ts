@@ -15,7 +15,7 @@ async function callsignOf(db: Db, memberId: number): Promise<string> {
 }
 
 /** Ankündigung im Personal-Channel (bzw. im Channel der Nachricht) oder als Direktnachricht; nur bei eingeschaltetem Bot */
-export async function announcePersonnel(db: Db, key: 'personnel.takeover' | 'personnel.unit' | 'personnel.career' | 'personnel.unlock', memberId: number, vars: Record<string, string>, now = new Date()) {
+export async function announcePersonnel(db: Db, key: 'personnel.takeover' | 'personnel.unit' | 'personnel.career' | 'personnel.unlock' | 'personnel.unlockRule', memberId: number, vars: Record<string, string>, now = new Date()) {
   const st = await loadStoredSettings(db)
   if (!st.enabled) return false
   return sendPersonal(db, key, { discordId: await discordIdOfMember(db, memberId), fallbackChannelId: st.personnel.channelId, announce: true }, { name: await callsignOf(db, memberId), ...vars }, now)

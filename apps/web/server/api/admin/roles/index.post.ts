@@ -50,7 +50,7 @@ export default defineEventHandler(async (event) => {
       case 'rules': {
         await saveRules(db, actor, body.rules, body.version)
         // Neue Ausbildungscenter-Regeln gleich anwenden, nicht erst beim nächsten Takt
-        const granted = await applyTrainingGrants(db, { actorId: actor.id })
+        const granted = await applyTrainingGrants(db, { actorId: actor.id, von: actor.callsign })
         return { ok: true, granted }
       }
     }

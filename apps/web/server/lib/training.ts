@@ -126,9 +126,14 @@ export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[]
   return { members, pending, master, labels }
 }
 
-export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null } = {}, now = new Date()): Promise<number> {
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string } = {}, now = new Date()): Promise<number> {
   const { members, pending, master, labels } = await pendingTrainingGrants(db, { memberIds: opts.memberIds })
   if (!master || !labels) return 0
+  // Discord (WUN-56): vergebene Stufen und Regeln, die dadurch neu greifen, je Person in einer Ankündigung
+  const { announceRuleLines, ruleGains, unlockSnapshot } = await import('./rule-unlocks.ts')
+  const memberIds = members.filter(m => pending.get(m.id)?.length).map(m => m.id)
+  const before = memberIds.length ? await unlockSnapshot(db, memberIds).catch(() => null) : null
+  const announce = new Map<number, { role: string, level: string, why: string }[]>()
   let n = 0
   for (const m of members) {
     const list = pending.get(m.id)
@@ -141,6 +146,9 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
         await tx.insert(s.unlockGrant).values({ memberId: m.id, roleId: g.roleId, level: g.level as 'X' | '1' | '2', at: now })
           .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', at: now } })
         lines.push(`${master.roleName(g.roleId)}: ${UNLOCK_LABELS[g.level]} (${unlockConditionText(g.rule, labels)})`)
+        let list = announce.get(m.id)
+        if (!list) announce.set(m.id, list = [])
+        list.push({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.level], why: unlockConditionText(g.rule, labels) })
       }
       await tx.insert(s.recordEntry).values({
         memberId: m.id,
@@ -158,6 +166,21 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
       }, now)
     })
     n += list.length
+  }
+  if (announce.size) {
+    try {
+      if (before) {
+        const granted = new Set([...pending].flatMap(([id, l]) => l.map(g => `${id}:${g.roleId}`)))
+        const gains = ruleGains(before, await unlockSnapshot(db, memberIds), (id, roleId) => granted.has(`${id}:${roleId}`))
+        for (const [id, list] of gains) {
+          announce.get(id)?.push(...list.map(g => ({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.code], why: unlockConditionText(g.rule, labels) })))
+        }
+      }
+      await announceRuleLines(db, announce, opts.von ?? 'Ausbildungscenter', now)
+    }
+    catch (e) {
+      console.error('[training] Discord-Ankündigung', e)
+    }
   }
   return n
 }
@@ -320,7 +343,7 @@ export async function setMemberMilestone(db: Database, actor: Actor, memberId: n
     }, now)
     return true
   })
-  const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id }, now) : 0
+  const granted = changed && input.achieved && !person.dischargedOn ? await applyTrainingGrants(db, { memberIds: [memberId], actorId: actor.id, von: actor.callsign }, now) : 0
   return { changed, granted }
 }
 
