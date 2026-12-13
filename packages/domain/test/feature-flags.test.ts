@@ -77,6 +77,9 @@ describe('Feature-Schalter', () => {
   it('API-Pfade hinter Schaltern (ohne Adminpanel, Vorschau des Jahresrückblicks frei)', () => {
     expect(featureForPath('/api/missions/12/bingo')).toBe('missions.bingo')
     expect(featureForPath('/api/bingo/me')).toBe('missions.bingo')
+    expect(featureForPath('/api/clan-wishes')).toBe('portal.wunschwand')
+    expect(featureForPath('/api/clan-wishes/12')).toBe('portal.wunschwand')
+    expect(featureForPath('/api/admin/clan-wishes')).toBeNull()
     expect(featureForPath('/api/admin/bingo')).toBeNull()
     expect(featureForPath('/api/missions/12/gallery?x=1')).toBe('missions.gallery')
     expect(featureForPath('/api/gallery/5')).toBe('missions.gallery')
