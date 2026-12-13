@@ -1,28 +1,17 @@
 <script setup lang="ts">
 /*
- * Dashboard-Karte der Wunschwand (WUN-51): „Wunsch droppen“ als kompakte Eingabe (eine Zeile, Thema und Optionen beim
- * Hineinklicken) und darunter „Gerade gewünscht“, die meistunterstützten offenen Wünsche mit +1 direkt hier.
+ * Dashboard-Karte der Wunschwand (WUN-51, Variante C): „Gerade gewünscht“ mit den drei meistunterstützten offenen
+ * Wünschen (+1 direkt hier), Knopf „+ Wunsch“ für den Dialog und ein Hinweis, wenn die Leitung in den letzten
+ * 14 Tagen auf eigene Wünsche geantwortet hat.
  */
-import { apiError } from '~/utils/format'
 import { clanWishVariant } from '~/utils/clan-wishes'
 
 const { data, refresh } = useFetch('/api/clan-wishes/top', { key: 'dash-clan-wishes', server: false })
-const toast = useToast()
-const busy = ref<number | null>(null)
+const composing = ref(false)
 
-async function vote(id: number, on: boolean) {
-  if (busy.value) return
-  busy.value = id
-  try {
-    await $fetch(`/api/clan-wishes/${id}`, { method: 'POST', body: { action: 'vote', on } })
-    await refresh()
-  }
-  catch (e) {
-    toast.add({ title: apiError(e).message, color: 'error' })
-  }
-  finally {
-    busy.value = null
-  }
+async function created(id: number) {
+  composing.value = false
+  await navigateTo(`/portal/wunschwand#wunsch-${id}`)
 }
 </script>
 
@@ -30,61 +19,73 @@ async function vote(id: number, on: boolean) {
   <EuCard
     v-if="data"
     aria-label="Wunschwand"
-    class="flex flex-col gap-3 px-5 pt-3 pb-3.5"
+    class="flex flex-col gap-2.5 px-5 pt-3 pb-3.5"
     data-testid="dash-clanwish"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
       <EuLabel class="text-ink-muted">
-        WUNSCH DROPPEN
+        GERADE GEWÜNSCHT
       </EuLabel>
-      <NuxtLink
-        to="/portal/wunschwand"
-        class="font-mono text-[11px] tracking-[0.08em] text-accent-text no-underline"
-      >{{ data.open }} OFFEN · WUNSCHWAND <EuGlyph name="arrow-right" /></NuxtLink>
+      <EuButton
+        size="s"
+        variant="secondary"
+        data-testid="dash-clanwish-new"
+        @click="composing = true"
+      >
+        + Wunsch
+      </EuButton>
     </div>
-    <ClanwishCompose
-      compact
+    <ul
+      v-if="data.wishes.length"
+      class="m-0 flex list-none flex-col gap-1.5 p-0"
+    >
+      <li
+        v-for="w in data.wishes"
+        :key="w.id"
+        class="flex items-center gap-2.5"
+        data-testid="dash-clanwish-item"
+      >
+        <ClanwishVote
+          :wish="w"
+          size="row"
+          @changed="refresh()"
+        />
+        <NuxtLink
+          :to="`/portal/wunschwand#wunsch-${w.id}`"
+          class="min-w-0 flex-1 truncate text-[13.5px] text-ink no-underline hover:text-accent-text"
+        >{{ w.text }}</NuxtLink>
+        <EuChip
+          v-if="w.status !== 'new'"
+          size="s"
+          :variant="clanWishVariant(w.status)"
+        >
+          {{ w.statusLabel }}
+        </EuChip>
+      </li>
+    </ul>
+    <p
+      v-else
+      class="m-0 text-[13px] text-ink-dim"
+    >
+      Gerade ist kein Wunsch offen. Schreib den ersten!
+    </p>
+    <NuxtLink
+      v-if="data.answered"
+      to="/portal/wunschwand"
+      class="rounded-sm bg-accent-soft px-2.5 py-2 text-[13px] text-accent-text no-underline"
+      data-testid="dash-clanwish-answered"
+    ><b>{{ data.answered }}</b> {{ data.answered === 1 ? 'deiner Wünsche hat' : 'deiner Wünsche haben' }} eine Antwort der Leitung <EuGlyph name="arrow-right" /></NuxtLink>
+    <NuxtLink
+      to="/portal/wunschwand"
+      class="self-end font-mono text-[11px] tracking-[0.08em] text-accent-text no-underline"
+    >{{ data.open }} OFFEN · WUNSCHWAND <EuGlyph name="arrow-right" /></NuxtLink>
+    <ClanwishComposeDialog
+      v-if="composing"
       :topics="data.topics"
       :anonymous="data.anonymous"
       :left="data.left"
-      @created="refresh()"
+      @close="composing = false"
+      @created="created"
     />
-    <template v-if="data.wishes.length">
-      <EuLabel class="mt-1 text-ink-dim">
-        GERADE GEWÜNSCHT
-      </EuLabel>
-      <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-        <li
-          v-for="w in data.wishes"
-          :key="w.id"
-          class="flex items-center gap-3 rounded-md border border-line bg-bg px-2.5 py-2"
-          data-testid="dash-clanwish-item"
-        >
-          <button
-            type="button"
-            class="flex min-h-9 min-w-12 cursor-pointer flex-col items-center justify-center rounded-md border border-line-strong bg-transparent px-2 font-mono text-[12px] font-medium text-ink-muted hover:border-accent aria-pressed:border-transparent aria-pressed:bg-accent-soft aria-pressed:text-accent-text disabled:cursor-default disabled:opacity-60"
-            :aria-pressed="w.voted"
-            :disabled="w.mine || busy === w.id"
-            :title="w.mine ? 'Eigener Wunsch' : (w.voted ? '+1 zurücknehmen' : 'Wunsch unterstützen')"
-            data-testid="dash-clanwish-vote"
-            @click="vote(w.id, !w.voted)"
-          >
-            <EuGlyph name="chevron-up" />
-            <span>{{ w.votes }}</span>
-          </button>
-          <NuxtLink
-            :to="`/portal/wunschwand#wunsch-${w.id}`"
-            class="min-w-0 flex-1 truncate text-[14px] text-ink no-underline hover:text-accent-text"
-          >{{ w.text }}</NuxtLink>
-          <EuChip
-            v-if="w.status !== 'new'"
-            size="s"
-            :variant="clanWishVariant(w.status)"
-          >
-            {{ w.statusLabel }}
-          </EuChip>
-        </li>
-      </ul>
-    </template>
   </EuCard>
 </template>

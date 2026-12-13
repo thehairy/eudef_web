@@ -48,43 +48,51 @@ test.describe('Wunschwand', () => {
       await expect(page.getByTestId('clanwish-button')).toBeHidden()
       await page.goto('/portal/wunschwand?neu')
     }
-    await expect(page).toHaveURL(/\/portal\/wunschwand\?neu/)
-    await expect(page.getByTestId('clanwish-compose').getByTestId('clanwish-text')).toBeFocused()
-    await page.getByTestId('clanwish-text').fill(text)
-    await page.getByTestId('clanwish-topic-missionen').click()
-    await page.getByTestId('clanwish-anon').click()
-    await page.getByTestId('clanwish-send').click()
-    const mine = page.locator('[id^="wunsch-"]').filter({ hasText: text })
-    await expect(mine).toBeVisible()
-    await expect(mine.getByTestId('clanwish-author')).toHaveText(fan.callsign)
-    await expect(mine.getByTestId('clanwish-vote')).toBeDisabled()
-    await shot(page, '1-wand-mitglied', v)
+    // ?neu öffnet den Dialog „Neuer Wunsch“ mit Fokus in der Eingabe
+    const compose = page.getByTestId('clanwish-compose-dialog')
+    await expect(compose.getByTestId('clanwish-text')).toBeFocused()
+    await compose.getByTestId('clanwish-text').fill(text)
+    await compose.getByTestId('clanwish-topic-missionen').click()
+    await compose.getByTestId('clanwish-anon').click()
+    await compose.getByTestId('clanwish-send').click()
+    // danach öffnet sich der neue Wunsch rechts in der Schublade
+    const detail = page.getByTestId('clanwish-detail')
+    await expect(detail.getByTestId('clanwish-text-view')).toHaveText(text)
+    await expect(detail.getByTestId('clanwish-author')).toHaveText(fan.callsign)
+    await expect(detail.getByTestId('clanwish-vote')).toBeDisabled()
+    await expect(page).toHaveURL(/#wunsch-\d+$/)
+    await detail.getByTestId('clanwish-detail-close').click()
+    await expect(detail).toBeHidden()
+    const row = page.getByTestId('clanwish-item').filter({ hasText: text })
+    await expect(row).toBeVisible()
+    await shot(page, '1-liste', v)
 
-    // Verwaltung in eigenem Browser: sieht den Namen trotz „Anonym“, +1, Kommentar, Stand + Antwort
+    // Verwaltung in eigenem Browser: sieht den Namen trotz „Anonym“, +1 aus der Liste, Kommentar, Stand + Antwort
     const ctx = await browser.newContext({ ...info.project.use, baseURL: info.project.use.baseURL })
     const boss = await ctx.newPage()
     try {
       await login(boss, 'wallboss', info)
       await boss.goto('/portal/wunschwand')
-      const card = boss.locator('[id^="wunsch-"]').filter({ hasText: text })
+      const item = boss.getByTestId('clanwish-item').filter({ hasText: text })
+      await item.getByTestId('clanwish-vote').click()
+      await expect(item.getByTestId('clanwish-votes')).toHaveText('1')
+      await item.getByTestId('clanwish-open').click()
+      const card = boss.getByTestId('clanwish-detail')
       await expect(card.getByTestId('clanwish-author')).toHaveText(fan.callsign)
-      await card.getByTestId('clanwish-vote').click()
-      await expect(card.getByTestId('clanwish-votes')).toHaveText('1')
-      await card.getByTestId('clanwish-comments-toggle').click()
+      await expect(card.getByTestId('clanwish-vote')).toHaveAttribute('aria-pressed', 'true')
       await card.getByTestId('clanwish-comment-input').fill('Gute Idee, nehmen wir mit')
       await card.getByTestId('clanwish-comment-send').click()
       await expect(card.getByTestId('clanwish-comments')).toContainText('Gute Idee, nehmen wir mit')
+      await shot(boss, '2-detail', v)
       await card.getByTestId('clanwish-manage').click()
       const dlg = boss.getByTestId('clanwish-manage-dialog')
       await dlg.getByTestId('clanwish-manage-status').selectOption('plan')
       await dlg.getByTestId('clanwish-manage-answer').fill('Ab Januar einmal im Monat.')
       await expect(dlg.getByTestId('clanwish-manage-preview')).toContainText('genau eine Glocken-Nachricht')
-      await shot(boss, '2-verwalten', v)
       await dlg.getByTestId('clanwish-manage-save').click()
       await expect(dlg).toBeHidden()
-      // „Geplant“ steht im eigenen Reiter
-      await boss.getByTestId('clanwish-tab-plan').click()
       await expect(card.getByTestId('clanwish-status')).toHaveText(/Geplant/i)
+      await expect(card.getByTestId('clanwish-steps').locator('[aria-current=step]')).toHaveText(/Geplant/i)
 
       if (v === 1) {
         // Adminpanel › Personal › Wunschwand: Eingang + Einstellungen (nur das harmlose Tageslimit, der Handy-Lauf
@@ -92,7 +100,7 @@ test.describe('Wunschwand', () => {
         await boss.goto('/portal/admin/wunschwand')
         await boss.getByTestId('clanwish-admin-tab-plan').click()
         await expect(boss.getByTestId('clanwish-admin-inbox')).toContainText(text)
-        await shot(boss, '4-adminpanel', v)
+        await shot(boss, '5-adminpanel', v)
         await boss.getByTestId('clanwish-set-perday').fill('7')
         await boss.getByTestId('clanwish-set-save').click()
         await expect(boss.getByText('Wunschwand gespeichert', { exact: true })).toBeVisible()
@@ -104,15 +112,25 @@ test.describe('Wunschwand', () => {
       await ctx.close()
     }
 
-    // Mitglied: Antwort an der Wand, Stand „Geplant“, Dashboard-Karte
+    // Mitglied: Antwort im Reiter „Geplant“; Pinnwand mit Top-Wünschen, Ansicht bleibt nach Neuladen
     await page.reload()
     await page.getByTestId('clanwish-tab-plan').click()
-    await expect(mine.getByTestId('clanwish-answer')).toContainText('Ab Januar einmal im Monat.')
+    await expect(row).toContainText('Ab Januar einmal im Monat.')
+    await page.getByTestId('clanwish-view-board').click()
+    await expect(page.getByTestId('clanwish-top').filter({ hasText: text })).toBeVisible()
+    await page.reload()
+    await expect(page.getByTestId('clanwish-view-board')).toHaveAttribute('aria-pressed', 'true')
+    await shot(page, '3-pinnwand', v)
+    await page.getByTestId('clanwish-view-list').click()
+
+    // Dashboard-Karte: Top-Liste, Hinweis auf die Antwort, „+ Wunsch“ öffnet den Dialog
     await page.goto('/portal')
     const dash = page.getByTestId('dash-clanwish')
-    await expect(dash).toBeVisible()
     await expect(dash.getByTestId('dash-clanwish-item').filter({ hasText: text })).toBeVisible()
-    await shot(page, '3-dashboard', v)
+    await expect(dash.getByTestId('dash-clanwish-answered')).toBeVisible()
+    await shot(page, '4-dashboard', v)
+    await dash.getByTestId('dash-clanwish-new').click()
+    await expect(page.getByTestId('clanwish-compose-dialog')).toBeVisible()
 
     if (v === 1) {
       const { db: db2, pool: pool2 } = openDb(url)

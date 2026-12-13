@@ -141,18 +141,19 @@ export async function clanWishWall(db: Db, viewer: ClanWishViewer) {
   }
 }
 
-/** Dashboard: die meistunterstützten offenen Wünsche und die eigenen mit neuer Antwort */
-export async function clanWishTop(db: Db, viewer: ClanWishViewer, limit = 4) {
+/** Dashboard: die meistunterstützten offenen Wünsche, Zahl offener Wünsche und eigener mit frischer Antwort */
+export async function clanWishTop(db: Db, viewer: ClanWishViewer, limit = 3) {
   const votes = sql<number>`(select count(*) from ${s.clanWishVote} where ${s.clanWishVote.wishId} = ${s.clanWish.id})`
   const rows = await db.select().from(s.clanWish)
     .where(and(inArray(s.clanWish.status, ['new', 'talk', 'plan']), eq(s.clanWish.hidden, false)))
     .orderBy(desc(votes), desc(s.clanWish.createdAt))
     .limit(limit)
-  const [views, open, settings, today] = await Promise.all([
+  const [views, open, settings, today, answered] = await Promise.all([
     rowsToViews(db, viewer, rows),
     db.select({ n: count() }).from(s.clanWish).where(and(inArray(s.clanWish.status, ['new', 'talk', 'plan']), eq(s.clanWish.hidden, false))),
     loadClanWishSettings(db),
     db.select({ n: count() }).from(s.clanWish).where(and(eq(s.clanWish.authorId, viewer.id), gte(s.clanWish.createdAt, new Date(Date.now() - DAY)))),
+    db.select({ n: count() }).from(s.clanWish).where(and(eq(s.clanWish.authorId, viewer.id), gte(s.clanWish.answeredAt, new Date(Date.now() - 14 * DAY)))),
   ])
   return {
     wishes: views.map(v => ({ id: v.id, text: v.text, votes: v.votes, voted: v.voted, mine: v.mine, status: v.status, statusLabel: v.statusLabel })),
@@ -160,6 +161,8 @@ export async function clanWishTop(db: Db, viewer: ClanWishViewer, limit = 4) {
     topics: settings.topics,
     anonymous: settings.anonymous,
     left: Math.max(0, settings.perDay - Number(today[0]?.n ?? 0)),
+    /** eigene Wünsche mit Antwort der Leitung in den letzten 14 Tagen */
+    answered: Number(answered[0]?.n ?? 0),
   }
 }
 
