@@ -40,6 +40,8 @@ export type RuleConditionKind
     | { kind: 'roleEvents', roleId: number, count: number }
   /** Anzahl Einsätze in Rollen dieses Bereichs (gutgeschriebene Teilnahmen, ohne Weitergaben) */
     | { kind: 'areaEvents', areaId: number, count: number }
+  /** Skill oder Abzeichen im Skilltree (LMS) abgeschlossen, ohne Meilenstein dazwischen (WUN-52); `name` = Name im LMS */
+    | { kind: 'lms', projectId: string, item: 'skill' | 'badge', ref: string, name: string }
 
 /** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter; `or` = mit der vorigen per ODER verknüpft */
 export type RuleCondition = RuleConditionKind & { or?: boolean }
@@ -205,6 +207,7 @@ export function ruleConditionText(c: RuleCondition, labels: RuleLabels): string 
   if (c.kind === 'areaHours') return `mind. ${fmtH(c.hours)} ${c.type === 'training' ? 'Ausbildungszeit' : 'Einsatzzeit'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
   if (c.kind === 'roleEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} als ${labels.role(c.roleId)}`
   if (c.kind === 'areaEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
+  if (c.kind === 'lms') return `Skilltree-${c.item === 'badge' ? 'Abzeichen' : 'Skill'} „${c.name || c.ref}“`
   return `Meilenstein „${labels.milestone?.(c.milestoneId) ?? 'Unbekannter Meilenstein'}“`
 }
 
@@ -252,12 +255,17 @@ export interface TrainingProgress {
   roleEvents?: ReadonlyMap<number, number>
   /** Gutgeschriebene Einsätze je Bereich der Rolle (fehlt = 0) */
   areaEvents?: ReadonlyMap<number, number>
+  /** Im Skilltree erreichte Skills/Abzeichen, Schlüssel `lmsKey` (fehlt = keine) */
+  lms?: ReadonlySet<string>
 }
+
+/** Schlüssel eines Skills/Abzeichens im Skilltree für `TrainingProgress.lms` */
+export const lmsKey = (projectId: string, item: 'skill' | 'badge', ref: string) => `${projectId}|${item}|${ref}`
 
 /** Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1) */
 export function conditionProgress(c: RuleCondition, p: TrainingProgress): { have: number, need: number, met: boolean } {
-  if (c.kind === 'milestone') {
-    const ok = p.milestones.has(c.milestoneId)
+  if (c.kind === 'milestone' || c.kind === 'lms') {
+    const ok = c.kind === 'milestone' ? p.milestones.has(c.milestoneId) : !!p.lms?.has(lmsKey(c.projectId, c.item, c.ref))
     return { have: ok ? 1 : 0, need: 1, met: ok }
   }
   if (c.kind === 'roleEvents' || c.kind === 'areaEvents') {

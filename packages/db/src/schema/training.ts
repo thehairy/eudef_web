@@ -35,7 +35,7 @@ export const memberMilestone = mysqlTable('member_milestone', {
   createdAt: createdAt(),
 }, t => [primaryKey({ columns: [t.memberId, t.milestoneId] }), index('member_milestone_milestone_idx').on(t.milestoneId)])
 
-export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events', 'area_events'] as const
+export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events', 'area_events', 'lms'] as const
 
 /**
  * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter):
@@ -52,10 +52,32 @@ export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
   areaId: fk().references(() => area.id),
   milestoneId: fk().references(() => milestone.id),
   hours: hours(),
+  /**
+   * `lms` (WUN-52): Skill oder Abzeichen im Skilltree abgeschlossen, ohne Meilenstein dazwischen. Projekt + Art + ID im
+   * LMS, Name zum Anzeigen (Stand beim Anlegen). Erreicht wird es über `member_lms_achievement`.
+   */
+  lmsProjectId: varchar({ length: 128 }),
+  lmsKind: mysqlEnum(['badge', 'skill']),
+  lmsRef: varchar({ length: 128 }),
+  lmsName: varchar({ length: 256 }),
   /** Verknüpfung mit der vorigen Bedingung: ODER statt UND (UND bindet stärker: A und B oder C = (A und B) oder C) */
   orBefore: flag(),
   sort: sortOrder(),
 }, t => [index('unlock_rule_condition_rule_idx').on(t.ruleId)])
+
+/**
+ * Im Skilltree erreichte Skills/Abzeichen, die eine bedingte Freigabe direkt abfragt (WUN-52). Der Job
+ * `skilltree:milestones` trägt sie ein, sobald das verknüpfte Konto sie im LMS erreicht hat; bleibt danach stehen
+ * (wie ein Meilenstein), auch wenn das LMS es zurücknimmt.
+ */
+export const memberLmsAchievement = mysqlTable('member_lms_achievement', {
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  lmsProjectId: varchar({ length: 128 }).notNull(),
+  lmsKind: mysqlEnum(['badge', 'skill']).notNull(),
+  lmsRef: varchar({ length: 128 }).notNull(),
+  achievedOn: day().notNull(),
+  createdAt: createdAt(),
+}, t => [primaryKey({ name: 'member_lms_achievement_pk', columns: [t.memberId, t.lmsProjectId, t.lmsKind, t.lmsRef] })])
 
 /**
  * Vom Ausbildungscenter vergebene Freigabe: höchste Stufe, die das Portal einem Mitglied für eine Rolle schon einmal

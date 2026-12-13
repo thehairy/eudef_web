@@ -119,8 +119,9 @@ export function toUnlockRules(
 }
 
 /** Bedingung aus unlock_rule_condition; unvollständige Zeilen (sollte es nicht geben) fallen weg */
-export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelect, 'kind' | 'roleId' | 'areaId' | 'milestoneId' | 'hours' | 'orBefore'>): RuleCondition | null {
+export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelect, 'kind' | 'roleId' | 'areaId' | 'milestoneId' | 'hours' | 'orBefore'> & Partial<Pick<typeof s.unlockRuleCondition.$inferSelect, 'lmsProjectId' | 'lmsKind' | 'lmsRef' | 'lmsName'>>): RuleCondition | null {
   const or = c.orBefore ? { or: true } : {}
+  if (c.kind === 'lms') return c.lmsProjectId && c.lmsKind && c.lmsRef ? { kind: 'lms', projectId: c.lmsProjectId, item: c.lmsKind, ref: c.lmsRef, name: c.lmsName ?? c.lmsRef, ...or } : null
   if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0), ...or }
   if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId, ...or }
   if (c.kind === 'role_events') return c.roleId == null ? null : { kind: 'roleEvents', roleId: c.roleId, count: Math.round(Number(c.hours ?? 0)), ...or }

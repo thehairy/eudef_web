@@ -729,6 +729,13 @@
       "when": 1797169453786,
       "tag": "0107_rank_candidate_played",
       "breakpoints": true
+    },
+    {
+      "idx": 108,
+      "version": "5",
+      "when": 1797170329808,
+      "tag": "0108_lms_skill_condition",
+      "breakpoints": true
     }
   ]
 }
