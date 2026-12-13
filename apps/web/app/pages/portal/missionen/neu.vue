@@ -9,7 +9,7 @@
  * Termin, UPs und Anmeldestart; Zeus und Missionsbauer sind wie bei einer neuen Mission man selbst.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
+import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, limitsAdvisory, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -279,7 +279,9 @@ function addGroup(e: Event) {
 const roleName = (id: number) => lists.value?.roles.find(r => r.id === id)?.name ?? '?'
 const active = computed(() => groups.value.filter(g => g.mode !== 'off'))
 const slotCount = computed(() => ({ on: active.value.filter(g => g.mode === 'on').reduce((n, g) => n + g.slots.length, 0), demand: active.value.filter(g => g.mode === 'on_demand').reduce((n, g) => n + g.slots.length, 0) }))
-const warnings = computed(() => (lists.value && !limitsOverridden.value ? checkLimits(active.value, lists.value.limits, roleName) : []))
+/** Offduty (WUN-41): Begrenzungen nur als Hinweis, ohne Sperre und ohne Genehmigung */
+const advisory = computed(() => limitsAdvisory(details.value.type))
+const warnings = computed(() => (lists.value && (advisory.value || !limitsOverridden.value) ? checkLimits(active.value, lists.value.limits, roleName) : []))
 const issues = computed(() => {
   if (!lists.value) return []
   const ref = lists.value.teamSets.find(t => t.id === teamSetId.value)?.groups ?? null
@@ -288,7 +290,7 @@ const issues = computed(() => {
     roleName,
     areaName: id => lists.value?.areas.find(a => a.id === id)?.code ?? '–',
     stdArea: id => lists.value?.roles.find(r => r.id === id)?.areaId ?? 0,
-  }, limitsFree.value), canApprove.value && limitsFree.value ? [LIMITS_FREE_KEY] : null).fresh
+  }, limitsFree.value, advisory.value), canApprove.value && limitsFree.value ? [LIMITS_FREE_KEY] : null).fresh
 })
 const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v: 'off', l: 'Aus' }] as const
 
@@ -296,7 +298,7 @@ const MODES = [{ v: 'on', l: 'Aktiv' }, { v: 'on_demand', l: 'Bei Bedarf' }, { v
 const errors = computed(() => [
   ...missionRequiredErrors({ title: details.value.title, map: details.value.mapId ? 'x' : details.value.mapName, date: details.value.date, end: details.value.end }),
   ...(details.value.zeusIds.length ? [] : ['Hauptzeus fehlt.']),
-  ...(warnings.value.some(w => w.max) ? ['Begrenzung überschritten. Zum Überschreiten oben „Slotlimits überschreiten“ anhaken, dann geht die Mission zur Genehmigung.'] : []),
+  ...(!advisory.value && warnings.value.some(w => w.max) ? ['Begrenzung überschritten. Zum Überschreiten oben „Slotlimits überschreiten“ anhaken, dann geht die Mission zur Genehmigung.'] : []),
 ])
 const busy = ref(false)
 /** Kommentar für die Genehmigung (nur wenn die Slotliste eine braucht) */
@@ -485,18 +487,21 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               show-fixed
               :fixed-count="fixedCount"
               :can-approve="canApprove"
+              :advisory="advisory"
             />
             <EuNotice
               v-for="(w, n) in warnings"
               :key="n"
-              :variant="w.max ? 'danger' : 'warn'"
+              :variant="advisory ? 'info' : w.max ? 'danger' : 'warn'"
             >
               <EuGlyph
-                v-if="w.max"
+                v-if="w.max && !advisory"
                 name="x"
               /><template v-else>
                 !
-              </template> {{ w.text }}<template v-if="w.max">
+              </template> {{ w.text }}<template v-if="advisory">
+                · Offduty: nur zur Info, keine Genehmigung nötig.
+              </template><template v-else-if="w.max">
                 · Mehr Slots? Oben „Slotlimits überschreiten“ anhaken, die Mission geht dann zur Genehmigung.
               </template>
             </EuNotice>

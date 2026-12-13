@@ -11,6 +11,8 @@ export type ZeusReviewData = {
   fixedMoves?: string[]
   review: { deleted: Item[], switchedOff: Item[], changed: Item[], added: Item[], other: number, notes?: { groupKey: string, group: string, text: string }[], announcement: string }
   limitErrors: string[]
+  /** Offduty: Verstöße gegen Begrenzungen nur als Hinweis */
+  limitHints?: string[]
   needsApproval: boolean
   approvalIssues: string[]
 }
@@ -113,6 +115,14 @@ const teams = computed(() => {
       variant="danger"
     >
       Begrenzung überschritten: {{ data.limitErrors.join('; ') }}
+    </EuNotice>
+    <EuNotice
+      v-if="data.limitHints?.length"
+      variant="info"
+      title="Hinweis: Abweichung von den Slotlimits"
+      data-testid="limit-hints"
+    >
+      {{ data.limitHints.join(' · ') }} – bei Offdutys nur zur Info, keine Genehmigung nötig.
     </EuNotice>
     <EuNotice
       v-if="data.needsApproval"

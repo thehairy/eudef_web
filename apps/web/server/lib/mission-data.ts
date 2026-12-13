@@ -5,7 +5,7 @@
  */
 import { asc, desc, eq, inArray, loadSlotList, schema as s, type StoredGroup } from '@eudef/db'
 import {
-  type ApprovalContext, approvalIssues, type AreaInfo, type Assignment, berlinDate, deriveUnlock, type GroupDef, isOnLeave,
+  type ApprovalContext, approvalIssues, type AreaInfo, type Assignment, berlinDate, deriveUnlock, type GroupDef, isOnLeave, limitsAdvisory,
   pendingState, type PendingState, type SignupStatus, type SlotLimit, slotKey, Slotting, type UnlockCode, type UnlockContext,
   parseLevels, type RuleCondition, type UnlockRule, upsPassed,
 } from '@eudef/domain'
@@ -273,7 +273,7 @@ export function signupOf(st: MissionState, memberId: number): SignupStatus | nul
 }
 
 export function missionPending(st: MissionState, master: MissionMaster): PendingState {
-  const issues = approvalIssues(st.groups, st.m.limitsOverridden, st.ref, approvalContext(master), st.m.limitsFree)
+  const issues = approvalIssues(st.groups, st.m.limitsOverridden, st.ref, approvalContext(master), st.m.limitsFree, limitsAdvisory(st.m.type))
   return pendingState(issues, st.approval?.approvedKeys ?? null)
 }
 

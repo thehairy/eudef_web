@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  approvalIssues, type EventType, LIMITS_FREE_KEY, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
+  approvalIssues, type EventType, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
   defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio,
 } from '@eudef/domain'
@@ -183,8 +183,10 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
   assertMissionType(v, input.type)
   // Überschreiten und „Spezialevent ohne Slotlimits“ darf jeder Ersteller setzen; echte Verstöße bzw. das Spezialevent
   // werden genehmigt (approvalIssues). „Spezialevent“ schließt das Überschreiten ein
-  const limitsFree = input.limitsFree === true
-  const limitsOverridden = input.limitsOverridden || limitsFree
+  // Offduty (WUN-41): Begrenzungen nur als Hinweis, beide Schalter entfallen
+  const advisory = limitsAdvisory(input.type)
+  const limitsFree = !advisory && input.limitsFree === true
+  const limitsOverridden = !advisory && (input.limitsOverridden || limitsFree)
   const block = await aarBlock(db, v.id, now)
   if (block) throw new ServiceError(`Dein AAR zu „${block.title}“ ist überfällig. Erst den AAR veröffentlichen, dann eine neue Mission anlegen.`, 409)
   const d = dates(input, await loadMissionSettings(db))
@@ -206,7 +208,7 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
       const ref = input.teamSetId ? await loadSlotList(tx, { teamSetId: input.teamSetId }) : null
       // Wer selbst genehmigen darf, braucht für „Ohne Genehmigung“ keinen Genehmigungsschritt
       const preApproved = limitsFree && v.permissions.includes('mission.approve') ? [LIMITS_FREE_KEY] : []
-      const ps = pendingState(approvalIssues(groups, limitsOverridden, ref, approvalContext(master), limitsFree), preApproved)
+      const ps = pendingState(approvalIssues(groups, limitsOverridden, ref, approvalContext(master), limitsFree, advisory), preApproved)
       // Ohne Abweichung gilt die Liste als genehmigt (leere Schlüssel), sonst wartet sie
       const status = ps.pending ? 'pending_approval' : 'published'
       const values = {
