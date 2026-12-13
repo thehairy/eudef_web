@@ -129,6 +129,61 @@ export function compareByRank(a: Sortable, b: Sortable): number {
   return b.rankKey - a.rankKey || a.callsign.localeCompare(b.callsign, 'de')
 }
 
+/* ------------------------------------------------------------------ Spalten-Sortierung der Mitgliederliste (WUN-57) */
+
+export type MemberSortKey = 'name' | 'rank' | 'career' | 'posts' | 'orgUnit' | 'status' | 'lastActive'
+export interface MemberSort { key: MemberSortKey, dir: 'asc' | 'desc' }
+
+/** Klick auf einen Spaltenkopf: aufsteigend → absteigend → Standardsortierung (null) */
+export function nextMemberSort(current: MemberSort | null, key: MemberSortKey): MemberSort | null {
+  if (current?.key !== key) return { key, dir: 'asc' }
+  return current.dir === 'asc' ? { key, dir: 'desc' } : null
+}
+
+export interface MemberSortRow extends Sortable {
+  /** Laufbahn-Reihenfolge (Laufbahnen in Rangfolge), null ohne Laufbahn */
+  careerSort: number | null
+  posts: readonly string[]
+  /** Reihenfolge der OE im Organigramm, null = ohne Zuordnung */
+  orgUnitSort: number | null
+  status: MemberStatus
+  lastActiveOn: string | null
+}
+
+/** Status in der Reihenfolge der Filter (Aktiv, Anwärter, Urlaub, Inaktiv, Ausgeklammert, Entlassen) */
+const STATUS_ORDER = MEMBER_FILTERS.map(f => f.key as string)
+
+const sortValue: Record<MemberSortKey, (r: MemberSortRow) => string | number | null> = {
+  name: r => r.callsign,
+  rank: r => (r.rankKey < 0 ? null : r.rankKey),
+  career: r => r.careerSort,
+  posts: r => r.posts.join(', ') || null,
+  orgUnit: r => r.orgUnitSort,
+  status: r => STATUS_ORDER.indexOf(r.status),
+  lastActive: r => r.lastActiveOn,
+}
+
+/**
+ * Mitgliederliste nach einer Spalte sortieren. Rang und Laufbahn nach Wichtigkeit (Rangfolge bzw. Reihenfolge der
+ * Laufbahnen), Aufsteigend = niedrigster zuerst. Leere Werte (kein Rang, kein Posten …) stehen in beiden Richtungen
+ * unten. Bei Gleichstand und ohne Sortierung gilt die Standardreihenfolge: höchster Rang zuerst, dann Callsign.
+ */
+export function sortMembers<T extends MemberSortRow>(rows: readonly T[], sort: MemberSort | null): T[] {
+  if (!sort) return [...rows].sort(compareByRank)
+  const get = sortValue[sort.key]
+  const dir = sort.dir === 'asc' ? 1 : -1
+  return [...rows].sort((a, b) => {
+    const va = get(a)
+    const vb = get(b)
+    if (va === null || vb === null) {
+      if (va !== vb) return va === null ? 1 : -1
+      return compareByRank(a, b)
+    }
+    const c = typeof va === 'string' ? va.localeCompare(vb as string, 'de') : va - (vb as number)
+    return c * dir || compareByRank(a, b)
+  })
+}
+
 /* ------------------------------------------------------------------ Dienstposten-Voraussetzungen */
 
 export interface PostRequirement {

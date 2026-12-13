@@ -96,6 +96,8 @@ export interface Person {
   callsign: string
   careerId: number | null
   career: string | null
+  /** Reihenfolge der Laufbahn (Laufbahnen in Rangfolge), null ohne Laufbahn */
+  careerSort: number | null
   rankId: number | null
   rankKey: number
   orgUnitId: number | null
@@ -133,6 +135,7 @@ export async function loadPeople(db: Db, opts: { ids?: number[], today?: string,
     callsign: s.member.callsign,
     careerId: s.member.careerId,
     career: s.career.name,
+    careerSort: s.career.sort,
     rankId: s.member.rankId,
     orgUnitId: s.member.orgUnitId,
     isSuperuser: s.member.isSuperuser,
@@ -256,6 +259,8 @@ export async function memberList(db: Db, opts: { today?: string } = {}) {
   const ranks = await loadRanks(db)
   const [people, units, staffOf] = await Promise.all([loadPeople(db, { ...opts, ranks }), loadOrgUnits(db), staffBadges(db)])
   const unitById = new Map(units.map(u => [u.id, u]))
+  const unitIndex = new Map(units.map((u, i) => [u.id, i]))
+  const unitSort = (u: OrgUnitRow | undefined) => (u && u.kind !== 'unassigned' ? unitIndex.get(u.id)! : null)
   return people
     .sort(compareByRank)
     .map(p => ({
@@ -264,8 +269,11 @@ export async function memberList(db: Db, opts: { today?: string } = {}) {
       rank: rankView(p.rankId ? ranks.byId.get(p.rankId) : null),
       rankKey: p.rankKey,
       career: p.career,
+      careerSort: p.careerSort,
       posts: p.posts,
       orgUnit: orgUnitView(p.orgUnitId ? unitById.get(p.orgUnitId) : units.find(u => u.kind === 'unassigned')),
+      /** Reihenfolge im Organigramm für die Spalten-Sortierung, null = ohne Zuordnung */
+      orgUnitSort: unitSort(p.orgUnitId ? unitById.get(p.orgUnitId) : undefined),
       staff: staffOf(p.postIds),
       status: p.status,
       lastActiveOn: p.lastActiveOn,
