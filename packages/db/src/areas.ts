@@ -19,6 +19,7 @@ import * as interview from './schema/interview.ts'
 import * as landing from './schema/landing.ts'
 import * as member from './schema/member.ts'
 import * as mission from './schema/mission.ts'
+import * as missionPlan from './schema/mission-plan.ts'
 import * as notification from './schema/notification.ts'
 import * as operation from './schema/operation.ts'
 import * as organisation from './schema/organisation.ts'
@@ -46,6 +47,7 @@ const FILES: readonly [label: string, mod: Record<string, unknown>][] = [
   ['Startseite', landing],
   ['Mitglieder & Akten', member],
   ['Missionen', mission],
+  ['Missionsvorplanung', missionPlan],
   ['Benachrichtigungen', notification],
   ['Einsätze & Stunden', operation],
   ['Organisation', organisation],

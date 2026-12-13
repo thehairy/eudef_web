@@ -55,7 +55,9 @@ const props = withDefaults(defineProps<{
   variant?: 'create' | 'edit'
   /** Funktionen des Nutzers: Ausbildung und Manöver nur mit eigener Funktion (FED-8); fehlt = alle Typen */
   permissions?: readonly string[]
-}>(), { variant: 'create', permissions: undefined })
+  /** Datum aus dem Kalender (WUN-49): fest, ändern nur dort per Verschieben */
+  lockDate?: boolean
+}>(), { variant: 'create', permissions: undefined, lockDate: false })
 
 /* Gesperrte Typen ausblenden; der mitgebrachte Typ (Entwurf, Kopie, bestehende Mission) bleibt sichtbar */
 const initialType = model.value.type
@@ -214,6 +216,8 @@ const warn = computed(() => dlcWarning(model.value.type, model.value.dlcIds.leng
       <EuInput
         v-model="model.date"
         type="date"
+        :disabled="lockDate"
+        :title="lockDate ? 'Datum aus dem Kalender; ändern im Kalender per Verschieben' : undefined"
         data-testid="mission-date"
       />
     </EuField>

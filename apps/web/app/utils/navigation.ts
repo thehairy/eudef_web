@@ -29,6 +29,8 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '02.1', label: 'Meine Vorlagen', to: '/portal/vorlagen', sub: true, anyOf: ['slots.own'] },
   /* Missionsdauer und AAR-Statistik für alle (bis 08.12.2026 Adminpanel › Missionen › AAR-Statistik) */
   { no: '02.2', label: 'Statistik', to: '/portal/statistik', sub: true },
+  /* WUN-49: Kalender zur Missionsvorplanung (alle sehen Genehmigtes und Missionen) */
+  { no: '02.3', label: 'Kalender', to: '/portal/kalender', sub: true },
   { no: '03', label: 'Mitglieder', to: '/portal/mitglieder' },
   { no: '03.1', label: 'Organigramm', to: '/portal/organigramm', sub: true },
   { no: '03.2', label: 'Organisationseinheiten', to: '/portal/oes', sub: true },

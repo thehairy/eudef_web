@@ -7,9 +7,11 @@
  * Seite; die Entwürfe stehen unter „Missionen“ und werden beim Veröffentlichen gelöscht.
  * Mit ?kopie=<id> wird eine bestehende Portal-Mission (z. B. eine alte) als neuer Entwurf übernommen: alles außer
  * Termin, UPs und Anmeldestart; Zeus und Missionsbauer sind wie bei einer neuen Mission man selbst.
+ * „0 · Aus dem Kalender“ (WUN-49, auch per ?plan=<id> vom Kalender): ein genehmigter eigener Kalendereintrag füllt die
+ * Eckdaten, das Datum ist dann gebunden; ohne Eintrag kommt nur ein Hinweis bei Sperrtag oder Überschneidung.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, limitsAdvisory, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
+import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, germanDay, limitsAdvisory, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -67,10 +69,30 @@ function pickSet(e: Event) {
   }
   useSet(id)
 }
+/* WUN-49 „0 · Aus dem Kalender“: genehmigter eigener Kalendereintrag füllt die Eckdaten, das Datum bleibt daran gebunden */
+type OpenPlan = { id: number, day: string, start: string, end: string, type: DetailsModel['type'], title: string, mainZeusId: number | null, builderId: number | null, mapId: number | null, mapName: string, loadoutId: number | null, zeus: string, builder: string }
+const planId = ref<number | null>(fromId.value ? null : Number(route.query.plan) || null)
+const { data: planData } = await useFetch<{ plans: OpenPlan[] }>('/api/mission-calendar/mine', { key: 'wizard-plans', immediate: !fromId.value, default: () => ({ plans: [] }) })
+const openPlans = computed(() => planData.value?.plans ?? [])
+const plan = computed(() => openPlans.value.find(p => p.id === planId.value) ?? null)
+function applyPlan(p: OpenPlan) {
+  details.value = {
+    ...details.value,
+    type: p.type, title: p.title, date: p.day, start: p.start, end: p.end,
+    mapId: p.mapId, mapName: p.mapId ? '' : p.mapName, loadoutId: p.loadoutId ?? details.value.loadoutId,
+    zeusIds: p.mainZeusId ? [p.mainZeusId, ...details.value.zeusIds.slice(1).filter(z => z !== p.mainZeusId)] : details.value.zeusIds,
+    builderId: p.builderId ?? details.value.builderId,
+  }
+}
+function pickPlan(e: Event) {
+  const id = Number((e.target as HTMLSelectElement).value) || null
+  planId.value = id
+  if (plan.value) applyPlan(plan.value)
+}
 /* Entwurf fortsetzen (?entwurf=<id>); bei überarbeiteten abgelehnten Missionen gibt es keine Entwürfe */
 const draftId = ref<number | null>(fromId.value ? null : Number(route.query.entwurf) || null)
 const draftMissing = ref(false)
-interface DraftState { details: DetailsModel, teamSetId: number | null, groups: StoredGroup[], limitsOverridden: boolean, limitsFree?: boolean, useFixed: boolean, briefing: Briefing }
+interface DraftState { details: DetailsModel, teamSetId: number | null, groups: StoredGroup[], limitsOverridden: boolean, limitsFree?: boolean, useFixed: boolean, briefing: Briefing, planId?: number | null }
 const draft = draftId.value ? await $fetch(`/api/mission-drafts/${draftId.value}`).catch(() => null) : null
 if (draftId.value && !draft) {
   draftId.value = null
@@ -86,6 +108,7 @@ if (draft && lists.value) {
   limitsFree.value = d.limitsFree ?? false
   useFixed.value = d.useFixed ?? true
   briefing.value = d.briefing ?? {}
+  planId.value = d.planId ?? null
 }
 else if (lists.value && !fromId.value) {
   useSet(lists.value.teamSets.find(t => t.isStandard)?.id ?? lists.value.teamSets.find(t => !t.disabled)?.id ?? null)
@@ -125,8 +148,11 @@ if (sourceId) {
   }
 }
 
+/* Aus dem Kalender gekommen (?plan=<id>): Eckdaten einmal übernehmen (auch über eine Kopie); ein Entwurf hat sie schon */
+if (!draft && plan.value) applyPlan(plan.value)
+if (planId.value && !plan.value && !draft) planId.value = null
 /* Automatisch als Entwurf speichern: 1,5 s nach der letzten Änderung, sofort beim Verlassen der Seite */
-const draftState = (): DraftState => ({ details: details.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixed: useFixed.value, briefing: briefing.value })
+const draftState = (): DraftState => ({ details: details.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixed: useFixed.value, briefing: briefing.value, planId: planId.value })
 let savedSig = JSON.stringify(draftState())
 const draftSaving = ref(false)
 const draftSavedAt = ref<Date | null>(draft ? new Date(draft.updatedAt) : null)
@@ -311,7 +337,7 @@ async function publish() {
   try {
     const r = await $fetch('/api/missions', {
       method: 'POST',
-      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value, approvalNote: issues.value.length ? approvalNote.value : '' },
+      body: { ...detailsBody(details.value), missionId: fromId.value, teamSetId: teamSetId.value, groups: groups.value, limitsOverridden: limitsOverridden.value, limitsFree: limitsFree.value, useFixedHolders: useFixed.value, briefing: briefing.value, draftId: draftId.value, planId: fromId.value ? null : planId.value, approvalNote: issues.value.length ? approvalNote.value : '' },
     })
     published = true
     toast.add({ title: r.pending ? 'Eingereicht – wartet auf Genehmigung.' : 'Mission veröffentlicht.', color: 'success' })
@@ -325,6 +351,20 @@ async function publish() {
   }
 }
 const mapName = computed(() => lists.value?.maps.find(m => m.id === details.value.mapId)?.name ?? details.value.mapName)
+
+/* Ohne Kalendereintrag: Hinweis bei Sperrtag oder Überschneidung im Kalender (WUN-49; blockiert das Anlegen nicht) */
+const slotProblems = ref<string[]>([])
+let slotTimer: ReturnType<typeof setTimeout> | null = null
+watch(() => [planId.value, details.value.date, details.value.start, details.value.end] as const, ([pid, date, start, end]) => {
+  if (slotTimer) clearTimeout(slotTimer)
+  slotProblems.value = []
+  if (import.meta.server || pid || fromId.value || !date || !start || !end) return
+  slotTimer = setTimeout(async () => {
+    const r = await $fetch<{ problems: string[] }>('/api/mission-calendar/check', { query: { day: date, start, end } }).catch(() => null)
+    slotProblems.value = r?.problems ?? []
+  }, 600)
+}, { immediate: true })
+const fmtPlanDay = (d: string) => germanDay(d)
 const dayText = computed(() => (details.value.date ? new Intl.DateTimeFormat('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${details.value.date}T12:00:00Z`)) : '—'))
 /** Mit Ausbildung kommt Schritt 2 dazu, die übrigen rücken eins weiter (wie in der Demo) */
 const step = (n: number) => (details.value.type === 'training' && n >= 2 ? n + 1 : n)
@@ -398,12 +438,77 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
       class="grid grid-cols-[minmax(0,1fr)_340px] items-start gap-5 max-lg:grid-cols-1"
     >
       <div class="flex flex-col gap-5">
+        <EuCard
+          v-if="!fromId"
+          data-testid="wizard-plan"
+        >
+          <template #head>
+            <EuLabel>0 · AUS DEM KALENDER</EuLabel>
+            <EuChip
+              size="s"
+              :variant="plan ? 'free' : 'dim'"
+            >
+              {{ plan ? 'Übernommen' : 'Optional' }}
+            </EuChip>
+          </template>
+          <div class="flex flex-col gap-3 p-5">
+            <EuField
+              label="Kalendereintrag"
+              hint="Deine genehmigten Einträge (Hauptzeus, Bauer oder von dir angelegt), aus denen noch keine Mission entstanden ist."
+            >
+              <EuInput
+                as="select"
+                :value="planId ?? ''"
+                data-testid="wizard-plan-select"
+                @change="pickPlan"
+              >
+                <option value="">
+                  Ohne Kalendereintrag
+                </option>
+                <option
+                  v-for="p in openPlans"
+                  :key="p.id"
+                  :value="p.id"
+                >
+                  {{ fmtPlanDay(p.day) }} {{ p.start }}–{{ p.end }} · {{ p.title }}{{ p.zeus ? ` · ${p.zeus}` : '' }}
+                </option>
+              </EuInput>
+            </EuField>
+            <EuNotice
+              v-if="plan"
+              variant="info"
+              data-testid="wizard-plan-taken"
+            >
+              Übernommen: <b>{{ plan.title }}</b> · {{ fmtPlanDay(plan.day) }} {{ plan.start }}–{{ plan.end }}. Das Datum ist an den
+              Kalender gebunden; ändern geht nur dort (Verschieben oder Tauschen). Nach dem Veröffentlichen zeigt der Kalender die Mission.
+            </EuNotice>
+            <EuNotice
+              v-else-if="slotProblems.length"
+              variant="warn"
+              data-testid="wizard-plan-problems"
+            >
+              Kalender: {{ slotProblems.join(' ') }} Du kannst die Mission trotzdem anlegen; sprich dich besser vorher mit der Vorplanung ab.
+            </EuNotice>
+            <p
+              v-else
+              class="m-0 text-[12.5px] text-ink-muted"
+            >
+              Ohne Kalendereintrag erscheint die Mission trotzdem im
+              <NuxtLink
+                to="/portal/kalender"
+                class="text-accent-text"
+              >Kalender</NuxtLink>.
+              Ist die Zeit dort schon belegt, siehst du hier einen Hinweis.
+            </p>
+          </div>
+        </EuCard>
         <EuCard label="1 · ECKDATEN">
           <div class="p-5">
             <MissionDetailsForm
               v-model="details"
               :lists="lists"
               :permissions="myPermissions"
+              :lock-date="!!plan"
             />
             <div class="mt-5 border-t border-line pt-5">
               <MissionCoverField
