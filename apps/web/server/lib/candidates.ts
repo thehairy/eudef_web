@@ -8,7 +8,7 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s } from '@eudef/db'
 import {
   type AarAnswer, answerText, autoReviewers, allowedReviewers, CANDIDATE_REVIEWER_LABELS, type CandidateEventCtx, type CandidateReviewerKind, type CandidateRule,
-  candidateForm, candidateRuleError, candidateRuleOf, checkAnswers, countedEvents, type EventType, groupSizeOf,
+  candidateForm, candidateRuleError, candidateRuleOf, checkAnswers, countedEvents, type EventType, groupSizeOf, playedMatches,
 } from '@eudef/domain'
 import { leadSlotsFor } from './aar-lead.ts'
 import { loadQuestions } from './aar-questions.ts'
@@ -46,9 +46,11 @@ export async function candidateRules(db: Db, memberIds: number[]) {
     candidateReviewers: s.rank.candidateReviewers,
     candidateRequired: s.rank.candidateRequired,
     candidateEvents: s.rank.candidateEvents,
+    candidateRoles: s.rank.candidateRoles,
+    candidateAreas: s.rank.candidateAreas,
   }).from(s.member).leftJoin(s.rank, eq(s.rank.id, s.member.rankId)).where(inArray(s.member.id, memberIds))
   return new Map(rows.map(r => [r.id, {
-    rule: candidateRuleOf(r.candidateForm == null ? null : { candidateForm: r.candidateForm, candidateOptional: !!r.candidateOptional, candidateReviewers: r.candidateReviewers, candidateRequired: r.candidateRequired, candidateEvents: r.candidateEvents }),
+    rule: candidateRuleOf(r.candidateForm == null ? null : { candidateForm: r.candidateForm, candidateOptional: !!r.candidateOptional, candidateReviewers: r.candidateReviewers, candidateRequired: r.candidateRequired, candidateEvents: r.candidateEvents, candidateRoles: r.candidateRoles, candidateAreas: r.candidateAreas }),
     rank: r.rank ?? '',
     mentorId: r.mentorId,
     lastPromotionOn: r.lastPromotionOn,
@@ -100,7 +102,7 @@ export async function requestCandidateReviews(db: Db, aarId: number, now = new D
   const names = await namesOf(db, ev.ctx.present)
   let n = 0
   for (const [memberId, r] of rules) {
-    if (r.rule.form === 'none' || r.rule.optional) continue
+    if (r.rule.form === 'none' || r.rule.optional || !playedMatches(r.rule, memberId, ev.ctx)) continue
     const list = autoReviewers(r.rule, memberId, r.mentorId, ev.ctx)
     const fresh = await insertRequests(db, aarId, memberId, r.rule.form, groupSizeOf(memberId, ev.ctx), list)
     n += fresh.length
@@ -116,6 +118,7 @@ export async function requestReview(db: Db, v: CandidateViewer, aarId: number, r
   if (!ev.ctx.present.has(v.id)) throw new ServiceError('Nur wer am Event teilgenommen hat, kann eine Bewertung anfordern.', 403)
   const r = (await candidateRules(db, [v.id])).get(v.id)
   if (!r || r.rule.form === 'none') throw new ServiceError('Dein Rang sieht keine Anwärter-Bewertung vor.', 403)
+  if (!playedMatches(r.rule, v.id, ev.ctx)) throw new ServiceError('In diesem Event hast du keine Rolle gespielt, für die dein Rang bewertet wird.', 403)
   const allowed = allowedReviewers(r.rule, v.id, r.mentorId, ev.ctx)
   if (!allowed.has(reviewerId)) throw new ServiceError('Diese Person darf dich bei diesem Event nicht bewerten.')
   const fresh = await insertRequests(db, aarId, v.id, r.rule.form, groupSizeOf(v.id, ev.ctx), [{ reviewerId, kind: 'request' }])
@@ -147,7 +150,9 @@ export async function candidateEventView(db: Db, aarId: number, v: CandidateView
     db.select({ candidateId: s.candidateVerdict.candidateId, counts: s.candidateVerdict.counts, comment: s.candidateVerdict.comment }).from(s.candidateVerdict).where(eq(s.candidateVerdict.aarId, aarId)),
   ])
   const ownReviews = asCandidate ? reviews.filter(r => r.candidateId === v.id) : []
-  const allowed: Map<number, CandidateReviewerKind> = asCandidate ? allowedReviewers(mine!.rule, v.id, mine!.mentorId, ev.ctx) : new Map()
+  /* Rolle passt nicht zur Regel des Rangs (z. B. als Zeus gespielt): keine Anfrage möglich, Grund wird angezeigt */
+  const played = asCandidate ? playedMatches(mine!.rule, v.id, ev.ctx) : false
+  const allowed: Map<number, CandidateReviewerKind> = asCandidate && played ? allowedReviewers(mine!.rule, v.id, mine!.mentorId, ev.ctx) : new Map()
   const names = await namesOf(db, [...toDo.map(r => r.candidateId), ...ownReviews.map(r => r.reviewerId), ...allowed.keys()])
   const verdictOf = (id: number) => verdicts.find(x => x.candidateId === id) ?? null
   return {
@@ -183,9 +188,23 @@ export async function candidateEventView(db: Db, aarId: number, v: CandidateView
           canRequest: [...allowed].filter(([id]) => !ownReviews.some(r => r.reviewerId === id)).map(([id, kind]) => ({ id, name: names(id), kind: kindLabel(kind) }))
             .sort((a, b) => a.name.localeCompare(b.name, 'de')),
           verdict: verdictOf(v.id),
+          notPlayed: played ? null : await playedHint(db, mine!.rule),
         }
       : null,
   }
+}
+
+/** Hinweis für den Anwärter, welche Rollen bzw. Bereiche für eine Bewertung nötig sind */
+async function playedHint(db: Db, rule: CandidateRule) {
+  const [roles, areas] = await Promise.all([
+    rule.roles.length ? db.select({ name: s.role.name }).from(s.role).where(inArray(s.role.id, rule.roles)) : [],
+    rule.areas.length ? db.select({ code: s.area.code }).from(s.area).where(inArray(s.area.id, rule.areas)) : [],
+  ])
+  const parts = [
+    roles.length ? `als ${roles.map(r => r.name).sort((a, b) => a.localeCompare(b, 'de')).join(' oder ')}` : '',
+    areas.length ? `in einer Rolle aus ${areas.map(a => a.code).join(', ')}` : '',
+  ].filter(Boolean)
+  return `Für dieses Event gibt es keine Bewertung: Dein Rang wird nur bewertet, wenn du ${parts.join(' oder ') || 'eine passende Rolle'} gespielt hast (Zeus zählt nicht).`
 }
 
 /** Bewertung abgeben oder ändern (bis zur Prüfung) */
@@ -320,13 +339,21 @@ export async function candidateAdmin(db: Db, v: CandidateViewer & { isSuperuser?
     ? (await db.select({
         id: s.rank.id, name: s.rank.name, track: s.rankTrack.name, candidateForm: s.rank.candidateForm, candidateOptional: s.rank.candidateOptional,
         candidateReviewers: s.rank.candidateReviewers, candidateRequired: s.rank.candidateRequired, candidateEvents: s.rank.candidateEvents,
+        candidateRoles: s.rank.candidateRoles, candidateAreas: s.rank.candidateAreas,
       }).from(s.rank).innerJoin(s.rankTrack, eq(s.rankTrack.id, s.rank.trackId)).orderBy(asc(s.rankTrack.sort), asc(s.rank.sort)))
         .map(r => ({ id: r.id, name: r.name, track: r.track, rule: candidateRuleOf({ ...r, candidateOptional: !!r.candidateOptional }), rawRequired: Array.isArray(r.candidateRequired) ? r.candidateRequired : [] }))
     : []
   const members = mentor
     ? await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))).orderBy(asc(s.member.callsign))
     : []
-  return { can: { decide, mentor, ranksEdit }, candidates, open, decided, ranks, members }
+  /* Auswahl für „Nur wenn gespielt als …“ */
+  const [roles, areas] = ranksEdit
+    ? await Promise.all([
+        db.select({ id: s.role.id, name: s.role.name }).from(s.role).orderBy(asc(s.role.name)),
+        db.select({ id: s.area.id, code: s.area.code, name: s.area.name }).from(s.area).orderBy(asc(s.area.sort)),
+      ])
+    : [[], []]
+  return { can: { decide, mentor, ranksEdit }, candidates, open, decided, ranks, members, roles, areas }
 }
 
 /** Prüfen: Event zählt / zählt nicht, mit Kommentar; schreibt (oder ersetzt) den Akteneintrag und benachrichtigt */
@@ -373,24 +400,34 @@ export async function setMentor(db: Db, v: CandidateViewer, memberId: number, me
 }
 
 /** Bogen je Rang speichern (Recht „Ränge & Beförderungsordnung bearbeiten“) */
-export async function saveCandidateRule(db: Db, v: CandidateViewer, rankId: number, rule: CandidateRule) {
+export async function saveCandidateRule(db: Db, v: CandidateViewer, rankId: number, rule: Omit<CandidateRule, 'roles' | 'areas'> & Partial<Pick<CandidateRule, 'roles' | 'areas'>>) {
   const clean: CandidateRule = {
     form: rule.form,
     optional: rule.optional,
     reviewers: [...new Set(rule.reviewers)],
     required: rule.optional ? [] : [...new Set(rule.required)],
     events: rule.events && rule.events > 0 ? rule.events : null,
+    roles: [...new Set(rule.roles ?? [])],
+    areas: [...new Set(rule.areas ?? [])],
   }
   const err = candidateRuleError(clean)
   if (err) throw new ServiceError(err)
   const [r] = await db.select({ id: s.rank.id }).from(s.rank).where(eq(s.rank.id, rankId))
   if (!r) throw new ServiceError('Rang nicht gefunden.', 404)
+  /* Nur Rollen und Bereiche, die es gibt */
+  const [okRoles, okAreas] = await Promise.all([
+    clean.roles.length ? db.select({ id: s.role.id }).from(s.role).where(inArray(s.role.id, clean.roles)) : [],
+    clean.areas.length ? db.select({ id: s.area.id }).from(s.area).where(inArray(s.area.id, clean.areas)) : [],
+  ])
+  if (okRoles.length !== clean.roles.length || okAreas.length !== clean.areas.length) throw new ServiceError('Eine gewählte Rolle oder ein Bereich existiert nicht (mehr).')
   await db.update(s.rank).set({
     candidateForm: clean.form,
     candidateOptional: clean.optional,
     candidateReviewers: clean.form === 'none' ? null : clean.reviewers,
     candidateRequired: clean.form === 'none' ? null : clean.required,
     candidateEvents: clean.form === 'none' ? null : clean.events,
+    candidateRoles: clean.form === 'none' || !clean.roles.length ? null : clean.roles,
+    candidateAreas: clean.form === 'none' || !clean.areas.length ? null : clean.areas,
   }).where(eq(s.rank.id, rankId))
   await db.insert(s.auditLog).values({ actorId: v.id, action: 'ranks.candidate', entity: 'rank', entityId: String(rankId), data: { ...clean } })
 }

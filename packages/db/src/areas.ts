@@ -9,6 +9,7 @@ import * as account from './schema/account.ts'
 import * as bingo from './schema/bingo.ts'
 import * as catalog from './schema/catalog.ts'
 import * as changelog from './schema/changelog.ts'
+import * as clanWish from './schema/clan-wish.ts'
 import * as dev from './schema/dev.ts'
 import * as discord from './schema/discord.ts'
 import * as feedback from './schema/feedback.ts'
@@ -18,6 +19,7 @@ import * as interview from './schema/interview.ts'
 import * as landing from './schema/landing.ts'
 import * as member from './schema/member.ts'
 import * as mission from './schema/mission.ts'
+import * as missionPlan from './schema/mission-plan.ts'
 import * as notification from './schema/notification.ts'
 import * as operation from './schema/operation.ts'
 import * as organisation from './schema/organisation.ts'
@@ -35,6 +37,7 @@ const FILES: readonly [label: string, mod: Record<string, unknown>][] = [
   ['Bingo', bingo],
   ['Katalog & Modset', catalog],
   ['Changelog', changelog],
+  ['Wunschwand', clanWish],
   ['Entwickler', dev],
   ['Discord', discord],
   ['Feedback & AAR-Fragen', feedback],
@@ -44,6 +47,7 @@ const FILES: readonly [label: string, mod: Record<string, unknown>][] = [
   ['Startseite', landing],
   ['Mitglieder & Akten', member],
   ['Missionen', mission],
+  ['Missionsvorplanung', missionPlan],
   ['Benachrichtigungen', notification],
   ['Einsätze & Stunden', operation],
   ['Organisation', organisation],

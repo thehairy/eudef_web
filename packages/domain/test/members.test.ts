@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   addDays, compareByRank, countByFilter, isOnLeave, leaveEndPlan, leaveRangeText, leaveRequestError, matchesFilter, memberStatus,
-  monthlyActivity, onboardingProgress, postRequirementIssues, rankOrderKeys, takeOverBlocker,
+  monthlyActivity, nextMemberSort, onboardingProgress, sortMembers, postRequirementIssues, rankOrderKeys, takeOverBlocker,
 } from '../src/members.ts'
 
 const today = '2026-12-04'
@@ -161,5 +161,49 @@ describe('leaveEndPlan', () => {
     expect(leaveEndPlan(approved('2026-12-01', '2026-12-05'), today, today)).toMatchObject({ kind: 'error', message: expect.stringMatching('vorbei') })
     expect(leaveEndPlan(approved('2026-12-01', null), '2026-12-09', today)).toMatchObject({ kind: 'error', message: expect.stringMatching('Vergangenheit') })
     expect(leaveEndPlan(approved('2026-12-01', '2026-12-20'), '2026-12-22', today)).toMatchObject({ kind: 'error', message: expect.stringMatching('nach dem geplanten Ende') })
+  })
+})
+
+describe('Sortierung der Mitgliederliste (WUN-57)', () => {
+  const row = (callsign: string, rankKey: number, extra: Partial<Parameters<typeof sortMembers>[0][number]> = {}) => ({
+    callsign, rankKey, careerSort: null, posts: [], orgUnitSort: null, status: 'Aktiv' as const, lastActiveOn: null, ...extra,
+  })
+  const list = [
+    row('Bravo', 1000, { careerSort: 2, posts: ['Sanitäter'], orgUnitSort: 2, lastActiveOn: '2026-12-01' }),
+    row('Alpha', 5000, { careerSort: 7, orgUnitSort: 1, status: 'Urlaub', lastActiveOn: '2026-12-10' }),
+    row('Charlie', 3000, { careerSort: 2, posts: ['Truppführer'], status: 'Anwärter' }),
+    row('Delta', -1),
+  ]
+  const names = (s: Parameters<typeof sortMembers>[1]) => sortMembers(list, s).map(r => r.callsign)
+
+  it('Klick: aufsteigend, absteigend, dann Standard', () => {
+    let s = nextMemberSort(null, 'rank')
+    expect(s).toEqual({ key: 'rank', dir: 'asc' })
+    s = nextMemberSort(s, 'rank')
+    expect(s).toEqual({ key: 'rank', dir: 'desc' })
+    expect(nextMemberSort(s, 'rank')).toBeNull()
+    expect(nextMemberSort({ key: 'rank', dir: 'desc' }, 'name')).toEqual({ key: 'name', dir: 'asc' })
+  })
+
+  it('Standard = höchster Rang zuerst', () => {
+    expect(names(null)).toEqual(['Alpha', 'Charlie', 'Bravo', 'Delta'])
+  })
+
+  it('Rang nach Rangfolge, ohne Rang immer unten', () => {
+    expect(names({ key: 'rank', dir: 'asc' })).toEqual(['Bravo', 'Charlie', 'Alpha', 'Delta'])
+    expect(names({ key: 'rank', dir: 'desc' })).toEqual(['Alpha', 'Charlie', 'Bravo', 'Delta'])
+  })
+
+  it('Laufbahn nach Reihenfolge, bei gleicher Laufbahn höchster Rang zuerst', () => {
+    expect(names({ key: 'career', dir: 'asc' })).toEqual(['Charlie', 'Bravo', 'Alpha', 'Delta'])
+    expect(names({ key: 'career', dir: 'desc' })).toEqual(['Alpha', 'Charlie', 'Bravo', 'Delta'])
+  })
+
+  it('Name, Posten, OE, Status, Zuletzt aktiv', () => {
+    expect(names({ key: 'name', dir: 'desc' })).toEqual(['Delta', 'Charlie', 'Bravo', 'Alpha'])
+    expect(names({ key: 'posts', dir: 'asc' })).toEqual(['Bravo', 'Charlie', 'Alpha', 'Delta'])
+    expect(names({ key: 'orgUnit', dir: 'asc' })).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta'])
+    expect(names({ key: 'status', dir: 'asc' })).toEqual(['Bravo', 'Delta', 'Charlie', 'Alpha'])
+    expect(names({ key: 'lastActive', dir: 'desc' })).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta'])
   })
 })

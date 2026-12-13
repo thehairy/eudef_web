@@ -34,16 +34,23 @@ export interface CandidateRule {
   required: CandidateReviewerKind[]
   /** Gewertete Events in diesem Rang für die nächste Beförderung (null = keine Vorgabe) */
   events: number | null
+  /**
+   * Bewertung nur, wenn der Anwärter im Event einen Slot mit einer dieser Rollen oder in einem dieser Bereiche gespielt
+   * hat (WUN-55). Beide leer = keine Einschränkung. Zeus zählt nie als gespielter Slot.
+   */
+  roles: number[]
+  areas: number[]
 }
 
-export const NO_CANDIDATE_RULE: CandidateRule = { form: 'none', optional: false, reviewers: [], required: [], events: null }
+export const NO_CANDIDATE_RULE: CandidateRule = { form: 'none', optional: false, reviewers: [], required: [], events: null, roles: [], areas: [] }
 
 const isKind = (k: unknown): k is CandidateReviewerKind => typeof k === 'string' && (CANDIDATE_REVIEWERS as readonly string[]).includes(k)
 
 /** Regel aus den Spalten des Rangs (JSON kann alte oder fremde Werte enthalten) */
-export function candidateRuleOf(r: { candidateForm: string, candidateOptional: boolean, candidateReviewers: unknown, candidateRequired: unknown, candidateEvents: number | null } | null | undefined): CandidateRule {
+export function candidateRuleOf(r: { candidateForm: string, candidateOptional: boolean, candidateReviewers: unknown, candidateRequired: unknown, candidateEvents: number | null, candidateRoles?: unknown, candidateAreas?: unknown } | null | undefined): CandidateRule {
   if (!r || (r.candidateForm !== 'full' && r.candidateForm !== 'simple')) return NO_CANDIDATE_RULE
   const list = (x: unknown) => (Array.isArray(x) ? [...new Set(x.filter(isKind))] : [])
+  const ids = (x: unknown) => (Array.isArray(x) ? [...new Set(x.filter((n): n is number => Number.isInteger(n) && n > 0))] : [])
   const reviewers = list(r.candidateReviewers)
   return {
     form: r.candidateForm,
@@ -52,11 +59,13 @@ export function candidateRuleOf(r: { candidateForm: string, candidateOptional: b
     /* Automatisch angefragt werden nur erlaubte Bewerter, und nur bei Pflicht */
     required: r.candidateOptional ? [] : list(r.candidateRequired).filter(k => reviewers.includes(k)),
     events: r.candidateEvents && r.candidateEvents > 0 ? r.candidateEvents : null,
+    roles: ids(r.candidateRoles),
+    areas: ids(r.candidateAreas),
   }
 }
 
 /** Fehlertext oder null für die Einstellung eines Rangs */
-export function candidateRuleError(r: CandidateRule): string | null {
+export function candidateRuleError(r: Omit<CandidateRule, 'roles' | 'areas'>): string | null {
   if (r.form === 'none') return null
   if (!r.reviewers.length) return 'Bitte mindestens eine Art Bewerter erlauben.'
   if (r.required.some(k => !r.reviewers.includes(k))) return 'Automatisch angefragt werden kann nur, wer auch bewerten darf.'
@@ -105,6 +114,17 @@ export function allowedReviewers(rule: CandidateRule, candidateId: number, mento
   const out = new Map<number, CandidateReviewerKind>()
   for (const k of rule.reviewers) for (const id of reviewersOf(k, candidateId, mentorId, ev)) if (!out.has(id)) out.set(id, k)
   return out
+}
+
+/**
+ * Darf der Anwärter in diesem Event bewertet werden? Ohne Einschränkung immer; sonst nur mit einem gespielten Slot
+ * (Zeus zählt nicht), dessen Rolle oder Bereich in der Regel steht.
+ */
+export function playedMatches(rule: Pick<CandidateRule, 'roles' | 'areas'>, candidateId: number, ev: Pick<CandidateEventCtx, 'slots'>): boolean {
+  if (!rule.roles.length && !rule.areas.length) return true
+  const mine = ev.slots.find(x => x.memberId === candidateId)
+  if (!mine) return false
+  return (mine.roleId != null && rule.roles.includes(mine.roleId)) || (mine.areaId != null && rule.areas.includes(mine.areaId))
 }
 
 /** Gruppengröße des Anwärters: Anwesende in seiner Gruppe (einschließlich ihm selbst) */

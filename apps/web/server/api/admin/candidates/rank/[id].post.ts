@@ -9,6 +9,8 @@ const Body = z.object({
   reviewers: z.array(Kind).max(CANDIDATE_REVIEWERS.length).default([]),
   required: z.array(Kind).max(CANDIDATE_REVIEWERS.length).default([]),
   events: z.number().int().min(0).max(100).nullable().default(null),
+  roles: z.array(z.number().int().positive()).max(200).default([]),
+  areas: z.array(z.number().int().positive()).max(100).default([]),
 })
 
 /** Anwärter-Bewertung je Rang einstellen (Recht „Ränge bearbeiten“) */

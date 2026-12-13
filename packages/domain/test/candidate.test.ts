@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   type AarQuestion, allowedReviewers, autoReviewers, type CandidateEventCtx, candidateForm, candidateRuleError, candidateRuleOf, countedEvents, EMPTY_CONDITIONS,
-  groupSizeOf, type LeadSlot, questionApplies,
+  groupSizeOf, type LeadSlot, playedMatches, questionApplies,
 } from '../src/index.ts'
 
 const S = (memberId: number, group: string, roleName: string, leadLevel: LeadSlot['leadLevel'] = null): LeadSlot =>
@@ -19,7 +19,7 @@ const rank = (o: Partial<{ candidateForm: string, candidateOptional: boolean, ca
 describe('Anwärter-Bewertung: Regel je Rang (AAR Schritt 7)', () => {
   it('liest die Spalten des Rangs, filtert unbekannte Arten und Pflicht ohne Erlaubnis', () => {
     expect(candidateRuleOf(rank({ candidateReviewers: ['mentor', 'quatsch'], candidateRequired: ['mentor', 'zeus'] })))
-      .toEqual({ form: 'full', optional: false, reviewers: ['mentor'], required: ['mentor'], events: 3 })
+      .toEqual({ form: 'full', optional: false, reviewers: ['mentor'], required: ['mentor'], events: 3, roles: [], areas: [] })
   })
   it('kein Bogen ohne Rang oder mit „none“; freiwillig fragt niemand automatisch an', () => {
     expect(candidateRuleOf(null).form).toBe('none')
@@ -31,6 +31,28 @@ describe('Anwärter-Bewertung: Regel je Rang (AAR Schritt 7)', () => {
     expect(candidateRuleError({ form: 'full', optional: false, reviewers: ['mentor'], required: ['zeus'], events: null })).toMatch(/nur, wer auch/)
     expect(candidateRuleError({ form: 'simple', optional: false, reviewers: ['mentor'], required: ['mentor'], events: 2 })).toBeNull()
     expect(candidateRuleError({ form: 'none', optional: false, reviewers: [], required: [], events: null })).toBeNull()
+  })
+})
+
+describe('Anwärter-Bewertung nur nach passender Rolle (WUN-55)', () => {
+  const R = (memberId: number, roleId: number | null, areaId: number | null): LeadSlot => ({ ...S(memberId, 'Alpha', 'Rolle'), roleId, areaId })
+  const ctx = { slots: [R(13, 7, 3), R(14, 8, 4)] }
+  it('liest Rollen und Bereiche des Rangs, unbrauchbare Werte fallen weg', () => {
+    const r = candidateRuleOf({ ...rank(), candidateRoles: [7, 7, 'x', -1], candidateAreas: [3, 0] })
+    expect(r.roles).toEqual([7])
+    expect(r.areas).toEqual([3])
+  })
+  it('ohne Einschränkung immer bewertbar, auch ohne Slot (z. B. als Zeus)', () => {
+    expect(playedMatches({ roles: [], areas: [] }, 99, ctx)).toBe(true)
+  })
+  it('passende Rolle oder passender Bereich reicht', () => {
+    expect(playedMatches({ roles: [7], areas: [] }, 13, ctx)).toBe(true)
+    expect(playedMatches({ roles: [], areas: [4] }, 14, ctx)).toBe(true)
+    expect(playedMatches({ roles: [99], areas: [3] }, 13, ctx)).toBe(true)
+  })
+  it('falsche Rolle, falscher Bereich oder kein Slot (Zeus) wird nicht bewertet', () => {
+    expect(playedMatches({ roles: [8], areas: [4] }, 13, ctx)).toBe(false)
+    expect(playedMatches({ roles: [7], areas: [] }, 90, ctx)).toBe(false)
   })
 })
 

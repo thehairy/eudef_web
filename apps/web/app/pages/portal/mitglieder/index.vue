@@ -3,7 +3,9 @@
  * 03 Mitglieder, aufgebaut wie die Demo (Panel.dc.html, „03 MITGLIEDER: LISTE“):
  * „Neue Mitglieder“ (MG-04), Urlaubsanträge (MG-05), Discord-Zuordnungen (MG-07), Filter, Suche, Liste (MG-01, MG-02).
  */
-import { countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter, type PresenceState } from '@eudef/domain'
+import {
+  countByFilter, matchesFilter, MEMBER_FILTERS, type MemberFilter, type MemberSort, type MemberSortKey, nextMemberSort, type PresenceState, sortMembers,
+} from '@eudef/domain'
 import { apiError, chip, fmtDay, fmtWhen } from '~/utils/format'
 import type { ContactTarget } from '~/utils/activity'
 
@@ -114,6 +116,20 @@ const shown = computed(() => {
     && (!q || [r.callsign, r.rank?.name, r.orgUnit?.short].some(v => v?.toLowerCase().includes(q))))
 })
 const allCount = computed(() => rows.value.length)
+
+/* Spalten-Sortierung (WUN-57): Klick auf den Kopf = aufsteigend, nochmal = absteigend, nochmal = Standard (höchster Rang zuerst) */
+const COLUMNS: { key: MemberSortKey, label: string, hint: string }[] = [
+  { key: 'name', label: 'NAME', hint: 'alphabetisch' },
+  { key: 'rank', label: 'RANG', hint: 'nach Rangfolge, aufsteigend = niedrigster Rang zuerst' },
+  { key: 'career', label: 'LAUFBAHN', hint: 'nach Reihenfolge der Laufbahnen, aufsteigend = Anwärter zuerst' },
+  { key: 'posts', label: 'DIENSTPOSTEN', hint: 'alphabetisch' },
+  { key: 'orgUnit', label: 'OE · BEREICH', hint: 'nach Reihenfolge im Organigramm' },
+  { key: 'status', label: 'STATUS', hint: 'in der Reihenfolge der Filter' },
+  { key: 'lastActive', label: 'ZULETZT AKTIV', hint: 'nach Datum, aufsteigend = am längsten her zuerst' },
+]
+const sort = ref<MemberSort | null>(null)
+const sorted = computed(() => sortMembers(shown.value, sort.value))
+const ariaSort = (key: MemberSortKey) => (sort.value?.key === key ? (sort.value.dir === 'asc' ? 'ascending' : 'descending') : undefined)
 </script>
 
 <template>
@@ -490,24 +506,48 @@ const allCount = computed(() => rows.value.length)
           <EuLabel>MITGLIEDER</EuLabel>
         </template>
         <template #aside>
-          <span class="font-mono text-[12px] text-ink-muted">{{ shown.length }} von {{ allCount }}</span>
+          <span class="flex items-center gap-2 font-mono text-[12px] text-ink-muted">
+            <button
+              v-if="sort"
+              type="button"
+              class="cursor-pointer text-ink-dim underline underline-offset-2 hover:text-ink-soft"
+              data-testid="sort-reset"
+              @click="sort = null"
+            >Standardsortierung</button>
+            {{ shown.length }} von {{ allCount }}
+          </span>
         </template>
         <table class="w-full min-w-[900px] border-collapse text-[14px]">
           <thead>
             <tr class="text-left font-mono text-[11px] tracking-[0.08em] text-ink-dim">
               <th
-                v-for="h in ['NAME', 'RANG', 'LAUFBAHN', 'DIENSTPOSTEN', 'OE · BEREICH', 'STATUS', 'ZULETZT AKTIV']"
-                :key="h"
+                v-for="(c, i) in COLUMNS"
+                :key="c.key"
                 scope="col"
-                class="px-3 py-2.5 font-medium first:pl-5 last:pr-5"
+                class="p-0 font-medium"
+                :aria-sort="ariaSort(c.key)"
               >
-                {{ h }}
+                <button
+                  type="button"
+                  class="inline-flex w-full cursor-pointer items-center gap-1 px-3 py-2.5 text-left font-medium tracking-[inherit] hover:text-ink-soft focus-visible:outline-2 focus-visible:outline-accent"
+                  :class="[sort?.key === c.key ? 'text-ink' : '', i === 0 ? 'pl-5' : '', i === COLUMNS.length - 1 ? 'pr-5' : '']"
+                  :title="`Sortieren ${c.hint}. Klick: aufsteigend, nochmal: absteigend, nochmal: Standard`"
+                  :data-testid="`sort-${c.key}`"
+                  @click="sort = nextMemberSort(sort, c.key)"
+                >
+                  {{ c.label }}
+                  <EuGlyph
+                    v-if="sort?.key === c.key"
+                    :name="sort.dir === 'asc' ? 'chevron-up' : 'chevron-down'"
+                    class="text-accent"
+                  />
+                </button>
               </th>
             </tr>
           </thead>
           <tbody>
             <tr
-              v-for="p in shown"
+              v-for="p in sorted"
               :key="p.id"
               class="border-t border-line"
               :class="p.id === myId ? 'bg-accent-soft' : ''"
@@ -564,7 +604,7 @@ const allCount = computed(() => rows.value.length)
         </p>
       </EuCard>
       <p class="m-0 text-[13px] text-ink-dim">
-        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = in den letzten 45 Tagen bei einem Einsatz, eine Rückmeldung zu einer Mission (Ja, Später, Nein) oder von Hand als aktiv markiert. Ausgeklammert = bewusst inaktiv, bleibt aber im Verband. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm.
+        Punkt vor dem Namen = Online-Status im Portal: grün online, gelb abwesend (5 Minuten ohne Eingabe), grau offline. Aktiv = in den letzten 45 Tagen bei einem Einsatz, eine Rückmeldung zu einer Mission (Ja, Später, Nein) oder von Hand als aktiv markiert. Ausgeklammert = bewusst inaktiv, bleibt aber im Verband. B1–B3 = Bereiche des Stabs (S1–S3), Details im Organigramm. Spaltenkopf anklicken sortiert: einmal aufsteigend, zweimal absteigend, dreimal wieder Standard (höchster Rang zuerst).
       </p>
     </div>
   </PortalPage>

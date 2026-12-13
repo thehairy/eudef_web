@@ -294,12 +294,13 @@ export async function takeOver(db: Db, actor: Actor, memberId: number, now = new
   const careerId = await careerIdByName(db, MAIN_CAREER)
   const rank = await takeoverRank(db)
   const day = today(now)
-  await db.transaction(async (tx) => {
+  const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
+  await withRuleAnnouncements(db, [memberId], actor.callsign, () => db.transaction(async (tx) => {
     await tx.update(s.member).set({ careerId, rankId: rank.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
     await tx.update(s.onboarding).set({ completedAt: now }).where(eq(s.onboarding.memberId, memberId))
     await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${rank.name}.` })
     await audit(tx, actor, 'member.takeover', memberId)
-  })
+  }))
   const [unit] = person.orgUnitId ? await db.select({ name: s.orgUnit.name }).from(s.orgUnit).where(eq(s.orgUnit.id, person.orgUnitId)) : []
   await announcePersonnel(db, 'personnel.takeover', memberId, { rang: rank.name, laufbahn: MAIN_CAREER, oe: unit ? oeShortName(unit.name) : '', von: actor.callsign }, now)
 }
@@ -574,32 +575,37 @@ export async function setUnlocks(db: Db, actor: Actor, memberId: number, changes
   await requirePerson(db, memberId)
   if (!changes.length) return 0
   const granted: string[] = []
-  const n = await db.transaction(async (tx) => {
-    const roles = await tx.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, changes.map(c => c.roleId)))
-    const current = await tx.select({ roleId: s.unlock.roleId, level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, memberId))
-    const lines: string[] = []
-    for (const c of changes) {
-      const role = roles.find(r => r.id === c.roleId)
-      if (!role) throw new ServiceError('Diese Rolle gibt es nicht.', 404)
-      const before = current.find(u => u.roleId === c.roleId)?.level ?? '-'
-      const after = c.level ?? '-'
-      if (before === after) continue
-      await setUnlock(tx, actor, memberId, c.roleId, c.level)
-      lines.push(`${role.name}: ${UL_LABEL[before]} → ${UL_LABEL[after]}`)
-      if ((UL_GRADE[after] ?? 0) > (UL_GRADE[before] ?? 0)) granted.push(`${role.name}\u0000${UL_LABEL[after]}`)
-    }
-    if (lines.length) {
-      await addRecord(tx, actor, { memberId, kind: 'QUALIFIKATION', text: `Slotfreigaben: ${lines.join('; ')}${note.trim() ? ` – ${note.trim()}` : ''}` })
-    }
-    return lines.length
-  })
-  if (granted.length) {
-    const pairs = granted.map(g => g.split('\u0000') as [string, string])
-    await announcePersonnel(db, 'personnel.unlock', memberId, {
-      freigaben: pairs.map(([r, l]) => `• ${r}: ${l}`).join('\n'),
-      rollen: pairs.map(([r]) => r).join(', '),
-      von: actor.callsign,
+  // Rollen, die über eine geänderte Bedingungsrolle neu greifen, kündigt personnel.unlockRule an (WUN-56)
+  const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
+  const handled = new Set(changes.map(c => c.roleId))
+  return withRuleAnnouncements(db, [memberId], actor.callsign, async () => {
+    const n = await db.transaction(async (tx) => {
+      const roles = await tx.select({ id: s.role.id, name: s.role.name }).from(s.role).where(inArray(s.role.id, changes.map(c => c.roleId)))
+      const current = await tx.select({ roleId: s.unlock.roleId, level: s.unlock.level }).from(s.unlock).where(eq(s.unlock.memberId, memberId))
+      const lines: string[] = []
+      for (const c of changes) {
+        const role = roles.find(r => r.id === c.roleId)
+        if (!role) throw new ServiceError('Diese Rolle gibt es nicht.', 404)
+        const before = current.find(u => u.roleId === c.roleId)?.level ?? '-'
+        const after = c.level ?? '-'
+        if (before === after) continue
+        await setUnlock(tx, actor, memberId, c.roleId, c.level)
+        lines.push(`${role.name}: ${UL_LABEL[before]} → ${UL_LABEL[after]}`)
+        if ((UL_GRADE[after] ?? 0) > (UL_GRADE[before] ?? 0)) granted.push(`${role.name}\u0000${UL_LABEL[after]}`)
+      }
+      if (lines.length) {
+        await addRecord(tx, actor, { memberId, kind: 'QUALIFIKATION', text: `Slotfreigaben: ${lines.join('; ')}${note.trim() ? ` – ${note.trim()}` : ''}` })
+      }
+      return lines.length
     })
-  }
-  return n
+    if (granted.length) {
+      const pairs = granted.map(g => g.split('\u0000') as [string, string])
+      await announcePersonnel(db, 'personnel.unlock', memberId, {
+        freigaben: pairs.map(([r, l]) => `• ${r}: ${l}`).join('\n'),
+        rollen: pairs.map(([r]) => r).join(', '),
+        von: actor.callsign,
+      })
+    }
+    return n
+  }, (_, roleId) => handled.has(roleId))
 }

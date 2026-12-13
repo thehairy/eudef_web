@@ -77,6 +77,8 @@ export const ADMIN_AREAS = [
   { key: 'sanktionen', group: 'personal', label: 'Sanktionen', permission: 'sanctions.rules' },
   /* AAR Schritt 7: Prüfen, Mentoren und Bogen je Rang; sichtbar mit einem der drei Rechte */
   { key: 'anwaerter', group: 'personal', label: 'Anwärter', permission: 'aar.candidate.decide', also: ['candidate.mentor', 'ranks.edit'] },
+  /* WUN-51: allgemeine Wünsche an den Clan (Wunschwand), Eingang und Einstellungen */
+  { key: 'wunschwand', group: 'personal', label: 'Wunschwand', permission: 'wishes.clan' },
   { key: 'discord', group: 'verbindungen', label: 'Discord', superuser: true },
   { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
   /* Anfragen bestätigen alle mit „Meilensteine vergeben“, Adresse und Secrets nur Superuser */

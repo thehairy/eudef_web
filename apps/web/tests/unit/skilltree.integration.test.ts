@@ -10,7 +10,8 @@ import { ServiceError } from '../../server/lib/member-admin.ts'
 import { runSkilltreeMilestones, setMilestoneLms } from '../../server/lib/skilltree-milestones.ts'
 import { deleteSkilltreeReport, listSkilltreeReports, runSkilltreeReports, saveSkilltreeReport } from '../../server/lib/skilltree-reports.ts'
 import { missionSkillData, missionSkillsOf, setMissionSkillPass, writeMissionSkills } from '../../server/lib/skilltree-missions.ts'
-import { setMemberMilestone } from '../../server/lib/training.ts'
+import { addRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
+import { memberTraining, setMemberMilestone } from '../../server/lib/training.ts'
 import {
   fetchProjectProgress,
   confirmSkilltreeLink, type Fetcher, forgetSkilltreeCache, loadStoredSkilltree, memberSkilltree, mySkilltree, probeSkilltreeLink,
@@ -374,6 +375,48 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     await db.delete(s.notification).where(inArray(s.notification.id, [...bells, ...waitBell].map(b => b.id)))
     await db.delete(s.operation).where(eq(s.operation.id, opId))
     await db.delete(s.mission).where(eq(s.mission.id, missionId))
+  })
+
+  it('Skilltree-Skill direkt als Bedingung (WUN-52): Projekt geprüft, Abgleich trägt ein, Freigabe einmalig', async () => {
+    const { fetcher } = fakeSkilltree()
+    const admin = { id: ids.admin!, callsign: `${tag}-admin`, isSuperuser: true }
+    const areaId = await insertId(db.insert(s.area).values({ code: `S${tag}`.slice(0, 16), name: `${tag} Skillbereich`, color: '#888888' }))
+    const funker = (await addRole(db, admin, `${tag} Funker`, areaId)).id
+    const relais = (await addRole(db, admin, `${tag} Relaisfunker`, areaId)).id
+    const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    const rule = (thenRoleId: number, ref: string, projectId = 'grund') => ({
+      ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and' as const, thenRoleIds: [thenRoleId], thenLevel: 'X' as const,
+      conditions: [{ kind: 'lms' as const, projectId, item: 'skill' as const, ref, name: ref.toUpperCase() }],
+    })
+    try {
+      // nur eingerichtete Projekte, Skill Pflicht
+      await expect(saveRules(db, admin, [...before, rule(funker, 'prc152', 'fremd')])).rejects.toMatchObject({ status: 400 })
+      await expect(saveRules(db, admin, [...before, rule(funker, ' ')])).rejects.toMatchObject({ status: 400 })
+      await saveRules(db, admin, [...before, rule(funker, 'prc152'), rule(relais, 'relais')])
+      const saved = (await roleData(db)).rules.find(r => r.thenRoleIds.includes(funker))
+      expect(saved?.conditions).toEqual([{ kind: 'lms', projectId: 'grund', item: 'skill', ref: 'prc152', name: 'PRC152' }])
+
+      const now = new Date('2026-12-07T12:00:00Z')
+      const res = await runSkilltreeMilestones(db, env, fetcher, now)
+      expect(res.errors).toBe(0)
+      const got = await db.select().from(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))
+      expect(got.map(g => [g.lmsProjectId, g.lmsKind, g.lmsRef, g.achievedOn])).toEqual([['grund', 'skill', 'prc152', berlinDate(new Date(1793520000000))]])
+      const unlock = await db.select().from(s.unlock).where(and(eq(s.unlock.memberId, ids.muster!), inArray(s.unlock.roleId, [funker, relais])))
+      expect(unlock.map(u => [u.roleId, u.level, u.source])).toEqual([[funker, 'X', 'rule']])
+      // Profil zeigt die Bedingung als erfüllt bzw. offen
+      const tr = await memberTraining(db, ids.muster!, false)
+      const goal = (roleId: number) => tr!.goals.find(g => g.roleId === roleId)!
+      expect(goal(funker).status).toBe('granted')
+      expect(goal(relais).parts).toEqual([expect.objectContaining({ text: 'Skilltree-Skill „RELAIS“', met: false, have: null, unit: null })])
+      // zweiter Lauf: nichts doppelt
+      await runSkilltreeMilestones(db, env, fetcher, now)
+      expect(await db.select().from(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))).toHaveLength(1)
+    }
+    finally {
+      await saveRules(db, admin, before)
+      await db.delete(s.unlock).where(inArray(s.unlock.roleId, [funker, relais]))
+      await db.delete(s.role).where(inArray(s.role.id, [funker, relais]))
+    }
   })
 
   it('lösen: danach wieder unverknüpft', async () => {

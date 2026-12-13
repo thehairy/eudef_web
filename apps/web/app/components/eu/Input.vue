@@ -19,7 +19,24 @@ const bound = computed(() => {
   const { value: _v, ...r } = rest.value
   return r
 })
-const current = computed(() => controlled ? (model.value ?? '') : attrs.value as string | number | undefined)
+/*
+ * Ungebunden (:value + @change) gehört der Text bis zum Speichern dem Feld. Vue schreibt `value` bei jedem Neuzeichnen
+ * ins Element, und das passiert oft, ohne dass sich der Wert ändert (z. B. jede Sekunde durch den Countdown im
+ * Seitenkopf, der den Slot von PortalPage neu zeichnet). Sonst springt der getippte Text zurück und der Cursor ans
+ * Ende (BUG-19). Darum: den Wert des Aufrufers nur übernehmen, wenn er sich wirklich geändert hat, sonst den Stand im Feld.
+ */
+const el = useTemplateRef<HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement>('el')
+let lastValue = attrs.value
+let shown = attrs.value as string | number | undefined
+onBeforeUpdate(() => {
+  if (controlled) return
+  if (attrs.value !== lastValue) {
+    lastValue = attrs.value
+    shown = attrs.value as string | number | undefined
+  }
+  else if (el.value) shown = el.value.value
+})
+const current = () => (controlled ? (model.value ?? '') : shown)
 function update(e: Event) {
   if (!controlled) return
   const el = e.target as HTMLInputElement | HTMLSelectElement
@@ -32,8 +49,9 @@ function update(e: Event) {
 <template>
   <select
     v-if="as === 'select'"
+    ref="el"
     v-bind="bound"
-    :value="current"
+    :value="current()"
     :class="cls"
     @change="update"
   >
@@ -41,15 +59,17 @@ function update(e: Event) {
   </select>
   <textarea
     v-else-if="as === 'textarea'"
+    ref="el"
     v-bind="bound"
-    :value="current"
+    :value="current()"
     :class="cls"
     @input="update"
   />
   <input
     v-else
+    ref="el"
     v-bind="bound"
-    :value="current"
+    :value="current()"
     :class="cls"
     @input="update"
   >

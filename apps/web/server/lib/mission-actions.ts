@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -750,10 +750,11 @@ export async function previewSlotEdit(db: Database, v: Viewer, missionId: number
   })
 }
 
-/** Wirksame Limit-Einstellung: „Ohne Genehmigung“ schließt das Überschreiben ein */
+/** Wirksame Limit-Einstellung: „Ohne Genehmigung“ schließt das Überschreiben ein; Offduty (WUN-41): nur Hinweis */
 function limitMode(c: Ctx, input: SlotEditInput) {
+  if (limitsAdvisory(c.st.m.type)) return { free: false, overridden: false, advisory: true }
   const free = input.limitsFree ?? c.st.m.limitsFree
-  return { free, overridden: input.limitsOverridden || free }
+  return { free, overridden: input.limitsOverridden || free, advisory: false }
 }
 
 async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
@@ -767,7 +768,7 @@ async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
     memberName: id => names.get(id) ?? 'Ehemaliges Mitglied',
     heading: c.st.m.title,
   })
-  const limits = lm.overridden ? [] : limitErrors(c.st.groups, next, c.master)
+  const limits = lm.overridden || lm.advisory ? [] : limitErrors(c.st.groups, next, c.master)
   // Wer selbst genehmigen darf, schaltet „Ohne Genehmigung“ ohne Genehmigungsschritt ein
   const selfFree = lm.free && !c.st.m.limitsFree && v.permissions.includes('mission.approve') && !!c.st.approval
   const st = { ...c.st, groups: next as MissionState['groups'], m: { ...c.st.m, limitsOverridden: lm.overridden, limitsFree: lm.free } }
@@ -788,7 +789,9 @@ async function reviewOf(c: Ctx, v: Viewer, input: SlotEditInput) {
       moves.push(`${hn.get(x.fixedMemberId) ?? 'Mitglied'} wird fest auf ${label} eingeteilt${occ ? ` (statt ${names.get(occ) ?? 'Ehemaliges Mitglied'})` : ''}.`)
     })
   }
-  return { next, review: rv, fixedMoves: moves, limitErrors: limits, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text), limits: lm, selfFree }
+  // Offduty: Verstöße gegen Begrenzungen nur zur Info in der Vorschau
+  const limitHints = lm.advisory ? checkLimits(next.filter(g => g.mode !== 'off'), c.master.limits, c.master.roleName).map(w => w.text) : []
+  return { next, review: rv, fixedMoves: moves, limitErrors: limits, limitHints, needsApproval: after.pending, approvalIssues: after.fresh.map(i => i.text), limits: lm, selfFree }
 }
 
 /**

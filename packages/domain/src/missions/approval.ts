@@ -8,7 +8,14 @@ import { type GroupDef, groupShortName } from './types.ts'
  * Genehmigte Abweichungen bleiben genehmigt; nur neue brauchen eine neue Genehmigung.
  * „Ohne Genehmigung“ (limitsFree, z. B. Spezialevents) ersetzt die einzelnen Begrenzungs-Verstöße durch einen
  * Punkt: Ist er einmal genehmigt, brauchen weitere Verstöße keine Genehmigung mehr. Bereichsabweichungen bleiben.
+ * Offdutys (WUN-41) werden nicht gewertet: Dort sind Begrenzungen nur ein Hinweis, Verstöße sperren nichts und brauchen
+ * keine Genehmigung. Bereichsabweichungen brauchen weiterhin eine.
  */
+
+/** Begrenzungen dieser Missionsart nur als Hinweis (Offduty), ohne Sperre und ohne Genehmigung */
+export function limitsAdvisory(type: string): boolean {
+  return type === 'off_duty'
+}
 
 /** Schlüssel des einen Genehmigungspunkts für „Slotlimits ohne Genehmigung“ */
 export const LIMITS_FREE_KEY = 'lim|free'
@@ -29,10 +36,14 @@ export interface ApprovalContext {
 
 /**
  * @param ref Vergleichsgruppen der Team-Vorlage; `null` = eigene Vorlage oder keine → Standardbereich der Rolle
+ * @param advisory Begrenzungen nur als Hinweis (`limitsAdvisory`): Verstöße und „Ohne Genehmigung“ zählen nicht
  */
-export function approvalIssues(groups: readonly GroupDef[], limitsOverridden: boolean, ref: readonly GroupDef[] | null, ctx: ApprovalContext, limitsFree = false): ApprovalIssue[] {
+export function approvalIssues(groups: readonly GroupDef[], limitsOverridden: boolean, ref: readonly GroupDef[] | null, ctx: ApprovalContext, limitsFree = false, advisory = false): ApprovalIssue[] {
   const out: ApprovalIssue[] = []
-  if (limitsFree) {
+  if (advisory) {
+    // Begrenzungen nur als Hinweis: keine Begrenzungs-Punkte
+  }
+  else if (limitsFree) {
     out.push({ kind: 'free', key: LIMITS_FREE_KEY, text: 'Spezialevent ohne Slotlimits – Begrenzungen gelten für diese Mission nicht' })
   }
   else if (limitsOverridden) {

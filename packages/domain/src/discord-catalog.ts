@@ -80,10 +80,10 @@ export type MessageGroup = typeof MESSAGE_GROUPS[number]['key']
 export const MESSAGE_KEYS = [
   'mission.intro', 'mission.signup', 'mission.uptier', 'mission.uptier2', 'mission.slotsOpened', 'mission.serverOpen', 'mission.archive', 'mission.stats', 'mission.feedbackResult', 'mission.bingo',
   'person.slotChanged', 'person.slotRemoved', 'person.slotAssigned', 'person.slotRandom', 'person.personnel',
-  'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock',
+  'personnel.takeover', 'personnel.unit', 'personnel.career', 'personnel.unlock', 'personnel.unlockRule',
   'person.sanction', 'person.specialTime', 'person.leave', 'person.reserve', 'person.feedbackOpen', 'person.inactive', 'person.shop',
   'candidate.interviewScheduled', 'candidate.interviewDeclined', 'candidate.interviewCancelled', 'candidate.interviewCancelledByCandidate',
-  'portal.changelog', 'portal.statusStart', 'portal.statusEnd',
+  'portal.changelog', 'portal.statusStart', 'portal.statusEnd', 'portal.clanWish',
 ] as const
 export type MessageKey = typeof MESSAGE_KEYS[number]
 
@@ -506,6 +506,26 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     defaults: cfg(true, '{erwaehnung} **{name}** hat neue Slotfreigaben:\n{freigaben}'),
   },
   {
+    key: 'personnel.unlockRule',
+    group: 'personnel',
+    label: 'Slotfreigabe durch Regel',
+    description: 'Wenn eine bedingte Freigabe (Rollen & Bereiche › Regeln) oder das Ausbildungscenter jemandem eine bessere Stufe gibt: nach dem Speichern der Regeln, einer Rangänderung, einer Freigabe der Bedingungsrolle oder erfüllten Ausbildungsbedingungen. Nur Verbesserungen. Eine neue Regel kann viele Mitglieder auf einmal betreffen, dann kommt je Person eine Nachricht.',
+    personal: true,
+    deliveries: ['channel', 'dm'],
+    channelHint: '',
+    channelFallback: 'Channel der Personalankündigung',
+    placeholders: [
+      ...PERSON_PH,
+      { key: 'freigaben', label: 'Rolle und Stufe, je Zeile' },
+      { key: 'freigaben_regel', label: 'Rolle, Stufe und Bedingung der Regel, je Zeile' },
+      { key: 'rollen', label: 'Nur die Rollen, mit Komma' },
+      { key: 'regeln', label: 'Bedingungen der Regeln, mit Semikolon' },
+      { key: 'von', label: 'Wer es ausgelöst hat (bzw. „Ausbildungscenter“)' },
+    ],
+    sample: { name: 'Muster', erwaehnung: '<@100000000000000001>', freigaben: '• Truppführer: Fest ab 1st UP', freigaben_regel: '• Truppführer: Fest ab 1st UP (Gruppenführer mindestens Freigeschaltet)', rollen: 'Truppführer', regeln: 'Gruppenführer mindestens Freigeschaltet', von: 'Probe' },
+    defaults: cfg(true, '{erwaehnung} **{name}** hat durch eine Regel neue Slotfreigaben:\n{freigaben_regel}'),
+  },
+  {
     key: 'person.sanction',
     group: 'person',
     label: 'Sanktion',
@@ -755,6 +775,24 @@ export const MESSAGE_CATALOG: readonly MessageDef[] = [
     ],
     sample: { kopf: '🟢 Wartung beendet: Gameserver-Update', titel: 'Gameserver-Update', dienste: 'Gameserver', dauer: '1 h 55 min', link: 'https://portal.example/portal/status' },
     defaults: cfg(true, '**{kopf}**\nBetrifft: {dienste} · Dauer {dauer}'),
+  },
+  {
+    key: 'portal.clanWish',
+    group: 'portal',
+    label: 'Wunschwand: neuer Wunsch',
+    description: 'Wenn jemand einen Wunsch auf die Wunschwand schreibt. Bei „ohne meinen Namen“ steht „Anonym“ statt des Namens. Ohne Channel kein Post.',
+    personal: false,
+    deliveries: [],
+    channelHint: 'Channel hier in der Nachricht wählen',
+    channelFallback: 'kein Post',
+    placeholders: [
+      { key: 'text', label: 'Text des Wunsches' },
+      { key: 'thema', label: 'Thema mit Trenner, z. B. „ · Ausbildung“ (leer ohne Thema)' },
+      { key: 'von', label: 'Rufname oder „Anonym“' },
+      { key: 'link', label: 'Link zum Wunsch im Portal' },
+    ],
+    sample: { text: 'Einmal im Monat eine Nachtmission mit NVG-Pflicht.', thema: ' · Missionen & Kampagnen', von: 'Muster', link: 'https://portal.example/portal/wunschwand#wunsch-12' },
+    defaults: cfg(false, '💡 **Neuer Wunsch auf der Wunschwand**{thema}\n> {text}\n— {von} · +1 geben: {link}'),
   },
 ]
 

@@ -22,6 +22,8 @@ export interface LeadSlot {
   /** Trupp-Kennung; '' ohne Trupp, 'L' Gruppenführung */
   squad: string
   roleName: string
+  /** Rolle des Slots (null = gelöscht oder unbekannt) */
+  roleId?: number | null
   leadLevel: LeadLevel | null
   /** Bereich des Slots */
   areaId?: number | null

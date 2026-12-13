@@ -215,7 +215,15 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   }
   else if (m.rankId === to.id) return null
   const day = input.date ?? today()
-  await db.update(s.member).set({ rankId: to.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+  const setRank = () => db.update(s.member).set({ rankId: to.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+  if (opts.announce && !m.dischargedOn) {
+    // Regeln mit Rang-Bedingung, die jetzt greifen, auf Discord ankündigen (WUN-56)
+    const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
+    await withRuleAnnouncements(db, [memberId], input.by ?? actor?.callsign ?? 'Portal', setRank)
+  }
+  else {
+    await setRank()
+  }
   const by = input.by === undefined ? actor?.callsign : input.by
   await logRecord(db, memberId, input.kind === 'demotion' ? 'DEGRADIERUNG' : 'BEFÖRDERUNG',
     promotionRecordText(input.kind, { from: from?.name ?? '—', to: to.name, reason, by: by ?? undefined, label: input.label }), actor, day)

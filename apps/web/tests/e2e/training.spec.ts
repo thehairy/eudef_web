@@ -76,6 +76,12 @@ test.describe('Ausbildungscenter', () => {
     await third.getByRole('textbox', { name: 'Stunden' }).blur()
     await third.getByTestId('tc-condition-join').click()
     await expect(rule).toContainText(`Wenn (mind. 10 h als E2E-Schütze und Meilenstein „${ms}“) oder mind. 500 h Einsatzzeit in E2E-Bereich`)
+    // Reihenfolge ändern (WUN-53): Bedingungen wandern, UND/ODER bleibt an seiner Position
+    await second.getByTestId('tc-condition-down').click()
+    await expect(rule).toContainText(`Wenn (mind. 10 h als E2E-Schütze und mind. 500 h Einsatzzeit in E2E-Bereich) oder Meilenstein „${ms}“`)
+    await expect(rule.getByTestId('tc-condition').first().getByTestId('tc-condition-up')).toBeDisabled()
+    await third.getByTestId('tc-condition-up').click()
+    await expect(rule).toContainText(`Wenn (mind. 10 h als E2E-Schütze und Meilenstein „${ms}“) oder mind. 500 h Einsatzzeit in E2E-Bereich`)
     // vierte Bedingung: Einsätze im Bereich (Anzahl)
     await rule.getByTestId('tc-condition-add').click()
     const fourth = rule.getByTestId('tc-condition').nth(3)

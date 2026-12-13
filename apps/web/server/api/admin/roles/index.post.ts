@@ -27,6 +27,7 @@ const Body = z.discriminatedUnion('op', [
         z.object({ kind: z.literal('milestone'), milestoneId: Id, or: z.boolean().optional() }),
         z.object({ kind: z.literal('roleEvents'), roleId: Id, count: z.number().int().positive().max(9999), or: z.boolean().optional() }),
         z.object({ kind: z.literal('areaEvents'), areaId: Id, count: z.number().int().positive().max(9999), or: z.boolean().optional() }),
+        z.object({ kind: z.literal('lms'), projectId: z.string().min(1).max(128), item: z.enum(['skill', 'badge']), ref: z.string().max(128), name: z.string().max(256), or: z.boolean().optional() }),
       ])).max(20).optional(),
     })).max(500),
     version: z.string().max(32).optional(),
@@ -50,7 +51,7 @@ export default defineEventHandler(async (event) => {
       case 'rules': {
         await saveRules(db, actor, body.rules, body.version)
         // Neue Ausbildungscenter-Regeln gleich anwenden, nicht erst beim nächsten Takt
-        const granted = await applyTrainingGrants(db, { actorId: actor.id })
+        const granted = await applyTrainingGrants(db, { actorId: actor.id, von: actor.callsign })
         return { ok: true, granted }
       }
     }

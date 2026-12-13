@@ -646,32 +646,51 @@ export interface MilestoneAward { memberId: number, milestoneId: number, achieve
  * Nur lesen; das Abhaken übernimmt `awardSkilltreeMilestones` (training.ts). Fehler je Mitglied/Projekt werden
  * gezählt, der Rest läuft weiter.
  */
-export async function findSkilltreeMilestones(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch): Promise<{ awards: MilestoneAward[], checked: number, errors: number }> {
+/** Im LMS erreichter Skill/Abzeichen, den eine bedingte Freigabe direkt abfragt (WUN-52) */
+export interface LmsAchievement { memberId: number, projectId: string, kind: 'badge' | 'skill', ref: string, achievedOn: string }
+
+export async function findSkilltreeMilestones(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch): Promise<{ awards: MilestoneAward[], achievements: LmsAchievement[], checked: number, errors: number }> {
   const cfg = await loadSkilltree(db, env)
-  if (!isReady(cfg)) return { awards: [], checked: 0, errors: 0 }
+  if (!isReady(cfg)) return { awards: [], achievements: [], checked: 0, errors: 0 }
   const mapped = (await db.select({ id: s.milestone.id, projectId: s.milestone.lmsProjectId, kind: s.milestone.lmsKind, ref: s.milestone.lmsRef, name: s.milestone.lmsName })
     .from(s.milestone).where(and(isNotNull(s.milestone.lmsProjectId), isNotNull(s.milestone.lmsKind), isNotNull(s.milestone.lmsRef))))
     .map(m => ({ id: m.id, projectId: m.projectId!, kind: m.kind!, ref: m.ref!, name: m.name ?? m.ref! }))
-  if (!mapped.length) return { awards: [], checked: 0, errors: 0 }
+  // Skills/Abzeichen, die bedingte Freigaben direkt als Bedingung nutzen (ohne Meilenstein)
+  const condRows = await db.selectDistinct({ projectId: s.unlockRuleCondition.lmsProjectId, kind: s.unlockRuleCondition.lmsKind, ref: s.unlockRuleCondition.lmsRef })
+    .from(s.unlockRuleCondition).where(and(eq(s.unlockRuleCondition.kind, 'lms'), isNotNull(s.unlockRuleCondition.lmsProjectId), isNotNull(s.unlockRuleCondition.lmsKind), isNotNull(s.unlockRuleCondition.lmsRef)))
+  const direct = condRows.map(c => ({ projectId: c.projectId!, kind: c.kind!, ref: c.ref! }))
+  if (!mapped.length && !direct.length) return { awards: [], achievements: [], checked: 0, errors: 0 }
   const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username }).from(s.skilltreeLink)
     .innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
     .where(and(isNotNull(s.skilltreeLink.confirmedAt), isNull(s.member.dischargedOn)))
   const have = new Set((await db.select({ m: s.memberMilestone.memberId, ms: s.memberMilestone.milestoneId }).from(s.memberMilestone)).map(x => `${x.m}:${x.ms}`))
+  const haveLms = new Set(direct.length
+    ? (await db.select().from(s.memberLmsAchievement)).map(x => `${x.memberId}|${x.lmsProjectId}|${x.lmsKind}:${x.lmsRef}`)
+    : [])
   const awards: MilestoneAward[] = []
+  const achievements: LmsAchievement[] = []
   let checked = 0
   let errors = 0
   for (const project of usable(cfg)) {
     const inProject = mapped.filter(m => m.projectId === project.projectId)
-    if (!inProject.length) continue
+    const directIn = direct.filter(d => d.projectId === project.projectId)
+    if (!inProject.length && !directIn.length) continue
     for (const link of links) {
       const open = inProject.filter(m => !have.has(`${link.memberId}:${m.id}`))
-      if (!open.length) continue
+      const openDirect = directIn.filter(d => !haveLms.has(`${link.memberId}|${project.projectId}|${d.kind}:${d.ref}`))
+      if (!open.length && !openDirect.length) continue
       checked++
       try {
-        const got = await achievedOn(cfg, project, link.username, open, fetcher)
+        // Jeder Skill nur einmal abfragen, auch wenn Meilenstein und Bedingung denselben nutzen
+        const items = [...new Map([...open, ...openDirect].map(i => [`${i.kind}:${i.ref}`, { kind: i.kind, ref: i.ref }])).values()]
+        const got = await achievedOn(cfg, project, link.username, items, fetcher)
         for (const m of open) {
           const at = got.get(`${m.kind}:${m.ref}`)
           if (at) awards.push({ memberId: link.memberId, milestoneId: m.id, achievedOn: at, lmsName: m.name })
+        }
+        for (const d of openDirect) {
+          const at = got.get(`${d.kind}:${d.ref}`)
+          if (at) achievements.push({ memberId: link.memberId, projectId: project.projectId, kind: d.kind, ref: d.ref, achievedOn: at })
         }
       }
       catch (e) {
@@ -680,5 +699,5 @@ export async function findSkilltreeMilestones(db: Db, env: SkilltreeEnv, fetcher
       }
     }
   }
-  return { awards, checked, errors }
+  return { awards, achievements, checked, errors }
 }

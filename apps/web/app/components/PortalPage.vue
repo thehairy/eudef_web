@@ -156,6 +156,27 @@ const crumb = computed(() => {
               ><path d="M3 12l9-9 9 9" /><path d="M5 10v10h14V10" /></svg>
               <span class="max-[899px]:sr-only">Einsatzportal</span>
             </NuxtLink>
+            <!-- Wunschwand (WUN-51); auf dem Handy reichen Menü 09 und die Dashboard-Karte, die Kopfleiste ist dort voll -->
+            <NuxtLink
+              v-if="isMember && !dev"
+              :to="{ path: '/portal/wunschwand', query: { neu: '' } }"
+              :class="[BTN, 'max-[899px]:hidden']"
+              title="Wunsch an EUDEF auf die Wunschwand schreiben"
+              data-testid="clanwish-button"
+            >
+              <svg
+                width="18"
+                height="18"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+                aria-hidden="true"
+              ><path d="M9 18h6M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" /></svg>
+              <span class="max-[899px]:sr-only">Wunsch</span>
+            </NuxtLink>
             <NuxtLink
               :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
               :class="BTN"

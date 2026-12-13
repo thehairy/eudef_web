@@ -393,6 +393,31 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     }
   })
 
+  it('Offduty (WUN-41): Begrenzungen nur als Hinweis, keine Sperre und keine Genehmigung', async () => {
+    const limit = await insertId(db.insert(s.slotLimit).values({ scope: 'gruppe', perRole: false, max: 1, note: tag }))
+    await db.insert(s.slotLimitRole).values({ limitId: limit, roleId: ids.medic! })
+    try {
+      const g = baseGroups()
+      g[1]!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
+      const lead = viewer('zeus', ['mission.create'])
+      const r = await createMission(db, lead, input({ title: `${tag} Offduty`, type: 'off_duty', groups: g, limitsOverridden: true, limitsFree: true }))
+      expect(r.pending).toBe(false)
+      const st = (await loadMissionState(db, r.id))!
+      expect([st.m.status, st.m.limitsOverridden, st.m.limitsFree]).toEqual(['published', false, false])
+      // Zeus-Modus: weiterer Sani ohne Überschreiten speicherbar, Hinweis statt Fehler
+      const groups = await loadSlotList(db, { missionId: r.id })
+      groups.find(x => x.key === 'alpha')!.slots.push(slot(ids.medic!, { areaId: ids.areaMed! }))
+      const pre = await previewSlotEdit(db, lead, r.id, { groups, limitsOverridden: false, announce: false })
+      expect([pre.limitErrors, pre.needsApproval]).toEqual([[], false])
+      expect(pre.limitHints.length).toBeGreaterThan(0)
+      const ok = await saveSlotEdit(db, zeus, r.id, { groups, limitsOverridden: false, announce: false })
+      expect(ok.needsApproval).toBe(false)
+    }
+    finally {
+      await db.delete(s.slotLimit).where(eq(s.slotLimit.id, limit))
+    }
+  })
+
   it('Kommentar zur Genehmigung: beim Speichern, nachträglich änderbar, nach der Genehmigung weg und im Verlauf', async () => {
     const limit = await insertId(db.insert(s.slotLimit).values({ scope: 'gruppe', perRole: false, max: 1, note: tag }))
     await db.insert(s.slotLimitRole).values({ limitId: limit, roleId: ids.medic! })

@@ -136,6 +136,8 @@ test.describe('Missionen', () => {
     await box.getByRole('textbox', { name: 'Titel der Anlage' }).fill('Aufklärung Nord')
     await box.getByTestId('attachment-file').setInputFiles({ name: 'aufklaerung.png', mimeType: 'image/png', buffer: PNG })
     const fig = box.getByTestId('briefing-attachment')
+    // Bild lädt erst im Sichtfeld (loading="lazy"); auf dem Handy liegt es unter „0 · Aus dem Kalender“ tiefer
+    await fig.scrollIntoViewIfNeeded()
     await expect(fig.getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
     await expect(page).toHaveURL(/entwurf=\d+/)
     await box.getByTestId('attachment-file').setInputFiles({ name: 'weg.png', mimeType: 'image/png', buffer: PNG })
@@ -155,6 +157,7 @@ test.describe('Missionen', () => {
     await page.getByTestId('mission-publish').click()
     await expect(page).toHaveURL(/\/portal\/missionen\/\d+$/)
     await page.goto(`${new URL(page.url()).pathname}?tab=brief`)
+    await page.getByTestId('briefing-attachment').scrollIntoViewIfNeeded()
     await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Aufklärung Nord' })).toHaveJSProperty('naturalWidth', 1)
   })
 
