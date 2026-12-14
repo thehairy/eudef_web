@@ -11,6 +11,7 @@ import { runArmaSetup } from '../../server/lib/arma-sync.ts'
 import {
   addListRows, bulkListRows, changeListGroup, listOverview, listRows, splitZuordnung, updateListRow,
 } from '../../server/lib/arsenal-lists.ts'
+import { changeLoadout, LOADOUTS_SETTING_KEY, loadLoadoutList, loadoutOverview, saveLoadout, setTypeLoadout, whereIs } from '../../server/lib/arsenal-loadouts.ts'
 import type { ArmaCtx } from '../../server/lib/arsenal-tables.ts'
 
 const url = process.env.DATABASE_URL
@@ -43,7 +44,15 @@ describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, 
     expect(setup.failed).toBeNull()
   })
 
+  let savedList: unknown
+  beforeAll(async () => {
+    savedList = (await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, LOADOUTS_SETTING_KEY)))[0]?.value ?? null
+  })
+
   afterAll(async () => {
+    // Namensliste ist ein Portal-Setting: alten Stand wiederherstellen
+    if (savedList === null) await db.delete(s.setting).where(eq(s.setting.key, LOADOUTS_SETTING_KEY))
+    else await db.update(s.setting).set({ value: savedList as Record<string, unknown> }).where(eq(s.setting.key, LOADOUTS_SETTING_KEY))
     const tables = armaManagedTables(prefix)
     for (const t of tables) await pool.query(`DROP TABLE IF EXISTS \`${t}\``)
     await db.delete(s.auditLog).where(inArray(s.auditLog.entityId, [...tables, prefix, 'arma']))
@@ -143,5 +152,42 @@ describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, 
     await expect(bulkListRows(db, ctx, actor, 'loadouts', all, { action: 'copy', group: 'Weapons' })).rejects.toThrow('kopieren geht hier nicht')
     await updateListRow(db, ctx, actor, 'loadouts', rows[0]!.id, { group: 'Weapons', zuordnung: [] })
     expect((await listRows(ctx, 'loadouts', { loadout: '-' })).rows.map(r => [r.name, r.group])).toEqual([['probe_grenade', 'Weapons']])
+  })
+
+  it('Arsenale: Übersicht mit Matrix, Namensliste, Typ zuordnen, umbenennen, kopieren, löschen', async () => {
+    await db.delete(s.setting).where(eq(s.setting.key, LOADOUTS_SETTING_KEY))
+    await addListRows(db, ctx, actor, 'loadouts', 'Grenades', [{ name: 'probe_flare', zuordnung: ['MB_Alpha', 'Tippfehler_X'] }])
+    await saveLoadout(db, actor, 'MB_Alpha', 'Missionsbau A')
+    await saveLoadout(db, actor, 'MB_Leer', '')
+    let ov = await loadoutOverview(db, ctx)
+    expect(ov.loadouts.map(l => [l.name, l.count, l.listed])).toEqual([['MB_Alpha', 1, true], ['MB_Bravo', 2, false], ['MB_Leer', 0, true], ['Tippfehler_X', 1, false]])
+    expect(ov.types).toEqual([
+      { name: 'Grenades', total: 2, counts: { MB_Bravo: 1, MB_Alpha: 1, Tippfehler_X: 1 } },
+      { name: 'Weapons', total: 2, counts: { MB_Bravo: 1 } },
+    ])
+    expect(ov.unassigned).toBe(1)
+
+    expect(await setTypeLoadout(db, ctx, actor, 'Weapons', 'MB_Leer', true)).toEqual({ changed: 2 })
+    expect(await setTypeLoadout(db, ctx, actor, 'Weapons', 'MB_Leer', true)).toEqual({ changed: 0 })
+    expect(await setTypeLoadout(db, ctx, actor, 'Grenades', 'MB_Bravo', false)).toEqual({ changed: 1 })
+
+    await expect(changeLoadout(db, ctx, actor, 'Tippfehler_X', { action: 'rename', to: 'MB_Alpha' })).rejects.toThrow('gibt es schon')
+    expect(await changeLoadout(db, ctx, actor, 'Tippfehler_X', { action: 'rename', to: 'MB_Charlie' })).toEqual({ changed: 1 })
+    expect(await changeLoadout(db, ctx, actor, 'MB_Alpha', { action: 'copy', to: 'MB_Delta' })).toEqual({ changed: 1 })
+    expect(await changeLoadout(db, ctx, actor, 'MB_Leer', { action: 'delete' })).toEqual({ changed: 2 })
+    expect((await loadLoadoutList(db)).map(e => [e.name, e.note])).toEqual([['MB_Alpha', 'Missionsbau A'], ['MB_Charlie', ''], ['MB_Delta', 'Missionsbau A']])
+    ov = await loadoutOverview(db, ctx)
+    expect(ov.loadouts.map(l => [l.name, l.count, l.listed])).toEqual([['MB_Alpha', 1, true], ['MB_Bravo', 1, false], ['MB_Charlie', 1, true], ['MB_Delta', 1, true]])
+    const flare = (await listRows(ctx, 'loadouts', { q: 'probe_flare' })).rows[0]!
+    expect(flare.zuordnung).toEqual(['MB_Alpha', 'MB_Charlie', 'MB_Delta'])
+  })
+
+  it('Wo steckt dieses Item? Treffer aus allen drei Tabellen, genaue zuerst', async () => {
+    await addListRows(db, ctx, actor, 'weapons', 'Standard', [{ name: 'probe_kit', stufe: 1 }])
+    const res = await whereIs(ctx, 'probe_kit')
+    expect(res.hits.map(h => [h.kind, h.group, h.stufe])).toEqual([['weapons', 'Standard', 1], ['items', 'Attire_DMR', null], ['items', 'Items_DMR', null]])
+    const flare = await whereIs(ctx, 'flare')
+    expect(flare.hits).toEqual([expect.objectContaining({ kind: 'loadouts', name: 'probe_flare', group: 'Grenades', zuordnung: ['MB_Alpha', 'MB_Charlie', 'MB_Delta'] })])
+    expect((await whereIs(ctx, 'x')).hits).toEqual([])
   })
 })

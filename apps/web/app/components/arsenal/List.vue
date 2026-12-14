@@ -9,7 +9,16 @@
 import { ARSENAL_LISTS, type ArsenalListKind, isArmaClassname, isArsenalName, rowsFromPaste } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
-const props = defineProps<{ kind: ArsenalListKind, canEdit: boolean, stageNames: string[] }>()
+const props = defineProps<{
+  kind: ArsenalListKind
+  canEdit: boolean
+  stageNames: string[]
+  /** Arsenal: bekannte Arsenale (Namensliste und Zuordnung) */
+  loadouts?: string[]
+  /** Arsenal: mit diesem Arsenal-Filter starten („-“ = keinem zugeordnet) */
+  initialLoadout?: string
+}>()
+const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
 interface ExtraColumn { name: string, type: 'text' | 'number' | 'enum' | 'other', options?: string[], nullable: boolean }
@@ -31,6 +40,9 @@ type Sort = 'group' | 'name' | 'stage' | 'updated'
 
 const def = computed(() => ARSENAL_LISTS[props.kind])
 const groupWord = computed(() => (props.kind === 'loadouts' ? 'Typ' : 'Klasse'))
+/* Artikel: ein Typ, eine Klasse */
+const newGroupWord = computed(() => (props.kind === 'loadouts' ? 'Neuer Typ' : 'Neue Klasse'))
+const oneGroupWord = computed(() => (props.kind === 'loadouts' ? 'genau einen Typ' : 'genau eine Klasse'))
 const base = computed(() => `/api/admin/arsenal/lists/${props.kind}`)
 
 const { data: overview, error: overviewError, refresh: refreshOverview } = await useFetch<{ groups: { name: string, count: number }[], total: number, hasStage: boolean, hasZuordnung: boolean, extra: ExtraColumn[] }>(() => base.value)
@@ -60,10 +72,11 @@ watch(search, (v) => {
 })
 const stage = ref('')
 const dupOnly = ref(false)
+const loadout = ref(props.initialLoadout ?? '')
 const sort = ref<Sort>('group')
 const desc = ref(false)
 const page = ref(1)
-watch([selected, stage, dupOnly, sort, desc], () => {
+watch([selected, stage, dupOnly, loadout, sort, desc], () => {
   page.value = 1
   editing.value = null
 })
@@ -80,6 +93,7 @@ const query = computed(() => ({
   q: term.value || undefined,
   stufe: stage.value === '' ? undefined : stage.value,
   doppelt: dupOnly.value ? '1' : undefined,
+  arsenal: loadout.value || undefined,
   sort: sort.value,
   ab: desc.value ? '1' : undefined,
   page: page.value,
@@ -99,6 +113,7 @@ async function call<T>(id: string, fn: () => Promise<T>, ok?: (r: T) => string |
     const msg = ok?.(r)
     if (msg) toast.add({ title: msg, color: 'success' })
     await Promise.all([refresh(), refreshOverview()])
+    emit('changed')
     return r
   }
   catch (e) {
@@ -197,7 +212,8 @@ const bulkStage = ref('')
 const bulkGroup = ref('')
 const confirmBulkDelete = ref(false)
 watch(picked, () => (confirmBulkDelete.value = false))
-function bulk(op: { action: 'delete' } | { action: 'stage', stufe: number } | { action: 'move' | 'copy', group: string }) {
+const bulkLoadout = ref('')
+function bulk(op: { action: 'delete' } | { action: 'stage', stufe: number } | { action: 'move' | 'copy', group: string } | { action: 'loadout-add' | 'loadout-remove', loadout: string }) {
   const n = picked.value.length
   return call('bulk', () => $fetch<{ changed: number, skipped: string[] }>(`${base.value}/bulk`, { method: 'POST', body: { ids: picked.value, op } }), (r) => {
     picked.value = []
@@ -206,17 +222,27 @@ function bulk(op: { action: 'delete' } | { action: 'stage', stufe: number } | { 
     const skip = r.skipped.length ? `, ${r.skipped.length} gab es dort schon` : ''
     if (op.action === 'delete') return `${r.changed} gelöscht.`
     if (op.action === 'stage') return `Stufe ${op.stufe} für ${r.changed} von ${n} gesetzt.`
+    if (op.action === 'loadout-add') return `${r.changed} Items ${op.loadout} zugeordnet.`
+    if (op.action === 'loadout-remove') return `${r.changed} Items aus ${op.loadout} entfernt.`
     return `${r.changed} ${op.action === 'move' ? 'verschoben' : 'kopiert'}${skip}.`
   })
 }
 
 /* Bearbeiten in der Zeile */
 const editing = ref<number | null>(null)
-const draft = reactive<{ name: string, beschreibung: string, stufe: number, group: string, extra: Record<string, string | number | null> }>({ name: '', beschreibung: '', stufe: 0, group: '', extra: {} })
+const draft = reactive<{ name: string, beschreibung: string, stufe: number, group: string, zuordnung: string[], extra: Record<string, string | number | null> }>({ name: '', beschreibung: '', stufe: 0, group: '', zuordnung: [], extra: {} })
 function edit(r: Row) {
   editing.value = r.id
-  Object.assign(draft, { name: r.name, beschreibung: r.beschreibung ?? '', stufe: r.stufe ?? 0, group: r.group, extra: { ...r.extra } })
+  Object.assign(draft, { name: r.name, beschreibung: r.beschreibung ?? '', stufe: r.stufe ?? 0, group: r.group, zuordnung: [...(r.zuordnung ?? [])], extra: { ...r.extra } })
 }
+/* Arsenal: Zuordnung in der Zeile per Chip an/aus; bekannte Arsenale plus die, die schon dastehen */
+const draftChoices = computed(() => {
+  const out = [...(props.loadouts ?? [])]
+  for (const z of draft.zuordnung) if (!out.some(n => n.toLowerCase() === z.toLowerCase())) out.push(z)
+  return out
+})
+const inDraft = (n: string) => draft.zuordnung.some(z => z.toLowerCase() === n.toLowerCase())
+const toggleDraft = (n: string) => (draft.zuordnung = inDraft(n) ? draft.zuordnung.filter(z => z.toLowerCase() !== n.toLowerCase()) : [...draft.zuordnung, n])
 const editableExtra = computed(() => (data.value?.extra ?? []).filter(c => c.type !== 'other'))
 function save(r: Row) {
   const extra = Object.fromEntries(editableExtra.value.filter(c => (draft.extra[c.name] ?? null) !== (r.extra[c.name] ?? null)).map(c => [c.name, draft.extra[c.name] === '' ? null : draft.extra[c.name] ?? null]))
@@ -225,6 +251,7 @@ function save(r: Row) {
     ...(draft.beschreibung.trim() !== (r.beschreibung ?? '') ? { beschreibung: draft.beschreibung.trim() || null } : {}),
     ...(hasStage.value && Number(draft.stufe) !== r.stufe ? { stufe: Number(draft.stufe) } : {}),
     ...(draft.group.trim() !== r.group ? { group: draft.group.trim() } : {}),
+    ...(r.zuordnung && draft.zuordnung.join(',') !== r.zuordnung.join(',') ? { zuordnung: draft.zuordnung } : {}),
     ...(Object.keys(extra).length ? { extra } : {}),
   }
   if (!Object.keys(body).length) {
@@ -296,8 +323,8 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
               size="s"
               maxlength="64"
               class="w-44 font-mono"
-              :placeholder="kind === 'items' ? 'z. B. Items_Sani' : 'z. B. Schrotflinte'"
-              :aria-label="`Neue ${groupWord}`"
+              :placeholder="kind === 'items' ? 'z. B. Items_Sani' : kind === 'loadouts' ? 'z. B. Grenades' : 'z. B. Schrotflinte'"
+              :aria-label="newGroupWord"
               data-testid="arsenal-group-new-name"
             />
             <EuButton
@@ -323,7 +350,7 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
             data-testid="arsenal-group-new"
             @click="newGroup = ''"
           >
-            + Neue {{ groupWord }}
+            + {{ newGroupWord }}
           </EuButton>
         </template>
       </div>
@@ -445,6 +472,31 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
               :value="String(i)"
             >
               {{ i }} · {{ n }}
+            </option>
+          </EuInput>
+        </EuField>
+        <EuField
+          v-if="kind === 'loadouts'"
+          label="Arsenal"
+        >
+          <EuInput
+            v-model="loadout"
+            as="select"
+            class="min-w-48 font-mono"
+            data-testid="arsenal-list-loadout"
+          >
+            <option value="">
+              Alle
+            </option>
+            <option value="-">
+              – keinem zugeordnet
+            </option>
+            <option
+              v-for="n in loadouts ?? []"
+              :key="n"
+              :value="n"
+            >
+              {{ n }}
             </option>
           </EuInput>
         </EuField>
@@ -585,7 +637,7 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
         v-else-if="canEdit"
         class="m-0 text-[13px] text-ink-muted"
       >
-        Zum Hinzufügen genau eine {{ groupWord }} wählen.
+        Zum Hinzufügen {{ oneGroupWord }} wählen.
       </p>
 
       <!-- Sammelaktionen -->
@@ -650,6 +702,42 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
         >
           Kopieren
         </EuButton>
+        <template v-if="kind === 'loadouts'">
+          <EuInput
+            v-model="bulkLoadout"
+            as="select"
+            size="s"
+            aria-label="Arsenal für die Auswahl"
+            data-testid="arsenal-bulk-loadout"
+          >
+            <option value="">
+              Arsenal wählen …
+            </option>
+            <option
+              v-for="n in loadouts ?? []"
+              :key="n"
+              :value="n"
+            >
+              {{ n }}
+            </option>
+          </EuInput>
+          <EuButton
+            size="s"
+            :disabled="!bulkLoadout || busy === 'bulk'"
+            data-testid="arsenal-bulk-loadout-add"
+            @click="bulk({ action: 'loadout-add', loadout: bulkLoadout })"
+          >
+            Zuordnen
+          </EuButton>
+          <EuButton
+            size="s"
+            :disabled="!bulkLoadout || busy === 'bulk'"
+            data-testid="arsenal-bulk-loadout-remove"
+            @click="bulk({ action: 'loadout-remove', loadout: bulkLoadout })"
+          >
+            Entfernen
+          </EuButton>
+        </template>
         <EuButton
           v-if="!confirmBulkDelete"
           size="s"
@@ -859,9 +947,21 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
                   </td>
                   <td
                     v-if="data.hasZuordnung"
-                    class="px-3 py-1.5 text-ink-muted"
+                    class="px-3 py-1.5"
                   >
-                    {{ r.zuordnung?.join(', ') || '–' }}
+                    <span
+                      class="flex max-w-90 flex-wrap gap-1"
+                      data-testid="arsenal-list-edit-loadouts"
+                    >
+                      <button
+                        v-for="n in draftChoices"
+                        :key="n"
+                        type="button"
+                        :aria-pressed="inDraft(n)"
+                        class="cursor-pointer rounded-sm border border-dashed border-line-strong px-1.5 py-px font-mono text-[11px] text-ink-dim aria-pressed:border-solid aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-text"
+                        @click="toggleDraft(n)"
+                      >{{ n }}</button>
+                    </span>
                   </td>
                   <td
                     v-for="c in data.extra"
@@ -988,13 +1088,12 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
                     v-if="data.hasZuordnung"
                     class="px-3 py-2"
                   >
-                    <span class="flex flex-wrap gap-1">
-                      <EuChip
+                    <span class="flex max-w-90 flex-wrap gap-1">
+                      <span
                         v-for="z in r.zuordnung ?? []"
                         :key="z"
-                        variant="muted"
-                        size="s"
-                      >{{ z }}</EuChip>
+                        class="rounded-sm border border-accent bg-accent-soft px-1.5 py-px font-mono text-[11px] text-accent-text"
+                      >{{ z }}</span>
                       <span
                         v-if="!r.zuordnung?.length"
                         class="text-ink-dim"

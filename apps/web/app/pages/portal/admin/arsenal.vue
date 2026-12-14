@@ -33,12 +33,12 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-type Tab = 'klassen' | 'waffen' | 'items' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+type Tab = 'klassen' | 'waffen' | 'items' | 'arsenale' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
 /* Neue Struktur (umgestellt): Waffenklassen und Itemklassen als eigene Tabellen statt zehn Tabellen je Waffenklasse */
 const v2 = computed(() => data.value?.settings.structure === 'v2')
 const TABS = computed(() => [
   ...(v2.value
-    ? [{ key: 'waffen' as const, label: 'Waffenklassen' }, { key: 'items' as const, label: 'Itemklassen' }]
+    ? [{ key: 'waffen' as const, label: 'Waffenklassen' }, { key: 'items' as const, label: 'Itemklassen' }, { key: 'arsenale' as const, label: 'Arsenale' }]
     : [{ key: 'klassen' as const, label: 'Waffenklassen' }]),
   { key: 'spieler' as const, label: 'Spieler-Items' },
   { key: 'nutzer' as const, label: 'Nutzer' },
@@ -55,7 +55,7 @@ const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Ta
 /* Nach Umstellen oder Zurück: Reiter, die es nicht mehr gibt, auf den passenden umlenken */
 watch(TABS, (list) => {
   if (list.some(t => t.key === tab.value)) return
-  tab.value = tab.value === 'klassen' ? 'waffen' : tab.value === 'waffen' || tab.value === 'items' ? 'klassen' : 'abgleich'
+  tab.value = tab.value === 'klassen' ? 'waffen' : ['waffen', 'items', 'arsenale'].includes(tab.value) ? 'klassen' : 'abgleich'
 })
 watch(tab, t => router.replace({ query: { ...route.query, reiter: t } }))
 
@@ -154,6 +154,11 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         Arma-DB aus, holt der Abgleich das nach, sobald sie wieder erreichbar ist.
       </p>
 
+      <ArsenalWhere
+        v-if="v2 && ready"
+        :stage-names="data.settings.stageNames"
+      />
+
       <EuTabs
         v-model="tab"
         :items="TABS"
@@ -170,6 +175,11 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         v-else-if="tab === 'waffen' || tab === 'items'"
         :key="tab"
         :kind="tab === 'waffen' ? 'weapons' : 'items'"
+        :can-edit="data.canEdit"
+        :stage-names="data.settings.stageNames"
+      />
+      <ArsenalLoadouts
+        v-else-if="tab === 'arsenale'"
         :can-edit="data.canEdit"
         :stage-names="data.settings.stageNames"
       />
