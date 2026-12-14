@@ -218,3 +218,56 @@ test.describe('Sichtbarkeit je Baustein (WUN-62)', () => {
     expect(after).not.toContain('E2E-Offener Text')
   })
 })
+
+test.describe('Baustein „Weiterführendes“ (WUN-60)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Further Reading wird zum Baustein, verbotene Links sperren das Speichern', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const me = await reset('librarian', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      for (const key of ['briefing.builder', 'briefing.reading']) await db.insert(s.featureFlag).values({ key, stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+      missionId = (await seedFlowMission(db, v, 'Lesestoff', { type: 'off_duty' })).id
+      const data = { blocks: [{ t: 'text', id: 'x', d: { label: 'Intro', text: 'E2E-Einstieg' } }], reading: [{ title: 'E2E-Altes Dokument', url: 'https://docs.google.com/document/d/e2e' }] }
+      await db.insert(s.briefing).values({ missionId, data }).onDuplicateKeyUpdate({ set: { data } })
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+    await login(page, 'librarian', info)
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    // Ohne Baustein steht Further Reading weiter als eigener Abschnitt
+    await expect(page.getByTestId('briefing-reading')).toContainText('E2E-Altes Dokument')
+
+    await page.getByTestId('briefing-edit').click()
+    const blk = page.getByTestId('builder-block-lesen')
+    await expect(blk).toHaveCount(1)
+    await blk.locator('button[aria-expanded]').click()
+    await expect(blk.getByTestId('reading-url')).toHaveValue('https://docs.google.com/document/d/e2e')
+    await blk.getByTestId('reading-add').click()
+    await blk.getByTestId('reading-title').last().fill('E2E-Fremd')
+    await blk.getByTestId('reading-url').last().fill('https://example.org/x')
+    await expect(page.getByTestId('builder-issues').locator('[data-level="error"]')).toContainText('Link 2')
+    await expect(page.getByTestId('briefing-save')).toBeDisabled()
+    await blk.getByTestId('reading-url').last().fill('https://cloud.eudef.eu/s/e2e')
+    await expect(page.getByTestId('briefing-save')).toBeEnabled()
+    await shot(page, 'weiterfuehrendes-editor', v)
+    await page.getByTestId('briefing-save').click()
+
+    const view = page.getByTestId('briefing-blocks-view')
+    await expect(view.getByTestId('block-lesen').getByTestId('reading-link')).toHaveCount(2)
+    await expect(page.getByTestId('briefing-reading')).toHaveCount(0)
+    await shot(page, 'weiterfuehrendes-ansicht', v)
+    const r = await page.request.get(`/api/missions/${missionId}`)
+    const reading = (await r.json() as { briefing: { data: { reading?: { url: string }[] } } }).briefing.data.reading
+    expect(reading?.map(x => x.url)).toEqual(['https://docs.google.com/document/d/e2e', 'https://cloud.eudef.eu/s/e2e'])
+
+    // Server: verbotener Link im Baustein → 400
+    const bad = await page.request.post(`/api/missions/${missionId}/briefing`, { data: { data: { blocks: [{ t: 'lesen', d: { links: [{ title: 'X', url: 'https://example.org' }] } }] } } })
+    expect(bad.status()).toBe(400)
+  })
+})

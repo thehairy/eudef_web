@@ -163,3 +163,26 @@ describe('Sichtbarkeit je Baustein (WUN-62)', () => {
     expect(ids({ ...base, guest: true })).toEqual(['s1', 'f', 's3', 'g'])
   })
 })
+
+describe('Baustein „Weiterführendes“ (WUN-60)', () => {
+  it('Links bleiben zum Prüfen stehen, verbotene sperren das Speichern, gültige werden zum Further Reading', () => {
+    const blocks = normalizeBlocks([{ t: 'lesen', d: { links: [
+      { title: 'Lagebild', url: 'https://cloud.eudef.eu/s/abc' },
+      { title: 'Fremd', url: 'https://example.org/x' },
+      { title: '', url: '' },
+    ], atts: [5, 5, 7] } }])
+    expect(blocks[0]!.d.links).toHaveLength(2)
+    expect(blocks[0]!.d.atts).toEqual([5, 7])
+    const errors = briefingIssues(blocks).filter(i => i.level === 'error')
+    expect(errors.map(e => e.text)).toEqual(['„Weiterführendes“, Link 2: Nur Links auf cloud.eudef.eu oder *.google.com.'])
+    const b = normalizeBriefing({ reading: [{ title: 'Alt', url: 'https://docs.google.com/a' }], blocks })
+    expect(b.reading).toEqual([{ title: 'Lagebild', url: 'https://cloud.eudef.eu/s/abc' }])
+  })
+
+  it('Ohne Baustein bleibt Further Reading, alte Briefings bekommen den Baustein, nie für Gäste', () => {
+    expect(normalizeBriefing({ reading: [{ title: 'Alt', url: 'https://docs.google.com/a' }], blocks: [] }).reading).toHaveLength(1)
+    const conv = legacyToBlocks({ auftrag: 'X', reading: [{ title: 'Alt', url: 'https://docs.google.com/a' }] })
+    expect(conv.at(-1)!.t).toBe('lesen')
+    expect(normalizeBlocks([{ t: 'lesen', vis: { gast: true } }])[0]!.vis).toBeUndefined()
+  })
+})

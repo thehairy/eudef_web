@@ -1,4 +1,4 @@
-import type { BriefingPhase } from './briefing.ts'
+import { type BriefingLink, type BriefingPhase, READING_MAX_LINKS, readingLinkError } from './briefing.ts'
 import type { EventType } from './event.ts'
 import { normalizeMapPhase } from './tacmap.ts'
 
@@ -25,7 +25,7 @@ export const BRIEFING_BLOCK_TYPES = [
   'abschnitt', 'feind', 'eigene', 'zivil', 'gelaende', 'auftrag', 'absicht', 'ziele', 'phasen', 'tasks', 'kette', 'funk', 'codes', 'roe',
   'unterstuetzung', 'fahrzeuge', 'loadout',
   'ablauf', 'regeln', 'checkliste',
-  'karte', 'bild', 'galerie',
+  'karte', 'bild', 'galerie', 'lesen',
   'text', 'felder', 'hinweis', 'funkspruch', 'tabelle', 'trenner',
 ] as const
 export type BriefingBlockType = typeof BRIEFING_BLOCK_TYPES[number]
@@ -81,6 +81,8 @@ export interface BlockData {
   /** Anlage(n) als Upload-ID */
   att?: number | null
   atts?: number[]
+  /** Weiterführendes (WUN-60): Links auf erlaubte Seiten */
+  links?: BriefingLink[]
   caption?: string
   level?: NoteLevel
   from?: string
@@ -146,6 +148,7 @@ export const BLOCK_SPECS: Record<BriefingBlockType, BlockSpec> = {
   karte: { name: 'Lagekarte (PLANOPS)', desc: 'Platz der Karte im Briefing', group: 'medien', live: true, once: true, init: () => ({}) },
   bild: { name: 'Bild', desc: 'Eine Anlage mit Bildunterschrift', group: 'medien', lays: [['breit', 'Breit', 'Volle Breite'], ['halb', 'Halb', 'Halbe Breite, Text daneben']], init: () => ({ att: null, caption: '', text: '' }) },
   galerie: { name: 'Bildergruppe', desc: '2–6 Anlagen nebeneinander', group: 'medien', init: () => ({ title: 'Aufklärungsbilder', atts: [] }) },
+  lesen: { name: 'Weiterführendes', desc: 'Links und Dokumente (PDF, Office)', group: 'medien', once: true, ticket: 'WUN-60', hint: 'z. B. Wozu die Unterlagen gut sind', init: () => ({ title: 'Further Reading', links: [], atts: [], text: '' }) },
   text: { name: 'Freitext', desc: 'Überschrift + Text', group: 'frei', lays: LAYS_ABSATZ_FIRST, hint: 'Beliebiger Text', init: () => ({ label: 'Überschrift', text: '' }) },
   felder: { name: 'Eigene Felder', desc: 'Beliebige Bezeichnung → Text', group: 'frei', init: () => ({ rows: [{ label: '', text: '' }] }) },
   hinweis: { name: 'Hinweis-Kasten', desc: 'Info, Wichtig oder Gefahr', group: 'frei', init: () => ({ level: 'wichtig', title: '', text: '' }) },
@@ -268,6 +271,13 @@ export function normalizeBlockData(t: BriefingBlockType, v: unknown): BlockData 
       d.title = s(o.title, 80)
       d.atts = arr(o.atts, 6).map(uploadId).filter((x): x is number => x !== null)
       break
+    case 'lesen':
+      // Ungültige Links bleiben stehen (die Prüfliste meldet sie), ganz leere Zeilen fallen weg
+      d.title = s(o.title, 80)
+      d.links = arr(o.links, READING_MAX_LINKS).map(x => obj(x)).map(x => ({ title: s(x.title, 200), url: s(x.url, 2000) })).filter(x => x.title.trim() || x.url.trim())
+      d.atts = [...new Set(arr(o.atts, 12).map(uploadId).filter((x): x is number => x !== null))]
+      d.text = s(o.text, 2000)
+      break
     case 'hinweis':
       d.level = oneOf<NoteLevel>(o.level, ['info', 'wichtig', 'gefahr'], 'wichtig')
       d.title = s(o.title, 120)
@@ -344,6 +354,7 @@ export function isBlockEmpty(b: BriefingBlock): boolean {
     case 'unterstuetzung': case 'felder': return !d.rows?.some(r => filled(r.text))
     case 'codes': return !d.codes?.some(r => filled(r.code)) && !filled(d.text)
     case 'galerie': return !d.atts?.length
+    case 'lesen': return !d.links?.some(l => filled(l.url)) && !d.atts?.length && !filled(d.text)
     case 'fahrzeuge': return !d.vehicles?.length && !filled(d.text)
     case 'tabelle': return !d.cells?.some(r => r.some(filled))
     case 'hinweis': case 'funkspruch': return !filled(d.text)
@@ -357,7 +368,7 @@ export function isBlockEmpty(b: BriefingBlock): boolean {
 export function blockTitle(b: BriefingBlock): string {
   const spec = BLOCK_SPECS[b.t]
   if (b.t === 'abschnitt') return b.d.title?.trim() || 'Abschnitt'
-  if ((b.t === 'text' || b.t === 'hinweis' || b.t === 'tabelle' || b.t === 'galerie') && (b.d.label || b.d.title)?.trim()) return `${spec.name} · ${(b.d.label || b.d.title)!.trim()}`
+  if ((b.t === 'text' || b.t === 'hinweis' || b.t === 'tabelle' || b.t === 'galerie' || b.t === 'lesen') && (b.d.label || b.d.title)?.trim()) return `${spec.name} · ${(b.d.label || b.d.title)!.trim()}`
   return spec.name
 }
 
@@ -376,6 +387,7 @@ export function blockTexts(blocks: readonly BriefingBlock[]): string[] {
     out.push(...(d.items ?? []))
     for (const x of d.steps ?? []) out.push(x.text)
     for (const v of d.vehicles ?? []) out.push(v.note)
+    for (const l of d.links ?? []) out.push(l.title)
     for (const r of d.cells ?? []) out.push(...r)
   }
   return out.filter(Boolean)
@@ -520,7 +532,7 @@ export function layoutBlocks(key: string, layouts: { global: readonly BriefingLa
 
 /* ------------------------------------------------------------------ Altes Briefing → Bausteine */
 
-export type LegacyInput = Partial<LegacyFields>
+export type LegacyInput = Partial<LegacyFields> & { reading?: BriefingLink[] }
 
 /** Bisheriges Briefing als 5-Punkte-Vorlage mit den vorhandenen Texten (nichts geht verloren) */
 export function legacyToBlocks(b: LegacyInput): BriefingBlock[] {
@@ -538,6 +550,7 @@ export function legacyToBlocks(b: LegacyInput): BriefingBlock[] {
   set('tasks', { tasks: { ...b.tasks } })
   set('unterstuetzung', { rows: [{ label: 'Sanitätsdienst', text: b.sanitaet ?? '' }, { label: 'Versorgung', text: b.versorgung ?? '' }] })
   set('codes', { codes: [], text: b.codes ?? '' })
+  if (b.reading?.length) blocks.push(newBlock('lesen', { links: b.reading.map(l => ({ ...l })) }))
   return blocks
 }
 
@@ -569,6 +582,13 @@ export function briefingIssues(blocks: readonly BriefingBlock[], ctx: {
     if (!b.on) continue
     if (b.t !== 'abschnitt' && isBlockEmpty(b)) out.push({ level: 'warn', text: `„${blockTitle(b)}“ ist leer und wird nicht angezeigt.`, id: b.id })
     if (att && b.t === 'bild' && b.d.att && !att.has(b.d.att)) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Die Anlage gibt es nicht mehr.`, id: b.id })
+    if (b.t === 'lesen') {
+      ;(b.d.links ?? []).forEach((l, i) => {
+        const e = l.url.trim() || l.title.trim() ? readingLinkError(l.url) : ''
+        if (e) out.push({ level: 'error', text: `„${blockTitle(b)}“, Link ${i + 1}: ${e}`, id: b.id })
+      })
+      if (att && b.d.atts?.some(x => !att.has(x))) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Mindestens eine Datei gibt es nicht mehr.`, id: b.id })
+    }
     if (att && b.t === 'galerie' && b.d.atts?.some(x => !att.has(x))) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Mindestens eine Anlage gibt es nicht mehr.`, id: b.id })
     if (b.t === 'fahrzeuge' && ctx.vehicles) {
       for (const x of b.d.vehicles ?? []) {
@@ -649,7 +669,7 @@ export function defaultBlockVis(t: BriefingBlockType): BlockVis {
 
 /** Live-Bausteine zeigen Daten der Mission (Namen, Funk, Slots) und gehen nie an Gäste */
 export function guestAllowed(t: BriefingBlockType): boolean {
-  return !BLOCK_SPECS[t].live && t !== 'bild' && t !== 'galerie' && t !== 'fahrzeuge'
+  return !BLOCK_SPECS[t].live && t !== 'bild' && t !== 'galerie' && t !== 'fahrzeuge' && t !== 'lesen'
 }
 
 /** Sichtbarkeit eines Bausteins, immer vollständig */

@@ -6,7 +6,7 @@
  */
 import {
   BRIEFING_DOC_MAX_BYTES, BRIEFING_IMAGE_MAX_BYTES, type Briefing, briefingFileAccept, briefingFileType, briefingIssues, briefingMapErrors, type BriefingTemplates, DEFAULT_LAYOUT_BY_TYPE, defaultBriefingTemplates, type EventType, layoutBlocks, layoutSkeleton,
-  legacyToBlocks, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind,
+  legacyToBlocks, newBlock, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind, type BriefingBlock, BRIEFING_BLOCK_MAX,
 } from '@eudef/domain'
 import type { CatalogVehicleView, Snippet } from '~/components/briefing/BlockEdit.vue'
 import { apiError } from '~/utils/format'
@@ -182,10 +182,17 @@ function start() {
       // Standard aus dem Adminpanel kennt man erst nach dem Laden: noch unberührt → ersetzen
       void loaded.then(() => {
         const cur = edit.value?.blocks
-        if (cur && JSON.stringify(cur.map(b => [b.t, b.d])) === before) edit.value!.blocks = layoutBlocks(defaultLayoutKey(), layoutsFor())
+        if (cur && JSON.stringify(cur.map(b => [b.t, b.d])) === before) edit.value!.blocks = withReading(layoutBlocks(defaultLayoutKey(), layoutsFor()))
       })
     }
   }
+  if (edit.value.blocks) edit.value.blocks = withReading(edit.value.blocks)
+}
+/** Further Reading (WUN-60) ohne Baustein: im Baukasten als Baustein „Weiterführendes“ übernehmen */
+function withReading(blocks: BriefingBlock[]): BriefingBlock[] {
+  const links = edit.value?.reading ?? []
+  if (!links.length || blocks.some(b => b.t === 'lesen') || blocks.length >= BRIEFING_BLOCK_MAX) return blocks
+  return [...blocks, newBlock('lesen', { links: links.map(l => ({ ...l })) })]
 }
 /* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. Feature-Schalter briefing.tacmap */
 const tacmapOn = useFeature('briefing.tacmap')
@@ -207,7 +214,9 @@ if (props.draft) {
 async function save() {
   busy.value = true
   try {
-    await $fetch(`/api/missions/${props.missionId}/briefing`, { method: 'POST', body: { data: edit.value } })
+    // Baukasten: Further Reading kommt nur noch aus dem Baustein „Weiterführendes“
+    const data = blockMode.value && edit.value ? { ...edit.value, reading: [] } : edit.value
+    await $fetch(`/api/missions/${props.missionId}/briefing`, { method: 'POST', body: { data } })
     edit.value = null
     toast.add({ title: 'Briefing gespeichert.', color: 'success' })
     emit('saved')
@@ -1213,13 +1222,14 @@ function insertVar(name: string) {
           </section>
         </div>
       </EuCard>
+      <!-- Im Baukasten steht Further Reading im Baustein „Weiterführendes“ (ohne Baustein bleibt der Abschnitt) -->
       <MissionBriefingReading
-        v-if="readingOn && edit && !preview"
+        v-if="readingOn && edit && !preview && !blockMode"
         v-model="edit.reading"
         editing
       />
       <MissionBriefingReading
-        v-else-if="readingOn && (!edit || preview) && shown.reading?.length"
+        v-else-if="readingOn && (!edit || preview) && shown.reading?.length && !hasBlock('lesen')"
         :links="shown.reading"
       />
     </div>
