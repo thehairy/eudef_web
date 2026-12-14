@@ -4,8 +4,12 @@
  * Abgleich und Einrichtung selbst: lib/arma-sync.ts.
  */
 import { count, eq, inArray, schema as s } from '@eudef/db'
-import { type ArmaAction, type ArmaSetupPlan, ARSENAL_CLASSES, armaSetupPlan, armaSyncReady, arsenalTable, arsenalUserTable } from '@eudef/domain'
+import {
+  type ArmaAction, type ArmaSetupPlan, ARSENAL_CLASSES, ARSENAL_LIST_KINDS, ARSENAL_LISTS, armaSetupPlan, armaSyncReady, arsenalListTable,
+  arsenalTable, arsenalUserTable,
+} from '@eudef/domain'
 import { listConnections } from './db-connections.ts'
+import { featureEnabled } from './feature-flags.ts'
 import {
   type ArmaEnv, armaErrorText, armaPool, type ArsenalSettingsPatch, inspectArma, loadArsenalSettings, loadSyncState,
   pendingArmaActions, rankNumberTable, runArmaSetup, runArmaSync, saveArsenalSettings,
@@ -14,6 +18,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
 export interface ArsenalViewer {
+  id: number
   canEdit: boolean
   isSuperuser: boolean
 }
@@ -41,12 +46,15 @@ export async function arsenalOverview(db: Db, env: ArmaEnv, viewer: ArsenalViewe
   if (pool) {
     try {
       const info = await inspectArma(pool, settings.prefix)
+      const lists = settings.structure === 'v2'
+        ? ARSENAL_LIST_KINDS.map(k => ({ table: arsenalListTable(settings.prefix, k), label: ARSENAL_LISTS[k].label }))
+        : ARSENAL_CLASSES.map(c => ({ table: arsenalTable(settings.prefix, c.key), label: c.label }))
       const tables = [
-        ...ARSENAL_CLASSES.map(c => ({ table: arsenalTable(settings.prefix, c.key), label: c.label })),
+        ...lists,
         { table: arsenalTable(settings.prefix, 'Spieler'), label: 'Spieler-Items' },
         { table: arsenalUserTable(settings.prefix), label: 'Nutzer' },
       ].map(t => ({ ...t, exists: info.has(t.table) }))
-      connection = { state: 'ok', plan: armaSetupPlan(info, settings.prefix), ready: armaSyncReady(info, settings.prefix), tables }
+      connection = { state: 'ok', plan: armaSetupPlan(info, settings.prefix, settings.structure), ready: armaSyncReady(info, settings.prefix), tables }
     }
     catch (e) {
       connection = { state: 'error', error: armaErrorText(e) }
@@ -56,7 +64,9 @@ export async function arsenalOverview(db: Db, env: ArmaEnv, viewer: ArsenalViewe
   return {
     canEdit: viewer.canEdit,
     isSuperuser: viewer.isSuperuser,
-    settings: { connection: settings.connection, prefix: settings.prefix, syncEnabled: settings.syncEnabled, stageNames: settings.stageNames },
+    settings: { connection: settings.connection, prefix: settings.prefix, syncEnabled: settings.syncEnabled, stageNames: settings.stageNames, structure: settings.structure },
+    /** Neue Struktur sichtbar: umgestellt (alle) oder Feature-Schalter arsenal.tables (vor der Umstellung) */
+    lists: settings.structure === 'v2' || await featureEnabled(db, 'arsenal.tables', { id: viewer.id, isSuperuser: viewer.isSuperuser }),
     connections: viewer.isSuperuser ? (await listConnections(db)).filter(c => c.key !== 'portal') : [],
     db: connection,
     sync: {

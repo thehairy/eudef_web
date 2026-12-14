@@ -4,6 +4,7 @@
  * Waffenklassen-Tabellen; Quelle der Wahrheit für Ränge ist das Portal, für die Waffenklassen die Arma-DB selbst.
  * Hier: Waffenklassen, Stufen, Zuordnung Rang → Zahl, Einstellungen und der Abgleich-Plan (Soll gegen zuletzt Geschriebenes).
  */
+import type { ArsenalStructure } from './arsenal-lists.ts'
 
 /** Tabellen-Präfix der Arma-DB (NocoDB), einstellbar */
 export const ARSENAL_DEFAULT_PREFIX = 'nc_0p18___EuDef_'
@@ -78,6 +79,11 @@ export interface ArsenalSettings {
   rankNumbers: Record<string, number>
   /** Rang-Abgleich an (erst nach „Tabellen einrichten“ sinnvoll) */
   syncEnabled: boolean
+  /**
+   * Aufbau der Waffenlisten in der Arma-DB: v1 = zehn Tabellen Arsenal_<Klasse>, v2 = Waffenklassen, Itemklassen und
+   * Arsenal (arsenal-lists.ts). Setzt die Umstellung im Adminpanel; Standard v1.
+   */
+  structure: ArsenalStructure
 }
 
 export const ARSENAL_DEFAULTS: ArsenalSettings = {
@@ -86,6 +92,7 @@ export const ARSENAL_DEFAULTS: ArsenalSettings = {
   stageNames: [...ARSENAL_STAGE_NAMES],
   rankNumbers: { ...ARSENAL_DEFAULT_RANK_NUMBERS },
   syncEnabled: false,
+  structure: 'v1',
 }
 
 const PREFIX_RE = /^\w{0,48}$/
@@ -104,7 +111,8 @@ export function arsenalSettingsFrom(raw: unknown): ArsenalSettings {
     }
   }
   const connection = typeof v.connection === 'string' && /^[a-z0-9][a-z0-9-]{0,31}$/.test(v.connection) ? v.connection : 'arma'
-  return { connection, prefix, stageNames: names, rankNumbers: numbers, syncEnabled: v.syncEnabled === true }
+  const structure: ArsenalStructure = v.structure === 'v2' ? 'v2' : 'v1'
+  return { connection, prefix, stageNames: names, rankNumbers: numbers, syncEnabled: v.syncEnabled === true, structure }
 }
 
 /** Tabellenname einer Waffenklasse bzw. der Spieler-Items und der Nutzertabelle */

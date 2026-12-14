@@ -126,6 +126,13 @@ export const FEATURE_FLAGS = [
     area: 'Missionen',
     defaultStage: 'off',
   },
+  {
+    key: 'arsenal.tables',
+    title: 'Arsenal: Waffenklassen, Itemklassen und Arsenale als Tabellen',
+    description: 'Neue Struktur der Arma-DB (Wunsch 14.12.2026): drei Tabellen Waffenklassen, Itemklassen und Arsenal statt zehn Tabellen je Waffenklasse, dazu Rang_Zahl_Custom in der Nutzertabelle. Schaltet unter Adminpanel › Missionen › Arsenal die Umstellung (Superuser, kopiert die alten Tabellen und vergleicht) und die neuen Reiter frei. Nach der Umstellung gelten die neuen Reiter für alle mit Arsenal-Rechten, unabhängig vom Schalter. Das Arsenal-Script liest die neuen Tabellen erst, wenn es angepasst ist.',
+    area: 'Punkteshop',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',

@@ -67,10 +67,10 @@ describe('Rechte an den API-Routen', () => {
     }
   })
 
-  it('Arsenal: Lesen mit ansehen oder bearbeiten, Schreiben mit bearbeiten, Einrichten, Einstellungen und Import nur Superuser', () => {
+  it('Arsenal: Lesen mit ansehen oder bearbeiten, Schreiben mit bearbeiten, Einrichten, Einstellungen, Import und Umstellung nur Superuser', () => {
     const under = routes.filter(r => r.path.startsWith('admin/arsenal/'))
-    expect(under.length).toBeGreaterThanOrEqual(16)
-    const superOnly = ['setup.post.ts', 'settings.patch.ts', 'import.post.ts']
+    expect(under.length).toBeGreaterThanOrEqual(20)
+    const superOnly = ['setup.post.ts', 'settings.patch.ts', 'import.post.ts', 'migrate.post.ts', 'structure.patch.ts', 'legacy-drop.post.ts']
     for (const r of under) {
       const file = r.path.slice('admin/arsenal/'.length)
       if (superOnly.includes(file)) expect(r.src, r.path).toContain('await requireSuperuser(event)')
