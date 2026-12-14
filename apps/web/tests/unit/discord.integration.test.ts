@@ -24,7 +24,7 @@ const GUILD = '900000000000000001'
 /** Kleiner Discord-Server im Speicher; zählt Aufrufe */
 function fakeDiscord() {
   const members = new Map<string, Set<string>>()
-  const channels = new Map<string, { id: string, name: string, type: number, parent_id: string | null, position: number, permission_overwrites: unknown[], available_tags?: { id: string, name: string }[] }>()
+  const channels = new Map<string, { id: string, name: string, topic?: string, type: number, parent_id: string | null, position: number, permission_overwrites: unknown[], available_tags?: { id: string, name: string }[] }>()
   const messages: { id: string, channelId: string, body: { content?: string, embeds?: { title?: string }[], allowed_mentions?: unknown, flags?: number, components?: unknown[] } }[] = []
   const edits: { channelId: string, messageId: string, body: { components?: unknown[], content?: string, embeds?: unknown[], flags?: number } }[] = []
   const threads: { forumId: string, id: string, body: { name: string, applied_tags?: string[], message: { flags?: number, components?: unknown[] } } }[] = []
@@ -54,7 +54,7 @@ function fakeDiscord() {
       const id = `7${String(++seq).padStart(17, '0')}`
       // Discord hängt neue Channels hinten an
       const pos = Math.max(0, ...[...channels.values()].map(c => c.position)) + 1
-      channels.set(id, { id, name: body.name, type: 0, parent_id: body.parent_id ?? null, position: pos, permission_overwrites: [] })
+      channels.set(id, { id, name: body.name, topic: body.topic, type: 0, parent_id: body.parent_id ?? null, position: pos, permission_overwrites: [] })
       return json(201, channels.get(id))
     }
     if (method === 'GET' && path === `/guilds/${GUILD}/channels`) return json(200, [...channels.values()])
@@ -92,6 +92,10 @@ function fakeDiscord() {
       if (!ch) return json(404, { code: 10003, message: 'Unknown Channel' })
       if (method === 'DELETE') {
         channels.delete(ch.id)
+        return json(200, ch)
+      }
+      if (method === 'PATCH') {
+        Object.assign(ch, body)
         return json(200, ch)
       }
       return json(200, ch)
@@ -474,6 +478,18 @@ describe.skipIf(!url)('Discord-Sync gegen MySQL', () => {
     expect(dc.edits.at(-1)).toMatchObject({ channelId: c1, messageId: introId })
     expect(JSON.stringify(dc.edits.at(-1)!.body.components)).toContain(`## ${tag} Oben neu`)
     expect((await syncDiscordMissions(db, rt, '', t0, dc.fetcher)).edited).toBe(0)
+
+    // Neuer Titel benennt den Channel um und passt das Thema an (BUG-20), danach nicht noch einmal
+    const slug = tag.toLowerCase().replace(/[^a-z0-9]+/g, '-')
+    expect(dc.channels.get(c1)).toMatchObject({ name: `01-06-${slug}-oben-neu`, topic: `${tag} Oben neu · ` })
+    const patches = () => dc.calls.filter(c => c === `PATCH /channels/${c1}`).length
+    const n = patches()
+    expect((await syncDiscordMissions(db, rt, '', t0, dc.fetcher)).renamed).toBe(0)
+    expect(patches()).toBe(n)
+    // Neues Datum ebenso
+    await db.update(s.mission).set({ startsAt: new Date('2031-06-02T19:00:00Z'), endsAt: new Date('2031-06-02T22:00:00Z') }).where(eq(s.mission.id, first))
+    expect((await syncDiscordMissions(db, rt, '', t0, dc.fetcher)).renamed).toBe(1)
+    expect(dc.channels.get(c1)!.name).toBe(`02-06-${slug}-oben-neu`)
 
     // Eigene Vorlage: alle offenen Missions-Nachrichten werden angepasst; leere Zeilen fallen weg
     const cfgs = defaultMessageConfigs()

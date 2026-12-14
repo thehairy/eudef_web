@@ -5,7 +5,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, max, or, schema as s } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, autoCloseAt, missionClosed, missionRunning, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
-  hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
+  hasUnlock, hoursText, lockReason, normalizeSchedule, openPlaceholders, scheduleTimes, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
   type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole, missionGameserver,
@@ -18,6 +18,10 @@ import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
+import { blockViewerOf, briefingForViewer } from './briefing-visibility.ts'
+import { loadPublishedLanding } from './landing.ts'
+import { listVehicles } from './catalog-vehicles.ts'
+import { guestSettings } from './public-mission.ts'
 import { missionImage } from './mission-cover.ts'
 import { listGameservers, missionServerView } from './gameservers.ts'
 import { loadMissionSettings } from './mission-settings.ts'
@@ -425,7 +429,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const trainingSkills = training ? await missionSkillsOf(db, missionId) : []
   const devices = await loadRadioDevices(db)
   const radio = defaultDevice(devices, 'kurz')
-  const b = normalizeBriefing(brief?.data ?? {})
+  // Sichtbarkeit je Baustein (WUN-62): verborgene Bausteine verlassen den Server nicht
+  const viewer = blockViewerOf(st, v, now)
+  const { briefing: b, withheld, hiddenRefs } = briefingForViewer(brief?.data ?? {}, viewer)
   const radioList = st.m.radio ? normalizeListRadio(st.m.radio) : null
   const plan = hasRadio(st.groups, radioList) ? radioPlan(st.groups, radioList ?? { nets: [] }, devices) : null
   const leadOf = (gk: string) => {
@@ -592,7 +598,21 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       radio: plan ? await radioView(db, st, plan, radioList ?? { nets: [] }, devices, { manage, memberId: v.memberId, myKey, nameOf }) : null,
       updatedAt: brief?.updatedAt ?? null,
       /** Lagekarte / Operationsskizze (ME-33) */
-      attachments: await listAttachments(db, missionId),
+      attachments: (await listAttachments(db, missionId)).filter(a => !hiddenRefs.has(a.ref)),
+      /** Baustein-Arten, die der Betrachter nicht sieht (Seitenspalte zeigt Kette/Karte dann auch nicht) */
+      withheld,
+      /** Leitung: sieht alle Bausteine, verborgene mit Markierung */
+      seesAll: viewer.all,
+      /** Baustein „Zeitplan des Abends“ (WUN-62): Ablauf der Mission mit Uhrzeit, nur wenn der Baustein vorkommt */
+      schedule: b.blocks?.some(x => x.t === 'ablauf')
+        ? scheduleTimes(normalizeSchedule(st.m.schedule) ?? guestSettings((await loadPublishedLanding(db)).page).steps, st.m.startsAt, st.m.endsAt)
+            .map(x => ({ time: fmtTime(x.at), title: x.title, text: x.text }))
+        : [],
+      /** Baustein „Fahrzeuge & Fuhrpark“ (WUN-59): genutzte Katalog-Fahrzeuge */
+      vehicles: await (async () => {
+        const ids = (b.blocks ?? []).flatMap(x => (x.t === 'fahrzeuge' ? x.d.vehicles ?? [] : [])).flatMap(x => (x.vid ? [x.vid] : []))
+        return ids.length ? listVehicles(db, ids) : []
+      })(),
     },
     unlockShort: UNLOCK_SHORT,
   }

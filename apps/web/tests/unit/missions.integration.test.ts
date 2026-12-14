@@ -237,6 +237,12 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     // Ohne die Funktion bleibt ein bestehendes Manöver bearbeitbar, solange der Typ bleibt
     await updateDetails(db, creator, drill.id, input({ type: 'drill', title: `${tag} Typ Manöver 2b` }))
     expect((await loadMissionState(db, drill.id))!.m.title).toBe(`${tag} Typ Manöver 2b`)
+    // WUN-63: Protokoll nennt die Änderung; unverändert gespeichert → kein neuer Eintrag
+    const logs = () => db.select().from(s.missionLog).where(and(eq(s.missionLog.missionId, drill.id), eq(s.missionLog.kind, 'details')))
+    const [entry] = await logs()
+    expect(entry!.items).toEqual([`Titel: „${tag} Typ Manöver 2“ → „${tag} Typ Manöver 2b“`])
+    await updateDetails(db, creator, drill.id, input({ type: 'drill', title: `${tag} Typ Manöver 2b` }))
+    expect(await logs()).toHaveLength(1)
   })
 
   it('Manöver: Absage ohne Grund gilt als unentschuldigt, mit Grund wird die Abmeldung bestätigt (SR-27, SR-28, MI-21)', async () => {

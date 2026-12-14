@@ -5,8 +5,10 @@
  * den Speicher. Klappt der Abruf nicht, zeigt die Seite das Kartenbild bzw. die hochgeladenen Anlagen.
  */
 import { eq, schema as s } from '@eudef/db'
-import { normalizeBriefing, parsePlanopsLink, PLANOPS_ORIGIN, planopsPreviewUrl, type PlanopsRef } from '@eudef/domain'
+import { blockVisibleTo, normalizeBriefing, parsePlanopsLink, PLANOPS_ORIGIN, planopsPreviewUrl, type PlanopsRef } from '@eudef/domain'
 import { sniffImage } from './briefing-attachments.ts'
+import { blockViewerOf } from './briefing-visibility.ts'
+import { loadMissionState } from './mission-data.ts'
 import { ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 
@@ -66,13 +68,25 @@ export function clearPreviewCache() {
   inflight.clear()
 }
 
-/** Lagekarte einer Mission; `guest` = nur, wenn sie für die Gastansicht freigegeben ist */
-export async function missionMapRef(db: Db, missionId: number, opts: { guest?: boolean } = {}): Promise<PlanopsRef> {
+/**
+ * Lagekarte einer Mission; `guest` = nur, wenn sie für die Gastansicht freigegeben ist. `member` = Betrachter:
+ * ist der Baustein „Lagekarte“ für ihn verborgen (Sichtbarkeit je Baustein, WUN-62), gibt es kein Bild.
+ */
+export async function missionMapRef(db: Db, missionId: number, opts: { guest?: boolean, member?: { memberId: number, permissions: readonly string[] } } = {}): Promise<PlanopsRef> {
   const [m] = await db.select({ status: s.mission.status }).from(s.mission).where(eq(s.mission.id, missionId))
   if (!m || (opts.guest && m.status !== 'published')) throw new ServiceError('Mission nicht gefunden.', 404)
   const [brief] = await db.select({ data: s.briefing.data }).from(s.briefing).where(eq(s.briefing.missionId, missionId))
-  const map = normalizeBriefing(brief?.data ?? {}).map
+  const b = normalizeBriefing(brief?.data ?? {})
+  const map = b.map
   const ref = map ? parsePlanopsLink(map.view) : null
   if (!ref || (opts.guest && !map?.guest)) throw new ServiceError('Keine Lagekarte hinterlegt.', 404)
+  const block = b.blocks?.find(x => x.t === 'karte' && x.on)
+  if (block?.vis && (opts.guest || opts.member)) {
+    const st = await loadMissionState(db, missionId)
+    if (!st) throw new ServiceError('Mission nicht gefunden.', 404)
+    // Gäste: die Freigabe der Karte zählt, eingeschränkte Sichtbarkeit (Wer, Ab, Teams) aber auch
+    const w = opts.guest ? { ...blockViewerOf(st, { memberId: 0, permissions: [] }), all: false } : blockViewerOf(st, opts.member!)
+    if (!blockVisibleTo(block, w)) throw new ServiceError('Keine Lagekarte hinterlegt.', 404)
+  }
   return ref
 }

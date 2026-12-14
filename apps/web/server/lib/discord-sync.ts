@@ -15,7 +15,7 @@ import { and, eq, gt, inArray, isNotNull, isNull, lte, or, schema as s } from '@
 import { missionMessageVars, splitMessage } from '@eudef/domain'
 import type { DiscordRuntime } from './discord-settings.ts'
 import {
-  addMemberRole, type BotConfig, type ChannelPlacement, channelName, createTextChannel, deleteChannel, deleteMessage, DiscordHttpError,
+  addMemberRole, type BotConfig, type ChannelPlacement, channelName, createTextChannel, deleteChannel, deleteMessage, DiscordHttpError, editChannel,
   DiscordRateLimited, editMessage, type Fetcher, getChannel, guildMembers, isForum, type MessageInput, placeChannel, postMessage, removeMemberRole,
   startForumThread,
 } from './discord-bot.ts'
@@ -159,6 +159,8 @@ export interface MissionSyncResult {
   archived: number
   /** Gepostete Abschlussstatistiken */
   stats: number
+  /** Umbenannte Channels (Titel oder Datum geändert) */
+  renamed: number
   errors: string[]
 }
 
@@ -179,6 +181,11 @@ export function archiveThreadName(m: { title: string, startsAt: Date }): string 
   return `${fmtDate(m.startsAt)} · ${m.title}`.slice(0, 100)
 }
 
+/** Name und Thema eines Missions-Channels */
+export function channelHead(m: { id: number, title: string, startsAt: Date }, siteUrl: string): { name: string, topic: string } {
+  return { name: channelName([fmtDayShort(m.startsAt), m.title]), topic: `${m.title} · ${missionUrl(siteUrl, m.id)}` }
+}
+
 export function placementOf(ms: DiscordRuntime['settings']['missions']): ChannelPlacement {
   if (ms.placement === 'below' && ms.placementAnchorId) return { mode: 'below', anchorId: ms.placementAnchorId }
   return { mode: ms.placement === 'bottom' ? 'bottom' : 'top' }
@@ -189,7 +196,7 @@ export function placementOf(ms: DiscordRuntime['settings']['missions']): Channel
  * schlägt einer fehl, wird er beim nächsten Takt wiederholt.
  */
 export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: string, now = new Date(), f?: Fetcher): Promise<MissionSyncResult> {
-  const res: MissionSyncResult = { created: 0, posted: 0, edited: 0, archived: 0, stats: 0, errors: [] }
+  const res: MissionSyncResult = { created: 0, posted: 0, edited: 0, archived: 0, stats: 0, renamed: 0, errors: [] }
   const cfg = botConfigOf(rt)
   const ms = rt.settings.missions
   const guildId = rt.config.guildId
@@ -227,16 +234,15 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
   const varsOf = (id: number) => missionMessageVars(messageInput(rows.get(id)!, upsOf(id)), siteUrl)
 
   for (const { m, d } of open) {
+    // Name und Thema folgen Titel und Datum der Mission (BUG-20)
+    const head = channelHead(m, siteUrl)
+    const headHash = hashMessage(head)
     let channelId = d?.channelId ?? null
     if (!channelId) {
       await step(`Channel für „${m.title}“`, async () => {
-        const ch = await createTextChannel(cfg, guildId, {
-          name: channelName([fmtDayShort(m.startsAt), m.title]),
-          parentId: ms.categoryId || undefined,
-          topic: `${m.title} · ${missionUrl(siteUrl, m.id)}`,
-        }, f)
-        await db.insert(s.discordMission).values({ missionId: m.id, channelId: ch.id, createdAt: now })
-          .onDuplicateKeyUpdate({ set: { channelId: ch.id, createdAt: now } })
+        const ch = await createTextChannel(cfg, guildId, { ...head, parentId: ms.categoryId || undefined }, f)
+        await db.insert(s.discordMission).values({ missionId: m.id, channelId: ch.id, createdAt: now, channelHash: headHash })
+          .onDuplicateKeyUpdate({ set: { channelId: ch.id, createdAt: now, channelHash: headHash } })
         channelId = ch.id
         res.created++
       })
@@ -302,6 +308,19 @@ export async function syncDiscordMissions(db: Db, rt: DiscordRuntime, siteUrl: s
         }
         await db.update(s.discordMission).set({ [col]: now }).where(eq(s.discordMission.missionId, m.id))
       })
+    }
+
+    // 4) Titel oder Datum geändert: Channel umbenennen und Thema anpassen. Zuletzt, damit ein Ratenlimit (Discord erlaubt
+    //    nur wenige Umbenennungen je Channel) keine Posts aufhält; der Takt danach versucht es erneut.
+    if (d && d.channelHash !== headHash) {
+      try {
+        await editChannel(cfg, chId, head, f)
+        await db.update(s.discordMission).set({ channelHash: headHash }).where(eq(s.discordMission.missionId, m.id))
+        res.renamed++
+      }
+      catch (e) {
+        res.errors.push(`Channel umbenennen „${m.title}“: ${(e as Error).message}`)
+      }
     }
   }
 

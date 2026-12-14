@@ -26,6 +26,8 @@ export const discordMission = mysqlTable('discord_mission', {
   introMessageId: varchar({ length: 32 }),
   /** Prüfsumme der zuletzt gesendeten ersten Nachricht */
   introHash: varchar({ length: 64 }),
+  /** Prüfsumme von Channel-Name und -Thema; weicht sie ab (Titel oder Datum geändert), wird der Channel umbenannt */
+  channelHash: varchar({ length: 64 }),
   /** Archiv als Forum: Beitrag (Thread) zu dieser Mission, dort landet auch eine spät nachgereichte Statistik */
   archiveThreadId: varchar({ length: 32 }),
   /** Feedback-Ergebnis (Bewertungen mit Vergleich) nach dem Ende der ersten Feedback-Frist gepostet */

@@ -176,33 +176,91 @@ test.describe('Phase 8: Dashboard und Datenschutz', () => {
     expect(after.note[0]?.text).toMatch(/^Vertretung durch Gelöschtes Mitglied #\d+ im Januar\.$/)
   })
 
-  test('Briefing-Anlage: Lagekarte hochladen, alle sehen sie, nur die Missionsleitung ändert (ME-33)', async ({ page }, info) => {
-    const v = variantOf(info.project.name)
-    const duty = await reset('duty', info)
-    await reset('cadet', info)
-    const title = `E2E-P8-Briefing ${v}`
-    const id = await withDb(async (db) => {
-      await db.delete(s.mission).where(eq(s.mission.title, title))
-      const at = (d: number) => new Date(Date.now() + d * 864e5)
-      return insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title, startsAt: at(90), endsAt: at(90.1), createdById: duty.memberId, builderId: duty.memberId, publishedAt: new Date() }))
+  // Beide Briefing-Tests nutzen dieselben Personen: nacheinander, damit sich das Zurücksetzen nicht überschneidet
+  test.describe('Briefing', () => {
+    test.describe.configure({ mode: 'serial' })
+
+    test('Briefing-Anlage: Lagekarte hochladen, alle sehen sie, nur die Missionsleitung ändert (ME-33)', async ({ page }, info) => {
+      const v = variantOf(info.project.name)
+      const duty = await reset('duty', info)
+      await reset('cadet', info)
+      const title = `E2E-P8-Briefing ${v}`
+      const id = await withDb(async (db) => {
+        await db.delete(s.mission).where(eq(s.mission.title, title))
+        const at = (d: number) => new Date(Date.now() + d * 864e5)
+        return insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title, startsAt: at(90), endsAt: at(90.1), createdById: duty.memberId, builderId: duty.memberId, publishedAt: new Date() }))
+      })
+      const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
+
+      await login(page, 'duty', info)
+      await page.goto(`/portal/missionen/${id}?tab=brief`)
+      const box = page.getByTestId('briefing-attachments')
+      await box.getByRole('textbox', { name: 'Titel der Anlage' }).fill('Lagekarte Nord')
+      await box.getByTestId('attachment-file').setInputFiles({ name: 'karte.png', mimeType: 'image/png', buffer: PNG })
+      const fig = box.getByTestId('briefing-attachment')
+      await expect(fig).toContainText('Lagekarte Nord')
+      await expect(fig.getByRole('img', { name: 'Lagekarte Nord' })).toHaveJSProperty('naturalWidth', 1)
+
+      await page.context().clearCookies()
+      await login(page, 'cadet', info)
+      await page.goto(`/portal/missionen/${id}?tab=brief`)
+      await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Lagekarte Nord' })).toBeVisible()
+      await expect(page.getByTestId('briefing-attachments').getByRole('button', { name: /(Bild|Datei) hochladen|Entfernen/ })).toHaveCount(0)
+
+      await withDb(db => db.delete(s.mission).where(eq(s.mission.id, id)))
     })
-    const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 
-    await login(page, 'duty', info)
-    await page.goto(`/portal/missionen/${id}?tab=brief`)
-    const box = page.getByTestId('briefing-attachments')
-    await box.getByRole('textbox', { name: 'Titel der Anlage' }).fill('Lagekarte Nord')
-    await box.getByTestId('attachment-file').setInputFiles({ name: 'karte.png', mimeType: 'image/png', buffer: PNG })
-    const fig = box.getByTestId('briefing-attachment')
-    await expect(fig).toContainText('Lagekarte Nord')
-    await expect(fig.getByRole('img', { name: 'Lagekarte Nord' })).toHaveJSProperty('naturalWidth', 1)
+    test('Further Reading: Links nur auf erlaubte Seiten, PDF als Anlage (WUN-60)', async ({ page }, info) => {
+      const v = variantOf(info.project.name)
+      const duty = await reset('duty', info)
+      await reset('cadet', info)
+      const title = `E2E-P8-Reading ${v}`
+      const id = await withDb(async (db) => {
+        await db.delete(s.mission).where(eq(s.mission.title, title))
+        // Schalter briefing.reading für alle (bleibt stehen: der Handy-Lauf läuft parallel)
+        await db.insert(s.featureFlag).values({ key: 'briefing.reading', stage: 'all', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'all' } })
+        const at = (d: number) => new Date(Date.now() + d * 864e5)
+        return insertId(db.insert(s.mission).values({ type: 'main_event', status: 'published', title, startsAt: at(91), endsAt: at(91.1), createdById: duty.memberId, builderId: duty.memberId, publishedAt: new Date() }))
+      })
+      // der Server merkt sich die Schalter 5 s
+      await page.waitForTimeout(5_500)
 
-    await page.context().clearCookies()
-    await login(page, 'cadet', info)
-    await page.goto(`/portal/missionen/${id}?tab=brief`)
-    await expect(page.getByTestId('briefing-attachment').getByRole('img', { name: 'Lagekarte Nord' })).toBeVisible()
-    await expect(page.getByTestId('briefing-attachments').getByRole('button', { name: /Bild hochladen|Entfernen/ })).toHaveCount(0)
+      await login(page, 'duty', info)
+      await page.goto(`/portal/missionen/${id}?tab=brief`)
+      await page.getByTestId('briefing-edit').click()
+      const reading = page.getByTestId('briefing-reading')
+      await reading.getByTestId('reading-add').click()
+      await reading.getByTestId('reading-title').fill('Hintergrund')
+      await reading.getByTestId('reading-url').fill('https://example.org/datei.pdf')
+      await expect(reading.getByRole('alert')).toContainText('cloud.eudef.eu')
+      await page.getByTestId('briefing-save').click()
+      await expect(page.getByText(/^Further Reading, Link 1: /)).toBeVisible()
+      await reading.getByTestId('reading-url').fill('https://docs.google.com/document/d/probe')
+      await expect(reading.getByRole('alert')).toHaveCount(0)
+      await page.getByTestId('briefing-save').click()
+      const link = page.getByTestId('reading-link')
+      await expect(link).toHaveText(/Hintergrund/)
+      await expect(link).toHaveAttribute('href', 'https://docs.google.com/document/d/probe')
+      await expect(link).toHaveAttribute('target', '_blank')
 
-    await withDb(db => db.delete(s.mission).where(eq(s.mission.id, id)))
+      // PDF als Anlage: Zeile mit Typ, kein Bild
+      const box = page.getByTestId('briefing-attachments')
+      await box.getByTestId('attachment-file').setInputFiles({ name: 'Lage Süd.pdf', mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n% Probe\n') })
+      const doc = box.getByTestId('briefing-doc')
+      await expect(doc).toContainText('Lage Süd')
+      await expect(doc).toContainText('PDF')
+      const res = await page.request.get((await doc.getByRole('link').getAttribute('href'))!)
+      expect(res.headers()['content-type']).toBe('application/pdf')
+      expect(res.headers()['content-disposition']).toContain('Lage%20S%C3%BCd.pdf')
+
+      // Mitglied sieht Link und Datei
+      await page.context().clearCookies()
+      await login(page, 'cadet', info)
+      await page.goto(`/portal/missionen/${id}?tab=brief`)
+      await expect(page.getByTestId('reading-link')).toHaveText(/Hintergrund/)
+      await expect(page.getByTestId('briefing-doc')).toContainText('Lage Süd')
+
+      await withDb(db => db.delete(s.mission).where(eq(s.mission.id, id)))
+    })
   })
 })

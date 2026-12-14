@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * 06.3 Karten, Loadouts & Funkgeräte (wie die Demo): Karten mit Kartenbild bzw. Motiv nach Gelände, Loadouts, DLCs,
- * Funkgeräte mit Standard. Alle Namen lassen sich ändern (Missionen verweisen per ID); Einträge, die Missionen
+ * Funkgeräte mit Standard, Fahrzeuge für den Briefing-Baustein „Fahrzeuge & Fuhrpark“ (WUN-59). Alle Namen lassen sich ändern (Missionen verweisen per ID); Einträge, die Missionen
  * nutzen, lassen sich nicht entfernen.
  */
 import { apiError } from '~/utils/format'
@@ -258,6 +258,11 @@ const LISTS = computed(() => [
           </EuButton>
         </form>
       </EuCard>
+
+      <CatalogVehicles
+        :dlcs="data.dlcs"
+        class="mb-5"
+      />
 
       <div class="grid grid-cols-[repeat(auto-fit,minmax(320px,1fr))] items-start gap-5">
         <EuCard

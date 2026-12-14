@@ -331,7 +331,8 @@ async function save() {
 
       <div class="flex min-w-0 flex-col gap-2.5">
         <span class="text-[14px] font-semibold">Teilnehmer <span class="text-ink-muted">· {{ active.length }}</span></span>
-        <div class="overflow-x-auto">
+        <!-- relative: sonst hängt das sr-only der Spalte „Aktion“ außerhalb des Scrollbereichs und das Handy zoomt die Seite heraus -->
+        <div class="relative overflow-x-auto">
           <table class="w-full border-collapse text-[13px]">
             <thead>
               <tr class="text-left font-mono text-[10px] tracking-[0.08em] text-ink-muted">

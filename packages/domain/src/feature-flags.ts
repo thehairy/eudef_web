@@ -112,6 +112,20 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
     pr: 347,
   },
+  {
+    key: 'briefing.reading',
+    title: 'Briefing: Further Reading und Dokumente',
+    description: 'Abschnitt „Further Reading“ im Briefing mit Links auf cloud.eudef.eu und *.google.com (WUN-60). Briefing-Anlagen nehmen zusätzlich zu Bildern PDF, Word, Excel, PowerPoint und OpenDocument (bis 10 MB). Aus: Abschnitt ausgeblendet, Hochladen nur Bilder; schon hochgeladene Dokumente bleiben sichtbar.',
+    area: 'Einsätze',
+    defaultStage: 'off',
+  },
+  {
+    key: 'briefing.builder',
+    title: 'Briefing-Baukasten',
+    description: 'Briefing aus Bausteinen wie die Landingpage (WUN-62): Bibliothek mit 29 Bausteinen (5-Punkte-Befehl, Einsatzmittel, Zeit & Regeln, Medien, Frei gestalten), eigene Felder in der Einsatzunterstützung (WUN-61), Aufbau-Vorlagen je Missionstyp, Prüfliste und Fahrzeuge aus dem Fahrzeugkatalog (WUN-59; den Katalog unter Missionen › Karten & Loadouts pflegen Admins unabhängig vom Schalter). Aus: Briefing wie bisher; Briefings, die schon im Baukasten gebaut sind, zeigen dann die abgeleiteten 5-Punkte-Felder und lassen sich ohne Schalter nicht bearbeiten.',
+    area: 'Missionen',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',

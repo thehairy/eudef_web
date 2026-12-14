@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors, briefingIssues, briefingReadingErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -1048,13 +1048,28 @@ export async function closeMissionsDue(db: Database, now = new Date()): Promise<
 
 /* ------------------------------------------------------------------ Briefing */
 
-export async function saveBriefing(db: Database, v: Viewer, missionId: number, data: unknown, now = new Date()) {
+/**
+ * `builder`: Feature-Schalter briefing.builder gilt für die Person. Bausteine (WUN-62) speichert nur, wer ihn hat;
+ * ein im Baukasten gebautes Briefing lässt sich nicht mit dem alten Editor überschreiben (die Bausteine gingen sonst
+ * verloren). Fehler der Prüfliste (z. B. Hauptevent ohne Auftrag) sperren das Speichern.
+ */
+export async function saveBriefing(db: Database, v: Viewer, missionId: number, data: unknown, now = new Date(), opts: { builder?: boolean } = {}) {
   return withMission(db, missionId, async (c) => {
     const may = canManageMission(c.st, { memberId: v.id, permissions: v.permissions }) || (c.st.m.status === 'ended' && v.permissions.includes('event.edit'))
     if (!may) throw new ServiceError('Briefing bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
-    const mapErrors = briefingMapErrors((data as { map?: unknown } | null)?.map)
+    const mapErrors = [...briefingMapErrors((data as { map?: unknown } | null)?.map), ...briefingReadingErrors((data as { reading?: unknown } | null)?.reading)]
     if (mapErrors.length) throw new ServiceError(mapErrors.join(' '), 400)
+    const hasBlocks = Array.isArray((data as { blocks?: unknown } | null)?.blocks)
+    if (hasBlocks && !opts.builder) throw new ServiceError('Der Briefing-Baukasten ist für dich noch nicht freigeschaltet.', 403)
+    if (!hasBlocks) {
+      const [cur] = await c.tx.select({ data: s.briefing.data }).from(s.briefing).where(eq(s.briefing.missionId, missionId))
+      if (Array.isArray((cur?.data as { blocks?: unknown } | undefined)?.blocks)) throw new ServiceError('Dieses Briefing ist im Baukasten gebaut und lässt sich nur dort bearbeiten.', 409)
+    }
     const b = normalizeBriefing(data)
+    if (b.blocks) {
+      const errors = briefingIssues(b.blocks, { type: c.st.m.type }).filter(i => i.level === 'error')
+      if (errors.length) throw new ServiceError(errors.map(e => e.text).join(' '), 400)
+    }
     await c.tx.insert(s.briefing).values({ missionId, data: b as unknown as Record<string, unknown>, updatedById: v.id })
       .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })
     await missionLog(c, 'briefing', `${v.callsign} hat das Briefing aktualisiert.`, v.id)

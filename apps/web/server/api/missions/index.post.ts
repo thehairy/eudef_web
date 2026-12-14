@@ -5,6 +5,7 @@ import { adoptDraftAttachments } from '../../lib/briefing-attachments'
 import { adoptDraftCover } from '../../lib/mission-cover'
 import { deleteDraft } from '../../lib/mission-drafts'
 import { checkPlanForMission, linkPlanToMission } from '../../lib/mission-calendar'
+import { featureEnabled } from '../../lib/feature-flags'
 
 const Body = DetailsSchema.extend({
   missionId: z.number().int().positive().nullable().optional(),
@@ -31,6 +32,8 @@ export default defineEventHandler(async (event) => {
   const body = await readValidatedBody(event, Body.parse)
   const { draftId, planId, ...input } = body
   const viewer = viewerOf(auth)
+  // Bausteine (Briefing-Baukasten, WUN-62) nur mit Feature-Schalter; die abgeleiteten Felder kommen dann aus dem alten Editor
+  if (Array.isArray(input.briefing?.blocks) && !await featureEnabled(useDb(), 'briefing.builder', { id: auth.memberId, isSuperuser: auth.card.isSuperuser })) delete input.briefing!.blocks
   // Aus dem Kalender: Eintrag muss genehmigt, eigen und am selben Tag sein (nur bei neuen Missionen)
   if (planId && !input.missionId) await runService(() => checkPlanForMission(useDb(), viewer, planId, input.date))
   const r = await runService(() => createMission(useDb(), viewer, { ...input, groups: input.groups as StoredGroup[] }))
