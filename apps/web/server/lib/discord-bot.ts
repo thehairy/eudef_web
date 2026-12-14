@@ -223,6 +223,11 @@ export function getChannel(cfg: BotConfig, channelId: string, f?: Fetcher) {
   return botRequest<GuildChannel>(cfg, 'GET', `/channels/${channelId}`, undefined, { fetcher: f })
 }
 
+/** Channel umbenennen bzw. Thema (Beschreibung) ändern. Discord erlaubt das je Channel nur etwa zweimal in zehn Minuten. */
+export function editChannel(cfg: BotConfig, channelId: string, input: { name?: string, topic?: string }, f?: Fetcher) {
+  return botRequest<GuildChannel>(cfg, 'PATCH', `/channels/${channelId}`, input, { reason: 'EUDEF-Portal: Mission geändert', fetcher: f })
+}
+
 /** Nachricht senden; Components V2 mit Ping: erst die Ping-Nachricht, dann die eigentliche (deren ID kommt zurück) */
 export async function postMessage(cfg: BotConfig, channelId: string, msg: MessageInput, f?: Fetcher) {
   const ping = pingOnlyBody(msg)
