@@ -3,7 +3,7 @@
  * Inhalt eines Bausteins bearbeiten (Briefing-Baukasten, WUN-62). Jedes Textfeld trägt seinen Pfad in data-bf
  * („blocks.3.d.text“), damit die Platzhalter-Liste der Missionsseite an der Cursorposition einfügen kann.
  */
-import { type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
+import { BLOCK_SPECS, type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
 
 export interface Snippet { label: string, text: string, own: boolean }
 export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, seats: number | null, armament: string, dlc: string | null, image: string | null }
@@ -13,7 +13,7 @@ const props = defineProps<{
   /** Pfad für data-bf, z. B. „blocks.3.d“ */
   path: string
   teams: { key: string, name: string }[]
-  attachments?: { id: number, ref?: number, title: string, url: string }[]
+  attachments?: { id: number, ref?: number, title: string, url: string, mime?: string, bytes?: number }[]
   /** Textbausteine je Feld (Feindlage, Auftrag, task …) */
   snippets: Record<string, Snippet[]>
   phaseTemplates: { key: string, label: string, phases: BriefingPhase[] }[]
@@ -94,7 +94,16 @@ async function toCatalog(i: number) {
   if (id) Object.assign(x, { vid: id, name: '' })
 }
 const usedLabels = computed(() => new Set((d.value.rows ?? []).map(r => r.label)))
-const images = computed(() => (props.attachments ?? []).filter(a => a.ref))
+const isImage = (a: { mime?: string }) => !a.mime || a.mime.startsWith('image/')
+const images = computed(() => (props.attachments ?? []).filter(a => a.ref && isImage(a)))
+/** Weiterführendes (WUN-60): Dokumente unter den Anlagen (PDF, Office …) */
+const docs = computed(() => (props.attachments ?? []).filter(a => a.ref && !isImage(a)))
+function toggleDoc(ref: number) {
+  const list = (d.value.atts ??= [])
+  const i = list.indexOf(ref)
+  if (i >= 0) list.splice(i, 1)
+  else if (list.length < 12) list.push(ref)
+}
 const LBL = 'm-0 text-[12px] font-semibold text-ink-soft'
 const HELP = 'm-0 text-[12px] text-ink-muted'
 </script>
@@ -988,6 +997,54 @@ const HELP = 'm-0 text-[12px] text-ink-muted'
           />
         </EuField>
       </template>
+    </template>
+
+    <!-- Weiterführendes (WUN-60): Links + Dokumente aus den Anlagen -->
+    <template v-if="b.t === 'lesen'">
+      <EuField label="Überschrift">
+        <EuInput
+          v-model="d.title"
+          size="s"
+          maxlength="80"
+        />
+      </EuField>
+      <MissionBriefingReading
+        v-model="d.links"
+        editing
+        bare
+      />
+      <p :class="LBL">
+        Dokumente
+      </p>
+      <p :class="HELP">
+        {{ docs.length ? 'Bis zu 12 Dokumente aus den Anlagen wählen:' : 'Erst unter „Anlagen“ ein Dokument (PDF, Word, Excel …) hochladen, dann hier wählen.' }}
+      </p>
+      <div
+        v-if="docs.length"
+        class="flex flex-wrap gap-1.5"
+      >
+        <EuButton
+          v-for="a in docs"
+          :key="a.id"
+          size="s"
+          :variant="d.atts?.includes(a.ref!) ? 'primary' : 'secondary'"
+          :aria-pressed="d.atts?.includes(a.ref!) ?? false"
+          data-testid="reading-doc"
+          @click="toggleDoc(a.ref!)"
+        >
+          <EuGlyph name="paperclip" /> {{ a.title }}
+        </EuButton>
+      </div>
+      <EuField label="Text dazu (optional)">
+        <EuInput
+          v-model="d.text"
+          as="textarea"
+          rows="2"
+          class="min-h-[65px] w-full [field-sizing:content]"
+          :placeholder="BLOCK_SPECS.lesen.hint"
+          :data-bf="`${path}.text`"
+        />
+      </EuField>
     </template>
 
     <!-- Hinweis -->

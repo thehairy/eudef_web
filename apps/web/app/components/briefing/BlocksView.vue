@@ -5,7 +5,7 @@
  * Daten aus der Mission (Platzhalter, Teams, Ablauf, Anlagen); Funkplan und Lagekarte liefert die Missionsseite
  * über die Slots `funk` und `karte`.
  */
-import { type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
+import { briefingFileType, type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
 import type { CatalogVehicleView } from './BlockEdit.vue'
 
 const props = defineProps<{
@@ -15,7 +15,7 @@ const props = defineProps<{
   missionId?: number
   /** Ablauf der Mission mit Uhrzeit (Baustein „Zeitplan des Abends“) */
   schedule?: { time: string, title: string, text: string }[]
-  attachments?: { id: number, ref?: number, title: string, url: string }[]
+  attachments?: { id: number, ref?: number, title: string, url: string, mime?: string, bytes?: number }[]
   /** Vorschau im Editor: leere Bausteine als Hinweis statt ausgeblendet */
   preview?: boolean
   /** Im Assistenten: Live-Daten gibt es erst nach dem Veröffentlichen */
@@ -785,6 +785,57 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
               {{ a!.title }}
             </a>
           </div>
+        </div>
+
+        <!-- Weiterführendes (WUN-60): Links + Dokumente -->
+        <div
+          v-if="b.t === 'lesen'"
+          class="flex flex-col gap-2"
+          data-testid="block-lesen"
+        >
+          <p
+            v-if="b.d.title"
+            class="m-0 text-[14px] font-semibold text-ink-soft"
+          >
+            {{ letter }} {{ b.d.title }}
+          </p>
+          <p
+            v-if="b.d.text"
+            class="m-0 whitespace-pre-line text-[14px]"
+          >
+            {{ r(b.d.text) }}
+          </p>
+          <MissionBriefingReading
+            v-if="b.d.links?.some(l => l.url.trim())"
+            :links="b.d.links.filter(l => l.url.trim()).map(l => ({ title: l.title.trim() || l.url, url: l.url }))"
+            bare
+          />
+          <ul
+            v-if="(b.d.atts ?? []).some(x => att(x))"
+            class="m-0 flex list-none flex-col gap-1 p-0"
+          >
+            <li
+              v-for="a in (b.d.atts ?? []).map(att).filter(x => !!x)"
+              :key="a!.id"
+            >
+              <a
+                :href="a!.url"
+                target="_blank"
+                rel="noopener"
+                class="flex items-center gap-3 rounded-sm px-2 py-2 text-ink no-underline hover:bg-surface-300"
+                data-testid="reading-doc-link"
+              >
+                <EuGlyph
+                  name="paperclip"
+                  class="text-ink-muted"
+                />
+                <span class="flex min-w-0 flex-col">
+                  <span class="text-[14px]">{{ a!.title }}</span>
+                  <span class="font-mono text-[11px] text-ink-dim">{{ briefingFileType(a!.mime ?? '')?.label ?? 'Datei' }}</span>
+                </span>
+              </a>
+            </li>
+          </ul>
         </div>
 
         <!-- Hinweis-Kasten -->

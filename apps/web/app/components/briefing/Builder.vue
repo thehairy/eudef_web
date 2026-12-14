@@ -13,7 +13,7 @@ import type { CatalogVehicleView, Snippet } from './BlockEdit.vue'
 const blocks = defineModel<BriefingBlock[]>({ required: true })
 const props = defineProps<{
   teams: { key: string, name: string }[]
-  attachments?: { id: number, ref?: number, title: string, url: string }[]
+  attachments?: { id: number, ref?: number, title: string, url: string, mime?: string, bytes?: number }[]
   snippets: Record<string, Snippet[]>
   phaseTemplates: { key: string, label: string, phases: BriefingPhase[] }[]
   layouts: { global: BriefingLayout[], own: BriefingLayout[], defaults: Partial<Record<EventType, string>> }
@@ -42,7 +42,9 @@ function toggle(id: string) {
 }
 
 /* Bibliothek */
-const groups = computed(() => (Object.keys(BLOCK_GROUPS) as BlockGroup[]).map(g => ({ key: g, label: BLOCK_GROUPS[g], types: BRIEFING_BLOCK_TYPES.filter(t => BLOCK_SPECS[t].group === g) })))
+/** „Weiterführendes“ gehört zu Further Reading (WUN-60) und erscheint nur mit dessen Schalter */
+const readingOn = useFeature('briefing.reading')
+const groups = computed(() => (Object.keys(BLOCK_GROUPS) as BlockGroup[]).map(g => ({ key: g, label: BLOCK_GROUPS[g], types: BRIEFING_BLOCK_TYPES.filter(t => BLOCK_SPECS[t].group === g && (t !== 'lesen' || readingOn.value)) })))
 const present = computed(() => new Set(blocks.value.map(b => b.t)))
 const full = computed(() => blocks.value.length >= BRIEFING_BLOCK_MAX)
 const canAdd = (t: BriefingBlockType) => !full.value && !(BLOCK_SPECS[t].once && present.value.has(t))

@@ -49,6 +49,7 @@ export function briefingForViewer(raw: unknown, w: BlockViewer): { briefing: Bri
   const hiddenRefs = new Set(full.blocks.filter(b => !blocks.includes(b)).flatMap(refsOf).filter(r => !shown.has(r)))
   const b = normalizeBriefing({ ...(raw && typeof raw === 'object' ? raw : {}), blocks })
   if (withheld.includes('karte')) delete b.map
+  if (withheld.includes('lesen')) delete b.reading
   return { briefing: b, withheld, hiddenRefs }
 }
 

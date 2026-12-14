@@ -141,6 +141,13 @@ export function normalizeBriefing(v: unknown): Briefing {
     b.phasen = legacy.phasen
     b.tasks = legacy.tasks
     b.blocks = blocks
+    // Baustein „Weiterführendes“ (WUN-60/62): seine gültigen Links sind das Further Reading; ohne Baustein bleibt das Feld
+    const lesen = blocks.filter(x => x.t === 'lesen')
+    if (lesen.length) {
+      const links = normalizeReading(lesen.filter(x => x.on).flatMap(x => x.d.links ?? []))
+      if (links.length) b.reading = links
+      else delete b.reading
+    }
   }
   return b
 }

@@ -4,10 +4,12 @@
  * Google-Dokument. Erlaubt sind nur https-Links auf cloud.eudef.eu und *.google.com; der Server prüft beim Speichern
  * noch einmal. Eigenständiger Abschnitt (später ein Baustein des Briefing-Baukastens). Schalter briefing.reading.
  * Ansicht: `links`. Bearbeiten: `v-model` auf die Liste im Entwurf des Briefings.
+ * `bare`: ohne eigene Karte, als Inhalt des Baukasten-Bausteins „Weiterführendes“ (WUN-62).
  */
 import { type BriefingLink, READING_HOSTS_TEXT, READING_MAX_LINKS, readingLinkError } from '@eudef/domain'
 
-defineProps<{ links?: BriefingLink[], editing?: boolean }>()
+defineProps<{ links?: BriefingLink[], editing?: boolean, bare?: boolean }>()
+const EuCardC = resolveComponent('EuCard')
 const model = defineModel<BriefingLink[]>()
 
 /* Als Konstante: ein „//“ direkt im Attribut bringt die Typprüfung der Vorlage (vue-tsc) durcheinander */
@@ -39,16 +41,23 @@ function host(url: string) {
 </script>
 
 <template>
-  <EuCard data-testid="briefing-reading">
-    <template #head>
+  <component
+    :is="bare ? 'div' : EuCardC"
+    :data-testid="bare ? 'block-reading' : 'briefing-reading'"
+  >
+    <template
+      v-if="!bare"
+      #head
+    >
       <span class="flex flex-wrap items-center gap-2"><EuLabel>FURTHER READING</EuLabel><FeatureBeta flag="briefing.reading" /></span>
     </template>
     <div
       v-if="editing"
-      class="flex flex-col gap-3 px-4 py-3"
+      class="flex flex-col gap-3"
+      :class="bare ? '' : 'px-4 py-3'"
     >
       <p class="m-0 text-[12px] text-ink-muted">
-        Zusätzliche Infos, die nicht in den Befehl passen. Erlaubt sind Links auf {{ READING_HOSTS_TEXT }} (https).
+        {{ bare ? 'Links' : 'Zusätzliche Infos, die nicht in den Befehl passen.' }} Erlaubt sind Links auf {{ READING_HOSTS_TEXT }} (https).
         Dateien wie PDF oder Word hängst du unter Anlagen an.
       </p>
       <div
@@ -119,7 +128,8 @@ function host(url: string) {
     </div>
     <ul
       v-else-if="links?.length"
-      class="m-0 flex list-none flex-col gap-1 p-2"
+      class="m-0 flex list-none flex-col gap-1"
+      :class="bare ? '' : 'p-2'"
     >
       <li
         v-for="(l, i) in links"
@@ -148,10 +158,10 @@ function host(url: string) {
       </li>
     </ul>
     <p
-      v-else
+      v-else-if="!bare"
       class="m-0 px-4 py-3 text-[13px] text-ink-dim"
     >
       Keine Links hinterlegt.
     </p>
-  </EuCard>
+  </component>
 </template>
