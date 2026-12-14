@@ -121,6 +121,25 @@ export async function saveLoadout(db: Db, actor: Actor, name: string, note: stri
   return { name }
 }
 
+/** Mehrere Namen in die Liste aufnehmen (Import); vorhandene bleiben mit ihrer Notiz. Liefert die neu aufgenommenen. */
+export async function addLoadoutNames(db: Db, actor: Actor, names: readonly string[], note: string): Promise<string[]> {
+  for (const n of names) checkName(n)
+  const list = await loadLoadoutList(db)
+  const known = new Set(list.map(e => lower(e.name)))
+  const added: string[] = []
+  for (const n of names) {
+    if (known.has(lower(n))) continue
+    known.add(lower(n))
+    list.push({ name: n, note: note.trim().slice(0, NOTE_MAX) })
+    added.push(n)
+  }
+  if (added.length) {
+    await saveLoadoutList(db, actor, list)
+    await audit(db, actor, 'arsenal.loadout.add', LOADOUTS_SETTING_KEY, { names: added, note })
+  }
+  return added
+}
+
 export type LoadoutOp = { action: 'rename', to: string } | { action: 'copy', to: string } | { action: 'delete' }
 
 /**

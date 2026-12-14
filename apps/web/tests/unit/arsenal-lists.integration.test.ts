@@ -114,14 +114,17 @@ describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, 
   })
 
   it('Klasse umbenennen, kopieren, löschen', async () => {
+    // eigene Namen: Umbenennen einer Waffenklasse stellt auch Shop-Limitierungen in der Test-Datenbank um
+    const KA = `Ka${tag}`
+    const KB = `Kb${tag}`
     await expect(changeListGroup(db, ctx, actor, 'weapons', 'Standard', { action: 'rename', to: 'Sniper' })).rejects.toThrow('gibt es schon')
-    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Standard', { action: 'copy', to: 'Kompakt1' })).toEqual({ changed: 2 })
-    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt1', { action: 'copy', to: 'Standard' })).toEqual({ changed: 0 })
-    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt1', { action: 'rename', to: 'Kompakt3' })).toEqual({ changed: 2 })
-    const k3 = (await listRows(ctx, 'weapons', { groups: ['Kompakt3'] })).rows
+    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Standard', { action: 'copy', to: KA })).toEqual({ changed: 2 })
+    expect(await changeListGroup(db, ctx, actor, 'weapons', KA, { action: 'copy', to: 'Standard' })).toEqual({ changed: 0 })
+    expect(await changeListGroup(db, ctx, actor, 'weapons', KA, { action: 'rename', to: KB })).toEqual({ changed: 2, refs: { products: 0, items: 0, requests: 0, gifts: 0, players: 0 } })
+    const k3 = (await listRows(ctx, 'weapons', { groups: [KB] })).rows
     expect(k3.map(r => [r.name, r.stufe])).toEqual([['muster_rifle', 2], ['probe_dmr', 4]])
-    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt3', { action: 'delete' })).toEqual({ changed: 2 })
-    await expect(changeListGroup(db, ctx, actor, 'weapons', 'Kompakt3', { action: 'delete' })).rejects.toThrow('keine Zeilen')
+    expect(await changeListGroup(db, ctx, actor, 'weapons', KB, { action: 'delete' })).toEqual({ changed: 2 })
+    await expect(changeListGroup(db, ctx, actor, 'weapons', KB, { action: 'delete' })).rejects.toThrow('keine Zeilen')
   })
 
   it('Itemklassen: ohne Stufe, gleiche Items in verschiedenen Klassen', async () => {

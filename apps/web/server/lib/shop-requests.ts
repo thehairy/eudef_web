@@ -7,7 +7,7 @@
  */
 import { and, asc, desc, eq, inArray, isNotNull, isNull, lte, ne, schema as s, sql } from '@eudef/db'
 import {
-  availableCredits, cancelSplit, CLOSED_REQUEST_STATUSES, giftStatusLabel, itemChangeError, itemStatusLabel, OWNED_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
+  availableCredits, cancelSplit, isArsenalName, CLOSED_REQUEST_STATUSES, giftStatusLabel, itemChangeError, itemStatusLabel, OWNED_STATUSES, completeSplit, escrowOf, formatCredits, limitError, type MarketSplit, newRequestError, type PermissionKey, priorityLabel,
   priorityOptions, priorityPrice, priorityRank, priorityText, productVisible, requestActions, type RequestAction, type RequestKind, type RequestRole,
   type RequestState, type RequestStep, requestStatusLabel, roundsExhausted, scopeText, serviceCancelRefund, stepsError, type WeaponScope, WEAPON_POOLS,
 } from '@eudef/domain'
@@ -34,7 +34,7 @@ const providerLink = (r: Req) => (r.market ? marketSellerLink(r.id) : requestAdm
 export const REQUEST_PERMISSION: Record<RequestKind, PermissionKey> = { custom: 'shop.custom', service: 'shop.services' }
 const KIND_LABEL: Record<RequestKind, string> = { custom: 'Individuelles Item', service: 'Dienstleistung' }
 
-const poolsOf = (v: string) => v.split(',').map(x => x.trim()).filter(x => WEAPON_POOLS.includes(x))
+const poolsOf = (v: string) => v.split(',').map(x => x.trim()).filter(isArsenalName)
 const stateOf = (r: Req): RequestState => ({ kind: r.kind, status: r.status, turn: r.turn, infoRequested: r.infoRequested, hasOffer: r.offerPrice != null, market: r.market, dispute: r.dispute })
 const prioRule = (r: Req) => ({ mode: r.prioMode, value: r.prioValue })
 /** Preis einer Dienstleistung mit Priorität (Angebot bzw. Gegenvorschlag) */
@@ -459,7 +459,7 @@ const splitText = (sp: MarketSplit) => [
  * Einen Schritt ausführen. `role` sagt, als wer: buyer = über /api/shop/requests (nur die eigene Anfrage),
  * provider = über das Adminpanel (Recht der Art, Superuser bzw. zuständige Person).
  */
-export async function actOnRequest(db: Db, actor: RequestActor, id: number, role: RequestRole, input: RequestActionInput, now = new Date()) {
+export async function actOnRequest(db: Db, actor: RequestActor, id: number, role: RequestRole, input: RequestActionInput, now = new Date(), pools: readonly string[] = WEAPON_POOLS) {
   const r = await requestOf(db, id)
   if (role === 'buyer' && r.memberId !== actor.id) throw new ServiceError('Diese Anfrage gibt es nicht.', 404)
   if (role === 'provider' && !canProvide(r, actor)) throw new ServiceError('Fehlende Berechtigung', 403)
@@ -524,7 +524,7 @@ export async function actOnRequest(db: Db, actor: RequestActor, id: number, role
     case 'limit': {
       const scope = input.scope ?? 'nur'
       const classes = [...new Set(input.scopeClasses ?? [])]
-      const err = limitError(scope, classes)
+      const err = limitError(scope, classes, pools)
       if (err) throw new ServiceError(err, 400)
       await move(db, r, { scope, scopeClasses: classes.join(','), turn: 'buyer', round: r.round + 1, providerId: actor.id, dueAt: due(r, now), remindedAt: null }, now)
       await addEntry(db, r.id, { ...me, kind: 'limit', text: comment || `Umsetzbar ${scopeText(scope, classes)}.`, data: { scope, scopeClasses: classes } }, now)
@@ -730,14 +730,14 @@ export interface ItemChangeInput { className: string, scope: WeaponScope, scopeC
  * der Bibliothek ändert sich sofort; der Spiegel schreibt es beim nächsten Abgleich neu in die Arma-DB (neuer Klassenname:
  * alte Zeile raus, neue rein; gleiche Klasse: Zeile wird neu geschrieben). Steht im Verlauf, Besitzer und Käufer hören davon.
  */
-export async function changeUnlockedItem(db: Db, actor: RequestActor, id: number, input: ItemChangeInput, now = new Date()) {
+export async function changeUnlockedItem(db: Db, actor: RequestActor, id: number, input: ItemChangeInput, now = new Date(), pools: readonly string[] = WEAPON_POOLS) {
   if (!actor.isSuperuser && !actor.permissions.includes('shop.custom')) throw new ServiceError('Fehlende Berechtigung', 403)
   const r = await requestOf(db, id)
   if (r.kind !== 'custom' || r.status !== 'done') throw new ServiceError('Ändern geht nur bei freigeschalteten individuellen Items.', 409)
   const className = input.className.trim()
   const scope = input.scope
   const classes = scope === 'alle' ? [] : [...new Set(input.scopeClasses)]
-  const err = itemChangeError({ className, scope, scopeClasses: classes })
+  const err = itemChangeError({ className, scope, scopeClasses: classes }, [...pools, ...poolsOf(r.scopeClasses)])
   if (err) throw new ServiceError(err, 400)
   const target = await unlockedTarget(db, r)
   if (!target.ok) throw new ServiceError(target.reason, 409)

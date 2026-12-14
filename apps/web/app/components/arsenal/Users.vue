@@ -2,6 +2,7 @@
 /*
  * Arsenal › Nutzer: die Nutzertabelle der Arma-DB, wie das Script sie liest. Rang und Rang_Zahl schreibt der Abgleich
  * für Mitglieder mit Steam-Verknüpfung; von Hand lässt sich nur die Zeile _SP_PLAYER_ (Editor, Einzelspieler) ändern.
+ * Neue Struktur: Rang_Zahl_Custom (0–20 oder leer) je Zeile von Hand; der Abgleich fasst sie nie an.
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
@@ -28,6 +29,31 @@ async function saveSp() {
   try {
     await $fetch('/api/admin/arsenal/sp', { method: 'PATCH', body: { rangZahl: Number(sp.value) } })
     toast.add({ title: `_SP_PLAYER_ hat jetzt Rang_Zahl ${Number(sp.value)}.`, color: 'success' })
+    await refresh()
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+
+// Rang_Zahl_Custom: eine Zeile zur Zeit bearbeiten, leer = kein eigener Wert
+const customId = ref<number | null>(null)
+const customValue = ref<number | string>('')
+function editCustom(r: { id: number, rangZahlCustom: number | null }) {
+  customId.value = r.id
+  customValue.value = r.rangZahlCustom ?? ''
+}
+async function saveCustom() {
+  if (customId.value === null) return
+  const raw = String(customValue.value).trim()
+  busy.value = true
+  try {
+    await $fetch(`/api/admin/arsenal/users/${customId.value}`, { method: 'PATCH', body: { rangZahlCustom: raw === '' ? null : Number(raw) } })
+    toast.add({ title: raw === '' ? 'Rang_Zahl_Custom entfernt.' : `Rang_Zahl_Custom ist jetzt ${Number(raw)}.`, color: 'success' })
+    customId.value = null
     await refresh()
   }
   catch (e) {
@@ -83,6 +109,13 @@ async function saveSp() {
                 </th>
                 <th class="px-3 py-2.5 font-medium">
                   Rang_Zahl
+                </th>
+                <th
+                  v-if="data.custom"
+                  class="px-3 py-2.5 font-medium"
+                  title="Eigene Rangzahl für das Arsenal-Script, 0–20 oder leer. Das Portal speichert sie nur, der Abgleich ändert sie nie."
+                >
+                  Rang_Zahl_Custom
                 </th>
                 <th class="px-4 py-2.5 font-medium">
                   Letzter Login
@@ -151,6 +184,59 @@ async function saveSp() {
                     </EuButton>
                   </form>
                   <span v-else>{{ r.rangZahl ?? '–' }}</span>
+                </td>
+                <td
+                  v-if="data.custom"
+                  class="px-3 py-1.5"
+                >
+                  <form
+                    v-if="customId === r.id"
+                    class="flex items-center gap-1.5"
+                    @submit.prevent="saveCustom"
+                    @keydown.esc="customId = null"
+                  >
+                    <EuInput
+                      v-model="customValue"
+                      type="number"
+                      min="0"
+                      max="20"
+                      size="s"
+                      class="w-20"
+                      placeholder="leer"
+                      aria-label="Rang_Zahl_Custom"
+                      data-testid="arsenal-custom-input"
+                    />
+                    <EuButton
+                      type="submit"
+                      size="s"
+                      :disabled="busy"
+                      data-testid="arsenal-custom-save"
+                    >
+                      Speichern
+                    </EuButton>
+                    <EuButton
+                      size="s"
+                      variant="ghost"
+                      @click="customId = null"
+                    >
+                      Abbrechen
+                    </EuButton>
+                  </form>
+                  <button
+                    v-else-if="canEdit"
+                    type="button"
+                    class="min-w-12 cursor-pointer rounded-sm border border-dashed border-transparent px-1.5 py-0.5 text-left font-mono hover:border-line-strong"
+                    :class="r.rangZahlCustom === null ? 'text-ink-muted' : 'text-ink'"
+                    title="Rang_Zahl_Custom setzen (0–20, leer = keine)"
+                    data-testid="arsenal-custom-edit"
+                    @click="editCustom(r)"
+                  >
+                    {{ r.rangZahlCustom ?? '–' }}
+                  </button>
+                  <span
+                    v-else
+                    class="font-mono"
+                  >{{ r.rangZahlCustom ?? '–' }}</span>
                 </td>
                 <td class="px-4 py-2 text-ink-muted">
                   {{ r.letzterLogin ? fmtWhen(r.letzterLogin) : '–' }}

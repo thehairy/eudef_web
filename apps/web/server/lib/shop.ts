@@ -10,7 +10,7 @@ import {
   availableCredits, CART_TYPES, checkCheckout, type CheckoutProduct, CLASS_NAME_RE, DEFAULT_REQUEST_TERMS, normalizeCode, normalizeRequestTerms, normalizeShopSettings, OWNED_STATUSES, plusDays,
   priorityLabel, priorityOptions, priorityText, type RequestTerms,
   type ProductDraft, productError, productVisible, SHOP_SETTING, type ShopSettings, seasonState, seasonText, TAKEOVER_RANK_DEFAULT,
-  applyTerm, bestPrice, subscriptionTerms, trialApplies, type WeaponScope,
+  applyTerm, bestPrice, isArsenalName, subscriptionTerms, trialApplies, WEAPON_POOLS, type WeaponScope,
 } from '@eudef/domain'
 import { book, loadCreditsSettings, placeHold } from './credits.ts'
 import { afterProductSaved } from './credit-regulators.ts'
@@ -264,7 +264,7 @@ async function followProductChange(db: Db, actorId: number, productId: number, a
  * Produkt anlegen oder ändern. Preis, Laufzeit und Rückgabe gelten für neue Käufe; Bezeichnung, Klassennamen,
  * Waffenklassen und „immer erlaubt“ ziehen bei gekauften Items nach (WUN-34, `followed` = Anzahl angepasster Items).
  */
-export async function saveProduct(db: Db, actor: Actor, id: number | null, input: ProductDraft) {
+export async function saveProduct(db: Db, actor: Actor, id: number | null, input: ProductDraft, opts: { pools?: readonly string[] } = {}) {
   const d: ProductDraft = {
     ...input,
     name: input.name.trim(),
@@ -278,7 +278,13 @@ export async function saveProduct(db: Db, actor: Actor, id: number | null, input
     availableFrom: input.type === 'seasonal' ? input.availableFrom : null,
     availableTo: input.type === 'seasonal' ? input.availableTo : null,
   }
-  const err = productError(d)
+  // Erlaubt: aktuelle Waffenklassen (Route) und was das Produkt schon nennt (z. B. eine inzwischen gelöschte Klasse)
+  let pools = opts.pools ?? WEAPON_POOLS
+  if (id != null && d.scope !== 'alle') {
+    const [own] = await db.select({ scopeClasses: s.shopProduct.scopeClasses }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)
+    pools = [...pools, ...(own?.scopeClasses ?? '').split(',').filter(isArsenalName)]
+  }
+  const err = productError(d, pools)
   if (err) throw new ServiceError(err, 400)
   if (id != null) {
     const [own] = await db.select({ market: s.shopProduct.marketStatus }).from(s.shopProduct).where(eq(s.shopProduct.id, id)).limit(1)

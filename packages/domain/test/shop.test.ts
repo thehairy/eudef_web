@@ -54,6 +54,9 @@ describe('Produkt prüfen', () => {
     expect(productError(draft({ scope: 'nur' }))).toMatch(/Waffenklasse/)
     expect(productError(draft({ scope: 'nur', scopeClasses: ['DMR'] }))).toBeNull()
     expect(productError(draft({ scope: 'ausser', scopeClasses: ['Gibtsnicht'] }))).toMatch(/Unbekannte/)
+    // neue Arsenal-Struktur: Klassen aus der Tabelle Waffenklassen
+    expect(productError(draft({ scope: 'nur', scopeClasses: ['Sturm'] }), ['Sturm'])).toBeNull()
+    expect(productError(draft({ scope: 'nur', scopeClasses: ['DMR'] }), ['Sturm'])).toBe('Unbekannte Waffenklasse „DMR“.')
   })
 })
 

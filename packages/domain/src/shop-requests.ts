@@ -230,10 +230,11 @@ export function newRequestError(kind: RequestKind, input: { title: string, descr
 }
 
 /** Limitierung eines individuellen Items prüfen */
-export function limitError(scope: WeaponScope, classes: readonly string[]): string | null {
+export function limitError(scope: WeaponScope, classes: readonly string[], pools: readonly string[] = WEAPON_POOLS): string | null {
   if (scope === 'alle') return 'Bitte „nur“ oder „alle außer“ wählen; ohne Limitierung einfach freischalten.'
   if (!classes.length) return 'Bitte mindestens eine Waffenklasse wählen.'
-  if (classes.some(c => !WEAPON_POOLS.includes(c))) return 'Unbekannte Waffenklasse.'
+  const bad = classes.find(c => !pools.includes(c))
+  if (bad) return `Unbekannte Waffenklasse „${bad}“.`
   return null
 }
 
@@ -241,11 +242,11 @@ export function limitError(scope: WeaponScope, classes: readonly string[]): stri
  * Paket 6: freigeschaltetes individuelles Item nachträglich ändern (nur Prüfer). Anders als beim Vorschlag ist „alle“
  * erlaubt (Limitierung aufheben). null = in Ordnung.
  */
-export function itemChangeError(input: { className: string, scope: WeaponScope, scopeClasses: readonly string[] }): string | null {
+export function itemChangeError(input: { className: string, scope: WeaponScope, scopeClasses: readonly string[] }, pools: readonly string[] = WEAPON_POOLS): string | null {
   const c = input.className.trim()
   if (!/^[\w.-]{1,255}$/.test(c)) return `„${c}“ ist kein gültiger Klassenname (Buchstaben, Ziffern, _ . -).`
   if (input.scope === 'alle') return null
-  return limitError(input.scope, input.scopeClasses)
+  return limitError(input.scope, input.scopeClasses, pools)
 }
 
 /** Zeitplan-Schritt einer Dienstleistung */

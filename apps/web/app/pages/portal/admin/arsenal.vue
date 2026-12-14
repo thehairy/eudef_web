@@ -44,7 +44,7 @@ const TABS = computed(() => [
   { key: 'nutzer' as const, label: 'Nutzer' },
   { key: 'raenge' as const, label: 'Ränge & Stufen' },
   { key: 'abgleich' as const, label: 'Verbindung & Abgleich' },
-  ...(data.value?.isSuperuser && !v2.value ? [{ key: 'import' as const, label: 'Import' }] : []),
+  ...(data.value?.isSuperuser ? [{ key: 'import' as const, label: 'Import' }] : []),
 ])
 /* Reiter in der Adresse (?reiter=), damit Neuladen ihn behält; ohne eingerichtete Tabellen zuerst die Verbindung */
 const route = useRoute()
@@ -190,6 +190,10 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
       <ArsenalUsers
         v-else-if="tab === 'nutzer'"
         :can-edit="data.canEdit"
+      />
+      <ArsenalScriptImport
+        v-else-if="tab === 'import' && data.isSuperuser && v2"
+        :stage-names="data.settings.stageNames"
       />
       <ArsenalImport
         v-else-if="tab === 'import' && data.isSuperuser"

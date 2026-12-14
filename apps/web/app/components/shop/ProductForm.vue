@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { DEFAULT_REQUEST_TERMS, PERIOD_OPTION_LIMITS, PRODUCT_TYPES, type ProductDraft, type RequestTerms, subscriptionTerms, WEAPON_POOLS } from '@eudef/domain'
+import { DEFAULT_REQUEST_TERMS, PERIOD_OPTION_LIMITS, PRODUCT_TYPES, type ProductDraft, type RequestTerms, subscriptionTerms } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 /*
@@ -79,6 +79,7 @@ function addClass(name: string) {
   classInput.value = ''
   search.value = null
 }
+const weaponClasses = useWeaponClasses()
 function togglePool(p: string) {
   const i = d.value.scopeClasses.indexOf(p)
   if (i >= 0) d.value.scopeClasses.splice(i, 1)
@@ -484,10 +485,12 @@ async function discardDraft() {
             class="flex flex-wrap gap-1.5 pt-5"
           >
             <EuButton
-              v-for="p in WEAPON_POOLS"
+              v-for="p in weaponClasses.withSelected(d.scopeClasses)"
               :key="p"
               size="s"
-              :variant="d.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+              :variant="!weaponClasses.known(p) ? 'danger' : d.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+              :title="weaponClasses.known(p) ? undefined : 'Diese Waffenklasse gibt es nicht mehr. Zum Entfernen anklicken.'"
+              :data-testid="`product-pool-${p}`"
               @click="togglePool(p)"
             >
               {{ p }}
