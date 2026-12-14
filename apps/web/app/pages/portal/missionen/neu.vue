@@ -246,7 +246,7 @@ async function discardDraft() {
  * Hochladen wird er angelegt) und gehen beim Veröffentlichen an die Mission. Beim Überarbeiten (?von) gibt es die
  * Mission schon, dort gelten ihre Anlagen direkt.
  */
-type Attachment = { id: number, title: string, url: string }
+type Attachment = { id: number, title: string, url: string, mime?: string, bytes?: number }
 const attachments = ref<Attachment[]>([])
 async function loadAttachments() {
   if (fromId.value) {

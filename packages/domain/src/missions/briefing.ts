@@ -29,6 +29,72 @@ export interface Briefing {
   radio?: Record<string, string>
   /** Lagekarte aus PLANOPS */
   map?: BriefingMap
+  /** Further Reading (WUN-60): weiterführende Links, nur auf erlaubte Seiten */
+  reading?: BriefingLink[]
+}
+
+/*
+ * Further Reading (WUN-60): Links mit Titel unter dem Befehl, z. B. auf ein PDF in der EUDEF-Cloud oder ein Google-Dokument.
+ * Erlaubt sind nur https-Adressen auf cloud.eudef.eu sowie google.com und seinen Unterdomains (docs., drive., …).
+ */
+export interface BriefingLink { title: string, url: string }
+
+export const READING_MAX_LINKS = 20
+export const READING_HOSTS_TEXT = 'cloud.eudef.eu oder *.google.com'
+
+/** Darf der Host verlinkt werden? cloud.eudef.eu genau, google.com samt Unterdomains */
+export function readingHostAllowed(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '')
+  return h === 'cloud.eudef.eu' || h === 'google.com' || h.endsWith('.google.com')
+}
+
+/** Fehlertext für eine Adresse, '' = in Ordnung */
+export function readingLinkError(url: string): string {
+  const raw = url.trim()
+  if (!raw) return 'Bitte eine Adresse eintragen.'
+  let u: URL
+  try {
+    u = new URL(raw)
+  }
+  catch {
+    return 'Keine gültige Adresse (mit https:// beginnen).'
+  }
+  if (u.protocol !== 'https:') return 'Nur https-Adressen.'
+  if (u.username || u.password) return 'Adressen mit Zugangsdaten sind nicht erlaubt.'
+  if (!readingHostAllowed(u.hostname)) return `Nur Links auf ${READING_HOSTS_TEXT}.`
+  return ''
+}
+
+/** Prüfung beim Speichern: Fehler je Zeile („Link 2: …“); ganz leere Zeilen zählen nicht */
+export function briefingReadingErrors(v: unknown): string[] {
+  if (v === undefined || v === null) return []
+  if (!Array.isArray(v)) return ['Further Reading: ungültige Angaben.']
+  const out: string[] = []
+  if (v.length > READING_MAX_LINKS) out.push(`Further Reading: höchstens ${READING_MAX_LINKS} Links.`)
+  v.slice(0, READING_MAX_LINKS).forEach((x, i) => {
+    const o = (x ?? {}) as Record<string, unknown>
+    const url = typeof o.url === 'string' ? o.url : ''
+    const title = typeof o.title === 'string' ? o.title : ''
+    if (!url.trim() && !title.trim()) return
+    const e = readingLinkError(url)
+    if (e) out.push(`Further Reading, Link ${i + 1}: ${e}`)
+  })
+  return out
+}
+
+/** Nur gültige Links behalten; ohne Titel gilt der Host als Titel */
+function normalizeReading(v: unknown): BriefingLink[] {
+  if (!Array.isArray(v)) return []
+  const out: BriefingLink[] = []
+  for (const x of v.slice(0, READING_MAX_LINKS)) {
+    const o = (x ?? {}) as Record<string, unknown>
+    const url = typeof o.url === 'string' ? o.url.trim().slice(0, 2000) : ''
+    if (readingLinkError(url)) continue
+    const u = new URL(url)
+    const title = (typeof o.title === 'string' ? o.title.trim().slice(0, 200) : '') || u.hostname
+    out.push({ title, url: u.href })
+  }
+  return out
 }
 
 export const BRIEFING_TEXT_FIELDS = ['feind', 'zivil', 'gelaende', 'auftrag', 'absicht', 'sanitaet', 'versorgung', 'codes'] as const
@@ -56,6 +122,8 @@ export function normalizeBriefing(v: unknown): Briefing {
   b.radio = strMap(o.radio)
   const map = normalizeBriefingMap(o.map)
   if (map) b.map = map
+  const reading = normalizeReading(o.reading)
+  if (reading.length) b.reading = reading
   return b
 }
 
@@ -261,4 +329,48 @@ export const BRIEFING_PHASE_TEMPLATES: Record<string, [string, string, string][]
   'Standard · 3 Phasen': [['Verlegen', 'ab [Beginn]', 'Aufsitzen und Verlegen in den Bereitstellungsraum [Ort].'], ['Durchführung', 'auf Befehl ZgFhr', '[Kern des Auftrags]'], ['Ausweichen / Exfil', 'nach Erfüllung', 'Sammeln bei [Ort], Exfil per [Fahrzeug/Heli].']],
   'Angriff · 4 Phasen': [['Verlegen', 'ab [Beginn]', 'Verlegen in den Bereitstellungsraum [Ort].'], ['Bereitstellen', 'bis [Uhrzeit]', 'Gruppen beziehen Ausgangsstellungen, Feuerunterstützung in Stellung.'], ['Angriff', 'auf Codewort [WORT]', 'Alpha greift [Objekt] an, Bravo unterstützt durch Feuer aus [Stellung].'], ['Konsolidieren', 'nach Einnahme', 'Rundumsicherung, Verwundetenversorgung, Munitionslage melden.']],
   'Verteidigung · 3 Phasen': [['Stellung beziehen', 'bis [Uhrzeit]', 'Gruppen beziehen Stellungen in [Raum], Hauptkampflinie [Linie].'], ['Verteidigung', 'ab Feindkontakt', 'Halten der Stellungen, Reserve bei [Ort].'], ['Ausweichen', 'auf Befehl ZgFhr', 'Ausweichen über [Route] nach [Ort].']],
+}
+
+/*
+ * Briefing-Anlagen (ME-33, WUN-60): Bilder zeigt das Briefing direkt, Dokumente (PDF, Word, Excel, PowerPoint und die
+ * OpenDocument-Gegenstücke) stehen als Datei zum Öffnen oder Herunterladen darunter. Der Server erkennt den Typ am Inhalt.
+ */
+export interface BriefingFileType { mime: string, ext: string, label: string, image: boolean }
+
+export const BRIEFING_FILE_TYPES: readonly BriefingFileType[] = [
+  { mime: 'image/png', ext: 'png', label: 'PNG', image: true },
+  { mime: 'image/jpeg', ext: 'jpg', label: 'JPG', image: true },
+  { mime: 'image/webp', ext: 'webp', label: 'WebP', image: true },
+  { mime: 'image/gif', ext: 'gif', label: 'GIF', image: true },
+  { mime: 'application/pdf', ext: 'pdf', label: 'PDF', image: false },
+  { mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', ext: 'docx', label: 'Word', image: false },
+  { mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ext: 'xlsx', label: 'Excel', image: false },
+  { mime: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', ext: 'pptx', label: 'PowerPoint', image: false },
+  { mime: 'application/msword', ext: 'doc', label: 'Word', image: false },
+  { mime: 'application/vnd.ms-excel', ext: 'xls', label: 'Excel', image: false },
+  { mime: 'application/vnd.ms-powerpoint', ext: 'ppt', label: 'PowerPoint', image: false },
+  { mime: 'application/vnd.oasis.opendocument.text', ext: 'odt', label: 'Text (ODT)', image: false },
+  { mime: 'application/vnd.oasis.opendocument.spreadsheet', ext: 'ods', label: 'Tabelle (ODS)', image: false },
+  { mime: 'application/vnd.oasis.opendocument.presentation', ext: 'odp', label: 'Präsentation (ODP)', image: false },
+]
+
+/** Bilder bis 3 MB wie bisher, Dokumente bis 10 MB */
+export const BRIEFING_IMAGE_MAX_BYTES = 3 * 1024 * 1024
+export const BRIEFING_DOC_MAX_BYTES = 10 * 1024 * 1024
+
+export function briefingFileType(mime: string): BriefingFileType | null {
+  return BRIEFING_FILE_TYPES.find(t => t.mime === mime) ?? null
+}
+
+/** accept-Attribut fürs Dateifeld; ohne Dokumente nur Bilder */
+export function briefingFileAccept(docs: boolean): string {
+  return BRIEFING_FILE_TYPES.filter(t => docs || t.image).flatMap(t => [t.mime, `.${t.ext}`]).join(',')
+}
+
+/** Dateiname für den Download: Titel ohne Sonderzeichen + Endung des Typs */
+export function briefingFileName(title: string, mime: string): string {
+  const ext = briefingFileType(mime)?.ext ?? 'bin'
+  const visible = [...title].filter(c => c.charCodeAt(0) >= 32).join('')
+  const base = visible.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120) || 'Anlage'
+  return base.toLowerCase().endsWith(`.${ext}`) ? base : `${base}.${ext}`
 }

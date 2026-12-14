@@ -261,6 +261,20 @@ describe.skipIf(!url)('Phase 8: Dashboard und Datenschutz gegen MySQL', () => {
     expect((await listAttachments(db, mission)).map(a => a.title)).toEqual(['Lagekarte'])
   })
 
+  it('Briefing-Anlagen: Dokumente nur mit Schalter briefing.reading, Titel aus dem Dateinamen (WUN-60)', async () => {
+    const mission = ids.pending!
+    await db.update(s.mission).set({ builderId: ids.chef }).where(eq(s.mission.id, mission))
+    const builder = { id: ids.chef!, permissions: [] }
+    const PDF = Buffer.from('%PDF-1.4\n% Probe\n').toString('base64')
+    await expectError(addAttachment(db, builder, mission, { title: '', name: 'lage.pdf', base64: PDF }), 400, 'PNG, JPG oder WebP')
+    const { id } = await addAttachment(db, builder, mission, { title: '', name: 'Hintergrund Lage.pdf', base64: PDF, docs: true })
+    const doc = (await listAttachments(db, mission)).find(a => a.id === id)
+    expect(doc).toMatchObject({ title: 'Hintergrund Lage', mime: 'application/pdf' })
+    expect((await loadAttachment(db, mission, id))?.mime).toBe('application/pdf')
+    await expectError(addAttachment(db, builder, mission, { title: 'x', name: 'x.html', base64: Buffer.from('<html>').toString('base64'), docs: true }), 400, 'OpenDocument')
+    await removeAttachment(db, builder, mission, id)
+  })
+
   it('Briefing-Anlagen im Entwurf: nur eigene, gehen beim Veröffentlichen an die Mission (WUN-45)', async () => {
     const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
     const data = { details: { type: 'main_event' as const, title: `${tag} Entwurf`, date: '' } }

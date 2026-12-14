@@ -1,10 +1,12 @@
 <script setup lang="ts">
 /**
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
- * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33).
+ * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33),
+ * mit Schalter briefing.reading auch Dokumente und der Abschnitt „Further Reading“ mit Links (WUN-60).
  */
-import { type Briefing, briefingMapErrors, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
+import { BRIEFING_DOC_MAX_BYTES, BRIEFING_IMAGE_MAX_BYTES, type Briefing, briefingFileAccept, briefingFileType, briefingMapErrors, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
 import { apiError } from '~/utils/format'
+import { fmtBytes } from '~/utils/gallery-image'
 import type { RadioView } from '~/utils/radio'
 
 interface Net { key: string, net: string, radio: string, channel: string, lead: string }
@@ -27,15 +29,20 @@ const props = defineProps<{
   modsetVersion?: string
   /** Entwurf im Assistenten: immer im Bearbeiten-Modus, Änderungen gehen per `update` nach außen */
   draft?: boolean
-  /** Lagekarte / Operationsskizze (ME-33) */
-  attachments?: { id: number, title: string, url: string }[]
+  /** Lagekarte / Operationsskizze (ME-33), seit WUN-60 auch Dokumente (mime) */
+  attachments?: { id: number, title: string, url: string, mime?: string, bytes?: number }[]
   /** Im Assistenten (WUN-45): liefert die Anlagen-Adresse des Entwurfs und legt ihn bei Bedarf erst an; null = abbrechen */
   attachmentsApi?: () => Promise<string | null>
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
 
-/* Anlagen (ME-33): Bild wählen, als Base64 hochladen; der Server prüft Typ und Größe */
+/* Anlagen (ME-33): Bild wählen, als Base64 hochladen; der Server prüft Typ und Größe. Mit briefing.reading auch Dokumente */
+const readingOn = useFeature('briefing.reading')
+const fileAccept = computed(() => briefingFileAccept(readingOn.value))
+const isImage = (a: { mime?: string }) => !a.mime || a.mime.startsWith('image/')
+const imageAtts = computed(() => (props.attachments ?? []).filter(isImage))
+const docAtts = computed(() => (props.attachments ?? []).filter(a => !isImage(a)))
 const fileInput = ref<HTMLInputElement | null>(null)
 const attTitle = ref('')
 const attBusy = ref(false)
@@ -53,8 +60,10 @@ async function upload(e: Event) {
   const file = input.files?.[0]
   input.value = ''
   if (!file) return
-  if (file.size > 3 * 1024 * 1024) {
-    toast.add({ title: 'Das Bild ist größer als 3 MB.', color: 'error' })
+  // Typ erkennt erst der Server am Inhalt; hier nur die grobe Größe nach Endung/Typ des Browsers
+  const image = file.type.startsWith('image/')
+  if (file.size > (image || !readingOn.value ? BRIEFING_IMAGE_MAX_BYTES : BRIEFING_DOC_MAX_BYTES)) {
+    toast.add({ title: image || !readingOn.value ? 'Das Bild ist größer als 3 MB.' : 'Die Datei ist größer als 10 MB.', color: 'error' })
     return
   }
   attBusy.value = true
@@ -62,7 +71,7 @@ async function upload(e: Event) {
     const title = attTitle.value.trim() || file.name.replace(/\.[^.]+$/, '')
     const base = await attBase()
     if (!base) return
-    await $fetch(base, { method: 'POST', body: { title, data: await readBase64(file) } })
+    await $fetch(base, { method: 'POST', body: { title, name: file.name, data: await readBase64(file) } })
     attTitle.value = ''
     toast.add({ title: 'Anlage hochgeladen.', color: 'success' })
     emit('saved')
@@ -111,6 +120,7 @@ function start() {
   edit.value.nets ??= {}
   edit.value.radio ??= {}
   edit.value.map ??= { view: '' }
+  edit.value.reading ??= []
 }
 /* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. Feature-Schalter briefing.tacmap */
 const tacmapOn = useFeature('briefing.tacmap')
@@ -1011,6 +1021,15 @@ function insertVar(name: string) {
           </section>
         </div>
       </EuCard>
+      <MissionBriefingReading
+        v-if="readingOn && edit && !preview"
+        v-model="edit.reading"
+        editing
+      />
+      <MissionBriefingReading
+        v-else-if="readingOn && (!edit || preview) && shown.reading?.length"
+        :links="shown.reading"
+      />
     </div>
 
     <aside
@@ -1073,7 +1092,7 @@ function insertVar(name: string) {
           :class="draft ? 'pb-3' : ''"
         >
           <figure
-            v-for="a in attachments ?? []"
+            v-for="a in imageAtts"
             :key="a.id"
             class="m-0 flex flex-col gap-1.5"
             data-testid="briefing-attachment"
@@ -1106,6 +1125,42 @@ function insertVar(name: string) {
               </EuButton>
             </figcaption>
           </figure>
+          <ul
+            v-if="docAtts.length"
+            class="m-0 flex list-none flex-col gap-1 p-0"
+            data-testid="briefing-docs"
+          >
+            <li
+              v-for="a in docAtts"
+              :key="a.id"
+              class="flex items-center gap-2 rounded-sm border border-line bg-bg px-2.5 py-2"
+              data-testid="briefing-doc"
+            >
+              <EuGlyph
+                name="paperclip"
+                class="text-ink-muted"
+              />
+              <a
+                :href="a.url"
+                target="_blank"
+                rel="noopener"
+                class="flex min-w-0 flex-1 flex-col text-ink no-underline hover:underline"
+              >
+                <span class="truncate text-[13px]">{{ a.title }}</span>
+                <span class="font-mono text-[11px] text-ink-dim">{{ briefingFileType(a.mime ?? '')?.label ?? 'Datei' }}{{ a.bytes ? ` · ${fmtBytes(a.bytes)}` : '' }}</span>
+              </a>
+              <EuButton
+                v-if="canEdit"
+                size="s"
+                variant="danger"
+                :disabled="attBusy"
+                :aria-label="`Anlage ${a.title} entfernen`"
+                @click="removeAtt(a.id)"
+              >
+                Entfernen
+              </EuButton>
+            </li>
+          </ul>
           <div
             v-if="!attachments?.length && !canEdit && !data.map"
             class="flex h-24 items-center justify-center rounded-md border border-dashed border-line-strong font-mono text-[11px] text-ink-dim"
@@ -1120,12 +1175,12 @@ function insertVar(name: string) {
               v-model="attTitle"
               size="s"
               aria-label="Titel der Anlage"
-              placeholder="Titel, z. B. Lagekarte oder Operationsskizze"
+              :placeholder="readingOn ? 'Titel, z. B. Lagekarte oder Hintergrund-PDF' : 'Titel, z. B. Lagekarte oder Operationsskizze'"
             />
             <input
               ref="fileInput"
               type="file"
-              accept="image/png,image/jpeg,image/webp"
+              :accept="fileAccept"
               class="hidden"
               data-testid="attachment-file"
               @change="upload"
@@ -1136,8 +1191,14 @@ function insertVar(name: string) {
               :disabled="attBusy"
               @click="fileInput?.click()"
             >
-              Bild hochladen (PNG, JPG, WebP, max. 3 MB)
+              {{ readingOn ? 'Datei hochladen' : 'Bild hochladen (PNG, JPG, WebP, max. 3 MB)' }}
             </EuButton>
+            <p
+              v-if="readingOn"
+              class="m-0 text-[11px] text-ink-dim"
+            >
+              Bilder (PNG, JPG, WebP, GIF) bis 3 MB, PDF, Word, Excel, PowerPoint und OpenDocument bis 10 MB.
+            </p>
           </div>
         </div>
         <EuButton
