@@ -148,3 +148,73 @@ test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
     }
   })
 })
+
+test.describe('Sichtbarkeit je Baustein (WUN-62)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Mitglied sieht Verborgenes nicht, Gast nur Freigegebenes, Leitung alles mit Markierung', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const peeker = await reset('peeker', info)
+    const boss = await reset('visboss', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      for (const id of [peeker.memberId!, boss.memberId!]) await db.insert(s.featureTester).values({ memberId: id }).onDuplicateKeyUpdate({ set: { memberId: id } })
+      missionId = (await seedFlowMission(db, v, 'Verdeckt', { type: 'off_duty' })).id
+      const blocks = [
+        { t: 'text', id: 'alle', d: { label: 'Für alle', text: 'E2E-Offener Text' } },
+        { t: 'codes', id: 'fhr', vis: { who: 'fuehrung' }, d: { codes: [{ code: 'E2E-Geheimcode', meaning: 'Rückzug' }], text: '' } },
+        { t: 'text', id: 'spaet', vis: { from: 'beginn' }, d: { label: 'Später', text: 'E2E-Erst zum Beginn' } },
+        { t: 'hinweis', id: 'gast', vis: { gast: true }, d: { level: 'info', title: 'Willkommen', text: 'E2E-Gastgruss' } },
+      ]
+      await db.insert(s.briefing).values({ missionId, data: { blocks } }).onDuplicateKeyUpdate({ set: { data: { blocks } } })
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+
+    // Mitglied ohne Rolle: Führungs- und Beginn-Baustein verlassen den Server nicht
+    await login(page, 'peeker', info)
+    const raw = await (await page.request.get(`/api/missions/${missionId}`)).text()
+    expect(raw).toContain('E2E-Offener Text')
+    expect(raw).not.toContain('E2E-Geheimcode')
+    expect(raw).not.toContain('E2E-Erst zum Beginn')
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    const view = page.getByTestId('briefing-blocks-view')
+    await expect(view).toContainText('E2E-Offener Text')
+    await expect(view).not.toContainText('E2E-Geheimcode')
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(0)
+
+    // Gastansicht: nur der freigegebene Hinweis
+    const guest = await (await page.request.get(`/api/public/missions/${missionId}`)).text()
+    expect(guest).toContain('E2E-Gastgruss')
+    expect(guest).not.toContain('E2E-Offener Text')
+    expect(guest).not.toContain('E2E-Geheimcode')
+
+    // Leitung: alles, eingeschränkte Bausteine markiert; Sichtbarkeit im Reiter ändern
+    await page.context().clearCookies()
+    await login(page, 'visboss', info)
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    await expect(view).toContainText('E2E-Geheimcode')
+    await expect(view).toContainText('E2E-Erst zum Beginn')
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(2)
+    await shot(page, 'sichtbarkeit-ansicht', v)
+
+    await page.getByTestId('briefing-edit').click()
+    await page.locator('[data-testid="builder-block-text"]').first().locator('button[aria-expanded]').click()
+    await page.getByTestId('builder-tab-sichtbarkeit').click()
+    await page.getByTestId('vis-who-teilnehmer').click()
+    await expect(page.locator('[data-testid="builder-block-text"]').first().getByTestId('builder-vis-chip')).toHaveText('Teilnehmer')
+    await shot(page, 'sichtbarkeit-editor', v)
+    await page.getByTestId('briefing-save').click()
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(3)
+
+    // Jetzt sieht das Mitglied (nicht angemeldet) auch den offenen Text nicht mehr
+    await page.context().clearCookies()
+    await login(page, 'peeker', info)
+    const after = await (await page.request.get(`/api/missions/${missionId}`)).text()
+    expect(after).not.toContain('E2E-Offener Text')
+  })
+})

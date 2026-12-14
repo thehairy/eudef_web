@@ -1161,6 +1161,8 @@ const typeColor = computed(() => EVENT_TYPES.find(t => t.key === m.value?.type)?
         :event-type="m.type"
         :schedule="m.briefing.schedule"
         :vehicles="m.briefing.vehicles"
+        :withheld="m.briefing.withheld"
+        :sees-all="m.briefing.seesAll"
         :stand="['vor 1st UP', '1st UP', '2nd UP'][m.upsPassed] ?? ''"
         :ups-passed="m.upsPassed"
         @saved="refresh"

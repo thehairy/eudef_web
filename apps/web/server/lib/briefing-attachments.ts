@@ -76,7 +76,7 @@ export async function loadAttachment(db: Db, missionId: number, attachmentId: nu
   const [r] = await db.select({ uploadId: s.briefingAttachment.uploadId, title: s.briefingAttachment.title })
     .from(s.briefingAttachment).where(and(eq(s.briefingAttachment.id, attachmentId), eq(s.briefingAttachment.missionId, missionId)))
   const file = r ? await loadUpload(db, r.uploadId) : null
-  return r && file ? { ...file, title: r.title } : null
+  return r && file ? { ...file, title: r.title, ref: r.uploadId } : null
 }
 
 /*

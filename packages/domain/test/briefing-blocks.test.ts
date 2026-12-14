@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BRIEFING_BLOCK_MAX, blockSections, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
+  BRIEFING_BLOCK_MAX, blockSections, blocksForViewer, type BlockViewer, blockVisLabel, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
   legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates,
 } from '../src/index.ts'
 
@@ -120,5 +120,46 @@ describe('Fahrzeuge im Briefing (WUN-59)', () => {
     const issues = briefingIssues(blocks, { vehicles: [{ id: 1, name: 'Wolf', dlc: null }, { id: 2, name: 'Marder', dlc: 'Global Mobilization' }], missionDlcs: [] })
     expect(issues.map(i => i.text)).toEqual(['Marder braucht DLC „Global Mobilization“, die Mission hat ihn nicht als Pflicht-DLC.', 'Ein Fahrzeug gibt es im Katalog nicht mehr.'])
     expect(issues.every(i => i.level === 'warn')).toBe(true)
+  })
+})
+
+describe('Sichtbarkeit je Baustein (WUN-62)', () => {
+  const ups = [new Date('2026-12-20T17:00:00Z'), new Date('2026-12-20T18:00:00Z')]
+  const startsAt = new Date('2026-12-20T18:30:00Z')
+  const base: BlockViewer = { guest: false, all: false, participant: false, lead: false, team: null, allTeams: false, now: new Date('2026-12-20T12:00:00Z'), ups, startsAt }
+  const blocks = normalizeBlocks([
+    { t: 'abschnitt', id: 's1', d: { title: 'Lage' } },
+    { t: 'feind', id: 'f', d: { text: 'Feind' } },
+    { t: 'abschnitt', id: 's2', d: { title: 'Geheim' } },
+    { t: 'codes', id: 'c', vis: { who: 'fuehrung' }, d: { text: 'Codewort' } },
+    { t: 'text', id: 't', vis: { teams: ['lima'], from: 'up1' }, d: { label: 'Lima', text: 'Nur Lima' } },
+    { t: 'abschnitt', id: 's3', d: { title: 'Allgemein' } },
+    { t: 'text', id: 'g', vis: { gast: true }, d: { label: 'Für Gäste', text: 'Willkommen' } },
+    { t: 'funk', id: 'r', vis: { gast: true } },
+  ])
+  const ids = (w: BlockViewer) => blocksForViewer(blocks, w).blocks.map(b => b.id)
+
+  it('Vorgabe wird nicht gespeichert, Gäste nie bei Live-Bausteinen', () => {
+    expect(blocks.find(b => b.id === 'f')!.vis).toBeUndefined()
+    expect(blocks.find(b => b.id === 'r')!.vis).toBeUndefined()
+    expect(blockVisLabel(blocks.find(b => b.id === 't')!, k => k.toUpperCase())).toBe('Ab 1st UP · LIMA')
+  })
+
+  it('Mitglied ohne Rolle vor dem UP sieht keine Führungs- und Teambausteine, leerer Abschnitt fällt weg', () => {
+    const r = blocksForViewer(blocks, base)
+    expect(r.blocks.map(b => b.id)).toEqual(['s1', 'f', 's3', 'g', 'r'])
+    expect(r.withheld).toEqual(['codes', 'text'])
+  })
+
+  it('Team Lima ab 1st UP, Führung sieht Codes, Leitung alles', () => {
+    expect(ids({ ...base, team: 'lima' })).not.toContain('t')
+    expect(ids({ ...base, team: 'lima', now: ups[0]! })).toContain('t')
+    expect(ids({ ...base, team: 'kilo', now: ups[0]! })).not.toContain('t')
+    expect(ids({ ...base, lead: true })).toContain('c')
+    expect(ids({ ...base, all: true })).toEqual(blocks.map(b => b.id))
+  })
+
+  it('Gäste: Feindlage (Vorgabe) und freigegebener Text, keine Live-Bausteine', () => {
+    expect(ids({ ...base, guest: true })).toEqual(['s1', 'f', 's3', 'g'])
   })
 })

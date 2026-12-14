@@ -95,6 +95,8 @@ export interface BriefingBlock {
   on: boolean
   /** Darstellung (siehe BLOCK_SPECS[t].lays) */
   lay?: string
+  /** Sichtbarkeit (fehlt = alle, sofort, alle Teams, Gäste nur bei Feindlage/Auftrag/Absicht) */
+  vis?: BlockVis
   d: BlockData
 }
 
@@ -310,7 +312,8 @@ export function normalizeBlocks(v: unknown): BriefingBlock[] {
     ids.add(id)
     const lays = spec.lays?.map(l => l[0]) ?? []
     const lay = lays.length ? oneOf(o.lay, lays, lays[0]!) : undefined
-    out.push({ id, t: o.t, on: o.on !== false, ...(lay ? { lay } : {}), d: normalizeBlockData(o.t, o.d) })
+    const vis = normalizeBlockVis(o.vis, o.t)
+    out.push({ id, t: o.t, on: o.on !== false, ...(lay ? { lay } : {}), ...(vis ? { vis } : {}), d: normalizeBlockData(o.t, o.d) })
   }
   return out
 }
@@ -471,7 +474,7 @@ export function layoutSkeleton(blocks: readonly BriefingBlock[]): BriefingBlock[
     if (d.from !== undefined) keep.from = d.from
     if (d.phases) keep.phases = d.phases.map(p => ({ name: p.name, trigger: p.trigger, text: '' }))
     if (d.goals) keep.goals = d.goals.map(g => ({ kind: g.kind, text: '' }))
-    return { id: b.id, t: b.t, on: b.on, ...(b.lay ? { lay: b.lay } : {}), d: normalizeBlockData(b.t, keep) }
+    return { id: b.id, t: b.t, on: b.on, ...(b.lay ? { lay: b.lay } : {}), ...(b.vis ? { vis: { ...b.vis, teams: [...b.vis.teams] } } : {}), d: normalizeBlockData(b.t, keep) }
   })
 }
 
@@ -611,4 +614,128 @@ export function blockSections(blocks: readonly BriefingBlock[], keepEmpty = fals
     for (const it of x.items) it.letter = x.head && it.b.t !== 'trenner' && it.b.t !== 'funkspruch' && it.b.t !== 'hinweis' && it.b.t !== 'bild' ? `${String.fromCharCode(97 + l++)})` : ''
   }
   return kept
+}
+
+/* ------------------------------------------------------------------ Sichtbarkeit je Baustein */
+
+/** Wer: alle Mitglieder, nur Teilnehmer, nur Führung, nur Zeus/Leitung */
+export const BLOCK_VIS_WHO = ['alle', 'teilnehmer', 'fuehrung', 'zeus'] as const
+export type BlockVisWho = typeof BLOCK_VIS_WHO[number]
+/** Ab wann: sofort, ab 1st UP, ab 2nd UP, ab Missionsbeginn */
+export const BLOCK_VIS_FROM = ['sofort', 'up1', 'up2', 'beginn'] as const
+export type BlockVisFrom = typeof BLOCK_VIS_FROM[number]
+
+export const BLOCK_VIS_WHO_LABEL: Record<BlockVisWho, string> = { alle: 'Alle', teilnehmer: 'Teilnehmer', fuehrung: 'Führung', zeus: 'Nur Zeus' }
+export const BLOCK_VIS_FROM_LABEL: Record<BlockVisFrom, string> = { sofort: 'Sofort', up1: 'Ab 1st UP', up2: 'Ab 2nd UP', beginn: 'Ab Beginn' }
+
+export interface BlockVis {
+  who: BlockVisWho
+  from: BlockVisFrom
+  /** Nur diese Teams (Gruppen-Schlüssel der Slotliste); leer = alle */
+  teams: string[]
+  /** Auch in der öffentlichen Gastansicht */
+  gast: boolean
+}
+
+/** Gliederung: folgt in der Gastansicht dem Inhalt darunter */
+const STRUCTURE: readonly BriefingBlockType[] = ['abschnitt', 'trenner']
+
+/** Bausteine, die die Gastansicht ohne Einstellung zeigt (wie bisher Lage, Auftrag, Absicht) */
+const GUEST_DEFAULT: readonly BriefingBlockType[] = ['feind', 'auftrag', 'absicht']
+
+export function defaultBlockVis(t: BriefingBlockType): BlockVis {
+  return { who: 'alle', from: 'sofort', teams: [], gast: GUEST_DEFAULT.includes(t) }
+}
+
+/** Live-Bausteine zeigen Daten der Mission (Namen, Funk, Slots) und gehen nie an Gäste */
+export function guestAllowed(t: BriefingBlockType): boolean {
+  return !BLOCK_SPECS[t].live && t !== 'bild' && t !== 'galerie' && t !== 'fahrzeuge'
+}
+
+/** Sichtbarkeit eines Bausteins, immer vollständig */
+export function blockVis(b: Pick<BriefingBlock, 't' | 'vis'>): BlockVis {
+  return b.vis ?? defaultBlockVis(b.t)
+}
+
+/** Gespeichert wird `vis` nur, wenn es von der Vorgabe abweicht */
+export function normalizeBlockVis(v: unknown, t: BriefingBlockType): BlockVis | undefined {
+  if (!v || typeof v !== 'object') return undefined
+  const o = v as Record<string, unknown>
+  const def = defaultBlockVis(t)
+  const teams = [...new Set((Array.isArray(o.teams) ? o.teams : []).filter((x): x is string => typeof x === 'string' && /^[\w:-]{1,40}$/.test(x)))].slice(0, 30)
+  const vis: BlockVis = {
+    who: oneOf(o.who, BLOCK_VIS_WHO, def.who),
+    from: oneOf(o.from, BLOCK_VIS_FROM, def.from),
+    teams,
+    gast: guestAllowed(t) && (typeof o.gast === 'boolean' ? o.gast : def.gast),
+  }
+  return vis.who === def.who && vis.from === def.from && !vis.teams.length && vis.gast === def.gast ? undefined : vis
+}
+
+export function isBlockVisDefault(b: Pick<BriefingBlock, 't' | 'vis'>): boolean {
+  return !normalizeBlockVis(b.vis, b.t)
+}
+
+/** Kurzer Text für die Markierung, z. B. „Führung · ab 1st UP · 2 Teams“; leer = für alle sofort */
+export function blockVisLabel(b: Pick<BriefingBlock, 't' | 'vis'>, teamName: (key: string) => string = k => k): string {
+  const v = blockVis(b)
+  const parts: string[] = []
+  if (v.who !== 'alle') parts.push(BLOCK_VIS_WHO_LABEL[v.who])
+  if (v.from !== 'sofort') parts.push(BLOCK_VIS_FROM_LABEL[v.from])
+  if (v.teams.length) parts.push(v.teams.length === 1 ? teamName(v.teams[0]!) : `${v.teams.length} Teams`)
+  return parts.join(' · ')
+}
+
+/** Wer schaut: Mitglied in der Einsatzseite oder Gast in der öffentlichen Ansicht */
+export interface BlockViewer {
+  guest: boolean
+  /** Leitung der Mission (Zeus, Ersteller, „Alle Missionen verwalten“): sieht alles */
+  all: boolean
+  participant: boolean
+  lead: boolean
+  /** Team (Gruppen-Schlüssel) des eigenen Slots */
+  team: string | null
+  /** Führungsgruppe (Zugtrupp): sieht Bausteine aller Teams */
+  allTeams: boolean
+  now: Date
+  ups: readonly (Date | null | undefined)[]
+  startsAt: Date
+}
+
+/** Ab-Zeitpunkt erreicht? Fehlt der UP, gilt der Baustein sofort */
+export function blockVisOpen(from: BlockVisFrom, now: Date, ups: readonly (Date | null | undefined)[], startsAt: Date): boolean {
+  const at = from === 'up1' ? ups[0] : from === 'up2' ? ups[1] : from === 'beginn' ? startsAt : null
+  return !at || now.getTime() >= at.getTime()
+}
+
+export function blockVisibleTo(b: Pick<BriefingBlock, 't' | 'vis'>, w: BlockViewer): boolean {
+  const v = blockVis(b)
+  if (w.guest && STRUCTURE.includes(b.t) && !b.vis) return true
+  if (w.guest) return v.gast && guestAllowed(b.t) && v.who === 'alle' && !v.teams.length && blockVisOpen(v.from, w.now, w.ups, w.startsAt)
+  if (w.all) return true
+  if (v.who === 'zeus') return false
+  if (v.who === 'fuehrung' && !w.lead) return false
+  if (v.who === 'teilnehmer' && !w.participant && !w.lead) return false
+  if (v.teams.length && !w.allTeams && !(w.team && v.teams.includes(w.team))) return false
+  return blockVisOpen(v.from, w.now, w.ups, w.startsAt)
+}
+
+/**
+ * Bausteine für einen Betrachter: Verborgenes fällt weg, Abschnitte ohne sichtbaren Inhalt danach ebenfalls.
+ * `withheld` nennt die Arten, die der Betrachter nicht sieht (die Seitenspalte zeigt sie dann auch nicht).
+ */
+export function blocksForViewer(blocks: readonly BriefingBlock[], w: BlockViewer): { blocks: BriefingBlock[], withheld: BriefingBlockType[] } {
+  const keep = blocks.filter(b => blockVisibleTo(b, w))
+  const withheld = [...new Set(blocks.filter(b => b.on && !keep.includes(b) && !STRUCTURE.includes(b.t)).map(b => b.t))]
+  const hadContent = (i: number, list: readonly BriefingBlock[]) => {
+    for (let j = i + 1; j < list.length && list[j]!.t !== 'abschnitt'; j++) if (list[j]!.on) return true
+    return false
+  }
+  // Abschnitt nur weglassen, wenn darunter im Original etwas stand und jetzt nichts mehr übrig ist
+  const out = keep.filter((b) => {
+    if (b.t !== 'abschnitt') return true
+    const oi = blocks.indexOf(b)
+    return (!w.guest && !hadContent(oi, blocks)) || hadContent(keep.indexOf(b), keep)
+  })
+  return { blocks: out, withheld }
 }

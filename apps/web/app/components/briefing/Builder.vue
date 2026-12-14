@@ -1,11 +1,11 @@
 <script setup lang="ts">
 /**
  * Briefing-Baukasten (WUN-62, Feature-Schalter briefing.builder): Bibliothek links, Bausteine in Reihenfolge rechts,
- * je Baustein Reiter Inhalt und Darstellung. Aufbau-Vorlagen (eingebaut, für alle, eigene) ersetzen die Liste.
+ * je Baustein Reiter Inhalt, Darstellung und Sichtbarkeit. Aufbau-Vorlagen (eingebaut, für alle, eigene) ersetzen die Liste.
  * Prüfliste: Fehler sperren das Speichern (prüft der Server noch einmal), Hinweise nicht.
  */
 import {
-  BLOCK_GROUPS, BLOCK_SPECS, type BlockGroup, blockTitle, BRIEFING_BLOCK_MAX, BRIEFING_BLOCK_TYPES, type BriefingBlock, type BriefingBlockType,
+  BLOCK_GROUPS, BLOCK_SPECS, type BlockGroup, blockTitle, BRIEFING_BLOCK_MAX, BRIEFING_BLOCK_TYPES, type BriefingBlock, blockVisLabel, isBlockVisDefault, type BriefingBlockType,
   briefingIssues, type BriefingLayout, type BriefingPhase, type VehicleKind, BUILTIN_LAYOUT_INFO, BUILTIN_LAYOUTS, DEFAULT_LAYOUT_BY_TYPE, type EventType, isBlockEmpty, layoutBlocks, newBlock,
 } from '@eudef/domain'
 import type { CatalogVehicleView, Snippet } from './BlockEdit.vue'
@@ -28,12 +28,14 @@ const props = defineProps<{
 const emit = defineEmits<{ saveLayout: [name: string] }>()
 
 const open = ref<string | null>(null)
-type BlockTab = 'inhalt' | 'darstellung'
+type BlockTab = 'inhalt' | 'darstellung' | 'sichtbarkeit'
 const tab = ref<BlockTab>('inhalt')
 const TABS = (b: BriefingBlock): { key: BlockTab, label: string }[] => [
   { key: 'inhalt', label: 'Inhalt' },
   ...(BLOCK_SPECS[b.t].lays ? [{ key: 'darstellung' as const, label: 'Darstellung' }] : []),
+  { key: 'sichtbarkeit', label: 'Sichtbarkeit' },
 ]
+const teamName = (k: string) => props.teams.find(t => t.key === k)?.name ?? k
 function toggle(id: string) {
   open.value = open.value === id ? null : id
   tab.value = 'inhalt'
@@ -374,6 +376,15 @@ function excerpt(b: BriefingBlock): string {
             Live
           </EuChip>
           <EuChip
+            v-if="!isBlockVisDefault(b) && blockVisLabel(b, teamName)"
+            size="s"
+            variant="pending"
+            data-testid="builder-vis-chip"
+            :title="`Sichtbar: ${blockVisLabel(b, teamName)}`"
+          >
+            {{ blockVisLabel(b, teamName) }}
+          </EuChip>
+          <EuChip
             v-if="!b.on"
             size="s"
             variant="dim"
@@ -426,7 +437,6 @@ function excerpt(b: BriefingBlock): string {
           class="flex flex-col gap-3 border-t border-line px-3 pb-3"
         >
           <EuTabs
-            v-if="TABS(b).length > 1"
             v-model="tab"
             :items="TABS(b)"
             label="Baustein"
@@ -434,7 +444,16 @@ function excerpt(b: BriefingBlock): string {
             testid-prefix="builder-tab-"
           />
           <div
-            v-if="tab === 'inhalt' || TABS(b).length === 1"
+            v-if="tab === 'sichtbarkeit'"
+            class="pt-3"
+          >
+            <BriefingVisEdit
+              v-model="blocks[i]!"
+              :teams="teams"
+            />
+          </div>
+          <div
+            v-else-if="tab === 'inhalt'"
             class="pt-3"
           >
             <BriefingBlockEdit

@@ -5,7 +5,7 @@
  * Daten aus der Mission (Platzhalter, Teams, Ablauf, Anlagen); Funkplan und Lagekarte liefert die Missionsseite
  * über die Slots `funk` und `karte`.
  */
-import { type BriefingBlock, blockSections, BLOCK_SPECS, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
+import { type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
 import type { CatalogVehicleView } from './BlockEdit.vue'
 
 const props = defineProps<{
@@ -22,6 +22,8 @@ const props = defineProps<{
   draft?: boolean
   /** Katalog-Fahrzeuge (WUN-59) */
   vehicles?: CatalogVehicleView[]
+  /** Leitung: Bausteine mit eingeschränkter Sichtbarkeit markieren (WUN-62) */
+  markVis?: boolean
 }>()
 
 const values = computed(() => new Map(props.vars.flatMap(g => g.items).filter(i => i.value).map(i => [i.name.toLowerCase(), i.value])))
@@ -56,6 +58,7 @@ function vehicleRows(b: BriefingBlock): VehicleRow[] {
     return [{ name: x.name, kind: x.kind, seats: null, armament: '', dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
   })
 }
+const visText = (b: BriefingBlock) => (props.markVis && !isBlockVisDefault(b) ? blockVisLabel(b, k => props.teams.find(t => t.key === k)?.name ?? k) : '')
 const teamName = (k: string) => (k === VEHICLE_POOL ? 'Frei wählbar' : props.teams.find(t => t.key === k)?.name ?? k)
 const vehicleGroups = (b: BriefingBlock) => {
   const rows = vehicleRows(b)
@@ -109,6 +112,15 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
         class="m-0 font-display text-[20px] font-bold uppercase"
       >
         <span class="text-accent-text">{{ sec.n }}.</span> {{ sec.head.d.title }}
+        <EuChip
+          v-if="visText(sec.head)"
+          size="s"
+          variant="pending"
+          class="ml-2 align-middle"
+          data-testid="block-vis-mark"
+        >
+          Sichtbar: {{ visText(sec.head) }}
+        </EuChip>
       </h3>
       <div
         v-for="{ b, letter } in sec.items"
@@ -116,7 +128,17 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
         :data-block="b.t"
         :data-bid="b.id"
         class="min-w-0"
+        :class="visText(b) ? 'rounded-md border border-dashed border-line-strong p-2' : ''"
       >
+        <EuChip
+          v-if="visText(b)"
+          size="s"
+          variant="pending"
+          class="mb-2"
+          data-testid="block-vis-mark"
+        >
+          Sichtbar: {{ visText(b) }}
+        </EuChip>
         <!-- Textbausteine als Zeile: Bezeichnung links, Text rechts -->
         <div
           v-if="b.lay === 'zeile' && ['feind', 'eigene', 'zivil', 'gelaende', 'auftrag', 'absicht', 'text'].includes(b.t)"

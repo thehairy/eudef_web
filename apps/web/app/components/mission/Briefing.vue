@@ -41,6 +41,10 @@ const props = defineProps<{
   schedule?: { time: string, title: string, text: string }[]
   /** Im Briefing genutzte Katalog-Fahrzeuge (WUN-59) */
   vehicles?: CatalogVehicleView[]
+  /** Baustein-Arten, die der Betrachter nicht sieht (WUN-62): Seitenspalte zeigt Kette/Karte dann auch nicht */
+  withheld?: string[]
+  /** Leitung: sieht alle Bausteine, eingeschränkte markiert */
+  seesAll?: boolean
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
@@ -206,7 +210,7 @@ async function save() {
   }
 }
 /** Baustein im gezeigten Stand vorhanden und eingeblendet (Seitenspalte zeigt ihn dann nicht doppelt) */
-const hasBlock = (t: string) => blockMode.value && !!shown.value.blocks?.some(b => b.t === t && b.on)
+const hasBlock = (t: string) => blockMode.value && (!!shown.value.blocks?.some(b => b.t === t && b.on) || !!props.withheld?.includes(t))
 /** Phasen für die Lagekarte: im Baukasten aus dem Baustein, sonst aus dem Briefing */
 const mapPhases = computed(() => shown.value.blocks?.find(b => b.t === 'phasen' && b.on)?.d.phases ?? shown.value.phasen ?? [])
 
@@ -939,6 +943,7 @@ function insertVar(name: string) {
             :preview="preview"
             :draft="draft"
             :vehicles="vehiclesShown"
+            :mark-vis="!!seesAll || !!edit"
           >
             <template #funk>
               <MissionRadioPlan
