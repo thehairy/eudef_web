@@ -5,7 +5,8 @@
  * Daten aus der Mission (Platzhalter, Teams, Ablauf, Anlagen); Funkplan und Lagekarte liefert die Missionsseite
  * über die Slots `funk` und `karte`.
  */
-import { type BriefingBlock, blockSections, BLOCK_SPECS, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL } from '@eudef/domain'
+import { type BriefingBlock, blockSections, BLOCK_SPECS, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
+import type { CatalogVehicleView } from './BlockEdit.vue'
 
 const props = defineProps<{
   blocks: BriefingBlock[]
@@ -19,6 +20,8 @@ const props = defineProps<{
   preview?: boolean
   /** Im Assistenten: Live-Daten gibt es erst nach dem Veröffentlichen */
   draft?: boolean
+  /** Katalog-Fahrzeuge (WUN-59) */
+  vehicles?: CatalogVehicleView[]
 }>()
 
 const values = computed(() => new Map(props.vars.flatMap(g => g.items).filter(i => i.value).map(i => [i.name.toLowerCase(), i.value])))
@@ -41,6 +44,23 @@ const scheduleRows = (b: BriefingBlock) => [
   ...(props.schedule ?? []).map(x => ({ time: x.time, text: x.text ? `${x.title} – ${x.text}` : x.title, own: false })),
   ...(b.d.steps ?? []).filter(x => x.time.trim() || x.text.trim()).map(x => ({ time: x.time, text: x.text, own: true })),
 ].sort((a, z) => a.time.localeCompare(z.time))
+
+/* Fahrzeuge: Katalogdaten einsetzen, gelöschte Katalog-Fahrzeuge fallen weg */
+interface VehicleRow { name: string, kind: VehicleKind, seats: number | null, armament: string, dlc: string | null, image: string | null, count: number, assign: string, note: string, free: boolean }
+function vehicleRows(b: BriefingBlock): VehicleRow[] {
+  return (b.d.vehicles ?? []).flatMap((x): VehicleRow[] => {
+    if (x.vid) {
+      const v = props.vehicles?.find(y => y.id === x.vid)
+      return v ? [{ name: v.name, kind: v.kind, seats: v.seats, armament: v.armament, dlc: v.dlc, image: v.image, count: x.count, assign: x.assign, note: x.note, free: false }] : []
+    }
+    return [{ name: x.name, kind: x.kind, seats: null, armament: '', dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
+  })
+}
+const teamName = (k: string) => (k === VEHICLE_POOL ? 'Frei wählbar' : props.teams.find(t => t.key === k)?.name ?? k)
+const vehicleGroups = (b: BriefingBlock) => {
+  const rows = vehicleRows(b)
+  return [...new Set(rows.map(r => r.assign))].map(k => ({ key: k, name: teamName(k), rows: rows.filter(r => r.assign === k) }))
+}
 
 /* Checkliste: Haken merkt sich nur der Browser */
 const checks = ref<Record<string, boolean>>({})
@@ -313,6 +333,132 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
             </dd>
           </div>
         </dl>
+
+        <!-- Fahrzeuge & Fuhrpark (WUN-59) -->
+        <div
+          v-if="b.t === 'fahrzeuge'"
+          class="flex flex-col gap-2"
+        >
+          <p class="m-0 text-[14px] font-semibold text-ink-soft">
+            {{ letter }} Fahrzeuge &amp; Fuhrpark
+            <span class="font-normal text-ink-muted">· {{ vehicleRows(b).reduce((a, r) => a + r.count, 0) }} Fahrzeuge</span>
+          </p>
+          <p
+            v-if="b.d.text"
+            class="m-0 whitespace-pre-line text-[14px]"
+          >
+            {{ r(b.d.text) }}
+          </p>
+          <div
+            v-if="b.lay === 'tabelle'"
+            class="overflow-x-auto rounded-md border border-line"
+          >
+            <table class="w-full border-collapse text-[13px]">
+              <thead>
+                <tr class="text-left">
+                  <th
+                    v-for="h in ['Fahrzeug', 'Anzahl', 'Art', 'Sitze', 'Zuordnung', 'Hinweis']"
+                    :key="h"
+                    class="border-b border-line px-3 py-2 font-mono text-[10px] font-normal uppercase tracking-[0.12em] text-ink-muted"
+                  >
+                    {{ h }}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr
+                  v-for="(x, i) in vehicleRows(b)"
+                  :key="i"
+                  class="border-b border-line last:border-b-0"
+                >
+                  <td class="px-3 py-2 font-semibold">
+                    {{ x.name }}
+                    <EuChip
+                      v-if="x.dlc"
+                      size="s"
+                    >
+                      {{ x.dlc }}
+                    </EuChip>
+                  </td>
+                  <td class="px-3 py-2 font-mono">
+                    {{ x.count }}
+                  </td>
+                  <td class="px-3 py-2">
+                    {{ VEHICLE_KINDS[x.kind] }}
+                  </td>
+                  <td class="px-3 py-2">
+                    {{ x.seats ?? '–' }}
+                  </td>
+                  <td class="px-3 py-2">
+                    {{ teamName(x.assign) }}
+                  </td>
+                  <td class="px-3 py-2">
+                    {{ r(x.note) }}
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+          <template v-else>
+            <div
+              v-for="g in (b.lay === 'teams' ? vehicleGroups(b) : [{ key: '', name: '', rows: vehicleRows(b) }])"
+              :key="g.key"
+              class="flex flex-col gap-1.5"
+            >
+              <p
+                v-if="g.name"
+                class="m-0 font-mono text-[11px] uppercase tracking-[0.1em] text-accent-text"
+              >
+                {{ g.name }}
+              </p>
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2">
+                <div
+                  v-for="(x, i) in g.rows"
+                  :key="i"
+                  class="flex gap-3 rounded-md border border-line bg-bg p-2"
+                  data-testid="vehicle-card"
+                >
+                  <span class="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-surface-100">
+                    <img
+                      v-if="x.image"
+                      :src="x.image"
+                      :alt="x.name"
+                      loading="lazy"
+                      class="h-full w-full object-cover"
+                    >
+                    <BriefingVehicleMotif
+                      v-else
+                      :kind="x.kind"
+                      :own="x.free"
+                    />
+                  </span>
+                  <span class="flex min-w-0 flex-col gap-0.5 text-[12px]">
+                    <strong class="flex items-baseline justify-between gap-2 text-[14px]">
+                      <span class="truncate">{{ x.name }}</span>
+                      <span class="font-mono text-accent-text">×{{ x.count }}</span>
+                    </strong>
+                    <span class="text-ink-muted">{{ VEHICLE_KINDS[x.kind] }}{{ x.seats !== null ? ` · ${x.seats} Sitze` : '' }}{{ x.armament && x.armament !== '–' ? ` · ${x.armament}` : '' }}</span>
+                    <span class="flex flex-wrap gap-1">
+                      <EuChip
+                        v-if="b.lay !== 'teams'"
+                        size="s"
+                        :variant="x.assign === VEHICLE_POOL ? 'ok' : 'muted'"
+                      >{{ teamName(x.assign) }}</EuChip>
+                      <EuChip
+                        v-if="x.dlc"
+                        size="s"
+                      >DLC {{ x.dlc }}</EuChip>
+                    </span>
+                    <span
+                      v-if="x.note"
+                      class="text-ink-soft"
+                    >{{ r(x.note) }}</span>
+                  </span>
+                </div>
+              </div>
+            </div>
+          </template>
+        </div>
 
         <!-- Funkplan: live von der Missionsseite -->
         <div

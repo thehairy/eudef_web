@@ -23,6 +23,22 @@ export const catalogDlc = mysqlTable('catalog_dlc', {
   sort: sortOrder(),
 })
 
+/**
+ * Fahrzeugkatalog (WUN-59): pflegen Admins unter Missionen › Karten & Loadouts, der Briefing-Baustein „Fahrzeuge &
+ * Fuhrpark“ wählt daraus oder nimmt Freitext. `kind` siehe VEHICLE_KINDS (domain), Bild optional (PNG/JPG/WebP).
+ */
+export const catalogVehicle = mysqlTable('catalog_vehicle', {
+  id: pk(),
+  name: name(128).notNull().unique(),
+  kind: varchar({ length: 16 }).notNull(),
+  /** Sitzplätze inkl. Besatzung; leer = unbekannt */
+  seats: smallint({ unsigned: true }),
+  armament: varchar({ length: 200 }).notNull().default(''),
+  dlcId: fk().references(() => catalogDlc.id, { onDelete: 'set null' }),
+  imageUploadId: fk().references(() => upload.id),
+  sort: sortOrder(),
+})
+
 export const catalogLoadout = mysqlTable('catalog_loadout', {
   id: pk(),
   name: name(128).notNull().unique(),

@@ -5,9 +5,9 @@
  */
 import {
   type Briefing, briefingIssues, briefingMapErrors, type BriefingTemplates, DEFAULT_LAYOUT_BY_TYPE, defaultBriefingTemplates, type EventType, layoutBlocks, layoutSkeleton,
-  legacyToBlocks, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap,
+  legacyToBlocks, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind,
 } from '@eudef/domain'
-import type { Snippet } from '~/components/briefing/BlockEdit.vue'
+import type { CatalogVehicleView, Snippet } from '~/components/briefing/BlockEdit.vue'
 import { apiError } from '~/utils/format'
 import type { RadioView } from '~/utils/radio'
 
@@ -39,6 +39,8 @@ const props = defineProps<{
   eventType?: EventType | null
   /** Ablauf des Abends mit Uhrzeit (Baustein „Zeitplan“) */
   schedule?: { time: string, title: string, text: string }[]
+  /** Im Briefing genutzte Katalog-Fahrzeuge (WUN-59) */
+  vehicles?: CatalogVehicleView[]
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
@@ -124,8 +126,33 @@ const layoutsFor = () => ({ global: tpl.value.global.layouts ?? [], own: tpl.val
 const blockMode = computed(() => builderOn.value && !!(edit.value ? edit.value.blocks : props.data.blocks))
 /** Gebaut im Baukasten, aber der Schalter gilt für diese Person nicht: alter Editor würde die Bausteine überschreiben */
 const lockedForOld = computed(() => !builderOn.value && !!props.data.blocks)
+/* Fahrzeugkatalog (WUN-59): beim Bearbeiten ganz laden; „In den Katalog übernehmen“ mit Recht „Katalog bearbeiten“ */
+const vehicleCat = ref<{ vehicles: CatalogVehicleView[], canEdit: boolean } | null>(null)
+async function loadVehicles() {
+  try {
+    vehicleCat.value = await $fetch('/api/catalog/vehicles')
+  }
+  catch {
+    vehicleCat.value = null
+  }
+}
+const vehiclesShown = computed(() => vehicleCat.value?.vehicles ?? props.vehicles ?? [])
+async function addToCatalog(name: string, kind: VehicleKind): Promise<number | null> {
+  try {
+    const r = await $fetch<{ id: number }>('/api/admin/catalog/vehicles', { method: 'POST', body: { name, kind, seats: null, armament: '', dlcId: null } })
+    await loadVehicles()
+    toast.add({ title: `„${name}“ steht jetzt im Fahrzeugkatalog.`, color: 'success' })
+    return r.id
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+    return null
+  }
+}
+const missionDlcs = computed(() => (v('DLC') && v('DLC') !== 'kein DLC' ? v('DLC').split(', ') : []))
 function start() {
   const loaded = loadTemplates()
+  if (builderOn.value) void loadVehicles()
   edit.value = structuredClone(toRaw(props.data))
   edit.value.phasen ??= []
   edit.value.tasks ??= {}
@@ -573,6 +600,9 @@ function insertVar(name: string) {
           :event-type="eventType"
           :map-view="!!(mapDraft?.view && tacmapOn)"
           :draft="draft"
+          :vehicle-catalog="vehicleCat?.vehicles ?? []"
+          :add-to-catalog="vehicleCat?.canEdit ? addToCatalog : null"
+          :mission-dlcs="missionDlcs"
           @save-layout="saveLayout"
         />
         <template v-else>
@@ -908,6 +938,7 @@ function insertVar(name: string) {
             :attachments="attachments"
             :preview="preview"
             :draft="draft"
+            :vehicles="vehiclesShown"
           >
             <template #funk>
               <MissionRadioPlan

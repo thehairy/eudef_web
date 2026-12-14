@@ -23,7 +23,7 @@ export type BlockGroup = keyof typeof BLOCK_GROUPS
 
 export const BRIEFING_BLOCK_TYPES = [
   'abschnitt', 'feind', 'eigene', 'zivil', 'gelaende', 'auftrag', 'absicht', 'ziele', 'phasen', 'tasks', 'kette', 'funk', 'codes', 'roe',
-  'unterstuetzung', 'loadout',
+  'unterstuetzung', 'fahrzeuge', 'loadout',
   'ablauf', 'regeln', 'checkliste',
   'karte', 'bild', 'galerie',
   'text', 'felder', 'hinweis', 'funkspruch', 'tabelle', 'trenner',
@@ -33,6 +33,26 @@ export type BriefingBlockType = typeof BRIEFING_BLOCK_TYPES[number]
 export type GoalKind = 'haupt' | 'neben' | 'bonus'
 export type RoeStatus = 'frei' | 'eng' | 'halt'
 export type NoteLevel = 'info' | 'wichtig' | 'gefahr'
+
+/** Fahrzeugarten im Katalog und für Freitext-Fahrzeuge (WUN-59) */
+export const VEHICLE_KINDS = {
+  rad: 'Radfahrzeug',
+  kette: 'Kettenfahrzeug',
+  heli: 'Hubschrauber',
+  jet: 'Flächenflugzeug',
+  boot: 'Boot',
+  geschuetz: 'Geschütz / Statisch',
+  drohne: 'Drohne',
+} as const
+export type VehicleKind = keyof typeof VEHICLE_KINDS
+export const isVehicleKind = (v: unknown): v is VehicleKind => typeof v === 'string' && v in VEHICLE_KINDS
+
+/**
+ * Fahrzeug im Briefing: aus dem Katalog (`vid`) oder Freitext (`name` + `kind`). `assign` = Team-Kennung oder „pool“
+ * (frei wählbar).
+ */
+export interface BriefingVehicle { vid: number | null, name: string, kind: VehicleKind, count: number, assign: string, note: string }
+export const VEHICLE_POOL = 'pool'
 
 /** Inhalt eines Bausteins; welche Felder gelten, hängt vom Typ ab (siehe BLOCK_SPECS) */
 export interface BlockData {
@@ -57,6 +77,7 @@ export interface BlockData {
   items?: string[]
   /** Eigene Zeilen im Zeitplan */
   steps?: { time: string, text: string }[]
+  vehicles?: BriefingVehicle[]
   /** Anlage(n) als Upload-ID */
   att?: number | null
   atts?: number[]
@@ -115,6 +136,7 @@ export const BLOCK_SPECS: Record<BriefingBlockType, BlockSpec> = {
   codes: { name: 'Codewörter & Erkennung', desc: 'Codewort → Bedeutung', group: 'opord', once: true, hint: 'Erkennungszeichen, Meldewesen', init: () => ({ codes: [{ code: '', meaning: '' }], text: '' }) },
   roe: { name: 'Einsatzregeln (ROE)', desc: 'Waffenstatus + Regeln', group: 'opord', once: true, hint: 'z. B. Kein Beschuss von Gebäuden mit Zivilisten', init: () => ({ status: 'eng', text: '' }) },
   unterstuetzung: { name: 'Einsatzunterstützung', desc: 'Sanität, Versorgung + eigene Felder', group: 'einsatz', once: true, ticket: 'WUN-61', init: () => ({ rows: [{ label: 'Sanitätsdienst', text: '' }, { label: 'Versorgung', text: '' }] }) },
+  fahrzeuge: { name: 'Fahrzeuge & Fuhrpark', desc: 'Aus dem Katalog oder Freitext', group: 'einsatz', ticket: 'WUN-59', lays: [['karten', 'Karten', 'Mit Bild, je Fahrzeug eine Karte'], ['tabelle', 'Tabelle', 'Kompakt, eine Zeile je Fahrzeug'], ['teams', 'Nach Teams', 'Gruppiert nach Zuordnung']], hint: 'z. B. Wo die Fahrzeuge stehen, wer fahren darf', init: () => ({ vehicles: [], text: '' }) },
   loadout: { name: 'Ausrüstung & Loadout', desc: 'Live: Loadout, DLC, Modset', group: 'einsatz', live: true, once: true, hint: 'z. B. Nachtsichtgeräte, Sonderausrüstung', init: () => ({ text: '' }) },
   ablauf: { name: 'Zeitplan des Abends', desc: 'Live aus dem Ablauf + eigene Zeilen', group: 'zeit', live: true, once: true, init: () => ({ steps: [] }) },
   regeln: { name: 'Missionsregeln', desc: 'Respawn, Leben, Ansicht …', group: 'zeit', init: () => ({ items: [] }) },
@@ -214,6 +236,20 @@ export function normalizeBlockData(t: BriefingBlockType, v: unknown): BlockData 
     case 'loadout':
       d.text = s(o.text, 2000)
       break
+    case 'fahrzeuge':
+      d.text = s(o.text, 2000)
+      d.vehicles = arr(o.vehicles, 30).map(x => obj(x)).map((x) => {
+        const n = Number(x.count)
+        return {
+          vid: uploadId(x.vid),
+          name: s(x.name, 128),
+          kind: isVehicleKind(x.kind) ? x.kind : 'rad',
+          count: Number.isInteger(n) ? Math.min(99, Math.max(1, n)) : 1,
+          assign: s(x.assign, 32) || VEHICLE_POOL,
+          note: s(x.note, 200),
+        }
+      }).filter(v => v.vid !== null || v.name.trim())
+      break
     case 'ablauf':
       d.steps = arr(o.steps, 12).map(x => obj(x)).map(x => ({ time: s(x.time, 12), text: s(x.text, 200) }))
       break
@@ -305,6 +341,7 @@ export function isBlockEmpty(b: BriefingBlock): boolean {
     case 'unterstuetzung': case 'felder': return !d.rows?.some(r => filled(r.text))
     case 'codes': return !d.codes?.some(r => filled(r.code)) && !filled(d.text)
     case 'galerie': return !d.atts?.length
+    case 'fahrzeuge': return !d.vehicles?.length && !filled(d.text)
     case 'tabelle': return !d.cells?.some(r => r.some(filled))
     case 'hinweis': case 'funkspruch': return !filled(d.text)
     case 'feind': return !filled(d.text) && !d.enemies?.some(e => filled(e.unit) || filled(e.equip))
@@ -335,6 +372,7 @@ export function blockTexts(blocks: readonly BriefingBlock[]): string[] {
     for (const c of d.codes ?? []) out.push(c.meaning)
     out.push(...(d.items ?? []))
     for (const x of d.steps ?? []) out.push(x.text)
+    for (const v of d.vehicles ?? []) out.push(v.note)
     for (const r of d.cells ?? []) out.push(...r)
   }
   return out.filter(Boolean)
@@ -385,7 +423,7 @@ export type BuiltinLayout = typeof BUILTIN_LAYOUTS[number]
 
 export const BUILTIN_LAYOUT_INFO: Record<BuiltinLayout, { name: string, desc: string }> = {
   opord: { name: '5-Punkte-Befehl', desc: 'Lage, Auftrag, Durchführung, Einsatzunterstützung, Führung. Entspricht dem bisherigen Briefing.' },
-  kurz: { name: 'Kurzbriefing', desc: 'Intro, Auftrag, Zeitplan, Regeln, Funk. Gut für Offduty.' },
+  kurz: { name: 'Kurzbriefing', desc: 'Intro, Auftrag, Zeitplan, Fahrzeuge, Regeln, Funk. Gut für Offduty.' },
   ausbildung: { name: 'Ausbildung', desc: 'Lernziele, Ablauf, Ausrüstung, Checkliste.' },
   manoever: { name: 'Manöver', desc: 'Lage, Auftrag, Phasen, Regeln, Funk.' },
   leer: { name: 'Leer anfangen', desc: 'Nur die Bausteine, die du brauchst.' },
@@ -405,7 +443,7 @@ export function builtinLayout(k: BuiltinLayout): BriefingBlock[] {
       sec('Einsatzunterstützung'), newBlock('loadout'), newBlock('unterstuetzung'),
       sec('Führung & Fernmeldewesen'), newBlock('funk'), newBlock('codes'),
     ]
-    case 'kurz': return [newBlock('funkspruch'), newBlock('auftrag'), newBlock('ablauf'), newBlock('regeln'), newBlock('funk')]
+    case 'kurz': return [newBlock('funkspruch'), newBlock('auftrag'), newBlock('ablauf'), newBlock('fahrzeuge'), newBlock('regeln'), newBlock('funk')]
     case 'ausbildung': return [newBlock('hinweis', { level: 'info', title: 'Was du mitbringen musst' }), newBlock('ziele', { goals: [{ kind: 'haupt', text: '' }] }), newBlock('ablauf'), newBlock('loadout'), newBlock('checkliste')]
     case 'manoever': return [sec('Lage'), newBlock('feind'), newBlock('gelaende'), sec('Auftrag'), newBlock('auftrag'), newBlock('phasen'), sec('Regeln'), newBlock('roe'), newBlock('regeln'), newBlock('funk')]
     case 'leer': return []
@@ -510,7 +548,13 @@ export interface BriefingIssue {
   id?: string
 }
 
-export function briefingIssues(blocks: readonly BriefingBlock[], ctx: { type?: EventType | null, attachments?: readonly number[] } = {}): BriefingIssue[] {
+export function briefingIssues(blocks: readonly BriefingBlock[], ctx: {
+  type?: EventType | null
+  attachments?: readonly number[]
+  /** Fahrzeugkatalog (Name, DLC) und Pflicht-DLCs der Mission: Hinweis bei fehlendem DLC */
+  vehicles?: readonly { id: number, name: string, dlc: string | null }[]
+  missionDlcs?: readonly string[]
+} = {}): BriefingIssue[] {
   const out: BriefingIssue[] = []
   if (ctx.type === 'main_event') {
     const a = blocks.find(b => b.t === 'auftrag')
@@ -523,6 +567,13 @@ export function briefingIssues(blocks: readonly BriefingBlock[], ctx: { type?: E
     if (b.t !== 'abschnitt' && isBlockEmpty(b)) out.push({ level: 'warn', text: `„${blockTitle(b)}“ ist leer und wird nicht angezeigt.`, id: b.id })
     if (att && b.t === 'bild' && b.d.att && !att.has(b.d.att)) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Die Anlage gibt es nicht mehr.`, id: b.id })
     if (att && b.t === 'galerie' && b.d.atts?.some(x => !att.has(x))) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Mindestens eine Anlage gibt es nicht mehr.`, id: b.id })
+    if (b.t === 'fahrzeuge' && ctx.vehicles) {
+      for (const x of b.d.vehicles ?? []) {
+        const v = x.vid ? ctx.vehicles.find(y => y.id === x.vid) : null
+        if (x.vid && !v) out.push({ level: 'warn', text: 'Ein Fahrzeug gibt es im Katalog nicht mehr.', id: b.id })
+        else if (v?.dlc && ctx.missionDlcs && !ctx.missionDlcs.includes(v.dlc)) out.push({ level: 'warn', text: `${v.name} braucht DLC „${v.dlc}“, die Mission hat ihn nicht als Pflicht-DLC.`, id: b.id })
+      }
+    }
   }
   return out
 }

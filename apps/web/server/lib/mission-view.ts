@@ -19,6 +19,7 @@ import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { loadPublishedLanding } from './landing.ts'
+import { listVehicles } from './catalog-vehicles.ts'
 import { guestSettings } from './public-mission.ts'
 import { missionImage } from './mission-cover.ts'
 import { listGameservers, missionServerView } from './gameservers.ts'
@@ -600,6 +601,11 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         ? scheduleTimes(normalizeSchedule(st.m.schedule) ?? guestSettings((await loadPublishedLanding(db)).page).steps, st.m.startsAt, st.m.endsAt)
             .map(x => ({ time: fmtTime(x.at), title: x.title, text: x.text }))
         : [],
+      /** Baustein „Fahrzeuge & Fuhrpark“ (WUN-59): genutzte Katalog-Fahrzeuge */
+      vehicles: await (async () => {
+        const ids = (b.blocks ?? []).flatMap(x => (x.t === 'fahrzeuge' ? x.d.vehicles ?? [] : [])).flatMap(x => (x.vid ? [x.vid] : []))
+        return ids.length ? listVehicles(db, ids) : []
+      })(),
     },
     unlockShort: UNLOCK_SHORT,
   }

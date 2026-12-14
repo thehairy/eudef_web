@@ -3,9 +3,10 @@
  * Inhalt eines Bausteins bearbeiten (Briefing-Baukasten, WUN-62). Jedes Textfeld trägt seinen Pfad in data-bf
  * („blocks.3.d.text“), damit die Platzhalter-Liste der Missionsseite an der Cursorposition einfügen kann.
  */
-import { type BriefingBlock, type BriefingPhase, CHECK_QUICK, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
+import { type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
 
 export interface Snippet { label: string, text: string, own: boolean }
+export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, seats: number | null, armament: string, dlc: string | null, image: string | null }
 
 const b = defineModel<BriefingBlock>({ required: true })
 const props = defineProps<{
@@ -19,6 +20,9 @@ const props = defineProps<{
   /** PLANOPS-Link gesetzt: Phasen bekommen das Feld „PLANOPS-Phase“ */
   mapView?: boolean
   draft?: boolean
+  /** Fahrzeugkatalog (WUN-59); `addToCatalog` nur mit Recht „Katalog bearbeiten“, liefert die neue ID */
+  vehicleCatalog?: CatalogVehicleView[]
+  addToCatalog?: ((name: string, kind: VehicleKind) => Promise<number | null>) | null
 }>()
 
 const d = computed(() => b.value.d)
@@ -69,6 +73,25 @@ function toggleAtt(ref: number) {
   const i = list.indexOf(ref)
   if (i >= 0) list.splice(i, 1)
   else if (list.length < 6) list.push(ref)
+}
+/* Fahrzeuge: Suche im Katalog oder Freitext */
+const vq = ref('')
+const vOpen = ref(false)
+const catOf = (id: number | null) => (id ? props.vehicleCatalog?.find(v => v.id === id) : undefined)
+const vMatches = computed(() => {
+  const q = vq.value.trim().toLowerCase()
+  return (props.vehicleCatalog ?? []).filter(v => !q || v.name.toLowerCase().includes(q) || VEHICLE_KINDS[v.kind].toLowerCase().includes(q)).slice(0, 8)
+})
+function addVehicle(vid: number | null, name = '', kind: VehicleKind = 'rad') {
+  ;(d.value.vehicles ??= []).push({ vid, name: vid ? '' : name.trim(), kind, count: 1, assign: VEHICLE_POOL, note: '' })
+  vq.value = ''
+  vOpen.value = false
+}
+async function toCatalog(i: number) {
+  const x = d.value.vehicles?.[i]
+  if (!x || !props.addToCatalog || !x.name.trim()) return
+  const id = await props.addToCatalog(x.name.trim(), x.kind)
+  if (id) Object.assign(x, { vid: id, name: '' })
 }
 const usedLabels = computed(() => new Set((d.value.rows ?? []).map(r => r.label)))
 const images = computed(() => (props.attachments ?? []).filter(a => a.ref))
@@ -508,6 +531,192 @@ const HELP = 'm-0 text-[12px] text-ink-muted'
           @click="addRow('')"
         >+ Feld</EuButton>
       </span>
+    </template>
+
+    <!-- Fahrzeuge & Fuhrpark (WUN-59) -->
+    <template v-if="b.t === 'fahrzeuge'">
+      <div
+        v-for="(x, i) in d.vehicles"
+        :key="i"
+        class="grid grid-cols-[64px_minmax(0,1fr)_70px_150px_auto] items-center gap-2 rounded-md border border-line bg-bg p-2 max-md:grid-cols-[48px_minmax(0,1fr)_auto]"
+        data-testid="briefing-vehicle"
+      >
+        <span class="flex h-10 items-center justify-center overflow-hidden rounded-sm">
+          <img
+            v-if="catOf(x.vid)?.image"
+            :src="catOf(x.vid)!.image!"
+            :alt="catOf(x.vid)!.name"
+            class="h-full w-full object-cover"
+          >
+          <BriefingVehicleMotif
+            v-else
+            :kind="catOf(x.vid)?.kind ?? x.kind"
+          />
+        </span>
+        <span
+          v-if="x.vid"
+          class="flex min-w-0 flex-col"
+        >
+          <strong class="truncate text-[13px]">{{ catOf(x.vid)?.name ?? 'Nicht mehr im Katalog' }}</strong>
+          <span
+            v-if="catOf(x.vid)"
+            class="truncate text-[11px] text-ink-muted"
+          >{{ VEHICLE_KINDS[catOf(x.vid)!.kind] }}{{ catOf(x.vid)!.seats !== null ? ` · ${catOf(x.vid)!.seats} Sitze` : '' }}{{ catOf(x.vid)!.dlc ? ` · DLC ${catOf(x.vid)!.dlc}` : '' }}</span>
+        </span>
+        <span
+          v-else
+          class="flex min-w-0 flex-wrap items-center gap-1.5"
+        >
+          <EuInput
+            v-model="x.name"
+            size="s"
+            maxlength="128"
+            placeholder="Name"
+            aria-label="Name des Fahrzeugs"
+            class="min-w-32 flex-1"
+          />
+          <EuChip
+            size="s"
+            variant="dim"
+          >Freitext</EuChip>
+          <EuInput
+            v-model="x.kind"
+            as="select"
+            size="s"
+            aria-label="Art"
+          >
+            <option
+              v-for="(l, k) in VEHICLE_KINDS"
+              :key="k"
+              :value="k"
+            >
+              {{ l }}
+            </option>
+          </EuInput>
+          <EuButton
+            v-if="addToCatalog"
+            size="s"
+            variant="ghost"
+            :disabled="!x.name.trim()"
+            data-testid="vehicle-to-catalog"
+            @click="toCatalog(i)"
+          >In den Katalog</EuButton>
+        </span>
+        <EuInput
+          v-model.number="x.count"
+          type="number"
+          min="1"
+          max="99"
+          size="s"
+          aria-label="Anzahl"
+        />
+        <EuInput
+          v-model="x.assign"
+          as="select"
+          size="s"
+          aria-label="Zuordnung"
+          class="max-md:col-span-2"
+        >
+          <option :value="VEHICLE_POOL">
+            Frei wählbar
+          </option>
+          <option
+            v-for="t in teams"
+            :key="t.key"
+            :value="t.key"
+          >
+            {{ t.name }}
+          </option>
+        </EuInput>
+        <EuButton
+          size="icon"
+          variant="danger"
+          aria-label="Fahrzeug entfernen"
+          @click="d.vehicles!.splice(i, 1)"
+        >
+          <EuGlyph name="x" />
+        </EuButton>
+        <EuInput
+          v-model="x.note"
+          size="s"
+          maxlength="200"
+          placeholder="Hinweis (optional), z. B. nur nach Freigabe"
+          aria-label="Hinweis"
+          class="col-span-full"
+          :data-bf="`${path}.vehicles.${i}.note`"
+        />
+      </div>
+      <div class="relative">
+        <EuInput
+          v-model="vq"
+          size="s"
+          class="w-full"
+          placeholder="Fahrzeug suchen oder Freitext eingeben …"
+          aria-label="Fahrzeug suchen"
+          autocomplete="off"
+          data-testid="vehicle-search"
+          :disabled="(d.vehicles?.length ?? 0) >= 30"
+          @focus="vOpen = true"
+          @input="vOpen = true"
+          @keydown.enter.prevent="vMatches[0] && vq.trim() ? addVehicle(vMatches[0].id) : vq.trim() && addVehicle(null, vq)"
+          @keydown.escape="vOpen = false"
+        />
+        <div
+          v-if="vOpen"
+          class="absolute inset-x-0 top-full z-20 mt-1 flex flex-col rounded-md border border-line-strong bg-surface-300 p-1 shadow-lg"
+        >
+          <button
+            v-for="v in vMatches"
+            :key="v.id"
+            type="button"
+            class="flex cursor-pointer items-center gap-2 rounded-sm border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-ink hover:bg-surface-200"
+            @mousedown.prevent
+            @click="addVehicle(v.id)"
+          >
+            <span class="h-5 w-9 shrink-0"><BriefingVehicleMotif :kind="v.kind" /></span>
+            <strong>{{ v.name }}</strong>
+            <span class="text-[11px] text-ink-muted">{{ VEHICLE_KINDS[v.kind] }}{{ v.dlc ? ` · ${v.dlc}` : '' }}</span>
+          </button>
+          <button
+            v-if="vq.trim()"
+            type="button"
+            class="cursor-pointer rounded-sm border-0 bg-transparent px-2 py-1.5 text-left text-[13px] text-accent-text hover:bg-surface-200"
+            data-testid="vehicle-free"
+            @mousedown.prevent
+            @click="addVehicle(null, vq)"
+          >
+            + „{{ vq.trim() }}“ als Freitext
+          </button>
+          <p
+            v-if="!vMatches.length && !vq.trim()"
+            class="m-0 px-2 py-1.5 text-[12px] text-ink-dim"
+          >
+            Katalog leer. Name eintippen für Freitext.
+          </p>
+          <EuButton
+            size="s"
+            variant="ghost"
+            class="self-end"
+            @mousedown.prevent
+            @click="vOpen = false"
+          >
+            Schließen
+          </EuButton>
+        </div>
+      </div>
+      <p :class="HELP">
+        Den Katalog pflegen Admins unter Missionen › Karten &amp; Loadouts. Was fehlt, geht als Freitext.
+      </p>
+      <EuField label="Text über der Liste (optional)">
+        <EuInput
+          v-model="d.text"
+          as="textarea"
+          rows="2"
+          class="min-h-[65px] w-full [field-sizing:content]"
+          placeholder="z. B. Wo die Fahrzeuge stehen, wer fahren darf"
+          :data-bf="`${path}.text`"
+        />
+      </EuField>
     </template>
 
     <!-- Funk / Loadout: live + Ergänzung -->

@@ -6,9 +6,9 @@
  */
 import {
   BLOCK_GROUPS, BLOCK_SPECS, type BlockGroup, blockTitle, BRIEFING_BLOCK_MAX, BRIEFING_BLOCK_TYPES, type BriefingBlock, type BriefingBlockType,
-  briefingIssues, type BriefingLayout, type BriefingPhase, BUILTIN_LAYOUT_INFO, BUILTIN_LAYOUTS, DEFAULT_LAYOUT_BY_TYPE, type EventType, isBlockEmpty, layoutBlocks, newBlock,
+  briefingIssues, type BriefingLayout, type BriefingPhase, type VehicleKind, BUILTIN_LAYOUT_INFO, BUILTIN_LAYOUTS, DEFAULT_LAYOUT_BY_TYPE, type EventType, isBlockEmpty, layoutBlocks, newBlock,
 } from '@eudef/domain'
-import type { Snippet } from './BlockEdit.vue'
+import type { CatalogVehicleView, Snippet } from './BlockEdit.vue'
 
 const blocks = defineModel<BriefingBlock[]>({ required: true })
 const props = defineProps<{
@@ -20,6 +20,10 @@ const props = defineProps<{
   eventType?: EventType | null
   mapView?: boolean
   draft?: boolean
+  vehicleCatalog?: CatalogVehicleView[]
+  addToCatalog?: ((name: string, kind: VehicleKind) => Promise<number | null>) | null
+  /** Pflicht-DLCs der Mission (Hinweis bei Fahrzeugen mit anderem DLC) */
+  missionDlcs?: string[]
 }>()
 const emit = defineEmits<{ saveLayout: [name: string] }>()
 
@@ -101,7 +105,12 @@ function saveLayout() {
 }
 
 /* Prüfliste */
-const issues = computed(() => briefingIssues(blocks.value, { type: props.eventType ?? null, attachments: props.draft ? undefined : (props.attachments ?? []).map(a => a.ref!).filter(Boolean) }))
+const issues = computed(() => briefingIssues(blocks.value, {
+  type: props.eventType ?? null,
+  attachments: props.draft ? undefined : (props.attachments ?? []).map(a => a.ref!).filter(Boolean),
+  vehicles: props.vehicleCatalog,
+  missionDlcs: props.missionDlcs,
+}))
 const errors = computed(() => issues.value.filter(i => i.level === 'error'))
 defineExpose({ errors })
 function jump(id: string | undefined) {
@@ -437,6 +446,8 @@ function excerpt(b: BriefingBlock): string {
               :phase-templates="phaseTemplates"
               :map-view="mapView"
               :draft="draft"
+              :vehicle-catalog="vehicleCatalog"
+              :add-to-catalog="addToCatalog"
             />
           </div>
           <div

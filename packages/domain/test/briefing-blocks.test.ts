@@ -100,3 +100,25 @@ describe('Briefing-Baukasten (WUN-62)', () => {
     expect(layoutBlocks('own:gibtsnicht', { global: [], own: [] }).some(b => b.t === 'auftrag')).toBe(true)
   })
 })
+
+describe('Fahrzeuge im Briefing (WUN-59)', () => {
+  it('Katalog oder Freitext, Anzahl 1–99, unbekannte Art wird Radfahrzeug, leere Zeilen fallen weg', () => {
+    const [b] = normalizeBlocks([{ t: 'fahrzeuge', d: { vehicles: [
+      { vid: 3, count: 4, assign: 'lima' },
+      { vid: null, name: 'Erbeuteter Ural', kind: 'quatsch', count: 500 },
+      { vid: null, name: '  ' },
+    ] } }])
+    expect(b!.d.vehicles).toEqual([
+      { vid: 3, name: '', kind: 'rad', count: 4, assign: 'lima', note: '' },
+      { vid: null, name: 'Erbeuteter Ural', kind: 'rad', count: 99, assign: 'pool', note: '' },
+    ])
+    expect(isBlockEmpty(b!)).toBe(false)
+  })
+
+  it('Hinweis bei fehlendem Pflicht-DLC und gelöschtem Katalog-Fahrzeug', () => {
+    const blocks = normalizeBlocks([{ t: 'fahrzeuge', d: { vehicles: [{ vid: 1 }, { vid: 2 }, { vid: 9 }] } }])
+    const issues = briefingIssues(blocks, { vehicles: [{ id: 1, name: 'Wolf', dlc: null }, { id: 2, name: 'Marder', dlc: 'Global Mobilization' }], missionDlcs: [] })
+    expect(issues.map(i => i.text)).toEqual(['Marder braucht DLC „Global Mobilization“, die Mission hat ihn nicht als Pflicht-DLC.', 'Ein Fahrzeug gibt es im Katalog nicht mehr.'])
+    expect(issues.every(i => i.level === 'warn')).toBe(true)
+  })
+})

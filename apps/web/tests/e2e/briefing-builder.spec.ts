@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
-import { schema as s } from '@eudef/db'
+import { like, schema as s } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { seedFlowMission } from './support/flow-seed.ts'
 import { hasDb, login, reset } from './support/login.ts'
@@ -88,5 +88,63 @@ test.describe('Briefing-Baukasten', () => {
     const noOrder = await page.request.post(`/api/missions/${missionId}/briefing`, { data: { data: { blocks: [{ t: 'text', d: { label: 'X', text: 'Y' } }] } } })
     expect(noOrder.status()).toBe(400)
     expect(await noOrder.text()).toContain('Hauptevent ohne Auftrag')
+  })
+})
+
+test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Katalog pflegen, im Briefing wählen, Freitext in den Katalog übernehmen', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const me = await reset('fleeter', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      await db.delete(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+      missionId = (await seedFlowMission(db, v, 'Fuhrpark', { type: 'off_duty' })).id
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+    await login(page, 'fleeter', info)
+
+    // Katalog: Fahrzeug anlegen
+    await page.goto('/portal/admin/katalog')
+    const cat = page.getByTestId('catalog-vehicles')
+    await cat.getByTestId('vehicle-new-name').fill(`E2E-Fz-${v}-Transporter`)
+    await cat.getByTestId('vehicle-add').click()
+    await expect(cat.getByTestId('vehicle-row').filter({ has: page.locator(`input[value="E2E-Fz-${v}-Transporter"]`) })).toHaveCount(1)
+
+    // Offduty startet mit dem Kurzbriefing, darin „Fahrzeuge & Fuhrpark“
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    await page.getByTestId('briefing-edit').click()
+    const blk = page.getByTestId('builder-block-fahrzeuge')
+    await blk.locator('button[aria-expanded]').click()
+    await blk.getByTestId('vehicle-search').fill(`E2E-Fz-${v}-Trans`)
+    await blk.getByRole('button', { name: new RegExp(`E2E-Fz-${v}-Transporter`) }).click()
+    await blk.getByTestId('vehicle-search').fill(`E2E-Fz-${v}-Beute`)
+    await blk.getByTestId('vehicle-free').click()
+    await expect(blk.getByTestId('briefing-vehicle')).toHaveCount(2)
+    await blk.getByTestId('vehicle-to-catalog').click()
+    await expect(blk.getByTestId('vehicle-to-catalog')).toHaveCount(0)
+    await shot(page, 'fahrzeuge-editor', v)
+
+    await page.getByTestId('briefing-save').click()
+    const cards = page.getByTestId('briefing-blocks-view').getByTestId('vehicle-card')
+    await expect(cards).toHaveCount(2)
+    await expect(cards.first()).toContainText(`E2E-Fz-${v}-Transporter`)
+    await expect(cards.last()).toContainText(`E2E-Fz-${v}-Beute`)
+    await shot(page, 'fahrzeuge-ansicht', v)
+
+    const { db: db2, pool: pool2 } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      expect((await db2.select().from(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))).length).toBe(2)
+    }
+    finally {
+      await pool2.end()
+    }
   })
 })
