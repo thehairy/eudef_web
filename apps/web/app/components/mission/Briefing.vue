@@ -3,7 +3,11 @@
  * Briefing / OPORD nach dem 5-Punkte-Befehl (ME-24 bis ME-26): Ansicht mit ersetzten Platzhaltern und Funknetzen,
  * Bearbeiten mit Textbausteinen, Phasen-Vorlagen und offenen Platzhaltern. Anlagen: Lagekarte/Operationsskizze als Bild (ME-33).
  */
-import { type Briefing, briefingMapErrors, type BriefingTemplates, defaultBriefingTemplates, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap } from '@eudef/domain'
+import {
+  type Briefing, briefingIssues, briefingMapErrors, type BriefingTemplates, DEFAULT_LAYOUT_BY_TYPE, defaultBriefingTemplates, type EventType, layoutBlocks, layoutSkeleton,
+  legacyToBlocks, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind,
+} from '@eudef/domain'
+import type { CatalogVehicleView, Snippet } from '~/components/briefing/BlockEdit.vue'
 import { apiError } from '~/utils/format'
 import type { RadioView } from '~/utils/radio'
 
@@ -27,10 +31,20 @@ const props = defineProps<{
   modsetVersion?: string
   /** Entwurf im Assistenten: immer im Bearbeiten-Modus, Änderungen gehen per `update` nach außen */
   draft?: boolean
-  /** Lagekarte / Operationsskizze (ME-33) */
-  attachments?: { id: number, title: string, url: string }[]
+  /** Lagekarte / Operationsskizze (ME-33); `ref` = Upload-ID, darauf verweisen Bild-Bausteine */
+  attachments?: { id: number, ref?: number, title: string, url: string }[]
   /** Im Assistenten (WUN-45): liefert die Anlagen-Adresse des Entwurfs und legt ihn bei Bedarf erst an; null = abbrechen */
   attachmentsApi?: () => Promise<string | null>
+  /** Missionstyp: Standard-Aufbau im Baukasten, Prüfliste (Hauptevent braucht einen Auftrag) */
+  eventType?: EventType | null
+  /** Ablauf des Abends mit Uhrzeit (Baustein „Zeitplan“) */
+  schedule?: { time: string, title: string, text: string }[]
+  /** Im Briefing genutzte Katalog-Fahrzeuge (WUN-59) */
+  vehicles?: CatalogVehicleView[]
+  /** Baustein-Arten, die der Betrachter nicht sieht (WUN-62): Seitenspalte zeigt Kette/Karte dann auch nicht */
+  withheld?: string[]
+  /** Leitung: sieht alle Bausteine, eingeschränkte markiert */
+  seesAll?: boolean
 }>()
 const emit = defineEmits<{ saved: [], update: [b: Briefing] }>()
 const toast = useToast()
@@ -103,14 +117,65 @@ function editRadio() {
 /** Im Assistenten wie in der Demo einspaltig, Platzhalterliste aufklappbar */
 const varsOpen = ref(!props.draft)
 const busy = ref(false)
+/*
+ * Briefing-Baukasten (WUN-62, Feature-Schalter briefing.builder): Bisherige Briefings öffnen als 5-Punkte-Vorlage mit
+ * ihren Texten, leere mit der Standard-Vorlage des Missionstyps (Adminpanel › Briefing-Vorlagen, sonst eingebaut).
+ */
+const builderOn = useFeature('briefing.builder')
+const hasLegacy = (b: Briefing) => ['feind', 'zivil', 'gelaende', 'auftrag', 'absicht', 'sanitaet', 'versorgung', 'codes'].some(k => !!b[k as keyof Briefing])
+  || !!b.phasen?.length || Object.values(b.tasks ?? {}).some(Boolean)
+const defaultLayoutKey = () => (props.eventType ? tpl.value.global.layoutDefaults?.[props.eventType] ?? DEFAULT_LAYOUT_BY_TYPE[props.eventType] : 'opord')
+const layoutsFor = () => ({ global: tpl.value.global.layouts ?? [], own: tpl.value.own.layouts ?? [], defaults: tpl.value.global.layoutDefaults ?? {} })
+/** Im Baukasten-Modus: Ansicht und Editor aus Bausteinen */
+const blockMode = computed(() => builderOn.value && !!(edit.value ? edit.value.blocks : props.data.blocks))
+/** Gebaut im Baukasten, aber der Schalter gilt für diese Person nicht: alter Editor würde die Bausteine überschreiben */
+const lockedForOld = computed(() => !builderOn.value && !!props.data.blocks)
+/* Fahrzeugkatalog (WUN-59): beim Bearbeiten ganz laden; „In den Katalog übernehmen“ mit Recht „Katalog bearbeiten“ */
+const vehicleCat = ref<{ vehicles: CatalogVehicleView[], canEdit: boolean } | null>(null)
+async function loadVehicles() {
+  try {
+    vehicleCat.value = await $fetch('/api/catalog/vehicles')
+  }
+  catch {
+    vehicleCat.value = null
+  }
+}
+const vehiclesShown = computed(() => vehicleCat.value?.vehicles ?? props.vehicles ?? [])
+async function addToCatalog(name: string, kind: VehicleKind): Promise<number | null> {
+  try {
+    const r = await $fetch<{ id: number }>('/api/admin/catalog/vehicles', { method: 'POST', body: { name, kind, seats: null, armament: '', dlcId: null } })
+    await loadVehicles()
+    toast.add({ title: `„${name}“ steht jetzt im Fahrzeugkatalog.`, color: 'success' })
+    return r.id
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+    return null
+  }
+}
+const missionDlcs = computed(() => (v('DLC') && v('DLC') !== 'kein DLC' ? v('DLC').split(', ') : []))
 function start() {
-  loadTemplates()
+  const loaded = loadTemplates()
+  if (builderOn.value) void loadVehicles()
   edit.value = structuredClone(toRaw(props.data))
   edit.value.phasen ??= []
   edit.value.tasks ??= {}
   edit.value.nets ??= {}
   edit.value.radio ??= {}
   edit.value.map ??= { view: '' }
+  if (builderOn.value && !edit.value.blocks) {
+    if (hasLegacy(edit.value)) edit.value.blocks = legacyToBlocks(edit.value)
+    else {
+      const first = layoutBlocks(defaultLayoutKey(), layoutsFor())
+      edit.value.blocks = first
+      const before = JSON.stringify(first.map(b => [b.t, b.d]))
+      // Standard aus dem Adminpanel kennt man erst nach dem Laden: noch unberührt → ersetzen
+      void loaded.then(() => {
+        const cur = edit.value?.blocks
+        if (cur && JSON.stringify(cur.map(b => [b.t, b.d])) === before) edit.value!.blocks = layoutBlocks(defaultLayoutKey(), layoutsFor())
+      })
+    }
+  }
 }
 /* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. Feature-Schalter briefing.tacmap */
 const tacmapOn = useFeature('briefing.tacmap')
@@ -144,6 +209,34 @@ async function save() {
     busy.value = false
   }
 }
+/** Baustein im gezeigten Stand vorhanden und eingeblendet (Seitenspalte zeigt ihn dann nicht doppelt) */
+const hasBlock = (t: string) => blockMode.value && (!!shown.value.blocks?.some(b => b.t === t && b.on) || !!props.withheld?.includes(t))
+/** Phasen für die Lagekarte: im Baukasten aus dem Baustein, sonst aus dem Briefing */
+const mapPhases = computed(() => shown.value.blocks?.find(b => b.t === 'phasen' && b.on)?.d.phases ?? shown.value.phasen ?? [])
+
+/** Fehler der Prüfliste sperren das Speichern (der Server prüft noch einmal) */
+const builderErrors = computed(() => (blockMode.value && edit.value?.blocks ? briefingIssues(edit.value.blocks, { type: props.eventType ?? null }).filter(i => i.level === 'error') : []))
+
+/* Aufbau als eigene Vorlage sichern (nur Aufbau, keine Texte) */
+async function saveLayout(name: string) {
+  const blocks = edit.value?.blocks
+  if (!blocks) return
+  const own = structuredClone(toRaw(tpl.value.own))
+  const list = (own.layouts ??= [])
+  const entry = { name, blocks: layoutSkeleton(blocks) }
+  const i = list.findIndex(l => l.name === name)
+  if (i >= 0) list[i] = entry
+  else list.push(entry)
+  try {
+    const r = await $fetch<{ templates: BriefingTemplates }>('/api/briefing-templates/own', { method: 'PUT', body: { templates: own } })
+    tpl.value = { ...tpl.value, own: r.templates }
+    toast.add({ title: `Aufbau als eigene Vorlage „${name}“ gesichert.`, color: 'success' })
+  }
+  catch (err) {
+    toast.add({ title: apiError(err).message, color: 'error' })
+  }
+}
+
 type TextKey = 'feind' | 'zivil' | 'gelaende' | 'auftrag' | 'absicht' | 'sanitaet' | 'versorgung' | 'codes'
 function block(k: TextKey, text: string) {
   if (!edit.value) return
@@ -164,6 +257,18 @@ async function loadTemplates() {
     // Vorgaben bleiben stehen
   }
 }
+/** Textbausteine je Feld für den Baukasten */
+const snippets = computed<Record<string, Snippet[]>>(() => {
+  const out: Record<string, Snippet[]> = {}
+  for (const [list, own] of [[tpl.value.global.blocks, false], [tpl.value.own.blocks, true]] as const) {
+    for (const b of list) (out[b.field] ??= []).push({ label: b.label, text: b.text, own })
+  }
+  return out
+})
+const phaseTemplates = computed(() => [
+  ...tpl.value.global.phases.map((t, i) => ({ key: `global:${i}`, label: t.name, phases: t.phases })),
+  ...tpl.value.own.phases.map((t, i) => ({ key: `own:${i}`, label: `${t.name} (eigene)`, phases: t.phases })),
+])
 const blocksFor = (k: TextKey) => [
   ...tpl.value.global.blocks.filter(b => b.field === k).map(b => ({ ...b, own: false })),
   ...tpl.value.own.blocks.filter(b => b.field === k).map(b => ({ ...b, own: true })),
@@ -274,6 +379,14 @@ function onFocusIn(e: FocusEvent) {
 function setField(path: string, val: string) {
   const b = edit.value
   if (!b) return
+  if (path.startsWith('blocks.')) {
+    // Baukasten: Pfad wie „blocks.3.d.rows.0.text“
+    const parts = path.split('.')
+    let o: unknown = b
+    for (const p of parts.slice(0, -1)) o = (o as Record<string, unknown> | undefined)?.[p]
+    if (o && typeof o === 'object') (o as Record<string, unknown>)[parts.at(-1)!] = val
+    return
+  }
   const [a, x, y] = path.split('.')
   if (a === 'phase') {
     const ph = b.phasen?.[Number(x)]
@@ -317,9 +430,14 @@ function insertVar(name: string) {
       >
         <p
           v-if="edit"
-          class="m-0 text-[13px] text-ink-muted"
+          class="m-0 flex items-center gap-2 text-[13px] text-ink-muted"
         >
-          5-Punkte-Befehl. Platzhalter wie [Karte] werden beim Anzeigen ersetzt.
+          <template v-if="blockMode">
+            Briefing-Baukasten <FeatureBeta flag="briefing.builder" />. Platzhalter wie [Karte] werden beim Anzeigen ersetzt.
+          </template>
+          <template v-else>
+            5-Punkte-Befehl. Platzhalter wie [Karte] werden beim Anzeigen ersetzt.
+          </template>
         </p>
         <span v-else />
         <span
@@ -327,12 +445,16 @@ function insertVar(name: string) {
           class="flex gap-2"
         >
           <EuButton
-            v-if="!edit"
+            v-if="!edit && !lockedForOld"
             size="s"
             variant="accent"
             data-testid="briefing-edit"
             @click="start"
           >Briefing bearbeiten</EuButton>
+          <span
+            v-else-if="!edit"
+            class="text-[12px] text-ink-muted"
+          >Im Briefing-Baukasten gebaut, bearbeiten nur dort.</span>
           <template v-else>
             <EuButton
               size="s"
@@ -342,7 +464,8 @@ function insertVar(name: string) {
             <EuButton
               size="s"
               variant="primary"
-              :disabled="busy"
+              :disabled="busy || builderErrors.length > 0"
+              :title="builderErrors.length ? builderErrors.map(e => e.text).join(' ') : undefined"
               data-testid="briefing-save"
               @click="save"
             >Speichern</EuButton>
@@ -470,318 +593,387 @@ function insertVar(name: string) {
             </p>
           </div>
         </EuCard>
-        <EuCard
-          v-for="sec in SECTIONS"
-          :key="sec.n"
-        >
-          <template #head>
-            <EuLabel>{{ sec.n }} · {{ sec.title.toUpperCase() }}</EuLabel>
-          </template>
-          <div class="flex flex-col gap-4 p-4">
-            <div
-              v-for="f in sec.fields"
-              :key="f.k"
-            >
-              <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                <p class="m-0 text-[13px] font-semibold text-ink-soft">
-                  {{ f.label }}
-                </p>
-                <span
-                  v-if="edit && blocksFor(f.k).length"
-                  class="flex flex-wrap gap-1.5"
-                >
-                  <EuButton
-                    v-for="(x, bi) in blocksFor(f.k)"
-                    :key="bi"
-                    size="s"
-                    :class="x.own ? 'border-dashed' : ''"
-                    :title="x.own ? 'Eigener Baustein' : undefined"
-                    @click="block(f.k, x.text)"
-                  >
-                    + {{ x.label }}
-                  </EuButton>
-                </span>
-              </div>
-              <EuInput
-                v-if="edit"
-                v-model="edit[f.k]"
-                as="textarea"
-                rows="3"
-                class="w-full min-h-[86px] [field-sizing:content]"
-                :data-bf="f.k"
-                :placeholder="HINT[f.k]"
-                :aria-label="f.label"
-              />
-              <p
-                v-else
-                class="m-0 whitespace-pre-line text-[14px]"
-                :class="data[f.k] ? 'text-ink' : 'text-ink-dim'"
+        <BriefingBuilder
+          v-if="blockMode && edit.blocks"
+          v-model="edit.blocks"
+          :teams="teams"
+          :attachments="attachments"
+          :snippets="snippets"
+          :phase-templates="phaseTemplates"
+          :layouts="layoutsFor()"
+          :event-type="eventType"
+          :map-view="!!(mapDraft?.view && tacmapOn)"
+          :draft="draft"
+          :vehicle-catalog="vehicleCat?.vehicles ?? []"
+          :add-to-catalog="vehicleCat?.canEdit ? addToCatalog : null"
+          :mission-dlcs="missionDlcs"
+          @save-layout="saveLayout"
+        />
+        <template v-else>
+          <EuCard
+            v-for="sec in SECTIONS"
+            :key="sec.n"
+          >
+            <template #head>
+              <EuLabel>{{ sec.n }} · {{ sec.title.toUpperCase() }}</EuLabel>
+            </template>
+            <div class="flex flex-col gap-4 p-4">
+              <div
+                v-for="f in sec.fields"
+                :key="f.k"
               >
-                {{ data[f.k] ? r(data[f.k]) : 'Noch nicht ausgefüllt.' }}
-              </p>
-            </div>
-
-            <template v-if="sec.n === '3'">
-              <div>
-                <p class="m-0 mb-1 text-[13px] font-semibold text-ink-soft">
-                  Phasen
-                </p>
-                <template v-if="edit">
-                  <div
-                    v-for="(p, i) in edit.phasen"
-                    :key="i"
-                    class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
+                <div class="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                  <p class="m-0 text-[13px] font-semibold text-ink-soft">
+                    {{ f.label }}
+                  </p>
+                  <span
+                    v-if="edit && blocksFor(f.k).length"
+                    class="flex flex-wrap gap-1.5"
                   >
-                    <EuInput
-                      v-model="p.name"
-                      size="s"
-                      placeholder="Name"
-                      aria-label="Phase"
-                      :data-bf="`phase.${i}.name`"
-                    />
-                    <EuInput
-                      v-model="p.trigger"
-                      size="s"
-                      placeholder="Auslöser"
-                      aria-label="Auslöser"
-                      :data-bf="`phase.${i}.trigger`"
-                    />
-                    <span class="flex gap-1">
-                      <EuButton
-                        size="icon"
-                        aria-label="Phase nach oben"
-                        :disabled="i === 0"
-                        @click="movePhase(i, -1)"
-                      >↑</EuButton>
-                      <EuButton
-                        size="icon"
-                        aria-label="Phase nach unten"
-                        :disabled="i === edit.phasen!.length - 1"
-                        @click="movePhase(i, 1)"
-                      >↓</EuButton>
-                      <EuButton
-                        size="icon"
-                        variant="danger"
-                        aria-label="Phase entfernen"
-                        @click="edit.phasen!.splice(i, 1)"
-                      >×</EuButton>
-                    </span>
-                    <EuInput
-                      v-model="p.text"
-                      as="textarea"
-                      rows="2"
-                      class="col-span-3 min-h-[65px] [field-sizing:content]"
-                      aria-label="Ablauf der Phase"
-                      placeholder="Was passiert in dieser Phase? Wer macht was?"
-                      :data-bf="`phase.${i}.text`"
-                    />
-                    <label
-                      v-if="mapDraft?.view && tacmapOn"
-                      class="col-span-3 flex items-center gap-2 text-[12px] text-ink-muted"
-                    >
-                      PLANOPS-Phase
-                      <EuInput
-                        :model-value="p.mapPhase ?? ''"
-                        type="number"
-                        min="0"
-                        max="99"
-                        size="s"
-                        class="w-20"
-                        :aria-label="`PLANOPS-Phase für Phase ${i + 1}`"
-                        @update:model-value="(x: string | number | null | undefined) => setMapPhase(p, x)"
-                      />
-                      <span class="text-ink-dim">leer = Gesamtkarte</span>
-                    </label>
-                  </div>
-                  <div class="flex flex-wrap gap-2">
                     <EuButton
+                      v-for="(x, bi) in blocksFor(f.k)"
+                      :key="bi"
                       size="s"
-                      variant="ghost"
-                      @click="edit.phasen!.push({ name: '', trigger: '', text: '' })"
+                      :class="x.own ? 'border-dashed' : ''"
+                      :title="x.own ? 'Eigener Baustein' : undefined"
+                      @click="block(f.k, x.text)"
                     >
-                      + Phase
+                      + {{ x.label }}
                     </EuButton>
-                    <EuInput
-                      as="select"
-                      size="s"
-                      value=""
-                      aria-label="Phasen-Vorlage"
-                      data-testid="briefing-phase-template"
-                      @change="phaseTemplate"
-                    >
-                      <option value="">
-                        Vorlage übernehmen …
-                      </option>
-                      <optgroup
-                        v-if="tpl.global.phases.length"
-                        label="Für alle"
-                      >
-                        <option
-                          v-for="(t, ti) in tpl.global.phases"
-                          :key="ti"
-                          :value="`global:${ti}`"
-                        >
-                          {{ t.name }} ({{ t.phases.length }})
-                        </option>
-                      </optgroup>
-                      <optgroup
-                        v-if="tpl.own.phases.length"
-                        label="Meine"
-                      >
-                        <option
-                          v-for="(t, ti) in tpl.own.phases"
-                          :key="ti"
-                          :value="`own:${ti}`"
-                        >
-                          {{ t.name }} ({{ t.phases.length }})
-                        </option>
-                      </optgroup>
-                    </EuInput>
-                    <EuButton
-                      v-if="phaseSaveName === null && edit.phasen!.length"
-                      size="s"
-                      variant="ghost"
-                      @click="phaseSaveName = ''"
-                    >
-                      Als eigene Vorlage sichern
-                    </EuButton>
-                    <span
-                      v-else-if="phaseSaveName !== null"
-                      class="flex flex-wrap gap-2"
+                  </span>
+                </div>
+                <EuInput
+                  v-if="edit"
+                  v-model="edit[f.k]"
+                  as="textarea"
+                  rows="3"
+                  class="w-full min-h-[86px] [field-sizing:content]"
+                  :data-bf="f.k"
+                  :placeholder="HINT[f.k]"
+                  :aria-label="f.label"
+                />
+                <p
+                  v-else
+                  class="m-0 whitespace-pre-line text-[14px]"
+                  :class="data[f.k] ? 'text-ink' : 'text-ink-dim'"
+                >
+                  {{ data[f.k] ? r(data[f.k]) : 'Noch nicht ausgefüllt.' }}
+                </p>
+              </div>
+
+              <template v-if="sec.n === '3'">
+                <div>
+                  <p class="m-0 mb-1 text-[13px] font-semibold text-ink-soft">
+                    Phasen
+                  </p>
+                  <template v-if="edit">
+                    <div
+                      v-for="(p, i) in edit.phasen"
+                      :key="i"
+                      class="mb-2 grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2"
                     >
                       <EuInput
-                        v-model="phaseSaveName"
+                        v-model="p.name"
                         size="s"
-                        maxlength="60"
-                        placeholder="Name der Vorlage"
-                        aria-label="Name der eigenen Phasen-Vorlage"
-                        @keydown.enter.prevent="savePhasesAsOwn"
+                        placeholder="Name"
+                        aria-label="Phase"
+                        :data-bf="`phase.${i}.name`"
                       />
-                      <EuButton
+                      <EuInput
+                        v-model="p.trigger"
                         size="s"
-                        variant="accent"
-                        :disabled="!phaseSaveName.trim()"
-                        @click="savePhasesAsOwn"
-                      >Sichern</EuButton>
+                        placeholder="Auslöser"
+                        aria-label="Auslöser"
+                        :data-bf="`phase.${i}.trigger`"
+                      />
+                      <span class="flex gap-1">
+                        <EuButton
+                          size="icon"
+                          aria-label="Phase nach oben"
+                          :disabled="i === 0"
+                          @click="movePhase(i, -1)"
+                        >↑</EuButton>
+                        <EuButton
+                          size="icon"
+                          aria-label="Phase nach unten"
+                          :disabled="i === edit.phasen!.length - 1"
+                          @click="movePhase(i, 1)"
+                        >↓</EuButton>
+                        <EuButton
+                          size="icon"
+                          variant="danger"
+                          aria-label="Phase entfernen"
+                          @click="edit.phasen!.splice(i, 1)"
+                        >×</EuButton>
+                      </span>
+                      <EuInput
+                        v-model="p.text"
+                        as="textarea"
+                        rows="2"
+                        class="col-span-3 min-h-[65px] [field-sizing:content]"
+                        aria-label="Ablauf der Phase"
+                        placeholder="Was passiert in dieser Phase? Wer macht was?"
+                        :data-bf="`phase.${i}.text`"
+                      />
+                      <label
+                        v-if="mapDraft?.view && tacmapOn"
+                        class="col-span-3 flex items-center gap-2 text-[12px] text-ink-muted"
+                      >
+                        PLANOPS-Phase
+                        <EuInput
+                          :model-value="p.mapPhase ?? ''"
+                          type="number"
+                          min="0"
+                          max="99"
+                          size="s"
+                          class="w-20"
+                          :aria-label="`PLANOPS-Phase für Phase ${i + 1}`"
+                          @update:model-value="(x: string | number | null | undefined) => setMapPhase(p, x)"
+                        />
+                        <span class="text-ink-dim">leer = Gesamtkarte</span>
+                      </label>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
                       <EuButton
                         size="s"
                         variant="ghost"
-                        @click="phaseSaveName = null"
-                      >Abbrechen</EuButton>
-                    </span>
-                  </div>
-                </template>
-                <ol
-                  v-else-if="data.phasen?.length"
-                  class="m-0 flex flex-col gap-2 pl-5 text-[14px]"
-                >
-                  <li
-                    v-for="(p, i) in data.phasen"
-                    :key="i"
-                  >
-                    <strong>{{ r(p.name) }}</strong> <span class="text-ink-muted">({{ r(p.trigger) }})</span> – {{ r(p.text) }}
-                  </li>
-                </ol>
-                <p
-                  v-else
-                  class="m-0 text-[14px] text-ink-dim"
-                >
-                  Keine Phasen.
-                </p>
-              </div>
-              <div>
-                <p class="m-0 mb-1 text-[13px] font-semibold text-ink-soft">
-                  Aufträge je Team
-                </p>
-                <div
-                  v-for="t in teams"
-                  :key="t.key"
-                  class="mb-2"
-                >
-                  <template v-if="edit">
-                    <EuField :label="t.name">
+                        @click="edit.phasen!.push({ name: '', trigger: '', text: '' })"
+                      >
+                        + Phase
+                      </EuButton>
                       <EuInput
-                        v-model="edit.tasks![t.key]"
+                        as="select"
                         size="s"
-                        :data-bf="`task.${t.key}`"
-                      />
-                    </EuField>
+                        value=""
+                        aria-label="Phasen-Vorlage"
+                        data-testid="briefing-phase-template"
+                        @change="phaseTemplate"
+                      >
+                        <option value="">
+                          Vorlage übernehmen …
+                        </option>
+                        <optgroup
+                          v-if="tpl.global.phases.length"
+                          label="Für alle"
+                        >
+                          <option
+                            v-for="(t, ti) in tpl.global.phases"
+                            :key="ti"
+                            :value="`global:${ti}`"
+                          >
+                            {{ t.name }} ({{ t.phases.length }})
+                          </option>
+                        </optgroup>
+                        <optgroup
+                          v-if="tpl.own.phases.length"
+                          label="Meine"
+                        >
+                          <option
+                            v-for="(t, ti) in tpl.own.phases"
+                            :key="ti"
+                            :value="`own:${ti}`"
+                          >
+                            {{ t.name }} ({{ t.phases.length }})
+                          </option>
+                        </optgroup>
+                      </EuInput>
+                      <EuButton
+                        v-if="phaseSaveName === null && edit.phasen!.length"
+                        size="s"
+                        variant="ghost"
+                        @click="phaseSaveName = ''"
+                      >
+                        Als eigene Vorlage sichern
+                      </EuButton>
+                      <span
+                        v-else-if="phaseSaveName !== null"
+                        class="flex flex-wrap gap-2"
+                      >
+                        <EuInput
+                          v-model="phaseSaveName"
+                          size="s"
+                          maxlength="60"
+                          placeholder="Name der Vorlage"
+                          aria-label="Name der eigenen Phasen-Vorlage"
+                          @keydown.enter.prevent="savePhasesAsOwn"
+                        />
+                        <EuButton
+                          size="s"
+                          variant="accent"
+                          :disabled="!phaseSaveName.trim()"
+                          @click="savePhasesAsOwn"
+                        >Sichern</EuButton>
+                        <EuButton
+                          size="s"
+                          variant="ghost"
+                          @click="phaseSaveName = null"
+                        >Abbrechen</EuButton>
+                      </span>
+                    </div>
                   </template>
-                  <p
-                    v-else-if="data.tasks?.[t.key]"
-                    class="m-0 text-[14px]"
+                  <ol
+                    v-else-if="data.phasen?.length"
+                    class="m-0 flex flex-col gap-2 pl-5 text-[14px]"
                   >
-                    <strong>{{ t.name }}:</strong> {{ r(data.tasks[t.key]) }}
+                    <li
+                      v-for="(p, i) in data.phasen"
+                      :key="i"
+                    >
+                      <strong>{{ r(p.name) }}</strong> <span class="text-ink-muted">({{ r(p.trigger) }})</span> – {{ r(p.text) }}
+                    </li>
+                  </ol>
+                  <p
+                    v-else
+                    class="m-0 text-[14px] text-ink-dim"
+                  >
+                    Keine Phasen.
                   </p>
                 </div>
-              </div>
-            </template>
-
-            <p
-              v-if="sec.n === '5' && radio"
-              class="m-0 text-[13px] text-ink-muted"
-            >
-              Funknetze, Geräte und Frequenzen kommen aus der Slotliste. Ändern direkt in der Ansicht unter „5. Führung &amp; Fernmeldewesen“ mit „Funk anpassen“.
-            </p>
-            <template v-else-if="sec.n === '5'">
-              <table class="w-full border-collapse text-[13px]">
-                <thead>
-                  <tr class="text-left">
-                    <th
-                      v-for="h in ['Netz', 'Funkgerät', 'Kanal / Frequenz', 'Führer']"
-                      :key="h"
-                      class="border-b border-line py-2 pr-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
-                    >
-                      {{ h }}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr
-                    v-for="n in nets"
-                    :key="n.key"
-                    class="border-b border-line last:border-b-0"
+                <div>
+                  <p class="m-0 mb-1 text-[13px] font-semibold text-ink-soft">
+                    Aufträge je Team
+                  </p>
+                  <div
+                    v-for="t in teams"
+                    :key="t.key"
+                    class="mb-2"
                   >
-                    <td class="py-2 pr-3">
-                      {{ n.net }}
-                    </td>
-                    <td class="py-2 pr-3">
-                      <EuInput
-                        v-if="edit"
-                        v-model="edit.radio![n.key]"
-                        size="s"
-                        :placeholder="n.radio"
-                        :aria-label="`Funkgerät ${n.net}`"
-                      />
-                      <template v-else>
-                        {{ n.radio || '–' }}
-                      </template>
-                    </td>
-                    <td class="py-2 pr-3 font-mono">
-                      <EuInput
-                        v-if="edit"
-                        v-model="edit.nets![n.key]"
-                        size="s"
-                        :aria-label="`Kanal ${n.net}`"
-                      />
-                      <template v-else>
-                        {{ n.channel || '–' }}
-                      </template>
-                    </td>
-                    <td class="py-2 text-ink-soft">
-                      {{ n.lead }}
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </template>
-          </div>
-        </EuCard>
+                    <template v-if="edit">
+                      <EuField :label="t.name">
+                        <EuInput
+                          v-model="edit.tasks![t.key]"
+                          size="s"
+                          :data-bf="`task.${t.key}`"
+                        />
+                      </EuField>
+                    </template>
+                    <p
+                      v-else-if="data.tasks?.[t.key]"
+                      class="m-0 text-[14px]"
+                    >
+                      <strong>{{ t.name }}:</strong> {{ r(data.tasks[t.key]) }}
+                    </p>
+                  </div>
+                </div>
+              </template>
+
+              <p
+                v-if="sec.n === '5' && radio"
+                class="m-0 text-[13px] text-ink-muted"
+              >
+                Funknetze, Geräte und Frequenzen kommen aus der Slotliste. Ändern direkt in der Ansicht unter „5. Führung &amp; Fernmeldewesen“ mit „Funk anpassen“.
+              </p>
+              <template v-else-if="sec.n === '5'">
+                <table class="w-full border-collapse text-[13px]">
+                  <thead>
+                    <tr class="text-left">
+                      <th
+                        v-for="h in ['Netz', 'Funkgerät', 'Kanal / Frequenz', 'Führer']"
+                        :key="h"
+                        class="border-b border-line py-2 pr-3 font-mono text-[11px] font-normal uppercase tracking-[0.12em] text-ink-muted"
+                      >
+                        {{ h }}
+                      </th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr
+                      v-for="n in nets"
+                      :key="n.key"
+                      class="border-b border-line last:border-b-0"
+                    >
+                      <td class="py-2 pr-3">
+                        {{ n.net }}
+                      </td>
+                      <td class="py-2 pr-3">
+                        <EuInput
+                          v-if="edit"
+                          v-model="edit.radio![n.key]"
+                          size="s"
+                          :placeholder="n.radio"
+                          :aria-label="`Funkgerät ${n.net}`"
+                        />
+                        <template v-else>
+                          {{ n.radio || '–' }}
+                        </template>
+                      </td>
+                      <td class="py-2 pr-3 font-mono">
+                        <EuInput
+                          v-if="edit"
+                          v-model="edit.nets![n.key]"
+                          size="s"
+                          :aria-label="`Kanal ${n.net}`"
+                        />
+                        <template v-else>
+                          {{ n.channel || '–' }}
+                        </template>
+                      </td>
+                      <td class="py-2 text-ink-soft">
+                        {{ n.lead }}
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </template>
+            </div>
+          </EuCard>
+        </template>
       </div>
 
       <!-- Ansicht wie in der Demo: ein Befehl, nummerierte Abschnitte, leere Felder als [Hinweis] -->
       <EuCard
-        v-if="!edit || preview"
+        v-if="(!edit || preview) && blockMode"
+        data-testid="briefing-view"
+      >
+        <EuCardHead>
+          <EuLabel>BRIEFING · {{ (v('Mission') || 'Mission').toUpperCase() }}</EuLabel>
+          <span
+            v-if="stand"
+            class="font-mono text-[11px] text-ink-muted"
+          >Stand: {{ stand }}</span>
+        </EuCardHead>
+        <div class="p-5">
+          <BriefingBlocksView
+            :blocks="shown.blocks ?? []"
+            :vars="vars"
+            :teams="teams"
+            :mission-id="missionId"
+            :schedule="schedule"
+            :attachments="attachments"
+            :preview="preview"
+            :draft="draft"
+            :vehicles="vehiclesShown"
+            :mark-vis="!!seesAll || !!edit"
+          >
+            <template #funk>
+              <MissionRadioPlan
+                v-if="radio"
+                ref="radioPlan"
+                :mission-id="missionId"
+                :radio="radio"
+                @saved="emit('saved')"
+              />
+              <BriefingNetsTable
+                v-else-if="nets.length"
+                :nets="nets"
+              />
+            </template>
+            <template
+              v-if="shown.map?.view && tacmapOn && !draft"
+              #karte
+            >
+              <MissionBriefingMap
+                :mission-id="missionId"
+                :map="shown.map"
+                :phases="mapPhases"
+                :can-edit="canEdit"
+              />
+            </template>
+          </BriefingBlocksView>
+        </div>
+      </EuCard>
+      <EuCard
+        v-else-if="!edit || preview"
         data-testid="briefing-view"
       >
         <EuCardHead>
@@ -1018,7 +1210,10 @@ function insertVar(name: string) {
       :class="draft ? 'order-first' : edit ? '' : 'xl:sticky xl:top-36 xl:col-start-1 xl:row-start-1 xl:max-h-[calc(100vh-160px)] xl:self-start xl:overflow-y-auto'"
     >
       <template v-if="!draft">
-        <EuCard label="KOMMANDOKETTE">
+        <EuCard
+          v-if="!hasBlock('kette')"
+          label="KOMMANDOKETTE"
+        >
           <div
             v-for="c in chain"
             :key="c.label"
@@ -1052,13 +1247,13 @@ function insertVar(name: string) {
           />
         </div>
         <div
-          v-if="data.map && tacmapOn"
+          v-if="data.map && tacmapOn && !hasBlock('karte')"
           :class="edit ? '' : '-order-2'"
         >
           <MissionBriefingMap
             :mission-id="missionId"
             :map="data.map"
-            :phases="data.phasen ?? []"
+            :phases="blockMode ? mapPhases : data.phasen ?? []"
             :can-edit="canEdit"
           />
         </div>

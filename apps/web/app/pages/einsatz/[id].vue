@@ -93,6 +93,7 @@ const briefing = computed(() => [
   { key: 'lage', label: 'Lage', text: mission.value.briefing.lage },
   { key: 'auftrag', label: 'Auftrag', text: mission.value.briefing.auftrag },
   { key: 'absicht', label: 'Absicht der Führung', text: mission.value.briefing.absicht },
+  ...(mission.value.briefing.more ?? []),
 ].filter(x => x.text))
 
 // Abschnittsnummern passen sich an, wenn kein Ablauf eingestellt ist

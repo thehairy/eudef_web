@@ -1,0 +1,220 @@
+import { mkdirSync } from 'node:fs'
+import { expect, type Page, test } from '@playwright/test'
+import { like, schema as s } from '@eudef/db'
+import { variantOf } from './support/fixtures.ts'
+import { seedFlowMission } from './support/flow-seed.ts'
+import { hasDb, login, reset } from './support/login.ts'
+import { openDb } from './support/seed.ts'
+
+/**
+ * Briefing-Baukasten (WUN-62, mit WUN-61 eigene Felder in der Einsatzunterstützung), Feature-Schalter briefing.builder
+ * auf „Tester“ mit eigener Person „Lagevortrag“ als Tester (Superuser sehen ihn ebenfalls, andere Dateien nicht).
+ * Ein Hauptevent ohne Briefing startet mit dem 5-Punkte-Befehl; ohne Auftrag sperrt die Prüfliste das Speichern.
+ * Mit SHOTS=<Ordner> entstehen Bildschirmfotos.
+ */
+const SHOTS = process.env.SHOTS
+async function shot(page: Page, name: string, v: number) {
+  if (!SHOTS) return
+  mkdirSync(SHOTS, { recursive: true })
+  await page.waitForTimeout(400)
+  await page.screenshot({ path: `${SHOTS}/${name}-${v === 1 ? 'desktop' : 'handy'}.png`, fullPage: true })
+}
+
+test.describe('Briefing-Baukasten', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Vorlage, Bausteine, eigene Felder, Prüfliste, Ansicht', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const me = await reset('briefer', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      // Stufe „Tester“ bleibt stehen (der Handy-Lauf läuft parallel)
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+      missionId = (await seedFlowMission(db, v, 'Baukasten', { type: 'main_event' })).id
+    }
+    finally {
+      await pool.end()
+    }
+    // der Server merkt sich die Schalter 5 s
+    await page.waitForTimeout(5_500)
+
+    await login(page, 'briefer', info)
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    await page.getByTestId('briefing-edit').click()
+    const builder = page.getByTestId('briefing-builder')
+    await expect(builder).toBeVisible()
+    // Hauptevent ohne Briefing: 5-Punkte-Befehl, Auftrag fehlt → Speichern gesperrt
+    await expect(page.getByTestId('builder-block-abschnitt')).toHaveCount(5)
+    await expect(page.getByTestId('builder-issues').locator('[data-level="error"]')).toContainText('Hauptevent ohne Auftrag')
+    await expect(page.getByTestId('briefing-save')).toBeDisabled()
+
+    await page.locator('[data-testid="builder-block-auftrag"] button[aria-expanded]').click()
+    await page.locator('[data-testid="builder-block-auftrag"] textarea').fill('Der Zug nimmt die Brücke Nord bis [Ende].')
+    await expect(page.getByTestId('briefing-save')).toBeEnabled()
+
+    // WUN-61: eigenes Feld „Artillerie“ in der Einsatzunterstützung
+    await page.locator('[data-testid="builder-block-unterstuetzung"] button[aria-expanded]').click()
+    await page.getByTestId('support-quick').getByRole('button', { name: '+ Artillerie' }).click()
+    await page.locator('[data-testid="builder-block-unterstuetzung"] textarea').last().fill('Zwei Mörser, Rufzeichen Donner')
+
+    // Neuer Baustein aus der Bibliothek, „nur einmal“-Bausteine sind gesperrt
+    await expect(page.getByTestId('builder-add-auftrag')).toBeDisabled()
+    await page.getByTestId('builder-add-hinweis').click()
+    await page.locator('[data-testid="builder-block-hinweis"] textarea').fill('Nachtsicht mitnehmen.')
+    await shot(page, 'baukasten-editor', v)
+
+    await page.getByTestId('briefing-save').click()
+    const view = page.getByTestId('briefing-blocks-view')
+    await expect(view).toContainText('Der Zug nimmt die Brücke Nord bis')
+    await expect(view).toContainText('Artillerie')
+    await expect(view).toContainText('Zwei Mörser, Rufzeichen Donner')
+    await expect(view).toContainText('Nachtsicht mitnehmen.')
+    // Leere Bausteine (z. B. Feindlage) erscheinen nicht, Abschnitte nummeriert
+    await expect(view.locator('[data-block="feind"]')).toHaveCount(0)
+    await expect(view.getByText('2.', { exact: true })).toBeVisible()
+    await shot(page, 'baukasten-ansicht', v)
+
+    // Abgeleitete Felder: Auftrag steht weiter im alten Feld (Gastansicht, Schalter aus)
+    const r = await page.request.get(`/api/missions/${missionId}`)
+    const data = (await r.json() as { briefing: { data: { auftrag?: string, sanitaet?: string, blocks?: unknown[] } } }).briefing.data
+    expect(data.auftrag).toBe('Der Zug nimmt die Brücke Nord bis [Ende].')
+    expect(data.blocks?.length).toBeGreaterThan(10)
+
+    // Server: alter Editor darf ein Baukasten-Briefing nicht überschreiben, Fehler der Prüfliste sperren das Speichern
+    const old = await page.request.post(`/api/missions/${missionId}/briefing`, { data: { data: { auftrag: 'alt' } } })
+    expect(old.status()).toBe(409)
+    const noOrder = await page.request.post(`/api/missions/${missionId}/briefing`, { data: { data: { blocks: [{ t: 'text', d: { label: 'X', text: 'Y' } }] } } })
+    expect(noOrder.status()).toBe(400)
+    expect(await noOrder.text()).toContain('Hauptevent ohne Auftrag')
+  })
+})
+
+test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Katalog pflegen, im Briefing wählen, Freitext in den Katalog übernehmen', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const me = await reset('fleeter', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      await db.delete(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+      missionId = (await seedFlowMission(db, v, 'Fuhrpark', { type: 'off_duty' })).id
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+    await login(page, 'fleeter', info)
+
+    // Katalog: Fahrzeug anlegen
+    await page.goto('/portal/admin/katalog')
+    const cat = page.getByTestId('catalog-vehicles')
+    await cat.getByTestId('vehicle-new-name').fill(`E2E-Fz-${v}-Transporter`)
+    await cat.getByTestId('vehicle-add').click()
+    await expect(cat.getByTestId('vehicle-row').filter({ has: page.locator(`input[value="E2E-Fz-${v}-Transporter"]`) })).toHaveCount(1)
+
+    // Offduty startet mit dem Kurzbriefing, darin „Fahrzeuge & Fuhrpark“
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    await page.getByTestId('briefing-edit').click()
+    const blk = page.getByTestId('builder-block-fahrzeuge')
+    await blk.locator('button[aria-expanded]').click()
+    await blk.getByTestId('vehicle-search').fill(`E2E-Fz-${v}-Trans`)
+    await blk.getByRole('button', { name: new RegExp(`E2E-Fz-${v}-Transporter`) }).click()
+    await blk.getByTestId('vehicle-search').fill(`E2E-Fz-${v}-Beute`)
+    await blk.getByTestId('vehicle-free').click()
+    await expect(blk.getByTestId('briefing-vehicle')).toHaveCount(2)
+    await blk.getByTestId('vehicle-to-catalog').click()
+    await expect(blk.getByTestId('vehicle-to-catalog')).toHaveCount(0)
+    await shot(page, 'fahrzeuge-editor', v)
+
+    await page.getByTestId('briefing-save').click()
+    const cards = page.getByTestId('briefing-blocks-view').getByTestId('vehicle-card')
+    await expect(cards).toHaveCount(2)
+    await expect(cards.first()).toContainText(`E2E-Fz-${v}-Transporter`)
+    await expect(cards.last()).toContainText(`E2E-Fz-${v}-Beute`)
+    await shot(page, 'fahrzeuge-ansicht', v)
+
+    const { db: db2, pool: pool2 } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      expect((await db2.select().from(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))).length).toBe(2)
+    }
+    finally {
+      await pool2.end()
+    }
+  })
+})
+
+test.describe('Sichtbarkeit je Baustein (WUN-62)', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Mitglied sieht Verborgenes nicht, Gast nur Freigegebenes, Leitung alles mit Markierung', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const peeker = await reset('peeker', info)
+    const boss = await reset('visboss', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    let missionId: number
+    try {
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      for (const id of [peeker.memberId!, boss.memberId!]) await db.insert(s.featureTester).values({ memberId: id }).onDuplicateKeyUpdate({ set: { memberId: id } })
+      missionId = (await seedFlowMission(db, v, 'Verdeckt', { type: 'off_duty' })).id
+      const blocks = [
+        { t: 'text', id: 'alle', d: { label: 'Für alle', text: 'E2E-Offener Text' } },
+        { t: 'codes', id: 'fhr', vis: { who: 'fuehrung' }, d: { codes: [{ code: 'E2E-Geheimcode', meaning: 'Rückzug' }], text: '' } },
+        { t: 'text', id: 'spaet', vis: { from: 'beginn' }, d: { label: 'Später', text: 'E2E-Erst zum Beginn' } },
+        { t: 'hinweis', id: 'gast', vis: { gast: true }, d: { level: 'info', title: 'Willkommen', text: 'E2E-Gastgruss' } },
+      ]
+      await db.insert(s.briefing).values({ missionId, data: { blocks } }).onDuplicateKeyUpdate({ set: { data: { blocks } } })
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+
+    // Mitglied ohne Rolle: Führungs- und Beginn-Baustein verlassen den Server nicht
+    await login(page, 'peeker', info)
+    const raw = await (await page.request.get(`/api/missions/${missionId}`)).text()
+    expect(raw).toContain('E2E-Offener Text')
+    expect(raw).not.toContain('E2E-Geheimcode')
+    expect(raw).not.toContain('E2E-Erst zum Beginn')
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    const view = page.getByTestId('briefing-blocks-view')
+    await expect(view).toContainText('E2E-Offener Text')
+    await expect(view).not.toContainText('E2E-Geheimcode')
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(0)
+
+    // Gastansicht: nur der freigegebene Hinweis
+    const guest = await (await page.request.get(`/api/public/missions/${missionId}`)).text()
+    expect(guest).toContain('E2E-Gastgruss')
+    expect(guest).not.toContain('E2E-Offener Text')
+    expect(guest).not.toContain('E2E-Geheimcode')
+
+    // Leitung: alles, eingeschränkte Bausteine markiert; Sichtbarkeit im Reiter ändern
+    await page.context().clearCookies()
+    await login(page, 'visboss', info)
+    await page.goto(`/portal/missionen/${missionId}?tab=brief`)
+    await expect(view).toContainText('E2E-Geheimcode')
+    await expect(view).toContainText('E2E-Erst zum Beginn')
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(2)
+    await shot(page, 'sichtbarkeit-ansicht', v)
+
+    await page.getByTestId('briefing-edit').click()
+    await page.locator('[data-testid="builder-block-text"]').first().locator('button[aria-expanded]').click()
+    await page.getByTestId('builder-tab-sichtbarkeit').click()
+    await page.getByTestId('vis-who-teilnehmer').click()
+    await expect(page.locator('[data-testid="builder-block-text"]').first().getByTestId('builder-vis-chip')).toHaveText('Teilnehmer')
+    await shot(page, 'sichtbarkeit-editor', v)
+    await page.getByTestId('briefing-save').click()
+    await expect(page.getByTestId('block-vis-mark')).toHaveCount(3)
+
+    // Jetzt sieht das Mitglied (nicht angemeldet) auch den offenen Text nicht mehr
+    await page.context().clearCookies()
+    await login(page, 'peeker', info)
+    const after = await (await page.request.get(`/api/missions/${missionId}`)).text()
+    expect(after).not.toContain('E2E-Offener Text')
+  })
+})
