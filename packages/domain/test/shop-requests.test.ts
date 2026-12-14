@@ -104,6 +104,10 @@ describe('Anfragen: Eingaben', () => {
     expect(limitError('nur', [])).toContain('mindestens eine')
     expect(limitError('nur', ['Gibtsnicht'])).toContain('Unbekannte')
     expect(limitError('ausser', ['DMR'])).toBeNull()
+    // neue Arsenal-Struktur: erlaubte Waffenklassen kommen vom Server
+    expect(limitError('nur', ['Sturm'], ['Sturm', 'Sani'])).toBeNull()
+    expect(limitError('nur', ['DMR'], ['Sturm'])).toBe('Unbekannte Waffenklasse „DMR“.')
+    expect(itemChangeError({ className: 'muster_x', scope: 'nur', scopeClasses: ['Sani'] }, ['Sani'])).toBeNull()
     expect(stepsError([{ title: ' ', dueOn: null, status: 'open' }])).toContain('Titel')
     expect(stepsError([{ title: 'Skizze', dueOn: '10.12.2026', status: 'open' }])).toContain('Datum')
     expect(stepsError([{ title: 'Skizze', dueOn: '2026-12-10', status: 'done' }])).toBeNull()

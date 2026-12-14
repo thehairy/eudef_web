@@ -41,6 +41,7 @@ export const OWNED_STATUSES: readonly ItemStatus[] = ['pending', 'active', 'paus
 export const CLOSED_STATUSES: readonly ItemStatus[] = ['expired', 'returned', 'removed', 'rejected', 'unavailable']
 
 export type WeaponScope = 'alle' | 'nur' | 'ausser'
+/** Waffenklassen der alten Struktur; in der neuen kommen sie aus der Tabelle Waffenklassen (Server: weapon-classes.ts) */
 export const WEAPON_POOLS: readonly string[] = ARSENAL_CLASSES.map(c => c.pool)
 
 /* ------------------------------------------------------------------ Einstellungen */
@@ -184,8 +185,8 @@ export const PRODUCT_LIMITS = { price: 1_000_000, classes: 30, className: 255, n
 /** Klassennamen wie im Arsenal: Buchstaben, Ziffern, Unterstrich, Punkt, Minus */
 export const CLASS_NAME_RE = /^[\w.-]{1,255}$/
 
-/** Prüfung vor dem Speichern; null = in Ordnung */
-export function productError(p: ProductDraft): string | null {
+/** Prüfung vor dem Speichern; null = in Ordnung. `pools`: erlaubte Waffenklassen für die Limitierung */
+export function productError(p: ProductDraft, pools: readonly string[] = WEAPON_POOLS): string | null {
   if (!p.name.trim()) return 'Bitte einen Namen angeben.'
   if (p.name.length > PRODUCT_LIMITS.name) return `Der Name ist zu lang (höchstens ${PRODUCT_LIMITS.name} Zeichen).`
   if (p.description.length > PRODUCT_LIMITS.description) return 'Die Beschreibung ist zu lang.'
@@ -204,7 +205,8 @@ export function productError(p: ProductDraft): string | null {
   if (new Set(lower).size !== lower.length) return 'Ein Klassenname steht doppelt.'
   if (p.scope !== 'alle') {
     if (!p.scopeClasses.length) return 'Bitte mindestens eine Waffenklasse wählen.'
-    if (p.scopeClasses.some(c => !WEAPON_POOLS.includes(c))) return 'Unbekannte Waffenklasse.'
+    const bad = p.scopeClasses.find(c => !pools.includes(c))
+    if (bad) return `Unbekannte Waffenklasse „${bad}“.`
   }
   const pos = (v: number | null) => v == null || (Number.isInteger(v) && v >= 1 && v <= 1_000_000)
   if (!pos(p.limitPerMember)) return 'Die Kaufgrenze je Mitglied muss eine ganze Zahl ab 1 sein.'

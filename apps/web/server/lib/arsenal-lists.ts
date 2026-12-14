@@ -17,6 +17,7 @@ import type { ArmaCtx } from './arsenal-tables.ts'
 import type { FeatureViewerRef } from './feature-flags.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { forgetWeaponClasses, renameWeaponClassRefs, type WeaponClassUsage } from './weapon-classes.ts'
 
 export const LIST_PAGE_SIZE = 100
 /** Höchstens so viele Zeilen je Sammelaktion bzw. Einfügen */
@@ -56,7 +57,7 @@ export interface ListRow {
 
 interface ColInfo { name: string, dataType: string, columnType: string, nullable: boolean }
 
-interface Spec {
+export interface Spec {
   kind: ArsenalListKind
   table: string
   group: string
@@ -76,7 +77,7 @@ const like = (v: string) => `%${v.replaceAll('\\', '\\\\').replaceAll('%', '\\%'
 const lower = (v: string) => v.toLowerCase()
 
 /** Fehler der Arma-DB als 502 mit lesbarer Meldung; ServiceError bleibt */
-async function arma<T>(fn: () => Promise<T>): Promise<T> {
+export async function arma<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn()
   }
@@ -87,7 +88,9 @@ async function arma<T>(fn: () => Promise<T>): Promise<T> {
   }
 }
 
-async function audit(db: Db, actor: Actor, action: string, table: string, data: Record<string, unknown>) {
+/** Protokoll; jede Änderung kann die Liste der Waffenklassen ändern (Shop, Spieler-Items lesen sie zwischengespeichert) */
+export async function audit(db: Db, actor: Actor, action: string, table: string, data: Record<string, unknown>) {
+  forgetWeaponClasses()
   await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'arma', entityId: table.slice(0, 64), data })
 }
 
@@ -99,7 +102,7 @@ function extraOf(columns: ColInfo[], known: Set<string>): ListExtraColumn[] {
 }
 
 /** Spalten der Tabelle; fehlt sie oder ihre Schlüsselspalte, 409 mit Hinweis auf die Umstellung */
-async function specOf(pool: ArmaPool, settings: ArsenalSettings, kind: ArsenalListKind): Promise<Spec> {
+export async function specOf(pool: ArmaPool, settings: ArsenalSettings, kind: ArsenalListKind): Promise<Spec> {
   const def = ARSENAL_LISTS[kind]
   const table = arsenalListTable(settings.prefix, kind)
   const rows = await armaRows<{ c: string, d: string, ct: string, n: string }>(pool,
@@ -254,16 +257,16 @@ export interface ListRowInput {
   extra?: Record<string, string | number | null>
 }
 
-function checkGroup(kind: ArsenalListKind, g: string) {
+export function checkGroup(kind: ArsenalListKind, g: string) {
   if (!isArsenalName(g)) throw new ServiceError(`„${g}“ ist kein gültiger Name für ${kind === 'loadouts' ? 'einen Typ' : 'eine Klasse'} (Buchstaben, Ziffern, _; höchstens 64).`, 400)
 }
-function checkName(n: string) {
+export function checkName(n: string) {
   if (!ARMA_CLASSNAME.test(n)) throw new ServiceError(`„${n}“ ist kein gültiger Klassenname (Buchstaben, Ziffern, _ . -).`, 400)
 }
-function checkStage(v: number | undefined) {
+export function checkStage(v: number | undefined) {
   if (v !== undefined && (!Number.isInteger(v) || v < 0 || v > ARSENAL_MAX_STAGE)) throw new ServiceError('Stufe: ganze Zahl von 0 bis 7.', 400)
 }
-function checkZuordnung(list: string[] | undefined) {
+export function checkZuordnung(list: string[] | undefined) {
   for (const n of list ?? []) if (!isArsenalName(n)) throw new ServiceError(`„${n}“ ist kein gültiger Arsenal-Name (Buchstaben, Ziffern, _; höchstens 64).`, 400)
 }
 
@@ -461,7 +464,8 @@ export type ListGroupOp
 
 /**
  * Ganze Klasse (bzw. Typ): umbenennen (nur in einen neuen Namen), kopieren (Doppelte übersprungen) oder löschen.
- * Umbenennen und Löschen ändern nur diese Tabelle; wer die Klasse noch nennt (Shop, Spieler-Items), zeigt `usage`.
+ * Umbenennen einer Waffenklasse stellt Shop-Limitierungen und Spieler-Items mit um (`refs`); vor dem Löschen zeigt
+ * lists/weapons/usage, wer die Klasse noch nennt (Löschen ändert dort nichts).
  */
 export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: ArsenalListKind, group: string, op: ListGroupOp) {
   checkGroup(kind, group)
@@ -473,6 +477,7 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
     const [{ n } = { n: 0 }] = await armaRows<{ n: number }>(pool, `SELECT COUNT(*) AS n FROM ${t} WHERE ${q(spec.group)} = ?`, [group])
     if (!Number(n)) throw new ServiceError(`${group} hat keine Zeilen.`, 404)
     let changed: number
+    let refs: WeaponClassUsage | null = null
     if (op.action === 'delete') {
       changed = (await armaExec(pool, `DELETE FROM ${t} WHERE ${q(spec.group)} = ?`, [group])).affectedRows
     }
@@ -482,6 +487,7 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
       if (op.action === 'rename') {
         if (Number(m)) throw new ServiceError(`${op.to} gibt es schon. Zum Zusammenlegen die Zeilen markieren und verschieben.`, 409)
         changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ?${spec.has('updated_by') ? `, updated_by = ${pool.escape(actor.callsign)}` : ''} WHERE ${q(spec.group)} = ?`, [op.to, group])).affectedRows
+        if (kind === 'weapons') refs = await renameWeaponClassRefs(db, pool, settings, group, op.to, actor.callsign)
       }
       else {
         if (!spec.perGroup) throw new ServiceError('Im Arsenal steht jedes Item nur einmal; kopieren geht hier nicht.', 400)
@@ -496,8 +502,8 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
         changed = Number(k) - before
       }
     }
-    await audit(db, actor, `arsenal.list.group.${op.action}`, spec.table, { group, ...op, count: changed })
-    return { changed }
+    await audit(db, actor, `arsenal.list.group.${op.action}`, spec.table, { group, ...op, count: changed, ...(refs ? { refs } : {}) })
+    return refs ? { changed, refs } : { changed }
   })
 }
 

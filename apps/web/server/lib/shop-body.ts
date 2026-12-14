@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { PRODUCT_TYPE_KEYS, WEAPON_POOLS } from '@eudef/domain'
+import { isArsenalName, PRODUCT_TYPE_KEYS } from '@eudef/domain'
 
 /** Formular eines Produkts; die Prüfung im Detail macht productError (@eudef/domain shop.ts) */
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable()
@@ -12,7 +12,8 @@ export const ProductBody = z.object({
   tagIds: z.array(z.number().int().positive()).max(20),
   classNames: z.array(z.string().trim().min(1).max(255)).max(30),
   scope: z.enum(['alle', 'nur', 'ausser']),
-  scopeClasses: z.array(z.string().refine(v => WEAPON_POOLS.includes(v), 'Unbekannte Waffenklasse.')).max(20),
+  /** Ob es die Waffenklasse gibt, prüft saveProduct (feste zehn oder Tabelle Waffenklassen) */
+  scopeClasses: z.array(z.string().refine(isArsenalName, 'Ungültige Waffenklasse.')).max(20),
   alwaysAllowed: z.boolean(),
   price: z.number().int().min(0).max(1_000_000),
   minPrice: optInt,

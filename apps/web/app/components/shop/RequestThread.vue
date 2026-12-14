@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { REQUEST_ENTRY_LABELS, type RequestAction, requestActionLabel, type RequestStep, splitEscrow, STEP_STATUSES, WEAPON_POOLS } from '@eudef/domain'
+import { REQUEST_ENTRY_LABELS, type RequestAction, requestActionLabel, type RequestStep, splitEscrow, STEP_STATUSES } from '@eudef/domain'
 import { apiError, fmtDay, fmtWhen } from '~/utils/format'
 
 /*
@@ -44,6 +44,7 @@ function start(a: RequestAction) {
     scopeClasses: [...(r.value?.scopeClasses ?? [])], chargeFee: (r.value?.rejectionFee ?? 0) > 0, url: r.value?.prereleaseUrl ?? '', classNames: '',
   })
 }
+const weaponClasses = useWeaponClasses()
 function togglePool(p: string) {
   const i = f.scopeClasses.indexOf(p)
   if (i >= 0) f.scopeClasses.splice(i, 1)
@@ -729,10 +730,11 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             class="flex flex-wrap gap-1.5"
           >
             <EuButton
-              v-for="p in WEAPON_POOLS"
+              v-for="p in weaponClasses.withSelected(mf.scopeClasses)"
               :key="p"
               size="s"
-              :variant="mf.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+              :variant="!weaponClasses.known(p) ? 'danger' : mf.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+              :title="weaponClasses.known(p) ? undefined : 'Diese Waffenklasse gibt es nicht mehr. Zum Entfernen anklicken.'"
               :aria-pressed="mf.scopeClasses.includes(p)"
               :data-testid="`modify-pool-${p}`"
               @click="toggleModifyPool(p)"
@@ -979,10 +981,11 @@ const stepLabel = (k: string) => STEP_STATUSES.find(x => x.key === k)?.label ?? 
             </EuField>
             <div class="flex flex-wrap gap-1.5">
               <EuButton
-                v-for="p in WEAPON_POOLS"
+                v-for="p in weaponClasses.withSelected(f.scopeClasses)"
                 :key="p"
                 size="s"
-                :variant="f.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+                :variant="!weaponClasses.known(p) ? 'danger' : f.scopeClasses.includes(p) ? 'primary' : 'ghost'"
+                :title="weaponClasses.known(p) ? undefined : 'Diese Waffenklasse gibt es nicht mehr. Zum Entfernen anklicken.'"
                 :aria-pressed="f.scopeClasses.includes(p)"
                 :data-testid="`request-pool-${p}`"
                 @click="togglePool(p)"

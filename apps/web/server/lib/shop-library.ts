@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, isNotNull, lte, or, schema as s, sql } from '@eudef/db'
 import {
   applyTerm, availableCredits, bestPrice, formatCredits, itemStatusLabel, OWNED_STATUSES, ownedDays, plusDays, productTypeLabel, removalRefundPct,
-  returnRefund, scopeText, WEAPON_POOLS,
+  isArsenalName, returnRefund, scopeText,
 } from '@eudef/domain'
 import { book, chargeHold, loadCreditsSettings, releaseHold } from './credits.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -81,7 +81,7 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         price: i.price,
         classNames: i.classNames,
         /** Limitierung auf Waffenklassen (null = in allen) */
-        scopeText: i.scope === 'alle' ? null : scopeText(i.scope, i.scopeClasses.split(',').filter(x => WEAPON_POOLS.includes(x))),
+        scopeText: i.scope === 'alle' ? null : scopeText(i.scope, i.scopeClasses.split(',').filter(isArsenalName)),
         tags: tags.filter(t => t.productId === i.productId).map(t => t.name),
         boughtAt: i.createdAt.toISOString(),
         startedAt: i.startedAt?.toISOString() ?? null,

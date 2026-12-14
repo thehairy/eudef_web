@@ -152,17 +152,44 @@ function runGroupOp() {
     return
   }
   const body = op === 'delete' ? { group: g, op: { action: 'delete' as const } } : { group: g, op: { action: op, to: groupTo.value.trim() } }
-  return call('group', () => $fetch<{ changed: number }>(`${base.value}/group`, { method: 'POST', body }), (r) => {
+  return call('group', () => $fetch<{ changed: number, refs?: Usage }>(`${base.value}/group`, { method: 'POST', body }), (r) => {
     groupOp.value = null
     if (op === 'rename') selected.value = [groupTo.value.trim()]
     if (op === 'delete') selected.value = []
     pending.value = pending.value.filter(p => p !== g)
-    if (op === 'delete') return `${g} gelöscht (${r.changed} Zeilen).`
-    if (op === 'rename') return `${g} heißt jetzt ${groupTo.value.trim()}.`
-    return `${r.changed} Zeilen nach ${groupTo.value.trim()} kopiert.`
+    if (op === 'delete') return `${g} gelöscht (${r.changed} ${r.changed === 1 ? 'Zeile' : 'Zeilen'}).`
+    if (op === 'rename') {
+      const refs = r.refs ? usageText(r.refs) : ''
+      return `${g} heißt jetzt ${groupTo.value.trim()}.${refs ? ` Mitgezogen: ${refs}.` : ''}`
+    }
+    return `${r.changed} ${r.changed === 1 ? 'Zeile' : 'Zeilen'} nach ${groupTo.value.trim()} kopiert.`
   })
 }
 watch(single, () => (groupOp.value = null))
+
+/* Waffenklasse löschen: wer nennt sie noch (Shop-Limitierungen, Spieler-Items)? */
+interface Usage { products: number, items: number, requests: number, gifts: number, players: number | null }
+function usageText(u: Usage) {
+  const n = (v: number, one: string, many: string) => (v ? `${v} ${v === 1 ? one : many}` : '')
+  return [
+    n(u.products, 'Shop-Produkt', 'Shop-Produkte'),
+    n(u.items, 'gekauftes Item', 'gekaufte Items'),
+    n(u.requests, 'Anfrage', 'Anfragen'),
+    n(u.gifts, 'Geschenk', 'Geschenke'),
+    n(u.players ?? 0, 'Spieler-Item', 'Spieler-Items'),
+  ].filter(Boolean).join(', ')
+}
+const usage = ref<Usage | null>(null)
+watch([groupOp, single], async ([op, g]) => {
+  usage.value = null
+  if (op !== 'delete' || props.kind !== 'weapons' || !g || !singleCount.value) return
+  try {
+    usage.value = await $fetch<Usage>(`${base.value}/usage`, { query: { klasse: g } })
+  }
+  catch {
+    usage.value = null
+  }
+})
 
 /* Hinzufügen: eine Zeile oder viele per Einfügen (Spalten aus Sheets: Name, Beschreibung, Stufe) */
 const fresh = reactive({ name: '', beschreibung: '', stufe: 0 })
@@ -437,7 +464,12 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
         <span
           v-if="groupOp === 'rename' && kind === 'weapons'"
           class="basis-full text-[12px] text-ink-muted"
-        >Das Script findet die Klasse dann unter dem neuen Namen.</span>
+        >Das Script findet die Klasse dann unter dem neuen Namen. Shop-Limitierungen und Spieler-Items ziehen mit.</span>
+        <span
+          v-if="groupOp === 'delete' && kind === 'weapons' && usage && usageText(usage)"
+          class="basis-full text-[12px] text-warn-text"
+          data-testid="arsenal-group-usage"
+        >Noch genannt von {{ usageText(usage) }}. Löschen ändert dort nichts; die Limitierung nennt dann eine Klasse, die es nicht mehr gibt.</span>
       </div>
 
       <!-- Filter -->
