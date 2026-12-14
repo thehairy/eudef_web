@@ -39,6 +39,8 @@ const showExpired = ref(false)
 const query = computed(() => ({ q: term.value || undefined, abgelaufen: showExpired.value ? '1' : '0' }))
 const { data, error, refresh } = await useFetch<{ rows: Item[], pools: string[], members: { id: number, callsign: string, steamId: string }[] }>('/api/admin/arsenal/players', { query, watch: [query] })
 
+/** Waffenklassen zur Auswahl plus schon gespeicherte, die es nicht mehr gibt (zum Abwählen) */
+const poolsWith = (kept: readonly string[]) => [...(data.value?.pools ?? []), ...kept.filter(c => !data.value?.pools.includes(c))]
 const POOL_LABEL = Object.fromEntries(ARSENAL_CLASSES.map(c => [c.pool, c.pool === 'Keine' ? 'Keine (Allgemein)' : c.label]))
 const scopeText = (r: Pick<Item, 'scope' | 'classes'>) => r.scope === 'alle' ? 'alle Waffenklassen' : `${r.scope === 'nur' ? 'nur' : 'außer'} ${r.classes.map(c => POOL_LABEL[c] ?? c).join(', ')}`
 
@@ -342,7 +344,7 @@ const revoke = (r: Item) => call(`row-${r.id}`, () => $fetch(`/api/admin/arsenal
                         class="flex flex-wrap gap-x-3 gap-y-1.5"
                       >
                         <EuCheckLabel
-                          v-for="p in data.pools"
+                          v-for="p in poolsWith(draft.classes)"
                           :key="p"
                           :model-value="draft.classes.includes(p)"
                           @update:model-value="togglePool(draft.classes, p, $event)"

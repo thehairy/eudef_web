@@ -33,9 +33,13 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-type Tab = 'klassen' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+type Tab = 'klassen' | 'waffen' | 'items' | 'arsenale' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+/* Neue Struktur (umgestellt): Waffenklassen und Itemklassen als eigene Tabellen statt zehn Tabellen je Waffenklasse */
+const v2 = computed(() => data.value?.settings.structure === 'v2')
 const TABS = computed(() => [
-  { key: 'klassen' as const, label: 'Waffenklassen' },
+  ...(v2.value
+    ? [{ key: 'waffen' as const, label: 'Waffenklassen' }, { key: 'items' as const, label: 'Itemklassen' }, { key: 'arsenale' as const, label: 'Arsenale' }]
+    : [{ key: 'klassen' as const, label: 'Waffenklassen' }]),
   { key: 'spieler' as const, label: 'Spieler-Items' },
   { key: 'nutzer' as const, label: 'Nutzer' },
   { key: 'raenge' as const, label: 'Ränge & Stufen' },
@@ -47,7 +51,12 @@ const route = useRoute()
 const router = useRouter()
 const ready = computed(() => data.value?.db.state === 'ok' && data.value.db.plan.classesReady)
 const fromQuery = String(route.query.reiter ?? '')
-const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Tab : ready.value ? 'klassen' : 'abgleich')
+const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Tab : ready.value ? (v2.value ? 'waffen' : 'klassen') : 'abgleich')
+/* Nach Umstellen oder Zurück: Reiter, die es nicht mehr gibt, auf den passenden umlenken */
+watch(TABS, (list) => {
+  if (list.some(t => t.key === tab.value)) return
+  tab.value = tab.value === 'klassen' ? 'waffen' : ['waffen', 'items', 'arsenale'].includes(tab.value) ? 'klassen' : 'abgleich'
+})
 watch(tab, t => router.replace({ query: { ...route.query, reiter: t } }))
 
 /* Verbindung (Superuser) */
@@ -145,6 +154,11 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         Arma-DB aus, holt der Abgleich das nach, sobald sie wieder erreichbar ist.
       </p>
 
+      <ArsenalWhere
+        v-if="v2 && ready"
+        :stage-names="data.settings.stageNames"
+      />
+
       <EuTabs
         v-model="tab"
         :items="TABS"
@@ -157,6 +171,18 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         :can-edit="data.canEdit"
         :stage-names="data.settings.stageNames"
       />
+      <ArsenalList
+        v-else-if="tab === 'waffen' || tab === 'items'"
+        :key="tab"
+        :kind="tab === 'waffen' ? 'weapons' : 'items'"
+        :can-edit="data.canEdit"
+        :stage-names="data.settings.stageNames"
+      />
+      <ArsenalLoadouts
+        v-else-if="tab === 'arsenale'"
+        :can-edit="data.canEdit"
+        :stage-names="data.settings.stageNames"
+      />
       <ArsenalPlayers
         v-else-if="tab === 'spieler'"
         :can-edit="data.canEdit"
@@ -164,6 +190,10 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
       <ArsenalUsers
         v-else-if="tab === 'nutzer'"
         :can-edit="data.canEdit"
+      />
+      <ArsenalScriptImport
+        v-else-if="tab === 'import' && data.isSuperuser && v2"
+        :stage-names="data.settings.stageNames"
       />
       <ArsenalImport
         v-else-if="tab === 'import' && data.isSuperuser"
@@ -347,6 +377,12 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
             </template>
           </div>
         </EuCard>
+
+        <ArsenalMigration
+          v-if="data.lists && dbState.state === 'ok'"
+          :is-superuser="data.isSuperuser"
+          @changed="refresh"
+        />
 
         <EuCard data-testid="arsenal-sync">
           <EuCardHead>

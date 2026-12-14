@@ -6,12 +6,13 @@
  */
 import { eq, schema as s } from '@eudef/db'
 import {
-  ARMA_CLASSNAME, ARSENAL_CLASSES, ARSENAL_MAX_RANK_NUMBER, ARSENAL_MAX_STAGE, ARSENAL_SP_PLAYER, type ArsenalClassKey,
+  ARMA_CLASSNAME, ARSENAL_CLASSES, ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_MAX_RANK_NUMBER, ARSENAL_MAX_STAGE, ARSENAL_SP_PLAYER, type ArsenalClassKey,
   type ArsenalImportEntry, type ArsenalSettings, arsenalTable, arsenalUserTable, armaSetupPlan, isArsenalClassKey, planArsenalImport,
 } from '@eudef/domain'
 import { armaErrorText, armaExec, armaId as q, type ArmaPool, armaRows, inspectArma, runArmaSetup } from './arma-sync.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { weaponClassList } from './weapon-classes.ts'
 
 /** Verbindung zur Arma-DB mit den Einstellungen (Routen: requirePool aus lib/arsenal-admin.ts) */
 export interface ArmaCtx {
@@ -350,7 +351,6 @@ export async function deleteClassRow(db: Db, ctx: ArmaCtx, actor: Actor, key: Ar
 /* ------------------------------------------------------------------ Spieler-Items */
 
 export type PlayerScope = 'alle' | 'nur' | 'ausser'
-const POOLS: string[] = ARSENAL_CLASSES.map(c => c.pool)
 
 export interface PlayerItemRow {
   id: number
@@ -420,7 +420,7 @@ export async function listPlayerItems(db: Db, ctx: ArmaCtx, opts: { q?: string, 
     }).filter(r => (opts.expired || !r.expired) && (!term || [r.steamId, r.spieler, r.member?.callsign, r.klassenname, r.bezeichnung].some(v => v?.toLowerCase().includes(term))))
     return {
       rows,
-      pools: POOLS,
+      pools: (await weaponClassList(db, null, { pool, settings })).classes,
       members: members.filter(m => !m.dischargedOn).map(m => ({ id: m.id, callsign: m.callsign, steamId: m.steamId })),
     }
   })
@@ -437,9 +437,12 @@ export interface PlayerItemInput {
   gueltigBis?: string | null
 }
 
-function scopeColumns(scope: PlayerScope, classes: string[] = []) {
+/** Limitierung prüfen: Waffenklassen aus der aktuellen Liste (alte Struktur: die festen zehn) oder schon gespeicherte */
+function scopeColumns(scope: PlayerScope, classes: string[] = [], pools: readonly string[], kept: readonly string[] = []) {
   const list = [...new Set(classes)]
-  if (list.some(c => !POOLS.includes(c))) throw new ServiceError(`Unbekannte Waffenklasse. Erlaubt: ${POOLS.join(', ')}.`, 400)
+  const known = new Set([...pools, ...kept].map(c => c.toLowerCase()))
+  const bad = list.find(c => !known.has(c.toLowerCase()))
+  if (bad) throw new ServiceError(`Unbekannte Waffenklasse „${bad}“. Erlaubt: ${pools.join(', ')}.`, 400)
   if (scope !== 'alle' && !list.length) throw new ServiceError('Bitte mindestens eine Waffenklasse wählen.', 400)
   return {
     Alle: scope === 'alle' ? 1 : 0,
@@ -467,10 +470,10 @@ export async function grantPlayerItem(db: Db, ctx: ArmaCtx, actor: Actor, input:
     spieler = m.callsign
   }
   if (!/^\d{17}$/.test(steamId)) throw new ServiceError('Bitte ein Mitglied mit Steam-Verknüpfung wählen oder eine SteamID64 (17 Ziffern) angeben.', 400)
-  const scope = scopeColumns(input.scope, input.classes)
   const until = untilOf(input.gueltigBis)
   const { settings, pool } = ctx
   return arma(async () => {
+    const scope = scopeColumns(input.scope, input.classes, (await weaponClassList(db, null, { pool, settings })).classes)
     const table = await playerTable(pool, settings)
     const dup = await armaRows(pool, `SELECT id FROM ${q(table)} WHERE SteamID = ? AND Klassenname = ?`, [steamId, input.klassenname])
     if (dup.length) throw new ServiceError(`„${input.klassenname}“ hat diese SteamID schon.`, 409)
@@ -502,7 +505,7 @@ export async function updatePlayerItem(db: Db, ctx: ArmaCtx, actor: Actor, id: n
       vals.push(patch.bezeichnung?.trim() || null)
     }
     if (patch.scope !== undefined) {
-      const sc = scopeColumns(patch.scope, patch.classes)
+      const sc = scopeColumns(patch.scope, patch.classes, (await weaponClassList(db, null, { pool, settings })).classes, [...listOf(before.Nur_Waffenklassen), ...listOf(before.Ausser_Waffenklassen)])
       sets.push('Alle = ?', 'Nur_Waffenklassen = ?', 'Ausser_Waffenklassen = ?')
       vals.push(sc.Alle, sc.Nur_Waffenklassen, sc.Ausser_Waffenklassen)
     }
@@ -558,13 +561,34 @@ export async function listArmaUsers(db: Db, ctx: ArmaCtx, opts: { q?: string }) 
         name: str(r.Name),
         rang: str(r.Rang),
         rangZahl: has('Rang_Zahl') ? Number(r.Rang_Zahl ?? 0) : null,
+        rangZahlCustom: has(ARSENAL_CUSTOM_RANK_COLUMN) && r[ARSENAL_CUSTOM_RANK_COLUMN] != null ? Number(r[ARSENAL_CUSTOM_RANK_COLUMN]) : null,
         letzterLogin: when(r.Letzter_Login),
         member: m ? { id: m.id, callsign: m.callsign } : null,
         portal: mirrored.has(steamId),
         sp: steamId === ARSENAL_SP_PLAYER,
       }
     }).filter(r => !term || [r.steamId, r.name, r.rang, r.member?.callsign].some(v => v?.toLowerCase().includes(term)))
-    return { rows, ready: has('Rang_Zahl') }
+    return { rows, ready: has('Rang_Zahl'), custom: has(ARSENAL_CUSTOM_RANK_COLUMN) }
+  })
+}
+
+/**
+ * Neue Struktur: Rang_Zahl_Custom einer Zeile (0–20 oder leer). Das Portal speichert den Wert nur; der Abgleich
+ * schreibt ihn nie, was das Script damit macht, entscheidet das Script.
+ */
+export async function setCustomRank(db: Db, ctx: ArmaCtx, actor: Actor, id: number, value: number | null) {
+  if (value !== null && (!Number.isInteger(value) || value < 0 || value > ARSENAL_MAX_RANK_NUMBER)) throw new ServiceError(`${ARSENAL_CUSTOM_RANK_COLUMN}: ganze Zahl von 0 bis ${ARSENAL_MAX_RANK_NUMBER} oder leer.`, 400)
+  const { settings, pool } = ctx
+  return arma(async () => {
+    const table = arsenalUserTable(settings.prefix)
+    const cols = await columnsOfTable(pool, table)
+    if (!cols?.includes(ARSENAL_CUSTOM_RANK_COLUMN)) throw new ServiceError(`Die Spalte ${ARSENAL_CUSTOM_RANK_COLUMN} fehlt (Reiter Verbindung & Abgleich › Tabellen einrichten).`, 409)
+    const [before] = await armaRows(pool, `SELECT SteamID, ${q(ARSENAL_CUSTOM_RANK_COLUMN)} AS v FROM ${q(table)} WHERE id = ?`, [id])
+    if (!before) throw new ServiceError('Diese Zeile gibt es nicht mehr. Bitte neu laden.', 404)
+    const by = cols.includes('updated_by') ? `, updated_by = ${pool.escape(actor.callsign)}` : ''
+    await armaExec(pool, `UPDATE ${q(table)} SET ${q(ARSENAL_CUSTOM_RANK_COLUMN)} = ?${by} WHERE id = ?`, [value, id])
+    await audit(db, actor, 'arsenal.user.custom_rank', table, { id, before: before.v == null ? null : Number(before.v), after: value })
+    return { id, rangZahlCustom: value }
   })
 }
 

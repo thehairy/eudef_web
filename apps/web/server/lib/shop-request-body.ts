@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { REQUEST_ACTIONS, WEAPON_POOLS } from '@eudef/domain'
+import { isArsenalName, REQUEST_ACTIONS } from '@eudef/domain'
 import type { MemberAuth } from '../utils/auth'
 import type { RequestActor } from './shop-requests.ts'
 
@@ -22,7 +22,7 @@ export const RequestActionBody = z.object({
   price: z.number().int().min(0).max(1_000_000).optional(),
   estimate: z.string().max(128).optional(),
   scope: z.enum(['alle', 'nur', 'ausser']).optional(),
-  scopeClasses: z.array(z.string().refine(v => WEAPON_POOLS.includes(v), 'Unbekannte Waffenklasse.')).max(20).optional(),
+  scopeClasses: z.array(z.string().refine(isArsenalName, 'Ungültige Waffenklasse.')).max(20).optional(),
   className: z.string().max(255).optional(),
   chargeFee: z.boolean().optional(),
   url: z.string().max(512).optional(),

@@ -6,7 +6,7 @@
  * wachsendem Abstand erneut versucht (Zustand im Setting `shop.arma`). Läuft im Job arma:sync mit.
  */
 import { and, eq, gt, inArray, isNull, or, schema as s } from '@eudef/db'
-import { ARSENAL_CLASSES, armaRetryDelayMs, type ArsenalSettings, arsenalTable } from '@eudef/domain'
+import { armaRetryDelayMs, type ArsenalSettings, arsenalTable, isArsenalName } from '@eudef/domain'
 import { ARMA_PORTAL_ACTOR, armaErrorText, armaExec, armaId as q, armaPool, type ArmaEnv, type ArmaPool, armaRows, loadArsenalSettings } from './arma-sync.ts'
 import type { Db } from './people.ts'
 
@@ -90,8 +90,6 @@ export interface ShopArmaResult {
   removed: number
 }
 
-const POOLS = new Set<string>(ARSENAL_CLASSES.map(c => c.pool))
-
 /** Ein Abgleich; ohne Unterschiede keine Verbindung. Verbindungsfehler: Wartezeit wächst, Fehler wird geworfen. */
 export async function runShopArma(db: Db, env: ArmaEnv | null, now = new Date(), opts: { pool?: ArmaPool, settings?: ArsenalSettings, scope?: readonly number[], force?: boolean } = {}): Promise<ShopArmaResult> {
   const res: ShopArmaResult = { inserted: 0, updated: 0, removed: 0 }
@@ -119,7 +117,7 @@ export async function runShopArma(db: Db, env: ArmaEnv | null, now = new Date(),
       res.updated++
     }
     for (const w of plan.insert) {
-      const pools = w.scopeClasses.split(',').map(x => x.trim()).filter(x => POOLS.has(x))
+      const pools = w.scopeClasses.split(',').map(x => x.trim()).filter(isArsenalName)
       const scope = w.scope === 'alle' || !pools.length ? 'alle' : w.scope
       // Gibt es die Zeile schon (Spiegel verloren), nicht doppelt anlegen
       await armaExec(pool, `DELETE FROM ${table} WHERE ${q('Portal_Ref')} = ? AND ${q('Klassenname')} = ?`, [shopArmaRef(w.itemId), w.className])

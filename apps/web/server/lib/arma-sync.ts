@@ -14,8 +14,8 @@
  */
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import {
-  ARSENAL_CLASSES, ARSENAL_SP_PLAYER, type ArmaAction, type ArmaHave, type ArmaSetupPlan, type ArmaTableInfo,
-  armaRetryDelayMs, armaSetupPlan, armaSyncReady, armaWantOf, type ArsenalSettings, arsenalSettingsFrom, arsenalTable,
+  ARSENAL_SP_PLAYER, type ArmaAction, type ArmaHave, type ArmaSetupPlan, type ArmaTableInfo, armaKeyColumns,
+  armaManagedTables, armaRetryDelayMs, armaSetupPlan, armaSyncReady, armaWantOf, type ArsenalSettings, arsenalSettingsFrom, type ArsenalStructure, arsenalTable,
   arsenalUserTable, planArmaSync, rankNumberOf, rankLabelForArma, rankOrderKeys,
 } from '@eudef/domain'
 import { connectionUrls, listConnections } from './db-connections.ts'
@@ -57,6 +57,8 @@ export interface ArsenalSettingsPatch {
   stageNames?: string[]
   /** Rangkürzel → Rang_Zahl; wird mit dem Gespeicherten zusammengeführt */
   rankNumbers?: Record<string, number>
+  /** v1/v2 (nur über lib/arsenal-migrate.ts) */
+  structure?: ArsenalStructure
 }
 
 export async function saveArsenalSettings(db: Db, actor: Actor, patch: ArsenalSettingsPatch): Promise<ArsenalSettings> {
@@ -142,18 +144,16 @@ export function armaErrorText(e: unknown): string {
 
 /* ------------------------------------------------------------------ Ist-Stand und Einrichtung */
 
-const managedTables = (prefix: string) => [...ARSENAL_CLASSES.map(c => arsenalTable(prefix, c.key)), arsenalTable(prefix, 'Spieler'), arsenalUserTable(prefix)]
-
-/** Spalten, Unique-Indizes, Duplikate und längste Werte der verwalteten Tabellen */
+/** Spalten, Unique-Indizes, Duplikate und längste Werte der verwalteten Tabellen (beide Strukturen) */
 export async function inspectArma(pool: ArmaPool, prefix: string): Promise<Map<string, ArmaTableInfo>> {
-  const names = managedTables(prefix)
+  const names = armaManagedTables(prefix)
   const cols = await rowsOf<{ t: string, c: string, d: string, ct: string, n: string }>(pool,
     'SELECT TABLE_NAME AS t, COLUMN_NAME AS c, DATA_TYPE AS d, COLUMN_TYPE AS ct, IS_NULLABLE AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?) ORDER BY TABLE_NAME, ORDINAL_POSITION', [names])
-  const idx = await rowsOf<{ t: string, i: string, c: string, nu: number | string }>(pool,
-    'SELECT TABLE_NAME AS t, INDEX_NAME AS i, COLUMN_NAME AS c, NON_UNIQUE AS nu FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)', [names])
+  const idx = await rowsOf<{ t: string, i: string, c: string, nu: number | string, s: number | string }>(pool,
+    'SELECT TABLE_NAME AS t, INDEX_NAME AS i, COLUMN_NAME AS c, NON_UNIQUE AS nu, SEQ_IN_INDEX AS s FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?) ORDER BY TABLE_NAME, INDEX_NAME, SEQ_IN_INDEX', [names])
   const out = new Map<string, ArmaTableInfo>()
   for (const r of cols) {
-    const info = out.get(r.t) ?? { columns: [], unique: [], duplicates: 0, maxLength: 0 }
+    const info = out.get(r.t) ?? { columns: [], unique: [], duplicates: 0, maxLength: 0, uniqueKeys: [] }
     info.columns.push({ name: r.c, dataType: String(r.d).toLowerCase(), columnType: String(r.ct).toLowerCase(), nullable: r.n === 'YES' })
     out.set(r.t, info)
   }
@@ -165,16 +165,20 @@ export async function inspectArma(pool: ArmaPool, prefix: string): Promise<Map<s
     byIndex.set(k, e)
   }
   for (const e of byIndex.values()) {
-    if (e.unique && e.cols.length === 1) out.get(e.t)?.unique.push(e.cols[0]!)
+    if (!e.unique) continue
+    const info = out.get(e.t)
+    if (e.cols.length === 1) info?.unique.push(e.cols[0]!)
+    info?.uniqueKeys?.push(e.cols)
   }
-  const users = arsenalUserTable(prefix)
   for (const [t, info] of out) {
-    const key = t === users ? 'SteamID' : t === arsenalTable(prefix, 'Spieler') ? null : 'Klassenname'
-    if (!key || !info.columns.some(c => c.name === key)) continue
-    const [d] = await rowsOf<{ n: number | string }>(pool, `SELECT COUNT(*) AS n FROM (SELECT ${q(key)} FROM ${q(t)} WHERE ${q(key)} IS NOT NULL GROUP BY ${q(key)} HAVING COUNT(*) > 1) x`)
-    const [m] = await rowsOf<{ n: number | string | null }>(pool, `SELECT COALESCE(MAX(CHAR_LENGTH(${q(key)})), 0) AS n FROM ${q(t)}`)
+    const keys = armaKeyColumns(prefix, t)
+    if (!keys || !keys.every(k => info.columns.some(c => c.name === k))) continue
+    const list = keys.map(q).join(', ')
+    const [d] = await rowsOf<{ n: number | string }>(pool, `SELECT COUNT(*) AS n FROM (SELECT 1 AS x FROM ${q(t)} WHERE ${keys.map(k => `${q(k)} IS NOT NULL`).join(' AND ')} GROUP BY ${list} HAVING COUNT(*) > 1) x`)
+    const [m] = await rowsOf<Record<string, number | string | null>>(pool, `SELECT ${keys.map((k, i) => `COALESCE(MAX(CHAR_LENGTH(${q(k)})), 0) AS m${i}`).join(', ')} FROM ${q(t)}`)
     info.duplicates = Number(d?.n ?? 0)
-    info.maxLength = Number(m?.n ?? 0)
+    info.maxLengths = Object.fromEntries(keys.map((k, i) => [k, Number(m?.[`m${i}`] ?? 0)]))
+    info.maxLength = Number(m?.[`m${keys.length - 1}`] ?? 0)
   }
   return out
 }
@@ -187,7 +191,7 @@ export interface ArmaSetupResult {
 
 /** „Tabellen einrichten“ (Superuser): Plan neu ermitteln und Schritt für Schritt ausführen, beim ersten Fehler anhalten */
 export async function runArmaSetup(db: Db, actor: Actor, pool: ArmaPool, settings: ArsenalSettings): Promise<ArmaSetupResult> {
-  const before = armaSetupPlan(await inspectArma(pool, settings.prefix), settings.prefix)
+  const before = armaSetupPlan(await inspectArma(pool, settings.prefix), settings.prefix, settings.structure)
   const done: ArmaSetupResult['done'] = []
   let failed: ArmaSetupResult['failed'] = null
   for (const step of before.steps) {
@@ -201,7 +205,7 @@ export async function runArmaSetup(db: Db, actor: Actor, pool: ArmaPool, setting
     }
   }
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'arsenal.setup', entity: 'arma', entityId: settings.connection, data: { done: done.map(d => d.sql), failed: failed?.sql ?? null, error: failed?.error ?? null } })
-  const plan = armaSetupPlan(await inspectArma(pool, settings.prefix), settings.prefix)
+  const plan = armaSetupPlan(await inspectArma(pool, settings.prefix), settings.prefix, settings.structure)
   return { done, failed, plan }
 }
 

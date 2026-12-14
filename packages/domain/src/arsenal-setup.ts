@@ -5,6 +5,7 @@
  * und als Hinweis gemeldet. Die Ausführung (eine Anweisung nach der anderen) steckt im Server.
  */
 import { ARSENAL_CLASSES, ARSENAL_SP_PLAYER, ARSENAL_STAGE_NAMES, arsenalTable, arsenalUserTable } from './arsenal.ts'
+import { ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_LIST_KINDS, ARSENAL_LISTS, type ArsenalListKind, arsenalListTable, type ArsenalStructure } from './arsenal-lists.ts'
 
 export interface ArmaColumnInfo {
   name: string
@@ -19,10 +20,14 @@ export interface ArmaTableInfo {
   columns: ArmaColumnInfo[]
   /** Spalten mit eigenem UNIQUE-Index (nur einspaltige) */
   unique: string[]
-  /** Klassenname bzw. SteamID: Anzahl doppelter Werte (nicht NULL) */
+  /** Klassenname bzw. SteamID (neue Tabellen: Schlüsselspalten zusammen): Anzahl doppelter Werte (nicht NULL) */
   duplicates: number
   /** Klassenname bzw. SteamID: längster Wert in Zeichen */
   maxLength: number
+  /** Alle UNIQUE-Indizes mit ihren Spalten in Reihenfolge (auch mehrspaltige) */
+  uniqueKeys?: string[][]
+  /** Neue Tabellen: längster Wert je Schlüsselspalte */
+  maxLengths?: Record<string, number>
 }
 
 /** Ist-Stand je Tabellenname; fehlende Tabellen fehlen in der Map */
@@ -41,7 +46,7 @@ export interface ArmaSetupPlan {
   notes: string[]
   /** Nutzertabelle bereit für den Rang-Abgleich (SteamID, Rang, Rang_Zahl, Spieler-Items) */
   syncReady: boolean
-  /** Alle Waffenklassen-Tabellen haben Klassenname und Stufe */
+  /** v1: alle Waffenklassen-Tabellen haben Klassenname und Stufe; v2: die drei Tabellen haben ihre Schlüsselspalten */
   classesReady: boolean
 }
 
@@ -114,12 +119,101 @@ function stageFromRankEnum(table: string): string {
   return `UPDATE ${q(table)} SET ${q('Stufe')} = CASE ${q('Rang')} ${cases} ELSE 0 END`
 }
 
-export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string): ArmaSetupPlan {
+interface ListSpec {
+  cols: readonly (readonly [string, string])[]
+  /** Schlüsselspalten als VARCHAR(n): Länge */
+  keyLengths: Readonly<Record<string, number>>
+  unique: { name: string, cols: readonly string[] }
+  extra: readonly string[]
+  why: string
+}
+
+const LIST_SPECS: Record<ArsenalListKind, ListSpec> = {
+  weapons: {
+    cols: [['Klasse', 'VARCHAR(64) NOT NULL DEFAULT \'\''], ['Waffe', 'VARCHAR(255) NOT NULL DEFAULT \'\''], ['Beschreibung', 'TEXT NULL'], ['Stufe', 'TINYINT UNSIGNED NOT NULL DEFAULT 0']],
+    keyLengths: { Klasse: 64, Waffe: 255 },
+    unique: { name: 'uq_klasse_waffe', cols: ['Klasse', 'Waffe'] },
+    extra: [],
+    why: 'Waffenklassen anlegen (Klasse, Waffe, Beschreibung, Stufe)',
+  },
+  items: {
+    cols: [['Klasse', 'VARCHAR(64) NOT NULL DEFAULT \'\''], ['Item', 'VARCHAR(255) NOT NULL DEFAULT \'\''], ['Beschreibung', 'TEXT NULL']],
+    keyLengths: { Klasse: 64, Item: 255 },
+    unique: { name: 'uq_klasse_item', cols: ['Klasse', 'Item'] },
+    extra: [],
+    why: 'Itemklassen anlegen (Klasse, Item, Beschreibung)',
+  },
+  loadouts: {
+    cols: [['Typ', 'VARCHAR(64) NOT NULL DEFAULT \'\''], ['Item_ID', 'VARCHAR(255) NOT NULL DEFAULT \'\''], ['Beschreibung', 'TEXT NULL'], ['Zuordnung', 'TEXT NULL']],
+    keyLengths: { Typ: 64, Item_ID: 255 },
+    unique: { name: 'uq_item_id', cols: ['Item_ID'] },
+    extra: [`KEY ${q('idx_typ')} (${q('Typ')})`],
+    why: 'Arsenal anlegen (Typ, Item_ID, Beschreibung, Zuordnung)',
+  },
+}
+
+/** Spalten, über die „Tabellen einrichten“ Duplikate und Längen prüft (null = keine) */
+export function armaKeyColumns(prefix: string, table: string): string[] | null {
+  if (table === arsenalUserTable(prefix)) return ['SteamID']
+  if (table === arsenalTable(prefix, 'Spieler')) return null
+  for (const kind of ARSENAL_LIST_KINDS) if (table === arsenalListTable(prefix, kind)) return [...LIST_SPECS[kind].unique.cols]
+  return ['Klassenname']
+}
+
+/** Tabellen, die „Tabellen einrichten“ ansieht (beide Strukturen, damit die Umstellung den Ist-Stand kennt) */
+export const armaManagedTables = (prefix: string) => [
+  ...ARSENAL_CLASSES.map(c => arsenalTable(prefix, c.key)),
+  ...ARSENAL_LIST_KINDS.map(k => arsenalListTable(prefix, k)),
+  arsenalTable(prefix, 'Spieler'),
+  arsenalUserTable(prefix),
+]
+
+const sameCols = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((c, i) => c.toLowerCase() === b[i]!.toLowerCase())
+
+/** v2: drei Tabellen anlegen bzw. ergänzen (z. B. wenn sie schon von Hand in NocoDB angelegt wurden) */
+function listSteps(schema: ArmaSchemaInfo, prefix: string, steps: ArmaSetupStep[], notes: string[]): boolean {
+  let ready = true
+  for (const kind of ARSENAL_LIST_KINDS) {
+    const spec = LIST_SPECS[kind]
+    const table = arsenalListTable(prefix, kind)
+    const info = schema.get(table)
+    const uniqueSql = `UNIQUE KEY ${q(spec.unique.name)} (${spec.unique.cols.map(q).join(', ')})`
+    if (!info) {
+      steps.push({ table, sql: createTable(table, spec.cols, [uniqueSql, ...spec.extra]), why: spec.why })
+      continue
+    }
+    let keysOk = true
+    for (const [col, len] of Object.entries(spec.keyLengths)) {
+      const c = colOf(info, col)
+      if (!c || c.columnType === `varchar(${len})`) continue
+      const longest = info.maxLengths?.[col] ?? 0
+      if (TEXTISH.has(c.dataType) && longest <= len) {
+        steps.push({ table, sql: `ALTER TABLE ${q(table)} MODIFY COLUMN ${q(col)} VARCHAR(${len}) ${c.nullable ? 'NULL' : 'NOT NULL'}`, why: `${col} ${c.columnType} → VARCHAR(${len}), damit sie eindeutig sein kann` })
+      }
+      else {
+        notes.push(`${table}: ${col} (${c.columnType}) bleibt, Werte bis ${longest} Zeichen passen nicht in VARCHAR(${len}).`)
+        keysOk = false
+        ready = false
+      }
+    }
+    const keysThere = spec.unique.cols.every(c => colOf(info, c))
+    addMissing(table, info, spec.cols, steps)
+    if (keysOk && !keysThere) notes.push(`${table}: Die Eindeutigkeit (${spec.unique.cols.join(' + ')}) kommt beim nächsten „Tabellen einrichten“, wenn die Spalten da sind.`)
+    else if (keysOk && !(info.uniqueKeys ?? info.unique.map(c => [c])).some(k => sameCols(k, spec.unique.cols))) {
+      if (info.duplicates === 0) steps.push({ table, sql: `ALTER TABLE ${q(table)} ADD ${uniqueSql}`, why: `${spec.unique.cols.join(' + ')} eindeutig` })
+      else notes.push(`${table}: ${info.duplicates} doppelte Einträge (${spec.unique.cols.join(' + ')}); die Eindeutigkeit kommt, sobald sie bereinigt sind.`)
+    }
+  }
+  return ready
+}
+
+export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string, structure: ArsenalStructure = 'v1'): ArmaSetupPlan {
   const steps: ArmaSetupStep[] = []
   const notes: string[] = []
   let classesReady = true
 
-  for (const cls of ARSENAL_CLASSES) {
+  if (structure === 'v2') classesReady = listSteps(schema, prefix, steps, notes)
+  for (const cls of structure === 'v2' ? [] : ARSENAL_CLASSES) {
     const table = arsenalTable(prefix, cls.key)
     const info = schema.get(table)
     if (!info) {
@@ -157,8 +251,9 @@ export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string): ArmaSetup
   const users = arsenalUserTable(prefix)
   const uInfo = schema.get(users)
   let syncReady = true
+  const customRank = [ARSENAL_CUSTOM_RANK_COLUMN, 'TINYINT UNSIGNED NULL'] as const
   if (!uInfo) {
-    steps.push({ table: users, sql: createTable(users, USER_COLS, [`UNIQUE KEY ${q('uq_steamid')} (${q('SteamID')})`]), why: 'Nutzertabelle fehlt, wird angelegt' })
+    steps.push({ table: users, sql: createTable(users, structure === 'v2' ? [...USER_COLS, customRank] : USER_COLS, [`UNIQUE KEY ${q('uq_steamid')} (${q('SteamID')})`]), why: 'Nutzertabelle fehlt, wird angelegt' })
     steps.push({ table: users, sql: `INSERT INTO ${q(users)} (${q('SteamID')}, ${q('Name')}, ${q('Rang_Zahl')}, ${q('Erstellt_von')}) VALUES ('${ARSENAL_SP_PLAYER}', 'Einzelspieler', 7, 'Portal')`, why: `Zeile ${ARSENAL_SP_PLAYER} mit Rang_Zahl 7` })
   }
   else {
@@ -186,10 +281,22 @@ export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string): ArmaSetup
       steps.push({ table: users, sql: `ALTER TABLE ${q(users)} ADD COLUMN ${q('Rang_Zahl')} TINYINT UNSIGNED NOT NULL DEFAULT 0`, why: 'Rang_Zahl 0–20, liest das Arsenal-Script' })
       steps.push({ table: users, sql: `UPDATE ${q(users)} SET ${q('Rang_Zahl')} = 7 WHERE ${q('SteamID')} = '${ARSENAL_SP_PLAYER}'`, why: `${ARSENAL_SP_PLAYER} (Editor, Einzelspieler) bekommt Rang_Zahl 7 wie heute` })
     }
+    if (structure === 'v2' && !colOf(uInfo, ARSENAL_CUSTOM_RANK_COLUMN)) {
+      steps.push({ table: users, sql: `ALTER TABLE ${q(users)} ADD COLUMN ${q(customRank[0])} ${customRank[1]}`, why: `${ARSENAL_CUSTOM_RANK_COLUMN} 0–20 oder leer, setzt man von Hand im Portal` })
+    }
   }
 
   // Bereit, wenn nach den Anweisungen alles passt: hier nur, ob etwas Nötiges übersprungen wurde
   return { steps, notes, syncReady, classesReady }
+}
+
+/** v2: Sind die drei Tabellen mit ihren Schlüsselspalten da (Lesen und Schreiben im Adminpanel möglich)? */
+export function armaListsReady(schema: ArmaSchemaInfo, prefix: string): boolean {
+  return ARSENAL_LIST_KINDS.every((kind) => {
+    const info = schema.get(arsenalListTable(prefix, kind))
+    const { group, name } = ARSENAL_LISTS[kind]
+    return !!info && !!colOf(info, group) && !!colOf(info, name)
+  })
 }
 
 /** Nach dem Einrichten: Kann der Abgleich laufen (Spalten da und passend)? */
