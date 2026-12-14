@@ -348,6 +348,12 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
           </div>
         </EuCard>
 
+        <ArsenalMigration
+          v-if="data.lists && dbState.state === 'ok'"
+          :is-superuser="data.isSuperuser"
+          @changed="refresh"
+        />
+
         <EuCard data-testid="arsenal-sync">
           <EuCardHead>
             <EuLabel>RANG-ABGLEICH</EuLabel>
