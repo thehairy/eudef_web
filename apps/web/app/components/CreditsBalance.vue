@@ -5,7 +5,9 @@ import { formatCredits } from '@eudef/domain'
  * Punkteshop: verfügbares Guthaben oben neben der Glocke (Feature-Schalter shop.credits, nur mit Konto). Ein Tipp öffnet
  * den Kontoauszug. Auf dem Handy (unter 900px) wandert der Knopf mit Feedback und Glocke in die Kopfleiste; dort steht nur
  * die Zahl ohne Symbol, damit die Leiste nicht überläuft. Vorgemerktes steht im Titel und im Kontoauszug.
+ * tile: Kachel im Schnellzugriff der Handy-Navigation (portal.mobilehead) mit Symbol, Zahl und Währung.
  */
+const props = defineProps<{ tile?: boolean }>()
 const { on, summary } = useCredits({ poll: true })
 const show = computed(() => on.value && !!summary.value?.account)
 const title = computed(() => {
@@ -20,14 +22,18 @@ const title = computed(() => {
   <NuxtLink
     v-if="show && summary"
     to="/portal/bibliothek?reiter=konto"
-    class="inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium no-underline hover:border-accent hover:text-accent-text max-[899px]:min-w-10 max-[899px]:justify-center max-[899px]:px-1.5 max-[899px]:text-[12px]"
-    :class="summary.available < 0 ? 'text-danger-text' : 'text-ink'"
+    class="items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium no-underline hover:border-accent hover:text-accent-text"
+    :class="[
+      summary.available < 0 ? 'text-danger-text' : 'text-ink',
+      props.tile ? 'col-span-2 flex h-11 min-w-0 gap-2.5' : 'inline-flex h-10 max-[899px]:min-w-10 max-[899px]:justify-center max-[899px]:px-1.5 max-[899px]:text-[12px]',
+    ]"
     :title="title"
     :aria-label="title"
     data-testid="credits-balance"
   >
     <svg
-      class="max-[899px]:hidden"
+      class="shrink-0"
+      :class="props.tile ? '' : 'max-[899px]:hidden'"
       width="18"
       height="18"
       viewBox="0 0 24 24"
@@ -46,6 +52,9 @@ const title = computed(() => {
       class="font-mono tabular-nums"
       data-testid="credits-balance-value"
     >{{ formatCredits(summary.available) }}</span>
-    <span class="text-ink-muted max-[1099px]:sr-only">{{ summary.currency }}</span>
+    <span
+      class="text-ink-muted"
+      :class="props.tile ? 'truncate' : 'max-[1099px]:sr-only'"
+    >{{ summary.currency }}</span>
   </NuxtLink>
 </template>
