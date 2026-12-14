@@ -3,7 +3,10 @@
  * Briefing-Textbausteine und Phasen-Vorlagen verwalten: `global` = für alle (Recht „Slotvorlagen, Rollen & Bereiche
  * bearbeiten“), `own` = nur für einen selbst. Der Briefing-Editor zeigt beide Sätze nebeneinander.
  */
-import { BRIEFING_FIELD_LABELS, BRIEFING_TEXT_FIELDS, type BriefingTemplates, type BriefingTextField } from '@eudef/domain'
+import {
+  BLOCK_SPECS, BRIEFING_FIELD_LABELS, BRIEFING_TEXT_FIELDS, type BriefingTemplates, type BriefingTextField, BUILTIN_LAYOUT_INFO, BUILTIN_LAYOUTS, DEFAULT_LAYOUT_BY_TYPE,
+  EVENT_TYPES, type EventType,
+} from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 const props = defineProps<{ scope: 'own' | 'global' }>()
@@ -24,8 +27,9 @@ function take(t: BriefingTemplates) {
 async function load() {
   try {
     if (props.scope === 'own') {
-      const r = await $fetch<{ own: BriefingTemplates }>('/api/briefing-templates')
+      const r = await $fetch<{ own: BriefingTemplates, canEditGlobal: boolean }>('/api/briefing-templates')
       take(r.own)
+      canShare.value = r.canEditGlobal
     }
     else {
       const r = await $fetch<{ templates: BriefingTemplates, custom: boolean }>('/api/admin/briefing-templates')
@@ -57,6 +61,42 @@ async function save() {
     busy.value = false
   }
 }
+/*
+ * Aufbau-Vorlagen des Briefing-Baukastens (WUN-62, Feature-Schalter briefing.builder): umbenennen, entfernen,
+ * eigene für alle freigeben (Recht wie die Bausteine für alle), Standard je Missionstyp (nur für alle).
+ */
+const builderOn = useFeature('briefing.builder')
+const canShare = ref(false)
+const layoutSummary = (blocks: { t: keyof typeof BLOCK_SPECS }[]) => blocks.filter(b => b.t !== 'abschnitt').map(b => BLOCK_SPECS[b.t].name).join(' · ')
+function setDefault(type: EventType, v: string) {
+  if (!set.value) return
+  const d = { ...set.value.layoutDefaults }
+  if (v) d[type] = v
+  else delete d[type]
+  set.value.layoutDefaults = d
+}
+async function shareLayout(i: number) {
+  const l = set.value?.layouts?.[i]
+  if (!l) return
+  busy.value = true
+  try {
+    const r = await $fetch<{ templates: BriefingTemplates }>('/api/admin/briefing-templates')
+    const global = r.templates
+    const list = (global.layouts ??= [])
+    const at = list.findIndex(x => x.name === l.name)
+    if (at >= 0) list[at] = structuredClone(toRaw(l))
+    else list.push(structuredClone(toRaw(l)))
+    await $fetch('/api/admin/briefing-templates', { method: 'PUT', body: { templates: global } })
+    toast.add({ title: `„${l.name}“ steht jetzt allen zur Verfügung.`, color: 'success' })
+  }
+  catch (e) {
+    toast.add({ title: apiError(e).message, color: 'error' })
+  }
+  finally {
+    busy.value = false
+  }
+}
+
 /** Zurücksetzen löscht die Anpassungen: erst nach zweitem Klick */
 const confirmReset = ref(false)
 async function reset() {
@@ -270,6 +310,108 @@ const incomplete = computed(() => {
               + Phasen-Vorlage
             </EuButton>
           </span>
+        </div>
+      </EuCard>
+
+      <EuCard
+        v-if="builderOn"
+        data-testid="briefing-tpl-layouts"
+      >
+        <template #head>
+          <EuLabel>AUFBAU-VORLAGEN (BAUKASTEN)</EuLabel>
+          <FeatureBeta flag="briefing.builder" />
+        </template>
+        <div class="flex flex-col gap-3 p-4">
+          <p class="m-0 text-[13px] text-ink-muted">
+            Aufbau-Vorlagen enthalten nur Reihenfolge, Überschriften und Feldnamen, keine Texte.
+            Neue sicherst du im Briefing-Editor mit „Aufbau als eigene Vorlage sichern“.
+          </p>
+          <div
+            v-for="(l, li) in set.layouts ?? []"
+            :key="li"
+            class="flex flex-col gap-1.5 rounded-md border border-line p-3"
+            data-testid="briefing-tpl-layout"
+          >
+            <div class="flex flex-wrap items-center gap-2">
+              <EuInput
+                v-model="l.name"
+                size="s"
+                maxlength="60"
+                class="min-w-48 flex-1"
+                aria-label="Name der Aufbau-Vorlage"
+              />
+              <EuButton
+                v-if="scope === 'own' && canShare"
+                size="s"
+                variant="accent"
+                :disabled="busy || dirty"
+                :title="dirty ? 'Erst speichern' : undefined"
+                @click="shareLayout(li)"
+              >
+                Für alle freigeben
+              </EuButton>
+              <EuButton
+                size="s"
+                variant="danger"
+                @click="set.layouts!.splice(li, 1)"
+              >
+                Entfernen
+              </EuButton>
+            </div>
+            <p class="m-0 text-[12px] text-ink-muted">
+              {{ l.blocks.length }} Bausteine: {{ layoutSummary(l.blocks) || '–' }}
+            </p>
+          </div>
+          <p
+            v-if="!set.layouts?.length"
+            class="m-0 text-[13px] text-ink-dim"
+          >
+            Noch keine {{ scope === 'own' ? 'eigenen' : 'Aufbau-Vorlagen für alle' }}.
+          </p>
+          <template v-if="scope === 'global'">
+            <EuLabel
+              as="p"
+              class="m-0 mt-2"
+            >
+              STANDARD JE MISSIONSTYP
+            </EuLabel>
+            <p class="m-0 text-[12px] text-ink-muted">
+              Damit startet ein neues, leeres Briefing. Bisherige Briefings öffnen immer als 5-Punkte-Befehl mit ihren Texten.
+            </p>
+            <div class="grid grid-cols-2 gap-3 max-sm:grid-cols-1">
+              <EuField
+                v-for="et in EVENT_TYPES"
+                :key="et.key"
+                :label="et.label"
+              >
+                <EuInput
+                  as="select"
+                  size="s"
+                  :model-value="set.layoutDefaults?.[et.key] ?? ''"
+                  :data-testid="`briefing-tpl-default-${et.key}`"
+                  @update:model-value="(v: string | number | null | undefined) => setDefault(et.key, String(v ?? ''))"
+                >
+                  <option value="">
+                    Eingebaut: {{ BUILTIN_LAYOUT_INFO[DEFAULT_LAYOUT_BY_TYPE[et.key] as keyof typeof BUILTIN_LAYOUT_INFO].name }}
+                  </option>
+                  <option
+                    v-for="k in BUILTIN_LAYOUTS"
+                    :key="k"
+                    :value="k"
+                  >
+                    {{ BUILTIN_LAYOUT_INFO[k].name }}
+                  </option>
+                  <option
+                    v-for="l in set.layouts ?? []"
+                    :key="l.name"
+                    :value="`global:${l.name}`"
+                  >
+                    {{ l.name }}
+                  </option>
+                </EuInput>
+              </EuField>
+            </div>
+          </template>
         </div>
       </EuCard>
 

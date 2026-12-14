@@ -5,7 +5,7 @@
 import { and, asc, count, desc, eq, gte, inArray, isNull, like, loadSlotList, max, or, schema as s } from '@eudef/db'
 import {
   abortHoursFor, abortHoursLabel, autoCloseAt, missionClosed, missionRunning, briefingVars, mapForViewer, canEndEarly, BUDDY_TEAMS, conditionLabel, drillLiable, EVENT_TYPES, type EventType, eventTypeLabel, firmness, groupCategory, groupShortName,
-  hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, plannedHours, radioNets, resolvePlaceholders, SIDES,
+  hasUnlock, hoursText, lockReason, normalizeBriefing, normalizeSchedule, openPlaceholders, scheduleTimes, plannedHours, radioNets, resolvePlaceholders, SIDES,
   slotGate, slotKey, slotsLocked, toBerlin, UNLOCK_LABELS, UNLOCK_SHORT, type UnlockCode, upsPassed, varMap,
   defaultDevice, type GroupDef, hasRadio, isZeusGroup, type ListRadio, normalizeListRadio, parseSlotKey, radioConflicts, radioPlan, type RadioDevice,
   type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole, missionGameserver,
@@ -18,6 +18,8 @@ import { leadGroupsOf, loadRadioDevices } from './radio.ts'
 import { missionSkillsOf } from './skilltree-missions.ts'
 import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
+import { loadPublishedLanding } from './landing.ts'
+import { guestSettings } from './public-mission.ts'
 import { missionImage } from './mission-cover.ts'
 import { listGameservers, missionServerView } from './gameservers.ts'
 import { loadMissionSettings } from './mission-settings.ts'
@@ -593,6 +595,11 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       updatedAt: brief?.updatedAt ?? null,
       /** Lagekarte / Operationsskizze (ME-33) */
       attachments: await listAttachments(db, missionId),
+      /** Baustein „Zeitplan des Abends“ (WUN-62): Ablauf der Mission mit Uhrzeit, nur wenn der Baustein vorkommt */
+      schedule: b.blocks?.some(x => x.t === 'ablauf')
+        ? scheduleTimes(normalizeSchedule(st.m.schedule) ?? guestSettings((await loadPublishedLanding(db)).page).steps, st.m.startsAt, st.m.endsAt)
+            .map(x => ({ time: fmtTime(x.at), title: x.title, text: x.text }))
+        : [],
     },
     unlockShort: UNLOCK_SHORT,
   }

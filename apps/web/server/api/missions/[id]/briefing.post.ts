@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { featureEnabled } from '../../../lib/feature-flags'
 import { saveBriefing } from '../../../lib/mission-actions'
 
 const Body = z.object({ data: z.record(z.string(), z.unknown()) })
@@ -7,6 +8,8 @@ const Body = z.object({ data: z.record(z.string(), z.unknown()) })
 export default defineEventHandler(async (event) => {
   const auth = await requireMember(event)
   const body = await readValidatedBody(event, Body.parse)
-  await runService(() => saveBriefing(useDb(), viewerOf(auth), idParam(event), body.data))
+  const db = useDb()
+  const builder = await featureEnabled(db, 'briefing.builder', { id: auth.memberId, isSuperuser: auth.card.isSuperuser })
+  await runService(() => saveBriefing(db, viewerOf(auth), idParam(event), body.data, new Date(), { builder }))
   return { ok: true }
 })
