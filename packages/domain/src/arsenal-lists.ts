@@ -8,6 +8,7 @@
  * Verantwortlicher es umstellt. Hier nur Regeln ohne Datenbank: Tabellennamen, Namen, Übernahme aus den alten Tabellen.
  */
 import { ARSENAL_CLASSES, type ArsenalClassKey, arsenalTable } from './arsenal.ts'
+import { classnamesFromPaste } from './arsenal-import.ts'
 
 /** v1 = zehn Tabellen Arsenal_<Klasse>, v2 = Waffenklassen, Itemklassen und Arsenal */
 export const ARSENAL_STRUCTURES = ['v1', 'v2'] as const
@@ -90,4 +91,38 @@ export function compareLegacy(oldNames: readonly (string | null)[], newNames: re
   for (const n of names) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n)
   const missing = [...seen].filter(([k]) => !have.has(k)).map(([, n]) => n)
   return { rows: names.length, distinct: seen.size, target: newNames.length, missing }
+}
+
+export interface PastedRow {
+  name: string
+  beschreibung: string | null
+  /** nur wenn die dritte Spalte eine Stufe 0–7 ist */
+  stufe: number | null
+}
+
+/**
+ * Eingefügte Zeilen (Wunsch: „Einfügen aus Sheets“): Mit Tabulatoren je Zeile Name, Beschreibung, Stufe wie aus einer
+ * Tabelle kopiert; ohne Tabulatoren eine Liste von Klassennamen (Komma, Leerzeichen, Zeilen, SQF-Array). Doppelte
+ * (Groß/Klein egal) einmal, die erste gewinnt. Eine Kopfzeile „Waffe/Item/Item_ID/Name/Klassenname“ fällt weg.
+ */
+export function rowsFromPaste(text: string): PastedRow[] {
+  const out: PastedRow[] = []
+  const seen = new Set<string>()
+  const push = (r: PastedRow) => {
+    if (!r.name || seen.has(r.name.toLowerCase())) return
+    seen.add(r.name.toLowerCase())
+    out.push(r)
+  }
+  if (!text.includes('\t')) {
+    for (const name of classnamesFromPaste(text)) push({ name, beschreibung: null, stufe: null })
+    return out
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const cells = line.split('\t').map(c => c.trim())
+    const name = cells[0] ?? ''
+    if (/^(?:waffe|item|item_id|name|klassenname)$/i.test(name)) continue
+    const stage = cells[2] && /^\d$/.test(cells[2]) && Number(cells[2]) <= 7 ? Number(cells[2]) : null
+    push({ name, beschreibung: cells[1] || null, stufe: stage })
+  }
+  return out
 }

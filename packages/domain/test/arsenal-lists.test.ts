@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ARSENAL_DEFAULTS, arsenalSettingsFrom } from '../src/arsenal.ts'
 import {
-  arsenalListTable, compareLegacy, isArsenalName, isArsenalListKind, legacyClassOf, legacyCopySql, legacyTables,
+  arsenalListTable, compareLegacy, isArsenalName, isArsenalListKind, legacyClassOf, legacyCopySql, legacyTables, rowsFromPaste,
 } from '../src/arsenal-lists.ts'
 import { armaKeyColumns, armaListsReady, armaManagedTables, armaSetupPlan, type ArmaTableInfo } from '../src/arsenal-setup.ts'
 
@@ -128,5 +128,19 @@ describe('Arsenal › Tabellen einrichten, Struktur v2', () => {
     expect(armaKeyColumns('p_', 'p_Arsenal_Spieler')).toBeNull()
     expect(armaKeyColumns('p_', 'p_Nutzer')).toEqual(['SteamID'])
     expect(armaManagedTables('p_')).toHaveLength(15)
+  })
+})
+
+describe('Arsenal › Einfügen aus Sheets', () => {
+  it('mit Tabulatoren: Name, Beschreibung, Stufe; Kopfzeile und Doppelte fallen weg', () => {
+    expect(rowsFromPaste('Waffe\tBeschreibung\tStufe\nmuster_rifle\tMuster-Gewehr\t3\nmuster_scope\t\t9\nMUSTER_RIFLE\tdoppelt\t1\n\nprobe_mg\tMG')).toEqual([
+      { name: 'muster_rifle', beschreibung: 'Muster-Gewehr', stufe: 3 },
+      { name: 'muster_scope', beschreibung: null, stufe: null },
+      { name: 'probe_mg', beschreibung: 'MG', stufe: null },
+    ])
+  })
+  it('ohne Tabulatoren: Liste von Klassennamen, auch als SQF-Array', () => {
+    expect(rowsFromPaste('muster_a, muster_b\nmuster_a').map(r => r.name)).toEqual(['muster_a', 'muster_b'])
+    expect(rowsFromPaste('["muster_a","muster_c"]').map(r => r.name)).toEqual(['muster_a', 'muster_c'])
   })
 })
