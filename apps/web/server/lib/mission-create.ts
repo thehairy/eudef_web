@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  approvalIssues, detailsChangeItems, type DetailsSnapshot, type EventType, eventTypeLabel, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
+  approvalIssues, briefingReadingErrors, detailsChangeItems, type DetailsSnapshot, type EventType, eventTypeLabel, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
   defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio,
 } from '@eudef/domain'
@@ -268,6 +268,8 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
         await tx.delete(s.missionApproval).where(eq(s.missionApproval.missionId, id))
       }
       if (input.briefing !== undefined) {
+        const readingErrors = briefingReadingErrors((input.briefing as { reading?: unknown } | null)?.reading)
+        if (readingErrors.length) throw new ServiceError(readingErrors.join(' '), 400)
         const b = normalizeBriefing(input.briefing)
         await tx.insert(s.briefing).values({ missionId: id, data: b as unknown as Record<string, unknown>, updatedById: v.id })
           .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })

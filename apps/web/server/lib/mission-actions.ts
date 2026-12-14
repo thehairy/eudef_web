@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors, briefingIssues,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors, briefingIssues, briefingReadingErrors,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -1057,7 +1057,7 @@ export async function saveBriefing(db: Database, v: Viewer, missionId: number, d
   return withMission(db, missionId, async (c) => {
     const may = canManageMission(c.st, { memberId: v.id, permissions: v.permissions }) || (c.st.m.status === 'ended' && v.permissions.includes('event.edit'))
     if (!may) throw new ServiceError('Briefing bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
-    const mapErrors = briefingMapErrors((data as { map?: unknown } | null)?.map)
+    const mapErrors = [...briefingMapErrors((data as { map?: unknown } | null)?.map), ...briefingReadingErrors((data as { reading?: unknown } | null)?.reading)]
     if (mapErrors.length) throw new ServiceError(mapErrors.join(' '), 400)
     const hasBlocks = Array.isArray((data as { blocks?: unknown } | null)?.blocks)
     if (hasBlocks && !opts.builder) throw new ServiceError('Der Briefing-Baukasten ist für dich noch nicht freigeschaltet.', 403)
