@@ -133,6 +133,13 @@ export const FEATURE_FLAGS = [
     area: 'Punkteshop',
     defaultStage: 'off',
   },
+  {
+    key: 'portal.mobilehead',
+    title: 'Handy: aufgeräumte Kopfleiste',
+    description: 'Unter 900 px Breite stehen oben nur noch Emblem, Seitentitel, Glocke und Menü. Serverstatus, Entwickler/Einsatzportal, Wunsch, Feedback und Credits wandern als Schnellzugriff oben in die ausklappbare Navigation; ein Punkt am Menüknopf zeigt neue Tickets oder eine Störung. Aus: alle Knöpfe wie bisher in der Kopfleiste (bei vielen Knöpfen wird der Titel abgeschnitten).',
+    area: 'Portal',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',

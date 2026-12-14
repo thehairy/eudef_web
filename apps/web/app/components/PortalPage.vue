@@ -7,6 +7,8 @@
  * Superuser sehen davor den Knopf „Entwickler“ ins Entwicklerportal (/entwickler); dort steht statt „Entwickler“
  * „Einsatzportal“ (zurück), Feedback bleibt (merkt sich die Entwicklerseite), der Pfad beginnt mit „ENTWICKLERPORTAL“
  * und statt des Countdowns steht der Deploy-Stand.
+ * Feature-Schalter portal.mobilehead: Auf dem Handy bleibt in der Kopfleiste nur die Glocke; Status, Entwickler, Wunsch,
+ * Feedback und Credits wandern als beschriftete Kacheln in den Schnellzugriff oben in der Navigation (#mobile-quick).
  */
 import { ADMIN_GROUPS, adminGroupOf } from '@eudef/domain'
 
@@ -16,6 +18,8 @@ const { short } = useNextMission()
 const { me } = useAuth()
 const isMember = computed(() => me.value?.state === 'member')
 const wallOn = useFeature('portal.wunschwand')
+/* Handy-Kopfleiste aufgeräumt (portal.mobilehead): Knöpfe als Kacheln in die Navigation statt in die volle Leiste */
+const mobileHead = useFeature('portal.mobilehead')
 const isSuperuser = computed(() => me.value?.state === 'member' && !!me.value.member?.isSuperuser)
 /* Unter 900px wandern Feedback und Glocke in die Kopfleiste des Layouts (neben den Menüknopf) */
 const narrow = ref(false)
@@ -27,10 +31,15 @@ onMounted(() => {
   mq.addEventListener('change', onMq)
 })
 onBeforeUnmount(() => mq?.removeEventListener('change', onMq))
+const quick = computed(() => narrow.value && mobileHead.value && isMember.value)
 const route = useRoute()
 const dev = computed(() => route.path === '/entwickler' || route.path.startsWith('/entwickler/'))
 const hideCountdown = computed(() => props.noCountdown || dev.value)
-const BTN = 'inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0'
+const TILE = 'flex h-11 min-w-0 items-center gap-2.5 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text'
+const BTN_BASE = 'inline-flex h-10 items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium text-ink no-underline hover:border-accent hover:text-accent-text max-[899px]:w-10 max-[899px]:justify-center max-[899px]:px-0'
+const BTN = computed(() => (quick.value ? TILE : BTN_BASE))
+/* Beschriftung: im Schnellzugriff sichtbar, sonst auf dem Handy nur für Screenreader */
+const LABEL = computed(() => (quick.value ? 'truncate' : 'max-[899px]:sr-only'))
 /* Seiten des Adminpanels: Reiter ihres Bereichs unter dem Titel, Pfad „ADMINPANEL / BEREICH“ */
 const adminPage = computed(() => (route.path.startsWith('/portal/admin/') ? route.path.split('/')[3] ?? '' : ''))
 const adminGroup = computed(() => adminGroupOf(adminPage.value))
@@ -106,10 +115,10 @@ const crumb = computed(() => {
         >
           <Teleport
             defer
-            to="#mobile-actions"
+            :to="quick ? '#mobile-quick' : '#mobile-actions'"
             :disabled="!narrow"
           >
-            <StatusHeaderButton />
+            <StatusHeaderButton :tile="quick" />
             <NuxtLink
               v-if="isSuperuser && !dev"
               to="/entwickler"
@@ -129,10 +138,11 @@ const crumb = computed(() => {
                 stroke-linejoin="round"
                 aria-hidden="true"
               ><path d="M16 18l6-6-6-6M8 6l-6 6 6 6" /></svg>
-              <span class="max-[899px]:sr-only">Entwickler</span>
+              <span :class="LABEL">Entwickler</span>
               <span
                 v-if="ticketCount > 0"
-                class="min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-medium text-on-accent max-[899px]:absolute max-[899px]:-top-2 max-[899px]:-right-2"
+                class="min-w-5 rounded-full bg-accent px-1.5 text-center font-mono text-[10px] leading-4.5 font-medium text-on-accent"
+                :class="quick ? 'ml-auto' : 'max-[899px]:absolute max-[899px]:-top-2 max-[899px]:-right-2'"
                 :aria-label="`${ticketCount} neue Tickets`"
                 data-testid="dev-button-count"
               >{{ ticketCount > 99 ? '99+' : ticketCount }}</span>
@@ -155,13 +165,13 @@ const crumb = computed(() => {
                 stroke-linejoin="round"
                 aria-hidden="true"
               ><path d="M3 12l9-9 9 9" /><path d="M5 10v10h14V10" /></svg>
-              <span class="max-[899px]:sr-only">Einsatzportal</span>
+              <span :class="LABEL">Einsatzportal</span>
             </NuxtLink>
-            <!-- Wunschwand (WUN-51); auf dem Handy reichen Menü 09 und die Dashboard-Karte, die Kopfleiste ist dort voll -->
+            <!-- Wunschwand (WUN-51); auf dem Handy ohne portal.mobilehead reichen Menü 09 und die Dashboard-Karte (Kopfleiste voll), mit Schalter steht er im Schnellzugriff -->
             <NuxtLink
               v-if="isMember && !dev && wallOn"
               :to="{ path: '/portal/wunschwand', query: { neu: '' } }"
-              :class="[BTN, 'max-[899px]:hidden']"
+              :class="[BTN, quick ? '' : 'max-[899px]:hidden']"
               title="Wunsch an EUDEF auf die Wunschwand schreiben"
               data-testid="clanwish-button"
             >
@@ -176,7 +186,7 @@ const crumb = computed(() => {
                 stroke-linejoin="round"
                 aria-hidden="true"
               ><path d="M9 18h6M10 22h4" /><path d="M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z" /></svg>
-              <span class="max-[899px]:sr-only">Wunsch</span>
+              <span :class="LABEL">Wunsch</span>
             </NuxtLink>
             <NuxtLink
               :to="{ path: '/portal/feedback', query: route.path === '/portal/feedback' ? {} : { von: route.fullPath } }"
@@ -195,9 +205,15 @@ const crumb = computed(() => {
                 stroke-linejoin="round"
                 aria-hidden="true"
               ><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" /><path d="M8 9h8M8 13h5" /></svg>
-              <span class="max-[899px]:sr-only">Feedback</span>
+              <span :class="LABEL">Feedback</span>
             </NuxtLink>
-            <CreditsBalance />
+            <CreditsBalance :tile="quick" />
+          </Teleport>
+          <Teleport
+            defer
+            to="#mobile-actions"
+            :disabled="!narrow"
+          >
             <NotificationBell />
           </Teleport>
         </div>
@@ -221,7 +237,10 @@ const crumb = computed(() => {
     :disabled="!narrow"
   >
     <template v-if="narrow">
-      <p class="m-0 truncate font-mono text-[10px] tracking-[0.08em] text-ink-dim">
+      <p
+        v-if="crumb !== title.toUpperCase() || !mobileHead"
+        class="m-0 truncate font-mono text-[10px] tracking-[0.08em] text-ink-dim"
+      >
         {{ crumb }}
       </p>
       <h1
