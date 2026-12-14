@@ -1,7 +1,8 @@
 /**
  * Briefing-Textbausteine und Phasen-Vorlagen: ein Satz für alle (Einstellung `briefingTemplates`, Recht
  * `slots.templates`; ohne Eintrag die Demo-Vorgaben) und je Mitglied ein eigener Satz (`member_briefing_template`).
- * Form und Bereinigung in @eudef/domain briefing.ts.
+ * Dazu die Aufbau-Vorlagen des Briefing-Baukastens (`layouts`, WUN-62) und im Satz für alle die Standard-Vorlage je
+ * Missionstyp (`layoutDefaults`). Form und Bereinigung in @eudef/domain briefing.ts und briefing-blocks.ts.
  */
 import { eq, schema as s } from '@eudef/db'
 import { type BriefingTemplates, defaultBriefingTemplates, normalizeBriefingTemplates } from '@eudef/domain'
@@ -20,7 +21,7 @@ export async function saveGlobalBriefingTemplates(db: Db, actor: Actor, value: u
   const templates = normalizeBriefingTemplates(value)
   await db.insert(s.setting).values({ key: BRIEFING_TEMPLATES_KEY, value: templates, updatedById: actor.id })
     .onDuplicateKeyUpdate({ set: { value: templates, updatedById: actor.id } })
-  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'briefing.templates.save', entity: 'setting', entityId: BRIEFING_TEMPLATES_KEY, data: { blocks: templates.blocks.length, phases: templates.phases.length } })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'briefing.templates.save', entity: 'setting', entityId: BRIEFING_TEMPLATES_KEY, data: { blocks: templates.blocks.length, phases: templates.phases.length, layouts: templates.layouts?.length ?? 0 } })
   return { templates, custom: true }
 }
 
@@ -37,8 +38,9 @@ export async function loadOwnBriefingTemplates(db: Db, memberId: number): Promis
 }
 
 export async function saveOwnBriefingTemplates(db: Db, memberId: number, value: unknown): Promise<BriefingTemplates> {
-  const templates = normalizeBriefingTemplates(value)
-  if (!templates.blocks.length && !templates.phases.length) {
+  // Standard je Missionstyp gibt es nur im Satz für alle
+  const { layoutDefaults: _ignored, ...templates } = normalizeBriefingTemplates(value)
+  if (!templates.blocks.length && !templates.phases.length && !templates.layouts?.length) {
     await db.delete(s.memberBriefingTemplate).where(eq(s.memberBriefingTemplate.memberId, memberId))
     return templates
   }

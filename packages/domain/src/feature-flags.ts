@@ -119,6 +119,13 @@ export const FEATURE_FLAGS = [
     area: 'Einsätze',
     defaultStage: 'off',
   },
+  {
+    key: 'briefing.builder',
+    title: 'Briefing-Baukasten',
+    description: 'Briefing aus Bausteinen wie die Landingpage (WUN-62): Bibliothek mit 29 Bausteinen (5-Punkte-Befehl, Einsatzmittel, Zeit & Regeln, Medien, Frei gestalten), eigene Felder in der Einsatzunterstützung (WUN-61), Aufbau-Vorlagen je Missionstyp, Prüfliste und Fahrzeuge aus dem Fahrzeugkatalog (WUN-59; den Katalog unter Missionen › Karten & Loadouts pflegen Admins unabhängig vom Schalter). Aus: Briefing wie bisher; Briefings, die schon im Baukasten gebaut sind, zeigen dann die abgeleiteten 5-Punkte-Felder und lassen sich ohne Schalter nicht bearbeiten.',
+    area: 'Missionen',
+    defaultStage: 'off',
+  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
   {
     key: 'dashboard.recap',

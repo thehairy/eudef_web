@@ -246,7 +246,7 @@ async function discardDraft() {
  * Hochladen wird er angelegt) und gehen beim Veröffentlichen an die Mission. Beim Überarbeiten (?von) gibt es die
  * Mission schon, dort gelten ihre Anlagen direkt.
  */
-type Attachment = { id: number, title: string, url: string, mime?: string, bytes?: number }
+type Attachment = { id: number, ref?: number, title: string, url: string, mime?: string, bytes?: number }
 const attachments = ref<Attachment[]>([])
 async function loadAttachments() {
   if (fromId.value) {
@@ -714,6 +714,7 @@ const briefTeams = computed(() => active.value.filter(g => g.kind !== 'fuehrung'
               :updated-at="null"
               :attachments="attachments"
               :attachments-api="attachmentsApi"
+              :event-type="details.type"
               @update="(b: Briefing) => briefing = b"
               @saved="loadAttachments"
             />

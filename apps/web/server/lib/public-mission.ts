@@ -8,9 +8,10 @@
  */
 import { eq, schema as s } from '@eudef/db'
 import {
-  briefingVars, eventTypeLabel, groupShortName, normalizeBriefing, normalizeSchedule, parseLandingOffset, resolvePlaceholders,
+  blockTexts, blockTitle, briefingVars, eventTypeLabel, groupShortName, isBlockEmpty, normalizeSchedule, parseLandingOffset, resolvePlaceholders,
   missionClosed, missionRunning, scheduleTimes, slotKey, varMap, type LandingPage, type ScheduleStep,
 } from '@eudef/domain'
+import { briefingForViewer, guestViewer } from './briefing-visibility.ts'
 import { missionImage } from './mission-cover.ts'
 import { loadMaster, loadMissionState, memberNames } from './mission-data.ts'
 import type { Db } from './people.ts'
@@ -74,7 +75,8 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
   for (const id of assigned) yes.add(id)
 
   // Platzhalter wie [Karte] auflösen; Funk und (bei ausgeblendeten Rufnamen) Personen bleiben als Platzhalter stehen
-  const b = normalizeBriefing(brief?.data ?? {})
+  // Baukasten (WUN-62): nur Bausteine, die für Gäste freigegeben sind; alte Felder aus diesen neu abgeleitet
+  const { briefing: b } = briefingForViewer(brief?.data ?? {}, guestViewer(st, now))
   const leads: Record<string, string> = {}
   if (settings.showNames) {
     for (const g of st.groups) {
@@ -127,7 +129,15 @@ export async function guestMission(db: Db, missionId: number, page: LandingPage,
     yesCount: yes.size,
     teams,
     steps,
-    briefing: { lage: text(b.feind), auftrag: text(b.auftrag), absicht: text(b.absicht) },
+    briefing: {
+      lage: text(b.feind),
+      auftrag: text(b.auftrag),
+      absicht: text(b.absicht),
+      /** Weitere freigegebene Bausteine als Überschrift + Text (Baukasten, WUN-62) */
+      more: (b.blocks ?? []).filter(x => x.on && !['feind', 'auftrag', 'absicht', 'abschnitt', 'trenner'].includes(x.t) && !isBlockEmpty(x))
+        .map(x => ({ key: x.id, label: blockTitle(x), text: text(blockTexts([{ ...x, d: { ...x.d, title: '', label: '' } }]).join('\n')) }))
+        .filter(x => x.text),
+    },
     /** Vorschaubild der Lagekarte, nur wenn der Zeus es für Gäste freigegeben hat */
     mapPreview: b.map?.guest ? `/api/public/missions/${st.m.id}/map-preview` : null,
   }

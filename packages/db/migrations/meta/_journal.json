@@ -750,6 +750,20 @@
       "when": 1797173302913,
       "tag": "0110_mission_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "5",
+      "when": 1797244303768,
+      "tag": "0111_discord_channel_hash",
+      "breakpoints": true
+    },
+    {
+      "idx": 112,
+      "version": "5",
+      "when": 1797247637550,
+      "tag": "0112_catalog_vehicle",
+      "breakpoints": true
     }
   ]
 }

@@ -1,0 +1,1 @@
+ALTER TABLE `discord_mission` ADD `channel_hash` varchar(64);

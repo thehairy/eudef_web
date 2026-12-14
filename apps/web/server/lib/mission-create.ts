@@ -4,7 +4,7 @@
  */
 import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  approvalIssues, briefingReadingErrors, type EventType, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
+  approvalIssues, briefingReadingErrors, detailsChangeItems, type DetailsSnapshot, type EventType, eventTypeLabel, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
   defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio,
 } from '@eudef/domain'
@@ -331,6 +331,49 @@ function isEventNoClash(e: unknown): boolean {
   return false
 }
 
+const WHEN = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })
+const when = (d: Date | null | undefined) => d ? `${WHEN.format(d).replace(',', '')} Uhr` : ''
+
+/** Anzeigestand der Event-Details für das Protokoll (WUN-63), Felder in Formular-Reihenfolge */
+async function detailsSnapshot(tx: Tx, missionId: number): Promise<DetailsSnapshot> {
+  const [m] = await tx.select().from(s.mission).where(eq(s.mission.id, missionId))
+  if (!m) return []
+  const [map] = m.mapId ? await tx.select({ name: s.catalogMap.name }).from(s.catalogMap).where(eq(s.catalogMap.id, m.mapId)) : []
+  const [loadout] = m.loadoutId ? await tx.select({ name: s.catalogLoadout.name }).from(s.catalogLoadout).where(eq(s.catalogLoadout.id, m.loadoutId)) : []
+  const [server] = m.gameServerId ? await tx.select({ name: s.gameServer.name }).from(s.gameServer).where(eq(s.gameServer.id, m.gameServerId)) : []
+  const ups = await tx.select().from(s.missionUptier).where(eq(s.missionUptier.missionId, missionId))
+  const dlcs = await tx.select({ name: s.catalogDlc.name }).from(s.missionDlc).innerJoin(s.catalogDlc, eq(s.catalogDlc.id, s.missionDlc.dlcId))
+    .where(eq(s.missionDlc.missionId, missionId))
+  const [tr] = await tx.select({ area: s.area.name, trainer: s.member.callsign, contents: s.missionTraining.contents }).from(s.missionTraining)
+    .innerJoin(s.area, eq(s.area.id, s.missionTraining.areaId)).leftJoin(s.member, eq(s.member.id, s.missionTraining.trainerId))
+    .where(eq(s.missionTraining.missionId, missionId))
+  const skills = await tx.select({ name: s.missionSkill.lmsName }).from(s.missionSkill).where(eq(s.missionSkill.missionId, missionId)).orderBy(asc(s.missionSkill.sort))
+  const up = (n: number) => when(ups.find(u => u.stage === n)?.at)
+  const sched = m.schedule ? m.schedule.map(x => `${x.at} ${x.title}`.trim()).join(' · ') || 'leer' : 'Standard'
+  return [
+    ['Art', eventTypeLabel(m.type)],
+    ['Titel', m.title],
+    ['Beginn', when(m.startsAt)],
+    ['Ende', when(m.endsAt)],
+    ['1st UP', up(1)],
+    ['2nd UP', up(2)],
+    ['Anmeldung öffnet', m.signupOpensAt ? when(m.signupOpensAt) : 'sofort'],
+    ['Karte', map?.name ?? m.mapName],
+    ['Loadout', loadout?.name ?? ''],
+    ['DLCs', dlcs.map(d => d.name).sort((a, b) => a.localeCompare(b, 'de')).join(', ')],
+    ['Modset', m.modsetVersion || 'immer aktuell'],
+    ['Gameserver', server?.name ?? 'Standard'],
+    ['Ausbildungsbereich', tr?.area ?? ''],
+    ['Ausbilder', tr?.trainer ?? ''],
+    ['Ausbildungsinhalte', (tr?.contents ?? []).join(', ')],
+    ['Skilltree-Skills', skills.map(x => x.name).join(', ')],
+    ['Ablauf', sched],
+    ['Hinweis Ankündigung', m.announceNote],
+    ['Erinnerung 1st UP', m.reminderNote],
+    ['Erinnerung 2nd UP', m.reminder2Note],
+  ]
+}
+
 /** Event-Details bearbeiten (ME-22): Zeus, Missionsbauer, „Alle Missionen verwalten“; nach dem AAR „Events nachbearbeiten“ */
 export async function updateDetails(db: Database, v: Viewer, missionId: number, input: MissionDetailsInput, now = new Date()) {
   const d = dates(input, await loadMissionSettings(db))
@@ -346,6 +389,7 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
     // Typ unverändert lassen geht immer; wechseln nur auf einen Typ, den man auch anlegen darf
     if (input.type !== m.type) assertMissionType(v, input.type)
     await validRefs(tx, input, m.gameServerId)
+    const before = await detailsSnapshot(tx, missionId)
     await tx.update(s.mission).set({
       type: input.type,
       title: input.title.trim().slice(0, 255),
@@ -367,7 +411,9 @@ export async function updateDetails(db: Database, v: Viewer, missionId: number, 
     }).where(eq(s.mission.id, missionId))
     await writeDetails(tx, missionId, input)
     await writeUps(tx, missionId, d.up1, d.up2)
-    await tx.insert(s.missionLog).values({ missionId, kind: 'details', text: `${v.callsign} hat die Event-Details geändert.`, actorId: v.id, at: now })
+    // WUN-63: das Protokoll nennt, was sich geändert hat (alt → neu); ohne Änderung kein Eintrag
+    const items = detailsChangeItems(before, await detailsSnapshot(tx, missionId))
+    if (items.length) await tx.insert(s.missionLog).values({ missionId, kind: 'details', text: `${v.callsign} hat die Event-Details geändert:`, items, actorId: v.id, at: now })
   })
 }
 

@@ -1,3 +1,5 @@
+import { type BriefingBlock, type BriefingLayout, blockTexts, deriveLegacy, normalizeBlocks, normalizeLayoutDefaults, normalizeLayouts } from './briefing-blocks.ts'
+import type { EventType } from './event.ts'
 import type { RadioPlanNet } from './radio.ts'
 import { type BriefingMap, normalizeBriefingMap, normalizeMapPhase } from './tacmap.ts'
 import { type GroupDef, groupCategory, groupShortName } from './types.ts'
@@ -29,6 +31,11 @@ export interface Briefing {
   radio?: Record<string, string>
   /** Lagekarte aus PLANOPS */
   map?: BriefingMap
+  /**
+   * Briefing-Baukasten (WUN-62): Bausteine in eigener Reihenfolge. Wenn gesetzt, sind die Textfelder, Phasen und
+   * Aufträge oben daraus abgeleitet (deriveLegacy) und werden beim Speichern überschrieben.
+   */
+  blocks?: BriefingBlock[]
   /** Further Reading (WUN-60): weiterführende Links, nur auf erlaubte Seiten */
   reading?: BriefingLink[]
 }
@@ -124,6 +131,17 @@ export function normalizeBriefing(v: unknown): Briefing {
   if (map) b.map = map
   const reading = normalizeReading(o.reading)
   if (reading.length) b.reading = reading
+  if (Array.isArray(o.blocks)) {
+    const blocks = normalizeBlocks(o.blocks)
+    const legacy = deriveLegacy(blocks)
+    for (const k of BRIEFING_TEXT_FIELDS) {
+      if (legacy[k]) b[k] = legacy[k]
+      else delete b[k]
+    }
+    b.phasen = legacy.phasen
+    b.tasks = legacy.tasks
+    b.blocks = blocks
+  }
   return b
 }
 
@@ -192,6 +210,7 @@ export function varMap(groups: readonly BriefingVarGroup[]): { values: Map<strin
 
 /** Alle Freitexte eines Briefings */
 export function briefingTexts(b: Briefing): string[] {
+  if (b.blocks) return blockTexts(b.blocks)
   const out: string[] = BRIEFING_TEXT_FIELDS.map(k => b[k] ?? '')
   for (const p of b.phasen ?? []) out.push(p.name, p.trigger, p.text)
   out.push(...Object.values(b.tasks ?? {}))
@@ -239,7 +258,14 @@ export function radioNets(groups: readonly GroupDef[], b: Briefing, defaultRadio
 export type BriefingTextField = typeof BRIEFING_TEXT_FIELDS[number]
 export interface BriefingBlockTemplate { field: BriefingTextField, label: string, text: string }
 export interface BriefingPhaseTemplate { name: string, phases: BriefingPhase[] }
-export interface BriefingTemplates { blocks: BriefingBlockTemplate[], phases: BriefingPhaseTemplate[] }
+export interface BriefingTemplates {
+  blocks: BriefingBlockTemplate[]
+  phases: BriefingPhaseTemplate[]
+  /** Aufbau-Vorlagen des Baukastens (WUN-62), nur Aufbau ohne Texte */
+  layouts?: BriefingLayout[]
+  /** Nur im Satz „für alle“: Standard-Vorlage je Missionstyp („opord“ oder „global:<Name>“) */
+  layoutDefaults?: Partial<Record<EventType, string>>
+}
 
 /** Feldnamen für Verwaltung und Editor */
 export const BRIEFING_FIELD_LABELS: Record<BriefingTextField, string> = {
@@ -280,7 +306,9 @@ export function normalizeBriefingTemplates(v: unknown): BriefingTemplates {
     if (name && list.length) phases.push({ name, phases: list })
     if (phases.length >= L.phaseTemplates) break
   }
-  return { blocks, phases }
+  const layouts = normalizeLayouts(o.layouts)
+  const layoutDefaults = normalizeLayoutDefaults(o.layoutDefaults)
+  return { blocks, phases, ...(layouts.length ? { layouts } : {}), ...(Object.keys(layoutDefaults).length ? { layoutDefaults } : {}) }
 }
 
 /** Vorgaben aus der Demo, solange im Adminpanel nichts gespeichert ist */

@@ -122,7 +122,8 @@ export async function requireBriefingEdit(db: Db, v: Viewer, missionId: number) 
 
 /** Anlagen einer Mission ohne Bilddaten, mit Adresse zum Laden */
 export async function listAttachments(db: Db, missionId: number) {
-  const rows = await db.select({ id: s.briefingAttachment.id, title: s.briefingAttachment.title, mime: s.upload.mime, bytes: s.upload.bytes, createdAt: s.briefingAttachment.createdAt })
+  // ref = Upload-ID: bleibt bei der Übernahme aus dem Entwurf gleich, darauf verweisen Bild-Bausteine (WUN-62)
+  const rows = await db.select({ id: s.briefingAttachment.id, ref: s.briefingAttachment.uploadId, title: s.briefingAttachment.title, mime: s.upload.mime, bytes: s.upload.bytes, createdAt: s.briefingAttachment.createdAt })
     .from(s.briefingAttachment).innerJoin(s.upload, eq(s.upload.id, s.briefingAttachment.uploadId)).where(eq(s.briefingAttachment.missionId, missionId)).orderBy(asc(s.briefingAttachment.sort), asc(s.briefingAttachment.id))
   return rows.map(r => ({ ...r, url: `/api/missions/${missionId}/attachments/${r.id}` }))
 }
@@ -153,7 +154,7 @@ export async function loadAttachment(db: Db, missionId: number, attachmentId: nu
   const [r] = await db.select({ uploadId: s.briefingAttachment.uploadId, title: s.briefingAttachment.title })
     .from(s.briefingAttachment).where(and(eq(s.briefingAttachment.id, attachmentId), eq(s.briefingAttachment.missionId, missionId)))
   const file = r ? await loadUpload(db, r.uploadId) : null
-  return r && file ? { ...file, title: r.title } : null
+  return r && file ? { ...file, title: r.title, ref: r.uploadId } : null
 }
 
 /*
@@ -168,7 +169,7 @@ async function requireOwnDraft(db: Db, memberId: number, draftId: number) {
 
 export async function listDraftAttachments(db: Db, memberId: number, draftId: number) {
   await requireOwnDraft(db, memberId, draftId)
-  const rows = await db.select({ id: s.missionDraftAttachment.id, title: s.missionDraftAttachment.title, mime: s.upload.mime, bytes: s.upload.bytes, createdAt: s.missionDraftAttachment.createdAt })
+  const rows = await db.select({ id: s.missionDraftAttachment.id, ref: s.missionDraftAttachment.uploadId, title: s.missionDraftAttachment.title, mime: s.upload.mime, bytes: s.upload.bytes, createdAt: s.missionDraftAttachment.createdAt })
     .from(s.missionDraftAttachment).innerJoin(s.upload, eq(s.upload.id, s.missionDraftAttachment.uploadId))
     .where(eq(s.missionDraftAttachment.draftId, draftId)).orderBy(asc(s.missionDraftAttachment.sort), asc(s.missionDraftAttachment.id))
   return rows.map(r => ({ ...r, url: `/api/mission-drafts/${draftId}/attachments/${r.id}` }))
