@@ -33,21 +33,30 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-type Tab = 'klassen' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+type Tab = 'klassen' | 'waffen' | 'items' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+/* Neue Struktur (umgestellt): Waffenklassen und Itemklassen als eigene Tabellen statt zehn Tabellen je Waffenklasse */
+const v2 = computed(() => data.value?.settings.structure === 'v2')
 const TABS = computed(() => [
-  { key: 'klassen' as const, label: 'Waffenklassen' },
+  ...(v2.value
+    ? [{ key: 'waffen' as const, label: 'Waffenklassen' }, { key: 'items' as const, label: 'Itemklassen' }]
+    : [{ key: 'klassen' as const, label: 'Waffenklassen' }]),
   { key: 'spieler' as const, label: 'Spieler-Items' },
   { key: 'nutzer' as const, label: 'Nutzer' },
   { key: 'raenge' as const, label: 'Ränge & Stufen' },
   { key: 'abgleich' as const, label: 'Verbindung & Abgleich' },
-  ...(data.value?.isSuperuser ? [{ key: 'import' as const, label: 'Import' }] : []),
+  ...(data.value?.isSuperuser && !v2.value ? [{ key: 'import' as const, label: 'Import' }] : []),
 ])
 /* Reiter in der Adresse (?reiter=), damit Neuladen ihn behält; ohne eingerichtete Tabellen zuerst die Verbindung */
 const route = useRoute()
 const router = useRouter()
 const ready = computed(() => data.value?.db.state === 'ok' && data.value.db.plan.classesReady)
 const fromQuery = String(route.query.reiter ?? '')
-const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Tab : ready.value ? 'klassen' : 'abgleich')
+const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Tab : ready.value ? (v2.value ? 'waffen' : 'klassen') : 'abgleich')
+/* Nach Umstellen oder Zurück: Reiter, die es nicht mehr gibt, auf den passenden umlenken */
+watch(TABS, (list) => {
+  if (list.some(t => t.key === tab.value)) return
+  tab.value = tab.value === 'klassen' ? 'waffen' : tab.value === 'waffen' || tab.value === 'items' ? 'klassen' : 'abgleich'
+})
 watch(tab, t => router.replace({ query: { ...route.query, reiter: t } }))
 
 /* Verbindung (Superuser) */
@@ -154,6 +163,13 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
 
       <ArsenalClasses
         v-if="tab === 'klassen'"
+        :can-edit="data.canEdit"
+        :stage-names="data.settings.stageNames"
+      />
+      <ArsenalList
+        v-else-if="tab === 'waffen' || tab === 'items'"
+        :key="tab"
+        :kind="tab === 'waffen' ? 'weapons' : 'items'"
         :can-edit="data.canEdit"
         :stage-names="data.settings.stageNames"
       />

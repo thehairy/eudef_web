@@ -1,0 +1,147 @@
+/**
+ * Neue Arsenal-Struktur gegen MySQL (lib/arsenal-lists.ts): Waffenklassen, Itemklassen und Arsenal mit eigenem Präfix
+ * in der Test-Datenbank. Geprüft: Übersicht je Klasse, Filter (mehrere Klassen, Suche, Stufe, Doppelte, Arsenal),
+ * Sortierung, Einfügen mit Doppelten, Ändern und Klassenwechsel, Sammelaktionen, Klasse umbenennen/kopieren/löschen,
+ * Zuordnung im Arsenal. Ohne DATABASE_URL übersprungen. Nur erfundene Klassennamen, Arsenale MB_Alpha/MB_Bravo.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createDb, eq, inArray, schema as s } from '@eudef/db'
+import { ARSENAL_DEFAULTS, armaManagedTables, type ArsenalSettings } from '@eudef/domain'
+import { runArmaSetup } from '../../server/lib/arma-sync.ts'
+import {
+  addListRows, bulkListRows, changeListGroup, listOverview, listRows, splitZuordnung, updateListRow,
+} from '../../server/lib/arsenal-lists.ts'
+import type { ArmaCtx } from '../../server/lib/arsenal-tables.ts'
+
+const url = process.env.DATABASE_URL
+
+describe('Zuordnung lesen', () => {
+  it('Komma trennt, Leerzeichen und Doppelte fallen weg', () => {
+    expect(splitZuordnung(' MB_Alpha, MB_Bravo,,mb_alpha ,Basis')).toEqual(['MB_Alpha', 'MB_Bravo', 'Basis'])
+    expect(splitZuordnung(null)).toEqual([])
+  })
+})
+
+describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, () => {
+  const { db, pool } = createDb({ url: url ?? '', connectionLimit: 4 })
+  const tag = `al${Date.now().toString(36)}`
+  const prefix = `t${tag}_`
+  const settings: ArsenalSettings = { ...ARSENAL_DEFAULTS, prefix, structure: 'v2' }
+  const ctx: ArmaCtx = { settings, pool }
+  const actor = { id: 0, callsign: `${tag}-Waffenwart` }
+  const ids: Record<string, number> = {}
+  const idOf = async (kind: 'weapons' | 'items' | 'loadouts', name: string, group?: string) => {
+    const r = await listRows(ctx, kind, { q: name, groups: group ? [group] : [] })
+    return r.rows.find(x => x.name === name)!.id
+  }
+
+  beforeAll(async () => {
+    ids.career = (await db.insert(s.career).values({ name: `${tag} Laufbahn` }))[0].insertId
+    ids.member = (await db.insert(s.member).values({ callsign: `${tag}-Muster`, careerId: ids.career }))[0].insertId
+    actor.id = ids.member
+    const setup = await runArmaSetup(db, actor, pool, settings)
+    expect(setup.failed).toBeNull()
+  })
+
+  afterAll(async () => {
+    const tables = armaManagedTables(prefix)
+    for (const t of tables) await pool.query(`DROP TABLE IF EXISTS \`${t}\``)
+    await db.delete(s.auditLog).where(inArray(s.auditLog.entityId, [...tables, prefix, 'arma']))
+    if (ids.member) {
+      await db.delete(s.auditLog).where(eq(s.auditLog.actorId, ids.member))
+      await db.delete(s.member).where(eq(s.member.id, ids.member))
+    }
+    if (ids.career) await db.delete(s.career).where(eq(s.career.id, ids.career))
+    await pool.end()
+  })
+
+  it('Waffenklassen: einfügen, Doppelte je Klasse überspringen, Übersicht, Filter, Sortierung', async () => {
+    expect(await addListRows(db, ctx, actor, 'weapons', 'Standard', [
+      { name: 'muster_rifle', beschreibung: 'Muster-Gewehr', stufe: 2 },
+      { name: 'muster_scope', stufe: 0 },
+      { name: 'MUSTER_RIFLE', stufe: 5 },
+    ])).toEqual({ added: 2, skipped: ['MUSTER_RIFLE'] })
+    expect(await addListRows(db, ctx, actor, 'weapons', 'DMR', [{ name: 'muster_rifle', stufe: 6 }, { name: 'probe_dmr', stufe: 7 }])).toEqual({ added: 2, skipped: [] })
+    await expect(addListRows(db, ctx, actor, 'weapons', 'Neue Klasse', [{ name: 'x', stufe: 0 }])).rejects.toThrow('kein gültiger Name')
+    await expect(addListRows(db, ctx, actor, 'weapons', 'DMR', [{ name: 'mit leer', stufe: 0 }])).rejects.toThrow('kein gültiger Klassenname')
+
+    const ov = await listOverview(ctx, 'weapons')
+    expect(ov.groups).toEqual([{ name: 'DMR', count: 2 }, { name: 'Standard', count: 2 }])
+    expect(ov.hasStage).toBe(true)
+
+    const all = await listRows(ctx, 'weapons', {})
+    expect(all.total).toBe(4)
+    expect(all.rows.find(r => r.group === 'Standard' && r.name === 'muster_rifle')).toMatchObject({ beschreibung: 'Muster-Gewehr', stufe: 2, alsoIn: ['DMR'], createdBy: actor.callsign })
+    expect((await listRows(ctx, 'weapons', { groups: ['DMR'] })).rows.map(r => r.name)).toEqual(['muster_rifle', 'probe_dmr'])
+    expect((await listRows(ctx, 'weapons', { stage: 7 })).rows.map(r => r.name)).toEqual(['probe_dmr'])
+    expect((await listRows(ctx, 'weapons', { dup: true })).rows.map(r => r.group)).toEqual(['DMR', 'Standard'])
+    expect((await listRows(ctx, 'weapons', { q: 'gewehr' })).rows.map(r => r.name)).toEqual(['muster_rifle'])
+    expect((await listRows(ctx, 'weapons', { sort: 'stage', desc: true })).rows.map(r => r.stufe)).toEqual([7, 6, 2, 0])
+    expect((await listRows(ctx, 'weapons', { sort: 'name' })).rows.map(r => r.name)).toEqual(['muster_rifle', 'muster_rifle', 'muster_scope', 'probe_dmr'])
+  })
+
+  it('Zeile ändern und Klasse wechseln, Doppelte abgelehnt', async () => {
+    const scope = await idOf('weapons', 'muster_scope', 'Standard')
+    await updateListRow(db, ctx, actor, 'weapons', scope, { beschreibung: 'Zielfernrohr', stufe: 3 })
+    expect((await listRows(ctx, 'weapons', { q: 'muster_scope' })).rows[0]).toMatchObject({ beschreibung: 'Zielfernrohr', stufe: 3, updatedBy: actor.callsign })
+    const rifle = await idOf('weapons', 'muster_rifle', 'Standard')
+    await expect(updateListRow(db, ctx, actor, 'weapons', rifle, { group: 'DMR' })).rejects.toThrow('gibt es in DMR schon')
+    await updateListRow(db, ctx, actor, 'weapons', scope, { group: 'Sniper' })
+    expect((await listOverview(ctx, 'weapons')).groups.map(g => g.name)).toEqual(['DMR', 'Sniper', 'Standard'])
+  })
+
+  it('Sammelaktionen: Stufe, verschieben, kopieren mit Doppelten, löschen', async () => {
+    const ids2 = (await listRows(ctx, 'weapons', { groups: ['DMR'] })).rows.map(r => r.id)
+    expect(await bulkListRows(db, ctx, actor, 'weapons', ids2, { action: 'stage', stufe: 4 })).toMatchObject({ changed: 2 })
+    expect((await listRows(ctx, 'weapons', { groups: ['DMR'] })).rows.every(r => r.stufe === 4)).toBe(true)
+    // nach Standard kopieren: muster_rifle gibt es dort schon
+    expect(await bulkListRows(db, ctx, actor, 'weapons', ids2, { action: 'copy', group: 'Standard' })).toEqual({ changed: 1, skipped: ['muster_rifle'] })
+    expect((await listRows(ctx, 'weapons', { groups: ['Standard'] })).rows.map(r => [r.name, r.stufe])).toEqual([['muster_rifle', 2], ['probe_dmr', 4]])
+    // verschieben nach LAT
+    expect(await bulkListRows(db, ctx, actor, 'weapons', ids2, { action: 'move', group: 'LAT' })).toMatchObject({ changed: 2 })
+    expect((await listOverview(ctx, 'weapons')).groups.find(g => g.name === 'DMR')).toBeUndefined()
+    expect(await bulkListRows(db, ctx, actor, 'weapons', ids2, { action: 'delete' })).toMatchObject({ changed: 2 })
+    expect((await listOverview(ctx, 'weapons')).total).toBe(3)
+  })
+
+  it('Klasse umbenennen, kopieren, löschen', async () => {
+    await expect(changeListGroup(db, ctx, actor, 'weapons', 'Standard', { action: 'rename', to: 'Sniper' })).rejects.toThrow('gibt es schon')
+    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Standard', { action: 'copy', to: 'Kompakt1' })).toEqual({ changed: 2 })
+    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt1', { action: 'copy', to: 'Standard' })).toEqual({ changed: 0 })
+    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt1', { action: 'rename', to: 'Kompakt3' })).toEqual({ changed: 2 })
+    const k3 = (await listRows(ctx, 'weapons', { groups: ['Kompakt3'] })).rows
+    expect(k3.map(r => [r.name, r.stufe])).toEqual([['muster_rifle', 2], ['probe_dmr', 4]])
+    expect(await changeListGroup(db, ctx, actor, 'weapons', 'Kompakt3', { action: 'delete' })).toEqual({ changed: 2 })
+    await expect(changeListGroup(db, ctx, actor, 'weapons', 'Kompakt3', { action: 'delete' })).rejects.toThrow('keine Zeilen')
+  })
+
+  it('Itemklassen: ohne Stufe, gleiche Items in verschiedenen Klassen', async () => {
+    expect(await addListRows(db, ctx, actor, 'items', 'Items_DMR', [{ name: 'probe_kit', beschreibung: 'Werkzeug' }, { name: 'probe_map' }])).toMatchObject({ added: 2 })
+    expect(await addListRows(db, ctx, actor, 'items', 'Attire_DMR', [{ name: 'probe_kit' }])).toMatchObject({ added: 1 })
+    const r = await listRows(ctx, 'items', { q: 'probe_kit' })
+    expect(r.hasStage).toBe(false)
+    expect(r.rows.map(x => [x.group, x.stufe, x.alsoIn])).toEqual([['Attire_DMR', null, ['Items_DMR']], ['Items_DMR', null, ['Attire_DMR']]])
+  })
+
+  it('Arsenal: Item_ID eindeutig, Zuordnung filtern und per Sammelaktion ändern', async () => {
+    expect(await addListRows(db, ctx, actor, 'loadouts', 'Grenades', [
+      { name: 'probe_grenade', zuordnung: ['MB_Alpha'] },
+      { name: 'probe_smoke', zuordnung: ['MB_Alpha', 'MB_Bravo'] },
+    ])).toMatchObject({ added: 2 })
+    expect(await addListRows(db, ctx, actor, 'loadouts', 'Weapons', [{ name: 'PROBE_GRENADE' }, { name: 'probe_launcher' }])).toEqual({ added: 1, skipped: ['PROBE_GRENADE'] })
+    await expect(addListRows(db, ctx, actor, 'loadouts', 'Weapons', [{ name: 'probe_x', zuordnung: ['MB Alpha'] }])).rejects.toThrow('kein gültiger Arsenal-Name')
+    expect((await listRows(ctx, 'loadouts', { loadout: 'MB_Bravo' })).rows.map(r => r.name)).toEqual(['probe_smoke'])
+    expect((await listRows(ctx, 'loadouts', { loadout: '-' })).rows.map(r => r.name)).toEqual(['probe_launcher'])
+    expect((await listRows(ctx, 'loadouts', { q: 'mb_bravo' })).rows.map(r => r.name)).toEqual(['probe_smoke'])
+
+    const all = (await listRows(ctx, 'loadouts', {})).rows.map(r => r.id)
+    expect(await bulkListRows(db, ctx, actor, 'loadouts', all, { action: 'loadout-add', loadout: 'MB_Bravo' })).toMatchObject({ changed: 2 })
+    expect((await listRows(ctx, 'loadouts', { loadout: 'MB_Bravo' })).total).toBe(3)
+    expect(await bulkListRows(db, ctx, actor, 'loadouts', all, { action: 'loadout-remove', loadout: 'MB_Alpha' })).toMatchObject({ changed: 2 })
+    const rows = (await listRows(ctx, 'loadouts', { sort: 'name' })).rows
+    expect(rows.map(r => [r.name, r.zuordnung])).toEqual([['probe_grenade', ['MB_Bravo']], ['probe_launcher', ['MB_Bravo']], ['probe_smoke', ['MB_Bravo']]])
+    await expect(bulkListRows(db, ctx, actor, 'loadouts', all, { action: 'copy', group: 'Weapons' })).rejects.toThrow('kopieren geht hier nicht')
+    await updateListRow(db, ctx, actor, 'loadouts', rows[0]!.id, { group: 'Weapons', zuordnung: [] })
+    expect((await listRows(ctx, 'loadouts', { loadout: '-' })).rows.map(r => [r.name, r.group])).toEqual([['probe_grenade', 'Weapons']])
+  })
+})
