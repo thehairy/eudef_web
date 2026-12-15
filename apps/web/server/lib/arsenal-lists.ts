@@ -18,6 +18,7 @@ import type { ArmaCtx } from './arsenal-tables.ts'
 import type { FeatureViewerRef } from './feature-flags.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
+import { renameArsenalRoleRefs } from './arsenal-roles.ts'
 import { forgetWeaponClasses, renameWeaponClassRefs, type WeaponClassUsage } from './weapon-classes.ts'
 
 export const LIST_PAGE_SIZE = 100
@@ -465,6 +466,7 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
     if (!Number(n)) throw new ServiceError(`${group} hat keine Zeilen.`, 404)
     let changed: number
     let refs: WeaponClassUsage | null = null
+    let roles = 0
     if (op.action === 'delete') {
       changed = (await armaExec(pool, `DELETE FROM ${t} WHERE ${q(spec.group)} = ?`, [group])).affectedRows
     }
@@ -475,6 +477,8 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
         if (Number(m)) throw new ServiceError(`${op.to} gibt es schon. Zum Zusammenlegen die Zeilen markieren und verschieben.`, 409)
         changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ? WHERE ${q(spec.group)} = ?`, [op.to, group])).affectedRows
         if (kind === 'weapons') refs = await renameWeaponClassRefs(db, pool, settings, group, op.to)
+        // Arsenale je Rolle ziehen mit (Waffen- und Itemklassen)
+        if (kind !== 'loadouts') roles = await renameArsenalRoleRefs(db, actor, kind, group, op.to)
       }
       else {
         if (!spec.perGroup) throw new ServiceError('Im Arsenal steht jedes Item nur einmal; kopieren geht hier nicht.', 400)
@@ -488,8 +492,8 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
         changed = Number(k) - before
       }
     }
-    await audit(db, actor, `arsenal.list.group.${op.action}`, spec.table, { group, ...op, count: changed, ...(refs ? { refs } : {}) })
-    return refs ? { changed, refs } : { changed }
+    await audit(db, actor, `arsenal.list.group.${op.action}`, spec.table, { group, ...op, count: changed, ...(refs ? { refs } : {}), ...(roles ? { roles } : {}) })
+    return { changed, ...(refs ? { refs } : {}), ...(roles ? { roles } : {}) }
   })
 }
 

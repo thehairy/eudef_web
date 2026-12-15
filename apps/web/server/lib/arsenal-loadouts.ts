@@ -10,6 +10,7 @@ import { eq, schema as s } from '@eudef/db'
 import { ARSENAL_LISTS, ARSENAL_NAME_MAX, arsenalListTable, isArsenalName } from '@eudef/domain'
 import { armaErrorText, armaExec, armaId as q, armaRows } from './arma-sync.ts'
 import { splitZuordnung } from './arsenal-lists.ts'
+import { renameArsenalRoleRefs } from './arsenal-roles.ts'
 import type { ArmaCtx } from './arsenal-tables.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
@@ -175,6 +176,8 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
   const next = list.filter(e => op.action === 'copy' || lower(e.name) !== lower(name))
   if (op.action !== 'delete') next.push({ name: op.to, note: hit?.note ?? '' })
   await saveLoadoutList(db, actor, next)
+  // „Für alle Rollen“ nennt Arsenale beim Namen: Umbenennen zieht mit
+  if (op.action === 'rename') await renameArsenalRoleRefs(db, actor, 'arsenals', name, op.to)
   await audit(db, actor, `arsenal.loadout.${op.action}`, table, { name, ...op, rows: changed })
   return { changed }
 }
