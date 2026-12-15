@@ -58,7 +58,7 @@ test.describe('05.3 Arsenal', () => {
     await expect(card).toContainText('E2E-Schütze')
     await expect(card).toContainText('Standard')
     await expect(card).toContainText('EH')
-    await expect(card).toContainText('Meine')
+    await expect(card).toContainText('MEINE')
 
     // Schublade: Waffenklasse und Items der Rolle, Esc schließt
     await mine.click()

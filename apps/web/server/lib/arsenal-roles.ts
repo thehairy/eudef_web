@@ -7,7 +7,7 @@
  */
 import { and, eq, schema as s } from '@eudef/db'
 import {
-  ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_ROLE_NOTE_MAX, ARSENAL_ROLES_KEY, type ArsenalRoleKind, arsenalListTable, type ArsenalRolesAll,
+  ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_MAX_STAGE, ARSENAL_ROLE_NOTE_MAX, ARSENAL_ROLES_KEY, type ArsenalRoleKind, arsenalListTable, type ArsenalRolesAll,
   arsenalRolesFrom, type ArsenalRolesSetting, arsenalRolesValue, arsenalSameProblem, type ArsenalSettings, arsenalStageFor, arsenalUserTable,
   cleanClassList, effectiveRoleArsenal, isArsenalName, rankNumberOf, renameArsenalRoleClass,
 } from '@eudef/domain'
@@ -218,6 +218,11 @@ export async function memberArsenal(db: Db, env: ArmaEnv | null, memberId: numbe
     }
   }
   const effective = custom ?? portalNumber
+  // Ab welchem Rang ist alles frei? Niedrigster Rang mit Zahl ≥ 7 (bei gleicher Zahl der in der Rangtabelle frühere)
+  const top = (await db.select({ name: s.rank.name, abbr: s.rank.abbr, sort: s.rank.sort }).from(s.rank))
+    .map(r => ({ name: r.name, sort: r.sort, n: rankNumberOf(r, settings.rankNumbers) }))
+    .filter((r): r is { name: string, sort: number, n: number } => r.n !== null && r.n >= ARSENAL_MAX_STAGE)
+    .sort((a, b) => a.n - b.n || a.sort - b.sort)[0]
 
   // Eigene Rollen laut Slotfreigaben (wirksame Stufe frei, 1st oder 2nd UP; mit Sanktionen von heute)
   const unlock = await loadUnlockCodes(db, master, [memberId], { at: now })
@@ -230,6 +235,7 @@ export async function memberArsenal(db: Db, env: ArmaEnv | null, memberId: numbe
     rangZahl: portalNumber,
     custom,
     stage: arsenalStageFor(effective),
+    freeFrom: top?.name ?? null,
     stageNames: settings.stageNames,
     steamLinked: !!steam,
     mine,

@@ -153,6 +153,7 @@ export const FEATURE_FLAGS = [
     description: 'Wunsch 15.12.2026: Unter Adminpanel › Missionen › Arsenal der Reiter „Rollen“ (Waffen- und Itemklassen je Rolle, Liste und Matrix, „Gleich wie“, „Für alle Rollen“) und für Mitglieder die Seite 05.3 Arsenal unter Lexikon & Technik: eigener Rang mit Stufe, eigene Rollen laut Slotfreigaben, Suche „Wo gibt es …?“ und je Rolle die Waffen nach Stufe. Nur zum Nachschauen, das Arsenal im Spiel ändert sich nicht. Braucht die neue Struktur (arsenal.tables).',
     area: 'Adminpanel',
     defaultStage: 'off',
+    pr: 379,
   },
   {
     key: 'portal.mobilehead',

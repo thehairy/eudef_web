@@ -178,8 +178,20 @@ async function saveAll() {
   }
 }
 const pickCls = (on: boolean, bad: boolean) => [
-  'inline-flex cursor-pointer items-center gap-2 rounded-sm border px-2.5 py-1.5 font-mono text-[12px] select-none has-disabled:cursor-default has-disabled:opacity-60',
-  bad ? 'border-danger-text bg-danger-soft text-danger-text' : on ? 'border-accent bg-accent-soft text-accent-text' : 'border-line-control bg-bg text-ink-soft hover:border-line-strong',
+  'inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] border px-2.25 py-1 font-mono text-[12px] select-none has-disabled:cursor-default',
+  bad ? 'border-danger text-danger-text' : on ? 'border-accent bg-accent-soft text-ink' : 'border-line-control bg-bg text-ink-muted',
+]
+/** Itemklasse in der Auswahl: Vorsilbe klein davor (wie im Mockup) */
+const pickParts = (name: string) => {
+  const m = /^(Items|Attire)_(.+)$/.exec(name)
+  return m ? { pre: `${m[1]}_`, name: m[2]! } : { pre: '', name }
+}
+const pickInput = 'm-0 size-3.5 cursor-pointer accent-accent disabled:cursor-default'
+const linkBtn = 'cursor-pointer border-0 bg-transparent p-0 font-sans text-[13px] font-semibold text-ink-soft hover:text-accent-text'
+const capCls = 'mx-0 mt-0 mb-1.5 font-mono text-[10px] font-medium tracking-[0.12em] text-ink-dim uppercase'
+const segCls = (on: boolean) => [
+  'min-h-10 cursor-pointer border-0 px-3.5 font-sans text-[13px] font-semibold disabled:cursor-default disabled:opacity-60 not-first:border-l not-first:border-line-control',
+  on ? 'bg-accent-soft text-accent-text' : 'bg-bg text-ink-muted hover:text-ink',
 ]
 </script>
 
@@ -212,20 +224,20 @@ const pickCls = (on: boolean, bad: boolean) => [
       <EuCard data-testid="arsenal-roles-all">
         <EuCardHead>
           <EuLabel>FÜR ALLE ROLLEN</EuLabel>
-          <EuButton
+          <button
             v-if="canEdit && canChange && !allEdit"
-            size="s"
-            variant="ghost"
+            type="button"
+            :class="linkBtn"
             data-testid="arsenal-roles-all-edit"
             @click="startAll"
           >
             Bearbeiten
-          </EuButton>
+          </button>
         </EuCardHead>
-        <div class="flex flex-col gap-3 px-5 py-3.5">
+        <div class="flex flex-col gap-2.25 px-5 py-4">
           <template v-if="allEdit">
             <div>
-              <h4 class="mx-0 mt-0 mb-2 text-[13px] font-semibold text-ink">
+              <h4 :class="capCls">
                 Waffenklassen
               </h4>
               <div class="flex flex-wrap gap-1.5">
@@ -234,15 +246,17 @@ const pickCls = (on: boolean, bad: boolean) => [
                   :key="n"
                   :class="pickCls(allDraft.weapons.includes(n), missing('weapons', n))"
                 >
-                  <EuCheck
+                  <input
+                    type="checkbox"
+                    :class="pickInput"
                     :checked="allDraft.weapons.includes(n)"
                     @change="toggle(allDraft.weapons, n, ($event.target as HTMLInputElement).checked)"
-                  />{{ n }}
+                  ><span><small class="text-[10px] text-ink-dim">{{ pickParts(n).pre }}</small>{{ pickParts(n).name }}</span>
                 </label>
               </div>
             </div>
             <div>
-              <h4 class="mx-0 mt-0 mb-2 text-[13px] font-semibold text-ink">
+              <h4 :class="capCls">
                 Itemklassen
               </h4>
               <div class="flex flex-wrap gap-1.5">
@@ -251,15 +265,17 @@ const pickCls = (on: boolean, bad: boolean) => [
                   :key="n"
                   :class="pickCls(allDraft.items.includes(n), missing('items', n))"
                 >
-                  <EuCheck
+                  <input
+                    type="checkbox"
+                    :class="pickInput"
                     :checked="allDraft.items.includes(n)"
                     @change="toggle(allDraft.items, n, ($event.target as HTMLInputElement).checked)"
-                  />{{ n }}
+                  ><span><small class="text-[10px] text-ink-dim">{{ pickParts(n).pre }}</small>{{ pickParts(n).name }}</span>
                 </label>
               </div>
             </div>
             <div>
-              <h4 class="mx-0 mt-0 mb-2 text-[13px] font-semibold text-ink">
+              <h4 :class="capCls">
                 Arsenale (Spalte Zuordnung)
               </h4>
               <div class="flex flex-wrap gap-1.5">
@@ -268,10 +284,12 @@ const pickCls = (on: boolean, bad: boolean) => [
                   :key="n"
                   :class="pickCls(allDraft.arsenals.includes(n), false)"
                 >
-                  <EuCheck
+                  <input
+                    type="checkbox"
+                    :class="pickInput"
                     :checked="allDraft.arsenals.includes(n)"
                     @change="toggle(allDraft.arsenals, n, ($event.target as HTMLInputElement).checked)"
-                  />{{ n }}
+                  >{{ n }}
                 </label>
                 <span
                   v-if="!arsenalPicks.length"
@@ -298,7 +316,7 @@ const pickCls = (on: boolean, bad: boolean) => [
             </div>
           </template>
           <template v-else>
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.25">
               <ArsenalClassChip
                 v-for="n in data.all.weapons"
                 :key="`w${n}`"
@@ -324,7 +342,7 @@ const pickCls = (on: boolean, bad: boolean) => [
                 class="text-[13px] text-ink-dim"
               >–</span>
             </div>
-            <p class="m-0 text-[13px] text-ink-muted">
+            <p class="m-0 text-[13px] leading-normal text-ink-muted">
               Bekommt jede Rolle zusätzlich zu ihrer eigenen Zuordnung, z. B. die klassenunabhängigen Waffen (Klasse Keine)
               und das Basis-Arsenal.
             </p>
@@ -332,9 +350,9 @@ const pickCls = (on: boolean, bad: boolean) => [
         </div>
       </EuCard>
 
-      <EuNotice
+      <div
         v-if="badRoles.length || allBad.length"
-        variant="danger"
+        class="rounded-md border border-l-3 border-line-strong border-l-danger bg-surface-100 px-3.5 py-2.75 text-[13px] leading-normal text-ink-soft"
         data-testid="arsenal-roles-missing"
       >
         <template v-if="badRoles.length">
@@ -342,13 +360,14 @@ const pickCls = (on: boolean, bad: boolean) => [
           <b
             v-for="(r, i) in badRoles"
             :key="r.id"
+            class="text-ink"
           >{{ r.name }}{{ i < badRoles.length - 1 ? ', ' : '' }}</b>.
         </template>
         <template v-if="allBad.length">
           „Für alle Rollen“ nennt {{ allBad.join(', ') }}, das gibt es nicht.
         </template>
         Benennst du eine Klasse um, ziehen die Rollen mit; gelöschte Klassen bleiben rot stehen, bis du sie entfernst.
-      </EuNotice>
+      </div>
 
       <!-- Filter -->
       <div class="flex flex-wrap items-end gap-3">
@@ -380,27 +399,29 @@ const pickCls = (on: boolean, bad: boolean) => [
           </EuInput>
         </EuField>
         <div
-          class="flex gap-1"
+          class="inline-flex overflow-hidden rounded-md border border-line-control"
           role="group"
           aria-label="Ansicht"
         >
-          <EuButton
-            size="s"
+          <button
+            type="button"
+            :class="segCls(view === 'list')"
             :aria-pressed="view === 'list'"
             data-testid="arsenal-roles-view-list"
             @click="view = 'list'"
           >
             Liste
-          </EuButton>
-          <EuButton
-            size="s"
+          </button>
+          <button
+            type="button"
+            :class="segCls(view === 'matrix')"
             :aria-pressed="view === 'matrix'"
             :disabled="!canChange"
             data-testid="arsenal-roles-view-matrix"
             @click="view = 'matrix'; editId = null"
           >
             Matrix
-          </EuButton>
+          </button>
         </div>
         <EuCheckLabel
           v-model="onlyEmpty"
@@ -412,7 +433,7 @@ const pickCls = (on: boolean, bad: boolean) => [
       </div>
       <div
         v-if="filter"
-        class="flex flex-wrap items-center gap-2 text-[13px] text-ink-soft"
+        class="flex flex-wrap items-center gap-2.5 rounded-md border border-accent bg-accent-soft px-3.5 py-2.25 text-[13px] text-ink-soft"
         data-testid="arsenal-roles-filter"
       >
         Rollen mit {{ filter.kind === 'weapons' ? 'Waffenklasse' : 'Itemklasse' }}
@@ -422,13 +443,13 @@ const pickCls = (on: boolean, bad: boolean) => [
           :missing="missing(filter.kind, filter.name)"
         />
         · {{ pl(shown.length, 'Rolle', 'Rollen') }}
-        <EuButton
-          size="s"
-          variant="ghost"
+        <button
+          type="button"
+          :class="linkBtn"
           @click="filter = null"
         >
           Filter lösen
-        </EuButton>
+        </button>
       </div>
 
       <!-- Liste je Bereich -->
@@ -457,16 +478,16 @@ const pickCls = (on: boolean, bad: boolean) => [
             <table class="w-full border-collapse text-[13px]">
               <thead>
                 <tr class="text-left font-mono text-[10px] tracking-[0.12em] text-ink-muted uppercase">
-                  <th class="w-[24%] px-5 py-2.5 font-medium">
+                  <th class="w-[24%] px-3 py-2.25 font-medium">
                     Rolle
                   </th>
-                  <th class="w-[28%] px-3 py-2.5 font-medium">
+                  <th class="w-[28%] px-3 py-2.25 font-medium">
                     Waffenklassen
                   </th>
-                  <th class="px-3 py-2.5 font-medium">
+                  <th class="px-3 py-2.25 font-medium">
                     Itemklassen
                   </th>
-                  <th class="px-5 py-2.5" />
+                  <th class="px-3 py-2.25" />
                 </tr>
               </thead>
               <tbody>
@@ -478,15 +499,15 @@ const pickCls = (on: boolean, bad: boolean) => [
                     class="border-t border-line align-top"
                     data-testid="arsenal-role-row"
                   >
-                    <td class="px-5 py-2.5">
+                    <td class="px-3 py-2.25">
                       <span class="block font-semibold text-ink">{{ r.name }}</span>
                       <span
                         v-if="r.hint"
-                        class="block text-[12px] text-ink-dim"
+                        class="mt-0.5 block text-[12px] text-ink-dim"
                       >{{ r.hint }}</span>
                     </td>
-                    <td class="px-3 py-2.5">
-                      <div class="flex flex-wrap gap-1.5">
+                    <td class="px-3 py-2.25">
+                      <div class="flex flex-wrap items-center gap-1.25">
                         <ArsenalClassChip
                           v-for="n in eff(r.id).weapons"
                           :key="n"
@@ -505,11 +526,11 @@ const pickCls = (on: boolean, bad: boolean) => [
                       </div>
                       <span
                         v-if="eff(r.id).from"
-                        class="mt-1.5 block text-[12px] text-ink-muted"
-                      >wie <b class="text-ink-soft">{{ roleName(eff(r.id).from) }}</b></span>
+                        class="mt-1.25 block text-[12px] text-ink-muted"
+                      >wie <b class="font-semibold text-ink-soft">{{ roleName(eff(r.id).from) }}</b></span>
                     </td>
-                    <td class="px-3 py-2.5">
-                      <div class="flex flex-wrap gap-1.5">
+                    <td class="px-3 py-2.25">
+                      <div class="flex flex-wrap items-center gap-1.25">
                         <ArsenalClassChip
                           v-for="n in eff(r.id).items"
                           :key="n"
@@ -528,31 +549,31 @@ const pickCls = (on: boolean, bad: boolean) => [
                       </div>
                       <span
                         v-if="own(r.id).note"
-                        class="mt-1.5 block text-[12px] text-ink-dim"
+                        class="mt-1.25 block text-[12px] text-ink-dim"
                       >Hinweis: {{ own(r.id).note }}</span>
                     </td>
-                    <td class="px-5 py-2 text-right whitespace-nowrap">
-                      <EuButton
+                    <td class="px-3 py-2.25 text-right whitespace-nowrap">
+                      <button
                         v-if="canEdit && canChange && editId !== r.id"
-                        size="s"
-                        variant="ghost"
+                        type="button"
+                        :class="linkBtn"
                         data-testid="arsenal-role-edit"
                         @click="startEdit(r.id)"
                       >
                         Bearbeiten
-                      </EuButton>
+                      </button>
                     </td>
                   </tr>
                   <tr
                     v-if="editId === r.id"
-                    class="bg-bg"
+                    class="bg-surface-100"
                   >
                     <td
                       colspan="4"
-                      class="px-5 py-4"
+                      class="border-t border-line px-3 py-2.25"
                     >
                       <form
-                        class="flex flex-col gap-4"
+                        class="grid gap-3.5 pt-1.5 pb-1"
                         data-testid="arsenal-role-editor"
                         @submit.prevent="saveEdit"
                       >
@@ -614,13 +635,13 @@ const pickCls = (on: boolean, bad: boolean) => [
                         </div>
                         <p
                           v-if="draft.same"
-                          class="m-0 text-[13px] text-ink-soft"
+                          class="m-0 text-[13px] leading-normal text-ink-soft"
                         >
                           Erbt alles von <b class="text-ink">{{ roleName(draft.same) }}</b>. Änderst du {{ roleName(draft.same) }},
                           gilt das hier mit.
                         </p>
                         <div>
-                          <h4 class="mx-0 mt-0 mb-2 text-[13px] font-semibold text-ink">
+                          <h4 :class="capCls">
                             Waffenklassen
                           </h4>
                           <div class="flex flex-wrap gap-1.5">
@@ -629,18 +650,20 @@ const pickCls = (on: boolean, bad: boolean) => [
                               :key="n"
                               :class="pickCls(draftEff.weapons.some(x => lower(x) === lower(n)), missing('weapons', n))"
                             >
-                              <EuCheck
+                              <input
+                                type="checkbox"
+                                :class="pickInput"
                                 :checked="draftEff.weapons.some(x => lower(x) === lower(n))"
                                 :disabled="!!draft.same"
                                 data-testid="arsenal-role-pick-weapon"
                                 @change="toggle(draft.weapons, n, ($event.target as HTMLInputElement).checked)"
-                              />{{ n }}
-                              <span class="text-[11px] text-ink-dim">{{ countOf('weapons', n) ?? 'fehlt' }}</span>
+                              ><span><small class="text-[10px] text-ink-dim">{{ pickParts(n).pre }}</small>{{ pickParts(n).name }}</span>
+                              <small class="text-[10px] text-ink-dim">{{ countOf('weapons', n) ?? 'fehlt' }}</small>
                             </label>
                           </div>
                         </div>
                         <div>
-                          <h4 class="mx-0 mt-0 mb-2 text-[13px] font-semibold text-ink">
+                          <h4 :class="capCls">
                             Itemklassen
                           </h4>
                           <div class="flex flex-wrap gap-1.5">
@@ -649,13 +672,15 @@ const pickCls = (on: boolean, bad: boolean) => [
                               :key="n"
                               :class="pickCls(draftEff.items.some(x => lower(x) === lower(n)), missing('items', n))"
                             >
-                              <EuCheck
+                              <input
+                                type="checkbox"
+                                :class="pickInput"
                                 :checked="draftEff.items.some(x => lower(x) === lower(n))"
                                 :disabled="!!draft.same"
                                 data-testid="arsenal-role-pick-item"
                                 @change="toggle(draft.items, n, ($event.target as HTMLInputElement).checked)"
-                              />{{ n }}
-                              <span class="text-[11px] text-ink-dim">{{ countOf('items', n) ?? 'fehlt' }}</span>
+                              ><span><small class="text-[10px] text-ink-dim">{{ pickParts(n).pre }}</small>{{ pickParts(n).name }}</span>
+                              <small class="text-[10px] text-ink-dim">{{ countOf('items', n) ?? 'fehlt' }}</small>
                             </label>
                           </div>
                         </div>
@@ -700,113 +725,111 @@ const pickCls = (on: boolean, bad: boolean) => [
 
       <!-- Matrix Rolle × Klasse -->
       <template v-else>
-        <p class="m-0 text-[13px] text-ink-muted">
-          Klick auf ein Kästchen schaltet die Klasse für die Rolle um. Umrandet = übernommen über „Gleich wie“. Klick auf
-          eine Spalte filtert die Rollen. (A) = Attire.
+        <p class="m-0 text-[13px] leading-normal text-ink-muted">
+          Klick auf ein Kästchen schaltet die Klasse für die Rolle um. Umrandet = geerbt über „Gleich wie“. Klick auf eine
+          Spalte filtert die Rollen. <span class="text-[12px] text-ink-dim">(A) = Attire</span>
         </p>
-        <EuCard>
-          <div class="max-h-[70vh] overflow-auto">
-            <table
-              class="border-separate border-spacing-0 text-[12px]"
-              data-testid="arsenal-roles-matrix"
-            >
-              <thead>
-                <tr>
-                  <th class="sticky top-0 left-0 z-20 border-b border-line bg-surface-200 px-4 py-2 text-left font-mono text-[10px] font-medium tracking-[0.12em] text-ink-muted uppercase">
-                    Rolle
-                  </th>
-                  <th
-                    v-for="(c, ix) in columns"
-                    :key="`${c.kind}${c.name}`"
-                    class="sticky top-0 z-10 h-36 border-b border-line bg-surface-200 px-1 align-bottom"
-                    :class="ix === firstItem ? 'border-l border-l-line-strong' : ''"
-                  >
-                    <button
-                      type="button"
-                      class="cursor-pointer pb-1 font-mono text-[11px] font-medium whitespace-nowrap [writing-mode:vertical-rl] hover:text-ink"
-                      :class="c.kind === 'weapons' ? 'text-accent-text' : 'text-ink-soft'"
-                      :title="`Filtern: Rollen mit ${c.name}`"
-                      @click="filterBy(c.kind, c.name); view = 'list'"
-                    >
-                      {{ shortName(c) }}
-                    </button>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                <template
-                  v-for="g in byArea(shown)"
-                  :key="g.area.id"
+        <div class="max-h-[72vh] w-fit max-w-full overflow-auto rounded-md border border-line">
+          <table
+            class="border-separate border-spacing-0 text-[12px]"
+            data-testid="arsenal-roles-matrix"
+          >
+            <thead>
+              <tr>
+                <th class="sticky top-0 left-0 z-30 min-w-47.5 border-r border-b border-r-line-strong border-b-line bg-surface-200 px-3 py-1.5 text-left align-bottom font-mono text-[10px] font-medium tracking-[0.12em] text-ink-muted">
+                  ROLLE
+                </th>
+                <th
+                  v-for="(c, ix) in columns"
+                  :key="`${c.kind}${c.name}`"
+                  class="sticky top-0 z-20 border-b border-line bg-surface-200 p-0 align-bottom"
+                  :class="ix === 0 || ix === firstItem ? 'border-l border-l-line-strong' : ''"
                 >
-                  <tr>
-                    <td
-                      :colspan="columns.length + 1"
-                      class="sticky left-0 border-t border-line bg-surface-100 px-4 py-1.5"
-                    >
-                      <span class="inline-flex items-center gap-2">
-                        <span
-                          class="rounded-xs px-1.5 py-px font-mono text-[10px] font-semibold text-on-accent"
-                          :style="{ background: g.area.color }"
-                        >{{ g.area.code }}</span>
-                        <span class="text-[12px] font-semibold text-ink-soft">{{ g.area.name }}</span>
-                      </span>
-                    </td>
-                  </tr>
-                  <tr
-                    v-for="r in g.roles"
-                    :key="r.id"
-                    data-testid="arsenal-matrix-row"
+                  <button
+                    type="button"
+                    class="cursor-pointer border-0 bg-transparent px-1.5 py-2.5 font-mono text-[11px] font-medium whitespace-nowrap [writing-mode:vertical-rl] rotate-180 hover:text-ink"
+                    :class="c.kind === 'weapons' ? 'text-accent-text' : 'text-ink-muted'"
+                    :title="`Filtern: Rollen mit ${c.name}`"
+                    @click="filterBy(c.kind, c.name); view = 'list'"
                   >
-                    <td class="sticky left-0 z-10 border-t border-line bg-surface-200 px-4 py-1.5 whitespace-nowrap">
-                      <span class="font-semibold text-ink">{{ r.name }}</span>
-                      <span
-                        v-if="eff(r.id).from"
-                        class="block text-[11px] text-ink-dim"
-                      >wie {{ roleName(eff(r.id).from) }}</span>
-                    </td>
-                    <td
-                      v-for="(c, ix) in columns"
-                      :key="`${c.kind}${c.name}`"
-                      class="border-t border-line p-0 text-center"
-                      :class="ix === firstItem ? 'border-l border-l-line-strong' : ''"
-                    >
-                      <button
-                        type="button"
-                        class="inline-flex size-8 cursor-pointer items-center justify-center disabled:cursor-default"
-                        :disabled="!canEdit || busy"
-                        :title="`${r.name} · ${c.name}`"
-                        :aria-label="`${r.name}: ${c.name} ${has(r.id, c.kind, c.name) ? 'entfernen' : 'hinzufügen'}`"
-                        :aria-pressed="has(r.id, c.kind, c.name)"
-                        data-testid="arsenal-matrix-cell"
-                        @click="toggleCell(r.id, c.kind, c.name)"
-                      >
-                        <span
-                          class="block size-3 rounded-full"
-                          :class="has(r.id, c.kind, c.name) ? (eff(r.id).from ? 'border-2 border-accent' : 'bg-accent') : 'border border-line-strong'"
-                        />
-                      </button>
-                    </td>
-                  </tr>
-                </template>
-              </tbody>
-              <tfoot>
+                    {{ shortName(c) }}
+                  </button>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              <template
+                v-for="g in byArea(shown)"
+                :key="g.area.id"
+              >
                 <tr>
-                  <td class="sticky left-0 border-t border-line bg-surface-200 px-4 py-1.5 text-[11px] text-ink-muted">
-                    Rollen je Klasse
+                  <td
+                    :colspan="columns.length + 1"
+                    class="sticky left-0 border-b border-line bg-surface-100 px-3 py-1.5"
+                  >
+                    <span class="inline-flex items-center gap-2">
+                      <span
+                        class="rounded-xs px-1.5 py-px font-mono text-[11px] font-semibold tracking-[0.06em] text-on-accent"
+                        :style="{ background: g.area.color }"
+                      >{{ g.area.code }}</span>
+                      <span class="text-[14px] font-semibold text-ink">{{ g.area.name }}</span>
+                    </span>
+                  </td>
+                </tr>
+                <tr
+                  v-for="r in g.roles"
+                  :key="r.id"
+                  data-testid="arsenal-matrix-row"
+                >
+                  <td class="sticky left-0 z-10 min-w-47.5 border-r border-b border-r-line-strong border-b-line bg-surface-200 px-3 py-1.5 text-left whitespace-nowrap">
+                    <span class="block text-[13px] font-semibold text-ink">{{ r.name }}</span>
+                    <span
+                      v-if="eff(r.id).from"
+                      class="mt-0.5 block text-[12px] text-ink-dim"
+                    >wie {{ roleName(eff(r.id).from) }}</span>
                   </td>
                   <td
                     v-for="(c, ix) in columns"
                     :key="`${c.kind}${c.name}`"
-                    class="border-t border-line text-center font-mono text-[11px] text-ink-muted"
-                    :class="ix === firstItem ? 'border-l border-l-line-strong' : ''"
+                    class="border-b border-line p-0 text-center"
+                    :class="ix === 0 || ix === firstItem ? 'border-l border-l-line-strong' : ''"
                   >
-                    {{ roles.filter(r => has(r.id, c.kind, c.name)).length }}
+                    <button
+                      type="button"
+                      class="inline-flex size-7.5 cursor-pointer items-center justify-center border-0 bg-transparent hover:bg-surface-300 disabled:cursor-default disabled:hover:bg-transparent"
+                      :disabled="!canEdit || busy"
+                      :title="`${r.name} · ${c.name}`"
+                      :aria-label="`${r.name}: ${c.name} ${has(r.id, c.kind, c.name) ? 'entfernen' : 'hinzufügen'}`"
+                      :aria-pressed="has(r.id, c.kind, c.name)"
+                      data-testid="arsenal-matrix-cell"
+                      @click="toggleCell(r.id, c.kind, c.name)"
+                    >
+                      <span
+                        class="block size-3.5 rounded-[3px]"
+                        :class="has(r.id, c.kind, c.name) ? (eff(r.id).from ? 'border-2 border-accent opacity-55' : 'border border-accent bg-accent') : 'border border-line-strong'"
+                      />
+                    </button>
                   </td>
                 </tr>
-              </tfoot>
-            </table>
-          </div>
-        </EuCard>
+              </template>
+            </tbody>
+            <tfoot>
+              <tr>
+                <td class="sticky bottom-0 left-0 z-20 border-t border-r border-t-line-strong border-r-line-strong bg-surface-200 px-3 py-1.25 text-left font-mono text-[10px] text-ink-dim">
+                  Rollen je Klasse
+                </td>
+                <td
+                  v-for="(c, ix) in columns"
+                  :key="`${c.kind}${c.name}`"
+                  class="sticky bottom-0 z-10 border-t border-line-strong bg-surface-200 py-1.25 text-center font-mono text-[10px] text-ink-dim"
+                  :class="ix === 0 || ix === firstItem ? 'border-l border-l-line-strong' : ''"
+                >
+                  {{ roles.filter(r => has(r.id, c.kind, c.name)).length }}
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
       </template>
     </template>
   </div>

@@ -16,7 +16,6 @@ const role = computed(() => (props.open === 'all' ? null : props.data.roles.find
 const from = computed(() => (role.value?.from ? props.data.roles.find(r => r.id === role.value!.from)?.name ?? null : null))
 const weapons = computed(() => (isAll.value ? props.data.all.weapons : role.value?.weapons ?? []))
 const items = computed(() => (isAll.value ? props.data.all.items : role.value?.items ?? []))
-const stageName = (i: number) => props.data.stageNames[i] ?? String(i)
 
 function contentOf<T>(map: Record<string, T[]> | undefined, name: string): T[] | null {
   if (!map) return null
@@ -38,46 +37,57 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 
 <template>
   <div
-    class="fixed inset-0 z-40 bg-black/50"
+    class="fixed inset-0 z-40 bg-[rgba(6,8,12,0.55)]"
     aria-hidden="true"
     @click="emit('close')"
   />
   <aside
-    class="fixed inset-y-0 right-0 z-50 flex w-[min(560px,100%)] flex-col overflow-y-auto border-l border-line bg-surface-100"
+    class="fixed inset-y-0 right-0 z-50 flex w-[min(620px,100%)] flex-col overflow-y-auto border-l border-line-strong bg-surface-200 shadow-[-12px_0_32px_rgba(0,0,0,0.4)]"
     role="dialog"
     :aria-label="isAll ? 'Für alle' : role?.name"
     data-testid="arsenal-drawer"
   >
-    <div class="sticky top-0 z-10 flex items-start gap-3 border-b border-line bg-surface-100 px-5 py-4">
+    <div class="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-line bg-surface-200 px-5.5 pt-4.5 pb-3.5">
       <div class="min-w-0 flex-1">
         <EuLabel>{{ isAll ? 'ALLE ROLLEN' : area?.name.toUpperCase() }}</EuLabel>
-        <h2 class="mx-0 mt-1 mb-0 font-display text-[24px] leading-[1.1] font-bold text-ink">
+        <h2 class="mx-0 mt-0.5 mb-0 font-display text-[26px] leading-[1.1] font-bold text-ink uppercase">
           {{ isAll ? 'Für alle' : role?.name }}
         </h2>
         <p
           v-if="from"
-          class="mx-0 mt-1 mb-0 text-[13px] text-ink-muted"
+          class="mx-0 mt-1 mb-0 text-[13px] leading-normal text-ink-muted"
         >
           Gleiche Ausrüstung wie {{ from }}.
         </p>
         <p
           v-if="role?.note"
-          class="mx-0 mt-1 mb-0 text-[13px] text-ink-soft"
+          class="mx-0 mt-1 mb-0 text-[13px] leading-normal text-ink-soft"
         >
           {{ role.note }}
         </p>
       </div>
-      <EuButton
-        size="s"
+      <button
+        type="button"
+        class="inline-flex size-9 shrink-0 cursor-pointer items-center justify-center rounded-md border border-line-control bg-bg text-ink hover:border-line-strong"
         aria-label="Schließen"
+        title="Schließen (Esc)"
         @click="emit('close')"
       >
-        Schließen <EuGlyph name="x" />
-      </EuButton>
+        <EuGlyph name="x" />
+      </button>
     </div>
-    <div class="flex flex-col gap-5 px-5 py-4">
-      <p class="m-0 text-[13px] text-ink-soft">
-        Mit deinem Rang bekommst du alles bis <b class="text-ink">Stufe {{ data.stage }} · {{ stageName(data.stage) }}</b>.
+    <div class="flex flex-col gap-4.5 px-5.5 pt-4 pb-7">
+      <p class="m-0 text-[13px] leading-normal text-ink-soft">
+        <template v-if="data.custom !== null">
+          Mit deiner Sonderstufe
+        </template>
+        <template v-else-if="data.rank">
+          Als <b class="text-ink">{{ data.rank }}</b>
+        </template>
+        <template v-else>
+          Ohne Rang
+        </template>
+        bekommst du alles bis Stufe {{ data.stage }}.
         Ausgegraut = ab höherem Rang.
       </p>
       <EuNotice
@@ -92,7 +102,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
         :key="`w${k}`"
         data-testid="arsenal-drawer-weapons"
       >
-        <EuLabel class="mb-1.5 block">
+        <EuLabel class="mb-1.5 block uppercase">
           WAFFENKLASSE · {{ k }}
         </EuLabel>
         <p

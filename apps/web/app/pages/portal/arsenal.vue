@@ -5,7 +5,7 @@
  * über Waffen und Items, Rollen je Bereich mit ihren Klassen. Klick auf eine Rolle öffnet die Schublade mit den Waffen
  * je Stufe (gesperrte ausgegraut) und den Items. Nur zum Nachschauen; im Spiel zählt, was das Script liest.
  */
-import type { ArsenalRoleKind } from '@eudef/domain'
+import { ARSENAL_MAX_STAGE, type ArsenalRoleKind } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -17,6 +17,7 @@ const steamOn = useFeature('shop.arsenal')
 const lower = (v: string) => v.toLowerCase()
 const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
 const LEVEL: Record<string, string> = { X: '', 1: '1st UP', 2: '2nd UP' }
+const cardPad = 'flex flex-col gap-2.25 px-5 py-4'
 
 const stageName = (i: number) => data.value?.stageNames[i] ?? String(i)
 const mine = computed(() => new Map((data.value?.mine ?? []).map(m => [m.id, m.level])))
@@ -68,7 +69,7 @@ const open = ref<number | 'all' | null>(null)
 <template>
   <PortalPage
     title="Arsenal"
-    crumb="Lexikon / Arsenal"
+    crumb="Lexikon & Technik / Arsenal"
   >
     <EuNotice
       v-if="error"
@@ -95,27 +96,30 @@ const open = ref<number | 'all' | null>(null)
         {{ data.reason }} Welche Rolle welche Klassen hat, siehst du trotzdem.
       </EuNotice>
 
-      <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-3">
+      <div class="grid grid-cols-[repeat(auto-fit,minmax(260px,1fr))] gap-4">
         <EuCard data-testid="arsenal-my-rank">
-          <div class="flex flex-col gap-2 px-5 py-4">
+          <div :class="cardPad">
             <EuLabel>DEIN RANG</EuLabel>
-            <span class="font-display text-[26px] leading-[1.1] font-bold text-ink">{{ data.rank ?? 'ohne Rang' }}</span>
-            <p class="m-0 text-[13px] text-ink-soft">
-              Du siehst in jeder Waffenklasse alles bis <b class="text-ink">Stufe {{ data.stage }} · {{ stageName(data.stage) }}</b>.
-              <template v-if="data.stage < 7">
-                Ab Stufe 7 ist alles frei.
+            <span class="font-display text-[24px] leading-[1.1] font-bold text-ink uppercase">{{ data.rank ?? 'ohne Rang' }}</span>
+            <p class="m-0 text-[13px] leading-normal text-ink-soft">
+              Du siehst in jeder Waffenklasse alles bis <b
+                class="text-ink"
+                :title="stageName(data.stage)"
+              >Stufe {{ data.stage }}</b>.
+              <template v-if="data.stage < ARSENAL_MAX_STAGE">
+                Ab {{ data.freeFrom ?? `Stufe ${ARSENAL_MAX_STAGE}` }} ist alles frei.
               </template>
             </p>
             <p
               v-if="data.custom !== null"
-              class="m-0 text-[12px] text-gold-text"
+              class="m-0 text-[13px] leading-normal text-gold-text"
               data-testid="arsenal-my-custom"
             >
               Für dich gilt eine Sonderstufe ({{ data.custom }}) statt der Stufe aus deinem Rang ({{ data.rangZahl }}).
             </p>
             <p
               v-else-if="!data.steamLinked && steamOn"
-              class="m-0 text-[12px] text-ink-muted"
+              class="m-0 text-[13px] leading-normal text-ink-muted"
             >
               Ohne Steam-Verknüpfung kennt das Arsenal im Spiel deinen Rang nicht.
               <NuxtLink
@@ -126,21 +130,21 @@ const open = ref<number | 'all' | null>(null)
           </div>
         </EuCard>
         <EuCard data-testid="arsenal-my-roles">
-          <div class="flex flex-col gap-2 px-5 py-4">
+          <div :class="cardPad">
             <EuLabel>DEINE ROLLEN</EuLabel>
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.25">
               <button
                 v-for="m in mineList"
                 :key="m.id"
                 type="button"
-                class="inline-flex cursor-pointer items-center gap-1.5 rounded-xs border border-line-strong bg-bg px-2 py-0.5 text-[13px] text-ink-soft hover:border-accent hover:text-ink"
+                class="inline-flex cursor-pointer items-center gap-1.25 rounded-xs border border-line-strong bg-bg px-2 py-0.5 font-mono text-[12px] leading-4.5 whitespace-nowrap text-ink-soft hover:border-accent hover:text-ink"
                 data-testid="arsenal-my-role"
                 @click="open = m.id"
               >
                 {{ m.role!.name }}
                 <span
                   v-if="LEVEL[m.level]"
-                  class="font-mono text-[10px] text-ink-dim"
+                  class="text-[9px] tracking-[0.08em] text-ink-dim uppercase"
                 >{{ LEVEL[m.level] }}</span>
               </button>
               <span
@@ -148,15 +152,15 @@ const open = ref<number | 'all' | null>(null)
                 class="text-[13px] text-ink-dim"
               >Noch keine Slotfreigaben.</span>
             </div>
-            <p class="m-0 text-[12px] text-ink-muted">
+            <p class="m-0 text-[13px] leading-normal text-ink-muted">
               Rollen, die du laut deinen Slotfreigaben besetzen darfst (Profil › Qualifikationen &amp; Slots).
             </p>
           </div>
         </EuCard>
         <EuCard data-testid="arsenal-for-all">
-          <div class="flex flex-col gap-2 px-5 py-4">
+          <div :class="cardPad">
             <EuLabel>FÜR ALLE</EuLabel>
-            <div class="flex flex-wrap gap-1.5">
+            <div class="flex flex-wrap items-center gap-1.25">
               <ArsenalClassChip
                 v-for="n in data.all.weapons"
                 :key="`w${n}`"
@@ -182,19 +186,18 @@ const open = ref<number | 'all' | null>(null)
                 class="text-[13px] text-ink-dim"
               >–</span>
             </div>
-            <p class="m-0 text-[12px] text-ink-muted">
-              Bekommt jede Rolle dazu, z. B. klassenunabhängige Waffen und das Basis-Arsenal.
+            <p class="m-0 text-[13px] leading-normal text-ink-muted">
+              Bekommt jede Rolle dazu: klassenunabhängige Waffen und das Basis-Arsenal (Munition, Kleidung, Grundausstattung).
             </p>
-            <EuButton
+            <button
               v-if="data.all.weapons.length || data.all.items.length"
-              size="s"
-              variant="ghost"
-              class="self-start"
+              type="button"
+              class="cursor-pointer self-start border-0 bg-transparent p-0 font-sans text-[13px] font-semibold text-ink-soft hover:text-accent-text"
               data-testid="arsenal-for-all-open"
               @click="open = 'all'"
             >
               Ansehen
-            </EuButton>
+            </button>
           </div>
         </EuCard>
       </div>
@@ -205,7 +208,7 @@ const open = ref<number | 'all' | null>(null)
             v-model="q"
             type="search"
             class="min-w-70"
-            placeholder="Rolle, Waffe oder Item"
+            placeholder="Rolle, Waffe oder Item, z. B. M24"
             data-testid="arsenal-page-search"
           />
         </EuField>
@@ -241,12 +244,14 @@ const open = ref<number | 'all' | null>(null)
         data-testid="arsenal-page-hits"
       >
         <EuCardHead>
-          <EuLabel>WO GIBT ES „{{ q.trim() }}“?</EuLabel>
+          <EuLabel class="uppercase">
+            WO GIBT ES „{{ q.trim() }}“?
+          </EuLabel>
         </EuCardHead>
         <div
           v-for="(h, i) in hits"
           :key="`${h.kind}${h.klasse}${h.name}`"
-          class="grid gap-x-4 gap-y-1 px-5 py-2.5 text-[13px] sm:grid-cols-[minmax(160px,auto)_1fr]"
+          class="grid gap-x-4 gap-y-1 px-3.5 py-2.5 text-[13px] sm:grid-cols-[minmax(140px,auto)_1fr]"
           :class="i ? 'border-t border-line' : ''"
           data-testid="arsenal-page-hit"
         >
@@ -291,7 +296,7 @@ const open = ref<number | 'all' | null>(null)
           >{{ g.area.code }}</span>
           <span class="text-[14px] font-semibold text-ink">{{ g.area.name }}</span>
         </div>
-        <div class="grid grid-cols-[repeat(auto-fill,minmax(250px,1fr))] gap-2.5">
+        <div class="grid grid-cols-[repeat(auto-fill,minmax(290px,1fr))] gap-3">
           <button
             v-for="r in g.roles"
             :key="r.id"
@@ -306,13 +311,12 @@ const open = ref<number | 'all' | null>(null)
             />
             <span class="flex items-center justify-between gap-2 text-[14px] font-semibold text-ink">
               {{ r.name }}
-              <EuChip
+              <span
                 v-if="mine.has(r.id)"
-                variant="free"
-                size="s"
-              >Meine</EuChip>
+                class="rounded-[3px] border border-ok-text px-1.25 py-px font-mono text-[9px] font-normal tracking-widest text-ok-text"
+              >MEINE</span>
             </span>
-            <span class="flex flex-wrap gap-1.5">
+            <span class="flex flex-wrap items-center gap-1.25">
               <ArsenalClassChip
                 v-for="n in r.weapons"
                 :key="`w${n}`"
