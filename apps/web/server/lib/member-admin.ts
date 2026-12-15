@@ -9,6 +9,7 @@ import {
   takeOverBlocker, type TechcheckInput, techcheckIssues,
 } from '@eudef/domain'
 import { notifyMembers } from './notifications.ts'
+import { logRankChange } from './rank-log.ts'
 import { announcePersonnel, notifyPerson } from './personnel-messages.ts'
 import { type Db, loadPerson, loadPosts, loadRanks, requirementIssues, today } from './people.ts'
 
@@ -297,6 +298,7 @@ export async function takeOver(db: Db, actor: Actor, memberId: number, now = new
   const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
   await withRuleAnnouncements(db, [memberId], actor.callsign, () => db.transaction(async (tx) => {
     await tx.update(s.member).set({ careerId, rankId: rank.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+    await logRankChange(tx, memberId, person.rankId ?? null, rank.id, now)
     await tx.update(s.onboarding).set({ completedAt: now }).where(eq(s.onboarding.memberId, memberId))
     await addRecord(tx, actor, { memberId, kind: 'LAUFBAHN', date: day, text: `In die Mannschaft übernommen: ${CANDIDATE_CAREER} → ${MAIN_CAREER}, Rang ${rank.name}.` })
     await audit(tx, actor, 'member.takeover', memberId)
