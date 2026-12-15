@@ -271,3 +271,30 @@ test.describe('Baustein „Weiterführendes“ (WUN-60)', () => {
     expect(bad.status()).toBe(400)
   })
 })
+
+test.describe('Baukasten im Erstell-Assistenten', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('„Mission erstellen“ zeigt den Baukasten, auch nach Neuladen', async ({ page }, info) => {
+    const me = await reset('drafter', info)
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+    const errors: string[] = []
+    page.on('console', m => m.type() === 'error' && /before initialization/.test(m.text()) && errors.push(m.text()))
+    await login(page, 'drafter', info)
+    await page.goto('/portal/missionen/neu')
+    await expect(page.getByTestId('briefing-builder')).toBeVisible()
+    await expect(page.getByTestId('builder-block-auftrag')).toHaveCount(1)
+    const r = await page.reload()
+    expect(r?.status()).toBe(200)
+    await expect(page.getByTestId('briefing-builder')).toBeVisible()
+    expect(errors).toEqual([])
+  })
+})

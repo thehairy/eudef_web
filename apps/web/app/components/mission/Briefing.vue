@@ -205,12 +205,6 @@ function setMapPhase(p: { mapPhase?: number | null }, v: string | number | null 
   const n = v === '' || v === null || v === undefined ? null : Number(v)
   p.mapPhase = n !== null && Number.isInteger(n) && n >= 0 && n <= 99 ? n : null
 }
-if (props.draft) {
-  start()
-  watch(edit, (b) => {
-    if (b) emit('update', structuredClone(toRaw(b)))
-  }, { deep: true })
-}
 async function save() {
   busy.value = true
   try {
@@ -430,6 +424,15 @@ function insertVar(name: string) {
     el.focus()
     el.setSelectionRange(pos, pos)
   })
+}
+
+/* Assistent: sofort bearbeiten. Steht am Ende, weil start() Vorlagen (tpl) und Fahrzeuge braucht, die weiter oben erst
+   angelegt werden – vorher lief es in „Cannot access … before initialization“ (leerer Briefing-Kasten, Baukasten an) */
+if (props.draft) {
+  start()
+  watch(edit, (b) => {
+    if (b) emit('update', structuredClone(toRaw(b)))
+  }, { deep: true })
 }
 </script>
 
