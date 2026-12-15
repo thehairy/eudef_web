@@ -12,12 +12,12 @@ const toast = useToast()
 const { data, refresh } = await useFetch<{ vehicles: Vehicle[], canEdit: boolean }>('/api/catalog/vehicles')
 const vk = useVehicleKinds()
 const busy = ref(false)
-const q = ref('')
 const kindFilter = ref<VehicleKind | ''>('')
-const list = computed(() => {
-  const t = q.value.trim().toLowerCase()
-  return (data.value?.vehicles ?? []).filter(v => (!kindFilter.value || v.kind === kindFilter.value) && (!t || v.name.toLowerCase().includes(t) || v.arms.some(a => a.toLowerCase().includes(t))))
-})
+/* Höchstens 10 je Seite; Suche über Name und Waffen, zusammen mit dem Art-Filter */
+const paged = usePagedList(() => data.value?.vehicles ?? [], 10, v => `${v.name} ${v.arms.join(' ')}`, v => !kindFilter.value || v.kind === kindFilter.value)
+const q = paged.q
+const list = paged.shown
+watch(kindFilter, paged.resetPage)
 /** Vorschläge fürs Pill-Feld: alle Waffen im Katalog */
 const allArms = computed(() => [...new Set((data.value?.vehicles ?? []).flatMap(v => v.arms))].sort((a, b) => a.localeCompare(b, 'de')))
 
@@ -42,14 +42,22 @@ const fields = (v: Pick<Vehicle, 'name' | 'kind' | 'crew' | 'passengers' | 'arms
 function save(v: Vehicle, patch: Partial<Vehicle>) {
   const x = { ...v, ...patch }
   if (JSON.stringify(fields(x)) === JSON.stringify(fields(v))) return
-  return call(`/api/admin/catalog/vehicles/${v.id}`, 'PUT', fields(x), `${x.name} gespeichert.`)
+  const done = call(`/api/admin/catalog/vehicles/${v.id}`, 'PUT', fields(x), `${x.name} gespeichert.`)
+  // Umbenannt: alphabetisch neu einsortiert, auf seine Seite springen
+  if (patch.name !== undefined && patch.name !== v.name) void done.then(ok => ok && paged.reveal(y => y.id === v.id))
+  return done
 }
 const fresh = reactive({ name: '', kind: vk.kinds.value[0]?.key ?? 'rad', crew: '' as string | number, passengers: '' as string | number, arms: [] as string[], dlcId: '' as string | number })
 const numOf = (x: string | number) => x === '' || !Number.isFinite(Number(x)) ? null : Math.round(Number(x))
 async function add() {
-  if (!fresh.name.trim()) return
+  const name = fresh.name.trim()
+  if (!name) return
   const ok = await call('/api/admin/catalog/vehicles', 'POST', { name: fresh.name, kind: fresh.kind, crew: numOf(fresh.crew), passengers: numOf(fresh.passengers), arms: fresh.arms, dlcId: fresh.dlcId === '' ? null : Number(fresh.dlcId) }, `„${fresh.name.trim()}“ hinzugefügt.`)
-  if (ok) Object.assign(fresh, { name: '', crew: '', passengers: '', arms: [] })
+  if (ok) {
+    Object.assign(fresh, { name: '', crew: '', passengers: '', arms: [] })
+    kindFilter.value = ''
+    paged.reveal(v => v.name === name)
+  }
 }
 const seatsOf = (e: Event) => numOf((e.target as HTMLInputElement).value.trim())
 
@@ -142,7 +150,8 @@ async function remove(v: Vehicle) {
           <tr
             v-for="v in list"
             :key="v.id"
-            class="border-b border-line"
+            class="border-b border-line transition-[background-color,box-shadow] duration-700"
+            :class="paged.flash.value === v.id ? 'bg-accent-soft shadow-[inset_0_0_0_2px_var(--accent)]' : ''"
             data-testid="vehicle-row"
           >
             <td class="px-3 py-2">
@@ -278,6 +287,16 @@ async function remove(v: Vehicle) {
         </tbody>
       </table>
     </div>
+    <CatalogPager
+      :page="paged.page.value"
+      :pages="paged.pages.value"
+      :from="paged.from.value"
+      :count="paged.hits.value.length"
+      :per="paged.per"
+      :total="paged.total.value"
+      :filtered="paged.filtered.value"
+      @go="paged.setPage"
+    />
     <form
       class="flex flex-wrap items-end gap-2 px-4 py-3"
       @submit.prevent="add"
