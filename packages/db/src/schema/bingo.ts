@@ -5,7 +5,8 @@ import { mission } from './mission.ts'
 
 /*
  * Missions-Bingo (Opt-in): Wer mitspielt, bekommt zum Missionsbeginn eine 5×5-Karte aus dem gemeinsamen Feldpool.
- * Felder sind Ereignisse: Eine Meldung markiert das Feld auf allen Karten, Einsprüche nehmen sie zurück.
+ * Jeder hakt auf seiner eigenen Karte ab (Meldung je Person); nur automatische Felder des Portals gelten für alle.
+ * Die Bingo-Verwaltung sieht und ändert die Abhakungen aller (Seitenleiste im Reiter „Bingo“).
  * Regeln in @eudef/domain (bingo.ts), Ablauf in apps/web/server/lib/bingo.ts. Modul an/aus im Adminpanel (setting 'bingo').
  */
 
@@ -43,18 +44,15 @@ export const bingoCard = mysqlTable('bingo_card', {
   dealtAt: createdAt(),
 }, t => [primaryKey({ columns: [t.missionId, t.memberId] })])
 
-/** Gemeldetes Ereignis; ohne `reportedById` hat das Portal es selbst gesetzt. Je Mission und Feld höchstens einmal. */
+/**
+ * Abgehaktes Feld auf der Karte von `reportedById`; ohne Person hat das Portal es selbst gesetzt (gilt für alle Karten).
+ * `setById`: die Bingo-Verwaltung hat für die Person abgehakt. Je Mission, Feld und Person höchstens einmal.
+ */
 export const bingoReport = mysqlTable('bingo_report', {
   id: pk(),
   missionId: fk().notNull().references(() => mission.id, { onDelete: 'cascade' }),
   ref: varchar({ length: 24 }).notNull(),
   reportedById: fk().references(() => member.id, { onDelete: 'cascade' }),
+  setById: fk().references(() => member.id, { onDelete: 'set null' }),
   at: createdAt(),
-}, t => [uniqueIndex('bingo_report_mission_ref_uq').on(t.missionId, t.ref)])
-
-/** Einspruch gegen eine Meldung; ab der eingestellten Zahl (Standard 2) gilt sie als zurückgenommen */
-export const bingoObjection = mysqlTable('bingo_objection', {
-  reportId: fk().notNull().references(() => bingoReport.id, { onDelete: 'cascade' }),
-  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
-  at: createdAt(),
-}, t => [primaryKey({ columns: [t.reportId, t.memberId] })])
+}, t => [uniqueIndex('bingo_report_mission_ref_member_uq').on(t.missionId, t.ref, t.reportedById)])

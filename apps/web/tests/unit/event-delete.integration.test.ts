@@ -57,11 +57,10 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     await db.insert(s.galleryLike).values({ imageId: img, memberId: ids.probe! })
     await db.insert(s.galleryTag).values({ imageId: img, memberId: ids.probe!, byId: ids.muster! })
     await db.insert(s.galleryReport).values({ imageId: img, memberId: ids.probe!, reason: 'other' })
-    // Bingo: Runde, zwei Karten, eine Meldung mit Einspruch
+    // Bingo: Runde, zwei Karten, eine Abhakung
     await db.insert(s.bingoRound).values({ missionId, dealtAt: startsAt })
     await db.insert(s.bingoCard).values([{ missionId, memberId: ids.muster!, cells: ['free'] }, { missionId, memberId: ids.probe!, cells: ['free'] }])
     const report = await insertId(db.insert(s.bingoReport).values({ missionId, ref: 'a:test', reportedById: ids.muster! }))
-    await db.insert(s.bingoObjection).values({ reportId: report, memberId: ids.probe! })
     return { missionId, op, aar, fb, auto, manual, booking, img, report }
   }
 
@@ -141,7 +140,6 @@ describe.skipIf(!url)('Event und Feedback löschen gegen MySQL', () => {
     expect(await db.select().from(s.bingoRound).where(eq(s.bingoRound.missionId, ids.missionA!))).toEqual([])
     expect(await db.select().from(s.bingoCard).where(eq(s.bingoCard.missionId, ids.missionA!))).toEqual([])
     expect(await db.select().from(s.bingoReport).where(eq(s.bingoReport.missionId, ids.missionA!))).toEqual([])
-    expect(await db.select().from(s.bingoObjection).where(eq(s.bingoObjection.reportId, ids.reportA!))).toEqual([])
     const [log] = await db.select().from(s.auditLog).where(eq(s.auditLog.actorId, ids.admin!))
     expect(log).toMatchObject({ action: 'event.delete', entity: 'operation' })
   })

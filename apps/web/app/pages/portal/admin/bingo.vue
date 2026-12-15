@@ -1,10 +1,10 @@
 <script setup lang="ts">
 /*
- * Adminpanel › Portal & Rechte › Bingo (Superuser und Recht „Bingo verwalten“): Missions-Bingo an/aus (Standard aus), wie viele Einsprüche
- * eine Meldung zurücknehmen, automatische Felder, Feldpool moderieren. Der Discord-Post mit dem Ergebnis wird wie die
+ * Adminpanel › Portal & Rechte › Bingo (Superuser und Recht „Bingo verwalten“): Missions-Bingo an/aus (Standard aus),
+ * automatische Felder, Feldpool moderieren. Abhakungen einer Runde verwaltet man im Reiter „Bingo“ der Mission. Der Discord-Post mit dem Ergebnis wird wie die
  * anderen Posts unter Verbindungen → Discord eingestellt (Standard aus).
  */
-import { BINGO_AUTO, BINGO_OBJECTIONS_MAX, BINGO_OBJECTIONS_MIN, type BingoAutoKey, type BingoSettings } from '@eudef/domain'
+import { BINGO_AUTO, type BingoAutoKey, type BingoSettings } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -13,7 +13,7 @@ useSeoMeta({ title: 'Bingo · EUDEF', robots: 'noindex' })
 const toast = useToast()
 const { data, refresh, error } = await useFetch('/api/admin/bingo')
 
-const form = reactive<BingoSettings>({ enabled: false, objections: 2, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
+const form = reactive<BingoSettings>({ enabled: false, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
 watch(() => data.value?.settings, (st) => {
   if (st) Object.assign(form, structuredClone(toRaw(st)))
 }, { immediate: true })
@@ -51,8 +51,8 @@ async function save() {
     >
       <p class="m-0 max-w-[860px] text-[14px] text-ink-muted">
         Missions-Bingo ist ein Spaß für die Runde, nur für Mitglieder, die es im Konto anschalten. Wer mit „Ja“ oder Slot
-        bei einer Mission dabei ist, bekommt zum Beginn eine Karte aus dem Feldpool. Gemeldete Ereignisse leuchten bei
-        allen auf, Einsprüche nehmen sie zurück. Ist das Modul aus, verschwinden Reiter und Konto-Karte; gespeicherte
+        bei einer Mission dabei ist, bekommt zum Beginn eine eigene Karte aus dem Feldpool und hakt nur für sich ab.
+        Abhakungen aller seht und korrigiert ihr im Reiter „Bingo“ der Mission über „Abhakungen verwalten“. Ist das Modul aus, verschwinden Reiter und Konto-Karte; gespeicherte
         Felder und Runden bleiben.
       </p>
 
@@ -77,19 +77,6 @@ async function save() {
           >
             Missions-Bingo eingeschaltet
           </EuCheckLabel>
-          <EuField
-            label="Einsprüche, die eine Meldung zurücknehmen"
-            :hint="`${BINGO_OBJECTIONS_MIN} bis ${BINGO_OBJECTIONS_MAX}`"
-            class="max-w-[280px]"
-          >
-            <EuInput
-              v-model.number="form.objections"
-              type="number"
-              :min="BINGO_OBJECTIONS_MIN"
-              :max="BINGO_OBJECTIONS_MAX"
-              data-testid="bingo-objections"
-            />
-          </EuField>
           <div class="flex flex-col gap-2">
             <EuLabel>AUTOMATISCHE FELDER</EuLabel>
             <div class="grid gap-2.5 grid-cols-[repeat(auto-fill,minmax(280px,1fr))]">

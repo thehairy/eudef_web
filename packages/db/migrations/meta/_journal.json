@@ -799,6 +799,13 @@
       "when": 1797357354182,
       "tag": "0117_credit_deposit",
       "breakpoints": true
+    },
+    {
+      "idx": 118,
+      "version": "5",
+      "when": 1797360730736,
+      "tag": "0118_bingo_personal",
+      "breakpoints": true
     }
   ]
 }
