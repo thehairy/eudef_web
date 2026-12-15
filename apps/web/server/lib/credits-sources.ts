@@ -2,7 +2,7 @@
  * Punkteshop, Paket 2: Quellen der Credits. Einsätze werden gegen einen Soll-Stand abgerechnet (reconcileCredits):
  * Teilnahme, globale Events, Rollen-Zusatz, AAR, Feedbackbogen, Anwärter-Bewertungen und Serien. Weicht das Gebuchte vom
  * Soll ab (AAR geändert, Event gelöscht, Feedback später abgegeben), wird die Differenz nachgebucht. Dazu Beförderung
- * (einmal je Rang), Strafe E10 und die Slot-Gebühr als Vormerkung.
+ * (einmal je Rang), Strafe E10 und das Slot-Pfand als Vormerkung.
  */
 import { and, eq, inArray, isNotNull, like, schema as s, sql } from '@eudef/db'
 import {
@@ -223,18 +223,18 @@ export async function reconcileCredits(db: Db, now = new Date(), opts: { memberI
     out.sum -= b.sum
   }
 
-  // Slot-Gebühr: Einsätze mit abgeschlossenem AAR auflösen
+  // Slot-Pfand: Einsätze mit abgeschlossenem AAR auflösen
   out.slotCharged = await resolveSlotHolds(db, ops, absences.filter(a => startOfMember.has(a.memberId)), partOf, cfg, startOfMember, now)
   return out
 }
 
-/* ------------------------------------------------------------------ Slot-Gebühr */
+/* ------------------------------------------------------------------ Slot-Pfand (bis FED-12 „Slot-Gebühr“) */
 
 export const slotHoldRef = (missionId: number) => `mission:${missionId}`
 
 /**
- * Vormerkungen der Slot-Gebühr nachziehen: Wer in einer veröffentlichten, laufenden oder kommenden Mission einen Slot hat,
- * bekommt die Gebühr seines Eventtyps vorgemerkt (auch bei 0 Credits); wer vorher ausslottet, bekommt sie zurück. Abgesagte
+ * Vormerkungen des Slot-Pfands nachziehen: Wer in einer veröffentlichten, laufenden oder kommenden Mission einen Slot hat,
+ * bekommt das Pfand seines Eventtyps vorgemerkt (auch bei 0 Credits); wer vorher ausslottet, bekommt sie zurück. Abgesagte
  * und gelöschte Missionen geben alles frei. Abgerechnet wird nach dem AAR (resolveSlotHolds).
  */
 export async function syncSlotHolds(db: Db, now = new Date(), opts: { missionIds?: readonly number[] } = {}): Promise<{ placed: number, released: number }> {
@@ -264,9 +264,9 @@ export async function syncSlotHolds(db: Db, now = new Date(), opts: { missionIds
   for (const a of assigned) {
     if (have.has(`${a.memberId}|${slotHoldRef(a.missionId)}`)) continue
     const m = byId.get(a.missionId)!
-    if (await placeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(m.id), amount: fee(m.type), note: `Slot-Gebühr „${m.title}“` }, now)) res.placed++
+    if (await placeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(m.id), amount: fee(m.type), note: `Slot-Pfand „${m.title}“` }, now)) res.placed++
   }
-  // Freigeben: ausgeslottet, Mission abgesagt/gelöscht oder Gebühr abgeschaltet. Beendete Missionen wartet auf den AAR.
+  // Freigeben: ausgeslottet, Mission abgesagt/gelöscht oder Pfand abgeschaltet. Beendete Missionen wartet auf den AAR.
   const pending = open.filter(h => !want.has(`${h.memberId}|${h.ref}`))
   if (pending.length) {
     const mids = [...new Set(pending.map(h => Number(h.ref.split(':')[1])))]
@@ -284,7 +284,7 @@ export async function syncSlotHolds(db: Db, now = new Date(), opts: { missionIds
   return res
 }
 
-/** Nach dem AAR: unentschuldigt Fehlende zahlen die Gebühr (auch nach spätem Ausslotten), alle anderen bekommen sie zurück */
+/** Nach dem AAR: unentschuldigt Fehlende verlieren das Pfand (auch nach spätem Ausslotten), alle anderen bekommen es zurück */
 async function resolveSlotHolds(
   db: Db, ops: readonly (ScopedOp & { rev: number })[], absences: readonly { aarId: number, memberId: number, status: string, kind: string }[],
   partOf: ReadonlyMap<string, unknown>, cfg: (o: { rev: number }) => CreditsConfig, startOfMember: ReadonlyMap<number, number>, now: Date,
@@ -310,7 +310,7 @@ async function resolveSlotHolds(
     if (start == null || o.start.getTime() < start) continue
     const c = cfg(o)
     const fee = c.sources.slot && c.types[o.type] ? c.slotFee[o.type] : 0
-    const id = await chargeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(o.missionId!), source: 'slot', operationId: o.id, note: `Slot-Gebühr „${o.title}“: unentschuldigt gefehlt`, fallback: fee }, now)
+    const id = await chargeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(o.missionId!), source: 'slot', operationId: o.id, note: `Slot-Pfand „${o.title}“: unentschuldigt gefehlt, einbehalten`, fallback: fee }, now)
     if (id) charged++
   }
   return charged
