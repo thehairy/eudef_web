@@ -148,6 +148,13 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
   },
   {
+    key: 'arsenal.roles',
+    title: 'Arsenal: Arsenale je Rolle und Seite 05.3 Arsenal',
+    description: 'Wunsch 15.12.2026: Unter Adminpanel › Missionen › Arsenal der Reiter „Rollen“ (Waffen- und Itemklassen je Rolle, Liste und Matrix, „Gleich wie“, „Für alle Rollen“) und für Mitglieder die Seite 05.3 Arsenal unter Lexikon & Technik: eigener Rang mit Stufe, eigene Rollen laut Slotfreigaben, Suche „Wo gibt es …?“ und je Rolle die Waffen nach Stufe. Nur zum Nachschauen, das Arsenal im Spiel ändert sich nicht. Braucht die neue Struktur (arsenal.tables).',
+    area: 'Adminpanel',
+    defaultStage: 'off',
+  },
+  {
     key: 'portal.mobilehead',
     title: 'Handy: aufgeräumte Kopfleiste',
     description: 'Unter 900 px Breite stehen oben nur noch Emblem, Seitentitel, Glocke und Menü. Serverstatus, Entwickler/Einsatzportal, Wunsch, Feedback und Credits wandern als Schnellzugriff oben in die ausklappbare Navigation; ein Punkt am Menüknopf zeigt neue Tickets oder eine Störung. Aus: alle Knöpfe wie bisher in der Kopfleiste (bei vielen Knöpfen wird der Titel abgeschnitten).',
@@ -233,6 +240,7 @@ export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
   { key: 'portal.wunschwand', path: /^\/api\/clan-wishes(?:\?|\/|$)/ },
   { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
+  { key: 'arsenal.roles', path: /^\/api\/arsenal(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },
   { key: 'shop.donations', path: /^\/api\/donations(?:\?|\/|$)/ },
   // vor shop.catalog: der erste Treffer zählt
