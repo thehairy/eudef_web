@@ -311,7 +311,7 @@ const warnings = computed(() => (lists.value && (advisory.value || !limitsOverri
 const issues = computed(() => {
   if (!lists.value) return []
   const ref = lists.value.teamSets.find(t => t.id === teamSetId.value)?.groups ?? null
-  return pendingState(approvalIssues(groups.value, limitsOverridden.value, ref, {
+  return pendingState(approvalIssues(active.value, limitsOverridden.value, ref, {
     limits: lists.value.limits,
     roleName,
     areaName: id => lists.value?.areas.find(a => a.id === id)?.code ?? '–',

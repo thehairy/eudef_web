@@ -6,7 +6,7 @@ import { and, asc, eq, inArray, isNull, loadPresets, loadSlotList, max, or, save
 import {
   approvalIssues, briefingReadingErrors, detailsChangeItems, type DetailsSnapshot, type EventType, eventTypeLabel, LIMITS_FREE_KEY, limitsAdvisory, missionDates, missionRequiredErrors, nextEventNo, normalizeBriefing, normalizeSchedule, pendingState,
   type ScheduleStep, scheduleErrors,
-  defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio,
+  defaultListRadio, hasRadio, type ListRadio, mayUseMissionType, normalizeListRadio, withoutOffGroups,
 } from '@eudef/domain'
 import { type Viewer, sanitizeGroups } from './mission-actions.ts'
 import { approvalContext, loadMaster } from './mission-data.ts'
@@ -203,7 +203,9 @@ export async function createMission(db: Database, v: Viewer, input: MissionCreat
     return db.transaction(async (tx: Tx) => {
       await validRefs(tx, input)
       const master = await loadMaster(tx)
-      const groups = sanitizeGroups(input.useFixedHolders !== false ? input.groups : withoutFixedHolders(input.groups), master)
+      // Ausgeschaltete Teams werden nicht mit angelegt (BUG-23), sonst tauchen sie im Zeus-Modus wieder auf
+      const used = withoutOffGroups(input.groups)
+      const groups = sanitizeGroups(input.useFixedHolders !== false ? used : withoutFixedHolders(used), master)
       if (!groups.some(g => g.slots.length)) throw new ServiceError('Die Slotliste ist leer.', 400)
       const ref = input.teamSetId ? await loadSlotList(tx, { teamSetId: input.teamSetId }) : null
       // Wer selbst genehmigen darf, braucht für „Ohne Genehmigung“ keinen Genehmigungsschritt
