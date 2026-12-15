@@ -6,13 +6,14 @@
  */
 import { and, eq, inArray, isNotNull, like, schema as s, sql } from '@eudef/db'
 import {
-  type CreditsConfig, eventTypeLabel, type EventType, formatCredits, OPERATION_SOURCES, operationCredits, opOfRef, opRef,
-  promotionCredits, type StreakMark, streakHits,
+  type CreditSource, type CreditsConfig, eventTypeLabel, type EventType, formatCredits, OPERATION_SOURCES, operationCredits, opOfRef, opRef,
+  promotionCredits, rankBonusAmount, rankBonusPct, type StreakMark, streakHits,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
 import { book, chargeHold, configsOf, ensureAccount, loadCreditsSettings, openAccounts, placeHold, releaseHold } from './credits.ts'
 import type { Db } from './people.ts'
 import { loadRanks } from './people.ts'
+import { rankHistory } from './rank-log.ts'
 
 const startOf = (op: { startsAt: Date | null, date: string }) => op.startsAt ?? new Date(`${op.date}T12:00:00Z`)
 
@@ -134,7 +135,7 @@ export async function reconcileCredits(db: Db, now = new Date(), opts: { memberI
       const p = partOf.get(`${memberId}|${o.id}`)
       const ref = opRef(o.id)
       if (p?.held) {
-        for (const src of ['participation', 'event', 'role'] as const) keep.add(keyOf(memberId, src, ref))
+        for (const src of ['participation', 'event', 'role', 'rankBonus'] as const) keep.add(keyOf(memberId, src, ref))
         continue
       }
       for (const part of operationCredits(c, {
@@ -190,6 +191,32 @@ export async function reconcileCredits(db: Db, now = new Date(), opts: { memberI
         const c = cfg(hit.op)
         add({ memberId, source: 'streak', ref: opRef(hit.op.id), operationId: hit.op.id, amount: c.streak[type].amount, note: `Serie: ${c.streak[type].n} × ${eventTypeLabel(type)} in Folge (bis „${hit.op.title}“)` })
       }
+    }
+  }
+
+  // Dauerhafter Rang-Zuschlag (WUN-70): Prozent auf die eingeschalteten Quellen dieses Einsatzes, Rang zum Beginn des Einsatzes
+  const anyBonus = ops.some(o => cfg(o).sources.rankBonus && cfg(o).promotion.bonus.steps.length)
+  if (anyBonus) {
+    const [rankAt, ranks] = await Promise.all([rankHistory(db, memberIds), loadRanks(db)])
+    const keyOfRank = (id: number) => ranks.byId.get(id)?.key
+    const sums = new Map<string, { memberId: number, op: (typeof ops)[number], amounts: Partial<Record<CreditSource, number>> }>()
+    for (const t of targets.values()) {
+      const o = opById.get(t.operationId)
+      if (!o) continue
+      const k = `${t.memberId}|${o.id}`
+      const cur = sums.get(k) ?? { memberId: t.memberId, op: o, amounts: {} }
+      cur.amounts[t.source] = (cur.amounts[t.source] ?? 0) + t.amount
+      sums.set(k, cur)
+    }
+    for (const { memberId, op: o, amounts } of sums.values()) {
+      const c = cfg(o)
+      if (!c.types[o.type]) continue
+      const rankId = rankAt(memberId, o.start)
+      const { pct, step } = rankBonusPct(c, rankId ? keyOfRank(rankId) : null, keyOfRank)
+      const { amount } = rankBonusAmount(c, pct, amounts)
+      if (!amount || !step) continue
+      const rank = rankId ? ranks.byId.get(rankId) : null
+      add({ memberId, source: 'rankBonus', ref: opRef(o.id), operationId: o.id, amount, note: `Rang-Zuschlag ${rank?.name ?? ''} +${pct} % – „${o.title}“` })
     }
   }
 

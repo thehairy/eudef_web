@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CREDIT_EVENT_TYPES, CREDIT_SWITCHES } from '@eudef/domain'
+import { CREDIT_EVENT_TYPES, CREDIT_SWITCHES, RANK_BONUS_BASES } from '@eudef/domain'
 import { saveCreditsSettings } from '../../../lib/credits'
 
 const amount = z.number().int().min(0).max(100_000)
@@ -17,7 +17,15 @@ const Config = z.object({
     value: z.number().int().min(0).max(100_000),
   })).max(50),
   streak: perType(z.object({ n: z.number().int().min(0).max(100), amount })),
-  promotion: z.object({ default: amount, ranks: z.record(z.string().regex(/^\d+$/), amount) }),
+  promotion: z.object({
+    default: amount,
+    ranks: z.record(z.string().regex(/^\d+$/), amount),
+    bonus: z.object({
+      steps: z.array(z.object({ rankId: z.number().int().positive(), pct: z.number().int().min(0).max(1000) })).max(50),
+      stack: z.enum(['max', 'sum']),
+      applies: z.object(Object.fromEntries(RANK_BONUS_BASES.map(k => [k, z.boolean()])) as Record<(typeof RANK_BONUS_BASES)[number], z.ZodBoolean>),
+    }),
+  }),
   amounts: z.object({ aar: amount, feedback: amount, review: amount }),
   events: z.array(z.object({
     id: z.string().min(1).max(32),

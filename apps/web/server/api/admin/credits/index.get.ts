@@ -21,7 +21,7 @@ export default defineEventHandler(async (event) => {
   return {
     settings,
     minRank: min ? { id: min.id, name: min.name } : null,
-    ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName })),
+    ranks: ranks.list.map(r => ({ id: r.id, name: r.name, track: r.trackName, key: r.key })),
     roles,
     accounts,
   }

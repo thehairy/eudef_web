@@ -11,14 +11,15 @@ import { and, asc, desc, eq, inArray, schema as s, sql } from '@eudef/db'
 import {
   type CreditRuleCondition, type CreditRuleDraft, creditRuleError, type CreditRuleStats, creditRuleText, creditSourceLabel,
   type EventType, longestCreditStreak, median, monthRange, normalizeRuleConditions, ruleLevel, ruleLogicChanged, ruleProgress,
-  type StreakMark,
+  rankBonusAmount, rankBonusPct, type CreditsConfig, type StreakMark,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
 import { book, loadCreditsSettings } from './credits.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
-import type { Db } from './people.ts'
+import { type Db, loadRanks } from './people.ts'
+import { rankHistory } from './rank-log.ts'
 
 export const ruleRef = (ruleId: number) => `rule:${ruleId}`
 const DAY = 86_400_000
@@ -100,6 +101,17 @@ async function loadRules(db: Db, ids?: readonly number[]): Promise<RuleRow[]> {
   return rows.map(r => ({ id: r.id, name: r.name, conditions: normalizeRuleConditions(r.conditions), amount: r.amount, repeat: !!r.repeat, active: r.active }))
 }
 
+/** Rang-Zuschlag (WUN-70) auf einen Meilenstein-Betrag, mit dem aktuellen Rang; null = keiner */
+async function milestoneRankBonus(db: Db, cfg: CreditsConfig, memberId: number, amount: number, now: Date) {
+  if (!cfg.sources.rankBonus || !cfg.promotion.bonus.applies.milestone || !cfg.promotion.bonus.steps.length) return null
+  const [rankAt, ranks] = await Promise.all([rankHistory(db, [memberId]), loadRanks(db)])
+  const keyOfRank = (id: number) => ranks.byId.get(id)?.key
+  const rankId = rankAt(memberId, now)
+  const { pct } = rankBonusPct(cfg, rankId ? keyOfRank(rankId) : null, keyOfRank)
+  const res = rankBonusAmount(cfg, pct, { milestone: amount })
+  return res.amount ? { amount: res.amount, pct, rank: (rankId ? ranks.byId.get(rankId)?.name : null) ?? '' } : null
+}
+
 /** Höchste erreichte Stufe je Regel und Person (fehlt = noch nie geprüft) */
 async function reachedLevels(db: Db, ruleIds: readonly number[], memberIds?: readonly number[]) {
   if (!ruleIds.length) return new Map<string, number>()
@@ -148,6 +160,14 @@ export async function evaluateMilestones(db: Db, now = new Date(), opts: { membe
         if (id) {
           out.paid++
           out.sum += amount
+          const bonus = await milestoneRankBonus(db, settings.config, memberId, amount, now)
+          if (bonus) {
+            const bid = await book(db, {
+              memberId, amount: bonus.amount, source: 'rankBonus', ref: ruleRef(rule.id), dedupeKey: `rule:${rule.id}:${memberId}:${level}:rank`,
+              note: `Rang-Zuschlag ${bonus.rank} +${bonus.pct} % – Meilenstein „${rule.name}“`,
+            }, now)
+            if (bid) out.sum += bonus.amount
+          }
           notify.set(memberId, [...notify.get(memberId) ?? [], `„${rule.name}“${rule.repeat ? ` Stufe ${level}` : ''}: +${amount.toLocaleString('de-DE')} ${settings.currency}`])
         }
       }
