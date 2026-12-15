@@ -47,12 +47,12 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('briefing-edit').click()
     const builder = page.getByTestId('briefing-builder')
     await expect(builder).toBeVisible()
-    // Layout wie im Mockup: Vorlagenzeile oben, Bibliothek links neben Prüfliste und Bausteinen (Handy: darüber)
+    // Layout wie im Mockup v2: Vorlagenzeile oben, links Prüfliste + Bausteine, rechts Bibliothek + Vorschau (Handy: Bibliothek darüber)
     await expect(page.getByTestId('builder-layout-bar')).toBeVisible()
     const libBox = (await page.getByTestId('builder-library').boundingBox())!
     const listBox = (await builder.boundingBox())!
     if (info.project.name === 'mobile') expect(libBox.y + libBox.height).toBeLessThanOrEqual(listBox.y)
-    else expect(libBox.x + libBox.width).toBeLessThanOrEqual(listBox.x)
+    else expect(libBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width)
     // Breit: rechts die Live-Vorschau, Eingaben erscheinen sofort darin
     if (info.project.name !== 'mobile') {
       const live = page.getByTestId('briefing-live-preview')
@@ -78,7 +78,9 @@ test.describe('Briefing-Baukasten', () => {
     await expect(page.getByTestId('builder-empties')).toContainText('Bausteine sind leer')
     await expect(page.getByTestId('builder-issues').locator('[data-level="warn"]')).toHaveCount(1)
 
-    // Bibliothek als Seitenleiste mit Suche (wie im Mockup)
+    // Bibliothek ist eingeklappt, Klick klappt sie mit Suche auf
+    await expect(page.getByTestId('builder-search')).toHaveCount(0)
+    await page.getByTestId('builder-library-toggle').click()
     await page.getByTestId('builder-search').fill('hinweis')
     await expect(page.getByTestId('builder-add-hinweis')).toBeVisible()
     await expect(page.getByTestId('builder-add-auftrag')).toHaveCount(0)
@@ -88,6 +90,19 @@ test.describe('Briefing-Baukasten', () => {
     await expect(page.getByTestId('builder-add-auftrag')).toBeDisabled()
     await expect(page.getByTestId('builder-add-auftrag')).toContainText('schon im Briefing')
     await page.getByTestId('builder-add-hinweis').click()
+    // Vollbild: drei Spalten (Bibliothek · Bausteine · Vorschau), Esc schließt
+    if (info.project.name !== 'mobile') {
+      await page.getByTestId('briefing-fullscreen-toggle').click()
+      const fs = page.getByTestId('briefing-fullscreen')
+      await expect(fs).toBeVisible()
+      const fl = (await fs.getByTestId('builder-library').boundingBox())!
+      const fb = (await fs.getByTestId('briefing-builder').boundingBox())!
+      const fp = (await fs.getByTestId('briefing-live-preview').boundingBox())!
+      expect(fl.x + fl.width).toBeLessThanOrEqual(fb.x)
+      expect(fb.x + fb.width).toBeLessThanOrEqual(fp.x)
+      await page.keyboard.press('Escape')
+      await expect(fs).toHaveCount(0)
+    }
     await page.locator('[data-testid="builder-block-hinweis"] textarea').fill('Nachtsicht mitnehmen.')
     await shot(page, 'baukasten-editor', v)
 
@@ -324,7 +339,7 @@ test.describe('Baukasten im Erstell-Assistenten', () => {
     await expect.poll(async () => {
       const lib = (await page.getByTestId('builder-library').boundingBox())!
       const list = (await page.getByTestId('briefing-builder').boundingBox())!
-      return lib.x + lib.width <= list.x || lib.y + lib.height <= list.y
+      return lib.x >= list.x + list.width || lib.y + lib.height <= list.y
     }).toBe(true)
     // Abschnitte nummeriert
     await expect(page.getByTestId('builder-block-abschnitt').first()).toContainText('1.')
