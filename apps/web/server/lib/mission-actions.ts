@@ -13,6 +13,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { loadMissionSettings } from './mission-settings.ts'
 import { queueSlotsOpened } from './slots-opened.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
+import { syncSlotHolds } from './credits-sources.ts'
 import {
   buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, loadUnlockCodes, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
@@ -30,17 +31,26 @@ interface Ctx {
   st: MissionState
   master: MissionMaster
   now: Date
+  /** Slots oder Status geändert: nach dem Commit das Slot-Pfand dieser Mission nachziehen */
+  holds?: boolean
 }
 
 /** Mission sperren und Zustand laden */
 async function withMission<T>(db: Database, missionId: number, fn: (c: Ctx) => Promise<T>, now = new Date()): Promise<T> {
+  let holds = false
   try {
-    return await db.transaction(async (tx: Tx) => {
+    const out = await db.transaction(async (tx: Tx) => {
       const [row] = await tx.select({ id: s.mission.id }).from(s.mission).where(eq(s.mission.id, missionId)).for('update')
       if (!row) throw new ServiceError('Mission nicht gefunden.', 404)
       const [st, master] = await Promise.all([loadMissionState(tx, missionId), loadMaster(tx)])
-      return fn({ tx, st: st!, master, now })
+      const c: Ctx = { tx, st: st!, master, now }
+      const res = await fn(c)
+      holds = !!c.holds
+      return res
     })
+    // Slot-Pfand sofort vormerken bzw. freigeben statt erst im Minutentakt (BUG-22); Fehler holt der Job nach
+    if (holds) await syncSlotHolds(db, now, { missionIds: [missionId] }).catch(e => console.warn('[credits:holds]', e))
+    return out
   }
   catch (e) {
     if (isDuplicate(e)) throw new ServiceError('Jemand war schneller – der Slot ist inzwischen vergeben. Bitte neu laden.', 409)
@@ -204,6 +214,7 @@ async function dlcGuard(c: Ctx, memberId: number, key: string | null, confirmed:
  * Absage …), wird der Slot wieder ein normaler Slot: kein fester Inhaber, keine Reservierung.
  */
 async function removeAssignment(c: Ctx, memberId: number) {
+  c.holds = true
   await c.tx.delete(s.slotAssignment).where(and(eq(s.slotAssignment.missionId, c.st.m.id), eq(s.slotAssignment.memberId, memberId)))
   for (const [k, m] of Object.entries(c.st.assignment)) {
     if (m !== memberId) continue
@@ -230,6 +241,7 @@ async function dropGuest(c: Ctx, key: string, actorId: number | null, why = '') 
 async function insertAssignment(c: Ctx, key: string, memberId: number, opts: { by: number | null, zeus?: boolean, random?: boolean }) {
   const slotId = c.st.slotIdOf.get(key)
   if (!slotId) throw new ServiceError('Diesen Slot gibt es nicht mehr.', 404)
+  c.holds = true
   // Ein Mitglied verdrängt einen Gast (nur über den Zeus möglich: Eintragen und Zufall lassen Gast-Slots aus)
   if (c.st.guests[key] !== undefined) await dropGuest(c, key, opts.by, ' (Mitglied eingeteilt)')
   await c.tx.insert(s.slotAssignment).values({
@@ -908,6 +920,7 @@ export async function approveMission(db: Database, v: Viewer, missionId: number,
       .onDuplicateKeyUpdate({ set: { snapshot: snapshotOf(c.st), approvedKeys: keys, approvedById: v.id, approvedAt: c.now } })
     if (c.st.m.status === 'pending_approval') {
       await c.tx.update(s.mission).set({ status: 'published', publishedAt: c.now }).where(eq(s.mission.id, missionId))
+      c.holds = true
       await missionLog(c, 'published', 'Mission veröffentlicht.', v.id)
     }
     await c.tx.update(s.mission).set({ approvalNote: '', approvalNoteById: null }).where(eq(s.mission.id, missionId))

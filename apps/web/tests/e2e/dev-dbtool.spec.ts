@@ -153,8 +153,9 @@ test.describe('Entwicklerportal › Datenbank-Werkzeug', () => {
     await page.getByTestId('db-log-kind').selectOption('read')
     await page.getByTestId('db-log-search').fill('')
     await expect(entries.first()).toBeVisible()
-    for (const kind of await entries.evaluateAll(els => els.map(e => e.getAttribute('data-kind'))))
-      expect(kind).toBe('read')
+    // Auf die gefilterte Liste warten statt den alten Stand einmal zu lesen
+    await expect(entries.and(page.locator(':not([data-kind="read"])'))).toHaveCount(0)
+    await expect(entries.first()).toHaveAttribute('data-kind', 'read')
 
     // Übersicht zeigt das Neueste
     await page.getByTestId('db-tab-uebersicht').click()
