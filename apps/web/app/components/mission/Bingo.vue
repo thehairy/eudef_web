@@ -1,26 +1,28 @@
 <script setup lang="ts">
 /*
  * Reiter „Bingo“ der Einsatzseite (Opt-in, server/lib/bingo.ts). Vor dem Beginn: wer mitspielt, Karte verdeckt.
- * Während der Mission: eigene Karte, Feld anklicken = Ereignis melden (leuchtet bei allen auf), eigene Meldung
- * nochmal anklicken = zurücknehmen, Einspruch gegen Meldungen anderer. Danach: Endstand. Lädt sich alle 15 s neu.
+ * Während der Mission: eigene Karte, Feld anklicken = für sich abhaken (bei anderen bleibt es offen, BUG-24), nochmal
+ * anklicken = zurücknehmen. Danach: Endstand. Die Bingo-Verwaltung öffnet über „Abhakungen verwalten“ eine
+ * Seitenleiste mit allen Karten (BingoManageDrawer).
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
-type Cell = { i: number, ref: string, text: string, kind: 'free' | 'field' | 'person' | 'auto' | 'gone', on: boolean, mine: boolean, win: boolean, at: string | null }
+type Cell = { i: number, ref: string, text: string, kind: 'free' | 'field' | 'person' | 'auto' | 'gone', on: boolean, mine: boolean, byAdmin: boolean, win: boolean, at: string | null }
 type State = {
   missionId: number
   phase: 'off' | 'pre' | 'live' | 'over'
   startsAt: string
   endsAt: string
-  objections: number
   dealtAt: string | null
   playerCount: number
+  manage: boolean
+  spectator: boolean
   poolProblem: string | null
   card: Cell[] | null
   me: { best: number, rank: number | null, bingoAt: string | null } | null
   players: { id: number, callsign: string, best: number, rank: number | null, bingoAt: string | null, me: boolean }[]
   waiting: { id: number, callsign: string, me: boolean }[]
-  feed: { id: number, ref: string, text: string, by: string, auto: boolean, mine: boolean, at: string, objections: string[], objectedByMe: boolean, voided: boolean, bingoFor: string[] }[]
+  feed: { id: number, ref: string, text: string, by: string, auto: boolean, mine: boolean, setBy: string | null, at: string, bingoFor: string[] }[]
 }
 
 const props = defineProps<{ missionId: number }>()
@@ -29,10 +31,11 @@ const { data, refresh, error } = await useFetch<State>(() => `/api/missions/${pr
 
 const view = ref<'card' | 'pool'>('card')
 const busy = ref(false)
+const manageOpen = ref(false)
 
 const time = (iso: string | null) => (iso ? new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit' }).format(new Date(iso)) : '')
 
-/* Live-Aktualisierung: Meldungen, Einsprüche und Karten anderer erscheinen sofort (jede Änderung an der Mission zählt),
+/* Live-Aktualisierung: Abhakungen, Plätze und Karten anderer erscheinen sofort (jede Änderung an der Mission zählt),
  * dazu ein ruhiger Takt für automatische Felder, die nur die Zeit auslöst */
 useLiveRefresh(() => [`mission:${props.missionId}`], () => refresh(), {
   paused: busy,
@@ -56,7 +59,7 @@ async function act(body: Record<string, unknown>) {
 function clickCell(c: Cell) {
   if (!data.value || data.value.phase !== 'live' || c.kind === 'free' || c.kind === 'gone' || c.kind === 'auto') return
   if (!c.on) return act({ action: 'report', ref: c.ref })
-  const own = data.value.feed.find(f => f.ref === c.ref && f.mine && !f.voided)
+  const own = data.value.feed.find(f => f.ref === c.ref && f.mine)
   if (own) return act({ action: 'withdraw', reportId: own.id })
 }
 
@@ -89,10 +92,10 @@ function cellClass(c: Cell) {
   if (c.win) return 'border-accent bg-accent text-on-accent'
   if (c.kind === 'free') return 'border-dashed border-line-strong text-ink-muted'
   if (c.kind === 'gone') return 'border-dashed border-line text-ink-dim line-through'
-  if (c.on) return `border-accent bg-accent-soft text-ink ${c.mine ? 'shadow-[inset_0_0_0_2px_var(--color-accent)]' : ''}`
+  if (c.on) return 'border-accent bg-accent-soft text-ink shadow-[inset_0_0_0_2px_var(--color-accent)]'
   return 'border-line-strong bg-surface-100 text-ink-soft hover:border-line-control hover:bg-surface-200'
 }
-const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person' ? 'PERSON' : c.kind === 'free' ? 'FREI' : c.on && c.at ? time(c.at) : '')
+const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person' ? 'PERSON' : c.kind === 'free' ? 'FREI' : c.on && c.at ? `${time(c.at)}${c.byAdmin ? ' · V' : ''}` : '')
 </script>
 
 <template>
@@ -136,8 +139,19 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
           <span
             class="font-mono"
             data-testid="bingo-status"
-          >{{ data.phase === 'pre' ? `Karten kommen zum Beginn · ${fmtWhen(data.startsAt)}` : data.phase === 'live' ? `${data.playerCount} Mitspieler · ${data.feed.filter(f => !f.voided).length} Ereignisse` : 'Runde beendet' }}</span>
+          >{{ data.phase === 'pre' ? `Karten kommen zum Beginn · ${fmtWhen(data.startsAt)}` : data.phase === 'live' ? `${data.playerCount} Mitspieler · ${data.feed.length} Abhakungen` : 'Runde beendet' }}</span>
           <EuButton
+            v-if="data.manage && data.phase !== 'pre'"
+            size="s"
+            variant="ghost"
+            aria-haspopup="dialog"
+            data-testid="bingo-manage-open"
+            @click="manageOpen = true"
+          >
+            Abhakungen verwalten
+          </EuButton>
+          <EuButton
+            v-if="!data.spectator"
             size="s"
             variant="ghost"
             to="/portal/konto"
@@ -171,6 +185,13 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
             </EuCardHead>
             <div class="flex flex-col gap-3 px-5 py-4">
               <EuNotice
+                v-if="data.spectator && data.phase !== 'pre'"
+                variant="plain"
+                data-testid="bingo-spectator"
+              >
+                Du spielst in dieser Runde nicht mit. Über „Abhakungen verwalten“ siehst und korrigierst du die Karten aller.
+              </EuNotice>
+              <EuNotice
                 v-if="data.poolProblem"
                 variant="warn"
               >
@@ -188,7 +209,8 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
                   class="relative flex min-h-22 w-full flex-col items-center justify-center gap-1 overflow-hidden rounded-md border p-1 text-center text-[10px] font-semibold leading-tight sm:aspect-square sm:min-h-16 sm:p-2 sm:text-[13px]"
                   :class="[cellClass(c), live && !c.on && c.kind !== 'gone' && c.kind !== 'auto' ? 'cursor-pointer' : 'cursor-default']"
                   :aria-pressed="c.on"
-                  :aria-label="`${c.text}${c.on ? ', gemeldet' : live && c.kind !== 'auto' && c.kind !== 'gone' ? ', melden' : ''}`"
+                  :aria-label="`${c.text}${c.on ? ', abgehakt' : live && c.kind !== 'auto' && c.kind !== 'gone' ? ', abhaken' : ''}`"
+                  :title="c.byAdmin ? 'Von der Bingo-Verwaltung abgehakt' : undefined"
                   :disabled="busy || !live || c.kind === 'free'"
                   data-testid="bingo-cell"
                   @click="clickCell(c)"
@@ -198,7 +220,7 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
                 </button>
               </div>
               <div
-                v-else
+                v-else-if="!data.spectator"
                 class="grid grid-cols-5 gap-2"
                 aria-hidden="true"
               >
@@ -214,16 +236,15 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
                   dich kommen nie auf deine Karte, Felder über Leute, die nicht mitspielen, sind in der Runde nicht dabei.
                 </template>
                 <template v-else-if="live">
-                  Feld anklicken = Ereignis melden. Es leuchtet dann bei allen auf, die es auf der Karte haben. Eigene
-                  Meldung (mit Rahmen) nochmal anklicken = zurücknehmen. {{ data.objections }}
-                  {{ data.objections === 1 ? 'Einspruch nimmt' : 'Einsprüche nehmen' }} eine Meldung zurück.
+                  Feld anklicken = auf deiner Karte abhaken, nochmal anklicken = zurücknehmen. Jeder hakt nur für
+                  sich ab: Was andere abhaken, bleibt bei dir offen. AUTO-Felder setzt das Portal für alle.
                   <strong
                     v-if="missing"
                     class="text-ink"
                   >Dir fehlt in einer Reihe nur noch: {{ missing }}.</strong>
                 </template>
                 <template v-else>
-                  Endstand. Durchgestrichene Meldungen wurden per Einspruch zurückgenommen.
+                  Endstand. Mit „V“ markierte Felder hat die Bingo-Verwaltung abgehakt.
                 </template>
               </p>
             </div>
@@ -276,46 +297,32 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
               data-testid="bingo-feed"
             >
               <EuCardHead>
-                <EuLabel>MELDUNGEN</EuLabel>
+                <EuLabel>ABHAKUNGEN</EuLabel>
                 <span class="text-[12px] text-ink-muted">{{ data.feed.length }}</span>
               </EuCardHead>
               <p
                 v-if="!data.feed.length"
                 class="m-0 px-5 py-3 text-[13px] text-ink-dim"
               >
-                Noch nichts gemeldet.
+                Noch nichts abgehakt.
               </p>
               <div
                 v-for="f in data.feed"
                 :key="f.id"
                 class="grid grid-cols-[44px_minmax(0,1fr)_auto] items-center gap-2.5 border-t border-line px-5 py-2.5 text-[14px]"
-                :class="[f.voided ? 'opacity-50' : '', f.bingoFor.length && !f.voided ? 'bg-[rgba(224,164,58,0.08)]' : '']"
+                :class="f.bingoFor.length ? 'bg-[rgba(224,164,58,0.08)]' : ''"
                 data-testid="bingo-feed-row"
               >
                 <span class="font-mono text-[12px] text-ink-dim">{{ time(f.at) }}</span>
                 <span class="min-w-0">
-                  <strong :class="f.voided ? 'line-through' : ''">{{ f.text }}</strong>
+                  <strong>{{ f.text }}</strong>
                   <span class="block text-[12px] text-ink-muted">
-                    {{ f.auto ? 'automatisch vom Portal' : `gemeldet von ${f.by}` }}<template v-if="f.objections.length"> · Einspruch: {{ f.objections.join(', ') }}</template><template v-if="f.voided"> · zurückgenommen</template><template v-if="f.bingoFor.length && !f.voided"> · BINGO für {{ f.bingoFor.join(', ') }}</template>
+                    {{ f.auto ? 'automatisch vom Portal, für alle' : f.mine ? 'von dir abgehakt' : `${f.by} hat abgehakt` }}<template v-if="f.setBy"> · gesetzt von {{ f.setBy }}</template><template v-if="f.bingoFor.length"> · BINGO für {{ f.bingoFor.join(', ') }}</template>
                   </span>
                 </span>
                 <span>
                   <EuButton
-                    v-if="live && !f.auto && !f.mine && !f.voided"
-                    size="s"
-                    :aria-pressed="f.objectedByMe"
-                    :disabled="busy"
-                    data-testid="bingo-object"
-                    @click="act({ action: 'object', reportId: f.id, on: !f.objectedByMe })"
-                  >
-                    Einspruch<EuGlyph
-                      v-if="f.objectedByMe"
-                      name="check"
-                      class="ml-1"
-                    />
-                  </EuButton>
-                  <EuButton
-                    v-else-if="live && f.mine"
+                    v-if="live && f.mine"
                     size="s"
                     variant="ghost"
                     :disabled="busy"
@@ -329,6 +336,11 @@ const kindLabel = (c: Cell) => (c.kind === 'auto' ? 'AUTO' : c.kind === 'person'
           </div>
         </div>
       </template>
+      <BingoManageDrawer
+        v-if="manageOpen && data.manage"
+        :mission-id="missionId"
+        @close="manageOpen = false; refresh()"
+      />
     </template>
   </div>
 </template>

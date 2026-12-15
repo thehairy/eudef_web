@@ -1,12 +1,13 @@
 /**
- * Missions-Bingo gegen eine echte MySQL: Opt-in, Felder über Personen, Austeilen, Meldungen, Einsprüche, Bingo,
+ * Missions-Bingo gegen eine echte MySQL: Opt-in, Felder über Personen, Austeilen, eigene Abhakungen, Verwaltung, Bingo,
  * Abschluss im Minutentakt, Hauptschalter. Ohne DATABASE_URL übersprungen. Erfundene Personen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { BINGO_FREE, BINGO_LINES, BINGO_SETTING, fieldRef, parseBingoRef } from '@eudef/domain'
 import {
-  addBingoField, bingoPool, bingoState, bingoTabVisible, deleteBingoField, myBingo, objectReport, reportEvent, runBingoTick, updateBingoField,
+  addBingoField, bingoManageMark, bingoManageState, bingoPool, bingoState, bingoTabVisible, deleteBingoField, myBingo, reportEvent, runBingoTick,
+  updateBingoField, withdrawReport,
   saveBingoSettings, setMyBingo,
 } from '../../server/lib/bingo.ts'
 
@@ -31,7 +32,7 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     }
     missionId = (await db.insert(s.mission).values({ type: 'main_event', status: 'published', title: `${tag} Op`, startsAt: start, endsAt: end, closedAt: end }))[0].insertId
     await db.insert(s.signup).values((['muster', 'probe', 'test', 'gast'] as const).map(k => ({ missionId, memberId: ids[k], status: 'yes' as const })))
-    await saveBingoSettings(db, actor('muster'), { enabled: true, objections: 2, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
+    await saveBingoSettings(db, actor('muster'), { enabled: true, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
   })
 
   afterAll(async () => {
@@ -75,22 +76,55 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
     expect(cards.map(c => c.memberId).sort()).toEqual([ids.muster, ids.probe, ids.test].sort())
   })
 
-  it('Meldung leuchtet bei allen; zwei Einsprüche nehmen sie zurück', async () => {
-    const card = (await bingoState(db, missionId, actor('muster'), during)).card!
-    const ref = card.find(c => c.kind === 'field')!.ref
-    let st = await reportEvent(db, missionId, actor('muster'), ref, during)
-    expect(st.card!.find(c => c.ref === ref)).toMatchObject({ on: true, mine: true })
-    await expect(reportEvent(db, missionId, actor('probe'), ref, during)).rejects.toThrow(/Schon gemeldet/)
-    const report = st.feed.find(f => f.ref === ref)!
-    await expect(objectReport(db, missionId, actor('muster'), report.id, true, during)).rejects.toThrow(/eigene Meldung/)
-    await objectReport(db, missionId, actor('probe'), report.id, true, during)
-    st = await objectReport(db, missionId, actor('test'), report.id, true, during)
-    expect(st.feed.find(f => f.id === report.id)).toMatchObject({ voided: true, objections: [`${tag}-probe`, `${tag}-test`] })
-    // Die Antwort zeigt die Karte von „test“, die das Feld zufällig nicht haben muss: Muster-Karte nachsehen
-    const musterCard = async () => (await bingoState(db, missionId, actor('muster'), during)).card!.find(c => c.ref === ref)!
-    expect((await musterCard()).on).toBe(false)
-    await objectReport(db, missionId, actor('test'), report.id, false, during)
-    expect((await musterCard()).on).toBe(true)
+  it('Abhaken gilt nur für die eigene Karte; andere haken dasselbe Feld selbst ab', async () => {
+    const mc = (await bingoState(db, missionId, actor('muster'), during)).card!
+    const pc = (await bingoState(db, missionId, actor('probe'), during)).card!
+    // ein Feld, das auf beiden Karten steht (allgemeine Felder gibt es im Test nur wenige: notfalls Probe-Karte anpassen)
+    let shared = mc.find(c => c.kind === 'field' && pc.some(x => x.ref === c.ref))?.ref
+    if (!shared) {
+      shared = mc.find(c => c.kind === 'field')!.ref
+      const cells = pc.map(c => c.ref)
+      cells[0] = shared
+      await db.update(s.bingoCard).set({ cells }).where(and(eq(s.bingoCard.missionId, missionId), eq(s.bingoCard.memberId, ids.probe)))
+    }
+    let st = await reportEvent(db, missionId, actor('muster'), shared, during)
+    expect(st.card!.find(c => c.ref === shared)).toMatchObject({ on: true, mine: true })
+    await expect(reportEvent(db, missionId, actor('muster'), shared, during)).rejects.toThrow(/Schon abgehakt/)
+    // bei Probe bleibt es offen, bis Probe selbst abhakt
+    expect((await bingoState(db, missionId, actor('probe'), during)).card!.find(c => c.ref === shared)!.on).toBe(false)
+    st = await reportEvent(db, missionId, actor('probe'), shared, during)
+    expect(st.card!.find(c => c.ref === shared)!.on).toBe(true)
+    // nicht auf der eigenen Karte: kein Abhaken
+    const notMine = mc.find(c => c.kind === 'field' && !st.card!.some(x => x.ref === c.ref))
+    if (notMine) await expect(reportEvent(db, missionId, actor('probe'), notMine.ref, during)).rejects.toThrow(/nicht auf der Karte/)
+    // Probe nimmt zurück, Muster bleibt abgehakt; fremde Abhakung zurücknehmen geht nicht
+    const mine = st.feed.find(f => f.ref === shared && f.mine)!
+    const other = st.feed.find(f => f.ref === shared && !f.mine)!
+    await expect(withdrawReport(db, missionId, actor('probe'), other.id, during)).rejects.toThrow(/nur deine eigenen/)
+    await withdrawReport(db, missionId, actor('probe'), mine.id, during)
+    expect((await bingoState(db, missionId, actor('muster'), during)).card!.find(c => c.ref === shared)!.on).toBe(true)
+  })
+
+  it('Verwaltung sieht alle Karten und hakt für andere ab oder nimmt zurück', async () => {
+    await expect(bingoManageState(db, missionId, actor('test'), during)).rejects.toThrow(/Bingo-Verwaltung/)
+    const manager = { ...actor('gast'), permissions: ['bingo.manage'] }
+    // Verwaltung ohne eigene Karte schaut zu
+    expect(await bingoTabVisible(db, missionId, ids.gast, during, true)).toBe(true)
+    expect(await bingoState(db, missionId, manager, during)).toMatchObject({ manage: true, spectator: true, card: null })
+    let ms = await bingoManageState(db, missionId, manager, during)
+    expect(ms.players.map(p => p.id).sort()).toEqual([ids.muster, ids.probe, ids.test].sort())
+    const testCard = ms.players.find(p => p.id === ids.test)!
+    const cell = testCard.cells.find(c => c.kind === 'field' && !c.on)!
+    ms = await bingoManageMark(db, missionId, manager, { memberId: ids.test, ref: cell.ref, on: true }, during)
+    expect(ms.players.find(p => p.id === ids.test)!.cells[cell.i]).toMatchObject({ on: true, by: `Verwaltung (${tag}-gast)` })
+    const st = await bingoState(db, missionId, actor('test'), during)
+    expect(st.card![cell.i]).toMatchObject({ on: true, byAdmin: true })
+    expect(st.feed.find(f => f.ref === cell.ref && f.mine)?.setBy).toBe(`${tag}-gast`)
+    ms = await bingoManageMark(db, missionId, manager, { memberId: ids.test, ref: cell.ref, on: false }, during)
+    expect(ms.players.find(p => p.id === ids.test)!.cells[cell.i]!.on).toBe(false)
+    await expect(bingoManageMark(db, missionId, manager, { memberId: ids.test, ref: 'free', on: true }, during)).rejects.toThrow(/Unbekanntes Feld/)
+    const logs = await db.select().from(s.auditLog).where(and(eq(s.auditLog.actorId, ids.gast), like(s.auditLog.action, 'bingo.mark.%')))
+    expect(logs.map(l => l.action).sort()).toEqual(['bingo.mark.remove', 'bingo.mark.set'])
   })
 
   it('Volle Reihe = Bingo mit Platz und Glocke', async () => {
@@ -178,7 +212,7 @@ describe.skipIf(!url)('Missions-Bingo gegen MySQL', () => {
   })
 
   it('Hauptschalter aus: kein Reiter, keine Konto-Karte', async () => {
-    await saveBingoSettings(db, actor('muster'), { enabled: false, objections: 2, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
+    await saveBingoSettings(db, actor('muster'), { enabled: false, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
     expect(await bingoTabVisible(db, missionId, ids.muster, during)).toBe(false)
     expect(await myBingo(db, ids.muster)).toEqual({ enabled: false })
     await expect(bingoState(db, missionId, actor('muster'), during)).rejects.toThrow(/ausgeschaltet/)

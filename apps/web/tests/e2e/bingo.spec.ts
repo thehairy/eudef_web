@@ -7,7 +7,8 @@ import { openDb } from './support/seed.ts'
 
 /*
  * Missions-Bingo: Superuser schaltet das Modul an (Discord-Post bleibt aus), ein Mitglied schaltet Bingo im Konto an,
- * sieht in der laufenden Mission den Reiter „Bingo“, meldet ein Ereignis, ein Mitspieler legt Einspruch ein.
+ * sieht in der laufenden Mission den Reiter „Bingo“ und hakt ein Feld für sich ab. Der Mitspieler sieht die Abhakung,
+ * auf seiner Karte bleibt sie offen. Der Superuser nimmt sie über „Abhakungen verwalten“ zurück.
  * Das Modul wird nur angeschaltet, nie wieder aus (Desktop- und Handy-Lauf teilen sich die Einstellung).
  */
 test.describe('Missions-Bingo', () => {
@@ -98,23 +99,38 @@ test.describe('Missions-Bingo', () => {
     const text = (await target.locator('span').last().textContent())!.trim()
     await target.click()
     await expect(target).toHaveAttribute('aria-pressed', 'true')
-    await expect(p2.getByTestId('bingo-feed-row').filter({ hasText: text })).toContainText(me.callsign)
+    await expect(p2.getByTestId('bingo-feed-row').filter({ hasText: text })).toContainText('von dir abgehakt')
 
-    // Mitspieler sieht die Meldung und legt Einspruch ein
+    // Mitspieler sieht die Abhakung, auf seiner Karte bleibt das Feld offen
     const ctx2 = await browser.newContext({ ...info.project.use })
     const p3 = await ctx2.newPage()
     await login(p3, 'bingomate', info)
     await p3.goto(`/portal/missionen/${missionId}?tab=bingo`)
-    const row = p3.getByTestId('bingo-feed-row').filter({ hasText: text })
-    await row.getByTestId('bingo-object').click()
-    await expect(row).toContainText(`Einspruch: ${mate.callsign}`)
+    await expect(p3.getByTestId('bingo-feed-row').filter({ hasText: text })).toContainText(`${me.callsign} hat abgehakt`)
+    await expect(p3.getByTestId('bingo-cell').filter({ hasText: text }).and(p3.locator('[aria-pressed="true"]'))).toHaveCount(0)
+    await expect(p3.getByTestId('bingo-manage-open')).toHaveCount(0)
     await ctx.close()
     await ctx2.close()
+
+    // Superuser (spielt nicht mit): Seitenleiste mit allen Karten, nimmt die Abhakung zurück
+    await page.goto(`/portal/missionen/${missionId}?tab=bingo`)
+    await expect(page.getByTestId('bingo-spectator')).toBeVisible()
+    await page.getByTestId('bingo-manage-open').click()
+    const drawer = page.getByTestId('bingo-manage')
+    const player = drawer.getByTestId('bingo-manage-player').filter({ hasText: me.callsign })
+    await player.getByRole('button', { name: new RegExp(me.callsign) }).click()
+    const cell = player.getByTestId('bingo-manage-cell').filter({ hasText: text })
+    await expect(cell).toHaveAttribute('aria-pressed', 'true')
+    await cell.click()
+    await expect(cell).toHaveAttribute('aria-pressed', 'false')
+    await drawer.getByTestId('bingo-manage-close').click()
+    await expect(drawer).toHaveCount(0)
 
     const check = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       const reports = await check.db.select().from(s.bingoReport).where(eq(s.bingoReport.missionId, missionId))
-      expect(reports.map(r => r.reportedById)).toContain(me.memberId)
+      // zurückgenommen: keine Abhakung von „me“ mehr
+      expect(reports.map(r => r.reportedById)).not.toContain(me.memberId)
       const [setting] = await check.db.select().from(s.setting).where(eq(s.setting.key, BINGO_SETTING))
       expect((setting?.value as { enabled?: boolean } | undefined)?.enabled).toBe(true)
     }
