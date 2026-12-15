@@ -53,6 +53,7 @@ const REFERENCES: { kind: UploadKind, table: string, columns: string[] }[] = [
   { kind: 'rank_insignia', table: 'rank', columns: ['insignia_upload_id'] },
   { kind: 'map_image', table: 'catalog_map', columns: ['image_upload_id'] },
   { kind: 'vehicle_image', table: 'catalog_vehicle', columns: ['image_upload_id'] },
+  { kind: 'vehicle_image', table: 'catalog_vehicle_kind', columns: ['image_upload_id'] },
   { kind: 'briefing', table: 'briefing_attachment', columns: ['upload_id'] },
   { kind: 'briefing', table: 'mission_draft_attachment', columns: ['upload_id'] },
   { kind: 'gallery', table: 'gallery_image', columns: ['large_upload_id', 'thumb_upload_id'] },

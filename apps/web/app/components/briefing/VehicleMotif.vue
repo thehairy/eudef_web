@@ -1,12 +1,25 @@
 <script setup lang="ts">
-/** Schlichtes Umriss-Motiv je Fahrzeugart (WUN-59), wenn kein Bild hinterlegt ist */
-import type { VehicleKind } from '@eudef/domain'
+/**
+ * Platzhalter je Fahrzeugart (WUN-59), wenn das Fahrzeug kein eigenes Bild hat: das Platzhalterbild der Art aus dem
+ * Katalog, sonst ein schlichtes Umriss-Motiv (eingebaute Arten) bzw. ein neutrales Motiv (selbst angelegte Arten).
+ */
+import { isBuiltinVehicleKind, type VehicleKind } from '@eudef/domain'
 
-defineProps<{ kind: VehicleKind, own?: boolean }>()
+const props = defineProps<{ kind: VehicleKind, own?: boolean }>()
+const vk = useVehicleKinds()
+const placeholder = computed(() => vk.image(props.kind))
 </script>
 
 <template>
+  <img
+    v-if="placeholder"
+    :src="placeholder"
+    :alt="vk.name(kind)"
+    class="block h-full w-full object-cover"
+    data-testid="vehicle-kind-placeholder"
+  >
   <svg
+    v-else
     viewBox="0 0 96 54"
     preserveAspectRatio="xMidYMid meet"
     aria-hidden="true"
@@ -148,6 +161,27 @@ defineProps<{ kind: VehicleKind, own?: boolean }>()
       r="7"
       fill="none"
       stroke-width="2"
+    /></g>
+    <g v-else-if="!isBuiltinVehicleKind(kind)"><rect
+      x="16"
+      y="14"
+      width="64"
+      height="28"
+      rx="4"
+      fill="none"
+      stroke-width="2"
+    /><circle
+      cx="36"
+      cy="28"
+      r="3"
+    /><circle
+      cx="48"
+      cy="28"
+      r="3"
+    /><circle
+      cx="60"
+      cy="28"
+      r="3"
     /></g>
     <g v-else><rect
       x="18"

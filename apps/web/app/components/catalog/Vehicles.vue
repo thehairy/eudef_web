@@ -3,13 +3,14 @@
  * Missionen › Karten & Loadouts › Fahrzeuge (WUN-59): Fahrzeugkatalog für den Briefing-Baustein „Fahrzeuge & Fuhrpark“.
  * Name, Art, Sitze, Bewaffnung, DLC, Bild. Änderungen speichern beim Verlassen des Feldes.
  */
-import { VEHICLE_KINDS, type VehicleKind } from '@eudef/domain'
+import type { VehicleKind } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 
 defineProps<{ dlcs: { id: number, name: string }[] }>()
 interface Vehicle { id: number, name: string, kind: VehicleKind, seats: number | null, armament: string, dlcId: number | null, dlc: string | null, image: string | null }
 const toast = useToast()
 const { data, refresh } = await useFetch<{ vehicles: Vehicle[], canEdit: boolean }>('/api/catalog/vehicles')
+const vk = useVehicleKinds()
 const busy = ref(false)
 const q = ref('')
 const kindFilter = ref<VehicleKind | ''>('')
@@ -20,7 +21,7 @@ async function call(url: string, method: 'POST' | 'PUT' | 'DELETE', body: Record
   try {
     await $fetch(url, { method, body })
     toast.add({ title: ok, color: 'success' })
-    await refresh()
+    await Promise.all([refresh(), vk.refresh()])
     return true
   }
   catch (e) {
@@ -38,7 +39,7 @@ function save(v: Vehicle, patch: Partial<Vehicle>) {
   if (JSON.stringify(fields(x)) === JSON.stringify(fields(v))) return
   return call(`/api/admin/catalog/vehicles/${v.id}`, 'PUT', fields(x), `${x.name} gespeichert.`)
 }
-const fresh = reactive({ name: '', kind: 'rad' as VehicleKind, seats: '' as string | number, armament: '', dlcId: '' as string | number })
+const fresh = reactive({ name: '', kind: vk.kinds.value[0]?.key ?? 'rad', seats: '' as string | number, armament: '', dlcId: '' as string | number })
 async function add() {
   if (!fresh.name.trim()) return
   const seats = fresh.seats === '' ? null : Number(fresh.seats)
@@ -113,13 +114,13 @@ async function remove(v: Vehicle) {
         Alle
       </EuButton>
       <EuButton
-        v-for="(l, k) in VEHICLE_KINDS"
-        :key="k"
+        v-for="k in vk.kinds.value"
+        :key="k.key"
         size="s"
-        :aria-pressed="kindFilter === k"
-        @click="kindFilter = kindFilter === k ? '' : k"
+        :aria-pressed="kindFilter === k.key"
+        @click="kindFilter = kindFilter === k.key ? '' : k.key"
       >
-        {{ l }}
+        {{ k.name }}
       </EuButton>
     </div>
     <div class="overflow-x-auto">
@@ -181,11 +182,11 @@ async function remove(v: Vehicle) {
                 @update:model-value="(k: string | number | null | undefined) => save(v, { kind: k as VehicleKind })"
               >
                 <option
-                  v-for="(l, k) in VEHICLE_KINDS"
-                  :key="k"
-                  :value="k"
+                  v-for="k in vk.kinds.value"
+                  :key="k.key"
+                  :value="k.key"
                 >
-                  {{ l }}
+                  {{ k.name }}
                 </option>
               </EuInput>
             </td>
@@ -285,11 +286,11 @@ async function remove(v: Vehicle) {
           size="s"
         >
           <option
-            v-for="(l, k) in VEHICLE_KINDS"
-            :key="k"
-            :value="k"
+            v-for="k in vk.kinds.value"
+            :key="k.key"
+            :value="k.key"
           >
-            {{ l }}
+            {{ k.name }}
           </option>
         </EuInput>
       </EuField>

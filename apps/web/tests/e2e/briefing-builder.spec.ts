@@ -202,6 +202,66 @@ test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
   })
 })
 
+test.describe('Fahrzeugarten selbst pflegen', () => {
+  test.skip(!hasDb, 'braucht DATABASE_URL')
+
+  test('Art anlegen, Platzhalter hochladen, im Katalog nutzen, umbenennen, erst ungenutzt löschen', async ({ page }, info) => {
+    const v = variantOf(info.project.name)
+    const me = await reset('kindkeeper', info)
+    const art = `E2E-Art-${v} Raupe`
+    const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
+    try {
+      await db.delete(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-FzA-${v}-%`))
+      await db.delete(s.catalogVehicleKind).where(like(s.catalogVehicleKind.name, `E2E-Art-${v}%`))
+      await db.insert(s.featureFlag).values({ key: 'catalog.vehicle-kinds', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
+      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
+    }
+    finally {
+      await pool.end()
+    }
+    await page.waitForTimeout(5_500)
+    await login(page, 'kindkeeper', info)
+    await page.goto('/portal/admin/katalog')
+    const kinds = page.getByTestId('catalog-vehicle-kinds')
+    await expect(kinds.getByTestId('vehicle-kind-row').first()).toBeVisible()
+
+    // Neue Art, eigener Platzhalter
+    await kinds.getByTestId('vehicle-kind-new').fill(art)
+    await kinds.getByTestId('vehicle-kind-add').click()
+    const row = kinds.getByTestId('vehicle-kind-row').filter({ has: page.locator(`input[value="${art}"]`) })
+    await expect(row).toHaveCount(1)
+    await expect(row).toContainText('nicht genutzt')
+    await row.getByRole('button', { name: `Platzhalter für ${art}` }).click()
+    await kinds.getByTestId('vehicle-kind-image-file').setInputFiles({ name: 'raupe.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64') })
+    await expect(row).toContainText('eigener Platzhalter')
+    await expect(row.getByTestId('vehicle-kind-placeholder')).toBeVisible()
+
+    // Fahrzeug mit der neuen Art zeigt den Platzhalter
+    const cat = page.getByTestId('catalog-vehicles')
+    await cat.getByTestId('vehicle-new-name').fill(`E2E-FzA-${v}-Kran`)
+    await cat.locator('form select').first().selectOption({ label: art })
+    await cat.getByTestId('vehicle-add').click()
+    const veh = cat.getByTestId('vehicle-row').filter({ has: page.locator(`input[value="E2E-FzA-${v}-Kran"]`) })
+    await expect(veh.getByTestId('vehicle-kind-placeholder')).toBeVisible()
+    await expect(row).toContainText('1 Fahrzeug')
+
+    // Umbenennen wirkt überall, Löschen erst ohne Fahrzeuge
+    await row.locator('input').fill(`${art} 2`)
+    await row.locator('input').blur()
+    const row2 = kinds.getByTestId('vehicle-kind-row').filter({ has: page.locator(`input[value="${art} 2"]`) })
+    await expect(row2).toHaveCount(1)
+    await expect(veh.locator('select').first().locator('option:checked')).toHaveText(`${art} 2`)
+    await expect(row2.getByRole('button', { name: 'Löschen' })).toBeDisabled()
+    await veh.getByRole('button', { name: 'Entfernen' }).click()
+    await veh.getByRole('button', { name: 'Wirklich entfernen?' }).click()
+    await expect(row2).toContainText('nicht genutzt')
+    await row2.getByRole('button', { name: 'Löschen' }).click()
+    await row2.getByRole('button', { name: 'Wirklich löschen?' }).click()
+    await expect(kinds.getByTestId('vehicle-kind-row').filter({ has: page.locator(`input[value="${art} 2"]`) })).toHaveCount(0)
+    await shot(page, 'fahrzeugarten', v)
+  })
+})
+
 test.describe('Sichtbarkeit je Baustein (WUN-62)', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BRIEFING_BLOCK_MAX, blockSections, sectionNumbers, blocksForViewer, type BlockViewer, blockVisLabel, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
-  legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates,
+  isVehicleKind, legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates, vehicleKindKey, vehicleKindName,
 } from '../src/index.ts'
 
 describe('Briefing-Baukasten (WUN-62)', () => {
@@ -128,15 +128,28 @@ describe('Briefing-Baukasten (WUN-62)', () => {
 })
 
 describe('Fahrzeuge im Briefing (WUN-59)', () => {
-  it('Katalog oder Freitext, Anzahl 1–99, unbekannte Art wird Radfahrzeug, leere Zeilen fallen weg', () => {
+  it('Fahrzeugarten: Schlüssel aus dem Namen, Name aus der gepflegten Liste, sonst eingebaut oder Schlüssel', () => {
+    expect(vehicleKindKey('Schwerer Transporter')).toBe('schwerer-transpo')
+    expect(vehicleKindKey('Überwachung (UAV)')).toBe('ueberwachung-uav')
+    expect(vehicleKindKey('!!!')).toBe('art')
+    expect(isVehicleKind('raupe-2')).toBe(true)
+    expect(isVehicleKind('Raupe')).toBe(false)
+    expect(vehicleKindName('heli', [{ key: 'heli', name: 'Drehflügler' }])).toBe('Drehflügler')
+    expect(vehicleKindName('heli')).toBe('Hubschrauber')
+    expect(vehicleKindName('raupe')).toBe('raupe')
+  })
+
+  it('Katalog oder Freitext, Anzahl 1–99, ungültige Art wird Radfahrzeug, eigene Arten bleiben, leere Zeilen fallen weg', () => {
     const [b] = normalizeBlocks([{ t: 'fahrzeuge', d: { vehicles: [
       { vid: 3, count: 4, assign: 'lima' },
-      { vid: null, name: 'Erbeuteter Ural', kind: 'quatsch', count: 500 },
+      { vid: null, name: 'Erbeuteter Ural', kind: 'Quatsch!', count: 500 },
+      { vid: null, name: 'Kran', kind: 'raupe-2' },
       { vid: null, name: '  ' },
     ] } }])
     expect(b!.d.vehicles).toEqual([
       { vid: 3, name: '', kind: 'rad', count: 4, assign: 'lima', note: '' },
       { vid: null, name: 'Erbeuteter Ural', kind: 'rad', count: 99, assign: 'pool', note: '' },
+      { vid: null, name: 'Kran', kind: 'raupe-2', count: 1, assign: 'pool', note: '' },
     ])
     expect(isBlockEmpty(b!)).toBe(false)
   })

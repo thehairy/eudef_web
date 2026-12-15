@@ -5,7 +5,7 @@
  * Daten aus der Mission (Platzhalter, Teams, Ablauf, Anlagen); Funkplan und Lagekarte liefert die Missionsseite
  * über die Slots `funk` und `karte`.
  */
-import { briefingFileType, type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_KINDS, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
+import { briefingFileType, type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
 import type { CatalogVehicleView } from './BlockEdit.vue'
 
 const props = defineProps<{
@@ -31,6 +31,7 @@ const r = (t: string | undefined) => resolvePlaceholders(t ?? '', values.value)
 const v = (name: string) => values.value.get(name.toLowerCase()) ?? ''
 
 const shown = computed(() => props.blocks.filter(b => b.on && (props.preview || !isBlockEmpty(b))))
+const vk = useVehicleKinds()
 const sections = computed(() => blockSections(shown.value, props.preview))
 const empty = (b: BriefingBlock) => isBlockEmpty(b)
 const hint = (b: BriefingBlock) => `[${BLOCK_SPECS[b.t].hint ?? BLOCK_SPECS[b.t].name}]`
@@ -408,7 +409,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                     {{ x.count }}
                   </td>
                   <td class="px-3 py-2">
-                    {{ VEHICLE_KINDS[x.kind] }}
+                    {{ vk.name(x.kind) }}
                   </td>
                   <td class="px-3 py-2">
                     {{ x.seats ?? '–' }}
@@ -461,7 +462,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                       <span class="truncate">{{ x.name }}</span>
                       <span class="font-mono text-accent-text">×{{ x.count }}</span>
                     </strong>
-                    <span class="text-ink-muted">{{ VEHICLE_KINDS[x.kind] }}{{ x.seats !== null ? ` · ${x.seats} Sitze` : '' }}{{ x.armament && x.armament !== '–' ? ` · ${x.armament}` : '' }}</span>
+                    <span class="text-ink-muted">{{ vk.name(x.kind) }}{{ x.seats !== null ? ` · ${x.seats} Sitze` : '' }}{{ x.armament && x.armament !== '–' ? ` · ${x.armament}` : '' }}</span>
                     <span class="flex flex-wrap gap-1">
                       <EuChip
                         v-if="b.lay !== 'teams'"
