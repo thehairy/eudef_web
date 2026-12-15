@@ -289,6 +289,12 @@ export const shopPurchaseItem = mysqlTable('shop_purchase_item', {
   /** Bisher erstattet */
   refunded: int().notNull().default(0),
   noticeAt: instant(),
+  /**
+   * WUN-65: von einer Person mit „Käufe bestätigen und erstatten“ vergeben (Belohnung, Gewinn), ohne Credits. Vergebenes
+   * gibt man nicht zurück; `grant_note` ist der Grund, den die Person in der Bibliothek sieht.
+   */
+  grantedById: fk().references(() => member.id, { onDelete: 'set null' }),
+  grantNote: varchar({ length: 512 }).notNull().default(''),
   createdAt: createdAt(),
 }, t => [
   index('shop_purchase_item_member_idx').on(t.memberId, t.status),

@@ -97,6 +97,16 @@ async function saved(id: number) {
   editing.value = editing.value === 0 ? id : null
 }
 
+/* WUN-65: Item vergeben (Schalter shop.grants, Recht „Käufe bestätigen und erstatten“); undefined = zu, null = ohne Vorauswahl */
+const grantsOn = useFeature('shop.grants')
+const canGrant = computed(() => grantsOn.value && !!(me.value && me.value.state === 'member' && (me.value.member?.isSuperuser || me.value.member?.permissions.includes('shop.purchases'))))
+const granting = ref<number | null | undefined>(undefined)
+function startGrant(id: number | null) {
+  editing.value = null
+  granting.value = id
+  if (import.meta.client) window.scrollTo({ top: 0, behavior: 'smooth' })
+}
+
 const busy = ref<string | null>(null)
 const askDisable = ref<number | null>(null)
 async function setStatus(id: number, active: boolean, keep?: boolean) {
@@ -223,6 +233,15 @@ async function saveSettings() {
 
         <!-- Produkte -->
         <template v-if="tab === 'produkte'">
+          <ShopGrantForm
+            v-if="granting !== undefined && editing === null"
+            :key="`grant-${granting}`"
+            :products="data.products"
+            :product-id="granting"
+            :currency="cur"
+            @done="granting = undefined; refresh()"
+            @cancel="granting = undefined"
+          />
           <ShopProductForm
             v-if="editing !== null"
             :id="editing || null"
@@ -302,6 +321,14 @@ async function saveSettings() {
                   </option>
                 </EuInput>
               </EuField>
+              <EuButton
+                v-if="canGrant"
+                size="s"
+                data-testid="catalog-grant"
+                @click="startGrant(null)"
+              >
+                Item vergeben
+              </EuButton>
               <EuButton
                 variant="primary"
                 size="s"
@@ -439,6 +466,15 @@ async function saveSettings() {
                     @click="editing = p.id"
                   >
                     Bearbeiten
+                  </EuButton>
+                  <EuButton
+                    v-if="canGrant && ['permanent', 'subscription', 'seasonal'].includes(p.draft.type)"
+                    size="s"
+                    variant="ghost"
+                    data-testid="catalog-grant-product"
+                    @click="startGrant(p.id)"
+                  >
+                    Vergeben
                   </EuButton>
                   <EuButton
                     v-if="p.status !== 'active'"

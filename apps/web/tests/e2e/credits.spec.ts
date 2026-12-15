@@ -1148,4 +1148,96 @@ test.describe('Credits', () => {
       })
     }
   })
+
+  test('Items vergeben: Katalog-Produkt und individuelles Item ohne Credits (WUN-65)', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const keeper = await reset('shopkeeper', info)
+    const shopper = await reset('shopper', info)
+    const people = [keeper.memberId!, shopper.memberId!]
+    const GIVE = 'E2E-Vergabe'
+    const flags = ['shop.credits', 'shop.catalog', 'shop.grants']
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+      await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${GIVE}%`))
+      await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, people))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, shopper.memberId!)))[0]!.rankId!
+    })
+    try {
+      await login(page, 'shopkeeper', info)
+      // Ohne Schalter: kein Knopf, die API antwortet nicht
+      await page.goto('/portal/admin/produkte')
+      await expect(page.getByTestId('catalog-new')).toBeVisible()
+      await expect(page.getByTestId('catalog-grant')).toHaveCount(0)
+      expect((await page.request.get('/api/admin/shop/grants')).status()).toBe(404)
+      for (const key of flags) expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key, stage: 'test' } })).status()).toBe(200)
+      for (const id of people) expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: id } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/shop/settings', { data: { minRankId: rankId, requireSteam: false } })).status()).toBe(200)
+      const created = await page.request.post('/api/admin/shop/products', {
+        data: {
+          name: `${GIVE} Siegerhelm`, description: 'Nur als Belohnung', type: 'permanent', tagIds: [], classNames: ['e2e_helm_gold'], scope: 'alle', scopeClasses: [],
+          alwaysAllowed: false, price: 500, minPrice: null, maxPrice: null, limitPerMember: null, stock: null, requiresProductId: null, requiresMode: 'own',
+          confirm: false, confirmDays: 3, returnable: true, returnDays: 7, refundMode: 'pct', refundValue: 100, periodDays: null, trialDays: 0, trialOnce: true,
+          resumeMode: 'auto', availableFrom: null, availableTo: null, hiddenOutside: true,
+        } satisfies ProductDraft,
+      })
+      expect(created.status()).toBe(200)
+
+      // Produkt aus dem Katalog: „Vergeben“ am Produkt wählt es vor
+      await page.goto('/portal/admin/produkte')
+      await page.getByTestId('catalog-search').fill(GIVE)
+      await page.getByTestId('catalog-product').filter({ hasText: 'Siegerhelm' }).getByTestId('catalog-grant-product').click()
+      const form = page.getByTestId('grant-form')
+      await expect(form.getByTestId('grant-product')).toHaveValue(String(((await created.json()) as { id: number }).id))
+      await form.getByTestId('grant-member').selectOption(String(shopper.memberId))
+      await expect(form.getByTestId('grant-chosen')).toHaveCount(1)
+      await expect(form.getByTestId('grant-submit')).toBeDisabled()
+      await form.getByTestId('grant-reason').fill('Gewinn Missions-Bingo')
+      if (SHOTS) await form.screenshot({ path: `${SHOTS}/vergeben-produkt.png` })
+      await form.getByTestId('grant-submit').click()
+      await expect(toast(page, '1× vergeben.')).toBeVisible()
+      await expect(form).toHaveCount(0)
+
+      // Individuelles Item mit Laufzeit
+      await page.getByTestId('catalog-grant').click()
+      await form.getByTestId('grant-kind-custom').click()
+      await form.getByTestId('grant-name').fill(`${GIVE} Goldene Pistole`)
+      await form.getByTestId('grant-classes').fill('e2e_pistol_gold, e2e_pistol_gold_mag')
+      await form.getByTestId('grant-days').fill('30')
+      await form.getByTestId('grant-member').selectOption(String(shopper.memberId))
+      await form.getByTestId('grant-reason').fill('Turniersieg')
+      if (SHOTS) await form.screenshot({ path: `${SHOTS}/vergeben-individuell.png` })
+      await form.getByTestId('grant-submit').click()
+      await expect(toast(page, '1× vergeben.')).toBeVisible()
+
+      // Käufe: als „Vergeben“ markiert, Preis 0
+      await page.goto('/portal/admin/kaeufe?reiter=alle')
+      await expect(page.getByTestId('purchase-granted')).toHaveCount(2)
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/vergeben-kaeufe.png`, fullPage: true })
+
+      // Mitglied sieht beides in der Bibliothek, ohne Rückgabe und ohne Abbuchung
+      await page.context().clearCookies()
+      await login(page, 'shopper', info)
+      await page.goto('/portal/bibliothek?reiter=items')
+      await expect(page.getByTestId('library-granted-by')).toHaveCount(2)
+      await expect(page.getByText('Gewinn Missions-Bingo')).toBeVisible()
+      if (SHOTS) await page.screenshot({ path: `${SHOTS}/vergeben-bibliothek.png`, fullPage: true })
+      const items = await withDb(db => db.select().from(s.shopPurchaseItem).where(eq(s.shopPurchaseItem.memberId, shopper.memberId!)))
+      expect(items.map(i => [i.name, i.price, i.status, i.grantedById, i.expiresAt != null]).sort()).toEqual([
+        [`${GIVE} Goldene Pistole`, 0, 'active', keeper.memberId, true],
+        [`${GIVE} Siegerhelm`, 0, 'active', keeper.memberId, false],
+      ])
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, ['credits', 'shop']))
+        await db.delete(s.featureFlag).where(inArray(s.featureFlag.key, flags))
+        await db.delete(s.featureTester).where(inArray(s.featureTester.memberId, people))
+        await db.delete(s.shopProduct).where(like(s.shopProduct.name, `${GIVE}%`))
+        await db.delete(s.shopPurchase).where(inArray(s.shopPurchase.memberId, people))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      })
+    }
+  })
 })

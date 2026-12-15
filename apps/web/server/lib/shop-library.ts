@@ -13,6 +13,7 @@ import { type Actor, ServiceError } from './member-admin.ts'
 import { shopNotify } from './shop-notify.ts'
 import { eventPrice, loadDiscounts, tagsOf, targetOf } from './shop-discounts.ts'
 import { expireGifts } from './shop-gifts.ts'
+import { expireFixedItems } from './shop-grants.ts'
 import { runRequestTick } from './shop-requests.ts'
 import type { Db } from './people.ts'
 import { loadShopSettings, logPurchase, remindCarts } from './shop.ts'
@@ -64,12 +65,16 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
   const gifts = giftIds.length
     ? await db.select({ id: s.shopGift.id, from: s.member.callsign }).from(s.shopGift).innerJoin(s.member, eq(s.member.id, s.shopGift.fromId)).where(inArray(s.shopGift.id, giftIds))
     : []
+  // WUN-65: wer vergeben hat
+  const granterIds = [...new Set(items.map(i => i.grantedById).filter((x): x is number => x != null))]
+  const granters = granterIds.length ? await db.select({ id: s.member.id, callsign: s.member.callsign }).from(s.member).where(inArray(s.member.id, granterIds)) : []
+  const granted = (i: Item) => i.grantedById != null || i.grantNote !== ''
   return {
     currency: credits.currency,
     items: items.map((i) => {
       const p = products.find(x => x.id === i.productId) ?? null
-      // Geschenke gibt man nicht zurück (der Schenker hat gezahlt)
-      const refund = p && i.startedAt && i.giftId == null ? returnRefund({ status: i.status, price: i.price, startedAt: i.startedAt }, p, now) : null
+      // Geschenke gibt man nicht zurück (der Schenker hat gezahlt), Vergebenes auch nicht (WUN-65)
+      const refund = p && i.startedAt && i.giftId == null && !granted(i) ? returnRefund({ status: i.status, price: i.price, startedAt: i.startedAt }, p, now) : null
       const sub = i.type === 'subscription'
       return {
         id: i.id,
@@ -98,12 +103,15 @@ export async function libraryView(db: Db, memberId: number, now = new Date()) {
         listPrice: i.listPrice,
         discountNote: i.discountNote,
         giftFrom: i.giftId != null ? gifts.find(g => g.id === i.giftId)?.from ?? 'gelöscht' : null,
+        /** WUN-65: vergeben von (null = gekauft) und Grund */
+        grantedBy: granted(i) ? granters.find(g => g.id === i.grantedById)?.callsign ?? 'gelöscht' : null,
+        grantNote: i.grantNote,
         periodDays: sub ? (p ? applyTerm(p, i.periodDays).periodDays : i.periodDays) : null,
         resumeMode: sub ? p?.resumeMode ?? 'auto' : null,
         canRenew: sub && p?.status === 'active' && ['active', 'paused', 'expired'].includes(i.status),
         canToggle: sub && ['active', 'paused'].includes(i.status),
         returnRefund: refund,
-        returnUntil: p?.returnable && i.startedAt && i.giftId == null ? plusDays(i.startedAt, p.returnDays).toISOString() : null,
+        returnUntil: p?.returnable && i.startedAt && i.giftId == null && !granted(i) ? plusDays(i.startedAt, p.returnDays).toISOString() : null,
       }
     }),
   }
@@ -145,8 +153,9 @@ export async function returnItem(db: Db, memberId: number, itemId: number, now =
   const it = await itemOf(db, itemId)
   if (it.memberId !== memberId) throw new ServiceError('Das ist nicht dein Kauf.', 403)
   const p = await productOf(db, it.productId)
-  const refund = p && it.startedAt && it.giftId == null ? returnRefund({ status: it.status, price: it.price, startedAt: it.startedAt }, p, now) : null
-  if (refund == null) throw new ServiceError(it.giftId != null ? 'Geschenke lassen sich nicht zurückgeben.' : 'Dieses Item lässt sich nicht (mehr) zurückgeben.', 409)
+  const given = it.grantedById != null || it.grantNote !== ''
+  const refund = p && it.startedAt && it.giftId == null && !given ? returnRefund({ status: it.status, price: it.price, startedAt: it.startedAt }, p, now) : null
+  if (refund == null) throw new ServiceError(it.giftId != null ? 'Geschenke lassen sich nicht zurückgeben.' : given ? 'Vergebene Items lassen sich nicht zurückgeben.' : 'Dieses Item lässt sich nicht (mehr) zurückgeben.', 409)
   await endItem(db, it, { status: 'returned', refund, actorId: memberId, action: 'returned', note: 'Rückgabe durch das Mitglied' }, now)
   return { refund }
 }
@@ -298,6 +307,8 @@ export async function purchasesAdmin(db: Db, q: { status?: string, memberId?: nu
       refunded: i.refunded, classNames: i.classNames, boughtAt: i.createdAt.toISOString(), confirmBy: i.confirmBy?.toISOString() ?? null,
       expiresAt: i.expiresAt?.toISOString() ?? null, endedAt: i.endedAt?.toISOString() ?? null, trial: i.trial,
       disabledAt: i.status === 'active' ? i.disabledAt?.toISOString() ?? null : null, disabledNote: i.disabledNote,
+      /** WUN-65: vergeben statt gekauft, mit Grund */
+      granted: i.grantedById != null || i.grantNote !== '', grantNote: i.grantNote,
     })),
   }
 }
@@ -420,6 +431,8 @@ export async function runShopTick(db: Db, now = new Date(), opts: { memberIds?: 
       out.notices++
     }
   }
+  // WUN-65: befristet vergebene Items (kein Abo) laufen ab
+  out.expired += await expireFixedItems(db, now, opts)
   if (!opts.memberIds) out.cartReminders = await remindCarts(db, now)
   Object.assign(out, await runRequestTick(db, now, opts))
   out.giftsExpired = await expireGifts(db, now, opts)
