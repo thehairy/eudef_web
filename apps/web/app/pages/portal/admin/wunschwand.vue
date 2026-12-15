@@ -12,7 +12,6 @@ definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Wunschwand verwalten · EUDEF', robots: 'noindex' })
 
 const toast = useToast()
-const wallOn = useFeature('portal.wunschwand')
 const { data, refresh, error } = await useFetch<{ settings: ClanWishSettings, wishes: ClanWishItem[] }>('/api/admin/clan-wishes')
 
 /* ── Eingang ── */
@@ -92,15 +91,6 @@ async function save() {
       v-else-if="data"
       class="flex flex-col gap-5"
     >
-      <EuNotice
-        v-if="!wallOn"
-        variant="warn"
-        title="Feature-Schalter aus"
-        data-testid="clanwish-admin-off"
-      >
-        Die Wunschwand ist für dich noch nicht freigeschaltet (Entwicklerportal › Feature-Schalter „Wunschwand“).
-        Einstellungen und Themen kannst du hier trotzdem schon vorbereiten.
-      </EuNotice>
       <p class="m-0 max-w-[860px] text-[14px] text-ink-muted">
         Allgemeine Wünsche an Clan und Server, ohne Ticket. Alle Mitglieder sehen sie unter
         <NuxtLink

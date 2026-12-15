@@ -235,8 +235,7 @@ function withReading(blocks: BriefingBlock[]): BriefingBlock[] {
   if (!links.length || blocks.some(b => b.t === 'lesen') || blocks.length >= BRIEFING_BLOCK_MAX) return blocks
   return [...blocks, newBlock('lesen', { links: links.map(l => ({ ...l })) })]
 }
-/* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. Feature-Schalter briefing.tacmap */
-const tacmapOn = useFeature('briefing.tacmap')
+/* Lagekarte (PLANOPS): Fehler sofort zeigen, Speichern prüft der Server noch einmal. */
 const mapDraft = computed(() => edit.value?.map ?? null)
 function setMapPhase(p: { mapPhase?: number | null }, v: string | number | null | undefined) {
   const n = v === '' || v === null || v === undefined ? null : Number(v)
@@ -670,7 +669,7 @@ if (props.draft) {
           >
             <!-- Im Baukasten steht der PLANOPS-Link im Baustein „Lagekarte“; ein bestehender Link ohne den Baustein bleibt hier bearbeitbar -->
             <EuCard
-              v-for="(md, mi) in mapDraft && tacmapOn && (!bEdit || (mapDraft.view && !edit.blocks?.some(b => b.t === 'karte'))) ? [mapDraft] : []"
+              v-for="(md, mi) in mapDraft && (!bEdit || (mapDraft.view && !edit.blocks?.some(b => b.t === 'karte'))) ? [mapDraft] : []"
               :key="mi"
               data-testid="briefing-map-edit"
             >
@@ -692,7 +691,7 @@ if (props.draft) {
               :snippets="snippets"
               :phase-templates="phaseTemplates"
               :event-type="eventType"
-              :map-view="!!(mapDraft?.view && tacmapOn)"
+              :map-view="!!mapDraft?.view"
               :draft="draft"
               :vehicle-catalog="vehicleCat?.vehicles ?? []"
               :add-to-catalog="vehicleCat?.canEdit ? addToCatalog : null"
@@ -700,7 +699,7 @@ if (props.draft) {
             >
               <template #karte>
                 <MissionBriefingMapEdit
-                  v-if="mapDraft && tacmapOn"
+                  v-if="mapDraft"
                   :model-value="mapDraft"
                   builder
                 />
@@ -813,7 +812,7 @@ if (props.draft) {
                             :data-bf="`phase.${i}.text`"
                           />
                           <label
-                            v-if="mapDraft?.view && tacmapOn"
+                            v-if="mapDraft?.view"
                             class="col-span-3 flex items-center gap-2 text-[12px] text-ink-muted"
                           >
                             PLANOPS-Phase
@@ -1057,7 +1056,7 @@ if (props.draft) {
                   />
                 </template>
                 <template
-                  v-if="shown.map?.view && tacmapOn && !draft"
+                  v-if="shown.map?.view && !draft"
                   #karte
                 >
                   <MissionBriefingMap
@@ -1453,7 +1452,7 @@ if (props.draft) {
               />
             </div>
             <div
-              v-if="data.map && tacmapOn && !hasBlock('karte')"
+              v-if="data.map && !hasBlock('karte')"
               :class="edit ? '' : '-order-2'"
             >
               <MissionBriefingMap

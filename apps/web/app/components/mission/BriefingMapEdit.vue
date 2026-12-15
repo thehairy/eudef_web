@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * PLANOPS-Links der Lagekarte bearbeiten (Feature-Schalter briefing.tacmap): im 5-Punkte-Editor als eigene Karte,
+ * PLANOPS-Links der Lagekarte bearbeiten: im 5-Punkte-Editor als eigene Karte,
  * im Briefing-Baukasten im Baustein „Lagekarte“. Fehler sofort zeigen, Speichern prüft der Server noch einmal.
  */
 import { type BriefingMap, briefingMapErrors } from '@eudef/domain'

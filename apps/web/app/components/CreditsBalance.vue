@@ -5,7 +5,7 @@ import { formatCredits } from '@eudef/domain'
  * Punkteshop: verfügbares Guthaben oben neben der Glocke (Feature-Schalter shop.credits, nur mit Konto). Ein Tipp öffnet
  * den Kontoauszug. Auf dem Handy (unter 900px) wandert der Knopf mit Feedback und Glocke in die Kopfleiste; dort steht nur
  * die Zahl ohne Symbol, damit die Leiste nicht überläuft. Vorgemerktes steht im Titel und im Kontoauszug.
- * tile: Kachel im Schnellzugriff der Handy-Navigation (portal.mobilehead) mit Symbol, Zahl und Währung.
+ * tile: Kachel im Schnellzugriff der Handy-Navigation mit Symbol, Zahl und Währung.
  */
 const props = defineProps<{ tile?: boolean }>()
 const { on, summary } = useCredits({ poll: true })
@@ -25,7 +25,7 @@ const title = computed(() => {
     class="items-center gap-2 rounded-md border border-line-control bg-bg px-3 text-[13px] font-medium no-underline hover:border-accent hover:text-accent-text"
     :class="[
       summary.available < 0 ? 'text-danger-text' : 'text-ink',
-      props.tile ? 'col-span-2 flex h-11 min-w-0 gap-2.5' : 'inline-flex h-10 max-[899px]:min-w-10 max-[899px]:justify-center max-[899px]:px-1.5 max-[899px]:text-[12px]',
+      props.tile ? 'col-span-2 flex h-11 min-w-0 gap-2.5' : 'inline-flex h-10',
     ]"
     :title="title"
     :aria-label="title"
@@ -33,7 +33,6 @@ const title = computed(() => {
   >
     <svg
       class="shrink-0"
-      :class="props.tile ? '' : 'max-[899px]:hidden'"
       width="18"
       height="18"
       viewBox="0 0 24 24"

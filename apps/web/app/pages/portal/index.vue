@@ -35,8 +35,7 @@ const aars = computed(() => todo.value?.aars ?? [])
 
 /* Jahresrückblick (Pop-up): Hinweis in „Wartet auf dich“, solange die Leitung ihn freigegeben hat; ?rueckblick öffnet direkt */
 const route = useRoute()
-// Feature-Schalter (07): Rückblick oben und Jahresrückblick lassen sich je Stufe ausblenden
-const recapOn = useFeature('dashboard.recap')
+// Feature-Schalter (07): Jahresrückblick lässt sich je Stufe ausblenden
 const reviewOn = useFeature('portal.year-review')
 const { data: review } = await useFetch('/api/year-review', { key: 'dash-year-review', lazy: true, server: false, immediate: reviewOn.value })
 /* Punkteshop: ohne Steam-Verknüpfung kennt das Arsenal den Rang nicht (Stufe 0, kein Kauf) → Hinweis mit Knopf */
@@ -75,7 +74,6 @@ const stats = computed(() => {
       data-testid="dash-timeline"
     >
       <DashboardRecap
-        v-if="recapOn"
         :last-aar="tasks?.lastAar"
         :stats="stats"
       />
@@ -267,7 +265,7 @@ const stats = computed(() => {
         <PromotionDashboardPanels />
         <!-- Wunschwand (WUN-51): Wunsch droppen + Gerade gewünscht -->
         <DashboardClanWishes />
-        <!-- Feature-Schalter dashboard.tickets (07 Feature-Schalter); ohne Schalter unsichtbar -->
+        <!-- Meine offenen Tickets aus „Feedback & Wünsche“ -->
         <DashboardMyTickets />
         <!-- Spenden (Schalter shop.donations, Ort „Dashboard“ in den Spenden-Einstellungen) -->
         <ShopDonations place="dashboard" />

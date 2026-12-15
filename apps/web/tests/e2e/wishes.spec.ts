@@ -19,6 +19,8 @@ test.describe('Feedback & Wünsche', () => {
     const member = await browser.newPage()
     await login(member, 'wisher', info)
     await member.goto('/portal/missionen')
+    // Handy: Feedback steht im Schnellzugriff oben in der Navigation
+    await openNav(member)
     await member.getByTestId('feedback-button').click()
     await expect(member).toHaveURL(/\/portal\/feedback\?von=/)
     // Kein Menüpunkt Wünsche für normale Mitglieder, keine Liste aller Einträge
@@ -41,6 +43,7 @@ test.describe('Feedback & Wünsche', () => {
     await login(admin, 'keeper', info)
     // Zahl neuer Tickets am Knopf „Entwickler“ im Einsatzportal
     await admin.goto('/portal')
+    await openNav(admin)
     await expect(admin.getByTestId('dev-button-count').first()).toBeVisible()
     // Frühere Adresse leitet ins Entwicklerportal weiter (mit ?t=)
     await admin.goto(`/portal/admin/wuensche?t=${key}`)

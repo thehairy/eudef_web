@@ -5,11 +5,10 @@
  * ihn bei jeder Änderung. Jede Änderung landet im Audit-Log (wer, von → nach).
  * Rückmeldungen zur Beta werden FED-Tickets im Ticket-Board mit dem Schlüssel des Schalters (portal_wish.flag).
  */
-import { and, count, desc, eq, inArray, isNotNull, isNull, notInArray, schema as s } from '@eudef/db'
+import { and, count, desc, eq, inArray, isNotNull, isNull, schema as s } from '@eudef/db'
 import {
   FEATURE_FLAGS, FEATURE_STAGE_LABEL, FEATURE_STAGES, type FeatureKey, type FeatureStage, featureCleanupDue, featureFeedbackBody,
   featureFeedbackTitle, featureFlagDef, isBetaStage, isFeatureKey, isPermanentFeature, isWishClosed, resolveFeatureStages, stageAllows, viewerFeatures,
-  WISH_CLOSED, wishKey,
 } from '@eudef/domain'
 import { z } from 'zod'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -226,19 +225,6 @@ export async function submitFlagFeedback(db: Db, actor: Actor & { isSuperuser: b
     page: input.page,
     fileIds: [],
   }, now, { flag: key })
-}
-
-/* ---------- dashboard.tickets: „Meine Tickets“ auf dem Dashboard ---------- */
-
-/** Eigene offene Tickets aus „Feedback & Wünsche“, neueste zuerst (höchstens `limit`), dazu die Anzahl */
-export async function myOpenTickets(db: Db, memberId: number, limit = 5) {
-  const where = and(eq(s.portalWish.memberId, memberId), notInArray(s.portalWish.status, [...WISH_CLOSED]))
-  const [rows, [{ n } = { n: 0 }]] = await Promise.all([
-    db.select({ id: s.portalWish.id, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status })
-      .from(s.portalWish).where(where).orderBy(desc(s.portalWish.createdAt), desc(s.portalWish.id)).limit(limit),
-    db.select({ n: count() }).from(s.portalWish).where(where),
-  ])
-  return { total: n, tickets: rows.map(r => ({ id: r.id, key: wishKey(r.kind, r.seq), kind: r.kind, title: r.title, status: r.status })) }
 }
 
 /** Steht die Person auf der Tester-Liste? (z. B. für Navigationspunkte „Superuser + Tester“) */
