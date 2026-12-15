@@ -1,7 +1,8 @@
 /**
  * Arsenale je Rolle gegen MySQL (lib/arsenal-roles.ts): Zuordnung speichern („Gleich wie“ eine Ebene, Hinweis),
  * „Für alle Rollen“, Übersicht fürs Adminpanel mit Klassen aus der Arma-DB, Umbenennen einer Klasse oder eines Arsenals
- * zieht mit, Spieleransicht mit eigenem Rang (Sonderstufe aus Rang_Zahl_Custom) und eigenen Rollen laut Slotfreigaben.
+ * zieht mit, Spieleransicht mit eigenem Rang (Sonderstufe = Rang_Zahl mit Haken Rang_Zahl_Custom) und eigenen Rollen laut
+ * Slotfreigaben.
  * Ohne DATABASE_URL übersprungen. Nur erfundene Namen und Klassen, Arsenale MB_Alpha/MB_Bravo.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -121,7 +122,7 @@ describe.skipIf(!url)('Arsenale je Rolle gegen MySQL', { timeout: 60_000 }, () =
     await changeListGroup(db, ctx, actor, 'items', `${I}_Neu`, { action: 'rename', to: I })
   })
 
-  it('Spieleransicht: Rang mit Stufe, Sonderstufe aus Rang_Zahl_Custom, eigene Rollen, Inhalte je Klasse', async () => {
+  it('Spieleransicht: Rang mit Stufe, Sonderstufe mit Haken Rang_Zahl_Custom, eigene Rollen, Inhalte je Klasse', async () => {
     let me = await memberArsenal(db, null, ids.member!, new Date(), { ctx })
     expect(me).toMatchObject({ rank: `${tag} Obergefreiter`, rangZahl: 2, custom: null, stage: 2, steamLinked: true, reason: null })
     expect(me.mine).toEqual([{ id: ids.deputy, level: '2' }, { id: ids.medic, level: 'X' }])
@@ -131,10 +132,17 @@ describe.skipIf(!url)('Arsenale je Rolle gegen MySQL', { timeout: 60_000 }, () =
     expect(me.content!.weapons[W]!.map(w => [w.name, w.stage])).toEqual([['muster_pistol', 0], ['muster_rifle', 2], ['muster_dmr', 6]])
     expect(me.content!.items[I]).toEqual([{ name: 'muster_bandage', label: 'Verband' }, { name: 'muster_kit', label: null }])
 
-    // Sonderstufe aus der Nutzertabelle gilt vor dem Portal-Rang
-    await pool.query(`INSERT INTO ${t(arsenalUserTable(prefix))} (SteamID, Name, Rang_Zahl, Rang_Zahl_Custom) VALUES (?, 'Spielername', 2, 9)`, [steam])
+    // Rang_Zahl ohne Haken zählt nicht als Sonderstufe (der Abgleich schreibt sie gleich zurück)
+    const users = t(arsenalUserTable(prefix))
+    await pool.query(`INSERT INTO ${users} (SteamID, Name, Rang_Zahl, Rang_Zahl_Custom) VALUES (?, 'Spielername', 9, 0)`, [steam])
+    me = await memberArsenal(db, null, ids.member!, new Date(), { ctx })
+    expect(me).toMatchObject({ rangZahl: 2, custom: null, stage: 2 })
+    // Mit Haken gilt Rang_Zahl von Hand vor dem Portal-Rang; gleicher Wert = keine Sonderstufe
+    await pool.query(`UPDATE ${users} SET Rang_Zahl_Custom = 1 WHERE SteamID = ?`, [steam])
     me = await memberArsenal(db, null, ids.member!, new Date(), { ctx })
     expect(me).toMatchObject({ rangZahl: 2, custom: 9, stage: 7 })
+    await pool.query(`UPDATE ${users} SET Rang_Zahl = 2 WHERE SteamID = ?`, [steam])
+    expect(await memberArsenal(db, null, ids.member!, new Date(), { ctx })).toMatchObject({ rangZahl: 2, custom: null, stage: 2 })
 
     // ohne Verbindung: Zuordnung ja, Inhalte nein, mit Grund
     const off = await memberArsenal(db, null, ids.member!, new Date(), { ctx: { settings, pool: null } })

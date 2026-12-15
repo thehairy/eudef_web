@@ -3,7 +3,8 @@
  * - <Präfix>Waffenklassen: Klasse, Waffe, Beschreibung, Stufe (0–7); Klasse + Waffe eindeutig
  * - <Präfix>Itemklassen: Klasse, Item, Beschreibung; Klasse + Item eindeutig
  * - <Präfix>Arsenal (persönliche Arsenale): Typ, Item_ID (eindeutig), Beschreibung, Zuordnung (Arsenale kommagetrennt)
- * - Nutzertabelle: zusätzlich Rang_Zahl_Custom (0–20 oder leer); das Portal schreibt sie nur, wenn man sie von Hand setzt.
+ * - Nutzertabelle: zusätzlich Rang_Zahl_Custom (Haken, seit 15.12.2026): gesetzt = Rang_Zahl von Hand, der Abgleich lässt
+ *   Rang_Zahl dann stehen. Das Script liest nur Rang_Zahl.
  * Das Arsenal-Script passt das Portal nicht an (thehairy 14.12.2026): Es liest die neuen Tabellen, sobald sein
  * Verantwortlicher es umstellt. Hier nur Regeln ohne Datenbank: Tabellennamen, Namen, Übernahme aus den alten Tabellen.
  */
@@ -29,8 +30,13 @@ export const isArsenalListKind = (v: unknown): v is ArsenalListKind => typeof v 
 
 export const arsenalListTable = (prefix: string, kind: ArsenalListKind) => `${prefix}${ARSENAL_LISTS[kind].table}`
 
-/** Spalte der Nutzertabelle, die nur das Portal von Hand setzt (Wunsch 14.12.2026, Zweck offen) */
+/**
+ * Haken in der Nutzertabelle (Wunsch 15.12.2026, ersetzt die Zahl 0–20 vom 14.12.): 1 = Rang_Zahl steht von Hand,
+ * der Abgleich ändert Rang_Zahl dieser Zeile nicht mehr (Rang schon). Das Arsenal-Script liest nur Rang_Zahl.
+ */
 export const ARSENAL_CUSTOM_RANK_COLUMN = 'Rang_Zahl_Custom'
+/** Übergang: alte Zahlenspalte Rang_Zahl_Custom heißt beim Umwandeln kurz so, bis ihre Werte in Rang_Zahl stehen */
+export const ARSENAL_CUSTOM_RANK_OLD_COLUMN = 'Rang_Zahl_Custom_alt'
 
 /** Klasse, Typ und Arsenal-Name: Buchstaben, Ziffern und _ (wie die Ordner und Dateinamen im Script), höchstens 64 */
 export const ARSENAL_NAME_MAX = 64

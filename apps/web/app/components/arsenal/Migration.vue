@@ -84,7 +84,8 @@ async function dropLegacy() {
         Statt zehn Tabellen je Waffenklasse gibt es drei: <b class="text-ink">Waffenklassen</b> (Klasse, Waffe,
         Beschreibung, Stufe), <b class="text-ink">Itemklassen</b> (Klasse, Item, Beschreibung) und
         <b class="text-ink">Arsenal</b> (Typ, Item_ID, Beschreibung, Zuordnung) für die persönlichen Arsenale. Die
-        Nutzertabelle bekommt <b class="text-ink">Rang_Zahl_Custom</b>. „Umstellen“ legt die Tabellen an, kopiert jede
+        Nutzertabelle bekommt den Haken <b class="text-ink">Rang_Zahl_Custom</b> (Rang_Zahl von Hand, der Abgleich lässt
+        sie stehen). „Umstellen“ legt die Tabellen an, kopiert jede
         alte Tabelle in die Waffenklassen (Allgemein wird zur Klasse Keine) und stellt erst um, wenn jeder Klassenname
         angekommen ist. Die alten Tabellen bleiben stehen, bis du sie unten löschst. Alle Tabellen lassen sich weiter
         unter Entwicklerportal › Datenbank ansehen und bearbeiten.

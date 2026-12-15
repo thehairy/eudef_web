@@ -11,7 +11,7 @@ import {
   arsenalRolesFrom, type ArsenalRolesSetting, arsenalRolesValue, arsenalSameProblem, type ArsenalSettings, arsenalStageFor, arsenalUserTable,
   cleanClassList, effectiveRoleArsenal, isArsenalName, rankNumberOf, renameArsenalRoleClass,
 } from '@eudef/domain'
-import { type ArmaEnv, armaErrorText, armaId as q, armaPool, type ArmaPool, armaRows, loadArsenalSettings } from './arma-sync.ts'
+import { type ArmaEnv, armaErrorText, armaId as q, armaPool, type ArmaPool, armaRows, armaUserColumns, loadArsenalSettings } from './arma-sync.ts'
 import { loadLoadoutList } from './arsenal-loadouts.ts'
 import { loadMaster, loadUnlockCodes } from './mission-data.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -183,15 +183,24 @@ export async function renameArsenalRoleRefs(db: Db, actor: Actor, kind: ArsenalR
 
 /* ------------------------------------------------------------------ 05.3 Arsenal (Mitglieder) */
 
-/** Rangzahl aus der Nutzertabelle (Custom und Rang_Zahl je SteamID), null ohne Zeile */
-async function armaUserRank(pool: ArmaPool, settings: ArsenalSettings, steamId: string) {
+/**
+ * Sonderstufe aus der Nutzertabelle: Haken Rang_Zahl_Custom gesetzt → Rang_Zahl steht von Hand (die liest das Script).
+ * Alte Zahlenspalte (bis „Tabellen einrichten“ sie umwandelt): ihr Wert. Sonst null.
+ */
+async function armaCustomRank(pool: ArmaPool, settings: ArsenalSettings, steamId: string): Promise<number | null> {
   const table = arsenalUserTable(settings.prefix)
-  const cols = (await armaRows<{ c: string }>(pool, 'SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])).map(r => r.c)
-  if (!cols.includes('SteamID')) return null
-  const custom = cols.includes(ARSENAL_CUSTOM_RANK_COLUMN) ? `, ${q(ARSENAL_CUSTOM_RANK_COLUMN)} AS c` : ''
-  const [r] = await armaRows<{ z: number | null, c?: number | null }>(pool, `SELECT ${cols.includes('Rang_Zahl') ? q('Rang_Zahl') : 'NULL'} AS z${custom} FROM ${q(table)} WHERE ${q('SteamID')} = ? LIMIT 1`, [steamId])
-  if (!r) return null
-  return { rangZahl: r.z === null ? null : Number(r.z), custom: r.c === null || r.c === undefined ? null : Number(r.c) }
+  const info = await armaUserColumns(pool, table)
+  if (!info?.names.includes('SteamID') || !info.names.includes('Rang_Zahl')) return null
+  const C = q(ARSENAL_CUSTOM_RANK_COLUMN)
+  if (info.customKind === 'flag') {
+    const [r] = await armaRows<{ z: number | null }>(pool, `SELECT ${q('Rang_Zahl')} AS z FROM ${q(table)} WHERE ${q('SteamID')} = ? AND ${C} <> 0 LIMIT 1`, [steamId])
+    return r?.z == null ? null : Number(r.z)
+  }
+  if (info.customKind === 'number') {
+    const [r] = await armaRows<{ c: number | null }>(pool, `SELECT ${C} AS c FROM ${q(table)} WHERE ${q('SteamID')} = ? LIMIT 1`, [steamId])
+    return r?.c == null ? null : Number(r.c)
+  }
+  return null
 }
 
 export async function memberArsenal(db: Db, env: ArmaEnv | null, memberId: number, now = new Date(), opts: ArsenalRolesOpts = {}) {
@@ -205,18 +214,20 @@ export async function memberArsenal(db: Db, env: ArmaEnv | null, memberId: numbe
     roleRows(db), areaRows(db), loadArsenalRoles(db), loadMaster(db), contentOrReason(db, env, settings, opts.ctx?.pool),
   ])
 
-  // Rang: Zahl laut Portal (schreibt der Abgleich), Sonderstufe aus der Nutzertabelle (Rang_Zahl_Custom)
+  // Rang: Zahl laut Portal (schreibt der Abgleich), Sonderstufe = Rang_Zahl von Hand (Haken Rang_Zahl_Custom)
   const rank = person.rankName ? { name: person.rankName, abbr: person.rankAbbr ?? '' } : null
   const portalNumber = rankNumberOf(rank, settings.rankNumbers) ?? 0
   let custom: number | null = null
   if (pool && steam && settings.structure === 'v2') {
     try {
-      custom = (await armaUserRank(pool, settings, steam.id))?.custom ?? null
+      custom = await armaCustomRank(pool, settings, steam.id)
     }
     catch {
-      // Sonderstufe nicht lesbar: Portal-Rang gilt
+      // Nutzertabelle nicht lesbar: Portal-Rang gilt
     }
   }
+  // Gleich wie laut Rang: keine Sonderstufe zeigen
+  if (custom === portalNumber) custom = null
   const effective = custom ?? portalNumber
   // Ab welchem Rang ist alles frei? Niedrigster Rang mit Zahl ≥ 7 (bei gleicher Zahl der in der Rangtabelle frühere)
   const top = (await db.select({ name: s.rank.name, abbr: s.rank.abbr, sort: s.rank.sort }).from(s.rank))
