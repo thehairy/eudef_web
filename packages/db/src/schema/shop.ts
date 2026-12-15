@@ -50,7 +50,7 @@ export const creditEntry = mysqlTable('credit_entry', {
 
 /**
  * Vormerkung: senkt das verfügbare Guthaben, bis sie gebucht (charged) oder freigegeben (released) wird. Art `slot`
- * (Slot-Gebühr je Mission, Bezug `mission:<id>`), später Käufe, Anfragen und Geschenke. Je Mitglied, Art und Bezug höchstens eine.
+ * (Slot-Pfand je Mission, Bezug `mission:<id>`), später Käufe, Anfragen und Geschenke. Je Mitglied, Art und Bezug höchstens eine.
  */
 export const creditHold = mysqlTable('credit_hold', {
   id: pk(),

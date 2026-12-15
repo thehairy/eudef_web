@@ -26,7 +26,7 @@ export const CREDIT_SOURCES = [
   { key: 'feedback', label: 'Feedbackbogen' },
   { key: 'review', label: 'Anwärter-Bewertung' },
   { key: 'sanction', label: 'Strafe E10' },
-  { key: 'slot', label: 'Slot-Gebühr' },
+  { key: 'slot', label: 'Slot-Pfand' },
   { key: 'manual', label: 'Manuelle Buchung' },
   { key: 'purchase', label: 'Kauf' },
   { key: 'subscription', label: 'Abo-Verlängerung' },
@@ -85,7 +85,7 @@ export interface CreditsConfig {
   /** AAR schreiben (Autor), Feedbackbogen abgeben, Anwärter bewerten */
   amounts: { aar: number, feedback: number, review: number }
   events: GlobalEvent[]
-  /** Slot-Gebühr je Eventtyp, beim Einslotten vorgemerkt; 0 = keine */
+  /** Slot-Pfand je Eventtyp (FED-12, früher „Slot-Gebühr“), beim Einslotten vorgemerkt; 0 = keins */
   slotFee: Record<EventType, number>
 }
 

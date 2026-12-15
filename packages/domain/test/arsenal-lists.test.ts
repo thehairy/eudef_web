@@ -43,11 +43,11 @@ describe('Arsenal › Übernahme aus den alten Tabellen', () => {
   const all = new Set(['id', 'Klassenname', 'Bezeichnung', 'Stufe', 'created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted'])
   const target = new Set(['id', 'Klasse', 'Waffe', 'Beschreibung', 'Stufe', 'created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted'])
 
-  it('Klassenname → Waffe, Bezeichnung → Beschreibung, NocoDB-Spalten bleiben weg, erste Zeile gewinnt', () => {
+  it('Klassenname → Waffe, Bezeichnung → Beschreibung, angelegt/geändert bleiben, NocoDB-Reste nicht, erste Zeile gewinnt', () => {
     const sql = legacyCopySql('p_', 'Allgemein', all, target)!
-    expect(sql).toContain('INSERT INTO `p_Waffenklassen` (`Klasse`, `Waffe`, `Beschreibung`, `Stufe`) ')
-    expect(sql).toContain('SELECT \'Keine\', TRIM(`Klassenname`), `Bezeichnung`, `Stufe` FROM')
-    expect(sql).not.toMatch(/created_|updated_|nc_order|__nc_deleted/)
+    expect(sql).toContain('INSERT INTO `p_Waffenklassen` (`Klasse`, `Waffe`, `Beschreibung`, `Stufe`, `created_at`, `updated_at`, `created_by`, `updated_by`) ')
+    expect(sql).toContain('SELECT \'Keine\', TRIM(`Klassenname`), `Bezeichnung`, `Stufe`, `created_at`, `updated_at`, `created_by`, `updated_by` FROM')
+    expect(sql).not.toMatch(/nc_order|__nc_deleted/)
     expect(sql).toContain('FROM `p_Arsenal_Allgemein` WHERE `Klassenname` IS NOT NULL AND TRIM(`Klassenname`) <> \'\' ORDER BY `id`')
     expect(sql).toMatch(/ON DUPLICATE KEY UPDATE `p_Waffenklassen`\.`Klasse` = `p_Waffenklassen`\.`Klasse`$/)
   })

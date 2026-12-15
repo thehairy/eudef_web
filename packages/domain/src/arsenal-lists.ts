@@ -52,10 +52,13 @@ export const legacyTables = (prefix: string) => ARSENAL_CLASSES.map(c => ({ key:
 const q = (id: string) => `\`${id.replaceAll('`', '``')}\``
 const lit = (v: string) => `'${v.replaceAll('\\', '\\\\').replaceAll('\'', '\'\'')}'`
 
+/** Angelegt/geändert (von, am): nimmt die Übernahme mit, wenn beide Tabellen sie haben (NocoDB-Reste nicht) */
+const CARRIED = ['created_at', 'updated_at', 'created_by', 'updated_by'] as const
+
 /**
  * Übernahme einer alten Tabelle in die Waffenklassen: Klassenname → Waffe (getrimmt), Bezeichnung → Beschreibung, Stufe
- * bleibt. NocoDB-Verwaltungsspalten (created_at …) übernimmt sie nicht, die ignoriert das Portal seit 15.12.2026.
- * Zeilen ohne Klassenname fallen weg. Doppelte (auch in Groß/Klein) zählen einmal, die erste Zeile (kleinste id) gewinnt; was schon in den Waffenklassen steht, bleibt unverändert. Lässt sich wiederholen.
+ * und angelegt/geändert (von, am) bleiben. Zeilen ohne Klassenname fallen weg. Doppelte (auch in Groß/Klein) zählen einmal, die
+ * erste Zeile (kleinste id) gewinnt; was schon in den Waffenklassen steht, bleibt unverändert. Lässt sich wiederholen.
  */
 export function legacyCopySql(prefix: string, key: ArsenalClassKey, oldColumns: ReadonlySet<string>, newColumns: ReadonlySet<string>): string | null {
   if (!oldColumns.has('Klassenname')) return null
@@ -67,6 +70,7 @@ export function legacyCopySql(prefix: string, key: ArsenalClassKey, oldColumns: 
   ]
   if (oldColumns.has('Bezeichnung') && newColumns.has('Beschreibung')) pairs.push(['Beschreibung', q('Bezeichnung')])
   if (oldColumns.has('Stufe') && newColumns.has('Stufe')) pairs.push(['Stufe', q('Stufe')])
+  for (const c of CARRIED) if (oldColumns.has(c) && newColumns.has(c)) pairs.push([c, q(c)])
   const order = oldColumns.has('id') ? ` ORDER BY ${q('id')}` : ''
   return `INSERT INTO ${q(target)} (${pairs.map(p => q(p[0])).join(', ')}) `
     + `SELECT ${pairs.map(p => p[1]).join(', ')} FROM ${q(source)} `

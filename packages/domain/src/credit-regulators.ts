@@ -344,7 +344,7 @@ export function regulatorSuggestions(x: SuggestionInput): RegulatorSuggestion[] 
   if (x.inflow >= 100 && x.outflow < x.inflow * 0.5) {
     out.push({
       key: 'flow-sinks', level: 'warn', target: 'fees', title: 'Kaum Senken',
-      text: `In den letzten 90 Tagen kamen ${fmt(x.inflow)} ${cur} dazu, aber nur ${fmt(x.outflow)} gingen raus (${fmt(Math.round((x.outflow / x.inflow) * 100))} %). Der Umlauf wächst. Mehr Senken: Verfall, Geschenk- und Marktplatzgebühr, Slot-Gebühr oder neue Produkte.`,
+      text: `In den letzten 90 Tagen kamen ${fmt(x.inflow)} ${cur} dazu, aber nur ${fmt(x.outflow)} gingen raus (${fmt(Math.round((x.outflow / x.inflow) * 100))} %). Der Umlauf wächst. Mehr Senken: Verfall, Geschenk- und Marktplatzgebühr, Slot-Pfand oder neue Produkte.`,
     })
   }
   else if (x.outflow >= 100 && x.outflow > x.inflow * 1.5) {

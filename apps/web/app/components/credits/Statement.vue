@@ -26,7 +26,7 @@ watch(source, () => (page.value = 1))
 const { data, error } = await useFetch<Statement>(() => props.url, { query, watch: [query] })
 const pages = computed(() => (data.value ? Math.max(1, Math.ceil(data.value.total / data.value.pageSize)) : 1))
 const cur = computed(() => data.value?.summary.currency ?? 'Credits')
-const HOLD_KIND: Record<string, string> = { slot: 'Slot-Gebühr', purchase: 'Kauf', request: 'Anfrage', gift: 'Geschenk' }
+const HOLD_KIND: Record<string, string> = { slot: 'Slot-Pfand', purchase: 'Kauf', request: 'Anfrage', gift: 'Geschenk' }
 </script>
 
 <template>
