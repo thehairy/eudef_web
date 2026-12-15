@@ -132,6 +132,9 @@ test.describe('Funkplan', () => {
 
     // Katalog: Band einzeln eintragen (jedes Feld speichert für sich, halbes Paar ist erlaubt)
     await page.goto('/portal/admin/katalog')
+    // Funkgeräte zeigen 5 je Seite: per Suche finden
+    const radioSearch = page.getByRole('textbox', { name: 'Funkgeräte suchen' })
+    await radioSearch.fill(CH)
     const row = page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${CH}` }) })
     await row.getByRole('textbox', { name: `Band von ${CH}` }).fill('30')
     await row.getByRole('textbox', { name: `Band von ${CH}` }).blur()
@@ -151,6 +154,7 @@ test.describe('Funkplan', () => {
     await row.getByRole('textbox', { name: `Kanäle ${CH}` }).fill('16')
     await row.getByRole('textbox', { name: `Kanäle ${CH}` }).blur()
     await expect.poll(() => withDb(async db => (await db.select().from(s.catalogRadio).where(eq(s.catalogRadio.name, CH)))[0])).toMatchObject({ tuning: 'kanal', blocks: 16, channels: 16, bandMin: 30, bandMax: 87.975 })
+    await radioSearch.fill(SR)
     await expect(page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${SR}` }) }).getByRole('textbox', { name: `Band von ${SR}` })).toHaveValue('200')
     await page.getByTestId('catalog-radios').screenshot({ path: info.outputPath('funk-katalog.png') })
 
@@ -202,6 +206,7 @@ test.describe('Funkplan', () => {
 
     // Katalog zeigt Einstellart, Bezeichnungen und Raster
     await page.goto('/portal/admin/katalog')
+    await page.getByRole('textbox', { name: 'Funkgeräte suchen' }).fill(SEM)
     const row = page.getByTestId('catalog-radio').filter({ has: page.getByRole('textbox', { name: `Name ${SEM}` }) })
     await expect(row.getByRole('combobox', { name: `Einstellung ${SEM}` })).toHaveValue('preset')
     await expect(row.getByRole('textbox', { name: `Bezeichnung Kanalwahl ${SEM}` })).toHaveValue('AKW')
