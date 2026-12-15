@@ -1,12 +1,13 @@
 <script setup lang="ts">
 /**
- * Briefing-Baukasten (WUN-62, Feature-Schalter briefing.builder): Bibliothek links, Bausteine in Reihenfolge rechts,
- * je Baustein Reiter Inhalt, Darstellung und Sichtbarkeit. Aufbau-Vorlagen (eingebaut, für alle, eigene) ersetzen die Liste.
- * Prüfliste: Fehler sperren das Speichern (prüft der Server noch einmal), Hinweise nicht.
+ * Briefing-Baukasten (WUN-62, Feature-Schalter briefing.builder), rechte Spalte wie im Mockup: Prüfliste und Bausteine
+ * in Reihenfolge, je Baustein Reiter Inhalt, Darstellung und Sichtbarkeit. Bibliothek (BriefingLibrary) und Aufbau-Vorlagen
+ * (BriefingLayoutBar) stellt die Briefing-Seite links bzw. oben dazu.
+ * Prüfliste: Fehler sperren das Speichern (prüft der Server noch einmal), Hinweise nicht; leere Bausteine stehen in einer Zeile.
  */
 import {
-  BLOCK_GROUPS, BLOCK_SPECS, type BlockGroup, blockTitle, BRIEFING_BLOCK_MAX, BRIEFING_BLOCK_TYPES, type BriefingBlock, blockVisLabel, isBlockVisDefault, type BriefingBlockType,
-  briefingIssues, type BriefingLayout, type BriefingPhase, type VehicleKind, BUILTIN_LAYOUT_INFO, BUILTIN_LAYOUTS, DEFAULT_LAYOUT_BY_TYPE, type EventType, isBlockEmpty, layoutBlocks, newBlock,
+  BLOCK_GROUPS, BLOCK_SPECS, blockTitle, BRIEFING_BLOCK_MAX, type BriefingBlock, blockVis, BLOCK_VIS_FROM_LABEL, BLOCK_VIS_WHO_LABEL, type BriefingBlockType,
+  briefingIssues, type BriefingPhase, type VehicleKind, type EventType, isBlockEmpty, newBlock,
 } from '@eudef/domain'
 import type { CatalogVehicleView, Snippet } from './BlockEdit.vue'
 
@@ -16,7 +17,6 @@ const props = defineProps<{
   attachments?: { id: number, ref?: number, title: string, url: string, mime?: string, bytes?: number }[]
   snippets: Record<string, Snippet[]>
   phaseTemplates: { key: string, label: string, phases: BriefingPhase[] }[]
-  layouts: { global: BriefingLayout[], own: BriefingLayout[], defaults: Partial<Record<EventType, string>> }
   eventType?: EventType | null
   mapView?: boolean
   draft?: boolean
@@ -25,9 +25,8 @@ const props = defineProps<{
   /** Pflicht-DLCs der Mission (Hinweis bei Fahrzeugen mit anderem DLC) */
   missionDlcs?: string[]
 }>()
-const emit = defineEmits<{ saveLayout: [name: string] }>()
-
-const open = ref<string | null>(null)
+/** Aufgeklappter Baustein (die Bibliothek fügt darunter ein) */
+const open = defineModel<string | null>('open', { default: null })
 type BlockTab = 'inhalt' | 'darstellung' | 'sichtbarkeit'
 const tab = ref<BlockTab>('inhalt')
 const TABS = (b: BriefingBlock): { key: BlockTab, label: string }[] => [
@@ -41,10 +40,7 @@ function toggle(id: string) {
   tab.value = 'inhalt'
 }
 
-/* Bibliothek */
-/** „Weiterführendes“ gehört zu Further Reading (WUN-60) und erscheint nur mit dessen Schalter */
-const readingOn = useFeature('briefing.reading')
-const groups = computed(() => (Object.keys(BLOCK_GROUPS) as BlockGroup[]).map(g => ({ key: g, label: BLOCK_GROUPS[g], types: BRIEFING_BLOCK_TYPES.filter(t => BLOCK_SPECS[t].group === g && (t !== 'lesen' || readingOn.value)) })))
+/* Einfügen aus der Bibliothek */
 const present = computed(() => new Set(blocks.value.map(b => b.t)))
 const full = computed(() => blocks.value.length >= BRIEFING_BLOCK_MAX)
 const canAdd = (t: BriefingBlockType) => !full.value && !(BLOCK_SPECS[t].once && present.value.has(t))
@@ -87,27 +83,6 @@ function remove(i: number) {
   if (b && open.value === b.id) open.value = null
 }
 
-/* Aufbau-Vorlagen */
-const defaultLayout = computed(() => (props.eventType ? props.layouts.defaults[props.eventType] ?? DEFAULT_LAYOUT_BY_TYPE[props.eventType] : 'opord'))
-const layoutKey = ref(defaultLayout.value)
-const confirmLayout = ref(false)
-function applyLayout() {
-  if (blocks.value.length && !confirmLayout.value) {
-    confirmLayout.value = true
-    return
-  }
-  blocks.value = layoutBlocks(layoutKey.value, props.layouts)
-  confirmLayout.value = false
-  open.value = null
-}
-const saveName = ref<string | null>(null)
-function saveLayout() {
-  const name = saveName.value?.trim()
-  if (!name) return
-  emit('saveLayout', name)
-  saveName.value = null
-}
-
 /* Prüfliste */
 const issues = computed(() => briefingIssues(blocks.value, {
   type: props.eventType ?? null,
@@ -116,382 +91,293 @@ const issues = computed(() => briefingIssues(blocks.value, {
   missionDlcs: props.missionDlcs,
 }))
 const errors = computed(() => issues.value.filter(i => i.level === 'error'))
-defineExpose({ errors })
+/** Einzelne Punkte; leere Bausteine fasst eine Zeile zusammen (sie tragen in der Liste den Chip „leer“) */
+const listed = computed(() => issues.value.filter(i => i.kind !== 'empty'))
+const empties = computed(() => issues.value.filter(i => i.kind === 'empty'))
+const emptiesOpen = ref(false)
+const hintCount = computed(() => issues.value.length - errors.value.length)
+defineExpose({ errors, add })
 function jump(id: string | undefined) {
   if (!id) return
   open.value = id
   tab.value = 'inhalt'
   nextTick(() => document.querySelector(`[data-builder-block="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
 }
-/** Kurzer Auszug für die eingeklappte Zeile */
-function excerpt(b: BriefingBlock): string {
-  const d = b.d
-  const t = d.text || d.phases?.map(p => p.name).filter(Boolean).join(' · ') || d.rows?.map(r => r.label).filter(Boolean).join(' · ')
-    || d.goals?.map(g => g.text).filter(Boolean).join(' · ') || d.items?.filter(Boolean).join(' · ') || d.codes?.map(c => c.code).filter(Boolean).join(' · ') || ''
-  return t.replace(/\s+/g, ' ').slice(0, 90)
+/** Nummer eines Abschnitts wie in der Ansicht (nur eingeblendete zählen) */
+const sectionNo = computed(() => {
+  const m = new Map<string, number>()
+  let n = 0
+  for (const b of blocks.value) if (b.t === 'abschnitt' && b.on) m.set(b.id, ++n)
+  return m
+})
+/** Sichtbarkeit als Chips: wer, ab wann, Teams, Gäste */
+function visTags(b: BriefingBlock): string[] {
+  const v = blockVis(b)
+  return [
+    ...(v.who !== 'alle' ? [BLOCK_VIS_WHO_LABEL[v.who]] : []),
+    ...(v.from !== 'sofort' ? [BLOCK_VIS_FROM_LABEL[v.from]] : []),
+    ...(v.teams.length ? [v.teams.length === 1 ? teamName(v.teams[0]!) : `${v.teams.length} Teams`] : []),
+    ...(v.gast ? ['Auch Gäste'] : []),
+  ]
+}
+/** Untertitel der Zeile wie im Mockup: Gruppe (bzw. „Abschnitt“), live, gewählte Darstellung */
+function meta(b: BriefingBlock): string[] {
+  const s = BLOCK_SPECS[b.t]
+  const lay = s.lays && b.lay ? s.lays.find(l => l[0] === b.lay)?.[1] : undefined
+  return [b.t === 'abschnitt' ? 'Abschnitt' : BLOCK_GROUPS[s.group], ...(s.live ? ['live'] : []), ...(lay ? [lay] : [])]
 }
 </script>
 
 <template>
   <div
-    class="grid gap-4"
-    :class="draft ? 'grid-cols-1' : 'grid-cols-[240px_minmax(0,1fr)] max-lg:grid-cols-1'"
+    class="flex min-w-0 flex-col gap-4"
     data-testid="briefing-builder"
   >
-    <aside class="flex min-w-0 flex-col gap-4">
-      <EuCard label="AUFBAU-VORLAGE">
-        <div class="flex flex-col gap-2 p-3">
-          <EuInput
-            v-model="layoutKey"
-            as="select"
-            size="s"
-            aria-label="Aufbau-Vorlage"
-            data-testid="builder-layout"
-            @change="confirmLayout = false"
-          >
-            <optgroup label="Eingebaut">
-              <option
-                v-for="k in BUILTIN_LAYOUTS"
-                :key="k"
-                :value="k"
-              >
-                {{ BUILTIN_LAYOUT_INFO[k].name }}{{ k === defaultLayout ? ' (Standard)' : '' }}
-              </option>
-            </optgroup>
-            <optgroup
-              v-if="layouts.global.length"
-              label="Für alle"
-            >
-              <option
-                v-for="l in layouts.global"
-                :key="l.name"
-                :value="`global:${l.name}`"
-              >
-                {{ l.name }}{{ `global:${l.name}` === defaultLayout ? ' (Standard)' : '' }}
-              </option>
-            </optgroup>
-            <optgroup
-              v-if="layouts.own.length"
-              label="Meine"
-            >
-              <option
-                v-for="l in layouts.own"
-                :key="l.name"
-                :value="`own:${l.name}`"
-              >
-                {{ l.name }}
-              </option>
-            </optgroup>
-          </EuInput>
-          <p
-            v-if="BUILTIN_LAYOUT_INFO[layoutKey as keyof typeof BUILTIN_LAYOUT_INFO]"
-            class="m-0 text-[12px] text-ink-muted"
-          >
-            {{ BUILTIN_LAYOUT_INFO[layoutKey as keyof typeof BUILTIN_LAYOUT_INFO].desc }}
-          </p>
-          <EuNotice
-            v-if="confirmLayout"
-            variant="warn"
-          >
-            Ersetzt alle {{ blocks.length }} Bausteine, eingetragene Texte gehen verloren.
-          </EuNotice>
-          <span class="flex flex-wrap gap-2">
-            <EuButton
-              size="s"
-              :variant="confirmLayout ? 'danger' : 'secondary'"
-              data-testid="builder-layout-apply"
-              @click="applyLayout"
-            >{{ confirmLayout ? 'Ja, ersetzen' : 'Übernehmen' }}</EuButton>
-            <EuButton
-              v-if="confirmLayout"
-              size="s"
-              variant="ghost"
-              @click="confirmLayout = false"
-            >Abbrechen</EuButton>
-          </span>
-          <EuButton
-            v-if="saveName === null"
-            size="s"
-            variant="ghost"
-            class="self-start"
-            :disabled="!blocks.length"
-            @click="saveName = ''"
-          >
-            Aufbau als eigene Vorlage sichern
-          </EuButton>
-          <span
-            v-else
-            class="flex flex-col gap-2"
-          >
-            <EuInput
-              v-model="saveName"
-              size="s"
-              maxlength="60"
-              placeholder="Name der Vorlage"
-              aria-label="Name der eigenen Aufbau-Vorlage"
-              @keydown.enter.prevent="saveLayout"
-            />
-            <span class="m-0 text-[12px] text-ink-muted">Gesichert wird nur der Aufbau, keine Texte.</span>
-            <span class="flex gap-2">
-              <EuButton
-                size="s"
-                variant="accent"
-                :disabled="!saveName.trim()"
-                @click="saveLayout"
-              >Sichern</EuButton>
-              <EuButton
-                size="s"
-                variant="ghost"
-                @click="saveName = null"
-              >Abbrechen</EuButton>
-            </span>
-          </span>
-        </div>
-      </EuCard>
-
-      <EuCard
-        label="PRÜFLISTE"
-        data-testid="builder-issues"
-      >
-        <ul class="m-0 flex list-none flex-col gap-1.5 p-3 text-[12px]">
-          <li
-            v-if="!issues.length"
-            class="text-accent-text"
-          >
-            <EuGlyph name="check" /> Alles in Ordnung.
-          </li>
-          <li
-            v-for="(x, i) in issues"
-            :key="i"
-          >
-            <button
-              type="button"
-              class="flex w-full cursor-pointer items-baseline gap-1.5 border-0 bg-transparent p-0 text-left"
-              :class="x.level === 'error' ? 'text-danger-text' : 'text-warn-text'"
-              :data-level="x.level"
-              @click="jump(x.id)"
-            >
-              <EuGlyph :name="x.level === 'error' ? 'ban' : 'warning'" />
-              <span>{{ x.text }}</span>
-            </button>
-          </li>
-        </ul>
-      </EuCard>
-
-      <EuCard label="BIBLIOTHEK">
-        <div class="flex flex-col gap-3 p-3">
-          <p class="m-0 text-[12px] text-ink-muted">
-            Klick fügt den Baustein {{ open ? 'unter dem offenen' : 'am Ende' }} ein. {{ blocks.length }} / {{ BRIEFING_BLOCK_MAX }}
-          </p>
-          <div
-            v-for="g in groups"
-            :key="g.key"
-            class="flex gap-1"
-            :class="draft ? 'flex-row flex-wrap items-center' : 'flex-col'"
-          >
-            <EuLabel
-              as="p"
-              class="m-0"
-              :class="draft ? 'w-full' : ''"
-            >
-              {{ g.label.toUpperCase() }}
-            </EuLabel>
-            <button
-              v-for="t in g.types"
-              :key="t"
-              type="button"
-              class="flex cursor-pointer flex-col gap-0.5 rounded-sm border border-line bg-bg px-2.5 py-1.5 text-left text-ink hover:border-accent disabled:cursor-not-allowed disabled:opacity-45"
-              :disabled="!canAdd(t)"
-              :data-testid="`builder-add-${t}`"
-              :title="BLOCK_SPECS[t].once && present.has(t) ? 'Schon im Briefing (nur einmal möglich)' : undefined"
-              @click="add(t)"
-            >
-              <span class="flex items-center gap-1.5 text-[13px] font-semibold">
-                <EuGlyph
-                  name="plus"
-                  class="text-accent-text"
-                />{{ BLOCK_SPECS[t].name }}
-                <EuChip
-                  v-if="BLOCK_SPECS[t].live"
-                  size="s"
-                  variant="ok"
-                >Live</EuChip>
-              </span>
-              <span
-                v-if="!draft"
-                class="text-[11px] text-ink-muted"
-              >{{ BLOCK_SPECS[t].desc }}</span>
-            </button>
-          </div>
-        </div>
-      </EuCard>
-    </aside>
-
-    <div class="flex min-w-0 flex-col gap-2">
+    <EuCard data-testid="builder-issues">
+      <template #head>
+        <EuLabel>PRÜFLISTE</EuLabel>
+      </template>
+      <template #aside>
+        <EuChip
+          size="s"
+          :variant="errors.length ? 'danger' : issues.length ? 'gold' : 'ok'"
+        >
+          {{ errors.length ? `${errors.length} Fehler` : hintCount ? `${hintCount} ${hintCount === 1 ? 'Hinweis' : 'Hinweise'}` : 'Alles in Ordnung' }}
+        </EuChip>
+      </template>
       <p
-        v-if="!blocks.length"
-        class="m-0 rounded-md border border-dashed border-line-strong px-4 py-8 text-center text-[13px] text-ink-muted"
+        v-if="!issues.length"
+        class="m-0 px-5 py-3 text-[12px] text-ink-muted"
       >
-        Noch keine Bausteine. Links eine Aufbau-Vorlage übernehmen oder Bausteine aus der Bibliothek einfügen.
+        Keine Fehler und keine Hinweise.
       </p>
       <div
-        v-for="(b, i) in blocks"
-        :key="b.id"
-        class="rounded-md border bg-surface-200"
-        :class="[
-          open === b.id ? 'border-accent' : 'border-line',
-          dragOver === i && dragFrom !== i ? 'outline-2 outline-accent' : '',
-          b.on ? '' : 'opacity-60',
-        ]"
-        :data-builder-block="b.id"
-        :data-testid="`builder-block-${b.t}`"
-        @dragover.prevent="dragOver = i"
-        @dragleave="dragOver = dragOver === i ? null : dragOver"
-        @drop.prevent="onDrop(i)"
+        v-for="(x, i) in listed"
+        :key="i"
+        class="flex items-center justify-between gap-3 border-b border-line px-5 py-2 text-[13px] last:border-b-0"
+        :data-level="x.level"
       >
-        <div class="flex items-center gap-2 px-2 py-1.5">
-          <span
-            draggable="true"
-            class="flex min-h-9 cursor-grab items-center px-1 text-ink-dim"
-            title="Ziehen zum Verschieben"
-            aria-hidden="true"
-            @dragstart="dragFrom = i"
-            @dragend="dragFrom = null; dragOver = null"
-          ><EuGlyph name="grip" /></span>
-          <button
-            type="button"
-            class="flex min-w-0 flex-1 cursor-pointer items-baseline gap-2 border-0 bg-transparent p-0 text-left text-ink"
-            :aria-expanded="open === b.id"
-            @click="toggle(b.id)"
-          >
-            <strong
-              class="shrink-0 text-[13px]"
-              :class="b.t === 'abschnitt' ? 'font-display text-[15px] uppercase text-accent-text' : ''"
-            >{{ blockTitle(b) }}</strong>
-            <span class="truncate text-[12px] text-ink-muted">{{ excerpt(b) }}</span>
-          </button>
-          <EuChip
-            v-if="BLOCK_SPECS[b.t].live"
-            size="s"
-            variant="ok"
-          >
-            Live
-          </EuChip>
-          <EuChip
-            v-if="!isBlockVisDefault(b) && blockVisLabel(b, teamName)"
-            size="s"
-            variant="pending"
-            data-testid="builder-vis-chip"
-            :title="`Sichtbar: ${blockVisLabel(b, teamName)}`"
-          >
-            {{ blockVisLabel(b, teamName) }}
-          </EuChip>
-          <EuChip
-            v-if="!b.on"
-            size="s"
-            variant="dim"
-          >
-            Ausgeblendet
-          </EuChip>
-          <EuChip
-            v-else-if="b.t !== 'abschnitt' && isBlockEmpty(b)"
-            size="s"
-            variant="pending"
-          >
-            Leer
-          </EuChip>
-          <span class="flex shrink-0 gap-1">
-            <EuButton
-              size="icon"
-              :aria-label="`${blockTitle(b)} nach oben`"
-              :disabled="i === 0"
-              @click="move(i, -1)"
-            ><EuGlyph name="chevron-up" /></EuButton>
-            <EuButton
-              size="icon"
-              :aria-label="`${blockTitle(b)} nach unten`"
-              :disabled="i === blocks.length - 1"
-              @click="move(i, 1)"
-            ><EuGlyph name="chevron-down" /></EuButton>
-            <EuButton
-              size="icon"
-              :aria-label="b.on ? `${blockTitle(b)} ausblenden` : `${blockTitle(b)} einblenden`"
-              :aria-pressed="!b.on"
-              @click="b.on = !b.on"
-            ><EuGlyph :name="b.on ? 'eye' : 'eye-off'" /></EuButton>
-            <EuButton
-              v-if="!BLOCK_SPECS[b.t].once"
-              size="icon"
-              :aria-label="`${blockTitle(b)} verdoppeln`"
-              :disabled="full"
-              @click="duplicate(i)"
-            ><EuGlyph name="copy" /></EuButton>
-            <EuButton
-              size="icon"
-              variant="danger"
-              :aria-label="`${blockTitle(b)} entfernen`"
-              @click="remove(i)"
-            ><EuGlyph name="trash" /></EuButton>
-          </span>
-        </div>
-        <div
-          v-if="open === b.id"
-          class="flex flex-col gap-3 border-t border-line px-3 pb-3"
+        <span>
+          <strong :class="x.level === 'error' ? 'text-danger-text' : 'text-warn-text'">{{ x.level === 'error' ? 'Fehler:' : 'Hinweis:' }}</strong>
+          <span class="ml-1 text-ink-soft">{{ x.text }}</span>
+        </span>
+        <EuButton
+          v-if="x.id"
+          size="s"
+          variant="ghost"
+          class="shrink-0"
+          @click="jump(x.id)"
         >
-          <EuTabs
-            v-model="tab"
-            :items="TABS(b)"
-            label="Baustein"
-            :presence="false"
-            testid-prefix="builder-tab-"
-          />
-          <div
-            v-if="tab === 'sichtbarkeit'"
-            class="pt-3"
-          >
-            <BriefingVisEdit
-              v-model="blocks[i]!"
-              :teams="teams"
-            />
-          </div>
-          <div
-            v-else-if="tab === 'inhalt'"
-            class="pt-3"
-          >
-            <BriefingBlockEdit
-              v-model="blocks[i]!"
-              :path="`blocks.${i}.d`"
-              :teams="teams"
-              :attachments="attachments"
-              :snippets="snippets"
-              :phase-templates="phaseTemplates"
-              :map-view="mapView"
-              :draft="draft"
-              :vehicle-catalog="vehicleCatalog"
-              :add-to-catalog="addToCatalog"
-            />
-          </div>
-          <div
-            v-else
-            class="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2 pt-3"
-            role="radiogroup"
-            aria-label="Darstellung"
-          >
-            <button
-              v-for="[k, name, text] in BLOCK_SPECS[b.t].lays ?? []"
-              :key="k"
-              type="button"
-              role="radio"
-              :aria-checked="b.lay === k"
-              class="flex cursor-pointer flex-col gap-0.5 rounded-md border border-line-control bg-bg px-3 py-2 text-left text-ink aria-checked:border-accent aria-checked:bg-accent-soft"
-              @click="b.lay = k"
-            >
-              <strong class="text-[13px]">{{ name }}</strong>
-              <span class="text-[12px] text-ink-muted">{{ text }}</span>
-            </button>
-          </div>
-        </div>
+          Zum Baustein
+        </EuButton>
       </div>
-    </div>
+      <div
+        v-if="empties.length"
+        class="flex flex-col gap-1.5 px-5 py-2 text-[13px]"
+        data-level="warn"
+        data-testid="builder-empties"
+      >
+        <span class="flex flex-wrap items-center justify-between gap-3">
+          <span>
+            <strong class="text-warn-text">Hinweis:</strong>
+            <span class="ml-1 text-ink-soft">{{ empties.length === 1 ? '1 Baustein ist leer' : `${empties.length} Bausteine sind leer` }} und {{ empties.length === 1 ? 'wird' : 'werden' }} nicht angezeigt.</span>
+          </span>
+          <EuButton
+            size="s"
+            variant="ghost"
+            :aria-expanded="emptiesOpen"
+            @click="emptiesOpen = !emptiesOpen"
+          >
+            {{ emptiesOpen ? 'Weniger' : 'Welche?' }}
+          </EuButton>
+        </span>
+        <span
+          v-if="emptiesOpen"
+          class="flex flex-wrap gap-1.5"
+        >
+          <button
+            v-for="x in empties"
+            :key="x.id"
+            type="button"
+            class="cursor-pointer rounded-sm border border-line-control bg-bg px-2 py-0.5 text-[12px] text-ink hover:border-accent"
+            @click="jump(x.id)"
+          >
+            {{ blockTitle(blocks.find(b => b.id === x.id)!) }}
+          </button>
+        </span>
+      </div>
+    </EuCard>
+
+    <EuCard>
+      <template #head>
+        <EuLabel>BAUSTEINE</EuLabel>
+      </template>
+      <template #aside>
+        <span class="text-[12px] text-ink-muted max-sm:hidden">Ziehen oder ↑↓ zum Sortieren</span>
+      </template>
+      <p
+        v-if="!blocks.length"
+        class="m-0 px-5 py-8 text-center text-[13px] text-ink-muted"
+      >
+        Noch keine Bausteine. Aus der Bibliothek wählen oder oben eine Vorlage übernehmen.
+      </p>
+      <ol class="m-0 list-none p-0">
+        <li
+          v-for="(b, i) in blocks"
+          :key="b.id"
+          class="border-b border-line last:border-b-0"
+          :class="[
+            open === b.id ? 'bg-surface-300' : b.t === 'abschnitt' ? 'bg-accent-soft/40' : '',
+            dragOver === i && dragFrom !== i ? 'shadow-[inset_0_2px_0_var(--color-accent)]' : '',
+            dragFrom === i ? 'opacity-40' : '',
+          ]"
+          :data-builder-block="b.id"
+          :data-testid="`builder-block-${b.t}`"
+          @dragover.prevent="dragOver = i"
+          @dragleave="dragOver = dragOver === i ? null : dragOver"
+          @drop.prevent="onDrop(i)"
+        >
+          <div class="flex items-center gap-2.5 px-3 py-2">
+            <span
+              draggable="true"
+              class="flex min-h-9 cursor-grab items-center text-ink-dim"
+              title="Ziehen zum Verschieben"
+              aria-hidden="true"
+              @dragstart="dragFrom = i"
+              @dragend="dragFrom = null; dragOver = null"
+            ><EuGlyph name="grip" /></span>
+            <input
+              v-model="b.on"
+              type="checkbox"
+              class="m-0 size-4.5 shrink-0 cursor-pointer accent-accent"
+              :aria-label="`${blockTitle(b)} anzeigen`"
+              data-testid="builder-on"
+            >
+            <button
+              type="button"
+              class="flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 border-0 bg-transparent p-0 text-left text-ink"
+              :aria-expanded="open === b.id"
+              @click="toggle(b.id)"
+            >
+              <strong
+                class="text-[14px]"
+                :class="b.on ? '' : 'text-ink-dim line-through'"
+              ><span
+                v-if="sectionNo.get(b.id)"
+                class="text-accent-text"
+              >{{ sectionNo.get(b.id) }}. </span>{{ blockTitle(b) }}</strong>
+              <span class="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted">
+                <span
+                  v-for="m in meta(b)"
+                  :key="m"
+                >{{ m }}</span>
+                <EuChip
+                  v-for="t in visTags(b)"
+                  :key="t"
+                  size="s"
+                  variant="rule"
+                  data-testid="builder-vis-chip"
+                >{{ t }}</EuChip>
+                <EuChip
+                  v-if="b.on && b.t !== 'abschnitt' && isBlockEmpty(b)"
+                  size="s"
+                  variant="dim"
+                >Leer</EuChip>
+              </span>
+            </button>
+            <span class="flex shrink-0 gap-0.5">
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :aria-label="`${blockTitle(b)} nach oben`"
+                :disabled="i === 0"
+                @click="move(i, -1)"
+              ><EuGlyph name="chevron-up" /></EuButton>
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :aria-label="`${blockTitle(b)} nach unten`"
+                :disabled="i === blocks.length - 1"
+                @click="move(i, 1)"
+              ><EuGlyph name="chevron-down" /></EuButton>
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :aria-label="`${blockTitle(b)} verdoppeln`"
+                :disabled="full || !!BLOCK_SPECS[b.t].once"
+                @click="duplicate(i)"
+              ><EuGlyph name="copy" /></EuButton>
+              <EuButton
+                size="icon"
+                variant="ghost"
+                :aria-label="`${blockTitle(b)} entfernen`"
+                @click="remove(i)"
+              ><EuGlyph name="x" /></EuButton>
+            </span>
+          </div>
+          <div
+            v-if="open === b.id"
+            class="flex flex-col gap-3 border-t border-line bg-surface-200 px-4 pb-4"
+          >
+            <EuTabs
+              v-model="tab"
+              :items="TABS(b)"
+              label="Baustein"
+              :presence="false"
+              testid-prefix="builder-tab-"
+            />
+            <div
+              v-if="tab === 'sichtbarkeit'"
+              class="pt-3"
+            >
+              <BriefingVisEdit
+                v-model="blocks[i]!"
+                :teams="teams"
+              />
+            </div>
+            <div
+              v-else-if="tab === 'inhalt'"
+              class="flex flex-col gap-3 pt-3"
+            >
+              <BriefingBlockEdit
+                v-model="blocks[i]!"
+                :path="`blocks.${i}.d`"
+                :teams="teams"
+                :attachments="attachments"
+                :snippets="snippets"
+                :phase-templates="phaseTemplates"
+                :map-view="mapView"
+                :draft="draft"
+                :vehicle-catalog="vehicleCatalog"
+                :add-to-catalog="addToCatalog"
+              />
+              <slot
+                v-if="b.t === 'karte'"
+                name="karte"
+              />
+            </div>
+            <div
+              v-else
+              class="grid grid-cols-[repeat(auto-fill,minmax(160px,1fr))] gap-2 pt-3"
+              role="radiogroup"
+              aria-label="Darstellung"
+            >
+              <button
+                v-for="[k, name, text] in BLOCK_SPECS[b.t].lays ?? []"
+                :key="k"
+                type="button"
+                role="radio"
+                :aria-checked="b.lay === k"
+                class="flex cursor-pointer flex-col gap-0.5 rounded-md border border-line-control bg-bg px-3 py-2 text-left text-ink aria-checked:border-accent aria-checked:bg-accent-soft"
+                @click="b.lay = k"
+              >
+                <strong class="text-[13px]">{{ name }}</strong>
+                <span class="text-[12px] text-ink-muted">{{ text }}</span>
+              </button>
+            </div>
+          </div>
+        </li>
+      </ol>
+    </EuCard>
   </div>
 </template>

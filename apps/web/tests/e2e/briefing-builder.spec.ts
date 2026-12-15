@@ -45,6 +45,12 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('briefing-edit').click()
     const builder = page.getByTestId('briefing-builder')
     await expect(builder).toBeVisible()
+    // Layout wie im Mockup: Vorlagenzeile oben, Bibliothek links neben Prüfliste und Bausteinen (Handy: darüber)
+    await expect(page.getByTestId('builder-layout-bar')).toBeVisible()
+    const libBox = (await page.getByTestId('builder-library').boundingBox())!
+    const listBox = (await builder.boundingBox())!
+    if (info.project.name === 'mobile') expect(libBox.y + libBox.height).toBeLessThanOrEqual(listBox.y)
+    else expect(libBox.x + libBox.width).toBeLessThanOrEqual(listBox.x)
     // Hauptevent ohne Briefing: 5-Punkte-Befehl, Auftrag fehlt → Speichern gesperrt
     await expect(page.getByTestId('builder-block-abschnitt')).toHaveCount(5)
     await expect(page.getByTestId('builder-issues').locator('[data-level="error"]')).toContainText('Hauptevent ohne Auftrag')
@@ -59,8 +65,19 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('support-quick').getByRole('button', { name: '+ Artillerie' }).click()
     await page.locator('[data-testid="builder-block-unterstuetzung"] textarea').last().fill('Zwei Mörser, Rufzeichen Donner')
 
+    // Leere Bausteine stehen in einer Zeile der Prüfliste, nicht einzeln
+    await expect(page.getByTestId('builder-empties')).toContainText('Bausteine sind leer')
+    await expect(page.getByTestId('builder-issues').locator('[data-level="warn"]')).toHaveCount(1)
+
+    // Bibliothek als Seitenleiste mit Suche (wie im Mockup)
+    await page.getByTestId('builder-search').fill('hinweis')
+    await expect(page.getByTestId('builder-add-hinweis')).toBeVisible()
+    await expect(page.getByTestId('builder-add-auftrag')).toHaveCount(0)
+    await page.getByTestId('builder-search').fill('')
+
     // Neuer Baustein aus der Bibliothek, „nur einmal“-Bausteine sind gesperrt
     await expect(page.getByTestId('builder-add-auftrag')).toBeDisabled()
+    await expect(page.getByTestId('builder-add-auftrag')).toContainText('schon im Briefing')
     await page.getByTestId('builder-add-hinweis').click()
     await page.locator('[data-testid="builder-block-hinweis"] textarea').fill('Nachtsicht mitnehmen.')
     await shot(page, 'baukasten-editor', v)
@@ -292,6 +309,13 @@ test.describe('Baukasten im Erstell-Assistenten', () => {
     await page.goto('/portal/missionen/neu')
     await expect(page.getByTestId('briefing-builder')).toBeVisible()
     await expect(page.getByTestId('builder-block-auftrag')).toHaveCount(1)
+    // Vorlagenzeile oben, Bibliothek links neben den Bausteinen bzw. im schmalen Assistenten darüber
+    await expect(page.getByTestId('builder-layout-bar')).toBeVisible()
+    const lib = (await page.getByTestId('builder-library').boundingBox())!
+    const list = (await page.getByTestId('briefing-builder').boundingBox())!
+    expect(lib.x + lib.width <= list.x || lib.y + lib.height <= list.y).toBe(true)
+    // Abschnitte nummeriert
+    await expect(page.getByTestId('builder-block-abschnitt').first()).toContainText('1.')
     const r = await page.reload()
     expect(r?.status()).toBe(200)
     await expect(page.getByTestId('briefing-builder')).toBeVisible()
