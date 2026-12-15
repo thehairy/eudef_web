@@ -320,9 +320,12 @@ test.describe('Baukasten im Erstell-Assistenten', () => {
     await expect(page.getByTestId('builder-block-auftrag')).toHaveCount(1)
     // Vorlagenzeile oben, Bibliothek links neben den Bausteinen bzw. im schmalen Assistenten darüber
     await expect(page.getByTestId('builder-layout-bar')).toBeVisible()
-    const lib = (await page.getByTestId('builder-library').boundingBox())!
-    const list = (await page.getByTestId('briefing-builder').boundingBox())!
-    expect(lib.x + lib.width <= list.x || lib.y + lib.height <= list.y).toBe(true)
+    // Layout kann sich nach dem Laden (Schriften, Entwurf) noch setzen: bis dahin wiederholt prüfen
+    await expect.poll(async () => {
+      const lib = (await page.getByTestId('builder-library').boundingBox())!
+      const list = (await page.getByTestId('briefing-builder').boundingBox())!
+      return lib.x + lib.width <= list.x || lib.y + lib.height <= list.y
+    }).toBe(true)
     // Abschnitte nummeriert
     await expect(page.getByTestId('builder-block-abschnitt').first()).toContainText('1.')
     const r = await page.reload()
