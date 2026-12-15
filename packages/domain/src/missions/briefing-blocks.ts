@@ -58,8 +58,11 @@ export const isBuiltinVehicleKind = (v: unknown): v is BuiltinVehicleKind => typ
 
 /** Schlüssel aus einem Namen: „Schwerer Transporter“ → „schwerer-transpo“ (Umlaute ausgeschrieben) */
 export function vehicleKindKey(name: string): string {
-  const k = name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
-    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16).replace(/-+$/, '')
+  // Wörter aus Buchstaben/Ziffern mit „-“ verbinden (ohne Rand-Regex, CodeQL: polynomielle Laufzeit bei vielen „-“)
+  const words = name.slice(0, 200).toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .split(/[^a-z0-9]/).filter(Boolean)
+  let k = words.join('-').slice(0, 16)
+  if (k.endsWith('-')) k = k.slice(0, -1)
   return k || 'art'
 }
 
