@@ -3,10 +3,10 @@
  * Inhalt eines Bausteins bearbeiten (Briefing-Baukasten, WUN-62). Jedes Textfeld trägt seinen Pfad in data-bf
  * („blocks.3.d.text“), damit die Platzhalter-Liste der Missionsseite an der Cursorposition einfügen kann.
  */
-import { BLOCK_SPECS, type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_POOL, type VehicleKind, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
+import { BLOCK_SPECS, type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_POOL, type VehicleKind, vehicleSeatsLong, vehicleSeatsShort, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
 
 export interface Snippet { label: string, text: string, own: boolean }
-export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, seats: number | null, armament: string, dlc: string | null, image: string | null }
+export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: string[], dlc: string | null, image: string | null }
 
 const b = defineModel<BriefingBlock>({ required: true })
 const props = defineProps<{
@@ -81,7 +81,7 @@ const vOpen = ref(false)
 const catOf = (id: number | null) => (id ? props.vehicleCatalog?.find(v => v.id === id) : undefined)
 const vMatches = computed(() => {
   const q = vq.value.trim().toLowerCase()
-  return (props.vehicleCatalog ?? []).filter(v => !q || v.name.toLowerCase().includes(q) || vk.name(v.kind).toLowerCase().includes(q)).slice(0, 8)
+  return (props.vehicleCatalog ?? []).filter(v => !q || v.name.toLowerCase().includes(q) || vk.name(v.kind).toLowerCase().includes(q) || v.arms.some(a => a.toLowerCase().includes(q))).slice(0, 8)
 })
 function addVehicle(vid: number | null, name = '', kind: VehicleKind = vk.kinds.value[0]?.key ?? 'rad') {
   ;(d.value.vehicles ??= []).push({ vid, name: vid ? '' : name.trim(), kind, count: 1, assign: VEHICLE_POOL, note: '' })
@@ -595,7 +595,14 @@ const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, nam
           <span
             v-if="catOf(x.vid)"
             class="truncate text-[11px] text-ink-muted"
-          >{{ vk.name(catOf(x.vid)!.kind) }}{{ catOf(x.vid)!.seats !== null ? ` · ${catOf(x.vid)!.seats} Sitze` : '' }}{{ catOf(x.vid)!.dlc ? ` · DLC ${catOf(x.vid)!.dlc}` : '' }}</span>
+            :title="vehicleSeatsLong(catOf(x.vid)!)"
+          >{{ vk.name(catOf(x.vid)!.kind) }}{{ vehicleSeatsShort(catOf(x.vid)!) ? ` · ${vehicleSeatsShort(catOf(x.vid)!)}` : '' }}{{ catOf(x.vid)!.dlc ? ` · DLC ${catOf(x.vid)!.dlc}` : '' }}</span>
+          <span
+            v-if="catOf(x.vid)?.arms.length"
+            class="truncate text-[11px] text-ink-soft"
+            :title="catOf(x.vid)!.arms.join(', ')"
+            data-testid="vehicle-arms-line"
+          >{{ catOf(x.vid)!.arms.join(' · ') }}</span>
         </span>
         <span
           v-else
@@ -715,7 +722,7 @@ const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, nam
           >
             <span class="h-5 w-9 shrink-0"><BriefingVehicleMotif :kind="v.kind" /></span>
             <strong>{{ v.name }}</strong>
-            <span class="text-[11px] text-ink-muted">{{ vk.name(v.kind) }}{{ v.dlc ? ` · ${v.dlc}` : '' }}</span>
+            <span class="min-w-0 truncate text-[11px] text-ink-muted">{{ vk.name(v.kind) }}{{ vehicleSeatsShort(v) ? ` · ${vehicleSeatsShort(v)}` : '' }}{{ v.arms.length ? ` · ${v.arms.join(', ')}` : '' }}{{ v.dlc ? ` · ${v.dlc}` : '' }}</span>
           </button>
           <button
             v-if="vq.trim()"

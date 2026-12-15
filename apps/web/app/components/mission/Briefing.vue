@@ -193,7 +193,7 @@ async function loadVehicles() {
 const vehiclesShown = computed(() => vehicleCat.value?.vehicles ?? props.vehicles ?? [])
 async function addToCatalog(name: string, kind: VehicleKind): Promise<number | null> {
   try {
-    const r = await $fetch<{ id: number }>('/api/admin/catalog/vehicles', { method: 'POST', body: { name, kind, seats: null, armament: '', dlcId: null } })
+    const r = await $fetch<{ id: number }>('/api/admin/catalog/vehicles', { method: 'POST', body: { name, kind, crew: null, passengers: null, arms: [], dlcId: null } })
     await loadVehicles()
     toast.add({ title: `„${name}“ steht jetzt im Fahrzeugkatalog.`, color: 'success' })
     return r.id
