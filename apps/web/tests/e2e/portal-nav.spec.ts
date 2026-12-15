@@ -70,7 +70,7 @@ test.describe('Adminpanel › Navigation', () => {
     await expect(preview).toContainText('TEST')
 
     await save.click()
-    await expect(page.getByText('Navigation gespeichert')).toBeVisible()
+    await expect(page.locator('[data-slot="title"]').filter({ hasText: 'Navigation gespeichert' })).toBeVisible()
     await expect(save).toBeDisabled()
 
     // Eigene Navigation sofort neu: 05.1 Skilltree
