@@ -5,7 +5,7 @@
  * und als Hinweis gemeldet. Die Ausführung (eine Anweisung nach der anderen) steckt im Server.
  */
 import { ARSENAL_CLASSES, ARSENAL_SP_PLAYER, ARSENAL_STAGE_NAMES, arsenalTable, arsenalUserTable } from './arsenal.ts'
-import { ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_LIST_KINDS, ARSENAL_LISTS, type ArsenalListKind, arsenalListTable, type ArsenalStructure } from './arsenal-lists.ts'
+import { ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_CUSTOM_RANK_OLD_COLUMN, ARSENAL_LIST_KINDS, ARSENAL_LISTS, type ArsenalListKind, arsenalListTable, type ArsenalStructure } from './arsenal-lists.ts'
 
 export interface ArmaColumnInfo {
   name: string
@@ -104,6 +104,59 @@ function createTable(name: string, cols: readonly (readonly [string, string])[],
 }
 
 const colOf = (t: ArmaTableInfo, name: string) => t.columns.find(c => c.name === name)
+
+/** Rang_Zahl_Custom als Haken; so legt „Tabellen einrichten“ ihn an */
+export const ARSENAL_CUSTOM_RANK_DEF = 'TINYINT(1) NOT NULL DEFAULT 0'
+const INTEGER_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint'])
+
+/**
+ * Wie steht Rang_Zahl_Custom in der Nutzertabelle? `flag` = Haken (TINYINT(1), auch BOOLEAN), `number` = alte Zahl
+ * 0–20 (Stand 14.12.2026), `text` = von Hand als Text angelegt (z. B. „X“), `other` = sonst etwas, null = fehlt.
+ * MySQL 8 und MariaDB zeigen die Breite bei tinyint(1) weiter an, sonst nicht immer.
+ */
+export function arsenalCustomKind(col: Pick<ArmaColumnInfo, 'dataType' | 'columnType'> | undefined): 'flag' | 'number' | 'text' | 'other' | null {
+  if (!col) return null
+  if (col.columnType.startsWith('tinyint(1)') || col.dataType === 'boolean' || col.dataType === 'bool') return 'flag'
+  if (INTEGER_TYPES.has(col.dataType)) return 'number'
+  if (TEXTISH.has(col.dataType)) return 'text'
+  return 'other'
+}
+
+/**
+ * Rang_Zahl_Custom zum Haken machen (v2). Alte Zahlen- oder Textspalte: erst umbenennen, Haken anlegen, Werte
+ * übernehmen (Zahl → Rang_Zahl + Haken, Text wie „X“ → Haken), alte Spalte löschen. Jeder Schritt lässt sich nach
+ * einem Fehler wiederholen, weil die alten Werte bis zum letzten Schritt in der umbenannten Spalte stehen.
+ */
+function customRankSteps(users: string, info: ArmaTableInfo, steps: ArmaSetupStep[], notes: string[]) {
+  const C = ARSENAL_CUSTOM_RANK_COLUMN
+  const OLD = ARSENAL_CUSTOM_RANK_OLD_COLUMN
+  const cur = colOf(info, C)
+  let old = colOf(info, OLD)
+  const kind = arsenalCustomKind(cur)
+  if (kind === 'other' || (cur && kind !== 'flag' && old)) {
+    notes.push(`${users}: ${C} (${cur!.columnType})${old ? ` und ${OLD}` : ''} lassen sich nicht automatisch zum Haken machen, bitte von Hand prüfen.`)
+    return
+  }
+  if (cur && kind !== 'flag') {
+    steps.push({ table: users, sql: `ALTER TABLE ${q(users)} RENAME COLUMN ${q(C)} TO ${q(OLD)}`, why: `${C} war ${kind === 'number' ? 'eine Zahl' : 'Text'}: kurz umbenennen, die Werte werden gleich übernommen` })
+    old = cur
+  }
+  if (kind !== 'flag') {
+    steps.push({ table: users, sql: `ALTER TABLE ${q(users)} ADD COLUMN ${q(C)} ${ARSENAL_CUSTOM_RANK_DEF}`, why: `${C} als Haken: gesetzt = Rang_Zahl von Hand, der Abgleich lässt sie stehen` })
+  }
+  else if (cur!.nullable) {
+    steps.push({ table: users, sql: `UPDATE ${q(users)} SET ${q(C)} = 0 WHERE ${q(C)} IS NULL`, why: `${C}: leer heißt kein Haken` })
+    steps.push({ table: users, sql: `ALTER TABLE ${q(users)} MODIFY COLUMN ${q(C)} ${ARSENAL_CUSTOM_RANK_DEF}`, why: `${C} immer 0 oder 1` })
+  }
+  if (!old) return
+  if (arsenalCustomKind(old) === 'number') {
+    steps.push({ table: users, sql: `UPDATE ${q(users)} SET ${q('Rang_Zahl')} = ${q(OLD)}, ${q(C)} = 1 WHERE ${q(OLD)} IS NOT NULL`, why: `Gesetzte Custom-Zahlen stehen jetzt in Rang_Zahl (die liest das Script), mit Haken ${C}` })
+  }
+  else {
+    steps.push({ table: users, sql: `UPDATE ${q(users)} SET ${q(C)} = 1 WHERE ${q(OLD)} IS NOT NULL AND TRIM(${q(OLD)}) NOT IN ('', '0')`, why: `Zeilen mit Eintrag (z. B. „X“) bekommen den Haken ${C}` })
+  }
+  steps.push({ table: users, sql: `ALTER TABLE ${q(users)} DROP COLUMN ${q(OLD)}`, why: `${OLD} ist übernommen und entfällt` })
+}
 
 /** Fehlende Fachspalten anhängen (keine NocoDB-Verwaltungsspalten) */
 function addMissing(table: string, info: ArmaTableInfo, cols: readonly (readonly [string, string])[], steps: ArmaSetupStep[], skip: ReadonlySet<string> = new Set()) {
@@ -251,7 +304,7 @@ export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string, structure:
   const users = arsenalUserTable(prefix)
   const uInfo = schema.get(users)
   let syncReady = true
-  const customRank = [ARSENAL_CUSTOM_RANK_COLUMN, 'TINYINT UNSIGNED NULL'] as const
+  const customRank = [ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_CUSTOM_RANK_DEF] as const
   if (!uInfo) {
     steps.push({ table: users, sql: createTable(users, structure === 'v2' ? [...USER_COLS, customRank] : USER_COLS, [`UNIQUE KEY ${q('uq_steamid')} (${q('SteamID')})`]), why: 'Nutzertabelle fehlt, wird angelegt' })
     steps.push({ table: users, sql: `INSERT INTO ${q(users)} (${q('SteamID')}, ${q('Name')}, ${q('Rang_Zahl')}, ${q('Erstellt_von')}) VALUES ('${ARSENAL_SP_PLAYER}', 'Einzelspieler', 7, 'Portal')`, why: `Zeile ${ARSENAL_SP_PLAYER} mit Rang_Zahl 7` })
@@ -281,9 +334,7 @@ export function armaSetupPlan(schema: ArmaSchemaInfo, prefix: string, structure:
       steps.push({ table: users, sql: `ALTER TABLE ${q(users)} ADD COLUMN ${q('Rang_Zahl')} TINYINT UNSIGNED NOT NULL DEFAULT 0`, why: 'Rang_Zahl 0–20, liest das Arsenal-Script' })
       steps.push({ table: users, sql: `UPDATE ${q(users)} SET ${q('Rang_Zahl')} = 7 WHERE ${q('SteamID')} = '${ARSENAL_SP_PLAYER}'`, why: `${ARSENAL_SP_PLAYER} (Editor, Einzelspieler) bekommt Rang_Zahl 7 wie heute` })
     }
-    if (structure === 'v2' && !colOf(uInfo, ARSENAL_CUSTOM_RANK_COLUMN)) {
-      steps.push({ table: users, sql: `ALTER TABLE ${q(users)} ADD COLUMN ${q(customRank[0])} ${customRank[1]}`, why: `${ARSENAL_CUSTOM_RANK_COLUMN} 0–20 oder leer, setzt man von Hand im Portal` })
-    }
+    if (structure === 'v2') customRankSteps(users, uInfo, steps, notes)
   }
 
   // Bereit, wenn nach den Anweisungen alles passt: hier nur, ob etwas Nötiges übersprungen wurde

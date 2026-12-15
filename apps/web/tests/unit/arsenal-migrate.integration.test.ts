@@ -1,8 +1,9 @@
 /**
  * Umstellung auf Waffenklassen/Itemklassen/Arsenal gegen MySQL (lib/arsenal-migrate.ts): Die „Arma-DB“ sind Tabellen
  * mit eigenem Präfix in der Test-Datenbank. Erst die alte Struktur einrichten und füllen, dann umstellen: Kopie mit
- * Allgemein → Keine, Doppelte einmal, Verwaltungsspalten, Wiederholen, Zählvergleich, Rang_Zahl_Custom, alte Tabellen
- * löschen. Außerdem eine von Hand angelegte Waffenklassen-Tabelle mit TEXT-Spalten. Ohne DATABASE_URL übersprungen.
+ * Allgemein → Keine, Doppelte einmal, Verwaltungsspalten, Wiederholen, Zählvergleich, Haken Rang_Zahl_Custom, alte Tabellen
+ * löschen. Außerdem eine von Hand angelegte Waffenklassen-Tabelle mit TEXT-Spalten und die alte Zahlenspalte
+ * Rang_Zahl_Custom (Werte wandern nach Rang_Zahl). Ohne DATABASE_URL übersprungen.
  * Nur erfundene Klassennamen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -82,7 +83,7 @@ describe.skipIf(!url)('Arsenal-Umstellung gegen MySQL', { timeout: 60_000 }, () 
     const cols = (await rows<{ c: string }>('SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', [arsenalListTable(prefix, 'weapons')])).map(r => r.c)
     expect(cols).toEqual(['id', 'Klasse', 'Waffe', 'Beschreibung', 'Stufe'])
     const info = await inspectArma(pool, prefix)
-    expect(info.get(arsenalUserTable(prefix))?.columns.some(c => c.name === 'Rang_Zahl_Custom')).toBe(true)
+    expect(info.get(arsenalUserTable(prefix))?.columns.find(c => c.name === 'Rang_Zahl_Custom')).toMatchObject({ columnType: 'tinyint(1)', nullable: false })
     expect(info.get(arsenalListTable(prefix, 'loadouts'))?.uniqueKeys).toContainEqual(['Item_ID'])
     expect(info.get(arsenalListTable(prefix, 'weapons'))?.uniqueKeys).toContainEqual(['Klasse', 'Waffe'])
   })
@@ -120,6 +121,25 @@ describe.skipIf(!url)('Arsenal-Umstellung gegen MySQL', { timeout: 60_000 }, () 
     const info = await inspectArma(pool, prefix)
     expect(info.has(arsenalTable(prefix, 'Spieler'))).toBe(true)
     expect(info.has(arsenalUserTable(prefix))).toBe(true)
+  })
+
+  it('alte Zahlenspalte Rang_Zahl_Custom (Stand 14.12.) wird zum Haken, gesetzte Werte wandern nach Rang_Zahl', async () => {
+    const users = t(arsenalUserTable(prefix))
+    await pool.query(`ALTER TABLE ${users} DROP COLUMN Rang_Zahl_Custom`)
+    await pool.query(`ALTER TABLE ${users} ADD COLUMN Rang_Zahl_Custom TINYINT UNSIGNED NULL`)
+    await pool.query(`INSERT INTO ${users} (SteamID, Name, Rang_Zahl, Rang_Zahl_Custom) VALUES ('${tag}1', 'Probe A', 3, 12), ('${tag}2', 'Probe B', 4, NULL), ('${tag}3', 'Probe C', 5, 0)`)
+    const res = await runArmaSetup(db, actor, pool, { ...settings, structure: 'v2' })
+    expect(res.failed).toBeNull()
+    expect(res.done.map(d => d.sql.split(' ')[0])).toEqual(['ALTER', 'ALTER', 'UPDATE', 'ALTER'])
+    expect(res.plan.steps).toEqual([])
+    expect(await rows(`SELECT SteamID, Rang_Zahl, Rang_Zahl_Custom FROM ${users} WHERE SteamID LIKE '${tag}%' ORDER BY SteamID`)).toEqual([
+      { SteamID: `${tag}1`, Rang_Zahl: 12, Rang_Zahl_Custom: 1 },
+      { SteamID: `${tag}2`, Rang_Zahl: 4, Rang_Zahl_Custom: 0 },
+      { SteamID: `${tag}3`, Rang_Zahl: 0, Rang_Zahl_Custom: 1 },
+    ])
+    const cols = (await inspectArma(pool, prefix)).get(arsenalUserTable(prefix))!.columns
+    expect(cols.some(c => c.name === 'Rang_Zahl_Custom_alt')).toBe(false)
+    expect(cols.find(c => c.name === 'Rang_Zahl_Custom')).toMatchObject({ columnType: 'tinyint(1)', nullable: false })
   })
 
   it('von Hand angelegte Waffenklassen (TEXT, ohne Schlüssel) werden umgestellt', async () => {

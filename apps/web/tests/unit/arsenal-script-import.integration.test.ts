@@ -1,7 +1,7 @@
 /**
  * Neue Arsenal-Struktur, Teil 4 gegen MySQL: Import aus dem Arsenal-Script (ergänzen/ersetzen, Namensliste),
  * Waffenklassen für Shop und Spieler-Items aus der Tabelle, Umbenennen zieht Shop-Limitierungen und Spieler-Items mit,
- * Rang_Zahl_Custom in der Nutzertabelle. Eigener Präfix in der Test-Datenbank, ohne DATABASE_URL übersprungen.
+ * Rang_Zahl von Hand mit Haken Rang_Zahl_Custom in der Nutzertabelle. Eigener Präfix in der Test-Datenbank, ohne DATABASE_URL übersprungen.
  * Nur erfundene Namen (Arsenale MB_Alpha/MB_Bravo, Klassen mit Test-Kennung).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -11,7 +11,7 @@ import { runArmaSetup } from '../../server/lib/arma-sync.ts'
 import { changeListGroup, listOverview, listRows } from '../../server/lib/arsenal-lists.ts'
 import { LOADOUTS_SETTING_KEY, loadLoadoutList } from '../../server/lib/arsenal-loadouts.ts'
 import { importScriptTables, type ScriptImportRow } from '../../server/lib/arsenal-script-import.ts'
-import { type ArmaCtx, grantPlayerItem, listArmaUsers, listPlayerItems, setCustomRank } from '../../server/lib/arsenal-tables.ts'
+import { type ArmaCtx, grantPlayerItem, listArmaUsers, listPlayerItems, setUserRank } from '../../server/lib/arsenal-tables.ts'
 import { forgetWeaponClasses, renameInList, weaponClassList, weaponClassUsage } from '../../server/lib/weapon-classes.ts'
 
 const url = process.env.DATABASE_URL
@@ -148,19 +148,28 @@ describe.skipIf(!url)('Arsenal-Script-Import und Waffenklassen gegen MySQL', { t
     expect(await changeListGroup(db, ctx, actor, 'items', 'Items_San', { action: 'rename', to: 'Items_Sani' })).toEqual({ changed: 2 })
   })
 
-  it('Rang_Zahl_Custom: von Hand setzen und leeren, der Rest der Zeile bleibt', async () => {
+  it('Rang_Zahl von Hand setzt den Haken Custom; Haken weg markiert den Spiegel, der Rest der Zeile bleibt', async () => {
     const users = arsenalUserTable(prefix)
     await pool.query(`INSERT INTO \`${users}\` (SteamID, Name, Rang, Rang_Zahl) VALUES (?, 'Spielername', 'Gefr', 3)`, [steam])
+    await db.insert(s.armaPlayer).values({ memberId: ids.member, steamId: steam, rang: 'Gefr', rangZahl: 3, syncedAt: new Date() })
     const before = await listArmaUsers(db, ctx, {})
-    expect(before.custom).toBe(true)
+    expect(before.customKind).toBe('flag')
     const row = before.rows.find(x => x.steamId === steam)!
-    expect(row.rangZahlCustom).toBeNull()
+    expect(row).toMatchObject({ rangZahl: 3, custom: false })
 
-    expect(await setCustomRank(db, ctx, actor, row.id, 12)).toEqual({ id: row.id, rangZahlCustom: 12 })
-    expect((await listArmaUsers(db, ctx, {})).rows.find(x => x.id === row.id)).toMatchObject({ rangZahl: 3, rang: 'Gefr', rangZahlCustom: 12 })
-    await expect(setCustomRank(db, ctx, actor, row.id, 21)).rejects.toThrow('0 bis 20')
-    await expect(setCustomRank(db, ctx, actor, 999_999, 1)).rejects.toThrow('gibt es nicht mehr')
-    await setCustomRank(db, ctx, actor, row.id, null)
-    expect((await listArmaUsers(db, ctx, {})).rows.find(x => x.id === row.id)?.rangZahlCustom).toBeNull()
+    expect(await setUserRank(db, ctx, actor, row.id, { rangZahl: 12 })).toEqual({ id: row.id, rangZahl: 12, custom: true })
+    expect((await listArmaUsers(db, ctx, {})).rows.find(x => x.id === row.id)).toMatchObject({ rangZahl: 12, rang: 'Gefr', custom: true })
+    await expect(setUserRank(db, ctx, actor, row.id, { rangZahl: 21 })).rejects.toThrow('0 bis 20')
+    await expect(setUserRank(db, ctx, actor, 999_999, { rangZahl: 1 })).rejects.toThrow('gibt es nicht mehr')
+    await expect(setUserRank(db, ctx, actor, row.id, {})).rejects.toThrow('Nichts zu ändern')
+
+    // Haken weg: Wert bleibt bis zum Abgleich, Spiegel veraltet (−1), damit der nächste Abgleich den Portal-Rang schreibt
+    expect(await setUserRank(db, ctx, actor, row.id, { custom: false })).toEqual({ id: row.id, rangZahl: 12, custom: false })
+    expect((await listArmaUsers(db, ctx, {})).rows.find(x => x.id === row.id)).toMatchObject({ rangZahl: 12, custom: false })
+    const [mirror] = await db.select({ rangZahl: s.armaPlayer.rangZahl }).from(s.armaPlayer).where(eq(s.armaPlayer.memberId, ids.member))
+    expect(mirror?.rangZahl).toBe(-1)
+    // Haken ohne neuen Wert: friert den jetzigen Wert ein
+    expect(await setUserRank(db, ctx, actor, row.id, { custom: true })).toEqual({ id: row.id, rangZahl: 12, custom: true })
+    await db.delete(s.armaPlayer).where(eq(s.armaPlayer.memberId, ids.member))
   })
 })

@@ -10,7 +10,7 @@ import {
   ARMA_CLASSNAME, ARSENAL_CLASSES, ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_MAX_RANK_NUMBER, ARSENAL_MAX_STAGE, ARSENAL_SP_PLAYER, type ArsenalClassKey,
   type ArsenalImportEntry, type ArsenalSettings, arsenalTable, arsenalUserTable, armaSetupPlan, isArsenalClassKey, isNocoDbColumn, planArsenalImport,
 } from '@eudef/domain'
-import { armaErrorText, armaExec, armaId as q, type ArmaPool, armaRows, inspectArma, runArmaSetup } from './arma-sync.ts'
+import { armaErrorText, armaExec, armaId as q, type ArmaPool, armaRows, armaUserColumns, inspectArma, runArmaSetup } from './arma-sync.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
 import { weaponClassList } from './weapon-classes.ts'
@@ -526,9 +526,10 @@ export async function listArmaUsers(db: Db, ctx: ArmaCtx, opts: { q?: string }) 
   const { settings, pool } = ctx
   return arma(async () => {
     const table = arsenalUserTable(settings.prefix)
-    const cols = await columnsOfTable(pool, table)
-    if (!cols) throw new ServiceError(`Die Tabelle ${table} gibt es nicht.`, 409)
-    const has = (c: string) => cols.includes(c)
+    const info = await armaUserColumns(pool, table)
+    if (!info) throw new ServiceError(`Die Tabelle ${table} gibt es nicht.`, 409)
+    const has = (c: string) => info.names.includes(c)
+    const flag = info.customKind === 'flag'
     const raw = await armaRows(pool, `SELECT * FROM ${q(table)} ORDER BY ${has('Name') ? 'Name, ' : ''}id LIMIT 2000`)
     const members = await steamMembers(db)
     const bySteam = new Map(members.map(m => [m.steamId, m]))
@@ -543,33 +544,62 @@ export async function listArmaUsers(db: Db, ctx: ArmaCtx, opts: { q?: string }) 
         name: str(r.Name),
         rang: str(r.Rang),
         rangZahl: has('Rang_Zahl') ? Number(r.Rang_Zahl ?? 0) : null,
-        rangZahlCustom: has(ARSENAL_CUSTOM_RANK_COLUMN) && r[ARSENAL_CUSTOM_RANK_COLUMN] != null ? Number(r[ARSENAL_CUSTOM_RANK_COLUMN]) : null,
+        /** Haken Rang_Zahl_Custom: Rang_Zahl steht von Hand, der Abgleich lässt sie stehen */
+        custom: flag && Number(r[ARSENAL_CUSTOM_RANK_COLUMN] ?? 0) !== 0,
         letzterLogin: when(r.Letzter_Login),
         member: m ? { id: m.id, callsign: m.callsign } : null,
         portal: mirrored.has(steamId),
         sp: steamId === ARSENAL_SP_PLAYER,
       }
     }).filter(r => !term || [r.steamId, r.name, r.rang, r.member?.callsign].some(v => v?.toLowerCase().includes(term)))
-    return { rows, ready: has('Rang_Zahl'), custom: has(ARSENAL_CUSTOM_RANK_COLUMN) }
+    // customKind: 'flag' = Haken da (Rang_Zahl bearbeitbar), 'number'/'text'/'other' = alte Spalte, „Tabellen einrichten“ wandelt um
+    return { rows, ready: has('Rang_Zahl'), customKind: info.customKind }
   })
 }
 
+export interface UserRankPatch {
+  /** Rang_Zahl 0–20 von Hand; setzt den Haken mit, wenn custom fehlt */
+  rangZahl?: number
+  /** Haken Rang_Zahl_Custom; false = Portal-Rang gilt wieder (der nächste Abgleich schreibt ihn) */
+  custom?: boolean
+}
+
 /**
- * Neue Struktur: Rang_Zahl_Custom einer Zeile (0–20 oder leer). Das Portal speichert den Wert nur; der Abgleich
- * schreibt ihn nie, was das Script damit macht, entscheidet das Script.
+ * Neue Struktur (Wunsch 15.12.2026): Rang_Zahl einer Zeile von Hand setzen und/oder den Haken Rang_Zahl_Custom.
+ * Mit Haken ändert kein Abgleich Rang_Zahl. Haken weg: Spiegel der SteamID als veraltet markieren, damit der nächste
+ * Abgleich (jede Minute) den Portal-Rang zurückschreibt; ohne Portal-Konto setzt der nächtliche Abgleich auf 0.
  */
-export async function setCustomRank(db: Db, ctx: ArmaCtx, actor: Actor, id: number, value: number | null) {
-  if (value !== null && (!Number.isInteger(value) || value < 0 || value > ARSENAL_MAX_RANK_NUMBER)) throw new ServiceError(`${ARSENAL_CUSTOM_RANK_COLUMN}: ganze Zahl von 0 bis ${ARSENAL_MAX_RANK_NUMBER} oder leer.`, 400)
+export async function setUserRank(db: Db, ctx: ArmaCtx, actor: Actor, id: number, patch: UserRankPatch) {
+  const { rangZahl } = patch
+  if (rangZahl !== undefined && (!Number.isInteger(rangZahl) || rangZahl < 0 || rangZahl > ARSENAL_MAX_RANK_NUMBER)) throw new ServiceError(`Rang_Zahl: ganze Zahl von 0 bis ${ARSENAL_MAX_RANK_NUMBER}.`, 400)
+  const custom = patch.custom ?? (rangZahl !== undefined ? true : undefined)
+  if (rangZahl === undefined && custom === undefined) throw new ServiceError('Nichts zu ändern.', 400)
   const { settings, pool } = ctx
   return arma(async () => {
     const table = arsenalUserTable(settings.prefix)
-    const cols = await columnsOfTable(pool, table)
-    if (!cols?.includes(ARSENAL_CUSTOM_RANK_COLUMN)) throw new ServiceError(`Die Spalte ${ARSENAL_CUSTOM_RANK_COLUMN} fehlt (Reiter Verbindung & Abgleich › Tabellen einrichten).`, 409)
-    const [before] = await armaRows(pool, `SELECT SteamID, ${q(ARSENAL_CUSTOM_RANK_COLUMN)} AS v FROM ${q(table)} WHERE id = ?`, [id])
+    const info = await armaUserColumns(pool, table)
+    if (info?.customKind !== 'flag') throw new ServiceError(`${ARSENAL_CUSTOM_RANK_COLUMN} ist noch kein Haken (Reiter Verbindung & Abgleich › Tabellen einrichten).`, 409)
+    const C = q(ARSENAL_CUSTOM_RANK_COLUMN)
+    const [before] = await armaRows(pool, `SELECT SteamID, Rang_Zahl, ${C} AS c FROM ${q(table)} WHERE id = ?`, [id])
     if (!before) throw new ServiceError('Diese Zeile gibt es nicht mehr. Bitte neu laden.', 404)
-    await armaExec(pool, `UPDATE ${q(table)} SET ${q(ARSENAL_CUSTOM_RANK_COLUMN)} = ? WHERE id = ?`, [value, id])
-    await audit(db, actor, 'arsenal.user.custom_rank', table, { id, before: before.v == null ? null : Number(before.v), after: value })
-    return { id, rangZahlCustom: value }
+    if (String(before.SteamID ?? '') === ARSENAL_SP_PLAYER) throw new ServiceError(`${ARSENAL_SP_PLAYER} bitte über das eigene Feld ändern.`, 400)
+    const sets: string[] = []
+    const vals: unknown[] = []
+    if (rangZahl !== undefined) {
+      sets.push('Rang_Zahl = ?')
+      vals.push(rangZahl)
+    }
+    if (custom !== undefined) {
+      sets.push(`${C} = ?`)
+      vals.push(custom ? 1 : 0)
+    }
+    await armaExec(pool, `UPDATE ${q(table)} SET ${sets.join(', ')} WHERE id = ?`, [...vals, id])
+    const wasCustom = Number(before.c ?? 0) !== 0
+    const steamId = String(before.SteamID ?? '')
+    if (custom === false && wasCustom && steamId) await db.update(s.armaPlayer).set({ rangZahl: -1 }).where(eq(s.armaPlayer.steamId, steamId))
+    const after = { rangZahl: rangZahl ?? Number(before.Rang_Zahl ?? 0), custom: custom ?? wasCustom }
+    await audit(db, actor, 'arsenal.user.rank', table, { id, before: { rangZahl: Number(before.Rang_Zahl ?? 0), custom: wasCustom }, after })
+    return { id, ...after }
   })
 }
 

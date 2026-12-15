@@ -3,7 +3,7 @@
  * heutige Ist-Stand (Nutzer mit SteamID TEXT und Rang-ENUM, DMR mit Rang-ENUM, Allgemein ohne Stufe).
  * Geprüft: „Tabellen einrichten“ (Plan, Ausführung, Wiederholung ohne Schritte), Rang-Abgleich (neu, Beförderung,
  * Austritt, Steam-Wechsel mit Umzug der Spieler-Items, Lösen, gelöschte Akte), nächtlicher Abgleich und Wartezeit nach
- * einem Verbindungsfehler. Ohne DATABASE_URL übersprungen. Nur erfundene Namen, Klassennamen und SteamIDs.
+ * einem Verbindungsfehler, Haken Rang_Zahl_Custom (Rang_Zahl von Hand bleibt). Ohne DATABASE_URL übersprungen. Nur erfundene Namen, Klassennamen und SteamIDs.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
@@ -12,6 +12,7 @@ import {
   ARSENAL_SETTING_KEY, ARSENAL_STATE_KEY, type ArmaEnv, inspectArma, loadArsenalSettings, loadSyncState, rankNumberTable, runArmaReconcile, runArmaSetup, runArmaSync,
 } from '../../server/lib/arma-sync.ts'
 import { updateArsenalSettings } from '../../server/lib/arsenal-admin.ts'
+import { setUserRank } from '../../server/lib/arsenal-tables.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -160,6 +161,35 @@ describe.skipIf(!url)('Arsenal-Abgleich gegen MySQL', { timeout: 60_000 }, () =>
     expect(await sync(new Date(now.getTime() + 61_000), { force: false })).toMatchObject({ written: 1 })
     expect(await nutzer(sid(4))).toMatchObject({ Rang: 'Gefr', Rang_Zahl: 1 })
     expect((await loadSyncState(db)).failures).toBe(0)
+  })
+
+  it('Haken Rang_Zahl_Custom: kein Abgleich ändert Rang_Zahl, Rang schon; Haken weg = Portal-Rang zurück', async () => {
+    await pool.query(`ALTER TABLE ${users} ADD COLUMN Rang_Zahl_Custom TINYINT(1) NOT NULL DEFAULT 0`)
+    try {
+      await pool.query(`UPDATE ${users} SET Rang_Zahl = 15, Rang_Zahl_Custom = 1 WHERE SteamID = ?`, [sid(4)])
+      // Beförderung: Rang kommt an, Rang_Zahl von Hand bleibt
+      await db.update(s.member).set({ rankId: ids.korp }).where(eq(s.member.id, ids.a!))
+      expect(await sync()).toMatchObject({ written: 1 })
+      expect(await nutzer(sid(4))).toMatchObject({ Rang: 'Korp', Rang_Zahl: 15 })
+      // Nachts: kein Zurückschreiben; Gäste ohne Portal-Konto mit Haken behalten Rang_Zahl, ein alter Rang wird geleert
+      await pool.query(`INSERT INTO ${users} (SteamID, Name, Rang, Rang_Zahl, Rang_Zahl_Custom) VALUES (?, 'Gast A', NULL, 9, 1), (?, 'Gast B', 'Gefr', 8, 1)`, [sid(91), sid(92)])
+      const res = await runArmaReconcile(db, env, new Date(), { pool, settings, scope: scope() })
+      expect(res).toMatchObject({ rewritten: 0, reset: 1 })
+      expect(res.sync).toMatchObject({ planned: 0 })
+      expect(await nutzer(sid(4))).toMatchObject({ Rang: 'Korp', Rang_Zahl: 15 })
+      expect(await nutzer(sid(91))).toMatchObject({ Rang: null, Rang_Zahl: 9 })
+      expect(await nutzer(sid(92))).toMatchObject({ Rang: null, Rang_Zahl: 8 })
+      // Haken weg (Adminpanel): der nächste Abgleich schreibt wieder den Portal-Rang
+      const [row] = await rowsOf<{ id: number }>(`SELECT id FROM ${users} WHERE SteamID = ?`, [sid(4)])
+      await setUserRank(db, { settings, pool }, { id: ids.a!, callsign: 'Test' }, row!.id, { custom: false })
+      expect(await sync()).toMatchObject({ written: 1 })
+      expect(await nutzer(sid(4))).toMatchObject({ Rang: 'Korp', Rang_Zahl: 6 })
+    }
+    finally {
+      await pool.query(`DELETE FROM ${users} WHERE SteamID IN (?, ?)`, [sid(91), sid(92)])
+      await pool.query(`ALTER TABLE ${users} DROP COLUMN Rang_Zahl_Custom`)
+      await db.delete(s.auditLog).where(eq(s.auditLog.entityId, arsenalUserTable(prefix)))
+    }
   })
 
   it('Zuordnung Rang → Zahl und Stufennamen speichern; der Abgleich schreibt die neue Zahl', async () => {
