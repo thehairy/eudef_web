@@ -117,6 +117,7 @@ const JOB_INFO: Record<string, JobInfo> = {
       return `${x.period}: Zinsen ${x.interest?.count ?? 0} (+${de(x.interest?.sum ?? 0)}), Verfall ${x.decay?.count ?? 0} (−${de(x.decay?.sum ?? 0)}), Index ${x.index != null ? de(x.index) : '–'}, ${x.priceChanges ?? 0} Preise geändert`
     },
   },
+  'credits:deposits': { text: 'Credits: fälliges Festgeld auszahlen (Zinsen, Neuanlage)', fields: { paid: 'ausgezahlt', interest: 'Zinsen', renewed: 'neu angelegt' } },
   'shop:tick': { text: 'Shop: Fristen, Abos, Anfragen, Geschenke und Warenkorb-Erinnerung', fields: { autoRejected: 'automatisch abgelehnt', renewed: 'Abos verlängert', paused: 'pausiert', resumed: 'fortgesetzt', expired: 'abgelaufen', notices: 'Erinnerungen', cartReminders: 'Warenkorb-Erinnerungen', requestsExpired: 'Anfragen ohne Antwort abgelehnt', requestReminders: 'Anfrage-Fristen erinnert', giftsExpired: 'Geschenke abgelaufen' } },
   'credits:verify': { text: 'Credits: Kontostände gegen das Journal prüfen', fields: { checked: 'Konten geprüft', fixed: 'korrigiert' } },
   'arma:reconcile': { text: 'Arsenal: nächtlicher Abgleich mit der Arma-DB', fields: { rewritten: 'Abweichungen', reset: 'fremde Ränge zurückgesetzt', expired: 'abgelaufene Spieler-Items' } },

@@ -6,7 +6,7 @@
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {
   availableCredits, creditAccountEligible, type CreditsConfig, creditsConfigError, type CreditSource, type CreditsSettings,
-  CREDIT_LIMITS, CREDITS_SETTING, formatCredits, normalizeCreditsConfig, normalizeCreditsSettings, TAKEOVER_RANK_DEFAULT,
+  CREDIT_LIMITS, CREDITS_SETTING, DEPOSIT_HOLD, DEPOSIT_SETTING, formatCredits, normalizeCreditsConfig, normalizeCreditsSettings, normalizeDepositSettings, TAKEOVER_RANK_DEFAULT,
 } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -226,26 +226,35 @@ export interface CreditsSummary {
   balance: number
   held: number
   available: number
+  /** Reiter „Festgeld“ zeigen: Festgeld ist an, oder die Person hat schon welches angelegt */
+  deposits: boolean
 }
 
 /** Kontostand für die Kopfleiste */
 export async function creditsSummary(db: Db, memberId: number): Promise<CreditsSummary> {
-  const [st, [b]] = await Promise.all([
+  const [st, [b], [dep], [mine]] = await Promise.all([
     loadCreditsSettings(db),
     db.select({ balance: s.creditBalance.balance, held: s.creditBalance.held }).from(s.creditBalance).where(eq(s.creditBalance.memberId, memberId)).limit(1),
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, DEPOSIT_SETTING)).limit(1),
+    db.select({ id: s.creditDeposit.id }).from(s.creditDeposit).where(eq(s.creditDeposit.memberId, memberId)).limit(1),
   ])
   const balance = b?.balance ?? 0
   const held = b?.held ?? 0
-  return { currency: st.currency, enabled: st.enabled, account: !!b, balance, held, available: availableCredits(balance, held) }
+  const deposits = (st.enabled && normalizeDepositSettings(dep?.value).enabled) || !!mine
+  return { currency: st.currency, enabled: st.enabled, account: !!b, balance, held, available: availableCredits(balance, held), deposits }
 }
 
 const PAGE = 50
 
-/** Kontoauszug: Buchungen (neueste zuerst, 50 je Seite, optional nach Quelle) und offene Vormerkungen */
+/**
+ * Kontoauszug: Buchungen (neueste zuerst, 50 je Seite, optional nach Quelle) und offene Vormerkungen. Festgeld steht
+ * nicht bei den Vormerkungen, sondern als eigene Summe (`deposit`) und als Zeilen „Festgeld angelegt“ zwischen den
+ * Buchungen derselben Seite (`starts`, keine Buchung: der Kontostand ändert sich beim Anlegen nicht).
+ */
 export async function creditsStatement(db: Db, memberId: number, q: { page?: number, source?: string } = {}) {
   const page = Math.max(1, Math.trunc(q.page ?? 1))
   const where = and(eq(s.creditEntry.memberId, memberId), q.source ? eq(s.creditEntry.source, q.source) : undefined)
-  const [summary, entries, [count], holds, sources] = await Promise.all([
+  const [summary, entries, [count], allHolds, sources, deposits] = await Promise.all([
     creditsSummary(db, memberId),
     db.select({
       id: s.creditEntry.id, amount: s.creditEntry.amount, source: s.creditEntry.source, ref: s.creditEntry.ref, note: s.creditEntry.note,
@@ -258,8 +267,24 @@ export async function creditsStatement(db: Db, memberId: number, q: { page?: num
     db.select({ id: s.creditHold.id, kind: s.creditHold.kind, ref: s.creditHold.ref, amount: s.creditHold.amount, note: s.creditHold.note, at: s.creditHold.createdAt })
       .from(s.creditHold).where(and(eq(s.creditHold.memberId, memberId), eq(s.creditHold.status, 'open'))).orderBy(asc(s.creditHold.createdAt)),
     db.selectDistinct({ source: s.creditEntry.source }).from(s.creditEntry).where(eq(s.creditEntry.memberId, memberId)),
+    db.select({
+      id: s.creditDeposit.id, amount: s.creditDeposit.amount, days: s.creditDeposit.days, rateBp: s.creditDeposit.rateBp, dueOn: s.creditDeposit.dueOn, at: s.creditDeposit.createdAt,
+    }).from(s.creditDeposit).where(eq(s.creditDeposit.memberId, memberId)).orderBy(desc(s.creditDeposit.createdAt)),
   ])
-  return { summary, entries, total: count?.n ?? 0, page, pageSize: PAGE, holds, sources: sources.map(x => x.source) }
+  const holds = allHolds.filter(h => h.kind !== DEPOSIT_HOLD)
+  const depositHolds = allHolds.filter(h => h.kind === DEPOSIT_HOLD)
+  const deposit = depositHolds.reduce((a, h) => a + h.amount, 0)
+  const total = count?.n ?? 0
+  // Zeilen „Festgeld angelegt“ im Zeitraum dieser Seite (erste Seite nach oben offen, letzte nach unten)
+  const last = page * PAGE >= total
+  const newest = page > 1 ? entries[0]?.at : undefined
+  const oldest = last ? undefined : entries[entries.length - 1]?.at
+  const starts = !q.source || q.source === 'deposit'
+    ? deposits.filter(d => (!newest || d.at <= newest) && (!oldest || d.at >= oldest)).map(d => ({ ...d, pct: d.rateBp / 100 }))
+    : []
+  const list = sources.map(x => x.source)
+  if (deposits.length && !list.includes('deposit')) list.push('deposit')
+  return { summary, entries, total, page, pageSize: PAGE, holds, deposit, depositOpen: depositHolds.length, depositCount: deposits.length, starts, sources: list }
 }
 
 /* ------------------------------------------------------------------ Verwaltung (Superuser) */

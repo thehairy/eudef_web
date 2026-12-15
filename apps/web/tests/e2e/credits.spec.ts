@@ -1242,4 +1242,88 @@ test.describe('Credits', () => {
       })
     }
   })
+  test('Festgeld: Admin schaltet ein, Mitglied legt an, sieht es im Kontoauszug und löst vorzeitig auf (FED-13)', async ({ page }, info) => {
+    test.skip(!desktop(info.project.name), 'gemeinsame Einstellung, nur im Desktop-Projekt')
+    const banker = await reset('banker', info)
+    const saver = await reset('saver', info)
+    const people = [banker.memberId!, saver.memberId!]
+    const keys = ['credits', 'credits.deposits', 'credits.regulators']
+    const SHOTS_DEP = process.env.DEPOSIT_SHOTS_DIR
+    const rankId = await withDb(async (db) => {
+      await db.delete(s.setting).where(inArray(s.setting.key, keys))
+      await db.delete(s.creditDeposit).where(inArray(s.creditDeposit.memberId, people))
+      await db.delete(s.creditHold).where(inArray(s.creditHold.memberId, people))
+      await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+      await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      return (await db.select({ rankId: s.member.rankId }).from(s.member).where(eq(s.member.id, saver.memberId!)))[0]!.rankId!
+    })
+    try {
+      await login(page, 'banker', info)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'stage', key: 'shop.credits', stage: 'test' } })).status()).toBe(200)
+      expect((await page.request.post('/api/dev/flags', { data: { op: 'tester-add', memberId: saver.memberId } })).status()).toBe(200)
+      expect((await page.request.patch('/api/admin/credits/settings', { data: { enabled: true, minRankId: rankId } })).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/run')).status()).toBe(200)
+      expect((await page.request.post('/api/admin/credits/manual', { data: { memberId: saver.memberId, amount: 1840, reason: 'Startguthaben Test' } })).status()).toBe(200)
+
+      // Adminpanel › Shop › Credits › Festgeld: einschalten, Laufzeiten mit Grundzins, ohne Bezugs-Item Faktor 1
+      await page.goto('/portal/admin/credits?reiter=festgeld')
+      await expect(page.getByTestId('dep-tier')).toHaveCount(5)
+      await expect(page.getByTestId('dep-factor')).toHaveText('Faktor heute ×1')
+      await page.getByTestId('dep-enabled').click()
+      await page.getByTestId('dep-save').click()
+      await expect(toast(page, 'Gespeichert. Gilt für neue Anlagen')).toBeVisible()
+      // Simulator: Wert 120 → 30 Tage zu 3,6 %
+      await page.getByTestId('dep-sim').fill('120')
+      await expect(page.getByTestId('dep-sim-row').filter({ hasText: '30 Tage' })).toContainText('3,6 %')
+      await page.getByTestId('dep-sim').fill('100')
+      if (SHOTS_DEP) await page.screenshot({ path: `${SHOTS_DEP}/admin-festgeld.png`, fullPage: true })
+
+      // Mitglied: Meine Bibliothek › Festgeld
+      await page.context().clearCookies()
+      await login(page, 'saver', info)
+      expect((await page.request.get('/api/admin/credits/deposits')).status()).toBe(403)
+      await page.goto('/portal/bibliothek?reiter=festgeld')
+      await expect(page.getByTestId('library-tab-festgeld')).toBeVisible()
+      await expect(page.getByTestId('deposit-tier')).toHaveCount(5)
+      await page.getByTestId('deposit-amount').fill('50')
+      await expect(page.getByTestId('deposit-preview')).toContainText('Mindestens 100')
+      await expect(page.getByTestId('deposit-go')).toBeDisabled()
+      await page.getByTestId('deposit-amount').fill('500')
+      await expect(page.getByTestId('deposit-preview')).toContainText('500 Credits für 30 Tage zu 3 %')
+      await expect(page.getByTestId('deposit-preview')).toContainText('+15')
+      await page.getByTestId('deposit-go').click()
+      await page.getByTestId('deposit-confirm').click()
+      await expect(toast(page, 'Festgeld angelegt.')).toBeVisible()
+      await expect(page.getByTestId('deposit-open')).toHaveCount(1)
+      await expect(page.getByTestId('deposit-available')).toContainText('1.340')
+      await expect(page.getByTestId('credits-balance-value')).toHaveText('1.340')
+      if (SHOTS_DEP) await page.screenshot({ path: `${SHOTS_DEP}/mitglied-festgeld.png`, fullPage: true })
+
+      // Kontoauszug: eigene Kachel, Zeile „Festgeld angelegt“, Vorgemerkt bleibt 0
+      await page.getByTestId('library-tab-konto').click()
+      await expect(page.getByTestId('credits-deposit')).toContainText('500')
+      await expect(page.getByTestId('credits-held')).toContainText('0')
+      await expect(page.getByTestId('credits-deposit-start')).toContainText('Festgeld angelegt · 30 Tage zu 3 %')
+      if (SHOTS_DEP) await page.screenshot({ path: `${SHOTS_DEP}/mitglied-kontoauszug.png`, fullPage: true })
+
+      // Vorzeitig auflösen: 10 % Gebühr, Zinsen verfallen
+      await page.getByTestId('library-tab-festgeld').click()
+      await page.getByTestId('deposit-end').click()
+      await expect(page.getByTestId('deposit-dialog')).toContainText('450')
+      await expect(page.getByTestId('deposit-dialog')).toContainText('Gebühr 50')
+      await page.getByTestId('deposit-confirm').click()
+      await expect(toast(page, 'Festgeld aufgelöst.')).toBeVisible()
+      await expect(page.getByTestId('deposit-done')).toContainText('vorzeitig aufgelöst')
+      await expect(page.getByTestId('deposit-available')).toContainText('1.790')
+    }
+    finally {
+      await withDb(async (db) => {
+        await db.delete(s.setting).where(inArray(s.setting.key, keys))
+        await db.delete(s.creditDeposit).where(inArray(s.creditDeposit.memberId, people))
+        await db.delete(s.creditHold).where(inArray(s.creditHold.memberId, people))
+        await db.delete(s.creditEntry).where(inArray(s.creditEntry.memberId, people))
+        await db.delete(s.creditBalance).where(inArray(s.creditBalance.memberId, people))
+      })
+    }
+  })
 })

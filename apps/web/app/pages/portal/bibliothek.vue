@@ -3,7 +3,7 @@
  * 08.1 Meine Bibliothek (Punkteshop): Reiter Items (gekaufte Items mit Stand, Abos, Rückgabe; Schalter shop.catalog),
  * Anfragen (individuelle Items und Dienstleistungen verhandeln und verfolgen; Schalter shop.requests),
  * Geschenke (annehmen, ablehnen, Credits verschenken; Schalter shop.gifts), Kontoauszug (Buchungen und Vormerkungen)
- * und Meilensteine mit eigenem Fortschritt (Schalter shop.credits), Spenden (Schalter shop.donations) und Marktplatz
+ * Festgeld (Credits für eine Laufzeit anlegen, sobald im Adminpanel an) und Meilensteine mit eigenem Fortschritt (Schalter shop.credits), Spenden (Schalter shop.donations) und Marktplatz
  * (eigene Angebote und Aufträge an mich; Schalter shop.market).
  */
 definePageMeta({ layout: 'portal' })
@@ -16,19 +16,27 @@ const shop = useFeature('shop.catalog')
 const requests = useFeature('shop.requests')
 const gifts = useFeature('shop.gifts')
 const market = useFeature('shop.market')
+const { summary } = useCredits()
 const route = useRoute()
 const router = useRouter()
-type Tab = 'items' | 'anfragen' | 'marktplatz' | 'geschenke' | 'konto' | 'meilensteine' | 'spenden'
+type Tab = 'items' | 'anfragen' | 'marktplatz' | 'geschenke' | 'konto' | 'festgeld' | 'meilensteine' | 'spenden'
 const tabs = computed(() => [
   ...(shop.value ? [{ key: 'items' as const, label: 'Items' }] : []),
   ...(shop.value && requests.value ? [{ key: 'anfragen' as const, label: 'Anfragen' }] : []),
   ...(shop.value && requests.value && market.value ? [{ key: 'marktplatz' as const, label: 'Marktplatz' }] : []),
   ...(gifts.value ? [{ key: 'geschenke' as const, label: 'Geschenke' }] : []),
-  ...(credits.value ? [{ key: 'konto' as const, label: 'Kontoauszug' }, { key: 'meilensteine' as const, label: 'Meilensteine' }] : []),
+  ...(credits.value ? [{ key: 'konto' as const, label: 'Kontoauszug' }] : []),
+  ...(credits.value && summary.value?.deposits ? [{ key: 'festgeld' as const, label: 'Festgeld' }] : []),
+  ...(credits.value ? [{ key: 'meilensteine' as const, label: 'Meilensteine' }] : []),
   ...(donations.value ? [{ key: 'spenden' as const, label: 'Spenden' }] : []),
 ])
 const tab = ref<Tab>(tabs.value.some(t => t.key === route.query.reiter) ? route.query.reiter as Tab : tabs.value[0]?.key ?? 'konto')
 watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
+// „Festgeld“ erscheint erst mit dem Kontostand (useCredits); ein Link dorthin soll trotzdem dort landen
+const wanted = route.query.reiter
+watch(tabs, (list) => {
+  if (typeof wanted === 'string' && tab.value !== wanted && list.some(t => t.key === wanted)) tab.value = wanted as Tab
+})
 </script>
 
 <template>
@@ -66,6 +74,7 @@ watch(tab, t => void router.replace({ query: { ...route.query, reiter: t } }))
           v-else-if="tab === 'konto'"
           url="/api/credits/statement"
         />
+        <CreditsDeposits v-else-if="tab === 'festgeld'" />
         <ShopDonations
           v-else-if="tab === 'spenden'"
           place="library"

@@ -6,7 +6,7 @@
  */
 import { and, desc, eq, gte, isNull, ne, schema as s, sql } from '@eudef/db'
 import {
-  autoPriceError, autoPriceFor, berlinDateTimeToUtc, bpToIndex, CART_TYPES, creditIndex, decayAmount, formatCredits, interestAmount, indexToBp,
+  autoPriceError, autoPriceFor, berlinDateTimeToUtc, DEPOSIT_HOLD, DEPOSIT_SETTING, normalizeDepositSettings, bpToIndex, CART_TYPES, creditIndex, decayAmount, formatCredits, interestAmount, indexToBp,
   lastClosedMonth, nextClosingDay, normalizeRegulatorSettings, normalizeShopSettings, periodLabel, purchasingPower, regulatorError,
   type RegulatorSettings, regulatorSuggestions, REGULATORS_SETTING, ruleAppliesTo, SHOP_SETTING, topShare,
 } from '@eudef/domain'
@@ -37,19 +37,31 @@ interface Measure {
   perAccount: number
   median: number
   values: number[]
-  rows: { memberId: number, balance: number, held: number }[]
+  /** `deposit`: offen angelegtes Festgeld (ist Teil von `held`) */
+  rows: { memberId: number, balance: number, held: number, deposit: number }[]
 }
 
-/** Konten von Mitgliedern ohne Entlassung: Umlauf, Mittelwert und Median */
+/**
+ * Konten von Mitgliedern ohne Entlassung: Umlauf, Mittelwert und Median. Ist in den Festgeld-Einstellungen „Festgeld
+ * zählt nicht zum Umlauf“ an, zählt angelegtes Festgeld nicht mit (Anlegen senkt den Index).
+ */
 async function measure(db: Db): Promise<Measure> {
-  const rows = await db.select({ memberId: s.creditBalance.memberId, balance: s.creditBalance.balance, held: s.creditBalance.held })
-    .from(s.creditBalance).innerJoin(s.member, eq(s.member.id, s.creditBalance.memberId)).where(isNull(s.member.dischargedOn))
-  const values = rows.map(r => r.balance)
+  const [rows, deposits, [dep]] = await Promise.all([
+    db.select({ memberId: s.creditBalance.memberId, balance: s.creditBalance.balance, held: s.creditBalance.held })
+      .from(s.creditBalance).innerJoin(s.member, eq(s.member.id, s.creditBalance.memberId)).where(isNull(s.member.dischargedOn)),
+    db.select({ memberId: s.creditHold.memberId, sum: sql<number>`SUM(${s.creditHold.amount})`.mapWith(Number) }).from(s.creditHold)
+      .where(and(eq(s.creditHold.kind, DEPOSIT_HOLD), eq(s.creditHold.status, 'open'))).groupBy(s.creditHold.memberId),
+    db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, DEPOSIT_SETTING)).limit(1),
+  ])
+  const depOf = new Map(deposits.map(r => [r.memberId, r.sum]))
+  const exclude = normalizeDepositSettings(dep?.value).link.excludeFromIndex
+  const list = rows.map(r => ({ ...r, deposit: depOf.get(r.memberId) ?? 0 }))
+  const values = list.map(r => (exclude ? r.balance - r.deposit : r.balance))
   const total = values.reduce((a, b) => a + b, 0)
   const sorted = [...values].sort((a, b) => a - b)
   const mid = Math.floor(sorted.length / 2)
   const median = !sorted.length ? 0 : sorted.length % 2 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
-  return { accounts: rows.length, total, perAccount: rows.length ? Math.round((total / rows.length) * 10) / 10 : 0, median, values, rows }
+  return { accounts: list.length, total, perAccount: list.length ? Math.round((total / list.length) * 10) / 10 : 0, median, values, rows: list }
 }
 
 /** Bezugs-Item: nur ein Katalog-Produkt (kein Marktplatz-Angebot) */
@@ -229,7 +241,8 @@ export async function runMonthlyClose(db: Db, now = new Date(), opts: { period?:
       const available = r.balance - r.held
       const parts: string[] = []
       const i = interestOn ? interestAmount(available, st.interest) : 0
-      const d = decayOn ? decayAmount(available, st.decay) : 0
+      // Festgeld zählt beim Verfall zum Guthaben über dem Freibetrag, abgezogen wird nur vom Verfügbaren
+      const d = decayOn ? Math.min(Math.max(0, available), decayAmount(available + r.deposit, st.decay)) : 0
       if (i) {
         const id = await book(db, {
           memberId: r.memberId, amount: i, source: 'interest', ref: `month:${period}`, dedupeKey: `interest:${period}:${r.memberId}`,
@@ -331,11 +344,11 @@ export async function regulatorsView(db: Db, now = new Date()) {
     const d = Math.floor((now.getTime() - r.at.getTime()) / DAY_MS)
     changedDays.set(r.productId, Math.min(d, changedDays.get(r.productId) ?? d))
   }
-  const preview = (fn: (available: number) => number) => {
+  const preview = (fn: (available: number, deposit: number) => number) => {
     let count = 0
     let sum = 0
     for (const r of m.rows) {
-      const v = fn(r.balance - r.held)
+      const v = fn(r.balance - r.held, r.deposit)
       if (v) {
         count++
         sum += v
@@ -370,7 +383,7 @@ export async function regulatorsView(db: Db, now = new Date()) {
     index: live,
     preview: {
       nextClose: nextClosingDay(now),
-      decay: preview(a => decayAmount(a, { ...st.decay, enabled: true })),
+      decay: preview((a, dep) => Math.min(Math.max(0, a), decayAmount(a + dep, { ...st.decay, enabled: true }))),
       interest: preview(a => interestAmount(a, { ...st.interest, enabled: true })),
     },
     references: active.filter(p => p.price > 0 && !p.autoPrice).map(p => ({ id: p.id, name: p.name, price: p.price })),

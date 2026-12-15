@@ -792,6 +792,13 @@
       "when": 1797351331292,
       "tag": "0116_vehicle_crew_arms",
       "breakpoints": true
+    },
+    {
+      "idx": 117,
+      "version": "5",
+      "when": 1797357354182,
+      "tag": "0117_credit_deposit",
+      "breakpoints": true
     }
   ]
 }
