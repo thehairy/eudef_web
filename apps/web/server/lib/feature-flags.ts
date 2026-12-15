@@ -240,3 +240,8 @@ export async function myOpenTickets(db: Db, memberId: number, limit = 5) {
   ])
   return { total: n, tickets: rows.map(r => ({ id: r.id, key: wishKey(r.kind, r.seq), kind: r.kind, title: r.title, status: r.status })) }
 }
+
+/** Steht die Person auf der Tester-Liste? (z. B. für Navigationspunkte „Superuser + Tester“) */
+export async function isFeatureTester(db: Db, memberId: number): Promise<boolean> {
+  return (await loadFeatureState(db)).testers.has(memberId)
+}
