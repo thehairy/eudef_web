@@ -59,6 +59,8 @@ export const VEHICLE_POOL = 'pool'
 export interface BlockData {
   /** Überschrift (Abschnitt, Hinweis, Tabelle, Bildgruppe) */
   title?: string
+  /** Abschnitt: Ebene 2 = Unterabschnitt „1.1“ (ohne Wert Ebene 1) */
+  depth?: 2
   /** Bezeichnung (Textbausteine, links in der Zeile bzw. Überschrift) */
   label?: string
   text?: string
@@ -126,7 +128,7 @@ const LAYS_ABSATZ_FIRST = [TEXT_LAYS[1], TEXT_LAYS[0], TEXT_LAYS[2]] as const
 const LAYS_HERVOR_FIRST = [TEXT_LAYS[2], TEXT_LAYS[1], TEXT_LAYS[0]] as const
 
 export const BLOCK_SPECS: Record<BriefingBlockType, BlockSpec> = {
-  abschnitt: { name: 'Abschnitt', desc: 'Nummerierte Überschrift, z. B. „1. Lage“', group: 'opord', init: () => ({ title: 'Neuer Abschnitt' }) },
+  abschnitt: { name: 'Abschnitt', desc: 'Nummerierte Überschrift, Ebene 1 oder 2 („1. Lage“, „1.1 Feindlage“)', group: 'opord', init: () => ({ title: 'Neuer Abschnitt' }) },
   feind: { name: 'Feindlage', desc: 'Stärke, Ausrüstung, Verhalten', group: 'opord', lays: TEXT_LAYS, hint: 'Stärke, Ausrüstung, Verhalten, wahrscheinliche Absicht', init: () => ({ label: 'Feindlage', text: '', enemies: [] }) },
   eigene: { name: 'Eigene Lage', desc: 'Live aus der Slotliste + Text', group: 'opord', live: true, once: true, lays: TEXT_LAYS, hint: 'Ergänzung, z. B. Nachbareinheiten', init: () => ({ label: 'Eigene Lage', text: '' }) },
   zivil: { name: 'Zivile Lage', desc: 'Bevölkerung, NGOs, ROE-Bezug', group: 'opord', lays: TEXT_LAYS, hint: 'Zivilbevölkerung, NGOs, ROE-relevante Besonderheiten', init: () => ({ label: 'Zivile Lage', text: '' }) },
@@ -194,6 +196,7 @@ export function normalizeBlockData(t: BriefingBlockType, v: unknown): BlockData 
   switch (t) {
     case 'abschnitt':
       d.title = s(o.title, 80)
+      if (o.depth === 2) d.depth = 2
       break
     case 'feind':
     case 'eigene':
@@ -607,32 +610,70 @@ export function briefingIssues(blocks: readonly BriefingBlock[], ctx: {
 /* ------------------------------------------------------------------ Ansicht: Abschnitte und Nummern */
 
 export interface BlockSection {
-  /** Nummer des Abschnitts (1, 2, …); 0 = Bausteine vor dem ersten Abschnitt */
+  /** Nummer des Abschnitts auf seiner Ebene (1, 2, …); 0 = Bausteine vor dem ersten Abschnitt */
   n: number
+  /** Ebene: 1 = „1.“, 2 = Unterabschnitt „1.1“ */
+  lvl: 1 | 2
+  /** Angezeigte Nummer: „1.“ bzw. „1.1“ (leer ohne Überschrift) */
+  num: string
   head: BriefingBlock | null
-  /** Bausteine mit Buchstaben a), b) … (nur unter einem Abschnitt) */
+  /** Bausteine mit Buchstaben a), b) … (nur unter einer Überschrift, je Überschrift neu ab a) */
   items: { b: BriefingBlock, letter: string }[]
 }
 
-/** Sichtbare Bausteine in Abschnitte teilen; Abschnitte ohne Inhalt fallen weg, außer `keepEmpty` (Vorschau) */
+/** Ebene eines Abschnitt-Bausteins */
+export const sectionLevel = (b: Pick<BriefingBlock, 't' | 'd'>): 1 | 2 => (b.t === 'abschnitt' && b.d.depth === 2 ? 2 : 1)
+
+/**
+ * Nummern wie in Word: Ebene 1 zählt 1., 2., …; Ebene 2 darunter 1.1, 1.2, …
+ * Eine Ebene 2 vor dem ersten Abschnitt der Ebene 1 zählt als Ebene 1.
+ * Liefert je Abschnitt-ID Nummer und tatsächliche Ebene.
+ */
+export function sectionNumbers(heads: readonly Pick<BriefingBlock, 'id' | 't' | 'd'>[]): Map<string, { num: string, lvl: 1 | 2, n: number }> {
+  const m = new Map<string, { num: string, lvl: 1 | 2, n: number }>()
+  let n = 0
+  let k = 0
+  for (const b of heads) {
+    if (b.t !== 'abschnitt') continue
+    if (sectionLevel(b) === 2 && n > 0) m.set(b.id, { num: `${n}.${++k}`, lvl: 2, n: k })
+    else {
+      k = 0
+      m.set(b.id, { num: `${++n}.`, lvl: 1, n })
+    }
+  }
+  return m
+}
+
+/**
+ * Sichtbare Bausteine in Abschnitte teilen; Abschnitte ohne Inhalt fallen weg, außer `keepEmpty` (Vorschau).
+ * Ein Abschnitt der Ebene 1 ohne eigenen Inhalt bleibt, wenn ein Unterabschnitt darunter Inhalt hat.
+ */
 export function blockSections(blocks: readonly BriefingBlock[], keepEmpty = false): BlockSection[] {
   const out: BlockSection[] = []
-  let cur: BlockSection = { n: 0, head: null, items: [] }
-  let n = 0
+  let cur: BlockSection = { n: 0, lvl: 1, num: '', head: null, items: [] }
   for (const b of blocks) {
     if (b.t === 'abschnitt') {
       if (cur.head || cur.items.length) out.push(cur)
-      cur = { n: ++n, head: b, items: [] }
+      cur = { n: 0, lvl: sectionLevel(b), num: '', head: b, items: [] }
       continue
     }
     cur.items.push({ b, letter: '' })
   }
   if (cur.head || cur.items.length) out.push(cur)
-  const kept = out.filter(x => keepEmpty || x.items.length)
+  // tatsächliche Ebene vor dem Ausdünnen (Ebene 2 ganz vorn zählt als 1)
+  const pre = sectionNumbers(out.flatMap(x => (x.head ? [x.head] : [])))
+  for (const x of out) if (x.head) x.lvl = pre.get(x.head.id)?.lvl ?? 1
+  const kept = out.filter((x, i) => {
+    if (keepEmpty || x.items.length) return true
+    if (!x.head || x.lvl !== 1) return false
+    for (let j = i + 1; j < out.length && out[j]!.head && out[j]!.lvl === 2; j++) if (out[j]!.items.length) return true
+    return false
+  })
   // Nummern nach dem Ausdünnen neu vergeben, Buchstaben nur für Bausteine mit eigener Zeile/Überschrift
-  let k = 0
+  const nums = sectionNumbers(kept.flatMap(x => (x.head ? [x.head] : [])))
   for (const x of kept) {
-    if (x.head) x.n = ++k
+    const h = x.head ? nums.get(x.head.id) : undefined
+    if (h) Object.assign(x, { n: h.n, num: h.num, lvl: h.lvl })
     let l = 0
     for (const it of x.items) it.letter = x.head && it.b.t !== 'trenner' && it.b.t !== 'funkspruch' && it.b.t !== 'hinweis' && it.b.t !== 'bild' ? `${String.fromCharCode(97 + l++)})` : ''
   }
