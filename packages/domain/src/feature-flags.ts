@@ -124,6 +124,7 @@ export const FEATURE_FLAGS = [
     description: 'Unter Adminpanel › Shop › Credits in der Karte „Beförderung“ der Teil „Dauerhafter Rang-Zuschlag“ und unter Quellen der Schalter „Rang-Zuschlag“ (WUN-70): Stufen „ab Rang +X %“ auf Teilnahme und wahlweise Event, Rollen-Zusatz, Serie, feste Beträge und Meilensteine; maßgeblich ist der Rang zum Beginn des Einsatzes. Gebucht wird, sobald Stufen eingetragen sind; Aus blendet nur die Einstellungen aus.',
     area: 'Shop',
     defaultStage: 'off',
+    pr: 394,
   },
   {
     key: 'portal.wunschwand',
