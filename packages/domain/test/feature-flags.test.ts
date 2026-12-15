@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   FEATURE_API, FEATURE_FLAGS, featureForPath, isPermanentFeature, featureCleanupDue, featureFeedbackBody, featureFeedbackTitle, featureFlagDef, featureFlagProblems, isBetaStage, isFeatureKey,
-  resolveFeatureStages, stageAllows, viewerFeatures, type FeatureFlagDef,
+  featureListView, type FeatureListRow, resolveFeatureStages, stageAllows, viewerFeatures, type FeatureFlagDef,
 } from '../src/feature-flags.ts'
 
 const member = { isSuperuser: false, isTester: false }
 const tester = { isSuperuser: false, isTester: true }
 const su = { isSuperuser: true, isTester: false }
-const def = (over: Partial<FeatureFlagDef> = {}): FeatureFlagDef => ({ key: 'muster.probe', title: 'Muster', description: 'Probe', area: 'Muster', defaultStage: 'off', ...over })
+const def = (over: Partial<FeatureFlagDef> = {}): FeatureFlagDef => ({ key: 'muster.probe', title: 'Muster', description: 'Probe', area: 'Dashboard', defaultStage: 'off', ...over })
 
 describe('Feature-Schalter', () => {
   it('Verzeichnis im Code ist in Ordnung', () => {
@@ -95,5 +95,48 @@ describe('Feature-Schalter', () => {
     for (const a of FEATURE_API) expect(isFeatureKey(a.key)).toBe(true)
     expect(isPermanentFeature('missions.bingo')).toBe(true)
     expect(isPermanentFeature('dashboard.tickets')).toBe(false)
+  })
+})
+
+describe('featureListView', () => {
+  const row = (over: Partial<FeatureListRow>): FeatureListRow => ({
+    key: 'muster.a', title: 'A', description: 'Probe', area: 'Dashboard', stage: 'off', changedAt: null, feedback: { total: 0, open: 0 }, cleanup: false, ...over,
+  })
+  const rows = [
+    row({ key: 'shop.b', title: 'Bravo', area: 'Shop', stage: 'all', changedAt: '2026-12-01T10:00:00.000Z', cleanup: true }),
+    row({ key: 'dash.c', title: 'Charlie', area: 'Dashboard', stage: 'test', feedback: { total: 3, open: 2 } }),
+    row({ key: 'dash.a', title: 'Alpha', area: 'Dashboard', stage: 'su', changedAt: '2026-12-10T10:00:00.000Z' }),
+    row({ key: 'portal.d', title: 'Delta', area: 'Ganzes Portal', description: 'Kopfleiste am Handy' }),
+  ]
+  const keys = (g: { rows: FeatureListRow[] }[]) => g.map(x => x.rows.map(r => r.key))
+
+  it('gruppiert nach Seite in Navigations-Reihenfolge und sortiert nach Name', () => {
+    const v = featureListView(rows)
+    expect(v.map(g => g.page)).toEqual(['Ganzes Portal', 'Dashboard', 'Shop'])
+    expect(keys(v)).toEqual([['portal.d'], ['dash.a', 'dash.c'], ['shop.b']])
+  })
+
+  it('ohne Gruppierung eine Liste; Sortierung nach Stufe, Umstellung, Rückmeldungen', () => {
+    expect(keys(featureListView(rows, { group: false, sort: 'stage' }))).toEqual([['portal.d', 'dash.a', 'dash.c', 'shop.b']])
+    expect(keys(featureListView(rows, { group: false, sort: 'changed' }))).toEqual([['dash.a', 'shop.b', 'dash.c', 'portal.d']])
+    expect(keys(featureListView(rows, { group: false, sort: 'feedback' }))[0]![0]).toBe('dash.c')
+    expect(keys(featureListView(rows, { group: false, sort: 'key' }))).toEqual([['dash.a', 'dash.c', 'portal.d', 'shop.b']])
+  })
+
+  it('filtert nach Suche, Stufe, Zustand und Seite; leere Gruppen fallen weg', () => {
+    expect(keys(featureListView(rows, { q: 'handy KOPF' }))).toEqual([['portal.d']])
+    expect(keys(featureListView(rows, { q: 'dash' }))).toEqual([['dash.a', 'dash.c']])
+    expect(keys(featureListView(rows, { stage: 'beta' }))).toEqual([['dash.a', 'dash.c']])
+    expect(keys(featureListView(rows, { stage: 'all' }))).toEqual([['shop.b']])
+    expect(keys(featureListView(rows, { stage: 'feedback' }))).toEqual([['dash.c']])
+    expect(keys(featureListView(rows, { stage: 'cleanup' }))).toEqual([['shop.b']])
+    expect(keys(featureListView(rows, { page: 'Shop' }))).toEqual([['shop.b']])
+    expect(featureListView(rows, { q: 'gibtsnicht' })).toEqual([])
+    expect(featureListView(rows, { q: 'gibtsnicht', group: false })).toEqual([])
+  })
+
+  it('jeder echte Schalter hat eine bekannte Seite', () => {
+    expect(featureFlagProblems(FEATURE_FLAGS)).toEqual([])
+    expect(featureFlagProblems([def({ area: 'Irgendwo' as never })])).toEqual(['muster.probe: Seite fehlt oder ist unbekannt'])
   })
 })

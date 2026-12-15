@@ -52,6 +52,42 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     await expect(page.getByTestId('flag-history-entry').first()).toContainText(`Tester hinzugefügt: ${tester}`)
   })
 
+  test('Liste nach Seite gruppiert, filterbar und sortierbar; Auswahl bleibt in der Adresse', async ({ page }, info) => {
+    test.skip(variantOf(info.project.name) !== 1, 'Schalter gelten global: nur im Desktop-Lauf')
+    await login(page, 'flagger', info)
+    await page.goto('/entwickler/schalter')
+    const groups = page.getByTestId('flag-group')
+    // Gruppen in Navigations-Reihenfolge, Dashboard vor Missionen vor Shop
+    const pages = await groups.evaluateAll(els => els.map(e => e.getAttribute('data-page')))
+    expect(pages.indexOf('Dashboard')).toBeLessThan(pages.indexOf('Missionen'))
+    expect(pages.indexOf('Missionen')).toBeLessThan(pages.indexOf('Shop'))
+    await expect(page.locator('[data-page="Dashboard"] [data-testid="flag-row"]').filter({ hasText: FLAG })).toBeVisible()
+
+    // Suche + Seite
+    await page.getByTestId('flags-search').fill('bingo')
+    await expect(page.getByTestId('flag-row')).toHaveCount(1)
+    await expect(page.getByTestId('flag-row')).toHaveAttribute('data-flag', 'missions.bingo')
+    await expect(page.getByTestId('flags')).toContainText(/SCHALTER \(1 von \d+\)/)
+    await page.getByTestId('flags-page').selectOption('Shop')
+    await expect(page.getByTestId('flags-empty')).toBeVisible()
+    await page.getByTestId('flags-empty').getByRole('button', { name: 'Filter zurücksetzen' }).click()
+    await expect(page.getByTestId('flags-search')).toHaveValue('')
+
+    // Stufe „Aus“: nur ausgeschaltete Schalter; Auswahl steht in der Adresse und überlebt Neuladen
+    await page.getByTestId('flags-stage').selectOption('off')
+    await expect(page).toHaveURL(/stufe=off/)
+    for (const st of await page.getByTestId('flag-row').evaluateAll(els => els.map(e => e.getAttribute('data-stage')))) expect(st).toBe('off')
+    await page.getByTestId('flags-sort').selectOption('key')
+    await page.getByTestId('flags-group').click()
+    await expect(page).toHaveURL(/gruppe=0/)
+    await page.reload()
+    await expect(page.getByTestId('flags-stage')).toHaveValue('off')
+    await expect(page.getByTestId('flags-sort')).toHaveValue('key')
+    await expect(groups).toHaveCount(1)
+    const keys = await page.getByTestId('flag-row').evaluateAll(els => els.map(e => e.getAttribute('data-flag')!))
+    expect(keys).toEqual([...keys].sort())
+  })
+
   test('Tester sieht die Karte mit BETA und gibt Rückmeldung (FED-Ticket), ein Mitglied sieht nichts', async ({ browser }, info) => {
     test.skip(variantOf(info.project.name) !== 1, 'Schalter gelten global: nur im Desktop-Lauf')
     const wish = `E2E-Kalenderwunsch ${who('flagtester', info).callsign}`
