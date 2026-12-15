@@ -119,6 +119,13 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
   },
   {
+    key: 'shop.rankbonus',
+    title: 'Credits: Rang-Zuschlag',
+    description: 'Unter Adminpanel › Shop › Credits in der Karte „Beförderung“ der Teil „Dauerhafter Rang-Zuschlag“ und unter Quellen der Schalter „Rang-Zuschlag“ (WUN-70): Stufen „ab Rang +X %“ auf Teilnahme und wahlweise Event, Rollen-Zusatz, Serie, feste Beträge und Meilensteine; maßgeblich ist der Rang zum Beginn des Einsatzes. Gebucht wird, sobald Stufen eingetragen sind; Aus blendet nur die Einstellungen aus.',
+    area: 'Shop',
+    defaultStage: 'off',
+  },
+  {
     key: 'portal.wunschwand',
     title: 'Wunschwand',
     description: 'Allgemeine Wünsche an Clan und Server ohne Ticket (WUN-51): Navigation „09 Wunschwand“ mit Liste und Pinnwand, Karte „Gerade gewünscht“ auf dem Dashboard und Knopf „Wunsch“ im Seitenkopf. Aus: die Wunschwand-API antwortet nicht, also auch kein Discord-Post. Adminpanel › Personal › Wunschwand bleibt mit dem Recht „Wunschwand verwalten“ erreichbar (Reiter nur sichtbar, wenn der Schalter für dich gilt), damit Themen und Einstellungen vorbereitet werden können.',

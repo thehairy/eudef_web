@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   bestGlobalEvent, creditAccountEligible, creditsConfigError, DEFAULT_CREDITS_CONFIG, formatCredits, normalizeCreditsConfig, normalizeCreditsSettings,
-  operationCredits, opOfRef, promotionCredits, roundCredits, streakHits,
+  operationCredits, opOfRef, promotionCredits, rankBonusAmount, rankBonusPct, roundCredits, streakHits,
 } from '../src/credits.ts'
 
 const cfg = normalizeCreditsConfig({
@@ -72,10 +72,39 @@ describe('Serie, Beförderung, Anzeige', () => {
   })
 
   it('Beförderung: Betrag je Rang überschreibt den Standard, Quelle aus = 0', () => {
-    const c = { ...cfg, promotion: { default: 25, ranks: { 9: 100 } } }
+    const c = { ...cfg, promotion: { ...cfg.promotion, default: 25, ranks: { 9: 100 } } }
     expect(promotionCredits(c, 9)).toBe(100)
     expect(promotionCredits(c, 3)).toBe(25)
     expect(promotionCredits({ ...c, sources: { ...c.sources, promotion: false } }, 9)).toBe(0)
+  })
+
+  it('Rang-Zuschlag (WUN-70): Stufen ab Rang nach Rangfolge, höchste oder Summe, Quelle aus = 0', () => {
+    // Rang-IDs 7 (Schlüssel 70) und 13 (Schlüssel 130); Schlüssel in der Rangfolge der Mitgliederliste
+    const keys: Record<number, number> = { 7: 70, 13: 130 }
+    const keyOf = (id: number) => keys[id]
+    const steps = [{ rankId: 13, pct: 20 }, { rankId: 7, pct: 10 }]
+    const c = { ...cfg, promotion: { ...cfg.promotion, bonus: { ...cfg.promotion.bonus, steps } } }
+    expect(rankBonusPct(c, 69, keyOf).pct).toBe(0)
+    expect(rankBonusPct(c, 70, keyOf)).toEqual({ pct: 10, step: { rankId: 7, pct: 10 } })
+    expect(rankBonusPct(c, 200, keyOf).pct).toBe(20)
+    expect(rankBonusPct({ ...c, promotion: { ...c.promotion, bonus: { ...c.promotion.bonus, stack: 'sum' } } }, 200, keyOf).pct).toBe(30)
+    expect(rankBonusPct({ ...c, sources: { ...c.sources, rankBonus: false } }, 200, keyOf).pct).toBe(0)
+    expect(rankBonusPct(c, null, keyOf).pct).toBe(0)
+    // Standard: nur auf die Teilnahme; Event nur mit Haken
+    expect(rankBonusAmount(c, 10, { participation: 30, event: 30, role: 20 })).toEqual({ base: 30, amount: 3 })
+    const all = { ...c, promotion: { ...c.promotion, bonus: { ...c.promotion.bonus, applies: { ...c.promotion.bonus.applies, event: true, amounts: true } } } }
+    expect(rankBonusAmount(all, 10, { participation: 30, event: 30, aar: 10, feedback: 5 })).toEqual({ base: 75, amount: 8 })
+    expect(rankBonusAmount(c, 0, { participation: 30 }).amount).toBe(0)
+  })
+
+  it('Rang-Zuschlag: Einstellungen werden geprüft und begrenzt', () => {
+    const n = normalizeCreditsConfig({ promotion: { bonus: { steps: [{ rankId: 7, pct: 5000 }, { rankId: 7, pct: 5 }, { rankId: 'x', pct: 5 }], stack: 'egal', applies: { event: true } } } })
+    expect(n.promotion.bonus.steps).toEqual([{ rankId: 7, pct: 1000 }])
+    expect(n.promotion.bonus.stack).toBe('max')
+    expect(n.promotion.bonus.applies).toEqual({ participation: true, event: true, role: false, streak: false, amounts: false, milestone: false })
+    expect(normalizeCreditsConfig({}).promotion.bonus.steps).toEqual([])
+    const dup = { ...n, promotion: { ...n.promotion, bonus: { ...n.promotion.bonus, steps: [{ rankId: 7, pct: 5 }, { rankId: 7, pct: 6 }] } } }
+    expect(creditsConfigError(dup)).toMatch(/nur einmal/)
   })
 
   it('Konto ab Rang; Anzeige mit Tausenderpunkt und Vorzeichen; Bezug op:<id>', () => {

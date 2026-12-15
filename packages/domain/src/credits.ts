@@ -11,7 +11,7 @@ export const CREDITS_SETTING = 'credits'
 export const CREDIT_EVENT_TYPES = ['main_event', 'off_duty', 'drill', 'training'] as const satisfies readonly EventType[]
 
 /** Quellen mit eigenem Schalter (Adminpanel › Shop › Credits) */
-export const CREDIT_SWITCHES = ['participation', 'event', 'role', 'streak', 'milestone', 'promotion', 'aar', 'feedback', 'review', 'slot'] as const
+export const CREDIT_SWITCHES = ['participation', 'event', 'role', 'streak', 'milestone', 'promotion', 'rankBonus', 'aar', 'feedback', 'review', 'slot'] as const
 export type CreditSwitch = (typeof CREDIT_SWITCHES)[number]
 
 /** Alle Herkünfte einer Buchung, mit Text für Kontoauszug und Statistik */
@@ -22,6 +22,7 @@ export const CREDIT_SOURCES = [
   { key: 'streak', label: 'Serie' },
   { key: 'milestone', label: 'Meilenstein' },
   { key: 'promotion', label: 'Beförderung' },
+  { key: 'rankBonus', label: 'Rang-Zuschlag' },
   { key: 'aar', label: 'AAR geschrieben' },
   { key: 'feedback', label: 'Feedbackbogen' },
   { key: 'review', label: 'Anwärter-Bewertung' },
@@ -42,7 +43,35 @@ export type CreditSource = (typeof CREDIT_SOURCES)[number]['key']
 export const creditSourceLabel = (key: string): string => CREDIT_SOURCES.find(s => s.key === key)?.label ?? key
 
 /** Quellen, die aus einem Einsatz entstehen und gegen den Soll-Stand nachgebucht werden (Bezug `op:<id>`) */
-export const OPERATION_SOURCES = ['participation', 'event', 'role', 'aar', 'feedback', 'review', 'streak'] as const satisfies readonly CreditSource[]
+export const OPERATION_SOURCES = ['participation', 'event', 'role', 'aar', 'feedback', 'review', 'streak', 'rankBonus'] as const satisfies readonly CreditSource[]
+
+/** Worauf der dauerhafte Rang-Zuschlag kommt (WUN-70); amounts = AAR, Feedbackbogen, Anwärter-Bewertung */
+export const RANK_BONUS_BASES = ['participation', 'event', 'role', 'streak', 'amounts', 'milestone'] as const
+export type RankBonusBase = (typeof RANK_BONUS_BASES)[number]
+
+/** Quellen eines Einsatzes, die je Grundlage in den Zuschlag eingehen */
+export const RANK_BONUS_SOURCES: Record<RankBonusBase, readonly CreditSource[]> = {
+  participation: ['participation'],
+  event: ['event'],
+  role: ['role'],
+  streak: ['streak'],
+  amounts: ['aar', 'feedback', 'review'],
+  milestone: ['milestone'],
+}
+
+export interface RankBonusStep {
+  /** Ab diesem Rang (und allen höheren in der Rangfolge) */
+  rankId: number
+  /** Zuschlag in Prozent */
+  pct: number
+}
+
+export interface RankBonus {
+  steps: RankBonusStep[]
+  /** max = nur die höchste erreichte Stufe gilt, sum = erreichte Stufen addieren sich */
+  stack: 'max' | 'sum'
+  applies: Record<RankBonusBase, boolean>
+}
 
 export interface RoleBonus {
   /** role = Slot-Rolle, builder = Missionsbauer (Feld der Mission), zeus = Zeus des Einsatzes */
@@ -80,8 +109,8 @@ export interface CreditsConfig {
   rates: Record<EventType, number>
   roleBonus: RoleBonus[]
   streak: Record<EventType, StreakRule>
-  /** Betrag beim Erreichen eines Rangs; ranks[rankId] überschreibt default */
-  promotion: { default: number, ranks: Record<string, number> }
+  /** Betrag beim Erreichen eines Rangs; ranks[rankId] überschreibt default; bonus = dauerhafter Zuschlag ab Rang (WUN-70) */
+  promotion: { default: number, ranks: Record<string, number>, bonus: RankBonus }
   /** AAR schreiben (Autor), Feedbackbogen abgeben, Anwärter bewerten */
   amounts: { aar: number, feedback: number, review: number }
   events: GlobalEvent[]
@@ -106,12 +135,12 @@ export interface CreditsSettings {
 const perType = <T>(v: T): Record<EventType, T> => ({ main_event: v, off_duty: v, drill: v, training: v })
 
 export const DEFAULT_CREDITS_CONFIG: CreditsConfig = {
-  sources: { participation: true, event: true, role: true, streak: true, milestone: true, promotion: true, aar: true, feedback: true, review: true, slot: true },
+  sources: { participation: true, event: true, role: true, streak: true, milestone: true, promotion: true, rankBonus: true, aar: true, feedback: true, review: true, slot: true },
   types: perType(true),
   rates: { main_event: 10, off_duty: 5, drill: 10, training: 10 },
   roleBonus: [{ kind: 'builder', roleId: null, mode: 'fixed', value: 20 }],
   streak: { main_event: { n: 4, amount: 20 }, off_duty: { n: 0, amount: 0 }, drill: { n: 0, amount: 0 }, training: { n: 0, amount: 0 } },
-  promotion: { default: 25, ranks: {} },
+  promotion: { default: 25, ranks: {}, bonus: { steps: [], stack: 'max', applies: { participation: true, event: false, role: false, streak: false, amounts: false, milestone: false } } },
   amounts: { aar: 10, feedback: 5, review: 5 },
   events: [],
   slotFee: perType(0),
@@ -127,7 +156,7 @@ export const DEFAULT_CREDITS_SETTINGS: CreditsSettings = {
 }
 
 /** Obergrenzen gegen Tippfehler */
-export const CREDIT_LIMITS = { rate: 1000, amount: 100_000, factor: 1000, roleBonus: 50, events: 100, streakN: 100, manual: 1_000_000 } as const
+export const CREDIT_LIMITS = { rate: 1000, amount: 100_000, factor: 1000, roleBonus: 50, events: 100, streakN: 100, manual: 1_000_000, rankBonusSteps: 50, rankBonusPct: 1000 } as const
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
 const int = (v: unknown, d: number, min = 0, max: number = CREDIT_LIMITS.amount) => {
@@ -151,6 +180,19 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
   const amt = obj(o.amounts)
   const ranks: Record<string, number> = {}
   for (const [k, v] of Object.entries(obj(pro.ranks))) if (/^\d+$/.test(k)) ranks[k] = int(v, 0)
+  const bon = obj(pro.bonus)
+  const ap = obj(bon.applies)
+  const seenStep = new Set<number>()
+  const bonus: RankBonus = {
+    steps: (Array.isArray(bon.steps) ? bon.steps : []).slice(0, CREDIT_LIMITS.rankBonusSteps).map(obj).flatMap((x): RankBonusStep[] => {
+      const rankId = int(x.rankId, 0, 0, 2 ** 31)
+      if (!rankId || seenStep.has(rankId)) return []
+      seenStep.add(rankId)
+      return [{ rankId, pct: int(x.pct, 0, 0, CREDIT_LIMITS.rankBonusPct) }]
+    }),
+    stack: bon.stack === 'sum' ? 'sum' : 'max',
+    applies: Object.fromEntries(RANK_BONUS_BASES.map(k => [k, bool(ap[k], d.promotion.bonus.applies[k])])) as Record<RankBonusBase, boolean>,
+  }
   return {
     sources: Object.fromEntries(CREDIT_SWITCHES.map(k => [k, bool(src[k], d.sources[k])])) as Record<CreditSwitch, boolean>,
     types: Object.fromEntries(CREDIT_EVENT_TYPES.map(t => [t, bool(typ[t], d.types[t])])) as Record<EventType, boolean>,
@@ -167,7 +209,7 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
       const x = obj(str[t])
       return [t, { n: int(x.n, d.streak[t].n, 0, CREDIT_LIMITS.streakN), amount: int(x.amount, d.streak[t].amount) }]
     })) as Record<EventType, StreakRule>,
-    promotion: { default: int(pro.default, d.promotion.default), ranks },
+    promotion: { default: int(pro.default, d.promotion.default), ranks, bonus },
     amounts: { aar: int(amt.aar, d.amounts.aar), feedback: int(amt.feedback, d.amounts.feedback), review: int(amt.review, d.amounts.review) },
     events: (Array.isArray(o.events) ? o.events : []).slice(0, CREDIT_LIMITS.events).map(obj).flatMap((e): GlobalEvent[] => {
       const from = typeof e.from === 'string' && DAY.test(e.from) ? e.from : null
@@ -209,6 +251,11 @@ export function creditsConfigError(c: CreditsConfig): string | null {
     if (e.factor <= 100) return `Globales Event „${e.title}“: Der Faktor muss über 100 % liegen.`
     if (ids.has(e.id)) return 'Zwei globale Events haben dieselbe Kennung.'
     ids.add(e.id)
+  }
+  const steps = new Set<number>()
+  for (const st of c.promotion.bonus.steps) {
+    if (steps.has(st.rankId)) return 'Jeder Rang steht nur einmal in den Stufen des Rang-Zuschlags.'
+    steps.add(st.rankId)
   }
   const seen = new Set<string>()
   for (const b of c.roleBonus) {
@@ -324,6 +371,35 @@ export function streakHits<T extends { mark: StreakMark }>(seq: readonly T[], n:
 export function promotionCredits(cfg: CreditsConfig, rankId: number): number {
   if (!cfg.sources.promotion) return 0
   return cfg.promotion.ranks[String(rankId)] ?? cfg.promotion.default
+}
+
+/**
+ * Dauerhafter Rang-Zuschlag (WUN-70) für einen Rang: Stufen gelten ab ihrem Rang für alle höheren in der Rangfolge
+ * (`keyOf` = Rangfolge-Schlüssel wie in der Mitgliederliste). Mehrere erreichte Stufen: höchste oder Summe.
+ * Liefert den Prozentsatz und die maßgebliche Stufe (bei Summe die höchste erreichte); 0 ohne Stufe oder abgeschaltet.
+ */
+export function rankBonusPct(cfg: CreditsConfig, rankKey: number | null | undefined, keyOf: (rankId: number) => number | undefined): { pct: number, step: RankBonusStep | null } {
+  const b = cfg.promotion.bonus
+  if (!cfg.sources.rankBonus || rankKey == null || !b.steps.length) return { pct: 0, step: null }
+  const hit = b.steps
+    .map(st => ({ st, key: keyOf(st.rankId) }))
+    .filter((x): x is { st: RankBonusStep, key: number } => x.key != null && rankKey >= x.key && x.st.pct > 0)
+    .sort((a, z) => a.key - z.key)
+  if (!hit.length) return { pct: 0, step: null }
+  const top = hit[hit.length - 1]!.st
+  if (b.stack === 'sum') return { pct: hit.reduce((a, x) => a + x.st.pct, 0), step: top }
+  return { pct: Math.max(...hit.map(x => x.st.pct)), step: hit.reduce((a, x) => (x.st.pct > a.pct ? x.st : a), top) }
+}
+
+/** Grundlage des Zuschlags: Summe der eingeschalteten Quellen; Prozentsatz darauf, kaufmännisch gerundet */
+export function rankBonusAmount(cfg: CreditsConfig, pct: number, amounts: Partial<Record<CreditSource, number>>): { base: number, amount: number } {
+  if (pct <= 0) return { base: 0, amount: 0 }
+  let base = 0
+  for (const k of RANK_BONUS_BASES) {
+    if (!cfg.promotion.bonus.applies[k]) continue
+    for (const src of RANK_BONUS_SOURCES[k]) base += Math.max(0, amounts[src] ?? 0)
+  }
+  return { base, amount: roundCredits(base * pct / 100) }
 }
 
 /** Verfügbar = Kontostand minus offene Vormerkungen */

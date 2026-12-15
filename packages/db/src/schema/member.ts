@@ -183,3 +183,16 @@ export const importAlias = mysqlTable('import_alias', {
   memberId: fk().references(() => member.id, { onDelete: 'cascade' }),
   note: varchar({ length: 255 }).notNull().default(''),
 })
+
+/**
+ * Rangverlauf (WUN-70): jede Rangänderung im Portal mit Zeitpunkt. Daraus ergibt sich der Rang an einem Einsatz
+ * (Credits: dauerhafter Rang-Zuschlag). Vor dem ersten Eintrag gilt `fromRankId` des ältesten Eintrags, ohne Eintrag der
+ * aktuelle Rang.
+ */
+export const memberRankLog = mysqlTable('member_rank_log', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  fromRankId: fk().references(() => rank.id, { onDelete: 'set null' }),
+  toRankId: fk().references(() => rank.id, { onDelete: 'set null' }),
+  at: instant().notNull(),
+}, t => [index('member_rank_log_member_at_idx').on(t.memberId, t.at)])

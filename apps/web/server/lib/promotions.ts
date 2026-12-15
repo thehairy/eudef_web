@@ -14,6 +14,7 @@ import { creditPromotion } from './credits-sources.ts'
 import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
+import { logRankChange } from './rank-log.ts'
 import { logRecord } from './records.ts'
 import { type Db, loadRanks, type RankTable, today } from './people.ts'
 
@@ -215,7 +216,10 @@ export async function promote(db: Db, actor: Actor | null, memberId: number, inp
   }
   else if (m.rankId === to.id) return null
   const day = input.date ?? today()
-  const setRank = () => db.update(s.member).set({ rankId: to.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+  const setRank = async () => {
+    await db.update(s.member).set({ rankId: to.id, lastPromotionOn: day }).where(eq(s.member.id, memberId))
+    await logRankChange(db, memberId, m.rankId, to.id)
+  }
   if (opts.announce && !m.dischargedOn) {
     // Regeln mit Rang-Bedingung, die jetzt greifen, auf Discord ankündigen (WUN-56)
     const { withRuleAnnouncements } = await import('./rule-unlocks.ts')

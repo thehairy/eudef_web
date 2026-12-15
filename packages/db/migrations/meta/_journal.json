@@ -778,6 +778,13 @@
       "when": 1797343299810,
       "tag": "0114_vehicle_kind",
       "breakpoints": true
+    },
+    {
+      "idx": 115,
+      "version": "5",
+      "when": 1797346842139,
+      "tag": "0115_member_rank_log",
+      "breakpoints": true
     }
   ]
 }

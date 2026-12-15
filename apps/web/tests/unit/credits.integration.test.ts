@@ -2,7 +2,7 @@
  * Credits (Punkteshop Paket 2) gegen MySQL: Einstellungen mit Regelständen, Konten ab Rang, Buchen mit Kontostand,
  * Vormerkungen, Nachtprüfung, manuelle Buchung, Abrechnung von Einsätzen (Teilnahme, Rollen-Zusatz, Missionsbauer, AAR,
  * Feedbackbogen, Serie, Nachbuchung nach AAR-Änderung, Storno bei gelöschtem Event, fester Regelstand), Beförderung,
- * Strafe E10, Slot-Pfand, Meilenstein-Regeln und Grundstatistik. Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
+ * Strafe E10, Slot-Pfand, Meilenstein-Regeln, Grundstatistik und Rang-Zuschlag nach Rangverlauf (WUN-70). Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
  * laufende Tests unberührt bleiben. Einsätze liegen in 2091. Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -39,17 +39,18 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     roleBonus: [{ kind: 'role', roleId: ids.lead!, mode: 'pct', value: 10 }, { kind: 'builder', roleId: null, mode: 'fixed', value: 20 }],
     streak: { main_event: { n: 2, amount: 15 }, off_duty: { n: 0, amount: 0 }, drill: { n: 0, amount: 0 }, training: { n: 0, amount: 0 } },
     amounts: { aar: 10, feedback: 5, review: 5 },
-    promotion: { default: 25, ranks: {} },
+    promotion: { ...DEFAULT_CREDITS_CONFIG.promotion, default: 25, ranks: {} },
     slotFee: { main_event: 7, off_duty: 0, drill: 0, training: 0 },
     ...patch,
   })
   /** Einsatz in 2091 mit abgeschlossenem AAR */
-  async function operation(day: number, opts: { builder?: number, author?: number, missionId?: number } = {}) {
+  async function operation(day: number, opts: { builder?: number, author?: number, missionId?: number, month?: number } = {}) {
+    const mo = opts.month ?? 5
     const op = await insertId(db.insert(s.operation).values({
-      type: 'main_event', title: `${tag} Einsatz ${day}`, date: `2091-05-${String(day).padStart(2, '0')}`, startsAt: new Date(Date.UTC(2091, 4, day, 18)),
+      type: 'main_event', title: `${tag} Einsatz ${day}`, date: `2091-${String(mo).padStart(2, '0')}-${String(day).padStart(2, '0')}`, startsAt: new Date(Date.UTC(2091, mo - 1, day, 18)),
       creditHours: 3.9, durationHours: 3.9, builderId: opts.builder ?? null, missionId: opts.missionId ?? null,
     }))
-    const aar = await insertId(db.insert(s.aar).values({ operationId: op, status: 'final', finalizedAt: new Date(Date.UTC(2091, 4, day, 23)), authorId: opts.author ?? null }))
+    const aar = await insertId(db.insert(s.aar).values({ operationId: op, status: 'final', finalizedAt: new Date(Date.UTC(2091, mo - 1, day, 23)), authorId: opts.author ?? null }))
     return { op, aar }
   }
   let saved: unknown
@@ -326,5 +327,30 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     await deleteCreditRule(db, actor(), r1.id)
     await deleteCreditRule(db, actor(), r2.id)
     expect(await sumOf(ids.a!, 'milestone')).toBe(65)
+  })
+  it('Rang-Zuschlag (WUN-70): Prozent je Stufe auf die Teilnahme, Rang zum Beginn des Einsatzes aus dem Rangverlauf', async () => {
+    const bonus = { steps: [{ rankId: ids.r2!, pct: 10 }, { rankId: ids.r3!, pct: 20 }], stack: 'max' as const, applies: { ...DEFAULT_CREDITS_CONFIG.promotion.bonus.applies } }
+    await saveCreditsSettings(db, actor(), { config: cfg({ roleBonus: [], streak: { ...cfg().streak, main_event: { n: 0, amount: 0 } }, promotion: { default: 25, ranks: {}, bonus } }) })
+    // Probe war bis 10.06. Jäger, danach Gefreiter (aktueller Rang)
+    await db.insert(s.memberRankLog).values({ memberId: ids.b!, fromRankId: ids.r2!, toRankId: ids.r3!, at: new Date(Date.UTC(2091, 5, 10, 12)) })
+    const early = await operation(5, { month: 6 })
+    const late = await operation(20, { month: 6 })
+    await db.insert(s.participation).values([
+      { operationId: early.op, memberId: ids.b!, roleId: ids.rifle!, roleName: 'Schütze', areaId: ids.area! },
+      { operationId: late.op, memberId: ids.b!, roleId: ids.rifle!, roleName: 'Schütze', areaId: ids.area! },
+    ])
+    const before = await sumOf(ids.b!, 'rankBonus')
+    await reconcile()
+    // 39 × 10 % = 3,9 → 4 (Jäger) und 39 × 20 % = 7,8 → 8 (Gefreiter)
+    expect(await sumOf(ids.b!, 'rankBonus') - before).toBe(12)
+    const st = await creditsStatement(db, ids.b!, { source: 'rankBonus' })
+    expect(st.entries.map(e => e.note)).toContain(`Rang-Zuschlag ${tag} Gefreiter +20 % – „${tag} Einsatz 20“`)
+    // Spätere Degradierung ändert die abgerechneten Einsätze nicht
+    await db.insert(s.memberRankLog).values({ memberId: ids.b!, fromRankId: ids.r3!, toRankId: ids.r2!, at: new Date(Date.UTC(2091, 5, 25, 12)) })
+    expect((await reconcile()).entries).toBe(0)
+    // Quelle aus (neuer Regelstand) wirkt nicht rückwirkend auf schon abgerechnete Einsätze
+    await saveCreditsSettings(db, actor(), { config: cfg({ sources: { ...cfg().sources, rankBonus: false }, promotion: { default: 25, ranks: {}, bonus } }) })
+    expect((await reconcile()).entries).toBe(0)
+    expect(await sumOf(ids.b!, 'rankBonus') - before).toBe(12)
   })
 })
