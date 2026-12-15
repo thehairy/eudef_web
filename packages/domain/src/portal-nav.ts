@@ -5,6 +5,7 @@
  * Sichtbarkeit schränkt nur ein: Rechte und Feature-Schalter gelten weiter zusätzlich.
  */
 
+import { trimTrailingSlashes } from './access.ts'
 import type { FeatureKey } from './feature-flags.ts'
 import { ADMIN_GROUPS, adminGroupPermissions } from './organisation.ts'
 import type { PermissionKey } from './permissions.ts'
@@ -206,6 +207,6 @@ export function blockedNavPaths(arranged: readonly (NavEntry & { visibility: Nav
 
 /** Gehört dieser Pfad (oder eine Seite darunter) zu einem gesperrten Punkt? „/portal“ selbst nie. */
 export function navPathBlocked(path: string, blocked: readonly string[]): boolean {
-  const p = path.replace(/\/+$/, '') || '/'
+  const p = trimTrailingSlashes(path) || '/'
   return blocked.some(b => b !== '/portal' && (p === b || p.startsWith(`${b}/`)))
 }
