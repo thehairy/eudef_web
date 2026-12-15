@@ -44,9 +44,12 @@ export const catalogVehicle = mysqlTable('catalog_vehicle', {
   id: pk(),
   name: name(128).notNull().unique(),
   kind: varchar({ length: 16 }).notNull(),
-  /** Sitzplätze inkl. Besatzung; leer = unbekannt */
-  seats: smallint({ unsigned: true }),
-  armament: varchar({ length: 200 }).notNull().default(''),
+  /** Besatzung (Fahrer, Kommandant, Richtschütze …); leer = unbekannt */
+  crew: smallint({ unsigned: true }),
+  /** Passagierplätze für Aufgesessene; leer = unbekannt */
+  passengers: smallint({ unsigned: true }),
+  /** Bewaffnung als Liste (Freitext je Eintrag, z. B. „2× MG3“) */
+  arms: json().$type<string[]>().notNull(),
   dlcId: fk().references(() => catalogDlc.id, { onDelete: 'set null' }),
   imageUploadId: fk().references(() => upload.id),
   sort: sortOrder(),
