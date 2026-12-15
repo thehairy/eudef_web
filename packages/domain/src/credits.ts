@@ -60,15 +60,15 @@ export const RANK_BONUS_SOURCES: Record<RankBonusBase, readonly CreditSource[]> 
 }
 
 export interface RankBonusStep {
-  /** Ab diesem Rang (und allen höheren in der Rangfolge) */
-  rankId: number
+  /** Gilt genau für diese Ränge (FED-14: nicht mehr „ab Rang“) */
+  rankIds: number[]
   /** Zuschlag in Prozent */
   pct: number
 }
 
 export interface RankBonus {
   steps: RankBonusStep[]
-  /** max = nur die höchste erreichte Stufe gilt, sum = erreichte Stufen addieren sich */
+  /** Steht ein Rang in mehreren Stufen: max = nur die höchste gilt, sum = sie addieren sich */
   stack: 'max' | 'sum'
   applies: Record<RankBonusBase, boolean>
 }
@@ -182,13 +182,13 @@ export function normalizeCreditsConfig(raw: unknown): CreditsConfig {
   for (const [k, v] of Object.entries(obj(pro.ranks))) if (/^\d+$/.test(k)) ranks[k] = int(v, 0)
   const bon = obj(pro.bonus)
   const ap = obj(bon.applies)
-  const seenStep = new Set<number>()
   const bonus: RankBonus = {
     steps: (Array.isArray(bon.steps) ? bon.steps : []).slice(0, CREDIT_LIMITS.rankBonusSteps).map(obj).flatMap((x): RankBonusStep[] => {
-      const rankId = int(x.rankId, 0, 0, 2 ** 31)
-      if (!rankId || seenStep.has(rankId)) return []
-      seenStep.add(rankId)
-      return [{ rankId, pct: int(x.pct, 0, 0, CREDIT_LIMITS.rankBonusPct) }]
+      // Alter Stand (WUN-70, „ab Rang“): rankId wird zur Auswahl mit genau diesem Rang
+      const raw = Array.isArray(x.rankIds) ? x.rankIds : x.rankId != null ? [x.rankId] : []
+      const rankIds = [...new Set(raw.map(v => int(v, 0, 0, 2 ** 31)).filter(v => v > 0))]
+      if (!rankIds.length) return []
+      return [{ rankIds, pct: int(x.pct, 0, 0, CREDIT_LIMITS.rankBonusPct) }]
     }),
     stack: bon.stack === 'sum' ? 'sum' : 'max',
     applies: Object.fromEntries(RANK_BONUS_BASES.map(k => [k, bool(ap[k], d.promotion.bonus.applies[k])])) as Record<RankBonusBase, boolean>,
@@ -252,11 +252,7 @@ export function creditsConfigError(c: CreditsConfig): string | null {
     if (ids.has(e.id)) return 'Zwei globale Events haben dieselbe Kennung.'
     ids.add(e.id)
   }
-  const steps = new Set<number>()
-  for (const st of c.promotion.bonus.steps) {
-    if (steps.has(st.rankId)) return 'Jeder Rang steht nur einmal in den Stufen des Rang-Zuschlags.'
-    steps.add(st.rankId)
-  }
+  if (c.promotion.bonus.steps.some(st => !st.rankIds.length)) return 'Jede Stufe des Rang-Zuschlags braucht mindestens einen Rang.'
   const seen = new Set<string>()
   for (const b of c.roleBonus) {
     const k = `${b.kind}:${b.roleId ?? ''}`
@@ -374,21 +370,15 @@ export function promotionCredits(cfg: CreditsConfig, rankId: number): number {
 }
 
 /**
- * Dauerhafter Rang-Zuschlag (WUN-70) für einen Rang: Stufen gelten ab ihrem Rang für alle höheren in der Rangfolge
- * (`keyOf` = Rangfolge-Schlüssel wie in der Mitgliederliste). Mehrere erreichte Stufen: höchste oder Summe.
- * Liefert den Prozentsatz und die maßgebliche Stufe (bei Summe die höchste erreichte); 0 ohne Stufe oder abgeschaltet.
+ * Dauerhafter Rang-Zuschlag (WUN-70, FED-14) für einen Rang: Eine Stufe gilt genau für ihre ausgewählten Ränge. Steht der
+ * Rang in mehreren Stufen, gilt die höchste oder die Summe. Liefert den Prozentsatz; 0 ohne Treffer oder abgeschaltet.
  */
-export function rankBonusPct(cfg: CreditsConfig, rankKey: number | null | undefined, keyOf: (rankId: number) => number | undefined): { pct: number, step: RankBonusStep | null } {
+export function rankBonusPct(cfg: CreditsConfig, rankId: number | null | undefined): { pct: number } {
   const b = cfg.promotion.bonus
-  if (!cfg.sources.rankBonus || rankKey == null || !b.steps.length) return { pct: 0, step: null }
-  const hit = b.steps
-    .map(st => ({ st, key: keyOf(st.rankId) }))
-    .filter((x): x is { st: RankBonusStep, key: number } => x.key != null && rankKey >= x.key && x.st.pct > 0)
-    .sort((a, z) => a.key - z.key)
-  if (!hit.length) return { pct: 0, step: null }
-  const top = hit[hit.length - 1]!.st
-  if (b.stack === 'sum') return { pct: hit.reduce((a, x) => a + x.st.pct, 0), step: top }
-  return { pct: Math.max(...hit.map(x => x.st.pct)), step: hit.reduce((a, x) => (x.st.pct > a.pct ? x.st : a), top) }
+  if (!cfg.sources.rankBonus || rankId == null || !b.steps.length) return { pct: 0 }
+  const hit = b.steps.filter(st => st.rankIds.includes(rankId) && st.pct > 0).map(st => st.pct)
+  if (!hit.length) return { pct: 0 }
+  return { pct: b.stack === 'sum' ? hit.reduce((x, y) => x + y, 0) : Math.max(...hit) }
 }
 
 /** Grundlage des Zuschlags: Summe der eingeschalteten Quellen; Prozentsatz darauf, kaufmännisch gerundet */

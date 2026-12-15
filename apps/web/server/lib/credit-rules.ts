@@ -105,9 +105,8 @@ async function loadRules(db: Db, ids?: readonly number[]): Promise<RuleRow[]> {
 async function milestoneRankBonus(db: Db, cfg: CreditsConfig, memberId: number, amount: number, now: Date) {
   if (!cfg.sources.rankBonus || !cfg.promotion.bonus.applies.milestone || !cfg.promotion.bonus.steps.length) return null
   const [rankAt, ranks] = await Promise.all([rankHistory(db, [memberId]), loadRanks(db)])
-  const keyOfRank = (id: number) => ranks.byId.get(id)?.key
   const rankId = rankAt(memberId, now)
-  const { pct } = rankBonusPct(cfg, rankId ? keyOfRank(rankId) : null, keyOfRank)
+  const { pct } = rankBonusPct(cfg, rankId)
   const res = rankBonusAmount(cfg, pct, { milestone: amount })
   return res.amount ? { amount: res.amount, pct, rank: (rankId ? ranks.byId.get(rankId)?.name : null) ?? '' } : null
 }

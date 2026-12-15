@@ -328,8 +328,8 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     await deleteCreditRule(db, actor(), r2.id)
     expect(await sumOf(ids.a!, 'milestone')).toBe(65)
   })
-  it('Rang-Zuschlag (WUN-70): Prozent je Stufe auf die Teilnahme, Rang zum Beginn des Einsatzes aus dem Rangverlauf', async () => {
-    const bonus = { steps: [{ rankId: ids.r2!, pct: 10 }, { rankId: ids.r3!, pct: 20 }], stack: 'max' as const, applies: { ...DEFAULT_CREDITS_CONFIG.promotion.bonus.applies } }
+  it('Rang-Zuschlag (WUN-70, FED-14): Prozent je Stufe für ihre Ränge auf die Teilnahme, Rang zum Beginn des Einsatzes aus dem Rangverlauf', async () => {
+    const bonus = { steps: [{ rankIds: [ids.r2!], pct: 10 }, { rankIds: [ids.r3!], pct: 20 }], stack: 'max' as const, applies: { ...DEFAULT_CREDITS_CONFIG.promotion.bonus.applies } }
     await saveCreditsSettings(db, actor(), { config: cfg({ roleBonus: [], streak: { ...cfg().streak, main_event: { n: 0, amount: 0 } }, promotion: { default: 25, ranks: {}, bonus } }) })
     // Probe war bis 10.06. Jäger, danach Gefreiter (aktueller Rang)
     await db.insert(s.memberRankLog).values({ memberId: ids.b!, fromRankId: ids.r2!, toRankId: ids.r3!, at: new Date(Date.UTC(2091, 5, 10, 12)) })
