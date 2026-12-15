@@ -3,7 +3,7 @@ import {
   type ArmaHave, armaRetryDelayMs, type ArmaWant, armaWantOf, ARSENAL_CLASSES, ARSENAL_DEFAULT_PREFIX, arsenalSettingsFrom,
   arsenalTable, planArmaSync, rankLabelForArma, rankNumberOf, stageName,
 } from '../src/arsenal.ts'
-import { armaSetupPlan, armaSyncReady, type ArmaTableInfo } from '../src/arsenal-setup.ts'
+import { armaSetupPlan, armaSyncReady, type ArmaTableInfo, isNocoDbColumn } from '../src/arsenal-setup.ts'
 
 const numbers = arsenalSettingsFrom({}).rankNumbers
 const rank = (abbr: string, name = 'X') => ({ abbr, name })
@@ -94,6 +94,25 @@ describe('Arsenal › Tabellen einrichten', () => {
     expect(plan.steps.filter(s => s.sql.startsWith('CREATE TABLE'))).toHaveLength(12)
     expect(plan.steps.at(-1)!.sql).toContain('\'_SP_PLAYER_\'')
     expect(plan.notes).toEqual([])
+  })
+  it('NocoDB-Spalten: neue Tabellen ohne, vorhandene werden nicht ergänzt (ignoriert seit 15.12.2026)', () => {
+    const noco = /created_at|updated_at|created_by|updated_by|nc_order|__nc_deleted/
+    for (const structure of ['v1', 'v2'] as const) {
+      const plan = armaSetupPlan(new Map(), 'p_', structure)
+      const creates = plan.steps.filter(s => s.sql.startsWith('CREATE TABLE'))
+      expect(creates.length).toBeGreaterThan(0)
+      for (const c of creates) {
+        expect(c.sql).toContain('`id` INT UNSIGNED NOT NULL AUTO_INCREMENT')
+        expect(c.sql).not.toMatch(noco)
+      }
+    }
+    const col = (name: string, dataType: string, columnType = dataType) => ({ name, dataType, columnType, nullable: true })
+    const players: ArmaTableInfo = { columns: ['SteamID', 'Spieler', 'Bezeichnung', 'Klassenname', 'Alle', 'Nur_Waffenklassen', 'Ausser_Waffenklassen', 'Immer_erlaubt', 'Gueltig_bis', 'Herkunft', 'Portal_Ref'].map(n => col(n, 'varchar', 'varchar(255)')), unique: [], duplicates: 0, maxLength: 0 }
+    const plan = armaSetupPlan(new Map([['p_Arsenal_Spieler', players]]), 'p_', 'v2')
+    expect(plan.steps.filter(s => s.table === 'p_Arsenal_Spieler')).toEqual([])
+    expect(isNocoDbColumn('nc_order')).toBe(true)
+    expect(isNocoDbColumn('Rang_backup_2')).toBe(true)
+    expect(isNocoDbColumn('Rang_Zahl')).toBe(false)
   })
   it('Duplikate und zu lange Werte werden nicht erzwungen', () => {
     const col = (name: string, dataType: string, columnType = dataType) => ({ name, dataType, columnType, nullable: true })

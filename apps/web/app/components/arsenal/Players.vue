@@ -25,7 +25,6 @@ interface Item {
   gueltigBis: string | null
   expired: boolean
   herkunft: string
-  createdBy: string | null
 }
 
 const search = ref('')
@@ -398,10 +397,6 @@ const revoke = (r: Item) => call(`row-${r.id}`, () => $fetch(`/api/admin/arsenal
                   </td>
                   <td class="px-3 py-2 text-ink-muted">
                     {{ r.herkunft || '–' }}
-                    <span
-                      v-if="r.createdBy"
-                      class="block text-[12px]"
-                    >{{ r.createdBy }}</span>
                   </td>
                 </template>
                 <td

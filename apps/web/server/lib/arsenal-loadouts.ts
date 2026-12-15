@@ -10,6 +10,7 @@ import { eq, schema as s } from '@eudef/db'
 import { ARSENAL_LISTS, ARSENAL_NAME_MAX, arsenalListTable, isArsenalName } from '@eudef/domain'
 import { armaErrorText, armaExec, armaId as q, armaRows } from './arma-sync.ts'
 import { splitZuordnung } from './arsenal-lists.ts'
+import { renameArsenalRoleRefs } from './arsenal-roles.ts'
 import type { ArmaCtx } from './arsenal-tables.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
@@ -166,7 +167,7 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
         : op.action === 'rename'
           ? r.zuordnung.map(z => (lower(z) === lower(name) ? op.to : z))
           : [...r.zuordnung, op.to]
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?, updated_by = ? WHERE id = ?`, [next.length ? next.join(',') : null, actor.callsign, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n
@@ -175,6 +176,8 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
   const next = list.filter(e => op.action === 'copy' || lower(e.name) !== lower(name))
   if (op.action !== 'delete') next.push({ name: op.to, note: hit?.note ?? '' })
   await saveLoadoutList(db, actor, next)
+  // „Für alle Rollen“ nennt Arsenale beim Namen: Umbenennen zieht mit
+  if (op.action === 'rename') await renameArsenalRoleRefs(db, actor, 'arsenals', name, op.to)
   await audit(db, actor, `arsenal.loadout.${op.action}`, table, { name, ...op, rows: changed })
   return { changed }
 }
@@ -190,7 +193,7 @@ export async function setTypeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, typ: st
       const has = r.zuordnung.some(z => lower(z) === lower(loadout))
       if (has === on) continue
       const next = on ? [...r.zuordnung, loadout] : r.zuordnung.filter(z => lower(z) !== lower(loadout))
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?, updated_by = ? WHERE id = ?`, [next.length ? next.join(',') : null, actor.callsign, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n

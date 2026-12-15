@@ -39,6 +39,8 @@ export const PORTAL_NAV: PortalNavItem[] = [
   { no: '05', label: 'Lexikon & Technik', to: '/portal/lexikon' },
   { no: '05.1', label: 'Modset', to: '/portal/modset', sub: true },
   { no: '05.2', label: 'Skilltree', to: '/portal/skilltree', sub: true },
+  /* Arsenale je Rolle: wer bekommt was im Arsenal (Wunsch 15.12.2026) */
+  { no: '05.3', label: 'Arsenal', to: '/portal/arsenal', sub: true, feature: 'arsenal.roles' },
   {
     no: '06',
     label: 'Adminpanel',

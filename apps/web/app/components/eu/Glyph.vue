@@ -21,6 +21,7 @@ const ICONS = {
   'undo': 'i-lucide-undo-2',
   'pencil': 'i-lucide-pencil',
   'expand': 'i-lucide-maximize-2',
+  'minimize': 'i-lucide-minimize-2',
   'star': 'i-lucide-star',
   'play': 'i-lucide-play',
   'pause': 'i-lucide-pause',

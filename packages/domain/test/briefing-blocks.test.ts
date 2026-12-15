@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  BRIEFING_BLOCK_MAX, blockSections, blocksForViewer, type BlockViewer, blockVisLabel, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
+  BRIEFING_BLOCK_MAX, blockSections, sectionNumbers, blocksForViewer, type BlockViewer, blockVisLabel, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
   legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates,
 } from '../src/index.ts'
 
@@ -84,6 +84,32 @@ describe('Briefing-Baukasten (WUN-62)', () => {
     const secs = blockSections(blocks)
     expect(secs.map(s => [s.n, s.head?.d.title, s.items.map(i => i.letter)])).toEqual([[1, 'Lage', ['a)', 'b)']], [2, 'Auftrag', ['a)']]])
     expect(blockSections(blocks, true)).toHaveLength(3)
+  })
+
+  it('Abschnitt Ebene 2 (WUN-66): 1. / 1.1 / 1.2 wie in Word, Buchstaben je Überschrift neu, leere Ebene 1 bleibt mit Inhalt darunter', () => {
+    const blocks = normalizeBlocks([
+      { t: 'abschnitt', d: { title: 'Unter', depth: 2 } },
+      { t: 'text', d: { label: 'Vorab', text: 'x' } },
+      { t: 'abschnitt', d: { title: 'Lage' } },
+      { t: 'abschnitt', d: { title: 'Feindlage', depth: 2 } },
+      { t: 'text', d: { label: 'VAREN', text: 'a' } },
+      { t: 'text', d: { label: 'HILR', text: 'b' } },
+      { t: 'abschnitt', d: { title: 'Leer', depth: 2 } },
+      { t: 'abschnitt', d: { title: 'Neutral', depth: 2 } },
+      { t: 'text', d: { label: 'CNI', text: 'c' } },
+      { t: 'abschnitt', d: { title: 'Auftrag', depth: 7 } },
+      { t: 'auftrag', d: { text: 'Los' } },
+    ])
+    expect(blocks.at(-2)!.d.depth).toBeUndefined()
+    const secs = blockSections(blocks)
+    expect(secs.map(s => [s.num, s.lvl, s.head?.d.title, s.items.map(i => i.letter)])).toEqual([
+      ['1.', 1, 'Unter', ['a)']],
+      ['2.', 1, 'Lage', []],
+      ['2.1', 2, 'Feindlage', ['a)', 'b)']],
+      ['2.2', 2, 'Neutral', ['a)']],
+      ['3.', 1, 'Auftrag', ['a)']],
+    ])
+    expect(sectionNumbers(blocks).get(blocks[6]!.id)?.num).toBe('2.2')
   })
 
   it('Aufbau-Vorlagen: ohne Texte gespeichert, Feldnamen bleiben; Vorlagen in den Briefing-Vorlagen', () => {

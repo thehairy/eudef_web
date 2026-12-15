@@ -1,13 +1,14 @@
 /**
  * Arsenal-Seite, Reiter Waffenklassen, Spieler-Items, Nutzer und Import: liest und schreibt direkt in der Arma-DB
- * (für die Waffenklassen ist sie die Quelle, Entscheidung 09.12.2026). Das Portal löscht echt und setzt __nc_deleted nie;
- * created_by/updated_by bekommen den Rufnamen. Jede Änderung landet im Protokoll des Portals (audit_log, entity „arma“).
+ * (für die Waffenklassen ist sie die Quelle, Entscheidung 09.12.2026). Das Portal löscht echt; die alten NocoDB-Spalten
+ * (created_*, updated_*, nc_order, __nc_deleted) liest und schreibt es seit 15.12.2026 nicht mehr. Jede Änderung landet im
+ * Protokoll des Portals (audit_log, entity „arma“).
  * Fällt die Arma-DB aus, antworten Lesen und Schreiben mit 502 und lesbarer Meldung; die Seite zeigt das als Hinweis.
  */
 import { eq, schema as s } from '@eudef/db'
 import {
   ARMA_CLASSNAME, ARSENAL_CLASSES, ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_MAX_RANK_NUMBER, ARSENAL_MAX_STAGE, ARSENAL_SP_PLAYER, type ArsenalClassKey,
-  type ArsenalImportEntry, type ArsenalSettings, arsenalTable, arsenalUserTable, armaSetupPlan, isArsenalClassKey, planArsenalImport,
+  type ArsenalImportEntry, type ArsenalSettings, arsenalTable, arsenalUserTable, armaSetupPlan, isArsenalClassKey, isNocoDbColumn, planArsenalImport,
 } from '@eudef/domain'
 import { armaErrorText, armaExec, armaId as q, type ArmaPool, armaRows, inspectArma, runArmaSetup } from './arma-sync.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
@@ -20,8 +21,8 @@ export interface ArmaCtx {
   pool: ArmaPool
 }
 
-/** Spalten, die das Portal selbst kennt; alles andere sind Zusatzspalten (z. B. aus dem Entwicklerportal angelegt) */
-const KNOWN = new Set(['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted', 'Bezeichnung', 'Klassenname', 'Stufe'])
+/** Spalten, die das Portal selbst kennt; alles andere außer NocoDB-Spalten sind Zusatzspalten (z. B. aus dem Entwicklerportal) */
+const KNOWN = new Set(['id', 'Bezeichnung', 'Klassenname', 'Stufe'])
 const TEXT_TYPES = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'])
 const INT_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'bigint'])
 const NUM_TYPES = new Set([...INT_TYPES, 'decimal', 'float', 'double'])
@@ -40,11 +41,6 @@ export interface ClassRow {
   klassenname: string | null
   bezeichnung: string | null
   stufe: number
-  createdBy: string | null
-  updatedBy: string | null
-  updatedAt: string | null
-  /** In NocoDB gelöscht (__nc_deleted = 1); das Script sieht die Zeile trotzdem, falls es nicht filtert */
-  ncDeleted: boolean
   extra: Record<string, string | number | null>
   /** Gleicher Klassenname auch in diesen Waffenklassen */
   alsoIn: ArsenalClassKey[]
@@ -74,7 +70,7 @@ async function audit(db: Db, actor: Actor, action: string, table: string, data: 
 }
 
 function extraColumnsOf(info: { columns: { name: string, dataType: string, columnType: string, nullable: boolean }[] }): ExtraColumn[] {
-  return info.columns.filter(c => !KNOWN.has(c.name)).map((c) => {
+  return info.columns.filter(c => !KNOWN.has(c.name) && !isNocoDbColumn(c.name)).map((c) => {
     if (c.dataType === 'enum') return { name: c.name, type: 'enum', options: [...c.columnType.matchAll(/'((?:[^']|'')*)'/g)].map(m => m[1]!.replaceAll('\'\'', '\'')), nullable: c.nullable }
     return { name: c.name, type: TEXT_TYPES.has(c.dataType) ? 'text' : NUM_TYPES.has(c.dataType) ? 'number' : 'other', nullable: c.nullable }
   })
@@ -106,7 +102,7 @@ async function classInfo(pool: ArmaPool, settings: ArsenalSettings, counts = fal
     const has = (n: string) => !!t?.some(x => x.name === n)
     const ready = has('Klassenname') && has('Stufe')
     const count = t && counts ? Number((await armaRows<{ n: number }>(pool, `SELECT COUNT(*) AS n FROM ${q(table)}`))[0]?.n ?? 0) : 0
-    return { key: c.key, label: c.label, table, exists: !!t, ready, count, extra: t ? extraColumnsOf({ columns: t }) : [], hasUpdatedBy: has('updated_by') }
+    return { key: c.key, label: c.label, table, exists: !!t, ready, count, extra: t ? extraColumnsOf({ columns: t }) : [] }
   }))
 }
 type ClassInfo = Awaited<ReturnType<typeof classInfo>>[number]
@@ -123,10 +119,6 @@ function rowOf(key: ArsenalClassKey, r: Record<string, unknown>, extra: ExtraCol
     klassenname: str(r.Klassenname),
     bezeichnung: str(r.Bezeichnung),
     stufe: Number(r.Stufe ?? 0),
-    createdBy: str(r.created_by),
-    updatedBy: str(r.updated_by),
-    updatedAt: when(r.updated_at ?? r.created_at),
-    ncDeleted: Number(r.__nc_deleted ?? 0) === 1,
     extra: Object.fromEntries(extra.map(c => [c.name, r[c.name] === null || r[c.name] === undefined ? null : (typeof r[c.name] === 'number' ? r[c.name] as number : (r[c.name] instanceof Date ? (r[c.name] as Date).toISOString() : String(r[c.name])))])),
     alsoIn: [],
   }
@@ -244,8 +236,8 @@ export async function addClassRows(db: Db, ctx: ArmaCtx, actor: Actor, key: Arse
         continue
       }
       const extra = extraValues(c.extra, r.extra)
-      const cols = ['Klassenname', 'Bezeichnung', 'Stufe', 'created_by', ...(c.hasUpdatedBy ? ['updated_by'] : []), ...extra.map(([n]) => n)]
-      const vals = [r.klassenname, r.bezeichnung?.trim() || null, r.stufe, actor.callsign, ...(c.hasUpdatedBy ? [actor.callsign] : []), ...extra.map(([, v]) => v)]
+      const cols = ['Klassenname', 'Bezeichnung', 'Stufe', ...extra.map(([n]) => n)]
+      const vals = [r.klassenname, r.bezeichnung?.trim() || null, r.stufe, ...extra.map(([, v]) => v)]
       await armaExec(pool, `INSERT INTO ${q(c.table)} (${cols.map(q).join(', ')}) VALUES (?)`, [vals])
       taken.add(r.klassenname.toLowerCase())
       added.push(r.klassenname)
@@ -286,8 +278,8 @@ export async function updateClassRow(db: Db, ctx: ArmaCtx, actor: Actor, key: Ar
       }
       // gleichnamige Zusatzspalten ziehen mit um
       const common = target.extra.filter(t => c.extra.some(x => x.name === t.name)).map(t => t.name)
-      const cols = ['Klassenname', 'Bezeichnung', 'Stufe', 'created_by', ...(target.hasUpdatedBy ? ['updated_by'] : []), ...common]
-      const vals = [name, patch.bezeichnung !== undefined ? (patch.bezeichnung?.trim() || null) : str(before.Bezeichnung), patch.stufe ?? Number(before.Stufe ?? 0), str(before.created_by) ?? actor.callsign, ...(target.hasUpdatedBy ? [actor.callsign] : []), ...common.map(n => before[n] ?? null)]
+      const cols = ['Klassenname', 'Bezeichnung', 'Stufe', ...common]
+      const vals = [name, patch.bezeichnung !== undefined ? (patch.bezeichnung?.trim() || null) : str(before.Bezeichnung), patch.stufe ?? Number(before.Stufe ?? 0), ...common.map(n => before[n] ?? null)]
       const conn = await pool.getConnection()
       try {
         await conn.beginTransaction()
@@ -325,10 +317,6 @@ export async function updateClassRow(db: Db, ctx: ArmaCtx, actor: Actor, key: Ar
       vals.push(v)
     }
     if (!sets.length) return { moved: false, key, id }
-    if (c.hasUpdatedBy) {
-      sets.push('updated_by = ?')
-      vals.push(actor.callsign)
-    }
     await armaExec(pool, `UPDATE ${q(c.table)} SET ${sets.join(', ')} WHERE id = ?`, [...vals, id])
     const changed = Object.fromEntries(Object.entries({ klassenname: patch.klassenname, bezeichnung: patch.bezeichnung, stufe: patch.stufe, extra: patch.extra }).filter(([, v]) => v !== undefined))
     await audit(db, actor, 'arsenal.row.edit', c.table, { id, klassenname: str(before.Klassenname), before: { klassenname: str(before.Klassenname), bezeichnung: str(before.Bezeichnung), stufe: Number(before.Stufe ?? 0) }, changed })
@@ -365,8 +353,6 @@ export interface PlayerItemRow {
   gueltigBis: string | null
   expired: boolean
   herkunft: string
-  createdBy: string | null
-  createdAt: string | null
 }
 
 const listOf = (v: unknown) => String(v ?? '').split(/[\s,;]+/).map(x => x.trim()).filter(Boolean)
@@ -414,8 +400,6 @@ export async function listPlayerItems(db: Db, ctx: ArmaCtx, opts: { q?: string, 
         gueltigBis: until ? until.toISOString() : null,
         expired: !!until && until.getTime() < now.getTime(),
         herkunft: String(r.Herkunft ?? ''),
-        createdBy: str(r.created_by),
-        createdAt: when(r.created_at),
       }
     }).filter(r => (opts.expired || !r.expired) && (!term || [r.steamId, r.spieler, r.member?.callsign, r.klassenname, r.bezeichnung].some(v => v?.toLowerCase().includes(term))))
     return {
@@ -477,8 +461,8 @@ export async function grantPlayerItem(db: Db, ctx: ArmaCtx, actor: Actor, input:
     const table = await playerTable(pool, settings)
     const dup = await armaRows(pool, `SELECT id FROM ${q(table)} WHERE SteamID = ? AND Klassenname = ?`, [steamId, input.klassenname])
     if (dup.length) throw new ServiceError(`„${input.klassenname}“ hat diese SteamID schon.`, 409)
-    const r = await armaExec(pool, `INSERT INTO ${q(table)} (SteamID, Spieler, Bezeichnung, Klassenname, Alle, Nur_Waffenklassen, Ausser_Waffenklassen, Immer_erlaubt, Gueltig_bis, Herkunft, created_by, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Vergeben', ?, ?)`,
-      [steamId, spieler, input.bezeichnung?.trim() || null, input.klassenname, scope.Alle, scope.Nur_Waffenklassen, scope.Ausser_Waffenklassen, input.immerErlaubt ? 1 : 0, until, actor.callsign, actor.callsign])
+    const r = await armaExec(pool, `INSERT INTO ${q(table)} (SteamID, Spieler, Bezeichnung, Klassenname, Alle, Nur_Waffenklassen, Ausser_Waffenklassen, Immer_erlaubt, Gueltig_bis, Herkunft) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Vergeben')`,
+      [steamId, spieler, input.bezeichnung?.trim() || null, input.klassenname, scope.Alle, scope.Nur_Waffenklassen, scope.Ausser_Waffenklassen, input.immerErlaubt ? 1 : 0, until])
     await audit(db, actor, 'arsenal.player.grant', table, { id: r.insertId, steamId, memberId: input.memberId ?? null, klassenname: input.klassenname, ...scope, immerErlaubt: !!input.immerErlaubt, gueltigBis: until?.toISOString() ?? null })
     return { id: r.insertId }
   })
@@ -518,8 +502,6 @@ export async function updatePlayerItem(db: Db, ctx: ArmaCtx, actor: Actor, id: n
       vals.push(untilOf(patch.gueltigBis))
     }
     if (!sets.length) return { id }
-    sets.push('updated_by = ?')
-    vals.push(actor.callsign)
     await armaExec(pool, `UPDATE ${q(table)} SET ${sets.join(', ')} WHERE id = ?`, [...vals, id])
     await audit(db, actor, 'arsenal.player.edit', table, { id, steamId: str(before.SteamID), klassenname: str(before.Klassenname), changed: patch })
     return { id }
@@ -585,8 +567,7 @@ export async function setCustomRank(db: Db, ctx: ArmaCtx, actor: Actor, id: numb
     if (!cols?.includes(ARSENAL_CUSTOM_RANK_COLUMN)) throw new ServiceError(`Die Spalte ${ARSENAL_CUSTOM_RANK_COLUMN} fehlt (Reiter Verbindung & Abgleich › Tabellen einrichten).`, 409)
     const [before] = await armaRows(pool, `SELECT SteamID, ${q(ARSENAL_CUSTOM_RANK_COLUMN)} AS v FROM ${q(table)} WHERE id = ?`, [id])
     if (!before) throw new ServiceError('Diese Zeile gibt es nicht mehr. Bitte neu laden.', 404)
-    const by = cols.includes('updated_by') ? `, updated_by = ${pool.escape(actor.callsign)}` : ''
-    await armaExec(pool, `UPDATE ${q(table)} SET ${q(ARSENAL_CUSTOM_RANK_COLUMN)} = ?${by} WHERE id = ?`, [value, id])
+    await armaExec(pool, `UPDATE ${q(table)} SET ${q(ARSENAL_CUSTOM_RANK_COLUMN)} = ? WHERE id = ?`, [value, id])
     await audit(db, actor, 'arsenal.user.custom_rank', table, { id, before: before.v == null ? null : Number(before.v), after: value })
     return { id, rangZahlCustom: value }
   })
@@ -615,7 +596,7 @@ export interface ImportInput {
 
 /**
  * Import (Superuser, nach Sicherung): je gewählter Waffenklasse Tabelle leeren und neu füllen (Entscheidung D10:
- * DMR/Allgemein sind Testdaten). Doppelte werden zusammengeführt (niedrigste Stufe), created_by „Import SQF“.
+ * DMR/Allgemein sind Testdaten). Doppelte werden zusammengeführt (niedrigste Stufe), Reihenfolge = id.
  * Danach „Tabellen einrichten“ für noch fehlende eindeutige Schlüssel.
  */
 export async function importArsenal(db: Db, ctx: ArmaCtx, actor: Actor, input: ImportInput) {
@@ -640,8 +621,8 @@ export async function importArsenal(db: Db, ctx: ArmaCtx, actor: Actor, input: I
         const rows = plan.find(p => p.key === key)!.rows
         const [del] = await conn.query(`DELETE FROM ${q(c.table)}`)
         for (let i = 0; i < rows.length; i += 200) {
-          const chunk = rows.slice(i, i + 200).map((r, j) => [r.klassenname, r.stage, 'Import SQF', i + j + 1])
-          await conn.query(`INSERT INTO ${q(c.table)} (Klassenname, Stufe, created_by, nc_order) VALUES ?`, [chunk])
+          const chunk = rows.slice(i, i + 200).map(r => [r.klassenname, r.stage])
+          await conn.query(`INSERT INTO ${q(c.table)} (Klassenname, Stufe) VALUES ?`, [chunk])
         }
         result.push({ key, deleted: (del as { affectedRows: number }).affectedRows, inserted: rows.length })
       }

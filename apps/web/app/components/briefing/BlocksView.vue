@@ -109,9 +109,11 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
     >
       <h3
         v-if="sec.head"
-        class="m-0 font-display text-[20px] font-bold uppercase"
+        class="m-0 font-display font-bold uppercase"
+        :class="sec.lvl === 2 ? 'text-[16px]' : 'text-[20px]'"
+        :data-level="sec.lvl"
       >
-        <span class="text-accent-text">{{ sec.n }}.</span> {{ sec.head.d.title }}
+        <span class="text-accent-text">{{ sec.num }}</span> {{ sec.head.d.title }}
         <EuChip
           v-if="visText(sec.head)"
           size="s"
@@ -175,7 +177,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
           class="flex flex-col gap-1.5"
         >
           <p
-            v-if="b.t !== 'auftrag' || b.lay !== 'hervor'"
+            v-if="b.t !== 'auftrag' || b.lay !== 'hervor' || letter"
             class="m-0 text-[14px] font-semibold text-ink-soft"
           >
             {{ letter }} {{ b.d.label || BLOCK_SPECS[b.t].name }}

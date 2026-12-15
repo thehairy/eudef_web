@@ -4,7 +4,7 @@
  * (Rang + Rang_Zahl je SteamID in die Nutzertabelle) und die Zuordnung Rang → Zahl mit den Stufennamen.
  * Ansehen: „Arsenal ansehen“; Jetzt abgleichen: „Arsenal bearbeiten“; Verbindung, Einrichten, An/Aus, Zuordnung: Superuser.
  * Reiter Waffenklassen, Spieler-Items und Nutzer lesen und schreiben direkt in der Arma-DB (components/arsenal), der Import
- * aus dem Arsenal-Script ist nur für Superuser.
+ * aus dem Arsenal-Script ist nur für Superuser. Reiter Rollen (Schalter arsenal.roles): Arsenale je Rolle, im Portal gespeichert.
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
@@ -33,13 +33,16 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-type Tab = 'klassen' | 'waffen' | 'items' | 'arsenale' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
+type Tab = 'klassen' | 'waffen' | 'items' | 'arsenale' | 'rollen' | 'spieler' | 'nutzer' | 'raenge' | 'abgleich' | 'import'
 /* Neue Struktur (umgestellt): Waffenklassen und Itemklassen als eigene Tabellen statt zehn Tabellen je Waffenklasse */
 const v2 = computed(() => data.value?.settings.structure === 'v2')
+/* Arsenale je Rolle (Schalter arsenal.roles), nur mit neuer Struktur */
+const rolesOn = useFeature('arsenal.roles')
 const TABS = computed(() => [
   ...(v2.value
     ? [{ key: 'waffen' as const, label: 'Waffenklassen' }, { key: 'items' as const, label: 'Itemklassen' }, { key: 'arsenale' as const, label: 'Arsenale' }]
     : [{ key: 'klassen' as const, label: 'Waffenklassen' }]),
+  ...(v2.value && rolesOn.value ? [{ key: 'rollen' as const, label: 'Rollen' }] : []),
   { key: 'spieler' as const, label: 'Spieler-Items' },
   { key: 'nutzer' as const, label: 'Nutzer' },
   { key: 'raenge' as const, label: 'Ränge & Stufen' },
@@ -55,7 +58,7 @@ const tab = ref<Tab>(TABS.value.some(t => t.key === fromQuery) ? fromQuery as Ta
 /* Nach Umstellen oder Zurück: Reiter, die es nicht mehr gibt, auf den passenden umlenken */
 watch(TABS, (list) => {
   if (list.some(t => t.key === tab.value)) return
-  tab.value = tab.value === 'klassen' ? 'waffen' : ['waffen', 'items', 'arsenale'].includes(tab.value) ? 'klassen' : 'abgleich'
+  tab.value = tab.value === 'klassen' ? 'waffen' : ['waffen', 'items', 'arsenale', 'rollen'].includes(tab.value) ? 'klassen' : 'abgleich'
 })
 watch(tab, t => router.replace({ query: { ...route.query, reiter: t } }))
 
@@ -182,6 +185,10 @@ const saveStages = () => call('stages', () => $fetch('/api/admin/arsenal/setting
         v-else-if="tab === 'arsenale'"
         :can-edit="data.canEdit"
         :stage-names="data.settings.stageNames"
+      />
+      <ArsenalRoles
+        v-else-if="tab === 'rollen'"
+        :can-edit="data.canEdit"
       />
       <ArsenalPlayers
         v-else-if="tab === 'spieler'"

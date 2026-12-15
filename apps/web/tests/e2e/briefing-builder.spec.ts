@@ -47,12 +47,12 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('briefing-edit').click()
     const builder = page.getByTestId('briefing-builder')
     await expect(builder).toBeVisible()
-    // Layout wie im Mockup: Vorlagenzeile oben, Bibliothek links neben Prüfliste und Bausteinen (Handy: darüber)
+    // Layout wie im Mockup v2: Vorlagenzeile oben, links Prüfliste + Bausteine, rechts Bibliothek + Vorschau (Handy: Bibliothek darüber)
     await expect(page.getByTestId('builder-layout-bar')).toBeVisible()
     const libBox = (await page.getByTestId('builder-library').boundingBox())!
     const listBox = (await builder.boundingBox())!
     if (info.project.name === 'mobile') expect(libBox.y + libBox.height).toBeLessThanOrEqual(listBox.y)
-    else expect(libBox.x + libBox.width).toBeLessThanOrEqual(listBox.x)
+    else expect(libBox.x).toBeGreaterThanOrEqual(listBox.x + listBox.width)
     // Breit: rechts die Live-Vorschau, Eingaben erscheinen sofort darin
     if (info.project.name !== 'mobile') {
       const live = page.getByTestId('briefing-live-preview')
@@ -74,11 +74,22 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('support-quick').getByRole('button', { name: '+ Artillerie' }).click()
     await page.locator('[data-testid="builder-block-unterstuetzung"] textarea').last().fill('Zwei Mörser, Rufzeichen Donner')
 
+    // WUN-66: „Auftrag“ als Ebene 2 → Unterabschnitt 1.1 unter „Lage“
+    const sec2 = page.getByTestId('builder-block-abschnitt').nth(1)
+    await sec2.locator('button[aria-expanded]').click()
+    await sec2.getByTestId('section-level-2').click()
+    await expect(sec2.getByTestId('section-level-2')).toHaveAttribute('aria-checked', 'true')
+    await expect(sec2.locator('button[aria-expanded] strong')).toHaveText('1.1 Auftrag')
+    await expect(page.getByTestId('builder-block-abschnitt').nth(2).locator('button[aria-expanded] strong')).toHaveText('2. Durchführung')
+    await sec2.locator('button[aria-expanded]').click()
+
     // Leere Bausteine stehen in einer Zeile der Prüfliste, nicht einzeln
     await expect(page.getByTestId('builder-empties')).toContainText('Bausteine sind leer')
     await expect(page.getByTestId('builder-issues').locator('[data-level="warn"]')).toHaveCount(1)
 
-    // Bibliothek als Seitenleiste mit Suche (wie im Mockup)
+    // Bibliothek ist eingeklappt, Klick klappt sie mit Suche auf
+    await expect(page.getByTestId('builder-search')).toHaveCount(0)
+    await page.getByTestId('builder-library-toggle').click()
     await page.getByTestId('builder-search').fill('hinweis')
     await expect(page.getByTestId('builder-add-hinweis')).toBeVisible()
     await expect(page.getByTestId('builder-add-auftrag')).toHaveCount(0)
@@ -88,6 +99,19 @@ test.describe('Briefing-Baukasten', () => {
     await expect(page.getByTestId('builder-add-auftrag')).toBeDisabled()
     await expect(page.getByTestId('builder-add-auftrag')).toContainText('schon im Briefing')
     await page.getByTestId('builder-add-hinweis').click()
+    // Vollbild: drei Spalten (Bibliothek · Bausteine · Vorschau), Esc schließt
+    if (info.project.name !== 'mobile') {
+      await page.getByTestId('briefing-fullscreen-toggle').click()
+      const fs = page.getByTestId('briefing-fullscreen')
+      await expect(fs).toBeVisible()
+      const fl = (await fs.getByTestId('builder-library').boundingBox())!
+      const fb = (await fs.getByTestId('briefing-builder').boundingBox())!
+      const fp = (await fs.getByTestId('briefing-live-preview').boundingBox())!
+      expect(fl.x + fl.width).toBeLessThanOrEqual(fb.x)
+      expect(fb.x + fb.width).toBeLessThanOrEqual(fp.x)
+      await page.keyboard.press('Escape')
+      await expect(fs).toHaveCount(0)
+    }
     await page.locator('[data-testid="builder-block-hinweis"] textarea').fill('Nachtsicht mitnehmen.')
     await shot(page, 'baukasten-editor', v)
 
@@ -99,7 +123,10 @@ test.describe('Briefing-Baukasten', () => {
     await expect(view).toContainText('Nachtsicht mitnehmen.')
     // Leere Bausteine (z. B. Feindlage) erscheinen nicht, Abschnitte nummeriert
     await expect(view.locator('[data-block="feind"]')).toHaveCount(0)
-    await expect(view.getByText('2.', { exact: true })).toBeVisible()
+    await expect(view.locator('h3[data-level="2"]')).toContainText('1.1 Auftrag')
+    // FED-11: auch hervorgehoben behält der Baustein seinen Buchstaben
+    await expect(view.locator('[data-block="auftrag"]')).toContainText('a) Auftrag')
+    await expect(view.locator('h3[data-level="1"]').first()).toContainText('1. Lage')
     await shot(page, 'baukasten-ansicht', v)
 
     // Abgeleitete Felder: Auftrag steht weiter im alten Feld (Gastansicht, Schalter aus)
@@ -324,7 +351,7 @@ test.describe('Baukasten im Erstell-Assistenten', () => {
     await expect.poll(async () => {
       const lib = (await page.getByTestId('builder-library').boundingBox())!
       const list = (await page.getByTestId('briefing-builder').boundingBox())!
-      return lib.x + lib.width <= list.x || lib.y + lib.height <= list.y
+      return lib.x >= list.x + list.width || lib.y + lib.height <= list.y
     }).toBe(true)
     // Abschnitte nummeriert
     await expect(page.getByTestId('builder-block-abschnitt').first()).toContainText('1.')

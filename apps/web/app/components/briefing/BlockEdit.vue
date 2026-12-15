@@ -106,6 +106,7 @@ function toggleDoc(ref: number) {
 }
 const LBL = 'm-0 text-[12px] font-semibold text-ink-soft'
 const HELP = 'm-0 text-[12px] text-ink-muted'
+const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, name: 'Ebene 2', text: '1.1 Titel, unter dem Abschnitt davor' }] as const
 </script>
 
 <template>
@@ -121,8 +122,31 @@ const HELP = 'm-0 text-[12px] text-ink-muted'
           :data-bf="`${path}.title`"
         />
       </EuField>
+      <div
+        role="radiogroup"
+        aria-label="Ebene"
+        class="flex flex-col gap-1.5"
+      >
+        <span :class="LBL">Ebene</span>
+        <div class="grid grid-cols-2 gap-2 max-sm:grid-cols-1">
+          <button
+            v-for="x in SECTION_LEVELS"
+            :key="x.v"
+            type="button"
+            role="radio"
+            :aria-checked="(d.depth ?? 1) === x.v"
+            class="flex cursor-pointer flex-col gap-0.5 rounded-md border border-line-control bg-bg px-3 py-2 text-left text-ink aria-checked:border-accent aria-checked:bg-accent-soft"
+            :data-testid="`section-level-${x.v}`"
+            @click="d.depth = x.v === 2 ? 2 : undefined"
+          >
+            <strong class="text-[13px]">{{ x.name }}</strong>
+            <span class="text-[12px] text-ink-muted">{{ x.text }}</span>
+          </button>
+        </div>
+      </div>
       <p :class="HELP">
-        Die Nummer kommt aus der Reihenfolge. Bausteine darunter bekommen a), b), c).
+        Die Nummer kommt aus der Reihenfolge, wie in Word: Ebene 1 zählt 1., 2., 3., Ebene 2 zählt darunter 1.1, 1.2.
+        Bausteine unter jeder Überschrift bekommen wieder a), b), c).
       </p>
     </template>
 

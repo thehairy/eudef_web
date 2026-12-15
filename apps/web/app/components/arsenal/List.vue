@@ -7,7 +7,7 @@
  * Schreibt direkt in die Arma-DB; ohne „Arsenal bearbeiten“ nur lesen.
  */
 import { ARSENAL_LISTS, type ArsenalListKind, isArmaClassname, isArsenalName, rowsFromPaste } from '@eudef/domain'
-import { apiError, fmtWhen } from '~/utils/format'
+import { apiError } from '~/utils/format'
 
 const props = defineProps<{
   kind: ArsenalListKind
@@ -29,14 +29,10 @@ interface Row {
   beschreibung: string | null
   stufe: number | null
   zuordnung: string[] | null
-  createdBy: string | null
-  updatedBy: string | null
-  updatedAt: string | null
-  ncDeleted: boolean
   extra: Record<string, string | number | null>
   alsoIn: string[]
 }
-type Sort = 'group' | 'name' | 'stage' | 'updated'
+type Sort = 'group' | 'name' | 'stage'
 
 const def = computed(() => ARSENAL_LISTS[props.kind])
 const groupWord = computed(() => (props.kind === 'loadouts' ? 'Typ' : 'Klasse'))
@@ -877,15 +873,6 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
                 >
                   {{ c.name }}
                 </th>
-                <th class="px-3 py-2.5 font-medium">
-                  <button
-                    type="button"
-                    class="cursor-pointer uppercase hover:text-ink"
-                    @click="sortBy('updated')"
-                  >
-                    Geändert{{ arrow('updated') }}
-                  </button>
-                </th>
                 <th
                   v-if="canEdit"
                   class="px-4 py-2.5"
@@ -1075,15 +1062,6 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
                   </td>
                   <td class="px-3 py-2 font-mono text-[12px] break-all text-ink">
                     {{ r.name }}
-                    <EuChip
-                      v-if="r.ncDeleted"
-                      variant="dim"
-                      size="s"
-                      class="ml-1"
-                      title="In NocoDB gelöscht (__nc_deleted); das Script sieht die Zeile trotzdem, falls es nicht filtert"
-                    >
-                      NocoDB gelöscht
-                    </EuChip>
                     <span
                       v-if="r.alsoIn.length"
                       class="mt-0.5 block font-sans text-[11px] text-ink-muted"
@@ -1138,12 +1116,6 @@ const stageLabel = (n: number | null) => (n === null ? '–' : `${n} · ${props.
                     class="px-3 py-2"
                   >
                     {{ r.extra[c.name] ?? '–' }}
-                  </td>
-                  <td
-                    class="px-3 py-2 text-[12px] whitespace-nowrap text-ink-muted"
-                    :title="r.updatedBy ?? r.createdBy ?? undefined"
-                  >
-                    {{ r.updatedAt ? fmtWhen(r.updatedAt) : '–' }}
                   </td>
                   <td
                     v-if="canEdit"
