@@ -820,7 +820,7 @@ const HELP = 'm-0 text-[12px] text-ink-muted'
       v-if="b.t === 'karte'"
       :class="HELP"
     >
-      Die Lagekarte aus PLANOPS erscheint an dieser Stelle statt in der Seitenspalte. Den Link trägst du oben unter „Lagekarte · PLANOPS“ ein.
+      Die Lagekarte aus PLANOPS erscheint an dieser Stelle statt in der Seitenspalte.
     </p>
 
     <!-- ROE -->

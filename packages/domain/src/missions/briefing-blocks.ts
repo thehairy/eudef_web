@@ -563,6 +563,8 @@ export interface BriefingIssue {
   text: string
   /** Baustein, auf den sich der Punkt bezieht */
   id?: string
+  /** empty: Baustein leer (die Prüfliste fasst diese Hinweise zu einer Zeile zusammen) */
+  kind?: 'empty'
 }
 
 export function briefingIssues(blocks: readonly BriefingBlock[], ctx: {
@@ -581,7 +583,7 @@ export function briefingIssues(blocks: readonly BriefingBlock[], ctx: {
   const att = ctx.attachments ? new Set(ctx.attachments) : null
   for (const b of blocks) {
     if (!b.on) continue
-    if (b.t !== 'abschnitt' && isBlockEmpty(b)) out.push({ level: 'warn', text: `„${blockTitle(b)}“ ist leer und wird nicht angezeigt.`, id: b.id })
+    if (b.t !== 'abschnitt' && isBlockEmpty(b)) out.push({ level: 'warn', text: `„${blockTitle(b)}“ ist leer und wird nicht angezeigt.`, id: b.id, kind: 'empty' })
     if (att && b.t === 'bild' && b.d.att && !att.has(b.d.att)) out.push({ level: 'warn', text: `„${blockTitle(b)}“: Die Anlage gibt es nicht mehr.`, id: b.id })
     if (b.t === 'lesen') {
       ;(b.d.links ?? []).forEach((l, i) => {
