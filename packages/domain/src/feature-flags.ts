@@ -112,6 +112,13 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
   },
   {
+    key: 'shop.grants',
+    title: 'Punkteshop: Items vergeben',
+    description: 'Unter Adminpanel › Shop › Katalog der Knopf „Item vergeben“ und „Vergeben“ je Produkt (WUN-65): ein Produkt aus dem Katalog oder ein individuelles Item ohne Credits an eine oder mehrere Personen, z. B. als Belohnung oder Gewinn. Braucht das Recht „Käufe bestätigen und erstatten“. Das Item steht sofort aktiv in der Bibliothek mit „Vergeben von …“ und dem Grund. Aus: Knöpfe weg, die API antwortet nicht; schon Vergebenes bleibt.',
+    area: 'Shop',
+    defaultStage: 'off',
+  },
+  {
     key: 'portal.wunschwand',
     title: 'Wunschwand',
     description: 'Allgemeine Wünsche an Clan und Server ohne Ticket (WUN-51): Navigation „09 Wunschwand“ mit Liste und Pinnwand, Karte „Gerade gewünscht“ auf dem Dashboard und Knopf „Wunsch“ im Seitenkopf. Aus: die Wunschwand-API antwortet nicht, also auch kein Discord-Post. Adminpanel › Personal › Wunschwand bleibt mit dem Recht „Wunschwand verwalten“ erreichbar (Reiter nur sichtbar, wenn der Schalter für dich gilt), damit Themen und Einstellungen vorbereitet werden können.',

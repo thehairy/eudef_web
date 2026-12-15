@@ -240,6 +240,11 @@ function submitAdmin() {
                   <template v-if="i.giftFrom">
                     <span data-testid="library-gift-from">Geschenk von {{ i.giftFrom }}</span>, {{ fmtWhen(i.boughtAt) }}
                   </template>
+                  <template v-else-if="i.grantedBy">
+                    <span data-testid="library-granted-by">Vergeben von {{ i.grantedBy }}</span>, {{ fmtWhen(i.boughtAt) }}<template v-if="i.grantNote">
+                      · {{ i.grantNote }}
+                    </template>
+                  </template>
                   <template v-else>
                     Gekauft {{ fmtWhen(i.boughtAt) }} · {{ i.price.toLocaleString('de-DE') }} {{ cur }}<template v-if="i.discountNote">
                       ({{ i.discountNote }})

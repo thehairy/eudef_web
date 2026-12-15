@@ -211,6 +211,15 @@ const ACTION: Record<string, string> = {
                 >
                   Testphase
                 </EuChip>
+                <EuChip
+                  v-if="i.granted"
+                  size="s"
+                  variant="gold"
+                  :title="i.grantNote"
+                  data-testid="purchase-granted"
+                >
+                  Vergeben
+                </EuChip>
                 <button
                   type="button"
                   class="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-accent-text"
@@ -222,7 +231,7 @@ const ACTION: Record<string, string> = {
                 <span class="ml-auto font-mono text-[13px] text-ink">{{ i.price.toLocaleString('de-DE') }} {{ cur }}</span>
               </div>
               <div class="flex flex-wrap gap-x-4 gap-y-1 text-[12px] text-ink-muted">
-                <span>gekauft {{ fmtWhen(i.boughtAt) }}</span>
+                <span>{{ i.granted ? 'vergeben' : 'gekauft' }} {{ fmtWhen(i.boughtAt) }}<template v-if="i.granted && i.grantNote">: {{ i.grantNote }}</template></span>
                 <span v-if="i.confirmBy && i.status === 'pending'">Frist bis {{ fmtWhen(i.confirmBy) }}</span>
                 <span v-if="i.expiresAt">läuft bis {{ fmtWhen(i.expiresAt) }}</span>
                 <span v-if="i.endedAt">beendet {{ fmtWhen(i.endedAt) }}</span>
