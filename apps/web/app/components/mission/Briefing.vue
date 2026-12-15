@@ -145,7 +145,9 @@ const builder = useTemplateRef<{ add: (t: BriefingBlockType) => void }>('builder
 const fullRow = computed(() => (bEdit.value ? '@min-[640px]:col-span-full' : ''))
 /** Einspaltig löst sich die Seitenleiste auf: Bibliothek über, Anlagen und Platzhalter unter den Bausteinen */
 const sideLow = '@max-[639px]:order-3'
-const mainCol = computed(() => (bEdit.value ? 'order-2 @min-[640px]:col-start-2' : ''))
+const mainCol = computed(() => (bEdit.value ? 'order-2 @min-[640px]:col-start-2 @min-[1080px]:col-span-2' : ''))
+/** Bausteinliste: breit nur die mittlere Spalte (rechts die Live-Vorschau) */
+const editCol = computed(() => (bEdit.value ? 'order-2 @min-[640px]:col-start-2' : ''))
 /** Gebaut im Baukasten, aber der Schalter gilt für diese Person nicht: alter Editor würde die Bausteine überschreiben */
 const lockedForOld = computed(() => !builderOn.value && !!props.data.blocks)
 /* Fahrzeugkatalog (WUN-59): beim Bearbeiten ganz laden; „In den Katalog übernehmen“ mit Recht „Katalog bearbeiten“ */
@@ -450,7 +452,7 @@ if (props.draft) {
   <div class="@container">
     <div
       class="grid gap-5"
-      :class="bEdit ? 'grid-cols-1 gap-4 @min-[640px]:grid-cols-[240px_minmax(0,1fr)]' : draft ? 'grid-cols-1' : edit ? 'grid-cols-[minmax(0,1fr)_300px] max-lg:grid-cols-1' : 'grid-cols-[400px_minmax(0,1fr)] max-xl:grid-cols-1'"
+      :class="bEdit ? 'grid-cols-1 gap-4 @min-[640px]:grid-cols-[240px_minmax(0,1fr)] @min-[1080px]:grid-cols-[240px_minmax(0,1fr)_minmax(0,1fr)]' : draft ? 'grid-cols-1' : edit ? 'grid-cols-[minmax(0,1fr)_300px] max-lg:grid-cols-1' : 'grid-cols-[400px_minmax(0,1fr)] max-xl:grid-cols-1'"
     >
       <div
         :class="bEdit ? 'contents' : ['flex min-w-0 flex-col gap-4', !draft && !edit ? 'xl:col-start-2 xl:row-start-1' : '']"
@@ -533,7 +535,7 @@ if (props.draft) {
           :items="EDIT_TABS"
           label="Briefing"
           testid-prefix="briefing-tab-"
-          :class="fullRow"
+          :class="[fullRow, bEdit && !preview ? '@min-[1080px]:hidden' : '']"
         />
         <div
           v-if="edit && (openNow.manual.length || openNow.pending.length)"
@@ -595,7 +597,7 @@ if (props.draft) {
         <div
           v-if="edit && !preview"
           class="flex min-w-0 flex-col gap-4"
-          :class="mainCol"
+          :class="editCol"
           @focusin="onFocusIn"
         >
           <!-- Im Baukasten steht der PLANOPS-Link im Baustein „Lagekarte“; ein bestehender Link ohne den Baustein bleibt hier bearbeitbar -->
@@ -1229,6 +1231,39 @@ if (props.draft) {
                 {{ shown.codes ? r(shown.codes) : `[${HINT.codes}]` }}
               </p>
             </section>
+          </div>
+        </EuCard>
+        <!-- Breit (wie im Mockup): dritte Spalte mit Live-Vorschau, so sieht man beim Bearbeiten sofort das Ergebnis -->
+        <EuCard
+          v-if="bEdit && !preview && edit?.blocks"
+          class="sticky hidden self-start overflow-y-auto @min-[1080px]:order-2 @min-[1080px]:col-start-3 @min-[1080px]:block"
+          :class="draft ? 'top-4 max-h-[calc(100vh-2rem)]' : 'top-36 max-h-[calc(100vh-10rem)]'"
+          data-testid="briefing-live-preview"
+        >
+          <EuCardHead>
+            <EuLabel>VORSCHAU</EuLabel>
+            <span class="text-[12px] text-ink-muted">Live, mit Sichtbarkeits-Markierung</span>
+          </EuCardHead>
+          <div class="p-5">
+            <BriefingBlocksView
+              :blocks="edit.blocks"
+              :vars="vars"
+              :teams="teams"
+              :mission-id="missionId"
+              :schedule="schedule"
+              :attachments="attachments"
+              preview
+              :draft="draft"
+              :vehicles="vehiclesShown"
+              mark-vis
+            >
+              <template #funk>
+                <BriefingNetsTable
+                  v-if="nets.length"
+                  :nets="nets"
+                />
+              </template>
+            </BriefingBlocksView>
           </div>
         </EuCard>
         <!-- Im Baukasten steht Further Reading im Baustein „Weiterführendes“ (ohne Baustein bleibt der Abschnitt) -->

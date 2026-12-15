@@ -41,6 +41,8 @@ test.describe('Briefing-Baukasten', () => {
     await page.waitForTimeout(5_500)
 
     await login(page, 'briefer', info)
+    // Dreispaltig (Bibliothek · Bausteine · Live-Vorschau) erst bei breitem Fenster
+    if (info.project.name !== 'mobile') await page.setViewportSize({ width: 1600, height: 900 })
     await page.goto(`/portal/missionen/${missionId}?tab=brief`)
     await page.getByTestId('briefing-edit').click()
     const builder = page.getByTestId('briefing-builder')
@@ -51,6 +53,12 @@ test.describe('Briefing-Baukasten', () => {
     const listBox = (await builder.boundingBox())!
     if (info.project.name === 'mobile') expect(libBox.y + libBox.height).toBeLessThanOrEqual(listBox.y)
     else expect(libBox.x + libBox.width).toBeLessThanOrEqual(listBox.x)
+    // Breit: rechts die Live-Vorschau, Eingaben erscheinen sofort darin
+    if (info.project.name !== 'mobile') {
+      const live = page.getByTestId('briefing-live-preview')
+      await expect(live).toBeVisible()
+      expect((await live.boundingBox())!.x).toBeGreaterThanOrEqual(listBox.x + listBox.width)
+    }
     // Hauptevent ohne Briefing: 5-Punkte-Befehl, Auftrag fehlt → Speichern gesperrt
     await expect(page.getByTestId('builder-block-abschnitt')).toHaveCount(5)
     await expect(page.getByTestId('builder-issues').locator('[data-level="error"]')).toContainText('Hauptevent ohne Auftrag')
@@ -58,6 +66,7 @@ test.describe('Briefing-Baukasten', () => {
 
     await page.locator('[data-testid="builder-block-auftrag"] button[aria-expanded]').click()
     await page.locator('[data-testid="builder-block-auftrag"] textarea').fill('Der Zug nimmt die Brücke Nord bis [Ende].')
+    if (info.project.name !== 'mobile') await expect(page.getByTestId('briefing-live-preview')).toContainText('Der Zug nimmt die Brücke Nord bis')
     await expect(page.getByTestId('briefing-save')).toBeEnabled()
 
     // WUN-61: eigenes Feld „Artillerie“ in der Einsatzunterstützung
