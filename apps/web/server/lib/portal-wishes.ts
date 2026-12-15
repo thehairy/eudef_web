@@ -7,13 +7,13 @@
  * und die einreichende Person bekommt höchstens EINE Systemnachricht (nur, wenn sich für sie Sichtbares ändert).
  * Ein Job setzt Tickets mit „automatisch umsetzen“ auf „Umgesetzt“, sobald alle verknüpften PRs live sind.
  */
-import { and, count, desc, eq, inArray, isNull, lt, schema as s, type SQL, sql } from '@eudef/db'
+import { and, count, desc, eq, inArray, isNull, lt, notInArray, schema as s, type SQL, sql } from '@eudef/db'
 import {
   applyPreset, checkMove, cleanChecklist, daysSince, replyTarget, waitDue, workflowFor, cleanFieldValue, cleanFileName, cleanLabel, DEPLOY_TICKET_MODES, epicKey, fieldsForKind, fmtFieldValue, isWishClosed,
   linkStore, linkView, missingRequired, openRequiredFor, presetsFor, shipState, stageOf, TICKET_LINK_LABEL, TICKET_LINK_TYPES, TICKET_REMINDER_DAYS,
   type TicketCheckItem, type TicketConfig, type TicketFieldValue, type TicketLinkView, WISH_FILES, WISH_KIND_LABEL, WISH_KINDS, WISH_PRIORITIES,
   WISH_PRIORITY_LABEL, WISH_STATUS_LABEL, WISH_STATUSES, wishClientSummary, wishKey, wishNotification, type WishKind, type WishPriority,
-  type WishPullState, type WishStatus,
+  type WishPullState, type WishStatus, WISH_CLOSED,
 } from '@eudef/domain'
 import { z } from 'zod'
 import { sniffImage } from './briefing-attachments.ts'
@@ -1413,4 +1413,17 @@ export async function runTicketRules(db: Db, tc: TicketConfig, now = new Date())
     }
   }
   return { due, reminded, closed }
+}
+
+/* ---------- „Meine Tickets“ auf dem Dashboard ---------- */
+
+/** Eigene offene Tickets aus „Feedback & Wünsche“, neueste zuerst (höchstens `limit`), dazu die Anzahl */
+export async function myOpenTickets(db: Db, memberId: number, limit = 5) {
+  const where = and(eq(s.portalWish.memberId, memberId), notInArray(s.portalWish.status, [...WISH_CLOSED]))
+  const [rows, [{ n } = { n: 0 }]] = await Promise.all([
+    db.select({ id: s.portalWish.id, kind: s.portalWish.kind, seq: s.portalWish.seq, title: s.portalWish.title, status: s.portalWish.status })
+      .from(s.portalWish).where(where).orderBy(desc(s.portalWish.createdAt), desc(s.portalWish.id)).limit(limit),
+    db.select({ n: count() }).from(s.portalWish).where(where),
+  ])
+  return { total: n, tickets: rows.map(r => ({ id: r.id, key: wishKey(r.kind, r.seq), kind: r.kind, title: r.title, status: r.status })) }
 }

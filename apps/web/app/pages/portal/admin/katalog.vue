@@ -106,7 +106,7 @@ const LISTS = computed(() => [
   { kind: 'loadout' as Kind, title: 'LOADOUTS', hint: '', items: data.value?.loadouts ?? [], label: 'Neues Loadout', ph: 'z. B. Wüstentarn', btn: '+ Loadout' },
   { kind: 'dlc' as Kind, title: 'DLCS', hint: 'wählbar für Missionen und Slots', items: data.value?.dlcs ?? [], label: 'Neues DLC', ph: 'z. B. Spearhead 1944', btn: '+ DLC' },
 ])
-/* Fahrzeugarten pflegen: Recht „Katalog bearbeiten“ + Schalter catalog.vehicle-kinds (liefert der Server als canEdit) */
+/* Fahrzeugarten pflegen: Recht „Katalog bearbeiten“ (liefert der Server als canEdit) */
 const vehicleKinds = useVehicleKinds()
 </script>
 

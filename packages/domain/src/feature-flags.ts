@@ -28,7 +28,7 @@ export type FeaturePage = (typeof FEATURE_PAGES)[number]
 export const FEATURE_CLEANUP_DAYS = 14
 
 export interface FeatureFlagDef {
-  /** Schlüssel „bereich.name“, klein, z. B. dashboard.tickets */
+  /** Schlüssel „bereich.name“, klein, z. B. shop.credits */
   key: string
   title: string
   description: string
@@ -48,13 +48,6 @@ export interface FeatureFlagDef {
  * kennzeichnen. Ausbauen: Eintrag und Prüfungen entfernen; der alte Datenbankeintrag stört nicht.
  */
 export const FEATURE_FLAGS = [
-  {
-    key: 'dashboard.tickets',
-    title: 'Dashboard: Meine Tickets',
-    description: 'Karte auf dem Dashboard mit den eigenen offenen Tickets aus „Feedback & Wünsche“ (Nummer, Titel, Stand) und dem Weg dorthin.',
-    area: 'Dashboard',
-    defaultStage: 'off',
-  },
   {
     key: 'shop.arsenal',
     title: 'Punkteshop: Steam-Verknüpfung und Arsenal',
@@ -127,14 +120,6 @@ export const FEATURE_FLAGS = [
     pr: 394,
   },
   {
-    key: 'portal.wunschwand',
-    title: 'Wunschwand',
-    description: 'Allgemeine Wünsche an Clan und Server ohne Ticket (WUN-51): Navigation „09 Wunschwand“ mit Liste und Pinnwand, Karte „Gerade gewünscht“ auf dem Dashboard und Knopf „Wunsch“ im Seitenkopf. Aus: die Wunschwand-API antwortet nicht, also auch kein Discord-Post. Adminpanel › Personal › Wunschwand bleibt mit dem Recht „Wunschwand verwalten“ erreichbar (Reiter nur sichtbar, wenn der Schalter für dich gilt), damit Themen und Einstellungen vorbereitet werden können.',
-    area: 'Wunschwand',
-    defaultStage: 'off',
-    pr: 347,
-  },
-  {
     key: 'briefing.reading',
     title: 'Briefing: Further Reading und Dokumente',
     description: 'Abschnitt „Further Reading“ im Briefing mit Links auf cloud.eudef.eu und *.google.com (WUN-60). Briefing-Anlagen nehmen zusätzlich zu Bildern PDF, Word, Excel, PowerPoint und OpenDocument (bis 10 MB). Aus: Abschnitt ausgeblendet, Hochladen nur Bilder; schon hochgeladene Dokumente bleiben sichtbar.',
@@ -145,13 +130,6 @@ export const FEATURE_FLAGS = [
     key: 'briefing.builder',
     title: 'Briefing-Baukasten',
     description: 'Briefing aus Bausteinen wie die Landingpage (WUN-62): Bibliothek mit 29 Bausteinen (5-Punkte-Befehl, Einsatzmittel, Zeit & Regeln, Medien, Frei gestalten), eigene Felder in der Einsatzunterstützung (WUN-61), Aufbau-Vorlagen je Missionstyp, Prüfliste und Fahrzeuge aus dem Fahrzeugkatalog (WUN-59; den Katalog unter Missionen › Karten & Loadouts pflegen Admins unabhängig vom Schalter). Aus: Briefing wie bisher; Briefings, die schon im Baukasten gebaut sind, zeigen dann die abgeleiteten 5-Punkte-Felder und lassen sich ohne Schalter nicht bearbeiten.',
-    area: 'Missionen',
-    defaultStage: 'off',
-  },
-  {
-    key: 'catalog.vehicle-kinds',
-    title: 'Fahrzeugarten selbst pflegen',
-    description: 'Unter Missionen › Karten & Loadouts › Fahrzeuge die Karte „Fahrzeugarten“: Arten umbenennen, neue anlegen, sortieren, löschen (nur ungenutzte) und je Art ein eigenes Platzhalterbild hochladen, das Fahrzeuge ohne eigenes Bild im Katalog und im Briefing zeigen. Aus: Karte ausgeblendet, die sieben eingebauten Arten bleiben wie gepflegt; schon gesetzte Platzhalter und neue Arten bleiben sichtbar.',
     area: 'Missionen',
     defaultStage: 'off',
   },
@@ -170,32 +148,7 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
     pr: 379,
   },
-  {
-    key: 'portal.mobilehead',
-    title: 'Handy: aufgeräumte Kopfleiste',
-    description: 'Unter 900 px Breite stehen oben nur noch Emblem, Seitentitel, Glocke und Menü. Serverstatus, Entwickler/Einsatzportal, Wunsch, Feedback und Credits wandern als Schnellzugriff oben in die ausklappbare Navigation; ein Punkt am Menüknopf zeigt neue Tickets oder eine Störung. Aus: alle Knöpfe wie bisher in der Kopfleiste (bei vielen Knöpfen wird der Titel abgeschnitten).',
-    area: 'Ganzes Portal',
-    defaultStage: 'off',
-  },
   // Schon fertige Teile, nachträglich schaltbar (Standard „Alle“ = wie bisher); Server-Sperre über FEATURE_API
-  {
-    key: 'dashboard.recap',
-    title: 'Dashboard: Rückblick',
-    description: 'Eingeklappte Zeile ganz oben auf dem Dashboard: was seit dem letzten Besuch passiert ist, letzter Einsatz und Mitgliederzahlen.',
-    area: 'Dashboard',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 107,
-  },
-  {
-    key: 'dashboard.who',
-    title: 'Dashboard: Wer ist da',
-    description: 'Liste unter „Jetzt“, wer gerade in TeamSpeak, im Spiel oder im Portal ist.',
-    area: 'Dashboard',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 107,
-  },
   {
     key: 'portal.year-review',
     title: 'Jahresrückblick',
@@ -205,42 +158,6 @@ export const FEATURE_FLAGS = [
     permanent: true,
     pr: 118,
   },
-  {
-    key: 'missions.bingo',
-    title: 'Missions-Bingo',
-    description: 'Reiter „05 Bingo“ im Einsatz und die Karte im Konto. Der Hauptschalter im Adminpanel bleibt und steuert weiter Discord-Post und Runden.',
-    area: 'Missionen',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 129,
-  },
-  {
-    key: 'missions.gallery',
-    title: 'Einsatz-Galerie',
-    description: 'Reiter „04 Bilder“ im Einsatz: Hochladen, Markieren, Bild der Woche wählen. Das Bild der Woche auf der Startseite und die Moderation im Adminpanel bleiben.',
-    area: 'Missionen',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 128,
-  },
-  {
-    key: 'briefing.tacmap',
-    title: 'Lagekarte (PLANOPS) im Briefing',
-    description: 'PLANOPS-Link im Briefing eintragen, Vorschaubild und Live-Karte im Portal. Die Gastansicht folgt weiter nur ihrer eigenen Freigabe.',
-    area: 'Missionen',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 123,
-  },
-  {
-    key: 'account.push',
-    title: 'App & Push-Benachrichtigungen',
-    description: 'Karte „App & Push“ im Konto: Push je Gerät einschalten und testen. Aus: keine neuen Abos; bestehende bekommen weiter Nachrichten.',
-    area: 'Konto',
-    defaultStage: 'all',
-    permanent: true,
-    pr: 110,
-  },
 ] as const satisfies readonly FeatureFlagDef[]
 
 /**
@@ -248,13 +165,7 @@ export const FEATURE_FLAGS = [
  * sieht (server/middleware/features.ts). Gäste und Nicht-Freigeschaltete prüft der Endpunkt selbst wie bisher.
  */
 export const FEATURE_API: readonly { key: string, path: RegExp }[] = [
-  { key: 'dashboard.recap', path: /^\/api\/dashboard\/recap(?:\?|$)/ },
   { key: 'portal.year-review', path: /^\/api\/year-review(?:\?|$)/ },
-  { key: 'missions.bingo', path: /^\/api\/(?:missions\/\d+\/bingo|bingo\/)/ },
-  { key: 'missions.gallery', path: /^\/api\/(?:missions\/\d+\/gallery|gallery\/\d+\/?(?:\?|$))/ },
-  { key: 'briefing.tacmap', path: /^\/api\/missions\/\d+\/map-preview(?:\?|$)/ },
-  { key: 'portal.wunschwand', path: /^\/api\/clan-wishes(?:\?|\/|$)/ },
-  { key: 'account.push', path: /^\/api\/push\/(?:subscribe|test)(?:\?|$)/ },
   { key: 'shop.arsenal', path: /^\/api\/account\/steam(?:\?|\/|$)/ },
   { key: 'arsenal.roles', path: /^\/api\/arsenal(?:\?|\/|$)/ },
   { key: 'shop.credits', path: /^\/api\/credits(?:\?|\/|$)/ },

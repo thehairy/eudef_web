@@ -6,7 +6,6 @@
  * - Pinnwand: oben die Top 3 offenen Wünsche groß, darunter alle als Zettel mit Themenfarbe.
  * Ein Klick öffnet den Wunsch rechts in der Schublade (Stand-Leiste, Antwort, Kommentare); +1 geht direkt.
  * #wunsch-<id> öffnet die Schublade, ?neu (Kopf-Knopf „Wunsch“) den Dialog „Neuer Wunsch“.
- * Hinter dem Feature-Schalter portal.wunschwand (Entwicklerportal › Feature-Schalter).
  */
 import { CLAN_WISH_FILTER_LABEL, CLAN_WISH_FILTERS, type ClanWishFilter, clanWishFilterOf, LIVE_POLL_SLOW_MS, sortClanWishes } from '@eudef/domain'
 import { CLAN_WISH_VIEW_KEY, type ClanWishItem, type ClanWishView, type ClanWishWallSettings, clanWishTone, clanWishVariant } from '~/utils/clan-wishes'
@@ -15,8 +14,7 @@ import { fmtAgo } from '~/utils/format'
 definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Wunschwand · EUDEF', robots: 'noindex' })
 
-const on = useFeature('portal.wunschwand')
-const { data, refresh } = await useFetch<{ wishes: ClanWishItem[], settings: ClanWishWallSettings, canManage: boolean, left: number }>('/api/clan-wishes', { immediate: on.value })
+const { data, refresh } = await useFetch<{ wishes: ClanWishItem[], settings: ClanWishWallSettings, canManage: boolean, left: number }>('/api/clan-wishes')
 const route = useRoute()
 const router = useRouter()
 
@@ -25,7 +23,7 @@ const managing = ref<ClanWishItem | null>(null)
 const openId = ref<number | null>(null)
 const composing = ref(false)
 const sideCompose = ref(false)
-useLiveRefresh(['portal'], () => refresh(), { interval: LIVE_POLL_SLOW_MS, paused: () => !on.value || !!managing.value || composing.value })
+useLiveRefresh(['portal'], () => refresh(), { interval: LIVE_POLL_SLOW_MS, paused: () => !!managing.value || composing.value })
 
 const tab = ref<ClanWishFilter>('open')
 const topic = ref('')
@@ -120,16 +118,8 @@ async function created(id: number) {
 
 <template>
   <PortalPage title="Wunschwand">
-    <EuNotice
-      v-if="!on"
-      variant="info"
-      title="Noch nicht freigeschaltet"
-      data-testid="clanwish-off"
-    >
-      Die Wunschwand ist noch nicht für dich freigeschaltet.
-    </EuNotice>
     <div
-      v-else-if="data"
+      v-if="data"
       class="flex flex-col gap-5"
       data-testid="clanwish-page"
     >
@@ -142,7 +132,6 @@ async function created(id: number) {
             class="text-accent-text"
           >Portal-Feedback</NuxtLink>.
         </p>
-        <FeatureBeta flag="portal.wunschwand" />
         <div
           class="inline-flex overflow-hidden rounded-sm border border-line-control"
           role="group"
@@ -492,7 +481,7 @@ async function created(id: number) {
     </div>
 
     <ClanwishDetail
-      v-if="on && opened && data"
+      v-if="opened && data"
       :wish="opened"
       :topics="topics"
       :comments="data.settings.comments"

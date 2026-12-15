@@ -3,13 +3,13 @@ import { variantOf } from './support/fixtures.ts'
 import { hasDb, login, reset, who } from './support/login.ts'
 
 /**
- * Entwicklerportal › 07 Feature-Schalter mit dem echten Schalter dashboard.tickets (Karte „Meine Tickets“ auf dem
- * Dashboard). Ein Superuser stellt ihn auf „Tester“ und nimmt einen Tester auf; der Tester sieht die Karte mit „BETA“
- * und gibt eine Rückmeldung (wird ein FED-Ticket), ein Mitglied ohne Tester-Liste sieht nichts. Nur Superuser kommen an
- * die Verwaltung. Der Stand der Schalter gilt für das ganze Portal: daher nur im Desktop-Lauf und nacheinander;
+ * Entwicklerportal › 07 Feature-Schalter mit dem echten Schalter shop.rankbonus (Rang-Zuschlag unter Adminpanel › Shop ›
+ * Credits, kein anderer Test fasst ihn an). Ein Superuser stellt ihn auf „Tester“ und nimmt einen Tester auf; der Tester
+ * bekommt ihn als BETA, der Superuser gibt über „BETA · Rückmeldung“ eine Rückmeldung (wird ein FED-Ticket), ein Mitglied
+ * ohne Tester-Liste bekommt ihn nicht. Nur Superuser kommen an die Verwaltung. Der Stand der Schalter gilt für das ganze Portal: daher nur im Desktop-Lauf und nacheinander;
  * am Ende steht der Schalter wieder auf „Aus“.
  */
-const FLAG = 'dashboard.tickets'
+const FLAG = 'shop.rankbonus'
 
 test.describe('Entwicklerportal › Feature-Schalter', () => {
   test.skip(!hasDb, 'braucht DATABASE_URL')
@@ -28,9 +28,7 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     await expect(page.getByTestId('flags')).toContainText('wirkt sofort, ohne Deploy')
     await expect(page.getByTestId('flags')).toContainText(/SCHALTER \(\d+\)/i)
     // Nachträglich schaltbare Module stehen standardmäßig auf „Alle“ (wie vor dem Schalter)
-    for (const key of ['dashboard.recap', 'dashboard.who', 'portal.year-review', 'missions.bingo', 'missions.gallery', 'briefing.tacmap', 'account.push']) {
-      await expect(page.locator(`[data-testid="flag-row"][data-flag="${key}"]`)).toHaveAttribute('data-stage', 'all')
-    }
+    await expect(page.locator('[data-testid="flag-row"][data-flag="portal.year-review"]')).toHaveAttribute('data-stage', 'all')
 
     // Ausgangslage „Aus“ (ein früherer Lauf kann ihn anders hinterlassen haben), dann auf „Tester“
     const row = rowOf(page)
@@ -61,12 +59,12 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     const pages = await groups.evaluateAll(els => els.map(e => e.getAttribute('data-page')))
     expect(pages.indexOf('Dashboard')).toBeLessThan(pages.indexOf('Missionen'))
     expect(pages.indexOf('Missionen')).toBeLessThan(pages.indexOf('Shop'))
-    await expect(page.locator('[data-page="Dashboard"] [data-testid="flag-row"]').filter({ hasText: FLAG })).toBeVisible()
+    await expect(page.locator('[data-page="Shop"] [data-testid="flag-row"]').filter({ hasText: FLAG })).toBeVisible()
 
     // Suche + Seite
-    await page.getByTestId('flags-search').fill('bingo')
+    await page.getByTestId('flags-search').fill('year-review')
     await expect(page.getByTestId('flag-row')).toHaveCount(1)
-    await expect(page.getByTestId('flag-row')).toHaveAttribute('data-flag', 'missions.bingo')
+    await expect(page.getByTestId('flag-row')).toHaveAttribute('data-flag', 'portal.year-review')
     await expect(page.getByTestId('flags')).toContainText(/SCHALTER \(1 von \d+\)/)
     await page.getByTestId('flags-page').selectOption('Shop')
     await expect(page.getByTestId('flags-empty')).toBeVisible()
@@ -88,49 +86,46 @@ test.describe('Entwicklerportal › Feature-Schalter', () => {
     expect(keys).toEqual([...keys].sort())
   })
 
-  test('Tester sieht die Karte mit BETA und gibt Rückmeldung (FED-Ticket), ein Mitglied sieht nichts', async ({ browser }, info) => {
+  test('Tester und Superuser sehen die Beta, Rückmeldung wird ein FED-Ticket, ein Mitglied sieht nichts', async ({ page, browser }, info) => {
     test.skip(variantOf(info.project.name) !== 1, 'Schalter gelten global: nur im Desktop-Lauf')
-    const wish = `E2E-Kalenderwunsch ${who('flagtester', info).callsign}`
+    type Me = { features?: { on: string[], beta: string[] } }
 
+    // Tester: Schalter an und als BETA gekennzeichnet (die Einstellungen selbst sind nur für Superuser)
     const t = await browser.newPage()
     await login(t, 'flagtester', info)
-    // Die Karte erscheint nur mit offenen Tickets: eins anlegen
-    expect((await t.request.post('/api/wishes', { data: { kind: 'wish', title: wish, body: 'Probe für die Karte.' } })).status()).toBe(200)
-    await t.goto('/portal')
-    const card = t.getByTestId('dash-my-tickets')
-    await expect(card).toBeVisible()
-    await expect(card.getByTestId('dash-my-ticket').filter({ hasText: wish })).toBeVisible()
-    await expect(card.getByTestId('feature-beta')).toContainText('BETA')
+    const tf = ((await (await t.request.get('/api/auth/me')).json()) as Me).features
+    expect(tf?.on).toContain(FLAG)
+    expect(tf?.beta).toContain(FLAG)
 
-    await card.getByTestId('feature-beta-feedback').click()
-    const dialog = t.getByTestId('feature-feedback-dialog')
-    await expect(dialog).toContainText('Dashboard: Meine Tickets')
-    await dialog.getByTestId('feature-feedback-title').fill('Karte gefällt')
-    await dialog.getByTestId('feature-feedback-body').fill('E2E-Probe: zeigt genau die offenen Tickets.')
+    // Superuser: Teil mit BETA, Rückmeldung über den Dialog
+    const token = Date.now().toString(36)
+    await login(page, 'flagger', info)
+    await page.goto('/portal/admin/credits')
+    const part = page.getByTestId('credits-rank-bonus')
+    await expect(part).toBeVisible()
+    await expect(part.getByTestId('feature-beta')).toContainText('BETA')
+    await part.getByTestId('feature-beta-feedback').click()
+    const dialog = page.getByTestId('feature-feedback-dialog')
+    await expect(dialog).toContainText('Credits: Rang-Zuschlag')
+    await dialog.getByTestId('feature-feedback-title').fill('Stufen verständlich')
+    await dialog.getByTestId('feature-feedback-body').fill(`E2E-Probe ${token}: Stufen lassen sich gut anlegen.`)
     await dialog.getByTestId('feature-feedback-submit').click()
-    await expect(t.getByText(/als FED-\d+ angekommen/).first()).toBeVisible()
+    await expect(page.getByText(/als FED-\d+ angekommen/).first()).toBeVisible()
     await expect(dialog).toHaveCount(0)
 
     // Das Ticket: Art Feedback, Bezug auf den Schalter
-    const mine = (await (await t.request.get('/api/wishes')).json()) as { wishes: { key: string, kind: string, title: string, body: string }[] }
-    const fed = mine.wishes.find(w => w.kind === 'feedback')
+    const mine = (await (await page.request.get('/api/wishes')).json()) as { wishes: { key: string, kind: string, title: string, body: string }[] }
+    const fed = mine.wishes.find(w => w.kind === 'feedback' && w.body.includes(token))
     expect(fed?.key).toMatch(/^FED-\d+$/)
-    expect(fed?.title).toBe('Beta Dashboard: Meine Tickets: Karte gefällt')
+    expect(fed?.title).toBe('Beta Credits: Rang-Zuschlag: Stufen verständlich')
     expect(fed?.body).toContain(`Feature-Schalter ${FLAG}`)
-    await t.reload()
-    await expect(card.getByTestId('dash-my-ticket').filter({ hasText: fed!.key })).toBeVisible()
 
-    // Mitglied ohne Tester-Liste: keine Karte, kein BETA, der Server verweigert auch direkt
+    // Mitglied ohne Tester-Liste: Schalter aus, keine Rückmeldung möglich
     const m = await browser.newPage()
     await login(m, 'flagmember', info)
-    expect((await m.request.post('/api/wishes', { data: { kind: 'wish', title: `E2E-Wunsch ${who('flagmember', info).callsign}`, body: 'Probe.' } })).status()).toBe(200)
-    await m.goto('/portal')
-    await expect(m.getByTestId('dash-timeline')).toBeVisible()
-    await expect(m.getByTestId('dash-my-tickets')).toHaveCount(0)
-    await expect(m.getByTestId('feature-beta')).toHaveCount(0)
-    expect((await m.request.get('/api/wishes/open')).status()).toBe(404)
+    const mf = ((await (await m.request.get('/api/auth/me')).json()) as Me).features
+    expect(mf?.on ?? []).not.toContain(FLAG)
     expect((await m.request.post('/api/features/feedback', { data: { flag: FLAG, title: 'Darf nicht', body: 'Probe.' } })).status()).toBe(403)
-    expect((await t.request.get('/api/wishes/open')).status()).toBe(200)
   })
 
   test('Ohne Superuser keine Verwaltung (403)', async ({ page }, info) => {

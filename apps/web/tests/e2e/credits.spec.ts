@@ -2,7 +2,7 @@ import { crc32, deflateSync } from 'node:zlib'
 import { expect, type Page, test } from '@playwright/test'
 import { eq, inArray, like, schema as s } from '@eudef/db'
 import type { ProductDraft } from '@eudef/domain'
-import { login, reset } from './support/login.ts'
+import { login, openNav, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
@@ -121,6 +121,8 @@ test.describe('Credits', () => {
       // Kopfleiste → Kontoauszug
       await page.goto('/portal')
       await expect(page.getByTestId('credits-balance-value')).toHaveText('50')
+      // Handy: Kontostand steht im Schnellzugriff oben in der Navigation
+      await openNav(page)
       await page.getByTestId('credits-balance').click()
       await expect(page).toHaveURL(/\/portal\/bibliothek\?reiter=konto/)
       await expect(page.getByTestId('credits-available')).toContainText('50')

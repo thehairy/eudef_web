@@ -76,7 +76,7 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
     data-testid="briefing-map"
   >
     <template #head>
-      <span class="flex flex-wrap items-center gap-2"><EuLabel>LAGEKARTE</EuLabel><FeatureBeta flag="briefing.tacmap" /></span>
+      <EuLabel>LAGEKARTE</EuLabel>
     </template>
     <div class="flex flex-col gap-3 px-4 py-3">
       <div

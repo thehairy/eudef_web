@@ -3,7 +3,7 @@
  * Portal-Layout wie in der Demo (Panel.dc.html): Sidebar 248px (ab 900px sticky), Inhalt daneben.
  * Unter 900px (Handy, schmales Tablet): Kopfleiste mit Logo und Menüknopf, die Navigation ist eingeklappt
  * und fährt bei Bedarf von links herein. Sie schließt sich beim Seitenwechsel, mit Esc und per Tipp daneben.
- * Feature-Schalter portal.mobilehead: oben nur Emblem, Titel, Glocke und Menü; die übrigen Knöpfe stehen als Schnellzugriff
+ * Auf dem Handy stehen oben nur Emblem, Titel, Glocke und Menü; die übrigen Knöpfe stehen als Schnellzugriff
  * oben in der Navigation (#mobile-quick, gefüllt von <PortalPage>), ein Punkt am Menüknopf meldet neue Tickets oder eine Störung.
  * Seitenkopf und Innenabstand liefert <PortalPage>. Die Middleware sorgt dafür, dass hier nur Angemeldete landen.
  */
@@ -19,13 +19,11 @@ const pwa = usePwa()
 const router = useRouter()
 const menuOpen = ref(false)
 const isMember = computed(() => me.value?.state === 'member')
-const mobileHead = useFeature('portal.mobilehead')
-const quick = computed(() => mobileHead.value && isMember.value)
 /* Punkt am Menüknopf: neue Tickets (Zahl lädt die Seitenleiste) oder Störung/Wartung (Daten des Statusknopfs, ohne eigene Abfrage) */
 const ticketCount = useState('portal-wish-count', () => 0)
 const { data: statusData } = useNuxtData<HeaderStatusInput>('status-summary')
 const menuAlert = computed(() => {
-  if (!quick.value) return ''
+  if (!isMember.value) return ''
   const parts: string[] = []
   if (ticketCount.value > 0) parts.push(`${ticketCount.value} neue Tickets`)
   const d = statusData.value
@@ -155,9 +153,9 @@ onBeforeUnmount(() => {
       data-testid="portal-side"
       @click="onSideClick"
     >
-      <!-- Handy (portal.mobilehead): Schnellzugriff mit Status, Entwickler, Wunsch, Feedback, Credits aus <PortalPage> -->
+      <!-- Handy: Schnellzugriff mit Status, Entwickler, Wunsch, Feedback, Credits aus <PortalPage> -->
       <section
-        v-if="quick"
+        v-if="isMember"
         class="min-[900px]:hidden"
         aria-label="Schnellzugriff"
         data-testid="mobile-quick"

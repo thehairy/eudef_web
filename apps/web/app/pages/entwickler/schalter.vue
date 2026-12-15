@@ -89,7 +89,7 @@ function resetFilters() {
   pageFilter.value = ''
 }
 const pageOptions = computed(() => {
-  const present = new Set((data.value?.flags ?? []).map(f => f.area))
+  const present = new Set<string>((data.value?.flags ?? []).map(f => f.area))
   return FEATURE_PAGES.filter(p => present.has(p)).map(p => ({ value: p, label: `${p} (${data.value!.flags.filter(f => f.area === p).length})` }))
 })
 const groups = computed(() => featureListView(data.value?.flags ?? [], {

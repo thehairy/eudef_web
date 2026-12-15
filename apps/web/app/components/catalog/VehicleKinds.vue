@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Missionen › Karten & Loadouts › Fahrzeugarten (Schalter catalog.vehicle-kinds): Arten umbenennen, anlegen, sortieren,
+ * Missionen › Karten & Loadouts › Fahrzeugarten: Arten umbenennen, anlegen, sortieren,
  * löschen (nur ohne Fahrzeuge im Katalog) und je Art ein Platzhalterbild für Fahrzeuge ohne eigenes Bild.
  */
 import type { VehicleKindView } from '@eudef/domain'

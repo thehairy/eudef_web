@@ -147,8 +147,6 @@ const head = computed(() => {
       : { text: 'Gerade ist kein Einsatz geplant.', right: '' }
   }
 })
-/* Feature-Schalter (07) dashboard.who: „Wer ist da“ ausblendbar */
-const whoOn = useFeature('dashboard.who')
 </script>
 
 <template>
@@ -418,10 +416,7 @@ const whoOn = useFeature('dashboard.who')
             </p>
           </div>
         </section>
-        <div
-          v-if="whoOn"
-          class="bg-surface-200 px-5 py-4"
-        >
+        <div class="bg-surface-200 px-5 py-4">
           <DashboardWhoIsHere />
         </div>
       </div>

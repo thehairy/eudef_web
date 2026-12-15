@@ -207,19 +207,16 @@ test.describe('Fahrzeugarten selbst pflegen', () => {
 
   test('Art anlegen, Platzhalter hochladen, im Katalog nutzen, umbenennen, erst ungenutzt löschen', async ({ page }, info) => {
     const v = variantOf(info.project.name)
-    const me = await reset('kindkeeper', info)
+    await reset('kindkeeper', info)
     const art = `E2E-Art-${v} Raupe`
     const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
       await db.delete(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-FzA-${v}-%`))
       await db.delete(s.catalogVehicleKind).where(like(s.catalogVehicleKind.name, `E2E-Art-${v}%`))
-      await db.insert(s.featureFlag).values({ key: 'catalog.vehicle-kinds', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
-      await db.insert(s.featureTester).values({ memberId: me.memberId! }).onDuplicateKeyUpdate({ set: { memberId: me.memberId! } })
     }
     finally {
       await pool.end()
     }
-    await page.waitForTimeout(5_500)
     await login(page, 'kindkeeper', info)
     await page.goto('/portal/admin/katalog')
     const kinds = page.getByTestId('catalog-vehicle-kinds')

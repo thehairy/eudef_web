@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 
 /* Handy: Navigation eingeklappt hinter dem Menüknopf (Portal und öffentliche Seite) */
 test.describe('Navigation auf dem Handy', () => {
@@ -46,13 +46,17 @@ test.describe('Navigation auf dem Handy', () => {
     await expect(nav.getByRole('link', { name: /Mitglieder$/ })).toBeHidden()
   })
 
-  test('Portal: Titel, Feedback und Glocke in der Kopfleiste, Benachrichtigungen passen auf den Bildschirm', async ({ page }, info) => {
+  test('Portal: Titel und Glocke in der Kopfleiste, Feedback im Schnellzugriff, Benachrichtigungen passen auf den Bildschirm', async ({ page }, info) => {
     test.skip(!hasDb, 'braucht DATABASE_URL')
     await reset('active', info)
     await login(page, 'active', info)
     const bar = page.getByTestId('mobile-bar')
     await expect(bar.getByRole('heading', { name: 'Dashboard', level: 1 })).toBeVisible()
-    await expect(bar.getByTestId('feedback-button')).toBeVisible()
+    // Aufgeräumte Kopfleiste: Feedback & Co. stehen im Schnellzugriff oben in der Navigation
+    await expect(bar.getByTestId('feedback-button')).toHaveCount(0)
+    await openNav(page)
+    await expect(page.getByTestId('mobile-quick').getByTestId('feedback-button')).toBeVisible()
+    await page.keyboard.press('Escape')
     const bell = bar.getByTestId('notification-bell')
     await expect(bell).toBeVisible()
     await expect(page.getByTestId('mobile-head').getByTestId('countdown')).toBeVisible()
