@@ -2,11 +2,11 @@ import { mkdirSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
 import { eq, like, schema as s } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
- * Wunschwand (WUN-51, Feature-Schalter portal.wunschwand, hier auf „Alle“): ein Mitglied schreibt über den Kopf-Knopf
+ * Wunschwand (WUN-51): ein Mitglied schreibt über den Kopf-Knopf
  * „Wunsch“ einen anonymen Wunsch, die Verwaltung (Recht „Wunschwand verwalten“, kein Superuser) sieht den Namen, gibt +1,
  * kommentiert und setzt Stand + Antwort. Das Mitglied sieht die Antwort, die Pinnwand und auf dem Dashboard die Karte
  * „Gerade gewünscht“. Die Einstellungen sind global,
@@ -33,26 +33,19 @@ test.describe('Wunschwand', () => {
     try {
       await db.delete(s.clanWish).where(like(s.clanWish.text, `E2E-Wunsch-${v}-%`))
       await db.delete(s.setting).where(eq(s.setting.key, 'clanWishes'))
-      // Feature-Schalter portal.wunschwand für alle (bleibt stehen: der Handy-Lauf läuft parallel)
-      await db.insert(s.featureFlag).values({ key: 'portal.wunschwand', stage: 'all', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'all' } })
     }
     finally {
       await pool.end()
     }
-    // der Server merkt sich die Schalter 5 s
-    await page.waitForTimeout(5_500)
     const fan = await reset('wallfan', info)
     await reset('wallboss', info)
 
     // Mitglied: Kopf-Knopf → Wunschwand mit Fokus in der Eingabe
     await login(page, 'wallfan', info)
     await page.goto('/portal/missionen')
-    if (v === 1) await page.getByTestId('clanwish-button').click()
-    else {
-      // Handy: Knopf ausgeblendet (volle Kopfleiste), Einstieg über Menü/Dashboard
-      await expect(page.getByTestId('clanwish-button')).toBeHidden()
-      await page.goto('/portal/wunschwand?neu')
-    }
+    // Handy: der Knopf steht im Schnellzugriff oben in der Navigation
+    await openNav(page)
+    await page.getByTestId('clanwish-button').click()
     // ?neu öffnet den Dialog „Neuer Wunsch“ mit Fokus in der Eingabe
     const compose = page.getByTestId('clanwish-compose-dialog')
     await expect(compose.getByTestId('clanwish-text')).toBeFocused()

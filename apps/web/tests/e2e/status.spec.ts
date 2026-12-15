@@ -4,7 +4,7 @@ import { eq, like, schema as s } from '@eudef/db'
 import { STATUS_SETTING } from '@eudef/domain'
 import { startFakeA2s } from './support/fake-a2s.ts'
 import { variantOf } from './support/fixtures.ts'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
@@ -109,6 +109,8 @@ test.describe('Serverstatus', () => {
         await expect(head).toHaveAttribute('data-state', 'planned')
         await expect(head).toContainText(/Wartung (heute|morgen) \d\d:\d\d/)
         await shot(p2, 'dashboard')
+        // Handy: Statusknopf steht im Schnellzugriff oben in der Navigation
+        await openNav(p2)
         await head.click()
         await expect(p2).toHaveURL(/\/portal\/status$/)
 

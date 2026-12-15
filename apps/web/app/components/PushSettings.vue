@@ -99,7 +99,7 @@ async function install() {
     data-testid="push-settings"
   >
     <EuCardHead>
-      <span class="flex flex-wrap items-center gap-2"><EuLabel>APP &amp; PUSH</EuLabel><FeatureBeta flag="account.push" /></span><span class="text-ink-muted text-[12px]">dieses Gerät</span>
+      <EuLabel>APP &amp; PUSH</EuLabel><span class="text-ink-muted text-[12px]">dieses Gerät</span>
     </EuCardHead>
     <div class="flex flex-col gap-2.5 px-5 py-3.5 text-[14px]">
       <!-- Installieren -->

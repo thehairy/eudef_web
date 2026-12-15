@@ -134,10 +134,8 @@ async function withdrawDeletion() {
     deleteBusy.value = false
   }
 }
-/* Feature-Schalter (07): Push und Bingo im Konto ausblendbar */
-const pushOn = useFeature('account.push')
+/* Feature-Schalter (07): Steam-Verknüpfung im Konto ausblendbar */
 const steamOn = useFeature('shop.arsenal')
-const bingoOn = useFeature('missions.bingo')
 </script>
 
 <template>
@@ -277,9 +275,9 @@ const bingoOn = useFeature('missions.bingo')
           </div>
         </EuCard>
 
-        <PushSettings v-if="!discharged && pushOn" />
+        <PushSettings v-if="!discharged" />
 
-        <BingoAccountCard v-if="!discharged && bingoOn" />
+        <BingoAccountCard v-if="!discharged" />
 
         <EuCard
           v-if="!discharged"

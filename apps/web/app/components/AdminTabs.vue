@@ -8,12 +8,10 @@ import { type AdminGroupKey, adminAreas, type PermissionKey } from '@eudef/domai
 
 const props = defineProps<{ group: AdminGroupKey, current: string }>()
 const { me } = useAuth()
-/* Reiter hinter einem Feature-Schalter: nur zeigen, wenn der Schalter für die Person gilt */
-const wallOn = useFeature('portal.wunschwand')
 const member = computed(() => (me.value && 'member' in me.value ? me.value.member : null))
 const tabs = computed(() => {
   const m = member.value
-  return m ? adminAreas(m.permissions as PermissionKey[], m.isSuperuser, props.group).filter(a => a.key !== 'wunschwand' || wallOn.value) : []
+  return m ? adminAreas(m.permissions as PermissionKey[], m.isSuperuser, props.group) : []
 })
 </script>
 

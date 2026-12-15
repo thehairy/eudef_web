@@ -2,12 +2,11 @@
 /*
  * Dashboard-Karte der Wunschwand (WUN-51, Variante C): „Gerade gewünscht“ mit den drei meistunterstützten offenen
  * Wünschen (+1 direkt hier), Knopf „+ Wunsch“ für den Dialog und ein Hinweis, wenn die Leitung in den letzten
- * 14 Tagen auf eigene Wünsche geantwortet hat. Hinter dem Feature-Schalter portal.wunschwand.
+ * 14 Tagen auf eigene Wünsche geantwortet hat.
  */
 import { clanWishVariant } from '~/utils/clan-wishes'
 
-const on = useFeature('portal.wunschwand')
-const { data, refresh } = useFetch('/api/clan-wishes/top', { key: 'dash-clan-wishes', server: false, immediate: on.value })
+const { data, refresh } = useFetch('/api/clan-wishes/top', { key: 'dash-clan-wishes', server: false })
 const composing = ref(false)
 
 async function created(id: number) {
@@ -18,16 +17,15 @@ async function created(id: number) {
 
 <template>
   <EuCard
-    v-if="on && data"
+    v-if="data"
     aria-label="Wunschwand"
     class="flex flex-col gap-2.5 px-5 pt-3 pb-3.5"
     data-testid="dash-clanwish"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="flex flex-wrap items-center gap-2">
-        <EuLabel class="text-ink-muted">GERADE GEWÜNSCHT</EuLabel>
-        <FeatureBeta flag="portal.wunschwand" />
-      </span>
+      <EuLabel class="text-ink-muted">
+        GERADE GEWÜNSCHT
+      </EuLabel>
       <EuButton
         size="s"
         variant="secondary"

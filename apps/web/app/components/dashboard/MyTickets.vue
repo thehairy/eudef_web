@@ -1,28 +1,24 @@
 <script setup lang="ts">
 /*
- * Dashboard-Karte „Meine Tickets“ hinter dem Feature-Schalter dashboard.tickets (07 Feature-Schalter): die eigenen
- * offenen Tickets aus „Feedback & Wünsche“ mit Nummer, Titel und Stand, jeweils mit Sprung ins Ticket. Steht unter
- * „Wartet auf dich“ und nur, solange es offene Tickets gibt. Ohne Schalter fragt die Karte nichts ab (der Server
- * antwortet dann ohnehin 404).
+ * Dashboard-Karte „Meine Tickets“: die eigenen offenen Tickets aus „Feedback & Wünsche“ mit Nummer, Titel und Stand,
+ * jeweils mit Sprung ins Ticket. Steht unter „Wartet auf dich“ und nur, solange es offene Tickets gibt.
  */
 import { wishKeyClass, WISH_STATUS_LABEL, wishStatusVariant } from '~/utils/wishes'
 
-const on = useFeature('dashboard.tickets')
-const { data } = useFetch('/api/wishes/open', { key: 'dash-my-tickets', server: false, immediate: on.value })
+const { data } = useFetch('/api/wishes/open', { key: 'dash-my-tickets', server: false })
 </script>
 
 <template>
   <EuCard
-    v-if="on && data?.tickets.length"
+    v-if="data?.tickets.length"
     aria-label="Meine Tickets"
     class="flex flex-col gap-2 px-5 pt-3 pb-3.5"
     data-testid="dash-my-tickets"
   >
     <div class="flex flex-wrap items-center justify-between gap-2">
-      <span class="flex flex-wrap items-center gap-2">
-        <EuLabel class="text-ink-muted">MEINE TICKETS</EuLabel>
-        <FeatureBeta flag="dashboard.tickets" />
-      </span>
+      <EuLabel class="text-ink-muted">
+        MEINE TICKETS
+      </EuLabel>
       <NuxtLink
         to="/portal/feedback"
         class="font-mono text-[11px] tracking-[0.08em] text-accent-text no-underline"

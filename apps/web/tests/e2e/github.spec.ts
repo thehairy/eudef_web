@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { eq, inArray, like, schema } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
-import { hasDb, login, reset } from './support/login.ts'
+import { hasDb, login, openNav, reset } from './support/login.ts'
 import { openDb } from './support/seed.ts'
 
 /**
@@ -33,20 +33,19 @@ test.describe('Entwicklerportal › GitHub', () => {
     await page.goto('/portal/changelog')
     // Im Einsatzportal steht der GitHub-Changelog nicht mehr, die Redaktion rückt auf 07.1
     await expect(page.getByRole('navigation', { name: 'Portal-Navigation' }).getByRole('link', { name: /GitHub/ })).toHaveCount(0)
+    // Handy: die Kopf-Knöpfe stehen im Schnellzugriff oben in der Navigation
+    await openNav(page)
     await page.getByTestId('dev-button').click()
     await expect(page).toHaveURL(/\/entwickler$/)
     await expect(page.getByRole('heading', { name: 'Übersicht' })).toBeVisible()
     await expect(page.getByTestId('dev-tile').filter({ hasText: 'GitHub' })).toBeVisible()
+    await openNav(page)
     await expect(page.getByTestId('dev-portal-button')).toBeVisible()
     // Feedback gibt es auch hier; es merkt sich die Entwicklerseite
     await expect(page.getByTestId('feedback-button')).toHaveAttribute('href', '/portal/feedback?von=/entwickler')
-    if (variantOf(info.project.name) === 1) {
-      await expect(page.getByTestId('portal-subtitle')).toHaveText('ENTWICKLERPORTAL')
-      await page.getByRole('navigation', { name: 'Entwicklerportal-Navigation' }).getByRole('link', { name: /GitHub/ }).click()
-    }
-    else {
-      await page.getByTestId('dev-tile').filter({ hasText: 'GitHub' }).click()
-    }
+    if (variantOf(info.project.name) === 1) await expect(page.getByTestId('portal-subtitle')).toHaveText('ENTWICKLERPORTAL')
+    // Navigation ist offen (Handy) bzw. immer sichtbar (Desktop)
+    await page.getByRole('navigation', { name: 'Entwicklerportal-Navigation' }).getByRole('link', { name: /GitHub/ }).click()
     await expect(page).toHaveURL(/\/entwickler\/github$/)
 
     // Nicht gemergte PRs erscheinen nicht, jeder Tag eine Gruppe
@@ -314,6 +313,7 @@ test.describe('Entwicklerportal › GitHub', () => {
     await reset('bystander', info)
     await login(page, 'bystander', info)
     await page.goto('/portal/changelog')
+    await openNav(page)
     await expect(page.getByTestId('feedback-button')).toBeVisible()
     await expect(page.getByTestId('dev-button')).toHaveCount(0)
     await page.goto('/entwickler/github')
