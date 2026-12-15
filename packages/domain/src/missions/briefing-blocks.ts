@@ -35,7 +35,11 @@ export type GoalKind = 'haupt' | 'neben' | 'bonus'
 export type RoeStatus = 'frei' | 'eng' | 'halt'
 export type NoteLevel = 'info' | 'wichtig' | 'gefahr'
 
-/** Fahrzeugarten im Katalog und für Freitext-Fahrzeuge (WUN-59) */
+/**
+ * Eingebaute Fahrzeugarten (WUN-59): Startbestand der Tabelle catalog_vehicle_kind und Schlüssel der gezeichneten
+ * Motive. Admins pflegen die Arten selbst (umbenennen, neue Arten, eigenes Platzhalterbild); Namen kommen dann aus dem
+ * Katalog, diese Liste ist nur noch Rückfall.
+ */
 export const VEHICLE_KINDS = {
   rad: 'Radfahrzeug',
   kette: 'Kettenfahrzeug',
@@ -45,8 +49,27 @@ export const VEHICLE_KINDS = {
   geschuetz: 'Geschütz / Statisch',
   drohne: 'Drohne',
 } as const
-export type VehicleKind = keyof typeof VEHICLE_KINDS
-export const isVehicleKind = (v: unknown): v is VehicleKind => typeof v === 'string' && v in VEHICLE_KINDS
+/** Schlüssel einer Fahrzeugart: eingebaut (VEHICLE_KINDS) oder selbst angelegt (Kleinbuchstaben, Ziffern, -) */
+export type VehicleKind = string
+export type BuiltinVehicleKind = keyof typeof VEHICLE_KINDS
+export const VEHICLE_KIND_KEY = /^[a-z0-9][a-z0-9-]{0,15}$/
+export const isVehicleKind = (v: unknown): v is VehicleKind => typeof v === 'string' && VEHICLE_KIND_KEY.test(v)
+export const isBuiltinVehicleKind = (v: unknown): v is BuiltinVehicleKind => typeof v === 'string' && Object.hasOwn(VEHICLE_KINDS, v)
+
+/** Schlüssel aus einem Namen: „Schwerer Transporter“ → „schwerer-transpo“ (Umlaute ausgeschrieben) */
+export function vehicleKindKey(name: string): string {
+  const k = name.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')
+    .replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 16).replace(/-+$/, '')
+  return k || 'art'
+}
+
+/** Fahrzeugart, wie das Portal sie anzeigt */
+export interface VehicleKindView { key: VehicleKind, name: string, image: string | null, used?: number }
+
+/** Name einer Art aus der gepflegten Liste; Rückfall eingebauter Name, sonst der Schlüssel */
+export function vehicleKindName(key: string, kinds: readonly Pick<VehicleKindView, 'key' | 'name'>[] = []): string {
+  return kinds.find(k => k.key === key)?.name ?? (isBuiltinVehicleKind(key) ? VEHICLE_KINDS[key] : key)
+}
 
 /**
  * Fahrzeug im Briefing: aus dem Katalog (`vid`) oder Freitext (`name` + `kind`). `assign` = Team-Kennung oder „pool“

@@ -141,6 +141,13 @@ export const FEATURE_FLAGS = [
     defaultStage: 'off',
   },
   {
+    key: 'catalog.vehicle-kinds',
+    title: 'Fahrzeugarten selbst pflegen',
+    description: 'Unter Missionen › Karten & Loadouts › Fahrzeuge die Karte „Fahrzeugarten“: Arten umbenennen, neue anlegen, sortieren, löschen (nur ungenutzte) und je Art ein eigenes Platzhalterbild hochladen, das Fahrzeuge ohne eigenes Bild im Katalog und im Briefing zeigen. Aus: Karte ausgeblendet, die sieben eingebauten Arten bleiben wie gepflegt; schon gesetzte Platzhalter und neue Arten bleiben sichtbar.',
+    area: 'Missionen',
+    defaultStage: 'off',
+  },
+  {
     key: 'arsenal.tables',
     title: 'Arsenal: Waffenklassen, Itemklassen und Arsenale als Tabellen',
     description: 'Neue Struktur der Arma-DB (Wunsch 14.12.2026): drei Tabellen Waffenklassen, Itemklassen und Arsenal statt zehn Tabellen je Waffenklasse, dazu Rang_Zahl_Custom in der Nutzertabelle. Schaltet unter Adminpanel › Missionen › Arsenal die Umstellung (Superuser, kopiert die alten Tabellen und vergleicht) und die neuen Reiter frei. Nach der Umstellung gelten die neuen Reiter für alle mit Arsenal-Rechten, unabhängig vom Schalter. Das Arsenal-Script liest die neuen Tabellen erst, wenn es angepasst ist.',
