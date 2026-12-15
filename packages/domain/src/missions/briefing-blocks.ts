@@ -1,4 +1,5 @@
-import { type BriefingLink, type BriefingPhase, READING_MAX_LINKS, readingLinkError } from './briefing.ts'
+import type { BriefingPhase } from './briefing.ts'
+import { type BriefingLink, READING_MAX_LINKS, readingLinkError } from './briefing-reading.ts'
 import type { EventType } from './event.ts'
 import { normalizeMapPhase } from './tacmap.ts'
 
