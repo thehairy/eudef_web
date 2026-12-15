@@ -1,9 +1,10 @@
 <script setup lang="ts">
 /*
  * Arsenal › Nutzer: die Nutzertabelle der Arma-DB, wie das Script sie liest. Rang und Rang_Zahl schreibt der Abgleich
- * für Mitglieder mit Steam-Verknüpfung; von Hand lässt sich nur die Zeile _SP_PLAYER_ (Editor, Einzelspieler) ändern.
- * Neue Struktur: Rang_Zahl_Custom (0–20 oder leer) je Zeile von Hand; der Abgleich fasst sie nie an. Spalte „Wirksam“
- * zeigt, was das Script nehmen soll: Custom, wenn gesetzt, sonst Rang_Zahl (IFNULL(Rang_Zahl_Custom, Rang_Zahl)).
+ * für Mitglieder mit Steam-Verknüpfung; _SP_PLAYER_ (Editor, Einzelspieler) hat ein eigenes Feld.
+ * Neue Struktur (Wunsch 15.12.2026): Rang_Zahl je Zeile von Hand setzen, das setzt den Haken Rang_Zahl_Custom. Mit
+ * Haken ändert kein Abgleich Rang_Zahl; Haken weg = beim nächsten Abgleich wieder der Portal-Rang. Das Script liest
+ * nur Rang_Zahl.
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
@@ -19,6 +20,8 @@ watch(search, (v) => {
 })
 const query = computed(() => ({ q: term.value || undefined }))
 const { data, error, refresh } = await useFetch('/api/admin/arsenal/users', { query, watch: [query] })
+const flag = computed(() => data.value?.customKind === 'flag')
+const oldCustom = computed(() => !!data.value?.customKind && data.value.customKind !== 'flag')
 
 const sp = ref<number | string>(0)
 watch(() => data.value?.rows.find(r => r.sp)?.rangZahl, (v) => {
@@ -40,29 +43,41 @@ async function saveSp() {
   }
 }
 
-// Rang_Zahl_Custom: eine Zeile zur Zeit bearbeiten, leer = kein eigener Wert
-const customId = ref<number | null>(null)
-const customValue = ref<number | string>('')
-function editCustom(r: { id: number, rangZahlCustom: number | null }) {
-  customId.value = r.id
-  customValue.value = r.rangZahlCustom ?? ''
-}
-async function saveCustom() {
-  if (customId.value === null) return
-  const raw = String(customValue.value).trim()
+async function patchRow(id: number, body: { rangZahl?: number, custom?: boolean }, done: string) {
   busy.value = true
   try {
-    await $fetch(`/api/admin/arsenal/users/${customId.value}`, { method: 'PATCH', body: { rangZahlCustom: raw === '' ? null : Number(raw) } })
-    toast.add({ title: raw === '' ? 'Rang_Zahl_Custom entfernt, wirksam ist wieder Rang_Zahl.' : `Rang_Zahl_Custom ist jetzt ${Number(raw)}. Der Abgleich lässt den Wert stehen.`, color: 'success' })
-    customId.value = null
+    await $fetch(`/api/admin/arsenal/users/${id}`, { method: 'PATCH', body })
+    toast.add({ title: done, color: 'success' })
     await refresh()
+    return true
   }
   catch (e) {
     toast.add({ title: apiError(e).message, color: 'error' })
+    return false
   }
   finally {
     busy.value = false
   }
+}
+
+// Rang_Zahl von Hand: eine Zeile zur Zeit, Speichern setzt den Haken Custom
+const editId = ref<number | null>(null)
+const editValue = ref<number | string>('')
+function editRank(r: { id: number, rangZahl: number | null }) {
+  editId.value = r.id
+  editValue.value = r.rangZahl ?? 0
+}
+async function saveRank() {
+  if (editId.value === null) return
+  const n = Number(editValue.value)
+  if (await patchRow(editId.value, { rangZahl: n }, `Rang_Zahl ist jetzt ${n}, Haken Custom gesetzt. Der Abgleich lässt den Wert stehen.`)) editId.value = null
+}
+async function toggleCustom(r: { id: number }, box: HTMLInputElement) {
+  const on = box.checked
+  const ok = await patchRow(r.id, { custom: on }, on
+    ? 'Custom gesetzt: Der Abgleich lässt Rang_Zahl stehen.'
+    : 'Custom entfernt: Beim nächsten Abgleich gilt wieder der Portal-Rang.')
+  if (!ok) box.checked = !on
 }
 </script>
 
@@ -78,13 +93,23 @@ async function saveCustom() {
     </EuNotice>
     <template v-else-if="data">
       <EuNotice
-        v-if="data.custom"
+        v-if="flag"
         variant="info"
         data-testid="arsenal-users-custom-note"
       >
-        <b class="text-ink">Rang_Zahl_Custom</b> setzt ihr hier (oder im Entwicklerportal › Datenbank). Der Abgleich schreibt nur
-        <b class="text-ink">Rang</b> und <b class="text-ink">Rang_Zahl</b> und fasst Rang_Zahl_Custom nie an. Ist Custom gesetzt,
-        gilt im Spiel Custom, sonst Rang_Zahl (Spalte <b class="text-ink">Wirksam</b>). Leeren heißt: zurück zum Portal-Rang.
+        <b class="text-ink">Rang_Zahl</b> lässt sich je Zeile von Hand setzen, das setzt den Haken
+        <b class="text-ink">Custom</b> (Spalte Rang_Zahl_Custom). Mit Haken ändert der Abgleich Rang_Zahl nicht mehr, Rang
+        schon. Haken weg: Beim nächsten Abgleich gilt wieder der Portal-Rang, ohne Portal-Konto setzt der nächtliche
+        Abgleich 0. Das Arsenal-Script liest nur Rang_Zahl.
+      </EuNotice>
+      <EuNotice
+        v-else-if="oldCustom"
+        variant="warn"
+        title="Rang_Zahl_Custom ist noch keine Haken-Spalte"
+        data-testid="arsenal-users-custom-old"
+      >
+        Unter <b class="text-ink">Verbindung &amp; Abgleich › Tabellen einrichten</b> wird sie zum Haken: Gesetzte Werte
+        wandern nach Rang_Zahl und bekommen den Haken. Bis dahin lässt sich Rang_Zahl hier nicht von Hand setzen.
       </EuNotice>
       <div class="flex flex-wrap items-end gap-3">
         <EuField
@@ -121,18 +146,11 @@ async function saveCustom() {
                   Rang_Zahl
                 </th>
                 <th
-                  v-if="data.custom"
+                  v-if="flag"
                   class="px-3 py-2.5 font-medium"
-                  title="Eigene Rangzahl für das Arsenal-Script, 0–20 oder leer. Das Portal speichert sie nur, der Abgleich ändert sie nie."
+                  title="Rang_Zahl_Custom: Rang_Zahl steht von Hand, der Abgleich lässt sie stehen"
                 >
-                  Rang_Zahl_Custom
-                </th>
-                <th
-                  v-if="data.custom"
-                  class="px-3 py-2.5 font-medium"
-                  title="Diesen Wert soll das Script nehmen: Custom, wenn gesetzt, sonst Rang_Zahl"
-                >
-                  Wirksam
+                  Custom
                 </th>
                 <th class="px-4 py-2.5 font-medium">
                   Letzter Login
@@ -200,85 +218,83 @@ async function saveCustom() {
                       Speichern
                     </EuButton>
                   </form>
-                  <span v-else>{{ r.rangZahl ?? '–' }}</span>
-                </td>
-                <td
-                  v-if="data.custom"
-                  class="px-3 py-1.5"
-                >
                   <form
-                    v-if="customId === r.id"
+                    v-else-if="editId === r.id"
                     class="flex items-center gap-1.5"
-                    @submit.prevent="saveCustom"
-                    @keydown.esc="customId = null"
+                    @submit.prevent="saveRank"
+                    @keydown.esc="editId = null"
                   >
                     <EuInput
-                      v-model="customValue"
+                      v-model="editValue"
                       type="number"
                       min="0"
                       max="20"
+                      required
                       size="s"
                       class="w-20"
-                      placeholder="leer"
-                      aria-label="Rang_Zahl_Custom"
-                      data-testid="arsenal-custom-input"
+                      aria-label="Rang_Zahl"
+                      data-testid="arsenal-rank-input"
                     />
                     <EuButton
                       type="submit"
                       size="s"
-                      :disabled="busy"
-                      data-testid="arsenal-custom-save"
+                      :disabled="busy || editValue === ''"
+                      data-testid="arsenal-rank-save"
                     >
                       Speichern
                     </EuButton>
                     <EuButton
-                      v-if="r.rangZahlCustom !== null"
                       size="s"
                       variant="ghost"
-                      :disabled="busy"
-                      data-testid="arsenal-custom-clear"
-                      @click="customValue = ''; saveCustom()"
-                    >
-                      Leeren
-                    </EuButton>
-                    <EuButton
-                      size="s"
-                      variant="ghost"
-                      @click="customId = null"
+                      @click="editId = null"
                     >
                       Abbrechen
                     </EuButton>
                   </form>
                   <button
-                    v-else-if="canEdit"
+                    v-else-if="canEdit && flag && !r.sp"
                     type="button"
                     class="min-w-12 cursor-pointer rounded-sm border border-dashed border-transparent px-1.5 py-0.5 text-left font-mono hover:border-line-strong"
-                    :class="r.rangZahlCustom === null ? 'text-ink-muted' : 'text-ink'"
-                    title="Rang_Zahl_Custom setzen (0–20, leer = keine)"
-                    data-testid="arsenal-custom-edit"
-                    @click="editCustom(r)"
+                    title="Rang_Zahl von Hand setzen (0–20, setzt Custom)"
+                    data-testid="arsenal-rank-edit"
+                    @click="editRank(r)"
                   >
-                    {{ r.rangZahlCustom ?? '–' }}
+                    {{ r.rangZahl ?? '–' }}
                   </button>
                   <span
                     v-else
                     class="font-mono"
-                  >{{ r.rangZahlCustom ?? '–' }}</span>
+                  >{{ r.rangZahl ?? '–' }}</span>
                 </td>
                 <td
-                  v-if="data.custom"
-                  class="px-3 py-2 whitespace-nowrap"
-                  data-testid="arsenal-user-effective"
+                  v-if="flag"
+                  class="px-3 py-1.5"
+                  data-testid="arsenal-user-custom"
                 >
-                  <span class="font-mono text-ink">{{ r.rangZahlCustom ?? r.rangZahl ?? '–' }}</span>
+                  <span
+                    v-if="r.sp"
+                    class="text-ink-muted"
+                    title="_SP_PLAYER_ fasst der Abgleich ohnehin nicht an"
+                  >–</span>
+                  <EuCheck
+                    v-else-if="canEdit"
+                    :checked="r.custom"
+                    :disabled="busy"
+                    aria-label="Custom: Rang_Zahl von Hand"
+                    data-testid="arsenal-custom-check"
+                    @change="toggleCustom(r, $event.target as HTMLInputElement)"
+                  />
                   <EuChip
-                    v-if="r.rangZahlCustom !== null"
+                    v-else-if="r.custom"
                     variant="gold"
                     size="s"
-                    class="ml-1.5"
                   >
                     Custom
                   </EuChip>
+                  <span
+                    v-else
+                    class="text-ink-muted"
+                  >–</span>
                 </td>
                 <td class="px-4 py-2 text-ink-muted">
                   {{ r.letzterLogin ? fmtWhen(r.letzterLogin) : '–' }}

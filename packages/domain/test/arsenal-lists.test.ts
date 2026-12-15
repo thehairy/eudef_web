@@ -3,9 +3,9 @@ import { ARSENAL_DEFAULTS, arsenalSettingsFrom } from '../src/arsenal.ts'
 import {
   arsenalListTable, compareLegacy, isArsenalName, isArsenalListKind, legacyClassOf, legacyCopySql, legacyTables, rowsFromPaste,
 } from '../src/arsenal-lists.ts'
-import { armaKeyColumns, armaListsReady, armaManagedTables, armaSetupPlan, type ArmaTableInfo } from '../src/arsenal-setup.ts'
+import { armaKeyColumns, armaListsReady, armaManagedTables, armaSetupPlan, type ArmaTableInfo, arsenalCustomKind } from '../src/arsenal-setup.ts'
 
-const col = (name: string, columnType = 'varchar(255)', nullable = true) => ({ name, dataType: columnType.replace(/\(.*$/, ''), columnType, nullable })
+const col = (name: string, columnType = 'varchar(255)', nullable = true) => ({ name, dataType: columnType.replace(/[ (].*$/, ''), columnType, nullable })
 const ADMIN = ['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted'].map(c => col(c, 'int'))
 const table = (cols: ReturnType<typeof col>[], extra: Partial<ArmaTableInfo> = {}): ArmaTableInfo => ({ columns: [...ADMIN, ...cols], unique: [], duplicates: 0, maxLength: 0, ...extra })
 
@@ -65,7 +65,7 @@ describe('Arsenal › Übernahme aus den alten Tabellen', () => {
 })
 
 describe('Arsenal › Tabellen einrichten, Struktur v2', () => {
-  it('leere Datenbank: drei Tabellen, Spieler-Items, Nutzer mit Rang_Zahl_Custom, keine alten Tabellen', () => {
+  it('leere Datenbank: drei Tabellen, Spieler-Items, Nutzer mit Haken Rang_Zahl_Custom, keine alten Tabellen', () => {
     const plan = armaSetupPlan(new Map(), 'p_', 'v2')
     const tables = plan.steps.map(s => s.table)
     expect(tables).toContain('p_Waffenklassen')
@@ -80,7 +80,7 @@ describe('Arsenal › Tabellen einrichten, Struktur v2', () => {
     const loadouts = plan.steps.find(s => s.table === 'p_Arsenal')!.sql
     expect(loadouts).toContain('UNIQUE KEY `uq_item_id` (`Item_ID`)')
     expect(loadouts).toContain('`Zuordnung` TEXT NULL')
-    expect(plan.steps.find(s => s.table === 'p_Nutzer')!.sql).toContain('`Rang_Zahl_Custom` TINYINT UNSIGNED NULL')
+    expect(plan.steps.find(s => s.table === 'p_Nutzer')!.sql).toContain('`Rang_Zahl_Custom` TINYINT(1) NOT NULL DEFAULT 0')
     expect(plan.classesReady).toBe(true)
   })
   it('v1 bleibt wie bisher: alte Tabellen, keine neuen, kein Rang_Zahl_Custom', () => {
@@ -89,10 +89,49 @@ describe('Arsenal › Tabellen einrichten, Struktur v2', () => {
     expect(plan.steps.some(s => s.table === 'p_Waffenklassen')).toBe(false)
     expect(plan.steps.some(s => s.sql.includes('Rang_Zahl_Custom'))).toBe(false)
   })
-  it('bestehende Nutzertabelle bekommt nur Rang_Zahl_Custom dazu', () => {
-    const users = table([col('SteamID', 'varchar(32)'), col('Name', 'text'), col('Rang', 'varchar(16)'), col('Rang_Zahl', 'tinyint unsigned'), col('Letzter_Login', 'datetime'), col('Erstellt_von', 'text')], { unique: ['SteamID'] })
-    const plan = armaSetupPlan(new Map([['p_Nutzer', users]]), 'p_', 'v2')
-    expect(plan.steps.filter(s => s.table === 'p_Nutzer').map(s => s.sql)).toEqual(['ALTER TABLE `p_Nutzer` ADD COLUMN `Rang_Zahl_Custom` TINYINT UNSIGNED NULL'])
+  const USERS = [col('SteamID', 'varchar(32)'), col('Name', 'text'), col('Rang', 'varchar(16)'), col('Rang_Zahl', 'tinyint unsigned'), col('Letzter_Login', 'datetime'), col('Erstellt_von', 'text')]
+  const userSteps = (...extra: ReturnType<typeof col>[]) =>
+    armaSetupPlan(new Map([['p_Nutzer', table([...USERS, ...extra], { unique: ['SteamID'] })]]), 'p_', 'v2').steps.filter(s => s.table === 'p_Nutzer').map(s => s.sql)
+  it('bestehende Nutzertabelle bekommt nur den Haken Rang_Zahl_Custom dazu', () => {
+    expect(userSteps()).toEqual(['ALTER TABLE `p_Nutzer` ADD COLUMN `Rang_Zahl_Custom` TINYINT(1) NOT NULL DEFAULT 0'])
+  })
+  it('Haken schon da: nichts zu tun; leer erlaubt → 0 und NOT NULL', () => {
+    expect(userSteps(col('Rang_Zahl_Custom', 'tinyint(1)', false))).toEqual([])
+    expect(userSteps(col('Rang_Zahl_Custom', 'tinyint(1)', true))).toEqual([
+      'UPDATE `p_Nutzer` SET `Rang_Zahl_Custom` = 0 WHERE `Rang_Zahl_Custom` IS NULL',
+      'ALTER TABLE `p_Nutzer` MODIFY COLUMN `Rang_Zahl_Custom` TINYINT(1) NOT NULL DEFAULT 0',
+    ])
+  })
+  it('alte Zahl 0–20: Wert nach Rang_Zahl, Haken setzen, alte Spalte weg (auch nach Abbruch fortsetzbar)', () => {
+    const convert = [
+      'UPDATE `p_Nutzer` SET `Rang_Zahl` = `Rang_Zahl_Custom_alt`, `Rang_Zahl_Custom` = 1 WHERE `Rang_Zahl_Custom_alt` IS NOT NULL',
+      'ALTER TABLE `p_Nutzer` DROP COLUMN `Rang_Zahl_Custom_alt`',
+    ]
+    const add = 'ALTER TABLE `p_Nutzer` ADD COLUMN `Rang_Zahl_Custom` TINYINT(1) NOT NULL DEFAULT 0'
+    expect(userSteps(col('Rang_Zahl_Custom', 'tinyint unsigned'))).toEqual(['ALTER TABLE `p_Nutzer` RENAME COLUMN `Rang_Zahl_Custom` TO `Rang_Zahl_Custom_alt`', add, ...convert])
+    expect(userSteps(col('Rang_Zahl_Custom', 'tinyint(3) unsigned'))[0]).toContain('RENAME COLUMN')
+    // Nach dem Umbenennen abgebrochen / nach dem Anlegen abgebrochen
+    expect(userSteps(col('Rang_Zahl_Custom_alt', 'tinyint unsigned'))).toEqual([add, ...convert])
+    expect(userSteps(col('Rang_Zahl_Custom_alt', 'tinyint unsigned'), col('Rang_Zahl_Custom', 'tinyint(1)', false))).toEqual(convert)
+  })
+  it('von Hand als Text angelegt (z. B. „X“): Eintrag → Haken, Rang_Zahl bleibt', () => {
+    const sqls = userSteps(col('Rang_Zahl_Custom', 'varchar(1)'))
+    expect(sqls[0]).toBe('ALTER TABLE `p_Nutzer` RENAME COLUMN `Rang_Zahl_Custom` TO `Rang_Zahl_Custom_alt`')
+    expect(sqls[2]).toBe('UPDATE `p_Nutzer` SET `Rang_Zahl_Custom` = 1 WHERE `Rang_Zahl_Custom_alt` IS NOT NULL AND TRIM(`Rang_Zahl_Custom_alt`) NOT IN (\'\', \'0\')')
+    expect(sqls.some(s => s.includes('SET `Rang_Zahl` ='))).toBe(false)
+  })
+  it('unbekannter Typ: kein Schritt, Hinweis', () => {
+    const plan = armaSetupPlan(new Map([['p_Nutzer', table([...USERS, col('Rang_Zahl_Custom', 'datetime')], { unique: ['SteamID'] })]]), 'p_', 'v2')
+    expect(plan.steps.filter(s => s.table === 'p_Nutzer')).toEqual([])
+    expect(plan.notes.join(' ')).toContain('Rang_Zahl_Custom (datetime)')
+  })
+  it('Art der Spalte Rang_Zahl_Custom', () => {
+    expect(arsenalCustomKind(col('x', 'tinyint(1)'))).toBe('flag')
+    expect(arsenalCustomKind(col('x', 'tinyint(1) unsigned'))).toBe('flag')
+    expect(arsenalCustomKind(col('x', 'tinyint unsigned'))).toBe('number')
+    expect(arsenalCustomKind(col('x', 'tinyint(4)'))).toBe('number')
+    expect(arsenalCustomKind(col('x', 'varchar(1)'))).toBe('text')
+    expect(arsenalCustomKind(undefined)).toBeNull()
   })
   it('von Hand angelegte Tabelle (TEXT, ohne Schlüssel): umstellen, Schlüssel nur ohne Duplikate', () => {
     const nocodb = table([col('Klasse', 'text'), col('Waffe', 'text'), col('Beschreibung', 'text'), col('Stufe', 'tinyint unsigned')], { maxLengths: { Klasse: 10, Waffe: 40 } })

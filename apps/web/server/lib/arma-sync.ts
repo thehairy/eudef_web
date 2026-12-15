@@ -10,12 +10,14 @@
  *   Abstand (1, 2, 4 … 30 min) erneut versucht.
  * - Nächtlicher Abgleich (Job arma:reconcile): liest die Nutzertabelle, schreibt abweichende Ränge zurück, setzt Ränge
  *   unbekannter SteamIDs zurück (außer _SP_PLAYER_) und löscht abgelaufene Spieler-Items.
+ * - Haken Rang_Zahl_Custom (v2, seit 15.12.2026): Rang_Zahl dieser Zeile steht von Hand, kein Abgleich ändert sie
+ *   (Schreiben, Zurücksetzen, nächtlicher Abgleich). Rang (Kürzel) gleicht er weiter ab; Löschen (DSGVO) bleibt.
  * Einstellungen: setting `arsenal` (domain ArsenalSettings), Zustand: setting `arsenal.state`.
  */
 import { createDb, eq, inArray, schema as s } from '@eudef/db'
 import {
-  ARSENAL_SP_PLAYER, type ArmaAction, type ArmaHave, type ArmaSetupPlan, type ArmaTableInfo, armaKeyColumns,
-  armaManagedTables, armaRetryDelayMs, armaSetupPlan, armaSyncReady, armaWantOf, type ArsenalSettings, arsenalSettingsFrom, type ArsenalStructure, arsenalTable,
+  ARSENAL_CUSTOM_RANK_COLUMN, ARSENAL_SP_PLAYER, type ArmaAction, type ArmaHave, type ArmaSetupPlan, type ArmaTableInfo, armaKeyColumns,
+  armaManagedTables, armaRetryDelayMs, armaSetupPlan, armaSyncReady, armaWantOf, arsenalCustomKind, type ArsenalSettings, arsenalSettingsFrom, type ArsenalStructure, arsenalTable,
   arsenalUserTable, planArmaSync, rankNumberOf, rankLabelForArma, rankOrderKeys,
 } from '@eudef/domain'
 import { connectionUrls, listConnections } from './db-connections.ts'
@@ -239,14 +241,38 @@ export async function pendingArmaActions(db: Db, settings: ArsenalSettings, scop
 
 /* ------------------------------------------------------------------ Schreiben */
 
-interface TableCols { users: Set<string>, players: Set<string> }
+interface TableCols {
+  users: Set<string>
+  players: Set<string>
+  /** Nutzertabelle hat den Haken Rang_Zahl_Custom (TINYINT(1)); eine alte Zahlenspalte zählt nicht */
+  customFlag: boolean
+}
 
 async function tableCols(pool: ArmaPool, prefix: string): Promise<TableCols> {
-  const rows = await rowsOf<{ t: string, c: string }>(pool,
-    'SELECT TABLE_NAME AS t, COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)', [[arsenalUserTable(prefix), arsenalTable(prefix, 'Spieler')]])
-  const users = new Set(rows.filter(r => r.t === arsenalUserTable(prefix)).map(r => r.c))
+  const rows = await rowsOf<{ t: string, c: string, d: string, ct: string }>(pool,
+    'SELECT TABLE_NAME AS t, COLUMN_NAME AS c, DATA_TYPE AS d, COLUMN_TYPE AS ct FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN (?)', [[arsenalUserTable(prefix), arsenalTable(prefix, 'Spieler')]])
+  const userRows = rows.filter(r => r.t === arsenalUserTable(prefix))
+  const users = new Set(userRows.map(r => r.c))
   const players = new Set(rows.filter(r => r.t === arsenalTable(prefix, 'Spieler')).map(r => r.c))
-  return { users, players }
+  const custom = userRows.find(r => r.c === ARSENAL_CUSTOM_RANK_COLUMN)
+  return { users, players, customFlag: arsenalCustomKind(custom && { dataType: String(custom.d).toLowerCase(), columnType: String(custom.ct).toLowerCase() }) === 'flag' }
+}
+
+/** Spalten der Nutzertabelle mit Art von Rang_Zahl_Custom (Haken, alte Zahl …); null = Tabelle fehlt */
+export async function armaUserColumns(pool: ArmaPool, table: string) {
+  const rows = await rowsOf<{ c: string, d: string, ct: string }>(pool,
+    'SELECT COLUMN_NAME AS c, DATA_TYPE AS d, COLUMN_TYPE AS ct FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ?', [table])
+  if (!rows.length) return null
+  const custom = rows.find(r => r.c === ARSENAL_CUSTOM_RANK_COLUMN)
+  return {
+    names: rows.map(r => r.c),
+    customKind: arsenalCustomKind(custom && { dataType: String(custom.d).toLowerCase(), columnType: String(custom.ct).toLowerCase() }),
+  }
+}
+
+/** Ausdruck für Rang_Zahl beim Schreiben: mit Haken bleibt der Wert stehen */
+function rankNumberSet(cols: TableCols): string {
+  return cols.customFlag ? `${q('Rang_Zahl')} = IF(${q(ARSENAL_CUSTOM_RANK_COLUMN)} <> 0, ${q('Rang_Zahl')}, ?)` : `${q('Rang_Zahl')} = ?`
 }
 
 async function applyAction(pool: ArmaPool, prefix: string, cols: TableCols, a: ArmaAction) {
@@ -258,14 +284,14 @@ async function applyAction(pool: ArmaPool, prefix: string, cols: TableCols, a: A
       return
     }
     case 'reset':
-      await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${q('Rang_Zahl')} = 0 WHERE ${q('SteamID')} = ?`, [a.steamId])
+      await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [0, a.steamId])
       return
     case 'purge':
       await exec(pool, `DELETE FROM ${players} WHERE ${q('SteamID')} = ?`, [a.steamId])
       await exec(pool, `DELETE FROM ${users} WHERE ${q('SteamID')} = ?`, [a.steamId])
       return
     case 'write': {
-      const update = () => exec(pool, `UPDATE ${users} SET ${q('Rang')} = ?, ${q('Rang_Zahl')} = ? WHERE ${q('SteamID')} = ?`, [a.rang, a.rangZahl, a.steamId])
+      const update = () => exec(pool, `UPDATE ${users} SET ${q('Rang')} = ?, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [a.rang, a.rangZahl, a.steamId])
       const [found] = await rowsOf<{ id: number }>(pool, `SELECT 1 AS id FROM ${users} WHERE ${q('SteamID')} = ? LIMIT 1`, [a.steamId])
       if (found) return void await update()
       // Neue Zeile (Spieler war noch nie auf dem Server): Name = Callsign, bis das Script den Spielernamen schreibt
@@ -426,8 +452,10 @@ export async function runArmaReconcile(db: Db, env: ArmaEnv, now = new Date(), o
   if (!cols.users.has('Rang_Zahl') || !cols.players.has('SteamID')) return { ...res, skipped: 'not-ready' }
 
   const users = q(arsenalUserTable(settings.prefix))
-  const actual = await rowsOf<{ sid: string | null, rang: string | null, zahl: number | string | null }>(pool,
-    `SELECT ${q('SteamID')} AS sid, ${q('Rang')} AS rang, ${q('Rang_Zahl')} AS zahl FROM ${users}`)
+  const flag = cols.customFlag ? `, ${q(ARSENAL_CUSTOM_RANK_COLUMN)} AS custom` : ', 0 AS custom'
+  const actual = await rowsOf<{ sid: string | null, rang: string | null, zahl: number | string | null, custom: number | string | null }>(pool,
+    `SELECT ${q('SteamID')} AS sid, ${q('Rang')} AS rang, ${q('Rang_Zahl')} AS zahl${flag} FROM ${users}`)
+  const manual = (r: { custom: number | string | null }) => Number(r.custom ?? 0) !== 0
   const bySteam = new Map(actual.filter(r => r.sid).map(r => [String(r.sid), r]))
   const mirror = (await armaHaves(db)).filter(m => !opts.scope || opts.scope.includes(m.memberId))
   const known = new Set((await armaHaves(db)).map(m => m.steamId))
@@ -437,7 +465,8 @@ export async function runArmaReconcile(db: Db, env: ArmaEnv, now = new Date(), o
   for (const m of mirror) {
     const a = bySteam.get(m.steamId)
     const rang = a ? (a.rang === '' ? null : a.rang) : null
-    const zahl = a ? Number(a.zahl ?? 0) : -1
+    // Haken gesetzt: Rang_Zahl steht von Hand, im Spiegel bleibt der Portal-Wert (nur Rang zählt)
+    const zahl = a ? (manual(a) ? m.rangZahl : Number(a.zahl ?? 0)) : -1
     if (a && rang === m.rang && zahl === m.rangZahl) continue
     await db.update(s.armaPlayer).set({ rang, rangZahl: zahl }).where(eq(s.armaPlayer.memberId, m.memberId))
     res.rewritten++
@@ -445,8 +474,9 @@ export async function runArmaReconcile(db: Db, env: ArmaEnv, now = new Date(), o
   for (const r of actual) {
     const sid = r.sid ? String(r.sid) : ''
     if (!sid || sid === ARSENAL_SP_PLAYER || known.has(sid)) continue
-    if (Number(r.zahl ?? 0) === 0 && (r.rang === null || r.rang === '')) continue
-    await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${q('Rang_Zahl')} = 0 WHERE ${q('SteamID')} = ?`, [sid])
+    // Gäste ohne Portal-Konto mit Haken: Rang_Zahl von Hand bleibt, nur ein alter Rang wird geleert
+    if ((manual(r) || Number(r.zahl ?? 0) === 0) && (r.rang === null || r.rang === '')) continue
+    await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [0, sid])
     res.reset++
   }
   if (cols.players.has('Gueltig_bis')) {

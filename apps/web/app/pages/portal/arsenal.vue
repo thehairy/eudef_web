@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * 05.3 Arsenal (Schalter arsenal.roles, Wunsch 15.12.2026): Was bekommt wer im Arsenal? Eigener Rang mit Stufe
- * (Sonderstufe aus Rang_Zahl_Custom geht vor), eigene Rollen laut Slotfreigaben, „Für alle“, Suche „Wo gibt es …?“
+ * (Sonderstufe = Rang_Zahl von Hand mit Haken Rang_Zahl_Custom), eigene Rollen laut Slotfreigaben, „Für alle“, Suche „Wo gibt es …?“
  * über Waffen und Items, Rollen je Bereich mit ihren Klassen. Klick auf eine Rolle öffnet die Schublade mit den Waffen
  * je Stufe (gesperrte ausgegraut) und den Items. Nur zum Nachschauen; im Spiel zählt, was das Script liest.
  */
