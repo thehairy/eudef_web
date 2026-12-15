@@ -74,6 +74,45 @@ export function vehicleKindName(key: string, kinds: readonly Pick<VehicleKindVie
   return kinds.find(k => k.key === key)?.name ?? (isBuiltinVehicleKind(key) ? VEHICLE_KINDS[key] : key)
 }
 
+/** Bewaffnung eines Katalog-Fahrzeugs: höchstens so viele Einträge, je Eintrag so viele Zeichen */
+export const VEHICLE_ARMS_MAX = 20
+export const VEHICLE_ARM_MAX_LEN = 80
+
+/**
+ * Bewaffnung bereinigen: Leerraum zusammenfassen, leere Einträge und „–“ weg, doppelte (ohne Groß/Klein) nur einmal.
+ * Die Migration hat alten Freitext an „,“, „;“ und „/“ geteilt; hier werden die Ränder dieser Teile geputzt.
+ */
+export function cleanVehicleArms(list: unknown): string[] {
+  if (!Array.isArray(list)) return []
+  const out: string[] = []
+  for (const x of list) {
+    if (typeof x !== 'string') continue
+    const a = x.replace(/\s+/g, ' ').trim().slice(0, VEHICLE_ARM_MAX_LEN).trim()
+    if (!a || a === '-' || a === '–') continue
+    if (out.some(o => o.toLowerCase() === a.toLowerCase())) continue
+    out.push(a)
+    if (out.length >= VEHICLE_ARMS_MAX) break
+  }
+  return out
+}
+
+/** Sitze eines Fahrzeugs: Besatzung + Passagiere, leer = unbekannt */
+export interface VehicleSeats { crew: number | null, passengers: number | null }
+
+/** Kurz für Listen: „3+8 Sitze“; beide 0 = „unbemannt“; beide leer = „“ */
+export function vehicleSeatsShort(v: VehicleSeats): string {
+  if (v.crew === null && v.passengers === null) return ''
+  if (!v.crew && !v.passengers) return 'unbemannt'
+  return `${v.crew ?? '?'}+${v.passengers ?? 0} Sitze`
+}
+
+/** Lang für Hinweise: „3 Besatzung + 8 Passagiere“ */
+export function vehicleSeatsLong(v: VehicleSeats): string {
+  if (v.crew === null && v.passengers === null) return ''
+  if (!v.crew && !v.passengers) return 'unbemannt'
+  return [v.crew !== null ? `${v.crew} Besatzung` : '', v.passengers !== null ? `${v.passengers} Passagiere` : ''].filter(Boolean).join(' + ')
+}
+
 /**
  * Fahrzeug im Briefing: aus dem Katalog (`vid`) oder Freitext (`name` + `kind`). `assign` = Team-Kennung oder „pool“
  * (frei wählbar).

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   BRIEFING_BLOCK_MAX, blockSections, sectionNumbers, blocksForViewer, type BlockViewer, blockVisLabel, briefingIssues, briefingTexts, builtinLayout, deriveLegacy, isBlockEmpty, layoutBlocks, layoutSkeleton,
-  isVehicleKind, legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates, vehicleKindKey, vehicleKindName,
+  isVehicleKind, legacyToBlocks, newBlock, normalizeBlocks, normalizeBriefing, normalizeBriefingTemplates, vehicleKindKey, vehicleKindName, cleanVehicleArms, vehicleSeatsLong, vehicleSeatsShort, VEHICLE_ARMS_MAX,
 } from '../src/index.ts'
 
 describe('Briefing-Baukasten (WUN-62)', () => {
@@ -223,5 +223,22 @@ describe('Baustein „Weiterführendes“ (WUN-60)', () => {
     const conv = legacyToBlocks({ auftrag: 'X', reading: [{ title: 'Alt', url: 'https://docs.google.com/a' }] })
     expect(conv.at(-1)!.t).toBe('lesen')
     expect(normalizeBlocks([{ t: 'lesen', vis: { gast: true } }])[0]!.vis).toBeUndefined()
+  })
+})
+
+describe('Fahrzeuge: Besatzung, Passagiere, Bewaffnung', () => {
+  it('putzt die Bewaffnungsliste', () => {
+    expect(cleanVehicleArms(['GMW ', ' MG3', '  2×  MG3 (Tür) ', '–', '-', '', 'mg3', 7])).toEqual(['GMW', 'MG3', '2× MG3 (Tür)'])
+    expect(cleanVehicleArms('MG3')).toEqual([])
+    expect(cleanVehicleArms(Array.from({ length: 30 }, (_, i) => `W${i}`))).toHaveLength(VEHICLE_ARMS_MAX)
+    expect(cleanVehicleArms(['x'.repeat(200)])[0]).toHaveLength(80)
+  })
+  it('zeigt Sitze kurz und lang', () => {
+    expect(vehicleSeatsShort({ crew: 3, passengers: 8 })).toBe('3+8 Sitze')
+    expect(vehicleSeatsLong({ crew: 3, passengers: 8 })).toBe('3 Besatzung + 8 Passagiere')
+    expect(vehicleSeatsShort({ crew: null, passengers: 5 })).toBe('?+5 Sitze')
+    expect(vehicleSeatsLong({ crew: null, passengers: 5 })).toBe('5 Passagiere')
+    expect(vehicleSeatsShort({ crew: 0, passengers: 0 })).toBe('unbemannt')
+    expect(vehicleSeatsShort({ crew: null, passengers: null })).toBe('')
   })
 })

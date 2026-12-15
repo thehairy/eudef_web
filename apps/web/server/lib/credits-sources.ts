@@ -198,7 +198,6 @@ export async function reconcileCredits(db: Db, now = new Date(), opts: { memberI
   const anyBonus = ops.some(o => cfg(o).sources.rankBonus && cfg(o).promotion.bonus.steps.length)
   if (anyBonus) {
     const [rankAt, ranks] = await Promise.all([rankHistory(db, memberIds), loadRanks(db)])
-    const keyOfRank = (id: number) => ranks.byId.get(id)?.key
     const sums = new Map<string, { memberId: number, op: (typeof ops)[number], amounts: Partial<Record<CreditSource, number>> }>()
     for (const t of targets.values()) {
       const o = opById.get(t.operationId)
@@ -212,9 +211,9 @@ export async function reconcileCredits(db: Db, now = new Date(), opts: { memberI
       const c = cfg(o)
       if (!c.types[o.type]) continue
       const rankId = rankAt(memberId, o.start)
-      const { pct, step } = rankBonusPct(c, rankId ? keyOfRank(rankId) : null, keyOfRank)
+      const { pct } = rankBonusPct(c, rankId)
       const { amount } = rankBonusAmount(c, pct, amounts)
-      if (!amount || !step) continue
+      if (!amount) continue
       const rank = rankId ? ranks.byId.get(rankId) : null
       add({ memberId, source: 'rankBonus', ref: opRef(o.id), operationId: o.id, amount, note: `Rang-Zuschlag ${rank?.name ?? ''} +${pct} % – „${o.title}“` })
     }

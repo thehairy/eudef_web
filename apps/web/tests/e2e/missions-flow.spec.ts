@@ -649,6 +649,8 @@ test.describe('Missionen (Ablauf)', () => {
 
     // 06.3: Karte mit Gelände, Loadout
     await page.goto('/portal/admin/katalog')
+    // Karten zeigen 9 je Seite: per Suche finden
+    await page.getByRole('textbox', { name: 'Karten suchen' }).fill('E2E-Karte')
     await expect(page.getByRole('textbox', { name: 'Name E2E-Karte', exact: true })).toBeVisible()
     // AD-12: Karte mit Gelände und Loadout anlegen, umbenennen, Bild hochladen und wieder entfernen; Funkgeräte mit Standard
     const map = `E2E-Wegwerfkarte ${v}`

@@ -1,9 +1,9 @@
 /**
- * Fahrzeugkatalog (WUN-59): Admins (Recht „Katalog bearbeiten“) pflegen Fahrzeuge wie Karten, mit Art, Sitzen,
- * Bewaffnung, DLC und optionalem Bild. Lesen dürfen alle Mitglieder (Briefing-Baustein „Fahrzeuge & Fuhrpark“).
+ * Fahrzeugkatalog (WUN-59): Admins (Recht „Katalog bearbeiten“) pflegen Fahrzeuge wie Karten, mit Art, Besatzung,
+ * Passagieren, Bewaffnung (Liste), DLC und optionalem Bild. Lesen dürfen alle Mitglieder (Briefing-Baustein „Fahrzeuge & Fuhrpark“).
  */
 import { and, asc, eq, ne, schema as s, type Database } from '@eudef/db'
-import { isVehicleKind, type VehicleKind, vehicleKindKey, type VehicleKindView } from '@eudef/domain'
+import { cleanVehicleArms, isVehicleKind, type VehicleKind, vehicleKindKey, type VehicleKindView } from '@eudef/domain'
 import { sniffImage } from './briefing-attachments.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import type { Db } from './people.ts'
@@ -16,15 +16,19 @@ export interface CatalogVehicle {
   id: number
   name: string
   kind: VehicleKind
-  seats: number | null
-  armament: string
+  /** Besatzung; leer = unbekannt */
+  crew: number | null
+  /** Passagierplätze; leer = unbekannt */
+  passengers: number | null
+  /** Bewaffnung, je Eintrag Freitext (z. B. „2× MG3“) */
+  arms: string[]
   dlcId: number | null
   dlc: string | null
   /** Bild-Adresse mit Version, leer = Motiv nach Art */
   image: string | null
 }
 
-export interface VehicleInput { name: string, kind: string, seats: number | null, armament: string, dlcId: number | null }
+export interface VehicleInput { name: string, kind: string, crew: number | null, passengers: number | null, arms: string[], dlcId: number | null }
 
 async function audit(db: Db, actor: Actor, action: string, entityId: number, data: Record<string, unknown> = {}) {
   await db.insert(s.auditLog).values({ actorId: actor.id, action, entity: 'catalog_vehicle', entityId: String(entityId), data })
@@ -32,28 +36,47 @@ async function audit(db: Db, actor: Actor, action: string, entityId: number, dat
 
 export async function listVehicles(db: Db, ids?: readonly number[]): Promise<CatalogVehicle[]> {
   const rows = await db.select({
-    id: s.catalogVehicle.id, name: s.catalogVehicle.name, kind: s.catalogVehicle.kind, seats: s.catalogVehicle.seats, armament: s.catalogVehicle.armament,
+    id: s.catalogVehicle.id, name: s.catalogVehicle.name, kind: s.catalogVehicle.kind, crew: s.catalogVehicle.crew, passengers: s.catalogVehicle.passengers, arms: s.catalogVehicle.arms,
     dlcId: s.catalogVehicle.dlcId, dlc: s.catalogDlc.name, uploadId: s.catalogVehicle.imageUploadId,
   }).from(s.catalogVehicle).leftJoin(s.catalogDlc, eq(s.catalogDlc.id, s.catalogVehicle.dlcId)).orderBy(asc(s.catalogVehicle.name))
   return rows.filter(r => !ids || ids.includes(r.id)).map(r => ({
     id: r.id,
     name: r.name,
     kind: r.kind,
-    seats: r.seats,
-    armament: r.armament,
+    crew: r.crew,
+    passengers: r.passengers,
+    arms: cleanVehicleArms(parseArms(r.arms)),
     dlcId: r.dlcId,
     dlc: r.dlc ?? null,
     image: r.uploadId ? `/api/catalog/vehicles/${r.id}/image?v=${r.uploadId}` : null,
   }))
 }
 
+/** JSON-Spalte: mysql2 liefert je nach Server (MySQL/MariaDB) schon ein Array oder noch den Text */
+function parseArms(v: unknown): unknown {
+  if (typeof v !== 'string') return v
+  try {
+    return JSON.parse(v)
+  }
+  catch {
+    return []
+  }
+}
+
 function clean(input: VehicleInput) {
   const name = input.name.replace(/\s+/g, ' ').trim().slice(0, 128)
   if (!name) throw new ServiceError('Bitte einen Namen angeben.', 400)
   if (!isVehicleKind(input.kind)) throw new ServiceError('Unbekannte Fahrzeugart.', 400)
-  const seats = input.seats === null ? null : Math.round(input.seats)
-  if (seats !== null && (seats < 0 || seats > 999)) throw new ServiceError('Sitze: 0 bis 999.', 400)
-  return { name, kind: input.kind, seats, armament: input.armament.trim().slice(0, 200), dlcId: input.dlcId }
+  const crew = seatCount(input.crew, 'Besatzung')
+  const passengers = seatCount(input.passengers, 'Passagiere')
+  return { name, kind: input.kind, crew, passengers, arms: cleanVehicleArms(input.arms), dlcId: input.dlcId }
+}
+
+function seatCount(n: number | null, label: string) {
+  if (n === null) return null
+  const v = Math.round(n)
+  if (v < 0 || v > 999) throw new ServiceError(`${label}: 0 bis 999.`, 400)
+  return v
 }
 
 async function checkKind(db: Db, kind: string) {

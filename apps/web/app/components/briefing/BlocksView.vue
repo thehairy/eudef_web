@@ -49,18 +49,28 @@ const scheduleRows = (b: BriefingBlock) => [
 ].sort((a, z) => a.time.localeCompare(z.time))
 
 /* Fahrzeuge: Katalogdaten einsetzen, gelöschte Katalog-Fahrzeuge fallen weg */
-interface VehicleRow { name: string, kind: VehicleKind, seats: number | null, armament: string, dlc: string | null, image: string | null, count: number, assign: string, note: string, free: boolean }
+interface VehicleRow { name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: string[], dlc: string | null, image: string | null, count: number, assign: string, note: string, free: boolean }
 function vehicleRows(b: BriefingBlock): VehicleRow[] {
   return (b.d.vehicles ?? []).flatMap((x): VehicleRow[] => {
     if (x.vid) {
       const v = props.vehicles?.find(y => y.id === x.vid)
-      return v ? [{ name: v.name, kind: v.kind, seats: v.seats, armament: v.armament, dlc: v.dlc, image: v.image, count: x.count, assign: x.assign, note: x.note, free: false }] : []
+      return v ? [{ name: v.name, kind: v.kind, crew: v.crew, passengers: v.passengers, arms: v.arms, dlc: v.dlc, image: v.image, count: x.count, assign: x.assign, note: x.note, free: false }] : []
     }
-    return [{ name: x.name, kind: x.kind, seats: null, armament: '', dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
+    return [{ name: x.name, kind: x.kind, crew: null, passengers: null, arms: [], dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
   })
 }
 const visText = (b: BriefingBlock) => (props.markVis && !isBlockVisDefault(b) ? blockVisLabel(b, k => props.teams.find(t => t.key === k)?.name ?? k) : '')
 const teamName = (k: string) => (k === VEHICLE_POOL ? 'Frei wählbar' : props.teams.find(t => t.key === k)?.name ?? k)
+/** Summe unter dem Fuhrpark: Fahrzeuge (mit Anzahl), Besatzung und Passagiere; Freitext-Fahrzeuge ohne Sitze */
+function vehicleSum(b: BriefingBlock) {
+  const rows = vehicleRows(b)
+  return {
+    count: rows.reduce((n, x) => n + x.count, 0),
+    crew: rows.reduce((n, x) => n + (x.crew ?? 0) * x.count, 0),
+    passengers: rows.reduce((n, x) => n + (x.passengers ?? 0) * x.count, 0),
+    free: rows.some(x => x.free),
+  }
+}
 const vehicleGroups = (b: BriefingBlock) => {
   const rows = vehicleRows(b)
   return [...new Set(rows.map(r => r.assign))].map(k => ({ key: k, name: teamName(k), rows: rows.filter(r => r.assign === k) }))
@@ -382,7 +392,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
               <thead>
                 <tr class="text-left">
                   <th
-                    v-for="h in ['Fahrzeug', 'Anzahl', 'Art', 'Sitze', 'Zuordnung', 'Hinweis']"
+                    v-for="h in ['Fahrzeug', 'Anzahl', 'Art', 'Besatzung', 'Passagiere', 'Bewaffnung', 'Zuordnung', 'Hinweis']"
                     :key="h"
                     class="border-b border-line px-3 py-2 font-mono text-[10px] font-normal uppercase tracking-[0.12em] text-ink-muted"
                   >
@@ -411,8 +421,20 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                   <td class="px-3 py-2">
                     {{ vk.name(x.kind) }}
                   </td>
+                  <td class="px-3 py-2 font-mono">
+                    {{ x.crew ?? '–' }}
+                  </td>
+                  <td class="px-3 py-2 font-mono">
+                    {{ x.passengers ?? '–' }}
+                  </td>
                   <td class="px-3 py-2">
-                    {{ x.seats ?? '–' }}
+                    <BriefingVehicleArms
+                      v-if="x.arms.length"
+                      :arms="x.arms"
+                    />
+                    <template v-else>
+                      –
+                    </template>
                   </td>
                   <td class="px-3 py-2">
                     {{ teamName(x.assign) }}
@@ -436,11 +458,11 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
               >
                 {{ g.name }}
               </p>
-              <div class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2">
+              <div class="grid grid-cols-[repeat(auto-fill,minmax(300px,1fr))] gap-2">
                 <div
                   v-for="(x, i) in g.rows"
                   :key="i"
-                  class="flex gap-3 rounded-md border border-line bg-bg p-2"
+                  class="grid grid-cols-[96px_minmax(0,1fr)] content-start gap-x-3 gap-y-2 rounded-md border border-line bg-bg p-2"
                   data-testid="vehicle-card"
                 >
                   <span class="flex h-16 w-24 shrink-0 items-center justify-center overflow-hidden rounded-sm bg-surface-100">
@@ -462,8 +484,18 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                       <span class="truncate">{{ x.name }}</span>
                       <span class="font-mono text-accent-text">×{{ x.count }}</span>
                     </strong>
-                    <span class="text-ink-muted">{{ vk.name(x.kind) }}{{ x.seats !== null ? ` · ${x.seats} Sitze` : '' }}{{ x.armament && x.armament !== '–' ? ` · ${x.armament}` : '' }}</span>
-                    <span class="flex flex-wrap gap-1">
+                    <span class="text-ink-muted">{{ vk.name(x.kind) }}{{ x.free ? ' · Freitext' : '' }}</span>
+                    <BriefingVehicleSeats
+                      :crew="x.crew"
+                      :passengers="x.passengers"
+                    />
+                  </span>
+                  <span class="col-span-2 flex min-w-0 flex-col gap-1.5 text-[12px] empty:hidden">
+                    <BriefingVehicleArms :arms="x.arms" />
+                    <span
+                      v-if="b.lay !== 'teams' || x.dlc"
+                      class="flex flex-wrap gap-1"
+                    >
                       <EuChip
                         v-if="b.lay !== 'teams'"
                         size="s"
@@ -483,6 +515,13 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
               </div>
             </div>
           </template>
+          <p
+            v-if="vehicleRows(b).length"
+            class="m-0 text-[12px] text-ink-muted"
+            data-testid="vehicle-sum"
+          >
+            {{ vehicleSum(b).count }} Fahrzeuge · zusammen <b class="font-mono font-medium text-ink">{{ vehicleSum(b).crew }}</b> Besatzung + <b class="font-mono font-medium text-ink">{{ vehicleSum(b).passengers }}</b> Passagiere{{ vehicleSum(b).free ? ' · ohne Freitext-Fahrzeuge' : '' }}
+          </p>
         </div>
 
         <!-- Funkplan: live von der Missionsseite -->

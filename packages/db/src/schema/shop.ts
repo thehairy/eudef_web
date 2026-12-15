@@ -112,6 +112,39 @@ export const creditRuleAward = mysqlTable('credit_rule_award', {
   at: createdAt(),
 }, t => [primaryKey({ columns: [t.ruleId, t.memberId, t.level] })])
 
+/**
+ * Festgeld (FED-13): Credits für eine feste Laufzeit angelegt. Gesperrt über eine Vormerkung der Art `deposit` (Bezug
+ * `deposit:<id>`), der Kontostand bleibt. Satz in Hundertstel-Prozent (310 = 3,1 %), fest ab dem Anlegen; dazu der
+ * Grundzins und der Inflationswert beim Anlegen. Fällig am Kalendertag `due_on` (Berlin), ausgezahlt vom Job credits:deposits.
+ */
+export const creditDeposit = mysqlTable('credit_deposit', {
+  id: pk(),
+  memberId: fk().notNull().references(() => member.id, { onDelete: 'cascade' }),
+  amount: int({ unsigned: true }).notNull(),
+  days: int({ unsigned: true }).notNull(),
+  rateBp: int({ unsigned: true }).notNull(),
+  baseBp: int({ unsigned: true }).notNull(),
+  /** Quelle der Inflation beim Anlegen (index, prices, money, none) und ihr Wert × 100 */
+  source: varchar({ length: 8 }).notNull(),
+  valueBp: int({ unsigned: true }),
+  /** Zinsen bei Fälligkeit (beim Anlegen festgelegt) */
+  interest: int({ unsigned: true }).notNull(),
+  /** Gebühr beim vorzeitigen Auflösen */
+  fee: int({ unsigned: true }).notNull().default(0),
+  startedOn: day().notNull(),
+  dueOn: day().notNull(),
+  status: mysqlEnum(['open', 'paid', 'early']).notNull().default('open'),
+  /** Am Ende automatisch neu anlegen (Betrag + Zinsen, gleiche Laufzeit, Satz von dann) */
+  renew: flag(),
+  /** Verlängerung von dieser Anlage */
+  prevId: fk(),
+  createdAt: createdAt(),
+  endedAt: instant(),
+}, t => [
+  index('credit_deposit_member_idx').on(t.memberId, t.status),
+  index('credit_deposit_due_idx').on(t.status, t.dueOn),
+])
+
 /* ------------------------------------------------------------------ Paket 3: Katalog, Warenkorb, Bibliothek */
 
 /** Freie Tags für Produkte (zum Start Uniform, Waffe, Item) */

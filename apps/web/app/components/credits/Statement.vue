@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { creditSourceLabel, formatCredits } from '@eudef/domain'
+import { creditSourceLabel, formatCredits, formatGermanDate } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 /*
  * Kontoauszug (Punkteshop): verfügbar, Kontostand und Vormerkungen, darunter offene Vormerkungen und die Buchungen
- * (neueste zuerst, 50 je Seite, nach Quelle filterbar). `url` ist der eigene Auszug (/api/credits/statement) oder im
+ * (neueste zuerst, 50 je Seite, nach Quelle filterbar). Festgeld steht als eigene Kachel und als Zeilen „Festgeld angelegt“. `url` ist der eigene Auszug (/api/credits/statement) oder im
  * Adminpanel der einer Person.
  */
 const props = defineProps<{ url: string }>()
@@ -16,6 +16,11 @@ interface Statement {
   page: number
   pageSize: number
   holds: { id: number, kind: string, ref: string, amount: number, note: string, at: string }[]
+  /** Offen angelegtes Festgeld (steckt in summary.held) und Zeilen „Festgeld angelegt“ dieser Seite */
+  deposit: number
+  depositOpen: number
+  depositCount: number
+  starts: { id: number, amount: number, days: number, pct: number, dueOn: string, at: string }[]
   sources: string[]
 }
 
@@ -27,6 +32,20 @@ const { data, error } = await useFetch<Statement>(() => props.url, { query, watc
 const pages = computed(() => (data.value ? Math.max(1, Math.ceil(data.value.total / data.value.pageSize)) : 1))
 const cur = computed(() => data.value?.summary.currency ?? 'Credits')
 const HOLD_KIND: Record<string, string> = { slot: 'Slot-Pfand', purchase: 'Kauf', request: 'Anfrage', gift: 'Geschenk' }
+const own = computed(() => props.url === '/api/credits/statement')
+const pct = (n: number) => n.toLocaleString('de-DE', { maximumFractionDigits: 1 })
+type Row = { key: string, at: string, entry?: Statement['entries'][number], start?: Statement['starts'][number] }
+/** Buchungen und „Festgeld angelegt“ (keine Buchung) nach Zeit gemischt, neueste zuerst */
+const rows = computed<Row[]>(() => {
+  const d = data.value
+  if (!d) return []
+  const list: Row[] = [
+    ...d.entries.map(e => ({ key: `e${e.id}`, at: e.at, entry: e })),
+    ...d.starts.map(x => ({ key: `d${x.id}`, at: x.at, start: x })),
+  ]
+  return list.sort((a, b) => Date.parse(b.at) - Date.parse(a.at))
+})
+const shown = computed(() => (data.value ? data.value.total + (!source.value || source.value === 'deposit' ? data.value.depositCount : 0) : 0))
 </script>
 
 <template>
@@ -63,10 +82,25 @@ const HOLD_KIND: Record<string, string> = { slot: 'Slot-Pfand', purchase: 'Kauf'
         />
         <EuStat
           label="Vorgemerkt"
-          :value="formatCredits(data.summary.held)"
+          :value="formatCredits(data.summary.held - data.deposit)"
           :sub="data.holds.length === 1 ? '1 offene Vormerkung' : `${data.holds.length} offene Vormerkungen`"
           data-testid="credits-held"
         />
+        <EuStat
+          v-if="data.depositCount"
+          label="Im Festgeld"
+          :value="formatCredits(data.deposit)"
+          data-testid="credits-deposit"
+        >
+          <template #sub>
+            {{ data.depositOpen }} {{ data.depositOpen === 1 ? 'Anlage' : 'Anlagen' }}<template v-if="own">
+              · <NuxtLink
+                to="/portal/bibliothek?reiter=festgeld"
+                class="text-accent-text"
+              >ansehen</NuxtLink>
+            </template>
+          </template>
+        </EuStat>
       </div>
 
       <EuCard v-if="data.holds.length">
@@ -112,12 +146,12 @@ const HOLD_KIND: Record<string, string> = { slot: 'Slot-Pfand', purchase: 'Kauf'
             </option>
           </EuInput>
         </EuField>
-        <span class="pb-2.5 text-[13px] text-ink-muted">{{ data.total === 1 ? '1 Buchung' : `${data.total} Buchungen` }}</span>
+        <span class="pb-2.5 text-[13px] text-ink-muted">{{ shown === 1 ? '1 Buchung' : `${shown} Buchungen` }}</span>
       </div>
 
       <EuCard>
         <p
-          v-if="!data.entries.length"
+          v-if="!rows.length"
           class="m-0 p-5 text-[14px] text-ink-muted"
           data-testid="credits-empty"
         >
@@ -145,37 +179,60 @@ const HOLD_KIND: Record<string, string> = { slot: 'Slot-Pfand', purchase: 'Kauf'
               </tr>
             </thead>
             <tbody>
-              <tr
-                v-for="e in data.entries"
-                :key="e.id"
-                class="border-t border-line align-top"
-                data-testid="credits-entry"
+              <template
+                v-for="r in rows"
+                :key="r.key"
               >
-                <td class="whitespace-nowrap px-4 py-2 text-ink-muted">
-                  {{ fmtWhen(e.at) }}
-                </td>
-                <td class="whitespace-nowrap px-3 py-2">
-                  {{ creditSourceLabel(e.source) }}
-                </td>
-                <td class="px-3 py-2">
-                  <NuxtLink
-                    v-if="e.operationId"
-                    :to="`/portal/einsaetze/${e.operationId}`"
-                    class="text-ink"
-                  >{{ e.note }}</NuxtLink>
-                  <span v-else>{{ e.note }}</span>
-                  <span
-                    v-if="e.reason"
-                    class="block text-ink-muted"
-                  >{{ e.reason }}<template v-if="e.by"> · {{ e.by }}</template></span>
-                </td>
-                <td
-                  class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums"
-                  :class="e.amount < 0 ? 'text-danger-text' : 'text-ok-text'"
+                <tr
+                  v-if="r.start"
+                  class="border-t border-line align-top"
+                  data-testid="credits-deposit-start"
                 >
-                  {{ formatCredits(e.amount, { sign: true }) }}
-                </td>
-              </tr>
+                  <td class="whitespace-nowrap px-4 py-2 text-ink-muted">
+                    {{ fmtWhen(r.start.at) }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2">
+                    {{ creditSourceLabel('deposit') }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <span>Festgeld angelegt · {{ r.start.days }} Tage zu {{ pct(r.start.pct) }} %</span>
+                    <span class="block text-ink-muted">gesperrt bis {{ formatGermanDate(r.start.dueOn) }}</span>
+                  </td>
+                  <td class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums text-ink-dim">
+                    {{ formatCredits(r.start.amount) }} gesperrt
+                  </td>
+                </tr>
+                <tr
+                  v-else-if="r.entry"
+                  class="border-t border-line align-top"
+                  data-testid="credits-entry"
+                >
+                  <td class="whitespace-nowrap px-4 py-2 text-ink-muted">
+                    {{ fmtWhen(r.entry.at) }}
+                  </td>
+                  <td class="whitespace-nowrap px-3 py-2">
+                    {{ creditSourceLabel(r.entry.source) }}
+                  </td>
+                  <td class="px-3 py-2">
+                    <NuxtLink
+                      v-if="r.entry.operationId"
+                      :to="`/portal/einsaetze/${r.entry.operationId}`"
+                      class="text-ink"
+                    >{{ r.entry.note }}</NuxtLink>
+                    <span v-else>{{ r.entry.note }}</span>
+                    <span
+                      v-if="r.entry.reason"
+                      class="block text-ink-muted"
+                    >{{ r.entry.reason }}<template v-if="r.entry.by"> · {{ r.entry.by }}</template></span>
+                  </td>
+                  <td
+                    class="whitespace-nowrap px-4 py-2 text-right font-mono tabular-nums"
+                    :class="r.entry.amount < 0 ? 'text-danger-text' : 'text-ok-text'"
+                  >
+                    {{ formatCredits(r.entry.amount, { sign: true }) }}
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>

@@ -168,8 +168,18 @@ test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
     await page.goto('/portal/admin/katalog')
     const cat = page.getByTestId('catalog-vehicles')
     await cat.getByTestId('vehicle-new-name').fill(`E2E-Fz-${v}-Transporter`)
+    await cat.getByTestId('vehicle-new-crew').fill('3')
+    await cat.getByTestId('vehicle-new-passengers').fill('8')
+    // Bewaffnung als Pills: Enter und Komma übernehmen, Backspace im leeren Feld nimmt die letzte weg
+    const arms = cat.getByLabel('Bewaffnung des neuen Fahrzeugs')
+    await arms.fill('MG3')
+    await arms.press('Enter')
+    await arms.pressSequentially('GMW 40 mm,Falsch,')
+    await arms.press('Backspace')
+    await expect(arms.locator('xpath=..').getByTestId('arm-pill')).toHaveText([/^MG3✕$/, /^GMW 40 mm✕$/])
     await cat.getByTestId('vehicle-add').click()
     await expect(cat.getByTestId('vehicle-row').filter({ has: page.locator(`input[value="E2E-Fz-${v}-Transporter"]`) })).toHaveCount(1)
+    await shot(page, 'fahrzeuge-katalog', v)
 
     // Offduty startet mit dem Kurzbriefing, darin „Fahrzeuge & Fuhrpark“
     await page.goto(`/portal/missionen/${missionId}?tab=brief`)
@@ -189,12 +199,20 @@ test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
     const cards = page.getByTestId('briefing-blocks-view').getByTestId('vehicle-card')
     await expect(cards).toHaveCount(2)
     await expect(cards.first()).toContainText(`E2E-Fz-${v}-Transporter`)
+    await expect(cards.first().getByTestId('vehicle-seats')).toContainText('3 Besatzung')
+    await expect(cards.first().getByTestId('vehicle-seats')).toContainText('8 Passagiere')
+    await expect(cards.first().getByTestId('vehicle-arms')).toContainText('GMW 40 mm')
+    await expect(page.getByTestId('briefing-blocks-view').getByTestId('vehicle-sum')).toContainText('2 Fahrzeuge · zusammen 3 Besatzung + 8 Passagiere')
     await expect(cards.last()).toContainText(`E2E-Fz-${v}-Beute`)
     await shot(page, 'fahrzeuge-ansicht', v)
 
     const { db: db2, pool: pool2 } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
-      expect((await db2.select().from(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))).length).toBe(2)
+      const rows = await db2.select().from(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))
+      expect(rows.length).toBe(2)
+      const t = rows.find(r => r.name.endsWith('Transporter'))!
+      expect({ crew: t.crew, passengers: t.passengers }).toEqual({ crew: 3, passengers: 8 })
+      expect(typeof t.arms === 'string' ? JSON.parse(t.arms) : t.arms).toEqual(['MG3', 'GMW 40 mm'])
     }
     finally {
       await pool2.end()

@@ -200,8 +200,9 @@ export async function catalogData(db: Db) {
   const used = (list: { id: number | null, n: number }[], id: number) => Number(list.find(x => x.id === id)?.n ?? 0)
   return {
     maps: sortByName(maps).map(m => ({ id: m.id, name: m.name, biome: m.biome, image: m.image, used: used(mapUse, m.id) })),
-    loadouts: loadouts.map(l => ({ id: l.id, name: l.name, used: used(loadoutUse, l.id) })),
-    dlcs: dlcs.map(d => ({ id: d.id, name: d.name, used: used(dlcUse, d.id) + used(slotDlcUse, d.id) })),
+    // Loadouts und DLCs alphabetisch wie Karten: stabile Reihenfolge für die Seiten im Katalog
+    loadouts: sortByName(loadouts).map(l => ({ id: l.id, name: l.name, used: used(loadoutUse, l.id) })),
+    dlcs: sortByName(dlcs).map(d => ({ id: d.id, name: d.name, used: used(dlcUse, d.id) + used(slotDlcUse, d.id) })),
     radios: radios.map(r => ({ ...r, used: radioUse.get(r.id) ?? 0 })),
     biomes: BIOMES,
   }

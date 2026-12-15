@@ -21,7 +21,7 @@ const Config = z.object({
     default: amount,
     ranks: z.record(z.string().regex(/^\d+$/), amount),
     bonus: z.object({
-      steps: z.array(z.object({ rankId: z.number().int().positive(), pct: z.number().int().min(0).max(1000) })).max(50),
+      steps: z.array(z.object({ rankIds: z.array(z.number().int().positive()).min(1, 'Jede Stufe des Rang-Zuschlags braucht mindestens einen Rang.').max(200), pct: z.number().int().min(0).max(1000) })).max(50),
       stack: z.enum(['max', 'sum']),
       applies: z.object(Object.fromEntries(RANK_BONUS_BASES.map(k => [k, z.boolean()])) as Record<(typeof RANK_BONUS_BASES)[number], z.ZodBoolean>),
     }),

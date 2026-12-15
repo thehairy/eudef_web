@@ -32,8 +32,13 @@ async function send(body: Record<string, unknown>, ok: string) {
 const fresh = reactive<Record<Kind, string>>({ map: '', loadout: '', dlc: '', radio: '' })
 const newBiome = ref('wald')
 async function add(kind: Kind) {
-  if (!fresh[kind].trim()) return
-  if (await send({ op: 'add', kind, name: fresh[kind], biome: kind === 'map' ? newBiome.value : undefined }, `„${fresh[kind].trim()}“ hinzugefügt.`)) fresh[kind] = ''
+  const name = fresh[kind].trim()
+  if (!name) return
+  if (await send({ op: 'add', kind, name, biome: kind === 'map' ? newBiome.value : undefined }, `„${name}“ hinzugefügt.`)) {
+    fresh[kind] = ''
+    // Neuer Eintrag: auf seine Seite springen und kurz hervorheben
+    paged[kind].reveal(x => x.name === name)
+  }
 }
 const remove = (kind: Kind, id: number, name: string) => send({ op: 'remove', kind, id }, `„${name}“ entfernt.`)
 
@@ -58,6 +63,8 @@ async function rename(kind: Kind, id: number, old: string, e: Event) {
   const name = el.value.trim()
   if (name === old) return
   if (!name || !(await send({ op: 'rename', kind, id, name }, `„${old}“ heißt jetzt „${name}“.`))) el.value = old
+  // Alphabetisch neu einsortiert: auf der Seite bleiben, auf der der Eintrag jetzt steht
+  else paged[kind].reveal(x => x.id === id)
 }
 
 /* Kartenbild: ein verstecktes Dateifeld für alle Karten */
@@ -102,10 +109,18 @@ async function upload(url: string, method: 'POST' | 'DELETE', body: Record<strin
   }
 }
 
-const LISTS = computed(() => [
-  { kind: 'loadout' as Kind, title: 'LOADOUTS', hint: '', items: data.value?.loadouts ?? [], label: 'Neues Loadout', ph: 'z. B. Wüstentarn', btn: '+ Loadout' },
-  { kind: 'dlc' as Kind, title: 'DLCS', hint: 'wählbar für Missionen und Slots', items: data.value?.dlcs ?? [], label: 'Neues DLC', ph: 'z. B. Spearhead 1944', btn: '+ DLC' },
-])
+/* Seiten + Suche je Liste: Karten 9 (Raster mit 3 Spalten), Loadouts/DLCs 10, Funkgeräte 5 (große Blöcke) */
+const paged = {
+  map: usePagedList(() => data.value?.maps ?? [], 9, x => x.name),
+  loadout: usePagedList(() => data.value?.loadouts ?? [], 10, x => x.name),
+  dlc: usePagedList(() => data.value?.dlcs ?? [], 10, x => x.name),
+  radio: usePagedList(() => data.value?.radios ?? [], 5, x => x.name),
+}
+const flashCls = (kind: Kind, id: number) => (paged[kind].flash.value === id ? 'bg-accent-soft shadow-[inset_0_0_0_2px_var(--accent)]' : '')
+const LISTS = [
+  { kind: 'loadout' as const, title: 'LOADOUTS', hint: '', search: 'Loadouts suchen …', label: 'Neues Loadout', ph: 'z. B. Wüstentarn', btn: '+ Loadout' },
+  { kind: 'dlc' as const, title: 'DLCS', hint: 'wählbar für Missionen und Slots', search: 'DLCs suchen …', label: 'Neues DLC', ph: 'z. B. Spearhead 1944', btn: '+ DLC' },
+]
 /* Fahrzeugarten pflegen: Recht „Katalog bearbeiten“ (liefert der Server als canEdit) */
 const vehicleKinds = useVehicleKinds()
 </script>
@@ -129,6 +144,13 @@ const vehicleKinds = useVehicleKinds()
       <EuCard class="mb-5">
         <EuCardHead>
           <EuLabel>KARTEN</EuLabel>
+          <EuInput
+            v-model="paged.map.q.value"
+            size="s"
+            class="ml-auto w-56"
+            placeholder="Karten suchen …"
+            aria-label="Karten suchen"
+          />
           <span class="text-[12px] text-ink-muted">{{ data.maps.length }} Einträge · alphabetisch · Klick aufs Bild lädt ein eigenes hoch (PNG, JPG, WebP bis 3 MB), sonst Motiv nach Gelände</span>
         </EuCardHead>
         <input
@@ -141,9 +163,10 @@ const vehicleKinds = useVehicleKinds()
         >
         <div class="grid grid-cols-[repeat(auto-fill,minmax(440px,1fr))] border-b border-line max-sm:grid-cols-1">
           <div
-            v-for="m in data.maps"
+            v-for="m in paged.map.shown.value"
             :key="m.id"
             class="-mb-px -mr-px flex items-center gap-3 border-r border-b border-line px-3.5 py-3"
+            :class="[flashCls('map', m.id), 'transition-[background-color,box-shadow] duration-700']"
             data-testid="catalog-map"
           >
             <button
@@ -226,6 +249,22 @@ const vehicleKinds = useVehicleKinds()
             </EuButton>
           </div>
         </div>
+        <p
+          v-if="!paged.map.shown.value.length"
+          class="m-0 border-b border-line px-5 py-3.5 text-[13px] text-ink-dim"
+        >
+          Nichts gefunden.
+        </p>
+        <CatalogPager
+          :page="paged.map.page.value"
+          :pages="paged.map.pages.value"
+          :from="paged.map.from.value"
+          :count="paged.map.hits.value.length"
+          :per="paged.map.per"
+          :total="paged.map.total.value"
+          :filtered="paged.map.filtered.value"
+          @go="paged.map.setPage"
+        />
         <form
           class="flex flex-wrap items-end gap-3 p-4"
           @submit.prevent="add('map')"
@@ -277,15 +316,23 @@ const vehicleKinds = useVehicleKinds()
         >
           <EuCardHead>
             <EuLabel>{{ l.title }}</EuLabel>
+            <EuInput
+              v-model="paged[l.kind].q.value"
+              size="s"
+              class="ml-auto w-48 max-w-full"
+              :placeholder="l.search"
+              :aria-label="l.search.replace(' …', '')"
+            />
             <span
               v-if="l.hint"
               class="text-[12px] text-ink-muted"
             >{{ l.hint }}</span>
           </EuCardHead>
           <div
-            v-for="it in l.items"
+            v-for="it in paged[l.kind].shown.value"
             :key="it.id"
             class="flex min-h-12 items-center gap-3 border-b border-line px-5 py-1.5"
+            :class="[flashCls(l.kind, it.id), 'transition-[background-color,box-shadow] duration-700']"
           >
             <EuInput
               size="s"
@@ -312,6 +359,22 @@ const vehicleKinds = useVehicleKinds()
               ×
             </EuButton>
           </div>
+          <p
+            v-if="!paged[l.kind].shown.value.length"
+            class="m-0 border-b border-line px-5 py-3.5 text-[13px] text-ink-dim"
+          >
+            Nichts gefunden.
+          </p>
+          <CatalogPager
+            :page="paged[l.kind].page.value"
+            :pages="paged[l.kind].pages.value"
+            :from="paged[l.kind].from.value"
+            :count="paged[l.kind].hits.value.length"
+            :per="paged[l.kind].per"
+            :total="paged[l.kind].total.value"
+            :filtered="paged[l.kind].filtered.value"
+            @go="paged[l.kind].setPage"
+          />
           <form
             class="flex flex-wrap items-end gap-3 p-4"
             @submit.prevent="add(l.kind)"
@@ -335,12 +398,20 @@ const vehicleKinds = useVehicleKinds()
         <EuCard data-testid="catalog-radios">
           <EuCardHead>
             <EuLabel>FUNKGERÄTE</EuLabel>
+            <EuInput
+              v-model="paged.radio.q.value"
+              size="s"
+              class="ml-auto w-48 max-w-full"
+              placeholder="Funkgeräte suchen …"
+              aria-label="Funkgeräte suchen"
+            />
             <span class="text-[12px] text-ink-muted">Band und Empfehlung prüfen den Funkplan, sperren aber nichts</span>
           </EuCardHead>
           <div
-            v-for="r in data.radios"
+            v-for="r in paged.radio.shown.value"
             :key="r.id"
             class="flex flex-col gap-2 border-b border-line px-5 py-3"
+            :class="[flashCls('radio', r.id), 'transition-[background-color,box-shadow] duration-700']"
             data-testid="catalog-radio"
           >
             <div class="flex flex-wrap items-center gap-2">
@@ -524,6 +595,22 @@ const vehicleKinds = useVehicleKinds()
               Kanäle
             </div>
           </div>
+          <p
+            v-if="!paged.radio.shown.value.length"
+            class="m-0 border-b border-line px-5 py-3.5 text-[13px] text-ink-dim"
+          >
+            Nichts gefunden.
+          </p>
+          <CatalogPager
+            :page="paged.radio.page.value"
+            :pages="paged.radio.pages.value"
+            :from="paged.radio.from.value"
+            :count="paged.radio.hits.value.length"
+            :per="paged.radio.per"
+            :total="paged.radio.total.value"
+            :filtered="paged.radio.filtered.value"
+            @go="paged.radio.setPage"
+          />
           <p class="m-0 border-b border-line px-5 py-3 text-[12px] text-ink-dim">
             Leere Felder = keine Prüfung. Abweichende Frequenzen bleiben erlaubt, etwa bei anderer Modliste. Standard gilt je Reichweite: neue Teams und Trupps bekommen das Shortrange-Gerät, Longrange-Netze das Longrange-Gerät. „Kanal oder frei“ passt für SEM 52 SL (Kanal 1–12 oder Kanal H) und SEM 70 (AKW 001–999 oder HW): im Funkplan wählt man je Netz Kanal oder freie Frequenz.
           </p>
