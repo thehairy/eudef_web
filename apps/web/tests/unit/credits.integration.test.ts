@@ -262,6 +262,42 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     expect(await creditsSummary(db, ids.a!)).toMatchObject({ balance: before - 7, held: 0 })
     expect((await reconcile()).slotCharged).toBe(0)
   })
+  it('Slot-Pfand (BUG-22): Slotwechsel merkt einmal vor, Aus- und wieder Einslotten erneut, Wartezeit nach Missionsende einstellbar', async () => {
+    const mission = await insertId(db.insert(s.mission).values({
+      type: 'main_event', status: 'published', title: `${tag} Mission Wechsel`, startsAt: new Date('2091-07-01T18:00:00Z'), endsAt: new Date('2091-07-01T21:00:00Z'),
+    }))
+    const group = await insertId(db.insert(s.slotGroup).values({ missionId: mission, key: 'alpha', name: 'Alpha', kind: 'gruppe' }))
+    const slots: number[] = []
+    for (let i = 0; i < 3; i++) slots.push(await insertId(db.insert(s.slot).values({ groupId: group, roleId: ids.rifle!, areaId: ids.area!, sort: i })))
+    const sync = (now = new Date()) => syncSlotHolds(db, now, { missionIds: [mission] })
+    const heldOf = async () => (await creditsSummary(db, ids.b!)).held
+    const leave = () => db.delete(s.slotAssignment).where(and(eq(s.slotAssignment.missionId, mission), eq(s.slotAssignment.memberId, ids.b!)))
+    const take = (slotId: number) => db.insert(s.slotAssignment).values({ missionId: mission, slotId, memberId: ids.b! })
+    const h0 = await heldOf()
+    // Dreimal hin und her wechseln: einmal 7 vorgemerkt
+    for (const slot of [...slots, ...slots]) {
+      await leave()
+      await take(slot)
+      await sync()
+    }
+    expect(await heldOf()).toBe(h0 + 7)
+    expect((await creditsStatement(db, ids.b!)).holds.filter(h => h.ref === `mission:${mission}`)).toHaveLength(1)
+    // Ausslotten gibt zurück, erneutes Einslotten merkt wieder vor (vorher: blieb frei)
+    await leave()
+    expect(await sync()).toEqual({ placed: 0, released: 1 })
+    expect(await heldOf()).toBe(h0)
+    await take(slots[0]!)
+    expect(await sync()).toEqual({ placed: 1, released: 0 })
+    expect(await heldOf()).toBe(h0 + 7)
+    // Nie geschlossen, ohne AAR: Vormerkung bleibt slotHoldDays nach dem geplanten Ende, dann zurück
+    await saveCreditsSettings(db, actor(), { slotHoldDays: 3 })
+    expect((await loadCreditsSettings(db)).slotHoldDays).toBe(3)
+    expect(await sync(new Date('2091-07-03T21:00:00Z'))).toEqual({ placed: 0, released: 0 })
+    expect(await sync(new Date('2091-07-05T21:00:00Z'))).toEqual({ placed: 0, released: 1 })
+    expect(await sync(new Date('2091-07-06T21:00:00Z'))).toEqual({ placed: 0, released: 0 })
+    expect(await heldOf()).toBe(h0)
+    await saveCreditsSettings(db, actor(), { slotHoldDays: 30 })
+  })
   it('Meilensteine: Grundstufe zahlt nichts, nächste Schwelle zahlt einmal, Ja/Nein-Bedingung, Neustart, Quelle aus läuft still mit', async () => {
     const scope = (ruleIds: number[], now = new Date()) => evaluateMilestones(db, now, { memberIds: [ids.a!, ids.b!], ruleIds })
     const part = async (day: number) => {

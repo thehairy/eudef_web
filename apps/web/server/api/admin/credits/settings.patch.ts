@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { CREDIT_EVENT_TYPES, CREDIT_SWITCHES, RANK_BONUS_BASES } from '@eudef/domain'
+import { CREDIT_EVENT_TYPES, CREDIT_LIMITS, CREDIT_SWITCHES, RANK_BONUS_BASES } from '@eudef/domain'
 import { saveCreditsSettings } from '../../../lib/credits'
 
 const amount = z.number().int().min(0).max(100_000)
@@ -42,6 +42,7 @@ const Body = z.object({
   enabled: z.boolean().optional(),
   currency: z.string().trim().min(1).max(24).optional(),
   minRankId: z.number().int().positive().nullable().optional(),
+  slotHoldDays: z.number().int().min(1).max(CREDIT_LIMITS.slotHoldDays).optional(),
   config: Config.optional(),
 })
 
