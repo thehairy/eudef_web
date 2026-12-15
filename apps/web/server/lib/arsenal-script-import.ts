@@ -81,8 +81,6 @@ export async function importScriptTables(db: Db, ctx: ArmaCtx, actor: Actor, inp
         if (spec.has('Beschreibung')) cols.push('Beschreibung')
         if (spec.hasStage) cols.push('Stufe')
         if (spec.hasZuordnung) cols.push('Zuordnung')
-        if (spec.has('created_by')) cols.push('created_by')
-        if (spec.has('updated_by')) cols.push('updated_by')
         const values: unknown[][] = []
         let skipped = 0
         for (const r of input[spec.kind]!) {
@@ -97,8 +95,7 @@ export async function importScriptTables(db: Db, ctx: ArmaCtx, actor: Actor, inp
             if (c === spec.name) return r.name
             if (c === 'Beschreibung') return r.beschreibung?.trim().slice(0, NOTE_MAX) || null
             if (c === 'Stufe') return r.stufe ?? 0
-            if (c === 'Zuordnung') return r.zuordnung?.length ? [...new Set(r.zuordnung)].join(',') : null
-            return actor.callsign
+            return r.zuordnung?.length ? [...new Set(r.zuordnung)].join(',') : null
           }))
         }
         for (let i = 0; i < values.length; i += CHUNK) {

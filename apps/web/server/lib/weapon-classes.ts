@@ -110,7 +110,7 @@ export async function weaponClassUsage(db: Db, pool: ArmaPool, settings: Arsenal
 }
 
 /** Nach dem Umbenennen einer Waffenklasse: Shop und Spieler-Items auf den neuen Namen umstellen */
-export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: ArsenalSettings, from: string, to: string, by: string): Promise<WeaponClassUsage> {
+export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: ArsenalSettings, from: string, to: string): Promise<WeaponClassUsage> {
   const shop = await shopRefs(db, from)
   for (const t of shop) {
     const table = SHOP_TABLES.find(x => x.key === t.key)!.table
@@ -118,10 +118,9 @@ export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: Ar
   }
   const players = await playerRefs(pool, settings, from)
   for (const r of players?.rows ?? []) {
-    await armaExec(pool, `UPDATE ${q(players!.table)} SET ${q('Nur_Waffenklassen')} = ?, ${q('Ausser_Waffenklassen')} = ?, ${q('updated_by')} = ? WHERE id = ?`, [
+    await armaExec(pool, `UPDATE ${q(players!.table)} SET ${q('Nur_Waffenklassen')} = ?, ${q('Ausser_Waffenklassen')} = ? WHERE id = ?`, [
       hasClass(r.nur, from) ? renameInList(r.nur, from, to) : r.nur,
       hasClass(r.ausser, from) ? renameInList(r.ausser, from, to) : r.ausser,
-      by,
       r.id,
     ])
   }

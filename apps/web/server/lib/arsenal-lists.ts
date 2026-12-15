@@ -2,13 +2,14 @@
  * Arsenal, neue Struktur (Feature-Schalter arsenal.tables): Reiter Waffenklassen, Itemklassen und Arsenale lesen und
  * schreiben direkt in <Präfix>Waffenklassen, Itemklassen und Arsenal der Arma-DB. Eine Tabelle je Art, gruppiert nach
  * Klasse (bzw. Typ beim Arsenal); filtern nach mehreren Klassen, Stufe, Doppelten, sortieren, viele Zeilen auf einmal
- * ändern, Klassen umbenennen, kopieren und löschen. Wie bisher: echtes Löschen, created_by/updated_by = Rufname,
- * jede Änderung im Protokoll (audit_log, entity „arma“), Ausfall der Arma-DB als 502 mit lesbarer Meldung.
+ * ändern, Klassen umbenennen, kopieren und löschen. Echtes Löschen, jede Änderung im Protokoll (audit_log, entity „arma“),
+ * Ausfall der Arma-DB als 502 mit lesbarer Meldung. NocoDB-Verwaltungsspalten (created_at, updated_by, nc_order …)
+ * ignoriert das Portal seit 15.12.2026: es liest, schreibt und kopiert sie nicht.
  */
 import { schema as s } from '@eudef/db'
 import {
   ARMA_CLASSNAME, ARSENAL_LISTS, ARSENAL_MAX_STAGE, type ArsenalListKind, arsenalListTable, type ArsenalSettings, isArsenalListKind,
-  isArsenalName,
+  isArsenalName, isNocoDbColumn,
 } from '@eudef/domain'
 import { type ArmaEnv, armaErrorText, armaExec, armaId as q, type ArmaPool, armaRows } from './arma-sync.ts'
 import { requirePool } from './arsenal-admin.ts'
@@ -25,7 +26,6 @@ export const LIST_BULK_MAX = 2000
 
 const TEXT_TYPES = new Set(['char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'])
 const NUM_TYPES = new Set(['tinyint', 'smallint', 'mediumint', 'int', 'bigint', 'decimal', 'float', 'double'])
-const ADMIN = ['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted']
 
 export interface ListExtraColumn {
   name: string
@@ -45,11 +45,6 @@ export interface ListRow {
   stufe: number | null
   /** nur Arsenal: Arsenale aus der Zuordnung */
   zuordnung: string[] | null
-  createdBy: string | null
-  updatedBy: string | null
-  updatedAt: string | null
-  /** In NocoDB gelöscht (__nc_deleted = 1); das Script sieht die Zeile trotzdem, falls es nicht filtert */
-  ncDeleted: boolean
   extra: Record<string, string | number | null>
   /** Derselbe Name steht auch in diesen Klassen (nicht beim Arsenal: dort ist er eindeutig) */
   alsoIn: string[]
@@ -72,7 +67,6 @@ export interface Spec {
 }
 
 const str = (v: unknown) => (v === null || v === undefined ? null : String(v))
-const when = (v: unknown) => (v instanceof Date ? v.toISOString() : str(v))
 const like = (v: string) => `%${v.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
 const lower = (v: string) => v.toLowerCase()
 
@@ -95,7 +89,7 @@ export async function audit(db: Db, actor: Actor, action: string, table: string,
 }
 
 function extraOf(columns: ColInfo[], known: Set<string>): ListExtraColumn[] {
-  return columns.filter(c => !known.has(c.name)).map((c) => {
+  return columns.filter(c => !known.has(c.name) && !isNocoDbColumn(c.name)).map((c) => {
     if (c.dataType === 'enum') return { name: c.name, type: 'enum', options: [...c.columnType.matchAll(/'((?:[^']|'')*)'/g)].map(m => m[1]!.replaceAll('\'\'', '\'')), nullable: c.nullable }
     return { name: c.name, type: TEXT_TYPES.has(c.dataType) ? 'text' : NUM_TYPES.has(c.dataType) ? 'number' : 'other', nullable: c.nullable }
   })
@@ -110,7 +104,7 @@ export async function specOf(pool: ArmaPool, settings: ArsenalSettings, kind: Ar
   const columns = rows.map(r => ({ name: r.c, dataType: String(r.d).toLowerCase(), columnType: String(r.ct), nullable: r.n === 'YES' }))
   const has = (c: string) => columns.some(x => x.name === c)
   if (!has(def.group) || !has(def.name)) throw new ServiceError(`Die Tabelle ${table} ist nicht eingerichtet (Reiter Verbindung & Abgleich › Neue Struktur).`, 409)
-  const known = new Set([...ADMIN, def.group, def.name, 'Beschreibung', 'Stufe', 'Zuordnung'])
+  const known = new Set(['id', def.group, def.name, 'Beschreibung', 'Stufe', 'Zuordnung'])
   return {
     kind,
     table,
@@ -124,6 +118,9 @@ export async function specOf(pool: ArmaPool, settings: ArsenalSettings, kind: Ar
     has,
   }
 }
+
+/** Spalten, die Kopieren mitnimmt: alle außer id und den NocoDB-Verwaltungsspalten */
+const copyColumns = (spec: Spec) => spec.columns.map(c => c.name).filter(c => c !== 'id' && !isNocoDbColumn(c))
 
 /** Zuordnung aus der Spalte: Komma trennt, Leerzeichen und Leeres fallen weg, Doppelte (Groß/Klein egal) einmal */
 export function splitZuordnung(raw: string | null | undefined): string[] {
@@ -146,10 +143,6 @@ function rowOf(spec: Spec, r: Record<string, unknown>): ListRow {
     beschreibung: str(r.Beschreibung),
     stufe: spec.hasStage ? Number(r.Stufe ?? 0) : null,
     zuordnung: spec.hasZuordnung ? splitZuordnung(str(r.Zuordnung)) : null,
-    createdBy: str(r.created_by),
-    updatedBy: str(r.updated_by),
-    updatedAt: when(r.updated_at ?? r.created_at),
-    ncDeleted: Number(r.__nc_deleted ?? 0) === 1,
     extra: Object.fromEntries(spec.extra.map(c => [c.name, r[c.name] === null || r[c.name] === undefined ? null : (typeof r[c.name] === 'number' ? r[c.name] as number : (r[c.name] instanceof Date ? (r[c.name] as Date).toISOString() : String(r[c.name])))])),
     alsoIn: [],
   }
@@ -178,7 +171,7 @@ export async function listOverview(ctx: ArmaCtx, kind: ArsenalListKind): Promise
   })
 }
 
-export const LIST_SORTS = ['name', 'group', 'stage', 'updated'] as const
+export const LIST_SORTS = ['name', 'group', 'stage'] as const
 export type ListSort = (typeof LIST_SORTS)[number]
 
 export interface ListQuery {
@@ -231,7 +224,6 @@ export async function listRows(ctx: ArmaCtx, kind: ArsenalListKind, query: ListQ
       name: `${q(spec.name)} ${dir}, ${q(spec.group)}`,
       group: `${q(spec.group)} ${dir}, ${spec.hasStage ? 'Stufe, ' : ''}${q(spec.name)}`,
       stage: spec.hasStage ? `Stufe ${dir}, ${q(spec.group)}, ${q(spec.name)}` : `${q(spec.group)}, ${q(spec.name)}`,
-      updated: `COALESCE(updated_at, created_at) ${dir}, ${q(spec.name)}`,
     }
     const order = by[query.sort ?? 'group'] ?? by.group
     const page = Math.max(1, Math.floor(query.page ?? 1))
@@ -319,8 +311,6 @@ export async function addListRows(db: Db, ctx: ArmaCtx, actor: Actor, kind: Arse
       if (spec.has('Beschreibung')) cols.push(['Beschreibung', r.beschreibung?.trim() || null])
       if (spec.hasStage) cols.push(['Stufe', r.stufe ?? 0])
       if (spec.hasZuordnung) cols.push(['Zuordnung', r.zuordnung?.length ? r.zuordnung.join(',') : null])
-      if (spec.has('created_by')) cols.push(['created_by', actor.callsign])
-      if (spec.has('updated_by')) cols.push(['updated_by', actor.callsign])
       cols.push(...extra)
       await armaExec(pool, `INSERT INTO ${q(spec.table)} (${cols.map(c => q(c[0])).join(', ')}) VALUES (?)`, [cols.map(c => c[1])])
       taken.add(lower(r.name))
@@ -369,7 +359,6 @@ export async function updateListRow(db: Db, ctx: ArmaCtx, actor: Actor, kind: Ar
     if (patch.zuordnung !== undefined && spec.hasZuordnung) sets.push(['Zuordnung', patch.zuordnung.length ? patch.zuordnung.join(',') : null])
     sets.push(...extraValues(spec.extra, patch.extra))
     if (!sets.length) return { id }
-    if (spec.has('updated_by')) sets.push(['updated_by', actor.callsign])
     await armaExec(pool, `UPDATE ${q(spec.table)} SET ${sets.map(x => `${q(x[0])} = ?`).join(', ')} WHERE id = ?`, [...sets.map(x => x[1]), id])
     const changed = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined))
     await audit(db, actor, 'arsenal.list.edit', spec.table, { id, name: String(before[spec.name] ?? ''), group: String(before[spec.group] ?? ''), before: { beschreibung: str(before.Beschreibung), stufe: before.Stufe ?? null, zuordnung: str(before.Zuordnung) }, changed })
@@ -399,7 +388,6 @@ export async function bulkListRows(db: Db, ctx: ArmaCtx, actor: Actor, kind: Ars
     const spec = await specOf(pool, settings, kind)
     const t = q(spec.table)
     const rows = await armaRows(pool, `SELECT * FROM ${t} WHERE id IN (?)`, [ids])
-    const by = spec.has('updated_by') ? `, updated_by = ${pool.escape(actor.callsign)}` : ''
     let changed = 0
     const skipped: string[] = []
     switch (op.action) {
@@ -408,7 +396,7 @@ export async function bulkListRows(db: Db, ctx: ArmaCtx, actor: Actor, kind: Ars
         break
       case 'stage':
         if (!spec.hasStage) throw new ServiceError('Diese Tabelle hat keine Stufe.', 400)
-        changed = (await armaExec(pool, `UPDATE ${t} SET Stufe = ?${by} WHERE id IN (?)`, [op.stufe, ids])).affectedRows
+        changed = (await armaExec(pool, `UPDATE ${t} SET Stufe = ? WHERE id IN (?)`, [op.stufe, ids])).affectedRows
         break
       case 'move':
       case 'copy': {
@@ -426,13 +414,12 @@ export async function bulkListRows(db: Db, ctx: ArmaCtx, actor: Actor, kind: Ars
         })
         if (!ok.length) break
         if (op.action === 'move') {
-          changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ?${by} WHERE id IN (?)`, [op.group, ok.map(r => Number(r.id))])).affectedRows
+          changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ? WHERE id IN (?)`, [op.group, ok.map(r => Number(r.id))])).affectedRows
           break
         }
-        const copy = spec.columns.map(c => c.name).filter(c => !['id', 'created_at', 'updated_at', 'created_by', 'updated_by', '__nc_deleted'].includes(c))
-        const cols = [...copy, ...(spec.has('created_by') ? ['created_by'] : []), ...(spec.has('updated_by') ? ['updated_by'] : [])]
-        const values = ok.map(r => [...copy.map(c => (c === spec.group ? op.group : r[c] ?? null)), ...(spec.has('created_by') ? [actor.callsign] : []), ...(spec.has('updated_by') ? [actor.callsign] : [])])
-        changed = (await armaExec(pool, `INSERT INTO ${t} (${cols.map(q).join(', ')}) VALUES ?`, [values])).affectedRows
+        const copy = copyColumns(spec)
+        const values = ok.map(r => copy.map(c => (c === spec.group ? op.group : r[c] ?? null)))
+        changed = (await armaExec(pool, `INSERT INTO ${t} (${copy.map(q).join(', ')}) VALUES ?`, [values])).affectedRows
         break
       }
       case 'loadout-add':
@@ -443,7 +430,7 @@ export async function bulkListRows(db: Db, ctx: ArmaCtx, actor: Actor, kind: Ars
           const has = list.some(n => lower(n) === lower(op.loadout))
           if (op.action === 'loadout-add' ? has : !has) continue
           const next = op.action === 'loadout-add' ? [...list, op.loadout] : list.filter(n => lower(n) !== lower(op.loadout))
-          await armaExec(pool, `UPDATE ${t} SET Zuordnung = ?${by} WHERE id = ?`, [next.length ? next.join(',') : null, Number(r.id)])
+          await armaExec(pool, `UPDATE ${t} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, Number(r.id)])
           changed++
         }
         break
@@ -486,18 +473,17 @@ export async function changeListGroup(db: Db, ctx: ArmaCtx, actor: Actor, kind: 
       const [{ m } = { m: 0 }] = await armaRows<{ m: number }>(pool, `SELECT COUNT(*) AS m FROM ${t} WHERE ${q(spec.group)} = ?`, [op.to])
       if (op.action === 'rename') {
         if (Number(m)) throw new ServiceError(`${op.to} gibt es schon. Zum Zusammenlegen die Zeilen markieren und verschieben.`, 409)
-        changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ?${spec.has('updated_by') ? `, updated_by = ${pool.escape(actor.callsign)}` : ''} WHERE ${q(spec.group)} = ?`, [op.to, group])).affectedRows
-        if (kind === 'weapons') refs = await renameWeaponClassRefs(db, pool, settings, group, op.to, actor.callsign)
+        changed = (await armaExec(pool, `UPDATE ${t} SET ${q(spec.group)} = ? WHERE ${q(spec.group)} = ?`, [op.to, group])).affectedRows
+        if (kind === 'weapons') refs = await renameWeaponClassRefs(db, pool, settings, group, op.to)
       }
       else {
         if (!spec.perGroup) throw new ServiceError('Im Arsenal steht jedes Item nur einmal; kopieren geht hier nicht.', 400)
-        const copy = spec.columns.map(c => c.name).filter(c => !['id', 'created_at', 'updated_at', 'created_by', 'updated_by', '__nc_deleted'].includes(c))
-        const extra = [...(spec.has('created_by') ? ['created_by'] : []), ...(spec.has('updated_by') ? ['updated_by'] : [])]
+        const copy = copyColumns(spec)
         const select = copy.map(c => (c === spec.group ? '?' : `src.${q(c)}`))
         const before = Number(m)
-        const sql = `INSERT INTO ${t} (${[...copy, ...extra].map(q).join(', ')}) SELECT ${[...select, ...extra.map(() => '?')].join(', ')} FROM ${t} src WHERE src.${q(spec.group)} = ? ORDER BY src.id `
+        const sql = `INSERT INTO ${t} (${copy.map(q).join(', ')}) SELECT ${select.join(', ')} FROM ${t} src WHERE src.${q(spec.group)} = ? ORDER BY src.id `
           + `ON DUPLICATE KEY UPDATE ${t}.${q(spec.group)} = ${t}.${q(spec.group)}`
-        await armaExec(pool, sql, [op.to, ...extra.map(() => actor.callsign), group])
+        await armaExec(pool, sql, [op.to, group])
         const [{ k } = { k: 0 }] = await armaRows<{ k: number }>(pool, `SELECT COUNT(*) AS k FROM ${t} WHERE ${q(spec.group)} = ?`, [op.to])
         changed = Number(k) - before
       }

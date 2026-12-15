@@ -2,7 +2,8 @@
 /*
  * Arsenal › Nutzer: die Nutzertabelle der Arma-DB, wie das Script sie liest. Rang und Rang_Zahl schreibt der Abgleich
  * für Mitglieder mit Steam-Verknüpfung; von Hand lässt sich nur die Zeile _SP_PLAYER_ (Editor, Einzelspieler) ändern.
- * Neue Struktur: Rang_Zahl_Custom (0–20 oder leer) je Zeile von Hand; der Abgleich fasst sie nie an.
+ * Neue Struktur: Rang_Zahl_Custom (0–20 oder leer) je Zeile von Hand; der Abgleich fasst sie nie an. Spalte „Wirksam“
+ * zeigt, was das Script nehmen soll: Custom, wenn gesetzt, sonst Rang_Zahl (IFNULL(Rang_Zahl_Custom, Rang_Zahl)).
  */
 import { apiError, fmtWhen } from '~/utils/format'
 
@@ -52,7 +53,7 @@ async function saveCustom() {
   busy.value = true
   try {
     await $fetch(`/api/admin/arsenal/users/${customId.value}`, { method: 'PATCH', body: { rangZahlCustom: raw === '' ? null : Number(raw) } })
-    toast.add({ title: raw === '' ? 'Rang_Zahl_Custom entfernt.' : `Rang_Zahl_Custom ist jetzt ${Number(raw)}.`, color: 'success' })
+    toast.add({ title: raw === '' ? 'Rang_Zahl_Custom entfernt, wirksam ist wieder Rang_Zahl.' : `Rang_Zahl_Custom ist jetzt ${Number(raw)}. Der Abgleich lässt den Wert stehen.`, color: 'success' })
     customId.value = null
     await refresh()
   }
@@ -76,6 +77,15 @@ async function saveCustom() {
       {{ apiError(error).message }}
     </EuNotice>
     <template v-else-if="data">
+      <EuNotice
+        v-if="data.custom"
+        variant="info"
+        data-testid="arsenal-users-custom-note"
+      >
+        <b class="text-ink">Rang_Zahl_Custom</b> setzt ihr hier (oder im Entwicklerportal › Datenbank). Der Abgleich schreibt nur
+        <b class="text-ink">Rang</b> und <b class="text-ink">Rang_Zahl</b> und fasst Rang_Zahl_Custom nie an. Ist Custom gesetzt,
+        gilt im Spiel Custom, sonst Rang_Zahl (Spalte <b class="text-ink">Wirksam</b>). Leeren heißt: zurück zum Portal-Rang.
+      </EuNotice>
       <div class="flex flex-wrap items-end gap-3">
         <EuField
           label="Suche"
@@ -116,6 +126,13 @@ async function saveCustom() {
                   title="Eigene Rangzahl für das Arsenal-Script, 0–20 oder leer. Das Portal speichert sie nur, der Abgleich ändert sie nie."
                 >
                   Rang_Zahl_Custom
+                </th>
+                <th
+                  v-if="data.custom"
+                  class="px-3 py-2.5 font-medium"
+                  title="Diesen Wert soll das Script nehmen: Custom, wenn gesetzt, sonst Rang_Zahl"
+                >
+                  Wirksam
                 </th>
                 <th class="px-4 py-2.5 font-medium">
                   Letzter Login
@@ -215,6 +232,16 @@ async function saveCustom() {
                       Speichern
                     </EuButton>
                     <EuButton
+                      v-if="r.rangZahlCustom !== null"
+                      size="s"
+                      variant="ghost"
+                      :disabled="busy"
+                      data-testid="arsenal-custom-clear"
+                      @click="customValue = ''; saveCustom()"
+                    >
+                      Leeren
+                    </EuButton>
+                    <EuButton
                       size="s"
                       variant="ghost"
                       @click="customId = null"
@@ -237,6 +264,21 @@ async function saveCustom() {
                     v-else
                     class="font-mono"
                   >{{ r.rangZahlCustom ?? '–' }}</span>
+                </td>
+                <td
+                  v-if="data.custom"
+                  class="px-3 py-2 whitespace-nowrap"
+                  data-testid="arsenal-user-effective"
+                >
+                  <span class="font-mono text-ink">{{ r.rangZahlCustom ?? r.rangZahl ?? '–' }}</span>
+                  <EuChip
+                    v-if="r.rangZahlCustom !== null"
+                    variant="gold"
+                    size="s"
+                    class="ml-1.5"
+                  >
+                    Custom
+                  </EuChip>
                 </td>
                 <td class="px-4 py-2 text-ink-muted">
                   {{ r.letzterLogin ? fmtWhen(r.letzterLogin) : '–' }}

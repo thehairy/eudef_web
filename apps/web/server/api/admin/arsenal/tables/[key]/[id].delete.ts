@@ -2,7 +2,7 @@ import { isArsenalClassKey } from '@eudef/domain'
 import { deleteClassRow } from '../../../../../lib/arsenal-tables'
 import { requirePool } from '../../../../../lib/arsenal-admin'
 
-/** Zeile löschen (echt, kein __nc_deleted) */
+/** Zeile löschen (echt) */
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'arsenal.edit')
   const key = String(getRouterParam(event, 'key') ?? '')
