@@ -70,29 +70,13 @@ function setRankAmount(id: number, v: string) {
   else cfg.value.promotion.ranks[k] = Math.max(0, num(v))
 }
 
-/* Dauerhafter Rang-Zuschlag (WUN-70): Stufen „ab Rang“, sortiert nach Rangfolge; ohne Schalter shop.rankbonus ausgeblendet */
+/* Dauerhafter Rang-Zuschlag (WUN-70, FED-14): Stufen für ausgewählte Ränge; ohne Schalter shop.rankbonus ausgeblendet */
 const rankBonusOn = useFeature('shop.rankbonus')
 const switches = computed(() => CREDIT_SWITCHES.filter(k => k !== 'rankBonus' || rankBonusOn.value))
-const keyOfRank = (id: number) => props.ranks.find(r => r.id === id)?.key
 const bonus = computed(() => cfg.value.promotion.bonus)
-const sortedSteps = computed(() => bonus.value.steps.map((st, i) => ({ st, i, key: keyOfRank(st.rankId) ?? -1 })).sort((a, z) => a.key - z.key))
-/** Bereich einer Stufe: von ihrem Rang bis vor die nächste Stufe */
-function stepRange(pos: number) {
-  const cur = sortedSteps.value[pos]!
-  const next = sortedSteps.value[pos + 1]
-  const from = props.ranks.findIndex(r => r.id === cur.st.rankId)
-  if (from < 0) return ''
-  const to = next ? props.ranks.findIndex(r => r.id === next.st.rankId) - 1 : props.ranks.length - 1
-  const a = props.ranks[from]!
-  if (bonus.value.stack === 'sum') return `ab ${a.name} · ${a.track} zusätzlich`
-  if (to <= from) return `gilt für ${a.name} · ${a.track}`
-  return `gilt für ${a.name} bis ${props.ranks[to]!.name} (${to - from + 1} Ränge)`
-}
+const rankOptions = computed(() => props.ranks.map(r => ({ value: r.id, label: `${r.name} · ${r.track}` })))
 function addStep() {
-  const used = new Set(bonus.value.steps.map(st => st.rankId))
-  const top = sortedSteps.value.length ? props.ranks.findIndex(r => r.id === sortedSteps.value[sortedSteps.value.length - 1]!.st.rankId) : 6
-  const free = props.ranks.slice(Math.max(0, top + 3)).find(r => !used.has(r.id)) ?? props.ranks.find(r => !used.has(r.id))
-  if (free) bonus.value.steps.push({ rankId: free.id, pct: 5 })
+  bonus.value.steps.push({ rankIds: [], pct: 5 })
 }
 const BONUS_BASE: Record<RankBonusBase, [string, string]> = {
   participation: ['Teilnahme', 'Stunden × Satz'],
@@ -120,7 +104,7 @@ const preview = computed(() => {
     rates: Object.fromEntries(CREDIT_EVENT_TYPES.map(t => [t, num(cfg.value.rates[t])])) as Record<EventType, number>,
     roleBonus: cfg.value.roleBonus.map(b => ({ ...b, value: num(b.value) })),
     events: pv.event ? [{ id: 'pv', title: 'Jahrestag', from: '2000-01-01', to: '2999-12-31', factor: 200, types: [] }] : [],
-    promotion: { ...cfg.value.promotion, bonus: { ...bonus.value, steps: bonus.value.steps.map(st => ({ rankId: st.rankId, pct: num(st.pct) })) } },
+    promotion: { ...cfg.value.promotion, bonus: { ...bonus.value, steps: bonus.value.steps.map(st => ({ rankIds: st.rankIds, pct: num(st.pct) })) } },
   }
   const hours = Math.max(0, Number(pv.hours.replace(',', '.')) || 0)
   const parts = operationCredits({ ...c, types: { ...c.types, [pv.type]: true } }, {
@@ -129,7 +113,7 @@ const preview = computed(() => {
   const label = { participation: 'Teilnahme', event: 'Globales Event', role: 'Rollen-Zusatz' } as const
   const lines: { label: string, note: string, amount: number, bonus: boolean }[] = parts.map(p => ({ label: label[p.source], note: p.note, amount: p.amount, bonus: false }))
   const rank = props.ranks.find(r => String(r.id) === pv.rankId)
-  const { pct } = rankBonusPct(c, rank?.key, keyOfRank)
+  const { pct } = rankBonusPct(c, rank?.id)
   const amounts = Object.fromEntries(parts.map(p => [p.source, p.amount]))
   const { base, amount } = rankBonusAmount(c, pct, amounts)
   if (amount && rank) {
@@ -158,7 +142,7 @@ async function save(extra: { enabled?: boolean } = {}) {
           promotion: {
             default: num(cfg.value.promotion.default),
             ranks: cfg.value.promotion.ranks,
-            bonus: { ...bonus.value, steps: bonus.value.steps.map(st => ({ rankId: Number(st.rankId), pct: num(st.pct) })) },
+            bonus: { ...bonus.value, steps: bonus.value.steps.map(st => ({ rankIds: st.rankIds.map(Number), pct: num(st.pct) })) },
           },
           amounts: { aar: num(cfg.value.amounts.aar), feedback: num(cfg.value.amounts.feedback), review: num(cfg.value.amounts.review) },
           events: cfg.value.events.map(e => ({ ...e, title: e.title.trim(), factor: num(e.factor) })),
@@ -579,7 +563,7 @@ async function runNow() {
             <EuButton
               size="s"
               data-testid="credits-rank-bonus-add"
-              :disabled="bonus.steps.length >= ranks.length"
+              :disabled="bonus.steps.length >= 50"
               @click="addStep"
             >
               Stufe hinzufügen
@@ -592,54 +576,42 @@ async function runNow() {
             Keine Stufen. Ohne Stufe gibt es keinen Zuschlag.
           </p>
           <div
-            v-for="(row, pos) in sortedSteps"
-            :key="row.i"
+            v-for="(st, i) in bonus.steps"
+            :key="i"
             class="flex flex-wrap items-end gap-3 border-t border-line py-2.5"
             data-testid="credits-rank-bonus-step"
           >
-            <EuField
-              label="Ab Rang"
-              class="w-72"
-            >
-              <EuInput
-                :value="String(row.st.rankId)"
-                as="select"
-                data-testid="credits-rank-bonus-rank"
-                @change="row.st.rankId = Number(($event.target as HTMLSelectElement).value)"
-              >
-                <option
-                  v-for="r in ranks"
-                  :key="r.id"
-                  :value="String(r.id)"
-                  :disabled="r.id !== row.st.rankId && bonus.steps.some(x => x.rankId === r.id)"
-                >
-                  {{ r.name }} · {{ r.track }}
-                </option>
-              </EuInput>
-            </EuField>
             <EuField
               label="Zuschlag in %"
               class="w-30"
             >
               <EuInput
-                v-model="row.st.pct"
+                v-model="st.pct"
                 inputmode="numeric"
                 data-testid="credits-rank-bonus-pct"
               />
             </EuField>
-            <span class="min-w-[200px] flex-1 pb-3 text-[12px] text-ink-dim">{{ stepRange(pos) }}</span>
+            <EuChipSelect
+              v-model="st.rankIds"
+              label="Für die Ränge"
+              :options="rankOptions"
+              add="Rang hinzufügen"
+              empty="Noch kein Rang gewählt."
+              testid="credits-rank-bonus-ranks"
+              class="min-w-[280px] flex-1"
+            />
             <EuButton
               size="s"
               variant="ghost"
               class="mb-1"
-              @click="bonus.steps.splice(row.i, 1)"
+              @click="bonus.steps.splice(i, 1)"
             >
               Entfernen
             </EuButton>
           </div>
         </div>
         <EuField
-          label="Mehrere Stufen erreicht"
+          label="Rang steht in mehreren Stufen"
           class="w-[420px] max-w-full"
         >
           <EuInput
@@ -648,10 +620,10 @@ async function runNow() {
             data-testid="credits-rank-bonus-stack"
           >
             <option value="max">
-              Nur die höchste erreichte Stufe gilt
+              Nur die höchste Stufe gilt
             </option>
             <option value="sum">
-              Stufen addieren sich
+              Die Stufen addieren sich
             </option>
           </EuInput>
         </EuField>

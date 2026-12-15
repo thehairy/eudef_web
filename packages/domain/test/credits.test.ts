@@ -78,18 +78,17 @@ describe('Serie, Beförderung, Anzeige', () => {
     expect(promotionCredits({ ...c, sources: { ...c.sources, promotion: false } }, 9)).toBe(0)
   })
 
-  it('Rang-Zuschlag (WUN-70): Stufen ab Rang nach Rangfolge, höchste oder Summe, Quelle aus = 0', () => {
-    // Rang-IDs 7 (Schlüssel 70) und 13 (Schlüssel 130); Schlüssel in der Rangfolge der Mitgliederliste
-    const keys: Record<number, number> = { 7: 70, 13: 130 }
-    const keyOf = (id: number) => keys[id]
-    const steps = [{ rankId: 13, pct: 20 }, { rankId: 7, pct: 10 }]
+  it('Rang-Zuschlag (WUN-70, FED-14): Stufen gelten genau für ihre Ränge, höchste oder Summe, Quelle aus = 0', () => {
+    const steps = [{ rankIds: [7, 8], pct: 10 }, { rankIds: [8, 13], pct: 20 }]
     const c = { ...cfg, promotion: { ...cfg.promotion, bonus: { ...cfg.promotion.bonus, steps } } }
-    expect(rankBonusPct(c, 69, keyOf).pct).toBe(0)
-    expect(rankBonusPct(c, 70, keyOf)).toEqual({ pct: 10, step: { rankId: 7, pct: 10 } })
-    expect(rankBonusPct(c, 200, keyOf).pct).toBe(20)
-    expect(rankBonusPct({ ...c, promotion: { ...c.promotion, bonus: { ...c.promotion.bonus, stack: 'sum' } } }, 200, keyOf).pct).toBe(30)
-    expect(rankBonusPct({ ...c, sources: { ...c.sources, rankBonus: false } }, 200, keyOf).pct).toBe(0)
-    expect(rankBonusPct(c, null, keyOf).pct).toBe(0)
+    expect(rankBonusPct(c, 7).pct).toBe(10)
+    expect(rankBonusPct(c, 13).pct).toBe(20)
+    // nicht „ab Rang“: ein höherer Rang ohne eigene Stufe bekommt nichts
+    expect(rankBonusPct(c, 14).pct).toBe(0)
+    expect(rankBonusPct(c, 8).pct).toBe(20)
+    expect(rankBonusPct({ ...c, promotion: { ...c.promotion, bonus: { ...c.promotion.bonus, stack: 'sum' } } }, 8).pct).toBe(30)
+    expect(rankBonusPct({ ...c, sources: { ...c.sources, rankBonus: false } }, 7).pct).toBe(0)
+    expect(rankBonusPct(c, null).pct).toBe(0)
     // Standard: nur auf die Teilnahme; Event nur mit Haken
     expect(rankBonusAmount(c, 10, { participation: 30, event: 30, role: 20 })).toEqual({ base: 30, amount: 3 })
     const all = { ...c, promotion: { ...c.promotion, bonus: { ...c.promotion.bonus, applies: { ...c.promotion.bonus.applies, event: true, amounts: true } } } }
@@ -97,14 +96,14 @@ describe('Serie, Beförderung, Anzeige', () => {
     expect(rankBonusAmount(c, 0, { participation: 30 }).amount).toBe(0)
   })
 
-  it('Rang-Zuschlag: Einstellungen werden geprüft und begrenzt', () => {
-    const n = normalizeCreditsConfig({ promotion: { bonus: { steps: [{ rankId: 7, pct: 5000 }, { rankId: 7, pct: 5 }, { rankId: 'x', pct: 5 }], stack: 'egal', applies: { event: true } } } })
-    expect(n.promotion.bonus.steps).toEqual([{ rankId: 7, pct: 1000 }])
+  it('Rang-Zuschlag: Einstellungen werden geprüft und begrenzt, alter Stand „ab Rang“ wird zur Auswahl', () => {
+    const n = normalizeCreditsConfig({ promotion: { bonus: { steps: [{ rankIds: [7, 7, 'x', 9], pct: 5000 }, { rankIds: [], pct: 5 }, { rankId: 4, pct: 5 }], stack: 'egal', applies: { event: true } } } })
+    expect(n.promotion.bonus.steps).toEqual([{ rankIds: [7, 9], pct: 1000 }, { rankIds: [4], pct: 5 }])
     expect(n.promotion.bonus.stack).toBe('max')
     expect(n.promotion.bonus.applies).toEqual({ participation: true, event: true, role: false, streak: false, amounts: false, milestone: false })
     expect(normalizeCreditsConfig({}).promotion.bonus.steps).toEqual([])
-    const dup = { ...n, promotion: { ...n.promotion, bonus: { ...n.promotion.bonus, steps: [{ rankId: 7, pct: 5 }, { rankId: 7, pct: 6 }] } } }
-    expect(creditsConfigError(dup)).toMatch(/nur einmal/)
+    const empty = { ...n, promotion: { ...n.promotion, bonus: { ...n.promotion.bonus, steps: [{ rankIds: [], pct: 5 }] } } }
+    expect(creditsConfigError(empty)).toMatch(/mindestens einen Rang/)
   })
 
   it('Konto ab Rang; Anzeige mit Tausenderpunkt und Vorzeichen; Bezug op:<id>', () => {
