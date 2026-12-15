@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import {
-  CREDIT_EVENT_TYPES, CREDIT_SWITCHES, type CreditsConfig, type CreditSwitch, type CreditsSettings, creditSourceLabel, EVENT_TYPES, type EventType,
+  CREDIT_EVENT_TYPES, CREDIT_LIMITS, CREDIT_SWITCHES, type CreditsConfig, type CreditSwitch, type CreditsSettings, creditSourceLabel, EVENT_TYPES, type EventType,
   operationCredits, RANK_BONUS_BASES, type RankBonusBase, rankBonusAmount, rankBonusPct,
 } from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
@@ -23,14 +23,18 @@ function clone<T>(v: T): T {
   return JSON.parse(JSON.stringify(v)) as T
 }
 const cfg = ref<CreditsConfig>(clone(props.settings.config))
-const head = reactive({ currency: props.settings.currency, minRankId: props.settings.minRankId ? String(props.settings.minRankId) : '' })
+const head = reactive({ currency: props.settings.currency, minRankId: props.settings.minRankId ? String(props.settings.minRankId) : '', slotHoldDays: String(props.settings.slotHoldDays) })
 watch(() => props.settings, (s) => {
   cfg.value = clone(s.config)
   head.currency = s.currency
   head.minRankId = s.minRankId ? String(s.minRankId) : ''
+  head.slotHoldDays = String(s.slotHoldDays)
 })
+/** Slot-Pfand: Tage nach Missionsende, die die Vormerkung auf den AAR wartet (1–365) */
+const holdDays = computed(() => Math.min(CREDIT_LIMITS.slotHoldDays, Math.max(1, num(head.slotHoldDays) || props.settings.slotHoldDays)))
 const dirty = computed(() => JSON.stringify(cfg.value) !== JSON.stringify(props.settings.config)
-  || head.currency.trim() !== props.settings.currency || (head.minRankId ? Number(head.minRankId) : null) !== props.settings.minRankId)
+  || head.currency.trim() !== props.settings.currency || (head.minRankId ? Number(head.minRankId) : null) !== props.settings.minRankId
+  || holdDays.value !== props.settings.slotHoldDays)
 
 const SWITCH_HINT: Record<CreditSwitch, string> = {
   participation: 'gewertete AAR-Stunden × Satz',
@@ -133,6 +137,7 @@ async function save(extra: { enabled?: boolean } = {}) {
         ...extra,
         currency: head.currency.trim() || 'Credits',
         minRankId: head.minRankId ? Number(head.minRankId) : null,
+        slotHoldDays: holdDays.value,
         config: {
           ...cfg.value,
           rates: Object.fromEntries(CREDIT_EVENT_TYPES.map(t => [t, num(cfg.value.rates[t])])),
@@ -264,6 +269,18 @@ async function runNow() {
             </option>
           </EuInput>
         </EuField>
+        <EuField
+          label="Slot-Pfand höchstens vorgemerkt"
+          :hint="`Tage nach Missionsende ohne AAR, dann zurück (1–${CREDIT_LIMITS.slotHoldDays})`"
+          class="w-72"
+        >
+          <EuInput
+            v-model="head.slotHoldDays"
+            inputmode="numeric"
+            class="w-24"
+            data-testid="credits-slot-hold-days"
+          />
+        </EuField>
       </div>
     </EuCard>
 
@@ -359,8 +376,9 @@ async function runNow() {
       </div>
       <p class="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-muted">
         Teilnahme: gewertete Stunden aus dem AAR (nach Zeitstaffel) × Satz, kaufmännisch gerundet je Einsatz. Offduty zählt nur mit „Offduty-Zeiten werten“.
-        Serie: Unentschuldigtes Fehlen setzt zurück, entschuldigtes pausiert; 0 Einsätze = aus. Slot-Pfand: beim Einslotten vorgemerkt (auch bei 0 {{ settings.currency }}),
-        zurück bei Teilnahme, entschuldigtem Fehlen oder rechtzeitigem Ausslotten; einbehalten bei unentschuldigtem Fehlen, auch ins Minus.
+        Serie: Unentschuldigtes Fehlen setzt zurück, entschuldigtes pausiert; 0 Einsätze = aus. Slot-Pfand: beim Einslotten einmal je Mission vorgemerkt (auch bei 0 {{ settings.currency }}, Slotwechsel ändert nichts),
+        sofort zurück beim Ausslotten, sonst bei Teilnahme oder entschuldigtem Fehlen; einbehalten bei unentschuldigtem Fehlen, auch ins Minus.
+        Ohne AAR spätestens {{ settings.slotHoldDays }} Tage nach Missionsende zurück.
       </p>
     </EuCard>
 

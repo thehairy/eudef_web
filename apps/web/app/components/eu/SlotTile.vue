@@ -2,7 +2,8 @@
 /**
  * Slot-Kachel wie in der Demo (Einsatzseite › Slotliste): Rolle, Inhaber mit Rangabzeichen, Freigabe-Pille,
  * DLC und Stunden bei freien Slots, gesperrt mit Grund, Übernehmen mit Rückfrage, Austragen mit zweitem Klick
- * (4 s). Im Zeus-Modus öffnet ein Klick die Bearbeitung.
+ * (4 s). Im Zeus-Modus öffnet ein Klick die Bearbeitung. Lange Bedingungen gesperrter Slots bekommen so viele
+ * Zeilen, wie unter dem Rollennamen Platz ist (FED-16), der Rest steht mit „…“ im Tooltip.
  */
 export interface SlotTileData {
   key: string
@@ -55,7 +56,37 @@ const cls = computed(() => [
 ])
 const btVar = computed(() => (props.tile.buddyTeam ? { '--bt': props.tile.buddyTeam.color } : undefined))
 const showDetails = computed(() => !taken.value && props.tile.state === 'free' && !props.zeus)
-const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : [props.tile.holder?.info, taken.value && props.tile.sub ? `Bedingung: ${props.tile.sub}` : ''].filter(Boolean).join(' · ')))
+const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : [props.tile.holder?.info, (taken.value || props.tile.state === 'lock') && props.tile.sub ? `Bedingung: ${props.tile.sub}` : ''].filter(Boolean).join(' · ')))
+
+/* Bedingungstext darf nur bis knapp unter den Rollennamen wachsen: Zeilenzahl aus dem freien Raum, neu bei jeder
+ * Größenänderung (Breite, Schrift geladen, Listenansicht). Ohne JS gilt die sichere Vorgabe aus demo.css. */
+const root = ref<HTMLElement | null>(null)
+const nmEl = ref<HTMLElement | null>(null)
+const subEl = ref<HTMLElement | null>(null)
+let ro: ResizeObserver | null = null
+function fitSub() {
+  const t = root.value
+  const nm = nmEl.value
+  const sub = subEl.value
+  if (!t || !nm || !sub) return
+  const cs = getComputedStyle(sub)
+  const lh = parseFloat(cs.lineHeight)
+  if (!lh) return
+  const bottom = t.getBoundingClientRect().top + t.clientTop + t.clientHeight - parseFloat(cs.bottom)
+  const free = bottom - nm.getBoundingClientRect().bottom
+  sub.style.setProperty('-webkit-line-clamp', String(Math.max(1, Math.floor(free / lh))))
+}
+watch([root, nmEl, subEl], ([t, nm, sub]) => {
+  ro?.disconnect()
+  ro = null
+  if (!t || !nm || !sub || typeof ResizeObserver === 'undefined') return
+  ro = new ResizeObserver(() => fitSub())
+  ro.observe(t)
+  ro.observe(nm)
+  fitSub()
+}, { flush: 'post' })
+watch(() => props.tile.sub, () => nextTick(fitSub))
+onBeforeUnmount(() => ro?.disconnect())
 const aria = computed(() => {
   const s = props.tile
   if (props.zeus) return `${s.role} bearbeiten`
@@ -131,6 +162,7 @@ function confirm() {
   <component
     :is="act ? 'button' : 'div'"
     v-else
+    ref="root"
     :type="act ? 'button' : undefined"
     :class="cls"
     :style="btVar"
@@ -141,7 +173,10 @@ function confirm() {
     :data-state="tile.state"
     @click="act ? click() : undefined"
   >
-    <span class="slt-nm">{{ tile.role }}</span>
+    <span
+      ref="nmEl"
+      class="slt-nm"
+    >{{ tile.role }}</span>
     <span
       v-if="taken && ask !== 'leave'"
       class="slt-who"
@@ -189,6 +224,7 @@ function confirm() {
     >Austragen?</span>
     <span
       v-if="!taken && (tile.state === 'lock' || zeus)"
+      ref="subEl"
       class="slt-sub"
     >{{ tile.state === 'lock' ? tile.sub : 'frei' }}</span>
     <template v-if="tile.note && !zeus">

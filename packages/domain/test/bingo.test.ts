@@ -1,19 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
   autoRef, BINGO_FREE, BINGO_LINES, bingoFieldProblem, bingoPhase, cardProgress, dealCard, eligibleRefs, fieldRef,
-  firstBingo, normalizeBingoSettings, parseBingoRef,
+  firstBingo, marksFor, normalizeBingoSettings, parseBingoRef,
 } from '../src/bingo.ts'
 
 const pool = (n: number, extra: { id: number, subjectId: number | null }[] = []) =>
   [...Array.from({ length: n }, (_, i) => ({ id: i + 1, subjectId: null })), ...extra]
 
 describe('Missions-Bingo: Einstellungen', () => {
-  it('ist ohne Einstellung aus, zwei Einsprüche, alle Auto-Felder an', () => {
-    expect(normalizeBingoSettings(undefined)).toEqual({ enabled: false, objections: 2, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
+  it('ist ohne Einstellung aus, alle Auto-Felder an', () => {
+    expect(normalizeBingoSettings(undefined)).toEqual({ enabled: false, auto: { late_signoff: true, empty_slot: true, ended_early: true } })
   })
-  it('verwirft ungültige Einspruch-Zahlen', () => {
-    expect(normalizeBingoSettings({ enabled: true, objections: 9 }).objections).toBe(2)
-    expect(normalizeBingoSettings({ enabled: true, objections: 3, auto: { empty_slot: false } })).toMatchObject({ enabled: true, objections: 3, auto: { empty_slot: false, late_signoff: true } })
+  it('übernimmt Auto-Felder einzeln und vergisst alte Einspruch-Zahlen', () => {
+    expect(normalizeBingoSettings({ enabled: true, objections: 3, auto: { empty_slot: false } })).toEqual({ enabled: true, auto: { empty_slot: false, late_signoff: true, ended_early: true } })
   })
 })
 
@@ -82,5 +81,23 @@ describe('Missions-Bingo: Auswertung', () => {
     const col = [2, 7, 17, 22].map(i => cells[i]!)
     expect(firstBingo(cells, ['f999', col[0]!, col[1]!, col[2]!, 'f998', col[3]!])).toBe(5)
     expect(firstBingo(cells, col.slice(0, 3))).toBeNull()
+  })
+})
+
+describe('Missions-Bingo: eigene Abhakungen', () => {
+  const reports = [
+    { ref: 'f1', by: 1 },
+    { ref: 'a:empty_slot', by: null },
+    { ref: 'f2', by: 2 },
+    { ref: 'f1', by: 2 },
+    { ref: 'f3', by: 1 },
+  ]
+  it('zählt für eine Karte nur eigene und automatische Abhakungen', () => {
+    expect(marksFor(reports, 1).map(r => r.ref)).toEqual(['f1', 'a:empty_slot', 'f3'])
+    expect(marksFor(reports, 2).map(r => r.ref)).toEqual(['a:empty_slot', 'f2', 'f1'])
+    expect(marksFor(reports, 3).map(r => r.ref)).toEqual(['a:empty_slot'])
+  })
+  it('zählt dasselbe Feld nur einmal', () => {
+    expect(marksFor([{ ref: 'a:x', by: null }, { ref: 'a:x', by: null }], 1)).toHaveLength(1)
   })
 })

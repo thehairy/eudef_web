@@ -128,6 +128,8 @@ export interface CreditsSettings {
   currency: string
   /** Konto ab diesem Rang; null = Standard „Jäger“ */
   minRankId: number | null
+  /** Slot-Pfand nach Missionsende höchstens so viele Tage auf den AAR warten lassen, dann freigeben (BUG-22) */
+  slotHoldDays: number
   /** Aktueller Regelstand */
   rev: number
   config: CreditsConfig
@@ -152,12 +154,13 @@ export const DEFAULT_CREDITS_SETTINGS: CreditsSettings = {
   since: null,
   currency: 'Credits',
   minRankId: null,
+  slotHoldDays: 30,
   rev: 0,
   config: DEFAULT_CREDITS_CONFIG,
 }
 
 /** Obergrenzen gegen Tippfehler */
-export const CREDIT_LIMITS = { rate: 1000, amount: 100_000, factor: 1000, roleBonus: 50, events: 100, streakN: 100, manual: 1_000_000, rankBonusSteps: 50, rankBonusPct: 1000 } as const
+export const CREDIT_LIMITS = { rate: 1000, amount: 100_000, factor: 1000, roleBonus: 50, events: 100, streakN: 100, manual: 1_000_000, rankBonusSteps: 50, rankBonusPct: 1000, slotHoldDays: 365 } as const
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {})
 const int = (v: unknown, d: number, min = 0, max: number = CREDIT_LIMITS.amount) => {
@@ -238,6 +241,7 @@ export function normalizeCreditsSettings(raw: unknown): CreditsSettings {
     since: typeof o.since === 'string' && !Number.isNaN(Date.parse(o.since)) ? o.since : null,
     currency,
     minRankId: typeof o.minRankId === 'number' && o.minRankId > 0 ? o.minRankId : null,
+    slotHoldDays: int(o.slotHoldDays, d.slotHoldDays, 1, CREDIT_LIMITS.slotHoldDays),
     rev: int(o.rev, 0, 0, 2 ** 31),
     config: normalizeCreditsConfig(o.config),
   }

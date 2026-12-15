@@ -4,7 +4,7 @@
  * Soll ab (AAR geändert, Event gelöscht, Feedback später abgegeben), wird die Differenz nachgebucht. Dazu Beförderung
  * (einmal je Rang), Strafe E10 und das Slot-Pfand als Vormerkung.
  */
-import { and, eq, inArray, isNotNull, like, schema as s, sql } from '@eudef/db'
+import { and, eq, gt, inArray, isNotNull, like, schema as s, sql } from '@eudef/db'
 import {
   type CreditSource, type CreditsConfig, eventTypeLabel, type EventType, formatCredits, OPERATION_SOURCES, operationCredits, opOfRef, opRef,
   promotionCredits, rankBonusAmount, rankBonusPct, type StreakMark, streakHits,
@@ -260,20 +260,24 @@ export const slotHoldRef = (missionId: number) => `mission:${missionId}`
 
 /**
  * Vormerkungen des Slot-Pfands nachziehen: Wer in einer veröffentlichten, laufenden oder kommenden Mission einen Slot hat,
- * bekommt das Pfand seines Eventtyps vorgemerkt (auch bei 0 Credits); wer vorher ausslottet, bekommt sie zurück. Abgesagte
- * und gelöschte Missionen geben alles frei. Abgerechnet wird nach dem AAR (resolveSlotHolds).
+ * bekommt das Pfand seines Eventtyps vorgemerkt (auch bei 0 Credits), je Mission genau einmal, egal wie oft er den Slot
+ * wechselt; wer vorher ausslottet, bekommt sie zurück, wer danach wieder einslottet, wieder vorgemerkt (BUG-22). Abgesagte
+ * und gelöschte Missionen geben alles frei. Abgerechnet wird nach dem AAR (resolveSlotHolds), freigegeben spätestens
+ * `slotHoldDays` Tage nach Missionsende. Läuft im Minutentakt und direkt nach jeder Slot-Änderung (mission-actions).
  */
 export async function syncSlotHolds(db: Db, now = new Date(), opts: { missionIds?: readonly number[] } = {}): Promise<{ placed: number, released: number }> {
   const res = { placed: 0, released: 0 }
   const settings = await loadCreditsSettings(db)
   const cfg = settings.config
   const only = opts.missionIds ? (opts.missionIds.length ? [...opts.missionIds] : [0]) : null
+  const maxWait = settings.slotHoldDays * 24 * 3600_000
   const [open, missions] = await Promise.all([
     db.select({ memberId: s.creditHold.memberId, ref: s.creditHold.ref }).from(s.creditHold)
       .where(and(eq(s.creditHold.kind, 'slot'), eq(s.creditHold.status, 'open'), only ? inArray(s.creditHold.ref, only.map(slotHoldRef)) : undefined)),
     settings.enabled
       ? db.select({ id: s.mission.id, type: s.mission.type, title: s.mission.title }).from(s.mission)
-          .where(and(eq(s.mission.status, 'published'), sql`${s.mission.closedAt} IS NULL`, only ? inArray(s.mission.id, only) : undefined))
+          // Nie geschlossene Missionen zählen nur bis slotHoldDays nach dem geplanten Ende
+          .where(and(eq(s.mission.status, 'published'), sql`${s.mission.closedAt} IS NULL`, gt(s.mission.endsAt, new Date(now.getTime() - maxWait)), only ? inArray(s.mission.id, only) : undefined))
       : Promise.resolve([] as { id: number, type: EventType, title: string }[]),
   ])
   const fee = (type: EventType) => (settings.enabled && cfg.sources.slot && cfg.types[type] ? cfg.slotFee[type] : 0)
@@ -290,19 +294,20 @@ export async function syncSlotHolds(db: Db, now = new Date(), opts: { missionIds
   for (const a of assigned) {
     if (have.has(`${a.memberId}|${slotHoldRef(a.missionId)}`)) continue
     const m = byId.get(a.missionId)!
-    if (await placeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(m.id), amount: fee(m.type), note: `Slot-Pfand „${m.title}“` }, now)) res.placed++
+    if (await placeHold(db, { memberId: a.memberId, kind: 'slot', ref: slotHoldRef(m.id), amount: fee(m.type), note: `Slot-Pfand „${m.title}“` }, now, { reopen: true })) res.placed++
   }
   // Freigeben: ausgeslottet, Mission abgesagt/gelöscht oder Pfand abgeschaltet. Beendete Missionen wartet auf den AAR.
   const pending = open.filter(h => !want.has(`${h.memberId}|${h.ref}`))
   if (pending.length) {
     const mids = [...new Set(pending.map(h => Number(h.ref.split(':')[1])))]
-    const states = await db.select({ id: s.mission.id, status: s.mission.status, closedAt: s.mission.closedAt }).from(s.mission).where(inArray(s.mission.id, mids))
+    const states = await db.select({ id: s.mission.id, status: s.mission.status, closedAt: s.mission.closedAt, endsAt: s.mission.endsAt }).from(s.mission).where(inArray(s.mission.id, mids))
     const stateOf = new Map(states.map(m => [m.id, m]))
     for (const h of pending) {
       const m = stateOf.get(Number(h.ref.split(':')[1]))
-      const ended = m && (m.status === 'ended' || m.closedAt != null)
-      // Beendet: auf den AAR warten, aber höchstens 30 Tage
-      const stale = !!m?.closedAt && now.getTime() - m.closedAt.getTime() > 30 * 24 * 3600_000
+      const end = m?.closedAt ?? m?.endsAt
+      const ended = m && (m.status === 'ended' || m.closedAt != null || (m.status === 'published' && !!end && end <= now))
+      // Beendet: auf den AAR warten, aber höchstens slotHoldDays Tage nach dem Ende (einstellbar, Standard 30)
+      const stale = !!end && now.getTime() - end.getTime() > maxWait
       if (ended && !stale && settings.enabled && cfg.sources.slot) continue
       if (await releaseHold(db, h.memberId, 'slot', h.ref, now)) res.released++
     }

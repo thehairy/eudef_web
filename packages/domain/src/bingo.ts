@@ -1,8 +1,10 @@
 /*
  * Missions-Bingo (Opt-in, Wunsch thehairy 07.12.2026): Wer mitspielt, bekommt zum Missionsbeginn eine eigene
- * 5×5-Karte aus dem gemeinsamen Feldpool, die Mitte ist frei. Felder sind Ereignisse: Eine Meldung markiert das
- * Feld auf allen Karten, auf denen es steht. Einsprüche nehmen eine Meldung zurück. Bingo = eine volle Reihe,
- * Spalte oder Diagonale; die Runde läuft danach weiter (Platz 2, 3 …) bis zum Missionsende.
+ * 5×5-Karte aus dem gemeinsamen Feldpool, die Mitte ist frei. Jeder hakt nur auf seiner eigenen Karte ab
+ * (Wunsch thehairy 15.12.2026, BUG-24): hakt jemand anderes dasselbe Feld ab, bleibt es bei mir offen. Nur automatische
+ * Felder, die das Portal selbst erkennt, gelten für alle Karten. Die Bingo-Verwaltung sieht und korrigiert die
+ * Abhakungen aller. Bingo = eine volle Reihe, Spalte oder Diagonale; die Runde läuft danach weiter (Platz 2, 3 …)
+ * bis zum Missionsende.
  *
  * Regeln zu Feldern über Personen: Sie kommen nur in eine Runde, wenn die genannte Person selbst mitspielt, und nie
  * auf ihre eigene Karte (sonst lohnt es sich, sie absichtlich auszulösen).
@@ -26,28 +28,20 @@ export const BINGO_AUTO_LABEL: Record<BingoAutoKey, { text: string, hint: string
 export interface BingoSettings {
   /** Hauptschalter: aus = kein Reiter, keine Konto-Karte, keine Runden, kein Discord-Post */
   enabled: boolean
-  /** So viele Einsprüche nehmen eine Meldung zurück */
-  objections: number
   /** Automatische Felder einzeln an/aus */
   auto: Record<BingoAutoKey, boolean>
 }
 
 export const DEFAULT_BINGO_SETTINGS: BingoSettings = {
   enabled: false,
-  objections: 2,
   auto: { late_signoff: true, empty_slot: true, ended_early: true },
 }
-
-export const BINGO_OBJECTIONS_MIN = 1
-export const BINGO_OBJECTIONS_MAX = 5
 
 export function normalizeBingoSettings(value: unknown): BingoSettings {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<BingoSettings>
   const auto = (v.auto && typeof v.auto === 'object' ? v.auto : {}) as Partial<Record<BingoAutoKey, unknown>>
-  const n = Number(v.objections)
   return {
     enabled: v.enabled === true,
-    objections: Number.isInteger(n) && n >= BINGO_OBJECTIONS_MIN && n <= BINGO_OBJECTIONS_MAX ? n : DEFAULT_BINGO_SETTINGS.objections,
     auto: Object.fromEntries(BINGO_AUTO.map(k => [k, auto[k] !== false])) as Record<BingoAutoKey, boolean>,
   }
 }
@@ -204,4 +198,17 @@ export function firstBingo(cells: readonly string[], refsInOrder: readonly strin
     if (onCard.has(ref) && cardProgress(cells, marked).line) return i
   }
   return null
+}
+
+/**
+ * Abhakungen, die für die Karte von `owner` zählen, in Reihenfolge: automatische Felder (ohne Person) und die
+ * eigenen. Dasselbe Feld zählt nur beim ersten Mal.
+ */
+export function marksFor<T extends { ref: string, by: number | null }>(reports: readonly T[], owner: number): T[] {
+  const seen = new Set<string>()
+  return reports.filter((r) => {
+    if ((r.by != null && r.by !== owner) || seen.has(r.ref)) return false
+    seen.add(r.ref)
+    return true
+  })
 }

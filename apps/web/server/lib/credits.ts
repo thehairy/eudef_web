@@ -23,6 +23,7 @@ export interface CreditsSettingsPatch {
   enabled?: boolean
   currency?: string
   minRankId?: number | null
+  slotHoldDays?: number
   config?: CreditsConfig
 }
 
@@ -53,6 +54,7 @@ export async function saveCreditsSettings(db: Db, actor: Actor, patch: CreditsSe
     since: enabled && !before.since ? now.toISOString() : before.since,
     currency: patch.currency ?? before.currency,
     minRankId: patch.minRankId === undefined ? before.minRankId : patch.minRankId,
+    slotHoldDays: patch.slotHoldDays ?? before.slotHoldDays,
     rev,
     config,
   })
@@ -60,7 +62,7 @@ export async function saveCreditsSettings(db: Db, actor: Actor, patch: CreditsSe
     .onDuplicateKeyUpdate({ set: { value: next, updatedById: actor.id } })
   await db.insert(s.auditLog).values({
     actorId: actor.id, action: 'credits.settings', entity: 'setting', entityId: CREDITS_SETTING,
-    data: { enabled: next.enabled, rev, configChanged: changed, currency: next.currency, minRankId: next.minRankId },
+    data: { enabled: next.enabled, rev, configChanged: changed, currency: next.currency, minRankId: next.minRankId, slotHoldDays: next.slotHoldDays },
   })
   return next
 }
@@ -166,12 +168,20 @@ async function adjustHeld(db: Db, memberId: number, delta: number, now: Date) {
     .onDuplicateKeyUpdate({ set: { held: sql`${s.creditBalance.held} + ${delta}`, updatedAt: now } })
 }
 
-/** Offene Vormerkung anlegen; gibt es sie schon (auch erledigt), bleibt sie, wie sie ist. true = neu angelegt. */
-export async function placeHold(db: Db, h: { memberId: number, kind: string, ref: string, amount: number, note: string }, now = new Date()): Promise<boolean> {
+/**
+ * Offene Vormerkung anlegen; gibt es sie schon (auch erledigt), bleibt sie, wie sie ist. Mit `reopen` wird eine
+ * freigegebene wieder geöffnet (Slot-Pfand: erneut eingeslottet), eine abgebuchte nie. true = neu angelegt oder geöffnet.
+ */
+export async function placeHold(db: Db, h: { memberId: number, kind: string, ref: string, amount: number, note: string }, now = new Date(), opts: { reopen?: boolean } = {}): Promise<boolean> {
   if (h.amount <= 0) return false
   return db.transaction(async (tx) => {
     const [ins] = await tx.insert(s.creditHold).ignore().values({ ...h, note: h.note.slice(0, 255), status: 'open', createdAt: now })
-    if (!(ins as unknown as { affectedRows: number }).affectedRows) return false
+    if (!(ins as unknown as { affectedRows: number }).affectedRows) {
+      if (!opts.reopen) return false
+      const [up] = await tx.update(s.creditHold).set({ status: 'open', amount: h.amount, note: h.note.slice(0, 255), createdAt: now, resolvedAt: null, entryId: null })
+        .where(and(eq(s.creditHold.memberId, h.memberId), eq(s.creditHold.kind, h.kind), eq(s.creditHold.ref, h.ref), eq(s.creditHold.status, 'released')))
+      if (!(up as unknown as { affectedRows: number }).affectedRows) return false
+    }
     await adjustHeld(tx, h.memberId, h.amount, now)
     return true
   })
