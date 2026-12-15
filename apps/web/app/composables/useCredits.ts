@@ -10,6 +10,8 @@ export interface CreditsSummary {
   balance: number
   held: number
   available: number
+  /** Reiter „Festgeld“ in Meine Bibliothek zeigen */
+  deposits: boolean
 }
 
 const POLL_MS = 120_000

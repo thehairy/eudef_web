@@ -15,6 +15,7 @@ import { verifyBalances } from './credits.ts'
 import { reconcileCredits, syncSlotHolds } from './credits-sources.ts'
 import { evaluateMilestones } from './credit-rules.ts'
 import { runMonthlyClose } from './credit-regulators.ts'
+import { runDeposits } from './credit-deposits.ts'
 import { runShopArma } from './shop-arma.ts'
 import { runShopTick } from './shop-library.ts'
 import { pruneQueryLog } from './db-console.ts'
@@ -452,6 +453,18 @@ export const JOBS: JobDef[] = [
     async run({ db }, now) {
       const res = await runMonthlyClose(db, now)
       if (res) console.info(`[credits:monthly] ${res.period}: ${res.interest.count} Zinsen (+${res.interest.sum}), ${res.decay.count} Verfall (−${res.decay.sum}), Index ${res.index ?? '–'}, ${res.priceChanges} Preise`)
+      return res
+    },
+  },
+  {
+    // Festgeld (FED-13): fällige Anlagen auszahlen (Zinsen buchen, Sperre lösen, ggf. neu anlegen), gegen 4 Uhr Berlin
+    name: 'credits:deposits',
+    dailyAtUtc: '03:05',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 20 * MINUTE,
+    async run({ db }, now) {
+      const res = await runDeposits(db, now)
+      if (res.paid) console.info(`[credits:deposits] ${res.paid} ausgezahlt (+${res.interest}), ${res.renewed} neu angelegt`)
       return res
     },
   },
