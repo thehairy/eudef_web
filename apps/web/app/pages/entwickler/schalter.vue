@@ -5,7 +5,10 @@
  * wird nur umgestellt; das wirkt sofort, ohne Deploy, und steht im Verlauf. Dazu die Tester-Liste (sieht Schalter in
  * der Stufe „Tester“) und je Schalter die Rückmeldungen zur Beta (FED-Tickets im Ticket-Board).
  */
-import { deployWhen, FEATURE_STAGE_LABEL, FEATURE_STAGE_TEXT, FEATURE_STAGES, type FeatureStage, isBetaStage } from '@eudef/domain'
+import {
+  deployWhen, FEATURE_PAGES, FEATURE_SORTS, FEATURE_STAGE_FILTERS, FEATURE_STAGE_LABEL, FEATURE_STAGE_TEXT, FEATURE_STAGES, type FeatureSort,
+  type FeatureStage, type FeatureStageFilter, featureListView, isBetaStage,
+} from '@eudef/domain'
 import { apiError, fmtWhen } from '~/utils/format'
 
 definePageMeta({ layout: 'portal' })
@@ -56,6 +59,43 @@ const SEG = {
   all: 'aria-pressed:bg-ok-text/15 aria-pressed:text-ok-text',
 } as const satisfies Record<FeatureStage, string>
 const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+
+/*
+ * Werkzeugleiste: Suche, Stufe/Zustand, Seite, Sortierung, Gruppierung nach Seite. Der Stand steht in der Adresse
+ * (?q=…&stufe=…&seite=…&sort=…&gruppe=0), damit Neuladen und Links ihn behalten.
+ */
+const route = useRoute()
+const router = useRouter()
+const qs = (k: string) => (typeof route.query[k] === 'string' ? route.query[k] : '')
+const pick = <T extends string>(v: string, allowed: Record<T, string>, fallback: T): T => (v in allowed ? (v as T) : fallback)
+const search = ref(qs('q'))
+const stageFilter = ref<FeatureStageFilter>(pick(qs('stufe'), FEATURE_STAGE_FILTERS, ''))
+const pageFilter = ref(qs('seite'))
+const sort = ref<FeatureSort>(pick(qs('sort'), FEATURE_SORTS, 'title'))
+const grouped = ref(qs('gruppe') !== '0')
+watch([search, stageFilter, pageFilter, sort, grouped], () => {
+  const query: Record<string, string> = {}
+  if (search.value.trim()) query.q = search.value.trim()
+  if (stageFilter.value) query.stufe = stageFilter.value
+  if (pageFilter.value) query.seite = pageFilter.value
+  if (sort.value !== 'title') query.sort = sort.value
+  if (!grouped.value) query.gruppe = '0'
+  void router.replace({ query })
+})
+const filtered = computed(() => !!(search.value.trim() || stageFilter.value || pageFilter.value))
+function resetFilters() {
+  search.value = ''
+  stageFilter.value = ''
+  pageFilter.value = ''
+}
+const pageOptions = computed(() => {
+  const present = new Set((data.value?.flags ?? []).map(f => f.area))
+  return FEATURE_PAGES.filter(p => present.has(p)).map(p => ({ value: p, label: `${p} (${data.value!.flags.filter(f => f.area === p).length})` }))
+})
+const groups = computed(() => featureListView(data.value?.flags ?? [], {
+  q: search.value, stage: stageFilter.value, page: pageFilter.value, sort: sort.value, group: grouped.value,
+}))
+const shown = computed(() => groups.value.reduce((n, g) => n + g.rows.length, 0))
 </script>
 
 <template>
@@ -78,12 +118,107 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
       <div class="grid items-start gap-4 min-[1100px]:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
         <EuCard data-testid="flags">
           <EuCardHead>
-            <EuLabel>SCHALTER ({{ data.flags.length }})</EuLabel>
+            <EuLabel>SCHALTER ({{ filtered ? `${shown} von ${data.flags.length}` : data.flags.length }})</EuLabel>
             <span class="text-[12px] text-ink-dim">wirkt sofort, ohne Deploy</span>
           </EuCardHead>
-          <div>
+          <div
+            class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3"
+            data-testid="flags-toolbar"
+          >
+            <EuInput
+              v-model="search"
+              size="s"
+              type="search"
+              class="min-w-[200px] flex-1"
+              placeholder="Suchen: Name, Schlüssel, Beschreibung"
+              aria-label="Schalter durchsuchen"
+              data-testid="flags-search"
+            />
+            <EuInput
+              v-model="stageFilter"
+              as="select"
+              size="s"
+              aria-label="Nach Stufe filtern"
+              data-testid="flags-stage"
+            >
+              <option
+                v-for="(label, k) in FEATURE_STAGE_FILTERS"
+                :key="k"
+                :value="k"
+              >
+                {{ label }}
+              </option>
+            </EuInput>
+            <EuInput
+              v-model="pageFilter"
+              as="select"
+              size="s"
+              aria-label="Nach Seite filtern"
+              data-testid="flags-page"
+            >
+              <option value="">
+                Jede Seite
+              </option>
+              <option
+                v-for="o in pageOptions"
+                :key="o.value"
+                :value="o.value"
+              >
+                {{ o.label }}
+              </option>
+            </EuInput>
+            <EuInput
+              v-model="sort"
+              as="select"
+              size="s"
+              aria-label="Sortieren"
+              data-testid="flags-sort"
+            >
+              <option
+                v-for="(label, k) in FEATURE_SORTS"
+                :key="k"
+                :value="k"
+              >
+                Sortieren: {{ label }}
+              </option>
+            </EuInput>
+            <EuCheckLabel
+              v-model="grouped"
+              data-testid="flags-group"
+            >
+              Nach Seite gruppieren
+            </EuCheckLabel>
+          </div>
+          <p
+            v-if="!groups.length"
+            class="m-0 px-5 py-4 text-[14px] text-ink-muted"
+            data-testid="flags-empty"
+          >
+            Kein Schalter passt zur Auswahl.
+            <button
+              type="button"
+              class="cursor-pointer border-0 bg-transparent p-0 font-sans text-[14px] text-accent-text hover:underline"
+              @click="resetFilters"
+            >
+              Filter zurücksetzen
+            </button>
+          </p>
+          <section
+            v-for="g in groups"
+            :key="g.page ?? 'alle'"
+            class="border-t border-line first-of-type:border-t-0"
+            :data-page="g.page ?? ''"
+            data-testid="flag-group"
+          >
+            <h3
+              v-if="g.page"
+              class="m-0 flex items-baseline gap-2 border-b border-line bg-surface-200 px-5 py-2 font-mono text-[11px] font-medium tracking-[0.08em] text-ink-muted uppercase"
+            >
+              {{ g.page }}
+              <span class="text-ink-dim">{{ g.rows.length }}</span>
+            </h3>
             <div
-              v-for="f in data.flags"
+              v-for="f in g.rows"
               :key="f.key"
               class="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-2 border-t border-line px-5 py-4 first:border-t-0 max-[800px]:grid-cols-[minmax(0,1fr)]"
               :data-flag="f.key"
@@ -108,7 +243,7 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
                   {{ f.description }}
                 </div>
                 <div class="mt-1.5 flex flex-wrap gap-x-3.5 gap-y-1.5 text-[12px] text-ink-dim">
-                  <span>{{ f.area }}</span>
+                  <span v-if="!g.page">{{ f.area }}</span>
                   <a
                     v-if="f.pr && data.repoUrl"
                     :href="`${data.repoUrl}/pull/${f.pr}`"
@@ -159,7 +294,7 @@ const pl = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : man
                 </button>
               </div>
             </div>
-          </div>
+          </section>
         </EuCard>
 
         <div class="flex flex-col gap-4">
