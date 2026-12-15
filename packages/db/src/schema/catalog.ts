@@ -24,6 +24,19 @@ export const catalogDlc = mysqlTable('catalog_dlc', {
 })
 
 /**
+ * Fahrzeugarten (pflegen Admins unter Katalog › Fahrzeuge). `key` steht in catalog_vehicle.kind und in Briefings
+ * (Freitext-Fahrzeuge) und bleibt beim Umbenennen gleich. Platzhalterbild optional: ohne Bild zeichnet das Portal das
+ * eingebaute Motiv der Art (rad, kette, heli …) bzw. ein neutrales Motiv.
+ */
+export const catalogVehicleKind = mysqlTable('catalog_vehicle_kind', {
+  id: pk(),
+  key: varchar({ length: 16 }).notNull().unique(),
+  name: name(64).notNull().unique(),
+  imageUploadId: fk().references(() => upload.id),
+  sort: sortOrder(),
+})
+
+/**
  * Fahrzeugkatalog (WUN-59): pflegen Admins unter Missionen › Karten & Loadouts, der Briefing-Baustein „Fahrzeuge &
  * Fuhrpark“ wählt daraus oder nimmt Freitext. `kind` siehe VEHICLE_KINDS (domain), Bild optional (PNG/JPG/WebP).
  */

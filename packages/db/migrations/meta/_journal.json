@@ -771,6 +771,13 @@
       "when": 1797328433411,
       "tag": "0113_shop_item_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "5",
+      "when": 1797343299810,
+      "tag": "0114_vehicle_kind",
+      "breakpoints": true
     }
   ]
 }
