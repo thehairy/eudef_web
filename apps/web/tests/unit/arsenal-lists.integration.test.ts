@@ -80,7 +80,7 @@ describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, 
 
     const all = await listRows(ctx, 'weapons', {})
     expect(all.total).toBe(4)
-    expect(all.rows.find(r => r.group === 'Standard' && r.name === 'muster_rifle')).toMatchObject({ beschreibung: 'Muster-Gewehr', stufe: 2, alsoIn: ['DMR'], createdBy: actor.callsign })
+    expect(all.rows.find(r => r.group === 'Standard' && r.name === 'muster_rifle')).toMatchObject({ beschreibung: 'Muster-Gewehr', stufe: 2, alsoIn: ['DMR'] })
     expect((await listRows(ctx, 'weapons', { groups: ['DMR'] })).rows.map(r => r.name)).toEqual(['muster_rifle', 'probe_dmr'])
     expect((await listRows(ctx, 'weapons', { stage: 7 })).rows.map(r => r.name)).toEqual(['probe_dmr'])
     expect((await listRows(ctx, 'weapons', { dup: true })).rows.map(r => r.group)).toEqual(['DMR', 'Standard'])
@@ -92,7 +92,7 @@ describe.skipIf(!url)('Neue Arsenal-Tabellen gegen MySQL', { timeout: 60_000 }, 
   it('Zeile ändern und Klasse wechseln, Doppelte abgelehnt', async () => {
     const scope = await idOf('weapons', 'muster_scope', 'Standard')
     await updateListRow(db, ctx, actor, 'weapons', scope, { beschreibung: 'Zielfernrohr', stufe: 3 })
-    expect((await listRows(ctx, 'weapons', { q: 'muster_scope' })).rows[0]).toMatchObject({ beschreibung: 'Zielfernrohr', stufe: 3, updatedBy: actor.callsign })
+    expect((await listRows(ctx, 'weapons', { q: 'muster_scope' })).rows[0]).toMatchObject({ beschreibung: 'Zielfernrohr', stufe: 3 })
     const rifle = await idOf('weapons', 'muster_rifle', 'Standard')
     await expect(updateListRow(db, ctx, actor, 'weapons', rifle, { group: 'DMR' })).rejects.toThrow('gibt es in DMR schon')
     await updateListRow(db, ctx, actor, 'weapons', scope, { group: 'Sniper' })

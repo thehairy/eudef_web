@@ -34,7 +34,8 @@ describe.skipIf(!url)('Arsenal-Seite gegen MySQL', { timeout: 60_000 }, () => {
     actor.id = ids.member
     await db.insert(s.externalIdentity).values({ memberId: ids.member, provider: 'steam', externalId: steam, via: 'Test', confirmedAt: new Date() })
     await runArmaSetup(db, actor, pool, settings)
-    await pool.query(`ALTER TABLE ${std} ADD COLUMN Hinweis VARCHAR(64) NULL, ADD COLUMN Art ENUM('Gewehr','Optik') NULL`)
+    // NocoDB-Spalten (wie in der echten DB) zählen nicht als Zusatzspalten und werden nicht beschrieben
+    await pool.query(`ALTER TABLE ${std} ADD COLUMN Hinweis VARCHAR(64) NULL, ADD COLUMN Art ENUM('Gewehr','Optik') NULL, ADD COLUMN created_by VARCHAR(255) NULL, ADD COLUMN __nc_deleted TINYINT(1) DEFAULT 0, ADD COLUMN Stufe_backup_1 TEXT NULL`)
   })
 
   afterAll(async () => {
@@ -63,11 +64,11 @@ describe.skipIf(!url)('Arsenal-Seite gegen MySQL', { timeout: 60_000 }, () => {
     expect(list.total).toBe(2)
     expect(list.extra.map(c => c.name)).toEqual(['Hinweis', 'Art'])
     const rifle = list.rows.find(r => r.klassenname === 'muster_rifle')!
-    expect(rifle).toMatchObject({ bezeichnung: 'Muster-Gewehr', stufe: 2, createdBy: actor.callsign, extra: { Hinweis: 'neu', Art: 'Gewehr' } })
+    expect(rifle).toMatchObject({ bezeichnung: 'Muster-Gewehr', stufe: 2, extra: { Hinweis: 'neu', Art: 'Gewehr' } })
 
     await updateClassRow(db, ctx, actor, 'Standard', rifle.id, { stufe: 3, extra: { Hinweis: null } })
-    const [row] = (await pool.query(`SELECT Stufe, Hinweis, updated_by FROM ${std} WHERE id = ?`, [rifle.id]))[0] as { Stufe: number, Hinweis: string | null, updated_by: string }[]
-    expect(row).toEqual({ Stufe: 3, Hinweis: null, updated_by: actor.callsign })
+    const [row] = (await pool.query(`SELECT Stufe, Hinweis FROM ${std} WHERE id = ?`, [rifle.id]))[0] as { Stufe: number, Hinweis: string | null }[]
+    expect(row).toEqual({ Stufe: 3, Hinweis: null })
     const scope = list.rows.find(r => r.klassenname === 'muster_scope')!
     await expect(updateClassRow(db, ctx, actor, 'Standard', scope.id, { klassenname: 'Muster_Rifle' })).rejects.toThrow('gibt es in Standard schon')
 
@@ -86,7 +87,7 @@ describe.skipIf(!url)('Arsenal-Seite gegen MySQL', { timeout: 60_000 }, () => {
     const rifle = list.rows.find(r => r.klassenname === 'muster_rifle')!
     const moved = await updateClassRow(db, ctx, actor, 'Standard', rifle.id, { moveTo: 'Sniper', stufe: 6 })
     expect(moved).toMatchObject({ moved: true, key: 'Sniper' })
-    expect((await listClassRows(db, ctx, 'Sniper', {})).rows.map(r => [r.klassenname, r.stufe, r.createdBy])).toEqual([['muster_rifle', 6, actor.callsign]])
+    expect((await listClassRows(db, ctx, 'Sniper', {})).rows.map(r => [r.klassenname, r.stufe])).toEqual([['muster_rifle', 6]])
     expect((await listClassRows(db, ctx, 'Standard', {})).total).toBe(1)
 
     await deleteClassRow(db, ctx, actor, 'Standard', scope.id)
@@ -141,7 +142,7 @@ describe.skipIf(!url)('Arsenal-Seite gegen MySQL', { timeout: 60_000 }, () => {
     })
     expect(res.classes).toEqual([{ key: 'Standard', deleted: 1, inserted: 2 }, { key: 'LAT', deleted: 0, inserted: 1 }])
     const rows = (await listClassRows(db, ctx, 'Standard', {})).rows
-    expect(rows.map(r => [r.klassenname, r.stufe, r.createdBy])).toEqual([['imp_a', 0, 'Import SQF'], ['imp_b', 2, 'Import SQF']])
+    expect(rows.map(r => [r.klassenname, r.stufe])).toEqual([['imp_a', 0], ['imp_b', 2]])
     expect((await listClassRows(db, ctx, 'MG', {})).total).toBe(0)
     expect((await listClassRows(db, ctx, 'DMR', {})).total).toBe(1) // nicht gewählt, bleibt
     // eindeutiger Schlüssel auf Klassenname steht

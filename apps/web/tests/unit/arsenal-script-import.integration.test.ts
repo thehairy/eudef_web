@@ -83,10 +83,10 @@ describe.skipIf(!url)('Arsenal-Script-Import und Waffenklassen gegen MySQL', { t
     expect((await loadLoadoutList(db)).filter(e => ['MB_Alpha', 'MB_Bravo'].includes(e.name)).map(e => e.note)).toEqual(['Aus dem Script importiert', 'Aus dem Script importiert'])
 
     const weapons = await listRows(ctx, 'weapons', { groups: [K] })
-    expect(weapons.rows.map(x => [x.name, x.stufe, x.beschreibung, x.createdBy])).toEqual([
-      ['muster_pistol', 0, 'Grundausstattung', actor.callsign],
-      ['muster_rifle', 0, 'Grundausstattung', actor.callsign],
-      ['muster_dmr', 6, null, actor.callsign],
+    expect(weapons.rows.map(x => [x.name, x.stufe, x.beschreibung])).toEqual([
+      ['muster_pistol', 0, 'Grundausstattung'],
+      ['muster_rifle', 0, 'Grundausstattung'],
+      ['muster_dmr', 6, null],
     ])
     expect((await listOverview(ctx, 'items')).groups).toEqual([{ name: 'Attire_DMR', count: 1 }, { name: 'Items_San', count: 1 }])
     const shared = (await listRows(ctx, 'loadouts', { q: 'muster_shared' })).rows[0]!
@@ -139,8 +139,8 @@ describe.skipIf(!url)('Arsenal-Script-Import und Waffenklassen gegen MySQL', { t
     expect(r).toEqual({ changed: 3, refs: { products: 1, items: 0, requests: 0, gifts: 0, players: 1 } })
     const [p] = await db.select({ scopeClasses: s.shopProduct.scopeClasses }).from(s.shopProduct).where(eq(s.shopProduct.id, ids.product))
     expect(p!.scopeClasses).toBe(`MG,${to}`)
-    const [player] = await pool.query(`SELECT Nur_Waffenklassen AS nur, updated_by AS by_ FROM \`${arsenalTable(prefix, 'Spieler')}\` WHERE SteamID = ?`, [steam]) as unknown as [{ nur: string, by_: string }[]]
-    expect(player[0]).toEqual({ nur: to, by_: actor.callsign })
+    const [player] = await pool.query(`SELECT Nur_Waffenklassen AS nur FROM \`${arsenalTable(prefix, 'Spieler')}\` WHERE SteamID = ?`, [steam]) as unknown as [{ nur: string }[]]
+    expect(player[0]).toEqual({ nur: to })
     expect((await weaponClassList(db, null, { pool, settings })).classes).toEqual([to])
     expect(await weaponClassUsage(db, pool, settings, K)).toEqual({ products: 0, items: 0, requests: 0, gifts: 0, players: 0 })
 

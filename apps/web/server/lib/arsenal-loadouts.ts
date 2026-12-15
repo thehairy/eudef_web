@@ -166,7 +166,7 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
         : op.action === 'rename'
           ? r.zuordnung.map(z => (lower(z) === lower(name) ? op.to : z))
           : [...r.zuordnung, op.to]
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?, updated_by = ? WHERE id = ?`, [next.length ? next.join(',') : null, actor.callsign, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n
@@ -190,7 +190,7 @@ export async function setTypeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, typ: st
       const has = r.zuordnung.some(z => lower(z) === lower(loadout))
       if (has === on) continue
       const next = on ? [...r.zuordnung, loadout] : r.zuordnung.filter(z => lower(z) !== lower(loadout))
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?, updated_by = ? WHERE id = ?`, [next.length ? next.join(',') : null, actor.callsign, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n

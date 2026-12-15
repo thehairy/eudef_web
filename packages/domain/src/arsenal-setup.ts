@@ -51,14 +51,15 @@ export interface ArmaSetupPlan {
 }
 
 const q = (id: string) => `\`${id.replaceAll('`', '``')}\``
-const ADMIN_COLS = [
-  ['created_at', 'TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP'],
-  ['updated_at', 'TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'],
-  ['created_by', 'VARCHAR(255) NULL'],
-  ['updated_by', 'VARCHAR(255) NULL'],
-  ['nc_order', 'DECIMAL(10,2) NULL'],
-  ['__nc_deleted', 'TINYINT(1) NOT NULL DEFAULT 0'],
-] as const
+/**
+ * Verwaltungsspalten von NocoDB (Entscheidung thehairy 15.12.2026: werden nicht gebraucht und ab sofort ignoriert).
+ * Neue Tabellen bekommen sie nicht mehr, „Tabellen einrichten“ ergänzt sie nicht; vorhandene bleiben unangetastet.
+ * Das Portal liest und schreibt sie nicht, kopiert sie nicht und zeigt sie nicht als Zusatzspalten.
+ */
+export const ARMA_NOCODB_COLUMNS = ['created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted'] as const
+const NOCODB = new Set<string>(ARMA_NOCODB_COLUMNS)
+/** NocoDB-Verwaltungsspalte (auch die *_backup_*-Spalten, die NocoDB beim Ändern eines Spaltentyps anlegt)? */
+export const isNocoDbColumn = (name: string) => NOCODB.has(name) || /_backup_/i.test(name)
 const TABLE_OPTS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
 
 const CLASS_COLS = [
@@ -95,7 +96,6 @@ const TEXTISH = new Set(['text', 'tinytext', 'mediumtext', 'longtext', 'char', '
 function createTable(name: string, cols: readonly (readonly [string, string])[], extra: string[]): string {
   const lines = [
     `${q('id')} INT UNSIGNED NOT NULL AUTO_INCREMENT`,
-    ...ADMIN_COLS.map(([c, t]) => `${q(c)} ${t}`),
     ...cols.map(([c, t]) => `${q(c)} ${t}`),
     `PRIMARY KEY (${q('id')})`,
     ...extra,
@@ -105,9 +105,9 @@ function createTable(name: string, cols: readonly (readonly [string, string])[],
 
 const colOf = (t: ArmaTableInfo, name: string) => t.columns.find(c => c.name === name)
 
-/** Fehlende Spalten anhängen (Verwaltungsspalten, Fachspalten) */
+/** Fehlende Fachspalten anhängen (keine NocoDB-Verwaltungsspalten) */
 function addMissing(table: string, info: ArmaTableInfo, cols: readonly (readonly [string, string])[], steps: ArmaSetupStep[], skip: ReadonlySet<string> = new Set()) {
-  for (const [c, t] of [...ADMIN_COLS, ...cols]) {
+  for (const [c, t] of cols) {
     if (skip.has(c) || colOf(info, c)) continue
     steps.push({ table, sql: `ALTER TABLE ${q(table)} ADD COLUMN ${q(c)} ${t}`, why: `Spalte ${c} fehlt` })
   }
