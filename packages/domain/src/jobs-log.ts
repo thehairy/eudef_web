@@ -105,8 +105,8 @@ const JOB_INFO: Record<string, JobInfo> = {
     },
     fields: { planned: 'offen', written: 'geschrieben', reset: 'zurückgesetzt', moved: 'umgezogen', purged: 'gelöscht', failed: 'Fehler', shopInserted: 'Shop-Items neu', shopUpdated: 'Shop-Items geändert', shopRemoved: 'Shop-Items entfernt' },
   },
-  'credits:holds': { text: 'Credits: Slot-Gebühren vormerken und freigeben', fields: { placed: 'vorgemerkt', released: 'freigegeben' } },
-  'credits:reconcile': { text: 'Credits: Konten eröffnen und Einsätze abrechnen', fields: { opened: 'Konten eröffnet', operations: 'Einsätze geprüft', entries: 'Buchungen', sum: 'Summe', slotCharged: 'Slot-Gebühren abgebucht', milestones: 'Meilensteine ausgezahlt' } },
+  'credits:holds': { text: 'Credits: Slot-Pfand vormerken und freigeben', fields: { placed: 'vorgemerkt', released: 'freigegeben' } },
+  'credits:reconcile': { text: 'Credits: Konten eröffnen und Einsätze abrechnen', fields: { opened: 'Konten eröffnet', operations: 'Einsätze geprüft', entries: 'Buchungen', sum: 'Summe', slotCharged: 'Slot-Pfand einbehalten', milestones: 'Meilensteine ausgezahlt' } },
   'credits:milestones': { text: 'Credits: Meilenstein-Regeln prüfen und auszahlen', fields: { checked: 'Prüfungen', baselined: 'Grundstufen gesetzt', paid: 'ausgezahlt', sum: 'Summe' } },
   'credits:monthly': {
     text: 'Credits: Monatsabschluss (Zinsen, Verfall, Inflationsindex, Preisautomatik)',

@@ -1,7 +1,7 @@
 /**
  * Punkteshop, Paket 2: Credits-Konten. Einstellungen mit Regelständen, Konten eröffnen, Buchen (Journal + Kontostand in
  * einer Transaktion), Vormerkungen, Kontoauszug, manuelle Buchung und die nächtliche Prüfung des Zwischenspeichers.
- * Die Quellen (Einsätze, Beförderung, Strafe E10, Slot-Gebühr) stehen in credits-sources.ts. Regeln: @eudef/domain credits.ts.
+ * Die Quellen (Einsätze, Beförderung, Strafe E10, Slot-Pfand) stehen in credits-sources.ts. Regeln: @eudef/domain credits.ts.
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql } from '@eudef/db'
 import {

@@ -165,7 +165,7 @@ async function runNow() {
           data-testid="credits-run-result"
         >
           {{ run.operations }} Einsätze geprüft, {{ run.entries }} Buchungen ({{ run.sum >= 0 ? '+' : '' }}{{ run.sum }}), {{ run.opened }} Konten eröffnet,
-          {{ run.holdsPlaced }} Slot-Gebühren vorgemerkt, {{ run.holdsReleased }} freigegeben, {{ run.slotCharged }} abgebucht, {{ run.milestones }} Meilensteine ausgezahlt.
+          Slot-Pfand {{ run.holdsPlaced }}× vorgemerkt, {{ run.holdsReleased }}× zurück, {{ run.slotCharged }}× einbehalten, {{ run.milestones }} Meilensteine ausgezahlt.
         </p>
       </div>
     </EuCard>
@@ -241,7 +241,7 @@ async function runNow() {
                 Serie: Betrag
               </th>
               <th class="px-5 py-2.5 font-medium">
-                Slot-Gebühr
+                Slot-Pfand
               </th>
             </tr>
           </thead>
@@ -300,8 +300,8 @@ async function runNow() {
       </div>
       <p class="m-0 border-t border-line px-5 py-3 text-[13px] text-ink-muted">
         Teilnahme: gewertete Stunden aus dem AAR (nach Zeitstaffel) × Satz, kaufmännisch gerundet je Einsatz. Offduty zählt nur mit „Offduty-Zeiten werten“.
-        Serie: Unentschuldigtes Fehlen setzt zurück, entschuldigtes pausiert; 0 Einsätze = aus. Slot-Gebühr: beim Einslotten vorgemerkt (auch bei 0 {{ settings.currency }}),
-        zurück bei Teilnahme, entschuldigtem Fehlen oder rechtzeitigem Ausslotten; fällig bei unentschuldigtem Fehlen, auch ins Minus.
+        Serie: Unentschuldigtes Fehlen setzt zurück, entschuldigtes pausiert; 0 Einsätze = aus. Slot-Pfand: beim Einslotten vorgemerkt (auch bei 0 {{ settings.currency }}),
+        zurück bei Teilnahme, entschuldigtem Fehlen oder rechtzeitigem Ausslotten; einbehalten bei unentschuldigtem Fehlen, auch ins Minus.
       </p>
     </EuCard>
 

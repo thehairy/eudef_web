@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * Adminpanel › Shop › Credits (Punkteshop Paket 2, nur Superuser): Reiter Regeln (Hauptschalter, Quellen, Sätze,
- * Zusätze, Serien, Beträge, globale Events, Slot-Gebühr), Meilensteine (Regeln), Konten (Stände, Kontoauszug, manuelle
+ * Zusätze, Serien, Beträge, globale Events, Slot-Pfand), Meilensteine (Regeln), Konten (Stände, Kontoauszug, manuelle
  * Buchung), Regler (Paket 6: Gebühren, Verfall, Zinsen, Inflationsindex, Preisautomatik, Vorschläge) und Statistik
  * (Umlauf, Mittelwert/Median, Zu- und Abfluss je Quelle und Monat; seit Paket 6 erweitert).
  */

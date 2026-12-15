@@ -2,7 +2,7 @@
  * Credits (Punkteshop Paket 2) gegen MySQL: Einstellungen mit Regelständen, Konten ab Rang, Buchen mit Kontostand,
  * Vormerkungen, Nachtprüfung, manuelle Buchung, Abrechnung von Einsätzen (Teilnahme, Rollen-Zusatz, Missionsbauer, AAR,
  * Feedbackbogen, Serie, Nachbuchung nach AAR-Änderung, Storno bei gelöschtem Event, fester Regelstand), Beförderung,
- * Strafe E10, Slot-Gebühr, Meilenstein-Regeln und Grundstatistik. Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
+ * Strafe E10, Slot-Pfand, Meilenstein-Regeln und Grundstatistik. Die Abrechnung läuft nur über die eigenen Mitglieder und Missionen (Scope), damit parallel
  * laufende Tests unberührt bleiben. Einsätze liegen in 2091. Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -236,7 +236,7 @@ describe.skipIf(!url)('Credits gegen MySQL', { timeout: 60_000 }, () => {
     expect(await bookSanctionCredits(db, { memberId: ids.gone!, recordId: 990_002, penaltyId: 1, code: 'E10', amount: 5, offName: 'Testvergehen', byId: null })).toBeNull()
   })
 
-  it('Slot-Gebühr: beim Einslotten vorgemerkt, beim Ausslotten frei, nach dem AAR bei unentschuldigtem Fehlen abgebucht', async () => {
+  it('Slot-Pfand: beim Einslotten vorgemerkt, beim Ausslotten frei, nach dem AAR bei unentschuldigtem Fehlen einbehalten', async () => {
     const mission = await insertId(db.insert(s.mission).values({
       type: 'main_event', status: 'published', title: `${tag} Mission`, startsAt: new Date('2091-06-01T18:00:00Z'), endsAt: new Date('2091-06-01T21:00:00Z'),
     }))

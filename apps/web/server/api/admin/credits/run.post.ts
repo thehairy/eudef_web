@@ -1,7 +1,7 @@
 import { evaluateMilestones } from '../../../lib/credit-rules'
 import { reconcileCredits, syncSlotHolds } from '../../../lib/credits-sources'
 
-/** Jetzt abrechnen: Konten eröffnen, Einsätze gegen den Soll-Stand buchen, Slot-Gebühren und Meilensteine nachziehen (nur Superuser) */
+/** Jetzt abrechnen: Konten eröffnen, Einsätze gegen den Soll-Stand buchen, Slot-Pfand und Meilensteine nachziehen (nur Superuser) */
 export default defineEventHandler(async (event) => {
   await requireSuperuser(event)
   const db = useDb()

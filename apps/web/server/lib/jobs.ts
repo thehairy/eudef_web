@@ -406,7 +406,7 @@ export const JOBS: JobDef[] = [
     },
   },
   {
-    // Punkteshop Credits: Slot-Gebühren vormerken bzw. freigeben (aus = offene Vormerkungen freigeben, sonst nichts)
+    // Punkteshop Credits: Slot-Pfand vormerken bzw. freigeben (aus = offene Vormerkungen freigeben, sonst nichts)
     name: 'credits:holds',
     staleAfterMs: 15 * MINUTE,
     leaseMs: 3 * MINUTE,
@@ -417,14 +417,14 @@ export const JOBS: JobDef[] = [
     },
   },
   {
-    // Punkteshop Credits: Konten eröffnen, Einsätze gegen den Soll-Stand abrechnen (Nachbuchungen), Slot-Gebühr nach dem AAR
+    // Punkteshop Credits: Konten eröffnen, Einsätze gegen den Soll-Stand abrechnen (Nachbuchungen), Slot-Pfand nach dem AAR
     name: 'credits:reconcile',
     everyMs: 5 * MINUTE,
     staleAfterMs: HOUR,
     leaseMs: 10 * MINUTE,
     async run({ db }, now) {
       const res = await reconcileCredits(db, now)
-      if (res.entries || res.opened || res.slotCharged) console.info(`[credits:reconcile] ${res.opened} Konten eröffnet, ${res.entries} Buchungen (${res.sum}), ${res.slotCharged} Slot-Gebühren`)
+      if (res.entries || res.opened || res.slotCharged) console.info(`[credits:reconcile] ${res.opened} Konten eröffnet, ${res.entries} Buchungen (${res.sum}), ${res.slotCharged}× Slot-Pfand einbehalten`)
       // Meilensteine nach jedem abgerechneten AAR (und für neue Konten die Grundstufe)
       const ms = res.entries || res.opened ? await evaluateMilestones(db, now) : null
       if (ms?.paid) console.info(`[credits:reconcile] ${ms.paid} Meilensteine ausgezahlt (${ms.sum})`)
