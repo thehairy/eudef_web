@@ -52,13 +52,28 @@ export interface ArmaSetupPlan {
 
 const q = (id: string) => `\`${id.replaceAll('`', '``')}\``
 /**
- * Verwaltungsspalten von NocoDB (Entscheidung thehairy 15.12.2026: werden nicht gebraucht und ab sofort ignoriert).
- * Neue Tabellen bekommen sie nicht mehr, „Tabellen einrichten“ ergänzt sie nicht; vorhandene bleiben unangetastet.
- * Das Portal liest und schreibt sie nicht, kopiert sie nicht und zeigt sie nicht als Zusatzspalten.
+ * Wer hat wann angelegt und geändert (BUG-21, thehairy 15.12.2026: bleibt Pflicht). Neue Tabellen bekommen die vier
+ * Spalten, „Tabellen einrichten“ ergänzt fehlende. Das Portal schreibt created_by/updated_by (Rufname, beim Abgleich
+ * „Portal“), die Zeiten setzt die Datenbank (DEFAULT / ON UPDATE CURRENT_TIMESTAMP).
  */
-export const ARMA_NOCODB_COLUMNS = ['created_at', 'updated_at', 'created_by', 'updated_by', 'nc_order', '__nc_deleted'] as const
+const ADMIN_COLS = [
+  ['created_at', 'TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP'],
+  ['updated_at', 'TIMESTAMP NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP'],
+  ['created_by', 'VARCHAR(255) NULL'],
+  ['updated_by', 'VARCHAR(255) NULL'],
+] as const
+export const ARMA_STAMP_COLUMNS = ADMIN_COLS.map(([c]) => c)
+const STAMP = new Set<string>(ARMA_STAMP_COLUMNS)
+/** Spalte für angelegt/geändert (von, am)? */
+export const isArmaStampColumn = (name: string) => STAMP.has(name)
+/**
+ * NocoDB-Reste (Entscheidung thehairy 15.12.2026: werden nicht gebraucht und ab sofort ignoriert): nc_order,
+ * __nc_deleted und die *_backup_*-Spalten, die NocoDB beim Ändern eines Spaltentyps anlegt. Neue Tabellen bekommen
+ * sie nicht, „Tabellen einrichten“ ergänzt sie nicht, vorhandene bleiben unangetastet; das Portal liest, schreibt und
+ * kopiert sie nicht und zeigt sie nicht als Zusatzspalten.
+ */
+export const ARMA_NOCODB_COLUMNS = ['nc_order', '__nc_deleted'] as const
 const NOCODB = new Set<string>(ARMA_NOCODB_COLUMNS)
-/** NocoDB-Verwaltungsspalte (auch die *_backup_*-Spalten, die NocoDB beim Ändern eines Spaltentyps anlegt)? */
 export const isNocoDbColumn = (name: string) => NOCODB.has(name) || /_backup_/i.test(name)
 const TABLE_OPTS = 'ENGINE=InnoDB DEFAULT CHARSET=utf8mb4'
 
@@ -96,6 +111,7 @@ const TEXTISH = new Set(['text', 'tinytext', 'mediumtext', 'longtext', 'char', '
 function createTable(name: string, cols: readonly (readonly [string, string])[], extra: string[]): string {
   const lines = [
     `${q('id')} INT UNSIGNED NOT NULL AUTO_INCREMENT`,
+    ...ADMIN_COLS.map(([c, t]) => `${q(c)} ${t}`),
     ...cols.map(([c, t]) => `${q(c)} ${t}`),
     `PRIMARY KEY (${q('id')})`,
     ...extra,
@@ -158,9 +174,9 @@ function customRankSteps(users: string, info: ArmaTableInfo, steps: ArmaSetupSte
   steps.push({ table: users, sql: `ALTER TABLE ${q(users)} DROP COLUMN ${q(OLD)}`, why: `${OLD} ist übernommen und entfällt` })
 }
 
-/** Fehlende Fachspalten anhängen (keine NocoDB-Verwaltungsspalten) */
+/** Fehlende Spalten anhängen (angelegt/geändert, Fachspalten; keine NocoDB-Reste) */
 function addMissing(table: string, info: ArmaTableInfo, cols: readonly (readonly [string, string])[], steps: ArmaSetupStep[], skip: ReadonlySet<string> = new Set()) {
-  for (const [c, t] of cols) {
+  for (const [c, t] of [...ADMIN_COLS, ...cols]) {
     if (skip.has(c) || colOf(info, c)) continue
     steps.push({ table, sql: `ALTER TABLE ${q(table)} ADD COLUMN ${q(c)} ${t}`, why: `Spalte ${c} fehlt` })
   }

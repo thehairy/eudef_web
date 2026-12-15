@@ -5,7 +5,7 @@
  * Schreibt direkt in die Arma-DB; ohne „Arsenal bearbeiten“ nur lesen.
  */
 import { ARSENAL_CLASSES, type ArsenalClassKey, classnamesFromPaste, isArmaClassname } from '@eudef/domain'
-import { apiError } from '~/utils/format'
+import { apiError, fmtWhen } from '~/utils/format'
 
 const props = defineProps<{ canEdit: boolean, stageNames: string[] }>()
 const toast = useToast()
@@ -18,6 +18,9 @@ interface Row {
   klassenname: string | null
   bezeichnung: string | null
   stufe: number
+  createdBy: string | null
+  updatedBy: string | null
+  updatedAt: string | null
   extra: Record<string, string | number | null>
   alsoIn: ArsenalClassKey[]
 }
@@ -375,6 +378,9 @@ const remove = (r: Row) => call(`row-${r.id}`, () => $fetch(`/api/admin/arsenal/
                 >
                   {{ c.name }}
                 </th>
+                <th class="px-3 py-2.5 font-medium">
+                  Geändert
+                </th>
                 <th
                   v-if="canEdit"
                   class="px-4 py-2.5"
@@ -544,6 +550,10 @@ const remove = (r: Row) => call(`row-${r.id}`, () => $fetch(`/api/admin/arsenal/
                     class="px-3 py-2"
                   >
                     {{ r.extra[c.name] ?? '–' }}
+                  </td>
+                  <td class="px-3 py-2 whitespace-nowrap text-ink-muted">
+                    {{ r.updatedAt ? fmtWhen(r.updatedAt) : '–' }}
+                    <span class="block text-[12px]">{{ r.updatedBy ?? r.createdBy ?? '' }}</span>
                   </td>
                   <td
                     v-if="canEdit"

@@ -7,7 +7,7 @@
  */
 import { and, eq, gt, inArray, isNull, or, schema as s } from '@eudef/db'
 import { armaRetryDelayMs, type ArsenalSettings, arsenalTable, isArsenalName } from '@eudef/domain'
-import { armaErrorText, armaExec, armaId as q, armaPool, type ArmaEnv, type ArmaPool, armaRows, loadArsenalSettings } from './arma-sync.ts'
+import { ARMA_PORTAL_ACTOR, armaErrorText, armaExec, armaId as q, armaPool, type ArmaEnv, type ArmaPool, armaRows, loadArsenalSettings } from './arma-sync.ts'
 import type { Db } from './people.ts'
 
 const STATE_KEY = 'shop.arma'
@@ -111,7 +111,7 @@ export async function runShopArma(db: Db, env: ArmaEnv | null, now = new Date(),
       res.removed++
     }
     for (const w of plan.update) {
-      await armaExec(pool, `UPDATE ${table} SET ${q('SteamID')} = ?, ${q('Gueltig_bis')} = ? WHERE ${q('Portal_Ref')} = ? AND ${q('Klassenname')} = ?`,
+      await armaExec(pool, `UPDATE ${table} SET ${q('SteamID')} = ?, ${q('Gueltig_bis')} = ?${cols.has('updated_by') ? `, ${q('updated_by')} = ${pool.escape(ARMA_PORTAL_ACTOR)}` : ''} WHERE ${q('Portal_Ref')} = ? AND ${q('Klassenname')} = ?`,
         [w.steamId, w.until, shopArmaRef(w.itemId), w.className])
       await db.update(s.shopArmaItem).set({ steamId: w.steamId, until: w.until, syncedAt: now }).where(and(eq(s.shopArmaItem.itemId, w.itemId), eq(s.shopArmaItem.className, w.className)))
       res.updated++
@@ -121,8 +121,9 @@ export async function runShopArma(db: Db, env: ArmaEnv | null, now = new Date(),
       const scope = w.scope === 'alle' || !pools.length ? 'alle' : w.scope
       // Gibt es die Zeile schon (Spiegel verloren), nicht doppelt anlegen
       await armaExec(pool, `DELETE FROM ${table} WHERE ${q('Portal_Ref')} = ? AND ${q('Klassenname')} = ?`, [shopArmaRef(w.itemId), w.className])
-      await armaExec(pool, `INSERT INTO ${table} (SteamID, Spieler, Bezeichnung, Klassenname, Alle, Nur_Waffenklassen, Ausser_Waffenklassen, Immer_erlaubt, Gueltig_bis, Herkunft, Portal_Ref) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Shop', ?)`,
-        [w.steamId, w.spieler, w.name, w.className, scope === 'alle' ? 1 : 0, scope === 'nur' ? pools.join(',') : null, scope === 'ausser' ? pools.join(',') : null, w.alwaysAllowed ? 1 : 0, w.until, shopArmaRef(w.itemId)])
+      const by = ['created_by', 'updated_by'].filter(c => cols.has(c))
+      await armaExec(pool, `INSERT INTO ${table} (SteamID, Spieler, Bezeichnung, Klassenname, Alle, Nur_Waffenklassen, Ausser_Waffenklassen, Immer_erlaubt, Gueltig_bis, Herkunft, Portal_Ref${by.map(c => `, ${c}`).join('')}) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Shop', ?${by.map(() => ', ?').join('')})`,
+        [w.steamId, w.spieler, w.name, w.className, scope === 'alle' ? 1 : 0, scope === 'nur' ? pools.join(',') : null, scope === 'ausser' ? pools.join(',') : null, w.alwaysAllowed ? 1 : 0, w.until, shopArmaRef(w.itemId), ...by.map(() => ARMA_PORTAL_ACTOR)])
       await db.insert(s.shopArmaItem).values({ itemId: w.itemId, className: w.className, steamId: w.steamId, until: w.until, syncedAt: now })
         .onDuplicateKeyUpdate({ set: { steamId: w.steamId, until: w.until, syncedAt: now } })
       res.inserted++
