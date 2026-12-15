@@ -630,6 +630,16 @@ describe.skipIf(!url)('Missionen gegen MySQL', () => {
     expect(b.assignment['alpha:1']).toBe(ids.muster)
   })
 
+  it('ausgeschaltete Teams werden nicht mit angelegt (BUG-23)', async () => {
+    const g = baseGroups()
+    g[1]!.mode = 'off'
+    const r = await createMission(db, zeus, input({ title: `${tag} Ohne Alpha`, groups: g }))
+    const st = (await loadMissionState(db, r.id))!
+    expect(st.groups.map(x => x.key)).toEqual(['zeus', 'delta'])
+    // Bezug „wenn Alpha voll“ entfällt wie beim Löschen des Teams
+    expect(st.groups[1]!.slots[0]!.condition).toEqual({ k: 'full', teams: [] })
+  })
+
   it('Katalog: genutzte Karte lässt sich nicht entfernen (06.3)', async () => {
     const actor = { id: ids.zeus!, callsign: `${tag}-zeus` }
     const { id: mapId } = await addCatalogEntry(db, actor, 'map', `${tag} Karte`, 'wald')

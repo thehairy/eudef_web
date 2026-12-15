@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  approvalIssues, LIMITS_FREE_KEY, limitsAdvisory, briefingVars, checkLimits, conditionLabel, conditionProblems, mapConditionRefs, rekeyGroup, removeGroupRefs, removeSlotRefs, swapSlotRefs, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
+  approvalIssues, LIMITS_FREE_KEY, limitsAdvisory, briefingVars, checkLimits, conditionLabel, conditionProblems, mapConditionRefs, rekeyGroup, removeGroupRefs, removeSlotRefs, withoutOffGroups, swapSlotRefs, deriveUnlock, distributeHours, dlcWarning, drillLiable, editReview,
   evaluateMission, firmness, formatLevels, freeSlotsFor, levelsAtLeast, parseLevels, unlockRuleText, type GroupDef, hoursText, mapArtUrl, maxBlocked, missionDates, missionRequiredErrors,
   nextEventNo, openPlaceholders, pendingState, pickRandom, resolvePlaceholders, reviewLogItems, slotGate, type SlotDef, type SlotLimit,
   Slotting, type SlottingInput, type UnlockCode, type UnlockContext, varMap,
@@ -339,6 +339,15 @@ describe('Kombinierte Bedingungen und Bezüge auf Slots', () => {
     const gt = fresh()
     removeGroupRefs(gt, 'zug')
     expect(gt[1]!.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:2'] }, { k: 'slots', slots: [] }] })
+  })
+
+  it('ausgeschaltete Teams fallen beim Anlegen weg, Bezüge darauf auch (BUG-23)', () => {
+    const gs = fresh().map(g => ({ ...g, mode: g.key === 'zug' ? 'off' as const : 'on' as const }))
+    const before = JSON.stringify(gs)
+    const kept = withoutOffGroups(gs)
+    expect(kept.map(g => g.key)).toEqual(gs.filter(g => g.key !== 'zug').map(g => g.key))
+    expect(kept.find(g => g.key === 'alpha')!.slots[0]!.condition).toEqual({ k: 'multi', op: 'or', parts: [{ k: 'slots', slots: ['alpha:1', 'alpha:2'] }, { k: 'slots', slots: [] }] })
+    expect(JSON.stringify(gs)).toBe(before)
   })
 
   it('Team mit neuem Schlüssel nimmt Bezüge auf sich selbst mit, fremde bleiben', () => {

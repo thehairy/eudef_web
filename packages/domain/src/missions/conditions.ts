@@ -194,6 +194,16 @@ export function removeGroupRefs(groups: readonly WithConditions[], groupKey: str
 }
 
 /**
+ * Ausgeschaltete Teams (Modus „Aus“) beim Anlegen einer Mission weglassen (BUG-23): Sie sollen später im Zeus-Modus
+ * nicht wieder auftauchen. Bezüge der übrigen Slots auf sie entfallen wie beim Löschen. Gibt Kopien zurück.
+ */
+export function withoutOffGroups<G extends WithConditions & { mode: string }>(groups: readonly G[]): G[] {
+  const keep = groups.filter(g => g.mode !== 'off').map(g => ({ ...g, slots: g.slots.map(s => ({ ...s })) }))
+  for (const g of groups) if (g.mode === 'off') removeGroupRefs(keep, g.key)
+  return keep
+}
+
+/**
  * Team bekommt einen neuen Schlüssel (Preset ein zweites Mal eingefügt): Bezüge innerhalb des Teams auf sich selbst
  * mitziehen. Gibt eine Kopie zurück.
  */
