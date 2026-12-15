@@ -177,7 +177,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
           class="flex flex-col gap-1.5"
         >
           <p
-            v-if="b.t !== 'auftrag' || b.lay !== 'hervor'"
+            v-if="b.t !== 'auftrag' || b.lay !== 'hervor' || letter"
             class="m-0 text-[14px] font-semibold text-ink-soft"
           >
             {{ letter }} {{ b.d.label || BLOCK_SPECS[b.t].name }}

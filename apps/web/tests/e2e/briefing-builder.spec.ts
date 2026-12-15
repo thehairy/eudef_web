@@ -124,6 +124,8 @@ test.describe('Briefing-Baukasten', () => {
     // Leere Bausteine (z. B. Feindlage) erscheinen nicht, Abschnitte nummeriert
     await expect(view.locator('[data-block="feind"]')).toHaveCount(0)
     await expect(view.locator('h3[data-level="2"]')).toContainText('1.1 Auftrag')
+    // FED-11: auch hervorgehoben behält der Baustein seinen Buchstaben
+    await expect(view.locator('[data-block="auftrag"]')).toContainText('a) Auftrag')
     await expect(view.locator('h3[data-level="1"]').first()).toContainText('1. Lage')
     await shot(page, 'baukasten-ansicht', v)
 
