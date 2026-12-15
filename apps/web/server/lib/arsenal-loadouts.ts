@@ -8,7 +8,7 @@
  */
 import { eq, schema as s } from '@eudef/db'
 import { ARSENAL_LISTS, ARSENAL_NAME_MAX, arsenalListTable, isArsenalName } from '@eudef/domain'
-import { armaErrorText, armaExec, armaId as q, armaRows } from './arma-sync.ts'
+import { armaErrorText, armaExec, armaId as q, armaRows, armaUpdatedBySet } from './arma-sync.ts'
 import { splitZuordnung } from './arsenal-lists.ts'
 import { renameArsenalRoleRefs } from './arsenal-roles.ts'
 import type { ArmaCtx } from './arsenal-tables.ts'
@@ -160,6 +160,7 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
     if (op.action !== 'delete' && lower(op.to) !== lower(name) && (list.some(e => lower(e.name) === lower(op.to)) || (await arsenalRows(ctx)).some(r => r.zuordnung.some(z => lower(z) === lower(op.to))))) {
       throw new ServiceError(`${op.to} gibt es schon.`, 409)
     }
+    const by = await armaUpdatedBySet(ctx.pool, table, actor.callsign)
     let n = 0
     for (const r of rows) {
       const next = op.action === 'delete'
@@ -167,7 +168,7 @@ export async function changeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, name: st
         : op.action === 'rename'
           ? r.zuordnung.map(z => (lower(z) === lower(name) ? op.to : z))
           : [...r.zuordnung, op.to]
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?${by} WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n
@@ -188,12 +189,13 @@ export async function setTypeLoadout(db: Db, ctx: ArmaCtx, actor: Actor, typ: st
   const table = arsenalListTable(ctx.settings.prefix, 'loadouts')
   const changed = await arma(async () => {
     const rows = await arsenalRows(ctx, 'WHERE Typ = ?', [typ])
+    const by = await armaUpdatedBySet(ctx.pool, table, actor.callsign)
     let n = 0
     for (const r of rows) {
       const has = r.zuordnung.some(z => lower(z) === lower(loadout))
       if (has === on) continue
       const next = on ? [...r.zuordnung, loadout] : r.zuordnung.filter(z => lower(z) !== lower(loadout))
-      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ? WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
+      await armaExec(ctx.pool, `UPDATE ${q(table)} SET Zuordnung = ?${by} WHERE id = ?`, [next.length ? next.join(',') : null, r.id])
       n++
     }
     return n

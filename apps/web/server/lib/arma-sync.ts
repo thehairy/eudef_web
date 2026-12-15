@@ -36,7 +36,7 @@ export interface ArmaEnv {
 
 export type ArmaPool = ReturnType<typeof createDb>['pool']
 
-/** Eintrag in Erstellt_von, wenn das Portal eine Nutzerzeile anlegt (NocoDB-Spalten wie created_by bleiben seit 15.12.2026 unberührt) */
+/** Wer in die Arma-DB schreibt (created_by/updated_by), wenn kein Mensch handelt */
 export const ARMA_PORTAL_ACTOR = 'Portal'
 
 /* ------------------------------------------------------------------ Einstellungen und Zustand */
@@ -135,6 +135,12 @@ const q = (id: string) => `\`${id.replaceAll('`', '``')}\``
 
 /** Für die Arsenal-Seite (lib/arsenal-tables.ts): Lesen, Schreiben, Bezeichner quoten */
 export { exec as armaExec, q as armaId, rowsOf as armaRows }
+
+/** `, updated_by = '<wer>'` für ein UPDATE, wenn die Tabelle die Spalte hat (angelegt/geändert, BUG-21), sonst leer */
+export async function armaUpdatedBySet(pool: ArmaPool, table: string, who: string): Promise<string> {
+  const [r] = await rowsOf(pool, 'SELECT 1 AS x FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = \'updated_by\' LIMIT 1', [table])
+  return r ? `, ${q('updated_by')} = ${pool.escape(who)}` : ''
+}
 
 /** Lesbare Fehlermeldung der Datenbank ohne Zugangsdaten */
 export function armaErrorText(e: unknown): string {
@@ -278,26 +284,29 @@ function rankNumberSet(cols: TableCols): string {
 async function applyAction(pool: ArmaPool, prefix: string, cols: TableCols, a: ArmaAction) {
   const users = q(arsenalUserTable(prefix))
   const players = q(arsenalTable(prefix, 'Spieler'))
+  const by = cols.users.has('updated_by') ? `, ${q('updated_by')} = ${pool.escape(ARMA_PORTAL_ACTOR)}` : ''
   switch (a.kind) {
     case 'move': {
-      await exec(pool, `UPDATE ${players} SET ${q('SteamID')} = ? WHERE ${q('SteamID')} = ?`, [a.to, a.from])
+      const pBy = cols.players.has('updated_by') ? `, ${q('updated_by')} = ${pool.escape(ARMA_PORTAL_ACTOR)}` : ''
+      await exec(pool, `UPDATE ${players} SET ${q('SteamID')} = ?${pBy} WHERE ${q('SteamID')} = ?`, [a.to, a.from])
       return
     }
     case 'reset':
-      await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [0, a.steamId])
+      await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)}${by} WHERE ${q('SteamID')} = ?`, [0, a.steamId])
       return
     case 'purge':
       await exec(pool, `DELETE FROM ${players} WHERE ${q('SteamID')} = ?`, [a.steamId])
       await exec(pool, `DELETE FROM ${users} WHERE ${q('SteamID')} = ?`, [a.steamId])
       return
     case 'write': {
-      const update = () => exec(pool, `UPDATE ${users} SET ${q('Rang')} = ?, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [a.rang, a.rangZahl, a.steamId])
+      const update = () => exec(pool, `UPDATE ${users} SET ${q('Rang')} = ?, ${rankNumberSet(cols)}${by} WHERE ${q('SteamID')} = ?`, [a.rang, a.rangZahl, a.steamId])
       const [found] = await rowsOf<{ id: number }>(pool, `SELECT 1 AS id FROM ${users} WHERE ${q('SteamID')} = ? LIMIT 1`, [a.steamId])
       if (found) return void await update()
       // Neue Zeile (Spieler war noch nie auf dem Server): Name = Callsign, bis das Script den Spielernamen schreibt
       const values: Record<string, unknown> = { SteamID: a.steamId, Rang: a.rang, Rang_Zahl: a.rangZahl }
       if (cols.users.has('Name')) values.Name = a.callsign
       if (cols.users.has('Erstellt_von')) values.Erstellt_von = ARMA_PORTAL_ACTOR
+      if (cols.users.has('created_by')) values.created_by = ARMA_PORTAL_ACTOR
       const keys = Object.keys(values)
       try {
         await exec(pool, `INSERT INTO ${users} (${keys.map(q).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`, keys.map(k => values[k]))
@@ -476,7 +485,8 @@ export async function runArmaReconcile(db: Db, env: ArmaEnv, now = new Date(), o
     if (!sid || sid === ARSENAL_SP_PLAYER || known.has(sid)) continue
     // Gäste ohne Portal-Konto mit Haken: Rang_Zahl von Hand bleibt, nur ein alter Rang wird geleert
     if ((manual(r) || Number(r.zahl ?? 0) === 0) && (r.rang === null || r.rang === '')) continue
-    await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)} WHERE ${q('SteamID')} = ?`, [0, sid])
+    const by = cols.users.has('updated_by') ? `, ${q('updated_by')} = ${pool.escape(ARMA_PORTAL_ACTOR)}` : ''
+    await exec(pool, `UPDATE ${users} SET ${q('Rang')} = NULL, ${rankNumberSet(cols)}${by} WHERE ${q('SteamID')} = ?`, [0, sid])
     res.reset++
   }
   if (cols.players.has('Gueltig_bis')) {

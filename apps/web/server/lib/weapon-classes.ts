@@ -99,7 +99,7 @@ async function playerRefs(pool: ArmaPool, settings: ArsenalSettings, klasse: str
   const pattern = `%${klasse.replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
   const rows = await armaRows<{ id: number, nur: string | null, ausser: string | null }>(pool,
     `SELECT id, ${q('Nur_Waffenklassen')} AS nur, ${q('Ausser_Waffenklassen')} AS ausser FROM ${q(table)} WHERE ${q('Nur_Waffenklassen')} LIKE ? OR ${q('Ausser_Waffenklassen')} LIKE ?`, [pattern, pattern])
-  return { table, rows: rows.filter(r => hasClass(r.nur, klasse) || hasClass(r.ausser, klasse)) }
+  return { table, hasUpdatedBy: cols.has('updated_by'), rows: rows.filter(r => hasClass(r.nur, klasse) || hasClass(r.ausser, klasse)) }
 }
 
 export async function weaponClassUsage(db: Db, pool: ArmaPool, settings: ArsenalSettings, klasse: string): Promise<WeaponClassUsage> {
@@ -110,7 +110,7 @@ export async function weaponClassUsage(db: Db, pool: ArmaPool, settings: Arsenal
 }
 
 /** Nach dem Umbenennen einer Waffenklasse: Shop und Spieler-Items auf den neuen Namen umstellen */
-export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: ArsenalSettings, from: string, to: string): Promise<WeaponClassUsage> {
+export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: ArsenalSettings, from: string, to: string, by: string): Promise<WeaponClassUsage> {
   const shop = await shopRefs(db, from)
   for (const t of shop) {
     const table = SHOP_TABLES.find(x => x.key === t.key)!.table
@@ -118,7 +118,7 @@ export async function renameWeaponClassRefs(db: Db, pool: ArmaPool, settings: Ar
   }
   const players = await playerRefs(pool, settings, from)
   for (const r of players?.rows ?? []) {
-    await armaExec(pool, `UPDATE ${q(players!.table)} SET ${q('Nur_Waffenklassen')} = ?, ${q('Ausser_Waffenklassen')} = ? WHERE id = ?`, [
+    await armaExec(pool, `UPDATE ${q(players!.table)} SET ${q('Nur_Waffenklassen')} = ?, ${q('Ausser_Waffenklassen')} = ?${players!.hasUpdatedBy ? `, ${q('updated_by')} = ${pool.escape(by)}` : ''} WHERE id = ?`, [
       hasClass(r.nur, from) ? renameInList(r.nur, from, to) : r.nur,
       hasClass(r.ausser, from) ? renameInList(r.ausser, from, to) : r.ausser,
       r.id,

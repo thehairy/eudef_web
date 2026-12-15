@@ -1,8 +1,8 @@
 /**
  * Umstellung auf Waffenklassen/Itemklassen/Arsenal gegen MySQL (lib/arsenal-migrate.ts): Die „Arma-DB“ sind Tabellen
  * mit eigenem Präfix in der Test-Datenbank. Erst die alte Struktur einrichten und füllen, dann umstellen: Kopie mit
- * Allgemein → Keine, Doppelte einmal, Verwaltungsspalten, Wiederholen, Zählvergleich, Haken Rang_Zahl_Custom, alte Tabellen
- * löschen. Außerdem eine von Hand angelegte Waffenklassen-Tabelle mit TEXT-Spalten und die alte Zahlenspalte
+ * Allgemein → Keine, Doppelte einmal, angelegt/geändert (ohne NocoDB-Reste), Wiederholen, Zählvergleich, Haken
+ * Rang_Zahl_Custom, alte Tabellen löschen. Außerdem eine von Hand angelegte Waffenklassen-Tabelle mit TEXT-Spalten und die alte Zahlenspalte
  * Rang_Zahl_Custom (Werte wandern nach Rang_Zahl). Ohne DATABASE_URL übersprungen.
  * Nur erfundene Klassennamen.
  */
@@ -33,8 +33,8 @@ describe.skipIf(!url)('Arsenal-Umstellung gegen MySQL', { timeout: 60_000 }, () 
     await runArmaSetup(db, actor, pool, settings)
     // Alte Tabellen ohne Schlüssel (wie vor dem Einrichten), damit Doppelte möglich sind
     await pool.query(`ALTER TABLE ${t(arsenalTable(prefix, 'Standard'))} DROP INDEX uq_klassenname`)
-    // NocoDB-Spalten wie in den echten alten Tabellen (das Portal legt sie nicht mehr an)
-    await pool.query(`ALTER TABLE ${t(arsenalTable(prefix, 'Standard'))} ADD COLUMN created_by VARCHAR(255) NULL, ADD COLUMN __nc_deleted TINYINT(1) DEFAULT 0`)
+    // NocoDB-Rest wie in den echten alten Tabellen (das Portal legt ihn nicht mehr an und kopiert ihn nicht)
+    await pool.query(`ALTER TABLE ${t(arsenalTable(prefix, 'Standard'))} ADD COLUMN __nc_deleted TINYINT(1) DEFAULT 0`)
     await pool.query(`INSERT INTO ${t(arsenalTable(prefix, 'Standard'))} (Klassenname, Bezeichnung, Stufe, created_by, __nc_deleted) VALUES
       ('muster_rifle', 'Muster-Gewehr', 2, 'Probe', 0), (' MUSTER_RIFLE ', 'doppelt', 5, 'Probe', 0), ('muster_scope', NULL, 0, NULL, 1), ('', 'leer', 0, NULL, 0), (NULL, 'ohne', 0, NULL, 0)`)
     await pool.query(`INSERT INTO ${t(arsenalTable(prefix, 'Allgemein'))} (Klassenname, Bezeichnung, Stufe) VALUES ('probe_map', 'Karte', 0), ('probe_radio', NULL, 1)`)
@@ -63,25 +63,25 @@ describe.skipIf(!url)('Arsenal-Umstellung gegen MySQL', { timeout: 60_000 }, () 
     expect(st.plan.steps.some(x => x.table === arsenalListTable(prefix, 'weapons'))).toBe(true)
   })
 
-  it('Umstellung: Tabellen anlegen, kopieren, Doppelte einmal, NocoDB-Spalten bleiben zurück', async () => {
+  it('Umstellung: Tabellen anlegen, kopieren, Doppelte einmal, angelegt von bleibt, NocoDB-Reste nicht', async () => {
     const res = await copyLegacyTables(db, actor, pool, settings)
     expect(res.setup.failed).toBeNull()
     expect(res.copied).toMatchObject({ Standard: 2, Allgemein: 2, DMR: 1, Sniper: 0 })
     expect(res.status.complete).toBe(true)
     expect(res.status.tables.find(x => x.kind === 'weapons')?.rows).toBe(5)
 
-    const list = await rows<{ Klasse: string, Waffe: string, Beschreibung: string | null, Stufe: number }>(
-      `SELECT Klasse, Waffe, Beschreibung, Stufe FROM ${weapons} ORDER BY Klasse, Waffe`)
+    const list = await rows<{ Klasse: string, Waffe: string, Beschreibung: string | null, Stufe: number, created_by: string | null }>(
+      `SELECT Klasse, Waffe, Beschreibung, Stufe, created_by FROM ${weapons} ORDER BY Klasse, Waffe`)
     expect(list).toEqual([
-      { Klasse: 'DMR', Waffe: 'probe_dmr', Beschreibung: null, Stufe: 7 },
-      { Klasse: 'Keine', Waffe: 'probe_map', Beschreibung: 'Karte', Stufe: 0 },
-      { Klasse: 'Keine', Waffe: 'probe_radio', Beschreibung: null, Stufe: 1 },
-      { Klasse: 'Standard', Waffe: 'muster_rifle', Beschreibung: 'Muster-Gewehr', Stufe: 2 },
-      // __nc_deleted zählt nicht mehr: die Zeile kommt mit
-      { Klasse: 'Standard', Waffe: 'muster_scope', Beschreibung: null, Stufe: 0 },
+      { Klasse: 'DMR', Waffe: 'probe_dmr', Beschreibung: null, Stufe: 7, created_by: null },
+      { Klasse: 'Keine', Waffe: 'probe_map', Beschreibung: 'Karte', Stufe: 0, created_by: null },
+      { Klasse: 'Keine', Waffe: 'probe_radio', Beschreibung: null, Stufe: 1, created_by: null },
+      { Klasse: 'Standard', Waffe: 'muster_rifle', Beschreibung: 'Muster-Gewehr', Stufe: 2, created_by: 'Probe' },
+      // __nc_deleted zählt nicht: die Zeile kommt mit
+      { Klasse: 'Standard', Waffe: 'muster_scope', Beschreibung: null, Stufe: 0, created_by: null },
     ])
     const cols = (await rows<{ c: string }>('SELECT COLUMN_NAME AS c FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? ORDER BY ORDINAL_POSITION', [arsenalListTable(prefix, 'weapons')])).map(r => r.c)
-    expect(cols).toEqual(['id', 'Klasse', 'Waffe', 'Beschreibung', 'Stufe'])
+    expect(cols).toEqual(['id', 'created_at', 'updated_at', 'created_by', 'updated_by', 'Klasse', 'Waffe', 'Beschreibung', 'Stufe'])
     const info = await inspectArma(pool, prefix)
     expect(info.get(arsenalUserTable(prefix))?.columns.find(c => c.name === 'Rang_Zahl_Custom')).toMatchObject({ columnType: 'tinyint(1)', nullable: false })
     expect(info.get(arsenalListTable(prefix, 'loadouts'))?.uniqueKeys).toContainEqual(['Item_ID'])
@@ -152,7 +152,7 @@ describe.skipIf(!url)('Arsenal-Umstellung gegen MySQL', { timeout: 60_000 }, () 
     const w = info.get(arsenalListTable(hand, 'weapons'))!
     expect(w.columns.find(c => c.name === 'Waffe')?.columnType).toBe('varchar(255)')
     expect(w.uniqueKeys).toContainEqual(['Klasse', 'Waffe'])
-    expect(w.columns.some(c => c.name === 'created_at')).toBe(false)
+    expect(w.columns.some(c => c.name === 'created_at')).toBe(true)
     await expect(pool.query(`INSERT INTO ${name} (Klasse, Waffe) VALUES ('standard', 'PROBE_A')`)).rejects.toThrow(/Duplicate/)
   })
 })
