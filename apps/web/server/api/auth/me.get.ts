@@ -1,6 +1,7 @@
 import { loadMemberCard, loadSettings } from '../../lib/accounts'
 import { roleCheckEnabled } from '../../lib/discord'
 import { featuresFor } from '../../lib/feature-flags'
+import { navFor } from '../../lib/portal-nav'
 
 /**
  * Wer bin ich und was darf ich sehen? Für Navigation und Weiterleitung im Browser.
@@ -52,6 +53,8 @@ export default defineEventHandler(async (event) => {
     settings: settings && { accent: settings.accent, slotView: settings.slotView },
     // 07 Feature-Schalter: was die Person sieht (useFeature), welche Teile „BETA“ tragen
     features: await featuresFor(db, auth.state === 'member' && member ? { id: member.id, isSuperuser: member.isSuperuser } : null),
+    // Adminpanel › Portal & Rechte › Navigation: Reihenfolge, Bezeichnungen, was die Person nicht sieht/öffnen darf
+    nav: await navFor(db, auth.state === 'member' && member ? { id: member.id, isSuperuser: member.isSuperuser } : null),
     /* Entwicklerportal › 08: Ansicht als Mitglied (Band oben, nur lesen); `member` oben ist dann das Mitglied */
     viewAs: auth.viewAs && { callsign: auth.viewAs.callsign, viewer: auth.viewAs.viewerCallsign, until: auth.viewAs.until.toISOString() },
   }

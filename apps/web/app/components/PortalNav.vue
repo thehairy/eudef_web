@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import type { Me } from '~/composables/useAuth'
 import { adminGroupOf, DB_QUOTA_WARN } from '@eudef/domain'
-import { DEV_NAV, PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
+import { arrangePortalNav, DEV_NAV, PORTAL_NAV, groupNav, visibleNav } from '~/utils/navigation'
 
 /*
  * Sidebar wie in der Demo (Panel.dc.html): Logo, Navigation, Karte „Eingeloggt als“, Link zur öffentlichen Seite.
@@ -25,7 +25,8 @@ const items = computed(() => {
   if (isMember.value && member.value) {
     const perms = member.value.permissions as string[]
     const on = 'features' in props.me ? props.me.features?.on ?? [] : []
-    return visibleNav(PORTAL_NAV, key => perms.includes(key), member.value.isSuperuser, key => (on as string[]).includes(key))
+    const nav = 'nav' in props.me ? props.me.nav : null
+    return visibleNav(arrangePortalNav(PORTAL_NAV, nav), key => perms.includes(key), member.value.isSuperuser, key => (on as string[]).includes(key))
   }
   if (props.me.state === 'discharged') return []
   return [{ no: '04', label: 'Mein Profil', to: '/portal/freischaltung' }]

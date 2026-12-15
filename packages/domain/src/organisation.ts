@@ -88,6 +88,8 @@ export const ADMIN_AREAS = [
   /* Meldungen schreiben alle mit „Serverstatus: Meldungen schreiben“, Prüfungen und Discord nur Superuser */
   { key: 'status', group: 'verbindungen', label: 'Status', permission: 'status.manage' },
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },
+  /* Reihenfolge, Bezeichnung und Sichtbarkeit (Alle, Superuser + Tester, nur Superuser) der Navigation */
+  { key: 'navigation', group: 'portal', label: 'Navigation', superuser: true },
   { key: 'landingpage', group: 'portal', label: 'Landingpage', permission: 'landing.edit' },
   { key: 'jahresrueckblick', group: 'portal', label: 'Jahresrückblick', superuser: true },
   { key: 'bingo', group: 'portal', label: 'Bingo', permission: 'bingo.manage' },
