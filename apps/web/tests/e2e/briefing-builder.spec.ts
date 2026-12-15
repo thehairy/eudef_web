@@ -74,6 +74,15 @@ test.describe('Briefing-Baukasten', () => {
     await page.getByTestId('support-quick').getByRole('button', { name: '+ Artillerie' }).click()
     await page.locator('[data-testid="builder-block-unterstuetzung"] textarea').last().fill('Zwei Mörser, Rufzeichen Donner')
 
+    // WUN-66: „Auftrag“ als Ebene 2 → Unterabschnitt 1.1 unter „Lage“
+    const sec2 = page.getByTestId('builder-block-abschnitt').nth(1)
+    await sec2.locator('button[aria-expanded]').click()
+    await sec2.getByTestId('section-level-2').click()
+    await expect(sec2.getByTestId('section-level-2')).toHaveAttribute('aria-checked', 'true')
+    await expect(sec2.locator('button[aria-expanded] strong')).toHaveText('1.1 Auftrag')
+    await expect(page.getByTestId('builder-block-abschnitt').nth(2).locator('button[aria-expanded] strong')).toHaveText('2. Durchführung')
+    await sec2.locator('button[aria-expanded]').click()
+
     // Leere Bausteine stehen in einer Zeile der Prüfliste, nicht einzeln
     await expect(page.getByTestId('builder-empties')).toContainText('Bausteine sind leer')
     await expect(page.getByTestId('builder-issues').locator('[data-level="warn"]')).toHaveCount(1)
@@ -114,7 +123,8 @@ test.describe('Briefing-Baukasten', () => {
     await expect(view).toContainText('Nachtsicht mitnehmen.')
     // Leere Bausteine (z. B. Feindlage) erscheinen nicht, Abschnitte nummeriert
     await expect(view.locator('[data-block="feind"]')).toHaveCount(0)
-    await expect(view.getByText('2.', { exact: true })).toBeVisible()
+    await expect(view.locator('h3[data-level="2"]')).toContainText('1.1 Auftrag')
+    await expect(view.locator('h3[data-level="1"]').first()).toContainText('1. Lage')
     await shot(page, 'baukasten-ansicht', v)
 
     // Abgeleitete Felder: Auftrag steht weiter im alten Feld (Gastansicht, Schalter aus)

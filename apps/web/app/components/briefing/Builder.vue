@@ -7,7 +7,7 @@
  */
 import {
   BLOCK_GROUPS, BLOCK_SPECS, blockTitle, BRIEFING_BLOCK_MAX, type BriefingBlock, blockVis, BLOCK_VIS_FROM_LABEL, BLOCK_VIS_WHO_LABEL, type BriefingBlockType,
-  briefingIssues, type BriefingPhase, type VehicleKind, type EventType, isBlockEmpty, newBlock,
+  briefingIssues, type BriefingPhase, type VehicleKind, type EventType, isBlockEmpty, newBlock, sectionNumbers,
 } from '@eudef/domain'
 import type { CatalogVehicleView, Snippet } from './BlockEdit.vue'
 
@@ -104,12 +104,7 @@ function jump(id: string | undefined) {
   nextTick(() => document.querySelector(`[data-builder-block="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
 }
 /** Nummer eines Abschnitts wie in der Ansicht (nur eingeblendete zählen) */
-const sectionNo = computed(() => {
-  const m = new Map<string, number>()
-  let n = 0
-  for (const b of blocks.value) if (b.t === 'abschnitt' && b.on) m.set(b.id, ++n)
-  return m
-})
+const sectionNo = computed(() => sectionNumbers(blocks.value.filter(b => b.on)))
 /** Sichtbarkeit als Chips: wer, ab wann, Teams, Gäste */
 function visTags(b: BriefingBlock): string[] {
   const v = blockVis(b)
@@ -124,7 +119,7 @@ function visTags(b: BriefingBlock): string[] {
 function meta(b: BriefingBlock): string[] {
   const s = BLOCK_SPECS[b.t]
   const lay = s.lays && b.lay ? s.lays.find(l => l[0] === b.lay)?.[1] : undefined
-  return [b.t === 'abschnitt' ? 'Abschnitt' : BLOCK_GROUPS[s.group], ...(s.live ? ['live'] : []), ...(lay ? [lay] : [])]
+  return [b.t === 'abschnitt' ? (sectionNo.value.get(b.id)?.lvl === 2 ? 'Abschnitt · Ebene 2' : 'Abschnitt') : BLOCK_GROUPS[s.group], ...(s.live ? ['live'] : []), ...(lay ? [lay] : [])]
 }
 </script>
 
@@ -237,7 +232,10 @@ function meta(b: BriefingBlock): string[] {
           @dragleave="dragOver = dragOver === i ? null : dragOver"
           @drop.prevent="onDrop(i)"
         >
-          <div class="flex items-center gap-2.5 px-3 py-2">
+          <div
+            class="flex items-center gap-2.5 py-2 pr-3"
+            :class="sectionNo.get(b.id)?.lvl === 2 ? 'pl-8' : 'pl-3'"
+          >
             <span
               draggable="true"
               class="flex min-h-9 cursor-grab items-center text-ink-dim"
@@ -265,7 +263,7 @@ function meta(b: BriefingBlock): string[] {
               ><span
                 v-if="sectionNo.get(b.id)"
                 class="text-accent-text"
-              >{{ sectionNo.get(b.id) }}. </span>{{ blockTitle(b) }}</strong>
+              >{{ `${sectionNo.get(b.id)?.num} ` }}</span>{{ blockTitle(b) }}</strong>
               <span class="flex flex-wrap items-center gap-1.5 text-[12px] text-ink-muted">
                 <span
                   v-for="m in meta(b)"
