@@ -3,8 +3,9 @@ name: Labels
 # pull_request_target, damit das Token Labels setzen darf. Der Workflow checkt
 # keinen PR-Code aus und führt keinen aus, er liest nur die geänderten Pfade.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, synchronize, reopened, edited]
+    branches: [main, netcup]
 
 permissions:
   contents: read
