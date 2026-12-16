@@ -3,7 +3,8 @@
  * Abfrage von GET /api/live, die nur die Zähler der Bereiche liefert (wenige Bytes). Ändert sich ein Zähler, lädt
  * der betroffene Teil seine Daten neu – ohne die ganze Seite neu zu laden.
  *
- * - Nur bei sichtbarem Tab; beim Zurückkehren in den Tab und nach Netzausfall wird sofort nachgefragt.
+ * - Nur, solange das Portal vorne ist (Tab sichtbar und Fenster fokussiert, usePageActive); beim Zurückkehren und
+ *   nach Netzausfall wird sofort nachgefragt.
  * - Tippen geht vor: Solange ein Eingabefeld, Textfeld, Auswahlfeld oder editierbarer Text den Fokus hat, wird nie
  *   nachgeladen (auch nicht von anderen Teilen der Seite); verpasste Änderungen kommen, sobald das Feld verlassen wird.
  * - `paused`: solange z. B. ein Formular offen ist oder gerade gespeichert wird, wird nicht nachgeladen; eine Änderung
@@ -53,7 +54,7 @@ function schedule(ms?: number) {
 async function tick() {
   if (running) return
   const scopes = allScopes()
-  if (!scopes.length || document.visibilityState !== 'visible' || !navigator.onLine) return schedule()
+  if (!scopes.length || !isPageActive() || !navigator.onLine) return schedule()
   running = true
   try {
     const { revs } = await $fetch<{ revs: Record<string, number> }>('/api/live', { query: { s: scopes.join(',') } })
@@ -72,7 +73,8 @@ async function tick() {
 }
 
 function wake() {
-  if (document.visibilityState === 'visible') schedule(0)
+  // Nach blur/focus erst prüfen, wenn usePageActive den neuen Stand kennt
+  setTimeout(() => isPageActive() && schedule(0), 0)
 }
 
 /** Feld verlassen: liegengebliebene Änderungen nachholen (erst wenn der Fokus nicht gleich im nächsten Feld landet) */
@@ -87,6 +89,7 @@ function listen(on: boolean) {
   listening = on
   const fn = on ? 'addEventListener' : 'removeEventListener'
   document[fn]('visibilitychange', wake)
+  window[fn]('focus', wake)
   document[fn]('focusout', onFocusOut)
   window[fn]('online', wake)
 }
@@ -167,7 +170,7 @@ export function useLiveRefresh(
     planAt()
     if (opts.fallbackMs) {
       fallback = setInterval(() => {
-        if (document.visibilityState === 'visible' && Date.now() - lastLoad >= opts.fallbackMs!) void run()
+        if (isPageActive() && Date.now() - lastLoad >= opts.fallbackMs!) void run()
       }, opts.fallbackMs)
     }
   })

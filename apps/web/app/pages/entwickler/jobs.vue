@@ -16,11 +16,7 @@ const { refresh: refreshStatus } = useDevStatus()
 
 /* Zeiten relativ zur Serverzeit der letzten Antwort (gleich beim Rendern auf dem Server und im Browser) */
 const now = computed(() => new Date(data.value?.now ?? 0))
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => void refresh(), 30_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(refresh, 30_000)
 
 const open = ref<string | null>(null)
 function toggle(name: string) {

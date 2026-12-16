@@ -28,19 +28,17 @@ export function useCredits(opts: { poll?: boolean } = {}) {
   })
   const refresh = () => (on.value && member.value ? load() : Promise.resolve())
   if (opts.poll) {
-    let timer: ReturnType<typeof setInterval> | undefined
     const reload = () => {
       if (document.visibilityState === 'visible') void refresh()
     }
+    useActiveInterval(reload, POLL_MS)
     const route = useRoute()
     watch(() => route.path, () => void refresh())
     onMounted(() => {
       if (status.value === 'success' && !useNuxtApp().isHydrating) void refresh()
       document.addEventListener('visibilitychange', reload)
-      timer = setInterval(reload, POLL_MS)
     })
     onBeforeUnmount(() => {
-      clearInterval(timer)
       document.removeEventListener('visibilitychange', reload)
     })
   }

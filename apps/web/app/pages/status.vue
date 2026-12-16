@@ -6,11 +6,7 @@
 useSeoMeta({ title: 'Serverstatus · EUDEF', description: 'Aktueller Zustand von TeamSpeak, Gameserver, Skilltree und Portal der EUDEF.' })
 
 const { data, error, refresh } = await useFetch('/api/public/status')
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => refresh(), 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(refresh, 60_000)
 </script>
 
 <template>

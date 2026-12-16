@@ -14,11 +14,7 @@ const note = ref('')
 const busy = ref(false)
 /* Minütlich neu prüfen, ob der Knopf schon frei ist */
 const tick = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => (tick.value = Date.now()), 30_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => (tick.value = Date.now()), 30_000)
 const fromAt = computed(() => (data.value?.from ? new Date(data.value.from) : null))
 const tooEarly = computed(() => !!fromAt.value && tick.value < fromAt.value.getTime())
 async function post() {

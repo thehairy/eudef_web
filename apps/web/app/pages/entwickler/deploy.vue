@@ -18,14 +18,10 @@ const { refresh: refreshStatus } = useDevStatus()
 
 const now = ref(Date.now())
 const busy = computed(() => !!data.value && (DEPLOY_IN_FLIGHT.includes(data.value.scene) || data.value.open?.checks === 'running'))
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = Date.now()
-    if (busy.value) void refresh()
-  }, 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => {
+  now.value = Date.now()
+  if (busy.value) void refresh()
+}, 60_000)
 
 const toast = useToast()
 const refreshing = ref(false)

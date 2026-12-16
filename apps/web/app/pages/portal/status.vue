@@ -9,11 +9,7 @@ definePageMeta({ layout: 'portal' })
 useSeoMeta({ title: 'Serverstatus · EUDEF', robots: 'noindex' })
 
 const { data, error, refresh } = await useFetch('/api/status')
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => refresh(), 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(refresh, 60_000)
 const manager = computed(() => Boolean(data.value?.manager))
 </script>
 

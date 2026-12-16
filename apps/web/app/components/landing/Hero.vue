@@ -20,6 +20,14 @@ onMounted(() => {
   el.muted = true
   el.play().catch(() => {})
 })
+// Video anhalten, solange die Seite nicht vorne ist (spart Grafikleistung für Videos in anderen Tabs)
+const pageActive = usePageActive()
+watch(pageActive, (on) => {
+  const el = flag.value
+  if (!el || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return
+  if (on) el.play().catch(() => {})
+  else el.pause()
+})
 </script>
 
 <template>
