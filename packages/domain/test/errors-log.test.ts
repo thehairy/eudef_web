@@ -359,6 +359,7 @@ describe('Entwicklerportal › Fehlerprotokoll › Ladefehler prüfen', () => {
     expect(chunkErrorUrl('Unable to preload CSS for https://portal.example/_nuxt/Dialog.X1y2Z3.css', O))
       .toBe('https://portal.example/_nuxt/Dialog.X1y2Z3.css')
     expect(chunkErrorUrl('Unable to preload CSS for /_nuxt/x.css', O)).toBe('https://portal.example/_nuxt/x.css')
+    expect(chunkErrorUrl('Unable to preload CSS for /_nuxt/x.css.', O)).toBe('https://portal.example/_nuxt/x.css')
   })
   it('null bei fremder Seite, ohne Adresse oder anderen Fehlern', () => {
     expect(chunkErrorUrl('TypeError: error loading dynamically imported module: https://cdn.example/a.js', O)).toBeNull()

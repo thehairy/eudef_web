@@ -327,7 +327,10 @@ export function chunkErrorUrl(message: string, origin: string): string | null {
   const m = /(https?:\/\/[^\s'"`)]+|\/_nuxt\/[^\s'"`)]+)/.exec(message)
   if (!m) return null
   try {
-    const url = new URL(m[1]!.replace(/[.,;:]+$/, ''), origin)
+    let raw = m[1]!
+    // Satzzeichen am Ende abschneiden (ohne Regex mit $: bliebe bei vielen Kommas sonst langsam)
+    while (raw && '.,;:'.includes(raw.at(-1)!)) raw = raw.slice(0, -1)
+    const url = new URL(raw, origin)
     return url.origin === origin ? url.href : null
   }
   catch {
