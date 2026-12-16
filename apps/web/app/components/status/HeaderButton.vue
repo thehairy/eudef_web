@@ -11,11 +11,7 @@ const props = defineProps<{ tile?: boolean }>()
 
 const { data } = useStatusSummary()
 const now = ref(new Date())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => (now.value = new Date()), 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => (now.value = new Date()), 60_000)
 
 const status = computed(() => {
   const d = data.value

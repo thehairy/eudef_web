@@ -21,8 +21,6 @@ export function useNextMission(opts: { poll?: number, live?: boolean } = {}) {
     default: () => ({ upcoming: [], waiting: [], past: [], pastTotal: 0, canCreate: false }),
   })
   const now = useState<number | null>('countdown-now', () => null)
-  let timer: ReturnType<typeof setInterval> | undefined
-  let poller: ReturnType<typeof setInterval> | undefined
   const refresh = () => (member ? load() : Promise.resolve())
   const reload = () => {
     if (document.visibilityState === 'visible') void refresh()
@@ -33,15 +31,14 @@ export function useNextMission(opts: { poll?: number, live?: boolean } = {}) {
     // Beim ersten Laden kommen die Daten frisch vom Server; danach (Seitenwechsel im Portal) nachladen
     if (status.value === 'success' && !useNuxtApp().isHydrating) void refresh()
     now.value = Date.now()
-    timer = setInterval(() => (now.value = Date.now()), 1000)
     document.addEventListener('visibilitychange', reload)
-    if (opts.poll) poller = setInterval(reload, opts.poll)
   })
   onBeforeUnmount(() => {
-    clearInterval(timer)
-    clearInterval(poller)
     document.removeEventListener('visibilitychange', reload)
   })
+  // Countdown und Nachladen nur, solange das Portal vorne ist (sonst ruckeln Videos in anderen Tabs)
+  useActiveInterval(() => (now.value = Date.now()), 1000)
+  if (opts.poll) useActiveInterval(reload, opts.poll)
 
   // Laufende Missionen zählen nicht mehr als „anstehend“
   const upcoming = computed(() => (data.value?.upcoming ?? []).filter(m => now.value === null || new Date(m.startsAt).getTime() > now.value))

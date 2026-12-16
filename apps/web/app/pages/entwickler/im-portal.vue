@@ -18,17 +18,9 @@ const poll = () => $fetch('/api/dev/presence', { query: { poll: '1' } }).then((d
   data.value = d
 }).catch(() => {})
 const paused = ref(false)
-let timer: ReturnType<typeof setInterval> | undefined
 const tick = ref(Date.now())
-let clock: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => !paused.value && document.visibilityState === 'visible' && void poll(), 10_000)
-  clock = setInterval(() => (tick.value = Date.now()), 1000)
-})
-onBeforeUnmount(() => {
-  clearInterval(timer)
-  clearInterval(clock)
-})
+useActiveInterval(() => !paused.value && poll(), 10_000)
+useActiveInterval(() => (tick.value = Date.now()), 1000)
 
 type Person = NonNullable<typeof data.value>['people'][number]
 const people = computed(() => data.value?.people ?? [])

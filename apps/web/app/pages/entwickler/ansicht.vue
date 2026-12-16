@@ -68,14 +68,8 @@ async function onEnd() {
 }
 
 const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => (now.value = Date.now()), 15_000)
-})
-onBeforeUnmount(() => {
-  clearInterval(timer)
-  clearTimeout(debounce)
-})
+useActiveInterval(() => (now.value = Date.now()), 15_000)
+onBeforeUnmount(() => clearTimeout(debounce))
 const left = computed(() => (active.value ? viewAsMinutesLeft(active.value.until, new Date(now.value)) : 0))
 const endText = (r: string | null) => (r ? VIEW_AS_END_TEXT[r as ViewAsEndReason] ?? r : '')
 </script>

@@ -106,14 +106,16 @@ function stopLoop() {
 }
 function startLoop() {
   stopLoop()
-  if (fx.value !== 'sterne' || document.hidden) return
+  if (fx.value !== 'sterne' || !isPageActive()) return
   if (reduce) paintStars(0)
   else raf = requestAnimationFrame(loop)
 }
+/* Sternenfeld nur, solange die Seite vorne ist (Tab sichtbar und Fenster fokussiert) */
 function onVisibility() {
-  if (document.hidden) stopLoop()
+  if (!isPageActive()) stopLoop()
   else startLoop()
 }
+watch(usePageActive(), onVisibility)
 function onResize() {
   if (fx.value === 'sterne') {
     sizeCanvas()
