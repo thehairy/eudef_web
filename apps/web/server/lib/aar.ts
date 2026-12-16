@@ -17,6 +17,7 @@ import { promotionAreas, pronouncePlan } from './promotions.ts'
 import { syncAutoOffensesOf } from './sanctions.ts'
 import { notifyFeedbackOpen } from './aar-discord.ts'
 import { factorPendingNote, notifyFactorRequest } from './aar-factor.ts'
+import { freezeMissionArms } from './briefing-arms.ts'
 
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0]
 
@@ -512,6 +513,7 @@ function publishAarTx(db: Database, v: Viewer, missionId: number, input: AarInpu
     if (slotRows.length) await tx.insert(s.aarSlot).values(slotRows)
 
     await tx.update(s.mission).set({ status: 'ended', closedAt: st.m.closedAt ?? now }).where(eq(s.mission.id, missionId))
+    await freezeMissionArms(tx, missionId)
     await tx.insert(s.auditLog).values({ actorId: v.id, action: 'aar.publish', entity: 'operation', entityId: String(operationId), data: { missionId, attendees: seatInfo.length, absences: absences.length, abort: abort?.hours ?? null, factorRequest: factorPending ? requested : null } })
     return { operationId, factorPending }
   })
