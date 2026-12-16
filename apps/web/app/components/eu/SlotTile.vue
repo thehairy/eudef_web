@@ -4,6 +4,8 @@
  * DLC und Stunden bei freien Slots, gesperrt mit Grund, Übernehmen mit Rückfrage, Austragen mit zweitem Klick
  * (4 s). Im Zeus-Modus öffnet ein Klick die Bearbeitung. Lange Bedingungen gesperrter Slots bekommen so viele
  * Zeilen, wie unter dem Rollennamen Platz ist (FED-16), der Rest steht mit „…“ im Tooltip.
+ * Belegte Slots zeigen oben rechts die tatsächliche Freigabe des Inhabers (außer „Frei“) und oben links „M“, wenn er
+ * nicht selbst eingetragen wurde (WUN-72).
  */
 export interface SlotTileData {
   key: string
@@ -23,6 +25,8 @@ export interface SlotTileData {
   noUnlock: boolean
   conditionLost: boolean
   myUnlock: { label: string, tone: 'ok' | 'pending' | 'danger' | 'muted' }
+  /** Freigabe des Inhabers für diese Rolle (`src`: eigene Stufe, Grundfreigabe, Regel) und ob ihn jemand anderes eingeteilt hat */
+  mark?: { code: 'X' | '1' | '2' | '-' | 'N', src: 'own' | 'base' | 'rule', zeus: boolean } | null
   action: 'join' | 'take' | 'leave' | null
   label: string
 }
@@ -53,10 +57,30 @@ const cls = computed(() => [
   props.tile.conditionLost ? 'slt--cl' : '',
   props.tile.mine ? 'slt--me' : '',
   props.editing ? 'slt-edit' : '',
+  mark.value ? 'slt--mk' : '',
 ])
+/* Freigabe-Marke: „Frei“ bleibt ohne Marke (nur Abweichungen), Regel-Stufen lila wie im Profil */
+const LEVEL: Record<string, { text: string, tone: string, info: string }> = {
+  '1': { text: '1st', tone: 'pend', info: 'Freigabe ab 1st UP' },
+  '2': { text: '2nd', tone: 'pend', info: 'Freigabe ab 2nd UP' },
+  '-': { text: '—', tone: 'no', info: 'keine Freigabe' },
+  'N': { text: 'V', tone: 'ban', info: 'Rolle verboten' },
+}
+const mark = computed(() => {
+  const m = taken.value && !props.tile.guest ? props.tile.mark : null
+  if (!m) return null
+  const lv = m.code === 'X' ? null : LEVEL[m.code] ?? null
+  const level = lv ? { ...lv, tone: m.src === 'rule' && m.code !== '-' && m.code !== 'N' ? 'rule' : lv.tone, info: `${lv.info}${m.src === 'rule' ? ' (über Regel)' : ''}` } : null
+  return level || m.zeus ? { level, zeus: m.zeus } : null
+})
+const markTip = computed(() => {
+  const m = mark.value
+  if (!m) return ''
+  return [m.zeus ? 'Eingeteilt (nicht selbst eingetragen)' : '', m.level ? `Freigabe des Spielers: ${m.level.info}` : ''].filter(Boolean).join(' · ')
+})
 const btVar = computed(() => (props.tile.buddyTeam ? { '--bt': props.tile.buddyTeam.color } : undefined))
 const showDetails = computed(() => !taken.value && props.tile.state === 'free' && !props.zeus)
-const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : [props.tile.holder?.info, (taken.value || props.tile.state === 'lock') && props.tile.sub ? `Bedingung: ${props.tile.sub}` : ''].filter(Boolean).join(' · ')))
+const tip = computed(() => (showDetails.value ? [props.tile.myUnlock.label, ...(props.tile.dlcs.length ? [`DLC: ${props.tile.dlcs.join(', ')}`] : []), ...(props.tile.hours ? [props.tile.hours] : [])].join(' · ') : [props.tile.holder?.info, markTip.value, (taken.value || props.tile.state === 'lock') && props.tile.sub ? `Bedingung: ${props.tile.sub}` : ''].filter(Boolean).join(' · ')))
 
 /* Bedingungstext darf nur bis knapp unter den Rollennamen wachsen: Zeilenzahl aus dem freien Raum, neu bei jeder
  * Größenänderung (Breite, Schrift geladen, Listenansicht). Ohne JS gilt die sichere Vorgabe aus demo.css. */
@@ -177,6 +201,22 @@ function confirm() {
       ref="nmEl"
       class="slt-nm"
     >{{ tile.role }}</span>
+    <span
+      v-if="mark"
+      class="slt-mk"
+      data-testid="slot-mark"
+    >
+      <span
+        v-if="mark.zeus"
+        class="slt-mk-m"
+        data-testid="slot-mark-m"
+      >M</span>
+      <span
+        v-if="mark.level"
+        :class="['slt-mk-l', `slt-mk-l--${mark.level.tone}`]"
+        data-testid="slot-mark-level"
+      >{{ mark.level.text }}</span>
+    </span>
     <span
       v-if="taken && ask !== 'leave'"
       class="slt-who"

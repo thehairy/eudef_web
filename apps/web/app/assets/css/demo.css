@@ -153,3 +153,11 @@ button.slt{cursor:pointer}
 .slt-pill--hrs{background:var(--surface-300);color:var(--ink-soft);border:1px solid transparent}
 .slt-ins{width:40px;height:17px;object-fit:contain;flex:none}
 .slt-edit{outline:2px solid var(--accent);outline-offset:2px}
+/* WUN-72: Freigabe des Inhabers (oben rechts) und „M“ = nicht selbst eingetragen (oben links) */
+.slt-mk{position:absolute;top:5px;left:5px;right:5px;display:flex;align-items:center;justify-content:space-between;gap:4px;pointer-events:none}.slt--note .slt-mk{left:24px}.slt--take .slt-mk{right:32px}
+.slt-mk-l{margin-left:auto;font-family:var(--font-mono);font-size:10px;line-height:13px;padding:1px 5px;border-radius:4px;font-weight:500;letter-spacing:.02em;white-space:nowrap}
+.slt-mk-l--pend{background:rgba(224,164,58,.16);color:var(--gold-text);border:1px solid rgba(224,164,58,.55)}.slt-mk-l--rule{background:rgba(180,165,248,.16);color:var(--rule-text);border:1px solid rgba(180,165,248,.55)}.slt-mk-l--no{background:rgba(242,96,96,.16);color:var(--danger-text);border:1px solid rgba(242,96,96,.75)}.slt-mk-l--ban{background:#C62828;color:#fff;border:1px solid #EF5350;font-weight:500;padding:1px 6px}
+.slt-mk-m{display:inline-block;min-width:17px;height:15px;padding:0 3px;box-sizing:border-box;border-radius:4px;font-family:var(--font-mono);font-size:10px;font-weight:500;line-height:15px;text-align:center;background:#2F9E6E;color:#fff}
+.slt.slt--mk .slt-nm{top:22px}
+.slt-l .slt .slt-mk{left:auto;right:12px;top:50%;transform:translateY(-50%);gap:5px;justify-content:flex-end}.slt-l .slt-mk-l{margin-left:0}.slt-l .slt--take .slt-mk{right:44px}.slt-l .slt--note .slt-mk{right:calc(45% + 12px)}
+.slt-l .slt.slt--mk .slt-nm{top:9px;right:100px}.slt-l .slt.slt--mk .slt-who{right:100px}.slt-l .slt--note.slt--mk .slt-nm,.slt-l .slt--note.slt--mk .slt-who{right:calc(45% + 90px)!important}

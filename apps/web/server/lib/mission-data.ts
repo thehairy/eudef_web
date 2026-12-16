@@ -142,6 +142,15 @@ export function rankLabeler(ranks: { id: number, name: string, track: string }[]
  * wirken Sanktionen: Rollensperre, Herabstufung, Uptiering-Sperre (SR-26, SA-04, SA-23).
  */
 export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: number[], opts: { at?: Date } = {}): Promise<(memberId: number, roleId: number) => UnlockCode> {
+  const info = await loadUnlockInfo(db, master, memberIds, opts)
+  return (memberId, roleId) => info(memberId, roleId).code
+}
+
+/** Herkunft einer wirksamen Freigabe: eigene Stufe, Grundfreigabe (Rolle für alle frei) oder bedingte Freigabe (Regel) */
+export type UnlockSource = 'own' | 'base' | 'rule'
+
+/** Wie loadUnlockCodes, zusätzlich mit der Herkunft der Stufe (Freigabe-Marke in der Slot-Kachel, WUN-72) */
+export async function loadUnlockInfo(db: Db, master: MissionMaster, memberIds: number[], opts: { at?: Date } = {}): Promise<(memberId: number, roleId: number) => { code: UnlockCode, src: UnlockSource }> {
   const ids = [...new Set(memberIds)]
   const needRanks = master.rules.some(r => r.rankIds?.length)
   const [rows, adjust, rankRows] = await Promise.all([
@@ -155,13 +164,15 @@ export async function loadUnlockCodes(db: Db, master: MissionMaster, memberIds: 
     if (!own.has(r.memberId)) own.set(r.memberId, new Map())
     own.get(r.memberId)!.set(r.roleId, r.level as UnlockCode)
   }
-  const cache = new Map<string, UnlockCode>()
+  const cache = new Map<string, { code: UnlockCode, src: UnlockSource }>()
   return (memberId, roleId) => {
     const k = `${memberId}:${roleId}`
     let c = cache.get(k)
     if (!c) {
-      const ctx: UnlockContext = { own: own.get(memberId) ?? new Map(), baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: rankOf.get(memberId) ?? null, adjust: adjust.get(memberId) }
-      c = deriveUnlock(ctx, roleId).code
+      const mine = own.get(memberId) ?? new Map<number, UnlockCode>()
+      const ctx: UnlockContext = { own: mine, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: rankOf.get(memberId) ?? null, adjust: adjust.get(memberId) }
+      const d = deriveUnlock(ctx, roleId)
+      c = { code: d.code, src: d.rule ? 'rule' : !mine.has(roleId) && d.code === 'X' ? 'base' : 'own' }
       cache.set(k, c)
     }
     return c
@@ -182,6 +193,8 @@ export interface AssignmentRow {
   memberId: number
   zeusConfirmed: boolean
   random: boolean
+  /** Von jemand anderem eingeteilt (Zeus, fester Slot), nicht selbst eingetragen und nicht per Zufall */
+  byOther: boolean
 }
 
 export interface MissionState {
@@ -232,7 +245,7 @@ export async function loadMissionState(db: Db, missionId: number): Promise<Missi
     const key = keyOfSlot.get(a.slotId)
     if (!key) continue
     assignment[key] = a.memberId
-    rows.push({ key, slotId: a.slotId, memberId: a.memberId, zeusConfirmed: !!a.zeusConfirmedAt, random: a.random })
+    rows.push({ key, slotId: a.slotId, memberId: a.memberId, zeusConfirmed: !!a.zeusConfirmedAt, random: a.random, byOther: !a.random && a.assignedById != null && a.assignedById !== a.memberId })
   }
   const guests: Record<string, string> = {}
   for (const x of guestRows) {

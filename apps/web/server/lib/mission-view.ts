@@ -11,7 +11,7 @@ import {
   type RadioPlanNet, reportsToOf, slotRadioCard, slotRadioRole, missionGameserver,
 } from '@eudef/domain'
 import {
-  buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, type MissionState, missionPending, signupOf,
+  buildSlotting, canEditParticipation, canManageMission, lastRejection, loadMaster, loadMissionState, loadUnlockInfo, type MissionState, missionPending, signupOf,
 } from './mission-data.ts'
 import { activeCalcRules } from './calc-rules.ts'
 import { leadGroupsOf, loadRadioDevices } from './radio.ts'
@@ -267,6 +267,9 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const missionDlcMissing = st.dlcIds.filter(d => !confirmedDlcs.has(d))
 
   const zeusConfirmed = new Set(st.assignments.filter(a => a.zeusConfirmed).map(a => a.key))
+  /** Freigabe-Marke (tatsächliche Stufe des Inhabers) und „M“ (nicht selbst eingetragen) in der Kachel, WUN-72 */
+  const unlockInfo = await loadUnlockInfo(db, master, Object.values(st.assignment), { at: st.m.startsAt })
+  const byOther = new Set(st.assignments.filter(a => a.byOther).map(a => a.key))
   const mySignup = signupOf(st, v.memberId)
   const myKey = sl.slotOf(v.memberId)
   const canSlot = gate.ok && st.m.status === 'published' && mySignup !== 'reserve'
@@ -335,6 +338,7 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
         mine: occ === v.memberId,
         holder,
         noUnlock: occ !== null && !holder?.fest && !hasUnlock(holderCode),
+        mark: occ !== null ? { ...unlockInfo(occ, x.roleId), zeus: byOther.has(key) } : null,
         conditionLost: state.conditionLost,
         myUnlock: my,
         action,
