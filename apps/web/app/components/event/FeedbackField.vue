@@ -3,7 +3,7 @@
 import type { FormQuestion } from './FeedbackForm.vue'
 
 type Entry = { value: number | null, text: string, memberId: number | '' }
-defineProps<{
+const props = defineProps<{
   q: FormQuestion
   entry: Entry
   /** Name fürs Vorlesen, z. B. „Zeus Rufname“ */
@@ -14,6 +14,8 @@ defineProps<{
   compact?: boolean
 }>()
 const emit = defineEmits<{ set: [Partial<Entry>] }>()
+/** Wählbare Personen: eigene Gruppe (z. B. „Bester Spieler der Gruppe“) oder alle Teilnehmer */
+const pickable = computed(() => props.q.choices ? props.q.choices.map(c => ({ id: c.id, callsign: c.name })) : props.others)
 function percent(e: Event) {
   const v = (e.target as HTMLInputElement).value
   emit('set', { value: v === '' ? null : Math.max(0, Math.min(100, Math.round(Number(v)))) })
@@ -125,7 +127,7 @@ function percent(e: Event) {
         —
       </option>
       <option
-        v-for="o in others"
+        v-for="o in pickable"
         :key="o.id"
         :value="o.id"
       >

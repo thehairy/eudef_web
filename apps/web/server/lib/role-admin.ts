@@ -6,9 +6,9 @@
  */
 import { createHash } from 'node:crypto'
 import { and, asc, count, eq, inArray, isNotNull, isNull, schema as s, type Database } from '@eudef/db'
-import { formatLevels, type LeadLevel, type RankMode, roleKey, type RuleCondition, type UnlockCode } from '@eudef/domain'
-import { type Actor, ServiceError } from './member-admin.ts'
-import { toUnlockRules } from './mission-data.ts'
+import { capUnlock, deriveUnlock, formatLevels, type LeadLevel, type RankMode, roleKey, type RuleCondition, UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank } from '@eudef/domain'
+import { type Actor, addRecord, ServiceError } from './member-admin.ts'
+import { loadMaster, toUnlockRules } from './mission-data.ts'
 import { loadStoredSkilltree } from './skilltree.ts'
 import { dropRulesUsing } from './milestones.ts'
 import { type Db, loadRanks } from './people.ts'
@@ -54,12 +54,13 @@ async function loadRuleRows(db: Db, lock = false) {
 }
 
 /** Stand der Regeln (ohne IDs) – damit zwei gleichzeitige Bearbeitungen sich nicht still überschreiben */
-export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[], conditions?: readonly RuleCondition[] }[]) {
+export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[], conditions?: readonly RuleCondition[], live?: boolean }[]) {
   const norm = list.map((r) => {
     const base: unknown[] = [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)]
     // Regeln ohne Rang ergeben denselben Stand wie vor der Rang-Bedingung
     if (r.rankIds.length) base.push([...r.rankIds].sort((a, b) => a - b), r.rankMode)
     if (r.conditions?.length) base.push(r.conditions)
+    if (r.live && r.conditions?.length) base.push('live')
     return base
   })
   return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
@@ -237,6 +238,143 @@ export async function lockRoleForAll(db: Database, actor: Actor, id: number) {
   })
 }
 
+/* ------------------------------------------------------------------ Freigaben begrenzen (BUG-26) */
+
+export type UnlockCap = Exclude<UnlockCode, 'N'>
+
+export interface CapOptions {
+  cap: UnlockCap
+  /** Auch Verbote (✕, „nicht existent“) auf die Stufe setzen */
+  overrideBans: boolean
+  /** Grundfreigabe abschalten und allen ohne Eintrag die Stufe eintragen */
+  dropBase: boolean
+  /** Begründung für die Akteneinträge (darf leer sein) */
+  note: string
+}
+
+interface CapChange { memberId: number, callsign: string, from: UnlockCode, to: UnlockCode, source: string | null }
+
+const CAP_SHORT: Record<UnlockCode, string> = { 'X': 'Frei', '1': '1st UP', '2': '2nd UP', '-': 'Keine', 'N': 'Verboten' }
+
+/**
+ * „Rolle höchstens …“: alle gespeicherten Freigaben aktiver Personen für eine Rolle auf eine Höchststufe setzen.
+ * Darüber → auf die Stufe, gleich oder darunter bleibt. Bedingte Freigaben (Regeln) rechnen live weiter und werden nicht
+ * angefasst; die Vorschau nennt, wer dadurch trotzdem höher liegt und welche anderen Rollen über Regeln wegfallen.
+ * Entlassene bleiben unberührt (eigenes Thema). Ohne `apply` nur Vorschau. Je Betroffenem ein Akteneintrag
+ * QUALIFIKATION, alle alten Stufen im audit_log (`roles.capUnlocks`). Keine Discord-Nachricht.
+ */
+export async function capRoleUnlocks(db: Database, actor: Actor, roleId: number, o: CapOptions, apply = false) {
+  const r = await roleById(db, roleId)
+  const dropBase = o.dropBase && r.baseUnlock
+  const [master, members, rows, ranks] = await Promise.all([
+    loadMaster(db),
+    db.select({ id: s.member.id, callsign: s.member.callsign, rankId: s.member.rankId }).from(s.member)
+      .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn))),
+    db.select().from(s.unlock),
+    loadRanks(db),
+  ])
+  const own = new Map<number, Map<number, { level: UnlockCode, source: string | null }>>()
+  for (const u of rows) {
+    let m = own.get(u.memberId)
+    if (!m) own.set(u.memberId, m = new Map())
+    m.set(u.roleId, { level: u.level as UnlockCode, source: u.source })
+  }
+  const changes: CapChange[] = []
+  let unchanged = 0
+  let withoutRow = 0
+  const zero = (): Record<UnlockCode, number> => ({ 'X': 0, '1': 0, '2': 0, '-': 0, 'N': 0 })
+  const beforeCount = zero()
+  const afterCount = zero()
+  for (const p of members) {
+    const e = own.get(p.id)?.get(roleId)
+    if (!e) {
+      withoutRow++
+      if (dropBase && o.cap !== '-') changes.push({ memberId: p.id, callsign: p.callsign, from: 'X', to: o.cap, source: 'base' })
+      continue
+    }
+    const to = capUnlock(e.level, o.cap, o.overrideBans)
+    beforeCount[e.level]++
+    afterCount[to]++
+    if (to === e.level) unchanged++
+    else changes.push({ memberId: p.id, callsign: p.callsign, from: e.level, to, source: e.source })
+  }
+  changes.sort((a, b) => a.callsign.localeCompare(b.callsign, 'de'))
+
+  // Wirkung über Regeln: vorher/nachher je betroffener Person durchrechnen
+  const roles = master.roleList.filter(x => !x.disabled)
+  const baseAfter = new Set(master.baseRoleIds)
+  if (dropBase) baseAfter.delete(roleId)
+  const changed = new Map(changes.map(c => [c.memberId, c]))
+  const ruleIds = new Map<number, number>()
+  const stillAbove: string[] = []
+  const lost = new Map<number, number>()
+  for (const p of members) {
+    const c = changed.get(p.id)
+    const mine = new Map([...(own.get(p.id) ?? new Map<number, { level: UnlockCode }>())].map(([k, v]) => [k, v.level]))
+    const ctx = (map: Map<number, UnlockCode>, base: Set<number>): UnlockContext => ({ own: map, baseRoleIds: base, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: p.rankId })
+    const after = new Map(mine)
+    if (c) after.set(roleId, c.to)
+    const a = deriveUnlock(ctx(after, baseAfter), roleId)
+    if (unlockRank(a.code) > unlockRank(o.cap) && a.rule) {
+      stillAbove.push(p.callsign)
+      const idx = master.rules.indexOf(a.rule)
+      ruleIds.set(idx, (ruleIds.get(idx) ?? 0) + 1)
+    }
+    if (!c) continue
+    const before = ctx(mine, master.baseRoleIds)
+    const next = ctx(after, baseAfter)
+    for (const x of roles) {
+      if (x.id === roleId) continue
+      if (unlockRank(deriveUnlock(next, x.id).code) < unlockRank(deriveUnlock(before, x.id).code)) lost.set(x.id, (lost.get(x.id) ?? 0) + 1)
+    }
+  }
+  const roleName = (id: number) => master.roleList.find(x => x.id === id)?.name ?? 'Unbekannte Rolle'
+  const rankName = (id: number) => ranks.list.find(x => x.id === id)?.name ?? 'Unbekannter Rang'
+  const preview = {
+    role: r.name,
+    cap: o.cap,
+    baseUnlock: r.baseUnlock,
+    lockedAll: r.lockedAll,
+    members: members.length,
+    withRow: members.length - withoutRow,
+    withoutRow,
+    unchanged,
+    before: beforeCount,
+    after: afterCount,
+    changes: changes.map(c => ({ callsign: c.callsign, from: c.from, to: c.to, source: c.source })),
+    stillAbove: { count: stillAbove.length, names: stillAbove.sort((a, b) => a.localeCompare(b, 'de')), rules: [...ruleIds].map(([i, n]) => ({ text: `${unlockConditionText(master.rules[i]!, roleName, rankName)} → ${UNLOCK_LABELS[master.rules[i]!.thenLevel]}`, count: n })) },
+    knockOn: [...lost].map(([id, n]) => ({ role: roleName(id), count: n })).sort((a, b) => b.count - a.count || a.role.localeCompare(b.role, 'de')),
+  }
+  if (!apply) return preview
+  if (!changes.length && !dropBase) throw new ServiceError('Es gibt nichts zu ändern.', 400)
+  // „Keine“ heißt: kein Eintrag – bei Grundfreigabe dürfte man die Rolle dann wieder frei spielen
+  if (o.cap === '-' && r.baseUnlock && !dropBase) throw new ServiceError('„Keine“ geht bei einer Rolle mit Grundfreigabe nur zusammen mit „Grundfreigabe abschalten“.', 400)
+
+  await db.transaction(async (tx) => {
+    for (const c of changes) {
+      const where = and(eq(s.unlock.memberId, c.memberId), eq(s.unlock.roleId, roleId))
+      if (c.to === '-') await tx.delete(s.unlock).where(where)
+      else await tx.insert(s.unlock).values({ memberId: c.memberId, roleId, level: c.to, source: null }).onDuplicateKeyUpdate({ set: { level: c.to, source: null } })
+      const why = `Sammelbegrenzung auf höchstens ${CAP_SHORT[o.cap]}`
+      await addRecord(tx, actor, {
+        memberId: c.memberId,
+        kind: 'QUALIFIKATION',
+        text: `Slotfreigaben: ${r.name}: ${c.source === 'base' ? 'Grundfreigabe' : UNLOCK_LABELS[c.from]} → ${c.to === '-' ? 'Keine Freigabe' : UNLOCK_LABELS[c.to]} (${why})${o.note.trim() ? ` – ${o.note.trim()}` : ''}`,
+      })
+    }
+    if (dropBase) await tx.update(s.role).set({ baseUnlock: false }).where(eq(s.role.id, roleId))
+    await audit(tx, actor, 'roles.capUnlocks', roleId, {
+      name: r.name,
+      cap: o.cap,
+      overrideBans: o.overrideBans,
+      dropBase,
+      note: o.note.trim() || null,
+      changes: changes.map(c => [c.memberId, c.from, c.to, c.source]),
+    })
+  })
+  return { ...preview, applied: changes.length }
+}
+
 /** Nur Rollen, die schon genutzt wurden (aber in keiner gemeinsamen Vorlage stehen), lassen sich (de)aktivieren */
 export async function setRoleDisabled(db: Database, actor: Actor, id: number, disabled: boolean) {
   const r = await roleById(db, id)
@@ -277,6 +415,7 @@ function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.
   const orBefore = sort > 0 && !!c.or
   if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
   if (c.kind === 'lms') return { ruleId, kind: 'lms', lmsProjectId: c.projectId, lmsKind: c.item, lmsRef: c.ref, lmsName: c.name, orBefore, sort }
+  if (c.kind === 'roleUnlock') return { ruleId, kind: 'role_unlock', roleId: c.roleId, levels: formatLevels(c.levels), orBefore, sort }
   if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
   if (c.kind === 'roleEvents') return { ruleId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
   if (c.kind === 'areaEvents') return { ruleId, kind: 'area_events', areaId: c.areaId, hours: c.count, orBefore, sort }
@@ -295,11 +434,16 @@ export interface RuleInput {
   thenLevel: UnlockCode
   /** Ausbildungscenter: Stunden- und Meilenstein-Bedingungen (alle UND) */
   conditions?: RuleCondition[]
+  /** Nur mit `conditions`: „Regel“ (live) statt „Fest“ (einmalig vergeben), BUG-27 */
+  live?: boolean
 }
 
 const MAX_HOURS = 99999
 
 const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
+
+/** Stufen der Bedingung „Rolle hat Freigabe“: dazu „Ohne“ (`-`) */
+const ROLE_UNLOCK_CODES: readonly UnlockCode[] = ['X', '1', '2', '-']
 
 /**
  * Alle Regeln auf einmal ersetzen (Reihenfolge = Liste). Regeln heben nur an; „verboten“ gewinnt immer
@@ -335,6 +479,13 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
         if (!lmsProjects.has(c.projectId)) throw new ServiceError(`Regel #${n}: Dieses Skilltree-Projekt ist im Portal nicht eingerichtet.`, 400)
         return { ...c, ref, name: (c.name.trim() || ref).slice(0, 256) }
       }
+      if (c.kind === 'roleUnlock') {
+        if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei „Rolle hat Freigabe“.`, 400)
+        const levels = [...new Set(c.levels)].filter(l => ROLE_UNLOCK_CODES.includes(l))
+        if (!levels.length) throw new ServiceError(`Regel #${n}: Bitte bei „Rolle hat Freigabe“ mindestens eine Stufe wählen.`, 400)
+        if (r.thenRoleIds.includes(c.roleId)) throw new ServiceError(`Regel #${n}: „Rolle hat Freigabe“ kann nicht die Rolle abfragen, die die Regel freischaltet.`, 400)
+        return { ...c, levels }
+      }
       if (c.kind === 'roleEvents') {
         if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei den Einsätzen.`, 400)
         if (!(Number.isInteger(c.count) && c.count > 0 && c.count <= 9999)) throw new ServiceError(`Regel #${n}: Bitte eine Anzahl Einsätze über 0 angeben.`, 400)
@@ -363,7 +514,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const thenLevel = r.thenLevel
     if (thenLevel !== 'X' && thenLevel !== '1' && thenLevel !== '2') throw new ServiceError(`Regel #${n}: Unbekannte Zielstufe.`, 400)
     const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
-    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions }
+    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions, live: !!r.live && conditions.length > 0 }
   })
   // Neu greifende bedingte Freigaben auf Discord ankündigen (WUN-56)
   const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
@@ -373,7 +524,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     }
     await tx.delete(s.unlockRule)
     for (const [i, r] of clean.entries()) {
-      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, rankMode: r.rankMode, thenLevel: r.thenLevel, sort: i })
+      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, rankMode: r.rankMode, thenLevel: r.thenLevel, live: r.live, sort: i })
       const ruleId = res[0].insertId
       await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId, roleId })))
       if (r.rankIds.length) await tx.insert(s.unlockRuleRank).values(r.rankIds.map(rankId => ({ ruleId, rankId })))

@@ -11,7 +11,7 @@
  * Eckdaten, das Datum ist dann gebunden; ohne Eintrag kommt nur ein Hinweis bei Sperrtag oder Überschneidung.
  */
 import type { StoredGroup } from '@eudef/db'
-import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, germanDay, limitsAdvisory, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin } from '@eudef/domain'
+import { approvalIssues, type Briefing, LIMITS_FREE_KEY, checkLimits, DEFAULT_MISSION_SETTINGS, defaultUps, eventTypeLabel, germanDay, limitsAdvisory, missionDates, missionRequiredErrors, pendingState, rekeyGroup, SIDES, toBerlin, unfreezeVehicleArms } from '@eudef/domain'
 import { apiError } from '~/utils/format'
 import { berlinDay, berlinLocal, berlinTime, detailsBody, emptyDetails } from '~/utils/mission'
 import type { DetailsModel } from '~/components/mission/DetailsForm.vue'
@@ -145,6 +145,8 @@ if (sourceId) {
     limitsOverridden.value = raw.limitsOverridden
     limitsFree.value = raw.limitsFree
     briefing.value = page.briefing.data
+    // WUN-71: die Kopie nimmt wieder den aktuellen Katalog (eingefrorene Bewaffnung der alten Mission fällt weg)
+    unfreezeVehicleArms(briefing.value?.blocks)
   }
 }
 

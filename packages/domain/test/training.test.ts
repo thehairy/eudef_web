@@ -112,3 +112,74 @@ describe('Skilltree-Skill als Bedingung (WUN-52)', () => {
     expect(ruleConditionText({ ...c, item: 'badge', name: '' }, { role: () => '' })).toBe('Skilltree-Abzeichen „prc152“')
   })
 })
+
+describe('Rolle hat Freigabe als Bedingung (BUG-27)', () => {
+  const names = (id: number) => ({ 1: 'MG-Schütze', 2: 'Munitionsträger', 3: 'Grenadier' } as Record<number, string>)[id] ?? '?'
+  const munition = rule({ thenRoleIds: [2], thenLevel: '2', conditions: [{ kind: 'roleUnlock', roleId: 1, levels: ['X', '1'] }, { kind: 'milestone', milestoneId: 9 }] })
+
+  it('prüft die wirksame Freigabe der anderen Rolle, verknüpft per UND', () => {
+    expect(pendingGrants(ctx([[1, '2']], [munition]), progress({ ms: [9] }), new Map())).toEqual([])
+    expect(pendingGrants(ctx([[1, '1']], [munition]), progress(), new Map())).toEqual([])
+    expect(pendingGrants(ctx([[1, '1']], [munition]), progress({ ms: [9] }), new Map()).map(g => [g.roleId, g.level])).toEqual([[2, '2']])
+  })
+
+  it('zählt auch live berechnete Freigaben (Rolle/Rang-Regel)', () => {
+    const live = rule({ id: 5, ifRoleId: 3, ifLevels: ['X'], thenRoleIds: [1], thenLevel: 'X' })
+    expect(pendingGrants(ctx([[3, 'X']], [live, munition]), progress({ ms: [9] }), new Map())).toHaveLength(1)
+  })
+
+  it('„Ohne“ gilt für keine Freigabe und für verboten', () => {
+    const r = rule({ conditions: [{ kind: 'roleUnlock', roleId: 1, levels: ['-'] }] })
+    expect(pendingGrants(ctx([], [r]), progress(), new Map())).toHaveLength(1)
+    expect(pendingGrants(ctx([[1, 'N']], [r]), progress(), new Map())).toHaveLength(1)
+    expect(pendingGrants(ctx([[1, '2']], [r]), progress(), new Map())).toEqual([])
+  })
+
+  it('ODER mit einer anderen Bedingung', () => {
+    const r = rule({ conditions: [{ kind: 'roleUnlock', roleId: 1, levels: ['X'] }, { kind: 'milestone', milestoneId: 9, or: true }] })
+    expect(pendingGrants(ctx([], [r]), progress({ ms: [9] }), new Map())).toHaveLength(1)
+    expect(pendingGrants(ctx([[1, 'X']], [r]), progress(), new Map())).toHaveLength(1)
+    expect(pendingGrants(ctx([], [r]), progress(), new Map())).toEqual([])
+  })
+
+  it('Kreis zwischen zwei Rollen vergibt nichts und endet', () => {
+    const a = rule({ id: 1, thenRoleIds: [1], conditions: [{ kind: 'roleUnlock', roleId: 2, levels: ['X'] }] })
+    const b = rule({ id: 2, thenRoleIds: [2], conditions: [{ kind: 'roleUnlock', roleId: 1, levels: ['X'] }] })
+    expect(pendingGrants(ctx([], [a, b]), progress(), new Map())).toEqual([])
+  })
+
+  it('Text', () => {
+    expect(ruleConditionText({ kind: 'roleUnlock', roleId: 1, levels: ['1', 'X'] }, { role: names })).toBe('MG-Schütze hat Freigabe Frei oder 1st UP')
+    expect(ruleConditionText({ kind: 'roleUnlock', roleId: 1, levels: ['-'] }, { role: names })).toBe('MG-Schütze hat keine Freigabe')
+    expect(ruleConditionText({ kind: 'roleUnlock', roleId: 1, levels: ['-', '2'] }, { role: names })).toBe('MG-Schütze hat Freigabe 2nd UP oder keine')
+  })
+})
+
+describe('Ausbildungsregel als „Regel“ (live, BUG-27)', () => {
+  const live = rule({ live: true, thenLevel: '2', conditions: [{ kind: 'milestone', milestoneId: 9 }] })
+
+  it('gilt live, solange erfüllt, und wird nicht einmalig vergeben', () => {
+    expect(deriveUnlock(ctx([], [live], { progress: progress({ ms: [9] }) }), 2)).toMatchObject({ code: '2', rule: live })
+    expect(deriveUnlock(ctx([], [live], { progress: progress() }), 2).code).toBe('-')
+    expect(pendingGrants(ctx([], [live]), progress({ ms: [9] }), new Map())).toEqual([])
+  })
+
+  it('ohne Ausbildungsstand greift sie nicht, verboten bleibt verboten', () => {
+    expect(deriveUnlock(ctx([], [live]), 2).code).toBe('-')
+    expect(deriveUnlock(ctx([[2, 'N']], [live], { progress: progress({ ms: [9] }) }), 2).code).toBe('N')
+  })
+
+  it('Kreis zwischen zwei live-Regeln: keine schaltet die andere frei', () => {
+    const a = rule({ id: 1, live: true, thenRoleIds: [1], conditions: [{ kind: 'roleUnlock', roleId: 2, levels: ['X'] }] })
+    const b = rule({ id: 2, live: true, thenRoleIds: [2], conditions: [{ kind: 'roleUnlock', roleId: 1, levels: ['X'] }] })
+    const c = ctx([], [a, b], { progress: progress() })
+    expect(deriveUnlock(c, 1).code).toBe('-')
+    expect(deriveUnlock(c, 2).code).toBe('-')
+  })
+
+  it('Kette: live-Regel erfüllt „Rolle hat Freigabe“ einer festen Regel', () => {
+    const fixed = rule({ id: 3, thenRoleIds: [3], conditions: [{ kind: 'roleUnlock', roleId: 2, levels: ['2', '1', 'X'] }] })
+    const p = progress({ ms: [9] })
+    expect(pendingGrants(ctx([], [live, fixed], { progress: p }), p, new Map()).map(g => g.roleId)).toEqual([3])
+  })
+})

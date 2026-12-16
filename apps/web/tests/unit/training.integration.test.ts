@@ -8,6 +8,7 @@ import { and, createDb, eq, like, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { addMilestone, deleteMilestone, milestoneList } from '../../server/lib/milestones.ts'
 import { addRole, deleteRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
+import { loadMaster, loadUnlockCodes } from '../../server/lib/mission-data.ts'
 import { applyTrainingGrants, memberTraining, setMemberMilestone, trainingProgress } from '../../server/lib/training.ts'
 
 const url = process.env.DATABASE_URL
@@ -122,6 +123,43 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     const goal = t!.goals.find(g => g.roleId === ids.grenadier)!
     expect(goal.status).toBe('granted')
     expect(goal.parts.map(p => [p.have, p.need, p.met])).toEqual([[12, 10, true], [null, null, true]])
+  })
+
+  it('BUG-27: „Rolle hat Freigabe“ als Bedingung, Regel live statt fest, Kette zu fester Regel', async () => {
+    const funker = (await addRole(db, actor(), `${tag} Funker`, ids.area)).id
+    const mg = (await addRole(db, actor(), `${tag} MG`, ids.area)).id
+    const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    const base = { ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and' as const }
+    // Zielrolle darf sich nicht selbst abfragen
+    await expect(saveRules(db, actor(), [...before, { ...base, thenRoleIds: [funker], thenLevel: '1', conditions: [{ kind: 'roleUnlock', roleId: funker, levels: ['X'] }] }]))
+      .rejects.toBeInstanceOf(ServiceError)
+    await saveRules(db, actor(), [...before,
+      { ...base, thenRoleIds: [funker], thenLevel: '1', live: true, conditions: [{ kind: 'roleUnlock', roleId: ids.spaeher!, levels: ['2', '-'] }, { kind: 'milestone', milestoneId: ids.ms1! }] },
+      { ...base, thenRoleIds: [mg], thenLevel: '2', conditions: [{ kind: 'roleUnlock', roleId: funker, levels: ['1', 'X'] }] },
+    ])
+    const saved = (await roleData(db)).rules.find(r => r.thenRoleIds.includes(funker))!
+    expect(saved.live).toBe(true)
+    expect(saved.conditions[0]).toEqual({ kind: 'roleUnlock', roleId: ids.spaeher, levels: ['2', '-'] })
+    expect((await roleData(db)).rules.find(r => r.thenRoleIds.includes(mg))!.live).toBeUndefined()
+
+    const code = async (roleId: number) => (await loadUnlockCodes(db, await loadMaster(db), [ids.muster!]))(ids.muster!, roleId)
+    // Späher 2nd (fest aus dem ODER-Test) + Meilenstein I → Funker 1st UP live, ohne eigene Freigabe
+    expect(await code(funker)).toBe('1')
+    expect(await level(funker)).toBeNull()
+    const goal = (await memberTraining(db, ids.muster!, false))!.goals.find(g => g.roleId === funker)!
+    expect([goal.status, goal.live]).toEqual(['rule', true])
+    // Kette: die feste Regel für MG sieht die live berechnete Funker-Stufe
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(1)
+    expect(await level(mg)).toBe('2')
+
+    // Bedingung fällt weg → Regel greift nicht mehr; die feste MG-Freigabe bleibt
+    await setMemberMilestone(db, actor(), ids.muster!, ids.ms1!, { achieved: false })
+    expect(await code(funker)).toBe('-')
+    expect(await level(mg)).toBe('2')
+    await setMemberMilestone(db, actor(), ids.muster!, ids.ms1!, { achieved: true, date: '2025-01-12' })
+    await saveRules(db, actor(), before)
+    await deleteRole(db, actor(), funker).catch(() => {})
+    await deleteRole(db, actor(), mg).catch(() => {})
   })
 
   it('Löschen: Meilenstein nur mit Bestätigung, Regeln mit ihm fallen weg; Rolle löscht Regeln mit Stunden auf sie', async () => {

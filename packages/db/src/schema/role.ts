@@ -72,6 +72,11 @@ export const unlockRule = mysqlTable('unlock_rule', {
   ifLevels: varchar({ length: 16 }).notNull(),
   rankMode: mysqlEnum(['and', 'or']).notNull().default('and'),
   thenLevel: unlockLevel().notNull(),
+  /**
+   * Nur bei Regeln mit Ausbildungscenter-Bedingungen (BUG-27): an = „Regel“, live berechnet (gilt nur, solange erfüllt);
+   * aus = „Fest“, einmalig als eigene Freigabe eingetragen (unlock_grant).
+   */
+  live: flag(),
   sort: sortOrder(),
 })
 

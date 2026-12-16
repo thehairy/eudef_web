@@ -115,12 +115,17 @@ export function toUnlockRules(
     rankMode: r.rankMode,
     thenLevel: r.thenLevel as UnlockCode,
     thenRoleIds: targets.filter(t => t.ruleId === r.id).map(t => t.roleId),
+    ...(r.live && conds.some(c => c.ruleId === r.id) ? { live: true } : {}),
   }))
 }
 
 /** Bedingung aus unlock_rule_condition; unvollständige Zeilen (sollte es nicht geben) fallen weg */
-export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelect, 'kind' | 'roleId' | 'areaId' | 'milestoneId' | 'hours' | 'orBefore'> & Partial<Pick<typeof s.unlockRuleCondition.$inferSelect, 'lmsProjectId' | 'lmsKind' | 'lmsRef' | 'lmsName'>>): RuleCondition | null {
+export function toRuleCondition(c: Pick<typeof s.unlockRuleCondition.$inferSelect, 'kind' | 'roleId' | 'areaId' | 'milestoneId' | 'hours' | 'orBefore'> & Partial<Pick<typeof s.unlockRuleCondition.$inferSelect, 'lmsProjectId' | 'lmsKind' | 'lmsRef' | 'lmsName' | 'levels'>>): RuleCondition | null {
   const or = c.orBefore ? { or: true } : {}
+  if (c.kind === 'role_unlock') {
+    const levels = parseLevels(c.levels ?? '')
+    return c.roleId == null || !levels.length ? null : { kind: 'roleUnlock', roleId: c.roleId, levels, ...or }
+  }
   if (c.kind === 'lms') return c.lmsProjectId && c.lmsKind && c.lmsRef ? { kind: 'lms', projectId: c.lmsProjectId, item: c.lmsKind, ref: c.lmsRef, name: c.lmsName ?? c.lmsRef, ...or } : null
   if (c.kind === 'role_hours') return c.roleId == null ? null : { kind: 'roleHours', roleId: c.roleId, hours: Number(c.hours ?? 0), ...or }
   if (c.kind === 'milestone') return c.milestoneId == null ? null : { kind: 'milestone', milestoneId: c.milestoneId, ...or }
@@ -159,6 +164,8 @@ export async function loadUnlockInfo(db: Db, master: MissionMaster, memberIds: n
     needRanks && ids.length ? db.select({ id: s.member.id, rankId: s.member.rankId }).from(s.member).where(inArray(s.member.id, ids)) : [],
   ])
   const rankOf = new Map(rankRows.map(r => [r.id, r.rankId]))
+  // Ausbildungsregeln „Regel“ (BUG-27) brauchen den Ausbildungsstand; nur laden, wenn es sie gibt
+  const progress = await (await import('./training.ts')).liveRuleProgress(db, master.rules, ids)
   const own = new Map<number, Map<number, UnlockCode>>()
   for (const r of rows) {
     if (!own.has(r.memberId)) own.set(r.memberId, new Map())
@@ -170,7 +177,7 @@ export async function loadUnlockInfo(db: Db, master: MissionMaster, memberIds: n
     let c = cache.get(k)
     if (!c) {
       const mine = own.get(memberId) ?? new Map<number, UnlockCode>()
-      const ctx: UnlockContext = { own: mine, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: rankOf.get(memberId) ?? null, adjust: adjust.get(memberId) }
+      const ctx: UnlockContext = { own: mine, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: rankOf.get(memberId) ?? null, adjust: adjust.get(memberId), progress: progress?.get(memberId) }
       const d = deriveUnlock(ctx, roleId)
       c = { code: d.code, src: d.rule ? 'rule' : !mine.has(roleId) && d.code === 'X' ? 'base' : 'own' }
       cache.set(k, c)

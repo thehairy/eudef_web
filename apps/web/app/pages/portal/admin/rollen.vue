@@ -101,6 +101,12 @@ function setHint(r: Row, e: Event) {
 }
 const toggle = (r: Row) => send({ op: 'disable', id: r.id, disabled: !r.disabled }, r.disabled ? `„${r.name}“ aktiviert.` : `„${r.name}“ deaktiviert.`, r.id)
 const remove = (r: Row) => send({ op: 'delete', id: r.id }, `„${r.name}“ gelöscht.`, r.id)
+/** BUG-26: Freigaben einer Rolle auf höchstens eine Stufe begrenzen; `undefined` = Dialog zu */
+const capFor = ref<number | null | undefined>(undefined)
+async function capDone() {
+  capFor.value = undefined
+  await refresh()
+}
 const newRole = ref('')
 async function add() {
   if (!newRole.value.trim()) return
@@ -169,6 +175,29 @@ async function add() {
           </li>
         </ul>
       </EuNotice>
+
+      <div
+        v-if="tab === 'rollen'"
+        class="mb-3.5 flex flex-wrap items-center gap-3"
+      >
+        <EuButton
+          variant="accent"
+          data-testid="unlock-cap-open"
+          @click="capFor = null"
+        >
+          Freigaben begrenzen …
+        </EuButton>
+        <p class="m-0 text-[13px] text-ink-muted">
+          Alle Freigaben einer Rolle auf höchstens eine Stufe setzen, z. B. nach einem überarbeiteten Skilltree.
+        </p>
+      </div>
+      <RoleUnlockCapDialog
+        v-if="capFor !== undefined && data"
+        :roles="data.roles.filter(r => !r.disabled)"
+        :role-id="capFor"
+        @close="capFor = undefined"
+        @done="capDone"
+      />
 
       <EuCard v-if="tab === 'rollen'">
         <div class="overflow-x-auto">
@@ -330,6 +359,16 @@ async function add() {
                   />
                 </td>
                 <td class="px-3.5 py-2 text-right whitespace-nowrap">
+                  <EuButton
+                    v-if="!r.disabled"
+                    size="s"
+                    class="mr-2"
+                    title="Freigaben dieser Rolle begrenzen"
+                    data-testid="unlock-cap-row"
+                    @click="capFor = r.id"
+                  >
+                    Begrenzen
+                  </EuButton>
                   <span
                     v-if="r.usage === 'template' && !r.disabled"
                     class="font-mono text-[10px] text-ink-dim"

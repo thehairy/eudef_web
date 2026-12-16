@@ -50,6 +50,18 @@ export const AAR_TARGET_LABELS: Record<AarTarget, string> = {
   area_down: 'Je Person im eigenen Fachbereich (Fachführung)',
 }
 
+/** „Person wählen“ kennt nur zwei Bezüge: wählbar sind alle Teilnehmer oder nur die eigene Gruppe (WUN-73) */
+export const AAR_PERSON_TARGETS = ['none', 'group'] as const satisfies readonly AarTarget[]
+export const AAR_PERSON_TARGET_LABELS: Record<(typeof AAR_PERSON_TARGETS)[number], string> = {
+  none: 'Auswahl aus allen Teilnehmern',
+  group: 'Auswahl aus der eigenen Gruppe',
+}
+
+/** Bezeichnung des Bezugs einer Frage; bei „Person wählen“ die Auswahl */
+export function aarTargetLabel(q: Pick<AarQuestion, 'type' | 'target'>): string {
+  return q.type === 'person' && (q.target === 'none' || q.target === 'group') ? AAR_PERSON_TARGET_LABELS[q.target] : AAR_TARGET_LABELS[q.target]
+}
+
 /** Wer die Frage beantwortet */
 export const AAR_RESPONDENTS = ['all', 'participant', 'zeus'] as const
 export type AarRespondent = (typeof AAR_RESPONDENTS)[number]
@@ -118,7 +130,11 @@ export interface AarRespondentContext {
 
 /** Ziel einer Frage; `sub` erklärt die Beziehung („Dein Gruppenführer · GrpFhr.“) */
 export interface AarFormTarget { id: number | null, name: string, sub?: string }
-export interface AarFormItem { question: AarQuestion, targets: AarFormTarget[] }
+/**
+ * `choices`: nur bei „Person wählen“ mit Bezug „Eigene Gruppe“ (z. B. „Bester Spieler der Gruppe“, WUN-73) – die
+ * Frage kommt einmal je Bogen, gewählt wird nur aus der eigenen Gruppe (ohne einen selbst). Fehlt = alle Teilnehmer.
+ */
+export interface AarFormItem { question: AarQuestion, targets: AarFormTarget[], choices?: { id: number, name: string, sub?: string }[] }
 
 export function questionApplies(q: AarQuestion, ctx: AarRespondentContext): boolean {
   if (!q.active || q.section === 'candidate') return false
@@ -149,7 +165,12 @@ export function aarForm(questions: readonly AarQuestion[], ctx: AarRespondentCon
   const out: AarFormItem[] = []
   for (const q of sortQuestions(questions)) {
     if (!questionApplies(q, ctx)) continue
-    if (q.target === 'each_zeus') {
+    if (q.type === 'person' && q.target === 'group') {
+      /* Person wählen mit Bezug „Eigene Gruppe“: einmal je Bogen, Auswahl nur aus der eigenen Gruppe */
+      const choices = (ctx.lead?.group ?? []).filter(p => p.id !== ctx.respondentId).map(p => ({ id: p.id, name: p.name, sub: p.sub }))
+      if (choices.length) out.push({ question: q, targets: [{ id: null, name: '' }], choices })
+    }
+    else if (q.target === 'each_zeus') {
       const targets = ctx.zeus.filter((z, i) => z.id !== ctx.respondentId && ctx.zeus.findIndex(o => o.id === z.id) === i).map(z => ({ id: z.id, name: z.name }))
       if (targets.length) out.push({ question: q, targets })
     }
@@ -234,7 +255,8 @@ export interface AarCheck {
 
 /**
  * Prüft einen Bogen: unbekannte oder unsichtbare Fragen fallen weg, Pflichtfragen müssen beantwortet sein,
- * Werte müssen zum Typ passen. Gewählte Personen müssen in `people` stehen (Teilnehmer ohne einen selbst).
+ * Werte müssen zum Typ passen. Gewählte Personen müssen in `people` stehen (Teilnehmer ohne einen selbst), bei Fragen
+ * mit `choices` (eigene Gruppe) in dieser Liste.
  */
 export function checkAnswers(form: readonly AarFormItem[], input: readonly AarAnswer[], people: ReadonlySet<number>): AarCheck {
   const byKey = new Map(input.map(a => [targetKey(a.questionId, a.targetId), a]))
@@ -242,7 +264,8 @@ export function checkAnswers(form: readonly AarFormItem[], input: readonly AarAn
   const out: AarAnswer[] = []
   const missing: string[] = []
   const invalid: string[] = []
-  for (const { question: q, targets } of form) {
+  for (const { question: q, targets, choices } of form) {
+    const allowed = choices ? new Set(choices.map(c => c.id)) : people
     for (const t of targets) {
       const raw = byKey.get(targetKey(q.id, t.id))
       const a: AarAnswer | undefined = raw && {
@@ -257,7 +280,7 @@ export function checkAnswers(form: readonly AarFormItem[], input: readonly AarAn
       /* Etwas eingegeben, das nicht passt (z. B. 7 auf einer Skala); eine Begründung ohne Person zählt als leer */
       const filled = a.value != null || a.memberId != null || (q.type !== 'person' && !!a.text)
       if (!answered && filled) invalid.push(answerLabel(q, t))
-      else if (answered && q.type === 'person' && !people.has(a.memberId!)) invalid.push(answerLabel(q, t))
+      else if (answered && q.type === 'person' && !allowed.has(a.memberId!)) invalid.push(answerLabel(q, t))
       else if (answered) out.push(a)
     }
   }

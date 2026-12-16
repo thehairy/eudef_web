@@ -48,6 +48,9 @@ const ICONS = {
   'copy': 'i-lucide-copy',
   'calendar': 'i-lucide-calendar',
   'trash': 'i-lucide-trash-2',
+  'arrow-up': 'i-lucide-arrow-up',
+  'indent': 'i-lucide-corner-down-right',
+  'outdent': 'i-lucide-corner-up-left',
 } as const
 
 export type GlyphName = keyof typeof ICONS
