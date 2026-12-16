@@ -12,7 +12,7 @@ import type { SlotTileData } from '~/components/eu/SlotTile.vue'
 import type { ZeusReviewData } from '~/components/mission/ZeusReview.vue'
 import { apiError } from '~/utils/format'
 
-const props = defineProps<{ missionId: number, canApprove?: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean }> }>()
+const props = defineProps<{ missionId: number, canApprove?: boolean, occupants: Record<string, { id: number, callsign: string, fest: boolean, zeusConfirmable: boolean, guest?: boolean, mark?: SlotTileData['mark'] }> }>()
 const emit = defineEmits<{ changed: [] }>()
 const toast = useToast()
 
@@ -142,6 +142,8 @@ function tileOf(g: StoredGroup, i: number): SlotTileData {
     noUnlock: false,
     conditionLost: false,
     myUnlock: { label: '', tone: 'muted' },
+    // Freigabe-Marke nur zum gespeicherten Stand (ungespeicherte Rollenwechsel würden sonst eine falsche Stufe zeigen)
+    mark: occ && !dirty.value ? occ.mark ?? null : null,
     action: null,
     label: '',
   }
