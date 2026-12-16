@@ -5,7 +5,7 @@
  * Daten aus der Mission (Platzhalter, Teams, Ablauf, Anlagen); Funkplan und Lagekarte liefert die Missionsseite
  * über die Slots `funk` und `karte`.
  */
-import { briefingFileType, type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, VEHICLE_POOL, type VehicleKind } from '@eudef/domain'
+import { briefingFileType, type BriefingBlock, blockSections, blockVisLabel, BLOCK_SPECS, isBlockVisDefault, GOAL_LABEL, isBlockEmpty, NOTE_LABEL, resolvePlaceholders, ROE_LABEL, type BriefingVehicle, VEHICLE_POOL, type VehicleArm, type VehicleKind, vehicleArmsOf } from '@eudef/domain'
 import type { CatalogVehicleView } from './BlockEdit.vue'
 
 const props = defineProps<{
@@ -49,14 +49,19 @@ const scheduleRows = (b: BriefingBlock) => [
 ].sort((a, z) => a.time.localeCompare(z.time))
 
 /* Fahrzeuge: Katalogdaten einsetzen, gelöschte Katalog-Fahrzeuge fallen weg */
-interface VehicleRow { name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: string[], dlc: string | null, image: string | null, count: number, assign: string, note: string, free: boolean }
+interface VehicleRow { name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: VehicleArm[], custom: boolean, dlc: string | null, image: string | null, count: number, assign: string, note: string, free: boolean }
+/* Bewaffnung je Mission (WUN-71): eigene Liste ersetzt den Katalog-Standard, eingefrorener Stand nach Missionsende */
+function armsRow(x: BriefingVehicle, catalog: readonly string[]) {
+  const a = vehicleArmsOf(x, catalog)
+  return { arms: a.list, custom: a.custom }
+}
 function vehicleRows(b: BriefingBlock): VehicleRow[] {
   return (b.d.vehicles ?? []).flatMap((x): VehicleRow[] => {
     if (x.vid) {
       const v = props.vehicles?.find(y => y.id === x.vid)
-      return v ? [{ name: v.name, kind: v.kind, crew: v.crew, passengers: v.passengers, arms: v.arms, dlc: v.dlc, image: v.image, count: x.count, assign: x.assign, note: x.note, free: false }] : []
+      return v ? [{ name: v.name, kind: v.kind, crew: v.crew, passengers: v.passengers, ...armsRow(x, v.arms), dlc: v.dlc, image: v.image, count: x.count, assign: x.assign, note: x.note, free: false }] : []
     }
-    return [{ name: x.name, kind: x.kind, crew: null, passengers: null, arms: [], dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
+    return [{ name: x.name, kind: x.kind, crew: null, passengers: null, ...armsRow(x, []), dlc: null, image: null, count: x.count, assign: x.assign, note: x.note, free: true }]
   })
 }
 const visText = (b: BriefingBlock) => (props.markVis && !isBlockVisDefault(b) ? blockVisLabel(b, k => props.teams.find(t => t.key === k)?.name ?? k) : '')
@@ -431,6 +436,7 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                     <BriefingVehicleArms
                       v-if="x.arms.length"
                       :arms="x.arms"
+                      :custom="x.custom"
                     />
                     <template v-else>
                       –
@@ -484,7 +490,12 @@ const ROE_CLS = { frei: 'border-danger-text text-danger-text', eng: 'border-warn
                       <span class="truncate">{{ x.name }}</span>
                       <span class="font-mono text-accent-text">×{{ x.count }}</span>
                     </strong>
-                    <span class="text-ink-muted">{{ vk.name(x.kind) }}{{ x.free ? ' · Freitext' : '' }}</span>
+                    <span class="flex flex-wrap items-center gap-x-1.5 text-ink-muted">{{ vk.name(x.kind) }}{{ x.free ? ' · Freitext' : '' }}<EuChip
+                      v-if="x.custom"
+                      size="s"
+                      variant="pending"
+                      data-testid="vehicle-arms-custom"
+                    >Für diese Mission</EuChip></span>
                     <BriefingVehicleSeats
                       :crew="x.crew"
                       :passengers="x.passengers"

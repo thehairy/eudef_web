@@ -20,6 +20,7 @@ import { bingoTabVisible } from './bingo.ts'
 import { listAttachments } from './briefing-attachments.ts'
 import { blockViewerOf, briefingForViewer } from './briefing-visibility.ts'
 import { loadPublishedLanding } from './landing.ts'
+import { freezeMissionArms } from './briefing-arms.ts'
 import { listVehicles } from './catalog-vehicles.ts'
 import { guestSettings } from './public-mission.ts'
 import { missionImage } from './mission-cover.ts'
@@ -429,6 +430,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
   const [map] = st.m.mapId ? await db.select().from(s.catalogMap).where(eq(s.catalogMap.id, st.m.mapId)) : []
   const [loadout] = st.m.loadoutId ? await db.select().from(s.catalogLoadout).where(eq(s.catalogLoadout.id, st.m.loadoutId)) : []
   const [brief] = await db.select().from(s.briefing).where(eq(s.briefing.missionId, missionId))
+  // WUN-71: abgeschlossene Missionen behalten die Katalog-Bewaffnung von damals
+  if (brief && missionClosed(st.m, now)) brief.data = await freezeMissionArms(db, missionId, brief.data) as typeof brief.data
   const [training] = await db.select().from(s.missionTraining).where(eq(s.missionTraining.missionId, missionId))
   const trainingSkills = training ? await missionSkillsOf(db, missionId) : []
   const devices = await loadRadioDevices(db)

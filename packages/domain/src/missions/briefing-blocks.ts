@@ -96,6 +96,102 @@ export function cleanVehicleArms(list: unknown): string[] {
   return out
 }
 
+/* ------------------------------------------------------------------ Bewaffnung je Mission (WUN-71) */
+
+/**
+ * Ein Eintrag der Bewaffnung in einer Mission: Name, optionale Menge, `sub` = Munition unter der Waffe darüber
+ * (eingerückt, z. B. „Haubitze 155 mm ▸ 20× HE“).
+ */
+export interface VehicleArm { n: string, q: number | null, sub?: true }
+/** Höchstens so viele Einträge je Fahrzeug und Mission (F-15: Bordkanone + bis zu 20 Außenlasten + Munition) */
+export const MISSION_ARMS_MAX = 40
+export const ARM_QTY_MAX = 9999
+
+/** „20 × HE“, „20x HE“, „20 HE“ → Menge 20 + „HE“; ohne Zahl vorne nur der Name */
+export function parseArm(text: string): VehicleArm {
+  const t = text.replace(/\s+/g, ' ').trim()
+  const m = t.match(/^(\d{1,4})\s*(?:[×x*]\s*)?(\S.*)$/i)
+  if (m && Number(m[1]) >= 1) return { n: m[2]!.slice(0, VEHICLE_ARM_MAX_LEN).trim(), q: Number(m[1]) }
+  return { n: t.slice(0, VEHICLE_ARM_MAX_LEN).trim(), q: null }
+}
+
+/** Anzeige eines Eintrags: „20× HE“ bzw. nur der Name */
+export const armLabel = (a: Pick<VehicleArm, 'n' | 'q'>): string => (a.q ? `${a.q}× ${a.n}` : a.n)
+
+/** Einträge bereinigen: leere weg, Menge 1–9999 oder leer, der erste Eintrag ist nie eingerückt */
+export function cleanMissionArms(list: unknown): VehicleArm[] {
+  if (!Array.isArray(list)) return []
+  const out: VehicleArm[] = []
+  for (const x of list) {
+    if (!x || typeof x !== 'object') continue
+    const o = x as Record<string, unknown>
+    const n = typeof o.n === 'string' ? o.n.replace(/\s+/g, ' ').trim().slice(0, VEHICLE_ARM_MAX_LEN).trim() : ''
+    if (!n) continue
+    const q = Number(o.q)
+    const e: VehicleArm = { n, q: o.q !== null && o.q !== '' && Number.isInteger(q) && q >= 1 ? Math.min(ARM_QTY_MAX, q) : null }
+    if (o.sub === true && out.length) e.sub = true
+    out.push(e)
+    if (out.length >= MISSION_ARMS_MAX) break
+  }
+  return out
+}
+
+/** Katalog-Bewaffnung als Einträge („20 × Hardpoint (var.)“ → Menge 20) */
+export const armsFromCatalog = (arms: readonly string[]): VehicleArm[] => cleanMissionArms(arms.map(parseArm))
+
+const armsKey = (l: readonly VehicleArm[]) => l.map(a => `${a.sub ? '>' : ''}${armLabel(a).toLowerCase()}`).join('|')
+
+/**
+ * Bewaffnung eines Fahrzeugs in der Mission: eigene Liste (`arms`), sonst der beim Missionsende eingefrorene
+ * Katalog-Stand (`std`), sonst der aktuelle Katalog. `custom` nur, wenn die eigene Liste vom Standard abweicht.
+ */
+export function vehicleArmsOf(x: Pick<BriefingVehicle, 'arms' | 'std'>, catalog: readonly string[] = []): { list: VehicleArm[], custom: boolean } {
+  const std = armsFromCatalog(x.std ?? catalog)
+  if (!x.arms) return { list: std, custom: false }
+  return { list: x.arms, custom: armsKey(x.arms) !== armsKey(std) }
+}
+
+/** Für die Anzeige: Waffe mit eingerückter Munition darunter */
+export function armGroups(list: readonly VehicleArm[]): { arm: VehicleArm | null, subs: VehicleArm[] }[] {
+  const out: { arm: VehicleArm | null, subs: VehicleArm[] }[] = []
+  for (const a of list) {
+    if (a.sub && out.length) out[out.length - 1]!.subs.push(a)
+    else if (a.sub) out.push({ arm: null, subs: [a] })
+    else out.push({ arm: a, subs: [] })
+  }
+  return out
+}
+
+/**
+ * Beim Missionsende den Katalog-Stand einfrieren (Wunsch thehairy 16.12.2026): Katalog-Fahrzeuge ohne eigene Liste
+ * bekommen `std` = aktuelle Katalog-Bewaffnung. Ändert die Bausteine an Ort und Stelle, true = etwas geändert.
+ */
+export function freezeVehicleArms(blocks: readonly BriefingBlock[] | undefined, catalog: ReadonlyMap<number, readonly string[]>): boolean {
+  let changed = false
+  for (const b of blocks ?? []) {
+    if (b.t !== 'fahrzeuge') continue
+    for (const x of b.d.vehicles ?? []) {
+      if (!x.vid || x.arms || x.std) continue
+      const arms = catalog.get(x.vid)
+      if (!arms) continue
+      x.std = [...arms]
+      changed = true
+    }
+  }
+  return changed
+}
+
+/** Kopie einer Mission (?kopie): eingefrorene Stände fallen weg, die neue Mission nimmt wieder den aktuellen Katalog */
+export function unfreezeVehicleArms(blocks: readonly BriefingBlock[] | undefined): void {
+  for (const b of blocks ?? []) {
+    if (b.t === 'fahrzeuge') for (const x of b.d.vehicles ?? []) delete x.std
+  }
+}
+
+/** Hat noch ein Katalog-Fahrzeug weder eigene Liste noch eingefrorenen Stand? */
+export const needsArmsFreeze = (blocks: readonly BriefingBlock[] | undefined): boolean =>
+  (blocks ?? []).some(b => b.t === 'fahrzeuge' && (b.d.vehicles ?? []).some(x => x.vid && !x.arms && !x.std))
+
 /** Sitze eines Fahrzeugs: Besatzung + Passagiere, leer = unbekannt */
 export interface VehicleSeats { crew: number | null, passengers: number | null }
 
@@ -117,7 +213,18 @@ export function vehicleSeatsLong(v: VehicleSeats): string {
  * Fahrzeug im Briefing: aus dem Katalog (`vid`) oder Freitext (`name` + `kind`). `assign` = Team-Kennung oder „pool“
  * (frei wählbar).
  */
-export interface BriefingVehicle { vid: number | null, name: string, kind: VehicleKind, count: number, assign: string, note: string }
+export interface BriefingVehicle {
+  vid: number | null
+  name: string
+  kind: VehicleKind
+  count: number
+  assign: string
+  note: string
+  /** Bewaffnung für diese Mission (WUN-71); fehlt = Standard aus dem Katalog. Gilt je Fahrzeug, auch bei Anzahl > 1 */
+  arms?: VehicleArm[]
+  /** Beim Missionsende eingefrorene Katalog-Bewaffnung (nur ohne eigene Liste) */
+  std?: string[]
+}
 export const VEHICLE_POOL = 'pool'
 
 /** Inhalt eines Bausteins; welche Felder gelten, hängt vom Typ ab (siehe BLOCK_SPECS) */
@@ -321,6 +428,8 @@ export function normalizeBlockData(t: BriefingBlockType, v: unknown): BlockData 
           count: Number.isInteger(n) ? Math.min(99, Math.max(1, n)) : 1,
           assign: s(x.assign, 32) || VEHICLE_POOL,
           note: s(x.note, 200),
+          ...(Array.isArray(x.arms) ? { arms: cleanMissionArms(x.arms) } : {}),
+          ...(Array.isArray(x.std) && uploadId(x.vid) !== null ? { std: cleanVehicleArms(x.std) } : {}),
         }
       }).filter(v => v.vid !== null || v.name.trim())
       break

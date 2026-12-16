@@ -14,6 +14,7 @@ import { loadMissionSettings } from './mission-settings.ts'
 import { queueSlotsOpened } from './slots-opened.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import { syncSlotHolds } from './credits-sources.ts'
+import { freezeMissionArms } from './briefing-arms.ts'
 import {
   buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, loadUnlockCodes, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
@@ -1026,6 +1027,7 @@ export async function endMission(db: Database, v: Viewer, missionId: number, inp
         ? `${v.callsign} hat die Mission vorzeitig beendet.`
         : `${v.callsign} hat die Mission beendet${over ? ` (${overrunText(over)} überzogen)` : ''}.`
     await missionLog(c, 'ended', text, v.id)
+    await freezeMissionArms(c.tx, missionId)
     await c.tx.insert(s.auditLog).values({ actorId: v.id, action: input.aborted ? 'mission.abort' : 'mission.end', entity: 'mission', entityId: String(missionId), data: { plannedEndsAt: c.st.m.endsAt, endsAt: end, hours, reason } })
     return { endsAt: end }
   }, now)
@@ -1054,6 +1056,7 @@ export async function closeMissionsDue(db: Database, now = new Date()): Promise<
     if (!at || at > now) continue
     await db.update(s.mission).set({ closedAt: at }).where(and(eq(s.mission.id, m.id), isNull(s.mission.closedAt)))
     await db.insert(s.missionLog).values({ missionId: m.id, kind: 'ended', text: 'Das Portal hat die Mission automatisch abgeschlossen.', actorId: null, at: now })
+    await freezeMissionArms(db, m.id)
     closed.push(m.id)
   }
   return closed

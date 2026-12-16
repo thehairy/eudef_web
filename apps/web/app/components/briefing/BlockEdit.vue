@@ -3,10 +3,10 @@
  * Inhalt eines Bausteins bearbeiten (Briefing-Baukasten, WUN-62). Jedes Textfeld trägt seinen Pfad in data-bf
  * („blocks.3.d.text“), damit die Platzhalter-Liste der Missionsseite an der Cursorposition einfügen kann.
  */
-import { BLOCK_SPECS, type BriefingBlock, type BriefingPhase, CHECK_QUICK, VEHICLE_POOL, type VehicleKind, vehicleSeatsLong, vehicleSeatsShort, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
+import { armLabel, BLOCK_SPECS, type BriefingBlock, type BriefingPhase, type BriefingVehicle, CHECK_QUICK, VEHICLE_POOL, vehicleArmsOf, type VehicleKind, vehicleSeatsLong, vehicleSeatsShort, GOAL_LABEL, type GoalKind, NOTE_LABEL, type NoteLevel, ROE_LABEL, type RoeStatus, RULE_QUICK, SUPPORT_FIELDS, WEATHER } from '@eudef/domain'
 
 export interface Snippet { label: string, text: string, own: boolean }
-export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: string[], dlc: string | null, image: string | null }
+export interface CatalogVehicleView { id: number, name: string, kind: VehicleKind, crew: number | null, passengers: number | null, arms: string[], dlc: string | null, image: string | null, used?: string[] }
 
 const b = defineModel<BriefingBlock>({ required: true })
 const props = defineProps<{
@@ -94,6 +94,17 @@ async function toCatalog(i: number) {
   const id = await props.addToCatalog(x.name.trim(), x.kind)
   if (id) Object.assign(x, { vid: id, name: '' })
 }
+/* Bewaffnung je Mission (WUN-71): aufgeklappt je Fahrzeug, Standard aus dem Katalog oder eigene Liste */
+const armsOpen = ref(new Set<BriefingVehicle>())
+const armsIsOpen = (x: BriefingVehicle) => armsOpen.value.has(toRaw(x))
+function toggleArms(x: BriefingVehicle) {
+  const r = toRaw(x)
+  if (armsOpen.value.has(r)) armsOpen.value.delete(r)
+  else armsOpen.value.add(r)
+}
+const armsOf = (x: BriefingVehicle) => vehicleArmsOf(x, catOf(x.vid)?.arms ?? [])
+const armsText = (x: BriefingVehicle) => armsOf(x).list.map(armLabel).join(' · ')
+const armsAll = computed(() => [...new Set((props.vehicleCatalog ?? []).flatMap(v => [...v.arms, ...(v.used ?? [])]))].sort((a, z) => a.localeCompare(z, 'de')))
 const usedLabels = computed(() => new Set((d.value.rows ?? []).map(r => r.label)))
 const isImage = (a: { mime?: string }) => !a.mime || a.mime.startsWith('image/')
 const images = computed(() => (props.attachments ?? []).filter(a => a.ref && isImage(a)))
@@ -598,11 +609,15 @@ const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, nam
             :title="vehicleSeatsLong(catOf(x.vid)!)"
           >{{ vk.name(catOf(x.vid)!.kind) }}{{ vehicleSeatsShort(catOf(x.vid)!) ? ` · ${vehicleSeatsShort(catOf(x.vid)!)}` : '' }}{{ catOf(x.vid)!.dlc ? ` · DLC ${catOf(x.vid)!.dlc}` : '' }}</span>
           <span
-            v-if="catOf(x.vid)?.arms.length"
-            class="truncate text-[11px] text-ink-soft"
-            :title="catOf(x.vid)!.arms.join(', ')"
+            v-if="armsText(x) || armsOf(x).custom"
+            class="flex min-w-0 items-center gap-1.5 text-[11px] text-ink-soft"
             data-testid="vehicle-arms-line"
-          >{{ catOf(x.vid)!.arms.join(' · ') }}</span>
+          >
+            <span
+              class="truncate"
+              :title="armsText(x)"
+            >{{ armsText(x) || 'keine Bewaffnung' }}</span>
+          </span>
         </span>
         <span
           v-else
@@ -691,6 +706,36 @@ const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, nam
           aria-label="Hinweis"
           class="col-span-full"
           :data-bf="`${path}.vehicles.${i}.note`"
+        />
+        <span class="col-span-full flex flex-wrap items-center gap-2">
+          <EuButton
+            size="s"
+            :variant="armsIsOpen(x) ? 'accent' : 'secondary'"
+            :aria-expanded="armsIsOpen(x)"
+            data-testid="vehicle-arms-toggle"
+            @click="toggleArms(x)"
+          >
+            <EuGlyph :name="armsIsOpen(x) ? 'chevron-down' : 'chevron-right'" />
+            Bewaffnung {{ armsOf(x).custom ? 'bearbeiten' : 'anpassen' }}
+          </EuButton>
+          <EuChip
+            v-if="armsOf(x).custom"
+            size="s"
+            variant="pending"
+            data-testid="vehicle-arms-custom"
+          >Für diese Mission</EuChip>
+          <EuChip
+            v-else
+            size="s"
+            variant="dim"
+          >{{ x.vid ? 'Standard' : 'Keine Bewaffnung' }}</EuChip>
+        </span>
+        <BriefingVehicleArmsEdit
+          v-if="armsIsOpen(x)"
+          :model-value="x"
+          :catalog="catOf(x.vid)?.arms ?? []"
+          :used="catOf(x.vid)?.used"
+          :all="armsAll"
         />
       </div>
       <div class="relative">
