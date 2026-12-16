@@ -317,6 +317,28 @@ export function isDeployArtifact(message: string): boolean {
 }
 
 /**
+ * Datei hinter einem Ladefehler (Skript- oder CSS-Chunk), nur wenn sie zur eigenen Seite gehört; sonst null.
+ * Damit prüft der Browser vor dem Melden, ob die Datei wirklich fehlt (alter Stand nach einem Deploy) oder ob nur das
+ * Laden abgebrochen wurde (Firefox meldet abgebrochenes Vorladen beim Neuladen/Verlassen als „error loading dynamically
+ * imported module“, obwohl die Datei da ist).
+ */
+export function chunkErrorUrl(message: string, origin: string): string | null {
+  if (!isDeployArtifact(message)) return null
+  const m = /(https?:\/\/[^\s'"`)]+|\/_nuxt\/[^\s'"`)]+)/.exec(message)
+  if (!m) return null
+  try {
+    let raw = m[1]!
+    // Satzzeichen am Ende abschneiden (ohne Regex mit $: bliebe bei vielen Kommas sonst langsam)
+    while (raw && '.,;:'.includes(raw.at(-1)!)) raw = raw.slice(0, -1)
+    const url = new URL(raw, origin)
+    return url.origin === origin ? url.href : null
+  }
+  catch {
+    return null
+  }
+}
+
+/**
  * Browser-Meldungen, die keine Fehler des Portals sind: Antworten mit Status (400er sind keine Fehler, 500er meldet
  * der Server selbst), abgebrochene Anfragen, Netz weg, fremde Skripte ohne Angaben, ResizeObserver-Hinweise.
  */

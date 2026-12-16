@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
-  bugTicketDraft,
+  bugTicketDraft, chunkErrorUrl,
   ERROR_LIMITS, cleanMessage, cleanPagePath, countsAsError, errorActions, errorGroupKey, errorWhere, expectedAfterDeploy,
   expectedExpired, frameFile, frameLabel, hourAge, isDeployArtifact, newSinceDeploy, normalizeMessage, parseFrame,
   releaseLabel, routePattern, skipBrowserError, sparkBuckets, sparkHeights, stackView, stateAfterAction,
@@ -348,5 +348,22 @@ describe('lange Eingaben aus dem Browser (CodeQL: keine quadratischen Regeln)', 
     expect(parseFrame('setup@https://portal.example/_nuxt/app/pages/x.vue?v=1:3:9')).toEqual({ fn: 'setup', file: 'app/pages/x.vue', line: 3, col: 9, own: true })
     expect(parseFrame('Error: a@b c')).toBeNull()
     expect(cleanMessage('GET /api/x?mail=a@b.de&id=4 failed for max.muster@example.org')).toBe('GET /api/x failed for <E-Mail>')
+  })
+})
+
+describe('Entwicklerportal › Fehlerprotokoll › Ladefehler prüfen', () => {
+  const O = 'https://portal.example'
+  it('liefert die eigene Datei hinter Skript- und CSS-Ladefehlern', () => {
+    expect(chunkErrorUrl('TypeError: error loading dynamically imported module: https://portal.example/_nuxt/A1b2C3d4.js', O))
+      .toBe('https://portal.example/_nuxt/A1b2C3d4.js')
+    expect(chunkErrorUrl('Unable to preload CSS for https://portal.example/_nuxt/Dialog.X1y2Z3.css', O))
+      .toBe('https://portal.example/_nuxt/Dialog.X1y2Z3.css')
+    expect(chunkErrorUrl('Unable to preload CSS for /_nuxt/x.css', O)).toBe('https://portal.example/_nuxt/x.css')
+    expect(chunkErrorUrl('Unable to preload CSS for /_nuxt/x.css.', O)).toBe('https://portal.example/_nuxt/x.css')
+  })
+  it('null bei fremder Seite, ohne Adresse oder anderen Fehlern', () => {
+    expect(chunkErrorUrl('TypeError: error loading dynamically imported module: https://cdn.example/a.js', O)).toBeNull()
+    expect(chunkErrorUrl('TypeError: Importing a module script failed.', O)).toBeNull()
+    expect(chunkErrorUrl('TypeError: x is undefined https://portal.example/_nuxt/a.js', O)).toBeNull()
   })
 })
