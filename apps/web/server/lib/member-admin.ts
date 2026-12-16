@@ -37,7 +37,7 @@ function fmtDay(day: string): string {
   return `${d}.${m}.${y}`
 }
 
-async function addRecord(db: Db, actor: Actor, entry: { memberId: number, kind: RecordKind, text: string, date?: string, comment?: string | null }) {
+export async function addRecord(db: Db, actor: Actor, entry: { memberId: number, kind: RecordKind, text: string, date?: string, comment?: string | null }) {
   await db.insert(s.recordEntry).values({
     memberId: entry.memberId,
     date: entry.date ?? today(),

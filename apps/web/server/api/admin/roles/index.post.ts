@@ -1,7 +1,7 @@
 import { LEAD_LEVELS } from '@eudef/domain'
 import { z } from 'zod'
 import { applyTrainingGrants } from '../../../lib/training'
-import { addRole, deleteRole, lockRoleForAll, renameRole, saveRules, setRoleDisabled, updateRole } from '../../../lib/role-admin'
+import { addRole, capRoleUnlocks, deleteRole, lockRoleForAll, renameRole, saveRules, setRoleDisabled, updateRole } from '../../../lib/role-admin'
 
 const Id = z.number().int().positive()
 const Level = z.enum(['X', '1', '2'])
@@ -9,6 +9,7 @@ const Body = z.discriminatedUnion('op', [
   z.object({ op: z.literal('add'), name: z.string().max(64), areaId: Id.nullable().optional() }),
   z.object({ op: z.literal('update'), id: Id, areaId: Id.optional(), hint: z.string().max(255).optional(), baseUnlock: z.boolean().optional(), lockedAll: z.boolean().optional(), leadLevel: z.enum(LEAD_LEVELS).nullable().optional(), leadAreaId: Id.nullable().optional() }),
   z.object({ op: z.literal('lockAll'), id: Id }),
+  z.object({ op: z.literal('cap'), id: Id, cap: z.enum(['X', '1', '2', '-']), overrideBans: z.boolean(), dropBase: z.boolean(), note: z.string().max(500), apply: z.boolean() }),
   z.object({ op: z.literal('rename'), id: Id, name: z.string().max(200) }),
   z.object({ op: z.literal('disable'), id: Id, disabled: z.boolean() }),
   z.object({ op: z.literal('delete'), id: Id }),
@@ -47,6 +48,7 @@ export default defineEventHandler(async (event) => {
       case 'add': return addRole(db, actor, body.name, body.areaId)
       case 'update': return updateRole(db, actor, body.id, { areaId: body.areaId, hint: body.hint, baseUnlock: body.baseUnlock, lockedAll: body.lockedAll, leadLevel: body.leadLevel, leadAreaId: body.leadAreaId })
       case 'lockAll': return lockRoleForAll(db, actor, body.id)
+      case 'cap': return capRoleUnlocks(db, actor, body.id, body, body.apply)
       case 'rename': return renameRole(db, actor, body.id, body.name)
       case 'disable': return setRoleDisabled(db, actor, body.id, body.disabled)
       case 'delete': return deleteRole(db, actor, body.id)
