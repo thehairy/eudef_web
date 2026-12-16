@@ -6,7 +6,7 @@
  * löschen und den Typ nicht mehr ändern, damit die Auswertung stimmt.
  */
 import {
-  AAR_QUESTION_TYPE_LABELS, AAR_QUESTION_TYPES, AAR_RESPONDENT_LABELS, AAR_RESPONDENTS, AAR_SECTIONS, AAR_TARGET_LABELS, AAR_TARGETS, LEAD_LEVEL_LABELS, LEAD_LEVELS,
+  AAR_QUESTION_TYPE_LABELS, AAR_QUESTION_TYPES, AAR_RESPONDENT_LABELS, AAR_RESPONDENTS, AAR_SECTIONS, AAR_PERSON_TARGET_LABELS, AAR_PERSON_TARGETS, AAR_TARGET_LABELS, AAR_TARGETS, aarTargetLabel, LEAD_LEVEL_LABELS, LEAD_LEVELS,
   type AarQuestionInput, type AarSection, EMPTY_CONDITIONS, EVENT_TYPES, type EventType,
 } from '@eudef/domain'
 import { apiError } from '~/utils/format'
@@ -55,6 +55,13 @@ const editId = ref<number | 'new' | null>(null)
 const newIn = ref<AarSection | null>(null)
 const form = reactive<AarQuestionInput>(blank())
 const optionsText = ref('')
+/** Bezüge im Editor: „Person wählen“ hat nur „alle Teilnehmer“ oder „eigene Gruppe“ (WUN-73) */
+const targetOptions = computed(() => form.type === 'person'
+  ? AAR_PERSON_TARGETS.map(t => ({ key: t, label: AAR_PERSON_TARGET_LABELS[t] }))
+  : AAR_TARGETS.map(t => ({ key: t, label: AAR_TARGET_LABELS[t] })))
+watch(() => form.type, (t) => {
+  if (t === 'person' && form.target !== 'none' && form.target !== 'group') form.target = 'none'
+})
 const editing = computed(() => (typeof editId.value === 'number' ? questionById(editId.value) ?? null : null))
 const editorEl = ref<HTMLElement | null>(null)
 function setEditorEl(el: unknown) {
@@ -220,7 +227,7 @@ async function toggleActive(q: Q) {
                     v-if="it.q.target !== 'none'"
                     size="s"
                     variant="rule"
-                  >{{ AAR_TARGET_LABELS[it.q.target] }}</EuChip>
+                  >{{ aarTargetLabel(it.q) }}</EuChip>
                   <EuChip
                     v-if="it.q.restricted"
                     size="s"
@@ -368,7 +375,8 @@ async function toggleActive(q: Q) {
                 />
                 <EuField
                   v-if="!isCand"
-                  label="Bezug"
+                  :label="form.type === 'person' ? 'Wählbare Personen' : 'Bezug'"
+                  :hint="form.type === 'person' ? 'Eigene Gruppe: z. B. „Bester Spieler der Gruppe“. Wer keine Gruppe hat, sieht die Frage nicht.' : undefined"
                 >
                   <EuInput
                     v-model="form.target"
@@ -376,11 +384,11 @@ async function toggleActive(q: Q) {
                     data-testid="aarq-target"
                   >
                     <option
-                      v-for="t in AAR_TARGETS"
-                      :key="t"
-                      :value="t"
+                      v-for="t in targetOptions"
+                      :key="t.key"
+                      :value="t.key"
                     >
-                      {{ AAR_TARGET_LABELS[t] }}
+                      {{ t.label }}
                     </option>
                   </EuInput>
                 </EuField>

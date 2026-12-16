@@ -22,6 +22,8 @@ export interface FormQuestion {
   ifAnswer: { questionId: number, values: (number | string)[] } | null
   /** `sub`: Beziehung bzw. Rolle („Dein Gruppenführer · GrpFhr.“) */
   targets: { id: number | null, name: string, sub?: string }[]
+  /** Person wählen: Auswahl nur aus der eigenen Gruppe (fehlt/null = alle Teilnehmer) */
+  choices?: { id: number, name: string }[] | null
 }
 export interface MyFeedback {
   at: string | Date
@@ -51,7 +53,7 @@ const toast = useToast()
 type Entry = { value: number | null, text: string, memberId: number | '' }
 const keyOf = (q: number, t: number | null) => `${q}:${t ?? ''}`
 /** Fragen je Mitglied der eigenen Gruppe: eine Tabelle, Zeile je Person, Spalte je Frage */
-const inMatrix = (q: FormQuestion) => q.target === 'group'
+const inMatrix = (q: FormQuestion) => q.target === 'group' && q.type !== 'person'
 /** Frage je Person (z. B. jeder Zeus, jeder Führer) mit kurzer Antwort */
 const perTarget = (q: FormQuestion) => !inMatrix(q) && q.type !== 'text' && q.type !== 'person' && q.targets.some(t => t.id != null)
 type Target = FormQuestion['targets'][number]

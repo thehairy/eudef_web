@@ -96,6 +96,26 @@ describe('AAR-Fragenkatalog: Antworten prüfen', () => {
   })
 })
 
+describe('Person wählen aus der eigenen Gruppe (WUN-73)', () => {
+  const lead = { level: null, inGroup: true, up: [], down: [], area: [], group: [{ id: 1, name: 'Ich', sub: 'Schütze' }, { id: 7, name: 'Muster', sub: 'MG' }, { id: 8, name: 'Probe', sub: 'Sani' }] }
+  const best = q(1, { section: 'players', type: 'person', target: 'group', required: false })
+
+  it('einmal je Bogen, Auswahl nur aus der Gruppe ohne einen selbst; ohne Gruppe keine Frage', () => {
+    const [item] = aarForm([best], ctx({ lead }))
+    expect(item!.targets).toEqual([{ id: null, name: '' }])
+    expect(item!.choices!.map(c => c.id)).toEqual([7, 8])
+    expect(aarForm([best], ctx())).toEqual([])
+    expect(aarForm([q(2, { type: 'person' })], ctx())[0]!.choices).toBeUndefined()
+  })
+
+  it('Person außerhalb der Gruppe ist ungültig, auch wenn sie Teilnehmer ist', () => {
+    const form = aarForm([best], ctx({ lead }))
+    const people = new Set([7, 8, 9])
+    expect(checkAnswers(form, [{ questionId: 1, targetId: null, value: null, text: '', memberId: 9 }], people).invalid).toEqual(['Frage 1'])
+    expect(checkAnswers(form, [{ questionId: 1, targetId: null, value: null, text: 'Ruhig', memberId: 8 }], people).answers).toHaveLength(1)
+  })
+})
+
 describe('AAR-Fragenkatalog: Auswertung', () => {
   it('Mittelwerte, je Zeus, Stimmen, Texte', () => {
     const qs = [q(1), q(2, { target: 'each_zeus' }), q(3, { type: 'person' }), q(4, { type: 'yesno' }), q(5, { type: 'text' }), q(6)]
