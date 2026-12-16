@@ -26,6 +26,11 @@ export interface UnlockRule {
    * erfüllt, trägt das Portal die Freigabe als eigene Freigabe ein, und sie bleibt (siehe `pendingGrants`).
    */
   conditions?: readonly RuleCondition[]
+  /**
+   * Nur bei Regeln mit Ausbildungscenter-Bedingungen (BUG-27): `true` = „Regel“, live berechnet wie eine Rolle/Rang-Regel
+   * (gilt nur, solange die Bedingungen erfüllt sind; braucht `UnlockContext.progress`). Sonst „Fest“: einmalig vergeben.
+   */
+  live?: boolean
 }
 
 /** Art einer Bedingung aus dem Ausbildungscenter */
@@ -42,6 +47,11 @@ export type RuleConditionKind
     | { kind: 'areaEvents', areaId: number, count: number }
   /** Skill oder Abzeichen im Skilltree (LMS) abgeschlossen, ohne Meilenstein dazwischen (WUN-52); `name` = Name im LMS */
     | { kind: 'lms', projectId: string, item: 'skill' | 'badge', ref: string, name: string }
+  /**
+   * Wirksame Freigabe einer anderen Rolle hat eine dieser Stufen (BUG-27): X, 1st, 2nd oder „Ohne“ (`-`, zählt auch für
+   * Verboten). Wird live über `deriveUnlock` geprüft, auch über Ketten; ein Kreis zählt als nicht erfüllt.
+   */
+    | { kind: 'roleUnlock', roleId: number, levels: UnlockCode[] }
 
 /** Zusätzliche Bedingung einer Regel aus dem Ausbildungscenter; `or` = mit der vorigen per ODER verknüpft */
 export type RuleCondition = RuleConditionKind & { or?: boolean }
@@ -77,8 +87,14 @@ export function moveCondition<T extends { or?: boolean }>(list: readonly T[], fr
   return items
 }
 
-/** Regel mit Bedingungen aus dem Ausbildungscenter (wird einmalig vergeben statt live berechnet) */
-export const isGrantRule = (r: UnlockRule) => (r.conditions?.length ?? 0) > 0
+/** Regel mit Bedingungen aus dem Ausbildungscenter */
+export const isTrainingRule = (r: UnlockRule) => (r.conditions?.length ?? 0) > 0
+
+/** Ausbildungsregel „Fest“: wird einmalig vergeben statt live berechnet */
+export const isGrantRule = (r: UnlockRule) => isTrainingRule(r) && !r.live
+
+/** Ausbildungsregel „Regel“: live berechnet, braucht den Ausbildungsstand (`UnlockContext.progress`) */
+export const isLiveTrainingRule = (r: UnlockRule) => isTrainingRule(r) && !!r.live
 
 const RANK: Record<UnlockCode, number> = { 'X': 3, '1': 2, '2': 1, '-': 0, 'N': -1 }
 
@@ -133,6 +149,11 @@ export interface UnlockContext {
   rules: readonly UnlockRule[]
   /** Aktueller Rang des Mitglieds (für Regeln mit Rang-Bedingung); fehlt er, greift keine Rang-Bedingung */
   rankId?: number | null
+  /**
+   * Ausbildungsstand des Mitglieds für live berechnete Ausbildungsregeln („Regel“, BUG-27). Fehlt er, greifen solche
+   * Regeln nicht: wer Freigaben berechnet und solche Regeln hat, muss ihn mitgeben.
+   */
+  progress?: TrainingProgress
   /** Sanktionen zum Missionsbeginn (Rollensperre, Herabstufung, Uptiering-Sperre), wirken auch auf Bedingungsrollen */
   adjust?: (roleId: number, code: UnlockCode) => UnlockCode
 }
@@ -157,7 +178,8 @@ export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlyS
   const next = new Set(seen).add(roleId)
   for (const r of ctx.rules) {
     if (isGrantRule(r) || !r.thenRoleIds.includes(roleId) || unlockRank(r.thenLevel) <= unlockRank(code)) continue
-    if (ruleMet(ctx, r, next)) {
+    const met = isLiveTrainingRule(r) ? !!ctx.progress && grantRuleMet(ctx, r, ctx.progress, next) : ruleMet(ctx, r, next)
+    if (met) {
       code = r.thenLevel
       rule = r
     }
@@ -176,7 +198,7 @@ export function deriveUnlock(ctx: UnlockContext, roleId: number, seen: ReadonlyS
 function ruleMet(ctx: UnlockContext, r: UnlockRule, seen: ReadonlySet<number>): boolean {
   const ranks = r.rankIds ?? []
   const rankOk = ranks.length ? ctx.rankId != null && ranks.includes(ctx.rankId) : null
-  if (r.ifRoleId === null) return rankOk ?? isGrantRule(r)
+  if (r.ifRoleId === null) return rankOk ?? isTrainingRule(r)
   if (rankOk !== null) {
     if (r.rankMode === 'or' && rankOk) return true
     if (r.rankMode !== 'or' && !rankOk) return false
@@ -208,6 +230,7 @@ export function ruleConditionText(c: RuleCondition, labels: RuleLabels): string 
   if (c.kind === 'roleEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} als ${labels.role(c.roleId)}`
   if (c.kind === 'areaEvents') return `mind. ${c.count} ${c.count === 1 ? 'Einsatz' : 'Einsätze'} in ${labels.area?.(c.areaId) ?? 'Unbekannter Bereich'}`
   if (c.kind === 'lms') return `Skilltree-${c.item === 'badge' ? 'Abzeichen' : 'Skill'} „${c.name || c.ref}“`
+  if (c.kind === 'roleUnlock') return `${labels.role(c.roleId)} ${roleUnlockLevelsText(c.levels)}`
   return `Meilenstein „${labels.milestone?.(c.milestoneId) ?? 'Unbekannter Meilenstein'}“`
 }
 
@@ -262,8 +285,28 @@ export interface TrainingProgress {
 /** Schlüssel eines Skills/Abzeichens im Skilltree für `TrainingProgress.lms` */
 export const lmsKey = (projectId: string, item: 'skill' | 'badge', ref: string) => `${projectId}|${item}|${ref}`
 
-/** Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1) */
+/** Stufen der Bedingung „Rolle hat Freigabe“ in Auswahl-Reihenfolge, mit Kurznamen */
+export const ROLE_UNLOCK_LEVELS: readonly { code: UnlockCode, label: string }[] = [
+  { code: 'X', label: 'Frei' },
+  { code: '1', label: '1st UP' },
+  { code: '2', label: '2nd UP' },
+  { code: '-', label: 'Ohne' },
+]
+
+/** „hat Freigabe Frei oder 1st UP“, „hat keine Freigabe“, „hat Freigabe 2nd UP oder keine“ */
+export function roleUnlockLevelsText(levels: readonly UnlockCode[]): string {
+  const list = ROLE_UNLOCK_LEVELS.filter(l => l.code !== '-' && levels.includes(l.code)).map(l => l.label)
+  const none = levels.includes('-')
+  if (!list.length) return 'hat keine Freigabe'
+  return `hat Freigabe ${list.join(' oder ')}${none ? ' oder keine' : ''}`
+}
+
+/**
+ * Stand einer Bedingung: erreicht / benötigt (Meilenstein: 0 oder 1 von 1). „Rolle hat Freigabe“ braucht die
+ * Freigaben und steht hier immer auf nicht erfüllt: dafür `ruleConditionMet`.
+ */
 export function conditionProgress(c: RuleCondition, p: TrainingProgress): { have: number, need: number, met: boolean } {
+  if (c.kind === 'roleUnlock') return { have: 0, need: 1, met: false }
   if (c.kind === 'milestone' || c.kind === 'lms') {
     const ok = c.kind === 'milestone' ? p.milestones.has(c.milestoneId) : !!p.lms?.has(lmsKey(c.projectId, c.item, c.ref))
     return { have: ok ? 1 : 0, need: 1, met: ok }
@@ -282,12 +325,26 @@ export function ruleBaseMet(ctx: UnlockContext, r: UnlockRule): boolean {
   return ruleMet(ctx, r, new Set())
 }
 
+/** Stufen, die „Ohne“ (`-`) bei der Bedingung „Rolle hat Freigabe“ mit abdeckt: auch Verboten */
+export function roleUnlockMatches(levels: readonly UnlockCode[], code: UnlockCode): boolean {
+  return levels.includes(code) || (code === 'N' && levels.includes('-'))
+}
+
+/**
+ * Ist eine einzelne Bedingung erfüllt? „Rolle hat Freigabe“ über die wirksame Stufe der Rolle (live, auch über Ketten;
+ * Kreis = nicht erfüllt), alle anderen über den Stand `p`.
+ */
+export function ruleConditionMet(ctx: UnlockContext, c: RuleCondition, p: TrainingProgress, seen: ReadonlySet<number> = new Set()): boolean {
+  if (c.kind === 'roleUnlock') return !seen.has(c.roleId) && roleUnlockMatches(c.levels, deriveUnlock(ctx, c.roleId, seen).code)
+  return conditionProgress(c, p).met
+}
+
 /** Ist eine Regel mit Ausbildungscenter-Bedingungen erfüllt (Rolle/Rang live, dazu alle Bedingungen)? */
-export function grantRuleMet(ctx: UnlockContext, r: UnlockRule, p: TrainingProgress): boolean {
-  if (!isGrantRule(r)) return false
-  if (!ruleMet(ctx, r, new Set())) return false
+export function grantRuleMet(ctx: UnlockContext, r: UnlockRule, p: TrainingProgress, seen: ReadonlySet<number> = new Set()): boolean {
+  if (!isTrainingRule(r)) return false
+  if (!ruleMet(ctx, r, seen)) return false
   const groups = conditionGroups(r.conditions ?? [])
-  return groups.some(g => g.every(c => conditionProgress(c, p).met))
+  return groups.some(g => g.every(c => ruleConditionMet(ctx, c, p, seen)))
 }
 
 /**
@@ -299,7 +356,7 @@ export function grantRuleMet(ctx: UnlockContext, r: UnlockRule, p: TrainingProgr
 export function pendingGrants(ctx: UnlockContext, p: TrainingProgress, granted: ReadonlyMap<number, UnlockCode>): { roleId: number, level: UnlockCode, rule: UnlockRule }[] {
   const out = new Map<number, { roleId: number, level: UnlockCode, rule: UnlockRule }>()
   for (const r of ctx.rules) {
-    if (!grantRuleMet(ctx, r, p)) continue
+    if (!isGrantRule(r) || !grantRuleMet(ctx, r, p)) continue
     for (const roleId of r.thenRoleIds) {
       const raw = rawUnlock(ctx, roleId)
       if (raw === 'N') continue

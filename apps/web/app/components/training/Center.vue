@@ -9,7 +9,7 @@ import { apiError } from '~/utils/format'
 
 interface Area { id: number, code: string, name: string, color: string }
 interface Role { id: number, name: string, areaId: number, disabled: boolean, baseUnlock: boolean, lockedAll: boolean }
-interface Rule { id?: number, ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: number[], rankMode: 'and' | 'or', thenRoleIds: number[], thenLevel: UnlockCode, conditions: RuleCondition[] }
+interface Rule { id?: number, ifRoleId: number | null, ifLevels: UnlockCode[], rankIds: number[], rankMode: 'and' | 'or', thenRoleIds: number[], thenLevel: UnlockCode, conditions: RuleCondition[], live?: boolean }
 interface Rank { id: number, name: string }
 
 const props = defineProps<{ areas: Area[], roles: Role[], rules: Rule[], ranks: Rank[], version: string }>()
@@ -75,7 +75,8 @@ function defaultCondition(targetRoleId: number): RuleCondition | null {
 }
 function addRule(roleId: number) {
   const c = defaultCondition(roleId)
-  draft.value.push({ ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [roleId], thenLevel: 'X', conditions: c ? [c] : [] })
+  // Neue Regeln gelten live als „Regel“ (BUG-27); „Fest vergeben“ bleibt wählbar
+  draft.value.push({ ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [roleId], thenLevel: 'X', conditions: c ? [c] : [], live: true })
   openRoles.value.add(roleId)
 }
 function removeRule(r: Rule) {
@@ -597,6 +598,23 @@ async function remove(m: Milestone) {
                       {{ l.label }}
                     </option>
                   </EuInput>
+                  <EuInput
+                    as="select"
+                    size="s"
+                    class="w-36"
+                    :class="x.live ? 'text-rule-text' : ''"
+                    :value="x.live ? 'live' : 'fixed'"
+                    :aria-label="`Vergabe für ${r.name}`"
+                    data-testid="tc-rule-mode"
+                    @change="x.live = ($event.target as HTMLSelectElement).value === 'live'"
+                  >
+                    <option value="live">
+                      als Regel
+                    </option>
+                    <option value="fixed">
+                      fest vergeben
+                    </option>
+                  </EuInput>
                   <span>, wenn die Bedingungen erfüllt sind:</span>
                   <EuButton
                     size="s"
@@ -628,6 +646,7 @@ async function remove(m: Milestone) {
                   :area-id="r.areaId"
                   :exclude-role-id="r.id"
                   :skilltree="data?.skilltree ? { catalog, busy: catalogBusy } : null"
+                  role-unlock
                   @need-catalog="loadCatalog"
                 />
               </div>
@@ -675,8 +694,9 @@ async function remove(m: Milestone) {
       class="sticky bottom-0 flex flex-wrap items-center gap-3 border-t border-line bg-surface-100 px-5 py-4"
     >
       <span class="min-w-60 flex-1 text-[12px] text-ink-muted">
-        Regeln mit Bedingungen werden einmalig vergeben: Sind sie erfüllt, trägt das Portal die Freigabe als eigene
-        Freigabe ein, und sie bleibt. UND bindet stärker als ODER: „A und B oder C“ heißt „(A und B) oder C“.
+        <strong class="font-medium text-rule-text">Als Regel</strong>: gilt nur, solange die Bedingungen erfüllt sind (im Profil lila
+        „Regel“). <strong class="font-medium text-ink-soft">Fest vergeben</strong>: einmal erfüllt, trägt das Portal die Freigabe als
+        eigene Freigabe ein, und sie bleibt. UND bindet stärker als ODER: „A und B oder C“ heißt „(A und B) oder C“.
       </span>
       <template v-if="dirty">
         <EuButton @click="load">

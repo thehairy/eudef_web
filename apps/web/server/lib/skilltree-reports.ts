@@ -38,6 +38,7 @@ function conditionRow(reportId: number, c: RuleCondition, sort: number): typeof 
   const orBefore = sort > 0 && !!c.or
   if (c.kind === 'milestone') return { reportId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
   if (c.kind === 'lms') throw new ServiceError('Skilltree-Skills gehen bei Skilltree-Meldungen nicht als Bedingung.', 400)
+  if (c.kind === 'roleUnlock') throw new ServiceError('„Rolle hat Freigabe“ geht bei Skilltree-Meldungen nicht als Bedingung.', 400)
   if (c.kind === 'roleHours') return { reportId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
   if (c.kind === 'roleEvents') return { reportId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
   if (c.kind === 'areaEvents') return { reportId, kind: 'area_events', areaId: c.areaId, hours: c.count, orBefore, sort }
@@ -111,6 +112,7 @@ async function cleanConditions(db: Db, list: RuleCondition[]): Promise<RuleCondi
   return list.map(({ or, ...rest }, i) => (i > 0 && or ? { ...rest, or: true } : rest) as RuleCondition).map((c) => {
     // Skill → Skill regelt das LMS selbst (Abhängigkeiten); hier nur Portal-Daten
     if (c.kind === 'lms') throw new ServiceError('Skilltree-Skills gehen bei Skilltree-Meldungen nicht als Bedingung.', 400)
+    if (c.kind === 'roleUnlock') throw new ServiceError('„Rolle hat Freigabe“ geht bei Skilltree-Meldungen nicht als Bedingung.', 400)
     if (c.kind === 'milestone') {
       if (!msIds.has(c.milestoneId)) throw new ServiceError('Unbekannter Meilenstein.', 400)
       return c

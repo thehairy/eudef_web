@@ -9,7 +9,7 @@
  */
 import { and, asc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
-  berlinDate, conditionProgress, lmsKey, isGrantRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
+  berlinDate, ruleConditionMet, conditionProgress, grantRuleMet, lmsKey, isGrantRule, isLiveTrainingRule, type UnlockRule, parseIsoDate, pendingGrants, rawUnlock, ruleBaseMet, ruleConditionText, type TrainingProgress,
   UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type CalcRules,
 } from '@eudef/domain'
 import { creditedParticipations } from './aar-credit.ts'
@@ -98,6 +98,15 @@ export async function trainingProgress(db: Db, memberIds: number[], calc?: CalcR
 }
 
 /**
+ * Ausbildungsstand für live berechnete Ausbildungsregeln („Regel“, BUG-27), je Mitglied; null, wenn es keine solche
+ * Regel gibt (dann muss niemand den Stand laden). Für `UnlockContext.progress`.
+ */
+export async function liveRuleProgress(db: Db, rules: readonly UnlockRule[], memberIds: number[]): Promise<Map<number, TrainingProgress> | null> {
+  if (!memberIds.length || !rules.some(isLiveTrainingRule)) return null
+  return (await trainingProgress(db, [...new Set(memberIds)])).progress
+}
+
+/**
  * Freigaben vergeben, deren Ausbildungscenter-Regeln jetzt erfüllt sind. Ohne `memberIds` für alle aktiven Mitglieder.
  * `actorId` = wer den Abgleich ausgelöst hat (Akteneintrag „eingetragen von“), sonst das Portal. Gibt die Zahl der
  * vergebenen Freigaben zurück.
@@ -132,6 +141,7 @@ export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[]
       lockedRoleIds: master.lockedRoleIds,
       rules: master.rules,
       rankId: m.rankId,
+      progress: progress.get(m.id),
     }
     const done = new Map(granted.filter(g => g.memberId === m.id).map(g => [g.roleId, g.level as UnlockCode]))
     const list = pendingGrants(ctx, progress.get(m.id)!, done)
@@ -140,7 +150,7 @@ export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[]
   return { members, pending, master, labels }
 }
 
-export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string } = {}, now = new Date()): Promise<number> {
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string } = {}, now = new Date(), round = 0): Promise<number> {
   const { members, pending, master, labels } = await pendingTrainingGrants(db, { memberIds: opts.memberIds })
   if (!master || !labels) return 0
   // Discord (WUN-56): vergebene Stufen und Regeln, die dadurch neu greifen, je Person in einer Ankündigung
@@ -196,6 +206,11 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
       console.error('[training] Discord-Ankündigung', e)
     }
   }
+  // Ketten (BUG-27): Eine eben vergebene Freigabe kann „Rolle hat Freigabe“ einer anderen Regel erfüllen. Höchstens
+  // ein paar Runden; ein Kreis vergibt nichts Neues und endet von selbst.
+  if (n && round < 5 && master.rules.some(r => r.conditions?.some(c => c.kind === 'roleUnlock'))) {
+    n += await applyTrainingGrants(db, { ...opts, memberIds }, now, round + 1)
+  }
   return n
 }
 
@@ -227,17 +242,21 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
     lockedRoleIds: master.lockedRoleIds,
     rules: master.rules,
     rankId: person.rankId,
+    progress: p,
   }
   const done = new Map(granted.map(g => [g.roleId, g.level as UnlockCode]))
 
   /* Ziele: je Regel mit Ausbildungsbedingung und Zielrolle der Stand */
-  const goals = master.rules.filter(isGrantRule).flatMap(r => r.thenRoleIds.map((roleId) => {
+  const goals = master.rules.filter(r => isGrantRule(r) || isLiveTrainingRule(r)).flatMap(r => r.thenRoleIds.map((roleId) => {
     const role = master.roles.get(roleId)
     const raw = rawUnlock(ctx, roleId)
     const need = unlockRank(r.thenLevel)
-    const status = unlockRank(done.get(roleId) ?? '-') >= need
-      ? 'granted' as const
-      : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
+    /* „Regel“ (live): erfüllt = 'rule', gilt nur solange; „Fest“: einmal vergeben = 'granted' */
+    const status = r.live
+      ? raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : grantRuleMet(ctx, r, p) ? 'rule' as const : 'open' as const
+      : unlockRank(done.get(roleId) ?? '-') >= need
+        ? 'granted' as const
+        : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
     /* `or` = ODER zur vorigen Bedingung (UND bindet stärker); der Rollen-/Rang-Teil gilt immer zusätzlich (UND) */
     const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | 'x' | null, or: boolean, base: boolean }[] = []
     if (r.ifRoleId !== null || r.rankIds?.length) {
@@ -245,8 +264,8 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
     }
     for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
-      const yesNo = c.kind === 'milestone' || c.kind === 'lms'
-      parts.push({ text: ruleConditionText(c, labels), have: yesNo ? null : x.have, need: yesNo ? null : x.need, met: x.met, unit: yesNo ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
+      const yesNo = c.kind === 'milestone' || c.kind === 'lms' || c.kind === 'roleUnlock'
+      parts.push({ text: ruleConditionText(c, labels), have: yesNo ? null : x.have, need: yesNo ? null : x.need, met: ruleConditionMet(ctx, c, p), unit: yesNo ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
     }
     return {
       ruleId: r.id,
@@ -255,6 +274,7 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
       areaId: role?.areaId ?? null,
       level: r.thenLevel,
       levelLabel: UNLOCK_LABELS[r.thenLevel],
+      live: !!r.live,
       status,
       grantedAt: status === 'granted' ? granted.find(g => g.roleId === roleId)?.at ?? null : null,
       parts,

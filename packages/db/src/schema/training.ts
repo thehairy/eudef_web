@@ -35,7 +35,7 @@ export const memberMilestone = mysqlTable('member_milestone', {
   createdAt: createdAt(),
 }, t => [primaryKey({ columns: [t.memberId, t.milestoneId] }), index('member_milestone_milestone_idx').on(t.milestoneId)])
 
-export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events', 'area_events', 'lms'] as const
+export const RULE_CONDITION_KINDS = ['role_hours', 'area_operation', 'area_training', 'milestone', 'role_events', 'area_events', 'lms', 'role_unlock'] as const
 
 /**
  * Zusätzliche Bedingung einer bedingten Freigabe (Ausbildungscenter):
@@ -60,6 +60,11 @@ export const unlockRuleCondition = mysqlTable('unlock_rule_condition', {
   lmsKind: mysqlEnum(['badge', 'skill']),
   lmsRef: varchar({ length: 128 }),
   lmsName: varchar({ length: 256 }),
+  /**
+   * `role_unlock` (BUG-27): Rolle `roleId` hat wirksam eine dieser Stufen („X,1“; `-` = ohne Freigabe, zählt auch für
+   * Verboten). Live über die Freigaben geprüft, nicht über den Ausbildungsstand.
+   */
+  levels: varchar({ length: 16 }),
   /** Verknüpfung mit der vorigen Bedingung: ODER statt UND (UND bindet stärker: A und B oder C = (A und B) oder C) */
   orBefore: flag(),
   sort: sortOrder(),
