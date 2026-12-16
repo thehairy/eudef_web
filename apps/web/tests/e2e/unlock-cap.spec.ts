@@ -21,22 +21,24 @@ test.describe('Freigaben begrenzen', () => {
     const url = (process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!
     await reset('instructor', info)
     const { db, pool } = openDb(url)
-    let roleId = 0
     const ids: number[] = []
-    try {
-      await db.delete(s.role).where(eq(s.role.name, role))
-      await db.delete(s.member).where(like(s.member.callsign, `E2E-Cap${v}-%`))
-      const [area] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E'))
-      roleId = (await db.insert(s.role).values({ name: role, slug: `e2e-pionier-${v}`, areaId: area!.id }))[0].insertId
-      for (const [n, level] of [['a', 'X'], ['b', '1'], ['c', '2'], ['d', 'N']] as const) {
-        const id = (await db.insert(s.member).values({ callsign: `E2E-Cap${v}-${n}` }))[0].insertId
-        ids.push(id)
-        await db.insert(s.unlock).values({ memberId: id, roleId, level, source: level === 'N' ? 'NE' : null })
+    const roleId = await (async () => {
+      try {
+        await db.delete(s.role).where(eq(s.role.name, role))
+        await db.delete(s.member).where(like(s.member.callsign, `E2E-Cap${v}-%`))
+        const [area] = await db.select({ id: s.area.id }).from(s.area).where(eq(s.area.code, 'E2E'))
+        const id0 = (await db.insert(s.role).values({ name: role, slug: `e2e-pionier-${v}`, areaId: area!.id }))[0].insertId
+        for (const [n, level] of [['a', 'X'], ['b', '1'], ['c', '2'], ['d', 'N']] as const) {
+          const id = (await db.insert(s.member).values({ callsign: `E2E-Cap${v}-${n}` }))[0].insertId
+          ids.push(id)
+          await db.insert(s.unlock).values({ memberId: id, roleId: id0, level, source: level === 'N' ? 'NE' : null })
+        }
+        return id0
       }
-    }
-    finally {
-      await pool.end()
-    }
+      finally {
+        await pool.end()
+      }
+    })()
 
     await login(page, 'instructor', info)
     await page.goto('/portal/admin/rollen')
