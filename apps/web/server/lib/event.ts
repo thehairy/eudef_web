@@ -90,7 +90,7 @@ export async function pendingFeedback(db: Db, memberId: number, now = new Date()
 /* ------------------------------------------------------------------ Ansicht */
 
 /** Frage des Bogens für die Seite: ohne interne Felder (Statistik, Sortierung) */
-function formItemView({ question: q, targets }: AarFormItem) {
+function formItemView({ question: q, targets, choices }: AarFormItem) {
   return {
     id: q.id,
     key: q.key,
@@ -103,6 +103,8 @@ function formItemView({ question: q, targets }: AarFormItem) {
     options: q.options,
     ifAnswer: q.conditions.ifAnswer,
     targets,
+    /** Person wählen aus der eigenen Gruppe (fehlt = alle Teilnehmer) */
+    choices: choices ?? null,
   }
 }
 

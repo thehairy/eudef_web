@@ -339,7 +339,7 @@ const expected = computed(() => props.count + props.outstandingCount)
         >
           <span
             class="font-mono text-[11px] uppercase tracking-[.1em]"
-            :class="q.key === 'worst' ? 'text-danger-text' : q.key === 'best' ? 'text-ok-text' : 'text-ink-muted'"
+            :class="q.key === 'worst' ? 'text-danger-text' : q.key === 'best' || q.key === 'best_group' ? 'text-ok-text' : 'text-ink-muted'"
           >{{ q.label }}</span>
           <span
             v-for="b in q.votes"
