@@ -4,7 +4,7 @@
  * Freigaben. Genutzt für Ausbildungsregeln und für Skilltree-Meldungen. Bearbeitet die übergebene Liste direkt.
  * Reihenfolge per ▲▼ oder Ziehen am Griff; die Verknüpfungen UND/ODER bleiben dabei an ihrer Position (moveCondition).
  */
-import { moveCondition, type RuleCondition, ruleConditionsText } from '@eudef/domain'
+import { moveCondition, ROLE_UNLOCK_LEVELS, type RuleCondition, ruleConditionsText, type UnlockCode } from '@eudef/domain'
 
 interface Area { id: number, name: string }
 interface Role { id: number, name: string, areaId: number, disabled: boolean }
@@ -27,6 +27,8 @@ const props = defineProps<{
    * auf Anfrage (`needCatalog`), null = noch nicht geladen.
    */
   skilltree?: { catalog: Catalog[] | null, busy: boolean } | null
+  /** Art „Rolle hat Freigabe“ anbieten (BUG-27; nur bei Ausbildungsregeln, nicht bei Skilltree-Meldungen) */
+  roleUnlock?: boolean
 }>()
 const emit = defineEmits<{ needCatalog: [] }>()
 const list = defineModel<RuleCondition[]>({ required: true })
@@ -41,10 +43,11 @@ const KINDS = [
   { key: 'areaEvents', label: 'Einsätze im Bereich' },
   { key: 'milestone', label: 'Meilenstein' },
   { key: 'lms', label: 'Skilltree-Skill' },
+  { key: 'roleUnlock', label: 'Rolle hat Freigabe' },
 ] as const
 type KindKey = (typeof KINDS)[number]['key']
 /* „Skilltree-Skill“ nur mit eingerichteter Anbindung; eine schon gespeicherte Bedingung bleibt sichtbar */
-const kindsFor = (c: RuleCondition) => KINDS.filter(k => k.key !== 'lms' || props.skilltree || c.kind === 'lms')
+const kindsFor = (c: RuleCondition) => KINDS.filter(k => (k.key !== 'lms' || props.skilltree || c.kind === 'lms') && (k.key !== 'roleUnlock' || props.roleUnlock || c.kind === 'roleUnlock'))
 const kindOf = (c: RuleCondition): KindKey => c.kind === 'areaHours' ? c.type : c.kind
 const activeRoles = computed(() => props.roles.filter(r => !r.disabled))
 const rolesByArea = computed(() => props.areas.map(a => ({ ...a, items: activeRoles.value.filter(r => r.areaId === a.id).sort((x, y) => x.name.localeCompare(y.name, 'de')) })).filter(a => a.items.length))
@@ -59,10 +62,11 @@ const summary = computed(() => (list.value.length ? `Wenn ${ruleConditionsText(l
 /** Neue Bedingung bzw. Art wechseln: sinnvolle Vorbelegung aus dem Bereich */
 function defaultCondition(kind: KindKey): RuleCondition | null {
   const areaId = props.areaId ?? props.areas[0]?.id
-  if (kind === 'roleHours' || kind === 'roleEvents') {
+  if (kind === 'roleHours' || kind === 'roleEvents' || kind === 'roleUnlock') {
     const same = activeRoles.value.filter(r => r.areaId === areaId && r.id !== props.excludeRoleId)
     const roleId = (same[0] ?? activeRoles.value.find(r => r.id !== props.excludeRoleId))?.id
     if (!roleId) return null
+    if (kind === 'roleUnlock') return { kind: 'roleUnlock', roleId, levels: ['X'] }
     return kind === 'roleHours' ? { kind: 'roleHours', roleId, hours: 10 } : { kind: 'roleEvents', roleId, count: 1 }
   }
   if (kind === 'milestone') {
@@ -153,6 +157,11 @@ function onDragEnd() {
   dragFrom.value = null
   dragOver.value = null
 }
+/** Stufe bei „Rolle hat Freigabe“ an-/abwählen; mindestens eine bleibt */
+function toggleLevel(c: Extract<RuleCondition, { kind: 'roleUnlock' }>, code: UnlockCode) {
+  if (!c.levels.includes(code)) c.levels = [...c.levels, code]
+  else if (c.levels.length > 1) c.levels = c.levels.filter(x => x !== code)
+}
 function setAmount(c: RuleCondition, e: Event) {
   const raw = (e.target as HTMLInputElement).value.replace(',', '.')
   const v = Number(raw)
@@ -160,7 +169,7 @@ function setAmount(c: RuleCondition, e: Event) {
     c.count = Number.isInteger(v) && v > 0 ? v : c.count
     return
   }
-  if (c.kind === 'milestone' || c.kind === 'lms') return
+  if (c.kind === 'milestone' || c.kind === 'lms' || c.kind === 'roleUnlock') return
   c.hours = Number.isFinite(v) && v > 0 ? Math.round(v * 100) / 100 : c.hours
 }
 </script>
@@ -241,7 +250,7 @@ function setAmount(c: RuleCondition, e: Event) {
           {{ k.label }}
         </option>
       </EuInput>
-      <template v-if="c.kind !== 'milestone' && c.kind !== 'lms'">
+      <template v-if="c.kind !== 'milestone' && c.kind !== 'lms' && c.kind !== 'roleUnlock'">
         <span class="text-[13px] text-ink-soft">mind.</span>
         <EuInput
           size="s"
@@ -255,7 +264,7 @@ function setAmount(c: RuleCondition, e: Event) {
         <span class="text-[13px] text-ink-soft">{{ c.kind === 'roleEvents' ? (c.count === 1 ? 'Einsatz als' : 'Einsätze als') : c.kind === 'areaEvents' ? (c.count === 1 ? 'Einsatz in' : 'Einsätze in') : c.kind === 'roleHours' ? 'h als' : 'h in' }}</span>
       </template>
       <EuInput
-        v-if="c.kind === 'roleHours' || c.kind === 'roleEvents'"
+        v-if="c.kind === 'roleHours' || c.kind === 'roleEvents' || c.kind === 'roleUnlock'"
         v-model="c.roleId"
         as="select"
         size="s"
@@ -379,6 +388,24 @@ function setAmount(c: RuleCondition, e: Event) {
           </option>
         </optgroup>
       </EuInput>
+      <template v-if="c.kind === 'roleUnlock'">
+        <span class="text-[13px] text-ink-soft">hat Freigabe</span>
+        <span
+          role="group"
+          :aria-label="`Bedingung ${ci + 1}: Stufen`"
+          class="flex gap-1"
+          :data-testid="`${tid}-condition-levels`"
+        >
+          <EuButton
+            v-for="l in ROLE_UNLOCK_LEVELS"
+            :key="l.code"
+            size="s"
+            :aria-pressed="c.levels.includes(l.code)"
+            :title="l.code === '-' ? 'Keine Freigabe (auch verboten)' : undefined"
+            @click="toggleLevel(c, l.code)"
+          >{{ l.label }}</EuButton>
+        </span>
+      </template>
       <EuButton
         size="s"
         variant="ghost"

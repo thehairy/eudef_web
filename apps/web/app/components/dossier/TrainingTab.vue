@@ -47,7 +47,7 @@ async function submit(m: Milestone) {
 
 const areas = computed(() => (data.value?.areas ?? []).filter(a => a.milestones.length))
 /** Ziele nach Bereich der Zielrolle, offene zuerst */
-const STATUS_ORDER: Record<Goal['status'], number> = { open: 0, granted: 1, have: 2, blocked: 3 }
+const STATUS_ORDER: Record<Goal['status'], number> = { open: 0, rule: 1, granted: 1, have: 2, blocked: 3 }
 const goalGroups = computed(() => {
   const goals = data.value?.goals ?? []
   const out = (data.value?.areas ?? []).map(a => ({
@@ -56,8 +56,10 @@ const goalGroups = computed(() => {
   }))
   return out.filter(a => a.goals.length)
 })
-const STATUS: Record<Goal['status'], { label: string, variant: 'ok' | 'pending' | 'muted' | 'danger' }> = {
+const STATUS: Record<Goal['status'], { label: string, variant: 'ok' | 'pending' | 'muted' | 'danger' | 'rule' }> = {
   granted: { label: 'VERGEBEN', variant: 'ok' },
+  /* Ausbildungsregel „Regel“ (BUG-27): gilt live, solange die Bedingungen erfüllt sind */
+  rule: { label: 'REGEL ERFÜLLT', variant: 'rule' },
   have: { label: 'SCHON FREIGEGEBEN', variant: 'muted' },
   open: { label: 'OFFEN', variant: 'pending' },
   blocked: { label: 'VERBOTEN', variant: 'danger' },
@@ -228,8 +230,9 @@ const pct = (p: Goal['parts'][number]) => (p.need ? (p.have ?? 0) / p.need * 100
         </EuLabel>
       </EuCardHead>
       <p class="m-0 border-b border-line px-5 py-3 text-[12px] leading-normal text-ink-muted">
-        Sind die Bedingungen erfüllt, trägt das Portal die Freigabe ein, und sie bleibt – auch wenn später Stunden
-        abgezogen werden. Einsatzzeit im Bereich zählt alle Stunden des Bereichs, auch weitergegebene.
+        Fest vergebene Freigaben trägt das Portal ein, sobald die Bedingungen erfüllt sind, und sie bleiben – auch wenn
+        später Stunden abgezogen werden. <span class="text-rule-text">Regeln</span> gelten nur, solange ihre Bedingungen erfüllt sind.
+        Einsatzzeit im Bereich zählt alle Stunden des Bereichs, auch weitergegebene.
       </p>
       <p
         v-if="!goalGroups.length"

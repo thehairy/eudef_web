@@ -146,7 +146,8 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
     loadMaster(db),
   ])
   const unlockOf = new Map(unlocks.map(u => [u.roleId, u.level as UnlockCode]))
-  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: person.rankId }
+  const progress = await (await import('./training.ts')).liveRuleProgress(db, master.rules, [memberId])
+  const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: person.rankId, progress: progress?.get(memberId) }
   const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, base: boolean, lockedAll: boolean, locked: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
   for (const r of roles) {
     const derived = deriveUnlock(ctx, r.id)

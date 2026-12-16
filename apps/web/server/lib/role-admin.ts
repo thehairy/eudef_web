@@ -54,12 +54,13 @@ async function loadRuleRows(db: Db, lock = false) {
 }
 
 /** Stand der Regeln (ohne IDs) – damit zwei gleichzeitige Bearbeitungen sich nicht still überschreiben */
-export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[], conditions?: readonly RuleCondition[] }[]) {
+export function rulesVersion(list: { ifRoleId: number | null, ifLevels: readonly UnlockCode[], rankIds: readonly number[], rankMode: RankMode, thenLevel: UnlockCode, thenRoleIds: number[], conditions?: readonly RuleCondition[], live?: boolean }[]) {
   const norm = list.map((r) => {
     const base: unknown[] = [r.ifRoleId, formatLevels(r.ifLevels), r.thenLevel, [...r.thenRoleIds].sort((a, b) => a - b)]
     // Regeln ohne Rang ergeben denselben Stand wie vor der Rang-Bedingung
     if (r.rankIds.length) base.push([...r.rankIds].sort((a, b) => a - b), r.rankMode)
     if (r.conditions?.length) base.push(r.conditions)
+    if (r.live && r.conditions?.length) base.push('live')
     return base
   })
   return createHash('sha1').update(JSON.stringify(norm)).digest('hex').slice(0, 16)
@@ -277,6 +278,7 @@ function conditionRow(ruleId: number, c: RuleCondition, sort: number): typeof s.
   const orBefore = sort > 0 && !!c.or
   if (c.kind === 'milestone') return { ruleId, kind: 'milestone', milestoneId: c.milestoneId, orBefore, sort }
   if (c.kind === 'lms') return { ruleId, kind: 'lms', lmsProjectId: c.projectId, lmsKind: c.item, lmsRef: c.ref, lmsName: c.name, orBefore, sort }
+  if (c.kind === 'roleUnlock') return { ruleId, kind: 'role_unlock', roleId: c.roleId, levels: formatLevels(c.levels), orBefore, sort }
   if (c.kind === 'roleHours') return { ruleId, kind: 'role_hours', roleId: c.roleId, hours: c.hours, orBefore, sort }
   if (c.kind === 'roleEvents') return { ruleId, kind: 'role_events', roleId: c.roleId, hours: c.count, orBefore, sort }
   if (c.kind === 'areaEvents') return { ruleId, kind: 'area_events', areaId: c.areaId, hours: c.count, orBefore, sort }
@@ -295,11 +297,16 @@ export interface RuleInput {
   thenLevel: UnlockCode
   /** Ausbildungscenter: Stunden- und Meilenstein-Bedingungen (alle UND) */
   conditions?: RuleCondition[]
+  /** Nur mit `conditions`: „Regel“ (live) statt „Fest“ (einmalig vergeben), BUG-27 */
+  live?: boolean
 }
 
 const MAX_HOURS = 99999
 
 const GRANT_LEVELS: readonly UnlockCode[] = ['X', '1', '2']
+
+/** Stufen der Bedingung „Rolle hat Freigabe“: dazu „Ohne“ (`-`) */
+const ROLE_UNLOCK_CODES: readonly UnlockCode[] = ['X', '1', '2', '-']
 
 /**
  * Alle Regeln auf einmal ersetzen (Reihenfolge = Liste). Regeln heben nur an; „verboten“ gewinnt immer
@@ -335,6 +342,13 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
         if (!lmsProjects.has(c.projectId)) throw new ServiceError(`Regel #${n}: Dieses Skilltree-Projekt ist im Portal nicht eingerichtet.`, 400)
         return { ...c, ref, name: (c.name.trim() || ref).slice(0, 256) }
       }
+      if (c.kind === 'roleUnlock') {
+        if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei „Rolle hat Freigabe“.`, 400)
+        const levels = [...new Set(c.levels)].filter(l => ROLE_UNLOCK_CODES.includes(l))
+        if (!levels.length) throw new ServiceError(`Regel #${n}: Bitte bei „Rolle hat Freigabe“ mindestens eine Stufe wählen.`, 400)
+        if (r.thenRoleIds.includes(c.roleId)) throw new ServiceError(`Regel #${n}: „Rolle hat Freigabe“ kann nicht die Rolle abfragen, die die Regel freischaltet.`, 400)
+        return { ...c, levels }
+      }
       if (c.kind === 'roleEvents') {
         if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei den Einsätzen.`, 400)
         if (!(Number.isInteger(c.count) && c.count > 0 && c.count <= 9999)) throw new ServiceError(`Regel #${n}: Bitte eine Anzahl Einsätze über 0 angeben.`, 400)
@@ -363,7 +377,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     const thenLevel = r.thenLevel
     if (thenLevel !== 'X' && thenLevel !== '1' && thenLevel !== '2') throw new ServiceError(`Regel #${n}: Unbekannte Zielstufe.`, 400)
     const rankMode: RankMode = r.rankMode === 'or' && r.ifRoleId !== null && rankIds.length ? 'or' : 'and'
-    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions }
+    return { ifRoleId: r.ifRoleId, ifLevels: formatLevels(levels), rankIds, rankMode, thenLevel, targets, conditions, live: !!r.live && conditions.length > 0 }
   })
   // Neu greifende bedingte Freigaben auf Discord ankündigen (WUN-56)
   const { withRuleAnnouncements } = await import('./rule-unlocks.ts')
@@ -373,7 +387,7 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
     }
     await tx.delete(s.unlockRule)
     for (const [i, r] of clean.entries()) {
-      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, rankMode: r.rankMode, thenLevel: r.thenLevel, sort: i })
+      const res = await tx.insert(s.unlockRule).values({ ifRoleId: r.ifRoleId, ifLevels: r.ifLevels, rankMode: r.rankMode, thenLevel: r.thenLevel, live: r.live, sort: i })
       const ruleId = res[0].insertId
       await tx.insert(s.unlockRuleTarget).values(r.targets.map(roleId => ({ ruleId, roleId })))
       if (r.rankIds.length) await tx.insert(s.unlockRuleRank).values(r.rankIds.map(rankId => ({ ruleId, rankId })))

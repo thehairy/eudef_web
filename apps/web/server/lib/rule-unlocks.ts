@@ -22,6 +22,7 @@ export async function unlockSnapshot(db: Db, memberIds?: number[], master?: Miss
     .where(and(eq(s.member.kind, 'person'), isNull(s.member.dischargedOn), memberIds ? inArray(s.member.id, memberIds) : undefined))
   if (!members.length) return out
   const rows = await db.select().from(s.unlock).where(inArray(s.unlock.memberId, members.map(x => x.id)))
+  const progress = await (await import('./training.ts')).liveRuleProgress(db, m.rules, members.map(x => x.id))
   const roles = m.roleList.filter(r => !r.disabled)
   for (const p of members) {
     const ctx: UnlockContext = {
@@ -30,6 +31,7 @@ export async function unlockSnapshot(db: Db, memberIds?: number[], master?: Miss
       lockedRoleIds: m.lockedRoleIds,
       rules: m.rules,
       rankId: p.rankId,
+      progress: progress?.get(p.id),
     }
     out.set(p.id, new Map(roles.map(r => [r.id, deriveUnlock(ctx, r.id)])))
   }
