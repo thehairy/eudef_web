@@ -87,6 +87,16 @@ export function unlockRank(code: UnlockCode): number {
   return RANK[code] ?? 0
 }
 
+/**
+ * Freigabe auf eine Höchststufe begrenzen (BUG-26, „Rolle höchstens …“): Stufen über `cap` fallen auf `cap`, gleiche
+ * und niedrigere bleiben. Verboten („✕“, auch „nicht existent“ aus dem Import) bleibt verboten, außer
+ * `overrideBans` – dann gilt auch dort `cap`. Rangfolge wie `unlockRank`: Frei > 1st UP > 2nd UP > keine.
+ */
+export function capUnlock(level: UnlockCode, cap: Exclude<UnlockCode, 'N'>, overrideBans = false): UnlockCode {
+  if (level === 'N') return overrideBans ? cap : 'N'
+  return unlockRank(level) > unlockRank(cap) ? cap : level
+}
+
 const ORDER: UnlockCode[] = ['X', '1', '2']
 
 /** Stufen ab einer Mindeststufe: mindestens 1st UP → X, 1st UP */

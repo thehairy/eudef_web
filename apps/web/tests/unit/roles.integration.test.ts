@@ -7,7 +7,7 @@ import { and, createDb, eq, inArray, like, saveSlotList, schema as s, type Store
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { loadMaster, loadUnlockCodes } from '../../server/lib/mission-data.ts'
 import { deriveUnlock, type UnlockCode, type UnlockContext } from '@eudef/domain'
-import { addRole, deleteRole, lockRoleForAll, renameRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
+import { addRole, capRoleUnlocks, deleteRole, lockRoleForAll, renameRole, roleData, saveRules, setRoleDisabled, updateRole } from '../../server/lib/role-admin.ts'
 
 const url = process.env.DATABASE_URL
 
@@ -253,6 +253,68 @@ describe.skipIf(!url)('Rollen (06.2) gegen MySQL', () => {
     }
     finally {
       await db.delete(s.role).where(eq(s.role.id, id))
+    }
+  })
+
+  it('Freigaben begrenzen (BUG-26): darüber auf die Stufe, Verbote nur mit Haken, Entlassene bleiben, Akte + Protokoll', async () => {
+    const eod = (await addRole(db, actor(), `${tag} EOD`, ids.area)).id
+    const trupp = (await addRole(db, actor(), `${tag} Trupp`, ids.area)).id
+    const grp = (await addRole(db, actor(), `${tag} Grp`, ids.area)).id
+    const m = async (n: string, dischargedOn?: string) => insertId(db.insert(s.member).values({ callsign: `${tag}-cap-${n}`, dischargedOn }))
+    const [a, b, c, d, e, f, weg] = [await m('a'), await m('b'), await m('c'), await m('d'), await m('e'), await m('f'), await m('weg', '2026-01-01')]
+    await db.insert(s.unlock).values([
+      { memberId: a, roleId: eod, level: 'X', source: null },
+      { memberId: b, roleId: eod, level: '1', source: 'rule' },
+      { memberId: c, roleId: eod, level: '2', source: null },
+      { memberId: d, roleId: eod, level: 'N', source: 'NE' },
+      { memberId: f, roleId: eod, level: '2', source: null },
+      { memberId: f, roleId: grp, level: 'X', source: null },
+      { memberId: weg, roleId: eod, level: 'X', source: null },
+    ])
+    // Grp Frei → EOD 1st UP (hebt f über die Grenze); EOD mindestens 1st → Trupp 2nd UP (fällt für a und b weg)
+    const r1 = await insertId(db.insert(s.unlockRule).values({ ifRoleId: grp, ifLevels: 'X', thenLevel: '1' }))
+    await db.insert(s.unlockRuleTarget).values({ ruleId: r1, roleId: eod })
+    const r2 = await insertId(db.insert(s.unlockRule).values({ ifRoleId: eod, ifLevels: 'X,1', thenLevel: '2' }))
+    await db.insert(s.unlockRuleTarget).values({ ruleId: r2, roleId: trupp })
+    const level = async (memberId: number) => (await db.select({ l: s.unlock.level }).from(s.unlock)
+      .where(and(eq(s.unlock.memberId, memberId), eq(s.unlock.roleId, eod))))[0]?.l ?? '-'
+    try {
+      const opts = { cap: '2' as const, overrideBans: false, dropBase: false, note: '' }
+      const p = await capRoleUnlocks(db, actor(), eod, opts)
+      const mine = (x: { callsign: string }) => x.callsign.startsWith(`${tag}-cap-`)
+      expect(p.changes.filter(mine).map(x => [x.callsign.slice(-1), x.from, x.to])).toEqual([['a', 'X', '2'], ['b', '1', '2']])
+      expect(p.stillAbove.names.filter(n => n.startsWith(`${tag}-cap-`))).toEqual([`${tag}-cap-f`])
+      expect(p.knockOn).toContainEqual({ role: `${tag} Trupp`, count: 2 })
+      // Vorschau ändert nichts
+      expect(await level(a)).toBe('X')
+
+      const res = await capRoleUnlocks(db, actor(), eod, { ...opts, overrideBans: true, note: 'Baum überarbeitet' }, true)
+      expect(res.applied).toBeGreaterThanOrEqual(3)
+      expect([await level(a), await level(b), await level(c), await level(d), await level(e), await level(weg)]).toEqual(['2', '2', '2', '2', '-', 'X'])
+      const recs = await db.select({ text: s.recordEntry.text }).from(s.recordEntry).where(eq(s.recordEntry.memberId, d))
+      expect(recs.map(x => x.text)).toEqual([`Slotfreigaben: ${tag} EOD: Verboten → Fest ab 2nd UP (Sammelbegrenzung auf höchstens 2nd UP) – Baum überarbeitet`])
+      const [log] = await db.select({ data: s.auditLog.data }).from(s.auditLog)
+        .where(and(eq(s.auditLog.action, 'roles.capUnlocks'), eq(s.auditLog.entityId, String(eod))))
+      expect((log!.data as { changes: unknown[] }).changes).toContainEqual([d, 'N', '2', 'NE'])
+
+      // höchstens keine: Einträge weg; bei Grundfreigabe nur zusammen mit Abschalten
+      await updateRole(db, actor(), eod, { baseUnlock: true })
+      await expectError(capRoleUnlocks(db, actor(), eod, { ...opts, cap: '-' }, true), 400, 'Grundfreigabe')
+      const none = await capRoleUnlocks(db, actor(), eod, { ...opts, cap: '-', dropBase: true }, true)
+      expect(none.applied).toBeGreaterThanOrEqual(4)
+      expect([await level(a), await level(f)]).toEqual(['-', '-'])
+      expect(await row(eod)).toMatchObject({ baseUnlock: false })
+
+      // Grundfreigabe abschalten mit Stufe: alle ohne Eintrag bekommen sie
+      await updateRole(db, actor(), eod, { baseUnlock: true })
+      await capRoleUnlocks(db, actor(), eod, { ...opts, cap: '1', dropBase: true }, true)
+      expect([await level(e), await level(weg)]).toEqual(['1', 'X'])
+      expect(await row(eod)).toMatchObject({ baseUnlock: false })
+    }
+    finally {
+      await db.delete(s.unlockRule).where(inArray(s.unlockRule.id, [r1, r2]))
+      await db.delete(s.recordEntry).where(inArray(s.recordEntry.memberId, [a, b, c, d, e, f, weg]))
+      await db.delete(s.role).where(inArray(s.role.id, [eod, trupp, grp]))
     }
   })
 })
