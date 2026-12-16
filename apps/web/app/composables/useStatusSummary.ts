@@ -4,10 +4,6 @@
  */
 export function useStatusSummary() {
   const res = useLazyFetch('/api/status/summary', { key: 'status-summary', server: false, dedupe: 'defer' })
-  let timer: ReturnType<typeof setInterval> | undefined
-  onMounted(() => {
-    timer = setInterval(() => res.refresh(), 60_000)
-  })
-  onBeforeUnmount(() => clearInterval(timer))
+  useActiveInterval(() => res.refresh(), 60_000)
   return res
 }

@@ -67,12 +67,10 @@ useHead({
 
 // Uhr erst im Browser, damit Server- und Browser-HTML gleich bleiben
 const now = ref<number | null>(null)
-let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   now.value = Date.now()
-  timer = setInterval(() => (now.value = Date.now()), 1000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => (now.value = Date.now()), 1000)
 const pad = (n: number) => String(n).padStart(2, '0')
 const phase = computed(() => {
   const t = now.value ?? 0

@@ -144,3 +144,14 @@
     background-repeat: no-repeat;
   }
 }
+
+/*
+ * Portal nicht vorne (Tab versteckt oder Fenster ohne Fokus, usePageActive): Dauer-Animationen anhalten
+ * (pulsierende Punkte, Lade-Kreisel, Easter Eggs). Jede laufende CSS-Animation lässt den Browser ständig neue Bilder
+ * zeichnen; das teilt sich die Grafikkarte mit anderen Tabs und Fenstern, Videos dort ruckeln (Meldung 16.12.2026).
+ */
+html.eu-inactive *,
+html.eu-inactive *::before,
+html.eu-inactive *::after {
+  animation-play-state: paused !important;
+}

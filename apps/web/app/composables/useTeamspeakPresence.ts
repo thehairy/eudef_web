@@ -4,16 +4,14 @@
  */
 export function useTeamspeakPresence() {
   const result = useFetch('/api/teamspeak/presence', { key: 'dash-ts', dedupe: 'defer' })
-  let timer: ReturnType<typeof setInterval> | undefined
   const reload = () => {
     if (document.visibilityState === 'visible') void result.refresh()
   }
+  useActiveInterval(reload, 60_000)
   onMounted(() => {
     document.addEventListener('visibilitychange', reload)
-    timer = setInterval(reload, 60_000)
   })
   onBeforeUnmount(() => {
-    clearInterval(timer)
     document.removeEventListener('visibilitychange', reload)
   })
   return result

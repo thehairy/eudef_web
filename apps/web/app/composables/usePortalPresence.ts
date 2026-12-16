@@ -6,16 +6,14 @@ import type { PresenceState } from '@eudef/domain'
 
 export function usePortalPresence() {
   const result = useFetch('/api/presence', { key: 'portal-presence', dedupe: 'defer' })
-  let timer: ReturnType<typeof setInterval> | undefined
   const reload = () => {
     if (document.visibilityState === 'visible') void result.refresh()
   }
+  useActiveInterval(reload, 60_000)
   onMounted(() => {
     document.addEventListener('visibilitychange', reload)
-    timer = setInterval(reload, 60_000)
   })
   onBeforeUnmount(() => {
-    clearInterval(timer)
     document.removeEventListener('visibilitychange', reload)
   })
   /** Status je Mitglieds-ID; wer fehlt, ist offline */

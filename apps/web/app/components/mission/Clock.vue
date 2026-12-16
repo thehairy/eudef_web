@@ -17,12 +17,11 @@ const props = defineProps<{
 defineEmits<{ end: [] }>()
 
 const now = ref<number | null>(null)
-let timer: ReturnType<typeof setInterval> | undefined
 onMounted(() => {
   now.value = Date.now()
-  timer = setInterval(() => (now.value = Date.now()), 1000)
 })
-onBeforeUnmount(() => clearInterval(timer))
+/* Läuft nur, solange das Portal vorne ist; beim Zurückkommen springt die Uhr sofort auf die richtige Zeit */
+useActiveInterval(() => (now.value = Date.now()), 1000)
 
 const end = computed(() => new Date(props.endsAt).getTime())
 const left = computed(() => (now.value === null ? null : end.value - now.value))

@@ -7,14 +7,10 @@ export function useDevStatus() {
   const inDev = () => /^\/entwickler(?:\/|$)/.test(route.path)
   // Nur im Entwicklerportal laden (die Seitenleiste bleibt beim Wechsel aus dem Einsatzportal stehen)
   const res = useLazyFetch('/api/dev/status', { key: 'dev-status', server: false, immediate: false, dedupe: 'defer' })
-  let timer: ReturnType<typeof setInterval> | undefined
   onMounted(() => {
     if (inDev() && res.status.value === 'idle') void res.refresh()
-    timer = setInterval(() => {
-      if (inDev()) void res.refresh()
-    }, 60_000)
   })
-  onBeforeUnmount(() => clearInterval(timer))
+  useActiveInterval(() => inDev() && res.refresh(), 60_000)
   return res
 }
 

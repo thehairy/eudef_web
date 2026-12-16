@@ -19,14 +19,10 @@ const route = useRoute()
 const router = useRouter()
 
 const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = Date.now()
-    void refresh()
-  }, 60_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => {
+  now.value = Date.now()
+  void refresh()
+}, 60_000)
 
 /* Filter */
 type StateFilter = 'open' | 'all' | 'expected' | 'ticket' | 'ignored' | 'fixed'

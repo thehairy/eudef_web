@@ -14,14 +14,10 @@ const asking = ref(false)
 const reason = ref('')
 const busy = ref(false)
 const now = ref(Date.now())
-let timer: ReturnType<typeof setInterval> | undefined
-onMounted(() => {
-  timer = setInterval(() => {
-    now.value = Date.now()
-    if (props.mode && Date.parse(props.mode.until) <= now.value) emit('changed')
-  }, 15_000)
-})
-onBeforeUnmount(() => clearInterval(timer))
+useActiveInterval(() => {
+  now.value = Date.now()
+  if (props.mode && Date.parse(props.mode.until) <= now.value) emit('changed')
+}, 15_000)
 const minutesLeft = computed(() => (props.mode ? Math.max(0, Math.ceil((Date.parse(props.mode.until) - now.value) / 60_000)) : 0))
 
 async function start() {
