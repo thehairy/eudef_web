@@ -6,7 +6,7 @@
  * Antworten werden 10 Minuten im Speicher gehalten; schlägt GitHub fehl, gilt der letzte Stand weiter.
  * Gestapelte PRs (GitHub Stacked PRs) tragen ihre Stelle im Stack („2/3“). Ein Stack-PR, der in den Zweig des PRs
  * darunter gemergt wurde, zählt mit, wenn er mit dem PR darunter in einem Zug in den Entwicklungszweig kam (Stack
- * gemergt: gleicher Merge-Commit) oder ein tieferer PR des Stacks danach dorthin gemergt wurde;
+ * gemergt: gleicher Merge-Commit oder Merge kurz nach dem PR darunter) oder ein tieferer PR des Stacks danach dorthin gemergt wurde;
  * offene Stack-PRs erscheinen bei den offenen PRs, auch wenn sie noch auf einen anderen Zweig zielen.
  */
 
@@ -398,13 +398,18 @@ async function fetchStacks(cfg: GithubConfig): Promise<GhStack[]> {
   return all
 }
 
+/** Höchster Abstand zwischen zwei PRs eines Stack-Merges (GitHub: etwa eine Sekunde je PR) */
+const STACK_MERGE_GAP_MS = 2 * 60_000
+
 export type MergedPull = Pick<GhPull, 'number' | 'merged_at' | 'merge_commit_sha' | 'base' | 'head'>
 
 /**
  * Gemergte PRs, die nicht direkt in den Entwicklungszweig gingen, sondern in den Zweig eines tieferen Stack-PRs, und
  * deren Änderung trotzdem dort angekommen ist. `merged` sind alle gemergten PRs (jeder Zielzweig). Zwei Belege:
- * - Stack gemergt (merge-async auf den obersten PR): GitHub mergt jeden PR in den Zweig darunter und setzt bei allen
- *   denselben Merge-Commit wie beim untersten PR; merged_at steigt dabei nach oben um je etwa eine Sekunde.
+ * - Stack gemergt (merge-async auf den obersten PR): GitHub mergt von unten nach oben, je PR etwa eine Sekunde später,
+ *   jeder obere PR zielt dabei noch auf den Zweig des PRs darunter. Früher trugen alle denselben Merge-Commit wie der
+ *   unterste PR, seit Dezember 2026 bekommt jeder einen eigenen (Kette auf dem Entwicklungszweig). Erkannt wird das
+ *   darum an Zielzweig = Kopfzweig eines PRs im Entwicklungszweig und gleichem Merge-Commit ODER Merge kurz danach.
  * - Laut Stack (GitHub Stacked PRs) kam ein tieferer PR erst danach in den Entwicklungszweig.
  */
 export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly MergedPull[], branch: string): number[] {
@@ -414,9 +419,17 @@ export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly M
     if (s.base?.ref !== branch) continue
     s.pull_requests.forEach((p, i) => lowerOf.set(p.number, [...(lowerOf.get(p.number) ?? []), ...s.pull_requests.slice(0, i).map(lo => lo.number)]))
   }
-  // Kopfzweig und Merge-Commit der PRs, die schon im Entwicklungszweig sind
-  const key = (ref: string | undefined, sha: string | null) => (ref && sha ? `${ref}\n${sha}` : '')
-  const heads = new Set([...inBranch.values()].map(p => key(p.head?.ref, p.merge_commit_sha)))
+  // Kopfzweig → PRs, die schon im Entwicklungszweig sind
+  const byHead = new Map<string, MergedPull[]>()
+  const addHead = (p: MergedPull) => {
+    if (p.head?.ref) byHead.set(p.head.ref, [...(byHead.get(p.head.ref) ?? []), p])
+  }
+  inBranch.forEach(addHead)
+  const sameMerge = (p: MergedPull) => (p.base?.ref ? byHead.get(p.base.ref) ?? [] : []).some((lo) => {
+    if (p.merge_commit_sha && lo.merge_commit_sha === p.merge_commit_sha) return true
+    const gap = Date.parse(p.merged_at!) - Date.parse(lo.merged_at!)
+    return gap >= 0 && gap <= STACK_MERGE_GAP_MS
+  })
   const laterLower = (p: MergedPull) => (lowerOf.get(p.number) ?? []).some(n => (inBranch.get(n)?.merged_at ?? '') >= p.merged_at!)
   const out: number[] = []
   // Wiederholen, bis nichts mehr dazukommt: ein Stack trägt PR für PR nach oben
@@ -424,10 +437,9 @@ export function carriedStackPulls(stacks: readonly GhStack[], merged: readonly M
     grew = false
     for (const p of merged) {
       if (!p.merged_at || inBranch.has(p.number)) continue
-      const own = key(p.base?.ref, p.merge_commit_sha)
-      if (!(own && heads.has(own)) && !laterLower(p)) continue
+      if (!sameMerge(p) && !laterLower(p)) continue
       inBranch.set(p.number, p)
-      heads.add(key(p.head?.ref, p.merge_commit_sha))
+      addHead(p)
       out.push(p.number)
       grew = true
     }
