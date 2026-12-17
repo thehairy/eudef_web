@@ -61,21 +61,48 @@ type Target = FormQuestion['targets'][number]
 const generalOf = (qs: FormQuestion[]) => qs.filter(q => !perTarget(q) && !inMatrix(q))
 /** Gibt es Karten oder eine Tabelle, stehen Freitexte danach („Was lief bei der Führung gut?“ nach den Führern) */
 /**
- * Auswahlfragen mit denselben Optionen (mindestens zwei, z. B. Servereinstellungen „Zu leicht / Passt / Zu schwer“):
- * eine Tabelle, Zeile je Frage. Gemeinsamer Anfang „Titel: …“ wird zur Überschrift.
+ * Auswahlfragen als Knopfzeilen in einer Tabelle, Zeile je Frage (WUN-76):
+ * 1. Gemeinsamer Anfang „Titel: …“ (mindestens zwei Fragen, z. B. „Servereinstellungen: Blutverlust“) wird zur
+ *    Überschrift, egal ob die Optionen gleich sind. Jede Zeile zeigt ihre eigenen Optionen.
+ * 2. Übrige Auswahlfragen mit denselben Optionen (mindestens zwei) bilden eine Tabelle ohne Überschrift,
+ *    außer sie haben selbst alle denselben Anfang.
  */
+const prefixOf = (label: string) => {
+  const i = label.indexOf(': ')
+  return i > 0 ? label.slice(0, i).trim() : ''
+}
 function choiceTables(qs: FormQuestion[]) {
-  const by = new Map<string, FormQuestion[]>()
-  for (const q of generalOf(qs)) {
-    if (q.type !== 'choice' || q.targets.some(t => t.id != null)) continue
-    const k = JSON.stringify(q.options)
-    by.set(k, [...(by.get(k) ?? []), q])
+  const choices = generalOf(qs).filter(q => q.type === 'choice' && q.options.length > 0 && !q.targets.some(t => t.id != null))
+  const byPrefix = new Map<string, FormQuestion[]>()
+  for (const q of choices) {
+    const pre = prefixOf(q.label)
+    if (pre) byPrefix.set(pre, [...(byPrefix.get(pre) ?? []), q])
   }
-  return [...by.values()].filter(g => g.length >= 2).map((rows) => {
-    const pre = rows[0]!.label.includes(': ') ? rows[0]!.label.slice(0, rows[0]!.label.indexOf(': ')) : ''
-    const title = pre && rows.every(q => q.label.startsWith(`${pre}: `)) ? pre : ''
-    return { title, options: rows[0]!.options, rows: rows.map(q => ({ q, label: title ? q.label.slice(title.length + 2) : q.label })) }
-  })
+  const groups: { title: string, qs: FormQuestion[] }[] = []
+  const taken = new Set<number>()
+  for (const [pre, rows] of byPrefix) {
+    if (rows.length < 2) continue
+    groups.push({ title: pre, qs: rows })
+    for (const q of rows) taken.add(q.id)
+  }
+  const byOptions = new Map<string, FormQuestion[]>()
+  for (const q of choices) {
+    if (taken.has(q.id)) continue
+    const k = JSON.stringify(q.options)
+    byOptions.set(k, [...(byOptions.get(k) ?? []), q])
+  }
+  for (const rows of byOptions.values()) {
+    if (rows.length < 2) continue
+    const pre = prefixOf(rows[0]!.label)
+    groups.push({ title: pre && rows.every(q => prefixOf(q.label) === pre) ? pre : '', qs: rows })
+  }
+  /* Reihenfolge wie die Fragen selbst (erste Frage der Gruppe zählt) */
+  const pos = new Map(choices.map((q, i) => [q.id, i]))
+  groups.sort((a, b) => pos.get(a.qs[0]!.id)! - pos.get(b.qs[0]!.id)!)
+  return groups.map(({ title, qs: rows }) => ({
+    title,
+    rows: rows.map(q => ({ q, options: q.options, label: title ? q.label.slice(q.label.indexOf(': ') + 2) : q.label })),
+  }))
 }
 const inChoiceTable = (qs: FormQuestion[], q: FormQuestion) => choiceTables(qs).some(g => g.rows.some(r => r.q.id === q.id))
 const textsLast = (qs: FormQuestion[]) => qs.some(q => perTarget(q) || inMatrix(q) || inChoiceTable(qs, q))
@@ -421,7 +448,7 @@ function cancel() {
                       :aria-label="r.q.label"
                     >
                       <EuButton
-                        v-for="(o, oi) in g.options"
+                        v-for="(o, oi) in r.options"
                         :key="o"
                         size="s"
                         :aria-pressed="fx[keyOf(r.q.id, null)]?.text === o"
