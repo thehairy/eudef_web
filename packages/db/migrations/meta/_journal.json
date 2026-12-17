@@ -820,6 +820,13 @@
       "when": 1797441103001,
       "tag": "0120_bug27_role_unlock_rule",
       "breakpoints": true
+    },
+    {
+      "idx": 121,
+      "version": "5",
+      "when": 1797496916759,
+      "tag": "0121_bug27_reset_cap_grants",
+      "breakpoints": true
     }
   ]
 }

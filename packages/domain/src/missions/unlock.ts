@@ -49,7 +49,8 @@ export type RuleConditionKind
     | { kind: 'lms', projectId: string, item: 'skill' | 'badge', ref: string, name: string }
   /**
    * Wirksame Freigabe einer anderen Rolle hat eine dieser Stufen (BUG-27): X, 1st, 2nd oder „Ohne“ (`-`, zählt auch für
-   * Verboten). Wird live über `deriveUnlock` geprüft, auch über Ketten; ein Kreis zählt als nicht erfüllt.
+   * Verboten). Wird live über `deriveUnlock` geprüft, auch über Ketten. Darf auch die eigene Zielrolle abfragen
+   * („Vorstufe“, BUG-27): dann und im Kreis zählt deren gespeicherte Stufe ohne Regeln.
    */
     | { kind: 'roleUnlock', roleId: number, levels: UnlockCode[] }
 
@@ -345,7 +346,12 @@ export function roleUnlockMatches(levels: readonly UnlockCode[], code: UnlockCod
  * Kreis = nicht erfüllt), alle anderen über den Stand `p`.
  */
 export function ruleConditionMet(ctx: UnlockContext, c: RuleCondition, p: TrainingProgress, seen: ReadonlySet<number> = new Set()): boolean {
-  if (c.kind === 'roleUnlock') return !seen.has(c.roleId) && roleUnlockMatches(c.levels, deriveUnlock(ctx, c.roleId, seen).code)
+  if (c.kind === 'roleUnlock') {
+    // Rolle wird gerade selbst berechnet (eigene Zielrolle = „Vorstufe“, oder Kreis): zählt ihre gespeicherte Stufe
+    // (eigene Freigabe bzw. Grundfreigabe) ohne Regeln – so bleibt es endlich
+    const code = seen.has(c.roleId) ? rawUnlock(ctx, c.roleId) : deriveUnlock(ctx, c.roleId, seen).code
+    return roleUnlockMatches(c.levels, code)
+  }
   return conditionProgress(c, p).met
 }
 
