@@ -5,6 +5,7 @@
  */
 import { and, eq, inArray, isNotNull, schema as s, sql } from '@eudef/db'
 import {
+  AAR_ANONYMITY_SETTING, type AarAnonymityRule, normalizeAarAnonymity,
   AAR_CREDIT_SETTING, type AarCreditRule, aarCreditError, type AbortHours, type CalcRules, type EventType, normalizeAarCredit, type ParticipationRaw, staffelApplies, tierAt, tierEnd,
 } from '@eudef/domain'
 import { calcOr } from './calc-rules.ts'
@@ -26,6 +27,20 @@ export async function saveAarCredit(db: Db, actor: Actor, input: AarCreditRule, 
   await db.insert(s.setting).values({ key: AAR_CREDIT_SETTING, value: next, updatedById: actor.id })
     .onDuplicateKeyUpdate({ set: { value: next, updatedById: actor.id } })
   await db.insert(s.auditLog).values({ actorId: actor.id, action: 'aarCredit.save', entity: 'setting', entityId: AAR_CREDIT_SETTING, data: { active: next.active, tiers: next.tiers, final: next.final } })
+  return next
+}
+
+/** Anonyme Auswertung (WUN-74): ab wie vielen Abgaben die Kommentare für alle sichtbar sind */
+export async function loadAarAnonymity(db: Db): Promise<AarAnonymityRule> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, AAR_ANONYMITY_SETTING)).limit(1)
+  return normalizeAarAnonymity(row?.value)
+}
+
+export async function saveAarAnonymity(db: Db, actor: Actor, input: AarAnonymityRule) {
+  const next = normalizeAarAnonymity(input)
+  await db.insert(s.setting).values({ key: AAR_ANONYMITY_SETTING, value: next, updatedById: actor.id })
+    .onDuplicateKeyUpdate({ set: { value: next, updatedById: actor.id } })
+  await db.insert(s.auditLog).values({ actorId: actor.id, action: 'aarAnonymity.save', entity: 'setting', entityId: AAR_ANONYMITY_SETTING, data: { minCount: next.minCount } })
   return next
 }
 

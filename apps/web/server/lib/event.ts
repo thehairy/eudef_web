@@ -4,10 +4,10 @@
  */
 import { and, asc, desc, eq, inArray, isNull, schema as s, sql, type Database } from '@eudef/db'
 import {
-  type AarAnswer, aarCredit, aarForm, type AarFormItem, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, checkAnswers,
+  type AarAnswer, aarCommentsVisible, aarCredit, aarForm, type AarFormItem, aarResultLabel, abortHoursLabel, aarWindow, ABSENCE_LABELS, type AbsenceStatus, attendanceInstant, checkAnswers,
   type EventType, eventTypeLabel, feedbackEditable, feedbackEditUntil, FEEDBACK_ALWAYS_REQUIRED, fmtHours, partCredit, staffelApplies, tierAt, promotionEventType, summarizeAnswers, trainerFactorOf,
 } from '@eudef/domain'
-import { creditedParticipations, loadAarCredit, participationRaw } from './aar-credit.ts'
+import { creditedParticipations, loadAarAnonymity, loadAarCredit, participationRaw } from './aar-credit.ts'
 import { activeCalcRules } from './calc-rules.ts'
 import { leadOf } from './aar-lead.ts'
 import { previousEventValues } from './aar-stats.ts'
@@ -233,7 +233,10 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
   const sum = summarizeAnswers(questions, answers)
   /* Schritt 6: Vergleich mit dem vorausgegangenen Event derselben Art */
   const prev: Awaited<ReturnType<typeof previousEventValues>> = aar?.status === 'final' ? await previousEventValues(db, aar.id, op.type as EventType, op.date, questions) : new Map()
-  const visibleTexts = (restricted: boolean, type: string) => type === 'person' ? (restricted ? seeWorst : withNames) : true
+  /* WUN-74: Kommentare ohne „Feedback einsehen“ erst ab der eingestellten Zahl an Abgaben */
+  const anonymity = await loadAarAnonymity(db)
+  const commentsVisible = aarCommentsVisible(anonymity, feedback.length, withNames)
+  const visibleTexts = (restricted: boolean, type: string) => type === 'person' ? (restricted ? seeWorst : withNames) : commentsVisible
   const myCredit = creditOf(v.id)
   const fbView = aar
     ? {
@@ -289,6 +292,8 @@ export async function eventView(db: Db, operationId: number, v: Viewer, now = ne
           })),
           withNames,
           seeWorst,
+          /** Kommentare noch verborgen, bis `minCount` Bögen abgegeben sind (null = sichtbar) */
+          commentsHidden: commentsVisible ? null : { minCount: anonymity.minCount, missing: anonymity.minCount - feedback.length },
           outstanding: withNames ? participants.filter(id => !fbBy.has(id)).map(id => nameOf(id)).sort((a, b) => a.localeCompare(b, 'de')) : [],
           outstandingCount: participants.filter(id => !fbBy.has(id)).length,
           /** Einzelne Abgaben zum Löschen (nur Superuser) */

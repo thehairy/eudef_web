@@ -1,4 +1,5 @@
 export * from './aar.ts'
+export * from './aar-anonymity.ts'
 export * from './aar-credit.ts'
 export * from './aar-lead.ts'
 export * from './approval.ts'
