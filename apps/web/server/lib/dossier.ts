@@ -147,6 +147,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
   ])
   const unlockOf = new Map(unlocks.map(u => [u.roleId, u.level as UnlockCode]))
   const progress = await (await import('./training.ts')).liveRuleProgress(db, master.rules, [memberId])
+  const labels = await (await import('./rule-unlocks.ts')).ruleLabels(db, master)
   const ctx: UnlockContext = { own: unlockOf, baseRoleIds: master.baseRoleIds, lockedRoleIds: master.lockedRoleIds, rules: master.rules, rankId: person.rankId, progress: progress?.get(memberId) }
   const areas: { id: number, name: string, color: string, roles: { id: number, name: string, hint: string, baseUnlock: boolean, base: boolean, lockedAll: boolean, locked: boolean, level: string | null, own: string | null, rule: string | null }[] }[] = []
   for (const r of roles) {
@@ -168,7 +169,7 @@ export async function loadDossier(db: Db, viewer: Viewer, memberId: number, now 
       // Wirksame Stufe wie beim Slotten: eigene Freigabe, Grundfreigabe oder Regel
       level: derived.code === '-' ? null : derived.code,
       own,
-      rule: derived.rule ? unlockRuleText(derived.rule, master.roleName, master.rankName) : null,
+      rule: derived.rule ? unlockRuleText(derived.rule, labels) : null,
     })
   }
 

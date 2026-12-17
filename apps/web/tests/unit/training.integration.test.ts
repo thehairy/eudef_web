@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, like, schema as s } from '@eudef/db'
 import { ServiceError } from '../../server/lib/member-admin.ts'
 import { addMilestone, deleteMilestone, milestoneList } from '../../server/lib/milestones.ts'
-import { addRole, deleteRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
+import { addRole, capRoleUnlocks, deleteRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
 import { loadMaster, loadUnlockCodes } from '../../server/lib/mission-data.ts'
 import { applyTrainingGrants, memberTraining, setMemberMilestone, trainingProgress } from '../../server/lib/training.ts'
 
@@ -130,9 +130,6 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     const mg = (await addRole(db, actor(), `${tag} MG`, ids.area)).id
     const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
     const base = { ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and' as const }
-    // Zielrolle darf sich nicht selbst abfragen
-    await expect(saveRules(db, actor(), [...before, { ...base, thenRoleIds: [funker], thenLevel: '1', conditions: [{ kind: 'roleUnlock', roleId: funker, levels: ['X'] }] }]))
-      .rejects.toBeInstanceOf(ServiceError)
     await saveRules(db, actor(), [...before,
       { ...base, thenRoleIds: [funker], thenLevel: '1', live: true, conditions: [{ kind: 'roleUnlock', roleId: ids.spaeher!, levels: ['2', '-'] }, { kind: 'milestone', milestoneId: ids.ms1! }] },
       { ...base, thenRoleIds: [mg], thenLevel: '2', conditions: [{ kind: 'roleUnlock', roleId: funker, levels: ['1', 'X'] }] },
@@ -160,6 +157,29 @@ describe.skipIf(!url)('Ausbildungscenter gegen MySQL', () => {
     await saveRules(db, actor(), before)
     await deleteRole(db, actor(), funker).catch(() => {})
     await deleteRole(db, actor(), mg).catch(() => {})
+  })
+
+  it('BUG-27: Vorstufe der eigenen Rolle als Bedingung; nach Sammelbegrenzung vergibt die Regel wieder', async () => {
+    const mun = (await addRole(db, actor(), `${tag} Munition`, ids.area)).id
+    const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    const base = { ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and' as const }
+    // 2nd UP → 1st UP, wenn die eigene Vorstufe erreicht ist und Meilenstein I
+    await saveRules(db, actor(), [...before,
+      { ...base, thenRoleIds: [mun], thenLevel: '1', conditions: [{ kind: 'roleUnlock', roleId: mun, levels: ['2'] }, { kind: 'milestone', milestoneId: ids.ms1! }] },
+    ])
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(0)
+    await db.insert(s.unlock).values({ memberId: ids.muster!, roleId: mun, level: '2' })
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(1)
+    expect(await level(mun)).toBe('1')
+
+    // Einmal zurücksetzen (BUG-26), danach vergibt die Regel regulär wieder
+    await capRoleUnlocks(db, actor(), mun, { cap: '2', overrideBans: false, dropBase: false, note: '' }, true)
+    expect(await level(mun)).toBe('2')
+    expect(await applyTrainingGrants(db, { memberIds: [ids.muster!] })).toBe(1)
+    expect(await level(mun)).toBe('1')
+    await saveRules(db, actor(), before)
+    await db.delete(s.unlock).where(eq(s.unlock.roleId, mun))
+    await deleteRole(db, actor(), mun).catch(() => {})
   })
 
   it('Löschen: Meilenstein nur mit Bestätigung, Regeln mit ihm fallen weg; Rolle löscht Regeln mit Stunden auf sie', async () => {
