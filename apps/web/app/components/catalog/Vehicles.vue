@@ -133,6 +133,14 @@ async function remove(v: Vehicle) {
         {{ k.name }}
       </EuButton>
     </div>
+    <p
+      class="border-b border-line px-4 py-2 text-[12px] text-ink-muted"
+      data-testid="vehicle-arms-qty-hint"
+    >
+      <b class="font-semibold text-ink-soft">Bewaffnung:</b> Steht am Anfang einer Waffe eine Zahl, gilt sie als Stückzahl.
+      „2 MG3“ wird im Briefing zu <b class="font-semibold text-ink-soft">2× MG3</b>. Kaliber deshalb hinten schreiben:
+      „Haubitze 25mm“ statt „25mm Haubitze“ (sonst <b class="font-semibold text-ink-soft">25× mm Haubitze</b>).
+    </p>
     <div class="overflow-x-auto">
       <table class="w-full border-collapse text-[13px]">
         <thead>
@@ -350,7 +358,10 @@ async function remove(v: Vehicle) {
           data-testid="vehicle-new-passengers"
         />
       </EuField>
-      <EuField label="Bewaffnung">
+      <EuField
+        label="Bewaffnung"
+        hint="Zahl vorn = Stückzahl"
+      >
         <CatalogArmsInput
           v-model="fresh.arms"
           :suggest="allArms"
