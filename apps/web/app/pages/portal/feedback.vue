@@ -2,7 +2,8 @@
 /*
  * Feedback & Wünsche zum Portal: Jedes Mitglied reicht einen Wunsch (WUN), einen Fehler (BUG) oder Feedback (FED)
  * ein, auch mit Dateien (Knopf „Feedback“ im Seitenkopf, merkt sich die Seite, von der man kam), und sieht die eigenen
- * Tickets mit Stand, Verlauf und Dateien, ohne Interna. Fehler (BUG) bringen Browser und Bildschirmgröße mit. Offene Tickets lassen sich ergänzen (Nachfrage).
+ * Tickets mit Stand, Verlauf und Dateien, ohne Interna; die Liste zeigt erst nur offene Tickets (Filter Offen/Erledigt/Alle
+ * oder ein einzelner Stand, nicht gespeichert), mit Suche und 10 Tickets je Seite. Fehler (BUG) bringen Browser und Bildschirmgröße mit. Offene Tickets lassen sich ergänzen (Nachfrage).
  * Felder mit „Person füllt aus“, Vorlagen und „Welcher Bereich?“ kommen aus der Ticket-Konfiguration (09 Tickets).
  * Alle Tickets sehen nur Superuser im Ticket-Board (Entwicklerportal › 09 Tickets).
  */
@@ -10,7 +11,7 @@ import { deviceGuess, fmtBytes, type TicketFieldType, type TicketFieldValue } fr
 import { collectClient } from '~/utils/client-info'
 import { apiError, fmtWhen } from '~/utils/format'
 import {
-  type StagedFile, WISH_KIND_OPTIONS, WISH_KIND_PREFIX, WISH_STATUS_LABEL, type WishKind, type WishStatus, wishKeyClass, wishStatusVariant,
+  type StagedFile, WISH_KIND_OPTIONS, WISH_KIND_PREFIX, WISH_STATUS_LABEL, WISH_STATUSES, type WishKind, type WishStatus, wishKeyClass, wishStatusVariant,
 } from '~/utils/wishes'
 
 definePageMeta({ layout: 'portal' })
@@ -146,6 +147,29 @@ watch([() => draft.kind, () => draft.body, text, multi, flag], () => {
   if (problem.value) problem.value = check()
 })
 
+/* Filter „Meine Tickets“: Standard nur offene, nicht gespeichert */
+type ListFilter = 'open' | 'closed' | 'all' | WishStatus
+const listFilter = ref<ListFilter>('open')
+const isClosed = (w: MyWish) => w.status === 'done' || w.status === 'declined'
+const matches = (w: MyWish, f: ListFilter) => (f === 'all' ? true : f === 'open' ? !isClosed(w) : f === 'closed' ? isClosed(w) : w.status === f)
+const myWishes = computed(() => data.value?.wishes ?? [])
+const filterCount = (f: ListFilter) => myWishes.value.filter(w => matches(w, f)).length
+const listSearch = ref('')
+const hit = (w: MyWish, q: string) => !q || [w.key, w.formerKey ?? '', w.title].some(x => x.toLowerCase().includes(q))
+const shownWishes = computed(() => {
+  const q = listSearch.value.trim().toLowerCase()
+  return myWishes.value.filter(w => matches(w, listFilter.value) && hit(w, q))
+})
+const PAGE_SIZE = 10
+const page = ref(1)
+const pages = computed(() => Math.max(1, Math.ceil(shownWishes.value.length / PAGE_SIZE)))
+const pageWishes = computed(() => shownWishes.value.slice((page.value - 1) * PAGE_SIZE, page.value * PAGE_SIZE))
+watch([listFilter, listSearch], () => (page.value = 1))
+watch(pages, n => page.value > n && (page.value = n))
+const MAIN_FILTERS: { key: ListFilter, label: string }[] = [{ key: 'open', label: 'Offen' }, { key: 'closed', label: 'Erledigt' }, { key: 'all', label: 'Alle' }]
+/** einzelne Stände, nur die, die bei mir vorkommen */
+const statusFilters = computed(() => WISH_STATUSES.filter(st => filterCount(st) > 0))
+
 /* Aufgeklapptes Ticket; Sprung aus einer Benachrichtigung (#BUG-7, alt: #w12) */
 const openId = ref<number | null>(null)
 function fromHash() {
@@ -153,6 +177,11 @@ function fromHash() {
   if (!h) return
   const w = data.value?.wishes.find(x => x.key === h || x.formerKey === h || `W${x.id}` === h)
   if (!w) return
+  if (!matches(w, listFilter.value)) listFilter.value = 'all'
+  if (!hit(w, listSearch.value.trim().toLowerCase())) listSearch.value = ''
+  nextTick(() => {
+    page.value = Math.floor(shownWishes.value.indexOf(w) / PAGE_SIZE) + 1
+  })
   openId.value = w.id
   nextTick(() => document.getElementById(w.key)?.scrollIntoView({ block: 'start' }))
 }
@@ -429,18 +458,76 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
         <template #aside>
           <span class="font-mono text-[11px] text-ink-dim">{{ data?.wishes.length ?? 0 }}</span>
         </template>
+        <div
+          v-if="myWishes.length"
+          class="flex flex-wrap items-center gap-2 border-b border-line px-5 py-3"
+          data-testid="my-wish-filter"
+        >
+          <div
+            class="inline-flex flex-wrap overflow-hidden rounded-sm border border-line-control"
+            role="group"
+            aria-label="Tickets filtern"
+          >
+            <button
+              v-for="f in MAIN_FILTERS"
+              :key="f.key"
+              type="button"
+              class="min-h-8 px-2.5 text-[12px] font-semibold"
+              :class="listFilter === f.key ? 'bg-surface-300 text-ink' : 'text-ink-muted'"
+              :aria-pressed="listFilter === f.key"
+              :data-testid="`my-wish-filter-${f.key}`"
+              @click="listFilter = f.key"
+            >
+              {{ f.label }} <span class="font-mono font-normal text-ink-dim">{{ filterCount(f.key) }}</span>
+            </button>
+          </div>
+          <div
+            class="inline-flex flex-wrap overflow-hidden rounded-sm border border-line-control"
+            role="group"
+            aria-label="Nach Stand filtern"
+          >
+            <button
+              v-for="st in statusFilters"
+              :key="st"
+              type="button"
+              class="min-h-8 px-2.5 text-[12px] font-semibold"
+              :class="listFilter === st ? 'bg-surface-300 text-ink' : 'text-ink-muted'"
+              :aria-pressed="listFilter === st"
+              :data-testid="`my-wish-filter-${st}`"
+              @click="listFilter = st"
+            >
+              {{ WISH_STATUS_LABEL[st] }} <span class="font-mono font-normal text-ink-dim">{{ filterCount(st) }}</span>
+            </button>
+          </div>
+          <EuInput
+            v-model="listSearch"
+            size="s"
+            type="search"
+            placeholder="Suchen: Titel oder WUN-12"
+            aria-label="Meine Tickets durchsuchen"
+            class="min-w-0 flex-[1_1_180px]"
+            data-testid="my-wish-search"
+          />
+        </div>
         <p
-          v-if="!data?.wishes.length"
+          v-if="!myWishes.length"
           class="m-0 px-5 py-6 text-[14px] text-ink-muted"
         >
           Du hast noch nichts eingereicht.
+        </p>
+        <p
+          v-else-if="!shownWishes.length"
+          class="m-0 px-5 py-6 text-[14px] text-ink-muted"
+          data-testid="my-wish-none"
+        >
+          {{ listFilter === 'open' ? 'Keine offenen Tickets. Erledigte findest du unter „Erledigt“.' : 'Keine Tickets in dieser Auswahl.' }}
         </p>
         <ol
           v-else
           class="m-0 flex list-none flex-col p-0"
         >
           <li
-            v-for="w in data.wishes"
+            v-for="w in pageWishes"
             :id="w.key"
             :key="w.id"
             class="scroll-mt-4 border-b border-line last:border-b-0"
@@ -653,6 +740,43 @@ const fileUrl = (id: number) => `/api/wishes/files/${id}`
             </div>
           </li>
         </ol>
+        <nav
+          v-if="pages > 1"
+          class="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3"
+          aria-label="Seiten"
+          data-testid="my-wish-pager"
+        >
+          <EuButton
+            size="s"
+            :disabled="page <= 1"
+            data-testid="my-wish-prev"
+            @click="page--"
+          >
+            <EuGlyph name="chevron-left" /> Zurück
+          </EuButton>
+          <span class="flex flex-wrap items-center gap-1">
+            <button
+              v-for="n in pages"
+              :key="n"
+              type="button"
+              class="min-h-8 min-w-8 rounded-sm font-mono text-[12px]"
+              :class="page === n ? 'bg-surface-300 font-semibold text-ink' : 'text-ink-muted hover:text-ink'"
+              :aria-current="page === n ? 'page' : undefined"
+              :data-testid="`my-wish-page-${n}`"
+              @click="page = n"
+            >
+              {{ n }}
+            </button>
+          </span>
+          <EuButton
+            size="s"
+            :disabled="page >= pages"
+            data-testid="my-wish-next"
+            @click="page++"
+          >
+            Weiter <EuGlyph name="chevron-right" />
+          </EuButton>
+        </nav>
       </EuCard>
     </div>
   </PortalPage>
