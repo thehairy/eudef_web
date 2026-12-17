@@ -173,7 +173,10 @@ describe('AAR-Fragenkatalog: Editor', () => {
     expect(err({ type: 'choice', options: ['A'] })).toMatch('zwei Optionen')
     expect(err({ type: 'choice', options: ['A', 'A'] })).toMatch('nur einmal')
     expect(err({ type: 'text' }, { hasAnswers: true, oldType: 'scale' })).toMatch('Typ')
-    expect(err({ type: 'person', target: 'each_zeus' })).toMatch('Einmal je Bogen')
+    expect(err({ type: 'person', target: 'each_zeus' })).toMatch('eigenen Gruppe')
+    /* WUN-73: Person wählen aus der eigenen Gruppe ist erlaubt, ebenso mehrere Personenfragen */
+    expect(err({ type: 'person', target: 'group', section: 'players' })).toBeNull()
+    expect(err({ type: 'person', target: 'none', section: 'players' })).toBeNull()
   })
   it('Abhängigkeiten: nur von Ja/Nein oder Auswahl, keine Kreise', () => {
     expect(err({ conditions: { ...EMPTY_CONDITIONS, ifAnswer: { questionId: 2, values: ['x'] } } })).toMatch('Ja/Nein')
