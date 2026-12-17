@@ -217,6 +217,28 @@ describe('Gestapelte PRs', () => {
     expect(fn.mock.calls.some(([u]) => /\/pulls\/\d/.test(String(u)))).toBe(false)
   })
 
+  it('Stack-Merge mit eigenem Merge-Commit je PR (GitHub seit Dezember 2026): obere PRs zählen auch (BUG-28)', async () => {
+    // wie Stack #417: unterer PR in main, oberer eine Sekunde später in dessen Zweig, jeder mit eigenem Merge-Commit
+    const prs = [
+      { ...pull(41, '2026-12-16T18:37:38Z', 'Unten'), head: { ref: 'teil-1' } },
+      { ...pull(42, '2026-12-16T18:37:39Z', 'Mitte'), base: { ref: 'teil-1' }, head: { ref: 'teil-2' } },
+      { ...pull(43, '2026-12-16T18:37:40Z', 'Oben'), base: { ref: 'teil-2' }, head: { ref: 'teil-3' } },
+    ]
+    const s = stack(44, false, [[41, '2026-12-16T18:37:38Z'], [42, '2026-12-16T18:37:39Z'], [43, '2026-12-16T18:37:40Z']])
+    expect(carriedStackPulls([s], prs, 'main')).toEqual([42, 43])
+    expect(carriedStackPulls([], [...prs].reverse(), 'main').sort()).toEqual([42, 43])
+
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => {
+      if (url.includes('/stacks')) return json([s])
+      if (url.includes('state=open')) return json([])
+      if (url.includes('/pulls?')) return json(new URL(url).searchParams.get('page') === '1' ? [...prs].reverse() : [])
+      if (url.includes('/compare/')) return json({ commits: prs.map(p => commit(p.merge_commit_sha!, `Merge #${p.number}`)) })
+      return json([])
+    }))
+    const list = await loadPullList(cfg)
+    expect(list.entries.map(e => [e.number, e.stack?.position, e.live])).toEqual([[43, 3, false], [42, 2, false], [41, 1, false]])
+  })
+
   it('ganzer Stack in einem Zug gemergt: alle PRs gelten als in main gemergt, auch die auf den Zweig darunter', async () => {
     // GitHub mergt beim Stack-Merge von unten nach oben (je etwa eine Sekunde später) mit demselben Merge-Commit
     const stackSha = 'f'.repeat(40)
@@ -229,8 +251,10 @@ describe('Gestapelte PRs', () => {
     expect(carriedStackPulls([s], prs, 'main')).toEqual([32, 33])
     // auch ohne Stack-Angaben (z. B. älterer Stack jenseits der geladenen Seiten), oberster PR zuerst gelistet
     expect(carriedStackPulls([], [...prs].reverse(), 'main').sort()).toEqual([32, 33])
-    // anderer Merge-Commit auf dem Zweig darunter: nicht über den Stack-Merge angekommen
-    expect(carriedStackPulls([], [prs[0]!, { ...prs[1]!, merge_commit_sha: sha(32) }], 'main')).toEqual([])
+    // anderer Merge-Commit und lange nach dem PR darunter auf dessen Zweig: nicht über den Stack-Merge angekommen
+    expect(carriedStackPulls([], [prs[0]!, { ...prs[1]!, merge_commit_sha: sha(32), merged_at: '2026-12-08T23:30:00Z' }], 'main')).toEqual([])
+    // vor dem PR darunter gemergt (ohne Stack-Angaben): nicht angekommen
+    expect(carriedStackPulls([], [prs[0]!, { ...prs[1]!, merge_commit_sha: sha(32), merged_at: '2026-12-08T23:12:00Z' }], 'main')).toEqual([])
 
     vi.stubGlobal('fetch', vi.fn(async (url: string) => {
       if (url.includes('/stacks')) return json([s])
