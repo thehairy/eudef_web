@@ -3,7 +3,9 @@
  * 09 Tickets › Board: eine Spalte je Stand der Konfiguration (WIP-Grenze im Kopf), optional Zeilen (Swimlanes) nach
  * Zuständig, Epic, Komponente oder Priorität; die Wahl bleibt im Browser. Ziehen in eine andere Spalte öffnet den
  * Dialog „Verschieben“ mit optionaler Nachricht (eine Benachrichtigung); offene Pflichtpunkte der Checkliste fragen
- * dort nur nach („Trotzdem verschieben“). Geschlossene Spalten zeigen ohne „Archiv“ nur die letzten 7 Tage.
+ * dort nur nach („Trotzdem verschieben“). Geschlossene Spalten zeigen ohne „Archiv“ nur die 10 zuletzt geschlossenen
+ * Tickets („+ N weitere“ klappt die Spalte bis zum Neuladen auf). Spalten lassen sich ausblenden (Auge im Kopf); welche,
+ * bleibt im Browser.
  */
 import { apiError } from '~/utils/format'
 import {
@@ -18,12 +20,46 @@ const archive = defineModel<boolean>('archive', { required: true })
 const toast = useToast()
 
 type TicketLaneGroup = 'none' | 'assignee' | 'epic' | 'comp' | 'prio'
-const ARCHIVE_DAYS = 7
+/** geschlossene Spalten zeigen ohne „Archiv“ nur so viele zuletzt geschlossene Tickets */
+const CLOSED_LIMIT = 10
 const cfg = computed(() => props.data.config)
 const sysOn = (k: keyof BoardData['config']['sys']) => cfg.value.sys[k]?.on !== false
 const stageOfW = (w: BoardWish) => ticketStage(cfg.value, w)
+const closed = (st: TicketStage) => st.base === 'done' || st.base === 'declined'
 const isOpen = (w: BoardWish) => w.status !== 'done' && w.status !== 'declined'
-const recent = (w: BoardWish) => isOpen(w) || archive.value || Date.now() - new Date(w.statusChangedAt ?? w.createdAt).getTime() < ARCHIVE_DAYS * 86400_000
+const closedAt = (w: BoardWish) => new Date(w.statusChangedAt ?? w.createdAt).getTime()
+/** aufgeklappte geschlossene Spalten (nur bis zum Neuladen) */
+const expanded = ref(new Set<string>())
+/** je geschlossener Spalte die Tickets, die wegen der Grenze nicht gezeigt werden */
+const overflow = computed(() => {
+  const out = new Map<string, Set<number>>()
+  if (archive.value) return out
+  for (const st of cfg.value.stages) {
+    if (!closed(st) || expanded.value.has(st.id)) continue
+    const rest = props.visible.filter(w => stageOfW(w).id === st.id).sort((a, b) => closedAt(b) - closedAt(a)).slice(CLOSED_LIMIT)
+    if (rest.length) out.set(st.id, new Set(rest.map(w => w.id)))
+  }
+  return out
+})
+const recent = (w: BoardWish) => !overflow.value.get(stageOfW(w).id)?.has(w.id)
+function expand(st: TicketStage) {
+  expanded.value = new Set([...expanded.value, st.id])
+}
+
+/* ausgeblendete Spalten (bleiben im Browser) */
+const HIDDEN_KEY = 'tickets-board-hidden'
+const hiddenCols = ref<string[]>([])
+onMounted(() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(HIDDEN_KEY) ?? '[]')
+    if (Array.isArray(v)) hiddenCols.value = v.filter((x): x is string => typeof x === 'string')
+  }
+  catch { /* kaputter Eintrag: alles zeigen */ }
+})
+watch(hiddenCols, v => localStorage.setItem(HIDDEN_KEY, JSON.stringify(v)))
+const hideCol = (st: TicketStage) => (hiddenCols.value = [...hiddenCols.value, st.id])
+const showCol = (id: string) => (hiddenCols.value = hiddenCols.value.filter(x => x !== id))
+const hiddenStages = computed(() => cfg.value.stages.filter(s => s.on && hiddenCols.value.includes(s.id)))
 
 /* Zeilen (Swimlanes) */
 const GROUPS: { key: TicketLaneGroup, label: string }[] = [
@@ -61,11 +97,10 @@ const lanes = computed<Lane[]>(() => {
   }
 })
 
-const columns = computed(() => cfg.value.stages.filter(s => s.on))
+const columns = computed(() => cfg.value.stages.filter(s => s.on && !hiddenCols.value.includes(s.id)))
 const inCol = (items: BoardWish[], st: TicketStage) => items.filter(w => stageOfW(w).id === st.id)
 const colCount = (st: TicketStage) => inCol(props.visible, st).length
-const hidden = (st: TicketStage) => inCol(props.visible, st).filter(w => !recent(w)).length
-const closed = (st: TicketStage) => st.base === 'done' || st.base === 'declined'
+const hidden = (st: TicketStage) => overflow.value.get(st.id)?.size ?? 0
 
 /* Karten */
 const compOf = (id: string | null) => cfg.value.components.find(c => c.id === id) ?? null
@@ -179,6 +214,24 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
         </EuButton>
       </span>
     </div>
+    <div
+      v-if="hiddenStages.length"
+      class="flex flex-wrap items-center gap-2"
+      data-testid="ticket-hidden-cols"
+    >
+      <span class="text-[12px] text-ink-dim">Ausgeblendet:</span>
+      <button
+        v-for="st in hiddenStages"
+        :key="st.id"
+        type="button"
+        class="inline-flex min-h-7 items-center gap-1.5 rounded-sm border border-line-control px-2 text-[12px] font-semibold text-ink-muted hover:text-ink"
+        :title="`Spalte „${st.name}“ wieder zeigen`"
+        :data-testid="`ticket-col-show-${st.id}`"
+        @click="showCol(st.id)"
+      >
+        {{ st.name }} <EuGlyph name="x" />
+      </button>
+    </div>
 
     <div
       class="grid items-start gap-x-3 gap-y-2 overflow-x-auto pb-1.5"
@@ -205,9 +258,20 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
           :data-testid="`ticket-wip-${st.id}`"
         >{{ colCount(st) }}/{{ st.wip }}</span>
         <span
-          v-else-if="closed(st) && !archive"
+          v-else-if="hidden(st)"
           class="ml-auto text-[11px] text-ink-dim"
-        >letzte {{ ARCHIVE_DAYS }} Tage</span>
+        >letzte {{ CLOSED_LIMIT }}</span>
+        <button
+          type="button"
+          class="text-ink-dim hover:text-ink"
+          :class="st.wip || hidden(st) ? '' : 'ml-auto'"
+          :title="`Spalte „${st.name}“ ausblenden`"
+          :aria-label="`Spalte „${st.name}“ ausblenden`"
+          :data-testid="`ticket-col-hide-${st.id}`"
+          @click="hideCol(st)"
+        >
+          <EuGlyph name="eye-off" />
+        </button>
       </div>
 
       <template
@@ -389,12 +453,13 @@ onBeforeUnmount(() => document.removeEventListener('keydown', onKey, true))
               {{ lane.label ? '–' : 'Hierher ziehen' }}
             </p>
             <button
-              v-if="!lane.label && hidden(st)"
+              v-if="hidden(st) && lane === lanes[lanes.length - 1]"
               type="button"
               class="px-1.5 py-1 text-center text-[12px] text-ink-dim hover:text-ink"
-              @click="archive = true"
+              :data-testid="`ticket-col-more-${st.id}`"
+              @click="expand(st)"
             >
-              + {{ hidden(st) }} ältere im Archiv
+              + {{ hidden(st) }} weitere
             </button>
           </div>
         </section>

@@ -119,6 +119,43 @@ test.describe('Feedback & Wünsche', () => {
       expect(await inboxOf()).toBe(before + 1)
     }
 
+    // Umgesetzt: bei der Person standardmäßig ausgeblendet, unter „Erledigt“ und „Umgesetzt“ weiter da (WUN-81)
+    await admin.getByTestId('wish-card').filter({ hasText: title }).click()
+    await drawer.getByTestId('wish-status').selectOption('done')
+    await drawer.getByTestId('wish-save').click()
+    await expect(admin.getByTestId('wish-col-done').getByTestId('wish-card').filter({ hasText: title })).toBeVisible()
+    await member.goto('/portal/feedback')
+    await expect(member.getByTestId('my-wish-filter-open')).toHaveAttribute('aria-pressed', 'true')
+    await expect(mine).toHaveCount(0)
+    await member.getByTestId('my-wish-filter-closed').click()
+    await expect(mine).toHaveCount(1)
+    await member.getByTestId('my-wish-filter-done').click()
+    await expect(mine.getByTestId('my-wish-status')).toHaveText('Umgesetzt')
+    await member.reload()
+    await expect(mine).toHaveCount(0)
+    // Sprung aus der Glocke auf ein geschlossenes Ticket zeigt es trotzdem
+    await member.goto(`/portal/feedback#${key}`)
+    await expect(mine).toHaveCount(1)
+    await expect(member.getByTestId('my-wish-filter-all')).toHaveAttribute('aria-pressed', 'true')
+
+    // Suche in „Meine Tickets“
+    await member.getByTestId('my-wish-search').fill('gibt es nicht')
+    await expect(mine).toHaveCount(0)
+    await member.getByTestId('my-wish-search').fill(key)
+    await expect(mine).toHaveCount(1)
+
+    // Spalte ausblenden: bleibt nach dem Neuladen weg, Chip holt sie zurück
+    await admin.keyboard.press('Escape') // Ticket-Schublade schließen
+    await expect(drawer).toHaveCount(0)
+    await admin.getByTestId('ticket-col-hide-done').click()
+    await expect(admin.getByTestId('wish-col-done')).toHaveCount(0)
+    await admin.reload()
+    await expect(admin.getByTestId('ticket-hidden-cols')).toContainText('Umgesetzt')
+    await expect(admin.getByTestId('wish-col-done')).toHaveCount(0)
+    await admin.getByTestId('ticket-col-show-done').click()
+    await expect(admin.getByTestId('wish-col-done')).toHaveCount(1)
+    await admin.getByRole('searchbox', { name: 'Suchen', exact: true }).fill(key)
+
     // Löschen in zwei Schritten
     await admin.getByTestId('wish-card').filter({ hasText: title }).click()
     await expect(drawer.getByTestId('wish-entry').filter({ hasText: 'Gilt auch für die Liste und den Kalender.' })).toBeVisible()
