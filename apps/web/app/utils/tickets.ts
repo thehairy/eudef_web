@@ -77,8 +77,36 @@ export function ticketAge(iso: string): string {
   return h < 1 ? 'gerade' : h < 24 ? `${Math.floor(h)} h` : `${Math.floor(h / 24)} T`
 }
 
-/** Letzte Änderung eines Tickets (für „Aktualisiert“) */
-export const ticketUpdatedAt = (w: BoardWish) => w.entries.at(-1)?.createdAt ?? w.createdAt
+/** Minutengenau, wie lange her: „gerade eben“, „vor 3 Min.“, „vor 5 Std.“, „vor 3 T.“ */
+export function ticketAgo(iso: string, now = Date.now()): string {
+  const min = Math.floor((now - new Date(iso).getTime()) / 60_000)
+  if (min < 1) return 'gerade eben'
+  if (min < 60) return `vor ${min} Min.`
+  if (min < 24 * 60) return `vor ${Math.floor(min / 60)} Std.`
+  return `vor ${Math.floor(min / (24 * 60))} T.`
+}
+
+/**
+ * Letzte Änderung eines Tickets (für „Aktualisiert“): jüngster Eintrag (Antwort, Notiz, Ereignis
+ * wie Stand/Feld/Zuständig), nachträgliche Bearbeitung eines Kommentars oder angehängte Datei.
+ */
+export function ticketUpdatedAt(w: Pick<BoardWish, 'createdAt' | 'entries' | 'files'>): string {
+  let best = w.createdAt
+  let bestMs = new Date(best).getTime()
+  const take = (iso: string | null | undefined) => {
+    if (!iso) return
+    const ms = new Date(iso).getTime()
+    if (ms <= bestMs) return
+    best = iso
+    bestMs = ms
+  }
+  for (const e of w.entries) {
+    take(e.createdAt)
+    take(e.editedAt)
+  }
+  for (const f of w.files) take(f.createdAt)
+  return best
+}
 
 /** Neue, eindeutige Kennung für Einträge der Konfiguration (Felder, Stände, Presets …) */
 export const newCfgId = (prefix: string) => `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1296).toString(36)}`
