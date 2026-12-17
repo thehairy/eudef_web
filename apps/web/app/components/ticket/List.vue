@@ -5,8 +5,8 @@
  * Schublade, also höchstens eine Nachricht je Ticket an die einreichende Person.
  */
 import type { TicketField, TicketSysField } from '@eudef/domain'
-import { apiError } from '~/utils/format'
-import { fmtDueShort, isOverdue, showField, stageVariant, ticketAge, ticketCategory, ticketStage, ticketUpdatedAt } from '~/utils/tickets'
+import { apiError, fmtWhen } from '~/utils/format'
+import { fmtDueShort, isOverdue, showField, stageVariant, ticketAgo, ticketCategory, ticketStage, ticketUpdatedAt } from '~/utils/tickets'
 import type { BoardData, BoardWish } from '~/utils/wish-types'
 import { WISH_KIND_PREFIX, WISH_PRIORITIES, WISH_PRIORITY_LABEL, wishKeyClass, wishPriorityClass } from '~/utils/wishes'
 
@@ -73,6 +73,10 @@ const cols = computed(() => allCols.value.filter(c => chosen.value.includes(c.ke
 /* ---------- Sortieren ---------- */
 
 const sort = ref<{ key: string, dir: 1 | -1 }>({ key: 'updated', dir: -1 })
+
+/** Uhr für „Aktualisiert“ (minutengenau, pausiert im Hintergrund) */
+const now = ref(Date.now())
+useActiveInterval(() => (now.value = Date.now()), 30_000)
 function sortBy(key: string) {
   sort.value = sort.value.key === key ? { key, dir: sort.value.dir === 1 ? -1 : 1 } : { key, dir: 1 }
 }
@@ -415,7 +419,8 @@ const DIM = 'text-ink-dim'
               <span
                 v-else-if="c.key === 'updated'"
                 class="font-mono text-[12px] text-ink-muted"
-              >{{ ticketAge(ticketUpdatedAt(w)) }}</span>
+                :title="fmtWhen(ticketUpdatedAt(w))"
+              >{{ ticketAgo(ticketUpdatedAt(w), now) }}</span>
               <span
                 v-else-if="c.field"
                 :class="showField(data, c.field, w.fields[c.field.id]) ? 'text-ink-soft' : DIM"
