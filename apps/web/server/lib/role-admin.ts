@@ -330,6 +330,7 @@ export async function capRoleUnlocks(db: Database, actor: Actor, roleId: number,
   }
   const roleName = (id: number) => master.roleList.find(x => x.id === id)?.name ?? 'Unbekannte Rolle'
   const rankName = (id: number) => ranks.list.find(x => x.id === id)?.name ?? 'Unbekannter Rang'
+  const labels = await (await import('./rule-unlocks.ts')).ruleLabels(db, master)
   const preview = {
     role: r.name,
     cap: o.cap,
@@ -342,7 +343,7 @@ export async function capRoleUnlocks(db: Database, actor: Actor, roleId: number,
     before: beforeCount,
     after: afterCount,
     changes: changes.map(c => ({ callsign: c.callsign, from: c.from, to: c.to, source: c.source })),
-    stillAbove: { count: stillAbove.length, names: stillAbove.sort((a, b) => a.localeCompare(b, 'de')), rules: [...ruleIds].map(([i, n]) => ({ text: `${unlockConditionText(master.rules[i]!, roleName, rankName)} → ${UNLOCK_LABELS[master.rules[i]!.thenLevel]}`, count: n })) },
+    stillAbove: { count: stillAbove.length, names: stillAbove.sort((a, b) => a.localeCompare(b, 'de')), rules: [...ruleIds].map(([i, n]) => ({ text: `${unlockConditionText(master.rules[i]!, { ...labels, role: roleName, rank: rankName })} → ${UNLOCK_LABELS[master.rules[i]!.thenLevel]}`, count: n })) },
     knockOn: [...lost].map(([id, n]) => ({ role: roleName(id), count: n })).sort((a, b) => b.count - a.count || a.role.localeCompare(b.role, 'de')),
   }
   if (!apply) return preview
@@ -362,6 +363,9 @@ export async function capRoleUnlocks(db: Database, actor: Actor, roleId: number,
         text: `Slotfreigaben: ${r.name}: ${c.source === 'base' ? 'Grundfreigabe' : UNLOCK_LABELS[c.from]} → ${c.to === '-' ? 'Keine Freigabe' : UNLOCK_LABELS[c.to]} (${why})${o.note.trim() ? ` – ${o.note.trim()}` : ''}`,
       })
     }
+    // Einmaliges Zurücksetzen (BUG-27): Ausbildungsregeln dürfen die Rolle danach regulär wieder vergeben
+    const lowered = changes.map(c => c.memberId)
+    if (lowered.length) await tx.delete(s.unlockGrant).where(and(eq(s.unlockGrant.roleId, roleId), inArray(s.unlockGrant.memberId, lowered)))
     if (dropBase) await tx.update(s.role).set({ baseUnlock: false }).where(eq(s.role.id, roleId))
     await audit(tx, actor, 'roles.capUnlocks', roleId, {
       name: r.name,
@@ -483,7 +487,6 @@ export async function saveRules(db: Database, actor: Actor, rules: RuleInput[], 
         if (!roleIds.has(c.roleId)) throw new ServiceError(`Regel #${n}: Unbekannte Rolle bei „Rolle hat Freigabe“.`, 400)
         const levels = [...new Set(c.levels)].filter(l => ROLE_UNLOCK_CODES.includes(l))
         if (!levels.length) throw new ServiceError(`Regel #${n}: Bitte bei „Rolle hat Freigabe“ mindestens eine Stufe wählen.`, 400)
-        if (r.thenRoleIds.includes(c.roleId)) throw new ServiceError(`Regel #${n}: „Rolle hat Freigabe“ kann nicht die Rolle abfragen, die die Regel freischaltet.`, 400)
         return { ...c, levels }
       }
       if (c.kind === 'roleEvents') {

@@ -183,3 +183,17 @@ describe('Ausbildungsregel als „Regel“ (live, BUG-27)', () => {
     expect(pendingGrants(ctx([], [live, fixed], { progress: p }), p, new Map()).map(g => g.roleId)).toEqual([3])
   })
 })
+
+describe('Vorstufe der eigenen Rolle als Bedingung (BUG-27)', () => {
+  const self = (live: boolean) => rule({ live, thenRoleIds: [2], thenLevel: '1', conditions: [{ kind: 'roleUnlock', roleId: 2, levels: ['2'] }, { kind: 'milestone', milestoneId: 9 }] })
+
+  it('fest: 2nd UP + Meilenstein → 1st UP', () => {
+    expect(pendingGrants(ctx([], [self(false)]), progress({ ms: [9] }), new Map())).toEqual([])
+    expect(pendingGrants(ctx([[2, '2']], [self(false)]), progress({ ms: [9] }), new Map()).map(g => g.level)).toEqual(['1'])
+  })
+
+  it('als Regel: zählt die gespeicherte Stufe, kein Kreis', () => {
+    expect(deriveUnlock(ctx([[2, '2']], [self(true)], { progress: progress({ ms: [9] }) }), 2).code).toBe('1')
+    expect(deriveUnlock(ctx([], [self(true)], { progress: progress({ ms: [9] }) }), 2).code).toBe('-')
+  })
+})

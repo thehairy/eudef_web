@@ -5,7 +5,7 @@
  * nachher und melden nur Verbesserungen per Nachricht `personnel.unlockRule`.
  */
 import { and, eq, inArray, isNull, schema as s } from '@eudef/db'
-import { deriveUnlock, UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type UnlockRule } from '@eudef/domain'
+import { deriveUnlock, type RuleLabels, UNLOCK_LABELS, type UnlockCode, type UnlockContext, unlockConditionText, unlockRank, type UnlockRule } from '@eudef/domain'
 import { loadMaster, type MissionMaster } from './mission-data.ts'
 import type { Db } from './people.ts'
 import { announcePersonnel } from './personnel-messages.ts'
@@ -67,6 +67,20 @@ export interface RuleUnlockLine {
   why: string
 }
 
+/**
+ * Namen für Regeltexte inkl. Bereichen und Meilensteinen (Ausbildungsregeln); ohne sie stünde in Texten „Unbekannter
+ * Bereich“ (BUG-27)
+ */
+export async function ruleLabels(db: Db, m: MissionMaster): Promise<RuleLabels> {
+  const milestones = await db.select({ id: s.milestone.id, name: s.milestone.name }).from(s.milestone)
+  return {
+    role: m.roleName,
+    rank: m.rankName,
+    area: id => m.areas.find(a => a.id === id)?.name ?? 'Unbekannter Bereich',
+    milestone: id => milestones.find(x => x.id === id)?.name ?? 'Unbekannter Meilenstein',
+  }
+}
+
 /** Je Mitglied eine Ankündigung `personnel.unlockRule`; nur bei eingeschaltetem Bot und eingeschalteter Nachricht */
 export async function announceRuleLines(db: Db, lines: Map<number, RuleUnlockLine[]>, von: string, now = new Date()) {
   let n = 0
@@ -88,7 +102,7 @@ export async function announceRuleLines(db: Db, lines: Map<number, RuleUnlockLin
 export async function announceRuleGains(db: Db, gains: Map<number, RuleGain[]>, von: string, master?: MissionMaster, now = new Date()) {
   if (!gains.size) return 0
   const m = master ?? await loadMaster(db)
-  const labels = { role: m.roleName, rank: m.rankName }
+  const labels = await ruleLabels(db, m)
   const lines = new Map([...gains].map(([memberId, list]) => [memberId, list.map(g => ({
     role: m.roleName(g.roleId),
     level: UNLOCK_LABELS[g.code],
