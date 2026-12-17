@@ -417,7 +417,8 @@ export function aarQuestionError(q: AarQuestionInput, ctx: { selfId: number | nu
     if (new Set(opts).size !== opts.length) return 'Jede Option nur einmal.'
     if (opts.some(o => o.length > 120)) return 'Optionen höchstens 120 Zeichen.'
   }
-  if (q.target !== 'none' && q.type === 'person') return '„Person wählen“ geht nur bei „Einmal je Bogen“.'
+  /* „Person wählen“: Auswahl aus allen Teilnehmern oder aus der eigenen Gruppe (WUN-73); beliebig viele je Bogen */
+  if (q.type === 'person' && !(AAR_PERSON_TARGETS as readonly string[]).includes(q.target)) return '„Person wählen“ geht nur mit Auswahl aus allen Teilnehmern oder aus der eigenen Gruppe.'
   if (q.section === 'candidate' && (q.target !== 'none' || q.type === 'person')) return 'In der Anwärter-Bewertung gibt es nur Fragen „Einmal je Bogen“ ohne Personenwahl.'
   const c = q.conditions.ifAnswer
   if (c) {
