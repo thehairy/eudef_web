@@ -258,7 +258,11 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
     const results = page.getByTestId('feedback-results')
     await expect(results).toContainText('1 ABGEGEBEN')
     await expect(results).toContainText('anonymisiert')
-    await expect(results).toContainText('E2E-Gutes Briefing')
+    // Auswertung eingeklappt; Kommentare erst ab 2 Abgaben (WUN-74)
+    await expect(page.getByTestId('feedback-comments-hidden')).toHaveCount(0)
+    await page.getByTestId('feedback-results-toggle').click()
+    await expect(page.getByTestId('feedback-comments-hidden')).toContainText('sobald 2 Bögen')
+    await expect(results).not.toContainText('E2E-Gutes Briefing')
     await expect(page.getByTestId('event-fb-count')).toHaveText('1')
 
     // Feedback an eine Person aus der Besetzung
@@ -467,6 +471,8 @@ test.describe('AAR, Feedback, Fehlen, Stunden (Phase 6)', () => {
       await page.getByTestId('fb-submit').click()
       await expect(page.getByTestId('feedback-done')).toContainText('Feedback abgegeben')
       // Vertraulich: ohne Recht keine Führungsnoten in der Auswertung
+      await page.getByTestId('feedback-results-toggle').click()
+      await expect(page.getByTestId('feedback-results')).toContainText('Ø Mission')
       await expect(page.getByTestId('feedback-results')).not.toContainText('Wusstest du jederzeit')
     }
     finally {

@@ -10,6 +10,7 @@ import { aarBlock, type AarInput, aarForm, pendingAars, publishAar, trainerFacto
 import {
   attendAbsence, deleteAbsence, editEvent, eventView, givePersonFeedback, heldParticipations, pendingFeedback, personFeedbackOf, setAbsence, submitFeedback,
 } from '../../server/lib/event.ts'
+import { AAR_ANONYMITY_SETTING } from '@eudef/domain'
 import { PROMOTION_AREAS_SETTING } from '../../server/lib/promotions.ts'
 import { accountsOf, addSpecialTime, memberHours, saveAreas, setPromotionDate, areasAdmin } from '../../server/lib/hours.ts'
 import { ServiceError } from '../../server/lib/member-admin.ts'
@@ -237,6 +238,21 @@ describe.skipIf(!url)('AAR, Zeiten und Feedback gegen MySQL', () => {
     expect(res(full, 'worst')!.votes).toEqual([{ name: `${tag}-neu`, n: 2 }])
     expect(res(full, 'best')!.texts).toEqual([{ who: `${tag}-muster`, about: `${tag}-probe`, text: 'Ruhig' }])
     expect(full.feedback.results!.outstanding.sort()).toEqual([`${tag}-neu`, `${tag}-probe`])
+    // WUN-74: Kommentare ohne Recht erst ab der eingestellten Zahl an Abgaben (Standard 2 = hier erreicht)
+    expect(plain.feedback.results!.commentsHidden).toBeNull()
+    await db.insert(s.setting).values({ key: AAR_ANONYMITY_SETTING, value: { minCount: 3 } }).onDuplicateKeyUpdate({ set: { value: { minCount: 3 } } })
+    try {
+      const hidden = (await eventView(db, op, viewer('probe')))!
+      expect(hidden.feedback.results!.commentsHidden).toEqual({ minCount: 3, missing: 1 })
+      expect(res(hidden, 'good')!.texts).toEqual([])
+      expect(res(hidden, 'mission')!.avg).toBe(4)
+      const lead = (await eventView(db, op, viewer('chef', ['feedback.view'])))!
+      expect(lead.feedback.results!.commentsHidden).toBeNull()
+      expect(res(lead, 'good')!.texts).toEqual([{ who: `${tag}-muster`, about: '', text: 'Briefing' }])
+    }
+    finally {
+      await db.delete(s.setting).where(eq(s.setting.key, AAR_ANONYMITY_SETTING))
+    }
     expect(plain.result).toBe('Auftrag erfüllt')
     expect(plain.timeline).toEqual([{ time: '19:30', text: 'Phase 1' }])
     // Besetzung: in der Testphase hält niemand Stunden zurück

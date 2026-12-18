@@ -19,6 +19,15 @@ test.describe('AAR-Fragenkatalog', () => {
     await expect(root.getByTestId('aarq-section-mission')).toContainText('Mission insgesamt')
     await expect(root.getByTestId('aarq-section-players')).toContainText('Schlechtester Spieler')
 
+    // Anonyme Auswertung (WUN-74): Standard 2 mit Hinweis aufs Ableiten; 3 ohne Hinweis (nicht speichern, global)
+    const anon = root.getByTestId('aar-anonymity')
+    await expect(anon.getByTestId('aar-anonymity-min')).toHaveValue('2')
+    await expect(anon.getByTestId('aar-anonymity-hint')).toContainText('ab 3')
+    await anon.getByTestId('aar-anonymity-min').fill('3')
+    await anon.getByTestId('aar-anonymity-min').blur()
+    await expect(anon.getByTestId('aar-anonymity-hint')).toHaveCount(0)
+    await expect(anon.getByTestId('aar-anonymity-save')).toBeEnabled()
+
     // Ausfüllpflicht & Zeitstaffel: standardmäßig Testphase mit 7/14/21 Tagen; Prüfung im Editor (nicht speichern,
     // die Einstellung gilt global)
     const credit = root.getByTestId('aar-credit')
