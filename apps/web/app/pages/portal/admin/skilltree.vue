@@ -134,13 +134,49 @@ function goalText(g: Goal) {
 }
 const GOAL_LABEL: Record<Goal['status'], string> = { granted: 'Vergeben', have: 'Schon vorhanden', blocked: 'Gesperrt', rule: 'Regel', open: 'Offen' }
 const GOAL_CHIP: Record<Goal['status'], 'ok' | 'pending' | 'muted' | 'danger' | 'rule'> = { granted: 'ok', have: 'muted', blocked: 'danger', rule: 'rule', open: 'pending' }
-/* Alle Konten jetzt abgleichen (sonst alle 15 Minuten) */
+/*
+ * Rücknahmen (Wunsch thehairy 18.12.2026): täglich automatisch (mit Schutz gegen Massenrücknahme); „Jetzt abgleichen“
+ * zeigt zusätzlich, was der Skilltree nicht mehr als erreicht meldet, und entfernt es erst nach Bestätigung.
+ */
+const revoke = computed(() => data.value?.revoke ?? null)
+type Preview = NonNullable<Awaited<ReturnType<typeof loadPreview>>>
+const loadPreview = () => $fetch('/api/admin/skilltree/revocations')
+const preview = ref<Preview | null>(null)
+const revKey = (r: Preview['revocations'][number]) => `${r.memberId}|${r.projectId}|${r.kind}:${r.ref}`
+const picked = ref<Set<string>>(new Set())
+const confirming = ref(false)
+function togglePick(key: string, on: boolean) {
+  const next = new Set(picked.value)
+  if (on) next.add(key)
+  else next.delete(key)
+  picked.value = next
+}
+async function applyRevocations() {
+  const list = (preview.value?.revocations ?? []).filter(r => picked.value.has(revKey(r)))
+  const apply = list.map(r => ({ memberId: r.memberId, projectId: r.projectId, kind: r.kind, ref: r.ref }))
+  const r = await call('revoke-apply', () => $fetch('/api/admin/skilltree/revocations', { method: 'POST', body: { apply } }))
+  confirming.value = false
+  if (!r) return
+  toast.add({
+    title: `${r.revoked} Eintrag/Einträge entfernt.${r.skipped ? ` ${r.skipped} meldet der Skilltree inzwischen wieder als erreicht – nicht entfernt.` : ''}`,
+    color: 'success',
+  })
+  preview.value = await loadPreview().catch(() => null)
+  picked.value = new Set()
+}
+/* Alle Konten jetzt abgleichen (sonst alle 15 Minuten), danach weggefallene Skills zeigen */
 async function syncAll() {
   const r = await call('sync', () => $fetch<{ status: 'ok' | 'locked' | 'error', error?: string, result?: SkilltreeSyncResult | null }>('/api/admin/skilltree/milestones/sync', { method: 'POST' }))
   if (!r) return
   if (r.status === 'locked') toast.add({ title: 'Der Abgleich läuft gerade schon.', color: 'warning' })
   else if (r.status === 'error') toast.add({ title: 'Abgleich mit dem Skilltree fehlgeschlagen.', color: 'error' })
   else toast.add({ title: r.result ? syncText(r.result) : 'Skilltree ist nicht eingerichtet.', color: r.result?.errors ? 'warning' : 'success' })
+  const p = await call('sync', () => loadPreview())
+  if (!p) return
+  preview.value = p
+  picked.value = new Set(p.revocations.map(revKey))
+  confirming.value = false
+  if (p.revocations.length) toast.add({ title: `${p.revocations.length} Eintrag/Einträge meldet der Skilltree nicht mehr als erreicht – bitte unten bestätigen.`, color: 'warning' })
 }
 /* Gespeicherte Projekte: ihre ID bleibt fest (sonst hinge das Secret am falschen Projekt) */
 const savedIds = computed(() => new Set(data.value?.settings.projects.map(p => p.projectId) ?? []))
@@ -693,6 +729,14 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
                             <span class="text-[12px] text-danger-text">{{ i.error }}</span>
                           </template>
                           <EuChip
+                            v-else-if="i.lms && !i.lms.known"
+                            variant="danger"
+                            size="s"
+                            data-testid="st-check-lms"
+                          >
+                            Im Skilltree unbekannt
+                          </EuChip>
+                          <EuChip
                             v-else-if="i.lms?.at"
                             variant="ok"
                             size="s"
@@ -760,6 +804,113 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
           Skills und Abzeichen, die Meilensteine oder Freigabe-Regeln nutzen, fragt das Portal alle 15 Minuten für alle
           verknüpften Konten ab. „Jetzt abgleichen“ macht das sofort. „Skills prüfen“ zeigt für ein Konto, was der Skilltree
           meldet, was das Portal davon eingetragen hat und warum eine Regel (noch) nichts vergibt.
+        </p>
+      </EuCard>
+
+      <EuCard data-testid="st-revoke">
+        <EuCardHead>
+          <EuLabel>RÜCKNAHMEN IM SKILLTREE</EuLabel>
+        </EuCardHead>
+        <div class="flex flex-col gap-3 px-3.5 py-3 text-[13px]">
+          <p
+            class="m-0 text-ink-soft"
+            data-testid="st-revoke-state"
+          >
+            <template v-if="revoke">
+              Tägliche Prüfung zuletzt {{ fmtWhen(revoke.at) }}: {{ revoke.items }} eingetragene Skills/Abzeichen bei {{ revoke.checked }} Konten geprüft,
+              {{ revoke.revoked }} zurückgenommen<template v-if="revoke.errors">
+                , {{ revoke.errors }} nicht abrufbar
+              </template>.
+            </template>
+            <template v-else>
+              Die tägliche Prüfung ist noch nicht gelaufen.
+            </template>
+          </p>
+          <EuNotice
+            v-if="revoke?.held"
+            variant="warn"
+            data-testid="st-revoke-held"
+          >
+            {{ revoke.held }} Rücknahmen angehalten, weil es ungewöhnlich viele auf einmal sind (etwa {{ revoke.heldSample.join(', ') }}).
+            War das ein gewollter Umbau im Skilltree: „Jetzt abgleichen“ zeigt die Liste, dort bestätigen. Sonst erst den Skilltree prüfen.
+          </EuNotice>
+          <EuNotice
+            v-if="(preview?.unknown ?? revoke?.unknown ?? []).length"
+            variant="info"
+            data-testid="st-revoke-unknown"
+          >
+            Diese Skills/Abzeichen kennt der Skilltree nicht (mehr). Meilensteine und Freigabe-Regeln darauf bitte anpassen:
+            {{ (preview?.unknown ?? revoke?.unknown ?? []).map(u => `${u.name} (${u.project})`).join(', ') }}.
+          </EuNotice>
+          <div
+            v-if="preview"
+            class="flex flex-col gap-2"
+            data-testid="st-revoke-preview"
+          >
+            <p
+              v-if="!preview.revocations.length"
+              class="m-0 text-ink-dim"
+            >
+              Eben abgeglichen: Der Skilltree meldet alle eingetragenen Skills und Abzeichen weiter als erreicht.
+            </p>
+            <template v-else>
+              <EuLabel>NICHT MEHR ERREICHT LAUT SKILLTREE · {{ preview.revocations.length }}</EuLabel>
+              <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+                <li
+                  v-for="r in preview.revocations"
+                  :key="revKey(r)"
+                  data-testid="st-revoke-item"
+                >
+                  <EuCheckLabel
+                    :model-value="picked.has(revKey(r))"
+                    @update:model-value="togglePick(revKey(r), $event)"
+                  >
+                    <span class="text-ink">{{ r.callsign }}</span>
+                    · {{ r.kind === 'badge' ? 'Abzeichen' : 'Skill' }} „{{ r.name }}“ ({{ r.project }})
+                    <span class="text-[12px] text-ink-dim">→ {{ [...(r.rule ? ['Bedingung in Freigabe-Regeln wieder offen'] : []), ...r.milestones.map(m => `Meilenstein „${m}“ wieder offen`)].join(', ') }}</span>
+                  </EuCheckLabel>
+                </li>
+              </ul>
+              <div class="flex flex-wrap items-center gap-2">
+                <template v-if="!confirming">
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    :disabled="!picked.size"
+                    data-testid="st-revoke-apply"
+                    @click="confirming = true"
+                  >
+                    Ausgewählte entfernen ({{ picked.size }})
+                  </EuButton>
+                </template>
+                <template v-else>
+                  <span class="text-ink-soft">{{ picked.size }} Eintrag/Einträge wirklich entfernen? Fest vergebene Slotfreigaben bleiben.</span>
+                  <EuButton
+                    size="s"
+                    variant="danger"
+                    :disabled="busy === 'revoke-apply'"
+                    data-testid="st-revoke-confirm"
+                    @click="applyRevocations"
+                  >
+                    Ja, entfernen
+                  </EuButton>
+                  <EuButton
+                    size="s"
+                    @click="confirming = false"
+                  >
+                    Abbrechen
+                  </EuButton>
+                </template>
+              </div>
+            </template>
+          </div>
+        </div>
+        <p class="m-0 border-t border-line px-3.5 py-2.5 text-[12px] text-ink-dim">
+          Einmal am Tag (frühmorgens) fragt das Portal alle schon eingetragenen Skills und Abzeichen erneut ab, „Jetzt
+          abgleichen“ zeigt es sofort. Meldet der Skilltree einen davon nicht mehr als erreicht, gilt er im Portal wieder als
+          offen: Der Meilenstein wird wieder offen (mit Akteneintrag), live berechnete „Regel“-Stufen fallen weg, fest
+          vergebene Slotfreigaben bleiben, die Person bekommt eine Glocke. Nimmt die tägliche Prüfung ungewöhnlich viel auf
+          einmal zurück, hält sie an und meldet es. Skills, die der Skilltree gar nicht mehr kennt, nimmt das Portal nie zurück.
         </p>
       </EuCard>
     </div>

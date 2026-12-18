@@ -36,7 +36,7 @@ import type { GithubConfig } from './github.ts'
 import { decayOffenses } from './sanctions.ts'
 import type { SkilltreeEnv } from './skilltree.ts'
 import { runSkilltreeReports } from './skilltree-reports.ts'
-import { runSkilltreeMilestones } from './skilltree-milestones.ts'
+import { runSkilltreeMilestones, runSkilltreeRevocations } from './skilltree-milestones.ts'
 import { pruneStatus, runStatusCheck } from './status/engine.ts'
 import type { StatusEnv } from './status/settings.ts'
 import { applyTrainingGrants } from './training.ts'
@@ -253,6 +253,19 @@ export const JOBS: JobDef[] = [
       if (!skilltree) return null
       const res = await runSkilltreeMilestones(db, skilltree, fetch, now)
       if (res.awarded) console.info(`[skilltree:milestones] ${res.awarded} Meilenstein(e) bei ${res.members} Mitglied(ern), ${res.granted} Freigabe(n)`)
+      return res
+    },
+  },
+  {
+    // Rücknahmen im LMS: schon eingetragene Skills/Abzeichen einmal am Tag erneut prüfen (Wunsch thehairy 18.12.2026)
+    name: 'skilltree:revocations',
+    dailyAtUtc: '04:10',
+    staleAfterMs: 26 * HOUR,
+    leaseMs: 30 * MINUTE,
+    async run({ db, skilltree }, now) {
+      if (!skilltree) return null
+      const res = await runSkilltreeRevocations(db, skilltree, fetch, now)
+      if (res.revoked || res.held) console.info(`[skilltree:revocations] ${res.revoked} zurückgenommen, ${res.held} angehalten`)
       return res
     },
   },

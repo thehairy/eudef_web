@@ -420,6 +420,61 @@ export async function awardSkilltreeMilestones(db: Database, awards: { memberId:
 }
 
 /**
+ * Vom LMS zurückgenommene Skills/Abzeichen austragen (Rücknahme-Prüfung, Entscheidung thehairy 18.12.2026): Merker für Freigabe-Regeln löschen, vom Skilltree abgehakte Meilensteine wieder öffnen (Akteneintrag
+ * „Meilenstein zurückgenommen“). Fest vergebene Freigaben bleiben wie beim Stundenabzug; live berechnete „Regel“-Stufen
+ * fallen damit von selbst weg. Je Mitglied eine Glocke.
+ */
+export async function revokeLmsItems(db: Database, list: { memberId: number, projectId: string, kind: 'badge' | 'skill', ref: string, name: string, rule: boolean, milestoneIds: number[] }[], now = new Date(), actorId: number | null = null) {
+  const byMember = new Map<number, string[]>()
+  let revoked = 0
+  for (const r of list) {
+    const label = `${r.kind === 'badge' ? 'Abzeichen' : 'Skill'} „${r.name}“`
+    let changed = false
+    if (r.rule) {
+      const res = await db.delete(s.memberLmsAchievement).where(and(eq(s.memberLmsAchievement.memberId, r.memberId), eq(s.memberLmsAchievement.lmsProjectId, r.projectId), eq(s.memberLmsAchievement.lmsKind, r.kind), eq(s.memberLmsAchievement.lmsRef, r.ref)))
+      if (res[0].affectedRows) {
+        changed = true
+        await db.insert(s.auditLog).values({ actorId, action: 'training.lmsRevoked', entity: 'member', entityId: String(r.memberId), data: { projectId: r.projectId, kind: r.kind, ref: r.ref, name: r.name } })
+      }
+    }
+    for (const milestoneId of r.milestoneIds) {
+      const m = await milestoneLabel(db, milestoneId)
+      if (!m) continue
+      const done = await db.transaction(async (tx) => {
+        const [cur] = await tx.select().from(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, r.memberId), eq(s.memberMilestone.milestoneId, milestoneId))).for('update')
+        if (!cur || cur.byId !== null) return false
+        await writeMilestone(tx, {
+          memberId: r.memberId,
+          milestoneId,
+          label: m.label,
+          name: m.name,
+          achieved: false,
+          day: berlinDate(now),
+          note: `Skilltree: ${label} nicht mehr erreicht`.slice(0, 512),
+          by: { id: actorId, name: actorId ? '' : 'Skilltree' },
+          action: 'training.milestoneLmsRevoked',
+        }, now)
+        return true
+      })
+      if (done) changed = true
+    }
+    if (!changed) continue
+    revoked++
+    let names = byMember.get(r.memberId)
+    if (!names) byMember.set(r.memberId, names = [])
+    names.push(label)
+  }
+  for (const [memberId, names] of byMember) {
+    await notifyMembers(db, [memberId], {
+      title: 'Skilltree: Ausbildung zurückgenommen',
+      body: `Der Skilltree meldet ${names.join(', ')} nicht mehr als erreicht. Im Portal gilt das wieder als offen; schon fest vergebene Slotfreigaben bleiben.`,
+      link: '/portal/profil?tab=ausb',
+    }, now)
+  }
+  return { revoked, members: byMember.size }
+}
+
+/**
  * Im LMS erreichte Skills/Abzeichen eintragen, die bedingte Freigaben direkt abfragen (WUN-52). Einmalig: bleibt, auch
  * wenn das LMS es später zurücknimmt. Danach die Regeln der Betroffenen anwenden (Akteneintrag und Glocke kommen mit
  * der Freigabe).

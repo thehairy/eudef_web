@@ -10,7 +10,7 @@
  *   `GET /api/projects/<id>/summary` – dieselben Aufrufe, die die offizielle Einbettung (skills-client) nutzt.
  *   Tokens und Ergebnisse liegen kurz im Speicher; das LMS wird pro Profilaufruf höchstens alle 5 Minuten gefragt.
  */
-import { and, asc, eq, isNotNull, isNull, ne, schema as s } from '@eudef/db'
+import { and, asc, eq, isNotNull, isNull, like, ne, schema as s } from '@eudef/db'
 import { z } from 'zod'
 import { ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
@@ -212,9 +212,18 @@ export interface ProjectProgress {
   error: string | null
 }
 
+/** Antwort des LMS mit Fehlerstatus (404 = Skill/Abzeichen/Projekt gibt es dort nicht) */
+export class SkilltreeHttpError extends Error {
+  readonly status: number
+  constructor(message: string, status: number) {
+    super(message)
+    this.status = status
+  }
+}
+
 async function getJson(fetcher: Fetcher, url: string, token: string): Promise<unknown> {
   const res = await call(fetcher, url, { headers: { authorization: `Bearer ${token}` } })
-  if (!res.ok) throw new Error(`${url.replace(/^https?:\/\/[^/]+/, '')}: HTTP ${res.status}`)
+  if (!res.ok) throw new SkilltreeHttpError(`${url.replace(/^https?:\/\/[^/]+/, '')}: HTTP ${res.status}`, res.status)
   return res.json()
 }
 
@@ -619,8 +628,11 @@ export async function skilltreeCatalog(db: Db, env: SkilltreeEnv, memberId: numb
 /* /api/projects/<p>/skills/<skillId>/summary */
 const SingleSkill = z.object({ achievedOn: when, points: num, totalPoints: num })
 
-/** Stand eines Abzeichens/Skills im LMS: Erreicht-Datum (ISO, null = offen), bei Skills dazu die Punkte */
-export interface LmsItemState { at: string | null, points: number | null, totalPoints: number | null }
+/**
+ * Stand eines Abzeichens/Skills im LMS: Erreicht-Datum (ISO, null = offen), bei Skills dazu die Punkte. `known` false:
+ * Das LMS kennt den Skill bzw. das Abzeichen (nicht mehr), etwa nach einem Umbau – dann gilt er als offen.
+ */
+export interface LmsItemState { at: string | null, points: number | null, totalPoints: number | null, known: boolean }
 
 /** Stand von Abzeichen und Skills für einen Benutzer, Schlüssel `art:ID` (badge:… / skill:…) */
 async function lmsItemStates(cfg: SkilltreeConfig, project: SkilltreeProject, username: string, items: { kind: 'badge' | 'skill', ref: string }[], fetcher: Fetcher): Promise<Map<string, LmsItemState>> {
@@ -631,15 +643,27 @@ async function lmsItemStates(cfg: SkilltreeConfig, project: SkilltreeProject, us
     const badges = Badges.parse(await getJson(fetcher, `${api}/badges/summary`, token))
     for (const i of items.filter(x => x.kind === 'badge')) {
       const b = badges.find(x => x.badgeId === i.ref)
-      out.set(`badge:${i.ref}`, { at: b?.badgeAchieved ? b.dateAchieved ?? new Date().toISOString() : null, points: null, totalPoints: null })
+      out.set(`badge:${i.ref}`, { at: b?.badgeAchieved ? b.dateAchieved ?? new Date().toISOString() : null, points: null, totalPoints: null, known: !!b })
     }
   }
   for (const i of items.filter(x => x.kind === 'skill')) {
-    const sk = SingleSkill.safeParse(await getJson(fetcher, `${api}/skills/${encodeURIComponent(i.ref)}/summary`, token))
+    let raw: unknown
+    try {
+      raw = await getJson(fetcher, `${api}/skills/${encodeURIComponent(i.ref)}/summary`, token)
+    }
+    catch (e) {
+      // SkillTree antwortet auf einen unbekannten Skill mit 404 (SkillNotFound); alles andere ist ein echter Fehler
+      if (e instanceof SkilltreeHttpError && e.status === 404) {
+        out.set(`skill:${i.ref}`, { at: null, points: null, totalPoints: null, known: false })
+        continue
+      }
+      throw e
+    }
+    const sk = SingleSkill.safeParse(raw)
     // volle Punkte ohne Datum (kommt im LMS vor) zählt als erreicht, Datum dann heute
     out.set(`skill:${i.ref}`, !sk.success
-      ? { at: null, points: null, totalPoints: null }
-      : { at: sk.data.achievedOn ?? (skillFull(sk.data) ? new Date().toISOString() : null), points: sk.data.points, totalPoints: sk.data.totalPoints })
+      ? { at: null, points: null, totalPoints: null, known: true }
+      : { at: sk.data.achievedOn ?? (skillFull(sk.data) ? new Date().toISOString() : null), points: sk.data.points, totalPoints: sk.data.totalPoints, known: true })
   }
   return out
 }
@@ -783,7 +807,7 @@ export async function checkSkilltreeItems(db: Db, env: SkilltreeEnv, memberId: n
     try {
       const got = await lmsItemStates(cfg, project, link.username, list, fetcher)
       for (const i of list) {
-        i.lms = got.get(`${i.kind}:${i.ref}`) ?? { at: null, points: null, totalPoints: null }
+        i.lms = got.get(`${i.kind}:${i.ref}`) ?? { at: null, points: null, totalPoints: null, known: false }
         if (!i.lms.at) continue
         if (i.uses.includes('Freigabe-Regel') && !doneLms.has(`${projectId}|${i.kind}:${i.ref}`)) {
           achievements.push({ memberId, projectId, kind: i.kind, ref: i.ref, achievedOn: i.lms.at })
@@ -800,4 +824,84 @@ export async function checkSkilltreeItems(db: Db, env: SkilltreeEnv, memberId: n
   }
   const milestoneRefs = new Map(milestones.map(m => [m.id, `${m.projectId}|${m.kind}:${m.ref}`]))
   return { username: link.username, items: [...items.values()], awards, achievements, milestoneRefs }
+}
+
+/** Im Portal eingetragener Skill/Abzeichen, den das LMS nicht mehr als erreicht meldet */
+export interface LmsRevocation {
+  memberId: number
+  projectId: string
+  kind: 'badge' | 'skill'
+  ref: string
+  name: string
+  /** für Freigabe-Regeln gemerkt (member_lms_achievement) */
+  rule: boolean
+  /** vom Skilltree abgehakte Meilensteine mit diesem Skill */
+  milestoneIds: number[]
+}
+
+/**
+ * Rücknahme-Prüfung: Für alle bestätigt verknüpften Konten die schon eingetragenen Skills/Abzeichen erneut im LMS
+ * abfragen. Zurückgenommen gilt nur, was das LMS sauber als offen meldet und noch kennt; ein Skill, den das LMS nicht
+ * (mehr) kennt, landet unter `unknown` (Hinweis statt Rücknahme). Nur lesen; das Austragen macht `revokeLmsItems`.
+ */
+export async function findSkilltreeRevocations(db: Db, env: SkilltreeEnv, fetcher: Fetcher = fetch) {
+  const none = { revocations: [] as LmsRevocation[], unknown: [] as { projectId: string, kind: 'badge' | 'skill', ref: string, name: string }[], checked: 0, items: 0, errors: 0 }
+  const cfg = await loadSkilltree(db, env)
+  if (!isReady(cfg)) return none
+  const links = await db.select({ memberId: s.skilltreeLink.memberId, username: s.skilltreeLink.username }).from(s.skilltreeLink)
+    .innerJoin(s.member, eq(s.member.id, s.skilltreeLink.memberId))
+    .where(and(isNotNull(s.skilltreeLink.confirmedAt), isNull(s.member.dischargedOn)))
+  if (!links.length) return none
+  // für Regeln gemerkt – nur, was eine Regel noch nutzt
+  const used = new Set((await db.selectDistinct({ p: s.unlockRuleCondition.lmsProjectId, k: s.unlockRuleCondition.lmsKind, r: s.unlockRuleCondition.lmsRef })
+    .from(s.unlockRuleCondition).where(eq(s.unlockRuleCondition.kind, 'lms'))).map(c => `${c.p}|${c.k}:${c.r}`))
+  const names = new Map((await db.selectDistinct({ p: s.unlockRuleCondition.lmsProjectId, k: s.unlockRuleCondition.lmsKind, r: s.unlockRuleCondition.lmsRef, n: s.unlockRuleCondition.lmsName })
+    .from(s.unlockRuleCondition).where(eq(s.unlockRuleCondition.kind, 'lms'))).map(c => [`${c.p}|${c.k}:${c.r}`, c.n ?? c.r ?? '']))
+  const stored = (await db.select().from(s.memberLmsAchievement))
+    .filter(x => used.has(`${x.lmsProjectId}|${x.lmsKind}:${x.lmsRef}`))
+  // vom Skilltree abgehakte Meilensteine (nicht von Hand: byId leer, Notiz „Skilltree: …“)
+  const msDone = await db.select({ memberId: s.memberMilestone.memberId, id: s.milestone.id, projectId: s.milestone.lmsProjectId, kind: s.milestone.lmsKind, ref: s.milestone.lmsRef, name: s.milestone.lmsName })
+    .from(s.memberMilestone).innerJoin(s.milestone, eq(s.milestone.id, s.memberMilestone.milestoneId))
+    .where(and(isNotNull(s.milestone.lmsProjectId), isNotNull(s.milestone.lmsKind), isNotNull(s.milestone.lmsRef), isNull(s.memberMilestone.byId), like(s.memberMilestone.note, 'Skilltree:%')))
+
+  const out = { ...none, revocations: [] as LmsRevocation[], unknown: [] as typeof none.unknown }
+  const unknown = new Map<string, typeof none.unknown[number]>()
+  for (const project of usable(cfg)) {
+    for (const link of links) {
+      const mine = new Map<string, LmsRevocation>()
+      const entry = (kind: 'badge' | 'skill', ref: string, name: string) => {
+        const key = `${kind}:${ref}`
+        let e = mine.get(key)
+        if (!e) mine.set(key, e = { memberId: link.memberId, projectId: project.projectId, kind, ref, name, rule: false, milestoneIds: [] })
+        return e
+      }
+      for (const x of stored.filter(y => y.memberId === link.memberId && y.lmsProjectId === project.projectId)) {
+        entry(x.lmsKind, x.lmsRef, names.get(`${x.lmsProjectId}|${x.lmsKind}:${x.lmsRef}`) || x.lmsRef).rule = true
+      }
+      for (const m of msDone.filter(y => y.memberId === link.memberId && y.projectId === project.projectId)) {
+        entry(m.kind!, m.ref!, m.name || m.ref!).milestoneIds.push(m.id)
+      }
+      if (!mine.size) continue
+      out.checked++
+      out.items += mine.size
+      try {
+        const got = await lmsItemStates(cfg, project, link.username, [...mine.values()], fetcher)
+        for (const [key, e] of mine) {
+          const st = got.get(key)
+          if (!st || st.at) continue
+          if (!st.known) {
+            unknown.set(`${project.projectId}|${key}`, { projectId: project.projectId, kind: e.kind, ref: e.ref, name: e.name })
+            continue
+          }
+          out.revocations.push(e)
+        }
+      }
+      catch (e) {
+        out.errors++
+        console.error(`[skilltree] Rücknahme-Prüfung für Mitglied ${link.memberId} in ${project.projectId}:`, e instanceof Error ? e.message : e)
+      }
+    }
+  }
+  out.unknown = [...unknown.values()]
+  return out
 }
