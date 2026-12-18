@@ -1,6 +1,6 @@
 import { mkdirSync } from 'node:fs'
 import { expect, type Page, test } from '@playwright/test'
-import { like, schema as s } from '@eudef/db'
+import { and, eq, like, schema as s } from '@eudef/db'
 import { variantOf } from './support/fixtures.ts'
 import { seedFlowMission } from './support/flow-seed.ts'
 import { hasDb, login, reset } from './support/login.ts'
@@ -206,8 +206,26 @@ test.describe('Fahrzeuge im Briefing (WUN-59)', () => {
     await expect(cards.last()).toContainText(`E2E-Fz-${v}-Beute`)
     await shot(page, 'fahrzeuge-ansicht', v)
 
+    // FED-15: Fahrzeug entfernen mit Grund → Verlauf + Kasten „Letzte Änderung“, Nachricht an den Hauptzeus (hier Bauer)
+    await page.getByTestId('briefing-edit').click()
+    const blk2 = page.getByTestId('builder-block-fahrzeuge')
+    await blk2.locator('button[aria-expanded]').click()
+    await blk2.getByTestId('briefing-vehicle').last().getByRole('button', { name: 'Fahrzeug entfernen' }).click()
+    await page.getByTestId('briefing-reason').fill('Kein Fahrer für den Beute-Wagen')
+    await page.getByTestId('briefing-save').click()
+    await expect(cards).toHaveCount(1)
+    const last = page.getByTestId('briefing-last-change')
+    await expect(last).toContainText('Grund: „Kein Fahrer für den Beute-Wagen“')
+    await last.locator('summary').click()
+    await expect(last).toContainText(`Fahrzeug entfernt: E2E-Fz-${v}-Beute`)
+
     const { db: db2, pool: pool2 } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
     try {
+      const [mission] = await db2.select({ title: s.mission.title }).from(s.mission).where(eq(s.mission.id, missionId))
+      const notes = await db2.select({ body: s.notification.body }).from(s.notification)
+        .where(and(eq(s.notification.title, `Briefing geändert: ${mission!.title}`), like(s.notification.body, '%Beute-Wagen%')))
+      expect(notes.at(-1)?.body).toContain('Grund: Kein Fahrer für den Beute-Wagen')
+      expect(notes.at(-1)?.body).toContain(`• Fahrzeug entfernt: E2E-Fz-${v}-Beute`)
       const rows = await db2.select().from(s.catalogVehicle).where(like(s.catalogVehicle.name, `E2E-Fz-${v}-%`))
       expect(rows.length).toBe(2)
       const t = rows.find(r => r.name.endsWith('Transporter'))!
