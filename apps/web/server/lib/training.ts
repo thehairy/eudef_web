@@ -18,6 +18,7 @@ import { accountsOf } from './hours.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
 import { notifyMembers } from './notifications.ts'
 import type { Db } from './people.ts'
+import type { UnlockSnapshot } from './rule-unlocks.ts'
 
 /**
  * Gutgeschriebene Einsatzstunden und Anzahl Einsätze je Mitglied und Rolle (ohne Teilnahmen, die bis zum Feedback
@@ -150,16 +151,22 @@ export async function pendingTrainingGrants(db: Db, opts: { memberIds?: number[]
   return { members, pending, master, labels }
 }
 
-export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string } = {}, now = new Date(), round = 0): Promise<number> {
+/**
+ * `before`: Stand der wirksamen Freigaben, bevor der Auslöser etwas geändert hat (z. B. ein im Skilltree erreichter
+ * Skill). Dann kündigt Discord auch live berechnete „Regel“-Stufen an, die dadurch neu greifen – ohne `before` nur
+ * fest vergebene Stufen und die Regeln, die durch sie greifen.
+ */
+export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], actorId?: number | null, von?: string, before?: UnlockSnapshot | null } = {}, now = new Date(), round = 0): Promise<number> {
   const { members, pending, master, labels } = await pendingTrainingGrants(db, { memberIds: opts.memberIds })
-  if (!master || !labels) return 0
+  if ((!master || !labels) && !opts.before?.size) return 0
   // Discord (WUN-56): vergebene Stufen und Regeln, die dadurch neu greifen, je Person in einer Ankündigung
-  const { announceRuleLines, ruleGains, unlockSnapshot } = await import('./rule-unlocks.ts')
+  const { announceRuleLines, ruleGains, ruleLabels, unlockSnapshot } = await import('./rule-unlocks.ts')
   const memberIds = members.filter(m => pending.get(m.id)?.length).map(m => m.id)
-  const before = memberIds.length ? await unlockSnapshot(db, memberIds).catch(() => null) : null
+  const watch = [...new Set([...memberIds, ...(opts.before?.keys() ?? [])])]
+  const before = opts.before ?? (memberIds.length ? await unlockSnapshot(db, memberIds).catch(() => null) : null)
   const announce = new Map<number, { role: string, level: string, why: string }[]>()
   let n = 0
-  for (const m of members) {
+  for (const m of (master && labels ? members : [])) {
     const list = pending.get(m.id)
     if (!list?.length) continue
     const lines: string[] = []
@@ -169,10 +176,10 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
           .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', source: 'rule' } })
         await tx.insert(s.unlockGrant).values({ memberId: m.id, roleId: g.roleId, level: g.level as 'X' | '1' | '2', at: now })
           .onDuplicateKeyUpdate({ set: { level: g.level as 'X' | '1' | '2', at: now } })
-        lines.push(`${master.roleName(g.roleId)}: ${UNLOCK_LABELS[g.level]} (${unlockConditionText(g.rule, labels)})`)
+        lines.push(`${master!.roleName(g.roleId)}: ${UNLOCK_LABELS[g.level]} (${unlockConditionText(g.rule, labels!)})`)
         let list = announce.get(m.id)
         if (!list) announce.set(m.id, list = [])
-        list.push({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.level], why: unlockConditionText(g.rule, labels) })
+        list.push({ role: master!.roleName(g.roleId), level: UNLOCK_LABELS[g.level], why: unlockConditionText(g.rule, labels!) })
       }
       await tx.insert(s.recordEntry).values({
         memberId: m.id,
@@ -191,16 +198,22 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
     })
     n += list.length
   }
-  if (announce.size) {
+  if ((announce.size || opts.before?.size) && before && watch.length) {
     try {
-      if (before) {
-        const granted = new Set([...pending].flatMap(([id, l]) => l.map(g => `${id}:${g.roleId}`)))
-        const gains = ruleGains(before, await unlockSnapshot(db, memberIds), (id, roleId) => granted.has(`${id}:${roleId}`))
+      const granted = new Set([...pending].flatMap(([id, l]) => l.map(g => `${id}:${g.roleId}`)))
+      const after = await unlockSnapshot(db, watch)
+      const gains = ruleGains(before, after, (id, roleId) => granted.has(`${id}:${roleId}`))
+      if (gains.size) {
+        // ohne Regeln mit fester Vergabe fehlen Stamm und Namen noch: dann aus den Stammdaten
+        const m = master ?? await (await import('./mission-data.ts')).loadMaster(db)
+        const lab = labels ?? await ruleLabels(db, m)
         for (const [id, list] of gains) {
-          announce.get(id)?.push(...list.map(g => ({ role: master.roleName(g.roleId), level: UNLOCK_LABELS[g.code], why: unlockConditionText(g.rule, labels) })))
+          let lines = announce.get(id)
+          if (!lines) announce.set(id, lines = [])
+          lines.push(...list.map(g => ({ role: m.roleName(g.roleId), level: UNLOCK_LABELS[g.code], why: unlockConditionText(g.rule, lab) })))
         }
       }
-      await announceRuleLines(db, announce, opts.von ?? 'Ausbildungscenter', now)
+      if (announce.size) await announceRuleLines(db, announce, opts.von ?? 'Ausbildungscenter', now)
     }
     catch (e) {
       console.error('[training] Discord-Ankündigung', e)
@@ -208,8 +221,8 @@ export async function applyTrainingGrants(db: Db, opts: { memberIds?: number[], 
   }
   // Ketten (BUG-27): Eine eben vergebene Freigabe kann „Rolle hat Freigabe“ einer anderen Regel erfüllen. Höchstens
   // ein paar Runden; ein Kreis vergibt nichts Neues und endet von selbst.
-  if (n && round < 5 && master.rules.some(r => r.conditions?.some(c => c.kind === 'roleUnlock'))) {
-    n += await applyTrainingGrants(db, { ...opts, memberIds }, now, round + 1)
+  if (n && master && round < 5 && master.rules.some(r => r.conditions?.some(c => c.kind === 'roleUnlock'))) {
+    n += await applyTrainingGrants(db, { ...opts, memberIds, before: null }, now, round + 1)
   }
   return n
 }
@@ -383,11 +396,30 @@ export async function setMemberMilestone(db: Database, actor: Actor, memberId: n
 }
 
 /**
+ * Wirksame Freigaben vor einer Änderung aus dem Skilltree, damit danach auch neu greifende „Regel“-Stufen auf Discord
+ * angekündigt werden (Meldung thehairy 18.12.2026). Ein Fehler hier verhindert nie das Eintragen.
+ */
+async function snapshotBefore(db: Db, memberIds: number[]): Promise<UnlockSnapshot | null> {
+  const ids = [...new Set(memberIds)]
+  if (!ids.length) return null
+  try {
+    return await (await import('./rule-unlocks.ts')).unlockSnapshot(db, ids)
+  }
+  catch (e) {
+    console.error('[training] Vorher-Stand für Discord', e)
+    return null
+  }
+}
+const onlyFor = (snap: UnlockSnapshot | null, ids: Set<number>): UnlockSnapshot | null =>
+  snap ? new Map([...snap].filter(([id]) => ids.has(id))) : null
+
+/**
  * Phase 3 Skilltree: im LMS erreichte Meilensteine eintragen, einmalig (bleibt, auch wenn das LMS es später zurücknimmt),
  * mit dem Datum aus dem LMS, Akteneintrag „von Skilltree“ und Glocke. Danach die Regeln der Betroffenen anwenden.
  */
 export async function awardSkilltreeMilestones(db: Database, awards: { memberId: number, milestoneId: number, achievedOn: string, lmsName: string }[], now = new Date()) {
   const touched = new Set<number>()
+  const before = await snapshotBefore(db, awards.map(a => a.memberId))
   let awarded = 0
   for (const a of awards) {
     const m = await milestoneLabel(db, a.milestoneId)
@@ -415,7 +447,7 @@ export async function awardSkilltreeMilestones(db: Database, awards: { memberId:
       touched.add(a.memberId)
     }
   }
-  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
+  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched], von: 'Skilltree', before: onlyFor(before, touched) }, now) : 0
   return { awarded, members: touched.size, granted }
 }
 
@@ -481,12 +513,13 @@ export async function revokeLmsItems(db: Database, list: { memberId: number, pro
  */
 export async function recordLmsAchievements(db: Database, list: { memberId: number, projectId: string, kind: 'badge' | 'skill', ref: string, achievedOn: string }[], now = new Date()) {
   const touched = new Set<number>()
+  const before = await snapshotBefore(db, list.map(a => a.memberId))
   for (const a of list) {
     const day = [berlinDate(new Date(a.achievedOn)), berlinDate(now)].sort()[0]!
     const res = await db.insert(s.memberLmsAchievement).ignore()
       .values({ memberId: a.memberId, lmsProjectId: a.projectId, lmsKind: a.kind, lmsRef: a.ref, achievedOn: day })
     if (res[0].affectedRows) touched.add(a.memberId)
   }
-  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
+  const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched], von: 'Skilltree', before: onlyFor(before, touched) }, now) : 0
   return { skills: list.length, granted }
 }

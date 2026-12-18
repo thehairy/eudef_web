@@ -3,7 +3,7 @@
  * Secret, Anfrage → Bestätigung → Fortschritt im Profil, Schutz vor fremden Konten, Token-Aufruf wie in der
  * SkillTree-Doku (client_credentials + proxy_user). Ohne DATABASE_URL übersprungen. Nur erfundene Namen.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { and, createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { berlinDate } from '@eudef/domain'
 import { ServiceError } from '../../server/lib/member-admin.ts'
@@ -18,6 +18,19 @@ import {
   removeOwnSkilltreeLink, requestSkilltreeLink, saveSkilltreeSettings, SKILLTREE_SETTING_KEY, skilltreeAdminData, skilltreeDisplay,
   skilltreeCatalog, skilltreeDisplayToken, testSkilltree,
 } from '../../server/lib/skilltree.ts'
+
+// Discord-Ankündigungen abfangen (keine Abhängigkeit von den Discord-Einstellungen der Test-DB)
+const announced = vi.hoisted(() => [] as { key: string, memberId: number, vars: Record<string, string> }[])
+vi.mock('../../server/lib/personnel-messages.ts', async (orig) => {
+  const mod = await orig<typeof import('../../server/lib/personnel-messages.ts')>()
+  return {
+    ...mod,
+    announcePersonnel: vi.fn(async (_db: unknown, key: string, memberId: number, vars: Record<string, string>) => {
+      announced.push({ key, memberId, vars })
+      return true
+    }),
+  }
+})
 
 const url = process.env.DATABASE_URL
 const KEY = 'test-schluessel-nur-fuer-unit-tests-0123456789'
@@ -480,6 +493,56 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
       await saveRules(db, admin, before)
       await db.delete(s.unlock).where(inArray(s.unlock.roleId, [funker, relais]))
       await db.delete(s.role).where(inArray(s.role.id, [funker, relais]))
+    }
+  })
+
+  it('Live-Regel mit Skilltree-Skill: Discord kündigt die Freigabe an, auch wenn der Skill wieder erreicht wird', async () => {
+    const { fetcher } = fakeSkilltree()
+    const admin = { id: ids.admin!, callsign: `${tag}-admin`, isSuperuser: true }
+    const areaId = await insertId(db.insert(s.area).values({ code: `L${tag}`.slice(0, 16), name: `${tag} Livebereich`, color: '#888888' }))
+    const lotse = (await addRole(db, admin, `${tag} Lotse`, areaId)).id
+    const before = (await roleData(db)).rules.map(({ id: _id, ...r }) => r)
+    const now = new Date('2026-12-07T12:00:00Z')
+    const lmsRows = () => db.select().from(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))
+    const rule = (mine: typeof announced) => mine.filter(c => c.key === 'personnel.unlockRule' && c.memberId === ids.muster && c.vars.rollen?.includes(`${tag} Lotse`))
+    try {
+      await db.delete(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))
+      await saveRules(db, admin, [...before, {
+        ifRoleId: null, ifLevels: [], rankIds: [], rankMode: 'and', thenRoleIds: [lotse], thenLevel: 'X', live: true,
+        conditions: [{ kind: 'lms', projectId: 'grund', item: 'skill', ref: 'prc152', name: 'PRC152' }],
+      }])
+      announced.length = 0
+      await runSkilltreeMilestones(db, env, fetcher, now)
+      expect(await lmsRows()).toHaveLength(1)
+      // live: keine feste Freigabe, aber die Stufe „Regel“ greift jetzt → eine Ankündigung
+      expect(await db.select().from(s.unlock).where(and(eq(s.unlock.memberId, ids.muster!), eq(s.unlock.roleId, lotse)))).toEqual([])
+      const first = rule(announced)
+      expect(first).toHaveLength(1)
+      expect(first[0]!.vars).toMatchObject({ von: 'Skilltree', freigaben: `• ${tag} Lotse: Freigeschaltet` })
+      expect(first[0]!.vars.regeln).toContain('PRC152')
+      // nichts Neues → keine zweite Ankündigung
+      announced.length = 0
+      await runSkilltreeMilestones(db, env, fetcher, now)
+      expect(rule(announced)).toHaveLength(0)
+
+      // LMS nimmt den Skill zurück → Merker weg; danach wieder erreicht → erneut angekündigt
+      const revokedLms: Fetcher = async (u, init) => new URL(u).pathname === '/api/projects/grund/skills/prc152/summary'
+        ? Response.json({ skillId: 'prc152', achievedOn: null, points: 0, totalPoints: 25 })
+        : fetcher(u, init)
+      const pick = { memberId: ids.muster!, projectId: 'grund', kind: 'skill' as const, ref: 'prc152' }
+      expect(await applySkilltreeRevocations(db, env, ids.admin!, [pick], revokedLms, now)).toMatchObject({ revoked: 1 })
+      expect(await lmsRows()).toHaveLength(0)
+      announced.length = 0
+      await runSkilltreeMilestones(db, env, fetcher, now)
+      expect(await lmsRows()).toHaveLength(1)
+      expect(rule(announced)).toHaveLength(1)
+    }
+    finally {
+      await saveRules(db, admin, before)
+      await db.delete(s.notification).where(eq(s.notification.title, 'Skilltree: Ausbildung zurückgenommen'))
+      await db.delete(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))
+      await db.delete(s.unlock).where(eq(s.unlock.roleId, lotse))
+      await db.delete(s.role).where(eq(s.role.id, lotse))
     }
   })
 
