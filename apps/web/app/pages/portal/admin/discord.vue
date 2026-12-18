@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 06.8 Discord (nur Superuser): Hauptschalter, Zugangsdaten (Server-ID, Client-ID, Bot-Token, Client-Secret,
+ * 06.8 Discord (Recht „Discord verwalten“, WUN-82): Hauptschalter, Zugangsdaten (Server-ID, Client-ID, Bot-Token, Client-Secret,
  * Freischalt-Rollen), Funktionen mit Channels und optionalem Ping, Zuordnung Rang/Laufbahn/Dienstposten/OE → Rolle,
  * Vorschau des Rollen-Abgleichs und Stand der Jobs. Token und Secret sind nur schreibbar, nie lesbar.
  */
@@ -223,7 +223,7 @@ const when = (iso: string | null) => (iso ? new Date(iso).toLocaleString('de-DE'
       v-if="error"
       class="p-6 text-ink-muted"
     >
-      Nur Superuser.
+      Nur mit „Discord verwalten“.
     </EuCard>
     <EuTabs
       v-else-if="data && form"

@@ -1,5 +1,5 @@
 /**
- * Arma-3-Gameserver (Adminpanel › Verbindungen › Gameserver, nur Superuser; Wunsch thehairy 09.12.2026).
+ * Arma-3-Gameserver (Adminpanel › Verbindungen › Gameserver, Recht „Gameserver verwalten“; Wunsch thehairy 09.12.2026).
  * Beliebig viele Server mit Adresse, Spielport, Passwort; einer ist Standard für neue Missionen und für Missionen ohne
  * eigene Wahl. Mit „Status prüfen“ fragt der Serverstatus den Server per Steam-Abfrage ab (Dienst `gs:<id>`).
  *

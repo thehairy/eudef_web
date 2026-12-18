@@ -174,7 +174,7 @@ test.describe('06.8 Discord', () => {
     await cleanup()
   })
 
-  test('ohne Superuser kein Zugriff', async ({ page }, info) => {
+  test('ohne „Discord verwalten“ kein Zugriff', async ({ page }, info) => {
     await reset('reader', info)
     await login(page, 'reader', info)
     const res = await page.request.get('/api/admin/discord')

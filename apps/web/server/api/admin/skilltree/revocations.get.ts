@@ -5,6 +5,6 @@ import { previewSkilltreeRevocations } from '../../../lib/skilltree-milestones'
  * erreicht meldet (nur zeigen; entfernt wird mit POST nach Bestätigung)
  */
 export default defineEventHandler(async (event) => {
-  await requirePermission(event, 'training.milestones')
+  await requireAnyPermission(event, ['skilltree.manage', 'training.milestones'])
   return previewSkilltreeRevocations(useDb(), useSkilltreeEnv())
 })

@@ -123,14 +123,14 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
   })
 
   it('ohne Einrichtung: nichts anzeigen, keine Anfrage möglich', async () => {
-    await saveSkilltreeSettings(db, { id: ids.admin!, isSuperuser: true }, { enabled: false, url: '', projects: [] }, KEY)
+    await saveSkilltreeSettings(db, { id: ids.admin!, permissions: ['skilltree.manage'] }, { enabled: false, url: '', projects: [] }, KEY)
     expect((await memberSkilltree(db, env, ids.muster!, { showUsername: true, isSelf: true })).enabled).toBe(false)
     await expect(requestSkilltreeLink(db, env, ids.muster!, 'muster.lms')).rejects.toBeInstanceOf(ServiceError)
   })
 
   it('Einstellungen nur Superuser; Secret verschlüsselt, bleibt bei leerem Feld', async () => {
-    await expect(saveSkilltreeSettings(db, { id: ids.trainer!, isSuperuser: false }, { enabled: true, url: '', projects: [] }, KEY)).rejects.toBeInstanceOf(ServiceError)
-    await saveSkilltreeSettings(db, { id: ids.admin!, isSuperuser: true }, {
+    await expect(saveSkilltreeSettings(db, { id: ids.trainer!, permissions: ['training.milestones'] }, { enabled: true, url: '', projects: [] }, KEY)).rejects.toBeInstanceOf(ServiceError)
+    await saveSkilltreeSettings(db, { id: ids.admin!, permissions: ['skilltree.manage'] }, {
       enabled: true, url: 'https://lms.example.invalid/', projects: [{ projectId: 'grund', name: 'Grundausbildung', areaId: null, secret: 'geheim-1' }],
     }, KEY)
     const stored = await loadStoredSkilltree(db)
@@ -138,7 +138,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     expect(stored.projects[0]!.secretBox).toMatch(/^v1:/)
     expect(JSON.stringify(stored)).not.toContain('geheim-1')
     // erneut speichern ohne Secret: bleibt
-    await saveSkilltreeSettings(db, { id: ids.admin!, isSuperuser: true }, {
+    await saveSkilltreeSettings(db, { id: ids.admin!, permissions: ['skilltree.manage'] }, {
       enabled: true, url: 'https://lms.example.invalid', projects: [{ projectId: 'grund', name: 'Grundausbildung', areaId: null }],
     }, KEY)
     const admin = await skilltreeAdminData(db, env)
@@ -162,7 +162,7 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
     const probe = await probeSkilltreeLink(db, env, ids.muster!, fetcher)
     expect(probe.projects[0]).toMatchObject({ name: 'Grundausbildung', level: 3, points: 1240 })
 
-    await confirmSkilltreeLink(db, { id: ids.trainer!, isSuperuser: false }, ids.muster!)
+    await confirmSkilltreeLink(db, { id: ids.trainer!, permissions: ['training.milestones'] }, ids.muster!)
     const res = await memberSkilltree(db, env, ids.muster!, { showUsername: true, isSelf: true }, fetcher)
     expect(res).toMatchObject({ state: 'linked', username: 'muster.lms', error: null })
     if (!res.enabled) throw new Error('unerwartet')

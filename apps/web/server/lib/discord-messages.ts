@@ -1,5 +1,5 @@
 /**
- * Alle Discord-Nachrichten des Portals (Adminpanel → Discord → Nachrichten, nur Superuser): je Nachricht an/aus, Format
+ * Alle Discord-Nachrichten des Portals (Adminpanel → Discord → Nachrichten, Recht „Discord verwalten“): je Nachricht an/aus, Format
  * (normal oder Components V2), Vorlage mit Platzhaltern und bei personenbezogenen das Ziel. Gespeichert in `setting`
  * unter 'discord.messages' als { version: 2, messages }. Katalog und reine Regeln: @eudef/domain (discord-catalog.ts).
  */

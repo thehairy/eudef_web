@@ -79,12 +79,12 @@ export const ADMIN_AREAS = [
   { key: 'anwaerter', group: 'personal', label: 'Anwärter', permission: 'aar.candidate.decide', also: ['candidate.mentor', 'ranks.edit'] },
   /* WUN-51: allgemeine Wünsche an den Clan (Wunschwand), Eingang und Einstellungen */
   { key: 'wunschwand', group: 'personal', label: 'Wunschwand', permission: 'wishes.clan' },
-  { key: 'discord', group: 'verbindungen', label: 'Discord', superuser: true },
+  { key: 'discord', group: 'verbindungen', label: 'Discord', permission: 'discord.manage' },
   { key: 'teamspeak', group: 'verbindungen', label: 'TeamSpeak', permission: 'teamspeak.manage' },
-  /* Anfragen bestätigen alle mit „Meilensteine vergeben“, Adresse und Secrets nur Superuser */
+  /* WUN-82: je Verbindung ein eigenes Recht, das die ganze Seite samt Zugangsdaten verwaltet. Skilltree-Verknüpfungen bestätigen auch alle mit „Meilensteine vergeben“ */
   /* Arma-3-Server mit Adresse und Passwort (Wunsch thehairy 09.12.2026), Auswahl je Mission */
-  { key: 'gameserver', group: 'verbindungen', label: 'Gameserver', superuser: true },
-  { key: 'skilltree', group: 'verbindungen', label: 'Skilltree', permission: 'training.milestones' },
+  { key: 'gameserver', group: 'verbindungen', label: 'Gameserver', permission: 'gameserver.manage' },
+  { key: 'skilltree', group: 'verbindungen', label: 'Skilltree', permission: 'skilltree.manage', also: ['training.milestones'] },
   /* Meldungen schreiben alle mit „Serverstatus: Meldungen schreiben“, Prüfungen und Discord nur Superuser */
   { key: 'status', group: 'verbindungen', label: 'Status', permission: 'status.manage' },
   { key: 'rechte', group: 'portal', label: 'Rechte', superuser: true },

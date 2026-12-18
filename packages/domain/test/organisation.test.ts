@@ -43,7 +43,8 @@ describe('Superuser (AD-02)', () => {
 
 describe('Adminpanel (NV-04, NV-05)', () => {
   it('Rechte nur für Superuser; „Adminpanel“ führt zur ersten erlaubten Seite', () => {
-    expect(adminHome([], true)).toBe('discord')
+    expect(adminHome(['discord.manage'], false)).toBe('discord')
+    expect(adminHome([], true)).toBe('rechte')
     expect(adminHome(['slots.templates'], true)).toBe('slotvorlagen')
     expect(adminHome(['org.edit'], false)).toBe('organisation')
     expect(adminHome(['ranks.edit', 'org.edit'], false)).toBe('organisation')
@@ -51,20 +52,25 @@ describe('Adminpanel (NV-04, NV-05)', () => {
     expect(adminAreas(['org.edit'], false).map(a => a.key)).toEqual(['organisation'])
     expect(adminAreas(['slots.templates'], false).map(a => a.key)).toEqual(['slotvorlagen', 'presets', 'begrenzungen', 'briefing-vorlagen', 'rollen'])
     expect(adminAreas(['teamspeak.manage'], false).map(a => a.key)).toEqual(['teamspeak'])
+    // WUN-82: je Verbindung ein eigenes Recht; Skilltree auch mit „Meilensteine vergeben“
+    expect(adminAreas(['gameserver.manage'], false).map(a => a.key)).toEqual(['gameserver'])
+    expect(adminAreas(['skilltree.manage'], false).map(a => a.key)).toEqual(['skilltree'])
+    expect(adminAreas(['training.milestones'], false).map(a => a.key)).toEqual(['skilltree'])
   })
 
   it('Bereiche: Missionen, Rollen & Bereiche, Personal, Verbindungen, Portal; ein Bereich führt zu seiner ersten erlaubten Seite', () => {
     expect(ADMIN_GROUPS.map(g => g.key)).toEqual(['missionen', 'rollen', 'personal', 'verbindungen', 'portal', 'shop'])
     expect(adminGroupOf('rollen')).toBe('rollen')
     expect(adminHome(['slots.templates'], false, 'rollen')).toBe('rollen')
-    expect(adminHome([], true, 'verbindungen')).toBe('discord')
+    expect(adminHome(['discord.manage'], false, 'verbindungen')).toBe('discord')
+    expect(adminHome(['gameserver.manage'], false, 'verbindungen')).toBe('gameserver')
     expect(adminHome(['teamspeak.manage'], false, 'verbindungen')).toBe('teamspeak')
     expect(adminHome(['teamspeak.manage'], false, 'portal')).toBeNull()
     expect(adminHome([], true, 'portal')).toBe('rechte')
     expect(adminGroupOf('briefing-vorlagen')).toBe('missionen')
     expect(adminGroupOf('discord')).toBe('verbindungen')
     expect(adminGroupOf('gibtsnicht')).toBeNull()
-    expect(adminGroupPermissions('verbindungen')).toEqual(['teamspeak.manage', 'training.milestones', 'status.manage'])
+    expect(adminGroupPermissions('verbindungen')).toEqual(['discord.manage', 'teamspeak.manage', 'gameserver.manage', 'skilltree.manage', 'training.milestones', 'status.manage'])
     expect(adminGroupPermissions('missionen')).toEqual(['slots.templates', 'aar.questions', 'catalog.edit', 'arsenal.view', 'arsenal.edit', 'mission.manage'])
     // jede Seite gehört zu genau einem bekannten Bereich
     for (const a of ADMIN_AREAS) expect(ADMIN_GROUPS.map(g => g.key)).toContain(a.group)

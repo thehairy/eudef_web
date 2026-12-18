@@ -57,14 +57,24 @@ describe('Rechte an den API-Routen', () => {
     expect(post.src.indexOf('requireAnyPermission(')).toBeLessThan(post.src.indexOf('readValidatedBody('))
   })
 
-  it('06.8 Discord (Zugangsdaten, Hauptschalter, Zuordnungen) nur für Superuser', () => {
-    const under = routes.filter(r => r.path.startsWith('admin/discord/'))
-    expect(under.length).toBeGreaterThanOrEqual(4)
-    for (const r of under) {
-      expect(r.src, r.path).toContain('await requireSuperuser(event)')
-      const body = r.src.indexOf('readValidatedBody(')
-      if (body >= 0) expect(r.src.indexOf('requireSuperuser('), r.path).toBeLessThan(body)
+  it('WUN-82: je Verbindung ein eigenes Recht für die ganze Seite samt Zugangsdaten', () => {
+    for (const [key, prefix] of [['discord.manage', 'admin/discord/'], ['gameserver.manage', 'admin/gameservers/']] as const) {
+      const under = routes.filter(r => r.path.startsWith(prefix)).map(r => r.path).sort()
+      expect(under.length).toBeGreaterThanOrEqual(4)
+      expect(guarded(key).filter(p => p.startsWith(prefix))).toEqual(under)
     }
+    for (const r of routes.filter(r => /^admin\/(discord|gameservers|teamspeak|skilltree)\//.test(r.path))) {
+      expect(r.src, r.path).not.toContain('requireSuperuser(')
+      expect(r.src, r.path).not.toContain('isSuperuser) throw')
+      const body = r.src.indexOf('readValidatedBody(')
+      const guard = Math.max(r.src.indexOf('requirePermission('), r.src.indexOf('requireAnyPermission('))
+      expect(guard, r.path).toBeGreaterThanOrEqual(0)
+      if (body >= 0) expect(guard, r.path).toBeLessThan(body)
+    }
+    // Einrichten und Testen nur mit „Skilltree verwalten“, Verknüpfungen auch mit „Meilensteine vergeben“
+    for (const f of ['settings.post.ts', 'test.post.ts', 'report-test.post.ts']) expect(guarded('skilltree.manage'), f).toContain(`admin/skilltree/${f}`)
+    const links = routes.filter(r => r.path.startsWith('admin/skilltree/links/'))
+    for (const r of links) expect(r.src, r.path).toContain(`requireAnyPermission(event, ['skilltree.manage', 'training.milestones'])`)
   })
 
   it('Arsenal: Lesen mit ansehen oder bearbeiten, Schreiben mit bearbeiten, Einrichten, Einstellungen, Import und Umstellung nur Superuser', () => {

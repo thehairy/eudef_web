@@ -15,9 +15,9 @@ const Body = z.object({
   config: MessagesInput.shape.messages.shape['mission.intro'],
 })
 
-/** Discord → Nachrichten: aktuellen Entwurf einer Nachricht mit Beispielwerten in einen Channel senden (Test, nur Superuser) */
+/** Discord → Nachrichten: aktuellen Entwurf einer Nachricht mit Beispielwerten in einen Channel senden (Test) */
 export default defineEventHandler(async (event) => {
-  await requireSuperuser(event)
+  await requirePermission(event, 'discord.manage')
   const raw = await readBody(event)
   const rt = await useDiscordRuntime()
   return runService(async () => {

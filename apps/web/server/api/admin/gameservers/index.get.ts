@@ -3,9 +3,9 @@ import { schema as s } from '@eudef/db'
 import { ensureLegacyGameserver, listGameservers } from '../../../lib/gameservers'
 import { loadStatusSettings } from '../../../lib/status/settings'
 
-/** Adminpanel › Verbindungen › Gameserver (nur Superuser): alle Server samt Passwort und letztem Prüfstand */
+/** Adminpanel › Verbindungen › Gameserver: alle Server samt Passwort und letztem Prüfstand */
 export default defineEventHandler(async (event) => {
-  await requireSuperuser(event)
+  await requirePermission(event, 'gameserver.manage')
   setHeader(event, 'cache-control', 'no-store')
   const db = useDb()
   await ensureLegacyGameserver(db, useStatusEnv())

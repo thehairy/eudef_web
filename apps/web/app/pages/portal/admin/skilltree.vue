@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /*
  * Adminpanel › Verbindungen › Skilltree (LMS): Stufe 1 der Anbindung.
- * Superuser richten Adresse und Projekte mit Client-Secret ein. Alle mit „Meilensteine vergeben“ bestätigen die
+ * „Skilltree verwalten“ richtet Adresse und Projekte mit Client-Secret ein (WUN-82). Auch alle mit „Meilensteine vergeben“ bestätigen die
  * Verknüpfungsanfragen der Mitglieder (Konto › Skilltree) und können Verknüpfungen lösen.
  */
 import { apiError, fmtDay, fmtWhen } from '~/utils/format'
@@ -32,7 +32,7 @@ async function call<T>(key: string, fn: () => Promise<T>, ok?: (r: T) => string 
   }
 }
 
-/* Einstellungen (nur Superuser) */
+/* Einstellungen (nur mit „Skilltree verwalten“) */
 interface ProjectRow { projectId: string, name: string, areaId: number | null, secret: string, clearSecret: boolean, secretState: 'stored' | 'unreadable' | 'missing' }
 const form = reactive<{ enabled: boolean, url: string, projects: ProjectRow[] }>({ enabled: false, url: '', projects: [] })
 watch(() => data.value?.settings, (st) => {
@@ -367,7 +367,7 @@ const testOk = computed(() => !!testResult.value?.projects.length && testResult.
             class="m-0 text-[13px] text-ink-muted"
           >
             Adresse: {{ form.url || '–' }} · Projekte: {{ projectNames || 'keine' }}.
-            Einrichten kann die Anbindung nur ein Superuser.
+            Einrichten kann die Anbindung nur, wer „Skilltree verwalten“ hat.
           </p>
 
           <div

@@ -13,11 +13,10 @@ const Body = z.object({
   })).max(50),
 })
 
-/** Skilltree: Adresse, An/Aus und Projekte mit Client-Secret – nur Superuser */
+/** Skilltree: Adresse, An/Aus und Projekte mit Client-Secret */
 export default defineEventHandler(async (event) => {
-  const auth = await requirePermission(event, 'training.milestones')
-  if (!auth.card.isSuperuser) throw createError({ statusCode: 403, statusMessage: 'Nur für Superuser' })
+  const auth = await requirePermission(event, 'skilltree.manage')
   const body = await readValidatedBody(event, Body.parse)
-  await runService(() => saveSkilltreeSettings(useDb(), { id: auth.memberId, isSuperuser: true }, body, useSkilltreeEnv().secretKey))
+  await runService(() => saveSkilltreeSettings(useDb(), { id: auth.memberId, permissions: auth.permissions }, body, useSkilltreeEnv().secretKey))
   return { ok: true }
 })
