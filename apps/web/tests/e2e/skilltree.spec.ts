@@ -268,6 +268,31 @@ test.describe('Skilltree-Anbindung', () => {
     await shot(admin, '8-skilltree-meldung')
     await area.getByTestId('tc-reports-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 0 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
+    // Rücknahme im Skilltree (18.12.2026): „Jetzt abgleichen“ zeigt weggefallene Skills, entfernt erst nach Bestätigung
+    const mock = `http://127.0.0.1:${MOCK_PORT}/skilltree-mock/revoke?user=${encodeURIComponent(username)}&skill=sitrep`
+    expect((await admin.request.post(`${mock}&on=1`)).ok()).toBe(true)
+    try {
+      await admin.goto('/portal/admin/skilltree')
+      await admin.getByTestId('st-sync').click()
+      const rv = admin.getByTestId('st-revoke-preview')
+      const item = rv.getByTestId('st-revoke-item').filter({ hasText: 'SITREP' })
+      await expect(item).toContainText(who('learner', info).callsign)
+      await expect(item).toContainText(`Meilenstein „${ms}“ wieder offen`)
+      await expect(item.getByRole('checkbox')).toBeChecked()
+      await admin.getByTestId('st-revoke-apply').click()
+      await expect(admin.getByTestId('st-revoke-confirm')).toBeVisible()
+      await rv.scrollIntoViewIfNeeded()
+      await shot(admin, '10-ruecknahme-bestaetigen')
+      await admin.getByTestId('st-revoke-confirm').click()
+      await expect(admin.locator('[data-slot="title"]', { hasText: /^[1-9]\d* Eintrag\/Einträge entfernt\./ })).toBeVisible()
+      await expect(rv.getByTestId('st-revoke-item').filter({ hasText: 'SITREP' })).toHaveCount(0)
+      // Meilenstein wieder offen, mit Glocke an den Lernenden
+      await learner.goto('/portal/profil?tab=ausb')
+      await expect(learner.getByTestId('training-milestone').filter({ hasText: ms })).not.toContainText('erreicht 20.11.2026')
+    }
+    finally {
+      await admin.request.post(`${mock}&on=0`)
+    }
     {
       const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
       try {
