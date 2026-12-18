@@ -20,27 +20,30 @@ function blockName(b: BriefingBlock): string {
   return own && own !== spec ? `${spec} „${own.slice(0, 40)}“` : spec
 }
 
-const vehicleKey = (v: BriefingVehicle) => (v.vid != null ? `#${v.vid}` : `t:${v.name.trim().toLowerCase()}`)
-const vehicleLabel = (v: BriefingVehicle) => `${v.name.trim() || 'Fahrzeug'}${v.count > 1 ? ` (${v.count}×)` : ''}`
+/** Katalog-Namen je Fahrzeug-ID: Katalog-Fahrzeuge tragen im Briefing oft keinen eigenen Namen */
+export type VehicleNames = ReadonlyMap<number, string>
+const vehicleKey = (v: BriefingVehicle) => (v.vid != null ? `#${v.vid}` : `t:${(v.name ?? '').trim().toLowerCase()}`)
+const vehicleName = (v: BriefingVehicle, names?: VehicleNames) => (v.name ?? '').trim() || (v.vid != null ? names?.get(v.vid) : '') || 'Fahrzeug'
+const vehicleLabel = (v: BriefingVehicle, names?: VehicleNames) => `${vehicleName(v, names)}${v.count > 1 ? ` (${v.count}×)` : ''}`
 
 /** Fahrzeuge eines Bausteins vergleichen; Gleichnamige werden der Reihe nach einander zugeordnet */
-export function vehicleChangeItems(before: readonly BriefingVehicle[], after: readonly BriefingVehicle[]): string[] {
+export function vehicleChangeItems(before: readonly BriefingVehicle[], after: readonly BriefingVehicle[], names?: VehicleNames): string[] {
   const out: string[] = []
   const rest = [...before]
   for (const v of after) {
     const i = rest.findIndex(o => vehicleKey(o) === vehicleKey(v))
     if (i < 0) {
-      out.push(`Fahrzeug hinzugefügt: ${vehicleLabel(v)}`)
+      out.push(`Fahrzeug hinzugefügt: ${vehicleLabel(v, names)}`)
       continue
     }
     const o = rest.splice(i, 1)[0]!
-    const name = v.name.trim() || 'Fahrzeug'
+    const name = vehicleName(v, names)
     if (o.count !== v.count) out.push(`${name}: Anzahl ${o.count} → ${v.count}`)
     if (!same(o.arms, v.arms)) out.push(v.arms ? `${name}: Bewaffnung angepasst` : `${name}: Bewaffnung auf Standard zurückgesetzt`)
     if (o.assign !== v.assign) out.push(`${name}: Zuteilung geändert`)
     if ((o.note ?? '').trim() !== (v.note ?? '').trim()) out.push(`${name}: Hinweis geändert`)
   }
-  for (const o of rest) out.push(`Fahrzeug entfernt: ${vehicleLabel(o)}`)
+  for (const o of rest) out.push(`Fahrzeug entfernt: ${vehicleLabel(o, names)}`)
   return out
 }
 
@@ -51,20 +54,20 @@ function blockBody(b: BriefingBlock) {
 }
 const vehiclesOf = (b: BriefingBlock) => (b.d.vehicles ?? []).map(({ std: _s, ...v }) => v)
 
-function blockChangeItems(before: readonly BriefingBlock[], after: readonly BriefingBlock[]): string[] {
+function blockChangeItems(before: readonly BriefingBlock[], after: readonly BriefingBlock[], names?: VehicleNames): string[] {
   const out: string[] = []
   const old = new Map(before.map(b => [b.id, b]))
   for (const b of after) {
     const o = old.get(b.id)
     if (!o) {
       out.push(`Baustein hinzugefügt: ${blockName(b)}`)
-      out.push(...vehicleChangeItems([], vehiclesOf(b)))
+      out.push(...vehicleChangeItems([], vehiclesOf(b), names))
       continue
     }
     old.delete(b.id)
     if (o.on !== b.on) out.push(`${blockName(b)} ${b.on ? 'eingeblendet' : 'ausgeblendet'}`)
     if (!same(blockBody(o), blockBody(b))) out.push(`${blockName(b)} geändert`)
-    out.push(...vehicleChangeItems(vehiclesOf(o), vehiclesOf(b)))
+    out.push(...vehicleChangeItems(vehiclesOf(o), vehiclesOf(b), names))
   }
   for (const o of old.values()) out.push(`Baustein entfernt: ${blockName(o)}${o.d.vehicles?.length ? ` (mit ${o.d.vehicles.length} Fahrzeug${o.d.vehicles.length === 1 ? '' : 'en'})` : ''}`)
   const ids = (l: readonly BriefingBlock[], keep: ReadonlySet<string>) => l.map(b => b.id).filter(id => keep.has(id))
@@ -84,11 +87,11 @@ function legacyChangeItems(before: Briefing, after: Briefing): string[] {
   return out
 }
 
-/** Änderungen zwischen zwei Briefing-Ständen; `before` = null: erstes Speichern */
-export function briefingChangeItems(before: Briefing | null, after: Briefing): string[] {
+/** Änderungen zwischen zwei Briefing-Ständen; `before` = null: erstes Speichern; `names` = Katalog-Namen der Fahrzeuge */
+export function briefingChangeItems(before: Briefing | null, after: Briefing, names?: VehicleNames): string[] {
   let out: string[]
   if (!before) out = []
-  else if (before.blocks && after.blocks) out = blockChangeItems(before.blocks, after.blocks)
+  else if (before.blocks && after.blocks) out = blockChangeItems(before.blocks, after.blocks, names)
   else if (!before.blocks && after.blocks) out = ['Briefing in den Baukasten übernommen']
   else out = legacyChangeItems(before, after)
   if (!same(before?.map ?? null, after.map ?? null) && (before?.map?.view || after.map?.view)) out.push('Lagekarte geändert')

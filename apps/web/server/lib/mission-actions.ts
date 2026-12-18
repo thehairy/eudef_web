@@ -1092,7 +1092,10 @@ export async function saveBriefing(db: Database, v: Viewer, missionId: number, d
     await c.tx.insert(s.briefing).values({ missionId, data: b as unknown as Record<string, unknown>, updatedById: v.id })
       .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })
     const reason = cleanBriefingReason(opts.reason)
-    const items = briefingChangeItems(cur ? normalizeBriefing(cur.data) : null, b)
+    const prev = cur ? normalizeBriefing(cur.data) : null
+    const vids = [...new Set([prev, b].flatMap(x => x?.blocks ?? []).flatMap(bl => bl.d.vehicles ?? []).map(x => x.vid).filter((x): x is number => x != null))]
+    const vnames = new Map(vids.length ? (await c.tx.select({ id: s.catalogVehicle.id, name: s.catalogVehicle.name }).from(s.catalogVehicle).where(inArray(s.catalogVehicle.id, vids))).map(r => [r.id, r.name] as const) : [])
+    const items = briefingChangeItems(prev, b, vnames)
     await missionLog(c, 'briefing', `${v.callsign} hat das Briefing ${cur ? 'aktualisiert' : 'angelegt'}${reason ? ` – Grund: „${reason}“` : '.'}`, v.id, items.length ? items : null)
     const head = c.st.zeusIds[0] ?? c.st.m.builderId
     if (cur && head && head !== v.id && (reason || items.length)) {

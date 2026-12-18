@@ -17,6 +17,11 @@ describe('Änderungen am Briefing (FED-15)', () => {
     ])
   })
 
+  it('nimmt Katalog-Namen, wenn das Fahrzeug im Briefing keinen eigenen trägt', () => {
+    expect(vehicleChangeItems([veh('', { vid: 7, count: 2 })], [], new Map([[7, 'Leopard 2']]))).toEqual(['Fahrzeug entfernt: Leopard 2 (2×)'])
+    expect(vehicleChangeItems([veh('', { vid: 8 })], [])).toEqual(['Fahrzeug entfernt: Fahrzeug'])
+  })
+
   it('vergleicht Bausteine nach ID und meldet Fahrzeuge einzeln statt „geändert“', () => {
     const before = { blocks: [block('a', 'auftrag', { text: 'Alt' }), block('b', 'fahrzeuge', { vehicles: [veh('Boxer', { vid: 3, count: 2 })] }), block('c', 'hinweis', { title: 'Wetter', text: 'x' })] }
     const after = { blocks: [block('a', 'auftrag', { text: 'Neu' }), block('b', 'fahrzeuge', { vehicles: [] }), block('d', 'trenner')] }
