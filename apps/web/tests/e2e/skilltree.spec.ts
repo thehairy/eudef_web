@@ -241,6 +241,25 @@ test.describe('Skilltree-Anbindung', () => {
     await expect(got.getByTestId('training-milestone-lms')).toBeVisible()
     await got.scrollIntoViewIfNeeded()
     await shot(learner, '7-profil-meilenstein')
+    // BUG-31: Verbindungen › Skilltree – „Skills prüfen“ fragt sofort ab und zeigt den Stand je Skill; „Jetzt abgleichen“ für alle
+    {
+      const mentor = await browser.newPage()
+      await login(mentor, 'lmsmentor', info)
+      await mentor.goto('/portal/admin/skilltree')
+      const linkRow = mentor.getByTestId('st-link-row').filter({ hasText: who('learner', info).callsign })
+      await linkRow.getByTestId('st-check-btn').click()
+      const result = mentor.getByTestId('st-check')
+      await expect(result.getByTestId('st-check-summary')).toContainText('0 neu eingetragen')
+      const sitrep = result.getByTestId('st-check-item').filter({ hasText: 'SITREP' })
+      await expect(sitrep).toContainText(`Meilenstein „${ms}“`)
+      await expect(sitrep.getByTestId('st-check-lms')).toHaveText(/erreicht/i)
+      await expect(sitrep.getByTestId('st-check-stored')).toHaveText(/seit 20\.11\.2026/i)
+      await result.scrollIntoViewIfNeeded()
+      await shot(mentor, '7c-skills-pruefen')
+      await mentor.getByTestId('st-sync').click()
+      await expect(mentor.locator('[data-slot="title"]', { hasText: /^Abgleich fertig: \d+ Meilenstein/ })).toBeVisible()
+      await mentor.close()
+    }
     // Phase 4: jetzt erfüllt der Lernende die Meldung → einmal ins LMS (Attrappe verlangt XSRF wie 5.0)
     await area.getByTestId('tc-reports-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 1 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
@@ -249,6 +268,31 @@ test.describe('Skilltree-Anbindung', () => {
     await shot(admin, '8-skilltree-meldung')
     await area.getByTestId('tc-reports-sync').click()
     await expect(admin.locator('[data-slot="title"]', { hasText: 'Fertig: 0 gemeldet, 0 zur Genehmigung.' })).toBeVisible()
+    // Rücknahme im Skilltree (18.12.2026): „Jetzt abgleichen“ zeigt weggefallene Skills, entfernt erst nach Bestätigung
+    const mock = `http://127.0.0.1:${MOCK_PORT}/skilltree-mock/revoke?user=${encodeURIComponent(username)}&skill=sitrep`
+    expect((await admin.request.post(`${mock}&on=1`)).ok()).toBe(true)
+    try {
+      await admin.goto('/portal/admin/skilltree')
+      await admin.getByTestId('st-sync').click()
+      const rv = admin.getByTestId('st-revoke-preview')
+      const item = rv.getByTestId('st-revoke-item').filter({ hasText: 'SITREP' })
+      await expect(item).toContainText(who('learner', info).callsign)
+      await expect(item).toContainText(`Meilenstein „${ms}“ wieder offen`)
+      await expect(item.getByRole('checkbox')).toBeChecked()
+      await admin.getByTestId('st-revoke-apply').click()
+      await expect(admin.getByTestId('st-revoke-confirm')).toBeVisible()
+      await rv.scrollIntoViewIfNeeded()
+      await shot(admin, '10-ruecknahme-bestaetigen')
+      await admin.getByTestId('st-revoke-confirm').click()
+      await expect(admin.locator('[data-slot="title"]', { hasText: /^[1-9]\d* Eintrag\/Einträge entfernt\./ })).toBeVisible()
+      await expect(rv.getByTestId('st-revoke-item').filter({ hasText: 'SITREP' })).toHaveCount(0)
+      // Meilenstein wieder offen, mit Glocke an den Lernenden
+      await learner.goto('/portal/profil?tab=ausb')
+      await expect(learner.getByTestId('training-milestone').filter({ hasText: ms })).not.toContainText('erreicht 20.11.2026')
+    }
+    finally {
+      await admin.request.post(`${mock}&on=0`)
+    }
     {
       const { db, pool } = openDb((process.env.DATABASE_URL ?? process.env.NUXT_DATABASE_URL)!)
       try {

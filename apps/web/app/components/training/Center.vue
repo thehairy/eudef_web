@@ -6,6 +6,7 @@
  */
 import { type RuleCondition, unlockRuleText, type UnlockCode } from '@eudef/domain'
 import { apiError } from '~/utils/format'
+import { type SkilltreeSyncResult, syncText } from '~/utils/skilltree-sync'
 
 interface Area { id: number, code: string, name: string, color: string }
 interface Role { id: number, name: string, areaId: number, disabled: boolean, baseUnlock: boolean, lockedAll: boolean }
@@ -188,13 +189,13 @@ const syncing = ref(false)
 async function syncLms() {
   syncing.value = true
   try {
-    const res = await $fetch<{ status: 'ok' | 'locked' | 'error', error?: string, result?: { checked: number, errors: number, awarded: number, granted: number } | null }>('/api/admin/skilltree/milestones/sync', { method: 'POST' })
+    const res = await $fetch<{ status: 'ok' | 'locked' | 'error', error?: string, result?: SkilltreeSyncResult | null }>('/api/admin/skilltree/milestones/sync', { method: 'POST' })
     if (res.status === 'locked') toast.add({ title: 'Der Abgleich läuft gerade schon.', color: 'warning' })
     else if (res.status === 'error') toast.add({ title: 'Abgleich mit dem Skilltree fehlgeschlagen.', color: 'error' })
     else {
       const r = res.result
       toast.add({
-        title: r ? `Abgleich fertig: ${r.awarded} Meilenstein(e) abgehakt${r.granted ? `, ${r.granted} Freigabe(n)` : ''}.${r.errors ? ` ${r.errors} Konto/Konten nicht abrufbar.` : ''}` : 'Skilltree ist nicht eingerichtet.',
+        title: r ? syncText(r) : 'Skilltree ist nicht eingerichtet.',
         color: r?.errors ? 'warning' : 'success',
       })
       await refresh()

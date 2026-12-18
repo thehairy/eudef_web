@@ -604,6 +604,8 @@ export async function missionPage(db: Db, missionId: number, v: ViewerInfo, now 
       /** Funkplan aus der Slotliste (neue Missionen); null = alte Mission, Funk steht in `nets` */
       radio: plan ? await radioView(db, st, plan, radioList ?? { nets: [] }, devices, { manage, memberId: v.memberId, myKey, nameOf }) : null,
       updatedAt: brief?.updatedAt ?? null,
+      /** Letzte Briefing-Änderung mit Grund und Änderungen (FED-15), nur für die Leitung */
+      lastChange: manage ? (l => (l ? { at: l.at, text: l.text, items: l.items ?? [] } : null))(mlog.find(l => l.kind === 'briefing')) : null,
       /** Lagekarte / Operationsskizze (ME-33) */
       attachments: (await listAttachments(db, missionId)).filter(a => !hiddenRefs.has(a.ref)),
       /** Baustein-Arten, die der Betrachter nicht sieht (Seitenspalte zeigt Kette/Karte dann auch nicht) */

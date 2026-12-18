@@ -258,14 +258,14 @@ export async function memberTraining(db: Db, memberId: number, canEdit: boolean)
         ? 'granted' as const
         : raw === 'N' ? 'blocked' as const : unlockRank(raw) >= need ? 'have' as const : 'open' as const
     /* `or` = ODER zur vorigen Bedingung (UND bindet stärker); der Rollen-/Rang-Teil gilt immer zusätzlich (UND) */
-    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | 'x' | null, or: boolean, base: boolean }[] = []
+    const parts: { text: string, have: number | null, need: number | null, met: boolean, unit: 'h' | 'x' | null, or: boolean, base: boolean, lms?: boolean }[] = []
     if (r.ifRoleId !== null || r.rankIds?.length) {
       parts.push({ text: unlockConditionText({ ...r, conditions: [] }, labels), have: null, need: null, met: ruleBaseMet(ctx, r), unit: null, or: false, base: true })
     }
     for (const [ci, c] of (r.conditions ?? []).entries()) {
       const x = conditionProgress(c, p)
       const yesNo = c.kind === 'milestone' || c.kind === 'lms' || c.kind === 'roleUnlock'
-      parts.push({ text: ruleConditionText(c, labels), have: yesNo ? null : x.have, need: yesNo ? null : x.need, met: ruleConditionMet(ctx, c, p), unit: yesNo ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false })
+      parts.push({ text: ruleConditionText(c, labels), have: yesNo ? null : x.have, need: yesNo ? null : x.need, met: ruleConditionMet(ctx, c, p), unit: yesNo ? null : c.kind === 'roleEvents' || c.kind === 'areaEvents' ? 'x' : 'h', or: ci > 0 && !!c.or, base: false, ...(c.kind === 'lms' ? { lms: true } : {}) })
     }
     return {
       ruleId: r.id,
@@ -417,6 +417,61 @@ export async function awardSkilltreeMilestones(db: Database, awards: { memberId:
   }
   const granted = touched.size ? await applyTrainingGrants(db, { memberIds: [...touched] }, now) : 0
   return { awarded, members: touched.size, granted }
+}
+
+/**
+ * Vom LMS zurückgenommene Skills/Abzeichen austragen (Rücknahme-Prüfung, Entscheidung thehairy 18.12.2026): Merker für Freigabe-Regeln löschen, vom Skilltree abgehakte Meilensteine wieder öffnen (Akteneintrag
+ * „Meilenstein zurückgenommen“). Fest vergebene Freigaben bleiben wie beim Stundenabzug; live berechnete „Regel“-Stufen
+ * fallen damit von selbst weg. Je Mitglied eine Glocke.
+ */
+export async function revokeLmsItems(db: Database, list: { memberId: number, projectId: string, kind: 'badge' | 'skill', ref: string, name: string, rule: boolean, milestoneIds: number[] }[], now = new Date(), actorId: number | null = null) {
+  const byMember = new Map<number, string[]>()
+  let revoked = 0
+  for (const r of list) {
+    const label = `${r.kind === 'badge' ? 'Abzeichen' : 'Skill'} „${r.name}“`
+    let changed = false
+    if (r.rule) {
+      const res = await db.delete(s.memberLmsAchievement).where(and(eq(s.memberLmsAchievement.memberId, r.memberId), eq(s.memberLmsAchievement.lmsProjectId, r.projectId), eq(s.memberLmsAchievement.lmsKind, r.kind), eq(s.memberLmsAchievement.lmsRef, r.ref)))
+      if (res[0].affectedRows) {
+        changed = true
+        await db.insert(s.auditLog).values({ actorId, action: 'training.lmsRevoked', entity: 'member', entityId: String(r.memberId), data: { projectId: r.projectId, kind: r.kind, ref: r.ref, name: r.name } })
+      }
+    }
+    for (const milestoneId of r.milestoneIds) {
+      const m = await milestoneLabel(db, milestoneId)
+      if (!m) continue
+      const done = await db.transaction(async (tx) => {
+        const [cur] = await tx.select().from(s.memberMilestone).where(and(eq(s.memberMilestone.memberId, r.memberId), eq(s.memberMilestone.milestoneId, milestoneId))).for('update')
+        if (!cur || cur.byId !== null) return false
+        await writeMilestone(tx, {
+          memberId: r.memberId,
+          milestoneId,
+          label: m.label,
+          name: m.name,
+          achieved: false,
+          day: berlinDate(now),
+          note: `Skilltree: ${label} nicht mehr erreicht`.slice(0, 512),
+          by: { id: actorId, name: actorId ? '' : 'Skilltree' },
+          action: 'training.milestoneLmsRevoked',
+        }, now)
+        return true
+      })
+      if (done) changed = true
+    }
+    if (!changed) continue
+    revoked++
+    let names = byMember.get(r.memberId)
+    if (!names) byMember.set(r.memberId, names = [])
+    names.push(label)
+  }
+  for (const [memberId, names] of byMember) {
+    await notifyMembers(db, [memberId], {
+      title: 'Skilltree: Ausbildung zurückgenommen',
+      body: `Der Skilltree meldet ${names.join(', ')} nicht mehr als erreicht. Im Portal gilt das wieder als offen; schon fest vergebene Slotfreigaben bleiben.`,
+      link: '/portal/profil?tab=ausb',
+    }, now)
+  }
+  return { revoked, members: byMember.size }
 }
 
 /**

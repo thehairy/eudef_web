@@ -175,6 +175,7 @@ async function toggleActive(q: Q) {
       data-testid="admin-aar-questions"
     >
       <EventCreditSettings />
+      <EventAnonymitySettings />
       <p class="m-0 max-w-275 text-[14px] text-ink-soft">
         Diese Fragen bilden den Feedbackbogen, den Teilnehmer und Zeus nach dem AAR ausfüllen. Über Bedingungen legst du
         fest, bei welchen Events und für wen eine Frage erscheint. Fragen mit Antworten lassen sich nicht löschen, nur

@@ -6,10 +6,10 @@
  */
 import {
   BRIEFING_DOC_MAX_BYTES, BRIEFING_IMAGE_MAX_BYTES, type Briefing, briefingFileAccept, briefingFileType, briefingIssues, type BriefingTemplates, DEFAULT_LAYOUT_BY_TYPE, defaultBriefingTemplates, type EventType, layoutBlocks, layoutSkeleton,
-  legacyToBlocks, newBlock, openPlaceholders, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind, type BriefingBlock, type BriefingBlockType, BRIEFING_BLOCK_MAX,
+  legacyToBlocks, newBlock, openPlaceholders, BRIEFING_REASON_MAX, phasesFromTemplate, resolvePlaceholders, varMap, type VehicleKind, type BriefingBlock, type BriefingBlockType, BRIEFING_BLOCK_MAX,
 } from '@eudef/domain'
 import type { CatalogVehicleView, Snippet } from '~/components/briefing/BlockEdit.vue'
-import { apiError } from '~/utils/format'
+import { apiError, fmtWhen } from '~/utils/format'
 import { fmtBytes } from '~/utils/gallery-image'
 import type { RadioView } from '~/utils/radio'
 
@@ -25,6 +25,8 @@ const props = defineProps<{
   radio?: RadioView | null
   teams: { key: string, name: string }[]
   updatedAt: string | Date | null
+  /** Letzte Änderung mit Grund (FED-15), nur für die Leitung */
+  lastChange?: { at: string | Date, text: string, items: string[] } | null
   /** „Stand: 2nd UP“ im Kopf der Ansicht */
   stand?: string
   /** Wie viele UPs schon veröffentlicht sind (0–2) */
@@ -126,6 +128,8 @@ function editRadio() {
 /** Im Assistenten wie in der Demo einspaltig, Platzhalterliste aufklappbar */
 const varsOpen = ref(!props.draft)
 const busy = ref(false)
+/** Änderungsgrund (FED-15): steht im Missionsverlauf, der Hauptzeus bekommt ihn in die Glocke */
+const reason = ref('')
 /*
  * Briefing-Baukasten (WUN-62, Feature-Schalter briefing.builder): Bisherige Briefings öffnen als 5-Punkte-Vorlage mit
  * ihren Texten, leere mit der Standard-Vorlage des Missionstyps (Adminpanel › Briefing-Vorlagen, sonst eingebaut).
@@ -246,8 +250,9 @@ async function save() {
   try {
     // Baukasten: Further Reading kommt nur noch aus dem Baustein „Weiterführendes“
     const data = blockMode.value && edit.value ? { ...edit.value, reading: [] } : edit.value
-    await $fetch(`/api/missions/${props.missionId}/briefing`, { method: 'POST', body: { data } })
+    await $fetch(`/api/missions/${props.missionId}/briefing`, { method: 'POST', body: { data, reason: reason.value.trim() || undefined } })
     edit.value = null
+    reason.value = ''
     toast.add({ title: 'Briefing gespeichert.', color: 'success' })
     emit('saved')
   }
@@ -530,6 +535,15 @@ if (props.draft) {
                 class="text-[12px] text-ink-muted"
               >Im Briefing-Baukasten gebaut, bearbeiten nur dort.</span>
               <template v-else>
+                <EuInput
+                  v-model="reason"
+                  :maxlength="BRIEFING_REASON_MAX"
+                  placeholder="Grund der Änderung (optional)"
+                  aria-label="Grund der Änderung (optional), sieht der Hauptzeus"
+                  title="Steht im Missionsverlauf; der Hauptzeus bekommt ihn mit den Änderungen in die Glocke"
+                  class="h-8 w-[min(380px,60vw)] text-[12px]"
+                  data-testid="briefing-reason"
+                />
                 <EuButton
                   size="s"
                   variant="ghost"
@@ -546,6 +560,32 @@ if (props.draft) {
               </template>
             </span>
           </div>
+
+          <details
+            v-if="lastChange && canEdit && !edit && !draft"
+            class="rounded-sm border border-line bg-surface-200 px-3 py-2 text-[12px] text-ink-soft"
+            :class="fullRow"
+            data-testid="briefing-last-change"
+          >
+            <summary class="cursor-pointer">
+              <span class="mr-1.5 font-mono text-ink-dim">{{ fmtWhen(lastChange.at) }}</span>{{ lastChange.text }}
+              <span
+                v-if="lastChange.items.length"
+                class="text-ink-muted"
+              > · {{ lastChange.items.length }} Änderung{{ lastChange.items.length === 1 ? '' : 'en' }}</span>
+            </summary>
+            <ul
+              v-if="lastChange.items.length"
+              class="m-0 mt-1.5 pl-4"
+            >
+              <li
+                v-for="(x, n) in lastChange.items"
+                :key="n"
+              >
+                {{ x }}
+              </li>
+            </ul>
+          </details>
 
           <div
             v-if="bEdit && edit?.blocks"

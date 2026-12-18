@@ -83,6 +83,7 @@ test.describe('Event und Feedback löschen', () => {
 
     await login(page, 'curator', info)
     await page.goto(`/portal/einsaetze/${ids.op}`)
+    await page.getByTestId('feedback-results-toggle').click()
     const entries = page.getByTestId('feedback-entries')
     await expect(entries).toContainText('E2E-Gelobter')
     await entries.getByTestId('feedback-delete').click()

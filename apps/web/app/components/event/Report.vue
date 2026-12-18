@@ -40,6 +40,8 @@ const tileCls = (t: Tile) => (!t.filled
     : 'border-line bg-surface-100')
 const fmtAvg = (n: number | null | undefined) => (n == null ? '–' : n.toFixed(1).replace('.', ','))
 const toast = useToast()
+/* Auswertung standardmäßig eingeklappt (Wunsch 17.12.2026); der Kopf zeigt Abgaben und Ø Mission */
+const resultsOpen = ref(false)
 const fbDel = ref<number | null>(null)
 const fbBusy = ref(false)
 async function deleteFeedback(feedbackId: number) {
@@ -240,7 +242,11 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
       data-testid="feedback-results"
     >
       <template #head>
-        <EuLabel>FEEDBACK-AUSWERTUNG · {{ ev.feedback.results.count }} ABGEGEBEN</EuLabel>
+        <EuLabel>
+          FEEDBACK-AUSWERTUNG · {{ ev.feedback.results.count }} ABGEGEBEN<template v-if="ev.feedback.results.missionAvg != null">
+            · Ø {{ fmtAvg(ev.feedback.results.missionAvg) }}
+          </template>
+        </EuLabel>
       </template>
       <template #aside>
         <span
@@ -264,63 +270,83 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
         >
           {{ ev.feedback.required ? 'Feedback skippen' : 'Feedback wieder Pflicht' }}
         </EuButton>
+        <EuButton
+          size="s"
+          :variant="resultsOpen ? 'ghost' : 'secondary'"
+          :aria-expanded="resultsOpen"
+          data-testid="feedback-results-toggle"
+          @click="resultsOpen = !resultsOpen"
+        >
+          <EuGlyph :name="resultsOpen ? 'chevron-up' : 'chevron-down'" /> {{ resultsOpen ? 'Einklappen' : 'Aufklappen' }}
+        </EuButton>
       </template>
-      <EventFeedbackResults
-        :questions="ev.feedback.results.questions"
-        :count="ev.feedback.results.count"
-        :mission-avg="ev.feedback.results.missionAvg"
-        :outstanding="ev.feedback.results.outstanding"
-        :outstanding-count="ev.feedback.results.outstandingCount"
-      />
-      <div
-        v-if="ev.feedback.results.entries.length"
-        class="border-t border-line px-5 py-4"
-      >
-        <div data-testid="feedback-entries">
-          <EuLabel
-            as="p"
-            class="m-0 mb-2"
-          >
-            ABGABEN · SUPERUSER
-          </EuLabel>
-          <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
-            <li
-              v-for="f in ev.feedback.results.entries"
-              :key="f.id"
-              class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
+      <template v-if="resultsOpen">
+        <EuNotice
+          v-if="ev.feedback.results.commentsHidden"
+          class="mx-5 mt-4"
+          variant="info"
+          data-testid="feedback-comments-hidden"
+        >
+          Anonym: Die Kommentare erscheinen, sobald {{ ev.feedback.results.commentsHidden.minCount }} Bögen abgegeben sind
+          (noch {{ ev.feedback.results.commentsHidden.missing }}).
+        </EuNotice>
+        <EventFeedbackResults
+          :questions="ev.feedback.results.questions"
+          :count="ev.feedback.results.count"
+          :mission-avg="ev.feedback.results.missionAvg"
+          :outstanding="ev.feedback.results.outstanding"
+          :outstanding-count="ev.feedback.results.outstandingCount"
+        />
+        <div
+          v-if="ev.feedback.results.entries.length"
+          class="border-t border-line px-5 py-4"
+        >
+          <div data-testid="feedback-entries">
+            <EuLabel
+              as="p"
+              class="m-0 mb-2"
             >
-              <strong>{{ f.name }}</strong><span class="font-mono text-[12px] text-ink-muted">{{ fmtWhen(f.at) }}</span>
-              <EuButton
-                v-if="fbDel !== f.id"
-                variant="danger"
-                size="s"
-                class="ml-auto"
-                data-testid="feedback-delete"
-                @click="fbDel = f.id"
+              ABGABEN · SUPERUSER
+            </EuLabel>
+            <ul class="m-0 flex list-none flex-col gap-1.5 p-0">
+              <li
+                v-for="f in ev.feedback.results.entries"
+                :key="f.id"
+                class="flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]"
               >
-                Löschen
-              </EuButton>
-              <span
-                v-else
-                class="ml-auto flex flex-wrap items-center gap-2"
-              >
-                <span class="text-[12px] text-ink-muted">{{ ev.feedback.required ? 'Zurückgehaltene Zeit wird wieder zurückgehalten, bis neu abgegeben ist.' : '' }}</span>
+                <strong>{{ f.name }}</strong><span class="font-mono text-[12px] text-ink-muted">{{ fmtWhen(f.at) }}</span>
                 <EuButton
-                  size="s"
-                  @click="fbDel = null"
-                >Abbrechen</EuButton>
-                <EuButton
+                  v-if="fbDel !== f.id"
                   variant="danger"
                   size="s"
-                  :disabled="fbBusy"
-                  data-testid="feedback-delete-confirm"
-                  @click="deleteFeedback(f.id)"
-                >Endgültig löschen</EuButton>
-              </span>
-            </li>
-          </ul>
+                  class="ml-auto"
+                  data-testid="feedback-delete"
+                  @click="fbDel = f.id"
+                >
+                  Löschen
+                </EuButton>
+                <span
+                  v-else
+                  class="ml-auto flex flex-wrap items-center gap-2"
+                >
+                  <span class="text-[12px] text-ink-muted">{{ ev.feedback.required ? 'Zurückgehaltene Zeit wird wieder zurückgehalten, bis neu abgegeben ist.' : '' }}</span>
+                  <EuButton
+                    size="s"
+                    @click="fbDel = null"
+                  >Abbrechen</EuButton>
+                  <EuButton
+                    variant="danger"
+                    size="s"
+                    :disabled="fbBusy"
+                    data-testid="feedback-delete-confirm"
+                    @click="deleteFeedback(f.id)"
+                  >Endgültig löschen</EuButton>
+                </span>
+              </li>
+            </ul>
+          </div>
         </div>
-      </div>
+      </template>
     </EuCard>
 
     <!-- Nachbearbeitung -->

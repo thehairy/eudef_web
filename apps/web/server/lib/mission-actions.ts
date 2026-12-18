@@ -5,7 +5,7 @@
  */
 import { and, eq, inArray, isNull, lte, saveSlotList, schema as s, type Database, type StoredGroup } from '@eudef/db'
 import {
-  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors, briefingIssues, briefingReadingErrors,
+  abortHoursFor, abortHoursLabel, type AbortHours, type Assignment, autoCloseAt, overtimeMinutes, canEndEarly, checkLimits, endInstant, LIMITS_FREE_KEY, limitsAdvisory, type EventType, cloneGroups, drillLiable, editReview, freeSlotsFor, type GroupDef, groupShortName, normalizeBriefing, briefingMapErrors, briefingIssues, briefingReadingErrors, briefingChangeItems, cleanBriefingReason,
   hasUnlock, type MessageKey, normalizeCondition, normalizeGroupRadio, normalizeRadioSetting, pickRandom, reviewLogItems, slotGate, slotKey, slotsLocked, type Slotting, toBerlin,
 } from '@eudef/domain'
 import { discordIdOfMember, messageConfig, missionVarsOf, sendPersonal } from './discord-messages.ts'
@@ -15,6 +15,7 @@ import { queueSlotsOpened } from './slots-opened.ts'
 import { gateText, sanctionGateInput } from './sanctions.ts'
 import { syncSlotHolds } from './credits-sources.ts'
 import { freezeMissionArms } from './briefing-arms.ts'
+import { notifyMembers } from './notifications.ts'
 import {
   buildSlotting, canEditParticipation, canManageMission, loadMaster, loadMissionState, loadUnlockCodes, memberNames, type MissionMaster, missionPending, type MissionState,
 } from './mission-data.ts'
@@ -1069,7 +1070,11 @@ export async function closeMissionsDue(db: Database, now = new Date()): Promise<
  * ein im Baukasten gebautes Briefing lässt sich nicht mit dem alten Editor überschreiben (die Bausteine gingen sonst
  * verloren). Fehler der Prüfliste (z. B. Hauptevent ohne Auftrag) sperren das Speichern.
  */
-export async function saveBriefing(db: Database, v: Viewer, missionId: number, data: unknown, now = new Date(), opts: { builder?: boolean } = {}) {
+/**
+ * Änderungsgrund (FED-15): optional, steht mit den erkannten Änderungen im Missionsverlauf. Speichert jemand anderes
+ * als der Hauptzeus, bekommt der Hauptzeus (ohne Hauptzeus der Missionsbauer) eine Nachricht in die Glocke.
+ */
+export async function saveBriefing(db: Database, v: Viewer, missionId: number, data: unknown, now = new Date(), opts: { builder?: boolean, reason?: string } = {}) {
   return withMission(db, missionId, async (c) => {
     const may = canManageMission(c.st, { memberId: v.id, permissions: v.permissions }) || (c.st.m.status === 'ended' && v.permissions.includes('event.edit'))
     if (!may) throw new ServiceError('Briefing bearbeiten dürfen Zeus, Missionsbauer und „Alle Missionen verwalten“.', 403)
@@ -1077,10 +1082,8 @@ export async function saveBriefing(db: Database, v: Viewer, missionId: number, d
     if (mapErrors.length) throw new ServiceError(mapErrors.join(' '), 400)
     const hasBlocks = Array.isArray((data as { blocks?: unknown } | null)?.blocks)
     if (hasBlocks && !opts.builder) throw new ServiceError('Der Briefing-Baukasten ist für dich noch nicht freigeschaltet.', 403)
-    if (!hasBlocks) {
-      const [cur] = await c.tx.select({ data: s.briefing.data }).from(s.briefing).where(eq(s.briefing.missionId, missionId))
-      if (Array.isArray((cur?.data as { blocks?: unknown } | undefined)?.blocks)) throw new ServiceError('Dieses Briefing ist im Baukasten gebaut und lässt sich nur dort bearbeiten.', 409)
-    }
+    const [cur] = await c.tx.select({ data: s.briefing.data }).from(s.briefing).where(eq(s.briefing.missionId, missionId))
+    if (!hasBlocks && Array.isArray((cur?.data as { blocks?: unknown } | undefined)?.blocks)) throw new ServiceError('Dieses Briefing ist im Baukasten gebaut und lässt sich nur dort bearbeiten.', 409)
     const b = normalizeBriefing(data)
     if (b.blocks) {
       const errors = briefingIssues(b.blocks, { type: c.st.m.type }).filter(i => i.level === 'error')
@@ -1088,7 +1091,20 @@ export async function saveBriefing(db: Database, v: Viewer, missionId: number, d
     }
     await c.tx.insert(s.briefing).values({ missionId, data: b as unknown as Record<string, unknown>, updatedById: v.id })
       .onDuplicateKeyUpdate({ set: { data: b as unknown as Record<string, unknown>, updatedById: v.id } })
-    await missionLog(c, 'briefing', `${v.callsign} hat das Briefing aktualisiert.`, v.id)
+    const reason = cleanBriefingReason(opts.reason)
+    const prev = cur ? normalizeBriefing(cur.data) : null
+    const vids = [...new Set([prev, b].flatMap(x => x?.blocks ?? []).flatMap(bl => bl.d.vehicles ?? []).map(x => x.vid).filter((x): x is number => x != null))]
+    const vnames = new Map(vids.length ? (await c.tx.select({ id: s.catalogVehicle.id, name: s.catalogVehicle.name }).from(s.catalogVehicle).where(inArray(s.catalogVehicle.id, vids))).map(r => [r.id, r.name] as const) : [])
+    const items = briefingChangeItems(prev, b, vnames)
+    await missionLog(c, 'briefing', `${v.callsign} hat das Briefing ${cur ? 'aktualisiert' : 'angelegt'}${reason ? ` – Grund: „${reason}“` : '.'}`, v.id, items.length ? items : null)
+    const head = c.st.zeusIds[0] ?? c.st.m.builderId
+    if (cur && head && head !== v.id && (reason || items.length)) {
+      await notifyMembers(c.tx, [head], {
+        title: `Briefing geändert: ${c.st.m.title}`,
+        body: [`${v.callsign} hat das Briefing deiner Mission geändert.`, reason ? `Grund: ${reason}` : 'Ohne Angabe eines Grundes.', ...items.map(i => `• ${i}`)].join('\n'),
+        link: `/portal/missionen/${missionId}?tab=brief`,
+      }, c.now)
+    }
   }, now)
 }
 

@@ -30,6 +30,8 @@ async function readText(req: IncomingMessage): Promise<string> {
 }
 /** GitHub-Attrappe: Kommentare je PR (Tickets verknüpfen) */
 const ghComments = new Map<number, { id: number, body: string }[]>()
+/** Skilltree-Attrappe: zurückgenommene Skills als `benutzer|skillId` */
+const stRevoked = new Set<string>()
 
 async function readBody(req: IncomingMessage): Promise<URLSearchParams> {
   return new URLSearchParams(await readText(req))
@@ -430,6 +432,13 @@ addEventListener('message', (e) => {
 })
 </script></body></html>`)
   }
+  // Steuerung für Tests: im LMS zurückgenommene Skills je Benutzer (Rücknahme-Prüfung)
+  if (req.method === 'POST' && url.pathname === '/skilltree-mock/revoke') {
+    const key = `${url.searchParams.get('user')}|${url.searchParams.get('skill')}`
+    if (url.searchParams.get('on') === '1') stRevoked.add(key)
+    else stRevoked.delete(key)
+    return json(res, 200, { ok: true })
+  }
   if (req.method === 'POST' && url.pathname === '/skilltree/oauth/token') {
     const body = await readBody(req)
     const basic = Buffer.from((req.headers.authorization ?? '').replace(/^Basic /, ''), 'base64').toString()
@@ -477,7 +486,11 @@ addEventListener('message', (e) => {
       ] })
     }
     const one = sub.match(/^\/skills\/([^/]+)\/summary$/)
-    if (one) return json(res, 200, { skillId: one[1], achievedOn: one[1] === 'sitrep' ? '2026-11-20T19:00:00.000+00:00' : null })
+    if (one) {
+      const user = (req.headers.authorization ?? '').replace(/^Bearer st-/, '')
+      const done = one[1] === 'sitrep' && !stRevoked.has(`${user}|${one[1]}`)
+      return json(res, 200, { skillId: one[1], achievedOn: done ? '2026-11-20T19:00:00.000+00:00' : null, points: done ? 150 : 0, totalPoints: 150 })
+    }
     if (sub === '/subjects/sani/summary') {
       return json(res, 200, { skillsAchieved: 1, totalSkills: 4, skills: [
         { type: 'SkillsGroup', skill: 'Blutungen', children: [{ skillId: 'tourniquet', skill: 'Tourniquet', points: 150, totalPoints: 150, achievedOn: '2026-11-10T19:00:00.000+00:00' }] },
