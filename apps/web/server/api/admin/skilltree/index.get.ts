@@ -6,7 +6,7 @@ import { loadRevokeState } from '../../../lib/skilltree-milestones'
  * Rücknahme-Prüfung
  */
 export default defineEventHandler(async (event) => {
-  const auth = await requirePermission(event, 'training.milestones')
+  const auth = await requireAnyPermission(event, ['skilltree.manage', 'training.milestones'])
   const db = useDb()
-  return { ...await skilltreeAdminData(db, useSkilltreeEnv()), revoke: await loadRevokeState(db), canEditSettings: auth.card.isSuperuser }
+  return { ...await skilltreeAdminData(db, useSkilltreeEnv()), revoke: await loadRevokeState(db), canEditSettings: auth.permissions.includes('skilltree.manage') }
 })

@@ -11,7 +11,7 @@ const Body = z.object({
 
 /** 06.8 Discord: Verbindung testen; liefert Bot, Server, Rollen, Kategorien, Text-Channels und Foren für die Auswahllisten */
 export default defineEventHandler(async (event) => {
-  await requireSuperuser(event)
+  await requirePermission(event, 'discord.manage')
   const body = await readValidatedBody(event, b => Body.parse(b ?? {}))
   invalidateDiscordCache()
   return runService(async () => inspectGuild(await useDiscordRuntime(), undefined, body))

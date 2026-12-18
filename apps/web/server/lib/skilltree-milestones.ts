@@ -112,7 +112,7 @@ export async function runSkilltreeRevocations(db: Database, env: SkilltreeEnv, f
   }
   await saveRevokeState(db, state, null)
   if (hold) {
-    const to = await resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['training.milestones'] })
+    const to = await resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['training.milestones', 'skilltree.manage'] })
     await notifyMembers(db, to, {
       title: 'Skilltree: Rücknahmen angehalten',
       body: `Der Skilltree meldet ${n} schon eingetragene Skills/Abzeichen nicht mehr als erreicht, etwa ${state.heldSample.slice(0, 3).join(', ')}. Das Portal hat nichts ausgetragen. Unter Adminpanel › Verbindungen › Skilltree lässt es sich prüfen und übernehmen.`,

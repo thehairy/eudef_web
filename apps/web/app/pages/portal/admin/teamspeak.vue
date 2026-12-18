@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * 06.7 TeamSpeak (AN-05, AN-06): Verbindung (nur Superuser), Servergruppen-Zuordnung, In-Game-Channels und
+ * 06.7 TeamSpeak (AN-05, AN-06): Verbindung, Servergruppen-Zuordnung, In-Game-Channels und
  * verknüpfte Konten. Der Abgleich läuft jede Minute; „Jetzt abgleichen“ stößt ihn sofort an.
  */
 import { apiError, fmtWhen } from '~/utils/format'
@@ -339,7 +339,7 @@ const unlink = (memberId: number, name: string) => call(`link-${memberId}`, () =
             class="m-0 text-[13px] text-ink-muted"
           >
             Adresse: <span class="font-mono">{{ data.settings.host || '–' }}:{{ data.settings.serverPort }}</span>
-            (Query-Port {{ data.settings.queryPort }}). Zugangsdaten und An/Aus ändert nur ein Superuser.
+            (Query-Port {{ data.settings.queryPort }}). Zugangsdaten und An/Aus ändert nur, wer „TeamSpeak verwalten“ hat.
           </p>
         </div>
       </EuCard>

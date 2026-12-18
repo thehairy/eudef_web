@@ -3,7 +3,7 @@
  *
  * - Einstellungen im setting-Key 'skilltree': An/Aus, Adresse, Projekte. Je Projekt das Client-Secret aus
  *   „Project → Access → Trusted Client Properties“; das Secret liegt verschlüsselt in der DB (secret-box) und geht nie
- *   an den Browser. Pflege nur Superuser.
+ *   an den Browser. Pflege mit „Skilltree verwalten“.
  * - Verknüpfen: Das Mitglied trägt seinen Skilltree-Benutzernamen ein (skilltree_link, unbestätigt), jemand mit
  *   „Meilensteine vergeben“ bestätigt im Adminpanel. Ohne Bestätigung könnte man fremden Fortschritt einsehen.
  * - Anzeigen: Token per `POST /oauth/token` (client_credentials + proxy_user = Benutzername), dann
@@ -464,9 +464,9 @@ export interface SkilltreeSettingsInput {
   projects: { projectId: string, name: string, areaId: number | null, /** undefined = unverändert, '' = löschen */ secret?: string }[]
 }
 
-/** Nur Superuser: Adresse, Schalter, Projekte mit Secrets */
-export async function saveSkilltreeSettings(db: Db, actor: { id: number, isSuperuser: boolean }, input: SkilltreeSettingsInput, secretKey: string) {
-  if (!actor.isSuperuser) throw new ServiceError('Die Skilltree-Anbindung richtet nur ein Superuser ein.', 403)
+/** Nur mit „Skilltree verwalten“ (Superuser haben jedes Recht): Adresse, Schalter, Projekte mit Secrets */
+export async function saveSkilltreeSettings(db: Db, actor: { id: number, permissions: readonly string[] }, input: SkilltreeSettingsInput, secretKey: string) {
+  if (!actor.permissions.includes('skilltree.manage')) throw new ServiceError('Die Skilltree-Anbindung richtet nur ein, wer „Skilltree verwalten“ hat.', 403)
   const stored = await loadStoredSkilltree(db)
   const ids = input.projects.map(p => p.projectId.trim())
   if (ids.some(id => !id)) throw new ServiceError('Jedes Projekt braucht seine Projekt-ID aus dem Skilltree.', 400)
@@ -543,7 +543,7 @@ export async function probeSkilltreeLink(db: Db, env: SkilltreeEnv, memberId: nu
   return { username: link.username, projects: projects.map(p => ({ name: p.name, level: p.level, totalLevels: p.totalLevels, points: p.points, error: p.error })) }
 }
 
-/** Superuser: Erreichbarkeit und je Projekt ein Token für einen Benutzernamen (Standard: eigene Verknüpfung) */
+/** „Skilltree verwalten“: Erreichbarkeit und je Projekt ein Token für einen Benutzernamen (Standard: eigene Verknüpfung) */
 export async function testSkilltree(db: Db, env: SkilltreeEnv, actorId: number, rawUsername: string | undefined, fetcher: Fetcher = fetch) {
   const cfg = await loadSkilltree(db, env)
   if (!cfg.url) throw new ServiceError('Es ist keine Adresse eingetragen.', 400)

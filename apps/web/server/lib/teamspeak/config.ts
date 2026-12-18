@@ -1,6 +1,6 @@
 /**
  * Einstellungen des TeamSpeak-Abgleichs (setting-Key 'teamspeak').
- * Zugangsdaten und der Schalter An/Aus pflegt nur ein Superuser im Adminpanel (06.7); das Query-Passwort liegt
+ * Zugangsdaten und der Schalter An/Aus pflegt nur, wer „TeamSpeak verwalten“ hat, im Adminpanel (06.7); das Query-Passwort liegt
  * verschlüsselt in der Datenbank (secret-box, Schlüssel NUXT_SECRET_KEY) und geht nie an den Browser zurück.
  * Die Env-Werte NUXT_TEAMSPEAK_* belegen nur vor, solange im Adminpanel nichts gespeichert ist.
  * In-Game-Channels pflegt, wer „TeamSpeak verwalten“ hat.
@@ -126,9 +126,9 @@ export interface ConnectionInput {
   nickname: string
 }
 
-/** Nur Superuser: Zugangsdaten und Schalter */
-export async function saveTsConnection(db: Db, actor: { id: number, isSuperuser: boolean }, input: ConnectionInput, secretKey: string) {
-  if (!actor.isSuperuser) throw new ServiceError('Zugangsdaten und Schalter ändert nur ein Superuser.', 403)
+/** Nur mit „TeamSpeak verwalten“ (Superuser haben jedes Recht): Zugangsdaten und Schalter */
+export async function saveTsConnection(db: Db, actor: { id: number, permissions: readonly string[] }, input: ConnectionInput, secretKey: string) {
+  if (!actor.permissions.includes('teamspeak.manage')) throw new ServiceError('Zugangsdaten und Schalter ändert nur, wer „TeamSpeak verwalten“ hat.', 403)
   const stored = await loadStoredTsSettings(db)
   let passwordBox = stored.passwordBox
   if (input.password !== undefined) {

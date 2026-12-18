@@ -13,11 +13,10 @@ const Body = z.object({
   nickname: z.string().trim().max(30),
 })
 
-/** 06.7: Zugangsdaten und Schalter An/Aus – nur Superuser */
+/** 06.7: Zugangsdaten und Schalter An/Aus */
 export default defineEventHandler(async (event) => {
   const auth = await requirePermission(event, 'teamspeak.manage')
-  if (!auth.card.isSuperuser) throw createError({ statusCode: 403, statusMessage: 'Nur für Superuser' })
   const body = await readValidatedBody(event, Body.parse)
-  await runService(() => saveTsConnection(useDb(), { id: auth.memberId, isSuperuser: true }, body, useTsEnv().secretKey))
+  await runService(() => saveTsConnection(useDb(), { id: auth.memberId, permissions: auth.permissions }, body, useTsEnv().secretKey))
   return { ok: true }
 })
