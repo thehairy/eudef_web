@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import"./BoIGozAS.js";import{Cl as e,Jl as t,Kl as n,Vu as r,_l as i,hu as a,nu as o}from"#entry";import{t as s}from"./DB7FQIiC.js";var c=o({__name:`[id]`,setup(o){i({title:`Dossier · EUDEF`,robots:`noindex`});let c=e(),l=n(()=>Number(c.params.id));return(e,n)=>(a(),t(s,{"member-id":r(l)},null,8,[`member-id`]))}});export{c as default};

@@ -1,0 +1,1 @@
+ALTER TABLE `portal_wish` ADD `client` json;

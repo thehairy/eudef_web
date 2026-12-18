@@ -1,0 +1,2 @@
+ALTER TABLE `skilltree_report_condition` MODIFY COLUMN `kind` enum('role_hours','area_operation','area_training','milestone','role_events','area_events') NOT NULL;--> statement-breakpoint
+ALTER TABLE `unlock_rule_condition` MODIFY COLUMN `kind` enum('role_hours','area_operation','area_training','milestone','role_events','area_events') NOT NULL;

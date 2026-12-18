@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{n as e}from"./DKHvm5iP.js";import{$ as t,Kl as n,du as r,pu as i}from"#entry";function a(){let a=e(`/api/presence`,{key:`portal-presence`,dedupe:`defer`},`$Tj2FvNCcAZ`),o=()=>{document.visibilityState===`visible`&&a.refresh()};t(o,6e4),i(()=>{document.addEventListener(`visibilitychange`,o)}),r(()=>{document.removeEventListener(`visibilitychange`,o)});let s=n(()=>new Map((a.data.value?.members??[]).map(e=>[e.id,{state:e.state,lastActiveAt:e.lastActiveAt}])));return{...a,byId:s}}export{a as t};

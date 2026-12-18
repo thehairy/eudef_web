@@ -1,0 +1,66 @@
+import { d as defineEventHandler, c3 as getQuery, jU as useDiscordConfig, u as useDb, sf as exchangeCode, sg as fetchUser, sh as fetchGuildStatus, si as revokeToken, j_ as DiscordError, sj as saveDiscordAccount, sk as loadAccess, jT as roleCheckEnabled, jQ as getAuth, jR as revokeSession, jN as describeDevice, jO as getHeader, jM as requestIp, sl as createSession, sm as setSessionCookie, jL as writeLoginLog, sn as accessHome, s9 as sendRedirect } from '../../../nitro/nitro.mjs';
+import { t as takeOAuthState, d as discordRedirectUri } from '../../../_/oauth-state.mjs';
+import 'unhead/server';
+import '../../../_/vue.mjs';
+import 'unhead/legacy';
+import 'unhead/plugins';
+import 'drizzle-orm';
+import 'node:http';
+import 'node:https';
+import 'node:events';
+import 'node:buffer';
+import 'node:fs';
+import 'node:path';
+import 'node:crypto';
+import 'drizzle-orm/mysql2';
+import 'mysql2/promise';
+import 'drizzle-orm/mysql-core';
+import 'node:fs/promises';
+import 'zod';
+import 'web-push';
+import 'node:tls';
+import 'node:net';
+import 'node:dgram';
+import 'node:url';
+import '@iconify/utils';
+import 'consola';
+
+const callback_get = defineEventHandler(async (event) => {
+  const query = getQuery(event);
+  const oauth = takeOAuthState(event, query.state);
+  const aborted = () => sendRedirect(event, "/login?status=abgebrochen", 302);
+  if (!oauth || typeof query.code !== "string" || query.error) return aborted();
+  const cfg = await useDiscordConfig();
+  const db = useDb();
+  let user, guild;
+  try {
+    const token = await exchangeCode(cfg, query.code, discordRedirectUri(event));
+    try {
+      user = await fetchUser(cfg, token);
+      guild = await fetchGuildStatus(cfg, token);
+    } finally {
+      await revokeToken(cfg, token);
+    }
+  } catch (error) {
+    if (error instanceof DiscordError) {
+      console.warn("[auth] Discord-Login fehlgeschlagen:", error.message);
+      return aborted();
+    }
+    throw error;
+  }
+  const now = /* @__PURE__ */ new Date();
+  await saveDiscordAccount(db, { discordId: user.id, name: user.name, username: user.username, ...guild }, now);
+  const access = await loadAccess(db, user.id, { roleCheck: roleCheckEnabled(cfg) });
+  const previous = await getAuth(event);
+  if (previous) await revokeSession(db, previous.session.idHash, now);
+  const device = describeDevice(getHeader(event, "user-agent"));
+  const ip = requestIp(event);
+  const session = await createSession(db, { discordId: user.id, memberId: access.memberId, persistent: oauth.persistent, device, ip }, now);
+  setSessionCookie(event, session.token, oauth.persistent ? session.expiresAt : null);
+  if (access.memberId !== null) await writeLoginLog(db, access.memberId, { device, ip }, now);
+  const target = access.state === "member" ? oauth.redirect : accessHome(access.state);
+  return sendRedirect(event, target, 302);
+});
+
+export { callback_get as default };
+//# sourceMappingURL=callback.get.mjs.map

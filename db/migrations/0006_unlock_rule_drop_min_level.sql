@@ -1,0 +1,1 @@
+ALTER TABLE `unlock_rule` DROP COLUMN `min_level`;

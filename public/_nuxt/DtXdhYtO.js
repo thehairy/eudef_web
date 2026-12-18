@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{n as e}from"./DKHvm5iP.js";import{Kl as t}from"#entry";function n(){let{data:n}=e(`/api/weapon-classes`,{key:`weapon-classes`,dedupe:`defer`},`$D1MWwZ9_F6`),r=t(()=>n.value?.classes??[]);return{classes:r,known:e=>!n.value||r.value.includes(e),withSelected:e=>[...r.value,...e.filter(e=>!r.value.includes(e))]}}export{n as t};
