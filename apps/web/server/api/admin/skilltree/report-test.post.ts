@@ -7,10 +7,9 @@ const Body = z.object({
   username: z.string().max(128).optional(),
 })
 
-/** Skilltree: „Meldung testen“ – meldet einen Skill wirklich ins LMS und zeigt die Antworten (nur Superuser) */
+/** Skilltree: „Meldung testen“ – meldet einen Skill wirklich ins LMS und zeigt die Antworten */
 export default defineEventHandler(async (event) => {
-  const auth = await requirePermission(event, 'training.milestones')
-  if (!auth.card.isSuperuser) throw createError({ statusCode: 403, statusMessage: 'Nur für Superuser' })
+  const auth = await requirePermission(event, 'skilltree.manage')
   const body = await readValidatedBody(event, Body.parse)
   return runService(() => testSkilltreeReport(useDb(), useSkilltreeEnv(), auth.memberId, body))
 })

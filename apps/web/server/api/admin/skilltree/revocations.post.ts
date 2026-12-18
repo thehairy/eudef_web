@@ -6,7 +6,7 @@ const Body = z.object({ apply: z.array(Pick).min(1).max(2000) })
 
 /** Verbindungen › Skilltree: bestätigte Rücknahmen austragen (vorher erneut im Skilltree geprüft) */
 export default defineEventHandler(async (event) => {
-  const auth = await requirePermission(event, 'training.milestones')
+  const auth = await requireAnyPermission(event, ['skilltree.manage', 'training.milestones'])
   const { apply } = Body.parse(await readBody(event))
   return applySkilltreeRevocations(useDb(), useSkilltreeEnv(), auth.memberId, apply)
 })

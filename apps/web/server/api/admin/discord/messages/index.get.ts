@@ -1,9 +1,9 @@
 import { MESSAGE_CATALOG, MESSAGE_GROUPS } from '@eudef/domain'
 import { loadMessageConfigs, sampleVars } from '../../../../lib/discord-messages'
 
-/** Discord → Nachrichten: alle Nachrichten mit Einstellung, Katalog (Standard, Platzhalter) und Beispielwerten (nur Superuser) */
+/** Discord → Nachrichten: alle Nachrichten mit Einstellung, Katalog (Standard, Platzhalter) und Beispielwerten */
 export default defineEventHandler(async (event) => {
-  await requireSuperuser(event)
+  await requirePermission(event, 'discord.manage')
   const db = useDb()
   // Ohne eingestellte Adresse (lokal) die Adresse der Anfrage, damit Links in der Vorschau stimmen
   const siteUrl = String(useRuntimeConfig().public.siteUrl ?? '') || getRequestURL(event).origin

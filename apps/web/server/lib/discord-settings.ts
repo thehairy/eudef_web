@@ -1,5 +1,5 @@
 /**
- * Discord-Einstellungen aus dem Adminpanel (06.8 Discord, nur Superuser), gespeichert in `setting` unter 'discord'.
+ * Discord-Einstellungen aus dem Adminpanel (06.8 Discord, Recht „Discord verwalten“), gespeichert in `setting` unter 'discord'.
  * Leere Felder fallen auf die Umgebung (NUXT_DISCORD_*) zurück, damit eine bestehende Installation ohne Eingabe weiterläuft.
  * Bot-Token und Client-Secret liegen nur verschlüsselt in der Datenbank (secret-box.ts) und gehen nie an den Browser.
  *

@@ -12,7 +12,8 @@ const emit = defineEmits<{ close: [], sent: [] }>()
 
 const { me } = useAuth()
 const myName = computed(() => (me.value && me.value.state === 'member' ? me.value.member?.callsign ?? '' : ''))
-const isSuperuser = computed(() => !!(me.value && me.value.state === 'member' && me.value.member?.isSuperuser))
+/* Discord-Vorlagen ändert, wer „Discord verwalten“ hat (Superuser haben jedes Recht) */
+const canDiscord = computed(() => !!(me.value && me.value.state === 'member' && me.value.member?.permissions.includes('discord.manage')))
 
 const zusatz = ref('')
 const busy = ref(false)
@@ -111,13 +112,13 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
           variant="danger"
           data-testid="inactive-contact-blocked"
         >
-          {{ blocked }} <template v-if="isSuperuser">
+          {{ blocked }} <template v-if="canDiscord">
             Einschalten unter <NuxtLink
               to="/portal/admin/discord?tab=messages"
               class="underline"
             >Adminpanel › Discord › Nachrichten</NuxtLink>.
           </template><template v-else>
-            Ein Superuser kann das im Adminpanel einschalten.
+            Wer „Discord verwalten“ hat, kann das im Adminpanel einschalten.
           </template>
         </EuNotice>
         <EuNotice
@@ -162,8 +163,8 @@ onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
             Die Vorlage ist im Format Components V2, die Vorschau gibt es im Adminpanel.
           </p>
           <p class="m-0 text-[12px] text-ink-dim">
-            Vorlage ändern (nur Superuser): <NuxtLink
-              v-if="isSuperuser"
+            Vorlage ändern (mit „Discord verwalten“): <NuxtLink
+              v-if="canDiscord"
               to="/portal/admin/discord?tab=messages"
               class="underline"
             >Adminpanel › Discord › Nachrichten › Inaktive anschreiben</NuxtLink><template v-else>

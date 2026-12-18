@@ -1,5 +1,5 @@
 /**
- * 06.8 Discord (nur Superuser): Daten für die Seite, Zuordnungen Rang/Laufbahn/Dienstposten/OE → Discord-Rolle,
+ * 06.8 Discord (Recht „Discord verwalten“): Daten für die Seite, Zuordnungen Rang/Laufbahn/Dienstposten/OE → Discord-Rolle,
  * Verbindungstest mit Rollen- und Channel-Liste vom Server.
  */
 import { asc, desc, eq, inArray, schema as s } from '@eudef/db'

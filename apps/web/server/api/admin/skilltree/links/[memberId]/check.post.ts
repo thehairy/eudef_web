@@ -5,6 +5,6 @@ import { checkMemberSkilltree } from '../../../../../lib/skilltree-milestones'
  * Abzeichen erreicht sind, Neues eintragen (wie der Job) und den Stand der Freigabe-Regeln zeigen
  */
 export default defineEventHandler(async (event) => {
-  await requirePermission(event, 'training.milestones')
+  await requireAnyPermission(event, ['skilltree.manage', 'training.milestones'])
   return runService(() => checkMemberSkilltree(useDb(), useSkilltreeEnv(), idParam(event, 'memberId')))
 })

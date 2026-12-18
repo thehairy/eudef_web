@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * Adminpanel › Verbindungen › Gameserver (nur Superuser, Wunsch thehairy 09.12.2026): beliebig viele Arma-3-Server mit
+ * Adminpanel › Verbindungen › Gameserver (Recht „Gameserver verwalten“, WUN-82): beliebig viele Arma-3-Server mit
  * IP, Spielport, Passwort und Hinweis. Ein Server ist Standard (Vorauswahl bei neuen Missionen und Server aller
  * Missionen ohne eigene Wahl). Mit „Status prüfen“ fragt der Serverstatus ihn jede Minute per Steam-Abfrage ab.
  * Mitglieder sehen Adresse, Port und Passwort auf der Missionsseite ab einer Stunde vor Beginn.
