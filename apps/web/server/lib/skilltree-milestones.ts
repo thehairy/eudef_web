@@ -5,9 +5,10 @@
  * beim Abhaken von Hand. Derselbe Lauf holt Skills/Abzeichen, die bedingte Freigaben direkt als Bedingung nutzen (WUN-52).
  */
 import { eq, schema as s, type Database } from '@eudef/db'
+import { berlinDate } from '@eudef/domain'
 import { type Actor, ServiceError } from './member-admin.ts'
-import { type Fetcher, findSkilltreeMilestones, loadSkilltree, type SkilltreeEnv } from './skilltree.ts'
-import { awardSkilltreeMilestones, recordLmsAchievements } from './training.ts'
+import { checkSkilltreeItems, type Fetcher, findSkilltreeMilestones, loadSkilltree, type SkilltreeEnv } from './skilltree.ts'
+import { awardSkilltreeMilestones, memberTraining, recordLmsAchievements } from './training.ts'
 
 export async function runSkilltreeMilestones(db: Database, env: SkilltreeEnv, fetcher: Fetcher = fetch, now = new Date()) {
   const found = await findSkilltreeMilestones(db, env, fetcher)
@@ -15,6 +16,31 @@ export async function runSkilltreeMilestones(db: Database, env: SkilltreeEnv, fe
   // Skills/Abzeichen als direkte Bedingung (WUN-52); Freigaben danach wie bei Meilensteinen
   const lms = found.achievements.length ? await recordLmsAchievements(db, found.achievements, now) : { skills: 0, granted: 0 }
   return { checked: found.checked, errors: found.errors, ...res, skills: lms.skills, granted: res.granted + lms.granted }
+}
+
+/**
+ * BUG-31 „Skills prüfen“: für ein Mitglied sofort im LMS nachsehen, Neues eintragen wie der Job und zeigen, was die
+ * Freigabe-Regeln mit Skilltree-Bedingung daraus machen (Ziele wie im Profil › Ausbildungen, mit Status).
+ */
+export async function checkMemberSkilltree(db: Database, env: SkilltreeEnv, memberId: number, fetcher: Fetcher = fetch, now = new Date()) {
+  const found = await checkSkilltreeItems(db, env, memberId, fetcher)
+  const ms = found.awards.length ? await awardSkilltreeMilestones(db, found.awards, now) : { awarded: 0, granted: 0 }
+  const lms = found.achievements.length ? await recordLmsAchievements(db, found.achievements, now) : { skills: 0, granted: 0 }
+  const tr = await memberTraining(db, memberId, false)
+  const goals = (tr?.goals ?? []).filter(g => g.parts.some(p => p.lms))
+  return {
+    username: found.username,
+    // fresh = eben erst eingetragen (der Job hätte es beim nächsten Lauf getan)
+    items: found.items.map((i) => {
+      const fresh = found.achievements.some(a => a.projectId === i.projectId && a.kind === i.kind && a.ref === i.ref)
+        || found.awards.some(a => found.milestoneRefs.get(a.milestoneId) === `${i.projectId}|${i.kind}:${i.ref}`)
+      return { ...i, fresh, stored: i.stored ?? (fresh && i.lms?.at ? berlinDate(new Date(i.lms.at)) : null) }
+    }),
+    recorded: found.achievements.length,
+    awarded: ms.awarded,
+    granted: ms.granted + lms.granted,
+    goals,
+  }
 }
 
 export interface MilestoneLmsInput { projectId: string, kind: 'badge' | 'skill', ref: string, name: string }

@@ -7,7 +7,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { and, createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { berlinDate } from '@eudef/domain'
 import { ServiceError } from '../../server/lib/member-admin.ts'
-import { runSkilltreeMilestones, setMilestoneLms } from '../../server/lib/skilltree-milestones.ts'
+import { checkMemberSkilltree, runSkilltreeMilestones, setMilestoneLms } from '../../server/lib/skilltree-milestones.ts'
 import { deleteSkilltreeReport, listSkilltreeReports, runSkilltreeReports, saveSkilltreeReport } from '../../server/lib/skilltree-reports.ts'
 import { missionSkillData, missionSkillsOf, setMissionSkillPass, writeMissionSkills } from '../../server/lib/skilltree-missions.ts'
 import { addRole, roleData, saveRules } from '../../server/lib/role-admin.ts'
@@ -411,6 +411,24 @@ describe.skipIf(!url)('Skilltree gegen MySQL', () => {
       // zweiter Lauf: nichts doppelt
       await runSkilltreeMilestones(db, env, fetcher, now)
       expect(await db.select().from(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))).toHaveLength(1)
+
+      // BUG-31 „Skills prüfen“: sofort im LMS nachsehen, Stand je Skill und je Regel mit Begründung
+      const day = berlinDate(new Date(1793520000000))
+      const chk = await checkMemberSkilltree(db, env, ids.muster!, fetcher, now)
+      expect(chk.username).toBe('muster.lms')
+      const item = (ref: string) => chk.items.find(i => i.ref === ref)!
+      expect(item('prc152')).toMatchObject({ projectId: 'grund', kind: 'skill', uses: ['Freigabe-Regel', 'Meilenstein „Funkgerät“'], error: null, stored: day, fresh: false })
+      expect(item('prc152').lms?.at).toBe(new Date(1793520000000).toISOString())
+      expect(item('relais')).toMatchObject({ lms: { at: null }, stored: null, fresh: false })
+      expect(chk.goals.map(g => [g.roleId, g.status])).toEqual(expect.arrayContaining([[funker, 'granted'], [relais, 'open']]))
+      expect(chk).toMatchObject({ recorded: 0, granted: 0 })
+      // Verlorenes nachtragen: eben eingetragen, Freigabe bleibt einmalig (schon vergeben)
+      await db.delete(s.memberLmsAchievement).where(eq(s.memberLmsAchievement.memberId, ids.muster!))
+      const again = await checkMemberSkilltree(db, env, ids.muster!, fetcher, now)
+      expect(again).toMatchObject({ recorded: 1, granted: 0 })
+      expect(again.items.find(i => i.ref === 'prc152')).toMatchObject({ fresh: true, stored: day })
+      // nur bestätigt verknüpfte Konten
+      await expect(checkMemberSkilltree(db, env, ids.probe!, fetcher, now)).rejects.toMatchObject({ status: 409 })
     }
     finally {
       await saveRules(db, admin, before)
