@@ -100,6 +100,64 @@ function toneOf(to: string) {
   return dev.value ? devCount(to)?.tone ?? 'accent' : 'accent'
 }
 
+/* Hauptpunkt, dessen Unterpunkt gerade offen ist (Kennziffer in Akzentfarbe) */
+function inSection(to: string) {
+  const list = items.value
+  const i = list.findIndex(x => x.to === to && !x.sub)
+  if (i < 0 || isActive(to)) return false
+  for (let j = i + 1; j < list.length && list[j]!.sub; j++) {
+    if (isActive(list[j]!.to)) return true
+  }
+  return false
+}
+
+/*
+ * Zielmarke (BUG-33, Variante C2 „Gleiten“): eine Marke aus vier HUD-Ecken liegt über dem aktiven Punkt, folgt grau der
+ * Maus bzw. dem Tastaturfokus und gleitet zurück, sobald die Leiste verlassen wird. Mit „weniger Bewegung“ springt sie nur.
+ */
+const navEl = ref<HTMLElement>()
+const mark = ref<HTMLElement>()
+function aim(el: HTMLElement | null | undefined, hover: boolean, instant = false) {
+  const nav = navEl.value
+  const m = mark.value
+  if (!nav || !m) return
+  if (!el || !el.offsetParent) {
+    m.classList.remove('is-on')
+    return
+  }
+  const nr = nav.getBoundingClientRect()
+  const r = el.getBoundingClientRect()
+  if (instant || !m.classList.contains('is-on')) m.classList.add('no-anim')
+  m.style.transform = `translate(${r.left - nr.left}px, ${r.top - nr.top}px)`
+  m.style.width = `${r.width}px`
+  m.style.height = `${r.height}px`
+  m.classList.toggle('is-hover', hover)
+  m.classList.add('is-on')
+  if (m.classList.contains('no-anim')) {
+    void m.offsetWidth
+    m.classList.remove('no-anim')
+  }
+}
+function aimActive(instant = false) {
+  aim(navEl.value?.querySelector<HTMLElement>('a[aria-current="page"]'), false, instant)
+}
+function onOver(e: Event) {
+  const a = (e.target as HTMLElement).closest<HTMLElement>('a')
+  if (a && navEl.value?.contains(a)) aim(a, a.getAttribute('aria-current') !== 'page')
+}
+function onOut(e: FocusEvent) {
+  if (!navEl.value?.contains(e.relatedTarget as Node | null)) aimActive()
+}
+watch([() => route.path, openGroups, items], () => nextTick(() => aimActive()), { deep: true })
+let resize: ResizeObserver | undefined
+onMounted(() => {
+  aimActive(true)
+  resize = new ResizeObserver(() => aimActive(true))
+  if (navEl.value) resize.observe(navEl.value)
+  void document.fonts?.ready.then(() => aimActive(true))
+})
+onBeforeUnmount(() => resize?.disconnect())
+
 const name = computed(() => member.value?.callsign ?? props.me.discord.name)
 const locked = computed(() => props.me.state === 'discharged')
 
@@ -143,8 +201,13 @@ function isActive(to: string) {
 
   <nav
     v-if="items.length"
+    ref="navEl"
     :aria-label="dev ? 'Entwicklerportal-Navigation' : 'Portal-Navigation'"
-    class="flex flex-col gap-1"
+    class="relative flex flex-col gap-0.5"
+    @mouseover="onOver"
+    @mouseleave="aimActive()"
+    @focusin="onOver"
+    @focusout="onOut"
   >
     <template
       v-for="group in groups"
@@ -157,6 +220,7 @@ function isActive(to: string) {
         :label="group.item.label"
         :sub="group.item.sub"
         :active="isActive(group.item.to)"
+        :section="inSection(group.item.to)"
         :count="countOf(group.item.to)"
         :tone="toneOf(group.item.to)"
       />
@@ -168,11 +232,12 @@ function isActive(to: string) {
             :no="group.item.no"
             :label="group.item.label"
             :active="isActive(group.item.to)"
+            :section="group.children.some(c => isActive(c.to))"
             :count="isOpen(group.item.to) ? 0 : countOf(group.item.to)"
           />
           <button
             type="button"
-            class="flex h-11 w-11 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-ink-muted hover:border-line hover:bg-surface-200 hover:text-ink"
+            class="flex h-10 w-10 shrink-0 cursor-pointer items-center justify-center rounded-md border border-transparent bg-transparent text-ink-muted hover:border-line hover:bg-surface-200 hover:text-ink"
             :aria-expanded="isOpen(group.item.to)"
             :aria-controls="`nav-group-${group.item.no}`"
             :aria-label="`${group.item.label}: Unterpunkte ${isOpen(group.item.to) ? 'einklappen' : 'ausklappen'}`"
@@ -197,7 +262,7 @@ function isActive(to: string) {
         <div
           v-show="isOpen(group.item.to)"
           :id="`nav-group-${group.item.no}`"
-          class="flex flex-col gap-1"
+          class="flex flex-col gap-0.5"
         >
           <EuNavItem
             v-for="item in group.children"
@@ -221,6 +286,12 @@ function isActive(to: string) {
         data-testid="dev-back"
       />
     </template>
+    <div
+      ref="mark"
+      class="eu-nav-mark"
+      aria-hidden="true"
+      data-testid="nav-mark"
+    />
   </nav>
 
   <div
@@ -340,3 +411,53 @@ function isActive(to: string) {
     </NuxtLink>
   </div>
 </template>
+
+<style scoped>
+/* Zielmarke: vier Ecken in Akzentfarbe (grau beim Überfahren), Eckenlänge --eu-mark-s gleitet mit */
+@property --eu-mark-s {
+  syntax: '<length>';
+  inherits: true;
+  initial-value: 9px;
+}
+.eu-nav-mark {
+  --k: var(--accent);
+  --eu-mark-s: 9px;
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 1;
+  pointer-events: none;
+  opacity: 0;
+  background:
+    linear-gradient(var(--k), var(--k)) left top / var(--eu-mark-s) 2px no-repeat,
+    linear-gradient(var(--k), var(--k)) left top / 2px var(--eu-mark-s) no-repeat,
+    linear-gradient(var(--k), var(--k)) right top / var(--eu-mark-s) 2px no-repeat,
+    linear-gradient(var(--k), var(--k)) right top / 2px var(--eu-mark-s) no-repeat,
+    linear-gradient(var(--k), var(--k)) left bottom / var(--eu-mark-s) 2px no-repeat,
+    linear-gradient(var(--k), var(--k)) left bottom / 2px var(--eu-mark-s) no-repeat,
+    linear-gradient(var(--k), var(--k)) right bottom / var(--eu-mark-s) 2px no-repeat,
+    linear-gradient(var(--k), var(--k)) right bottom / 2px var(--eu-mark-s) no-repeat;
+  transition:
+    transform 0.22s cubic-bezier(0.3, 0.85, 0.3, 1),
+    width 0.22s cubic-bezier(0.3, 0.85, 0.3, 1),
+    height 0.22s,
+    --eu-mark-s 0.22s,
+    opacity 0.15s;
+  will-change: transform;
+}
+.eu-nav-mark.is-on {
+  opacity: 1;
+}
+.eu-nav-mark.is-hover {
+  --k: var(--ink-muted);
+  --eu-mark-s: 6px;
+}
+.eu-nav-mark.no-anim {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .eu-nav-mark {
+    transition: none;
+  }
+}
+</style>
