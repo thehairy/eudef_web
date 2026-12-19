@@ -251,14 +251,14 @@ const head = computed(() => {
             </li>
           </ul>
         </div>
-        <div class="flex flex-[1_1_240px] flex-col gap-2.5 border-l border-line pl-5 max-[760px]:border-l-0 max-[760px]:pl-0">
+        <div class="flex min-w-[240px] flex-[1_1_auto] flex-col gap-2.5 border-l border-line pl-5 max-[760px]:border-l-0 max-[760px]:pl-0">
           <EuLabel>VERBINDEN</EuLabel>
           <dl class="m-0 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 text-[13px]">
             <template v-if="tsAddress">
               <dt class="text-ink-muted">
                 TeamSpeak
               </dt>
-              <dd class="m-0 font-mono">
+              <dd class="m-0 font-mono [overflow-wrap:anywhere]">
                 {{ tsAddress }}
               </dd>
             </template>
@@ -267,7 +267,7 @@ const head = computed(() => {
                 Server
               </dt>
               <dd
-                class="m-0"
+                class="m-0 [overflow-wrap:anywhere]"
                 data-testid="dash-server"
               >
                 {{ gameServer.name }} <span class="font-mono text-ink-dim">{{ gameServer.address }}</span>
