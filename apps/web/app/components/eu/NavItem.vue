@@ -2,7 +2,7 @@
 import type { RouteLocationRaw } from 'vue-router'
 import type { GlyphName } from './Glyph.vue'
 
-/** Navigationspunkt der Portal-Sidebar (NavItem im Design System): Kennziffer in fester Spalte + Text.
+/** Navigationspunkt der Portal-Sidebar (NavItem im Design System): Kennziffer + Text, Abstand nur gap-3 (keine feste Spalte mehr, Wunsch thehairy 19.12.2026).
  *  Aktiv: surface-300 und „▸“ vor der Kennziffer in Akzentfarbe; die Zielmarke (HUD-Ecken) zeichnet <PortalNav> als
  *  eine gleitende Marke über den Punkten (BUG-33, Variante C2 „Gleiten“). Zu lange Namen enden mit „…“, der volle Name steht im Tooltip. */
 /* `count` zeigt rechts einen Zähler (z. B. neue Wünsche, oder „!“); 0 oder leer blendet ihn aus. `tone` färbt ihn
@@ -22,7 +22,7 @@ const TONE = { accent: 'bg-accent text-on-accent', warn: 'bg-warn text-bg', dang
   >
     <span
       class="flex shrink-0 items-center font-mono text-[11px]"
-      :class="[active ? '-ml-[11px] text-accent-text' : section ? 'text-accent-text' : 'text-ink-dim', active ? (sub ? 'w-[41px]' : 'w-[43px]') : (sub ? 'w-[30px]' : 'w-8')]"
+      :class="active ? '-ml-[11px] text-accent-text' : section ? 'text-accent-text' : 'text-ink-dim'"
     >
       <span
         v-if="active"
