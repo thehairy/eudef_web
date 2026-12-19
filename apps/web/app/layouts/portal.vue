@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /*
- * Portal-Layout wie in der Demo (Panel.dc.html): Sidebar 248px (ab 900px sticky), Inhalt daneben.
+ * Portal-Layout wie in der Demo (Panel.dc.html): Sidebar 264px (ab 900px sticky; bis BUG-33 248px), Inhalt daneben.
  * Unter 900px (Handy, schmales Tablet): Kopfleiste mit Logo und Menüknopf, die Navigation ist eingeklappt
  * und fährt bei Bedarf von links herein. Sie schließt sich beim Seitenwechsel, mit Esc und per Tipp daneben.
  * Auf dem Handy stehen oben nur Emblem, Titel, Glocke und Menü; die übrigen Knöpfe stehen als Schnellzugriff
@@ -148,7 +148,7 @@ onBeforeUnmount(() => {
     />
     <aside
       id="portal-side"
-      class="eu-side flex-[1_1_248px] box-border bg-surface-100 border-r border-r-line py-5.5 px-4.5 flex flex-col gap-6 max-[899px]:fixed max-[899px]:top-15 max-[899px]:bottom-0 max-[899px]:left-0 max-[899px]:z-50 max-[899px]:w-[min(320px,86vw)] max-[899px]:overflow-y-auto max-[899px]:overscroll-contain max-[899px]:transition-[translate,visibility] max-[899px]:duration-200 max-[899px]:ease-out"
+      class="eu-side flex-[1_1_264px] box-border bg-surface-100 border-r border-r-line py-5.5 px-4.5 flex flex-col gap-6 max-[899px]:fixed max-[899px]:top-15 max-[899px]:bottom-0 max-[899px]:left-0 max-[899px]:z-50 max-[899px]:w-[min(320px,86vw)] max-[899px]:overflow-y-auto max-[899px]:overscroll-contain max-[899px]:transition-[translate,visibility] max-[899px]:duration-200 max-[899px]:ease-out"
       :class="[menuOpen ? '' : 'max-[899px]:-translate-x-full max-[899px]:invisible', dev ? 'min-[900px]:shadow-[inset_0_3px_0_var(--warn)]' : '']"
       data-testid="portal-side"
       @click="onSideClick"
