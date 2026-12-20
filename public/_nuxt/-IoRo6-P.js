@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+function e(e){let t=[`${e.awarded} Meilenstein(e) abgehakt`];return e.skills&&t.push(`${e.skills} Skill(s) für Freigabe-Regeln erkannt`),e.granted&&t.push(`${e.granted} Freigabe(n)`),`Abgleich fertig: ${t.join(`, `)}.${e.errors?` ${e.errors} Konto/Konten nicht abrufbar.`:``}`}export{e as t};

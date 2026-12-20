@@ -1,0 +1,1 @@
+ALTER TABLE `external_identity` MODIFY COLUMN `provider` enum('discord','teamspeak','steam') NOT NULL;

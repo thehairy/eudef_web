@@ -1,0 +1,1 @@
+ALTER TABLE `unlock_rule_condition` ADD `or_before` boolean DEFAULT false NOT NULL;

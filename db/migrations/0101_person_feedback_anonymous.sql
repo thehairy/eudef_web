@@ -1,0 +1,1 @@
+ALTER TABLE `person_feedback` ADD `anonymous` boolean DEFAULT false NOT NULL;

@@ -1,0 +1,1 @@
+ALTER TABLE `slot_log` MODIFY COLUMN `action` enum('take','leave','displaced','take_over','zeus_assign','zeus_remove','random','slot_changed','no_unlock','auto','zeus_confirm','group_off') NOT NULL;

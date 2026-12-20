@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Xl as e,hu as t,nu as n}from"#entry";var r={type:`checkbox`,class:`m-0 size-5 cursor-pointer [accent-color:var(--accent)]`},i=Object.assign(n({__name:`Check`,setup(n){return(n,i)=>(t(),e(`input`,r))}}),{__name:`EuCheck`});export{i as t};

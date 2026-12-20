@@ -1,0 +1,1 @@
+ALTER TABLE `account_setting` MODIFY COLUMN `accent` enum('blue','olive','amber','red','neon-green','neon-pink','neon-cyan') NOT NULL DEFAULT 'blue';

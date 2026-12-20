@@ -1,0 +1,2 @@
+//# allFunctionsCalledOnLoad
+import{Jl as e,Vu as t,bu as n,cu as r,hu as i,ku as a,nu as o,o as s,yu as c}from"#entry";var l=Object.assign(o({inheritAttrs:!1,__name:`Label`,props:{as:{}},setup(o){let{rest:l,cls:u}=s(()=>`font-mono text-[11px] tracking-[0.12em] text-ink-dim`);return(s,d)=>(i(),e(n(o.as??`span`),r(t(l),{class:t(u)}),{default:a(()=>[c(s.$slots,`default`)]),_:3},16,[`class`]))}}),{__name:`EuLabel`});export{l as t};
