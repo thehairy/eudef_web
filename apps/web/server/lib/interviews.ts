@@ -4,6 +4,8 @@
  * - Nicht freigeschaltete Nutzer kreuzen auf der Freischaltungsseite Wunschtermine an.
  * - Ein Prüfer wählt einen Wunsch aus und bestätigt ihn, lehnt die Anfrage ab oder sagt einen Termin ab.
  * Der Anwärter erfährt das auf der Freischaltungsseite und per Discord (Vorlagen unter Discord → Nachrichten, Outbox).
+ * Die Prüfer bekommen eine Direktnachricht bei neuen Anfragen (wer an einem Wunsch Zeit hat) und wenn ein Anwärter
+ * buchen will, aber kein Termin frei ist (alle Prüfer, höchstens einmal am Tag je Anwärter).
  */
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, schema as s } from '@eudef/db'
 import {
@@ -19,8 +21,9 @@ import {
   parseIsoDate,
 } from '@eudef/domain'
 import { loadMemberCard, loadPermissions } from './accounts.ts'
-import { discordIdOfMember, sendPersonal } from './discord-messages.ts'
+import { discordIdOfMember, messageConfig, sendPersonal, siteUrlFromEnv } from './discord-messages.ts'
 import { type Actor, ServiceError } from './member-admin.ts'
+import { resolveAudience } from './notifications.ts'
 import type { Db } from './people.ts'
 
 /** Ein bestätigter Termin gilt bis so lange nach Beginn als „aktuell“ */
@@ -160,7 +163,7 @@ export async function requestInterview(db: Db, who: { discordId: string, discord
   const open = openInterviewSlots(await loadInterviewers(db, now), now)
   const issue = interviewOptionsIssue(options, open)
   if (issue) throw new ServiceError(issue, 409)
-  return db.transaction(async (tx) => {
+  const id = await db.transaction(async (tx) => {
     const [res] = await tx.insert(s.interviewRequest).values({
       discordId: who.discordId,
       discordName: who.discordName.slice(0, 128),
@@ -171,6 +174,67 @@ export async function requestInterview(db: Db, who: { discordId: string, discord
     await tx.insert(s.interviewOption).values(options.map(startsAt => ({ requestId: res.insertId, startsAt })))
     return res.insertId
   })
+  await notifyNewRequest(db, who.discordName, options, input.note.trim().slice(0, 500), now)
+  return id
+}
+
+/* ---------- Benachrichtigung der Prüfer ---------- */
+
+const profileLink = () => `${siteUrlFromEnv().replace(/\/+$/, '')}/portal/profil?tab=anw`
+
+/** Alle Prüfer: wirksames Recht „Anwärter aufnehmen“, nicht entlassen */
+async function allInterviewerIds(db: Db): Promise<number[]> {
+  const candidates = await resolveAudience(db, { careerIds: [], postIds: [], memberIds: [], permissions: ['member.onboard'] })
+  const out: number[] = []
+  for (const id of candidates) if (await hasOnboardRight(db, id)) out.push(id)
+  return out
+}
+
+/** Neue Anfrage: DM an jeden Prüfer, der an mindestens einem Wunschtermin laut Anwesenheit Zeit hat */
+async function notifyNewRequest(db: Db, name: string, options: Date[], note: string, now: Date) {
+  const cfg = await messageConfig(db, 'candidate.interviewRequested')
+  if (!cfg) return
+  const sorted = [...options].sort((a, b) => a.getTime() - b.getTime())
+  const all = sorted.map(interviewWhen).join(' · ')
+  const interviewers = await loadInterviewers(db, now)
+  const names = await callsigns(db, interviewers.map(i => i.id))
+  for (const iv of interviewers) {
+    const fits = sorted.filter(o => isAvailable(iv, o, now))
+    if (!fits.length) continue
+    await sendPersonal(db, 'candidate.interviewRequested', { discordId: await discordIdOfMember(db, iv.id) }, {
+      name, pruefer: names.get(iv.id) ?? '', termine: fits.map(interviewWhen).join(' · '), alle_termine: all, hinweis: note, link: profileLink(),
+    }, now, cfg)
+  }
+}
+
+/** Setting: Discord-ID des Anwärters → Zeitpunkt der letzten Meldung „keine Termine frei“ */
+const NO_SLOTS_SETTING = 'interviews.noSlotsNotice'
+/** So lange nach einer Meldung wird für denselben Anwärter nicht erneut gemeldet */
+export const NO_SLOTS_REPEAT_MS = 86_400_000
+
+/**
+ * Freischaltungsseite ohne freie Termine: alle Prüfer per DM bitten, Anwesenheit einzutragen. Höchstens einmal je
+ * NO_SLOTS_REPEAT_MS und Anwärter. Rückgabe: ob die Prüfer in dieser Frist schon benachrichtigt wurden (oder jetzt).
+ */
+export async function notifyNoSlots(db: Db, who: { discordId: string, discordName: string }, now = new Date()): Promise<boolean> {
+  const [row] = await db.select({ value: s.setting.value }).from(s.setting).where(eq(s.setting.key, NO_SLOTS_SETTING)).limit(1)
+  const raw = row?.value && typeof row.value === 'object' && !Array.isArray(row.value) ? row.value as Record<string, unknown> : {}
+  const recent = (v: unknown) => typeof v === 'string' && now.getTime() - Date.parse(v) < NO_SLOTS_REPEAT_MS && Date.parse(v) <= now.getTime()
+  if (recent(raw[who.discordId])) return true
+  const kept: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw)) if (recent(v)) kept[k] = v as string
+  kept[who.discordId] = now.toISOString()
+  await db.insert(s.setting).values({ key: NO_SLOTS_SETTING, value: kept }).onDuplicateKeyUpdate({ set: { value: kept } })
+  const cfg = await messageConfig(db, 'candidate.interviewNoSlots')
+  if (!cfg) return true
+  const ids = await allInterviewerIds(db)
+  const names = await callsigns(db, ids)
+  for (const id of ids) {
+    await sendPersonal(db, 'candidate.interviewNoSlots', { discordId: await discordIdOfMember(db, id) }, {
+      name: who.discordName, pruefer: names.get(id) ?? '', link: profileLink(),
+    }, now, cfg)
+  }
+  return true
 }
 
 /** Der Anwärter zieht seine Anfrage zurück oder sagt den Termin ab */

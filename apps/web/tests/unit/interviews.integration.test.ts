@@ -7,7 +7,7 @@ import { createDb, eq, inArray, like, schema as s } from '@eudef/db'
 import { berlinDateTimeToUtc } from '@eudef/domain'
 import {
   cancelByCandidate, cancelInterview, candidateView, declineInterview, interviewerView, openInterviewCount, purgeInterviewRequests,
-  requestInterview, saveAvailability, scheduleInterview,
+  notifyNoSlots, requestInterview, saveAvailability, scheduleInterview,
 } from '../../server/lib/interviews.ts'
 import { type Actor, ServiceError } from '../../server/lib/member-admin.ts'
 import { DEFAULT_SETTINGS, resolveRuntime } from '../../server/lib/discord-settings.ts'
@@ -48,11 +48,13 @@ describe.skipIf(!url)('Gesprächstermine gegen MySQL', () => {
     second = { id: await add(`${tag}-Zweit`, true), callsign: `${tag}-Zweit` }
     plain = await add(`${tag}-Ohne`, false)
     await db.insert(s.externalIdentity).values({ memberId: chief.id, provider: 'discord', externalId: did(1), confirmedAt: now })
+    await db.insert(s.externalIdentity).values({ memberId: second.id, provider: 'discord', externalId: did(2), confirmedAt: now })
   })
 
   afterAll(async () => {
     await db.delete(s.interviewRequest).where(like(s.interviewRequest.discordName, `${tag}%`))
     await db.delete(s.outbox).where(eq(s.outbox.kind, 'discord.dm'))
+    await db.delete(s.setting).where(eq(s.setting.key, 'interviews.noSlotsNotice'))
     if (members.length) {
       await db.delete(s.externalIdentity).where(inArray(s.externalIdentity.memberId, members))
       await db.delete(s.member).where(inArray(s.member.id, members))
@@ -93,6 +95,33 @@ describe.skipIf(!url)('Gesprächstermine gegen MySQL', () => {
     expect(v.request?.active).toBe(true)
     expect(v.slots).toEqual([])
     expect(await openInterviewCount(db, now)).toBeGreaterThanOrEqual(1)
+  })
+
+  it('neue Anfrage: DM an die Prüfer, die an einem Wunsch Zeit haben', async () => {
+    const dms = (await db.select().from(s.outbox).where(eq(s.outbox.kind, 'discord.dm')))
+      .map(d => d.payload as { discordId: string, message: { content?: string } })
+    const toChief = dms.find(d => d.discordId === did(1) && JSON.stringify(d.message).includes(`${tag} Neuling`))
+    const toSecond = dms.find(d => d.discordId === did(2) && JSON.stringify(d.message).includes(`${tag} Neuling`))
+    expect(toChief).toBeDefined()
+    expect(toSecond).toBeDefined()
+    // Der Zweite hat erst ab 17:00 Zeit: nur dieser Wunsch steht als „Du hast Zeit“ drin
+    const text = JSON.stringify(toSecond!.message)
+    expect(text).toContain('17:00')
+    expect(text).not.toMatch(/Du hast Zeit: [^\\]*16:30/)
+    expect(text).toContain('ab 16 Uhr')
+  })
+
+  it('keine Termine frei: alle Prüfer bekommen höchstens einmal am Tag eine DM', async () => {
+    const who = { discordId: did(20), discordName: `${tag} Ohne-Termin` }
+    const mine = async () => (await db.select().from(s.outbox).where(eq(s.outbox.kind, 'discord.dm')))
+      .filter(d => JSON.stringify(d.payload).includes(`${tag} Ohne-Termin`))
+    expect(await notifyNoSlots(db, who, now)).toBe(true)
+    const first = await mine()
+    expect(first.map(d => (d.payload as { discordId: string }).discordId)).toEqual(expect.arrayContaining([did(1), did(2)]))
+    expect(await notifyNoSlots(db, who, new Date(now.getTime() + 3_600_000))).toBe(true)
+    expect((await mine()).length).toBe(first.length)
+    await notifyNoSlots(db, who, new Date(now.getTime() + 25 * 3_600_000))
+    expect((await mine()).length).toBe(first.length * 2)
   })
 
   it('zeigt Prüfern die Anfrage mit eigener Verfügbarkeit', async () => {

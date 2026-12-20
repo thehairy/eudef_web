@@ -21,6 +21,8 @@ interface InterviewState {
   } | null
   slots: Slot[]
   slotMinutes: number
+  /** Kein Termin frei: die Prüfer wurden (heute) benachrichtigt */
+  prueferInformiert?: boolean
 }
 
 const props = defineProps<{ data: InterviewState }>()
@@ -234,7 +236,9 @@ const closedText = computed(() => {
         class="m-0 text-[13px] text-ink-dim"
         data-testid="interview-none"
       >
-        Gerade sind keine Termine frei. Schau später wieder vorbei oder melde dich auf unserem Discord.
+        Gerade sind keine Termine frei.<template v-if="data.prueferInformiert">
+          Wir haben unseren Prüfern Bescheid gegeben, dass du einen Termin suchst.
+        </template> Schau später wieder vorbei oder melde dich auf unserem Discord.
       </p>
       <div
         v-for="d in days"
