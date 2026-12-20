@@ -18,7 +18,10 @@ test.describe('Portal als App', () => {
     const manifest = await (await request.get(href!)).json() as { start_url: string, display: string, icons: { src: string, purpose: string }[] }
     expect(manifest).toMatchObject({ start_url: '/portal', display: 'standalone' })
     expect(manifest.icons.some(i => i.purpose === 'maskable')).toBe(true)
-    for (const icon of [...manifest.icons.map(i => i.src), '/apple-touch-icon.png', '/icons/badge-96.png', '/offline.html']) {
+    // Apache (auch hinter Plesk/netcup) leitet /icons/ global auf seine eigenen Symbole um: dort wären unsere Bilder 404
+    // und Chrome auf Android verweigert die Installation („Diese App kann nicht installiert werden“).
+    expect(manifest.icons.filter(i => i.src.startsWith('/icons/')), 'kein /icons/-Pfad').toEqual([])
+    for (const icon of [...manifest.icons.map(i => i.src), '/apple-touch-icon.png', '/app-icons/badge-96.png', '/offline.html']) {
       expect((await request.get(icon)).status(), icon).toBe(200)
     }
     expect(await page.locator('meta[name="apple-mobile-web-app-capable"]').getAttribute('content')).toBe('yes')
