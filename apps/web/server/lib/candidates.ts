@@ -436,8 +436,8 @@ export async function saveCandidateRule(db: Db, v: CandidateViewer, rankId: numb
 
 /**
  * Stand eines Anwärters im Profil: Rang-Regel, Mentor, gewertete Events und je Event die Prüfung mit Kommentar.
- * Sichtbar für die Person selbst, ihren Mentor und wer prüfen oder Mentoren zuweisen darf. Die Bögen selbst sehen
- * nur Prüfende (und der Mentor); der Anwärter sieht „zählt / zählt nicht“ mit Kommentar.
+ * Sichtbar für die Person selbst, ihren Mentor und wer prüfen oder Mentoren zuweisen darf. Die Bögen sehen Prüfende
+ * und der Mentor (auch angefragte und abgelehnte); der Anwärter selbst liest die abgegebenen Bögen über sich (BUG-37).
  */
 export async function candidateStatusOf(db: Db, memberId: number, v: CandidateViewer & { isSuperuser?: boolean }) {
   const r = (await candidateRules(db, [memberId])).get(memberId)
@@ -459,7 +459,7 @@ export async function candidateStatusOf(db: Db, memberId: number, v: CandidateVi
     mentor: mentorName,
     counted: countedEvents(verdicts, r.lastPromotionOn),
     need: r.rule.events,
-    seeReviews,
+    seeReviews: seeReviews || self,
     events: reviews.map((g) => {
       const x = verdicts.find(y => y.aarId === g.aarId)
       return {
@@ -469,7 +469,7 @@ export async function candidateStatusOf(db: Db, memberId: number, v: CandidateVi
         requested: g.reviews.length,
         submitted: g.reviews.filter(y => y.status === 'submitted').length,
         verdict: x ? { counts: x.counts, comment: x.comment } : null,
-        reviews: seeReviews ? g.reviews : [],
+        reviews: seeReviews ? g.reviews : self ? g.reviews.filter(y => y.status === 'submitted') : [],
       }
     }),
   }

@@ -102,8 +102,10 @@ test.describe('Anwärter-Bewertung (AAR Schritt 7)', () => {
     const mine = page.getByTestId('dossier-candidate')
     await expect(mine.getByTestId('dossier-candidate-counted')).toContainText('1')
     await expect(mine.getByTestId(`dossier-candidate-event-${ev.opId}`)).toContainText('Zählt')
-    // Die Bögen selbst sieht der Anwärter nicht
+    // Den abgegebenen Bogen über sich liest der Anwärter auch (BUG-37)
     await expect(mine).not.toContainText('Sauber geführt')
+    await mine.getByRole('button', { name: 'Bögen anzeigen' }).click()
+    await expect(mine).toContainText('Sauber geführt')
     await expect(mine).toContainText(who('tutor', info).callsign)
   })
 })
