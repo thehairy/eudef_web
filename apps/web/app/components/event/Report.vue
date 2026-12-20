@@ -573,17 +573,21 @@ const participantIds = computed(() => groups.value.flatMap(g => g.slots).filter(
               :title="tileTip(t)"
               :data-testid="`tile-${t.name || t.role}`"
             >
-              <span class="truncate text-[11px] text-ink-muted">{{ t.role }}</span>
+              <span class="flex min-w-0 items-start justify-between gap-1.5">
+                <span class="truncate text-[11px] text-ink-muted">{{ t.role }}</span>
+                <img
+                  v-if="t.filled && t.member?.insignia"
+                  :src="t.member.insignia"
+                  :alt="t.member.rank"
+                  :title="t.member.rank"
+                  class="h-5 w-auto max-w-8 shrink-0 object-contain"
+                  data-testid="tile-rank"
+                >
+              </span>
               <span
                 v-if="t.filled"
                 class="flex min-w-0 items-center gap-1.5"
               >
-                <img
-                  v-if="t.member?.insignia"
-                  :src="t.member.insignia"
-                  :alt="t.member.rank"
-                  class="size-4 shrink-0"
-                >
                 <NuxtLink
                   v-if="t.member"
                   :to="`/portal/mitglieder/${t.member.id}`"
