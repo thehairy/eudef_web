@@ -150,10 +150,11 @@ describe.skipIf(!url)('Anwärter-Bewertung gegen MySQL', () => {
     expect(after.candidates.find(c => c.id === ids.fhj)).toMatchObject({ counted: 1, need: 2, mentorId: ids.mentor })
   })
 
-  it('Profil: Anwärter sieht Prüfung und Kommentar, die Bögen nur Prüfende und der Mentor', async () => {
+  it('Profil: Anwärter sieht Prüfung, Kommentar und die abgegebenen Bögen über sich, Prüfende und Mentor alle', async () => {
     const self = (await candidateStatusOf(db, ids.fhj!, viewer('fhj')))!
-    expect(self).toMatchObject({ counted: 1, need: 2, seeReviews: false, mentor: `${tag}-mentor` })
-    expect(self.events[0]).toMatchObject({ requested: 2, submitted: 1, verdict: { counts: true, comment: 'Nach Rücksprache doch' }, reviews: [] })
+    expect(self).toMatchObject({ counted: 1, need: 2, seeReviews: true, mentor: `${tag}-mentor` })
+    expect(self.events[0]).toMatchObject({ requested: 2, submitted: 1, verdict: { counts: true, comment: 'Nach Rücksprache doch' } })
+    expect(self.events[0]!.reviews.map(r => r.status)).toEqual(['submitted'])
     expect((await candidateStatusOf(db, ids.fhj!, viewer('mentor')))!.events[0]!.reviews.length).toBe(2)
     expect(await candidateStatusOf(db, ids.fhj!, viewer('sch'))).toBeNull()
     expect((await err(candidateAdmin(db, viewer('sch'))))?.status).toBe(403)
