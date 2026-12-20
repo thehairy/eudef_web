@@ -258,47 +258,59 @@ const SECTION_LEVELS = [{ v: 1, name: 'Ebene 1', text: '1. Titel' }, { v: 2, nam
         <p :class="LBL">
           Feindkräfte als Tabelle (optional)
         </p>
+        <!-- Breite nach dem Editor selbst (Container), nicht nach dem Fenster: im Kompakt-Layout ist die Spalte schmal, das Fenster aber breit (BUG-36) -->
         <div
-          v-for="(e, i) in d.enemies"
-          :key="i"
-          class="grid grid-cols-[1.2fr_0.6fr_1fr_1fr_auto] gap-2 max-sm:grid-cols-2"
+          v-if="d.enemies?.length"
+          class="@container grid gap-2"
+          data-testid="enemy-rows"
         >
-          <EuInput
-            v-model="e.unit"
-            size="s"
-            placeholder="Einheit"
-            aria-label="Einheit"
-            :data-bf="`${path}.enemies.${i}.unit`"
-          />
-          <EuInput
-            v-model="e.strength"
-            size="s"
-            placeholder="Stärke"
-            aria-label="Stärke"
-            :data-bf="`${path}.enemies.${i}.strength`"
-          />
-          <EuInput
-            v-model="e.equip"
-            size="s"
-            placeholder="Ausrüstung"
-            aria-label="Ausrüstung"
-            :data-bf="`${path}.enemies.${i}.equip`"
-          />
-          <EuInput
-            v-model="e.where"
-            size="s"
-            placeholder="Ort"
-            aria-label="Ort"
-            :data-bf="`${path}.enemies.${i}.where`"
-          />
-          <EuButton
-            size="icon"
-            variant="danger"
-            aria-label="Feindkraft entfernen"
-            @click="d.enemies!.splice(i, 1)"
+          <div
+            v-for="(e, i) in d.enemies"
+            :key="i"
+            class="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-2 rounded-md border border-line p-2 @xl:grid-cols-[minmax(0,1.2fr)_minmax(0,0.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] @xl:border-0 @xl:p-0"
           >
-            <EuGlyph name="x" />
-          </EuButton>
+            <EuInput
+              v-model="e.unit"
+              size="s"
+              class="w-full min-w-0"
+              placeholder="Einheit"
+              aria-label="Einheit"
+              :data-bf="`${path}.enemies.${i}.unit`"
+            />
+            <EuInput
+              v-model="e.strength"
+              size="s"
+              class="w-full min-w-0"
+              placeholder="Stärke"
+              aria-label="Stärke"
+              :data-bf="`${path}.enemies.${i}.strength`"
+            />
+            <EuInput
+              v-model="e.equip"
+              size="s"
+              class="w-full min-w-0"
+              placeholder="Ausrüstung"
+              aria-label="Ausrüstung"
+              :data-bf="`${path}.enemies.${i}.equip`"
+            />
+            <EuInput
+              v-model="e.where"
+              size="s"
+              class="w-full min-w-0"
+              placeholder="Ort"
+              aria-label="Ort"
+              :data-bf="`${path}.enemies.${i}.where`"
+            />
+            <EuButton
+              size="icon"
+              variant="danger"
+              aria-label="Feindkraft entfernen"
+              class="col-start-3 row-span-2 row-start-1 self-start @xl:col-start-5 @xl:row-span-1"
+              @click="d.enemies!.splice(i, 1)"
+            >
+              <EuGlyph name="x" />
+            </EuButton>
+          </div>
         </div>
         <span>
           <EuButton

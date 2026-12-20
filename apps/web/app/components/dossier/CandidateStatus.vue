@@ -1,7 +1,8 @@
 <script setup lang="ts">
 /*
  * Profil › Feedback: Stand als Anwärter (AAR Schritt 7). Bogen des Rangs, Mentor, gewertete Events seit der letzten
- * Beförderung und je Event die Prüfung mit Kommentar. Die Bögen selbst sehen nur Prüfende und der Mentor.
+ * Beförderung und je Event die Prüfung mit Kommentar. Die Bögen sehen Prüfende, der Mentor und der Anwärter selbst
+ * (nur abgegebene).
  */
 import { CANDIDATE_FORMS } from '@eudef/domain'
 import { fmtDay } from '~/utils/format'
