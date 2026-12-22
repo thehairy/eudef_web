@@ -129,7 +129,7 @@ test.describe('Briefing-Baukasten', () => {
     await expect(view.locator('h3[data-level="1"]').first()).toContainText('1. Lage')
     await shot(page, 'baukasten-ansicht', v)
 
-    // Abgeleitete Felder: Auftrag steht weiter im alten Feld (Gastansicht, Schalter aus)
+    // Abgeleitete Felder: Auftrag steht weiter im alten Feld (Gastansicht)
     const r = await page.request.get(`/api/missions/${missionId}`)
     const data = (await r.json() as { briefing: { data: { auftrag?: string, sanitaet?: string, blocks?: unknown[] } } }).briefing.data
     expect(data.auftrag).toBe('Der Zug nimmt die Brücke Nord bis [Ende].')
@@ -308,7 +308,9 @@ test.describe('Sichtbarkeit je Baustein (WUN-62)', () => {
     let missionId: number
     try {
       await db.insert(s.featureFlag).values({ key: 'briefing.builder', stage: 'test', changedAt: new Date() }).onDuplicateKeyUpdate({ set: { stage: 'test' } })
-      for (const id of [peeker.memberId!, boss.memberId!]) await db.insert(s.featureTester).values({ memberId: id }).onDuplicateKeyUpdate({ set: { memberId: id } })
+      // Nur die Leitung hat den Schalter: Das Mitglied muss das Baukasten-Briefing trotzdem vollständig lesen können
+      await db.delete(s.featureTester).where(eq(s.featureTester.memberId, peeker.memberId!))
+      await db.insert(s.featureTester).values({ memberId: boss.memberId! }).onDuplicateKeyUpdate({ set: { memberId: boss.memberId! } })
       missionId = (await seedFlowMission(db, v, 'Verdeckt', { type: 'off_duty' })).id
       const blocks = [
         { t: 'text', id: 'alle', d: { label: 'Für alle', text: 'E2E-Offener Text' } },
