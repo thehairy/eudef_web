@@ -139,8 +139,8 @@ const hasLegacy = (b: Briefing) => ['feind', 'zivil', 'gelaende', 'auftrag', 'ab
   || !!b.phasen?.length || Object.values(b.tasks ?? {}).some(Boolean)
 const defaultLayoutKey = () => (props.eventType ? tpl.value.global.layoutDefaults?.[props.eventType] ?? DEFAULT_LAYOUT_BY_TYPE[props.eventType] : 'opord')
 const layoutsFor = () => ({ global: tpl.value.global.layouts ?? [], own: tpl.value.own.layouts ?? [], defaults: tpl.value.global.layoutDefaults ?? {} })
-/** Im Baukasten-Modus: Ansicht und Editor aus Bausteinen */
-const blockMode = computed(() => builderOn.value && !!(edit.value ? edit.value.blocks : props.data.blocks))
+/** Im Baukasten-Modus: Ansicht und Editor aus Bausteinen. Lesen können ihn alle, der Schalter gilt nur fürs Bearbeiten */
+const blockMode = computed(() => (edit.value ? builderOn.value && !!edit.value.blocks : !!props.data.blocks))
 /*
  * Baukasten bearbeiten, Layout nach Mockup v2 (15.12.2026):
  * - Kompakt im Seitenlayout (ab 760 px Breite): links Prüfliste + Bausteine, rechts Bibliothek (einklappbar), Live-Vorschau,
@@ -1379,7 +1379,7 @@ if (props.draft) {
             editing
           />
           <MissionBriefingReading
-            v-else-if="readingOn && (!edit || preview) && shown.reading?.length && !hasBlock('lesen')"
+            v-else-if="(!edit || preview) && shown.reading?.length && !hasBlock('lesen')"
             :links="shown.reading"
             :class="mainCol"
           />
